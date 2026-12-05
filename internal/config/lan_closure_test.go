@@ -79,8 +79,12 @@ func TestKeptLANDeclaration(t *testing.T) {
 	if d.Management == nil || len(d.Segments) != 1 || d.Segments[0].Name != "lan" || len(d.Links) != 3 || len(d.Zones) != 1 || len(d.Aliases.Addresses) != 2 {
 		t.Fatalf("declaration = %s", docs.Configuration)
 	}
-	if d.DNS != nil || len(d.DHCP) != 0 || len(d.DHCP6) != 0 || len(d.NAT.PortForwards) != 0 || len(d.Rules) != 0 {
+	if d.DNS != nil || len(d.DHCP) != 0 || len(d.DHCP6) != 0 || len(d.NAT.PortForwards) != 0 {
 		t.Fatalf("services or policy came along: %s", docs.Configuration)
+	}
+	// The policy is the box's defaults, as after the install seed.
+	if len(d.Rules) != 1 || d.Rules[0].Name != lanToFirewallName || !slices.Equal(d.Rules[0].From.Zones, []string{d.Segments[0].Zone}) || !d.Rules[0].toFirewall() || d.NAT.Outbound.Mode != "automatic" {
+		t.Fatalf("defaults = %s", docs.Configuration)
 	}
 	if strings.Contains(string(docs.ConfigurationSecrets), "TEST_ONLY_SECRET") || strings.Contains(string(docs.Configuration), "wan") {
 		t.Fatalf("the uplink came along: %s %s", docs.Configuration, docs.ConfigurationSecrets)
@@ -179,6 +183,28 @@ func TestKeptCopiesDropCertificates(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = ValidateBackupDocuments(docs); err != nil || strings.Contains(string(docs.Configuration), "crt_") {
+		t.Fatalf("%v: %s", err, docs.Configuration)
+	}
+}
+
+// A management segment kept without a zone gets a new LAN zone, so the default rule has one to name.
+func TestKeptLANWithoutZone(t *testing.T) {
+	var doc map[string]any
+	if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["segments"].([]any)[0].(map[string]any)["zone"] = ""
+	doc["zones"] = []any{}
+	body, _ := json.Marshal(doc)
+	docs, err := KeptDeclaration(body)
+	if err == nil {
+		err = ValidateBackupDocuments(docs)
+	}
+	var d declaration
+	if err == nil {
+		err = json.Unmarshal(docs.Configuration, &d)
+	}
+	if err != nil || len(d.Zones) != 1 || d.Zones[0].Name != "LAN" || d.Segments[0].Zone != d.Zones[0].ID || d.Rules[0].From.Zones[0] != d.Zones[0].ID {
 		t.Fatalf("%v: %s", err, docs.Configuration)
 	}
 }

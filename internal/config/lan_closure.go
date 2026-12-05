@@ -120,7 +120,7 @@ func (s *Store) ManagementLAN(ctx context.Context, version string) ([]byte, erro
 
 // KeptDeclaration turns a kept copy into the documents a fresh store restores as its first saved version.
 // It accepts a lan-closure, which becomes a declaration holding only the management segment, its link ancestry,
-// its zone and its allowed sources.
+// its zone and its allowed sources, with the box's defaults (boxDefaults).
 func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 	var doc struct {
 		Kind       string      `json:"kind"`
@@ -148,6 +148,9 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 		if _, err := managementLAN(d); err != nil {
 			return RestoreDocuments{}, err
 		}
+		if err := boxDefaults(&d); err != nil {
+			return RestoreDocuments{}, err
+		}
 		var err error
 		if declarationBody, err = json.Marshal(d); err != nil {
 			return RestoreDocuments{}, err
@@ -164,6 +167,28 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 	// A copy that does not read as a valid declaration is refused before a reset stops anything.
 	_, err = decodeBackupDocuments(docs)
 	return docs, err
+}
+
+// boxDefaults gives a reset box the install seed's defaults: the management segment in a zone (a new LAN zone when it
+// had none), a rule letting that zone reach the firewall, and automatic outbound NAT.
+func boxDefaults(d *declaration) error {
+	seg := &d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
+	if seg.Zone == "" {
+		id, err := newID("zones")
+		if err != nil {
+			return err
+		}
+		d.Zones = append(d.Zones, zone{identity: identity{ID: id, Name: "LAN"}})
+		seg.Zone = id
+	}
+	id, err := newID("rules")
+	if err != nil {
+		return err
+	}
+	d.Rules = []rule{{identity: identity{ID: id, Name: lanToFirewallName}, Enabled: true, Action: "accept", Ports: []string{},
+		From: ruleSide{Zones: []string{seg.Zone}, Addresses: []string{}}, To: ruleSide{Zones: []string{firewallZone}, Addresses: []string{}}}}
+	d.NAT.Outbound = outbound{Mode: "automatic"}
+	return nil
 }
 
 func nonNil[T any](s []T) []T {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -47,6 +48,9 @@ func TestReadInstallSeedFixtures(t *testing.T) {
 		d := p.State.Config
 		if d.Management == nil || len(d.Segments) != 1 || d.Segments[0].Addressing.IPv4.Mode != "static" || d.Segments[0].Addressing.IPv4.Addresses[0] != seed.Management.Address {
 			t.Errorf("%s: management is not the static address: %+v", f, d)
+		}
+		if len(d.Rules) != 1 || d.Rules[0].Name != lanToFirewallName || !slices.Equal(d.Rules[0].From.Zones, []string{d.Segments[0].Zone}) || !d.Rules[0].toFirewall() || len(d.Rules[0].Ports) != 0 || d.NAT.Outbound.Mode != "automatic" {
+			t.Errorf("%s: no defaults: rules %+v, outbound %+v", f, d.Rules, d.NAT.Outbound)
 		}
 	}
 }

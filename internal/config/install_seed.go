@@ -57,8 +57,13 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 	return s, nil
 }
 
+// lanToFirewallName names the default rule that lets the management segment's zone reach the firewall on any port,
+// as pfSense's LAN may: an ordinary rule, edited or deleted as any.
+const lanToFirewallName = "Allow LAN to this firewall"
+
 // Batch is the seed as one /api/v1/config/changes batch on an empty configuration: the management port and its
-// segment, with the static address, in a LAN zone.
+// segment, with the static address, in a LAN zone, with the box's defaults (KeptDeclaration sets the same): a rule
+// letting the LAN reach the firewall, and automatic outbound NAT.
 func (s InstallSeed) Batch() ([]byte, error) {
 	op := func(o, collection, localID string, value any) map[string]any {
 		m := map[string]any{"op": o, "collection": collection, "value": value}
@@ -76,5 +81,9 @@ func (s InstallSeed) Batch() ([]byte, error) {
 		op("create", "links", "mgmt_link", map[string]any{"name": "lan0", "kind": "ethernet", "permanentMac": s.Management.MAC, "mtu": 1500, "enabled": true}),
 		op("create", "segments", "mgmt_seg", map[string]any{"name": "Management LAN", "link": "@mgmt_link", "zone": "@lan_zone", "addressing": addressing}),
 		op("replace", "management", "", map[string]any{"segment": "@mgmt_seg"}),
+		op("create", "rules", "", map[string]any{"name": lanToFirewallName, "enabled": true, "action": "accept", "log": false,
+			"from": map[string]any{"zones": []string{"@lan_zone"}, "addresses": []string{}},
+			"to":   map[string]any{"zones": []string{firewallZone}, "addresses": []string{}}, "ports": []string{}}),
+		op("replace", "nat.outbound", "", outbound{Mode: "automatic"}),
 	}, "expectedSavedVersion": "0"})
 }
