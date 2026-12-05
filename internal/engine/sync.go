@@ -800,6 +800,26 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 	return c.head(ctx)
 }
 
+// objectNames adds the name of each object in the declaration's lists, keyed by its collection path and ID, as
+// version changes name them.
+func objectNames(raw json.RawMessage, path string, names map[string]string) {
+	var node map[string]json.RawMessage
+	if json.Unmarshal(raw, &node) == nil {
+		for key, value := range node {
+			objectNames(value, strings.TrimPrefix(path+"."+key, "."), names)
+		}
+		return
+	}
+	var items []struct{ ID, Name string }
+	if path != "" && json.Unmarshal(raw, &items) == nil {
+		for _, item := range items {
+			if item.ID != "" && item.Name != "" {
+				names[path+"/"+item.ID] = item.Name
+			}
+		}
+	}
+}
+
 // message is a commit's message: what the version changed, who saved it, and the trailer naming it. It is English,
 // as the engine's messages are for logs.
 func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOnly bool, restoredFrom string) string {
@@ -816,21 +836,37 @@ func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOn
 		c.log.Warn("read a saved version's changes for its commit", "version", v, "error", err)
 		return msg.New(syncCommitVersion).With(map[string]any{"version": string(v)}).Error() + trailer
 	}
+	names := map[string]string{}
+	for _, change := range view.Changes {
+		// A deleted object's name is in the version before.
+		if n, err := strconv.ParseInt(string(v), 10, 64); change.Deleted && err == nil && n > 1 {
+			if before, err := c.store.Version(ctx, config.Version(strconv.FormatInt(n-1, 10))); err == nil {
+				objectNames(before.Value, "", names)
+			}
+			break
+		}
+	}
+	objectNames(view.Value, "", names)
 	var body strings.Builder
 	first := ""
 	for _, change := range view.Changes {
-		name := change.Collection
+		path, label := change.Collection, change.Collection
 		if change.ID != change.Collection {
-			name += "/" + change.ID
+			path += "/" + change.ID
+			label = path
+			if name := names[path]; name != "" {
+				label = change.Collection + ` "` + name + `"`
+				path += ` "` + name + `"`
+			}
 		}
-		first = cmp.Or(first, name)
+		first = cmp.Or(first, label)
 		mark := "M"
 		if change.Created {
 			mark = "A"
 		} else if change.Deleted {
 			mark = "D"
 		}
-		body.WriteString(mark + " " + name + "\n")
+		body.WriteString(mark + " " + path + "\n")
 	}
 	var subject *msg.Error
 	if first == "" {

@@ -118,6 +118,31 @@ func (f *syncFixture) saveZone(t *testing.T, name string) config.Version {
 	return result.SavedVersion
 }
 
+// TestSyncCommitNamesADeletedObject: a deleted object is named from the version before it.
+func TestSyncCommitNamesADeletedObject(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	v := f.saveZone(t, "Guests")
+	f.sync.cycle(t.Context())
+	view, err := f.store.Version(t.Context(), v)
+	if err != nil || len(view.Changes) != 1 {
+		t.Fatalf("version %s: %+v, %v", v, view.Changes, err)
+	}
+	id := view.Changes[0].ID
+	if _, err = f.store.Save(t.Context(), authz.Actor{Kind: authz.ActorAccount, ID: f.admin.ID}, config.Changes{Operations: []config.Operation{{
+		Op: "delete", Collection: "zones", ID: id, ExpectedVersion: &v,
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	f.sync.cycle(t.Context())
+	if subject := strings.TrimSpace(f.git(t, "log", "-1", "--format=%s")); subject != `Change zones "Guests"` {
+		t.Errorf("subject = %q", subject)
+	}
+	if body := f.git(t, "log", "-1", "--format=%b"); !strings.Contains(body, "D zones/"+id+` "Guests"`) {
+		t.Errorf("body:\n%s", body)
+	}
+}
+
 func (f *syncFixture) git(t *testing.T, args ...string) string {
 	t.Helper()
 	out, err := f.sync.git(t.Context(), "", args...)
@@ -280,7 +305,10 @@ func TestSyncCommitsEachSaveOnceSigned(t *testing.T) {
 	if first := f.git(t, "log", "-1", "--format=%B", "HEAD~"); !strings.Contains(first, "Save settings version") || !strings.Contains(first, "Saved by root") {
 		t.Errorf("a version without changes lacks its subject or actor:\n%s", first)
 	}
-	for _, want := range []string{"Change zones/", "Saved by operator", syncTrailer + ": " + string(v)} {
+	if subject := strings.TrimSpace(f.git(t, "log", "-1", "--format=%s")); subject != `Change zones "Guests"` {
+		t.Errorf("subject = %q", subject)
+	}
+	for _, want := range []string{"\nA zones/zon_", " \"Guests\"\n", "Saved by operator", syncTrailer + ": " + string(v)} {
 		if !strings.Contains(message, want) {
 			t.Errorf("message lacks %q:\n%s", want, message)
 		}
