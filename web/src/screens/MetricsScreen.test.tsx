@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient, ApiError } from '../api';
 import {
-  addonMetricPath, checkMetrics, metricsDraftOf, metricsErrors, metricsPayload, metricsUrls, runtimeSegments, segmentHosts, storedSecret,
+  addonMetricPath, checkMetrics, metricsDraftOf, metricsErrors, metricsPayload, metricsUrls, runtimeSegments, segmentHosts, storedSecret, urlParts,
 } from '../metricsEdit';
-import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
 import type { AddonSummary, MetricsService, Segment, Snapshot, VirtualAddress } from '../types';
@@ -125,6 +125,14 @@ describe('metricsEdit', () => {
     expect(segmentHosts(seg({ mode: 'static', addresses: [] }, { mode: 'static', addresses: ['fe80::1/64', 'FEBF::1/64', 'fec0::1/64'] })).addresses).toEqual(['fec0::1/64']);
   });
 
+  it('splits a scrape URL after its scheme and after each slash of its path, never inside its host', () => {
+    expect(urlParts('https://[fd00::1]:9443/addons/demo-addon/metrics/node_cpu')).toEqual(['https://', '[fd00::1]:9443/', 'addons/', 'demo-addon/', 'metrics/', 'node_cpu']);
+    expect(urlParts('http://192.168.10.1:9100/metrics')).toEqual(['http://', '192.168.10.1:9100/', 'metrics']);
+    expect(urlParts('https://andaru.home.arpa:9443')).toEqual(['https://', 'andaru.home.arpa:9443']);
+    expect(urlParts('/addons/metrics')).toEqual(['/', 'addons/', 'metrics']);
+    expect(urlParts('')).toEqual(['']);
+  });
+
   it('lists the fixed addresses beside a delegated prefix and counts the segment as run-time', () => {
     const delegated: Segment = { ...lan, id: 'seg_pd', addressing: { ipv4: { mode: 'none' }, ipv6: { mode: 'delegated', addresses: ['fd00::1/64'] } } };
     expect(segmentHosts(delegated)).toEqual({ addresses: ['fd00::1/64'], dynamic: true });
@@ -200,7 +208,6 @@ const statsAddon: AddonSummary = {
   i18n: { en: { 'metric.dns': 'Queries' } },
 };
 
-const notFound = () => jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not set.', details: [] } });
 
 describe('MetricsScreen', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -211,7 +218,7 @@ describe('MetricsScreen', () => {
     let current: object | null = null;
     fetchRoutes({
       '/api/v1/config': snapshot,
-      '/api/v1/config/metrics': () => (current ? jsonResponse(200, current) : notFound()),
+      '/api/v1/config/metrics': () => (current ? jsonResponse(200, current) : unsetSingleton()),
       'PUT /api/v1/config/metrics': (init) => {
         putHeaders = init?.headers;
         putBody = JSON.parse(String(init?.body));
@@ -271,7 +278,7 @@ describe('MetricsScreen', () => {
     fetchRoutes({
       '/api/v1/config': snapshot,
       // The save succeeds, but the read after it finds the listener deleted elsewhere.
-      '/api/v1/config/metrics': () => notFound(),
+      '/api/v1/config/metrics': () => unsetSingleton(),
       'PUT /api/v1/config/metrics': () => jsonResponse(200, { state: 'saved', savedVersion: '9', version: '1', value: stored }),
     });
     vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation((a) => {
@@ -333,7 +340,7 @@ describe('MetricsScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await screen.findByText(/Saving will be refused: click Reset to load the current settings/)).toBeInTheDocument();
 
-    answer = notFound;
+    answer = unsetSingleton;
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await screen.findByText(/deleted the listener .* click Cancel/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
@@ -372,7 +379,7 @@ describe('MetricsScreen', () => {
   });
 
   it('moves focus into the listen group when it is the only refused field', async () => {
-    fetchRoutes({ '/api/v1/config': snapshot, '/api/v1/config/metrics': notFound });
+    fetchRoutes({ '/api/v1/config': snapshot, '/api/v1/config/metrics': unsetSingleton });
     renderMetrics();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Set up metrics export' }));

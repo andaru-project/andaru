@@ -166,6 +166,11 @@ export function metricsOrigins(value: MetricsService | null | undefined, segment
 }
 
 // metricsUrls are the node metrics URLs that answer for a saved listener.
+// A URL's parts, each ending where a line may break: after the scheme's slashes and after each slash of the path.
+export function urlParts(url: string): string[] {
+  return url.split(/(?<=\/)(?!\/)/);
+}
+
 export function metricsUrls(value: MetricsService | null | undefined, segments: Segment[], vips: VirtualAddress[]): string[] {
   return value?.nodeExporter ? metricsOrigins(value, segments, vips).map((o) => `${o}/metrics`) : [];
 }

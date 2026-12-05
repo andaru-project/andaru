@@ -2,12 +2,12 @@ import {
   AccordionChevron, Alert, Anchor, Badge, Button, Checkbox, Collapse, CopyButton, Fieldset, Group, List, Loader, Paper, PasswordInput, SegmentedControl,
   Stack, Switch, Text, TextInput, Title, UnstyledButton,
 } from '@mantine/core';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import {
-  addonMetricPath, checkMetrics, metricsDraftOf, metricsErrors, metricsOrigins, metricsPayload, metricsUrls, newMetricsToken, runtimeSegments, segmentHosts,
+  addonMetricPath, checkMetrics, metricsDraftOf, metricsErrors, metricsOrigins, metricsPayload, metricsUrls, newMetricsToken, runtimeSegments, segmentHosts, urlParts,
   storedSecret, type MetricsDraft,
 } from '../metricsEdit';
 import type { AddonSummary, MetricsAuthMethod, MetricsService, SavedObject, Session, Snapshot } from '../types';
@@ -138,7 +138,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   // With no fixed host to name, an add-on row is its path alone.
   const urlRow = (url: string) => (
     <Group gap="xs" wrap="nowrap">
-      <Text size="sm" ff="monospace" className="grow metrics-url">{url}</Text>
+      <Text size="sm" ff="monospace" className="grow metrics-url">{urlParts(url).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</Text>
       <CopyButton value={url}>
         {({ copied, copy }) => (
           <Button size="compact-xs" variant="subtle" className="no-shrink" aria-label={copied ? undefined : t('metrics.urls.copy', { url })} onClick={copy}>{copied ? t('common.copied') : t('common.copy')}</Button>
@@ -384,19 +384,25 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                       <TextInput label={t('metrics.auth.token')} classNames={mono} autoComplete="off" value={active.token} error={errors.get('token')}
                         description={!canWrite ? storedState : stored === 'set' && !token ? t('metrics.auth.keepHelp') : t('metrics.auth.tokenHelp')}
                         onChange={(e) => patch({ token: e.currentTarget.value })}
-                        // The buttons sit beside the input box itself, so an error below it does not misalign them.
+                        // The buttons sit beside the input box itself, so an error below it does not misalign them; on a phone
+                        // they go under the error.
+                        className="field-actions"
                         inputContainer={(input) => (
-                          <Group gap="xs" wrap="wrap" align="center">
+                          <Group gap="xs" wrap="nowrap" align="center" className="field-actions-row">
                             <div className="grow" style={{ minWidth: 0 }}>{input}</div>
-                            {canWrite && <Button variant="default" className="no-shrink" onClick={() => patch({ token: newMetricsToken() })}>{t('metrics.auth.generate')}</Button>}
-                            {token && (
-                              <CopyButton value={token}>
-                                {({ copied, copy }) => (
-                                  <Button variant="default" className="no-shrink" aria-label={copied ? undefined : t('metrics.auth.copyToken')} onClick={copy}>
-                                    {copied ? t('common.copied') : t('common.copy')}
-                                  </Button>
+                            {(canWrite || token) && (
+                              <Group gap="xs" wrap="nowrap" className="no-shrink">
+                                {canWrite && <Button variant="default" onClick={() => patch({ token: newMetricsToken() })}>{t('metrics.auth.generate')}</Button>}
+                                {token && (
+                                  <CopyButton value={token}>
+                                    {({ copied, copy }) => (
+                                      <Button variant="default" aria-label={copied ? undefined : t('metrics.auth.copyToken')} onClick={copy}>
+                                        {copied ? t('common.copied') : t('common.copy')}
+                                      </Button>
+                                    )}
+                                  </CopyButton>
                                 )}
-                              </CopyButton>
+                              </Group>
                             )}
                           </Group>
                         )} />

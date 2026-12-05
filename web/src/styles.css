@@ -1124,7 +1124,8 @@ path.traffic-sent {
   overflow-wrap: anywhere;
 }
 
-/* A scrape URL or an address list is one long word: wrap it anywhere rather than widen the page. */
+/* A scrape URL breaks after its slashes (urlParts) and an address list at its spaces; a part still too long for its
+   line wraps anywhere rather than widen the page. */
 .metrics-url {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -1170,6 +1171,29 @@ path.traffic-sent {
     position: absolute;
     white-space: nowrap;
     width: 1px;
+  }
+}
+
+/* A field with buttons beside its input box (field-actions on the field, field-actions-row on the row of its box and
+   its buttons): on a phone the buttons go under the box's error rather than between the box and its error. */
+@media (max-width: 37.4375em) {
+  .field-actions {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .field-actions > .field-actions-row {
+    display: contents;
+  }
+
+  .field-actions-row > :first-child {
+    flex: none;
+  }
+
+  .field-actions-row > :not(:first-child) {
+    align-self: flex-start;
+    margin-top: var(--mantine-spacing-xs);
+    order: 1;
   }
 }
 
