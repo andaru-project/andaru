@@ -82,6 +82,8 @@ export interface AuditEvent {
   operationId?: string;
   category: string;
   count: number;
+  // When a repeated event last occurred; at is its first occurrence.
+  latestAt?: string;
   metadata: Record<string, string>;
 }
 

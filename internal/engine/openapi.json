@@ -11705,7 +11705,7 @@
         "required": ["id", "at", "actor", "source", "action", "target", "result", "category", "count", "metadata"],
         "properties": {
           "id": {"type": "integer", "minimum": 0},
-          "at": {"type": "string", "format": "date-time"},
+          "at": {"type": "string", "format": "date-time", "description": "When the event first occurred."},
           "actor": {"type": "object", "required": ["kind", "id"], "properties": {"kind": {"type": "string", "enum": ["system", "account", "token"]}, "id": {"type": "string"}, "name": {"type": "string", "description": "An account's login, for a caller that may read users; absent when the account is gone."}}},
           "source": {"type": "string"},
           "action": {"type": "string"},
@@ -11714,6 +11714,7 @@
           "operationId": {"type": "string"},
           "category": {"type": "string", "enum": ["general", "protected"]},
           "count": {"type": "integer", "minimum": 0},
+          "latestAt": {"type": "string", "format": "date-time", "description": "When a repeated event last occurred; absent unless it was repeated after its first time."},
           "metadata": {"type": "object", "additionalProperties": false, "properties": {"reasonCode": {"type": "string"}, "changed": {"type": "string"}, "scopeCount": {"type": "string"}, "secretUnavailable": {"type": "string"}, "category": {"type": "string"}, "expiredGeneral": {"type": "string"}, "expiredProtected": {"type": "string"}, "countPrunedGeneral": {"type": "string"}, "watermark": {"type": "string"}}}
         }
       },

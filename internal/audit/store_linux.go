@@ -165,6 +165,7 @@ func (s *Store) append(ctx context.Context, event Event, safety bool) (Event, er
 	}
 	prepared.ID = id
 	prepared.Count = 1
+	prepared.LatestAt = prepared.At
 	if e = pruneAfterAppend(ctx, tx, now); e != nil {
 		return Event{}, s.abortStorage(ctx, tx, e)
 	}
@@ -407,7 +408,7 @@ func (s *Store) listEvents(ctx context.Context, where string, bound uint64, limi
 	if limit < 1 || limit > maxEventPage {
 		return nil, ErrInvalid
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count
+	rows, err := s.db.QueryContext(ctx, `SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,latest_at
 		FROM events WHERE `+where+` LIMIT ?`, bound, limit)
 	if err != nil {
 		return nil, s.storageError(ctx, err)
@@ -415,9 +416,9 @@ func (s *Store) listEvents(ctx context.Context, where string, bound uint64, limi
 	events := make([]Event, 0, limit)
 	for rows.Next() {
 		var event Event
-		var id, at, count int64
+		var id, at, count, latestAt int64
 		var actorKind, action, result, category string
-		if err = rows.Scan(&id, &at, &actorKind, &event.Actor.ID, &event.Source, &action, &event.Target, &result, &event.OperationID, &category, &count); err != nil {
+		if err = rows.Scan(&id, &at, &actorKind, &event.Actor.ID, &event.Source, &action, &event.Target, &result, &event.OperationID, &category, &count, &latestAt); err != nil {
 			rows.Close()
 			return nil, s.storageError(ctx, err)
 		}
@@ -428,6 +429,7 @@ func (s *Store) listEvents(ctx context.Context, where string, bound uint64, limi
 		event.Result = Result(result)
 		event.Category = Category(category)
 		event.Count = uint64(count)
+		event.LatestAt = time.UnixMilli(latestAt).UTC()
 		events = append(events, event)
 	}
 	if err = rows.Err(); err != nil {
@@ -770,6 +772,7 @@ func coalesceFailure(ctx context.Context, tx *sql.Tx, event Event, now time.Time
 	}
 	event.ID = uint64(id)
 	event.At = time.UnixMilli(at).UTC()
+	event.LatestAt = now
 	event.Count = uint64(count + 1)
 	event.Metadata = metadata
 	return event, true, nil

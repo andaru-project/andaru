@@ -1236,6 +1236,10 @@ func TestCoalescedEventKeepsItsTimeAndPlace(t *testing.T) {
 		if got[0].Action != ActionAuditQueried || got[0].Count != 1 || got[1].Action != ActionSessionLogout || got[2].ID != first.ID || got[2].Count != 3 {
 			t.Fatalf("events = %+v", got)
 		}
+		// The latest occurrence is the third read's, 79 s after the first; an event never repeated last occurred at its time.
+		if !got[2].LatestAt.Equal(first.At.Add(79*time.Second)) || !got[0].LatestAt.Equal(got[0].At) {
+			t.Fatalf("latest occurrences = %v, %v", got[2].LatestAt, got[0].LatestAt)
+		}
 		for i := 1; i < len(got); i++ {
 			if !got[i].At.Before(got[i-1].At) {
 				t.Fatalf("event %d at %v is not before %v: %+v", i, got[i].At, got[i-1].At, got)

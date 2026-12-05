@@ -34,17 +34,27 @@ type auditActorView struct {
 }
 
 type auditEventView struct {
-	ID          uint64            `json:"id"`
-	At          string            `json:"at"`
-	Actor       auditActorView    `json:"actor"`
-	Source      string            `json:"source"`
-	Action      audit.Action      `json:"action"`
-	Target      string            `json:"target"`
-	Result      audit.Result      `json:"result"`
-	OperationID string            `json:"operationId,omitempty"`
-	Category    audit.Category    `json:"category"`
-	Count       uint64            `json:"count"`
-	Metadata    map[string]string `json:"metadata"`
+	ID          uint64         `json:"id"`
+	At          string         `json:"at"`
+	Actor       auditActorView `json:"actor"`
+	Source      string         `json:"source"`
+	Action      audit.Action   `json:"action"`
+	Target      string         `json:"target"`
+	Result      audit.Result   `json:"result"`
+	OperationID string         `json:"operationId,omitempty"`
+	Category    audit.Category `json:"category"`
+	Count       uint64         `json:"count"`
+	// LatestAt is when a repeated event last occurred; At is its first occurrence.
+	LatestAt string            `json:"latestAt,omitempty"`
+	Metadata map[string]string `json:"metadata"`
+}
+
+// auditLatestAt is when an event last occurred, only for one repeated after its first time.
+func auditLatestAt(event audit.Event) string {
+	if event.Count <= 1 || !event.LatestAt.After(event.At) {
+		return ""
+	}
+	return event.LatestAt.UTC().Format(time.RFC3339Nano)
 }
 
 type auditPage struct {
@@ -139,7 +149,7 @@ func (h *auditAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		page.Items = append(page.Items, auditEventView{
 			ID: event.ID, At: event.At.UTC().Format(time.RFC3339Nano), Actor: auditActorView{Kind: event.Actor.Kind, ID: event.Actor.ID, Name: name},
 			Source: event.Source, Action: event.Action, Target: event.Target, Result: event.Result,
-			OperationID: event.OperationID, Category: event.Category, Count: event.Count, Metadata: metadata,
+			OperationID: event.OperationID, Category: event.Category, Count: event.Count, LatestAt: auditLatestAt(event), Metadata: metadata,
 		})
 	}
 	if hasNext {

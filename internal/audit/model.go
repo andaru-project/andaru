@@ -160,6 +160,8 @@ type Event struct {
 	Category    Category
 	Count       uint64
 	Metadata    map[string]string
+	// LatestAt is when a coalesced event last occurred; At is its first occurrence. Set by the store only.
+	LatestAt time.Time
 }
 
 type Intent struct {
@@ -447,7 +449,7 @@ func validateEventFields(event Event) bool {
 
 func validateEvent(event Event, now time.Time, safety bool) (Event, error) {
 	rule := actionRules[event.Action]
-	if event.ID != 0 || event.Count != 0 || event.Result == ResultPending ||
+	if event.ID != 0 || event.Count != 0 || !event.LatestAt.IsZero() || event.Result == ResultPending ||
 		event.Action == ActionLoginFailure && event.OperationID != "" ||
 		!validateEventFields(event) ||
 		!validResult(event.Result) || !validOperationIDOptional(event.OperationID) || validateMetadata(event.Metadata) != nil {
