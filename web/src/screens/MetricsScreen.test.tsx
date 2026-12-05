@@ -501,7 +501,7 @@ describe('MetricsScreen', () => {
     expect(screen.getByText('http://[fd00::1]:9100')).toBeInTheDocument();
   });
 
-  it('lists deleted ids as missing so they can be unticked', async () => {
+  it('lists deleted ids as missing so they can be unchecked', async () => {
     const certs = { cas: [], certificates: [{ id: 'crt_lost', name: 'old', subject: 'CN=old', serial: '1', fingerprintSha256: '', notBefore: '', notAfter: '', certPem: '', keyAlgorithm: 'ecdsa-p256', keyRef: { secret: 'k', isSet: false, version: '1', unresolved: true } }] };
     fetchRoutes({
       '/api/v1/config': { ...snapshot, value: { ...snapshot.value, pki: certs } },
@@ -618,7 +618,7 @@ describe('MetricsScreen', () => {
     });
     renderMetrics();
 
-    expect(await screen.findByText('Block: the listener listens on single addresses only; untick it to enable the listener.')).toBeInTheDocument();
+    expect(await screen.findByText('Block: the listener listens on single addresses only; uncheck it to enable the listener.')).toBeInTheDocument();
     expect(screen.getByText('192.168.10.0/28')).toHaveClass('metrics-url');
     // Unticked, a saved address that the picker would not offer stays listed, so it can be ticked again.
     const net = screen.getByRole('checkbox', { name: 'net (192.168.10.0/28)' });

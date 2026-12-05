@@ -47,7 +47,7 @@ func TestAndaruRemoteDiagnosticErrors(t *testing.T) {
 		{http.StatusBadRequest, driver.ErrDiagnosticRequest, "HTTP 400"},
 		// A remote 503 may be busy or unavailable: its own message says which.
 		{http.StatusServiceUnavailable, nil, "HTTP 503"},
-		{http.StatusNotImplemented, driver.ErrDiagnosticUnsupported, "predates"},
+		{http.StatusNotImplemented, driver.ErrDiagnosticUnsupported, "too old to run diagnostics"},
 		{http.StatusForbidden, nil, "configuration.write"},
 		{http.StatusBadGateway, nil, "HTTP 502"},
 	} {

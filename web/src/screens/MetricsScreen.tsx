@@ -114,7 +114,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const storedState = stored === 'set' ? t(active.method === 'basic' ? 'metrics.auth.passwordStored' : 'metrics.auth.tokenStored')
     : stored === 'unresolved' ? t('metrics.auth.unresolvedTitle') : undefined;
 
-  // Saved and ticked ids both stay listed, so a deleted one can be unticked.
+  // Saved and ticked ids both stay listed, so a deleted one can be unchecked.
   const listed = (field: 'segments' | 'virtualAddresses') => [...new Set([...(saved?.[field] ?? []), ...active[field]])];
   const segmentIds = new Set(segments.map((s) => s.id));
   const danglingSegments = listed('segments').filter((id) => !segmentIds.has(id));
