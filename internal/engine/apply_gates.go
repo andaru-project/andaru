@@ -42,6 +42,9 @@ type gateInput struct {
 	BootUnit bool
 	// LiveFiles is the content of the generation in /run now, by path; empty when none runs.
 	LiveFiles map[string][]byte
+	// Seed is the install seed's own apply, made by the engine at first boot: no operator session runs over a link
+	// yet, and the seed replaces the factory network on every port it leaves out (#454).
+	Seed bool
 }
 
 // applyFindings returns the findings that refuse this apply; none means it may proceed.
@@ -131,6 +134,9 @@ func applyFindings(in gateInput) []render.Finding {
 		return in.Result.Files[i], true
 	}
 	for _, m := range in.Managed {
+		if in.Seed {
+			break
+		}
 		i := slices.IndexFunc(in.Links, func(l host.LinkStatus) bool { return l.Name == m.Name })
 		// Virtual devices come and go with generations; only a physical interface can carry the operator's session away.
 		if i < 0 || in.Links[i].Kind != "" || !strings.HasPrefix(m.NetworkFile, networkDir) && m.NetworkFile != factoryFile {
