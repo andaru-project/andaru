@@ -168,6 +168,11 @@ func (s *installSeed) apply(ctx context.Context) {
 		}
 		return
 	}
+	// The record now names the version the seed saved: only an apply of it is the seed's to confirm.
+	recorded, _ := json.Marshal(seedRecord{SavedVersion: version})
+	if err = errors.Join(writeFileAtomic(s.record(), recorded, 0o600), syncStateDir(s.stateDir)); err != nil {
+		slog.ErrorContext(ctx, "record the install settings' version", "error", err)
+	}
 	request, _ := json.Marshal(map[string]any{"savedVersion": version, "confirmTimeoutSeconds": seedConfirmSeconds})
 	if code, reply, _ = s.call(ctx, "/api/v1/applies", request); code != http.StatusOK {
 		s.refuse(ctx, msg.Wrap(installSeedNotActive, errors.New(reply)))
@@ -176,16 +181,28 @@ func (s *installSeed) apply(ctx context.Context) {
 	s.confirm(ctx)
 }
 
+// seedRecord is the record's content once the seed is saved; until then the record holds the seed itself.
+type seedRecord struct {
+	SavedVersion string `json:"savedVersion"`
+}
+
 // confirm confirms the seed's apply while it awaits confirmation. It runs after the apply and on each of the console's
-// rounds, so an apply that settled late, or one an engine restart cut short, is confirmed too.
+// rounds, so an apply that settled late, or one an engine restart cut short, is confirmed too. It confirms only an
+// apply of the version the seed saved, never one an administrator made of their own changes.
 func (s *installSeed) confirm(ctx context.Context) {
 	s.confirming.Lock()
 	defer s.confirming.Unlock()
-	if _, err := os.Lstat(s.record()); err != nil {
+	raw, err := os.ReadFile(s.record())
+	var record seedRecord
+	if err != nil || json.Unmarshal(raw, &record) != nil {
 		return
 	}
-	g, err := s.first()
-	if err != nil || g == nil || g.State.State != generation.Awaiting {
+	pointers, _, err := generation.List(generation.Dir(s.stateDir))
+	if err != nil || pointers.Pending == nil {
+		return
+	}
+	g, err := generation.Read(generation.Dir(s.stateDir), *pointers.Pending)
+	if err != nil || g.State.State != generation.Awaiting || g.SavedVersion != record.SavedVersion {
 		return
 	}
 	code, reply, _ := s.call(ctx, "/api/v1/applies/"+strconv.Itoa(g.ID)+"/confirmation", nil)
@@ -193,9 +210,9 @@ func (s *installSeed) confirm(ctx context.Context) {
 		slog.InfoContext(ctx, "confirmed the install settings", "generation", g.ID)
 		return
 	}
-	if reply != s.lastRefusal {
+	if refusal := strconv.Itoa(code) + " " + reply; refusal != s.lastRefusal {
 		slog.ErrorContext(ctx, "the install settings are not confirmed", "generation", g.ID, "status", code, "error", reply)
-		s.lastRefusal = reply
+		s.lastRefusal = refusal
 	}
 }
 

@@ -254,6 +254,30 @@ func TestInstallSeedConfirmsLater(t *testing.T) {
 	}
 }
 
+// When the seed's apply never ran, the administrator's own apply of other settings is theirs to confirm.
+func TestInstallSeedConfirmsOnlyItsOwn(t *testing.T) {
+	b := newSeedBench(t, "management.json")
+	b.applied = ""
+	b.seed.apply(t.Context())
+	if _, err := generation.Create(generation.Dir(b.seed.stateDir), generation.Manifest{SavedVersion: "2", CreatedAt: time.Now().UTC(), ConfirmTimeoutSeconds: 120}, nil); err != nil {
+		t.Fatal(err)
+	}
+	writeGenerationState(t, b.seed.stateDir, generation.Awaiting)
+	b.calls = nil
+	if b.seed.confirm(t.Context()); len(b.calls) != 0 {
+		t.Fatalf("confirmed another apply: %q", b.calls)
+	}
+	// A record from before the save names no version.
+	b = newSeedBench(t, "management.json")
+	if err := os.Rename(b.seed.path(), b.seed.record()); err != nil {
+		t.Fatal(err)
+	}
+	seedGeneration(t, b.seed.stateDir, generation.Awaiting)
+	if b.seed.confirm(t.Context()); len(b.calls) != 0 {
+		t.Fatalf("confirmed with no version: %q", b.calls)
+	}
+}
+
 // A seed that rolled back goes once a later configuration is confirmed, with no setup recorded for it.
 func TestInstallSeedFinishAfterRollback(t *testing.T) {
 	b := newSeedBench(t, "management.json")
@@ -283,7 +307,7 @@ func TestInstallSeedFinishAfterRollback(t *testing.T) {
 // seedGeneration creates generation 1 in state; pending while it awaits confirmation.
 func seedGeneration(t *testing.T, stateDir, state string) {
 	t.Helper()
-	if _, err := generation.Create(generation.Dir(stateDir), generation.Manifest{CreatedAt: time.Now().UTC(), ConfirmTimeoutSeconds: 600}, nil); err != nil {
+	if _, err := generation.Create(generation.Dir(stateDir), generation.Manifest{SavedVersion: "1", CreatedAt: time.Now().UTC(), ConfirmTimeoutSeconds: 600}, nil); err != nil {
 		t.Fatal(err)
 	}
 	writeGenerationState(t, stateDir, state)
