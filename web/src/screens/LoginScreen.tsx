@@ -8,10 +8,11 @@ import { SignInCard } from './SignInCard';
 
 interface LoginScreenProps {
   notice?: string;
+  noticeTone?: 'info' | 'warning';
   onLogin(login: string, password: string): Promise<Session>;
 }
 
-export function LoginScreen({ notice, onLogin }: LoginScreenProps) {
+export function LoginScreen({ notice, noticeTone, onLogin }: LoginScreenProps) {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -34,7 +35,7 @@ export function LoginScreen({ notice, onLogin }: LoginScreenProps) {
   }
 
   return (
-    <SignInCard title="Andaru" description={t('login.description')} notice={notice} error={error} busy={busy} onSubmit={submit}
+    <SignInCard title="Andaru" description={t('login.description')} notice={notice} noticeTone={noticeTone} error={error} busy={busy} onSubmit={submit}
       corner={<LanguageSelect compact disabled={busy} onChange={(tag) => chooseLocale(tag)} />}>
       <TextInput
         autoComplete="username"
@@ -48,7 +49,6 @@ export function LoginScreen({ notice, onLogin }: LoginScreenProps) {
       <PasswordInput
         ref={passwordRef}
         autoComplete="current-password"
-        error={error || undefined}
         label={t('login.password')}
         maxLength={512}
         required
