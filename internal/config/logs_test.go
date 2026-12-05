@@ -83,12 +83,12 @@ func TestLogForwarding(t *testing.T) {
 		t.Run(name, func(t *testing.T) { refusedAt(t, with(c.f), c.path) })
 	}
 	t.Run("intermediate CA", func(t *testing.T) {
-		root := testCA(t)
-		issuer, _ := pki.ParseIssuer(root.CertPEM, root.KeyPEM)
-		sub, err := pki.NewCA(pki.CARequest{CommonName: "Intermediate", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, &issuer)
+		root := fixedCA(t, "Root", nil)
+		issuer, err := pki.ParseIssuer(root.CertPEM, root.KeyPEM)
 		if err != nil {
 			t.Fatal(err)
 		}
+		sub := fixedCA(t, "Intermediate", &issuer)
 		const subID = "ca_00000001-0000-4000-8000-0000000000aa"
 		var v map[string]any
 		// Without parentCaId too: what makes a root is its certificate.

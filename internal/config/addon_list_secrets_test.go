@@ -181,10 +181,7 @@ func TestAddonTrustReferences(t *testing.T) {
 		t.Fatalf("a CA-issued certificate was trusted: %s", faultText(err))
 	}
 	// Nor is an intermediate CA a root: an OpenSSL client trusts no chain through it alone (#482).
-	sub, err := pki.NewCA(pki.CARequest{CommonName: "Andaru Intermediate", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, &issuer)
-	if err != nil {
-		t.Fatal(err)
-	}
+	sub := fixedCA(t, "Andaru Intermediate", &issuer)
 	subID, ip, err := pkiCreate(t, &s, "pki.cas", pkiBody(t, "intermediate", sub, map[string]any{"parentCaId": caID}), "10")
 	if err != nil {
 		t.Fatalf("create intermediate CA: %s", faultText(err))

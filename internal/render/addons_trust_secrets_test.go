@@ -1,6 +1,7 @@
 package render
 
 import (
+	"crypto"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -43,21 +44,32 @@ const (
 	subCAID = "ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e50"
 )
 
-// rootCA and subCA are a root CA's PEM and an intermediate's that it issued.
+// rootCA and subCA are a root CA's PEM and an intermediate's that it issued, dated 2026.
 var rootCA, subCA = func() (string, string) {
-	root, err := pki.NewCA(pki.CARequest{CommonName: "root", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, nil)
-	if err != nil {
-		panic(err)
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	ca := func(cn string, parent *x509.Certificate, parentKey crypto.Signer) (*x509.Certificate, crypto.Signer, string) {
+		key, err := pki.GenerateKey("ecdsa-p256")
+		if err != nil {
+			panic(err)
+		}
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: cn}, NotBefore: at, NotAfter: at.AddDate(2, 0, 0),
+			IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+		if parent == nil {
+			parent, parentKey = tmpl, key
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, key.Public(), parentKey)
+		if err != nil {
+			panic(err)
+		}
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			panic(err)
+		}
+		return cert, key, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 	}
-	issuer, err := pki.ParseIssuer(root.CertPEM, root.KeyPEM)
-	if err != nil {
-		panic(err)
-	}
-	sub, err := pki.NewCA(pki.CARequest{CommonName: "sub", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, &issuer)
-	if err != nil {
-		panic(err)
-	}
-	return string(root.CertPEM), string(sub.CertPEM)
+	root, key, rootPEM := ca("root", nil, nil)
+	_, _, subPEM := ca("sub", root, key)
+	return rootPEM, subPEM
 }()
 
 // selfSigned is a self-signed leaf certificate's PEM, which a trust reference may name.
