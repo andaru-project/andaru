@@ -46,9 +46,16 @@ function renderScreen(caps: string[], onRestored = vi.fn(), onSessionLost = vi.f
 describe('BackupScreen', () => {
   it('tells an operator who may restore but not create backups what the settings repository needs', async () => {
     const fetchMock = fetchRoutes({});
-    renderScreen(['backups.restore', 'backups.exportSecrets']);
-    expect(await screen.findByText(/settings repository, or restoring from it, needs the backups.create capability/)).toBeInTheDocument();
+    const { unmount } = renderScreen(['backups.restore', 'backups.exportSecrets']);
+    expect(await screen.findByText(/settings repository, or restoring from it, needs these capabilities/)).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['backups.create']);
     expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toContain('/api/v1/sync');
+    unmount();
+
+    // Lacking the secret export too, it names both.
+    renderScreen(['backups.restore']);
+    expect(await screen.findByText(/needs these capabilities/)).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['backups.create', 'backups.exportSecrets']);
   });
 
   it('downloads plain and encrypted backups (including credentials-only), validates passphrase, and clears secrets', async () => {

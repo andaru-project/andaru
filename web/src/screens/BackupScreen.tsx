@@ -34,7 +34,7 @@ import { bytes } from '../format';
 import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
-import { SyncPanel } from './SyncPanel';
+import { NeedsCapabilities, SyncPanel } from './SyncPanel';
 import type {
   BackupManifest,
   BackupStore,
@@ -412,12 +412,13 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
       )}
 
       {canCreate && <SyncPanel api={api} session={session} onRestored={onRestored} onSessionLost={onSessionLost} />}
-      {/* The settings repository is set up, and restored from, with backups.create: say so rather than leave it out. */}
+      {/* The settings repository is set up, and restored from, with backups.create and backups.exportSecrets: say what
+          is missing rather than leave it out. */}
       {!canCreate && canRestore && (
         <Paper withBorder p="lg">
           <Stack gap="xs">
             <Title order={3} size="h4">{t('backups.sync.title')}</Title>
-            <Text size="sm" c="dimmed">{t('backups.sync.needsCreate')}</Text>
+            <NeedsCapabilities text={t('backups.sync.needsCapabilities')} missing={canExportSecrets ? ['backups.create'] : ['backups.create', exportSecretsCapability]} />
           </Stack>
         </Paper>
       )}

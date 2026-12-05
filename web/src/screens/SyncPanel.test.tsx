@@ -249,7 +249,8 @@ describe('SyncPanel', () => {
       }),
     });
     renderPanel(allCaps);
-    expect(await screen.findByText(/also needs the backups.restore and backups.exportSecrets capabilities/)).toBeInTheDocument();
+    expect(await screen.findByText(/also needs these capabilities/)).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['backups.restore']);
     expect(screen.queryByRole('button', { name: 'Fetch' })).not.toBeInTheDocument();
   });
 
@@ -301,7 +302,8 @@ describe('SyncPanel', () => {
   it('leaves the identity and enabling to accounts that may export secrets', async () => {
     fetchRoutes({ '/api/v1/sync': syncStatus({ repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1' }) });
     renderPanel(['backups.create']);
-    expect(await screen.findByText(/need the backups.exportSecrets capability/)).toBeInTheDocument();
+    expect(await screen.findByText(/need this capability/)).toBeInTheDocument();
+    expect(screen.getByRole('listitem')).toHaveTextContent('backups.exportSecrets');
     expect(screen.queryByRole('button', { name: 'Generate identity' })).not.toBeInTheDocument();
   });
 

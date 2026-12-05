@@ -668,7 +668,7 @@ export interface CatalogArgs {
   "backups.sync.keys.signing": Record<never, never>;
   "backups.sync.keys.signingText": Record<never, never>;
   "backups.sync.keys.title": Record<never, never>;
-  "backups.sync.needsCreate": Record<never, never>;
+  "backups.sync.needsCapabilities": Record<never, never>;
   "backups.sync.noExportSecrets": Record<never, never>;
   "backups.sync.node.description": Record<never, never>;
   "backups.sync.node.label": Record<never, never>;

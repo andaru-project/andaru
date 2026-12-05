@@ -68,6 +68,18 @@ function PublicKey({ label, value, description }: { label: string; value: string
   );
 }
 
+// NeedsCapabilities says what an account lacks for a part of the panel, naming each capability as it is written.
+export function NeedsCapabilities({ text, missing }: { text: string; missing: string[] }) {
+  return (
+    <Stack gap={2}>
+      <Text size="sm" c="dimmed">{text}</Text>
+      <List size="sm" c="dimmed">
+        {missing.map((capability) => <List.Item key={capability}><Text span ff="monospace" inherit>{capability}</Text></List.Item>)}
+      </List>
+    </Stack>
+  );
+}
+
 // fileBase64 is a file's bytes in base64, as the restore takes the identity file.
 function fileBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -539,7 +551,9 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                   </Modal>
                 </Stack>
               )}
-              {!status.enabled && occupied && !canRestore && <Text size="sm" c="dimmed">{t('backups.sync.restore.noCapability')}</Text>}
+              {!status.enabled && occupied && !canRestore && (
+                <NeedsCapabilities text={t('backups.sync.restore.noCapability')} missing={['backups.restore', 'backups.exportSecrets'].filter((c) => !session.capabilities.includes(c))} />
+              )}
               {!status.enabled && !occupied && canExportSecrets && status.repositoryUrl && (
                 <Stack gap="xs">
                   <Title order={4} size="h5">{t('backups.sync.identity.title')}</Title>
@@ -607,7 +621,7 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                   {errorAt('identity')}
                 </Stack>
               )}
-              {!status.enabled && !canExportSecrets && <Text size="sm" c="dimmed">{t('backups.sync.noExportSecrets')}</Text>}
+              {!status.enabled && !canExportSecrets && <NeedsCapabilities text={t('backups.sync.noExportSecrets')} missing={['backups.exportSecrets']} />}
             </Stack>
           );
         }}
