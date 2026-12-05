@@ -6,6 +6,10 @@ boot, `andaru realize boot` moves it to `/var/lib/andaru/install-seed.json`, and
 first configuration ([first boot plan](../superpowers/plans/2026-12-03-first-boot-seed-and-web.md)): it renames the
 seed to `install-seed.applied.json` before it saves anything, and deletes that record when the apply is confirmed.
 No answer is written to `/boot` or passes through Ignition.
+The seed's apply replaces the factory network on every port: a port the seed leaves out, which the factory network
+gave an address (a WAN port on a DHCP network), loses it, and the apply gate's check for a cut-off session does not
+apply to it, since no session runs yet
+([#454](https://github.com/andaru-project/andaru/issues/454)).
 
 The seed holds the management interface only, the same thing a factory reset keeps. It carries no WAN, no other
 segment, no service, no account and no key: the rest of the setup happens in the web interface, where the

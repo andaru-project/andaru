@@ -95,6 +95,18 @@ func TestApplyFindings(t *testing.T) {
 			in.Managed[0].NetworkFile = factoryFile
 			return in
 		}, []want{{"WOULD_UNCONFIGURE", "eth0"}}},
+		// The install seed's first apply replaces the factory network, and no session runs over it yet (#454).
+		"factory link left out by the install seed": {func() gateInput {
+			in := plain()
+			in.Result.Files, in.Seed = nil, true
+			return in
+		}, nil},
+		// It is exempt from that check only: the others still hold for it.
+		"install seed without the boot unit": {func() gateInput {
+			in := plain()
+			in.Result.Files, in.Seed, in.BootUnit = nil, true, false
+			return in
+		}, []want{{"BOOT_UNIT_DISABLED", "andaru-network-boot.service"}}},
 		"factory link declared": {func() gateInput {
 			in := taken()
 			in.LiveFiles = nil

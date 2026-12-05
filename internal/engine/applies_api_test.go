@@ -49,6 +49,7 @@ type applyBench struct {
 	beforeVerb  func()
 	afterArm    func()
 	unbound     bool // networkd never binds the new files
+	factory     bool // the factory network configures eth0, as on a box no apply has run on
 	hostDown    bool
 	stuck       bool // activation fails and cannot restore: the generation stays pending
 	facts       host.RealizerFacts
@@ -94,6 +95,9 @@ func (b *applyBench) netFiles(pattern string) []string {
 func (b *applyBench) managed() []host.Managed {
 	if b.unbound {
 		return []host.Managed{}
+	}
+	if b.factory {
+		return []host.Managed{{Name: "eth0", NetworkFile: factoryFile, State: "configured"}}
 	}
 	if found := b.netFiles("50-andaru-eth0.network"); len(found) == 1 {
 		return []host.Managed{{Name: "eth0", NetworkFile: found[0], State: "configured"}}
@@ -850,4 +854,17 @@ func TestRealizesIgnoresSettingsThatTakeEffectWhenSaved(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The install seed's own apply leaves out a port the factory network gave an address; any other apply that would is
+// refused (#454).
+func TestApplySeedMayLeaveFactoryLinksOut(t *testing.T) {
+	b := newApplyBench(t)
+	b.factory, b.head, b.declaration = true, "8", `{}`
+	assertAPIError(t, b.call(http.MethodPost, "/api/v1/applies", `{"savedVersion":"8"}`), http.StatusUnprocessableEntity, "APPLY_REFUSED")
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/applies", strings.NewReader(`{"savedVersion":"8"}`))
+	r = r.WithContext(context.WithValue(rootRequest(http.MethodPost, "/").Context(), seedRequestKey{}, true))
+	w := httptest.NewRecorder()
+	b.h.ServeHTTP(w, r)
+	b.decode(w, http.StatusOK)
 }

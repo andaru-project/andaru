@@ -170,9 +170,13 @@ func (s *installSeed) refuse(ctx context.Context, why *msg.Error) {
 	s.mu.Unlock()
 }
 
+// seedRequestKey marks a request the install seed makes; only this process can set it, never a client.
+type seedRequestKey struct{}
+
 // call posts body to the root API as root, and returns the status, the error's message and the saved version.
 func (s *installSeed) call(ctx context.Context, path string, body []byte) (int, string, string) {
-	r := httptest.NewRequestWithContext(context.WithValue(ctx, peerKey{}, peerIdentity{uid: 0, verified: true}), http.MethodPost, path, bytes.NewReader(body))
+	ctx = context.WithValue(context.WithValue(ctx, peerKey{}, peerIdentity{uid: 0, verified: true}), seedRequestKey{}, true)
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, path, bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	s.root.ServeHTTP(w, r)

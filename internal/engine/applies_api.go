@@ -404,6 +404,7 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 		h.unavailable(w, r, "read the live generation", err)
 		return
 	}
+	gate.Seed, _ = ctx.Value(seedRequestKey{}).(bool)
 	if findings := applyFindings(gate); len(findings) > 0 {
 		refused := msg.New(applyRefused)
 		writeJSON(w, r, http.StatusUnprocessableEntity, errorResponse{Error: errorBody{

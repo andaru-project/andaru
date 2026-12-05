@@ -42,6 +42,9 @@ func newSeedBench(t *testing.T, fixture string) *seedBench {
 		if actor, ok := actorFromRequest(r); !ok || !actor.Root {
 			t.Errorf("%s not as root", r.URL.Path)
 		}
+		if seed, _ := r.Context().Value(seedRequestKey{}).(bool); !seed {
+			t.Errorf("%s not marked as the install seed's", r.URL.Path)
+		}
 		body, _ := io.ReadAll(r.Body)
 		b.calls = append(b.calls, r.URL.Path+" "+string(body))
 		if r.URL.Path == "/api/v1/config/changes" && b.saved != http.StatusOK {
