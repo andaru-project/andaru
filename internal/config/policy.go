@@ -391,21 +391,23 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 			// A segment that reaches out would offer SSH and the web interface to the networks behind its gateway.
 			bad("/management/segment", msg.New(policyManagementUplink))
 		}
-		ipv4Source := false
+		sourceFamilies := map[int]bool{}
 		for j, ref := range m.AllowedSources {
 			if a := addresses[ref]; a != nil {
-				ipv4Source = ipv4Source || families[ref][4]
+				for f := range families[ref] {
+					sourceFamilies[f] = true
+				}
 				if a.dynamic() {
 					bad(fmt.Sprintf("/management/allowedSources/%d", j), msg.New(policyDynamicManagementSource))
 				}
 			} else if lit, ok := parseAddressLiteral(ref); ok {
-				ipv4Source = ipv4Source || lit.family == 4
+				sourceFamilies[lit.family] = true
 			} else {
 				bad(fmt.Sprintf("/management/allowedSources/%d", j), msg.New(fieldAddressExpected))
 			}
 		}
 		// The web interface listens on the static IPv4 address, the one a reset keeps: IPv6 sources alone shut it out.
-		if len(m.AllowedSources) > 0 && !ipv4Source {
+		if sourceFamilies[6] && !sourceFamilies[4] {
 			bad("/management/allowedSources", msg.New(policyManagementSourcesIPv4))
 		}
 		// A recovery segment is a trusted LAN: never the management segment, and never one that reaches out, as a

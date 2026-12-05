@@ -262,13 +262,15 @@ func TestManagementCarriesIPv6(t *testing.T) {
 // The web interface listens on management's static IPv4 address, so IPv6 sources alone would shut it out.
 func TestManagementNeedsAnIPv4Source(t *testing.T) {
 	for name, tc := range map[string]struct {
-		sources []any
-		ok      bool
+		sources     []any
+		refused, ok bool
 	}{
-		"an IPv6 alias alone":   {[]any{adrNet6}, false},
-		"an IPv6 literal alone": {[]any{"2001:db8:1::10"}, false},
-		"both families":         {[]any{adrNet6, "192.0.2.10"}, true},
-		"a group holding IPv4":  {[]any{adrGroup}, true},
+		"an IPv6 alias alone":   {[]any{adrNet6}, true, false},
+		"an IPv6 literal alone": {[]any{"2001:db8:1::10"}, true, false},
+		"both families":         {[]any{adrNet6, "192.0.2.10"}, false, true},
+		"a group holding IPv4":  {[]any{adrGroup}, false, true},
+		// A source that is no address is refused for that alone.
+		"no address": {[]any{"nas.example"}, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := policyFixture(t)
@@ -276,7 +278,7 @@ func TestManagementNeedsAnIPv4Source(t *testing.T) {
 			_, err := decodeMap(t, d)
 			v, _ := err.(validationError)
 			refused := slices.ContainsFunc(v, func(e FieldError) bool { return e.Key == string(policyManagementSourcesIPv4) })
-			if refused == tc.ok || (tc.ok && err != nil) {
+			if refused != tc.refused || (err == nil) != tc.ok {
 				t.Fatalf("got %v", err)
 			}
 		})
