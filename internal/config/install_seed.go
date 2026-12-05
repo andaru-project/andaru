@@ -61,11 +61,11 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 // "any" never takes the firewall in: one to this firewall and one to any network, any port, both families. Both are
 // ordinary rules, edited or deleted as any.
 func defaultRules(lan string) []rule {
-	from := func(name string, to ...string) rule {
+	allow := func(name string, to ...string) rule {
 		return rule{identity: identity{Name: name}, Enabled: true, Action: "accept", Ports: []string{},
 			From: ruleSide{Zones: []string{lan}, Addresses: []string{}}, To: ruleSide{Zones: append([]string{}, to...), Addresses: []string{}}}
 	}
-	return []rule{from("Allow LAN to this firewall", firewallZone), from("Allow LAN to any network")}
+	return []rule{allow("Allow LAN to this firewall", firewallZone), allow("Allow LAN to any network")}
 }
 
 // Batch is the seed as one /api/v1/config/changes batch on an empty configuration: the management port and its

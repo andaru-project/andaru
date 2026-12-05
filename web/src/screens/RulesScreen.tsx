@@ -219,8 +219,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           };
           const shown = items.map((item, index) => ({ item, position: index + 1 })).filter(({ item }) => matches(item.value));
           const management = snapshot.value.segments.find((segment) => segment.id === snapshot.value.management?.segment);
-          // An allowed source is an address alias, by its name, or a literal address.
-          const sources = (snapshot.value.management?.allowedSources ?? []).map((id) => snapshot.value.aliases?.addresses.find((a) => a.id === id)?.name ?? id);
+          const sources = (snapshot.value.management?.allowedSources ?? []).map((id) => formatAddressRef(id, known.addresses));
           // The forwards the filter lets in by itself: enabled ones that translate and keep their own rule.
           const forwards = (snapshot.value.nat?.portForwards ?? []).filter((forward) => forward.enabled && !forward.noRedirect && forward.filterRule === 'auto').length;
 

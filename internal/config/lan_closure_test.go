@@ -186,25 +186,3 @@ func TestKeptCopiesDropCertificates(t *testing.T) {
 		t.Fatalf("%v: %s", err, docs.Configuration)
 	}
 }
-
-// A management segment kept without a zone gets a new LAN zone, so the default rule has one to name, beside WAN.
-func TestKeptLANWithoutZone(t *testing.T) {
-	var doc map[string]any
-	if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
-		t.Fatal(err)
-	}
-	doc["segments"].([]any)[0].(map[string]any)["zone"] = ""
-	doc["zones"] = []any{}
-	body, _ := json.Marshal(doc)
-	docs, err := KeptDeclaration(body)
-	if err == nil {
-		err = ValidateBackupDocuments(docs)
-	}
-	var d declaration
-	if err == nil {
-		err = json.Unmarshal(docs.Configuration, &d)
-	}
-	if err != nil || len(d.Zones) != 2 || d.Zones[0].Name != "LAN" || d.Zones[1].Name != "WAN" || d.Segments[0].Zone != d.Zones[0].ID || !defaultRulesFrom(d, d.Zones[0].ID) {
-		t.Fatalf("%v: %s", err, docs.Configuration)
-	}
-}

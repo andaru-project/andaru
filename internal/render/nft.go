@@ -259,9 +259,6 @@ func (r *renderer) filterChains() {
 	if len(r.webAddresses()) > 0 {
 		ports = "{ 22, 8443 }"
 	}
-	if len(d.Management.AllowedSources) == 0 {
-		input = append(input, fmt.Sprintf("iifname %q tcp dport %s accept", mgmt, ports))
-	}
 	for _, fam := range []family{4, 6} {
 		if len(allowed[fam]) > 0 {
 			set := fmt.Sprintf("mgmt_%d", fam)
@@ -270,10 +267,12 @@ func (r *renderer) filterChains() {
 		}
 	}
 	// Allowed sources narrow management for every rule: no later rule, such as one from the LAN to this firewall, opens
-	// it to another host there.
+	// it to another host there. Without them, every host there may manage.
+	verdict := "accept"
 	if len(d.Management.AllowedSources) > 0 {
-		input = append(input, fmt.Sprintf("iifname %q tcp dport %s drop", mgmt, ports))
+		verdict = "drop"
 	}
+	input = append(input, fmt.Sprintf("iifname %q tcp dport %s %s", mgmt, ports, verdict))
 	// Empty, the set matches nothing: the filter's loader fills it while every card of the management path is missing.
 	recovery := r.recoveryLine()
 	if recovery != "" {

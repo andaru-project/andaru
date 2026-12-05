@@ -169,27 +169,18 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 	return docs, err
 }
 
-// boxDefaults gives a reset box the install seed's defaults: the management segment in a zone (a new LAN zone when it
-// had none), an empty WAN zone unless a zone has that name, the default rules from the management segment's zone,
-// and automatic outbound NAT.
+// boxDefaults gives a reset box the install seed's defaults: an empty WAN zone unless a zone has that name, the default
+// rules from the management segment's zone (validation gives every segment one), and automatic outbound NAT.
 func boxDefaults(d *declaration) error {
 	seg := &d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
-	zoneNamed := func(name string) (string, error) {
+	if !slices.ContainsFunc(d.Zones, func(z zone) bool { return z.Name == "WAN" }) {
 		id, err := newID("zones")
-		d.Zones = append(d.Zones, zone{identity: identity{ID: id, Name: name}})
-		return id, err
+		if err != nil {
+			return err
+		}
+		d.Zones = append(d.Zones, zone{identity: identity{ID: id, Name: "WAN"}})
 	}
 	var err error
-	if seg.Zone == "" {
-		if seg.Zone, err = zoneNamed("LAN"); err != nil {
-			return err
-		}
-	}
-	if !slices.ContainsFunc(d.Zones, func(z zone) bool { return z.Name == "WAN" }) {
-		if _, err = zoneNamed("WAN"); err != nil {
-			return err
-		}
-	}
 	d.Rules = defaultRules(seg.Zone)
 	for i := range d.Rules {
 		if d.Rules[i].ID, err = newID("rules"); err != nil {
