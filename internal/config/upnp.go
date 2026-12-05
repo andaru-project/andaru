@@ -85,7 +85,7 @@ func validateUPnP(d *declaration) []FieldError {
 	switch {
 	case !extOK:
 		bad("/upnp/externalSegment", msg.New(objectSegmentMissing))
-	case !u.Enabled:
+	case !u.Enabled, ext.Link == "":
 	case !ipv4Uplink(d, ext):
 		bad("/upnp/externalSegment", msg.New(upnpExternalNotUplink))
 	case u.ExternalAddress == "":
@@ -107,6 +107,7 @@ func validateUPnP(d *declaration) []FieldError {
 		case !u.Enabled:
 		case id == u.ExternalSegment:
 			bad(p, msg.New(upnpListenExternal))
+		case s.Link == "":
 		case anyUplink(d, s):
 			bad(p, msg.New(upnpListenUplink))
 		case len(own) == 0:

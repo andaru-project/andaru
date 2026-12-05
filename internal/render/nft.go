@@ -93,6 +93,8 @@ type filter struct {
 	reflection bool
 	// policies are, by zone, the reqids of the policy-based IPsec connections in it.
 	policies map[string][]int
+	// unbound are the zones that hold nothing on this node but unbound segments.
+	unbound map[string]bool
 	// slots are the rules' slots by ID; counters and the maps' elements are the named counters they name.
 	slots                 map[string]int
 	counters              []string
@@ -202,6 +204,12 @@ func (r *renderer) filterChains() {
 			segmentZone[ifc.Name] = ifc.Zone
 			zones[ifc.Zone] = append(zones[ifc.Zone], ifc.Name)
 			hasAddonZones = true
+		}
+	}
+	f.unbound = map[string]bool{}
+	for _, s := range d.Segments {
+		if s.Link == "" && len(zones[s.Zone]) == 0 && len(f.policies[s.Zone]) == 0 {
+			f.unbound[s.Zone] = true
 		}
 	}
 	for _, z := range d.Zones {
@@ -805,7 +813,12 @@ func (f *filter) rule(r rule) []string {
 		if iface == "iifname" {
 			policyPrefix, nonPolicyGuard = "meta ipsec exists ipsec in", "meta mark & "+ipsecPolicyInMark+" == 0 "
 		}
+		unbound := 0
 		for _, z := range s.Zones {
+			if f.unbound[z] {
+				unbound++
+				continue
+			}
 			// The firewall is no interface: the input chain is what makes a rule one to it.
 			if z != firewallZone {
 				if hasPolicies {
@@ -819,6 +832,9 @@ func (f *filter) rule(r rule) []string {
 					zones = append(zones, fmt.Sprintf("%s reqid %d", policyPrefix, reqid))
 				}
 			}
+		}
+		if unbound > 0 && unbound == len(s.Zones) {
+			return nil // every zone it names is unbound here: it matches nothing on this node
 		}
 		if len(zones) == 0 {
 			zones = []string{""}

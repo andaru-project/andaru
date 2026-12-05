@@ -33,6 +33,10 @@ export interface InterfaceDraft {
   // Whether the interface carries a network of its own: a segment, with a zone and addressing.
   // A link without one still serves as a VLAN trunk's parent or a bridge member.
   assigned: boolean;
+  // Unassigned, whether the segment stays, not bound on this node, rather than being deleted.
+  keepUnbound: boolean;
+  // Assigned on a link without a segment, the unbound segment it binds; empty for a new one.
+  bind: string;
   segmentName: string;
   zone: string;
   newZone: string;
@@ -384,6 +388,8 @@ export function draftOf(link: SavedLink | undefined, segment: Segment | undefine
     emitLldp: link?.emitLldp ?? 'off',
     offloads: { ...link?.offloads },
     assigned: link ? Boolean(segment) : kind !== 'bond',
+    keepUnbound: false,
+    bind: '',
     segmentName: segment?.name ?? link?.name ?? live?.name ?? '',
     zone: segment?.zone ?? '',
     newZone: '',
@@ -598,7 +604,13 @@ export function interfaceOperations(
   else if (!same(linkValue, saved)) operations.push({ op: 'replace', collection: 'links', id: link.value.id, expectedVersion: link.version, value: linkValue });
 
   if (!draft.assigned) {
-    if (segment) operations.push({ op: 'delete', collection: 'segments', id: segment.value.id, expectedVersion: segment.version });
+    if (segment && draft.keepUnbound) {
+      // Not bound on this node: the link and its addressing go, the segment and what names it stay.
+      const unbound: Fields = { ...segment.value };
+      delete unbound.link;
+      delete unbound.addressing;
+      operations.push({ op: 'replace', collection: 'segments', id: segment.value.id, expectedVersion: segment.version, value: unbound });
+    } else if (segment) operations.push({ op: 'delete', collection: 'segments', id: segment.value.id, expectedVersion: segment.version });
     return operations;
   }
   let zone = draft.zone;

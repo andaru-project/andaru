@@ -43,6 +43,7 @@ const (
 	policyRecoveryDuplicate             msg.Key = "config.policy.recoveryDuplicate"
 	policyRecoveryManagement            msg.Key = "config.policy.recoveryManagement"
 	policyRecoveryUplink                msg.Key = "config.policy.recoveryUplink"
+	policySegmentUnbound                msg.Key = "config.policy.segmentUnbound"
 	policyPortExpected                  msg.Key = "config.policy.portExpected"
 	policyPortMemberInvalid             msg.Key = "config.policy.portMemberInvalid"
 	policyPortMemberOrLiteralInvalid    msg.Key = "config.policy.portMemberOrLiteralInvalid"
@@ -385,6 +386,9 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 		// static or from a delegated prefix, which a reset drops.
 		if i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == m.Segment }); i < 0 {
 			bad("/management/segment", msg.New(policySegmentMissing))
+		} else if d.Segments[i].Link == "" {
+			// The node must reach its own management path, whatever other nodes share.
+			bad("/management/segment", msg.New(policySegmentUnbound))
 		} else if a := d.Segments[i].Addressing.IPv4; a.Mode != "static" || len(a.Addresses) == 0 {
 			bad("/management/segment", msg.New(policyManagementStaticIPv4))
 		} else if anyUplink(d, d.Segments[i]) {
@@ -422,6 +426,8 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 				bad(p, msg.New(policyRecoveryDuplicate))
 			case id == m.Segment:
 				bad(p, msg.New(policyRecoveryManagement))
+			case d.Segments[i].Link == "":
+				bad(p, msg.New(policySegmentUnbound))
 			case anyUplink(d, d.Segments[i]) || slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == d.Segments[i].Link && l.Kind == "pppoe" }):
 				bad(p, msg.New(policyRecoveryUplink))
 			}

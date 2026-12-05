@@ -1640,6 +1640,9 @@ export interface CatalogArgs {
   "interfaces.editor.assigned.description": Record<never, never>;
   "interfaces.editor.assigned.managed": Record<never, never>;
   "interfaces.editor.assigned.member": { name: string | number };
+  "interfaces.editor.bind": Record<never, never>;
+  "interfaces.editor.bind.description": Record<never, never>;
+  "interfaces.editor.bind.new": Record<never, never>;
   "interfaces.editor.blocker.delegates": { name: string | number };
   "interfaces.editor.blocker.managed": Record<never, never>;
   "interfaces.editor.blocker.member": { name: string | number };
@@ -1711,6 +1714,8 @@ export interface CatalogArgs {
   "interfaces.editor.ipv6Gateway": Record<never, never>;
   "interfaces.editor.ipv6Managed": Record<never, never>;
   "interfaces.editor.ipv6Method": Record<never, never>;
+  "interfaces.editor.keepUnbound": Record<never, never>;
+  "interfaces.editor.keepUnbound.description": Record<never, never>;
   "interfaces.editor.lacpRate": Record<never, never>;
   "interfaces.editor.lacpRate.description": Record<never, never>;
   "interfaces.editor.legend.interface": Record<never, never>;

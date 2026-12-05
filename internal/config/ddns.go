@@ -201,6 +201,8 @@ func validateDDNS(d *declaration) []FieldError {
 				continue
 			}
 			s := segments[f.family.Segment]
+			// An unbound segment has no addresses on this node to publish, nor any to check.
+			unboundSegment := f.family.Segment != "" && s.Link == ""
 			switch {
 			case !f.supported:
 				bad(fp+"/publish", msg.New(ddnsFamilyUnsupported))
@@ -216,13 +218,15 @@ func validateDDNS(d *declaration) []FieldError {
 				if _, ok := ddnsInterfaceID(f.family.InterfaceID); !ok {
 					bad(fp+"/interfaceId", msg.New(ddnsInterfaceIdExpected))
 				}
-				if anyUplink(d, s) {
+				if unboundSegment {
+				} else if anyUplink(d, s) {
 					bad(fp+"/segment", msg.New(ddnsLanSegmentExpected))
 				} else if s.Addressing.IPv6.Mode != "delegated" && len(ddnsStatic64(s)) == 0 {
 					bad(fp+"/segment", msg.New(ddnsSegment64Expected))
 				} else if f.family.ULA && !slices.ContainsFunc(ddnsStatic64(s), func(p netip.Prefix) bool { return ddns.ULA.Contains(p.Addr()) }) {
 					bad(fp+"/ula", msg.New(ddnsSegmentUlaExpected))
 				}
+			case unboundSegment:
 			case f.name == "ipv4" && !ipv4Uplink(d, s):
 				bad(fp+"/segment", msg.New(ddnsUplink4Expected))
 			case f.name == "ipv6" && !ipv6Uplink(s):

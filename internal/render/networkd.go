@@ -288,6 +288,12 @@ func (r *renderer) segmentByID(id string) (segment, bool) {
 	return segment{}, false
 }
 
+// unbound says whether id names a segment with no link on this node, which settings sync shares from another.
+func (r *renderer) unbound(id string) bool {
+	s, ok := r.segmentByID(id)
+	return ok && s.Link == ""
+}
+
 func (r *renderer) file(path, mode, content string, sources []string) {
 	slices.Sort(sources)
 	r.result.Files = append(r.result.Files, File{Path: path, Mode: mode, Content: content, Sources: sources})
@@ -408,7 +414,7 @@ func (r *renderer) networkd(i int) {
 		for _, v := range r.d.VirtualAddresses {
 			a, e := netip.ParseAddr(v.Address)
 			switch {
-			case !v.proxyNDP() || e != nil:
+			case !v.proxyNDP() || e != nil || r.unbound(v.Segment) || r.unbound(v.HostSegment):
 			case v.Segment == id:
 				network, ndp = append(network, "IPv6ProxyNDPAddress="+a.String()), true
 			case v.HostSegment == id:
@@ -444,7 +450,7 @@ func (r *renderer) virtualAddresses() {
 	for _, v := range r.d.VirtualAddresses {
 		x := prefixOf(v.Address)
 		switch {
-		case !x.IsValid() || v.proxyNDP():
+		case !x.IsValid() || v.proxyNDP() || r.unbound(v.Segment):
 		case v.proxied():
 			// The route that leaves by another interface, without which the kernel proxies no ARP for it.
 			routes = append(routes, section{"Route", []string{"Destination=" + x.String()}})
@@ -512,7 +518,7 @@ func (r *renderer) proxyNDPOnLink() {
 	for i, v := range r.d.VirtualAddresses {
 		a, e := netip.ParseAddr(v.Address)
 		s, found := r.segmentByID(v.Segment)
-		if !v.proxyNDP() || e != nil || !found {
+		if !v.proxyNDP() || e != nil || !found || s.Link == "" {
 			continue
 		}
 		var subnets []netip.Prefix

@@ -16,7 +16,8 @@ interface InterfacesScreenProps { api: ApiClient; session: Session; webCertifica
 
 // What the panel opens on: the saved objects as read just now, with their versions, and the port on the box.
 // It keeps the snapshot it opened with, so a poll that fails to read the configuration does not close it.
-interface Editing { link?: SavedObject<SavedLink>; segment?: SavedObject<Segment>; live?: LinkStatus; newKind?: VirtualLinkKind; snapshot: Snapshot }
+// Unbound are the segments not bound on this node, which an interface without a segment may take.
+interface Editing { link?: SavedObject<SavedLink>; segment?: SavedObject<Segment>; unbound?: Array<SavedObject<Segment>>; live?: LinkStatus; newKind?: VirtualLinkKind; snapshot: Snapshot }
 
 const missing = t('interfaces.state.missing');
 const unresolved = t('interfaces.state.unresolved');
@@ -198,14 +199,15 @@ export function InterfacesScreen({ api, session, webCertificateSha256, onSaved, 
     setError('');
     try {
       // The configuration too: which segment is the management one, the zones and the rest the panel reads.
-      const [savedLink, savedSegment, snapshot] = await Promise.all([
+      const [savedLink, savedSegment, snapshot, segments] = await Promise.all([
         link ? api.configObject<SavedLink>('links', link.id) : Promise.resolve(undefined),
         segment ? api.configObject<Segment>('segments', segment.id) : Promise.resolve(undefined),
         api.config(),
+        segment ? Promise.resolve(undefined) : api.segments(),
       ]);
       // The two reads are apart: a segment moved to another link meanwhile would be written back onto this one.
       if (savedSegment && savedSegment.value.link !== savedLink?.value.id) setError(t('interfaces.changedWhileOpening'));
-      else setEditing({ link: savedLink, segment: savedSegment, live, snapshot });
+      else setEditing({ link: savedLink, segment: savedSegment, unbound: segments?.items.filter((item) => !item.value.link), live, snapshot });
     } catch (failure) {
       reportError(failure, onSessionLost, setError);
     } finally {
@@ -217,8 +219,8 @@ export function InterfacesScreen({ api, session, webCertificateSha256, onSaved, 
     setOpening('new:');
     setError('');
     try {
-      const snapshot = await api.config();
-      setEditing({ newKind: kind, snapshot });
+      const [snapshot, segments] = await Promise.all([api.config(), api.segments()]);
+      setEditing({ newKind: kind, unbound: segments.items.filter((item) => !item.value.link), snapshot });
     } catch (failure) {
       reportError(failure, onSessionLost, setError);
     } finally {

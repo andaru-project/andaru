@@ -708,3 +708,23 @@ func TestSyncReadLimitIsTheFetchLimit(t *testing.T) {
 		t.Fatalf("syncReadLimit %d, gitsync.DocumentMax %d", syncReadLimit, gitsync.DocumentMax)
 	}
 }
+
+func TestSyncKeepsUnboundSegmentUnbound(t *testing.T) {
+	backup := syncBackup(t, func(d map[string]any) {
+		d["segments"] = append(segmentsOf(d), map[string]any{"id": "seg_00000000-0000-4000-8000-000000000009", "name": "guest", "zone": item(d["zones"].([]any), 0)["id"]})
+	})
+	tree, err := SplitForSync(backup, nil, "fw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if own := syncDoc(t, tree, "nodes/fw1/config.json")["segments"].([]any); len(own) != len(segmentsOf(syncDoc(t, tree, "shared/config.json")))-1 {
+		t.Fatalf("node segments %v", own)
+	}
+	joined, err := JoinFromSync(tree, nil, "fw1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(joined.Configuration, backup.Configuration) {
+		t.Fatalf("round trip changed the documents:\n%s\n%s", joined.Configuration, backup.Configuration)
+	}
+}

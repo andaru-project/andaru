@@ -165,6 +165,8 @@ func validateServices(d *declaration) []FieldError {
 		seen[e.ID], seen["name:"+e.Name] = true, true
 		own, ok := servedPrefix(d, e.Segment)
 		switch {
+		case !ok && unbound(d, e.Segment):
+			continue // this node has no subnet to check it against
 		case !ok:
 			bad(p+"/segment", msg.New(dhcpSegmentInvalid))
 			continue
@@ -329,7 +331,7 @@ func validateServices(d *declaration) []FieldError {
 	for j, id := range s.Segments {
 		if slices.Contains(s.Segments[:j], id) {
 			bad(fmt.Sprintf("/dns/segments/%d", j), msg.New(objectSegmentListedTwice))
-		} else if _, ok := servedPrefix(d, id); !ok {
+		} else if _, ok := servedPrefix(d, id); !ok && !unbound(d, id) {
 			if _, ok := servedV6(d, id); !ok {
 				bad(fmt.Sprintf("/dns/segments/%d", j), msg.New(dnsSegmentInvalid))
 			}
@@ -398,6 +400,8 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 		}
 		subnet, ok := servedV6Static(d, e.Segment)
 		switch {
+		case !ok && unbound(d, e.Segment):
+			continue // this node has no subnet to check it against
 		case !ok:
 			bad(p+"/segment", msg.New(dhcp6SegmentInvalid))
 			continue
