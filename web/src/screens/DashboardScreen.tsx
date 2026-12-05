@@ -293,7 +293,7 @@ export function DashboardScreen({ api, session, system, notifications, update, c
       </Group>
       {preferences.error && !preferences.data && <Text c="dimmed" size="sm">{t('dashboard.layout.unavailable', { error: preferences.error })}</Text>}
       {saveError && <Alert color="red" role="alert" title={t('dashboard.notSaved')}>{saveError}</Alert>}
-      {showGettingStarted && <GettingStartedCard snapshot={snapshot} changes={changes} onDismiss={dismiss} />}
+      {showGettingStarted && <GettingStartedCard snapshot={snapshot} changes={changes} canConfirm={session.capabilities.includes('configuration.confirm')} onDismiss={dismiss} />}
       {!preferences.data && !preferences.error ? <Loader aria-label={t('dashboard.layout.loading')} /> : (
         <DndContext sensors={sensors} collisionDetection={underPointer} onDragEnd={dropped} accessibility={{ announcements, screenReaderInstructions: instructions }}>
           <div className="widget-columns" ref={gridRef} data-unlocked={unlocked || undefined}>
