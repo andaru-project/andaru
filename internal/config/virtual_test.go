@@ -562,6 +562,8 @@ func TestRoutedBlockValidation(t *testing.T) {
 		accepted(t, d)
 		d = blockFixture(t)
 		manage(d, map[string]any{"kind": "network", "prefix": "2001:db8::/32"}) // the organisation's whole allocation
+		m := d["management"].(map[string]any)
+		m["allowedSources"] = append(m["allowedSources"].([]any), "0.0.0.0/0") // the web interface needs an IPv4 source
 		accepted(t, d)
 	})
 	// A single held address keeps the rules it had: a saved version with one on a management host still loads.
@@ -693,7 +695,7 @@ func TestProxyNDPValidation(t *testing.T) {
 		const admin = "adr_00000005-0000-4000-8000-000000000005"
 		objs := d["aliases"].(map[string]any)
 		objs["addresses"] = append(objs["addresses"].([]any), map[string]any{"id": admin, "name": "admin", "kind": "host", "address": "2001:db8:1::50"})
-		d["management"] = map[string]any{"segment": withDMZ(d), "allowedSources": []any{admin}} // a segment that does not reach out
+		d["management"] = map[string]any{"segment": withDMZ(d), "allowedSources": []any{admin, "198.51.100.10"}} // a segment that does not reach out
 		accepted(t, d)
 	})
 	const p = "/virtualAddresses/2"

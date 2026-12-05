@@ -143,6 +143,10 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 		if doc.Management != nil {
 			doc.Management.Certificate = "" // the copy holds no certificate: the web interface serves its bootstrap one
 		}
+		// A copy edited to hold IPv6 keeps the static IPv4 address only, as managementLAN writes it.
+		for i := range doc.Segments {
+			doc.Segments[i].Addressing.IPv6 = ipv6{Mode: "none"}
+		}
 		d := declaration{
 			SchemaVersion: schemaVersion, Management: doc.Management,
 			Links: nonNil(doc.Links), Segments: nonNil(doc.Segments), Zones: nonNil(doc.Zones),

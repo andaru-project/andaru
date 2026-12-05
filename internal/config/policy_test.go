@@ -34,7 +34,7 @@ func policyFixture(t *testing.T) map[string]any {
 	t.Helper()
 	d := fixtureMap(t)
 	zone := item(d["zones"].([]any), 0)["id"].(string)
-	lan := item(segmentsOf(d), 1) // management keeps its static IPv4 address; the fixture's delegated IPv6 goes
+	lan := item(segmentsOf(d), 1) // management, without the fixture's delegated IPv6 (TestManagementCarriesIPv6 adds it)
 	lan["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "none"}
 	seg := lan["id"].(string)
 	d["aliases"] = map[string]any{
@@ -254,6 +254,30 @@ func TestManagementCarriesIPv6(t *testing.T) {
 			_, err := decodeMap(t, d)
 			if v, _ := err.(validationError); !slices.ContainsFunc(v, func(e FieldError) bool { return e.Key == string(policyManagementStaticIPv4) }) {
 				t.Fatalf("no static IPv4: %v", err)
+			}
+		})
+	}
+}
+
+// The web interface listens on management's static IPv4 address, so IPv6 sources alone would shut it out.
+func TestManagementNeedsAnIPv4Source(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sources []any
+		ok      bool
+	}{
+		"an IPv6 alias alone":   {[]any{adrNet6}, false},
+		"an IPv6 literal alone": {[]any{"2001:db8:1::10"}, false},
+		"both families":         {[]any{adrNet6, "192.0.2.10"}, true},
+		"a group holding IPv4":  {[]any{adrGroup}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := policyFixture(t)
+			d["management"].(map[string]any)["allowedSources"] = tc.sources
+			_, err := decodeMap(t, d)
+			v, _ := err.(validationError)
+			refused := slices.ContainsFunc(v, func(e FieldError) bool { return e.Key == string(policyManagementSourcesIPv4) })
+			if refused == tc.ok || (tc.ok && err != nil) {
+				t.Fatalf("got %v", err)
 			}
 		})
 	}

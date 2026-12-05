@@ -18,8 +18,7 @@ const (
 
 // webAddresses are the management segment's static IPv4 addresses, where the web interface listens; none when the
 // box has no filter. Management's IPv6, when it has any, is left out: a delegated prefix changes without a render, and
-// a static IPv6 address stays tentative until duplicate address detection ends, so a bind at start can fail. SSH
-// listens on every address, and the filter admits it over IPv6 as over IPv4.
+// the web interface stays where a factory reset keeps it (management requires an IPv4 allowed source for that).
 func (r *renderer) webAddresses() []netip.Addr {
 	if !r.d.filtered() {
 		return nil

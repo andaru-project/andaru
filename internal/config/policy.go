@@ -33,6 +33,7 @@ const (
 	policyIcmpTypeUnknown               msg.Key = "config.policy.icmpTypeUnknown"
 	policyLeftOutRequired               msg.Key = "config.policy.leftOutRequired"
 	policyManagementUplink              msg.Key = "config.policy.managementUplink"
+	policyManagementSourcesIPv4         msg.Key = "config.policy.managementSourcesIPv4"
 	policyManagementRuleInvalid         msg.Key = "config.policy.managementRuleInvalid"
 	policyManagementStaticIPv4          msg.Key = "config.policy.managementStaticIPv4"
 	policyMembersOnlyGroups             msg.Key = "config.policy.membersOnlyGroups"
@@ -390,14 +391,22 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 			// A segment that reaches out would offer SSH and the web interface to the networks behind its gateway.
 			bad("/management/segment", msg.New(policyManagementUplink))
 		}
+		ipv4Source := false
 		for j, ref := range m.AllowedSources {
 			if a := addresses[ref]; a != nil {
+				ipv4Source = ipv4Source || families[ref][4]
 				if a.dynamic() {
 					bad(fmt.Sprintf("/management/allowedSources/%d", j), msg.New(policyDynamicManagementSource))
 				}
-			} else if _, ok := parseAddressLiteral(ref); !ok {
+			} else if lit, ok := parseAddressLiteral(ref); ok {
+				ipv4Source = ipv4Source || lit.family == 4
+			} else {
 				bad(fmt.Sprintf("/management/allowedSources/%d", j), msg.New(fieldAddressExpected))
 			}
+		}
+		// The web interface listens on the static IPv4 address, the one a reset keeps: IPv6 sources alone shut it out.
+		if len(m.AllowedSources) > 0 && !ipv4Source {
+			bad("/management/allowedSources", msg.New(policyManagementSourcesIPv4))
 		}
 		// A recovery segment is a trusted LAN: never the management segment, and never one that reaches out, as a
 		// PPPoE link does whatever its addressing (the renderer counts it an uplink).
