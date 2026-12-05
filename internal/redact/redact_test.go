@@ -304,10 +304,17 @@ func TestHandlerQuietsCancelledWork(t *testing.T) {
 	debug.Warn("stopped", "error", stopping)
 	debug.ErrorContext(expired, "slow", "error", context.DeadlineExceeded)
 	debug.Error("failed", "error", errors.New("disk full"), "count", 3)
+	// Work a failure ended (a cancellation's cause) is no cancellation someone asked for.
+	failing, fail := context.WithCancelCause(context.Background())
+	fail(errors.New("storage failed"))
+	debug.WarnContext(failing, "ended")
+	// A typed nil error, whose Unwrap would dereference it, is no cancellation.
+	debug.Warn("odd", "error", (*os.PathError)(nil))
 	want := `level=DEBUG msg=left error="signal: killed"` + "\n" +
 		`level=DEBUG msg=stopped error="helper: signal: terminated: context canceled"` + "\n" +
 		`level=ERROR msg=slow error="context deadline exceeded"` + "\n" +
-		`level=ERROR msg=failed error="disk full" count=3` + "\n"
+		`level=ERROR msg=failed error="disk full" count=3` + "\n" +
+		`level=WARN msg=ended` + "\n" + `level=WARN msg=odd error=<nil>` + "\n"
 	if out.String() != want {
 		t.Errorf("logged\n%s\nwant\n%s", out.String(), want)
 	}

@@ -138,7 +138,8 @@ func (h handler) Enabled(ctx context.Context, l slog.Level) bool { return h.next
 func (h handler) Handle(ctx context.Context, r slog.Record) error {
 	level := r.Level
 	if level > slog.LevelDebug && cancelled(ctx, r) {
-		if level = slog.LevelDebug; !h.next.Enabled(ctx, level) {
+		level = slog.LevelDebug
+		if !h.next.Enabled(ctx, level) {
 			return nil
 		}
 	}
@@ -151,14 +152,19 @@ func (h handler) Handle(ctx context.Context, r slog.Record) error {
 	return h.next.Handle(ctx, c)
 }
 
-// cancelled reports whether r is about work that was cancelled: logged with a cancelled context (a request its client
-// left, or a program's work when it stops), or with an error that is a cancellation (such as a helper the engine's
-// stop ended). A deadline that passed is not one.
+// cancelled reports whether r is about work that was cancelled: logged with a context cancelled for no failure (a
+// request its client left, or a program's work when it stops; not work a failure ended, such as storage's), or with
+// an error that is a cancellation (such as a helper the engine's stop ended). A deadline that passed is not one.
 func cancelled(ctx context.Context, r slog.Record) bool {
-	found := errors.Is(ctx.Err(), context.Canceled)
+	if errors.Is(context.Cause(ctx), context.Canceled) {
+		return true
+	}
+	found := false
 	r.Attrs(func(a slog.Attr) bool {
-		if err, ok := a.Value.Any().(error); ok && errors.Is(err, context.Canceled) {
-			found = true
+		err, ok := a.Value.Any().(error)
+		// A typed nil's Unwrap may dereference it.
+		if v := reflect.ValueOf(err); ok && !(v.Kind() == reflect.Pointer && v.IsNil()) {
+			found = errors.Is(err, context.Canceled)
 		}
 		return !found
 	})

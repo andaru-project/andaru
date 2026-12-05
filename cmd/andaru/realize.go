@@ -288,9 +288,14 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	if err == nil {
 		return 0
 	}
+	// A verb that found nothing to do (a late timer) succeeded.
+	if errors.Is(err, generation.ErrWrongState) {
+		slog.Info("nothing to do", "verb", verb, "reason", err)
+		return 0
+	}
 	fmt.Fprintln(stderr, err)
-	// A verb that found nothing to do (a late timer) succeeded; boot must never hold up the boot.
-	if errors.Is(err, generation.ErrWrongState) || verb == "boot" {
+	// Boot must never hold up the boot.
+	if verb == "boot" {
 		return 0
 	}
 	return 1

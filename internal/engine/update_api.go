@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -50,13 +49,8 @@ func newSystemdUpdateRunner(stateDir string) updateRunner {
 // runUpdateCommand runs systemd-run --wait, which exits with the verb's status: one naming a refusal is that error,
 // which the engine answers with 409.
 func runUpdateCommand(ctx context.Context, name string, args ...string) error {
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
-	if err == nil {
-		return nil
-	}
-	err = helperError(name, err, bytes.TrimSpace(out))
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
+	err := runHelper(ctx, name, args...)
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		if refused := update.ExitError(exit.ExitCode()); refused != nil {
 			return fmt.Errorf("%w: %w", refused, err)
 		}

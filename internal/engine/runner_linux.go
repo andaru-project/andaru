@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -39,16 +40,14 @@ func newSystemdRunner(stateDir, busSocket string) realizeRunner {
 	return systemdRunner{stateDir: stateDir, busSocket: busSocket, exec: runHelper}
 }
 
-// errEngineStopping is the cause of a helper's failure when the engine's stop ended it: systemd terminates every
-// process of the engine's unit (SIGTERM) when it stops it, while the engine ends a helper only through its context,
-// which kills it. It is a cancellation, which the logs record at debug level (redact.Handler): the helper's work, such
-// as an activation that restarts the engine, goes on in its own unit.
+// errEngineStopping ends the error of a helper systemd terminated (SIGTERM), as it does every process of the engine's
+// unit when it stops it; the engine itself kills a helper, through its context. A cancellation: logged at debug level.
 var errEngineStopping = fmt.Errorf("the engine is stopping: %w", context.Canceled)
 
 // runHelper runs name with args; its failure says what it printed (helperError).
 func runHelper(ctx context.Context, name string, args ...string) error {
 	if out, err := exec.CommandContext(ctx, name, args...).CombinedOutput(); err != nil {
-		return helperError(name, err, out)
+		return helperError(name, err, bytes.TrimSpace(out))
 	}
 	return nil
 }

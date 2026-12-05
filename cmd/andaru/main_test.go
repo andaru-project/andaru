@@ -343,7 +343,7 @@ func TestRealizeExitCodes(t *testing.T) {
 			dir = stateDir
 			return verbs, nil
 		})
-		if code != row.code || !slices.Equal(verbs.calls, []string{row.call}) || dir != "/srv/state" || (row.err != nil) != (diagnostics.Len() > 0) {
+		if code != row.code || !slices.Equal(verbs.calls, []string{row.call}) || dir != "/srv/state" || (row.err != nil && !errors.Is(row.err, generation.ErrWrongState)) != (diagnostics.Len() > 0) {
 			t.Fatalf("%q: exit=%d calls=%q dir=%q stderr=%q", row.args, code, verbs.calls, dir, diagnostics.String())
 		}
 	}
