@@ -18,9 +18,9 @@ import {
 } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AddonMarkdown } from '../addonMarkdown';
-import { followRenamedRows, hasErrorWithin, propertyVisible, referencedList, referenceOptions, isNewErrors, type AddonPropertyDraft, type AddonRowDraft } from '../addons';
+import { followRenamedRows, hasErrorWithin, propertyVisible, referencedList, referenceOptions, isNewErrors, type AddonPropertyDraft, type AddonRowDraft, type AddonRowSecret } from '../addons';
 import { t } from '../i18n';
-import type { AddonDeprecated, AddonEnumOption, AddonPage, AddonProperty, PKICertificate, Zone } from '../types';
+import type { AddonDeprecated, AddonEnumOption, AddonPage, AddonProperty, PKICA, PKICertificate, Zone } from '../types';
 import { AddonObjectList } from './AddonObjectList';
 import { CertificateSelect } from './CertificateSelect';
 
@@ -44,6 +44,8 @@ const generalPage = '#general';
 export interface AddonFormContext {
   zones: Zone[];
   certificates: PKICertificate[];
+  // cas are the CAs a trust reference may name, besides the certificates.
+  cas: PKICA[];
   // canManageCertificates says whether a certificate field's link offers to manage the certificates or to view them.
   canManageCertificates: boolean;
   readOnly: boolean;
@@ -62,6 +64,7 @@ interface AddonPropertyFormProps {
   draft: AddonPropertyDraft;
   zones: Zone[];
   certificates?: PKICertificate[];
+  cas?: PKICA[];
   canManageCertificates?: boolean;
   readOnly: boolean;
   // requireRequired is false for a disabled add-on, which may lack its required settings; true when left out.
@@ -71,10 +74,11 @@ interface AddonPropertyFormProps {
   onErrors?(update: (errors: Map<string, string>) => Map<string, string>): void;
 }
 
-export function AddonPropertyForm({ properties, pages, draft, zones, certificates = [], canManageCertificates = false, readOnly, requireRequired = true, errors, onChange, onErrors }: AddonPropertyFormProps) {
+export function AddonPropertyForm({ properties, pages, draft, zones, certificates = [], cas = [], canManageCertificates = false, readOnly, requireRequired = true, errors, onChange, onErrors }: AddonPropertyFormProps) {
   const context: AddonFormContext = {
     zones,
     certificates,
+    cas,
     canManageCertificates,
     readOnly,
     requireRequired,
@@ -138,7 +142,7 @@ interface AddonFieldsProps {
 
 // AddonFields edits one object: the settings at path '', or a row of a list at its JSON Pointer.
 export function AddonFields({ properties, pages, draft, path, context, onChange }: AddonFieldsProps) {
-  const { zones, certificates, canManageCertificates, readOnly, requireRequired, errors } = context;
+  const { zones, certificates, cas, canManageCertificates, readOnly, requireRequired, errors } = context;
   const formRef = useRef<HTMLDivElement>(null);
   const zoneOptions = zones.map((z) => ({ value: z.id, label: z.name }));
 
@@ -189,7 +193,14 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
     });
   }
 
+  // A row's secret is its value; the settings' own are in the draft's secret maps.
+  const inRow = path !== '';
+
   function setSecretInput(name: string, value: string) {
+    if (inRow) {
+      setValue(name, { ...(draft.values[name] as AddonRowSecret), input: value, removed: false });
+      return;
+    }
     onChange({
       ...draft,
       secretInputs: { ...draft.secretInputs, [name]: value },
@@ -198,6 +209,10 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
   }
 
   function setSecretRemoved(name: string, removed: boolean) {
+    if (inRow) {
+      setValue(name, { ...(draft.values[name] as AddonRowSecret), input: removed ? '' : (draft.values[name] as AddonRowSecret).input, removed });
+      return;
+    }
     onChange({
       ...draft,
       secretRemovals: { ...draft.secretRemovals, [name]: removed },
@@ -385,7 +400,10 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
           />
         );
 
-      case 'certificate-reference':
+      case 'certificate-reference': {
+        // A trust reference takes a CA too, and does not need the key.
+        const trust = prop.format === 'trust';
+        const choices = trust ? [...cas, ...certificates] : certificates;
         return (
           <CertificateSelect
             label={title}
@@ -394,15 +412,17 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             required={prop.required && requireRequired}
             disabled={readOnly}
             canManage={canManageCertificates}
-            certificates={certificates}
+            certificates={choices}
+            needsKey={!trust}
             value={chosen ?? ''}
             clearable={!prop.required}
             allowDeselect={!prop.required}
-            placeholder={certificates.length > 0 ? t('addons.form.certificate.placeholder') : t('addons.form.certificate.none')}
+            placeholder={choices.length > 0 ? t('addons.form.certificate.placeholder') : t('addons.form.certificate.none')}
             error={fieldError}
             onChange={(id) => setValue(prop.name, id)}
           />
         );
+      }
 
       case 'reference': {
         const keys = referenceOptions(prop, context.root.properties, context.root.values);
@@ -443,15 +463,22 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
         );
 
       case 'secret-reference': {
-        const existing = Object.hasOwn(draft.existingSecrets, prop.name)
-          ? draft.existingSecrets[prop.name]
-          : undefined;
-        const removed = Object.hasOwn(draft.secretRemovals, prop.name)
-          ? Boolean(draft.secretRemovals[prop.name])
-          : false;
-        const typed = Object.hasOwn(draft.secretInputs, prop.name)
-          ? draft.secretInputs[prop.name]
-          : '';
+        const rowSecret = inRow ? (draft.values[prop.name] as AddonRowSecret | undefined) : undefined;
+        const existing = inRow
+          ? rowSecret?.existing
+          : Object.hasOwn(draft.existingSecrets, prop.name)
+            ? draft.existingSecrets[prop.name]
+            : undefined;
+        const removed = inRow
+          ? Boolean(rowSecret?.removed)
+          : Object.hasOwn(draft.secretRemovals, prop.name)
+            ? Boolean(draft.secretRemovals[prop.name])
+            : false;
+        const typed = inRow
+          ? rowSecret?.input ?? ''
+          : Object.hasOwn(draft.secretInputs, prop.name)
+            ? draft.secretInputs[prop.name]
+            : '';
         const statusHint = existing
           ? existing.unresolved
             ? t('addons.form.secret.unresolved', { secret: existing.secret })

@@ -294,6 +294,7 @@
   "addons.list.order.hint": "Drag a row by its grip to move it. Choose Done to edit rows again.",
   "addons.list.position": "Position",
   "addons.list.row": "{title} #{number}",
+  "addons.list.secret.set": "Set",
   "addons.list.view": "View",
   "addons.list.view.label": "View {name}",
   "addons.list.view.title": "View {title}: {row}",

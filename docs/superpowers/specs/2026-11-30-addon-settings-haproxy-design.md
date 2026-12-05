@@ -149,7 +149,16 @@ The add-on decides what a `text` setting means. For HAProxy it is configuration 
   an atomic replace reaches a running container.
 - A `certificate-reference` inside a list writes its files to the certs directory, as one at the top level does. In
   the JSON, the value becomes an object with the certificate's ID and its container paths: `cert`, `key` and `bundle`.
-- A `secret-reference` inside a list is refused for now. HAProxy's first slice needs none.
+  A trust reference (`"format": "trust"`, [#460](https://github.com/andaru-project/andaru/issues/460)) may name a CA,
+  and its object holds only `id` and `cert`: no key is placed for it.
+- A `secret-reference` inside a list ([#461](https://github.com/andaru-project/andaru/issues/461)) takes no binding.
+  Each row's secret is stored in the add-on's secret store under a name the row itself holds (`{"secret": "<name>"}`,
+  the form names a new row's `<item>_<12 hex digits>`), so it stays with its row when rows move or others go, as a
+  Kubernetes `secretKeyRef` names its Secret instead of a position. Removing the row, or the secret, removes the
+  stored value. Two settings of one add-on may not hold the same name. The value is placed at
+  `/run/andaru/secrets/andaru-addon-<slug>-item-<name>.secret`, and in the JSON the row's value becomes `{"file":
+  "<that path>"}`. It is backed up, synced with its list, scrubbed from outputs and checked for being unresolved as a
+  top-level secret is.
 
 ### Binding low ports
 

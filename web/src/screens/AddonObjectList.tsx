@@ -3,7 +3,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities';
 import { ActionIcon, Badge, Button, Drawer, Group, Input, ScrollArea, Stack, Table, Text, VisuallyHidden } from '@mantine/core';
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { errorsFollowingRows, hasErrorWithin, isNewErrors, newRowDraft, propertyVisible, type AddonRowDraft } from '../addons';
+import { errorsFollowingRows, hasErrorWithin, isNewErrors, newRowDraft, propertyVisible, type AddonRowDraft, type AddonRowSecret } from '../addons';
 import { t } from '../i18n';
 import type { AddonProperty } from '../types';
 import { AddonFields, type AddonFormContext } from './AddonPropertyForm';
@@ -34,7 +34,11 @@ function cellText(item: AddonProperty, values: Record<string, unknown>, context:
     case 'zone-reference':
       return context.zones.find((z) => z.id === value)?.name ?? String(value ?? '');
     case 'certificate-reference':
-      return context.certificates.find((c) => c.id === value)?.name ?? String(value ?? '');
+      return [...context.certificates, ...context.cas].find((c) => c.id === value)?.name ?? String(value ?? '');
+    case 'secret-reference': {
+      const secret = value as AddonRowSecret | undefined;
+      return secret && !secret.removed && (secret.input !== '' || secret.existing) ? t('addons.list.secret.set') : '';
+    }
     case 'object-list':
       return String(Array.isArray(value) ? value.length : 0);
     case 'text':

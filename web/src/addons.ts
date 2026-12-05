@@ -1,5 +1,6 @@
 import { t } from './i18n';
 import { ApiError, type ApiClient } from './api';
+import { newSecretName } from './secrets';
 import type { AddonBusGrantDecision, AddonDetailResponse, AddonProperty, AddonSavedEntry, SecretView, SecretWrite } from './types';
 
 export function safeExternalHttpUrl(raw: string): string | null {
@@ -68,6 +69,15 @@ export interface AddonRowDraft {
   values: Record<string, unknown>;
 }
 
+// AddonRowSecret is a row's secret as the form edits it: the name it is stored under, which stays with the row as rows
+// move, what is stored now, and the new value typed or its removal.
+export interface AddonRowSecret {
+  secret: string;
+  existing?: SecretView;
+  input: string;
+  removed: boolean;
+}
+
 let nextRowId = 1;
 
 function isSecretView(value: unknown): value is SecretView {
@@ -100,6 +110,14 @@ function draftValue(prop: AddonProperty, raw: unknown): unknown {
     case 'certificate-reference':
     case 'reference':
       return typeof raw === 'string' ? raw : '';
+    case 'secret-reference': {
+      // A new row's secret is named once, so its name holds while the row is edited and moved: a secret name is up to
+      // 64 characters, 13 of them the random part.
+      const existing = isSecretView(raw) ? raw : undefined;
+      const secret: AddonRowSecret = { secret: existing?.secret ?? newSecretName(prop.name.slice(0, 51)), input: '', removed: false };
+      if (existing) secret.existing = existing;
+      return secret;
+    }
     case 'object-list': {
       const rows = Array.isArray(raw) ? raw : Array.isArray(prop.default) ? prop.default : [];
       return rows
@@ -402,7 +420,19 @@ function payloadValues(
         break;
       }
       case 'secret-reference': {
-        if (!draft) break;
+        if (!draft) {
+          // A row's secret: its value holds it.
+          const row = values[prop.name] as AddonRowSecret | undefined;
+          if (!row || row.removed) break;
+          if (row.input !== '') {
+            settings[prop.name] = { secret: row.secret, set: row.input, expectedVersion: row.existing?.version || '0' } satisfies SecretWrite;
+          } else if (row.existing) {
+            const keep: SecretWrite = { secret: row.existing.secret };
+            if (row.existing.unresolved) keep.unresolved = true;
+            settings[prop.name] = keep;
+          }
+          break;
+        }
         const existing = Object.hasOwn(draft.existingSecrets, prop.name)
           ? draft.existingSecrets[prop.name]
           : undefined;

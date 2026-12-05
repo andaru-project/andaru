@@ -1,0 +1,132 @@
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { expect, it, vi } from 'vitest';
+import { ApiClient } from '../api';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { session } from '../test/fixtures';
+import { listDetail } from '../test/addonLists';
+import { render, screen, waitFor, within } from '../test/render';
+import type { AddonProperty } from '../types';
+import { AddonDetailScreen } from './AddonDetailScreen';
+
+// A log shipper: a CA it trusts for its upstream, and destinations that each trust a CA and hold a password.
+const properties: AddonProperty[] = [
+  { name: 'upstream', type: 'certificate-reference', format: 'trust', title: 'Upstream CA' },
+  {
+    name: 'destinations', type: 'object-list', title: 'Destinations', key: 'name', columns: ['name', 'password'],
+    items: [
+      { name: 'name', type: 'string', required: true, title: 'Name' },
+      { name: 'ca', type: 'certificate-reference', format: 'trust', title: 'CA' },
+      { name: 'password', type: 'secret-reference', title: 'Password' },
+    ],
+  },
+];
+
+const saved = {
+  upstream: 'ca_root',
+  destinations: [
+    { name: 'a', ca: 'ca_root', password: { secret: 'password_aaaaaaaaaaaa', isSet: true, version: '3' } },
+    { name: 'b', password: { secret: 'password_bbbbbbbbbbbb', isSet: false, unresolved: true } },
+  ],
+};
+
+const pkiItem = <T,>(value: T) => ({ state: 'saved', savedVersion: '1', version: '1', value });
+
+function show() {
+  const base = listDetail();
+  const detail = { ...base, manifest: { ...base.manifest, pages: undefined, properties }, saved: { ...base.saved!, settings: saved }, deprecations: [] };
+  const bodies: Array<{ settings?: Record<string, unknown> }> = [];
+  fetchRoutes({
+    '/api/v1/addons/haproxy': detail,
+    '/api/v1/config/zones': { items: [] },
+    [`/api/v1/config/addons/${detail.id}`]: { value: detail.saved, version: '4' },
+    '/api/v1/config/pki/cas': { items: [pkiItem({ id: 'ca_root', name: 'Root CA', subject: 'CN=Root', serial: '01', fingerprintSha256: '00', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: '' })] },
+    // Its key was not restored: a trust reference does not need it.
+    '/api/v1/config/pki/certificates': { items: [pkiItem({ id: 'crt_edge', name: 'Edge TLS', subject: 'CN=edge', serial: '02', fingerprintSha256: '00', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: '', keyRef: { secret: 'pki_edge', isSet: false, unresolved: true }, keyAlgorithm: 'ecdsa-p256' })] },
+    [`PUT /api/v1/config/addons/${detail.id}`]: (init) => {
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      bodies.push(body);
+      return jsonResponse(200, { value: body, version: '5' });
+    },
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons/haproxy']}>
+      <Routes>
+        <Route path="/system/addons/:slug" element={(
+          <AddonDetailScreen api={new ApiClient('csrf-tok')} session={session(['addons.read', 'configuration.read', 'configuration.write'])} onSaved={vi.fn()} onSessionLost={() => {}} />
+        )} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  return bodies;
+}
+
+const user = () => userEvent.setup();
+const drawer = (name: string) => screen.findByRole('dialog', { name });
+
+it('offers a trust reference the CAs and the certificates, without asking for a key', async () => {
+  const u = user();
+  show();
+  const upstream = (await screen.findAllByLabelText('Upstream CA')).find((e) => e.tagName === 'INPUT')!;
+  await waitFor(() => expect(upstream).toHaveValue('Root CA (CN=Root)'));
+  await u.click(upstream);
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Root CA (CN=Root)', 'Edge TLS (CN=edge)']);
+  await u.click(screen.getByRole('option', { name: 'Edge TLS (CN=edge)' }));
+  expect(screen.queryByText('Certificate private key is unresolved')).not.toBeInTheDocument();
+});
+
+it('keeps each row\'s secret with its row, asks again for an unresolved one, and names a new row\'s', async () => {
+  const u = user();
+  const bodies = show();
+  const destinations = await screen.findByRole('table', { name: 'Destinations' });
+  const rows = within(destinations).getAllByRole('row').slice(1);
+  expect(rows.map((row) => row.textContent)).toEqual([expect.stringContaining('aSet'), expect.stringContaining('bSet')]);
+
+  await u.click(screen.getByRole('button', { name: 'Edit b' }));
+  const b = await drawer('Edit Destinations: b');
+  expect(within(b).getByRole('status', { name: 'Unresolved secret' })).toBeInTheDocument();
+  expect(within(b).getByText('Unresolved secret (password_bbbbbbbbbbbb). Enter a new value to restore it.')).toBeInTheDocument();
+  await u.type(within(b).getByLabelText('Password'), 'bravo-new');
+  await u.click(within(b).getByRole('button', { name: 'Done' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  // The first row goes: the second keeps its own secret.
+  await u.click(screen.getByRole('button', { name: 'Delete a' }));
+  await u.click(screen.getByRole('button', { name: 'Add to Destinations' }));
+  const c = await drawer('Add to Destinations');
+  await u.type(within(c).getByLabelText(/^Name/), 'c');
+  expect(within(c).getByText('Write-only secret. Values are never displayed after saving.')).toBeInTheDocument();
+  await u.type(within(c).getByLabelText('Password'), 'charlie');
+  await u.click(within(c).getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  await u.click(screen.getByRole('button', { name: 'Save settings' }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0].settings?.destinations).toEqual([
+    { name: 'b', password: { secret: 'password_bbbbbbbbbbbb', set: 'bravo-new', expectedVersion: '0' } },
+    { name: 'c', password: { secret: expect.stringMatching(/^password_[0-9a-f]{12}$/), set: 'charlie', expectedVersion: '0' } },
+  ]);
+});
+
+it('sends a row\'s stored secret back by name, and leaves out one removed', async () => {
+  const u = user();
+  const bodies = show();
+  await u.click(await screen.findByRole('button', { name: 'Edit a' }));
+  const a = await drawer('Edit Destinations: a');
+  expect(within(a).getByText('Stored securely (password_aaaaaaaaaaaa). Leave blank to keep the current value.')).toBeInTheDocument();
+  await u.click(within(a).getByRole('button', { name: 'Done' }));
+  await u.click(screen.getByRole('button', { name: 'Save settings' }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0].settings?.destinations).toEqual([
+    { name: 'a', ca: 'ca_root', password: { secret: 'password_aaaaaaaaaaaa' } },
+    { name: 'b', password: { secret: 'password_bbbbbbbbbbbb', unresolved: true } },
+  ]);
+
+  await u.click(screen.getByRole('button', { name: 'Edit a' }));
+  const again = await drawer('Edit Destinations: a');
+  await u.click(within(again).getByRole('checkbox', { name: 'Remove stored password' }));
+  await u.click(within(again).getByRole('button', { name: 'Done' }));
+  await u.click(screen.getByRole('button', { name: 'Save settings' }));
+  await waitFor(() => expect(bodies).toHaveLength(2));
+  expect((bodies[1].settings?.destinations as unknown[])[0]).toEqual({ name: 'a', ca: 'ca_root' });
+});
