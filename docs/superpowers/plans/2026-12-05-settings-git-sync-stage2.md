@@ -50,7 +50,8 @@ Every pull, accept and push reasons over three commits:
 **Branch moves.** Every step that moves `main`, `Accepted` or `Processed` runs under the coordinator's lock, as
 `finishRestore` does, so a save arriving meanwhile is committed after it, on the new branch. A branch move is always
 `update-ref` followed by `read-tree <head>`: the index must hold the new head's tree, or the next commit
-(`add -A -- shared nodes/<self>`, then a commit of the whole index) would revert other nodes' folders. A node with a
+(`add -A -- shared nodes/<self>`, then a commit of the whole index) would revert other nodes' folders. Every commit
+run also starts with `read-tree HEAD`, so a crash between the two never leaves a stale index behind. A node with a
 pending import or conflict commits locally but never pushes.
 
 **Stage 1 nodes.** A `settings.json` without `Accepted` takes `LastPush.Commit` when the last push was `pushed`;
@@ -110,6 +111,9 @@ status component and a setup component.
    - ACME: `check` places no renewal and `trigger` refuses an order on a standby, staging included: a standby never
      talks to the CA.
    - A role change nudges both coordinators, so a node switched to active catches up at once.
+   - A job published before the switch still runs: a DDNS job until its expiry, an ACME order until its deadline
+     (minutes). No recall mechanism is added: a role switch is part of a takeover, which happens after the old node
+     is gone, and the docs say to switch a running node to standby (or stop it) before switching the other to active.
    - Tests: a standby publishes no DDNS job and starts no ACME order, shown with `synctest.Wait()`; switching to
      active publishes the pending update.
 
@@ -184,13 +188,16 @@ status component and a setup component.
      `backups.exportSecrets`, the account password, an `operationId`, the expected saved version, identity revision
      and head (the pending head, refused with `syncFetchChanged` when a pull replaced it), and the refusal of a
      root-administrator recovery (`sync_restore.go:447`, `:494`, `:537`). Under the lock:
-     1. write a marker ref naming the head, as `syncRestoreRef` does, so a crash resumes the accept;
-     2. `executeRestore` with the target `sync:<head>`; on failure, remove the marker and leave everything as it was;
+     1. record the head and the operation ID in `pending.json`, so a crash or a failure resumes the accept;
+     2. `executeRestore` with the target `sync:<head>`. A refusal before the restore journal is prepared (a moved
+        saved version, a validation error) clears the record and changes nothing. A failure after it (the identity
+        publish after the configuration's) keeps the record: the retry, with the same operation ID, completes through
+        the restore journal, as an archive restore does;
      3. move the branch to the head (`update-ref`, `read-tree`); the node's unpushed commits leave it, and their
         versions stay in the node's settings history;
-     4. move `Accepted` to the head and remove the marker.
-     `Processed` is left alone: the next run writes the restored version, finds the tree equal to the head's and
-     commits nothing, as the spec requires.
+     4. set `Processed` to the restored version, so no local version saved before it is replayed onto the head, and
+        move `Accepted` to the head.
+     The restored version's tree equals the head's, so the next run commits nothing, as the spec requires.
    - **Keep this node's** (`POST /api/v1/sync/keep`, same checks, the expected head included), offered for any pending import, a conflict or not:
      the node writes its current saved version on top of the head, pushes, and moves `Accepted`. Refused when the
      head's schema versions are newer than the node's.
@@ -199,7 +206,8 @@ status component and a setup component.
    - Tests: the spec's two-engine cases: a change on one node becomes a pending import on the other; accepting saves
      it, and a save of the imported version makes no commit; simultaneous changes are a conflict; a save while an
      import waits makes it a conflict; both choices; a save during Accept is committed after it, on the new branch; a
-     failed accept leaves the branch and `Accepted` unchanged; a crash after the save resumes the accept; after a
+     refused accept leaves the branch and `Accepted` unchanged; a failure or crash after the journal is prepared is
+     completed by the retry with the same operation ID; after a
      fast-forward to the other node's folder change, a local save leaves `nodes/<other>/` unchanged; a push rejected because the other node wrote only its folder is replayed and pushed; an import
      with an unknown add-on property or a newer schema stays pending and cannot be accepted; `pending.json` and the
      API responses hold no secret value.
@@ -237,12 +245,21 @@ status component and a setup component.
      node cannot re-encrypt another node's folder. A node whose identity no longer decrypts a pulled `shared/` holds
      the head and asks for the new identity file. Given it, the node keeps both identities for reading (age opens a
      value with any of several) until its re-encrypted folder is accepted, classifies the head on the decrypted
-     plaintext as any pull (a rotation alone changes no plaintext, so it is accepted; real changes are a pending
-     import), takes its own folder's secrets from its local store, re-encrypts its folder and pushes. The rotating
+     plaintext as any pull (a rotation alone changes no plaintext, so without unpushed commits it is accepted; real
+     changes are a pending import). With unpushed commits it is a conflict by its paths, as any `shared/` change is,
+     so a replay never writes ciphertext under the old identity onto the rotated head; Keep re-encrypts to the new
+     identity as every commit does, takes its own folder's secrets from its local store, re-encrypts its folder and pushes. The rotating
      node likewise keeps the old identity for reading until its rotation commit is accepted, so a change the other
      node pushed under the old identity meanwhile still reads. The folder of a node that left keeps the old encryption; the docs say to
      remove it with an administrator-signed commit.
+   - **Restore between rotation and re-encryption:** a node lost before it re-encrypted its folder is restored from a
+     head whose `shared/` is on the new identity and its folder on the old one. The restore form takes an optional
+     previous identity file, and decryption tries both. The docs say to keep the previous identity file until every
+     node has re-encrypted its folder.
    - Tests: rotation re-encrypts every value in `shared/` and the own folder, and none decrypts with the old identity;
+     an unpushed commit under the old identity, then a pulled rotation, is a conflict, and Keep leaves no old
+     ciphertext; a restore from the in-between head with both identity files succeeds, and with the new one alone
+     names the folder it cannot read;
      the other node holds the head until given the new identity, then re-encrypts its folder; rotation while an import
      waits is refused; no identity or passphrase appears in a response or log.
 
