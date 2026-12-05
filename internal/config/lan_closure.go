@@ -9,7 +9,7 @@ import (
 )
 
 // managementLAN copies the management segment, its zone, and its link ancestry.
-// The validator gives management a static IPv4 address only, no gateway and no IPv6, so it is never an uplink.
+// The validator gives management a static IPv4 address and no uplink; the copy keeps that address and drops IPv6.
 func managementLAN(d declaration) ([]byte, error) {
 	if d.Management == nil || d.Management.Segment == "" {
 		return nil, errors.New("NO_MANAGEMENT")
@@ -75,6 +75,9 @@ func managementLAN(d declaration) ([]byte, error) {
 			zones = append(zones, z)
 		}
 	}
+	// A reset keeps the static IPv4 address only: IPv6, and the advertisements and delegated prefix it needs, stay behind.
+	keptSegment := *seg
+	keptSegment.Addressing.IPv6 = ipv6{Mode: "none"}
 	kept := *d.Management
 	kept.RecoverySegments = nil // the closure holds the management segment only
 	return json.Marshal(struct {
@@ -85,7 +88,7 @@ func managementLAN(d declaration) ([]byte, error) {
 		Segments      []segment  `json:"segments"`
 		Zones         []zone     `json:"zones"`
 		Addresses     []address  `json:"addresses"`
-	}{"lan-closure", 1, kept, ancestry, []segment{*seg}, zones, addresses})
+	}{"lan-closure", 1, kept, ancestry, []segment{keptSegment}, zones, addresses})
 }
 
 // LANClosure is the management closure for one saved declaration. The engine
@@ -145,7 +148,8 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 			Links: nonNil(doc.Links), Segments: nonNil(doc.Segments), Zones: nonNil(doc.Zones),
 			Aliases: aliasSet{Addresses: nonNil(doc.Addresses), Ports: []portAlias{}},
 		}
-		// A copy without its management segment is refused; validation below refuses anything but a static IPv4 address on it.
+		// A copy without its management segment is refused; validation below refuses one without a static IPv4 address
+		// or one that reaches out.
 		if _, err := managementLAN(d); err != nil {
 			return RestoreDocuments{}, err
 		}

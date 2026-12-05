@@ -34,7 +34,7 @@ func policyFixture(t *testing.T) map[string]any {
 	t.Helper()
 	d := fixtureMap(t)
 	zone := item(d["zones"].([]any), 0)["id"].(string)
-	lan := item(segmentsOf(d), 1) // management takes a static IPv4 address only
+	lan := item(segmentsOf(d), 1) // management keeps its static IPv4 address; the fixture's delegated IPv6 goes
 	lan["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "none"}
 	seg := lan["id"].(string)
 	d["aliases"] = map[string]any{
@@ -170,14 +170,11 @@ func TestPolicyValidation(t *testing.T) {
 		"management with a gateway": {func(d map[string]any) {
 			item(segmentsOf(d), 1)["addressing"].(map[string]any)["ipv4"].(map[string]any)["gateway"] = "192.0.2.254"
 		}, "/management/segment"},
-		"management with static IPv6": {func(d map[string]any) {
-			v6(d, 1)["mode"], v6(d, 1)["addresses"] = "static", []any{"fd00:1::1/64"}
+		"management with an IPv6 gateway": {func(d map[string]any) {
+			v6(d, 1)["mode"], v6(d, 1)["addresses"], v6(d, 1)["gateway"] = "static", []any{"fd00:1::1/64"}, "fd00:1::ffff"
 		}, "/management/segment"},
-		"management with SLAAC": {func(d map[string]any) { v6(d, 1)["mode"] = "slaac" }, "/management/segment"},
+		"management with SLAAC":           {func(d map[string]any) { v6(d, 1)["mode"] = "slaac" }, "/management/segment"},
 		"management with a DHCPv6 client": {func(d map[string]any) { v6(d, 1)["mode"] = "dhcp6" }, "/management/segment"},
-		"management with a delegated prefix": {func(d map[string]any) {
-			item(segmentsOf(d), 1)["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "delegated", "from": item(segmentsOf(d), 0)["id"], "subnetId": "abba"}
-		}, "/management/segment"},
 		"management source a zone": {func(d map[string]any) {
 			d["management"].(map[string]any)["allowedSources"] = []any{item(d["zones"].([]any), 0)["id"]}
 		}, "/management/allowedSources/0"},
@@ -233,6 +230,31 @@ func TestPolicyValidation(t *testing.T) {
 				}
 			}
 			t.Fatalf("want an error at %s, got %v %s", tc.path, err, raw)
+		})
+	}
+}
+
+// Management needs its static IPv4 address; beside it, the segment may carry IPv6, static or from a delegated prefix.
+func TestManagementCarriesIPv6(t *testing.T) {
+	for name, ipv6 := range map[string]func(d map[string]any) map[string]any{
+		"static": func(map[string]any) map[string]any {
+			return map[string]any{"mode": "static", "addresses": []any{"2001:db8:1::1/64"}}
+		},
+		"from a delegated prefix": func(d map[string]any) map[string]any {
+			return map[string]any{"mode": "delegated", "from": item(segmentsOf(d), 0)["id"], "subnetId": "abba",
+				"ra": map[string]any{"mode": "stateless"}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := policyFixture(t)
+			item(segmentsOf(d), 1)["addressing"].(map[string]any)["ipv6"] = ipv6(d)
+			accepted(t, d)
+			// Without the static IPv4 address, IPv6 alone does not do.
+			item(segmentsOf(d), 1)["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "none"}
+			_, err := decodeMap(t, d)
+			if v, _ := err.(validationError); !slices.ContainsFunc(v, func(e FieldError) bool { return e.Key == string(policyManagementStaticIPv4) }) {
+				t.Fatalf("no static IPv4: %v", err)
+			}
 		})
 	}
 }

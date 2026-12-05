@@ -1595,6 +1595,7 @@ export interface CatalogArgs {
   "interfaces.editor.error.ipv6": Record<never, never>;
   "interfaces.editor.error.ipv6Addresses": Record<never, never>;
   "interfaces.editor.error.ipv6From": Record<never, never>;
+  "interfaces.editor.error.ipv6GatewayManagement": Record<never, never>;
   "interfaces.editor.error.ipv6Management": Record<never, never>;
   "interfaces.editor.error.ipv6Pppoe": Record<never, never>;
   "interfaces.editor.error.ipv6PrefixLength": Record<never, never>;

@@ -26,6 +26,7 @@ const baseSnapshot: Snapshot = {
       { id: 'seg_dmz', name: 'DMZ', link: 'lnk_dmz', zone: 'zon_dmz', addressing: { ipv4: { mode: 'dhcp' }, ipv6: { mode: 'none' } } },
       { id: 'seg_wan', name: 'Static WAN', link: 'lnk_dmz', zone: 'zon_dmz', addressing: { ipv4: { mode: 'static', addresses: ['203.0.113.2/24'], gateway: '203.0.113.1' }, ipv6: { mode: 'none' } } },
       { id: 'seg_v6', name: 'Dual stack', link: 'lnk_dmz', zone: 'zon_dmz', addressing: { ipv4: { mode: 'static', addresses: ['198.51.100.1/24'] }, ipv6: { mode: 'slaac' } } },
+      { id: 'seg_v6static', name: 'Static dual stack', link: 'lnk_dmz', zone: 'zon_lan', addressing: { ipv4: { mode: 'static', addresses: ['198.51.100.65/26'] }, ipv6: { mode: 'static', addresses: ['2001:db8:2::1/64'] } } },
       { id: 'seg_off', name: 'Mgmt VLAN', link: 'lnk_vlan_off', zone: 'zon_lan', addressing: { ipv4: { mode: 'static', addresses: ['10.0.20.1/24'] }, ipv6: { mode: 'none' } } },
     ],
     zones: [
@@ -81,12 +82,13 @@ describe('ManagementPanel', () => {
     expect(await screen.findByRole('dialog', { name: 'Edit management access' })).toBeInTheDocument();
     expect(screen.getByText('Verify management access before applying')).toBeInTheDocument();
 
-    // Management is reached at a static IPv4 address and nothing else: the DHCP DMZ, the static WAN with its gateway
-    // and the dual-stack segment are not offered.
+    // Management is reached at a static IPv4 address and never reaches out: the DHCP DMZ, the static WAN with its
+    // gateway and the segment taking IPv6 by SLAAC are not offered; a static IPv6 address beside the IPv4 one is.
     await user.click(screen.getByLabelText(/^Management segment/, { selector: 'input' }));
     expect(screen.queryByRole('option', { name: /DMZ/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Static WAN/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: /Dual stack/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^Dual stack/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Static dual stack/ })).toBeInTheDocument();
 
     // Moving management to a VLAN with a disabled parent link shows move and disabled warnings.
     await user.click(await screen.findByRole('option', { name: /Mgmt VLAN/ }));

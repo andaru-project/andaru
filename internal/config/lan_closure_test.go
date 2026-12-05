@@ -93,11 +93,11 @@ func TestKeptLANDeclaration(t *testing.T) {
 	}
 }
 
-// A copy edited to give management a gateway or IPv6 is more than a static IPv4 address, which validation refuses.
-func TestKeptLANRefusesMoreThanStaticIPv4(t *testing.T) {
+// A copy edited to make management reach out, by a gateway or IPv6 from upstream, is refused.
+func TestKeptLANRefusesAnUplink(t *testing.T) {
 	for name, edit := range map[string]func(addressing map[string]any){
 		"an IPv4 gateway": func(a map[string]any) { a["ipv4"].(map[string]any)["gateway"] = "192.0.2.254" },
-		"IPv6":            func(a map[string]any) { a["ipv6"] = map[string]any{"mode": "slaac"} },
+		"SLAAC":           func(a map[string]any) { a["ipv6"] = map[string]any{"mode": "slaac"} },
 	} {
 		var doc map[string]any
 		if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
@@ -107,9 +107,45 @@ func TestKeptLANRefusesMoreThanStaticIPv4(t *testing.T) {
 		body, _ := json.Marshal(doc)
 		_, err := KeptDeclaration(body)
 		var f *Fault
-		if !errors.As(err, &f) || !slices.ContainsFunc(f.Details, func(e FieldError) bool { return e.Key == string(policyManagementIPv4Only) }) {
+		if !errors.As(err, &f) || !slices.ContainsFunc(f.Details, func(e FieldError) bool { return e.Key == string(policyManagementUplink) }) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// A management segment that carries IPv6 is kept with its static IPv4 address only: the copy validates on its own.
+func TestKeptLANDropsIPv6(t *testing.T) {
+	for name, v6addr := range map[string]map[string]any{
+		"static":                  {"mode": "static", "addresses": []any{"2001:db8:1::1/64"}},
+		"from a delegated prefix": {"mode": "delegated", "from": "seg_00000000-0000-4000-8000-000000000001", "subnetId": "abba", "ra": map[string]any{"mode": "stateless"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := policyFixture(t)
+			lan := item(segmentsOf(d), 1)
+			lan["addressing"].(map[string]any)["ipv6"] = v6addr
+			d["management"] = map[string]any{"segment": lan["id"], "allowedSources": []any{adrNet6}}
+			decl := accepted(t, d)
+			raw, err := managementLAN(decl)
+			if err != nil {
+				t.Fatal(err)
+			}
+			docs, err := KeptDeclaration(raw)
+			if err != nil {
+				t.Fatalf("%v: %s", err, raw)
+			}
+			var kept declaration
+			if err = json.Unmarshal(docs.Configuration, &kept); err != nil {
+				t.Fatal(err)
+			}
+			want := addressing{IPv4: ipv4{Mode: "static", Addresses: []string{"192.0.2.7/24"}}, IPv6: ipv6{Mode: "none"}}
+			if len(kept.Segments) != 1 || !reflect.DeepEqual(kept.Segments[0].Addressing, want) {
+				t.Fatalf("kept addressing = %s", docs.Configuration)
+			}
+			// An IPv6 allowed source stays: it narrows who may manage once IPv6 is given back.
+			if !slices.Equal(kept.Management.AllowedSources, []string{adrNet6}) {
+				t.Fatalf("allowed sources = %v", kept.Management.AllowedSources)
+			}
+		})
 	}
 }
 

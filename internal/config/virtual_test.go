@@ -531,7 +531,7 @@ func TestRoutedBlockValidation(t *testing.T) {
 		a["id"], a["name"] = admin, "admin"
 		objs := d["aliases"].(map[string]any)
 		objs["addresses"] = append(objs["addresses"].([]any), a)
-		d["management"] = map[string]any{"segment": withDMZ(d), "allowedSources": []any{admin}} // management takes no IPv6
+		d["management"] = map[string]any{"segment": withDMZ(d), "allowedSources": []any{admin}} // a segment that does not reach out
 	}
 	for name, tc := range map[string]struct {
 		index   int
@@ -693,7 +693,7 @@ func TestProxyNDPValidation(t *testing.T) {
 		const admin = "adr_00000005-0000-4000-8000-000000000005"
 		objs := d["aliases"].(map[string]any)
 		objs["addresses"] = append(objs["addresses"].([]any), map[string]any{"id": admin, "name": "admin", "kind": "host", "address": "2001:db8:1::50"})
-		d["management"] = map[string]any{"segment": withDMZ(d), "allowedSources": []any{admin}} // management takes no IPv6
+		d["management"] = map[string]any{"segment": withDMZ(d), "allowedSources": []any{admin}} // a segment that does not reach out
 		accepted(t, d)
 	})
 	const p = "/virtualAddresses/2"

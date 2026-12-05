@@ -182,7 +182,8 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
   const zones = [...snapshot.value.zones.map((zone) => ({ value: zone.id, label: zone.name })), { value: newZoneOption, label: t('interfaces.editor.newZoneOption') }];
   // A delegated prefix comes from another segment's DHCPv6 client.
   const delegators = snapshot.value.segments.filter((item) => item.id !== segment?.value.id && item.addressing.ipv6.mode === 'dhcp6').map((item) => ({ value: item.id, label: item.name }));
-  // PPPoE segments negotiate IPv4 via PPP (or none) and IPv6 via SLAAC, DHCPv6, or none. Management is static IPv4.
+  // PPPoE segments negotiate IPv4 via PPP (or none) and IPv6 via SLAAC, DHCPv6, or none. Management has a static IPv4
+  // address and never reaches out: its IPv6, if any, is static or from a delegated prefix.
   const allowedModes4 = managed
     ? ipv4Modes.filter((mode) => mode.value === 'static')
     : draft.kind === 'pppoe'
@@ -192,7 +193,7 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
     ? [{ value: draft.ipv4Mode, label: t('interfaces.editor.mode.unsupported', { mode: modeLabel(ipv4Modes, draft.ipv4Mode) }), disabled: true }, ...allowedModes4]
     : allowedModes4;
   const allowedModes6 = managed
-    ? ipv6Modes.filter((mode) => mode.value === 'none')
+    ? ipv6Modes.filter((mode) => mode.value === 'none' || mode.value === 'static' || mode.value === 'delegated')
     : draft.kind === 'pppoe'
     ? ipv6Modes.filter((mode) => mode.value === 'none' || mode.value === 'slaac' || mode.value === 'dhcp6')
     : ipv6Modes;
@@ -268,6 +269,7 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
     if (!draft.ipv6Mode) found.set('ipv6', t('interfaces.editor.error.ipv6'));
     else if (!allowedModes6.some((mode) => mode.value === draft.ipv6Mode)) found.set('ipv6', managed ? t('interfaces.editor.error.ipv6Management') : t('interfaces.editor.error.ipv6Pppoe'));
     else if (draft.ipv6Mode === 'static' && !draft.ipv6Addresses.trim()) found.set('ipv6Addresses', t('interfaces.editor.error.ipv6Addresses'));
+    else if (managed && draft.ipv6Mode === 'static' && draft.ipv6Gateway.trim()) found.set('ipv6Gateway', t('interfaces.editor.error.ipv6GatewayManagement'));
     else if (draft.ipv6Mode === 'dhcp6' && draft.ipv6PrefixLength.trim() && !/^([1-9]|[1-5][0-9]|6[0-4])$/.test(draft.ipv6PrefixLength.trim())) found.set('ipv6PrefixLength', t('interfaces.editor.error.ipv6PrefixLength'));
     else if (draft.ipv6Mode === 'delegated') {
       if (!draft.ipv6From) found.set('ipv6From', t('interfaces.editor.error.ipv6From'));
@@ -502,7 +504,7 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
                       {draft.ipv6Mode === 'static' && (
                         <>
                           <TextInput classNames={mono} label={t('interfaces.editor.ipv6Addresses')} description={t('interfaces.editor.addresses.description')} required placeholder={examples.ipv6Address} value={draft.ipv6Addresses} error={errors.get('ipv6Addresses')} onChange={(event) => set({ ipv6Addresses: event.currentTarget.value })} />
-                          <TextInput classNames={mono} label={t('interfaces.editor.ipv6Gateway')} description={t('interfaces.editor.gateway.description')} placeholder={examples.ipv6Gateway} value={draft.ipv6Gateway} error={errors.get('ipv6Gateway')} onChange={(event) => set({ ipv6Gateway: event.currentTarget.value })} />
+                          {(!managed || Boolean(segment?.value.addressing.ipv6.gateway)) && <TextInput classNames={mono} label={t('interfaces.editor.ipv6Gateway')} description={managed ? undefined : t('interfaces.editor.gateway.description')} placeholder={managed ? undefined : examples.ipv6Gateway} value={draft.ipv6Gateway} error={errors.get('ipv6Gateway')} onChange={(event) => set({ ipv6Gateway: event.currentTarget.value })} />}
                         </>
                       )}
                       {draft.ipv6Mode === 'dhcp6' && (
