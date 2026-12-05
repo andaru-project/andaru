@@ -64,6 +64,9 @@ type installSeed struct {
 	mu        sync.Mutex
 	refused   *msg.Error
 	confirmed bool
+	// confirming makes one confirmation at a time; lastRefusal is the last one's refusal, logged once.
+	confirming  sync.Mutex
+	lastRefusal string
 }
 
 func (s *installSeed) path() string   { return filepath.Join(s.stateDir, "install-seed.json") }
@@ -122,8 +125,8 @@ func (s *installSeed) fresh() (bool, error) {
 
 // apply saves the seed, applies it and confirms that apply, if the box is fresh and the seed was never applied: the
 // operator chose these settings on the console, so there is no remote lockout to guard against, and a reboot before
-// anyone signs in keeps them (#465). A seed that fails the checks applies nothing; why is kept for the console. Should
-// the confirmation fail, the apply waits for one with the longest rollback timer, as any other.
+// anyone signs in keeps them (#465). A seed that fails the checks applies nothing; why is kept for the console. Until
+// the confirmation succeeds, the apply has the longest rollback timer, as any other.
 func (s *installSeed) apply(ctx context.Context) {
 	raw, err := os.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -170,17 +173,30 @@ func (s *installSeed) apply(ctx context.Context) {
 		s.refuse(ctx, msg.Wrap(installSeedNotActive, errors.New(reply)))
 		return
 	}
-	// The confirmation refuses an apply that failed to activate, which was undone; the console says how it stands.
+	s.confirm(ctx)
+}
+
+// confirm confirms the seed's apply while it awaits confirmation. It runs after the apply and on each of the console's
+// rounds, so an apply that settled late, or one an engine restart cut short, is confirmed too.
+func (s *installSeed) confirm(ctx context.Context) {
+	s.confirming.Lock()
+	defer s.confirming.Unlock()
+	if _, err := os.Lstat(s.record()); err != nil {
+		return
+	}
 	g, err := s.first()
-	if err != nil || g == nil {
-		slog.ErrorContext(ctx, "read the install settings' apply", "error", err)
+	if err != nil || g == nil || g.State.State != generation.Awaiting {
 		return
 	}
-	if code, reply, _ = s.call(ctx, "/api/v1/applies/"+strconv.Itoa(g.ID)+"/confirmation", nil); code != http.StatusOK {
-		slog.ErrorContext(ctx, "the install settings are not confirmed", "generation", g.ID, "error", reply, "timeout", seedConfirmSeconds)
+	code, reply, _ := s.call(ctx, "/api/v1/applies/"+strconv.Itoa(g.ID)+"/confirmation", nil)
+	if code == http.StatusOK {
+		slog.InfoContext(ctx, "confirmed the install settings", "generation", g.ID)
 		return
 	}
-	slog.InfoContext(ctx, "applied and confirmed the install settings")
+	if reply != s.lastRefusal {
+		slog.ErrorContext(ctx, "the install settings are not confirmed", "generation", g.ID, "status", code, "error", reply)
+		s.lastRefusal = reply
+	}
 }
 
 func (s *installSeed) refuse(ctx context.Context, why *msg.Error) {
@@ -249,11 +265,12 @@ func (s *installSeed) consoleText() string {
 	return strings.Join(lines, "\n") + "\n\n"
 }
 
-// showOnConsole keeps the console's text current, every few seconds, until ctx ends. agetty shows it the next time it
-// draws the login prompt, which a change asks it to do now.
+// showOnConsole confirms the seed's apply if it awaits confirmation and keeps the console's text current, every few
+// seconds, until ctx ends. agetty shows it the next time it draws the login prompt, which a change asks it to do now.
 func (s *installSeed) showOnConsole(ctx context.Context) {
 	shown := "\x00"
 	for {
+		s.confirm(ctx)
 		if text := s.consoleText(); text != shown {
 			if werr := writeConsole(text); werr != nil {
 				slog.WarnContext(ctx, "show the web interface on the console", "error", werr)

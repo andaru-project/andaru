@@ -115,7 +115,7 @@ func TestInstallSeedNotConfirmed(t *testing.T) {
 	for _, state := range []string{generation.Failed, generation.Activating} {
 		b := newSeedBench(t, "management.json")
 		b.applied = state
-		if b.seed.apply(t.Context()); len(b.calls) != 3 {
+		if b.seed.apply(t.Context()); len(b.calls) != 2 {
 			t.Fatalf("%s: calls %q", state, b.calls)
 		}
 		if _, err := os.Stat(b.seed.record()); err != nil || len(b.audits.events) != 0 || b.seed.confirmed {
@@ -226,6 +226,31 @@ func TestInstallSeedFinish(t *testing.T) {
 	b.seed.finish(t.Context())
 	if _, err := os.Stat(b.seed.record()); !os.IsNotExist(err) || len(b.audits.events) != 1 || b.audits.events[0].Action != audit.ActionSetupCompleted {
 		t.Fatalf("confirmed: %v %v", err, b.audits.events)
+	}
+}
+
+// A seed apply left awaiting confirmation, by an activation that settled late or an engine restart, is confirmed on the
+// next round; one that rolled back is not.
+func TestInstallSeedConfirmsLater(t *testing.T) {
+	b := newSeedBench(t, "management.json")
+	b.applied = generation.Activating
+	b.seed.apply(t.Context())
+	writeGenerationState(t, b.seed.stateDir, generation.Awaiting)
+	b.calls = nil
+	b.seed.confirm(t.Context())
+	if len(b.calls) != 1 || len(b.audits.events) != 1 || !strings.Contains(b.seed.consoleText(), "live and confirmed") {
+		t.Fatalf("calls %q, audits %v, console %q", b.calls, b.audits.events, b.seed.consoleText())
+	}
+	b.calls = nil
+	if b.seed.confirm(t.Context()); len(b.calls) != 0 {
+		t.Fatalf("confirmed again: %q", b.calls)
+	}
+	b = newSeedBench(t, "management.json")
+	b.applied = generation.RolledBack
+	b.seed.apply(t.Context())
+	b.calls = nil
+	if b.seed.confirm(t.Context()); len(b.calls) != 0 {
+		t.Fatalf("rolled back: %q", b.calls)
 	}
 }
 
