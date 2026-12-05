@@ -26,7 +26,7 @@ func captureLog(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
 	old := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(old) })
 	return &buf
 }
@@ -65,17 +65,20 @@ func TestDiagnosticClassifiesContextAndNilCause(t *testing.T) {
 }
 
 // A read interrupted because its caller cancelled is logged at debug level, not as storage failing; one interrupted by
-// its deadline still is.
+// its deadline, or failing otherwise, still is.
 func TestDiagnosticCancelledIsNotAFailure(t *testing.T) {
-	var buf bytes.Buffer
-	old := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	t.Cleanup(func() { slog.SetDefault(old) })
+	buf := captureLog(t)
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
 	diagnostic(cancelled, "load-config-scan", sqlite3.INTERRUPT)
 	if out := buf.String(); !strings.Contains(out, "level=DEBUG") || strings.Contains(out, "level=ERROR") || !strings.Contains(out, "sqlite_code=9") {
 		t.Fatalf("cancelled read logged %s", out)
+	}
+	// Not an interruption: a failure, whatever became of the caller.
+	buf.Reset()
+	diagnostic(cancelled, "load-config-schema", errors.New("invalid character"))
+	if out := buf.String(); !strings.Contains(out, "level=ERROR") {
+		t.Fatalf("failure after a cancel logged %s", out)
 	}
 	buf.Reset()
 	expired, stop := context.WithDeadline(context.Background(), time.Unix(0, 0))

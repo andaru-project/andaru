@@ -12,7 +12,7 @@ import (
 // diagnostic journals why storage is unavailable without ever logging cause.Error(),
 // which may embed paths, SQL text or configuration/secret values. stage MUST be a
 // trusted literal; cause is reduced to a numeric SQLite code, errno and context class.
-// A cause met after ctx was cancelled, such as SQLITE_INTERRUPT when a client abandons its request, is the caller
+// An interruption after ctx was cancelled, such as SQLITE_INTERRUPT when a client abandons its request, is the caller
 // giving up, not storage failing: it is logged at debug level only.
 func diagnostic(ctx context.Context, stage string, cause error) *Fault {
 	attrs := []any{"stage", stage}
@@ -31,8 +31,9 @@ func diagnostic(ctx context.Context, stage string, cause error) *Fault {
 	case errors.Is(cause, context.Canceled):
 		attrs = append(attrs, "context", "canceled")
 	}
-	if cause != nil && errors.Is(ctx.Err(), context.Canceled) {
-		slog.Debug("configuration storage read cancelled", attrs...)
+	// The driver reports a statement or lock wait the context ended as INTERRUPT or BUSY, not as ctx.Err().
+	if errors.Is(ctx.Err(), context.Canceled) && (errors.Is(cause, context.Canceled) || errors.Is(cause, sqlite3.INTERRUPT) || errors.Is(cause, sqlite3.BUSY)) {
+		slog.Debug("configuration storage operation cancelled", attrs...)
 	} else {
 		slog.Error("configuration storage unavailable", attrs...)
 	}

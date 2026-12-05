@@ -212,7 +212,7 @@ func TestLeveled(t *testing.T) {
 	defer Learn(nil)
 	Learn([]secret.SecretValue{"hunter2!x"})
 	var out strings.Builder
-	l := slog.New(Handler(Leveled(Writer(&out)))).With("unit", "engine").WithGroup("g")
+	l := slog.New(Handler(leveled(Writer(&out)))).With("unit", "engine").WithGroup("g")
 	l.Debug("hidden")
 	l.Info("started")
 	l.Warn("slow")
@@ -232,7 +232,7 @@ func TestLeveled(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("logged\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if !Leveled(io.Discard).Enabled(context.Background(), slog.LevelInfo) || Leveled(io.Discard).Enabled(context.Background(), slog.LevelDebug) {
+	if !leveled(io.Discard).Enabled(context.Background(), slog.LevelInfo) || leveled(io.Discard).Enabled(context.Background(), slog.LevelDebug) {
 		t.Error("Leveled enables what the text handler does not")
 	}
 }
@@ -248,10 +248,10 @@ func TestJournalStream(t *testing.T) {
 	if err := syscall.Fstat(int(f.Fd()), &st); err != nil {
 		t.Fatal(err)
 	}
-	if !JournalStream(fmt.Sprintf("%d:%d", st.Dev, st.Ino), f) {
+	if !journalStream(fmt.Sprintf("%d:%d", st.Dev, st.Ino), f) {
 		t.Error("its own stream")
 	}
-	if JournalStream(fmt.Sprintf("%d:%d", st.Dev, st.Ino+1), f) || JournalStream("", f) {
+	if journalStream(fmt.Sprintf("%d:%d", st.Dev, st.Ino+1), f) || journalStream("", f) {
 		t.Error("another stream or none")
 	}
 }
