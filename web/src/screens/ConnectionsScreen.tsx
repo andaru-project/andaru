@@ -15,7 +15,7 @@ interface ConnectionsScreenProps { api: ApiClient; onSessionLost(): void }
 const endpoint = (address: string, port?: number) =>
   port === undefined ? address : `${address.includes(':') ? `[${address}]` : address}:${port}`;
 // Protocols read as elsewhere on the screens: TCP, UDP, ICMPv6.
-const protocolLabel = (protocol: unknown) => (typeof protocol !== 'string' || !protocol ? '—' : protocol === 'icmpv6' ? 'ICMPv6' : protocol.toUpperCase());
+const protocolLabel = (protocol: unknown) => (typeof protocol !== 'string' || !protocol ? '—' : protocol.toLowerCase() === 'icmpv6' ? 'ICMPv6' : protocol.toUpperCase());
 const byteCount = (value: number | null) => (typeof value === 'number' && Number.isFinite(value) ? bytes(value) : '—');
 
 export function ConnectionsScreen({ api, onSessionLost }: ConnectionsScreenProps) {

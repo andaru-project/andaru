@@ -13,3 +13,8 @@ it('reads missing policies and odd counts as none', () => {
   expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
   expect(screen.getByText('0 B')).toBeInTheDocument();
 });
+
+it('reads a null count as none', () => {
+  render(<CounterFigures count={null} blocked />);
+  expect(screen.getByText('0 B')).toBeInTheDocument();
+});

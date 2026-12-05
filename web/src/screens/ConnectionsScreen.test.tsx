@@ -9,7 +9,7 @@ it('lists the tracked connections and asks the engine for those the filter match
   fetchQueue(
     jsonResponse(200, { matched: 1500, items: [
       { family: 'ipv4', protocol: 'tcp', state: 'ESTABLISHED', source: '192.168.1.100', sourcePort: 46592, destination: '192.0.2.7', destinationPort: 443, sentBytes: 2048, receivedBytes: 1048576 },
-      { family: 'ipv6', protocol: 'icmpv6', state: '', source: 'fd00::1', destination: '2001:db8::2', sentBytes: null, receivedBytes: null },
+      { family: 'ipv6', protocol: 'ICMPv6', state: '', source: 'fd00::1', destination: '2001:db8::2', sentBytes: null, receivedBytes: null },
       { family: 'ipv6', protocol: 'udp', state: '', source: 'fd00::1', sourcePort: 5353, destination: '2001:db8::3', destinationPort: 53, sentBytes: 0, receivedBytes: 0 },
       // Odd counts, as an engine should never send, show as uncounted.
       { family: 'ipv4', protocol: 'gre', state: '', source: '192.168.1.2', destination: '192.0.2.9', sentBytes: 'many', receivedBytes: Number.NaN },
