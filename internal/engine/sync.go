@@ -99,6 +99,8 @@ type syncSettings struct {
 	AllowedSigners []string `json:"allowedSigners,omitempty"`
 	// Processed is the last saved version a run wrote, committed or equal to HEAD: catch-up starts after it.
 	Processed int64 `json:"processed,omitempty"`
+	// Role is this node's role (sync_role.go): host state, never committed.
+	Role string `json:"role,omitempty"`
 }
 
 // syncPushState is the last push result outbound reported.
@@ -152,6 +154,8 @@ type syncCoordinator struct {
 	askedAt time.Time
 	// told is each notification as this run last published it, by key.
 	told map[string]bool
+	// roleChanged nudges the coordinators the role gates.
+	roleChanged func()
 }
 
 func newSyncCoordinator(stateDir string, store *config.Store, identities syncIdentities, publish func(string, []byte, bool) error) *syncCoordinator {

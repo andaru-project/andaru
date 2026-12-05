@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"log/slog"
 	"math"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 const (
 	ddnsEntryNotFound     msg.Key = "api.ddns.entryNotFound"
 	ddnsRateLimited       msg.Key = "api.ddns.rateLimited"
+	ddnsStandby           msg.Key = "api.ddns.standby"
 	ddnsStatusUnavailable msg.Key = "api.ddns.statusUnavailable"
 	ddnsUnavailable       msg.Key = "api.ddns.unavailable"
 )
@@ -80,6 +82,9 @@ func (a *ddnsAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	found, wait, err := a.ddns.updateNow(r.Context(), id)
 	switch {
+	case errors.Is(err, errDDNSStandby):
+		finish(audit.ResultFailure)
+		writeMessage(w, r, http.StatusConflict, "DDNS_STANDBY", msg.New(ddnsStandby))
 	case err != nil:
 		finish(audit.ResultFailure)
 		slog.ErrorContext(r.Context(), "ask for a dynamic DNS update", "entry", id, "error", err)

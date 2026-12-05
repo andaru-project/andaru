@@ -779,6 +779,13 @@ export interface CatalogArgs {
   "backups.sync.restore.text": { node: string | number };
   "backups.sync.restore.title": Record<never, never>;
   "backups.sync.restore.verified": { commit: string | number; date: string | number; principal: string | number };
+  "backups.sync.role.active": Record<never, never>;
+  "backups.sync.role.change.active": Record<never, never>;
+  "backups.sync.role.change.standby": Record<never, never>;
+  "backups.sync.role.description": Record<never, never>;
+  "backups.sync.role.label": Record<never, never>;
+  "backups.sync.role.password": Record<never, never>;
+  "backups.sync.role.standby": Record<never, never>;
   "backups.sync.save": Record<never, never>;
   "backups.sync.status.commit": Record<never, never>;
   "backups.sync.status.commitFailed": Record<never, never>;

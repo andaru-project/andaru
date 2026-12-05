@@ -490,4 +490,37 @@ describe('SyncPanel', () => {
     await user.type(screen.getByLabelText(/^Repository URL/), 'x');
     expect(screen.getByRole('button', { name: 'Confirm host key' })).toBeDisabled();
   });
+
+  it('switches the node to standby with the password, with sync disabled', async () => {
+    const user = userEvent.setup();
+    let st: SyncStatus = syncStatus();
+    const calls: Array<Record<string, string>> = [];
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      'PUT /api/v1/sync/role': (init) => {
+        const b = body(init);
+        calls.push(b);
+        if (b.password !== 'hunter22') return jsonResponse(403, { error: { code: 'FORBIDDEN', message: 'Wrong password.' } });
+        st = { ...st, role: b.role as SyncStatus['role'] };
+        return jsonResponse(200, st);
+      },
+    });
+    renderPanel();
+    expect(await screen.findByRole('radio', { name: 'Active' })).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Switch to standby' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Standby' }));
+    // A missing password is refused on its field, without asking the engine.
+    await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
+    expect(screen.getByLabelText(/^Confirm with your account password/)).toHaveFocus();
+    expect(calls).toEqual([]);
+    await user.type(screen.getByLabelText(/^Confirm with your account password/), 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
+    expect(await screen.findByText('Wrong password.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Confirm with your account password/)).toHaveValue('');
+    await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
+    expect(await screen.findByRole('radio', { name: 'Standby' })).toBeChecked();
+    expect(screen.queryByRole('button', { name: /^Switch to/ })).not.toBeInTheDocument();
+    expect(calls).toEqual([{ role: 'standby', password: 'wrong' }, { role: 'standby', password: 'hunter22' }]);
+  });
 });

@@ -1650,6 +1650,8 @@ export interface BackupCreateOptions {
   password?: string;
 }
 
+export type SyncRole = 'active' | 'standby';
+
 // SyncStatus is GET /api/v1/sync: the settings repository's settings, public keys, local head and last push.
 export interface SyncStatus {
   enabled: boolean;
@@ -1657,6 +1659,8 @@ export interface SyncStatus {
   hostKey: string;
   hostKeyFingerprint: string;
   nodeName: string;
+  // A standby sends no dynamic DNS update and places no ACME order. The node's own: never synced.
+  role: SyncRole;
   identity: boolean;
   identityExported: boolean;
   deployKey: string;

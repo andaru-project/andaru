@@ -1,11 +1,11 @@
-import { AccordionChevron, Alert, Badge, Button, Collapse, CopyButton, FileInput, Group, List, Modal, Paper, PasswordInput, Stack, Table, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
+import { AccordionChevron, Alert, Badge, Button, Collapse, CopyButton, FileInput, Group, List, Modal, Paper, PasswordInput, Radio, Stack, Table, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiClient, reportError } from '../api';
 import { backupStoreOrder, maxPassphraseBytes, restoreBlockers, validateBackupPassphrase } from '../backup';
 import { triggerDownload } from '../download';
 import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import type { Session, SyncRestorePreview } from '../types';
+import type { Session, SyncRestorePreview, SyncRole } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
@@ -18,12 +18,12 @@ interface SyncPanelProps {
   onSessionLost(): void;
 }
 
-type SyncField = 'password' | 'passphrase' | 'passphraseConfirm' | 'signers' | 'identityFile' | 'restorePassphrase';
+type SyncField = 'password' | 'passphrase' | 'passphraseConfirm' | 'signers' | 'identityFile' | 'restorePassphrase' | 'rolePassword';
 
-type Busy = 'save' | 'confirm' | 'probe' | 'identity' | 'export' | 'enable' | 'disable' | 'fetch' | 'preview' | 'restore';
+type Busy = 'save' | 'confirm' | 'probe' | 'identity' | 'export' | 'enable' | 'disable' | 'fetch' | 'preview' | 'restore' | 'role';
 
 // Where an action's error shows: beside the action.
-const errorPlace: Record<Busy, 'settings' | 'identity' | 'disable' | 'restore'> = {
+const errorPlace: Record<Busy, 'settings' | 'identity' | 'disable' | 'restore' | 'role'> = {
   save: 'settings',
   confirm: 'settings',
   probe: 'settings',
@@ -34,6 +34,7 @@ const errorPlace: Record<Busy, 'settings' | 'identity' | 'disable' | 'restore'> 
   fetch: 'restore',
   preview: 'restore',
   restore: 'restore',
+  role: 'role',
 };
 
 // ActionError is an action's error, brought into view and focused when it shows.
@@ -101,6 +102,9 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
   const [signers, setSigners] = useState('');
   const [identityFile, setIdentityFile] = useState<File | null>(null);
   const [restorePassphrase, setRestorePassphrase] = useState('');
+  // The role picked, null until it differs from the node's, and the password its change takes.
+  const [role, setRole] = useState<SyncRole | null>(null);
+  const [rolePassword, setRolePassword] = useState('');
   // The preview, and the identity file it read, base64, which the restore takes.
   const [preview, setPreview] = useState<{ data: SyncRestorePreview; operationId: string; identity: string } | null>(null);
   const [restored, setRestored] = useState(false);
@@ -119,9 +123,10 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
   const signersRef = useRef<HTMLTextAreaElement>(null);
   const identityFileRef = useRef<HTMLButtonElement>(null);
   const restorePassphraseRef = useRef<HTMLInputElement>(null);
+  const rolePasswordRef = useRef<HTMLInputElement>(null);
   const fieldRefs: Record<SyncField, RefObject<HTMLElement | null>> = {
     password: passwordRef, passphrase: passphraseRef, passphraseConfirm: passphraseConfirmRef,
-    signers: signersRef, identityFile: identityFileRef, restorePassphrase: restorePassphraseRef,
+    signers: signersRef, identityFile: identityFileRef, restorePassphrase: restorePassphraseRef, rolePassword: rolePasswordRef,
   };
   const refuse = (field: SyncField, message: string) => {
     setError(null);
@@ -186,6 +191,14 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
   function enable() {
     if (!password) return refuse('password', t('backups.sync.passwordRequired'));
     void run('enable', () => api.enableSync(password).finally(() => setPassword('')));
+  }
+
+  function changeRole(next: SyncRole) {
+    if (!rolePassword) return refuse('rolePassword', t('backups.sync.passwordRequired'));
+    void run('role', async () => {
+      await api.setSyncRole(next, rolePassword).finally(() => setRolePassword(''));
+      setRole(null);
+    });
   }
 
   function fetchHead() {
@@ -268,7 +281,9 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
             identity: !status.enabled && !occupied && canExportSecrets && Boolean(status.repositoryUrl),
             disable: status.enabled,
             restore: !status.enabled && occupied && canRestore,
+            role: true,
           };
+          const picked = role !== null && role !== status.role ? role : null;
           // Commits and pushes exist once sync was enabled.
           const history = status.enabled || Boolean(status.head) || Boolean(status.lastPush);
           const keys = (
@@ -314,6 +329,33 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                 </Table.Tbody>
               </Table>
               )}
+              <Stack gap="xs">
+                <Radio.Group label={t('backups.sync.role.label')} description={t('backups.sync.role.description')} value={picked ?? status.role} onChange={(value) => setRole(value as SyncRole)}>
+                  <Group mt="xs">
+                    <Radio value="active" label={t('backups.sync.role.active')} disabled={locked} />
+                    <Radio value="standby" label={t('backups.sync.role.standby')} disabled={locked} />
+                  </Group>
+                </Radio.Group>
+                {picked && (
+                  <form onSubmit={(event) => { event.preventDefault(); changeRole(picked); }} noValidate>
+                    <Stack gap="xs">
+                      <PasswordInput
+                        label={t('backups.sync.role.password')}
+                        autoComplete="current-password"
+                        disabled={locked}
+                        ref={rolePasswordRef}
+                        error={fieldErrorOf('rolePassword')}
+                        value={rolePassword}
+                        onChange={(event) => { setRolePassword(event.currentTarget.value); typed('rolePassword'); }}
+                      />
+                      <Group>
+                        <Button type="submit" loading={busy === 'role'} disabled={locked}>{t(`backups.sync.role.change.${picked}`)}</Button>
+                      </Group>
+                    </Stack>
+                  </form>
+                )}
+                {errorAt('role')}
+              </Stack>
               {status.commitError && <Alert color="red" role="alert" title={t('backups.sync.status.commitFailed')}>{engineText(status.commitError)}</Alert>}
               {status.lastPush?.error && <Alert color="red" role="alert" title={t('backups.sync.status.pushFailed')}>{engineText(status.lastPush.error)}</Alert>}
 

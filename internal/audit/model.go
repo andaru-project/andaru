@@ -380,6 +380,8 @@ func validTarget(action Action, target string) bool {
 		return objectTarget(target, "ddn_")
 	case ActionSecretExported:
 		return target == "sync-identity"
+	case ActionSyncSettingsChanged: // a change of the node's role names the new role
+		return target == "active" || target == "standby"
 	default:
 		return false
 	}

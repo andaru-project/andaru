@@ -44,6 +44,7 @@ const (
 	acmeOrderNotFound     msg.Key = "api.acme.orderNotFound"
 	acmeOrderRunning      msg.Key = "api.acme.orderRunning"
 	acmeSafeMode          msg.Key = "api.acme.safeMode"
+	acmeStandby           msg.Key = "api.acme.standby"
 	acmeSecretsUnresolved msg.Key = "api.acme.secretsUnresolved"
 	// Why a run failed in the engine.
 	acmeRunCertificateMissing msg.Key = "acme.run.certificateMissing"
@@ -81,7 +82,8 @@ var (
 	errACMERunning  = errors.New("the ACME order is already running")
 )
 
-// acmeNotReady is an order that cannot start: its secrets are unresolved, or its HTTP-01 segments are not applied.
+// acmeNotReady is an order that cannot start: safe mode or a standby holds it, its secrets are unresolved, or its
+// HTTP-01 segments are not applied.
 type acmeNotReady struct {
 	failure *apiFailure
 	reason  *msg.Error
@@ -161,6 +163,9 @@ type acmeCoordinator struct {
 	secrets *secretsFile // written before a job is published
 	now     func() time.Time
 	timeout time.Duration
+	// standby reports whether this node is a standby, which places no order; poke asks for a check now.
+	standby func() bool
+	poke    chan struct{}
 
 	mu                sync.Mutex
 	http01Mu          sync.Mutex
@@ -175,7 +180,7 @@ type acmeCoordinator struct {
 func newACMECoordinator(store acmeStore, stateDir, systemRoot string, events *bus.Bus, certs *certSync, audits *audit.Store,
 	realize func(ctx context.Context, verb string, args ...string) error) *acmeCoordinator {
 	c := &acmeCoordinator{store: store, stateDir: stateDir, systemRoot: systemRoot, certs: certs, audits: audits, realize: realize, events: events,
-		now: time.Now, timeout: acmeJobTimeout, runs: map[string]*acmeRun{}, lifetime: context.Background()}
+		now: time.Now, timeout: acmeJobTimeout, runs: map[string]*acmeRun{}, lifetime: context.Background(), poke: make(chan struct{}, 1)}
 	if events != nil {
 		c.publish = func(topic string, payload []byte) error { return events.Publish(topic, payload, false) }
 		c.notice = func(r notify.Raise) error { return notify.Publish(events, acmeNoticeSource, r) }
@@ -243,6 +248,7 @@ func (c *acmeCoordinator) run(ctx context.Context) {
 			c.wg.Wait()
 			return
 		case <-timer.C:
+		case <-c.poke:
 		}
 		c.check(ctx)
 		timer.Reset(acmeCheckEvery)
@@ -260,12 +266,22 @@ func (c *acmeCoordinator) closeHTTP01() {
 	}
 }
 
-// check renews the enabled orders that are due, and warns of certificates about to expire. Safe mode holds it.
+// nudge asks for a check now: the node's role changed.
+func (c *acmeCoordinator) nudge() {
+	select {
+	case c.poke <- struct{}{}:
+	default:
+	}
+}
+
+// check renews the enabled orders that are due, and warns of certificates about to expire. Safe mode holds it; a
+// standby only warns.
 func (c *acmeCoordinator) check(ctx context.Context) {
 	if generation.ReadSafeMode(c.systemRoot, c.stateDir).Active {
 		slog.Info("acme: safe mode is active; renewals wait")
 		return
 	}
+	standby := c.standby != nil && c.standby()
 	settings, err := c.store.ACME(ctx)
 	if err != nil {
 		slog.Warn("acme: read the orders", "error", err)
@@ -281,6 +297,10 @@ func (c *acmeCoordinator) check(ctx context.Context) {
 				msg.New(noticeACMEExpiresDetail))
 		}
 		if !o.CertificateNotAfter.IsZero() && now.Before(renewAt(o)) {
+			continue
+		}
+		if standby {
+			slog.Info("acme: this node is a standby; the renewal waits until it is active", "order", o.ID)
 			continue
 		}
 		if err := c.start(o, false); err != nil && !errors.Is(err, errACMERunning) {
@@ -312,7 +332,7 @@ func expiryWarnAt(o config.ACMEOrder) time.Time {
 	return o.CertificateNotAfter.Add(-warnWindow)
 }
 
-// trigger starts an order now, as a user asks.
+// trigger starts an order now, as a user asks. A standby never talks to the CA, not even its staging directory.
 func (c *acmeCoordinator) trigger(ctx context.Context, orderID string, staging bool) error {
 	if !staging && generation.ReadSafeMode(c.systemRoot, c.stateDir).Active {
 		return newNotReady(msg.New(acmeSafeMode))
@@ -327,6 +347,9 @@ func (c *acmeCoordinator) trigger(ctx context.Context, orderID string, staging b
 	}
 	if !settings.Orders[i].Enabled && !staging {
 		return errACMEDisabled
+	}
+	if c.standby != nil && c.standby() {
+		return newNotReady(msg.New(acmeStandby))
 	}
 	return c.start(settings.Orders[i], staging)
 }
