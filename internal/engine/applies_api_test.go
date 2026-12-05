@@ -863,7 +863,7 @@ func TestApplySeedMayLeaveFactoryLinksOut(t *testing.T) {
 	b.factory, b.head, b.declaration = true, "8", `{}`
 	assertAPIError(t, b.call(http.MethodPost, "/api/v1/applies", `{"savedVersion":"8"}`), http.StatusUnprocessableEntity, "APPLY_REFUSED")
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/applies", strings.NewReader(`{"savedVersion":"8"}`))
-	r = r.WithContext(context.WithValue(rootRequest(http.MethodPost, "/").Context(), seedApplyKey{}, true))
+	r = r.WithContext(context.WithValue(rootRequest(http.MethodPost, "/").Context(), seedRequestKey{}, true))
 	w := httptest.NewRecorder()
 	b.h.ServeHTTP(w, r)
 	b.decode(w, http.StatusOK)

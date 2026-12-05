@@ -134,8 +134,8 @@ func applyFindings(in gateInput) []render.Finding {
 		return in.Result.Files[i], true
 	}
 	for _, m := range in.Managed {
-		if in.Seed {
-			break
+		if in.Seed && m.NetworkFile == factoryFile {
+			continue
 		}
 		i := slices.IndexFunc(in.Links, func(l host.LinkStatus) bool { return l.Name == m.Name })
 		// Virtual devices come and go with generations; only a physical interface can carry the operator's session away.

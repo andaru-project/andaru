@@ -391,7 +391,6 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	gate, err := gatherGate(ctx, h.read, h.dir, pointers, input.Value, input.Secrets, input.AddonSecrets, input.CertificateKeys, input.Catalog)
-	gate.Seed, _ = ctx.Value(seedApplyKey{}).(bool)
 	switch {
 	case errors.Is(err, errInventory):
 		slog.ErrorContext(ctx, "host inventory unavailable for apply", "error", err)
@@ -405,6 +404,7 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 		h.unavailable(w, r, "read the live generation", err)
 		return
 	}
+	gate.Seed, _ = ctx.Value(seedRequestKey{}).(bool)
 	if findings := applyFindings(gate); len(findings) > 0 {
 		refused := msg.New(applyRefused)
 		writeJSON(w, r, http.StatusUnprocessableEntity, errorResponse{Error: errorBody{

@@ -101,6 +101,12 @@ func TestApplyFindings(t *testing.T) {
 			in.Result.Files, in.Seed = nil, true
 			return in
 		}, nil},
+		// It is exempt from that check only: the others still hold for it.
+		"install seed without the boot unit": {func() gateInput {
+			in := plain()
+			in.Result.Files, in.Seed, in.BootUnit = nil, true, false
+			return in
+		}, []want{{"BOOT_UNIT_DISABLED", "andaru-network-boot.service"}}},
 		"factory link declared": {func() gateInput {
 			in := taken()
 			in.LiveFiles = nil
