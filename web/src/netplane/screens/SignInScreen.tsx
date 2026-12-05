@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { PasswordInput } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
-import { apiErrorMessage } from '../../api';
+import { ApiError, apiErrorMessage } from '../../api';
 import { t } from '../../i18n';
 import { SignInCard } from '../../screens/SignInCard';
 import { useErrorField } from '../../useErrorField';
@@ -30,7 +30,8 @@ export function SignInScreen({ notice, noticeTone, onSignIn }: SignInScreenProps
       await onSignIn(token);
     } catch (requestError) {
       setError(apiErrorMessage(requestError));
-      setInvalid(true);
+      // Only a refused credential is the field's fault; a lost connection is not.
+      setInvalid(requestError instanceof ApiError && requestError.status === 401);
       setToken('');
       requestAnimationFrame(() => tokenRef.current?.focus());
     } finally {

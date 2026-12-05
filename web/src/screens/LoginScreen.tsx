@@ -1,6 +1,6 @@
 import { PasswordInput, TextInput } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
-import { apiErrorMessage } from '../api';
+import { ApiError, apiErrorMessage } from '../api';
 import { chooseLocale, t } from '../i18n';
 import { LanguageSelect } from './LanguageSelect';
 import type { Session } from '../types';
@@ -31,7 +31,8 @@ export function LoginScreen({ notice, noticeTone, onLogin }: LoginScreenProps) {
       await onLogin(login, password);
     } catch (requestError) {
       setError(apiErrorMessage(requestError));
-      setInvalid(true);
+      // Only a refused credential is the field's fault; a lost connection is not.
+      setInvalid(requestError instanceof ApiError && requestError.status === 401);
       setPassword('');
       requestAnimationFrame(() => passwordRef.current?.focus());
     } finally {
