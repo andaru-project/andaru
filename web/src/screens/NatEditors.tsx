@@ -183,7 +183,7 @@ export function PortForwardEditor({ api, entry, snapshot, onClose, onSessionLost
                     data={zones}
                     value={draft.ingressZones}
                     error={errors.get('ingressZones')}
-                    renderOption={({ option }) => (option.label === t('nat.editor.missing', { id: option.value }) ? <Text size="sm" c="red">{option.label}</Text> : <ZonePill name={option.label} color={zoneColors.get(option.value)} />)}
+                    renderOption={({ option }) => (option.label === t('nat.editor.missing', { id: option.value }) ? <Text size="sm" className="error-text">{option.label}</Text> : <ZonePill name={option.label} color={zoneColors.get(option.value)} />)}
                     renderPill={(input) => <ZoneSelectionPill {...input} colors={zoneColors} />}
                     onChange={(ingressZones) => patch({ ingressZones })}
                   />
@@ -431,7 +431,7 @@ export function OneToOneEditor({ api, entry, snapshot, onClose, onSessionLost, o
                 data={zones}
                 value={draft.zone || null}
                 error={errors.get('zone')}
-                renderOption={({ option }) => (option.label === t('nat.editor.missing', { id: option.value }) ? <Text size="sm" c="red">{option.label}</Text> : <ZonePill name={option.label} color={zoneColors.get(option.value)} />)}
+                renderOption={({ option }) => (option.label === t('nat.editor.missing', { id: option.value }) ? <Text size="sm" className="error-text">{option.label}</Text> : <ZonePill name={option.label} color={zoneColors.get(option.value)} />)}
                 onChange={(value) => patch({ zone: value ?? '' })}
               />
               <Switch

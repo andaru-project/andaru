@@ -1316,7 +1316,7 @@ function IPsecModal({
                     </Button>
                   </Group>
                   {errors.get('auth/eapUsers') && (
-                    <Text size="xs" c="red">{errors.get('auth/eapUsers')}</Text>
+                    <Text size="xs" className="error-text">{errors.get('auth/eapUsers')}</Text>
                   )}
                   {eapUsers.map((user, idx) => (
                     <Group key={user.key} align="flex-end" wrap="nowrap">

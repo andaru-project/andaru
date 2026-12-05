@@ -459,7 +459,7 @@ export function AcmePanel({
                               <Stack gap={2}>
                                 <Badge size="sm" color={badge.color} variant="light">{badge.label}</Badge>
                                 {lastError && (
-                                  <Text size="xs" c="red" lineClamp={2} title={lastError}>{lastError}</Text>
+                                  <Text size="xs" className="error-text" lineClamp={2} title={lastError}>{lastError}</Text>
                                 )}
                                 {st?.nextRenewAt && (
                                   <Text size="xs" c="dimmed" className="tabular">
