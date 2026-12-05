@@ -475,7 +475,7 @@ jobs:
           set -eu
           run=$GATE
           if [ "$run" = false ]; then
-            # A new Fedora CoreOS base (its input hash) or a new package set (andaru.packages, from rpm -qa: the base's
+            # A new Fedora CoreOS base (its input hash) or a new package set (andaru.packages, from rpm -qa with epochs: the base's
             # packages and those the Containerfile installs, versions included) changes first boot too. A lookup that
             # fails, or an image missing either label, runs the gate.
             labels='[.Labels["com.coreos.inputhash"], .Labels["andaru.packages"]]

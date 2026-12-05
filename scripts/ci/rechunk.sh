@@ -16,7 +16,7 @@ trap 'rm -f "$config"' EXIT
 podman image inspect "$image" >"$config"
 before=$(podman image inspect -f '{{.Id}}' "$image")
 # Its own step, so that a failed query fails here rather than hashing nothing.
-packages=$(podman run --rm --network=none "$image" rpm -qa)
+packages=$(podman run --rm --network=none "$image" rpm -qa --qf '%{NEVRA}\n')
 packages=$(printf '%s\n' "$packages" | LC_ALL=C sort | sha256sum | cut -d' ' -f1)
 # One layer per package, as the Fedora CoreOS base has (about 300 today, 320 with ours); 500 is the storage limit.
 # --prune and the ostree labels only matter for an ostree-native base: they describe layers that no longer exist.
