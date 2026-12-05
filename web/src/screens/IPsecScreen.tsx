@@ -821,8 +821,9 @@ function IPsecEditor({
   // A refused field comes into view, focused, once per refusal.
   useEffect(() => {
     if (errorFocusTick === 0) return;
+    // A list's error that names no row has no field to focus: it is brought into view instead.
     const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
-    invalid?.scrollIntoView?.({ block: 'nearest' });
+    (invalid ?? formRef.current?.querySelector<HTMLElement>('.error-text[role="alert"]'))?.scrollIntoView?.({ block: 'nearest' });
     invalid?.focus?.();
   }, [errorFocusTick]);
   const nextUserKey = useRef(1);
@@ -914,14 +915,14 @@ function IPsecEditor({
         nextErrors.set('auth/eapUsers', t('ipsec.error.eapUsers'));
       } else {
         const seenUsers = new Set<string>();
-        for (const u of eapUsers) {
+        for (const [idx, u] of eapUsers.entries()) {
           const uname = u.username.trim();
           if (!uname) {
-            nextErrors.set('auth/eapUsers', t('ipsec.error.eapUsername'));
+            nextErrors.set(`auth/eapUsers/${idx}/username`, t('ipsec.error.eapUsername'));
             break;
           }
           if (seenUsers.has(uname)) {
-            nextErrors.set('auth/eapUsers', t('ipsec.error.eapDuplicate', { name: uname }));
+            nextErrors.set(`auth/eapUsers/${idx}/username`, t('ipsec.error.eapDuplicate', { name: uname }));
             break;
           }
           seenUsers.add(uname);
@@ -929,7 +930,7 @@ function IPsecEditor({
             u.existing?.username === uname
             && Boolean(u.existing.passwordRef?.isSet || (!enabled && u.existing.passwordRef?.unresolved));
           if (u.password === '' && !canKeepExisting) {
-            nextErrors.set('auth/eapUsers', t('ipsec.error.eapPassword', { name: uname }));
+            nextErrors.set(`auth/eapUsers/${idx}/password`, t('ipsec.error.eapPassword', { name: uname }));
             break;
           }
         }
@@ -1333,16 +1334,17 @@ function IPsecEditor({
                     </Button>
                   </Group>
                   {errors.get('auth/eapUsers') && (
-                    <Text size="xs" className="error-text">{errors.get('auth/eapUsers')}</Text>
+                    <Text size="xs" className="error-text" role="alert">{errors.get('auth/eapUsers')}</Text>
                   )}
                   {eapUsers.map((user, idx) => (
-                    <Group key={user.key} align="flex-end" wrap="nowrap">
+                    <Group key={user.key} align="flex-start" wrap="nowrap">
                       <TextInput
                         label={idx === 0 ? t('ipsec.form.eap.username') : undefined}
                         aria-label={t('ipsec.form.eap.usernameN', { n: idx + 1 })}
                         placeholder={t('ipsec.form.eap.usernamePlaceholder')}
                         style={{ flex: 1 }}
                         value={user.username}
+                        error={errors.get(`auth/eapUsers/${idx}/username`)}
                         onChange={(e) => {
                           const value = e.currentTarget.value;
                           setEapUsers((prev) => prev.map((row) => (row.key === user.key ? { ...row, username: value } : row)));
@@ -1358,6 +1360,7 @@ function IPsecEditor({
                         }
                         style={{ flex: 1 }}
                         value={user.password}
+                        error={errors.get(`auth/eapUsers/${idx}/password`)}
                         onChange={(e) => {
                           const value = e.currentTarget.value;
                           setEapUsers((prev) => prev.map((row) => (row.key === user.key ? { ...row, password: value } : row)));

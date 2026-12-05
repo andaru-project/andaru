@@ -114,6 +114,11 @@ describe('OpenVPNScreen', () => {
     await user.click(within(add).getByLabelText(/^Server certificate/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: 'vpn (CN=vpn)' }));
     await user.click(within(add).getByRole('button', { name: 'Add override' }));
+    // An override without a common name is refused on its own row, which takes the focus.
+    await user.click(within(add).getByRole('button', { name: 'Save' }));
+    expect(await within(add).findByText("Enter the client's common name.")).toBeInTheDocument();
+    expect(within(add).getByLabelText('Common name 1')).toHaveFocus();
+    expect(within(add).getByLabelText('Common name 1')).toHaveAttribute('aria-invalid', 'true');
     fireEvent.change(within(add).getByLabelText('Common name 1'), { target: { value: 'branch-1' } });
     fireEvent.change(within(add).getByLabelText('Networks behind it 1'), { target: { value: '10.50.0.0/24' } });
     await user.click(within(add).getByRole('button', { name: 'Save' }));

@@ -603,8 +603,9 @@ function OpenVPNEditor({ api, existing, config, onClose, onSaved, onConflict, on
   // A refused field comes into view, focused, once per refusal.
   useEffect(() => {
     if (errorFocusTick === 0) return;
+    // A list's error that names no row has no field to focus: it is brought into view instead.
     const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
-    invalid?.scrollIntoView?.({ block: 'nearest' });
+    (invalid ?? formRef.current?.querySelector<HTMLElement>('.error-text[role="alert"]'))?.scrollIntoView?.({ block: 'nearest' });
     invalid?.focus?.();
   }, [errorFocusTick]);
   const nextKey = useRef(overrides.length);
@@ -637,7 +638,7 @@ function OpenVPNEditor({ api, existing, config, onClose, onSaved, onConflict, on
     if (server) {
       if (!certId) next.set('certId', t('openvpn.error.serverCert'));
       if (!tunnelNetwork4.trim()) next.set('tunnelNetwork4', t('openvpn.error.tunnelNetwork4'));
-      if (overrides.some((o) => !o.commonName.trim())) next.set('clientOverrides', t('openvpn.error.overrideCommonName'));
+      overrides.forEach((o, i) => { if (!o.commonName.trim()) next.set(`clientOverrides/${i}/commonName`, t('openvpn.error.overrideCommonName')); });
     } else {
       if (!remoteHost.trim()) next.set('remoteHost', t('openvpn.error.remoteHost'));
       if (username.trim() && password === '' && !canKeepPassword) next.set('passwordRef', t('openvpn.error.password'));
@@ -915,7 +916,7 @@ function OpenVPNEditor({ api, existing, config, onClose, onSaved, onConflict, on
                       <Text size="xs" c="dimmed">
                         {t('openvpn.overrides.description')}
                       </Text>
-                      {errors.get('clientOverrides') && <Text size="xs" className="error-text">{errors.get('clientOverrides')}</Text>}
+                      {errors.get('clientOverrides') && <Text size="xs" className="error-text" role="alert">{errors.get('clientOverrides')}</Text>}
                       {overrides.map((o, i) => (
                         <Group key={o.key} align="flex-end" wrap="nowrap">
                           <TextInput
@@ -943,6 +944,7 @@ function OpenVPNEditor({ api, existing, config, onClose, onSaved, onConflict, on
                             onChange={(e) => updateOverride(o.key, { remoteSubnets: e.currentTarget.value })}
                           />
                           <Button
+                            size="compact-xs"
                             variant="subtle"
                             color="red"
                             aria-label={t('openvpn.overrides.removeLabel', { name: o.commonName || i + 1 })}

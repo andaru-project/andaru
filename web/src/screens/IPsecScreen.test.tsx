@@ -305,6 +305,10 @@ describe('IPsecScreen', () => {
 
     fireEvent.change(within(dialog).getByLabelText(/^Local IKE identity/), { target: { value: 'vpn.example.com' } });
     await user.click(within(dialog).getByRole('button', { name: 'Add EAP user' }));
+    // A user without a name is refused on its own row, which takes the focus.
+    await user.click(within(dialog).getByRole('button', { name: 'Add connection' }));
+    expect(await within(dialog).findByText('Enter a username.')).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByLabelText('EAP username 1')).toHaveFocus());
     fireEvent.change(within(dialog).getByLabelText('EAP username 1'), { target: { value: 'alice' } });
     fireEvent.change(within(dialog).getByLabelText('EAP password 1'), { target: { value: 'alice-secret' } });
 
