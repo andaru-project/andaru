@@ -411,7 +411,16 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
         </Paper>
       )}
 
-      {canCreate && <SyncPanel api={api} session={session} onSessionLost={onSessionLost} />}
+      {canCreate && <SyncPanel api={api} session={session} onRestored={onRestored} onSessionLost={onSessionLost} />}
+      {/* The settings repository is set up, and restored from, with backups.create: say so rather than leave it out. */}
+      {!canCreate && canRestore && (
+        <Paper withBorder p="lg">
+          <Stack gap="xs">
+            <Title order={3} size="h4">{t('backups.sync.title')}</Title>
+            <Text size="sm" c="dimmed">{t('backups.sync.needsCreate')}</Text>
+          </Stack>
+        </Paper>
+      )}
 
       {canRestore && (
         <Paper withBorder p="lg">
