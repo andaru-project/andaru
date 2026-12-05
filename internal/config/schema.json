@@ -3964,6 +3964,9 @@
     "objectViewValue": {
       "oneOf": [
         {
+          "type": "null"
+        },
+        {
           "$ref": "#/$defs/linkView"
         },
         {

@@ -109,6 +109,20 @@ func TestEnvelopeAcceptsEmptyCollections(t *testing.T) {
 	}
 }
 
+func TestSingletonEnvelopeReadsUnsetAsNullAtVersionZero(t *testing.T) {
+	for body, want := range map[string]bool{
+		`{"value":null,"version":"0"}`:                 true,
+		`{"value":{"mode":"automatic"},"version":"3"}`: true,
+		`{"value":{},"version":"0"}`:                   false,
+		`{"value":null,"version":"3"}`:                 false,
+		`{"value":[],"version":"3"}`:                   false,
+	} {
+		if validEnvelope("singleton", []byte(body)) != want {
+			t.Fatalf("%s: want %v", body, want)
+		}
+	}
+}
+
 func TestInvalidArgumentsAreUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
 		nil, {"unknown"}, {"engine", "extra"}, {"engine", "--socket", "relative"},

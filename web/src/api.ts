@@ -520,6 +520,12 @@ export class ApiClient {
   }
 
   // An object is saved whole: created without a saved one, and otherwise replaced against its version.
+  // An unset singleton answers a null value at version 0, the version its first save names.
+  private async singleton<T>(path: string): Promise<SavedObject<T> | null> {
+    const saved = await this.request<SavedObject<T | null>>(path);
+    return saved.value == null ? null : saved as SavedObject<T>;
+  }
+
   private save<T extends { id: string }, W = Omit<T, 'id'>>(path: string, value: W, saved?: SavedObject<T>) {
     if (!saved) return this.request<SavedObject<T>>(path, { method: 'POST', body: JSON.stringify(value) }, true);
     return this.request<SavedObject<T>>(`${path}/${encodeURIComponent(saved.value.id)}`, {
@@ -623,13 +629,8 @@ export class ApiClient {
     return this.request('/api/v1/config/rules/order', { method: 'PUT', headers: { 'If-Match': `"order.${version}"` }, body: JSON.stringify(ids) }, true);
   }
 
-  async outboundNat(): Promise<SavedObject<OutboundNat> | null> {
-    try {
-      return await this.request<SavedObject<OutboundNat>>('/api/v1/config/nat/outbound');
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return null;
-      throw error;
-    }
+  outboundNat() {
+    return this.singleton<OutboundNat>('/api/v1/config/nat/outbound');
   }
 
   saveOutboundNat(value: OutboundNat, version: string) {
@@ -686,13 +687,8 @@ export class ApiClient {
     return this.request(`/api/v1/config/dhcp6/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': `"${id}.${version}"` } }, true);
   }
 
-  async management(): Promise<SavedObject<ManagementConfig> | null> {
-    try {
-      return await this.request<SavedObject<ManagementConfig>>('/api/v1/config/management');
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return null;
-      throw error;
-    }
+  management() {
+    return this.singleton<ManagementConfig>('/api/v1/config/management');
   }
 
   saveManagement(value: ManagementConfig, version: string) {
@@ -701,13 +697,8 @@ export class ApiClient {
     }, true);
   }
 
-  async dns(): Promise<SavedObject<DnsService> | null> {
-    try {
-      return await this.request<SavedObject<DnsService>>('/api/v1/config/dns');
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return null;
-      throw error;
-    }
+  dns() {
+    return this.singleton<DnsService>('/api/v1/config/dns');
   }
 
   saveDns(value: DnsService, version: string) {
@@ -720,13 +711,8 @@ export class ApiClient {
     return this.request('/api/v1/config/dns', { method: 'DELETE', headers: { 'If-Match': `"dns.${version}"` } }, true);
   }
 
-  async upnp(): Promise<SavedObject<UpnpService> | null> {
-    try {
-      return await this.request<SavedObject<UpnpService>>('/api/v1/config/upnp');
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return null;
-      throw error;
-    }
+  upnp() {
+    return this.singleton<UpnpService>('/api/v1/config/upnp');
   }
 
   saveUpnp(value: UpnpService, version: string) {
@@ -735,13 +721,8 @@ export class ApiClient {
     }, true);
   }
 
-  async systemSettings(): Promise<SavedObject<SystemSettings> | null> {
-    try {
-      return await this.request<SavedObject<SystemSettings>>('/api/v1/config/system');
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return null;
-      throw error;
-    }
+  systemSettings() {
+    return this.singleton<SystemSettings>('/api/v1/config/system');
   }
 
   saveSystemSettings(value: SystemSettings, version: string) {
@@ -755,13 +736,8 @@ export class ApiClient {
     return this.request<{ removes: number }>(`/api/v1/versions/retention?${new URLSearchParams({ keepSavedVersions: String(keepSavedVersions) })}`);
   }
 
-  async metrics(): Promise<SavedObject<MetricsService> | null> {
-    try {
-      return await this.request<SavedObject<MetricsService>>('/api/v1/config/metrics');
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return null;
-      throw error;
-    }
+  metrics() {
+    return this.singleton<MetricsService>('/api/v1/config/metrics');
   }
 
   saveMetrics(value: MetricsServiceWrite, version: string) {
@@ -777,13 +753,8 @@ export class ApiClient {
     return this.request<Page<LogEntry>>(`/api/v1/logs?${query}`);
   }
 
-  async logSettings(): Promise<SavedObject<LogSettings> | null> {
-    try {
-      return await this.request<SavedObject<LogSettings>>('/api/v1/config/logs');
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return null;
-      throw error;
-    }
+  logSettings() {
+    return this.singleton<LogSettings>('/api/v1/config/logs');
   }
 
   saveLogSettings(value: LogSettings, version: string) {

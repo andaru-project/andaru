@@ -560,7 +560,8 @@ func validEnvelope(kind string, body []byte) bool {
 	case "singleton":
 		var v config.ObjectView
 		var value map[string]any
-		return json.Unmarshal(body, &v) == nil && validVersion(v.Version) && v.Version != "0" && json.Unmarshal(v.Value, &value) == nil
+		// An unset singleton reads as a null value at version 0, and only it.
+		return json.Unmarshal(body, &v) == nil && validVersion(v.Version) && json.Unmarshal(v.Value, &value) == nil && (value == nil) == (v.Version == "0")
 	case "collection":
 		var v config.CollectionView
 		if json.Unmarshal(body, &v) != nil || v.State != "saved" || !validVersion(v.SavedVersion) || v.Items == nil {

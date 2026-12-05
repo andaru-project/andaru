@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient, ApiError } from '../api';
-import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
 import type { Segment, Snapshot, UpnpService } from '../types';
@@ -101,7 +101,7 @@ describe('UpnpScreen', () => {
     fetchRoutes({
       '/api/v1/config': snapshot,
       // The reload after the save reads what it saved.
-      '/api/v1/config/upnp': () => (putBody ? jsonResponse(200, { version: '1', value: putBody }) : jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not set.', details: [] } })),
+      '/api/v1/config/upnp': () => (putBody ? jsonResponse(200, { version: '1', value: putBody }) : unsetSingleton()),
       'PUT /api/v1/config/upnp': (init) => {
         putHeaders = init?.headers;
         putBody = JSON.parse(String(init?.body));
@@ -320,7 +320,7 @@ describe('UpnpScreen', () => {
     let gone = false;
     fetchRoutes({
       '/api/v1/config': snapshot,
-      '/api/v1/config/upnp': () => (gone ? jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not set.', details: [] } })
+      '/api/v1/config/upnp': () => (gone ? unsetSingleton()
         : jsonResponse(200, { state: 'saved', savedVersion: '8', version: '3', value: existing })),
       '/api/v1/status/upnp': { serviceActive: false, mappings: [] },
       '/api/v1/status/leases': { v4: [], v6: [] },
