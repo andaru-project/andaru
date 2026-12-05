@@ -30,7 +30,7 @@ func TestRunFiles(t *testing.T) {
 	if err := os.WriteFile(in, []byte(req), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(out, nil, 0o600); err != nil {
+	if err := os.WriteFile(out, []byte("a stale answer, longer than the new one"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var errs bytes.Buffer

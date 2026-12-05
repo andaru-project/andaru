@@ -124,13 +124,16 @@ func Sandboxed(ctx context.Context, slug string, req Request) (Answer, error) {
 	defer cancel()
 	stderr := &tail{limit: maxSaid}
 	runErr := systemdRun(ctx, SandboxArgs("Andaru add-on script: "+slug+" "+req.Job, dir, Helper), stderr)
+	if runErr != nil && ctx.Err() != nil {
+		return Answer{}, fmt.Errorf("add-on script: %w", ctx.Err())
+	}
 	if runErr != nil {
 		said := &tail{limit: maxSaid}
 		if f, err := os.Open(filepath.Join(dir, "err")); err == nil {
 			_, _ = io.Copy(said, f)
 			f.Close()
 		}
-		return Answer{}, &Error{Msg: sandboxFailure(said.String()+"\n"+stderr.String(), runErr)}
+		return Answer{}, &Error{Msg: sandboxFailure(stderr.String()+"\n"+said.String(), runErr)}
 	}
 	out, err := readCapped(filepath.Join(dir, "out"), maxAnswer)
 	if err != nil {
@@ -170,7 +173,8 @@ func readCapped(path string, limit int64) ([]byte, error) {
 	return b, err
 }
 
-// sandboxFailure is the helper's last line of its own, or the limit systemd-run says the unit hit.
+// sandboxFailure is the helper's last line of its own, which follows systemd-run's in stderr, or the limit systemd-run
+// says the unit hit.
 func sandboxFailure(stderr string, runErr error) string {
 	var said, result string
 	for line := range strings.SplitSeq(strings.TrimSpace(stderr), "\n") {

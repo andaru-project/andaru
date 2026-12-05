@@ -9,8 +9,9 @@ import (
 )
 
 // A lab proof, not run by CI (its root suites run in a container without systemd): the helper at
-// ANDARU_TEST_ADDON_SCRIPT (outside /tmp, /var/tmp and /run, which the sandbox hides) runs in the real sandbox and sees its request, answer and failure files. On
-// an SELinux-enforcing host it is the proof that the run needs no pipe through D-Bus.
+// ANDARU_TEST_ADDON_SCRIPT, outside the paths the sandbox hides (/tmp, /var/tmp, /run, /home, /root), runs in the
+// real sandbox and sees its request, answer and failure files. On an SELinux-enforcing host it is the proof that the
+// run needs no pipe through D-Bus.
 func TestSandboxedReal(t *testing.T) {
 	helper := os.Getenv("ANDARU_TEST_ADDON_SCRIPT")
 	if helper == "" || os.Geteuid() != 0 {

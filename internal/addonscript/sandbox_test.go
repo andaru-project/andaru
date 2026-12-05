@@ -47,6 +47,7 @@ func TestSandboxed(t *testing.T) {
 		}
 		if strings.Contains(req.Files["scripts/a.star"], "fail") {
 			fmt.Fprintln(stderr, "Running as unit: run-u1.service")
+			fmt.Fprintln(stderr, "a line of systemd-run's the filter does not know")
 			if err := os.WriteFile(filepath.Join(dir, "err"), []byte("hello\nscripts/a.star:1:23: no master\n"), 0); err != nil {
 				return err
 			}
@@ -139,6 +140,17 @@ func TestSandboxedCleansUp(t *testing.T) {
 		cancel()
 		cleaned(t, ctx, waits)
 	})
+	t.Run("cancelled says so", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		fakeSystemd(t, func(ctx context.Context, dir string, _ io.Writer) error {
+			_ = os.WriteFile(filepath.Join(dir, "err"), []byte("a print\n"), 0)
+			return ctx.Err()
+		})
+		if _, err := Sandboxed(ctx, "proxy", Request{Job: JobReload}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %v", err)
+		}
+	})
 	t.Run("timeout", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) { cleaned(t, t.Context(), waits) })
 	})
@@ -152,7 +164,7 @@ func TestReadCapped(t *testing.T) {
 	if b, err := readCapped(path, 5); err != nil || string(b) != "12345" {
 		t.Fatalf("at the cap: %q, %v", b, err)
 	}
-	if _, err := readCapped(path, 4); err == nil || !strings.Contains(err.Error(), "too large") {
+	if b, err := readCapped(path, 4); len(b) != 5 || err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Fatalf("over the cap: %v", err)
 	}
 }
