@@ -154,7 +154,8 @@ repository.
 7. Download the image of every add-on the restored settings enable, on each add-on's page: an add-on whose image is
    not downloaded refuses the apply.
 8. Open **Review and apply**, apply the restored saved version, and confirm it. An apply that is not confirmed in time
-   rolls back.
+   rolls back. If the restored settings change the roles, the apply ends your session: sign in again as an
+   administrator to confirm it before its deadline.
 
 The restore saves the repository's settings as a new saved version but does not apply them: the node keeps running
 its current configuration until you apply it. The users and their passwords are replaced at once, because they have
