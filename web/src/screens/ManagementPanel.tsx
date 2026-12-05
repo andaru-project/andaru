@@ -182,7 +182,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                 searchable
                 allowDeselect={false}
                 data={segmentOptions}
-                nothingFoundMessage={segmentOptions.length === 0 ? t('management.segment.noneStatic') : undefined}
+                nothingFoundMessage={segmentOptions.length === 0 ? t('management.segment.noneStatic') : t('management.segment.noMatch')}
                 value={segmentId || null}
                 error={errors.get('segment')}
                 onChange={(value) => {

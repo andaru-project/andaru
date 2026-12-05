@@ -101,6 +101,48 @@ describe('ManagementPanel', () => {
     expect(savedBody).toEqual({ segment: 'seg_off', allowedSources: ['adr_admin'] });
   });
 
+  it('offers a segment with delegated IPv6, says which segments are listed when a search finds none, and shows the IPv4-source refusal under the sources field', async () => {
+    const user = userEvent.setup();
+    const snapshot: Snapshot = {
+      ...baseSnapshot,
+      value: {
+        ...baseSnapshot.value,
+        segments: [
+          ...baseSnapshot.value.segments,
+          { id: 'seg_pd', name: 'Delegated LAN', link: 'lnk_lan', zone: 'zon_lan', addressing: { ipv4: { mode: 'static', addresses: ['192.168.2.1/24'] }, ipv6: { mode: 'delegated', from: 'seg_v6', subnetId: '1' } } },
+        ],
+      },
+    };
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: { segment: 'seg_lan', allowedSources: ['adr_admin'] } }),
+      '/api/v1/config': () => jsonResponse(200, snapshot),
+      'PUT /api/v1/config/management': () => jsonResponse(422, {
+        error: {
+          code: 'VALIDATION_FAILED',
+          message: 'configuration validation failed',
+          details: [{ path: '/management/allowedSources', key: 'config.policy.managementSourcesIPv4', message: 'IPv4 source needed.' }],
+        },
+      }),
+    });
+    render(<ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+
+    const picker = within(dialog).getByLabelText(/^Management segment/, { selector: 'input' });
+    await user.click(picker);
+    expect(await screen.findByRole('option', { name: /Delegated LAN/ })).toBeInTheDocument();
+    await user.clear(picker);
+    await user.type(picker, 'no such segment');
+    expect(await screen.findByText('No match. Only internal segments with a static IPv4 address are listed.')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    const message = await within(dialog).findByText('Management allowed sources need at least one IPv4 address: the web interface listens on the management segment\'s static IPv4 address, the only one a factory reset keeps.');
+    const sources = within(dialog).getByLabelText(/^Allowed management sources/, { selector: 'input' });
+    expect(sources).toHaveAttribute('aria-invalid', 'true');
+    expect(sources.getAttribute('aria-describedby') ?? '').toContain(message.id);
+  });
+
   it('requires explicit segment selection when unset, hides Configure for read-only or empty segments, and omits empty allowedSources', async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();

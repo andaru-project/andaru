@@ -415,7 +415,7 @@ it('offers no gateway on the management segment, and asks to clear one it has', 
   expect(JSON.stringify(JSON.parse(String(sent.mock.calls[0][0]?.body)))).not.toContain('gateway');
 });
 
-it('offers static or delegated IPv6 on the management segment, and asks to change IPv6 that reaches out', async () => {
+it('offers static or delegated IPv6 on the management segment, and asks to change IPv6 that would make it an uplink', async () => {
   const user = userEvent.setup();
   const sent = vi.fn<(init: RequestInit | undefined) => Response>(() => jsonResponse(200, { savedVersion: '8' }));
   const lan = lanObjects['/api/v1/config/segments/seg_lan'];
@@ -424,7 +424,7 @@ it('offers static or delegated IPv6 on the management segment, and asks to chang
   await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
   const panel = await screen.findByRole('dialog');
   const method = within(panel).getByLabelText(/^IPv6 method/);
-  expect(within(panel).getByText('Optional on the management segment: static, or from a delegated prefix, with no IPv6 gateway. SSH can answer over IPv6 too; the web interface stays on the static IPv4 address, the only one a factory reset keeps.')).toBeInTheDocument();
+  expect(within(panel).getByText('Optional. The management segment cannot be an uplink, so its IPv6 is static (with no gateway) or from a delegated prefix. SSH answers over IPv6 too, while the web interface stays on the static IPv4 address, the only one a factory reset keeps.')).toBeInTheDocument();
   expect(within(method).getAllByRole('option').filter((option) => !(option as HTMLOptionElement).disabled).map((option) => option.textContent)).toEqual(['None', 'Static', 'From a delegated prefix']);
   await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
 
@@ -460,6 +460,47 @@ it('asks to clear an IPv6 gateway the management segment has', async () => {
   await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
   await vi.waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
   expect(String(sent.mock.calls[0][0]?.body)).not.toContain('gateway');
+});
+
+it('says a saved gateway on the management segment must be cleared, and refuses both families on one save', async () => {
+  const user = userEvent.setup();
+  const sent = vi.fn<(init: RequestInit | undefined) => Response>(() => jsonResponse(200, { savedVersion: '8' }));
+  const lan = lanObjects['/api/v1/config/segments/seg_lan'];
+  const withGateways = { ipv4: { ...lan.value.addressing.ipv4, gateway: '192.168.1.254' }, ipv6: { mode: 'static', addresses: ['2001:db8:1::1/64'], gateway: '2001:db8:1::ffff' } };
+  routes({ extra: { ...lanObjects, '/api/v1/config/segments/seg_lan': { ...lan, value: { ...lan.value, addressing: withGateways } }, 'POST /api/v1/config/changes': sent } });
+  const shown = render(<InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+  await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
+  const panel = await screen.findByRole('dialog');
+  expect(within(panel).getAllByText('The management segment cannot be an uplink: clear this gateway.')).toHaveLength(2);
+  await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
+  expect(within(panel).getByText('The management segment cannot have an IPv4 gateway. Clear this field.')).toBeInTheDocument();
+  expect(within(panel).getByText('The management segment cannot have an IPv6 gateway. Clear this field.')).toBeInTheDocument();
+  expect(sent).not.toHaveBeenCalled();
+  shown.unmount();
+
+  // A gateway that is only blank space is no gateway: no field to clear.
+  routes({ extra: { ...lanObjects, '/api/v1/config/segments/seg_lan': { ...lan, value: { ...lan.value, addressing: { ...lan.value.addressing, ipv4: { ...lan.value.addressing.ipv4, gateway: '  ' } } } } } });
+  render(<InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+  await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
+  expect(within(await screen.findByRole('dialog')).queryByLabelText(/^IPv4 gateway/)).not.toBeInTheDocument();
+});
+
+it('keeps a saved prefix source that no longer delegates, and says no segment can delegate', async () => {
+  const user = userEvent.setup();
+  const sent = vi.fn<(init: RequestInit | undefined) => Response>(() => jsonResponse(200, { savedVersion: '8' }));
+  const lan = lanObjects['/api/v1/config/segments/seg_lan'];
+  for (const [from, label] of [['seg_guest', 'Guest (unsupported)'], ['seg_gone', 'seg_gone (missing)']]) {
+    routes({ extra: { ...lanObjects, '/api/v1/config/segments/seg_lan': { ...lan, value: { ...lan.value, addressing: { ...lan.value.addressing, ipv6: { mode: 'delegated', from, subnetId: '1' } } } }, 'POST /api/v1/config/changes': sent } });
+    const view = render(<InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
+    const panel = await screen.findByRole('dialog');
+    expect(within(panel).getByLabelText(/^Prefix from/, { selector: 'input' })).toHaveValue(label);
+    await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
+    expect(within(panel).getByText('No segment has a DHCPv6 client yet: set one on the upstream segment first.')).toBeInTheDocument();
+    expect(within(panel).queryByText('Choose the segment whose prefix is delegated.')).not.toBeInTheDocument();
+    expect(sent).not.toHaveBeenCalled();
+    view.unmount();
+  }
 });
 
 it('reads which segment is the management one when the panel opens, not when the page loaded', async () => {
