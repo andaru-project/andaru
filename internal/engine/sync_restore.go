@@ -384,7 +384,7 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if err != nil {
 		return err
 	}
-	if _, err = c.commitVersion(ctx, src.head, st.NodeName, src.identity, docs, true, false, true); err != nil {
+	if _, err = c.commitVersion(ctx, src.head, st.NodeName, src.identity, docs, true, false, src.head); err != nil {
 		return err
 	}
 	if st.Processed, err = strconv.ParseInt(string(docs.SavedVersion), 10, 64); err != nil {

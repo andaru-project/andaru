@@ -53,7 +53,7 @@ for pair in "$digest $goarch" "$amd64 amd64"; do
 		fail "$repo@$index does not list $1"
 done
 
-# The base's build and stream, from the image's os-release, parsed rather than sourced: it is not ours to run.
+# The base's build, from the image's os-release, parsed rather than sourced: it is not ours to run.
 # Creating a container runs nothing, so this works for an aarch64 image on an amd64 host.
 ctr=$("$engine" create "$repo@$digest" /bin/true)
 "$engine" cp "$ctr:/usr/lib/os-release" "$work/os-release"
@@ -65,9 +65,15 @@ field() {
 	sed -n "s/^$1=//p" "$work/os-release" | sed "s/^\\([\"']\\)\\(.*\\)\\1\$/\\2/"
 }
 build=$(field OSTREE_VERSION)
-stream=$(field RELEASE_TYPE)
 one "$build" '[0-9]+\.[0-9]{8}\.[0-9]+\.[0-9]+' || fail "the image's OSTREE_VERSION is '$build'"
-one "$stream" '[a-z]+' || fail "the image's RELEASE_TYPE is '$stream'"
+# The stream is the build ID's third field, not RELEASE_TYPE: a nightly layers on testing and still says stable.
+case $(printf '%s' "$build" | cut -d. -f3) in
+3) stream=stable ;;
+2) stream=testing ;;
+1) stream=next ;;
+# Only the production streams: a development stream (10, 20, 91) is not a base Andaru builds on.
+*) fail "the image's OSTREE_VERSION $build names no Fedora CoreOS stream" ;;
+esac
 
 # The URL is built from the build ID, not read from the unsigned meta.json. coreos-installer fetches <url>.sig and
 # checks it against the Fedora keys it ships; it refuses an unsigned image. The signature binds the content, not the

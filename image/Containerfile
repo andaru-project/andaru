@@ -45,7 +45,7 @@ LABEL org.opencontainers.image.title="Andaru" \
 # systemd and the boot stack stay at the base's versions: Fedora CoreOS removes or patches their files when composing
 # the base (fedora-coreos-config's manifests), and an upgrade would undo that, as systemd-gpt-auto-generator's return
 # did (#83). systemd-networkd then resolves to the base's systemd version; other packages may upgrade. fedora-release
-# stays too: its os-release carries the Fedora CoreOS build and stream (OSTREE_VERSION, RELEASE_TYPE) the ISO build reads.
+# stays too: its os-release carries the Fedora CoreOS build (OSTREE_VERSION) the ISO build reads.
 RUN --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
     dnf -y versionlock add $(rpm -qa --qf '%{NAME}\n' | grep -E '^(systemd|grub2|shim|dracut|kernel|fedora-release)') && \
     dnf -y install systemd-networkd kea kea-hooks unbound ppp openvpn wireguard-tools strongswan miniupnpd node-exporter rsyslog rsyslog-openssl qemu-guest-agent traceroute ethtool man-db git-core openssh-clients && \

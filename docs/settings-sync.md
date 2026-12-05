@@ -153,6 +153,10 @@ identity file and its passphrase, and the lost node's signing key.
 The restored node signs with a new signing key. Keep a copy of it, as at setup, and give it the node's name
 (`node:<name>`) wherever you list allowed signers: in the next restore, and in a `pre-receive` hook.
 
+Then remove the lost node's deploy key from the repository, and its old signing key from a `pre-receive` hook's
+allowed signers. Their private halves are on the lost node's disk. Keep the old signing key for the allowed signers
+you enter in a restore: it verifies the commits the lost node made.
+
 ### "Earlier commits failed their checks"
 
 The head that is restored passed every check. The warning means that commits below it did not: they are unsigned,
