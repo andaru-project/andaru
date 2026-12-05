@@ -86,10 +86,10 @@ it('does not tell an account that may not confirm to press Confirm', async () =>
   expect(within(region).queryByText(/press Confirm/)).not.toBeInTheDocument();
 });
 
-it('does not count an uplink on a disabled link', async () => {
+it('stays gone on a set-up box whose uplink is disabled for a while', async () => {
   routes({ ...fresh, links: [fresh.links[0], { ...fresh.links[1], enabled: false }], segments: [lan, wan] });
   mount(confirmed);
-  expect(within(await card()).getByText('Add an internet uplink').parentElement).toHaveTextContent('Not yet');
+  await noCard();
 });
 
 it.each([['an IPv4', wan], ['an IPv6-only', wan6]])('is gone once %s uplink is saved and confirmed', async (_, uplink) => {

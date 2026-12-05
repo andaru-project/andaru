@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { pendingNotice, type ChangeState } from '../changes';
 import { t } from '../i18n';
-import { isIpv6Uplink, isLinkUsable, isUplink } from '../trafficFlow';
+import { isIpv6Uplink, isUplink } from '../trafficFlow';
 import type { Snapshot } from '../types';
 
 // What a freshly installed box still needs, read from its saved settings and its applies: nothing is kept but the
@@ -13,7 +13,7 @@ export function GettingStartedCard({ snapshot, changes, canConfirm, onDismiss }:
   const notice = pendingNotice(changes);
   const { segments = [], links = [], dhcp = [], dhcp6 = [], dns, rules = [], nat } = snapshot.value;
   const linksById = new Map(links.map((link) => [link.id, link]));
-  const uplinks = segments.filter((segment) => isLinkUsable(segment.link, linksById) && (isUplink(segment, linksById) || isIpv6Uplink(segment)));
+  const uplinks = segments.filter((segment) => isUplink(segment, linksById) || isIpv6Uplink(segment));
   const connected = uplinks.length > 0;
   if (connected && notice === null) return null;
 
