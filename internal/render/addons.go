@@ -636,7 +636,7 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 		// container, where it shows as nogroup. container_logreader_t is container_t that may also read log files.
 		argv = append(argv, "--group-add=keep-groups", "--security-opt=label=type:container_logreader_t")
 		// The host's journal and machine ID as they are, read-only and never relabelled (no z or Z); andaru.cil lets
-		// container_logreader_t watch the journal's directories and read the volatile journal and the machine ID.
+		// container_logreader_t watch the journal's directories and read the volatile journal.
 		volumes = append(slices.Clone(volumes), "/var/log/journal:/var/log/journal:ro", "/run/log/journal:/run/log/journal:ro",
 			"/etc/machine-id:/etc/machine-id:ro")
 		journalLines = []string{"SupplementaryGroups=systemd-journal"}

@@ -237,13 +237,14 @@ not declare it.
   type container-selinux has shipped since 2018 for this: `container_t`'s rules plus reading log files (`logfile`,
   which holds `/var/log/journal`'s `var_log_t`) and the audit log file. It keeps the container's MCS categories and
   confinement. `label=disable` would drop confinement altogether, and relabelling would change the host's files. The
-  type falls short in four ways, which `andaru.cil` fills for it alone:
+  type falls short in three ways, which `andaru.cil` fills for it alone:
   - `watch` on `var_log_t` directories: `journalctl --follow` (Vector's `journald` source) learns of new entries only
     through inotify, and sd-journal ignores a failed watch, so without it the reader prints the backlog and then
     nothing;
   - reading `syslogd_var_run_t`, the volatile journal's type in `/run/log/journal`;
-  - reading `machineid_t`, `/etc/machine-id`'s type, which no container type reads;
   - connecting to the add-on bus, as `container_t` does.
+
+  Every domain reads `machineid_t`, `/etc/machine-id`'s type, already.
 - **What it reads:** the audit log file is not mounted, but the audit records journald collects are in the journal,
   and so is every add-on's output (`--log-driver=passthrough`), which Andaru does not scrub: only its own programs'
   output is scrubbed at the source. "Every log on this box" means all of it.
@@ -251,8 +252,11 @@ not declare it.
   without the group, or with it but without `keep-groups`, `journalctl` opened no journal file ("insufficient
   permissions"); with both, `journalctl` read the box's journal and Vector 0.51's `journald` source forwarded it.
   Without the machine ID, `journalctl` found no journal unless given `--directory`. Writing to the journal failed
-  (read-only file system). `andaru.cil` loads into Fedora 43's targeted policy with container-selinux, and `sesearch`
-  shows the rules above. **Not verified:** the add-on on Fedora CoreOS with SELinux enforcing, which the lab
+  (read-only file system). `andaru.cil` loads (`semodule -i`) into Fedora 43's `selinux-policy-targeted` 43.10 with
+  `container-selinux` 2.251, and `sesearch` shows `container_logreader_t` reading and mapping `var_log_t` and
+  `syslogd_var_run_t` files, watching `var_log_t` directories, reading `machineid_t` and connecting to
+  `unconfined_service_t`; `matchpathcon` gives `var_log_t` for `/var/log/journal`, `syslogd_var_run_t` for
+  `/run/log/journal` and `machineid_t` for `/etc/machine-id`. **Not verified:** the add-on on Fedora CoreOS with SELinux enforcing, which the lab
   qualification checks.
 
 ## Reloads
