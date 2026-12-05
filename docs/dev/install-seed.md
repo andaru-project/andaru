@@ -7,6 +7,8 @@ first configuration ([first boot plan](../superpowers/plans/2026-12-03-first-boo
 seed to `install-seed.applied.json` before it saves anything, confirms the apply itself as soon as it is live (the
 operator chose these settings on the console, so a reboot before anyone signs in keeps them,
 [#465](https://github.com/andaru-project/andaru/issues/465)), and deletes that record once the apply is confirmed.
+A power cut in the moment between the apply going live and its confirmation still rolls the box back to its factory
+network at the next boot, as for any apply awaiting confirmation.
 No answer is written to `/boot` or passes through Ignition.
 The seed's apply replaces the factory network on every port: a port the seed leaves out, which the factory network
 gave an address (a WAN port on a DHCP network), loses it, and the apply gate's check for a cut-off session does not
