@@ -107,6 +107,8 @@ describe('SyncPanel', () => {
     // The error shows beside the action, and takes the focus.
     expect(screen.getByRole('alert')).toHaveTextContent('Enter your current account password.');
     expect(screen.getByRole('alert')).toHaveFocus();
+    // Beside the identity's actions, after them, not up at the repository settings.
+    expect(screen.getByRole('button', { name: 'Enable settings sync' }).compareDocumentPosition(screen.getByRole('alert')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Generate identity' }));
     await user.type(await screen.findByLabelText(/^Identity file passphrase/), 'correct horse');
@@ -367,6 +369,55 @@ describe('SyncPanel', () => {
     await user.click(await screen.findByRole('button', { name: 'Disable settings sync' }));
     expect(await screen.findByRole('button', { name: 'Save and check connection' })).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Sync is not enabled.');
+  });
+
+  it('clears the password when generating the identity fails', async () => {
+    const user = userEvent.setup();
+    fetchRoutes({
+      '/api/v1/sync': pinned({ identity: false, identityExported: false }),
+      'POST /api/v1/sync/identity': jsonResponse(403, { error: { code: 'FORBIDDEN', message: 'Wrong password.' } }),
+    });
+    renderPanel();
+    await user.type(await screen.findByLabelText(/^Account password/), 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Generate identity' }));
+    expect(await screen.findByText('Wrong password.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Account password/)).toHaveValue('');
+  });
+
+  it('keeps the restore confirmation locked while the restore runs, and shows why it failed', async () => {
+    const user = userEvent.setup();
+    const head = 'fedcba9876543210fedcba9876543210fedcba98';
+    let answer: (response: Response) => void = () => {};
+    fetchRoutes({
+      '/api/v1/sync': syncStatus({
+        repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint,
+        probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+        fetch: { id: 'f1', pending: false, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' },
+      }),
+      'POST /api/v1/sync/restore/preview': {
+        state: 'restore-preview', manifest: { savedVersion: '412' }, expectedSavedVersion: '3', expectedIdentityRevision: 2,
+        configurationChanges: { created: 0, updated: 0, deleted: 0 }, secretChanges: { created: 0, updated: 0, deleted: 0 },
+        userChanges: { created: 0, updated: 0, deleted: 0 }, credentialChanges: { created: 0, updated: 0, deleted: 0 },
+        unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false, recoveryAdministrators: [], hardwareFindings: [],
+        head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z', historyCount: 0, history: [],
+      },
+      'POST /api/v1/sync/restore': () => new Promise<Response>((resolve) => { answer = resolve; }),
+    });
+    renderPanel([...allCaps, 'backups.restore']);
+    await screen.findByRole('button', { name: 'Preview restore' });
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File([new Uint8Array([0x61])], 'id.age'));
+    await user.type(screen.getByLabelText(/^Identity file passphrase/), 'correct horse');
+    await user.click(screen.getByRole('button', { name: 'Preview restore' }));
+    await user.type(await screen.findByLabelText(/^Account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Restore and enable sync' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Restore from the repository?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Restore and enable sync' }));
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Restore from the repository?' })).toBeInTheDocument();
+    await act(async () => { answer(jsonResponse(403, { error: { code: 'FORBIDDEN', message: 'Wrong password.' } })); });
+    expect(await screen.findByText('Wrong password.')).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('polls the status while sync is enabled', async () => {
