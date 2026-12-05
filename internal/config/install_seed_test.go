@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"reflect"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -49,8 +50,8 @@ func TestReadInstallSeedFixtures(t *testing.T) {
 		if d.Management == nil || len(d.Segments) != 1 || d.Segments[0].Addressing.IPv4.Mode != "static" || d.Segments[0].Addressing.IPv4.Addresses[0] != seed.Management.Address {
 			t.Errorf("%s: management is not the static address: %+v", f, d)
 		}
-		if len(d.Rules) != 1 || d.Rules[0].Name != lanToFirewallName || !slices.Equal(d.Rules[0].From.Zones, []string{d.Segments[0].Zone}) || !d.Rules[0].toFirewall() || len(d.Rules[0].Ports) != 0 || d.NAT.Outbound.Mode != "automatic" {
-			t.Errorf("%s: no defaults: rules %+v, outbound %+v", f, d.Rules, d.NAT.Outbound)
+		if len(d.Zones) != 2 || !slices.ContainsFunc(d.Zones, func(z zone) bool { return z.Name == "WAN" && z.ID != d.Segments[0].Zone }) || !defaultRulesFrom(d, d.Segments[0].Zone) || d.NAT.Outbound.Mode != "automatic" {
+			t.Errorf("%s: no defaults: zones %+v, rules %+v, outbound %+v", f, d.Zones, d.Rules, d.NAT.Outbound)
 		}
 	}
 }
@@ -86,4 +87,23 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 			t.Errorf("%s: %v, want %s", c.name, refused, c.want)
 		}
 	}
+}
+
+// defaultRulesFrom reports that d's rules are the default ones from zone: to this firewall and to any network, from
+// every address of zone, any port.
+func defaultRulesFrom(d declaration, zone string) bool {
+	want := defaultRules(zone)
+	if len(d.Rules) != len(want) {
+		return false
+	}
+	for i, r := range d.Rules {
+		if r.ID == "" {
+			return false
+		}
+		r.ID = ""
+		if !reflect.DeepEqual(r, want[i]) {
+			return false
+		}
+	}
+	return want[0].toFirewall() && len(want[1].To.Zones) == 0
 }

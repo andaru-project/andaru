@@ -407,6 +407,27 @@ threading.Event().wait()
 	}
 }
 
+// With allowed sources set, a rule from the management segment's zone to the firewall opens everything there but
+// SSH and the web interface, which stay limited to the allowed sources.
+func TestAllowedSourcesOutrankRules(t *testing.T) {
+	l := newLab(t)
+	l.load(change(t, fixture(t, "filter-two-zones"), func(d map[string]any) {
+		d["management"].(map[string]any)["allowedSources"] = []any{"10.2.0.99"}
+		d["rules"] = []any{map[string]any{"id": "rul_00000009-0000-4000-8000-000000000009", "name": "LAN to this firewall", "enabled": true, "action": "accept",
+			"from":  map[string]any{"zones": []any{"zon_00000002-0000-4000-8000-000000000002"}, "addresses": []any{}},
+			"to":    map[string]any{"zones": []any{firewallZone}, "addresses": []any{}},
+			"ports": []any{}, "log": false}}
+	}))
+	l.listen(l.fw, 22)
+	l.listen(l.fw, 8080)
+	if !l.connects(l.lan, "10.2.0.1", 8080) {
+		t.Error("the rule to the firewall did not let the LAN in")
+	}
+	if l.connects(l.lan, "10.2.0.1", 22) {
+		t.Error("the rule to the firewall opened SSH to a host the allowed sources leave out")
+	}
+}
+
 // A side's zone and addresses must both match, "not" leaves the named addresses out, and only a rule that names
 // the firewall reaches it: "any" is every network, never the box.
 func TestRuleSidesInNamespace(t *testing.T) {

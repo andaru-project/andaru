@@ -200,6 +200,23 @@ describe('simulateTrafficFlow', () => {
     expect(result.steps.map((s) => s.stage)).toEqual(['ingress', 'prerouting', 'routing', 'filter', 'postrouting', 'verdict']);
   });
 
+  it('traces the default rules: the LAN reaches the firewall and the internet, and management only from its allowed sources', () => {
+    const rule = (id: string, name: string, to: string[]) => ({ id, name, enabled: true, action: 'accept' as const, from: { zones: ['zon_lan'], addresses: [] }, to: { zones: to, addresses: [] }, ports: [], log: false });
+    const config = { ...baseConfig, rules: [rule('rul_fw', 'Allow LAN to this firewall', [firewallZone]), rule('rul_any', 'Allow LAN to any network', [])] };
+    const dns = simulateTrafficFlow({ ingressSegmentId: 'seg_lan', protocol: 'udp', srcIp: '192.168.1.50', dstIp: '192.168.1.1', dstPort: 53 }, config);
+    expect(dns.chain).toBe('input');
+    expect(dns.decidedBy).toEqual({ label: 'Rule #1 (Allow LAN to this firewall)', to: '/firewall/rules' });
+    const out = simulateTrafficFlow({ ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.50', srcPort: 54321, dstIp: '1.1.1.1', dstPort: 443 }, config);
+    expect(out.decidedBy).toEqual({ label: 'Rule #2 (Allow LAN to any network)', to: '/firewall/rules' });
+    expect(out.finalTuple).toBe('TCP 203.0.113.2:54321 → 1.1.1.1:443');
+    // SSH from a LAN host the allowed sources leave out: the fixed rule drops it before the rule to the firewall.
+    const ssh = simulateTrafficFlow({ ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.50', dstIp: '192.168.1.1', dstPort: 22 }, config);
+    expect(ssh.verdict).toBe('drop');
+    expect(ssh.decidedBy).toEqual({ label: 'Management access (LAN)', to: '/network/interfaces' });
+    const admin = simulateTrafficFlow({ ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.10', dstIp: '192.168.1.1', dstPort: 22 }, config);
+    expect(admin.verdict).toBe('accept');
+  });
+
   it('distinguishes TCP RST reject (TCP port alias) from plain reject (empty ports)', () => {
     const tcpReset = simulateTrafficFlow(
       { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.50', dstIp: '198.51.100.25', dstPort: 443 },

@@ -203,7 +203,7 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:8d1f80ad3ecf97f2dd1ee76961c36c9c87a8284ce3229a50ddbf4138f3d44d0a"
+	comment "sha256:198d3c9d088bda1bf21c8983442a769bb90064dc671f9c79bc88e0f88347c8c9"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "br000000060000", "vl000000030000", "vl000000070000" }; }
 	set uplinks { type ifname; elements = { "ens18" }; }
@@ -243,6 +243,7 @@ table inet andaru {
 		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
 		iifname "vl000000030000" ip saddr @mgmt_4 tcp dport { 22, 8443 } accept
+		iifname "vl000000030000" tcp dport { 22, 8443 } drop
 		iifname @recovery tcp dport { 22, 8443 } accept
 		counter meta mark set meta mark & 0xf800ffff | 0x07ff0000 goto block_drop comment "policy:input"
 	}

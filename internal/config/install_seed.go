@@ -57,13 +57,20 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 	return s, nil
 }
 
-// lanToFirewallName names the default rule that lets the management segment's zone reach the firewall on any port,
-// as pfSense's LAN may: an ordinary rule, edited or deleted as any.
-const lanToFirewallName = "Allow LAN to this firewall"
+// defaultRules are the box's default rules from the zone lan, pfSense's "Default allow LAN to any rule" as two, since
+// "any" never takes the firewall in: one to this firewall and one to any network, any port, both families. Both are
+// ordinary rules, edited or deleted as any.
+func defaultRules(lan string) []rule {
+	from := func(name string, to ...string) rule {
+		return rule{identity: identity{Name: name}, Enabled: true, Action: "accept", Ports: []string{},
+			From: ruleSide{Zones: []string{lan}, Addresses: []string{}}, To: ruleSide{Zones: append([]string{}, to...), Addresses: []string{}}}
+	}
+	return []rule{from("Allow LAN to this firewall", firewallZone), from("Allow LAN to any network")}
+}
 
 // Batch is the seed as one /api/v1/config/changes batch on an empty configuration: the management port and its
-// segment, with the static address, in a LAN zone, with the box's defaults (KeptDeclaration sets the same): a rule
-// letting the LAN reach the firewall, and automatic outbound NAT.
+// segment, with the static address, in a LAN zone, with the box's defaults (KeptDeclaration sets the same): an empty
+// WAN zone for the uplink the administrator adds, the default rules, and automatic outbound NAT.
 func (s InstallSeed) Batch() ([]byte, error) {
 	op := func(o, collection, localID string, value any) map[string]any {
 		m := map[string]any{"op": o, "collection": collection, "value": value}
@@ -76,14 +83,26 @@ func (s InstallSeed) Batch() ([]byte, error) {
 		return m
 	}
 	addressing := map[string]any{"ipv4": map[string]any{"mode": "static", "addresses": []string{s.Management.Address}}, "ipv6": map[string]any{"mode": "none"}}
-	return json.Marshal(map[string]any{"operations": []map[string]any{
+	ops := []map[string]any{
 		op("create", "zones", "lan_zone", map[string]any{"name": "LAN"}),
+		op("create", "zones", "", map[string]any{"name": "WAN"}),
 		op("create", "links", "mgmt_link", map[string]any{"name": "lan0", "kind": "ethernet", "permanentMac": s.Management.MAC, "mtu": 1500, "enabled": true}),
 		op("create", "segments", "mgmt_seg", map[string]any{"name": "Management LAN", "link": "@mgmt_link", "zone": "@lan_zone", "addressing": addressing}),
 		op("replace", "management", "", map[string]any{"segment": "@mgmt_seg"}),
-		op("create", "rules", "", map[string]any{"name": lanToFirewallName, "enabled": true, "action": "accept", "log": false,
-			"from": map[string]any{"zones": []string{"@lan_zone"}, "addresses": []string{}},
-			"to":   map[string]any{"zones": []string{firewallZone}, "addresses": []string{}}, "ports": []string{}}),
 		op("replace", "nat.outbound", "", outbound{Mode: "automatic"}),
-	}, "expectedSavedVersion": "0"})
+	}
+	for _, r := range defaultRules("@lan_zone") {
+		// A create names no ID: the store assigns it.
+		raw, err := json.Marshal(r)
+		var value map[string]any
+		if err == nil {
+			err = json.Unmarshal(raw, &value)
+		}
+		if err != nil {
+			return nil, err
+		}
+		delete(value, "id")
+		ops = append(ops, op("create", "rules", "", value))
+	}
+	return json.Marshal(map[string]any{"operations": ops, "expectedSavedVersion": "0"})
 }

@@ -112,7 +112,7 @@ Fixed rules come first in each filter chain, in this order, and are not editable
 2. `input` only: `iif lo accept`.
 3. `input` only: ICMPv6 neighbour solicitation and advertisement, router solicitation and advertisement accepted. They are link-local and never forwarded.
 4. `input` only: DHCPv6 replies, `ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept`. DHCPv4 replies reach networkd through its raw socket before netfilter and need no rule.
-5. `input` only: the management rule, `iifname "<management segment's interface>" tcp dport 22 accept`, with `ip saddr @mgmt_4` / `ip6 saddr @mgmt_6` added when `allowedSources` is set.
+5. `input` only: the management rule, `iifname "<management segment's interface>" tcp dport 22 accept`, with `ip saddr @mgmt_4` / `ip6 saddr @mgmt_6` added when `allowedSources` is set, and then `iifname "<management segment's interface>" tcp dport 22 drop`, so no later rule opens the port to another host there ([#449](https://github.com/andaru-project/andaru/issues/449)).
 
 Then the operator's rules in list order, then the chain's `drop` policy.
 

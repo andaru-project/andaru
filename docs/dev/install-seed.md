@@ -41,4 +41,6 @@ The address has four decimal octets with no leading zero (Go's parser refuses th
 subnet's network address nor its broadcast address (`validLocal`).
 
 The first configuration holds the port as link `lan0`, its segment `Management LAN` with that address and no IPv6, in
-a `LAN` zone, and the management object naming that segment.
+a `LAN` zone, and the management object naming that segment. With them come the box's defaults, which a factory reset
+gives too (`boxDefaults` in `internal/config/lan_closure.go`): an empty `WAN` zone, the rules "Allow LAN to this
+firewall" and "Allow LAN to any network", and automatic outbound NAT.
