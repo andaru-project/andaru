@@ -21,7 +21,7 @@ import { AddonMarkdown } from '../addonMarkdown';
 import { followRenamedRows, hasErrorWithin, propertyVisible, referencedList, referenceOptions, isNewErrors, type AddonPropertyDraft, type AddonRowDraft, type AddonRowSecret } from '../addons';
 import { t } from '../i18n';
 import type { AddonDeprecated, AddonEnumOption, AddonPage, AddonProperty, PKICA, PKICertificate, Zone } from '../types';
-import { rootCAs, trustableCertificates } from '../x509';
+import { trustableCertificates } from '../x509';
 import { AddonObjectList } from './AddonObjectList';
 import { CertificateSelect } from './CertificateSelect';
 
@@ -79,7 +79,7 @@ export function AddonPropertyForm({ properties, pages, draft, zones, certificate
   const context: AddonFormContext = {
     zones,
     certificates,
-    cas: rootCAs(cas),
+    cas: trustableCertificates(cas),
     canManageCertificates,
     readOnly,
     requireRequired,

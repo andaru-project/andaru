@@ -6,6 +6,7 @@ import { MantineProvider } from '@mantine/core';
 import { render as renderWithoutTestEnv } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { render, screen, waitFor, within } from '../test/render';
+import { issuedPem, selfSignedPem } from '../test/pem';
 import type { Session } from '../types';
 import { LogsScreen } from './LogsScreen';
 
@@ -67,8 +68,8 @@ it('saves the retention as a change to apply, keeping the forwarding', async () 
 const page = (capabilities = ['configuration.read', 'configuration.write']) =>
   render(<MemoryRouter><LogsScreen api={new ApiClient()} session={session(capabilities)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
 const cas = { state: 'saved', savedVersion: '1', items: [
-  { value: { id: 'ca_1', name: 'Logging CA', subject: 'CN=Logging CA' }, version: '1' },
-  { value: { id: 'ca_2', name: 'Issuing CA', subject: 'CN=Issuing CA', parentCaId: 'ca_1' }, version: '1' },
+  { value: { id: 'ca_1', name: 'Logging CA', subject: 'CN=Logging CA', certPem: selfSignedPem }, version: '1' },
+  { value: { id: 'ca_2', name: 'Issuing CA', subject: 'CN=Issuing CA', certPem: issuedPem }, version: '1' },
 ] };
 const pick = async (panel: HTMLElement, label: string, option: string) => {
   await userEvent.click(within(panel).getByLabelText(label, { selector: 'input' }));
@@ -110,11 +111,9 @@ it('sets up forwarding over TLS with a CA chosen from the certificates, keeping 
   expect(within(panel).queryByText('Logs travel in cleartext')).not.toBeInTheDocument();
   // An intermediate CA is no trust anchor for rsyslog's OpenSSL.
   await userEvent.click(within(panel).getByLabelText('Certificate authority', { selector: 'input' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'Logging CA (CN=Logging CA)' }));
-  await userEvent.click(within(panel).getByLabelText('Certificate authority', { selector: 'input' }));
   expect(await screen.findByRole('option', { name: 'Logging CA (CN=Logging CA)' })).toBeInTheDocument();
   expect(screen.queryByRole('option', { name: 'Issuing CA (CN=Issuing CA)' })).not.toBeInTheDocument();
-  await userEvent.keyboard('{Escape}');
+  await userEvent.click(screen.getByRole('option', { name: 'Logging CA (CN=Logging CA)' }));
   await userEvent.type(port, '7514');
 
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));

@@ -49,12 +49,8 @@ export function selfIssued(pem: string): boolean {
   return name(issuer) === name(subject);
 }
 
-// trustableCertificates are the certificates a trust picker offers: those that are their own root.
+// trustableCertificates are the certificates and CAs a trust picker offers: those that are their own root. An OpenSSL
+// client trusts no chain through an intermediate CA alone.
 export function trustableCertificates<T extends { certPem?: string }>(certificates: T[]): T[] {
   return certificates.filter((c) => selfIssued(c.certPem ?? ''));
-}
-
-// rootCAs are the CAs a trust picker offers: an OpenSSL client trusts no chain through an intermediate alone.
-export function rootCAs<T extends { parentCaId?: string }>(cas: T[]): T[] {
-  return cas.filter((c) => !c.parentCaId);
 }

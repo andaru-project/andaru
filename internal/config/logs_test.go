@@ -91,7 +91,8 @@ func TestLogForwarding(t *testing.T) {
 		}
 		const subID = "ca_00000001-0000-4000-8000-0000000000aa"
 		var v map[string]any
-		if err := json.Unmarshal(pkiBody(t, "intermediate", sub, map[string]any{"parentCaId": ipsCA}), &v); err != nil {
+		// Without parentCaId too: what makes a root is its certificate.
+		if err := json.Unmarshal(pkiBody(t, "intermediate", sub, nil), &v); err != nil {
 			t.Fatal(err)
 		}
 		v["id"] = subID

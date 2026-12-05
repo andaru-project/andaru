@@ -33,7 +33,7 @@ const saved = {
 
 const pkiItem = <T,>(value: T) => ({ state: 'saved', savedVersion: '1', version: '1', value });
 
-const ca = (id: string, name: string, cn: string) => pkiItem({ id, name, subject: `CN=${cn}`, serial: '01', fingerprintSha256: '00', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: '' });
+const ca = (id: string, name: string, cn: string) => pkiItem({ id, name, subject: `CN=${cn}`, serial: '01', fingerprintSha256: '00', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: selfSignedPem });
 let cas = [ca('ca_root', 'Root CA', 'Root')];
 
 function show() {

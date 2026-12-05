@@ -6,7 +6,7 @@ import { formatTimestamp, useTimeZone } from '../timezone';
 import { parseIp } from '../trafficFlow';
 import { CertificateSelect } from './CertificateSelect';
 import type { LogEntry, LogForwarding, LogSource, LogTransport, PKICA, SavedObject, LogSettings, Session } from '../types';
-import { rootCAs } from '../x509';
+import { trustableCertificates } from '../x509';
 
 // The image keeps 30 days while no setting says otherwise.
 const defaultRetentionDays = 30;
@@ -472,7 +472,7 @@ function ForwardingSettings({ canWrite, saved, reading, onReload, onSaved, onSes
                   {draft.transport === 'tls' ? (
                     <Stack gap={4}>
                       <CertificateSelect label={t('logs.forwarding.ca')} description={t('logs.forwarding.caHelp')} placeholder={t('logs.forwarding.systemTrust')} clearable disabled={disabled}
-                        needsKey={false} linkToCAs canManage={canManageCertificates} certificates={cas && rootCAs(cas)} value={draft.caId} error={errors.get('caId')}
+                        needsKey={false} linkToCAs canManage={canManageCertificates} certificates={cas && trustableCertificates(cas)} value={draft.caId} error={errors.get('caId')}
                         onChange={(caId) => patch({ caId })} />
                       {casFailed && (
                         <Group gap="xs" wrap="nowrap">
