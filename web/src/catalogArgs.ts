@@ -1512,6 +1512,8 @@ export interface CatalogArgs {
   "interfaces.editor.choose": Record<never, never>;
   "interfaces.editor.dnsServers": Record<never, never>;
   "interfaces.editor.dnsServers.description": Record<never, never>;
+  "interfaces.editor.dnsService": Record<never, never>;
+  "interfaces.editor.dnsService.link": Record<never, never>;
   "interfaces.editor.dropsSegment.body": Record<never, never>;
   "interfaces.editor.dropsSegment.title": { name: string | number };
   "interfaces.editor.enabled": Record<never, never>;
@@ -3467,7 +3469,7 @@ export interface CatalogArgs {
   "rules.fixed.forwards": { forwards: string | number };
   "rules.fixed.local": Record<never, never>;
   "rules.fixed.management": { segment: string | number };
-  "rules.fixed.managementSources": { segment: string | number };
+  "rules.fixed.managementSources": { segment: string | number; sources: string | number };
   "rules.fixed.title": Record<never, never>;
   "rules.intro": Record<never, never>;
   "rules.notChanged": Record<never, never>;
@@ -3647,6 +3649,7 @@ export interface CatalogArgs {
   "traffic.filter.dhcp6": { segment: string | number };
   "traffic.filter.dhcp6Client": Record<never, never>;
   "traffic.filter.management": { port: string | number; segment: string | number };
+  "traffic.filter.managementRefused": { port: string | number; segment: string | number };
   "traffic.filter.mld": { type: string | number };
   "traffic.filter.ndp": { type: string | number };
   "traffic.filter.noManagementForward": Record<never, never>;

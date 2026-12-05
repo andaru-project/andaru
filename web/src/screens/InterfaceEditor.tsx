@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Drawer, Fieldset, Group, List, MultiSelect, NativeSelect, PasswordInput, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, List, MultiSelect, NativeSelect, PasswordInput, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, saveFailure, type ApiClient } from '../api';
 import { t } from '../i18n';
@@ -623,10 +623,15 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
                     </Stack>
                   </Fieldset>
                   <Fieldset legend="DNS">
+                    {/* With the DNS service on, the firewall's own servers are its upstreams, which a segment cannot hold. */}
+                    {snapshot.value.dns ? (
+                      <Text size="sm">{t('interfaces.editor.dnsService')} <Anchor href="/network/dns" target="_blank" rel="noopener noreferrer">{t('interfaces.editor.dnsService.link')}</Anchor></Text>
+                    ) : (
                     <Stack gap="xs">
                       <TextInput classNames={mono} label={t('interfaces.editor.dnsServers')} description={t('interfaces.editor.dnsServers.description')} placeholder="1.1.1.1, 2606:4700:4700::1111" value={draft.dnsServers} error={errors.get('dns')} onChange={(event) => set({ dnsServers: event.currentTarget.value })} />
                       <TextInput classNames={mono} label={t('interfaces.editor.searchDomains')} description={draft.dnsServers.trim() ? undefined : t('interfaces.editor.searchDomains.needsServer')} disabled={!draft.dnsServers.trim()} placeholder={examples.searchDomains} value={draft.searchDomains} error={errors.get('searchDomains')} onChange={(event) => set({ searchDomains: event.currentTarget.value })} />
                     </Stack>
+                    )}
                   </Fieldset>
                 </>
               )}

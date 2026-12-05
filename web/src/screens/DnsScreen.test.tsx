@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { ApiClient, ApiError } from '../api';
 import { newRowKey } from '../dhcpEdit';
 import {
-  checkDns, dnsErrors, dnsListenAddresses, dnsPayload, isDnsEligibleSegment, pruneDnsDraft, servedDnsIpv6,
+  checkDns, defaultDnsSegments, dnsErrors, dnsListenAddresses, dnsPayload, isDnsEligibleSegment, pruneDnsDraft, servedDnsIpv6,
 } from '../dnsEdit';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
@@ -564,6 +564,13 @@ describe('DnsScreen', () => {
 });
 
 describe('dnsEdit helpers', () => {
+  it('offers by default the segments that do not reach out, whatever their zones are called', () => {
+    // A static uplink with a gateway in a zone not called WAN, and a LAN in a zone called WAN.
+    const uplink: Segment = { ...guestSeg, id: 'seg_up', zone: 'zon_lan', addressing: { ipv4: { mode: 'static', addresses: ['198.51.100.2/24'], gateway: '198.51.100.1' }, ipv6: { mode: 'none' } } };
+    const lanInWan: Segment = { ...lanSeg, zone: 'zon_wan' };
+    expect(defaultDnsSegments({ ...sampleSnapshot, value: { ...sampleSnapshot.value, segments: [uplink, lanInWan, wanSeg] } })).toEqual(['seg_lan']);
+  });
+
   it('computes eligible segments and listen addresses strictly matching engine rules', () => {
     expect(isDnsEligibleSegment(wanSeg)).toBe(false);
     expect(dnsListenAddresses(lanSeg)).toEqual(['192.168.10.1', 'fd00:10::1']);

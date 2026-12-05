@@ -545,13 +545,14 @@ function evaluateFilter(params: {
       probe.protocol === 'tcp'
       && (effectiveDstPort === 22 || effectiveDstPort === webInterfacePort)
       && snapshot.management?.segment === ingressSegment.id
-      && matchesAddressList(snapshot.management.allowedSources ?? [], false, srcIp, addressesById)
     ) {
+      // Allowed sources narrow management for every rule: any other host there is dropped before the rules.
+      const allowed = matchesAddressList(snapshot.management.allowedSources ?? [], false, srcIp, addressesById);
       return {
-        verdict: 'accept',
+        verdict: allowed ? 'accept' : 'drop',
         decidedBy: { label: t('traffic.ref.management', { segment: ingressSegment.name }), to: '/network/interfaces' },
-        summary: t('traffic.filter.management', { segment: ingressSegment.name, port: effectiveDstPort }),
-        outcome: 'accept',
+        summary: t(allowed ? 'traffic.filter.management' : 'traffic.filter.managementRefused', { segment: ingressSegment.name, port: effectiveDstPort }),
+        outcome: allowed ? 'accept' : 'drop',
         logged: false,
         rejectTcpReset: false,
       };

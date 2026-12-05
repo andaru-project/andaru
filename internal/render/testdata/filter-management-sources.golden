@@ -96,7 +96,7 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:48afd9799ffcdec694f7b50e75ec71ee90c1ed404f4b4cea9eb88d1be1f76d5f"
+	comment "sha256:0c9268f5cc1dd7fc1863689d900978fad1c0a2d9f98a3bcccea7c53e850c53cc"
 	set adr_00000001_0000_4000_8000_000000000001_4 { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.10 }; }
 	set adr_00000002_0000_4000_8000_000000000002_6 { type ipv6_addr; flags interval; auto-merge; elements = { 2001:db8::/64 }; }
 	set adr_00000004_0000_4000_8000_000000000004_4 { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.10 }; }
@@ -144,6 +144,7 @@ table inet andaru {
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
 		iifname "ens18" ip saddr @mgmt_4 tcp dport 22 accept
 		iifname "ens18" ip6 saddr @mgmt_6 tcp dport 22 accept
+		iifname "ens18" tcp dport 22 drop
 		iifname @zon_00000002_0000_4000_8000_000000000002 icmp type { echo-request } counter ct mark set ct mark & 0xf800ffff | 0x01fc0000 accept comment "rul_00000001-0000-4000-8000-000000000001"
 		iifname @zon_00000002_0000_4000_8000_000000000002 udp dport { 53 } counter ct mark set ct mark & 0xf800ffff | 0x06b90000 accept comment "rul_00000002-0000-4000-8000-000000000002"
 		iifname @zon_00000002_0000_4000_8000_000000000002 tcp dport { 53 } counter ct mark set ct mark & 0xf800ffff | 0x06b90000 accept comment "rul_00000002-0000-4000-8000-000000000002"

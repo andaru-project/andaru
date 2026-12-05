@@ -7,7 +7,7 @@ import { Link } from 'react-router';
 import { formatAddressRef, formatPortRef, isAddressLiteral, isPortLiteral } from '../aliasLiteral';
 import { ApiError, reportError, type ApiClient } from '../api';
 import { formatAddressAlias, formatPortAlias } from '../format';
-import { t } from '../i18n';
+import { locale, t } from '../i18n';
 import { firewallZone, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { usePolledResource, useResource } from '../useResource';
@@ -219,6 +219,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           };
           const shown = items.map((item, index) => ({ item, position: index + 1 })).filter(({ item }) => matches(item.value));
           const management = snapshot.value.segments.find((segment) => segment.id === snapshot.value.management?.segment);
+          const sources = (snapshot.value.management?.allowedSources ?? []).map((id) => formatAddressRef(id, known.addresses));
           // The forwards the filter lets in by itself: enabled ones that translate and keep their own rule.
           const forwards = (snapshot.value.nat?.portForwards ?? []).filter((forward) => forward.enabled && !forward.noRedirect && forward.filterRule === 'auto').length;
 
@@ -253,7 +254,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
                   <ul className="fixed-rules">
                     <li>{t('rules.fixed.established')}</li>
                     <li>{t('rules.fixed.local')}</li>
-                    <li><strong>{t('rules.fixed.antiLockout')}</strong> {t(snapshot.value.management?.allowedSources?.length ? 'rules.fixed.managementSources' : 'rules.fixed.management', { segment: management.name })}</li>
+                    <li><strong>{t('rules.fixed.antiLockout')}</strong> {sources.length > 0 ? t('rules.fixed.managementSources', { segment: management.name, sources: new Intl.ListFormat(locale).format(sources) }) : t('rules.fixed.management', { segment: management.name })}</li>
                     {forwards > 0 && <li>{t('rules.fixed.forwards', { forwards })}</li>}
                   </ul>
                 </Paper>

@@ -58,8 +58,14 @@ it('lists the rules in execution order, each as a sentence of names', async () =
 it('says what Andaru always does before any rule, and counts the port forwards that let their traffic in', async () => {
   show();
   const fixed = await screen.findByRole('region', { name: 'Before any rule' });
-  expect(fixed).toHaveTextContent('SSH and the web interface on this firewall are always accepted from the management segment, LAN');
+  expect(fixed).toHaveTextContent('SSH (TCP 22) and the web interface (TCP 8443) on this firewall are always accepted from the management segment, LAN');
   expect(fixed).toHaveTextContent('Port forwards that let their own traffic in: 1.');
+});
+
+it('names the allowed sources the anti-lockout rule takes, an alias by its name and a literal as written', async () => {
+  show({ '/api/v1/config': config({ management: { segment: 'seg_lan', allowedSources: ['adr_printers', '192.0.2.10'] } }) });
+  const fixed = await screen.findByRole('region', { name: 'Before any rule' });
+  expect(fixed).toHaveTextContent('accepted from printers and 192.0.2.10 on the management segment, LAN, and from no other host there');
 });
 
 it('says the filter is off without a management segment, rather than showing rules that look live', async () => {

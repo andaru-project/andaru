@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 )
 
 // managementLAN copies the management segment, its zone, and its link ancestry.
@@ -120,7 +121,7 @@ func (s *Store) ManagementLAN(ctx context.Context, version string) ([]byte, erro
 
 // KeptDeclaration turns a kept copy into the documents a fresh store restores as its first saved version.
 // It accepts a lan-closure, which becomes a declaration holding only the management segment, its link ancestry,
-// its zone and its allowed sources.
+// its zone and its allowed sources, with the box's defaults (boxDefaults).
 func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 	var doc struct {
 		Kind       string      `json:"kind"`
@@ -148,6 +149,9 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 		if _, err := managementLAN(d); err != nil {
 			return RestoreDocuments{}, err
 		}
+		if err := boxDefaults(&d); err != nil {
+			return RestoreDocuments{}, err
+		}
 		var err error
 		if declarationBody, err = json.Marshal(d); err != nil {
 			return RestoreDocuments{}, err
@@ -164,6 +168,37 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 	// A copy that does not read as a valid declaration is refused before a reset stops anything.
 	_, err = decodeBackupDocuments(docs)
 	return docs, err
+}
+
+// boxDefaults gives a reset box the install seed's defaults: an empty WAN zone unless a zone has that name, the default
+// rules from the management segment's zone (validation gives every segment one), automatic outbound NAT and the DNS
+// resolver.
+func boxDefaults(d *declaration) error {
+	seg := &d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
+	if !slices.ContainsFunc(d.Zones, func(z zone) bool { return strings.EqualFold(z.Name, "WAN") }) {
+		id, err := newID("zones")
+		if err != nil {
+			return err
+		}
+		d.Zones = append(d.Zones, zone{identity: identity{ID: id, Name: "WAN"}})
+	}
+	// A copy edited to name a zone it does not hold gets no defaults: validation then refuses it (topologyZoneMissing).
+	z := slices.IndexFunc(d.Zones, func(z zone) bool { return z.ID == seg.Zone })
+	if z < 0 {
+		return nil
+	}
+	var err error
+	d.Rules = defaultRules(seg.Zone, d.Zones[z].Name)
+	for i := range d.Rules {
+		if d.Rules[i].ID, err = newID("rules"); err != nil {
+			return err
+		}
+	}
+	d.NAT.Outbound = outbound{Mode: "automatic"}
+	d.DNS = defaultDNS(seg.ID)
+	// The resolver answers for the firewall itself: a segment's own servers would contradict it (dnsSegmentServersMove).
+	seg.Addressing.DNS = nil
+	return nil
 }
 
 func nonNil[T any](s []T) []T {

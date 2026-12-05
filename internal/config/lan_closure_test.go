@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -76,11 +77,16 @@ func TestKeptLANDeclaration(t *testing.T) {
 	if err = json.Unmarshal(docs.Configuration, &d); err != nil {
 		t.Fatal(err)
 	}
-	if d.Management == nil || len(d.Segments) != 1 || d.Segments[0].Name != "lan" || len(d.Links) != 3 || len(d.Zones) != 1 || len(d.Aliases.Addresses) != 2 {
+	if d.Management == nil || len(d.Segments) != 1 || d.Segments[0].Name != "lan" || len(d.Links) != 3 || len(d.Zones) != 2 || d.Zones[1].Name != "WAN" || len(d.Aliases.Addresses) != 2 {
 		t.Fatalf("declaration = %s", docs.Configuration)
 	}
-	if d.DNS != nil || len(d.DHCP) != 0 || len(d.DHCP6) != 0 || len(d.NAT.PortForwards) != 0 || len(d.Rules) != 0 {
+	if len(d.DHCP) != 0 || len(d.DHCP6) != 0 || len(d.NAT.PortForwards) != 0 {
 		t.Fatalf("services or policy came along: %s", docs.Configuration)
+	}
+	// The policy is the box's defaults, as after the install seed.
+	// The rules are named after the kept zone, which the fixture calls lan.
+	if !defaultRulesFrom(d, d.Segments[0].Zone, "Allow lan to this firewall", "Allow lan to any network") || d.NAT.Outbound.Mode != "automatic" || !reflect.DeepEqual(d.DNS, defaultDNS(d.Segments[0].ID)) {
+		t.Fatalf("defaults = %s", docs.Configuration)
 	}
 	if strings.Contains(string(docs.ConfigurationSecrets), "TEST_ONLY_SECRET") || strings.Contains(string(docs.Configuration), "wan") {
 		t.Fatalf("the uplink came along: %s %s", docs.Configuration, docs.ConfigurationSecrets)
@@ -180,5 +186,80 @@ func TestKeptCopiesDropCertificates(t *testing.T) {
 	}
 	if err = ValidateBackupDocuments(docs); err != nil || strings.Contains(string(docs.Configuration), "crt_") {
 		t.Fatalf("%v: %s", err, docs.Configuration)
+	}
+}
+
+// The management segment's own DNS servers give way to the default resolver, which validation refuses beside them.
+func TestKeptLANDropsSegmentDNS(t *testing.T) {
+	var doc map[string]any
+	if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["dns"] = map[string]any{"servers": []any{"192.0.2.53"}}
+	body, _ := json.Marshal(doc)
+	docs, err := KeptDeclaration(body)
+	if err == nil {
+		err = ValidateBackupDocuments(docs)
+	}
+	if err != nil || strings.Contains(string(docs.Configuration), "192.0.2.53") {
+		t.Fatalf("%v: %s", err, docs.Configuration)
+	}
+}
+
+// defaultRulesFrom reports that d's rules are the default ones from zone: to this firewall and to any network, from
+// every address of zone, any port.
+func defaultRulesFrom(d declaration, zone, toFirewall, toAny string) bool {
+	side := func(zones ...string) ruleSide {
+		return ruleSide{Zones: append([]string{}, zones...), Addresses: []string{}}
+	}
+	want := []rule{
+		{identity: identity{Name: toFirewall}, Enabled: true, Action: "accept", From: side(zone), To: side(firewallZone), Ports: []string{}},
+		{identity: identity{Name: toAny}, Enabled: true, Action: "accept", From: side(zone), To: side(), Ports: []string{}},
+	}
+	if len(d.Rules) != len(want) {
+		return false
+	}
+	for i, r := range d.Rules {
+		if r.ID == "" {
+			return false
+		}
+		r.ID = ""
+		if !reflect.DeepEqual(r, want[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// A zone name too long to fit in a rule's name leaves it out of the default rules' names.
+func TestKeptLANLongZoneName(t *testing.T) {
+	var doc map[string]any
+	if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["zones"].([]any)[0].(map[string]any)["name"] = strings.Repeat("z", 128)
+	body, _ := json.Marshal(doc)
+	docs, err := KeptDeclaration(body)
+	var d declaration
+	if err == nil {
+		err = json.Unmarshal(docs.Configuration, &d)
+	}
+	if err != nil || !defaultRulesFrom(d, d.Segments[0].Zone, "Default allow to this firewall", "Default allow to any network") {
+		t.Fatalf("%v: %s", err, docs.Configuration)
+	}
+}
+
+// A copy whose management segment names a zone it does not hold is refused, not a panic, before a reset stops anything.
+func TestKeptLANRefusesMissingZone(t *testing.T) {
+	var doc map[string]any
+	if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["zones"] = []any{}
+	body, _ := json.Marshal(doc)
+	_, err := KeptDeclaration(body)
+	var f *Fault
+	if !errors.As(err, &f) || !slices.ContainsFunc(f.Details, func(e FieldError) bool { return e.Key == string(topologyZoneMissing) }) {
+		t.Fatalf("zone missing: %v", err)
 	}
 }
