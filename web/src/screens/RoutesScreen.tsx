@@ -2,6 +2,7 @@ import {
   Alert,
   Badge,
   Button,
+  Drawer,
   Fieldset,
   Group,
   Modal,
@@ -16,7 +17,7 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { useCallback, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, fieldErrors, saveFailure } from '../api';
 import { t } from '../i18n';
 import type { IPsecConnection, RouteTargetKind, SavedObject, Segment, Session, StaticRoute, WireGuardInterface } from '../types';
@@ -223,7 +224,7 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
                           <Table.Td data-label={t('routes.column.actions')}>
                             <Group gap="xs" wrap="nowrap">
                               <Button
-                                size="xs"
+                                size="compact-xs"
                                 variant="default"
                                 aria-label={t('routes.editAria', { name: r.name })}
                                 onClick={() => setEditor(saved)}
@@ -231,8 +232,8 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
                                 {t('routes.edit')}
                               </Button>
                               <Button
-                                size="xs"
-                                variant="light"
+                                size="compact-xs"
+                                variant="subtle"
                                 color="red"
                                 aria-label={t('routes.deleteAria', { name: r.name })}
                                 onClick={() => {
@@ -335,6 +336,17 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const failureRef = useRef<HTMLDivElement>(null);
+  const [errorFocusTick, setErrorFocusTick] = useState(0);
+  useEffect(() => { if (failure) failureRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [failure]);
+  // A refused field comes into view, focused, once per refusal.
+  useEffect(() => {
+    if (errorFocusTick === 0) return;
+    const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
+    invalid?.scrollIntoView?.({ block: 'nearest' });
+    invalid?.focus?.();
+  }, [errorFocusTick]);
 
   const isPointToPoint = targetKind === 'wireguard' || targetKind === 'ipsec';
   const kindOptions = [
@@ -398,6 +410,7 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
     if (nextErrors.size > 0) {
       setFailure('');
       setErrors(nextErrors);
+      setErrorFocusTick((n) => n + 1);
       return;
     }
 
@@ -428,6 +441,7 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
       }
       const fields = fieldErrors(error, routeFieldPattern);
       setErrors(fields);
+      if (fields.size > 0) setErrorFocusTick((n) => n + 1);
       setFailure(saveFailure(error, fields, t('routes.noun')));
     } finally {
       submitting.current = false;
@@ -436,20 +450,24 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
   }
 
   return (
-    <Modal
+    <Drawer
       opened
       onClose={() => { if (!busy) onClose(); }}
+      closeOnClickOutside={!busy}
+      closeOnEscape={!busy}
+      position="right"
+      size="md"
       title={existing ? t('routes.modal.edit') : t('routes.modal.add')}
-      centered
       lockScroll={false}
       closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
-      <form onSubmit={submit} noValidate>
+      <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title={t('routes.modal.failed')}>{failure}</Alert>}
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('routes.modal.failed')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy}>
             <Stack>
               <TextInput
+                data-autofocus
                 label={t('routes.field.name')}
                 placeholder={t('routes.field.namePlaceholder')}
                 required
@@ -534,12 +552,12 @@ function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSave
               />
             </Stack>
           </Fieldset>
-          <Group justify="flex-end" gap="xs">
+          <Group justify="flex-end" gap="xs" className="drawer-actions">
             <Button variant="default" disabled={busy} onClick={onClose}>{t('routes.cancel')}</Button>
             <Button type="submit" loading={busy}>{existing ? t('routes.saveRoute') : t('routes.add')}</Button>
           </Group>
         </Stack>
       </form>
-    </Modal>
+    </Drawer>
   );
 }
