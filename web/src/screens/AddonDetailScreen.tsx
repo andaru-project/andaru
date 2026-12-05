@@ -154,7 +154,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const manifest = reviewing ? update?.manifest : detail?.manifest;
   // What a reviewed update newly asks for, which saving it asks the administrator to confirm.
   const newSystemAccess = Boolean(reviewing && manifest?.systemAccess && !detail?.manifest.systemAccess);
-  const newJournalAccess = reviewing && !detail?.manifest.journalAccess ? manifest?.journalAccess?.reasons : undefined;
+  const newJournalAccess = reviewing && manifest?.journalAccess && !detail?.manifest.journalAccess ? manifest.journalAccess.reasons ?? [] : undefined;
 
   // A download, or a unit between states, changes what the page offers: follow it until it settles.
   // A unit restarting after a crash stays activating, so only a unit really changing state counts.
@@ -312,7 +312,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
           : t('addons.detail.enable.needsManager', { name: detail.name }));
       return;
     }
-    if (reviewing && (newSystemAccess || newJournalAccess)) {
+    if (reviewing && (newSystemAccess || newJournalAccess !== undefined)) {
       setConfirmGrants(update?.manifestDigest ?? '');
       return;
     }
