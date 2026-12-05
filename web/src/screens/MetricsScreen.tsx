@@ -458,20 +458,27 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                     </div>
                     {!addonRows && <Text size="sm" c="dimmed">{canReadAddons ? t('metrics.addons.unavailable') : t('metrics.addons.noAccess')}</Text>}
                     {addonRows?.length === 0 && <Text size="sm" c="dimmed">{t('metrics.addons.none')}</Text>}
-                    {addonRows?.map(({ addon, metrics }) => (
-                      <Stack key={addon.slug} gap={4}>
-                        <Group gap="xs">
-                          <Text size="sm" fw={500}>{addon.name || addon.slug}</Text>
-                          {addon.runtime?.activeState !== 'active' && <Badge variant="light" color="yellow">{t('metrics.addons.stopped')}</Badge>}
-                        </Group>
-                        {metrics.map((m) => (
-                          <div key={m.name}>
-                            <Text size="xs" c="dimmed">{typeof m.title === 'string' && m.title ? m.title : m.name}</Text>
-                            {urlRow(origin + addonMetricPath(addon.slug, m.name))}
-                          </div>
-                        ))}
-                      </Stack>
-                    ))}
+                    {addonRows?.map(({ addon, metrics }) => {
+                      const addonName = addon.name || addon.slug;
+                      return (
+                        <Stack key={addon.slug} gap={4}>
+                          <Group gap="xs">
+                            <Text size="sm" fw={500}>{addonName}</Text>
+                            {addon.runtime?.activeState !== 'active' && <Badge variant="light" color="yellow">{t('metrics.addons.stopped')}</Badge>}
+                          </Group>
+                          {metrics.map((m) => {
+                            // A metric named as its add-on is (Vector's "vector") goes by the add-on's name alone.
+                            const title = typeof m.title === 'string' && m.title ? m.title : m.name;
+                            return (
+                              <div key={m.name}>
+                                {title.toLowerCase() !== addonName.toLowerCase() && <Text size="xs" c="dimmed">{title}</Text>}
+                                {urlRow(origin + addonMetricPath(addon.slug, m.name))}
+                              </div>
+                            );
+                          })}
+                        </Stack>
+                      );
+                    })}
                     {origins.length > 1 && (
                       <div>
                         <Text size="xs" c="dimmed">{t('metrics.addons.otherHosts')}</Text>

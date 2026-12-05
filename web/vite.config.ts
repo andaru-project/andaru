@@ -3,6 +3,9 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [react()],
+  // Each served page gets a fresh nonce in this placeholder's place (internal/web, serveIndex); Mantine's <style>
+  // elements carry it (main.tsx), so the page's Content-Security-Policy allows them.
+  html: { cspNonce: 'ANDARU_CSP_NONCE' },
   build: {
     outDir: 'dist',
     emptyOutDir: true,

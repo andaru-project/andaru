@@ -922,9 +922,10 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                       </Text>
                       {errors.get('clientOverrides') && <Text size="xs" className="error-text" role="alert">{errors.get('clientOverrides')}</Text>}
                       {overrides.map((o, i) => (
-                        <Group key={o.key} align="flex-start" wrap="nowrap">
+                        <Group key={o.key} className="field-row" align="flex-start" wrap="nowrap">
                           <TextInput
-                            label={i === 0 ? t('openvpn.clients.commonName') : undefined}
+                            label={t('openvpn.clients.commonName')}
+                            labelProps={i > 0 ? { className: 'field-row-repeat-label' } : undefined}
                             aria-label={t('openvpn.overrides.commonNameRow', { row: i + 1 })}
                             style={{ flex: 1 }}
                             value={o.commonName}
@@ -932,7 +933,8 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                             onChange={(e) => updateOverride(o.key, { commonName: e.currentTarget.value })}
                           />
                           <TextInput
-                            label={i === 0 ? t('openvpn.clients.tunnelAddress') : undefined}
+                            label={t('openvpn.clients.tunnelAddress')}
+                            labelProps={i > 0 ? { className: 'field-row-repeat-label' } : undefined}
                             aria-label={t('openvpn.overrides.tunnelAddressRow', { row: i + 1 })}
                             style={{ flex: 1 }}
                             value={o.staticIp4}
@@ -940,7 +942,8 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                             onChange={(e) => updateOverride(o.key, { staticIp4: e.currentTarget.value })}
                           />
                           <TextInput
-                            label={i === 0 ? t('openvpn.overrides.networks') : undefined}
+                            label={t('openvpn.overrides.networks')}
+                            labelProps={i > 0 ? { className: 'field-row-repeat-label' } : undefined}
                             aria-label={t('openvpn.overrides.networksRow', { row: i + 1 })}
                             style={{ flex: 1 }}
                             value={o.remoteSubnets}

@@ -74,7 +74,7 @@ export interface TokenIssueResponse {
 export interface AuditEvent {
   id: number;
   at: string;
-  actor: { kind: string; id: string };
+  actor: { kind: string; id: string; name?: string };
   source: string;
   action: string;
   target: string;

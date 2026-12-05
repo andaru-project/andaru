@@ -1349,9 +1349,10 @@ function IPsecEditor({
                     <Text size="xs" className="error-text" role="alert">{errors.get('auth/eapUsers')}</Text>
                   )}
                   {eapUsers.map((user, idx) => (
-                    <Group key={user.key} align="flex-start" wrap="nowrap">
+                    <Group key={user.key} className="field-row" align="flex-start" wrap="nowrap">
                       <TextInput
-                        label={idx === 0 ? t('ipsec.form.eap.username') : undefined}
+                        label={t('ipsec.form.eap.username')}
+                        labelProps={idx > 0 ? { className: 'field-row-repeat-label' } : undefined}
                         aria-label={t('ipsec.form.eap.usernameN', { n: idx + 1 })}
                         placeholder={t('ipsec.form.eap.usernamePlaceholder')}
                         style={{ flex: 1 }}
@@ -1363,7 +1364,8 @@ function IPsecEditor({
                         }}
                       />
                       <PasswordInput
-                        label={idx === 0 ? t('ipsec.form.eap.password') : undefined}
+                        label={t('ipsec.form.eap.password')}
+                        labelProps={idx > 0 ? { className: 'field-row-repeat-label' } : undefined}
                         aria-label={t('ipsec.form.eap.passwordN', { n: idx + 1 })}
                         placeholder={
                           user.existing?.username === user.username.trim() && user.existing?.passwordRef?.isSet

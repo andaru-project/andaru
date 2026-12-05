@@ -1,6 +1,7 @@
 import { Badge, Group, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { useCallback } from 'react';
 import type { ApiClient } from '../api';
+import { auditActionLabel, auditActorLabel } from '../audit';
 import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { usePolledResource } from '../useResource';
@@ -24,11 +25,11 @@ export function RecentActivityWidget({ api, onSessionLost }: { api: ApiClient; o
             {events.map((event) => (
               <div key={event.id}>
                 <Group justify="space-between" gap="xs" wrap="nowrap">
-                  <Text size="sm" fw={600}>{event.action}</Text>
+                  <Text size="sm" fw={600}>{auditActionLabel(event.action)}</Text>
                   {event.result !== 'success' && <Badge size="sm" color="red" variant="light" tt="none">{event.result}</Badge>}
                 </Group>
                 <Text size="xs" c="dimmed" className="tabular">
-                  {formatTimestamp(event.at, timeZone)} · {event.actor.kind}:{event.actor.id}
+                  {formatTimestamp(event.at, timeZone)} · {auditActorLabel(event.actor)}
                   {event.count > 1 && <> · <span aria-hidden="true">×{event.count}</span><VisuallyHidden>{t('dashboard.activity.repeated', { count: event.count })}</VisuallyHidden></>}
                 </Text>
               </div>

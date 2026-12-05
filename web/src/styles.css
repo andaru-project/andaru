@@ -265,6 +265,11 @@ body {
   white-space: nowrap;
 }
 
+/* A column's header is not a row's: it keeps the table's spacing, or a narrow card cannot hold the columns. */
+.facts thead th {
+  padding-right: var(--table-horizontal-spacing, var(--mantine-spacing-xs));
+}
+
 /* The box's name and version beside the product's: the header is for one line, so they give way first. A flex
    item is as wide as its text unless told otherwise, and a host name may be 64 characters. */
 .app-brand,
@@ -694,13 +699,25 @@ path.traffic-sent {
 
 /* A side panel's Save and Cancel stay in view however long its form, and a focused field never hides under them. */
 .mantine-Drawer-content {
+  display: flex;
+  flex-direction: column;
   scroll-padding-bottom: 5rem;
+}
+
+/* A short form's Save and Cancel sit at the panel's foot, as a long one's do: each box from the panel's body down to
+   them fills the height left, and they take what is left over. */
+.mantine-Drawer-body,
+.mantine-Drawer-body :has(.drawer-actions) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
 }
 
 .drawer-actions {
   background: var(--mantine-color-body);
   border-top: 1px solid var(--mantine-color-default-border);
   bottom: 0;
+  margin-top: auto;
   margin-inline: calc(var(--mantine-spacing-md) * -1);
   padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
   position: sticky;
@@ -1098,6 +1115,39 @@ path.traffic-sent {
 .metrics-url {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* A field that refuses its value keeps its hint dimmed: a red placeholder reads as a value typed in. Mantine colours
+   an invalid input's placeholder as its text; this rule comes later and weighs as much. */
+:root[data-mantine-color-scheme] [data-error] {
+  --input-placeholder-color: var(--mantine-color-placeholder);
+}
+
+/* A choice too long for its box ends in an ellipsis rather than a cut. */
+.mantine-Select-input,
+.mantine-MultiSelect-inputField,
+.mantine-Autocomplete-input {
+  text-overflow: ellipsis;
+}
+
+/* A row of several fields (an EAP user, a client override) is one field per line on a phone, each as wide as the
+   panel; the labels only the first row shows on a wider screen are on every row there. */
+@media (max-width: 37.4375em) {
+  .field-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+@media (min-width: 37.5em) {
+  .field-row-repeat-label {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
 }
 
 /* A button beside a field or a long URL keeps its size. */

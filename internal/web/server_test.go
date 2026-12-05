@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -95,6 +96,38 @@ func TestPublicHostOriginHeadersAndStaticFallback(t *testing.T) {
 	handler.ServeHTTP(pageResponse, page)
 	if pageResponse.Code != http.StatusOK || pageResponse.Body.String() != "INDEX" || pageResponse.Header().Get("Content-Security-Policy") == "" || pageResponse.Header().Get("Strict-Transport-Security") == "" {
 		t.Fatalf("static fallback status=%d headers=%v body=%q", pageResponse.Code, pageResponse.Header(), pageResponse.Body.String())
+	}
+}
+
+// Each page gets a fresh nonce in the build's placeholder's place, and its policy allows styles carrying it.
+func TestPageNonce(t *testing.T) {
+	assets := t.TempDir()
+	if err := os.WriteFile(filepath.Join(assets, "index.html"), []byte(`<meta property="csp-nonce" nonce="ANDARU_CSP_NONCE">`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	handler, err := newHandler(filepath.Join(t.TempDir(), "missing.sock"), assets, map[string]struct{}{"https://router.example": {}}, map[string]struct{}{"router.example": {}}, context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonces := map[string]bool{}
+	for _, target := range []string{"/", "/dashboard"} {
+		request := httptest.NewRequest(http.MethodGet, "https://router.example"+target, nil)
+		request.Host = "router.example"
+		request.RemoteAddr = "192.0.2.1:1"
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		match := regexp.MustCompile(`^<meta property="csp-nonce" nonce="([A-Za-z0-9+/]{22}==)">$`).FindStringSubmatch(response.Body.String())
+		if response.Code != http.StatusOK || match == nil {
+			t.Fatalf("%s status=%d body=%q", target, response.Code, response.Body.String())
+		}
+		csp := response.Header().Values("Content-Security-Policy")
+		if len(csp) != 1 || !strings.Contains(csp[0], "; style-src 'self' 'nonce-"+match[1]+"';") || response.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s headers=%v", target, response.Header())
+		}
+		nonces[match[1]] = true
+	}
+	if len(nonces) != 2 {
+		t.Fatalf("nonce reused: %v", nonces)
 	}
 }
 

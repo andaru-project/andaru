@@ -24,10 +24,10 @@ it('loads bounded audit pages newest first, then older ones by the server cursor
   const fetchMock = globalThis.fetch;
   render(<AuditScreen api={new ApiClient()} onSessionLost={vi.fn()} />);
 
-  await screen.findByText('login.success');
+  await screen.findByText('Signed in');
   expect(fetchMock).toHaveBeenLastCalledWith(expect.stringContaining('order=desc'), expect.anything());
   await userEvent.click(await screen.findByRole('button', { name: 'Load older events' }));
-  expect(await screen.findByText('token.revoked')).toBeInTheDocument();
+  expect(await screen.findByText('API token revoked')).toBeInTheDocument();
   expect(fetchMock).toHaveBeenLastCalledWith(expect.stringContaining('cursor=2'), expect.anything());
 });
 
@@ -42,6 +42,21 @@ it('filters loaded audit events by action, actor or result', async () => {
   await userEvent.type(screen.getByLabelText('Filter events'), 'denied');
   expect(screen.getByText('login.failed')).toBeInTheDocument();
   expect(screen.queryByText('rule.created')).not.toBeInTheDocument();
+});
+
+// The table names events and actors as the page writes them, and the filter finds them by those names too.
+it('names events and actors, and filters by those names', async () => {
+  fetchQueue(jsonResponse(200, { items: [
+    { id: 2, at: '2026-11-16T11:00:00Z', actor: { kind: 'account', id: 'acc-1', name: 'alice' }, source: '192.0.2.1', action: 'password.changed', target: 'acc-1', result: 'success', category: 'general', count: 1, metadata: {} },
+    { id: 1, at: '2026-11-16T10:00:00Z', actor: { kind: 'system', id: 'root' }, source: '', action: 'setup.completed', target: '', result: 'success', category: 'general', count: 1, metadata: {} },
+  ] }));
+  render(<AuditScreen api={new ApiClient()} onSessionLost={vi.fn()} />);
+
+  expect(await screen.findByText('Password changed')).toBeInTheDocument();
+  expect(screen.getByText('alice')).toBeInTheDocument();
+  expect(screen.getByText('System')).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText('Filter events'), 'alice');
+  expect(screen.queryByText('Setup completed')).not.toBeInTheDocument();
 });
 
 it('exports audit JSON via /api/v1/audit/export with filename and blob, announces completion, and handles errors and 401', async () => {
@@ -73,7 +88,7 @@ it('exports audit JSON via /api/v1/audit/export with filename and blob, announce
   const fetchMock = globalThis.fetch;
 
   render(<AuditScreen api={new ApiClient()} onSessionLost={onSessionLost} />);
-  await screen.findByText('login.success');
+  await screen.findByText('Signed in');
 
   await user.click(screen.getByRole('button', { name: 'Export JSON' }));
   expect(await screen.findByText('Exported latest audit page to audit-2026.json.')).toBeInTheDocument();

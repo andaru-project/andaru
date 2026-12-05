@@ -173,6 +173,18 @@ func TestIdentityAPICreationTargetsAndTokenReplay(t *testing.T) {
 	if err != nil || len(after) != 1 || after[0].Result == audit.ResultUnavailable {
 		t.Fatalf("newest event after refused queries = %+v, %v", after, err)
 	}
+	// An account's events carry its login, so the page names who acted; a gone account's carry none.
+	for _, id := range []string{admin.ID, "00000000-0000-4000-8000-000000000000"} {
+		if _, err = audits.Append(context.Background(), audit.Event{Actor: authz.Actor{Kind: authz.ActorAccount, ID: id}, Source: "local", Action: audit.ActionLoginSuccess, Target: id, Result: audit.ResultSuccess, Category: audit.CategoryGeneral}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, rootRequest(http.MethodGet, "/api/v1/audit/events?order=desc&limit=2"))
+	body := response.Body.String()
+	if response.Code != http.StatusOK || !strings.Contains(body, `"actor":{"kind":"account","id":"`+admin.ID+`","name":"rootadmin"}`) || !strings.Contains(body, `"actor":{"kind":"account","id":"00000000-0000-4000-8000-000000000000"}`) {
+		t.Fatalf("account actors not named by login: status=%d body=%s", response.Code, body)
+	}
 }
 
 func TestAuditReconcilesIdentityGeneratedCreationTarget(t *testing.T) {

@@ -428,18 +428,19 @@ describe('MetricsScreen', () => {
       { ...statsAddon, slug: 'blank', name: 'Blank metric', metrics: [{ name: '', title: 'Nameless' }] },
     ];
     const stopped = { ...statsAddon, slug: 'dns', name: '', runtime: { ...statsAddon.runtime, activeState: 'inactive' }, metrics: [{ name: 'q', title: '' }] };
+    const vector = { ...statsAddon, slug: 'vector', name: 'Vector', metrics: [{ name: '/', title: 'vector' }] };
     fetchRoutes({
       '/api/v1/config': snapshot,
       '/api/v1/config/metrics': { state: 'saved', savedVersion: '8', version: '3', value: { ...stored, certificate: 'crt_1', port: 9443 } },
-      '/api/v1/addons': { items: [statsAddon, stopped, ...odd], safeMode: {} },
+      '/api/v1/addons': { items: [statsAddon, stopped, vector, ...odd], safeMode: {} },
     });
     renderMetrics(addonCaps);
 
     const toggle = await screen.findByRole('button', { name: 'Add-on metrics' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('https://192.168.10.1:9443/addons/metrics')).not.toBeInTheDocument();
-    // Resources, Stats' two metrics and dns' one.
-    expect(screen.getByText('4 URLs')).toBeInTheDocument();
+    // Resources, Stats' two metrics, dns' one and Vector's one.
+    expect(screen.getByText('5 URLs')).toBeInTheDocument();
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await waitFor(() => expect(screen.getByText('https://192.168.10.1:9443/addons/metrics')).toBeVisible());
@@ -454,6 +455,9 @@ describe('MetricsScreen', () => {
     expect(screen.getByText('dns')).toBeInTheDocument();
     expect(dns.parentElement?.previousElementSibling).toHaveTextContent('q');
     expect(screen.getAllByText('Not running')).toHaveLength(1);
+    // A metric titled as its add-on is named goes by the add-on's name once.
+    expect(screen.getAllByText(/^vector$/i)).toHaveLength(1);
+    expect(screen.getByText('https://192.168.10.1:9443/addons/vector/metrics').parentElement?.previousElementSibling).toBeNull();
     for (const name of ['No slug', 'Not installed', 'No metrics', 'Blank metric']) expect(screen.queryByText(name)).not.toBeInTheDocument();
     expect(screen.queryByText('No installed add-on declares metrics.')).not.toBeInTheDocument();
   });
