@@ -383,10 +383,11 @@ func validateProxy(d *declaration, v virtualAddress, p string, own []netip.Prefi
 		bad(p+"/address", msg.New(virtualProxyArpIPv6))
 	case !ok || !a.Is4() || !blockShape(x, 24):
 		bad(p+"/address", msg.New(virtualProxyArpAddressInvalid))
-	case seg < 0, d.Segments[seg].Link == "":
-	case d.Segments[seg].Addressing.IPv4.Mode != "static":
+	case seg < 0:
+	// An unbound segment has no subnet on this node: the address checks below still hold.
+	case d.Segments[seg].Link != "" && d.Segments[seg].Addressing.IPv4.Mode != "static":
 		bad(p+"/segment", msg.New(virtualProxyArpSegmentNotStatic))
-	case !slices.ContainsFunc(staticPrefixes(d.Segments[seg]), func(s netip.Prefix) bool { return s.Addr().Is4() && s.Bits() <= x.Bits() && s.Contains(a) }):
+	case d.Segments[seg].Link != "" && !slices.ContainsFunc(staticPrefixes(d.Segments[seg]), func(s netip.Prefix) bool { return s.Addr().Is4() && s.Bits() <= x.Bits() && s.Contains(a) }):
 		bad(p+"/address", msg.New(virtualProxyArpOffSubnet))
 	case slices.ContainsFunc(own, func(s netip.Prefix) bool { return x.Contains(s.Addr()) }):
 		bad(p+"/address", msg.New(virtualProxyArpHoldsOwn))

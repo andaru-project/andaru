@@ -603,14 +603,16 @@ export function interfaceOperations(
   if (!link) operations.push({ op: 'create', collection: 'links', localId: 'link', value: linkValue });
   else if (!same(linkValue, saved)) operations.push({ op: 'replace', collection: 'links', id: link.value.id, expectedVersion: link.version, value: linkValue });
 
+  // Unassigned, the panel drops the segment it had; one it only chose to bind is left as it is.
   if (!draft.assigned) {
-    if (segment && draft.keepUnbound) {
+    if (!segment?.value.link) return operations;
+    if (draft.keepUnbound) {
       // Not bound on this node: the link and its addressing go, the segment and what names it stay.
       const unbound: Fields = { ...segment.value };
       delete unbound.link;
       delete unbound.addressing;
       operations.push({ op: 'replace', collection: 'segments', id: segment.value.id, expectedVersion: segment.version, value: unbound });
-    } else if (segment) operations.push({ op: 'delete', collection: 'segments', id: segment.value.id, expectedVersion: segment.version });
+    } else operations.push({ op: 'delete', collection: 'segments', id: segment.value.id, expectedVersion: segment.version });
     return operations;
   }
   let zone = draft.zone;

@@ -266,7 +266,7 @@ func (r *renderer) internalSegments() (names []string, prefixes []netip.Prefix, 
 // uplink is a segment outbound NAT leaves through: a static IPv4 gateway, DHCPv4 or a PPPoE link.
 // The configuration refuses all three on the management segment. Do not export this method.
 func (r *renderer) uplink(s segment) bool {
-	return s.Addressing.IPv4.Gateway != "" || s.Addressing.IPv4.Mode == "dhcp" || r.usable[s.Link] && r.d.Links[r.index[s.Link]].Kind == "pppoe"
+	return s.Addressing.IPv4.Gateway != "" || s.Addressing.IPv4.Mode == "dhcp" || s.Link != "" && r.d.Links[r.index[s.Link]].Kind == "pppoe"
 }
 
 func v4int(a netip.Addr) uint32 {

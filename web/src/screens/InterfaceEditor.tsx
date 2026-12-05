@@ -496,7 +496,8 @@ export function InterfaceEditor({ api, link, segment, unbound = [], live, newKin
                           data={[{ value: '', label: t('interfaces.editor.bind.new') }, ...unbound.map((item) => ({ value: item.value.id, label: item.value.name }))]}
                           onChange={(event) => {
                             const chosen = unbound.find((item) => item.value.id === event.currentTarget.value);
-                            set({ bind: event.currentTarget.value, ...(chosen ? { segmentName: chosen.value.name, zone: chosen.value.zone } : {}) });
+                            const fresh = draftOf(link?.value, undefined, live, newKind);
+                            set({ bind: event.currentTarget.value, segmentName: chosen?.value.name ?? fresh.segmentName, zone: chosen?.value.zone ?? fresh.zone });
                           }} />
                       )}
                       <TextInput label={t('interfaces.editor.segmentName')} maxLength={128} required value={draft.segmentName} error={errors.get('segmentName')} onChange={(event) => set({ segmentName: event.currentTarget.value })} />

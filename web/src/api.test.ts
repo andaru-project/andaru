@@ -206,3 +206,16 @@ describe('add-on texts', () => {
     expect(list.items[0].metrics).toEqual([{ name: '/', title: 'Sites' }, { name: 'x', title: 'X' }]);
   });
 });
+
+it('reads an unbound segment as one on no link with no addresses, which the screens can read', async () => {
+  const bound = { id: 'seg_a', name: 'lan', link: 'lnk_a', zone: 'zon_a', addressing: { ipv4: { mode: 'static', addresses: ['192.0.2.1/24'] }, ipv6: { mode: 'none' } } };
+  const unbound = { id: 'seg_b', name: 'guest', zone: 'zon_a' };
+  const read = { ...unbound, link: '', addressing: { ipv4: { mode: 'none' }, ipv6: { mode: 'none' } } };
+  fetchRoutes({
+    '/api/v1/config': { state: 'saved', savedVersion: '7', value: { links: [], zones: [], segments: [bound, unbound] } },
+    '/api/v1/config/segments': { state: 'saved', savedVersion: '7', items: [{ value: bound, version: '1' }, { value: unbound, version: '2' }] },
+  });
+  const api = new ApiClient('csrf');
+  expect((await api.config()).value.segments).toEqual([bound, read]);
+  expect((await api.segments()).items).toEqual([{ value: bound, version: '1' }, { value: read, version: '2' }]);
+});

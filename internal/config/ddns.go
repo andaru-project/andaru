@@ -218,12 +218,13 @@ func validateDDNS(d *declaration) []FieldError {
 				if _, ok := ddnsInterfaceID(f.family.InterfaceID); !ok {
 					bad(fp+"/interfaceId", msg.New(ddnsInterfaceIdExpected))
 				}
-				if unboundSegment {
-				} else if anyUplink(d, s) {
+				switch {
+				case unboundSegment:
+				case anyUplink(d, s):
 					bad(fp+"/segment", msg.New(ddnsLanSegmentExpected))
-				} else if s.Addressing.IPv6.Mode != "delegated" && len(ddnsStatic64(s)) == 0 {
+				case s.Addressing.IPv6.Mode != "delegated" && len(ddnsStatic64(s)) == 0:
 					bad(fp+"/segment", msg.New(ddnsSegment64Expected))
-				} else if f.family.ULA && !slices.ContainsFunc(ddnsStatic64(s), func(p netip.Prefix) bool { return ddns.ULA.Contains(p.Addr()) }) {
+				case f.family.ULA && !slices.ContainsFunc(ddnsStatic64(s), func(p netip.Prefix) bool { return ddns.ULA.Contains(p.Addr()) }):
 					bad(fp+"/ula", msg.New(ddnsSegmentUlaExpected))
 				}
 			case unboundSegment:

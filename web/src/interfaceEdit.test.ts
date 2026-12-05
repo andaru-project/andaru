@@ -57,6 +57,8 @@ it('keeps a segment not bound on this node, and binds one again', () => {
   const binding = { ...draftOf(link.value, undefined, undefined), assigned: true, bind: 'seg_a', segmentName: 'WAN', zone: 'zon_wan', ipv4Mode: 'dhcp', ipv6Mode: 'none' };
   expect(interfaceOperations(binding, bare, unbound, undefined)).toEqual([{ op: 'replace', collection: 'segments', id: 'seg_a', expectedVersion: '10',
     value: { id: 'seg_a', name: 'WAN', link: 'lnk_a', zone: 'zon_wan', addressing: { ipv4: { mode: 'dhcp' }, ipv6: { mode: 'none' } } } }]);
+  // Chosen, then unassigned again, it is left as it is: never deleted.
+  expect(interfaceOperations({ ...binding, assigned: false }, bare, unbound, undefined)).toEqual([]);
 });
 
 it('puts each refusal beside the field of the object it names', () => {
