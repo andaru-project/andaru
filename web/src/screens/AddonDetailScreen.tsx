@@ -479,7 +479,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       // A setting's errors go by its pointer, a port's as ports/<row>/<field>.
       const mapped = fieldErrors(err, (path) => settingsErrorPointer(path) || portErrorPointer(path, rows));
       setPropErrors(mapped);
-      failSave(err instanceof ApiError && err.status === 412 ? t('addons.detail.conflict') : saveFailure(err, mapped, 'add-on'), mapped.size > 0);
+      const conflict = err instanceof ApiError && err.status === 412;
+      failSave(conflict ? t('addons.detail.conflict') : saveFailure(err, mapped, 'add-on'), !conflict && mapped.size > 0);
     } finally {
       setSaving(false);
     }
