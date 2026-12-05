@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { expect, it } from 'vitest';
 import { ApiClient } from '../api';
-import { fetchRoutes } from '../test/fetch';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
-import { render, screen, waitFor, within } from '../test/render';
+import { act, render, screen, waitFor, within } from '../test/render';
 import type { UpdateStatus } from '../types';
 import { useResource } from '../useResource';
 import { UpdatesScreen } from './UpdatesScreen';
@@ -127,6 +127,27 @@ it('queues rollback after confirmation and offers Reboot to apply even when stag
   expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/v1/system/update/rollback' && init?.method === 'POST')).toBe(true);
   expect(await screen.findByRole('button', { name: 'Reboot to apply' })).toBeInTheDocument();
   expect(screen.getByText('Rollback queued for next boot')).toBeInTheDocument();
+});
+
+it('keeps the rollback confirmation open and locked until the engine answers', async () => {
+  let answer: (response: Response) => void = () => {};
+  fetchRoutes({
+    '/api/v1/system/update': availableStatus,
+    'POST /api/v1/system/update/rollback': () => new Promise<Response>((resolve) => { answer = resolve; }),
+  });
+
+  render(<Harness api={new ApiClient('csrf-tok')} capabilities={['status.read', 'configuration.apply']} />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Previous image (rollback)' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Roll back to previous version' }));
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Queue rollback' }));
+  expect(dialog).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  expect(within(dialog).getByRole('button', { name: 'Close' })).toBeDisabled();
+  await userEvent.keyboard('{Escape}');
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  await act(async () => { answer(jsonResponse(200, { ...availableStatus, rollbackQueued: true })); });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });
 
 it('hides update controls for read-only accounts', async () => {
