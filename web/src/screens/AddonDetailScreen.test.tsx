@@ -1046,7 +1046,7 @@ it('asks to confirm an update to a version that newly reads the journal', async 
   const user = userEvent.setup();
   const detail = makeDetail();
   detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
-  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' } };
+  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' }, interfaces: [{ name: 'sample0', zone: 'zone-vpn' }] };
   detail.runtime.updateAvailable = true;
   detail.update = {
     manifestDigest: 'c'.repeat(64),
@@ -1101,7 +1101,7 @@ it('asks to confirm an update that newly reads the journal even when it names no
   const user = userEvent.setup();
   const detail = makeDetail();
   detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
-  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' } };
+  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' }, interfaces: [{ name: 'sample0', zone: 'zone-vpn' }] };
   detail.runtime.updateAvailable = true;
   detail.update = {
     manifestDigest: 'c'.repeat(64),
@@ -1155,7 +1155,7 @@ it('asks nothing more of an update of an add-on that already reads the journal',
   const user = userEvent.setup();
   const detail = makeDetail();
   detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
-  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' } };
+  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' }, interfaces: [{ name: 'sample0', zone: 'zone-vpn' }] };
   detail.manifest.journalAccess = { reasons: ['Ships the logs to your server.'] };
   detail.runtime.updateAvailable = true;
   detail.update = {
