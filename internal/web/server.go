@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -332,6 +333,9 @@ func newHandler(backendSocket, assetsDirectory string, origins, hosts map[string
 // gets a fresh one in its place, which its Content-Security-Policy names.
 const cspNoncePlaceholder = "ANDARU_CSP_NONCE"
 
+// nonceSource gives each page's nonce its random bytes; tests replace it.
+var nonceSource io.Reader = rand.Reader
+
 // serveIndex serves the application's page. Mantine writes <style> elements (its responsive layout and breakpoint
 // classes) that style-src 'self' refuses; they carry the page's nonce, which the policy allows.
 func serveIndex(w http.ResponseWriter, r *http.Request, assetsDirectory string) {
@@ -340,7 +344,12 @@ func serveIndex(w http.ResponseWriter, r *http.Request, assetsDirectory string) 
 		writePublicError(w, http.StatusInternalServerError, "INTERNAL", "The page could not be read.")
 		return
 	}
-	nonce := rand.Text()
+	random := make([]byte, 16)
+	if _, err = io.ReadFull(nonceSource, random); err != nil {
+		writePublicError(w, http.StatusInternalServerError, "INTERNAL", "The page could not be read.")
+		return
+	}
+	nonce := base64.StdEncoding.EncodeToString(random)
 	w.Header().Set("Content-Security-Policy", strings.Replace(appCSP, "style-src 'self'", "style-src 'self' 'nonce-"+nonce+"'", 1))
 	w.Header().Set("Cache-Control", "no-store")
 	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(bytes.ReplaceAll(page, []byte(cspNoncePlaceholder), []byte(nonce))))

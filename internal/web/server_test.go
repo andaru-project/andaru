@@ -2,6 +2,7 @@ package web
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -11,7 +12,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -109,25 +109,27 @@ func TestPageNonce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nonces := map[string]bool{}
-	for _, target := range []string{"/", "/dashboard"} {
-		request := httptest.NewRequest(http.MethodGet, "https://router.example"+target, nil)
+	// Two pages' worth of fixed bytes: each page reads its own 16.
+	source := bytes.NewReader(append(bytes.Repeat([]byte{0x01}, 16), bytes.Repeat([]byte{0xfe}, 16)...))
+	original := nonceSource
+	nonceSource = source
+	t.Cleanup(func() { nonceSource = original })
+	for _, page := range []struct{ target, nonce string }{{"/", "AQEBAQEBAQEBAQEBAQEBAQ=="}, {"/dashboard", "/v7+/v7+/v7+/v7+/v7+/g=="}} {
+		request := httptest.NewRequest(http.MethodGet, "https://router.example"+page.target, nil)
 		request.Host = "router.example"
 		request.RemoteAddr = "192.0.2.1:1"
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
-		match := regexp.MustCompile(`^<meta property="csp-nonce" nonce="([A-Z2-7]{26})">$`).FindStringSubmatch(response.Body.String())
-		if response.Code != http.StatusOK || match == nil {
-			t.Fatalf("%s status=%d body=%q", target, response.Code, response.Body.String())
+		if response.Code != http.StatusOK || response.Body.String() != `<meta property="csp-nonce" nonce="`+page.nonce+`">` {
+			t.Fatalf("%s status=%d body=%q", page.target, response.Code, response.Body.String())
 		}
 		csp := response.Header().Values("Content-Security-Policy")
-		if len(csp) != 1 || !strings.Contains(csp[0], "; style-src 'self' 'nonce-"+match[1]+"';") || response.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("%s headers=%v", target, response.Header())
+		if len(csp) != 1 || !strings.Contains(csp[0], "; style-src 'self' 'nonce-"+page.nonce+"';") || response.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s headers=%v", page.target, response.Header())
 		}
-		nonces[match[1]] = true
 	}
-	if len(nonces) != 2 {
-		t.Fatalf("nonce reused: %v", nonces)
+	if source.Len() != 0 {
+		t.Fatalf("%d nonce bytes left unread", source.Len())
 	}
 }
 
