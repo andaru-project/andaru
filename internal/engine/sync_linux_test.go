@@ -235,7 +235,7 @@ func (f *syncFixture) pushed(t *testing.T, state string) {
 	if err = f.sync.save(st); err != nil {
 		t.Fatal(err)
 	}
-	f.sync.tell(state, true, nil)
+	f.sync.tell(state, true, gitsync.Result{})
 }
 
 // call serves one API request as an administrator with caps, or as root over the socket when caps is nil.
@@ -448,8 +448,17 @@ func TestSyncRejectedPush(t *testing.T) {
 	head := f.head(t)
 	f.result(t, head, gitsync.StateRejected)
 	last := f.lastNotice(t)
-	if last.Key != "sync/rejected" || last.Severity == "" || last.Subject.Key != noticeSyncRejectedSubject || last.Detail.Key != noticeSyncRejectedDetail || len(last.Lines) != 1 {
+	if last.Key != "sync/rejected" || last.Severity == "" || last.Subject.Key != noticeSyncRejectedSubject || last.Detail.Key != noticeSyncRefusedDetail || len(last.Lines) != 1 {
 		t.Fatalf("notification = %+v", last)
+	}
+	// Refused as not a fast-forward, it says the repository holds commits this node lacks.
+	payload, err := bus.NewEvent(gitsync.ResultType, "andaru-outbound", gitsync.Result{ID: f.sync.askID, Commit: head, State: gitsync.StateRejected, Behind: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.deliver(t, gitsync.ResultTopic, payload)
+	if last = f.lastNotice(t); last.Detail.Key != noticeSyncRejectedDetail {
+		t.Fatalf("behind: notification = %+v", last)
 	}
 	pushes := f.pushes()
 	f.sync.askedAt = f.sync.askedAt.Add(-2 * syncUnreachableEvery)

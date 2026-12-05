@@ -120,7 +120,7 @@ failed**.
   check the key if the reason says the server refused the connection or the permission.
 - **The repository refused the push.** The node raises the notification "The settings repository refused a push" and
   keeps its commits. Either the repository holds commits this node does not have, such as one pushed from a clone, or
-  a rule or hook refused the node's commit; the reason says which. Backups stop until the repository is fixed, because
+  a rule or hook refused the node's commit; the notification says which, and its reason quotes the server. Backups stop until the repository is fixed, because
   this version does not pull.
 
   If a rule or hook refused the push, change the rule, or add the node's signing key to the hook's allowed signers.
