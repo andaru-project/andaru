@@ -686,7 +686,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
       )}
 
       {editor !== undefined && (
-        <IPsecModal
+        <IPsecEditor
           api={api}
           existing={editor === 'new' ? undefined : editor}
           allConnections={loadedConnections}
@@ -739,7 +739,7 @@ interface EapUserDraft {
   existing?: IPsecEapUser;
 }
 
-interface IPsecModalProps {
+interface IPsecEditorProps {
   api: ApiClient;
   existing?: SavedObject<IPsecConnection>;
   allConnections: Array<SavedObject<IPsecConnection>>;
@@ -753,7 +753,7 @@ interface IPsecModalProps {
   onSessionLost(): void;
 }
 
-function IPsecModal({
+function IPsecEditor({
   api,
   existing,
   allConnections,
@@ -765,7 +765,7 @@ function IPsecModal({
   onSaved,
   onConflict,
   onSessionLost,
-}: IPsecModalProps) {
+}: IPsecEditorProps) {
   const initial = existing?.value;
   const sortedZones = [...zones].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const sortedSegments = [...segments].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));

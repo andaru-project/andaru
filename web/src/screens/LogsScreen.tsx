@@ -30,9 +30,10 @@ export function LogsScreen({ api, session, onSaved, onSessionLost }: LogsScreenP
   return (
     <Stack>
       <div><Title order={2}>{t('page.system.logs')}</Title><Text c="dimmed">{t('logs.description')}</Text></div>
-      {/* Both panels stay mounted, so a draft in the settings survives a look at the logs. */}
+      {/* Both panels stay mounted and running (display-none, not Activity, which reruns their reads when shown), so a
+          draft in the settings and the pages of the log survive a look at the other tab. */}
       {canRead && canReadSettings ? (
-        <Tabs value={tab} onChange={(value) => setTab(value === 'settings' ? 'settings' : 'logs')}>
+        <Tabs keepMountedMode="display-none" value={tab} onChange={(value) => setTab(value === 'settings' ? 'settings' : 'logs')}>
           <Tabs.List mb="md">
             <Tabs.Tab value="logs">{t('logs.tab.logs')}</Tabs.Tab>
             <Tabs.Tab value="settings">{t('logs.tab.settings')}</Tabs.Tab>

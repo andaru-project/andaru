@@ -390,7 +390,7 @@ function DdnsEditor({ api, saved, snapshot, index, liveLinks, onClose, onSaved, 
                       onChange={(e) => setFamily(key, { checkUrl: e.currentTarget.value })} />
                   )}
                   {f.check !== 'url' && fieldAlert(`${key}/service`)}
-                  {(f.check === 'dyndns' || f.check === 'noip' || (f.check === 'url' && /^http:/i.test(f.checkUrl.trim()))) && (
+                  {(f.check === 'dyndns' || f.check === 'noip') && (
                     <Alert color="yellow" role="status" title={t('ddns.family.cleartextTitle')}>{t('ddns.family.cleartextBody')}</Alert>
                   )}
                 </>

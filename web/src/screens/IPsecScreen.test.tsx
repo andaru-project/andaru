@@ -288,6 +288,9 @@ describe('IPsecScreen', () => {
     expect(await screen.findByText('No IPsec connections configured')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add connection' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add IPsec connection' });
+    // Saved empty, the first refused field takes the focus.
+    await user.click(within(dialog).getByRole('button', { name: 'Add connection' }));
+    await waitFor(() => expect(within(dialog).getByLabelText(/^Name/)).toHaveFocus());
 
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Mobile Clients' } });
     await user.click(within(dialog).getByLabelText(/^Connection mode/, { selector: 'input' }));
