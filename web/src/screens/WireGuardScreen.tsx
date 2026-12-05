@@ -924,136 +924,138 @@ function WireGuardInterfaceEditor({
       closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy || generatingKey }}
     >
       <form ref={formRef} onSubmit={(event) => void submit(event)} noValidate>
-        <Fieldset disabled={busy || generatingKey || stale} variant="unstyled">
-          <Stack gap="sm">
-            {failure && <Alert ref={failureRef} color="red" role="alert" title={t('wireguard.iface.saveFailed')}>{failure}</Alert>}
-            <Group grow align="flex-start">
+        <Stack>
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('wireguard.iface.saveFailed')}>{failure}</Alert>}
+          <Fieldset disabled={busy || generatingKey || stale} variant="unstyled">
+            <Stack gap="sm">
+              <Group grow align="flex-start">
+                <TextInput
+                  data-autofocus
+                  label={t('common.name')}
+                  placeholder={t('wireguard.iface.namePlaceholder')}
+                  value={name}
+                  onChange={(event) => setName(event.currentTarget.value)}
+                  error={errors.get('name')}
+                  required
+                />
+                <TextInput
+                  label={t('wireguard.iface.ifname')}
+                  placeholder={ifnamePlaceholder}
+                  value={ifname}
+                  onChange={(event) => setIfname(event.currentTarget.value)}
+                  error={errors.get('ifname')}
+                  required
+                />
+              </Group>
               <TextInput
-                data-autofocus
-                label={t('common.name')}
-                placeholder={t('wireguard.iface.namePlaceholder')}
-                value={name}
-                onChange={(event) => setName(event.currentTarget.value)}
-                error={errors.get('name')}
-                required
+                label={t('common.description')}
+                placeholder={t('wireguard.iface.descriptionPlaceholder')}
+                value={description}
+                onChange={(event) => setDescription(event.currentTarget.value)}
+                error={errors.get('description')}
               />
-              <TextInput
-                label={t('wireguard.iface.ifname')}
-                placeholder={ifnamePlaceholder}
-                value={ifname}
-                onChange={(event) => setIfname(event.currentTarget.value)}
-                error={errors.get('ifname')}
-                required
-              />
-            </Group>
-            <TextInput
-              label={t('common.description')}
-              placeholder={t('wireguard.iface.descriptionPlaceholder')}
-              value={description}
-              onChange={(event) => setDescription(event.currentTarget.value)}
-              error={errors.get('description')}
-            />
-            <Group grow align="flex-start">
-              <Select
-                label={t('wireguard.iface.zone')}
-                data={zoneData}
-                value={zone}
-                onChange={setZone}
-                error={errors.get('zone')}
-                clearable={!enabled}
+              <Group grow align="flex-start">
+                <Select
+                  label={t('wireguard.iface.zone')}
+                  data={zoneData}
+                  value={zone}
+                  onChange={setZone}
+                  error={errors.get('zone')}
+                  clearable={!enabled}
+                  required={enabled}
+                />
+                <NumberInput
+                  label={t('wireguard.iface.listenPort')}
+                  min={1}
+                  max={65535}
+                  allowDecimal={false}
+                  value={listenPort}
+                  onChange={setListenPort}
+                  error={errors.get('listenPort')}
+                  required
+                />
+                <NumberInput
+                  label={t('wireguard.iface.mtu')}
+                  min={1280}
+                  max={1500}
+                  allowDecimal={false}
+                  value={mtu}
+                  onChange={setMtu}
+                  error={errors.get('mtu')}
+                />
+              </Group>
+              <Textarea
+                label={t('wireguard.iface.addresses')}
+                description={t('wireguard.iface.addressesHelp')}
+                autosize
+                minRows={2}
+                value={addressesText}
+                onChange={(event) => setAddressesText(event.currentTarget.value)}
+                error={errors.get('addresses')}
                 required={enabled}
               />
-              <NumberInput
-                label={t('wireguard.iface.listenPort')}
-                min={1}
-                max={65535}
-                allowDecimal={false}
-                value={listenPort}
-                onChange={setListenPort}
-                error={errors.get('listenPort')}
-                required
+              <Stack gap="xs">
+                <PasswordInput
+                    label={existing && !existing.value.privateKeyRef.unresolved ? t('wireguard.iface.privateKeyKeep') : t('wireguard.iface.privateKey')}
+                    placeholder={existing?.value.privateKeyRef.unresolved ? t('wireguard.keyUnresolved') : existing ? t('wireguard.iface.privateKeyStored') : t('wireguard.iface.privateKeyPlaceholder')}
+                    value={privateKey}
+                    onChange={(event) => {
+                      const next = event.currentTarget.value;
+                      setPrivateKey(next);
+                      setDerivedPublicKey(next.trim() === '' ? (existing?.value.publicKey ?? '') : '');
+                    }}
+                    error={errors.get('privateKeyRef')}
+                    required={!existing}
+                    // The button sits beside the input box itself, so an error below it does not misalign it.
+                    inputContainer={(input) => (
+                      <Group gap="xs" wrap="nowrap" align="center">
+                        <div className="grow" style={{ minWidth: 0 }}>{input}</div>
+                        {canControl && (
+                          <Button variant="light" className="no-shrink" loading={generatingKey} onClick={() => void generateKey()}>
+                            {t('wireguard.iface.generateKeypair')}
+                          </Button>
+                        )}
+                      </Group>
+                    )}
+                  />
+                {derivedPublicKey && (
+                  <Text size="xs" c="dimmed">
+                    {t('wireguard.publicKeyLabel')} <Code fz="xs">{derivedPublicKey}</Code>
+                  </Text>
+                )}
+              </Stack>
+              <Switch
+                label={t('wireguard.iface.allowListen')}
+                checked={allowListenPort}
+                onChange={(event) => setAllowListenPort(event.currentTarget.checked)}
               />
-              <NumberInput
-                label={t('wireguard.iface.mtu')}
-                min={1280}
-                max={1500}
-                allowDecimal={false}
-                value={mtu}
-                onChange={setMtu}
-                error={errors.get('mtu')}
-              />
-            </Group>
-            <Textarea
-              label={t('wireguard.iface.addresses')}
-              description={t('wireguard.iface.addressesHelp')}
-              autosize
-              minRows={2}
-              value={addressesText}
-              onChange={(event) => setAddressesText(event.currentTarget.value)}
-              error={errors.get('addresses')}
-              required={enabled}
-            />
-            <Stack gap="xs">
-              <PasswordInput
-                  label={existing && !existing.value.privateKeyRef.unresolved ? t('wireguard.iface.privateKeyKeep') : t('wireguard.iface.privateKey')}
-                  placeholder={existing?.value.privateKeyRef.unresolved ? t('wireguard.keyUnresolved') : existing ? t('wireguard.iface.privateKeyStored') : t('wireguard.iface.privateKeyPlaceholder')}
-                  value={privateKey}
-                  onChange={(event) => {
-                    const next = event.currentTarget.value;
-                    setPrivateKey(next);
-                    setDerivedPublicKey(next.trim() === '' ? (existing?.value.publicKey ?? '') : '');
-                  }}
-                  error={errors.get('privateKeyRef')}
-                  required={!existing}
-                  // The button sits beside the input box itself, so an error below it does not misalign it.
-                  inputContainer={(input) => (
-                    <Group gap="xs" wrap="nowrap" align="center">
-                      <div className="grow" style={{ minWidth: 0 }}>{input}</div>
-                      {canControl && (
-                        <Button variant="light" className="no-shrink" loading={generatingKey} onClick={() => void generateKey()}>
-                          {t('wireguard.iface.generateKeypair')}
-                        </Button>
-                      )}
-                    </Group>
-                  )}
+              {allowListenPort && (
+                <MultiSelect
+                  label={t('wireguard.iface.allowSegments')}
+                  description={t('wireguard.iface.allowSegmentsHelp')}
+                  data={segmentData}
+                  value={allowListenSegments}
+                  onChange={setAllowListenSegments}
+                  error={errors.get('allowListenSegments')}
+                  clearable
                 />
-              {derivedPublicKey && (
-                <Text size="xs" c="dimmed">
-                  {t('wireguard.publicKeyLabel')} <Code fz="xs">{derivedPublicKey}</Code>
-                </Text>
               )}
-            </Stack>
-            <Switch
-              label={t('wireguard.iface.allowListen')}
-              checked={allowListenPort}
-              onChange={(event) => setAllowListenPort(event.currentTarget.checked)}
-            />
-            {allowListenPort && (
-              <MultiSelect
-                label={t('wireguard.iface.allowSegments')}
-                description={t('wireguard.iface.allowSegmentsHelp')}
-                data={segmentData}
-                value={allowListenSegments}
-                onChange={setAllowListenSegments}
-                error={errors.get('allowListenSegments')}
-                clearable
+              <Switch
+                label={t('common.enabled')}
+                checked={enabled}
+                onChange={(event) => setEnabled(event.currentTarget.checked)}
               />
-            )}
-            <Switch
-              label={t('common.enabled')}
-              checked={enabled}
-              onChange={(event) => setEnabled(event.currentTarget.checked)}
-            />
-          </Stack>
-        </Fieldset>
-        <Group justify="flex-end" gap="xs" className="drawer-actions">
-          <Button variant="default" disabled={busy || generatingKey} onClick={onClose}>
-            {stale ? t('common.close') : t('common.cancel')}
-          </Button>
-          <Button type="submit" loading={busy} disabled={generatingKey || stale}>
-            {existing ? t('wireguard.iface.save') : t('wireguard.addInterface')}
-          </Button>
-        </Group>
+            </Stack>
+          </Fieldset>
+          <Group justify="flex-end" gap="xs" className="drawer-actions">
+            <Button variant="default" disabled={busy || generatingKey} onClick={onClose}>
+              {stale ? t('common.close') : t('common.cancel')}
+            </Button>
+            <Button type="submit" loading={busy} disabled={generatingKey || stale}>
+              {existing ? t('wireguard.iface.save') : t('wireguard.addInterface')}
+            </Button>
+          </Group>
+        </Stack>
       </form>
     </Drawer>
   );
@@ -1229,124 +1231,126 @@ function PeerEditor({
       closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy || generating }}
     >
       <form ref={formRef} onSubmit={(event) => void submit(event)} noValidate>
-        <Fieldset disabled={busy || generating || stale} variant="unstyled">
-          <Stack gap="sm">
-            {failure && <Alert ref={failureRef} color="red" role="alert" title={t('wireguard.peer.saveFailed')}>{failure}</Alert>}
-            <Group grow align="flex-start">
+        <Stack>
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('wireguard.peer.saveFailed')}>{failure}</Alert>}
+          <Fieldset disabled={busy || generating || stale} variant="unstyled">
+            <Stack gap="sm">
+              <Group grow align="flex-start">
+                <TextInput
+                  data-autofocus
+                  label={t('wireguard.peer.name')}
+                  placeholder={t('wireguard.peer.namePlaceholder')}
+                  value={name}
+                  onChange={(event) => setName(event.currentTarget.value)}
+                  error={errors.get('name')}
+                  required
+                />
+                <TextInput
+                  label={t('common.description')}
+                  placeholder={t('wireguard.peer.descriptionPlaceholder')}
+                  value={description}
+                  onChange={(event) => setDescription(event.currentTarget.value)}
+                  error={errors.get('description')}
+                />
+              </Group>
               <TextInput
-                data-autofocus
-                label={t('wireguard.peer.name')}
-                placeholder={t('wireguard.peer.namePlaceholder')}
-                value={name}
-                onChange={(event) => setName(event.currentTarget.value)}
-                error={errors.get('name')}
-                required
+                  label={t('wireguard.peer.publicKey')}
+                  placeholder={t('wireguard.peer.publicKeyPlaceholder')}
+                  value={publicKey}
+                  onChange={(event) => {
+                    setPublicKey(event.currentTarget.value);
+                    setGeneratedPrivateKey('');
+                  }}
+                  error={errors.get('publicKey')}
+                  required
+                  inputContainer={(input) => (
+                    <Group gap="xs" wrap="nowrap" align="center">
+                      <div className="grow" style={{ minWidth: 0 }}>{input}</div>
+                      {canControl && (
+                        <Button variant="light" className="no-shrink" loading={generating} onClick={() => void generateClientKeys()}>
+                          {t('wireguard.peer.generateClientKeys')}
+                        </Button>
+                      )}
+                    </Group>
+                  )}
+                />
+              {generatedPrivateKey && (
+                <Alert color="blue" role="status" title={t('wireguard.peer.browserKey.title')}>
+                  {t('wireguard.peer.browserKey.body')}
+                </Alert>
+              )}
+              <Textarea
+                label={t('wireguard.peer.allowedIps')}
+                description={t('wireguard.peer.allowedIpsHelp')}
+                autosize
+                minRows={2}
+                value={allowedIpsText}
+                onChange={(event) => setAllowedIpsText(event.currentTarget.value)}
+                error={errors.get('allowedIps')}
+                required={enabled}
               />
-              <TextInput
-                label={t('common.description')}
-                placeholder={t('wireguard.peer.descriptionPlaceholder')}
-                value={description}
-                onChange={(event) => setDescription(event.currentTarget.value)}
-                error={errors.get('description')}
+              <Group grow align="flex-start">
+                <TextInput
+                  label={t('wireguard.peer.endpoint')}
+                  placeholder={peerEndpointPlaceholder}
+                  value={endpoint}
+                  onChange={(event) => setEndpoint(event.currentTarget.value)}
+                  error={errors.get('endpoint')}
+                />
+                <NumberInput
+                  label={t('wireguard.peer.keepalive')}
+                  placeholder="25"
+                  min={0}
+                  max={65535}
+                  allowDecimal={false}
+                  value={keepalive}
+                  onChange={setKeepalive}
+                  error={errors.get('persistentKeepalive')}
+                />
+              </Group>
+              <Select
+                label={t('wireguard.peer.psk')}
+                data={[
+                  ...(hasExistingPsk
+                    ? [{ value: 'keep', label: existing?.presharedKeyRef?.unresolved ? t('wireguard.peer.psk.keepUnresolved') : t('wireguard.peer.psk.keep') }]
+                    : []),
+                  { value: 'set', label: hasExistingPsk ? t('wireguard.peer.psk.replace') : t('wireguard.peer.psk.set') },
+                  { value: 'clear', label: t('wireguard.peer.psk.none') },
+                ]}
+                value={pskMode}
+                onChange={(value) => setPskMode((value as 'keep' | 'set' | 'clear') || 'clear')}
               />
-            </Group>
-            <TextInput
-                label={t('wireguard.peer.publicKey')}
-                placeholder={t('wireguard.peer.publicKeyPlaceholder')}
-                value={publicKey}
-                onChange={(event) => {
-                  setPublicKey(event.currentTarget.value);
-                  setGeneratedPrivateKey('');
-                }}
-                error={errors.get('publicKey')}
-                required
-                inputContainer={(input) => (
-                  <Group gap="xs" wrap="nowrap" align="center">
-                    <div className="grow" style={{ minWidth: 0 }}>{input}</div>
-                    {canControl && (
-                      <Button variant="light" className="no-shrink" loading={generating} onClick={() => void generateClientKeys()}>
-                        {t('wireguard.peer.generateClientKeys')}
-                      </Button>
-                    )}
-                  </Group>
-                )}
+              {pskMode === 'set' && (
+                <PasswordInput
+                  label={t('wireguard.peer.pskValue')}
+                  placeholder={t('wireguard.peer.pskPlaceholder')}
+                  value={pskValue}
+                  onChange={(event) => setPskValue(event.currentTarget.value)}
+                  error={errors.get('presharedKeyRef')}
+                  required
+                />
+              )}
+              <Switch
+                label={t('wireguard.peer.routeAllowedIps')}
+                checked={routeAllowedIps}
+                onChange={(event) => setRouteAllowedIps(event.currentTarget.checked)}
               />
-            {generatedPrivateKey && (
-              <Alert color="blue" role="status" title={t('wireguard.peer.browserKey.title')}>
-                {t('wireguard.peer.browserKey.body')}
-              </Alert>
-            )}
-            <Textarea
-              label={t('wireguard.peer.allowedIps')}
-              description={t('wireguard.peer.allowedIpsHelp')}
-              autosize
-              minRows={2}
-              value={allowedIpsText}
-              onChange={(event) => setAllowedIpsText(event.currentTarget.value)}
-              error={errors.get('allowedIps')}
-              required={enabled}
-            />
-            <Group grow align="flex-start">
-              <TextInput
-                label={t('wireguard.peer.endpoint')}
-                placeholder={peerEndpointPlaceholder}
-                value={endpoint}
-                onChange={(event) => setEndpoint(event.currentTarget.value)}
-                error={errors.get('endpoint')}
+              <Switch
+                label={t('common.enabled')}
+                checked={enabled}
+                onChange={(event) => setEnabled(event.currentTarget.checked)}
               />
-              <NumberInput
-                label={t('wireguard.peer.keepalive')}
-                placeholder="25"
-                min={0}
-                max={65535}
-                allowDecimal={false}
-                value={keepalive}
-                onChange={setKeepalive}
-                error={errors.get('persistentKeepalive')}
-              />
-            </Group>
-            <Select
-              label={t('wireguard.peer.psk')}
-              data={[
-                ...(hasExistingPsk
-                  ? [{ value: 'keep', label: existing?.presharedKeyRef?.unresolved ? t('wireguard.peer.psk.keepUnresolved') : t('wireguard.peer.psk.keep') }]
-                  : []),
-                { value: 'set', label: hasExistingPsk ? t('wireguard.peer.psk.replace') : t('wireguard.peer.psk.set') },
-                { value: 'clear', label: t('wireguard.peer.psk.none') },
-              ]}
-              value={pskMode}
-              onChange={(value) => setPskMode((value as 'keep' | 'set' | 'clear') || 'clear')}
-            />
-            {pskMode === 'set' && (
-              <PasswordInput
-                label={t('wireguard.peer.pskValue')}
-                placeholder={t('wireguard.peer.pskPlaceholder')}
-                value={pskValue}
-                onChange={(event) => setPskValue(event.currentTarget.value)}
-                error={errors.get('presharedKeyRef')}
-                required
-              />
-            )}
-            <Switch
-              label={t('wireguard.peer.routeAllowedIps')}
-              checked={routeAllowedIps}
-              onChange={(event) => setRouteAllowedIps(event.currentTarget.checked)}
-            />
-            <Switch
-              label={t('common.enabled')}
-              checked={enabled}
-              onChange={(event) => setEnabled(event.currentTarget.checked)}
-            />
-          </Stack>
-        </Fieldset>
-        <Group justify="flex-end" gap="xs" className="drawer-actions">
-          <Button variant="default" disabled={busy || generating} onClick={onClose}>
-            {stale ? t('common.close') : t('common.cancel')}
-          </Button>
-          <Button type="submit" loading={busy} disabled={generating || stale}>
-            {existing ? t('wireguard.peer.save') : t('wireguard.addPeer')}
-          </Button>
-        </Group>
+            </Stack>
+          </Fieldset>
+          <Group justify="flex-end" gap="xs" className="drawer-actions">
+            <Button variant="default" disabled={busy || generating} onClick={onClose}>
+              {stale ? t('common.close') : t('common.cancel')}
+            </Button>
+            <Button type="submit" loading={busy} disabled={generating || stale}>
+              {existing ? t('wireguard.peer.save') : t('wireguard.addPeer')}
+            </Button>
+          </Group>
+        </Stack>
       </form>
     </Drawer>
   );
