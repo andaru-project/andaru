@@ -3011,6 +3011,7 @@
   "engine.notify.sync.history.detail": "The restored settings come from the head, which passed every check, but earlier commits in the repository's history did not. Set up the repository to accept signed commits only.",
   "engine.notify.sync.history.subject.one": "{count} commit in the restored history failed its checks",
   "engine.notify.sync.history.subject.other": "{count} commits in the restored history failed their checks",
+  "engine.notify.sync.refused.detail": "The push was refused for a reason other than commits this node does not have, usually a rule or hook on the repository; the reason is below. Backing up stops until it is fixed. The commits stay on this node.",
   "engine.notify.sync.rejected.detail": "The repository holds commits this node does not have, so it refused the push. Backing up stops until the repository is fixed: this version of Andaru does not pull. The commits stay on this node.",
   "engine.notify.sync.rejected.subject": "The settings repository refused a push",
   "engine.notify.sync.unreachable.detail": "The commits stay on this node, and the push is tried again until it gets through.",

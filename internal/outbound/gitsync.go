@@ -273,6 +273,7 @@ func (s *Service) push(ctx context.Context, job gitsync.Push) gitsync.Result {
 	case err == nil:
 	case refused:
 		r.State, r.Error = gitsync.StateRejected, msg.Wrap(syncPushRejected, errors.New(why))
+		r.Behind = strings.HasPrefix(why, "[rejected]") // git's own refusal: non-fast-forward, fetch first, stale info
 	default:
 		r.State, r.Error = gitsync.StateUnreachable, msg.Wrap(syncPushFailed, err)
 	}

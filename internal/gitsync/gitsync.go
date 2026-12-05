@@ -78,6 +78,9 @@ type Result struct {
 	Commit string     `json:"commit"`
 	State  string     `json:"state"`
 	Error  *msg.Error `json:"error,omitempty"`
+	// Behind marks a rejected push the remote refused as not a fast-forward: it holds commits this node lacks. Any
+	// other rejected push was refused by a rule or hook.
+	Behind bool `json:"behind,omitempty"`
 }
 
 // Probe asks outbound for the remote's host key and, once it is pinned, whether the repository is empty.

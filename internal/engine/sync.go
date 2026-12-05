@@ -49,6 +49,7 @@ const (
 	syncTrailerMissing           msg.Key = "sync.trailerMissing"
 	noticeSyncHistoryDetail      msg.Key = "notify.sync.history.detail"
 	noticeSyncHistorySubject     msg.Key = "notify.sync.history.subject"
+	noticeSyncRefusedDetail      msg.Key = "notify.sync.refused.detail"
 	noticeSyncRejectedDetail     msg.Key = "notify.sync.rejected.detail"
 	noticeSyncRejectedSubject    msg.Key = "notify.sync.rejected.subject"
 	noticeSyncUnreachableDetail  msg.Key = "notify.sync.unreachable.detail"
@@ -485,8 +486,8 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 func (c *syncCoordinator) forgetPush(st *syncSettings) {
 	st.LastPush = nil
 	c.asked, c.askID = "", ""
-	c.tell(gitsync.StateUnreachable, false, nil)
-	c.tell(gitsync.StateRejected, false, nil)
+	c.tell(gitsync.StateUnreachable, false, gitsync.Result{})
+	c.tell(gitsync.StateRejected, false, gitsync.Result{})
 }
 
 // key is the named ed25519 key (deploy or signing), generated in OpenSSH form when missing; its private half's path.
@@ -800,6 +801,27 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 	return c.head(ctx)
 }
 
+// objectNames adds the name of each object in the declaration's lists, keyed by its collection path and ID, as
+// version changes name them.
+func objectNames(raw json.RawMessage, path string, names map[string]string) {
+	var node map[string]json.RawMessage
+	if json.Unmarshal(raw, &node) == nil {
+		for key, value := range node {
+			objectNames(value, strings.TrimPrefix(path+"."+key, "."), names)
+		}
+		return
+	}
+	var items []map[string]any
+	if path != "" && json.Unmarshal(raw, &items) == nil {
+		for _, item := range items {
+			id, _ := item["id"].(string)
+			if name, _ := item["name"].(string); id != "" && name != "" {
+				names[path+"/"+id] = name
+			}
+		}
+	}
+}
+
 // message is a commit's message: what the version changed, who saved it, and the trailer naming it. It is English,
 // as the engine's messages are for logs.
 func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOnly bool, restoredFrom string) string {
@@ -816,21 +838,37 @@ func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOn
 		c.log.Warn("read a saved version's changes for its commit", "version", v, "error", err)
 		return msg.New(syncCommitVersion).With(map[string]any{"version": string(v)}).Error() + trailer
 	}
+	names := map[string]string{}
+	for _, change := range view.Changes {
+		// A deleted object's name is in the version before.
+		if change.Deleted && view.ParentID != nil {
+			if before, err := c.store.Version(ctx, *view.ParentID); err == nil {
+				objectNames(before.Value, "", names)
+			}
+			break
+		}
+	}
+	objectNames(view.Value, "", names)
 	var body strings.Builder
 	first := ""
 	for _, change := range view.Changes {
-		name := change.Collection
+		path, label := change.Collection, change.Collection
 		if change.ID != change.Collection {
-			name += "/" + change.ID
+			path += "/" + change.ID
+			label = path
+			if name := names[path]; name != "" {
+				quoted := " " + strconv.Quote(name) // a quote or line break in a name cannot split the message
+				label, path = change.Collection+quoted, path+quoted
+			}
 		}
-		first = cmp.Or(first, name)
+		first = cmp.Or(first, label)
 		mark := "M"
 		if change.Created {
 			mark = "A"
 		} else if change.Deleted {
 			mark = "D"
 		}
-		body.WriteString(mark + " " + name + "\n")
+		body.WriteString(mark + " " + path + "\n")
 	}
 	var subject *msg.Error
 	if first == "" {
@@ -886,30 +924,33 @@ func (c *syncCoordinator) pushResult(payload []byte) {
 	if err = c.save(st); err != nil {
 		c.log.Warn("record the settings repository push result", "error", err)
 	}
-	c.tell(gitsync.StateUnreachable, r.State == gitsync.StateUnreachable, r.Error)
-	c.tell(gitsync.StateRejected, r.State == gitsync.StateRejected, r.Error)
+	c.tell(gitsync.StateUnreachable, r.State == gitsync.StateUnreachable, r)
+	c.tell(gitsync.StateRejected, r.State == gitsync.StateRejected, r)
 }
 
-// tell raises the notification of a push state, unreachable or rejected, with reason when outbound gave one, or
+// tell raises the notification of a push state, unreachable or rejected, with r's reason when outbound gave one, or
 // clears it, unless this run already cleared it.
-func (c *syncCoordinator) tell(state string, raise bool, reason *msg.Error) {
+func (c *syncCoordinator) tell(state string, raise bool, r gitsync.Result) {
 	key := "sync/" + state
 	if was, ok := c.told[key]; ok && !was && !raise {
 		return
 	}
-	r := notify.Raise{Key: key}
+	n := notify.Raise{Key: key}
 	if raise {
-		r.Severity, r.Link, r.Requires = notify.Warning, syncPage, string(authz.BackupsCreate)
-		if state == gitsync.StateRejected {
-			r.Subject, r.Detail = msg.New(noticeSyncRejectedSubject), msg.New(noticeSyncRejectedDetail)
-		} else {
-			r.Subject, r.Detail = msg.New(noticeSyncUnreachableSubject), msg.New(noticeSyncUnreachableDetail)
+		n.Severity, n.Link, n.Requires = notify.Warning, syncPage, string(authz.BackupsCreate)
+		switch {
+		case state == gitsync.StateRejected && r.Behind:
+			n.Subject, n.Detail = msg.New(noticeSyncRejectedSubject), msg.New(noticeSyncRejectedDetail)
+		case state == gitsync.StateRejected:
+			n.Subject, n.Detail = msg.New(noticeSyncRejectedSubject), msg.New(noticeSyncRefusedDetail)
+		default:
+			n.Subject, n.Detail = msg.New(noticeSyncUnreachableSubject), msg.New(noticeSyncUnreachableDetail)
 		}
-		if reason != nil {
-			r.Lines = []*msg.Error{notify.Clip(reason)}
+		if r.Error != nil {
+			n.Lines = []*msg.Error{notify.Clip(r.Error)}
 		}
 	}
-	topic, payload, err := notify.Event(syncSource, r)
+	topic, payload, err := notify.Event(syncSource, n)
 	if err == nil {
 		err = c.publish(topic, payload, true)
 	}

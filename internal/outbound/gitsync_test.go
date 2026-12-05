@@ -363,6 +363,20 @@ func TestSyncProbeLooksAtMainOnly(t *testing.T) {
 	}
 }
 
+// A push a hook refused is rejected, and not marked behind.
+func TestSyncHookRefusalIsNotBehind(t *testing.T) {
+	b := newSyncBench(t)
+	remote := newSSHRemote(t)
+	if err := os.WriteFile(filepath.Join(remote.repo, "hooks", "pre-receive"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.start()
+	b.push(remote, "a", b.commit("ours"))
+	if r := b.result(); r.State != gitsync.StateRejected || r.Behind || r.Error == nil || !strings.Contains(r.Error.Error(), "hook declined") {
+		t.Fatalf("result = %+v", r)
+	}
+}
+
 // A remote that moved on is not overwritten: the push is reported rejected, and not tried again.
 func TestSyncRejectedPushIsReported(t *testing.T) {
 	b := newSyncBench(t)
@@ -375,7 +389,7 @@ func TestSyncRejectedPushIsReported(t *testing.T) {
 	s := b.start()
 	b.push(remote, "a", b.commit("ours"))
 	r := b.result()
-	if r.State != gitsync.StateRejected || r.ID != "a" || r.Error == nil || r.Error.Key != syncPushRejected {
+	if r.State != gitsync.StateRejected || r.ID != "a" || r.Error == nil || r.Error.Key != syncPushRejected || !r.Behind {
 		t.Fatalf("result = %+v", r)
 	}
 	if got := testGit(t, remote.repo, "rev-parse", "main"); got != theirs {
