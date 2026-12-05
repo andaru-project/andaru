@@ -1023,6 +1023,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		return empty, boundaryFault(e)
 	}
 	d = validated
+	if errs := validateAddonTrustRefs(catalog, &d, writes); len(errs) > 0 {
+		return empty, rebaseValidation(validationError(errs), &d, origins, input)
+	}
 	if catalog != nil {
 		if pinErrs := checkUnavailablePins(catalog, &current.Config, &d, writes); len(pinErrs) > 0 {
 			return empty, rebaseValidation(validationError(pinErrs), &d, origins, input)
@@ -1560,9 +1563,10 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 					break
 				}
 			}
-			// An add-on's setting names the object by its catalog ID, and the UI names the add-on.
-			if setting, ok := strings.CutPrefix(tail, "/settings/"); ok && key.Collection == "addons" {
+			// An add-on's setting names the deleted certificate or CA: by the add-on's catalog ID, which the UI names.
+			if setting, ok := strings.CutPrefix(tail, "/settings/"); ok && key.Collection == "addons" && detail.Key == string(objectCertificateUnknown) {
 				setting, _, _ = strings.Cut(setting, "/")
+				setting = strings.NewReplacer("~1", "/", "~0", "~").Replace(setting)
 				m := msg.New(changesAddonStillUsing).With(map[string]any{"addon": key.ID, "setting": setting})
 				detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
 			} else if key.ID != "" {

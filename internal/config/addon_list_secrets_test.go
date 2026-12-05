@@ -146,17 +146,25 @@ func TestAddonTrustReferences(t *testing.T) {
 	// Refused once for each setting that names it, not once for each row.
 	_, err = prepareChangesWithCatalog(&s, c, "10", fixedTime, cat, nil)
 	f, _ := err.(*Fault)
+	if f == nil {
+		t.Fatalf("delete a trusted CA: %v", err)
+	}
 	var used []string
 	for _, d := range f.Details {
 		if d.Key == string(changesAddonStillUsing) && d.Params["addon"] == shipperID {
 			used = append(used, d.Params["setting"].(string))
 		}
 	}
-	if f == nil || len(f.Details) != 2 || !slices.Equal(used, []string{"destinations", "upstream"}) && !slices.Equal(used, []string{"upstream", "destinations"}) {
+	if len(f.Details) != 2 || !slices.Equal(used, []string{"destinations", "upstream"}) && !slices.Equal(used, []string{"upstream", "destinations"}) {
 		t.Fatalf("delete a trusted CA: %s", faultText(err))
 	}
-	if _, err := saveShipper(t, s, cat, `{"upstream": "ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e50"}`, "10"); err == nil {
-		t.Fatal("an unknown CA was trusted")
+	// Refused once, by the manifest's check.
+	if _, err := saveShipper(t, s, cat, `{"upstream": "ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e50"}`, "10"); err == nil || len(err.(*Fault).Details) != 1 {
+		t.Fatalf("an unknown CA was trusted: %s", faultText(err))
+	}
+	// Without the manifest, a CA's delete is refused all the same.
+	if _, err := prepareChanges(&s, c, "10", fixedTime); !strings.Contains(faultText(err), string(changesAddonStillUsing)) {
+		t.Fatalf("delete a CA without the catalog: %s", faultText(err))
 	}
 	// A setting that is no certificate reference may hold any text, a CA's ID in its shape too.
 	d0 := s.Config
@@ -164,7 +172,7 @@ func TestAddonTrustReferences(t *testing.T) {
 	if errs := validatePKI(&d0); len(errs) > 0 {
 		t.Fatalf("a name shaped like a CA ID: %+v", errs)
 	}
-	if errs := validateAddonsAgainstCatalog(cat, &d0, map[objectKey][]byte{}, nil); len(errs) > 0 {
+	if errs := validateAddonTrustRefs(cat, &d0, nil); len(errs) > 0 {
 		t.Fatalf("a name shaped like a CA ID: %+v", errs)
 	}
 

@@ -260,12 +260,43 @@ func validatePKI(d *declaration) []FieldError {
 		if !d.Addons[i].installed() {
 			continue // kept settings: an install validates them again
 		}
-		// A CA only a trust reference names, which the manifest tells: validateAddonsAgainstCatalog checks those.
+		// A CA only a trust reference names, which the manifest tells: validateAddonTrustRefs checks those.
 		addonSettingStrings(d.Addons[i].Settings, fmt.Sprintf("/addons/%d/settings", i), func(path, id string) {
 			if certificateIDPattern.MatchString(id) && !seen[id] {
 				bad(path, msg.New(objectCertificateUnknown))
 			}
 		})
+	}
+	return out
+}
+
+// validateAddonTrustRefs refuses a CA that a trust reference names and that does not exist, so a batch cannot delete a
+// CA an add-on trusts. It checks the add-ons the batch did not write, as ValidateSettings checks those it did, at the
+// settings their manifest declares as certificate references; without the manifest, any setting shaped like a CA ID.
+func validateAddonTrustRefs(cat *addon.Catalog, d *declaration, written map[objectKey][]byte) []FieldError {
+	cas := map[string]bool{}
+	for _, ca := range d.PKI.CAs {
+		cas[ca.ID] = true
+	}
+	var out []FieldError
+	check := func(path, id string) {
+		if caIDPattern.MatchString(id) && !cas[id] && len(out) < 100 {
+			out = append(out, fieldError(path, msg.New(objectCertificateUnknown)))
+		}
+	}
+	for i := range d.Addons {
+		a := &d.Addons[i]
+		m, ok := cat.ByID(a.ID)
+		ok = ok && !cat.PinUnavailable(a.ID)
+		if _, w := written[objectKey{"addons", a.ID}]; !a.installed() || w && ok {
+			continue
+		}
+		base := fmt.Sprintf("/addons/%d/settings", i)
+		if ok {
+			m.WalkCertificateRefs(a.Settings, func(path, id string, _ bool) { check(base+path, id) })
+		} else {
+			addonSettingStrings(a.Settings, base, check)
+		}
 	}
 	return out
 }

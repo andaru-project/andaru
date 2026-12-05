@@ -347,9 +347,8 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 	for _, c := range d.PKI.Certificates {
 		certs[c.ID] = true
 	}
-	cas := make(map[string]bool, len(d.PKI.CAs))
 	for _, ca := range d.PKI.CAs { // a trust reference may name one
-		certs[ca.ID], cas[ca.ID] = true, true
+		certs[ca.ID] = true
 	}
 	var out []FieldError
 	keep := func(fe FieldError) {
@@ -442,40 +441,11 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 			}
 			validateAddonPortsAgainstManifest(m, a, p, bad)
 		}
-		// A CA a trust reference names, in any add-on: so a batch cannot delete one an add-on uses.
-		if ok && a.installed() && !cat.PinUnavailable(a.ID) {
-			addonDeclaredCertificateRefs(m.Properties, a.Settings, p+"/settings", func(path, id string) {
-				if caIDPattern.MatchString(id) && !cas[id] {
-					bad(path, msg.New(objectCertificateUnknown))
-				}
-			})
-		}
 	}
 	for _, fe := range validateAddonsWebUISeparation(cat, d, managementHosts) {
 		keep(fe)
 	}
 	return out
-}
-
-// addonDeclaredCertificateRefs calls fn with each ID a certificate-reference setting of props holds in values, and its
-// JSON Pointer under base: at the top level and in settings lists' rows, at any depth.
-func addonDeclaredCertificateRefs(props []addon.Property, values map[string]any, base string, fn func(path, id string)) {
-	for _, prop := range props {
-		at := base + "/" + escapeJSONPointer(prop.Name)
-		switch prop.Type {
-		case "certificate-reference":
-			if id, ok := values[prop.Name].(string); ok && id != "" {
-				fn(at, id)
-			}
-		case "object-list":
-			rows, _ := values[prop.Name].([]any)
-			for i, r := range rows {
-				if row, ok := r.(map[string]any); ok {
-					addonDeclaredCertificateRefs(prop.Items, row, fmt.Sprintf("%s/%d", at, i), fn)
-				}
-			}
-		}
-	}
 }
 
 // validateRestoredAddonsAgainstCatalog validates every cataloged enabled add-on during backup restore

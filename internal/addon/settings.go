@@ -499,28 +499,35 @@ func toExactInt64(v any) (int64, bool) {
 	}
 }
 
-// CertificateRefs are the certificates and CAs settings name, at the top level or in a settings list's rows, each
-// with whether a reference to it places its private key: false when only trust references name it.
-func (m *Manifest) CertificateRefs(settings map[string]any) map[string]bool {
-	out := map[string]bool{}
-	var walk func(props []Property, values map[string]any)
-	walk = func(props []Property, values map[string]any) {
+// WalkCertificateRefs calls fn with each ID a certificate-reference setting holds in settings, its JSON Pointer and
+// whether the setting only trusts it: at the top level and in settings lists' rows, at any depth.
+func (m *Manifest) WalkCertificateRefs(settings map[string]any, fn func(path, id string, trust bool)) {
+	var walk func(props []Property, values map[string]any, base string)
+	walk = func(props []Property, values map[string]any, base string) {
 		for _, prop := range props {
+			at := base + "/" + escapePointer(prop.Name)
 			switch prop.Type {
 			case "certificate-reference":
 				if id, ok := values[prop.Name].(string); ok && id != "" {
-					out[id] = out[id] || prop.Format != "trust"
+					fn(at, id, prop.Format == "trust")
 				}
 			case "object-list":
 				rows, _ := values[prop.Name].([]any)
-				for _, r := range rows {
+				for i, r := range rows {
 					if row, ok := r.(map[string]any); ok {
-						walk(prop.Items, row)
+						walk(prop.Items, row, fmt.Sprintf("%s/%d", at, i))
 					}
 				}
 			}
 		}
 	}
-	walk(m.Properties, settings)
+	walk(m.Properties, settings, "")
+}
+
+// CertificateRefs are the certificates and CAs settings name, at the top level or in a settings list's rows, each
+// with whether a reference to it places its private key: false when only trust references name it.
+func (m *Manifest) CertificateRefs(settings map[string]any) map[string]bool {
+	out := map[string]bool{}
+	m.WalkCertificateRefs(settings, func(_, id string, trust bool) { out[id] = out[id] || !trust })
 	return out
 }
