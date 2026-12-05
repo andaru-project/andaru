@@ -88,28 +88,3 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 		}
 	}
 }
-
-// defaultRulesFrom reports that d's rules are the default ones from zone: to this firewall and to any network, from
-// every address of zone, any port.
-func defaultRulesFrom(d declaration, zone string) bool {
-	side := func(zones ...string) ruleSide {
-		return ruleSide{Zones: append([]string{}, zones...), Addresses: []string{}}
-	}
-	want := []rule{
-		{identity: identity{Name: "Allow LAN to this firewall"}, Enabled: true, Action: "accept", From: side(zone), To: side(firewallZone), Ports: []string{}},
-		{identity: identity{Name: "Allow LAN to any network"}, Enabled: true, Action: "accept", From: side(zone), To: side(), Ports: []string{}},
-	}
-	if len(d.Rules) != len(want) {
-		return false
-	}
-	for i, r := range d.Rules {
-		if r.ID == "" {
-			return false
-		}
-		r.ID = ""
-		if !reflect.DeepEqual(r, want[i]) {
-			return false
-		}
-	}
-	return true
-}
