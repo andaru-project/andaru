@@ -72,10 +72,12 @@ it('trusts CAs and self-signed certificates only, and says what to pick instead 
   expect(screen.getByRole('option', { name: 'Self' })).toBeInTheDocument();
   expect(screen.queryByRole('option', { name: 'Issued' })).not.toBeInTheDocument();
   expect(screen.queryByRole('option', { name: 'No PEM' })).not.toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Manage certificates' })).toHaveAttribute('href', '/system/certificates?tab=cas');
+  expect(screen.getByRole('link', { name: 'Manage certificate authorities' })).toHaveAttribute('href', '/system/certificates?tab=cas');
 
   // A saved reference to one shows by its name, not as missing, with what to do instead.
   rerender(<CertificateSelect canManage label="Certificate" certificates={trusted} cas={cas} needsKey={false} value="crt_issued" onChange={vi.fn()} />);
   expect(select()).toHaveValue('Issued');
   expect(screen.getByText('Certificate is not self-signed')).toBeInTheDocument();
+  await userEvent.click(select());
+  expect(screen.getByRole('option', { name: 'Issued' })).toHaveAttribute('data-combobox-disabled', 'true');
 });

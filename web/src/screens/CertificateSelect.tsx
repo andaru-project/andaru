@@ -28,6 +28,8 @@ interface CertificateSelectProps extends Omit<SelectProps, 'data' | 'value' | 'o
   canManage: boolean;
   // A form with two pickers links once.
   manageLink?: boolean;
+  // The link opens the certificate authorities, where one is added: so for a trust picker, unless told otherwise.
+  linkToCAs?: boolean;
 }
 
 /**
@@ -35,7 +37,7 @@ interface CertificateSelectProps extends Omit<SelectProps, 'data' | 'value' | 'o
  * warnings for an expired choice and for one whose private key was not restored, and a link to the certificates page
  * in a new tab, so unsaved edits stay where they are.
  */
-export function CertificateSelect({ certificates, cas, value, onChange, needsKey = true, canManage, manageLink = true, ...select }: CertificateSelectProps) {
+export function CertificateSelect({ certificates, cas, value, onChange, needsKey = true, canManage, manageLink = true, linkToCAs = cas !== undefined, ...select }: CertificateSelectProps) {
   // The moment the expiry is judged at: when the picker opened or its choice last changed, by the user or the parent.
   const [judged, setJudged] = useState(() => ({ value, at: Date.now() }));
   if (judged.value !== value) setJudged(() => ({ value, at: Date.now() }));
@@ -52,9 +54,9 @@ export function CertificateSelect({ certificates, cas, value, onChange, needsKey
       ].filter((g) => g.items.length > 0)
     : list.map(option);
   const chosen = list.find((c) => c.id === value);
-  // A saved trust in a certificate a CA issued shows by its name, with what to pick instead.
+  // A saved trust in a certificate a CA issued shows by its name, with what to pick instead, but is not offered again.
   const notRoot = Boolean(cas && chosen && !cas.includes(chosen) && !offered.includes(chosen));
-  if (notRoot && chosen) data.push(option(chosen));
+  if (notRoot && chosen) data.push({ ...option(chosen), disabled: true });
   else if (value && !chosen) data.push({ value, label: certificates ? t('certificates.select.missing', { id: value }) : value });
   const notAfter = chosen?.notAfter ? Date.parse(chosen.notAfter) : NaN;
   const expired = Number.isFinite(notAfter) && notAfter <= judged.at;
@@ -68,7 +70,11 @@ export function CertificateSelect({ certificates, cas, value, onChange, needsKey
       {expired && <Alert color="orange" role="status" title={t('certificates.select.expired.title')}>{t('certificates.select.expired.text')}</Alert>}
       {manageLink && (
         <Text size="xs">
-          <Anchor href={cas ? '/system/certificates?tab=cas' : '/system/certificates'} target="_blank" rel="noopener noreferrer" size="xs">{canManage ? t('certificates.select.manage') : t('certificates.select.view')}</Anchor>
+          <Anchor href={linkToCAs ? '/system/certificates?tab=cas' : '/system/certificates'} target="_blank" rel="noopener noreferrer" size="xs">
+            {linkToCAs
+              ? canManage ? t('certificates.select.manageCas') : t('certificates.select.viewCas')
+              : canManage ? t('certificates.select.manage') : t('certificates.select.view')}
+          </Anchor>
         </Text>
       )}
     </Stack>

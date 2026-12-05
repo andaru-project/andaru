@@ -255,7 +255,7 @@ it('shows a saved forwarding read-only, with a CA missing from the certificates'
   expect(within(panel).getByText('Enabled')).toBeInTheDocument();
   await waitFor(() => expect(within(panel).getByLabelText('Certificate authority', { selector: 'input' })).toHaveValue('ca_gone (missing)'));
   expect(within(panel).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
-  expect(within(panel).getByRole('link', { name: 'View certificates' })).toBeInTheDocument();
+  expect(within(panel).getByRole('link', { name: 'View certificate authorities' })).toHaveAttribute('href', '/system/certificates?tab=cas');
 });
 
 it('says the CAs could not be read, rather than that there are none', async () => {

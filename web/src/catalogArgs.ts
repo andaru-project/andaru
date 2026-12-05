@@ -870,6 +870,7 @@ export interface CatalogArgs {
   "certificates.select.group.cas": Record<never, never>;
   "certificates.select.group.certificates": Record<never, never>;
   "certificates.select.manage": Record<never, never>;
+  "certificates.select.manageCas": Record<never, never>;
   "certificates.select.missing": { id: string | number };
   "certificates.select.notRoot.text": Record<never, never>;
   "certificates.select.notRoot.title": Record<never, never>;
@@ -877,6 +878,7 @@ export interface CatalogArgs {
   "certificates.select.unresolved.text": Record<never, never>;
   "certificates.select.unresolved.title": Record<never, never>;
   "certificates.select.view": Record<never, never>;
+  "certificates.select.viewCas": Record<never, never>;
   "certificates.signing.canSign": Record<never, never>;
   "certificates.signing.trustAnchor": Record<never, never>;
   "certificates.tab.acme": Record<never, never>;

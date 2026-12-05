@@ -1,7 +1,13 @@
 package pki
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -182,17 +188,30 @@ func TestSelfSignedAndImportCA(t *testing.T) {
 		}
 	}
 
-	// An external CA is its certificate alone, root or intermediate; a leaf, a bundle or a key is refused.
-	for _, pem := range [][]byte{root.CertPEM, inter.CertPEM} {
-		if info, err := ImportCA(pem); err != nil || !info.IsCA || info.Subject != "CN=Andaru Test CA,O=Andaru" {
-			t.Fatalf("ImportCA = %+v, %v", info, err)
-		}
+	// An external CA is a root's certificate alone, whatever its key; an intermediate (which gives a TLS client no root
+	// to stop at), a leaf, a bundle or a key is refused.
+	if info, err := ImportCA(root.CertPEM); err != nil || !info.IsCA || info.Subject != "CN=Andaru Test CA,O=Andaru" {
+		t.Fatalf("ImportCA = %+v, %v", info, err)
+	}
+	p521, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "P-521 root"}, NotBefore: issued.Add(-time.Hour), NotAfter: issued.AddDate(1, 0, 0),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, p521.Public(), p521)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := ImportCA(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})); err != nil || info.KeyAlgorithm != "" {
+		t.Fatalf("P-521 root: %+v, %v", info, err)
 	}
 	for name, pem := range map[string][]byte{
-		"leaf":   leaf.CertPEM,
-		"bundle": append(append([]byte{}, inter.CertPEM...), root.CertPEM...),
-		"key":    root.KeyPEM,
-		"junk":   append([]byte("junk\n"), root.CertPEM...),
+		"intermediate": inter.CertPEM,
+		"leaf":         leaf.CertPEM,
+		"bundle":       append(append([]byte{}, inter.CertPEM...), root.CertPEM...),
+		"key":          root.KeyPEM,
+		"junk":         append([]byte("junk\n"), root.CertPEM...),
 	} {
 		if _, err := ImportCA(pem); err == nil {
 			t.Errorf("%s accepted", name)

@@ -471,7 +471,7 @@ function ForwardingSettings({ canWrite, saved, reading, onReload, onSaved, onSes
                   {draft.transport === 'tls' ? (
                     <Stack gap={4}>
                       <CertificateSelect label={t('logs.forwarding.ca')} description={t('logs.forwarding.caHelp')} placeholder={t('logs.forwarding.systemTrust')} clearable disabled={disabled}
-                        needsKey={false} canManage={canManageCertificates} certificates={cas} value={draft.caId} error={errors.get('caId')}
+                        needsKey={false} linkToCAs canManage={canManageCertificates} certificates={cas} value={draft.caId} error={errors.get('caId')}
                         onChange={(caId) => patch({ caId })} />
                       {casFailed && (
                         <Group gap="xs" wrap="nowrap">

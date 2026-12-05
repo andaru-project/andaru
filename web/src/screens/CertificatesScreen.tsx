@@ -15,7 +15,7 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { triggerDownload } from '../download';
 import { localized, t } from '../i18n';
@@ -84,8 +84,8 @@ const algorithmOptions: Array<{ value: PkiKeyAlgorithm; label: string }> = [
 const commonNameExample = 'fw.example.lan';
 const sansExample = 'fw.example.lan\n192.168.1.1';
 const certificatePemMarker = '-----BEGIN CERTIFICATE-----';
-const pkiTabs = ['certificates', 'cas', 'tls-crypt', 'acme'];
 const privateKeyPemMarker = '-----BEGIN PRIVATE KEY-----';
+const pkiTabs = ['certificates', 'cas', 'tls-crypt', 'acme'];
 
 const usageOptions: Array<{ value: 'server' | 'client' | 'both'; label: string }> = [
   { value: 'server', label: t('certificates.usage.server') },
@@ -244,7 +244,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
           )}
           {canManageCerts && activeTab === 'cas' && (
             <>
-              <Button size="xs" variant="default" onClick={() => setActiveModal('trust-ca')}>
+              <Button size="xs" variant="light" onClick={() => setActiveModal('trust-ca')}>
                 {t('certificates.addTrustedCa')}
               </Button>
               <Button size="xs" onClick={() => setActiveModal('ca')}>
@@ -947,6 +947,7 @@ interface ImportCertModalProps {
 }
 
 function ImportCertModal({ api, ca = false, onClose, onCreated, onSessionLost }: ImportCertModalProps) {
+  const descriptionId = useId();
   const [name, setName] = useState('');
   const [certPem, setCertPem] = useState('');
   const [chainPem, setChainPem] = useState('');
@@ -1009,11 +1010,12 @@ function ImportCertModal({ api, ca = false, onClose, onCreated, onSessionLost }:
       lockScroll={false}
       closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
-      <form onSubmit={submit} noValidate>
+      <form onSubmit={submit} noValidate aria-describedby={ca ? descriptionId : undefined}>
         <Stack>
           {failure && <Alert color="red" role="alert" title={ca ? t('certificates.trustCa.failed') : t('certificates.import.failed')}>{failure}</Alert>}
-          {ca && <Text size="sm" c="dimmed">{t('certificates.trustCa.description')}</Text>}
+          {ca && <Text id={descriptionId} size="sm" c="dimmed">{t('certificates.trustCa.description')}</Text>}
           <TextInput
+            data-autofocus
             label={t('certificates.field.name')}
             placeholder={ca ? t('certificates.trustCa.namePlaceholder') : t('certificates.import.namePlaceholder')}
             required

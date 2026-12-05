@@ -42,7 +42,7 @@ type Info struct {
 	FingerprintSHA256 string
 	NotBefore         string
 	NotAfter          string
-	KeyAlgorithm      string
+	KeyAlgorithm      string // empty for a CA whose key is none Andaru makes
 	IsCA              bool
 }
 
@@ -267,7 +267,8 @@ func Inspect(certPEM []byte) (Info, *x509.Certificate, error) {
 	}
 	c := certs[0]
 	algorithm, err := keyAlgorithm(c.PublicKey)
-	if err != nil {
+	// A CA's key may be any: Andaru signs with one only it made. A leaf's key is one Andaru serves with.
+	if err != nil && !c.IsCA {
 		return Info{}, nil, err
 	}
 	sum := sha256.Sum256(c.Raw)
@@ -436,7 +437,7 @@ func Import(certPEM, chainPEM, keyPEM []byte) (Imported, error) {
 }
 
 // ImportCA checks an external CA's certificate, which Andaru trusts but holds no key of: exactly one certificate, a
-// current CA with a valid serial number.
+// current root CA with a valid serial number.
 func ImportCA(certPEM []byte) (Info, error) {
 	info, c, err := Inspect(certPEM)
 	if err != nil {
@@ -444,6 +445,10 @@ func ImportCA(certPEM []byte) (Info, error) {
 	}
 	if !c.IsCA {
 		return Info{}, errors.New("expected a CA certificate, not a leaf")
+	}
+	// A TLS client stops at a root: given an intermediate alone, OpenSSL refuses every chain through it.
+	if !SelfSigned(c) {
+		return Info{}, errors.New("expected a root CA certificate, which is self-signed, not an intermediate")
 	}
 	if err := current(c); err != nil {
 		return Info{}, err

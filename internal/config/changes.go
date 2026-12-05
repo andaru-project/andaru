@@ -1564,8 +1564,9 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 					break
 				}
 			}
-			// An add-on's setting names the deleted certificate or CA: by the add-on's catalog ID, which the UI names.
-			if setting, ok := strings.CutPrefix(tail, "/settings/"); ok && key.Collection == "addons" && detail.Key == string(objectCertificateUnknown) {
+			// An add-on's setting names the deleted certificate or CA, or trusts the replaced certificate: by the add-on's
+			// catalog ID, which the UI names.
+			if setting, ok := strings.CutPrefix(tail, "/settings/"); ok && key.Collection == "addons" && (detail.Key == string(objectCertificateUnknown) || detail.Key == string(addonTrustCertificateNotRoot)) {
 				setting, _, _ = strings.Cut(setting, "/")
 				setting = strings.NewReplacer("~1", "/", "~0", "~").Replace(setting)
 				m := msg.New(changesAddonStillUsing).With(map[string]any{"addon": key.ID, "setting": setting})
