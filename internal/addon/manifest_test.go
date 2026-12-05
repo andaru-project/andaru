@@ -675,6 +675,36 @@ func dropSystemAccess(s string) string {
 	return strings.Replace(s, `"systemAccess": { "reasons": ["Creates the tailscale0 interface."] },`, ``, 1)
 }
 
+// withJournalAccess gives the manifest a journalAccess grant with reasons, JSON items.
+func withJournalAccess(s, reasons string) string {
+	return strings.Replace(s, `"interfaces": [`, `"journalAccess": { "reasons": [`+reasons+`] }, "interfaces": [`, 1)
+}
+
+func TestJournalAccess(t *testing.T) {
+	m, err := ParseManifest([]byte(withJournalAccess(rootlessManifest(), `"Ships the box's logs."`)))
+	if err != nil {
+		t.Fatalf("ParseManifest: %v", err)
+	}
+	if m.JournalAccess == nil || len(m.JournalAccess.Reasons) != 1 || m.JournalAccess.Reasons[0] != (Text{Literal: "Ships the box's logs."}) {
+		t.Fatalf("journalAccess = %+v", m.JournalAccess)
+	}
+	for _, tc := range []struct{ name, manifest, wantErr string }{
+		{"needs a reason", withJournalAccess(rootlessManifest(), ``), "/journalAccess/reasons: journalAccess needs 1 to 8 reasons"},
+		{"at most 8 reasons", withJournalAccess(rootlessManifest(), `"1", "2", "3", "4", "5", "6", "7", "8", "9"`), "/journalAccess/reasons: journalAccess needs 1 to 8 reasons"},
+		{"a reason has no control characters", withJournalAccess(rootlessManifest(), `"a\tb"`), "/journalAccess/reasons/0: a journalAccess reason must be"},
+		{"a reason is at most 200 characters", withJournalAccess(rootlessManifest(), `"`+strings.Repeat("é", 201)+`"`), "/journalAccess/reasons/0"},
+		{"reasons differ", withJournalAccess(rootlessManifest(), `"Logs.", " Logs. "`), "/journalAccess/reasons/1: duplicate journalAccess reason"},
+		{"takes only reasons", strings.Replace(withJournalAccess(rootlessManifest(), `"Logs."`), `"journalAccess": {`, `"journalAccess": { "write": true,`, 1), "/journalAccess/write"},
+		{"only rootless", withJournalAccess(validTailscaleManifest, `"Logs."`), "/journalAccess: only a rootless add-on takes journalAccess"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := ParseManifest([]byte(tc.manifest)); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("err = %v, want %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 // withHostAccess gives the valid manifest's runtime a hostAccess list.
 func withHostAccess(s, items string) string {
 	return strings.Replace(s, `"network": "host",`, `"network": "host", "hostAccess": [`+items+`],`, 1)

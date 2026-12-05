@@ -268,6 +268,7 @@ export interface CatalogArgs {
   "addons.install.ports.more": Record<never, never>;
   "addons.install.settingsKept": Record<never, never>;
   "addons.install.title": { name: string | number };
+  "addons.journalAccess": Record<never, never>;
   "addons.list.actions": Record<never, never>;
   "addons.list.add": Record<never, never>;
   "addons.list.add.label": { title: string | number };

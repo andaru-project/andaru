@@ -1884,6 +1884,8 @@ export interface AddonManifest {
   application: AddonApplication;
   // systemAccess marks an add-on that runs with system access, and says why.
   systemAccess?: { reasons: string[] };
+  // journalAccess lets the add-on read the box's journal, every log on it, and says why.
+  journalAccess?: { reasons: string[] };
   pages?: AddonPage[];
   properties?: AddonProperty[];
   interfaces?: AddonInterfaceSpec[];

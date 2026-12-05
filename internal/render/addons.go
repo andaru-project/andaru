@@ -537,6 +537,13 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		volumes = append(volumes, fmt.Sprintf("%s%s/bus:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonBusTokenContDir))
 		volumes = append(volumes, fmt.Sprintf("%s:%s:ro,z", addonBusSocketHostDir, addonBusSocketContDir))
 	}
+	if m.JournalAccess != nil {
+		// The host's journal as it is, read-only and never relabelled (no z or Z): container_logreader_t reads it.
+		// The machine ID, which a reader needs to find the box's own journal, is a copy the service makes (ExecStartPre=),
+		// since no container type may read the host's machineid_t file.
+		volumes = append(volumes, "/var/log/journal:/var/log/journal:ro", "/run/log/journal:/run/log/journal:ro",
+			addon.RuntimeDir(m.Slug)+"/machine-id:/etc/machine-id:ro,Z")
+	}
 
 	stopSec := deref(m.Runtime.StopTimeoutSeconds, 5)
 	serviceLines := []string{
@@ -630,6 +637,13 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 	}
 	argv := []string{"--cgroup-manager=cgroupfs", "run", "--rm", "--replace", "--name", user, "--cgroups=split", "--network=host",
 		"--cap-drop=all", "--security-opt=no-new-privileges", "--pull=never", "--log-driver=passthrough", "--sdnotify=conmon"}
+	var journalLines []string
+	if m.JournalAccess != nil {
+		// systemd-journal's files are 0640 to that group: the service holds it, and crun keeps it (keep-groups) for the
+		// container, where it shows as nogroup. container_logreader_t is container_t that may also read log files.
+		argv = append(argv, "--group-add=keep-groups", "--security-opt=label=type:container_logreader_t")
+		journalLines = []string{"SupplementaryGroups=systemd-journal", "ExecStartPre=/usr/bin/cp /etc/machine-id " + addon.RuntimeDir(m.Slug) + "/machine-id"}
+	}
 	for _, v := range volumes {
 		argv = append(argv, "-v", v)
 	}
@@ -651,7 +665,7 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 		exec + joinUnitWords(argv),
 		fmt.Sprintf("ExecStop=/usr/bin/podman --cgroup-manager=cgroupfs stop --ignore --time=%d %s", stopSec, user),
 	}
-	service = slices.Concat(service, []string{"KillMode=mixed", "SuccessExitStatus=143"}, socketLines, serviceLines)
+	service = slices.Concat(service, journalLines, []string{"KillMode=mixed", "SuccessExitStatus=143"}, socketLines, serviceLines)
 	return "# andaru-image: " + m.Runtime.Image + "\n" + ini(section{"Unit", unitLines}, section{"Service", service})
 }
 

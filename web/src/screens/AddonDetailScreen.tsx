@@ -45,7 +45,7 @@ import { AddonReleaseNotes } from './AddonReleaseNotes';
 import { PlayMark, RestartMark, StopMark } from './Marks';
 import { InstallAddonModal } from './InstallAddonModal';
 import { UninstallAddonModal } from './UninstallAddonModal';
-import { ConfirmSystemAccessModal, SystemAccessNote } from './SystemAccess';
+import { ConfirmGrantsModal, JournalAccessNote, SystemAccessNote } from './SystemAccess';
 import type {
   AddonBusGrantDecision,
   AddonDetailResponse,
@@ -179,7 +179,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const [installOpen, setInstallOpen] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [technicalOpen, setTechnicalOpen] = useState(false);
-  // An update to a version that newly needs it asks the administrator to confirm system access.
+  // An update to a version that newly needs them asks the administrator to confirm system access or journal access.
   // The update digest the confirmation is for, or null while no confirmation is open.
   const [confirmSystemAccess, setConfirmSystemAccess] = useState<string | null>(null);
   // Install update on an update not downloaded yet downloads it, then installs it: the update being downloaded, and
@@ -309,7 +309,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
           : t('addons.detail.enable.needsManager', { name: detail.name }));
       return;
     }
-    if (reviewing && manifest.systemAccess && !detail.manifest.systemAccess) {
+    if (reviewing && ((manifest.systemAccess && !detail.manifest.systemAccess) || (manifest.journalAccess && !detail.manifest.journalAccess))) {
       setConfirmSystemAccess(update?.manifestDigest ?? '');
       return;
     }
@@ -550,6 +550,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
               </Group>
               {detail.description && <AddonMarkdown source={detail.description} />}
               {manifest.systemAccess && <Box mt="sm"><SystemAccessNote reasons={manifest.systemAccess.reasons} /></Box>}
+              {manifest.journalAccess && <Box mt="sm"><JournalAccessNote reasons={manifest.journalAccess.reasons} /></Box>}
             </div>
 
             {detail.safeMode.active && (() => {
@@ -978,9 +979,11 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         )}
       </Loaded>
 
-      <ConfirmSystemAccessModal
+      <ConfirmGrantsModal
         opened={confirmSystemAccess !== null}
         name={detail?.name ?? ''}
+        systemAccess={Boolean(manifest?.systemAccess && !detail?.manifest.systemAccess)}
+        journalAccess={detail?.manifest.journalAccess ? undefined : manifest?.journalAccess?.reasons}
         onClose={() => setConfirmSystemAccess(null)}
         onConfirm={() => void save(confirmSystemAccess ?? undefined)}
       />

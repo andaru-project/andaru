@@ -246,10 +246,9 @@ func checkTexts(m *Manifest, locales map[string]map[string]string) error {
 					return fmt.Errorf("%s/%s.json: %q: %s", i18nDir, locale, k, d.Error())
 				}
 			}
-			if m.SystemAccess != nil && slices.Contains(m.SystemAccess.Reasons, Text{I18n: k}) {
-				if msg := checkReason(v); msg != "" {
-					return fmt.Errorf("%s/%s.json: %q: %s", i18nDir, locale, k, msg)
-				}
+			if (m.SystemAccess != nil && slices.Contains(m.SystemAccess.Reasons, Text{I18n: k}) ||
+				m.JournalAccess != nil && slices.Contains(m.JournalAccess.Reasons, Text{I18n: k})) && !checkReason(v) {
+				return fmt.Errorf("%s/%s.json: %q: a reason must be 1 to 200 characters with no control characters", i18nDir, locale, k)
 			}
 		}
 	}

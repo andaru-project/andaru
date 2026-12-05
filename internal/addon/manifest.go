@@ -144,6 +144,10 @@ const (
 	manifestPortSettingUndeclared               msg.Key = "addon.manifest.portSettingUndeclared"
 	manifestPortsEmpty                          msg.Key = "addon.manifest.portsEmpty"
 	manifestPortsNeedRootless                   msg.Key = "addon.manifest.portsNeedRootless"
+	manifestJournalAccessNeedsRootless          msg.Key = "addon.manifest.journalAccessNeedsRootless"
+	manifestReasonCount                         msg.Key = "addon.manifest.reasonCount"
+	manifestReasonDuplicate                     msg.Key = "addon.manifest.reasonDuplicate"
+	manifestReasonInvalid                       msg.Key = "addon.manifest.reasonInvalid"
 	manifestPropertyBooleanBounds               msg.Key = "addon.manifest.propertyBooleanBounds"
 	manifestPropertyCertificateBindingRequired  msg.Key = "addon.manifest.propertyCertificateBindingRequired"
 	manifestPropertyCertificateDefault          msg.Key = "addon.manifest.propertyCertificateDefault"
@@ -230,9 +234,6 @@ const (
 	manifestStorageNameInvalid                  msg.Key = "addon.manifest.storageNameInvalid"
 	manifestStoragePurposeUnsupported           msg.Key = "addon.manifest.storagePurposeUnsupported"
 	manifestStorageUndeclared                   msg.Key = "addon.manifest.storageUndeclared"
-	manifestSystemAccessReasonCount             msg.Key = "addon.manifest.systemAccessReasonCount"
-	manifestSystemAccessReasonDuplicate         msg.Key = "addon.manifest.systemAccessReasonDuplicate"
-	manifestSystemAccessReasonInvalid           msg.Key = "addon.manifest.systemAccessReasonInvalid"
 	manifestUnknownField                        msg.Key = "addon.manifest.unknownField"
 	manifestVersionRequired                     msg.Key = "addon.manifest.versionRequired"
 	manifestWebuiEndpointNotHTTP                msg.Key = "addon.manifest.webuiEndpointNotHTTP"
@@ -439,10 +440,12 @@ type Manifest struct {
 	Runtime     Runtime                      `json:"runtime"`
 	// SystemAccess keeps an add-on on a rootful container with the capabilities and devices its profile allows. An
 	// add-on without it runs rootless, as a host user of its own.
-	SystemAccess *SystemAccess   `json:"systemAccess,omitempty"`
-	Interfaces   []InterfaceSpec `json:"interfaces,omitempty"`
-	Storage      []StorageSpec   `json:"storage,omitempty"`
-	Endpoints    []EndpointSpec  `json:"endpoints,omitempty"`
+	SystemAccess *SystemAccess `json:"systemAccess,omitempty"`
+	// JournalAccess lets a rootless add-on read the host's journal, every log on the box, and nothing else of it.
+	JournalAccess *JournalAccess  `json:"journalAccess,omitempty"`
+	Interfaces    []InterfaceSpec `json:"interfaces,omitempty"`
+	Storage       []StorageSpec   `json:"storage,omitempty"`
+	Endpoints     []EndpointSpec  `json:"endpoints,omitempty"`
 	// Ports are bound by root's socket units and handed to a rootless add-on already open.
 	Ports *PortsSpec `json:"ports,omitempty"`
 	Bus   *BusSpec   `json:"bus,omitempty"`
@@ -484,13 +487,33 @@ type SystemAccess struct {
 	Reasons []Text `json:"reasons"`
 }
 
-// checkReason is what a systemAccess reason, literal or translated, must be: 1 to 200 characters with no control
-// characters. It is checked as written, since it is kept as written.
-func checkReason(s string) string {
-	if hasControlChar(s) || utf8.RuneCountInString(s) > 200 || strings.TrimSpace(s) == "" {
-		return "a systemAccess reason must be 1 to 200 characters with no control characters"
+// JournalAccess is why a rootless add-on reads the host's journal, as SystemAccess's reasons are why one needs more.
+type JournalAccess struct {
+	Reasons []Text `json:"reasons"`
+}
+
+// checkReason is what a systemAccess or journalAccess reason, literal or translated, must be: 1 to 200 characters
+// with no control characters. It is checked as written, since it is kept as written.
+func checkReason(s string) bool {
+	return !hasControlChar(s) && utf8.RuneCountInString(s) <= 200 && strings.TrimSpace(s) != ""
+}
+
+// checkReasons checks a grant's reasons, under /<field>/reasons: one to eight, each valid as written and distinct. A
+// translated reason is checked in each locale when the catalog loads (checkTexts).
+func checkReasons(bad func(string, *msg.Error), field string, reasons []Text) {
+	if n := len(reasons); n == 0 || n > 8 {
+		bad("/"+field+"/reasons", msg.New(manifestReasonCount).With(map[string]any{"field": field}))
 	}
-	return ""
+	seen := map[Text]bool{}
+	for i, r := range reasons {
+		p := fmt.Sprintf("/%s/reasons/%d", field, i)
+		if r.I18n == "" && !checkReason(r.Literal) {
+			bad(p, msg.New(manifestReasonInvalid).With(map[string]any{"field": field}))
+		} else if r.Literal = strings.TrimSpace(r.Literal); seen[r] {
+			bad(p, msg.New(manifestReasonDuplicate).With(map[string]any{"field": field}))
+		}
+		seen[r] = true
+	}
 }
 
 // unprivilegedPort is the lowest port a rootless add-on, with no capabilities, can bind itself.
@@ -980,7 +1003,7 @@ func checkUnknownFields(raw []byte) []FieldError {
 
 	m := checkObj(root, "",
 		"manifestVersion", "id", "slug", "name", "description", "version", "application",
-		"requires", "permissions", "pages", "properties", "runtime", "systemAccess", "interfaces", "storage",
+		"requires", "permissions", "pages", "properties", "runtime", "systemAccess", "journalAccess", "interfaces", "storage",
 		"endpoints", "ports", "bus", "scripts", "sockets", "logs", "metrics", "health", "webui",
 	)
 	checkObj(m["scripts"], "/scripts", "render", "events", "reload")
@@ -999,6 +1022,7 @@ func checkUnknownFields(raw []byte) []FieldError {
 		checkObj(item, p, "protocol", "port")
 	})
 	checkObj(m["systemAccess"], "/systemAccess", "reasons")
+	checkObj(m["journalAccess"], "/journalAccess", "reasons")
 	checkArr(m["interfaces"], "/interfaces", func(item any, p string) {
 		checkObj(item, p, "name", "title", "zoneRequired")
 	})
@@ -1457,6 +1481,9 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 	if rt.Profile != "unprivileged" && rt.Profile != "network-interface" {
 		bad("/runtime/profile", msg.New(manifestRuntimeProfileInvalid))
 	}
+	if m.JournalAccess != nil {
+		checkReasons(bad, "journalAccess", m.JournalAccess.Reasons)
+	}
 	if m.SystemAccess == nil {
 		// A rootless add-on runs with no capabilities and no devices: its ports come bound from the host.
 		if rt.Profile != "unprivileged" {
@@ -1473,19 +1500,10 @@ func validateRuntime(m *Manifest, usedEnv map[string]string, bad func(p string, 
 			bad("/health/healthCmd", msg.New(manifestHealthCmdNeedsSystemAccess))
 		}
 	} else {
-		if n := len(m.SystemAccess.Reasons); n == 0 || n > 8 {
-			bad("/systemAccess/reasons", msg.New(manifestSystemAccessReasonCount))
-		}
-		// A translated reason is checked in each locale when the catalog loads (checkTexts).
-		seenReason := map[Text]bool{}
-		for i, r := range m.SystemAccess.Reasons {
-			p := fmt.Sprintf("/systemAccess/reasons/%d", i)
-			if reason := checkReason(r.Literal); r.I18n == "" && reason != "" {
-				bad(p, msg.New(manifestSystemAccessReasonInvalid))
-			} else if r.Literal = strings.TrimSpace(r.Literal); seenReason[r] {
-				bad(p, msg.New(manifestSystemAccessReasonDuplicate))
-			}
-			seenReason[r] = true
+		checkReasons(bad, "systemAccess", m.SystemAccess.Reasons)
+		if m.JournalAccess != nil {
+			// The grant is for a rootless add-on's user; one with system access never needed it yet.
+			bad("/journalAccess", msg.New(manifestJournalAccessNeedsRootless))
 		}
 		// The unprivileged profile may bind ports below 1024 and nothing more.
 		allowedCaps := []string{"NET_ADMIN", "NET_RAW"}

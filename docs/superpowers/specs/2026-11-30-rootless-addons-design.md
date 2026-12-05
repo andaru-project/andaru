@@ -216,6 +216,38 @@ capabilities. The `network-interface` profile and its allowlist move under it.
   Tailscale's userspace networking runs without system access, but it gives no `tailscale0`. Tailnet traffic then can't
   join a zone, and LAN hosts see the box's address instead of the tailnet client's.
 
+### Journal access
+
+`journalAccess: {"reasons": ["…"]}` in the manifest, with the same rules for its reasons as `systemAccess`, lets a
+rootless add-on read the host's journal: every log on the box, so a log shipper (Vector) can forward it (owner,
+2026-12-05, #447). It grants read access to the journal and nothing else of the host. An add-on with system access may
+not declare it.
+
+- **UI:** the install dialog and the add-on's details page show **Reads every log on this box** with the reasons. A
+  reviewed update that newly declares it asks the administrator to confirm, as one that newly runs with system access
+  does.
+- **Mounts:** `/var/log/journal` and `/run/log/journal`, read-only, and `/etc/machine-id`, which a reader needs to find
+  the box's own journal. The machine ID is a copy: the service's `ExecStartPre=` copies it into the add-on's runtime
+  directory, and that copy is mounted (`:Z`), since no container type may read the host's `machineid_t` file. The
+  journal is never relabelled (no `:z` or `:Z`): journald, and every other reader, keep its labels.
+- **Group:** journal files are `root:systemd-journal 0640`. The service runs with `SupplementaryGroups=systemd-journal`,
+  so the add-on's user holds the group only while its service runs, and Podman's `--group-add=keep-groups` has crun
+  keep it for the container. Inside, the group is unmapped and shows as `nogroup`; the kernel checks the host's. The
+  add-on user is not added to the group in `/etc/group`.
+- **SELinux:** the container runs as `container_logreader_t` (`--security-opt=label=type:container_logreader_t`), a
+  type container-selinux has shipped since 2018 for this: `container_t`'s rules plus reading log files (`logfile`,
+  which holds `/var/log/journal`'s `var_log_t`) and the audit log. It keeps the container's MCS categories and
+  confinement; only the journal is mounted, so the audit log stays out of reach. `label=disable` would drop
+  confinement altogether, and relabelling would change the host's files. `/run/log/journal` is `syslogd_var_run_t`,
+  which this type does not read: on a box whose journal is persistent (Fedora CoreOS keeps `/var/log/journal`), journald moves it to
+  `/var/log/journal` at boot, so it holds nothing an add-on misses.
+- **Lab (2026-12-05, Debian 13, no SELinux):** Podman 5.4 with crun 1.31, as a system unit with `User=` like an add-on's:
+  without the group, or with it but without `keep-groups`, `journalctl` opened no journal file ("insufficient
+  permissions"); with both, `journalctl` read the box's journal and Vector 0.51's `journald` source forwarded it.
+  Without the machine ID, `journalctl` found no journal unless given `--directory`. Writing to the journal failed
+  (read-only file system). **Not verified:** the SELinux type on Fedora CoreOS, which the lab qualification checks
+  (an add-on with `journalAccess` reading the journal with no AVC denial).
+
 ## Reloads
 
 `settingsActivation` takes `reload` beside `recreate`. With `reload`, a change to the add-on's settings reaches it while it
@@ -292,6 +324,7 @@ On a nightly, before the HAProxy add-on is published:
 - load: requests per second and CPU, over HTTPS (TCP) and HTTP/3, against the rootful bind-then-drop configuration from the
   spike;
 - Tailscale with system access, unchanged.
+- an add-on with `journalAccess` reading the journal, with no AVC denial, and refused a write.
 
 The results go into `docs/research/rootless-addons-lab-qualification.md`.
 

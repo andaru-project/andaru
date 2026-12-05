@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { versionLabel } from '../addons';
 import { t } from '../i18n';
 import type { AddonDetailResponse } from '../types';
-import { SystemAccessNote } from './SystemAccess';
+import { JournalAccessNote, SystemAccessNote } from './SystemAccess';
 
 interface InstallAddonModalProps {
   // addon is the add-on to install, with its manifest; null closes the dialog.
@@ -42,6 +42,7 @@ export function InstallAddonModal({ addon, loading, onClose, onConfirm }: Instal
         </Text>
         {shown?.settingsKept && <Text size="sm">{t('addons.install.settingsKept')}</Text>}
         {manifest?.systemAccess && <SystemAccessNote reasons={manifest.systemAccess.reasons} />}
+        {manifest?.journalAccess && <JournalAccessNote reasons={manifest.journalAccess.reasons} />}
         {publish.length + subscribe.length > 0 && (
           <Stack gap={4}>
             <Text size="sm" fw={600}>{t('addons.install.events')}</Text>
