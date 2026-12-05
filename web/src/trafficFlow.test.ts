@@ -374,7 +374,20 @@ describe('simulateTrafficFlow', () => {
       baseConfig,
     );
     expect(mgmtAllowed.verdict).toBe('accept');
-    expect(mgmtAllowed.decidedBy?.label).toBe('Management SSH (LAN)');
+    expect(mgmtAllowed.decidedBy?.label).toBe('Management access (LAN)');
+
+    // The renderer accepts the web interface on management as it does SSH, within the allowed sources.
+    const webAllowed = simulateTrafficFlow(
+      { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.10', dstIp: '192.168.1.1', dstPort: 8443 },
+      baseConfig,
+    );
+    expect(webAllowed.verdict).toBe('accept');
+    expect(webAllowed.decidedBy?.label).toBe('Management access (LAN)');
+    expect(webAllowed.steps.find((s) => s.stage === 'filter')?.summary).toContain('TCP/8443');
+    expect(simulateTrafficFlow(
+      { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.99', dstIp: '192.168.1.1', dstPort: 8443 },
+      baseConfig,
+    ).verdict).toBe('drop');
 
     const mgmtDenied = simulateTrafficFlow(
       { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.99', dstIp: '192.168.1.1', dstPort: 22 },
@@ -1349,7 +1362,7 @@ describe('simulateTrafficFlow', () => {
       withLiterals,
     );
     expect(sshAllowed.verdict).toBe('accept');
-    expect(sshAllowed.decidedBy?.label).toBe('Management SSH (LAN)');
+    expect(sshAllowed.decidedBy?.label).toBe('Management access (LAN)');
 
     const sshDenied = simulateTrafficFlow(
       { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.100', dstIp: '192.168.1.1', dstPort: 22 },

@@ -204,6 +204,8 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
   ];
 
   const hasMgmtPort = Boolean(management) || Boolean(draft.mgmtMac);
+  // On an installed or reset box, an assistant that serves nothing and adds no WAN leaves the network as it is.
+  const networkChanges = committedVersion !== null || buildSetupOperations(draft, singletonVersions, management).length > 0;
   const canAdvanceMgmt =
     hasMgmtPort &&
     draft.mgmtIpv4Address.trim().includes('/') &&
@@ -257,6 +259,15 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
       let versionToApply = committedVersion;
       if (!versionToApply) {
         const ops = buildSetupOperations(draft, singletonVersions, management);
+        if (ops.length === 0) {
+          // The engine refuses an empty batch, and there is no apply to confirm: only the hostname can change.
+          if (normalizedHostname && normalizedHostname !== initialHostname.toLowerCase()) {
+            await api.setHostname(normalizedHostname);
+            setInitialHostname(normalizedHostname);
+          }
+          onComplete?.();
+          return;
+        }
         const saved = await api.applyConfigChanges(ops, savedVersion);
         setSavedVersion(saved.savedVersion);
         setCommittedVersion(saved.savedVersion);
@@ -621,9 +632,11 @@ export function SetupWizardScreen({ api, onComplete, onSessionLost }: SetupWizar
                         )}
                       </Row>
                     </Facts>
-                    <Text size="sm" c="dimmed">
-                      {t('setup.review.timer', { seconds: applyConfirmSeconds })}
-                    </Text>
+                    {networkChanges && (
+                      <Text size="sm" c="dimmed">
+                        {t('setup.review.timer', { seconds: applyConfirmSeconds })}
+                      </Text>
+                    )}
                     <Group justify="space-between">
                       <Button variant="default" disabled={applyBusy || committedVersion !== null} onClick={() => setStep(2)}>{t('setup.back')}</Button>
                       <Button loading={applyBusy} disabled={!hasMgmtPort} onClick={() => void saveAndApply()}>

@@ -3465,8 +3465,8 @@ export interface CatalogArgs {
   "rules.fixed.established": Record<never, never>;
   "rules.fixed.forwards": { forwards: string | number };
   "rules.fixed.local": Record<never, never>;
-  "rules.fixed.ssh": { segment: string | number };
-  "rules.fixed.sshSources": { segment: string | number };
+  "rules.fixed.management": { segment: string | number };
+  "rules.fixed.managementSources": { segment: string | number };
   "rules.fixed.title": Record<never, never>;
   "rules.intro": Record<never, never>;
   "rules.notChanged": Record<never, never>;
@@ -3737,6 +3737,7 @@ export interface CatalogArgs {
   "traffic.filter.dhcp4": { segment: string | number };
   "traffic.filter.dhcp6": { segment: string | number };
   "traffic.filter.dhcp6Client": Record<never, never>;
+  "traffic.filter.management": { port: string | number; segment: string | number };
   "traffic.filter.mld": { type: string | number };
   "traffic.filter.ndp": { type: string | number };
   "traffic.filter.noManagementForward": Record<never, never>;
@@ -3744,7 +3745,6 @@ export interface CatalogArgs {
   "traffic.filter.portForwardAuto": { name: string | number };
   "traffic.filter.rule": { action: string | number; name: string | number; number: string | number };
   "traffic.filter.ruleLogged": { action: string | number; name: string | number; number: string | number };
-  "traffic.filter.ssh": { segment: string | number };
   "traffic.form.clear": Record<never, never>;
   "traffic.form.disabled": Record<never, never>;
   "traffic.form.disabledSuffix": Record<never, never>;
@@ -3815,6 +3815,7 @@ export interface CatalogArgs {
   "traffic.ref.fixedRules": Record<never, never>;
   "traffic.ref.interface": { name: string | number };
   "traffic.ref.interfaceLive": { name: string | number };
+  "traffic.ref.management": { segment: string | number };
   "traffic.ref.noManagement": Record<never, never>;
   "traffic.ref.oneToOne": { name: string | number; number: string | number };
   "traffic.ref.outbound": Record<never, never>;
@@ -3824,7 +3825,6 @@ export interface CatalogArgs {
   "traffic.ref.reflection": Record<never, never>;
   "traffic.ref.routingTable": Record<never, never>;
   "traffic.ref.rule": { name: string | number; number: string | number };
-  "traffic.ref.ssh": { segment: string | number };
   "traffic.ref.thisFirewall": { segment: string | number };
   "traffic.ref.virtualIp": { name: string | number };
   "traffic.result.diagram": Record<never, never>;

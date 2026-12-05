@@ -44,7 +44,7 @@ const baseSnapshot: Snapshot = {
 };
 
 describe('ManagementPanel', () => {
-  it('shows configured management segment and allowed SSH sources, offers only static IPv4 segments, warns on move/disabled parent/SSH restriction, and saves PUT with If-Match', async () => {
+  it('shows configured management segment and allowed management sources, offers only static IPv4 segments, warns on move/disabled parent/SSH restriction, and saves PUT with If-Match', async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
     let savedBody: unknown;
@@ -79,7 +79,7 @@ describe('ManagementPanel', () => {
     expect(screen.getByText('Admin workstation')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Edit management access' }));
     expect(await screen.findByRole('dialog', { name: 'Edit management access' })).toBeInTheDocument();
-    expect(screen.getByText('Verify SSH access before applying')).toBeInTheDocument();
+    expect(screen.getByText('Verify management access before applying')).toBeInTheDocument();
 
     // Management is reached at a static IPv4 address and nothing else: the DHCP DMZ, the static WAN with its gateway
     // and the dual-stack segment are not offered.
@@ -251,7 +251,7 @@ describe('ManagementPanel', () => {
     expect(screen.getByText('Moving management segment')).toBeInTheDocument();
   });
 
-  it('excludes dynamic url and hostnames aliases from Allowed SSH sources', async () => {
+  it('excludes dynamic url and hostnames aliases from Allowed management sources', async () => {
     const user = userEvent.setup();
     const snapWithDynamic = {
       ...baseSnapshot,
@@ -280,7 +280,7 @@ describe('ManagementPanel', () => {
     render(<ManagementPanel api={new ApiClient('csrf')} snapshot={snapWithDynamic} canWrite onSaved={vi.fn()} onSessionLost={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: 'Edit management access' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
-    const sourcesInput = within(dialog).getByLabelText(/^Allowed SSH sources/, { selector: 'input' });
+    const sourcesInput = within(dialog).getByLabelText(/^Allowed management sources/, { selector: 'input' });
     await user.click(sourcesInput);
     const listbox = document.getElementById(sourcesInput.getAttribute('aria-controls')!)!;
     const labels = within(listbox).getAllByRole('option', { hidden: true }).map((o) => o.textContent);
@@ -289,7 +289,7 @@ describe('ManagementPanel', () => {
     expect(labels).not.toContain('vpn-dns');
   });
 
-  it('accepts literal addresses in Allowed SSH sources directly without creating an alias and displays them normally', async () => {
+  it('accepts literal addresses in Allowed management sources directly without creating an alias and displays them normally', async () => {
     const user = userEvent.setup();
     let savedBody: unknown;
     let aliasCreateCalls = 0;
@@ -333,7 +333,7 @@ describe('ManagementPanel', () => {
     // Typing a literal IP and saving sends it directly without creating any alias.
     await user.click(screen.getByRole('button', { name: 'Edit management access' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
-    const sourcesInput = within(dialog).getByLabelText(/^Allowed SSH sources/, { selector: 'input' });
+    const sourcesInput = within(dialog).getByLabelText(/^Allowed management sources/, { selector: 'input' });
     await user.type(sourcesInput, '10.0.0.1{Enter}');
     await user.type(sourcesInput, '10.0.0.0/24');
     await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));

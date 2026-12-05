@@ -253,7 +253,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
                   <ul className="fixed-rules">
                     <li>{t('rules.fixed.established')}</li>
                     <li>{t('rules.fixed.local')}</li>
-                    <li><strong>{t('rules.fixed.antiLockout')}</strong> {t(snapshot.value.management?.allowedSources?.length ? 'rules.fixed.sshSources' : 'rules.fixed.ssh', { segment: management.name })}</li>
+                    <li><strong>{t('rules.fixed.antiLockout')}</strong> {t(snapshot.value.management?.allowedSources?.length ? 'rules.fixed.managementSources' : 'rules.fixed.management', { segment: management.name })}</li>
                     {forwards > 0 && <li>{t('rules.fixed.forwards', { forwards })}</li>}
                   </ul>
                 </Paper>
