@@ -5173,7 +5173,6 @@
   "setup.default.managementSegment": "Management LAN",
   "setup.default.ruleDns": "Allow DNS on LAN",
   "setup.default.ruleLanToWan": "Allow LAN to WAN",
-  "setup.default.ruleWebUi": "Allow WebUI on LAN",
   "setup.description": "Guided initial configuration for hostname, time zone, management LAN, and WAN.",
   "setup.hostname.notUpdated": "Network applied, but hostname could not be updated: {error}",
   "setup.hostname.warning": "Hostname warning",

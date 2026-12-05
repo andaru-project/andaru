@@ -3521,7 +3521,6 @@ export interface CatalogArgs {
   "setup.default.managementSegment": Record<never, never>;
   "setup.default.ruleDns": Record<never, never>;
   "setup.default.ruleLanToWan": Record<never, never>;
-  "setup.default.ruleWebUi": Record<never, never>;
   "setup.description": Record<never, never>;
   "setup.hostname.notUpdated": { error: string | number };
   "setup.hostname.warning": Record<never, never>;

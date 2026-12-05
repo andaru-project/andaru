@@ -238,30 +238,9 @@ export function buildSetupOperations(
     });
   }
 
-  // Setting management.segment enables default-drop input/forward nftables chains; add baseline
-  // rules so HTTPS management stays reachable/confirmable, LAN DNS works when enabled, and LAN
-  // clients can forward out to WAN.
-  ops.push(
-    {
-      op: 'create',
-      collection: 'aliases.ports',
-      localId: 'port_https',
-      value: { name: 'HTTPS', protocol: 'tcp', ports: ['443'] },
-    },
-    {
-      op: 'create',
-      collection: 'rules',
-      value: {
-        name: t('setup.default.ruleWebUi'),
-        enabled: true,
-        action: 'accept',
-        from: { zones: [lanZone], addresses: [] },
-        to: { zones: [firewallZone], addresses: [] },
-        ports: ['@port_https'],
-        log: false,
-      },
-    },
-  );
+  // Setting management.segment enables default-drop input/forward nftables chains. The renderer itself accepts the
+  // web interface and SSH on the management interface (subject to management.allowedSources), so no rule is added for
+  // them; add baseline rules so LAN DNS works when enabled and LAN clients can forward out to WAN.
   if (draft.serveDns) {
     ops.push(
       {

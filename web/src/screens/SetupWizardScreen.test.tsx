@@ -316,7 +316,9 @@ describe('SetupWizardScreen', () => {
     });
     expect((wanSeg?.value?.addressing as Record<string, unknown>).dns).toBeUndefined();
     const ruleNames = ops.filter((o) => o.collection === 'rules').map((o) => o.value?.name);
-    expect(ruleNames).toEqual(['Allow WebUI on LAN', 'Allow DNS on LAN', 'Allow LAN to WAN']);
+    // The renderer admits the web interface on management itself (#430): no rule or alias opens a port for it.
+    expect(ruleNames).toEqual(['Allow DNS on LAN', 'Allow LAN to WAN']);
+    expect(ops.filter((o) => o.collection === 'aliases.ports').map((o) => o.value?.name)).toEqual(['DNS (UDP)', 'DNS (TCP)']);
   });
 
   it('builds PPPoE WAN operations (untagged and VLAN-tagged with IPv6 delegation) and completes the wizard PPPoE flow', async () => {
