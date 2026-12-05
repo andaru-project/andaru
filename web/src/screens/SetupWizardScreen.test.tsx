@@ -133,6 +133,48 @@ describe('SetupWizardScreen', () => {
     expect(sent.operations.find((op) => op.collection === 'dhcp')?.value).toMatchObject({ segment: 's1', ranges: [{ first: '10.0.5.100', last: '10.0.5.199' }] });
     expect(sent.operations.find((op) => op.collection === 'dns')?.value).toEqual({ mode: 'recursive', segments: ['s1'] });
     for (const rule of sent.operations.filter((op) => op.collection === 'rules')) expect(rule.value?.from).toEqual({ zones: ['z1'], addresses: [] });
+    expect(sent.operations.filter((op) => op.collection === 'rules').map((op) => op.value?.name)).toEqual(['Allow DNS on LAN', 'Allow LAN to WAN']);
+    expect(sent.operations.filter((op) => op.collection === 'aliases.ports').map((op) => op.value?.name)).toEqual(['DNS (UDP)', 'DNS (TCP)']);
+  });
+
+  it('changes only the hostname when an installed or reset box serves nothing and adds no WAN', async () => {
+    const fetchMock = fetchRoutes({
+      '/api/v1/status/system': { version: '0.5.0-a.5', hostname: 'localhost', time: '2026-11-24T17:00:00Z', bootedAt: null },
+      '/api/v1/status/links': { items: sampleLinks },
+      '/api/v1/config': {
+        savedVersion: '1',
+        value: {
+          links: [{ id: 'l1', name: 'lan0', kind: 'ethernet', permanentMac: '52:54:00:aa:bb:01', mtu: 1500, enabled: true }],
+          segments: [{ id: 's1', name: 'Management LAN', link: 'l1', zone: 'z1', addressing: { ipv4: { mode: 'static', addresses: ['10.0.5.1/24'] }, ipv6: { mode: 'none' } } }],
+          zones: [{ id: 'z1', name: 'LAN' }],
+          management: { segment: 's1' },
+          roles: [],
+        },
+      },
+      'POST /api/v1/system/hostname': () => new Response(JSON.stringify({ hostname: 'andaru-gw' }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    });
+    const onComplete = vi.fn();
+    const admin = session(['status.read', 'configuration.read', 'configuration.write', 'configuration.apply']);
+    render(<SetupWizardScreen api={new ApiClient('csrf-tok')} session={admin} onComplete={onComplete} />);
+
+    const hostInput = await screen.findByLabelText(/Appliance hostname/i);
+    await userEvent.clear(hostInput);
+    await userEvent.type(hostInput, 'andaru-gw');
+    await userEvent.click(screen.getByRole('button', { name: /Next: Management LAN/i }));
+    await userEvent.click(await screen.findByLabelText('Serve DHCP on Management LAN'));
+    await userEvent.click(screen.getByLabelText('Serve DNS on Management LAN'));
+    await userEvent.click(screen.getByRole('button', { name: /Next: WAN/i }));
+    await userEvent.click(screen.getByLabelText(/^WAN interface/, { selector: 'input' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'None yet (configure WAN later)' }));
+    await userEvent.click(screen.getByRole('button', { name: /Next: Review & Apply/i }));
+    // Nothing on the network changes, so there is no rollback timer to warn of.
+    expect(screen.queryByText(/automatic rollback timer/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Save and apply/i }));
+    await vi.waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    // The engine refuses an empty batch: none is sent, nor any preview or apply.
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/v1/config/changes') || String(url).startsWith('/api/v1/preview') || String(url).startsWith('/api/v1/applies'))).toEqual([]);
+    expect(JSON.parse(String(fetchMock.mock.calls.find(([url]) => url === '/api/v1/system/hostname')?.[1]?.body))).toMatchObject({ hostname: 'andaru-gw' });
   });
 
   it('keeps every port of a reset box\'s management network out of the WAN choice, and picks a port that is up', async () => {
@@ -316,7 +358,9 @@ describe('SetupWizardScreen', () => {
     });
     expect((wanSeg?.value?.addressing as Record<string, unknown>).dns).toBeUndefined();
     const ruleNames = ops.filter((o) => o.collection === 'rules').map((o) => o.value?.name);
-    expect(ruleNames).toEqual(['Allow WebUI on LAN', 'Allow DNS on LAN', 'Allow LAN to WAN']);
+    // The renderer admits the web interface on management itself (#430): no rule or alias opens a port for it.
+    expect(ruleNames).toEqual(['Allow DNS on LAN', 'Allow LAN to WAN']);
+    expect(ops.filter((o) => o.collection === 'aliases.ports').map((o) => o.value?.name)).toEqual(['DNS (UDP)', 'DNS (TCP)']);
   });
 
   it('builds PPPoE WAN operations (untagged and VLAN-tagged with IPv6 delegation) and completes the wizard PPPoE flow', async () => {

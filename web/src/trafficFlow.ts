@@ -429,6 +429,8 @@ export function validateProbe(probe: TrafficProbe, snapshot: Snapshot['value']):
 }
 
 const ndpTypes = new Set(['nd-neighbor-solicit', 'nd-neighbor-advert', 'nd-router-solicit', 'nd-router-advert']);
+// webInterfacePort is where andaru-web listens on the management addresses (internal/render/web.go).
+const webInterfacePort = 8443;
 const mldTypes = new Set(['mld-listener-query', 'mld-listener-report', 'mld-listener-done', 'mld2-listener-report']);
 
 interface LocalOwner {
@@ -541,14 +543,14 @@ function evaluateFilter(params: {
     }
     if (
       probe.protocol === 'tcp'
-      && effectiveDstPort === 22
+      && (effectiveDstPort === 22 || effectiveDstPort === webInterfacePort)
       && snapshot.management?.segment === ingressSegment.id
       && matchesAddressList(snapshot.management.allowedSources ?? [], false, srcIp, addressesById)
     ) {
       return {
         verdict: 'accept',
-        decidedBy: { label: t('traffic.ref.ssh', { segment: ingressSegment.name }), to: '/network/interfaces' },
-        summary: t('traffic.filter.ssh', { segment: ingressSegment.name }),
+        decidedBy: { label: t('traffic.ref.management', { segment: ingressSegment.name }), to: '/network/interfaces' },
+        summary: t('traffic.filter.management', { segment: ingressSegment.name, port: effectiveDstPort }),
         outcome: 'accept',
         logged: false,
         rejectTcpReset: false,

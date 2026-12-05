@@ -58,7 +58,7 @@ it('lists the rules in execution order, each as a sentence of names', async () =
 it('says what Andaru always does before any rule, and counts the port forwards that let their traffic in', async () => {
   show();
   const fixed = await screen.findByRole('region', { name: 'Before any rule' });
-  expect(fixed).toHaveTextContent('SSH to this firewall from the management segment, LAN, is always accepted');
+  expect(fixed).toHaveTextContent('SSH and the web interface on this firewall are always accepted from the management segment, LAN');
   expect(fixed).toHaveTextContent('Port forwards that let their own traffic in: 1.');
 });
 
