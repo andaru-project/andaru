@@ -632,6 +632,9 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		fmt.Sprintf("TimeoutStopSec=%d", stopSec+10),
 		// systemd counts the unit's IP traffic, the only per-add-on network figure with the host network (metrics).
 		"IPAccounting=yes",
+		// The journal's name for the container's output, which reaches it as this unit's (--log-driver=passthrough):
+		// systemd's default is the name of the program the unit runs, podman (systemd.exec(5)).
+		"SyslogIdentifier=" + addonLogIdentifier(m.Slug),
 	}
 
 	if m.SystemAccess == nil {
@@ -657,7 +660,8 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	for _, v := range volumes {
 		containerLines = append(containerLines, "Volume="+v)
 	}
-	containerLines = append(containerLines, "EnvironmentFile="+envPath)
+	// Podman's journald driver, conmon, names the output for the log tag, else the container (systemd-<unit>).
+	containerLines = append(containerLines, "EnvironmentFile="+envPath, "LogOpt=tag="+addonLogIdentifier(m.Slug))
 
 	if len(m.Runtime.Command) > 0 {
 		containerLines = append(containerLines, "Entrypoint="+m.Runtime.Command[0])
@@ -866,6 +870,10 @@ func formatEnvFile(envMap map[string]string) string {
 	}
 	return b.String()
 }
+
+// addonLogIdentifier is the journal's SYSLOG_IDENTIFIER of an add-on container's output: its unit's name, never an
+// Andaru program's, which the Logs screen's andaru source matches.
+func addonLogIdentifier(slug string) string { return "andaru-addon-" + slug }
 
 // joinQuadletWords quotes each argument word for Quadlet Exec= and escapes systemd % specifiers
 // and $ variables so ExecStart= passes the literal values to the container.

@@ -37,6 +37,9 @@ const (
 	addonCatalogRetry = 15 * time.Minute
 	// The verb stops at 600s (runner_linux.go); this bounds a wait on a hung systemd-run.
 	addonCatalogFetchTimeout = 11 * time.Minute
+	// A refresh asked for over the API answers with its outcome once it ends within this, below andaru-web's 180s
+	// wait for a response; else with the status while it runs.
+	addonCatalogAnswerWait = time.Minute
 )
 
 // catalogAt is the catalog a saved version's add-ons use: their pinned manifests over the live catalog.
@@ -64,7 +67,9 @@ type addonCatalogRefresher struct {
 	mu     sync.Mutex
 	serial int64 // the catalog in use
 	// running counts the refreshes running or waiting for the run lock; closed refuses new ones once loop is done.
-	running   int
+	running int
+	// idle is closed when running drops to 0.
+	idle      chan struct{}
 	closed    bool
 	checkedAt time.Time
 	lastErr   *msg.Error
@@ -96,9 +101,9 @@ func loadAddonCatalog(cacheRoot string) (*addon.Catalog, int64, ed25519.PublicKe
 // refresh checks for a newer catalog and swaps it in.
 func (c *addonCatalogRefresher) refresh(ctx context.Context) error {
 	c.mu.Lock()
-	c.running++
+	c.begin()
 	c.mu.Unlock()
-	defer func() { c.mu.Lock(); c.running--; c.mu.Unlock() }()
+	defer c.end()
 	c.run.Lock()
 	defer c.run.Unlock()
 	// The floor is the high-water mark, which survives a refused or lost cache; a catalog of that serial is then
@@ -118,6 +123,22 @@ func (c *addonCatalogRefresher) refresh(ctx context.Context) error {
 		c.lastErr = msg.Keep(addonCatalogRefreshFailed, err)
 	}
 	return err
+}
+
+// begin counts a refresh running, under mu; end counts it done.
+func (c *addonCatalogRefresher) begin() {
+	if c.running == 0 {
+		c.idle = make(chan struct{})
+	}
+	c.running++
+}
+
+func (c *addonCatalogRefresher) end() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.running--; c.running == 0 {
+		close(c.idle)
+	}
 }
 
 func (c *addonCatalogRefresher) swap(serial int64) error {
@@ -237,14 +258,25 @@ func (c *addonCatalogRefresher) ServeHTTP(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if c.running == 0 {
-		c.running++ // reported at once, until the refresh is done
+		c.begin() // reported at once, until the refresh is done
 		c.asked.Add(1)
 		go func() {
 			defer c.asked.Done()
-			defer func() { c.mu.Lock(); c.running--; c.mu.Unlock() }()
+			defer c.end()
 			_ = c.refresh(c.lifetime) // the status holds its outcome
 		}()
 	}
+	idle := c.idle
 	c.mu.Unlock()
-	writeJSON(w, r, http.StatusAccepted, c.status())
+	// The answer is the refresh's outcome, not the status before it, with the last check's error; a refresh that
+	// outlasts the wait or the request goes on, and the status says when it ends.
+	wait := time.NewTimer(addonCatalogAnswerWait)
+	defer wait.Stop()
+	select {
+	case <-idle:
+		writeJSON(w, r, http.StatusOK, c.status())
+	case <-wait.C:
+		writeJSON(w, r, http.StatusAccepted, c.status())
+	case <-r.Context().Done():
+	}
 }

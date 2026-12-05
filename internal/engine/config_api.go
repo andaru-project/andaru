@@ -533,7 +533,16 @@ func objectPrecondition(id string, tags []string, whole bool) (*config.Version, 
 	}
 	return &v, nil
 }
+
+// clientClosedRequest is nginx's status for a request its client abandoned before the response.
+const clientClosedRequest = 499
+
 func writeConfigurationError(w http.ResponseWriter, r *http.Request, e error) {
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		// The client gave up on the request, which is what failed, not storage: nginx's 499, which it never reads.
+		w.WriteHeader(clientClosedRequest)
+		return
+	}
 	var f *config.Fault
 	if !errors.As(e, &f) {
 		writeMessage(w, r, 503, "STORE_UNAVAILABLE", msg.New(configStorageUnavailable))

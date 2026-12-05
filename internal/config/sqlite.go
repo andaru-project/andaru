@@ -254,19 +254,19 @@ func verifyPragmas(ctx context.Context, c *sql.Conn, secret bool) error {
 	} {
 		var value string
 		if e := c.QueryRowContext(ctx, "PRAGMA "+p.name).Scan(&value); e != nil {
-			return diagnostic(p.stage+"-query", e)
+			return diagnostic(ctx, p.stage+"-query", e)
 		}
 		if value != p.want {
-			return diagnostic(p.stage+"-mismatch", nil)
+			return diagnostic(ctx, p.stage+"-mismatch", nil)
 		}
 	}
 	if secret {
 		var v int
 		if e := c.QueryRowContext(ctx, "PRAGMA secure_delete").Scan(&v); e != nil {
-			return diagnostic("pragma-secure-delete-query", e)
+			return diagnostic(ctx, "pragma-secure-delete-query", e)
 		}
 		if v != 1 {
-			return diagnostic("pragma-secure-delete-mismatch", nil)
+			return diagnostic(ctx, "pragma-secure-delete-mismatch", nil)
 		}
 	}
 	return nil
@@ -285,10 +285,10 @@ func probeDatabase(ctx context.Context, path string, app int) error {
 		return e
 	}
 	if actual != app {
-		return diagnostic("probe-application-id-mismatch", nil)
+		return diagnostic(ctx, "probe-application-id-mismatch", nil)
 	}
 	if version != 1 {
-		return diagnostic("probe-layout-version-incompatible", nil)
+		return diagnostic(ctx, "probe-layout-version-incompatible", nil)
 	}
 	return nil
 }

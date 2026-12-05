@@ -106,17 +106,14 @@ func (f *catalogFixture) publish(serial int64) {
 	}
 }
 
-// do serves one request; a refresh it starts has finished when do returns.
+// do serves one request and returns the status it answered with; a refresh it starts has ended when it answers.
 func do(t *testing.T, c *addonCatalogRefresher, method, path string) (int, addonCatalogStatus, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	c.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
-	if rec.Code == http.StatusAccepted {
-		c.asked.Wait() // the refresh runs on the engine's context
-	}
 	var st addonCatalogStatus
 	json.Unmarshal(rec.Body.Bytes(), &st)
-	return rec.Code, c.status(), rec.Body.String()
+	return rec.Code, st, rec.Body.String()
 }
 
 func TestAddonCatalogRefresher(t *testing.T) {
@@ -128,12 +125,12 @@ func TestAddonCatalogRefresher(t *testing.T) {
 	}
 
 	// Nothing published: the error is reported and the catalog stays empty.
-	if code, st, _ := do(t, c, http.MethodPost, addonCatalogRefreshPath); code != http.StatusAccepted || st.Error == nil || st.Error.Key != "addon.catalog.fileStatus" || !strings.Contains(st.Error.Error(), "status 404") || st.CheckedAt == nil {
+	if code, st, _ := do(t, c, http.MethodPost, addonCatalogRefreshPath); code != http.StatusOK || st.Running || st.Error == nil || st.Error.Key != "addon.catalog.fileStatus" || !strings.Contains(st.Error.Error(), "status 404") || st.CheckedAt == nil {
 		t.Fatalf("unpublished: %d %+v", code, st)
 	}
 
 	f.publish(100)
-	if code, st, _ := do(t, c, http.MethodPost, addonCatalogRefreshPath); code != http.StatusAccepted || st.Serial != 100 || st.Error != nil {
+	if code, st, _ := do(t, c, http.MethodPost, addonCatalogRefreshPath); code != http.StatusOK || st.Serial != 100 || st.Error != nil {
 		t.Fatalf("refresh: %d %+v", code, st)
 	}
 	if _, ok := c.source.Current().BySlug("tailscale"); !ok || f.swaps != 1 {
@@ -168,10 +165,13 @@ func TestAddonCatalogRefresherJoins(t *testing.T) {
 	for f.fetchCount() == 0 {
 		time.Sleep(time.Millisecond)
 	}
+	// A client that gives up before the outcome gets no answer, and the refresh goes on.
+	gone, leave := context.WithCancel(t.Context())
+	leave()
 	rec := httptest.NewRecorder()
-	c.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, addonCatalogRefreshPath, nil))
-	if rec.Code != http.StatusAccepted || !c.status().Running {
-		t.Fatalf("joined POST: %d, running %v", rec.Code, c.status().Running)
+	c.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, addonCatalogRefreshPath, nil).WithContext(gone))
+	if rec.Body.Len() != 0 || !c.status().Running {
+		t.Fatalf("joined POST: %q, running %v", rec.Body.String(), c.status().Running)
 	}
 	close(f.gate)
 	if err := <-tick; err != nil {

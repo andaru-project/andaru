@@ -9,16 +9,87 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"syscall"
 	"unicode"
 )
 
 // Stderr is the process's standard error, scrubbed (Writer), and makes the default loggers, slog's and the log
 // package's, write to it through Handler. Every Andaru program's main starts with it, which a test checks: what a
-// program writes to standard error reaches the journal, and from there a remote syslog server.
+// program writes to standard error reaches the journal, and from there a remote syslog server. When standard error
+// is the journal (JournalStream), each record carries its level as the journal's priority (Leveled).
 func Stderr() io.Writer {
 	w := Writer(os.Stderr)
-	slog.SetDefault(slog.New(Handler(slog.NewTextHandler(w, nil))))
+	var h slog.Handler = slog.NewTextHandler(w, nil)
+	if JournalStream(os.Getenv("JOURNAL_STREAM"), os.Stderr) {
+		h = Leveled(w)
+	}
+	slog.SetDefault(slog.New(Handler(h)))
 	return w
+}
+
+// JournalStream reports whether f is the journal stream systemd names in stream, the value of $JOURNAL_STREAM:
+// "<device>:<inode>" of the stream it connected the service's standard output or error to. A child whose standard
+// error is a pipe inherits the variable but not the stream, so the variable alone does not say it (systemd.exec(5)).
+func JournalStream(stream string, f *os.File) bool {
+	var st syscall.Stat_t
+	return stream != "" && syscall.Fstat(int(f.Fd()), &st) == nil && stream == fmt.Sprintf("%d:%d", st.Dev, st.Ino)
+}
+
+// Leveled is a text handler writing each record to w behind the sd-daemon prefix of its level's syslog priority:
+// "<3>" for an error, "<4>" a warning, "<6>" information and "<7>" debugging (sd-daemon(3)). The journal reads the
+// prefix of a line on a service's standard output or error as the line's priority (SyslogLevelPrefix=, on by
+// default) and strips it; without it, every line is information.
+func Leveled(w io.Writer) slog.Handler {
+	var l leveled
+	for i, p := range []string{"<7>", "<6>", "<4>", "<3>"} {
+		l[i] = slog.NewTextHandler(prefixed{w, p}, nil)
+	}
+	return l
+}
+
+// leveled holds a handler per priority: debug, info, warn and error.
+type leveled [4]slog.Handler
+
+func (l leveled) Enabled(ctx context.Context, level slog.Level) bool { return l[0].Enabled(ctx, level) }
+
+func (l leveled) Handle(ctx context.Context, r slog.Record) error {
+	i := 0
+	switch {
+	case r.Level >= slog.LevelError:
+		i = 3
+	case r.Level >= slog.LevelWarn:
+		i = 2
+	case r.Level >= slog.LevelInfo:
+		i = 1
+	}
+	return l[i].Handle(ctx, r)
+}
+
+func (l leveled) WithAttrs(attrs []slog.Attr) slog.Handler {
+	for i := range l {
+		l[i] = l[i].WithAttrs(attrs)
+	}
+	return l
+}
+
+func (l leveled) WithGroup(name string) slog.Handler {
+	for i := range l {
+		l[i] = l[i].WithGroup(name)
+	}
+	return l
+}
+
+// prefixed is w with each write behind prefix; a text handler writes a record at a time.
+type prefixed struct {
+	w      io.Writer
+	prefix string
+}
+
+func (p prefixed) Write(b []byte) (int, error) {
+	if _, err := io.WriteString(p.w, p.prefix+string(b)); err != nil {
+		return 0, err
+	}
+	return len(b), nil
 }
 
 // Writer is w with each write scrubbed of the secrets this process knows (Known), as Text scrubs text. Each write is

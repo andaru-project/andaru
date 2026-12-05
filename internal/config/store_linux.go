@@ -75,7 +75,7 @@ func (s *Store) Failure() <-chan error { return s.failure }
 func (s *Store) OnSave(fn func(Version)) { s.saved = fn }
 func (s *Store) fail(stage string, cause error) error {
 	if s.fenced.CompareAndSwap(false, true) {
-		diagnostic(stage, cause)
+		diagnostic(context.Background(), stage, cause) // a fence is a failure, never a caller giving up
 		s.failure <- unavailable()
 	}
 	return unavailable()
@@ -128,7 +128,7 @@ func Open(ctx context.Context, stateDir string) (*Store, error) {
 			return nil, e
 		}
 		if e = initializePair(ctx, stage); e != nil {
-			return nil, diagnostic("initialize-pair", e)
+			return nil, diagnostic(ctx, "initialize-pair", e)
 		}
 		if e = publishInitial(stage, final); e != nil {
 			return nil, e
@@ -144,30 +144,30 @@ func Open(ctx context.Context, stateDir string) (*Store, error) {
 		app  int
 	}{{"config.db", configApp}, {"secrets.db", secretApp}} {
 		if e = probeDatabase(ctx, filepath.Join(final, role.name), role.app); e != nil {
-			return nil, diagnostic("probe-"+role.name, e)
+			return nil, diagnostic(ctx, "probe-"+role.name, e)
 		}
 	}
 	cfg, e := openDatabase(ctx, filepath.Join(final, "config.db"), "rw", false)
 	if e != nil {
-		return nil, diagnostic("open-config", e)
+		return nil, diagnostic(ctx, "open-config", e)
 	}
 	sec, e := openDatabase(ctx, filepath.Join(final, "secrets.db"), "rw", true)
 	if e != nil {
 		cfg.Close()
-		return nil, diagnostic("open-secret", e)
+		return nil, diagnostic(ctx, "open-secret", e)
 	}
 	// Additive history tables let older stores accept newer configuration collections.
 	if _, e = cfg.ExecContext(ctx, additiveDDL); e != nil {
 		cfg.Close()
 		sec.Close()
-		return nil, diagnostic("open-config-policy-table", e)
+		return nil, diagnostic(ctx, "open-config-policy-table", e)
 	}
 	s := &Store{root: stateDir, configDB: cfg, secretDB: sec, lock: lock, gate: make(chan struct{}, 1), failure: make(chan error, 1)}
 	s.gate <- struct{}{}
 	var headSchema int
 	if e = s.configDB.QueryRowContext(ctx, "SELECT v.schema_version FROM versions v JOIN pointers p ON p.version_id=v.id WHERE p.name='saved'").Scan(&headSchema); e != nil {
 		s.Close()
-		return nil, diagnostic("open-config-head", e)
+		return nil, diagnostic(ctx, "open-config-head", e)
 	}
 	if headSchema > schemaVersion {
 		if e = s.fallBack(ctx); e != nil {
@@ -178,7 +178,7 @@ func Open(ctx context.Context, stateDir string) (*Store, error) {
 	conn, e := s.configDB.Conn(ctx)
 	if e != nil {
 		s.Close()
-		return nil, diagnostic("open-config-connect", e)
+		return nil, diagnostic(ctx, "open-config-connect", e)
 	}
 	_, _, e = s.loadState(ctx, conn, "", nil)
 	conn.Close()
@@ -433,10 +433,10 @@ func (s *Store) MigrateHead(ctx context.Context) (Version, error) {
 func (s *Store) fallBack(ctx context.Context) error {
 	var newest sql.NullInt64
 	if e := s.configDB.QueryRowContext(ctx, "SELECT max(id) FROM versions WHERE schema_version<=?", schemaVersion).Scan(&newest); e != nil {
-		return diagnostic("open-config-fallback", e)
+		return diagnostic(ctx, "open-config-fallback", e)
 	}
 	if !newest.Valid {
-		return diagnostic("open-config-newer-schema", nil)
+		return diagnostic(ctx, "open-config-newer-schema", nil)
 	}
 	p, current, next, err := s.startSaveFrom(ctx, systemActor, Version(strconv.FormatInt(newest.Int64, 10)), nil)
 	if err != nil {
@@ -468,7 +468,7 @@ func (s *Store) fallBack(ctx context.Context) error {
 	for _, col := range collections {
 		rows, e := p.conn.QueryContext(ctx, "SELECT object_id,deleted FROM "+changeTable(col)+" WHERE collection=? ORDER BY version_id", col)
 		if e != nil {
-			return diagnostic("open-config-fallback-objects", e)
+			return diagnostic(ctx, "open-config-fallback-objects", e)
 		}
 		alive := map[string]bool{}
 		for rows.Next() {
@@ -476,13 +476,13 @@ func (s *Store) fallBack(ctx context.Context) error {
 			var deleted bool
 			if e = rows.Scan(&id, &deleted); e != nil {
 				rows.Close()
-				return diagnostic("open-config-fallback-objects", e)
+				return diagnostic(ctx, "open-config-fallback-objects", e)
 			}
 			alive[id] = !deleted
 		}
 		rows.Close()
 		if e = rows.Err(); e != nil {
-			return diagnostic("open-config-fallback-objects", e)
+			return diagnostic(ctx, "open-config-fallback-objects", e)
 		}
 		for id, live := range alive {
 			if key := (objectKey{col, id}); live && !changed[key] {

@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -10,8 +11,11 @@ import (
 	"log/slog"
 	"maps"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -200,5 +204,54 @@ func TestAdd(t *testing.T) {
 	Learn([]secret.SecretValue{"other-value"})
 	if Add("third-value"); Text("hunter2!x third-value other-value", Known()) != "hunter2!x *** ***" {
 		t.Fatal("Learn kept what Add learnt, or Add forgot what Learn learnt")
+	}
+}
+
+// Each record reaches the journal behind the sd-daemon prefix of its level's priority, through what scrubs it.
+func TestLeveled(t *testing.T) {
+	defer Learn(nil)
+	Learn([]secret.SecretValue{"hunter2!x"})
+	var out strings.Builder
+	l := slog.New(Handler(Leveled(Writer(&out)))).With("unit", "engine").WithGroup("g")
+	l.Debug("hidden")
+	l.Info("started")
+	l.Warn("slow")
+	l.Error("failed", "err", "bad hunter2!x")
+	l.Log(context.Background(), slog.LevelError+4, "worse")
+	var got []string
+	for _, line := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
+		_, rest, _ := strings.Cut(line, " ") // the time
+		got = append(got, line[:3]+" "+rest)
+	}
+	want := []string{
+		`<6> level=INFO msg=started unit=engine`,
+		`<4> level=WARN msg=slow unit=engine`,
+		`<3> level=ERROR msg=failed unit=engine g.err="bad ***"`,
+		`<3> level=ERROR+4 msg=worse unit=engine`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("logged\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if !Leveled(io.Discard).Enabled(context.Background(), slog.LevelInfo) || Leveled(io.Discard).Enabled(context.Background(), slog.LevelDebug) {
+		t.Error("Leveled enables what the text handler does not")
+	}
+}
+
+// Standard error is the journal only when it is the stream $JOURNAL_STREAM names, not a pipe that inherited it.
+func TestJournalStream(t *testing.T) {
+	f, err := os.Create(filepath.Join(t.TempDir(), "stream"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var st syscall.Stat_t
+	if err := syscall.Fstat(int(f.Fd()), &st); err != nil {
+		t.Fatal(err)
+	}
+	if !JournalStream(fmt.Sprintf("%d:%d", st.Dev, st.Ino), f) {
+		t.Error("its own stream")
+	}
+	if JournalStream(fmt.Sprintf("%d:%d", st.Dev, st.Ino+1), f) || JournalStream("", f) {
+		t.Error("another stream or none")
 	}
 }

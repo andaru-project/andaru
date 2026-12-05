@@ -63,7 +63,7 @@ func versionNumber(ctx context.Context, conn *sql.Conn, version Version) (int64,
 	var n int64
 	if version == "" {
 		if err := conn.QueryRowContext(ctx, "SELECT version_id FROM pointers WHERE name='saved'").Scan(&n); err != nil {
-			return 0, diagnostic("read-pins-head", err)
+			return 0, diagnostic(ctx, "read-pins-head", err)
 		}
 		return n, nil
 	}
@@ -75,7 +75,7 @@ func versionNumber(ctx context.Context, conn *sql.Conn, version Version) (int64,
 	if err := conn.QueryRowContext(ctx, "SELECT 1 FROM versions WHERE id=?", n).Scan(&one); errors.Is(err, sql.ErrNoRows) {
 		return 0, fault("NOT_FOUND", "", msg.New(historyVersionNotFound))
 	} else if err != nil {
-		return 0, diagnostic("read-pins-version", err)
+		return 0, diagnostic(ctx, "read-pins-version", err)
 	}
 	return n, nil
 }

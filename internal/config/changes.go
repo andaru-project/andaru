@@ -629,6 +629,11 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		if target == nil {
 			continue
 		}
+		if _, exists := value["id"]; exists && op.Op == "create" && op.Collection != "addons" {
+			// Before the schema, which would refuse every field beside an invalid id: unevaluatedProperties.
+			pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), msg.New(changesCreateIdAssigned)), i)
+			continue
+		}
 		if e := target.Validate(value); e != nil {
 			f := boundaryFault(schemaErrors(e))
 			for j := range f.Details {
@@ -666,10 +671,6 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 						created[op.LocalID] = id
 					}
 				}
-				continue
-			}
-			if _, exists := value["id"]; exists {
-				pick(fault("VALIDATION_FAILED", input.path(i, "/id", true), msg.New(changesCreateIdAssigned)), i)
 				continue
 			}
 			id, e := newID(op.Collection)

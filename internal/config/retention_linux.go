@@ -22,7 +22,7 @@ func (s *Store) PruneHistory(ctx context.Context, keep int, protect func(id int6
 		}
 		if _, e := conn.ExecContext(ctx, begin); e != nil {
 			conn.Raw(func(any) error { return driver.ErrBadConn })
-			return diagnostic("prune-config-begin", e)
+			return diagnostic(ctx, "prune-config-begin", e)
 		}
 		committed := false
 		defer func() {
@@ -35,13 +35,13 @@ func (s *Store) PruneHistory(ctx context.Context, keep int, protect func(id int6
 		if keep == 0 {
 			var body []byte
 			if e := conn.QueryRowContext(ctx, "SELECT d.body FROM pointers p JOIN versions v ON v.id=p.version_id JOIN documents d ON d.sha256=v.config_sha256 WHERE p.name='saved'").Scan(&body); e != nil {
-				return diagnostic("prune-config-head", e)
+				return diagnostic(ctx, "prune-config-head", e)
 			}
 			var head struct {
 				System *systemSettings `json:"system"`
 			}
 			if e := json.Unmarshal(body, &head); e != nil {
-				return diagnostic("prune-config-setting", e)
+				return diagnostic(ctx, "prune-config-setting", e)
 			}
 			keep = DefaultKeepSavedVersions
 			if head.System != nil {
@@ -50,12 +50,12 @@ func (s *Store) PruneHistory(ctx context.Context, keep int, protect func(id int6
 		}
 		ids, e := column[int64](ctx, conn, "SELECT id FROM versions ORDER BY id DESC")
 		if e != nil {
-			return diagnostic("prune-config-versions", e)
+			return diagnostic(ctx, "prune-config-versions", e)
 		}
 		// The newest version of each schema stays, for an older Andaru to fall back to (fallBack).
 		newest, e := column[int64](ctx, conn, "SELECT max(id) FROM versions GROUP BY schema_version")
 		if e != nil {
-			return diagnostic("prune-config-schemas", e)
+			return diagnostic(ctx, "prune-config-schemas", e)
 		}
 		held = map[Version]bool{}
 		pruned, kept := []int64{}, []int64{}
@@ -80,33 +80,33 @@ func (s *Store) PruneHistory(ctx context.Context, keep int, protect func(id int6
 				"DELETE FROM versions WHERE id IN (SELECT value FROM json_each(?))",
 			} {
 				if _, e = conn.ExecContext(ctx, q, string(gone)); e != nil {
-					return diagnostic("prune-config-versions", e)
+					return diagnostic(ctx, "prune-config-versions", e)
 				}
 			}
 			for _, t := range changeTables {
 				// An object version of a version gone stays while a kept version reads it: one from it up to the
 				// object's next version. This also finishes what an earlier prune left.
 				if _, e = conn.ExecContext(ctx, `DELETE FROM `+t+` WHERE version_id NOT IN (SELECT id FROM versions) AND NOT EXISTS (SELECT 1 FROM versions k WHERE k.id>=`+t+`.version_id AND k.id<coalesce((SELECT min(n.version_id) FROM `+t+` n WHERE n.collection=`+t+`.collection AND n.object_id=`+t+`.object_id AND n.version_id>`+t+`.version_id),9223372036854775807))`); e != nil {
-					return diagnostic("prune-config-changes", e)
+					return diagnostic(ctx, "prune-config-changes", e)
 				}
 			}
 			if _, e = conn.ExecContext(ctx, "DELETE FROM documents WHERE sha256 NOT IN (SELECT config_sha256 FROM versions)"); e != nil {
-				return diagnostic("prune-config-documents", e)
+				return diagnostic(ctx, "prune-config-documents", e)
 			}
 		}
 		secrets, e := column[string](ctx, conn, "SELECT DISTINCT lower(hex(secrets_sha256)) FROM versions")
 		if e != nil {
-			return diagnostic("prune-config-secrets", e)
+			return diagnostic(ctx, "prune-config-secrets", e)
 		}
 		if _, e = conn.ExecContext(ctx, "COMMIT"); e != nil {
-			return diagnostic("prune-config-commit", e)
+			return diagnostic(ctx, "prune-config-commit", e)
 		}
 		committed = true
 		// The secrets go after the versions that named them, on every prune, still holding the store, so no save's
 		// document is half-written: what a crash or failure between leaves, the next prune removes. secure_delete
 		// overwrites them. The versions are gone by now: a failure here is only logged.
 		if stage, e := s.sweepSecrets(ctx, secrets); e != nil {
-			diagnostic(stage, e)
+			diagnostic(ctx, stage, e)
 		}
 		return nil
 	})

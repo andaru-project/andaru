@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
@@ -293,5 +294,16 @@ func TestPasswordPolicyRefusalIsTheCallers(t *testing.T) {
 	writeIdentityError(w, httptest.NewRequest(http.MethodPut, "/api/v1/users/x/password", nil), identity.ErrPasswordPolicy)
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"PASSWORD_POLICY"`) || !strings.Contains(w.Body.String(), `"api.identity.passwordPolicy"`) {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body)
+	}
+}
+
+// A configuration read its client abandoned is not reported as storage being unavailable.
+func TestConfigurationErrorOfAnAbandonedRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	response := httptest.NewRecorder()
+	writeConfigurationError(response, rootRequest(http.MethodGet, "/api/v1/config").WithContext(ctx), &config.Fault{Code: "STORE_UNAVAILABLE"})
+	if response.Code != clientClosedRequest || response.Body.Len() != 0 {
+		t.Fatalf("status %d body %q", response.Code, response.Body.String())
 	}
 }

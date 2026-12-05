@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/ncruces/go-sqlite3"
 )
@@ -33,7 +34,7 @@ func captureLog(t *testing.T) *bytes.Buffer {
 func TestDiagnosticLogsOnlySafeCauseFields(t *testing.T) {
 	const sentinel = "SENTINEL-password-hunter2-/secret/path"
 	buf := captureLog(t)
-	f := diagnostic("load-config-scan", fmt.Errorf("wrap %s: %w", sentinel, hostileError{sentinel, errors.Join(sqlite3.FULL, syscall.ENOSPC)}))
+	f := diagnostic(context.Background(), "load-config-scan", fmt.Errorf("wrap %s: %w", sentinel, hostileError{sentinel, errors.Join(sqlite3.FULL, syscall.ENOSPC)}))
 	if f.Code != "STORE_UNAVAILABLE" {
 		t.Fatalf("fault = %q", f.Code)
 	}
@@ -50,8 +51,8 @@ func TestDiagnosticLogsOnlySafeCauseFields(t *testing.T) {
 
 func TestDiagnosticClassifiesContextAndNilCause(t *testing.T) {
 	buf := captureLog(t)
-	diagnostic("read-config-connect", fmt.Errorf("SENTINEL: %w", context.DeadlineExceeded))
-	diagnostic("load-config-hash", nil)
+	diagnostic(context.Background(), "read-config-connect", fmt.Errorf("SENTINEL: %w", context.DeadlineExceeded))
+	diagnostic(context.Background(), "load-config-hash", nil)
 	out := buf.String()
 	if strings.Contains(out, "SENTINEL") {
 		t.Fatalf("raw error leaked: %s", out)
@@ -60,5 +61,27 @@ func TestDiagnosticClassifiesContextAndNilCause(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in %s", want, out)
 		}
+	}
+}
+
+// A read interrupted because its caller cancelled is logged at debug level, not as storage failing; one interrupted by
+// its deadline still is.
+func TestDiagnosticCancelledIsNotAFailure(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	diagnostic(cancelled, "load-config-scan", sqlite3.INTERRUPT)
+	if out := buf.String(); !strings.Contains(out, "level=DEBUG") || strings.Contains(out, "level=ERROR") || !strings.Contains(out, "sqlite_code=9") {
+		t.Fatalf("cancelled read logged %s", out)
+	}
+	buf.Reset()
+	expired, stop := context.WithDeadline(context.Background(), time.Unix(0, 0))
+	defer stop()
+	diagnostic(expired, "load-config-scan", sqlite3.INTERRUPT)
+	if out := buf.String(); !strings.Contains(out, "level=ERROR") {
+		t.Fatalf("expired read logged %s", out)
 	}
 }
