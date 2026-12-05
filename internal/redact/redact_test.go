@@ -189,11 +189,7 @@ func TestStderr(t *testing.T) {
 		t.Fatal("prefixed priorities on a standard error that is not the journal")
 	}
 	// The journal's stream: records carry their priorities.
-	var st syscall.Stat_t
-	if err := syscall.Fstat(int(os.Stderr.Fd()), &st); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("JOURNAL_STREAM", fmt.Sprintf("%d:%d", st.Dev, st.Ino))
+	t.Setenv("JOURNAL_STREAM", deviceInode(t, os.Stderr))
 	Stderr()
 	if h, ok := slog.Default().Handler().(handler); !ok {
 		t.Fatalf("default handler %T", slog.Default().Handler())
@@ -259,14 +255,22 @@ func TestJournalStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	var st syscall.Stat_t
-	if err := syscall.Fstat(int(f.Fd()), &st); err != nil {
-		t.Fatal(err)
-	}
-	if !journalStream(fmt.Sprintf("%d:%d", st.Dev, st.Ino), f) {
+	stream := deviceInode(t, f)
+	if !journalStream(stream, f) {
 		t.Error("its own stream")
 	}
-	if journalStream(fmt.Sprintf("%d:%d", st.Dev, st.Ino+1), f) || journalStream("", f) {
+	if journalStream(stream+"1", f) || journalStream("", f) {
 		t.Error("another stream or none")
 	}
+}
+
+// deviceInode is f's "<device>:<inode>", as $JOURNAL_STREAM names a stream.
+func deviceInode(t *testing.T, f *os.File) string {
+	t.Helper()
+	fi, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := fi.Sys().(*syscall.Stat_t)
+	return fmt.Sprintf("%d:%d", st.Dev, st.Ino)
 }
