@@ -3659,6 +3659,7 @@
   "logs.failed": "Logs request failed",
   "logs.forwarding.ca": "Certificate authority",
   "logs.forwarding.caHelp": "The CA that signed the server's certificate. The certificate must also name the server.",
+  "logs.forwarding.casRetry": "Try again",
   "logs.forwarding.casUnavailable": "The certificate authorities could not be read; the system trust store is still available.",
   "logs.forwarding.cleartextBody": "Anyone on the path can read the forwarded logs. Choose TLS to protect them.",
   "logs.forwarding.cleartextTitle": "Logs travel in cleartext",

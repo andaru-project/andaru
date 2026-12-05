@@ -134,6 +134,24 @@ function LogSettingsPanels({ api, canWrite, onSaved, onSessionLost }: SettingsPr
   const readId = useRef(0);
   useEffect(() => () => { readId.current += 1; }, []);
 
+  const casId = useRef(0);
+  useEffect(() => () => { casId.current += 1; }, []);
+  const [readingCAs, setReadingCAs] = useState(false);
+  // Without the CAs the picker offers the system trust store only, and says why; the save still checks a reference.
+  // Reading them alone leaves the settings and a draft as they are.
+  const readCAs = useCallback(() => {
+    const id = ++casId.current;
+    setReadingCAs(true);
+    api.pkiCAs().then((list) => {
+      if (id !== casId.current) return;
+      setCAs(list.items.map((item) => item.value));
+      setCAsFailed(false);
+    }, (error) => {
+      if (id !== casId.current) return;
+      if (error instanceof ApiError && error.status === 401) onSessionLost();
+      else setCAsFailed(true);
+    }).finally(() => { if (id === casId.current) setReadingCAs(false); });
+  }, [api, onSessionLost]);
   // A reload reads the CAs again too, so a list that failed once comes back.
   const read = useCallback(() => {
     const id = ++readId.current;
@@ -142,17 +160,8 @@ function LogSettingsPanels({ api, canWrite, onSaved, onSessionLost }: SettingsPr
     api.logSettings().then((result) => { if (id === readId.current) setSaved(result); },
       (error) => { if (id === readId.current) reportError(error, onSessionLost, setReadFailure); })
       .finally(() => { if (id === readId.current) setReading(false); });
-    // Without the CAs the picker offers the system trust store only, and says why; the save still checks a reference.
-    api.pkiCAs().then((list) => {
-      if (id !== readId.current) return;
-      setCAs(list.items.map((item) => item.value));
-      setCAsFailed(false);
-    }, (error) => {
-      if (id !== readId.current) return;
-      if (error instanceof ApiError && error.status === 401) onSessionLost();
-      else setCAsFailed(true);
-    });
-  }, [api, onSessionLost]);
+    readCAs();
+  }, [api, onSessionLost, readCAs]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- read on mount, not derived state
   useEffect(() => { read(); }, [read]);
 
@@ -165,7 +174,7 @@ function LogSettingsPanels({ api, canWrite, onSaved, onSessionLost }: SettingsPr
         </Alert>
       )}
       <RetentionSettings {...panel} />
-      <ForwardingSettings {...panel} cas={casFailed ? null : cas} casFailed={casFailed} />
+      <ForwardingSettings {...panel} cas={casFailed ? null : cas} casFailed={casFailed} readingCAs={readingCAs} onRetryCAs={readCAs} />
     </>
   );
 }
@@ -303,7 +312,7 @@ function forwardingErrors(error: unknown) {
   return fieldErrors(error, (path) => /^(?:\/logs)?\/forwarding\/(host|port|transport|sources|caId)/.exec(path)?.[1] ?? '');
 }
 
-function ForwardingSettings({ canWrite, saved, reading, onReload, onSaved, onSessionLost, api, cas, casFailed }: PanelProps & { cas: PKICA[] | null; casFailed: boolean }) {
+function ForwardingSettings({ canWrite, saved, reading, onReload, onSaved, onSessionLost, api, cas, casFailed, readingCAs, onRetryCAs }: PanelProps & { cas: PKICA[] | null; casFailed: boolean; readingCAs: boolean; onRetryCAs: () => void }) {
   const savedForwarding = saved?.value.forwarding ? forwardingDraft(saved.value.forwarding) : undefined;
   const [draft, setDraft] = useState(() => forwardingDraft(saved?.value.forwarding));
   const [configuring, setConfiguring] = useState(false);
@@ -464,7 +473,12 @@ function ForwardingSettings({ canWrite, saved, reading, onReload, onSaved, onSes
                       <CertificateSelect label={t('logs.forwarding.ca')} description={t('logs.forwarding.caHelp')} placeholder={t('logs.forwarding.systemTrust')} clearable disabled={disabled}
                         needsKey={false} canWrite={canWrite} certificates={cas} value={draft.caId} error={errors.get('caId')}
                         onChange={(caId) => patch({ caId })} />
-                      {casFailed && <Text size="xs" c="dimmed" role="status">{t('logs.forwarding.casUnavailable')}</Text>}
+                      {casFailed && (
+                        <Group gap="xs" wrap="nowrap">
+                          <Text size="xs" c="dimmed" role="status">{t('logs.forwarding.casUnavailable')}</Text>
+                          <Button size="compact-xs" variant="default" loading={readingCAs} onClick={onRetryCAs}>{t('logs.forwarding.casRetry')}</Button>
+                        </Group>
+                      )}
                     </Stack>
                   ) : (
                     <Alert color="yellow" role="status" title={t('logs.forwarding.cleartextTitle')}>{t('logs.forwarding.cleartextBody')}</Alert>

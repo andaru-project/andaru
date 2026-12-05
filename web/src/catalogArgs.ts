@@ -2027,6 +2027,7 @@ export interface CatalogArgs {
   "logs.failed": Record<never, never>;
   "logs.forwarding.ca": Record<never, never>;
   "logs.forwarding.caHelp": Record<never, never>;
+  "logs.forwarding.casRetry": Record<never, never>;
   "logs.forwarding.casUnavailable": Record<never, never>;
   "logs.forwarding.cleartextBody": Record<never, never>;
   "logs.forwarding.cleartextTitle": Record<never, never>;

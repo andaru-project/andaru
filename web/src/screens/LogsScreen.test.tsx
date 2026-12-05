@@ -2,6 +2,8 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { MantineProvider } from '@mantine/core';
+import { render as renderWithoutTestEnv } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { render, screen, waitFor, within } from '../test/render';
 import type { Session } from '../types';
@@ -340,4 +342,59 @@ it('reads the CAs again on a reload after they failed', async () => {
   const panel = screen.getByRole('region', { name: /Remote forwarding/ });
   await waitFor(() => expect(within(panel).getByLabelText('Certificate authority', { selector: 'input' })).toHaveValue('Logging CA (CN=Logging CA)'));
   expect(within(panel).queryByText('The certificate authorities could not be read; the system trust store is still available.')).not.toBeInTheDocument();
+});
+
+it('reads the CAs again on Try again, keeping the draft', async () => {
+  let fail = true;
+  let settingsReads = 0;
+  fetchRoutes({
+    '/api/v1/config/logs': () => {
+      settingsReads += 1;
+      return jsonResponse(200, { value: { forwarding: { enabled: true, host: 'logs.example.com', transport: 'tls', sources: ['dns'] } }, version: '1' });
+    },
+    '/api/v1/config/pki/cas': () => (fail ? jsonResponse(500, { error: { code: 'INTERNAL', message: 'Broken.' } }) : jsonResponse(200, cas)),
+  });
+  page();
+
+  const panel = await screen.findByRole('region', { name: /Remote forwarding/ });
+  expect(await within(panel).findByText('The certificate authorities could not be read; the system trust store is still available.')).toBeInTheDocument();
+  const host = within(panel).getByRole('textbox', { name: /^Server/ });
+  await userEvent.clear(host);
+  await userEvent.type(host, 'syslog.example.com');
+  fail = false;
+  await userEvent.click(within(panel).getByRole('button', { name: 'Try again' }));
+  await pick(panel, 'Certificate authority', 'Logging CA (CN=Logging CA)');
+  expect(within(panel).queryByText('The certificate authorities could not be read; the system trust store is still available.')).not.toBeInTheDocument();
+  expect(host).toHaveValue('syslog.example.com');
+  expect(settingsReads).toBe(1);
+});
+
+it('keeps a settings draft and the loaded log across a tab switch', async () => {
+  let settingsReads = 0;
+  let logReads = 0;
+  fetchRoutes({
+    '/api/v1/logs?source=andaru': () => {
+      logReads += 1;
+      return jsonResponse(200, { items: [{ time: '2026-12-03T17:44:19Z', priority: 6, identifier: 'andaru-engine', message: 'applied' }] });
+    },
+    '/api/v1/config/logs': () => { settingsReads += 1; return jsonResponse(200, { value: { retentionDays: 14 }, version: '1' }); },
+    '/api/v1/config/pki/cas': cas,
+  });
+  // Mantine's test environment never hides a panel the way a browser does (React's Activity, which reruns the panel's
+  // effects when it is shown again), so this one renders as the app does.
+  renderWithoutTestEnv(<MantineProvider><MemoryRouter>
+    <LogsScreen api={new ApiClient()} session={session(['logs.read', 'configuration.read', 'configuration.write'])} onSaved={vi.fn()} onSessionLost={vi.fn()} />
+  </MemoryRouter></MantineProvider>);
+
+  expect(await screen.findByText('applied')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+  const input = await screen.findByRole('textbox', { name: /Keep logs for/ });
+  await waitFor(() => expect(input).toHaveValue('14'));
+  await userEvent.clear(input);
+  await userEvent.type(input, '9');
+  await userEvent.click(screen.getByRole('tab', { name: 'Logs' }));
+  await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+  expect(screen.getByRole('textbox', { name: /Keep logs for/ })).toHaveValue('9');
+  expect(settingsReads).toBe(1);
+  expect(logReads).toBe(1);
 });
