@@ -136,7 +136,8 @@ A restore replaces a node's settings, secrets and users with the repository's sh
 then enables sync on it. Use it to rebuild a lost node, such as after reinstalling it.
 
 It needs an account with the capabilities `backups.create`, `backups.restore` and `backups.exportSecrets`, the
-identity file and its passphrase, and the lost node's signing key.
+identity file and its passphrase, the lost node's signing key, and the password of an account in the repository that
+may apply changes.
 
 1. On the new node, enter the **Repository URL** and the **Node name** of the folder to restore, and choose **Save and
    probe**. Add the new node's **Deploy key** to the repository, then confirm the host key as in setup. If the server
@@ -149,6 +150,14 @@ identity file and its passphrase, and the lost node's signing key.
    shows, and continue only if you expect them.
 4. Choose the **Identity file**, enter its passphrase, and choose **Preview restore** to see what changes.
 5. Enter your account password and choose **Restore and enable sync**. The node pushes at once.
+6. Sign in again with a restored account: the restore ends your session (below).
+7. Open **Review and apply** and apply the restored saved version.
+
+The restore saves the repository's settings as a new saved version but does not apply them: the node keeps running
+its current configuration until you apply it. The users, their passwords and their API tokens are replaced at once,
+because they have no saved versions, and every session ends. The account you restored with is gone unless the
+repository has it too, so sign in with a password the lost node used. Without one, you cannot apply the restored
+version.
 
 The restored node signs with a new signing key. Keep a copy of it, as at setup, and give it the node's name
 (`node:<name>`) wherever you list allowed signers: in the next restore, and in a `pre-receive` hook.
