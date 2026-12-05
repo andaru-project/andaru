@@ -151,6 +151,8 @@ describe('OpenVPNScreen', () => {
     fireEvent.change(within(add).getByLabelText(/^Server address/), { target: { value: 'vpn.example.com' } });
     await user.click(within(add).getByRole('button', { name: 'Save' }));
     expect(await within(add).findByText('Select a certificate, or enter a user name and password.')).toBeInTheDocument();
+    // The first refused field takes the focus.
+    expect(within(add).getByLabelText(/^Client certificate/, { selector: 'input' })).toHaveFocus();
     expect(post).not.toHaveBeenCalled();
   });
 

@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Checkbox,
+  Drawer,
   Fieldset,
   Group,
   Modal,
@@ -20,7 +21,7 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { triggerDownload } from '../download';
 import { bytes } from '../format';
@@ -157,7 +158,7 @@ function ClientsTable({
                 <Table.Td data-label={t('common.actions')}>
                   <Button
                     size="compact-xs"
-                    variant="light"
+                    variant="subtle"
                     color="red"
                     disabled={busy !== null}
                     loading={busy === `${item.id}:${client.cid}`}
@@ -373,18 +374,18 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
                           </Stack>
                           <Group gap="xs" wrap="wrap">
                             {canControl && o.role === 'server' && (
-                              <Button size="xs" variant="light" aria-label={t('openvpn.profile.open', { name: o.name })} onClick={() => setProfileFor(o)}>
+                              <Button size="compact-xs" variant="default" aria-label={t('openvpn.profile.open', { name: o.name })} onClick={() => setProfileFor(o)}>
                                 {t('openvpn.profile.button')}
                               </Button>
                             )}
                             {canWrite && (
                               <>
-                                <Button size="xs" variant="default" aria-label={t('openvpn.editLabel', { name: o.name })} onClick={() => setEditor(saved)}>
+                                <Button size="compact-xs" variant="default" aria-label={t('openvpn.editLabel', { name: o.name })} onClick={() => setEditor(saved)}>
                                   {t('common.edit')}
                                 </Button>
                                 <Button
-                                  size="xs"
-                                  variant="light"
+                                  size="compact-xs"
+                                  variant="subtle"
                                   color="red"
                                   aria-label={t('openvpn.deleteLabel', { name: o.name })}
                                   onClick={() => {
@@ -459,7 +460,7 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
                             <Badge size="xs" variant="light" color={state.color}>{state.label}</Badge>
                           </Group>
                           {canControl && item.role === 'server' && (
-                            <Button size="xs" variant="light" aria-label={t('openvpn.profile.open', { name: item.name })} onClick={() => setProfileFor({ id: item.id, name: item.name, ifname: item.ifname })}>
+                            <Button size="compact-xs" variant="default" aria-label={t('openvpn.profile.open', { name: item.name })} onClick={() => setProfileFor({ id: item.id, name: item.name, ifname: item.ifname })}>
                               {t('openvpn.profile.button')}
                             </Button>
                           )}
@@ -595,6 +596,17 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
   const submitting = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const failureRef = useRef<HTMLDivElement>(null);
+  const [errorFocusTick, setErrorFocusTick] = useState(0);
+  useEffect(() => { if (failure) failureRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [failure]);
+  // A refused field comes into view, focused, once per refusal.
+  useEffect(() => {
+    if (errorFocusTick === 0) return;
+    const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
+    invalid?.scrollIntoView?.({ block: 'nearest' });
+    invalid?.focus?.();
+  }, [errorFocusTick]);
   const nextKey = useRef(overrides.length);
 
   const server = role === 'server';
@@ -635,6 +647,7 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
     if (next.size > 0) {
       setFailure('');
       setErrors(next);
+      setErrorFocusTick((n) => n + 1);
       return;
     }
     const routes = parseList(pushRoutes);
@@ -696,6 +709,7 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
       }
       const fields = fieldErrors(error, fieldPattern);
       setErrors(fields);
+      if (fields.size > 0) setErrorFocusTick((n) => n + 1);
       setFailure(saveFailure(error, fields, t('openvpn.instance')));
     } finally {
       submitting.current = false;
@@ -704,18 +718,20 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
   }
 
   return (
-    <Modal
+    <Drawer
       opened
       onClose={() => { if (!busy) onClose(); }}
-      title={existing ? t('openvpn.editor.editTitle') : t('openvpn.editor.addTitle')}
+      closeOnClickOutside={!busy}
+      closeOnEscape={!busy}
+      position="right"
       size="lg"
-      centered
+      title={existing ? t('openvpn.editor.editTitle') : t('openvpn.editor.addTitle')}
       lockScroll={false}
       closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
-      <form onSubmit={submit} noValidate>
+      <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title={t('openvpn.editor.notSaved')}>{failure}</Alert>}
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('openvpn.editor.notSaved')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy || stale}>
             <Stack>
               <TextInput label={t('common.name')} required value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
@@ -730,6 +746,7 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
               />
               <Group grow align="flex-start">
                 <Select
+                  data-autofocus
                   label={t('openvpn.field.role')}
                   required
                   allowDeselect={false}
@@ -938,8 +955,8 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
                       ))}
                       <Group>
                         <Button
-                          size="xs"
-                          variant="default"
+                          size="compact-xs"
+                          variant="light"
                           onClick={() => {
                             nextKey.current += 1;
                             setOverrides((prev) => [...prev, { key: nextKey.current, commonName: '', staticIp4: '', remoteSubnets: '' }]);
@@ -977,13 +994,13 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
               <Switch label={t('common.enabled')} checked={enabled} onChange={(e) => setEnabled(e.currentTarget.checked)} />
             </Stack>
           </Fieldset>
-          <Group justify="flex-end" gap="xs">
+          <Group justify="flex-end" gap="xs" className="drawer-actions">
             <Button variant="default" disabled={busy} onClick={onClose}>{stale ? t('common.close') : t('common.cancel')}</Button>
             <Button type="submit" loading={busy} disabled={stale}>{t('common.save')}</Button>
           </Group>
         </Stack>
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 
