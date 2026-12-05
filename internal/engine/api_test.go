@@ -299,12 +299,22 @@ func TestPasswordPolicyRefusalIsTheCallers(t *testing.T) {
 
 // A configuration read its client abandoned is not reported as storage being unavailable.
 func TestConfigurationErrorOfAnAbandonedRequest(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	// As serveHTTP serves it: the engine runs, and the request's own context is cancelled.
+	running := context.WithValue(context.Background(), daemonKey{}, context.Background())
+	ctx, cancel := context.WithCancel(running)
 	cancel()
 	response := httptest.NewRecorder()
 	writeConfigurationError(response, rootRequest(http.MethodGet, "/api/v1/config").WithContext(ctx), &config.Fault{Code: "STORE_UNAVAILABLE"})
 	if response.Code != clientClosedRequest || response.Body.Len() != 0 {
 		t.Fatalf("status %d body %q", response.Code, response.Body.String())
+	}
+	// A request the engine makes of itself, cancelled, has no client that left.
+	response = httptest.NewRecorder()
+	own, cancelOwn := context.WithCancel(context.Background())
+	cancelOwn()
+	writeConfigurationError(response, rootRequest(http.MethodGet, "/api/v1/config").WithContext(own), &config.Fault{Code: "STORE_UNAVAILABLE"})
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("own request: status %d", response.Code)
 	}
 	// One the engine cancelled as it stops still has a client, which is told storage is unavailable.
 	daemon, stop := context.WithCancel(context.Background())

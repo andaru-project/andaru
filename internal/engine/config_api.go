@@ -540,13 +540,11 @@ const clientClosedRequest = 499
 // daemonKey holds, in a request's context, the server's own (serveHTTP), which ends when the engine stops.
 type daemonKey struct{}
 
-// clientLeft reports whether r was cancelled because its client went away, not because the engine is stopping.
+// clientLeft reports whether r, served by serveHTTP, was cancelled because its client went away while the engine
+// runs: not because it is stopping, nor a request the engine makes of itself (the install seed), which has no client.
 func clientLeft(r *http.Request) bool {
-	if !errors.Is(r.Context().Err(), context.Canceled) {
-		return false
-	}
 	daemon, ok := r.Context().Value(daemonKey{}).(context.Context)
-	return !ok || daemon.Err() == nil
+	return ok && daemon.Err() == nil && errors.Is(r.Context().Err(), context.Canceled)
 }
 
 func writeConfigurationError(w http.ResponseWriter, r *http.Request, e error) {
