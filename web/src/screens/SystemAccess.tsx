@@ -39,8 +39,8 @@ function ReasonsNote({ title, reasons }: { title: string; reasons?: string[] }) 
 interface ConfirmGrantsModalProps {
   opened: boolean;
   name: string;
-  // systemAccess is set when the update newly runs with system access.
-  systemAccess: boolean;
+  // systemAccess is the update's reasons when it newly runs with system access.
+  systemAccess?: string[];
   // journalAccess is the update's reasons when it newly reads the journal.
   journalAccess?: string[];
   onClose(): void;
@@ -51,6 +51,7 @@ interface ConfirmGrantsModalProps {
 export function ConfirmGrantsModal({ opened, name, systemAccess, journalAccess, onClose, onConfirm }: ConfirmGrantsModalProps) {
   // With no reasons, the sentence alone says it: a note would only repeat it.
   const journalReasons = shownReasons(journalAccess);
+  const systemReasons = shownReasons(systemAccess);
   return (
     <Modal
       opened={opened}
@@ -67,6 +68,7 @@ export function ConfirmGrantsModal({ opened, name, systemAccess, journalAccess, 
               <SystemAccessBadge />
             </Group>
             <Text size="sm">{t('addons.systemAccess.updateText', { name })}</Text>
+            {systemReasons.length > 0 && <SystemAccessNote reasons={systemReasons} />}
           </>
         )}
         {journalAccess && (

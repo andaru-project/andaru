@@ -377,7 +377,7 @@ it('loads managed certificates and saves certificate-reference properties as pla
   detail.manifest.properties = [
     { name: 'tlsCert', type: 'certificate-reference', required: true, title: 'TLS Certificate' },
   ];
-  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: {} };
+  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: {}, interfaces: [{ name: 'sample0', zone: 'zone-vpn' }] };
 
   fetchRoutes({
     '/api/v1/addons/sample': detail,
@@ -589,7 +589,7 @@ it('keeps the installed version until an update is reviewed, then downloads and 
   const newerDigest = 'ghcr.io/example/sample@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
   const detail = makeDetail();
   detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
-  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' } };
+  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' }, interfaces: [{ name: 'sample0', zone: 'zone-vpn' }] };
   detail.runtime.updateAvailable = true;
   detail.update = {
     manifestDigest: 'c'.repeat(64),
@@ -817,7 +817,10 @@ it('uninstalls with the settings choice the administrator makes', async () => {
   await userEvent.click(within(dialog).getByRole('radio', { name: /Delete settings/ }));
   await userEvent.click(confirm);
   expect(await screen.findByRole('button', { name: 'Install' })).toBeInTheDocument();
-  expect(screen.getByText(/Uninstalled the add-on and deleted its settings/)).toBeInTheDocument();
+  // The notice says what happens next once, with one link to where it happens.
+  const notice = screen.getByText(/Uninstalled the add-on and deleted its settings/);
+  expect(notice).not.toHaveTextContent('Open Review and apply');
+  expect(within(notice).getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
   const deletes = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE');
   expect(deletes.map(([input]) => String(input))).toEqual(['/api/v1/config/addons/org.andaru.sample?settings=delete']);
   expect(new Headers(deletes[0][1]?.headers).get('If-Match')).toBe('"org.andaru.sample.4"');
@@ -894,7 +897,9 @@ it('leaves out kept settings that no longer fit, such as a deleted zone, and say
 
   await userEvent.click(await screen.findByRole('button', { name: 'Install' }));
   await userEvent.click(within(await screen.findByRole('dialog', { name: 'Install Sample Add-on' })).getByRole('button', { name: 'Install' }));
-  expect(await screen.findByText(/Some kept settings no longer fit/)).toBeInTheDocument();
+  const notice = await screen.findByText(/Some kept settings no longer fit/);
+  // Nothing waits to be applied: the notice has no link to Review and apply.
+  expect(within(notice).queryByRole('link')).not.toBeInTheDocument();
   expect(puts).toHaveLength(2);
   expect(puts[1].settings).not.toHaveProperty('lanZone');
   expect(puts[1].settings).toMatchObject({ uiHost: 'sample.lan', routes: ['10.10.0.0/24'] });
@@ -988,7 +993,7 @@ it('asks to confirm an update to a version that newly runs with system access', 
   const user = userEvent.setup();
   const detail = makeDetail();
   detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
-  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' } };
+  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' }, interfaces: [{ name: 'sample0', zone: 'zone-vpn' }] };
   detail.runtime.updateAvailable = true;
   detail.update = {
     manifestDigest: 'c'.repeat(64),
@@ -1031,6 +1036,7 @@ it('asks to confirm an update to a version that newly runs with system access', 
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
   expect(within(dialog).getByText('This version of Sample Add-on is privileged.')).toBeInTheDocument();
+  expect(within(dialog).getByText('Creates the sample0 interface.')).toBeInTheDocument();
   expect(calls).toEqual([]);
   await user.click(within(dialog).getByRole('button', { name: 'Install update' }));
   await vi.waitFor(() => expect(calls).toEqual(['save update']));
@@ -1403,4 +1409,77 @@ it('shows why the update image download failed in the page language', async () =
   renderDetail(() => {}, ['addons.read']);
   expect(await screen.findByText('Failed to download and verify the add-on.')).toBeInTheDocument();
   expect(screen.queryByText('pull failed')).not.toBeInTheDocument();
+});
+
+it('keeps the service state with the technical details', async () => {
+  const base = makeDetail();
+  fetchRoutes({
+    '/api/v1/addons/sample': base,
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: base.saved, version: '4' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail();
+  const toggle = await screen.findByRole('button', { name: 'Technical details' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText(/^unit:/)).not.toBeInTheDocument();
+  await userEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(within(document.getElementById('addon-technical')!).getByText('Service state: active (running)')).toBeInTheDocument();
+});
+
+it('loads certificates for a certificate field of a list row', async () => {
+  const detail = makeDetail();
+  detail.manifest.properties = [
+    { name: 'sites', type: 'object-list', title: 'Sites', key: 'name', items: [
+      { name: 'name', type: 'string', title: 'Name' },
+      { name: 'cert', type: 'certificate-reference', title: 'Certificate' },
+    ] },
+  ];
+  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: {}, interfaces: [{ name: 'sample0', zone: 'zone-vpn' }] };
+  const fetchMock = fetchRoutes({
+    '/api/v1/addons/sample': detail,
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: detail.saved, version: '4' },
+    '/api/v1/config/pki/certificates': { items: [] },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail();
+  expect(await screen.findByRole('button', { name: 'Save settings' })).toBeInTheDocument();
+  expect(fetchMock.mock.calls.map(([input]) => String(input))).toContain('/api/v1/config/pki/certificates');
+});
+
+it('checks the form itself and puts the focus on a missing zone, not leaving the browser to stop the save unseen', async () => {
+  const detail = makeDetail();
+  detail.saved = { ...detail.saved!, interfaces: [] };
+  const fetchMock = fetchRoutes({
+    '/api/v1/addons/sample': detail,
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: detail.saved, version: '4' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail();
+  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }));
+  // A browser would stop the save itself, without opening the tab or Advanced part the field is on.
+  expect(document.getElementById('addon-config')).toHaveAttribute('novalidate');
+  expect(await screen.findByText('Some of the fields below need attention.')).toBeInTheDocument();
+  expect(screen.getByText('Choose a firewall zone.')).toBeInTheDocument();
+  expect(screen.getAllByLabelText(/Sample Tunnel/)[0]).toHaveFocus();
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+});
+
+it('resets the form to the saved settings', async () => {
+  const base = makeDetail();
+  fetchRoutes({
+    '/api/v1/addons/sample': base,
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: base.saved, version: '4' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+  });
+  renderDetail();
+  const host = await screen.findByRole('textbox', { name: /WebUI Hostname/ });
+  await userEvent.clear(host);
+  await userEvent.type(host, 'other.lan');
+  await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
+  expect(screen.getByRole('textbox', { name: /WebUI Hostname/ })).toHaveValue('sample.lan');
 });

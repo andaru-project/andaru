@@ -34,7 +34,9 @@ export function UninstallAddonModal({ opened, name, settingsKept, loading, onClo
       title={shown.settingsKept ? t('addons.uninstall.deleteSettings.title', { name: shown.name }) : t('addons.uninstall.title', { name: shown.name })}
       centered
       lockScroll={false}
-      closeButtonProps={{ 'aria-label': t('common.close') }}
+      closeOnEscape={!loading}
+      closeOnClickOutside={!loading}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: loading }}
     >
       <Stack>
         {shown.settingsKept ? (
