@@ -25,12 +25,14 @@ export function SystemAccessNote({ reasons }: { reasons?: string[] }) {
 interface ConfirmSystemAccessModalProps {
   opened: boolean;
   name: string;
+  // reasons are why the new version needs system access, as its manifest says.
+  reasons?: string[];
   onClose(): void;
   onConfirm(): void;
 }
 
 // ConfirmSystemAccessModal confirms a reviewed update that newly runs with system access.
-export function ConfirmSystemAccessModal({ opened, name, onClose, onConfirm }: ConfirmSystemAccessModalProps) {
+export function ConfirmSystemAccessModal({ opened, name, reasons, onClose, onConfirm }: ConfirmSystemAccessModalProps) {
   return (
     <Modal
       opened={opened}
@@ -45,6 +47,7 @@ export function ConfirmSystemAccessModal({ opened, name, onClose, onConfirm }: C
           <SystemAccessBadge />
         </Group>
         <Text size="sm">{t('addons.systemAccess.updateText', { name })}</Text>
+        <SystemAccessNote reasons={reasons} />
         <Group justify="flex-end" gap="xs">
           <Button variant="default" onClick={onClose}>{t('common.cancel')}</Button>
           <Button onClick={onConfirm}>{t('addons.systemAccess.installUpdate')}</Button>

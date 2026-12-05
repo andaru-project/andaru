@@ -168,6 +168,7 @@ export interface CatalogArgs {
   "addons.detail.installedVersion": { version: string | number };
   "addons.detail.interfaces": Record<never, never>;
   "addons.detail.interfaces.zone": Record<never, never>;
+  "addons.detail.interfaces.zoneMissing": Record<never, never>;
   "addons.detail.interfaces.zoneOptional": Record<never, never>;
   "addons.detail.interfaces.zoneRequired": Record<never, never>;
   "addons.detail.keepVersion": { version: string | number };

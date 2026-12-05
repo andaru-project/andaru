@@ -236,7 +236,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
                   context={drawerContext}
                   onChange={(next) => setEditing({ ...editing, row: { ...editing.row, values: next.values } })}
                 />
-                <Group justify="flex-end" gap="xs">
+                <Group justify="flex-end" gap="xs" className="drawer-actions">
                   {context.readOnly ? (
                     <Button variant="default" onClick={() => setEditing(undefined)}>{t('common.close')}</Button>
                   ) : (
