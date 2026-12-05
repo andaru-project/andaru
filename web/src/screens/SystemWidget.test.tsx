@@ -41,7 +41,7 @@ it('shows what the box is, a line for each fact it reports', () => {
   expect(value('Memory')).toBe('16 GiB');
   expect(value('Hardware crypto')).toBe('AES-NI, SHA-NI, AVX2');
   expect(value('CPU security')).toBe('NX, SMEP');
-  expect(value('Virtualisation')).toBe('VT-x, IOMMU active');
+  expect(value('Virtualization')).toBe('VT-x, IOMMU active');
   expect(value('CPU vulnerabilities')).toBe('all mitigated');
   // The board repeats the machine here, so it has no line of its own; hardware is not called a virtual machine.
   expect(screen.queryByRole('rowheader', { name: 'Board' })).not.toBeInTheDocument();
@@ -71,7 +71,7 @@ it('leaves out what a machine does not report, and says a guest is one', () => {
   expect(value('Machine')).toBe('QEMU KVM Virtual Machine · virtual machine (QEMU)');
   expect(value('CPU')).toBe('aarch64, 1 core');
   expect(value('Hardware crypto')).toBe('none');
-  expect(value('Virtualisation')).toBe('none');
+  expect(value('Virtualization')).toBe('none');
   expect(value('CPU vulnerabilities')).toBe('no report');
   for (const label of ['Uptime', 'Serial', 'BIOS', 'Board', 'Memory', 'Level', 'Microcode']) expect(screen.queryByRole('rowheader', { name: label })).not.toBeInTheDocument();
 });
@@ -125,7 +125,7 @@ it('shows no uptime it cannot work out', () => {
 
 it('lists the three rows of CPU features and nothing to open', () => {
   render(<Both info={hardware} loadedAt={Date.now()} />);
-  expect(screen.getAllByRole('rowheader').map((header) => header.textContent).slice(-4)).toEqual(['Hardware crypto', 'CPU security', 'Virtualisation', 'CPU vulnerabilities']);
+  expect(screen.getAllByRole('rowheader').map((header) => header.textContent).slice(-4)).toEqual(['Hardware crypto', 'CPU security', 'Virtualization', 'CPU vulnerabilities']);
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });
 

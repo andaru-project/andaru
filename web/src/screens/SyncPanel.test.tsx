@@ -96,7 +96,7 @@ describe('SyncPanel', () => {
     // The public keys, with copy buttons and the reason to keep the signing key.
     expect(screen.getByText('ssh-ed25519 DEPLOY')).toBeInTheDocument();
     expect(screen.getByText('ssh-ed25519 SIGNING')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Copy the Signing key' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy: Signing key' })).toBeInTheDocument();
     expect(screen.getByText(/a restore from the repository asks for it/)).toBeInTheDocument();
 
     // Enabling waits for the identity file, and says so.

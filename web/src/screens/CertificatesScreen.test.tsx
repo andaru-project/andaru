@@ -23,7 +23,7 @@ const sampleCA = {
   version: '1',
   value: {
     id: 'ca_root',
-    name: 'Internal Root CA',
+    name: 'Internal root CA',
     subject: 'CN=Andaru Internal Root CA',
     serial: '01',
     fingerprintSha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
@@ -103,13 +103,13 @@ describe('CertificatesScreen', () => {
     expect(await screen.findByText('Gateway HTTPS')).toBeInTheDocument();
     const certPanel = screen.getByRole('tabpanel');
     expect(within(certPanel).getByText(/Expires in \d+d/)).toBeInTheDocument();
-    expect(within(certPanel).getByText('Internal Root CA')).toBeInTheDocument();
+    expect(within(certPanel).getByText('Internal root CA')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Generate certificate' }));
     const genDialog = await screen.findByRole('dialog', { name: 'Generate certificate' });
     fireEvent.change(within(genDialog).getByLabelText(/^Name/), { target: { value: 'VPN Server' } });
-    fireEvent.change(within(genDialog).getByLabelText(/^Common Name/), { target: { value: 'vpn.example.lan' } });
-    fireEvent.change(within(genDialog).getByLabelText(/Subject Alternative Names/), { target: { value: 'vpn.example.lan, 10.0.0.1' } });
+    fireEvent.change(within(genDialog).getByLabelText(/^Common name/), { target: { value: 'vpn.example.lan' } });
+    fireEvent.change(within(genDialog).getByLabelText(/Subject alternative names/), { target: { value: 'vpn.example.lan, 10.0.0.1' } });
     await user.click(within(genDialog).getByRole('button', { name: 'Generate' }));
     await waitFor(() => expect(generatedCertBody).toEqual({
       name: 'VPN Server',
@@ -171,12 +171,12 @@ describe('CertificatesScreen', () => {
 
     expect(await screen.findByText('Gateway HTTPS')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: /Certificate Authorities/ }));
+    await user.click(screen.getByRole('tab', { name: /Certificate authorities/ }));
     expect(await screen.findByText('Can sign')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Create CA' }));
     const caDialog = await screen.findByRole('dialog', { name: 'Create certificate authority' });
     fireEvent.change(within(caDialog).getByLabelText(/^Name/), { target: { value: 'VPN CA' } });
-    fireEvent.change(within(caDialog).getByLabelText(/^Common Name/), { target: { value: 'Andaru VPN CA' } });
+    fireEvent.change(within(caDialog).getByLabelText(/^Common name/), { target: { value: 'Andaru VPN CA' } });
     await user.click(within(caDialog).getByRole('button', { name: 'Create CA' }));
     await waitFor(() => expect(generatedCaBody).toEqual({
       name: 'VPN CA',
@@ -185,7 +185,7 @@ describe('CertificatesScreen', () => {
       validDays: 3650,
     }));
 
-    await user.click(screen.getByRole('tab', { name: /TLS-Crypt Keys/ }));
+    await user.click(screen.getByRole('tab', { name: /TLS-Crypt keys/ }));
     expect(await screen.findByText('Office OpenVPN Key')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Generate TLS-Crypt key' }));
     const tckDialog = await screen.findByRole('dialog', { name: 'Generate OpenVPN TLS-Crypt key' });

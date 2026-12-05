@@ -80,7 +80,7 @@ func TestCustomFailsAnAnswerThatDoesNotMatch(t *testing.T) {
 func TestCustomRefusesHTTPWithoutAllowInsecureHTTP(t *testing.T) {
 	r := Run(context.Background(), &Net{HTTP: func(string, string, bool) *http.Client { return http.DefaultClient }}, Job{Provider: "custom", Settings: settings(t, CustomSettings{URL: "http://example.com/u"}),
 		IPv4: &Target{Address: "8.8.8.8", Due: true}})
-	if o := outcome(t, r, IPv4); o.OK || !strings.Contains(text(o.Error), "not a valid https URL") {
+	if o := outcome(t, r, IPv4); o.OK || !strings.Contains(text(o.Error), "not a valid HTTPS URL") {
 		t.Fatalf("outcome %+v", o)
 	}
 }
@@ -93,9 +93,9 @@ func TestCheckCustom(t *testing.T) {
 		want   map[string]string
 	}{
 		{"valid", CustomSettings{URL: "https://x.example/?ip=%IP%&h={hostname}&k={secret.k}", Body: "", Auth: "bearer"}, true, true, map[string]string{}},
-		{"http", CustomSettings{URL: "http://x.example/"}, true, false, map[string]string{"/url": "An http URL sends the credentials in the clear: it needs allowInsecureHttp."}},
+		{"http", CustomSettings{URL: "http://x.example/"}, true, false, map[string]string{"/url": "An HTTP URL sends the credentials in the clear: it needs allowInsecureHttp."}},
 		{"http allowed", CustomSettings{URL: "http://x.example/", AllowInsecureHTTP: true}, true, false, map[string]string{}},
-		{"ftp", CustomSettings{URL: "ftp://x.example/"}, true, false, map[string]string{"/url": "Expected an https URL with a host."}},
+		{"ftp", CustomSettings{URL: "ftp://x.example/"}, true, false, map[string]string{"/url": "Expected an HTTPS URL with a host."}},
 		{"ip in combined", CustomSettings{URL: "https://x.example/{ip}", Requests: "combined"}, true, true,
 			map[string]string{"/url": "{ip} names the family of one request; a combined request uses {ipv4} and {ipv6}."}},
 		{"other family unpublished", CustomSettings{URL: "https://x.example/", Headers: map[string]string{"X": "{ipv6}"}}, true, false,

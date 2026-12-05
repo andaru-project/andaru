@@ -231,7 +231,7 @@ describe('WireGuardScreen', () => {
     // Open Config / QR export: client private key is pre-filled from browser memory and replaces <PRIVATE_KEY>.
     await user.click(screen.getByRole('button', { name: 'Export config for peer Phone' }));
     const exportDialog = await screen.findByRole('dialog', { name: 'Client configuration — Phone (wg0)' });
-    fireEvent.change(within(exportDialog).getByLabelText(/^Appliance endpoint/), { target: { value: 'vpn.example.com:51820' } });
+    fireEvent.change(within(exportDialog).getByLabelText(/^Firewall endpoint/), { target: { value: 'vpn.example.com:51820' } });
     await user.click(within(exportDialog).getByRole('button', { name: 'Generate config' }));
 
     await waitFor(() => expect(exportBody).toEqual({

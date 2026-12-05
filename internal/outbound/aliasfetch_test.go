@@ -128,7 +128,7 @@ func TestFetchRedirects(t *testing.T) {
 		err  string
 	}{
 		{"https to https", serve(t, true, toURL(secure.URL+"/l")), ""},
-		{"https to http", serve(t, true, toURL(plain.URL+"/l")), "redirect from https to http was refused"},
+		{"https to http", serve(t, true, toURL(plain.URL+"/l")), "redirect from HTTPS to HTTP was refused"},
 		{"http to https", serve(t, false, toURL(secure.URL+"/l")), ""},
 		{"http to http", serve(t, false, toURL(plain.URL+"/l")), ""},
 		{"other scheme", serve(t, false, toURL("ftp://example.com/l")), "redirect to a ftp address was refused"},

@@ -36,7 +36,7 @@ describe('OverviewScreen', () => {
     );
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
     expect(screen.queryByText('Clean')).not.toBeInTheDocument();
-    expect(screen.queryByText('All Clear')).not.toBeInTheDocument();
+    expect(screen.queryByText('All clear')).not.toBeInTheDocument();
   });
 
   it('renders the keyed summary of an event', () => {
@@ -62,7 +62,7 @@ describe('OverviewScreen', () => {
       />,
     );
     expect(screen.getByText('Clean')).toBeInTheDocument();
-    expect(screen.getByText('All Clear')).toBeInTheDocument();
+    expect(screen.getByText('All clear')).toBeInTheDocument();
   });
 });
 

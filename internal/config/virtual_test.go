@@ -788,7 +788,7 @@ func TestProxyNDPValidation(t *testing.T) {
 		d := vipFixture(t)
 		d["virtualAddresses"] = append(d["virtualAddresses"].([]any), map[string]any{"id": vipP, "name": "host", "kind": "proxyNdp",
 			"segment": item(segmentsOf(d), 0)["id"], "hostSegment": item(segmentsOf(d), 1)["id"], "address": "2001:db8:1::50"})
-		refusedWith(t, d, "/virtualAddresses/2/segment", "a PPPoE link has no neighbours to answer. For a prefix the provider routes over it, use a held block.")
+		refusedWith(t, d, "/virtualAddresses/2/segment", "a PPPoE link has no neighbors to answer. For a prefix the provider routes over it, use a held block.")
 	})
 	t.Run("a host segment on a proxy ARP entry", func(t *testing.T) {
 		d := proxyFixture(t)

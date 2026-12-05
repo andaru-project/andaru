@@ -128,7 +128,7 @@ describe('Ingress base href routing', () => {
     );
 
     // Renders the VLAN Flow screen matched under the Ingress prefix.
-    expect(screen.getByRole('heading', { name: 'VLAN Flow' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'VLAN flow' })).toBeInTheDocument();
 
     // Sidebar links stay scoped to the Ingress basename.
     const topoLink = screen.getByRole('link', { name: 'Topology' });

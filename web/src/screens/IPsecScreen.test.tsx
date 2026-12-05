@@ -193,7 +193,7 @@ describe('IPsecScreen', () => {
     );
 
     expect(await screen.findByText('HQ Tunnel')).toBeInTheDocument();
-    expect(screen.getByText('strongSwan Active')).toBeInTheDocument();
+    expect(screen.getByText('strongSwan active')).toBeInTheDocument();
     expect(screen.getByText('1 SA established')).toBeInTheDocument();
     expect(screen.getByText('ESTABLISHED')).toBeInTheDocument();
     expect(screen.getByText('INSTALLED')).toBeInTheDocument();

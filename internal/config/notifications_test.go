@@ -318,7 +318,7 @@ func TestBadChannelURLBlocksOnlyItsChannel(t *testing.T) {
 	}
 	id := p.State.Config.Notifications.Channels[0].ID
 	replace := `{"name":"ops","kind":"webhook","webhook":{"url":{"secret":"OPS_URL"}}}`
-	if _, e := channelChange(t, &p.State, "replace", id, "8", replace, "9"); e == nil || !strings.Contains(fmt.Sprintf("%#v", e), "http or https") {
+	if _, e := channelChange(t, &p.State, "replace", id, "8", replace, "9"); e == nil || !strings.Contains(fmt.Sprintf("%#v", e), "HTTP or HTTPS") {
 		t.Fatalf("saving the channel itself: %#v", e)
 	}
 }
