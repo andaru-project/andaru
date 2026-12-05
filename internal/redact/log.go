@@ -31,8 +31,15 @@ func Stderr() io.Writer {
 // "<device>:<inode>" of the stream it connected the service's standard output or error to. A child whose standard
 // error is a pipe inherits the variable but not the stream, so the variable alone does not say it (systemd.exec(5)).
 func journalStream(stream string, f *os.File) bool {
-	var st syscall.Stat_t
-	return stream != "" && syscall.Fstat(int(f.Fd()), &st) == nil && stream == fmt.Sprintf("%d:%d", st.Dev, st.Ino)
+	if stream == "" {
+		return false
+	}
+	fi, err := f.Stat() // not f.Fd(), which would set the descriptor blocking
+	if err != nil {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && stream == fmt.Sprintf("%d:%d", st.Dev, st.Ino)
 }
 
 // leveled is a text handler writing each record to w behind the sd-daemon prefix of its level's syslog priority:

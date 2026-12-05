@@ -181,9 +181,24 @@ func TestStderr(t *testing.T) {
 		log.SetFlags(flags)
 	}(slog.Default(), log.Writer(), log.Flags())
 	defer Learn(nil)
+	t.Setenv("JOURNAL_STREAM", "") // whatever runs the tests
 	Stderr()
-	if _, ok := slog.Default().Handler().(handler); !ok {
+	if h, ok := slog.Default().Handler().(handler); !ok {
 		t.Fatalf("default handler %T", slog.Default().Handler())
+	} else if _, journal := h.next.(leveledHandler); journal {
+		t.Fatal("prefixed priorities on a standard error that is not the journal")
+	}
+	// The journal's stream: records carry their priorities.
+	var st syscall.Stat_t
+	if err := syscall.Fstat(int(os.Stderr.Fd()), &st); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JOURNAL_STREAM", fmt.Sprintf("%d:%d", st.Dev, st.Ino))
+	Stderr()
+	if h, ok := slog.Default().Handler().(handler); !ok {
+		t.Fatalf("default handler %T", slog.Default().Handler())
+	} else if _, journal := h.next.(leveledHandler); !journal {
+		t.Fatalf("journal handler %T", h.next)
 	}
 	Learn([]secret.SecretValue{"hunter2!x"})
 	var out strings.Builder

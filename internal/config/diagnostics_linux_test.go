@@ -77,8 +77,9 @@ func TestDiagnosticCancelledIsNotAFailure(t *testing.T) {
 	// Not an interruption: a failure, whatever became of the caller.
 	buf.Reset()
 	diagnostic(cancelled, "load-config-schema", errors.New("invalid character"))
-	if out := buf.String(); !strings.Contains(out, "level=ERROR") {
-		t.Fatalf("failure after a cancel logged %s", out)
+	diagnostic(cancelled, "load-config-hash", nil)
+	if out := buf.String(); strings.Count(out, "level=ERROR") != 2 {
+		t.Fatalf("failures after a cancel logged %s", out)
 	}
 	buf.Reset()
 	expired, stop := context.WithDeadline(context.Background(), time.Unix(0, 0))

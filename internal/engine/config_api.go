@@ -538,7 +538,7 @@ func objectPrecondition(id string, tags []string, whole bool) (*config.Version, 
 const clientClosedRequest = 499
 
 func writeConfigurationError(w http.ResponseWriter, r *http.Request, e error) {
-	if errors.Is(r.Context().Err(), context.Canceled) {
+	if errors.Is(r.Context().Err(), context.Canceled) && !errors.Is(context.Cause(r.Context()), errEngineStopping) {
 		// The client gave up on the request, which is what failed, not storage: nginx's 499, which it never reads.
 		w.WriteHeader(clientClosedRequest)
 		return
