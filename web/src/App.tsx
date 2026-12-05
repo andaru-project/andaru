@@ -12,7 +12,8 @@ export function App() {
   const [connected, setConnected] = useState(true);
   const api = useMemo(() => new ApiClient('', setConnected), []);
   const [session, setSession] = useState<Session | null>(null);
-  const [notice, setNotice] = useState('');
+  // What the sign-in page says on arrival: a warning, or info about what the user did.
+  const [notice, setNotice] = useState<{ text: string; tone: 'info' | 'warning' } | null>(null);
   const [loading, setLoading] = useState(true);
   const [disconnected, setDisconnected] = useState(false);
 
@@ -34,14 +35,14 @@ export function App() {
       const current = await api.currentSession();
       if (!current.passwordChangeRequired) await applyAccountLanguage();
       setSession(current);
-      setNotice('');
+      setNotice(null);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         setSession(null);
       } else if (error instanceof ApiError && error.status === 0) {
         setDisconnected(true);
       } else {
-        setNotice(apiErrorMessage(error));
+        setNotice({ text: apiErrorMessage(error), tone: 'warning' });
       }
     } finally {
       setLoading(false);
@@ -55,23 +56,23 @@ export function App() {
   const sessionLost = useCallback(() => {
     api.clearSession();
     setSession(null);
-    setNotice(t('app.sessionLost'));
+    setNotice({ text: t('app.sessionLost'), tone: 'warning' });
   }, [api]);
 
   async function login(loginName: string, password: string) {
     const current = await api.login(loginName, password);
     if (!current.passwordChangeRequired) await applyAccountLanguage();
     setSession(current);
-    setNotice('');
+    setNotice(null);
     return current;
   }
 
   async function logout() {
     try {
       await api.logout();
-      setNotice(t('app.signedOut'));
+      setNotice({ text: t('app.signedOut'), tone: 'info' });
     } catch (error) {
-      setNotice(apiErrorMessage(error));
+      setNotice({ text: apiErrorMessage(error), tone: 'warning' });
     } finally {
       setSession(null);
     }
@@ -79,7 +80,7 @@ export function App() {
 
   if (loading) return <Container py="xl"><Loader aria-label={t('app.connecting')} /></Container>;
   if (disconnected) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={t('app.disconnected.title')}><Stack><Text>{t('app.disconnected.text')}</Text><Button onClick={() => void connect()}>{t('app.disconnected.retry')}</Button></Stack></Alert></Container>;
-  if (!session) return <LoginScreen notice={notice} onLogin={login} />;
+  if (!session) return <LoginScreen notice={notice?.text} noticeTone={notice?.tone} onLogin={login} />;
   if (session.passwordChangeRequired) {
     return (
       <PasswordChangeScreen api={api} session={session} onLogout={() => void logout()} onSessionLost={sessionLost}
@@ -87,7 +88,7 @@ export function App() {
           // The change ends every session of the account: the new password signs in.
           api.clearSession();
           setSession(null);
-          setNotice(t('passwordChange.done'));
+          setNotice({ text: t('passwordChange.done'), tone: 'info' });
         }} />
     );
   }
