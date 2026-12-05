@@ -54,10 +54,15 @@ func runHelper(ctx context.Context, name string, args ...string) error {
 
 // ended is err of a process run under ctx, ending with why ctx ended (context.Cause) when it has: a process its
 // context killed says only "signal: killed", and one it never started only ctx.Err(), a cancellation even when a
-// failure ended ctx.
+// failure ended ctx. A process that exited with a status of its own failed on its own.
 func ended(ctx context.Context, err error) error {
 	if err == nil || ctx.Err() == nil {
 		return err
+	}
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		if status, ok := exit.Sys().(syscall.WaitStatus); !ok || !status.Signaled() {
+			return err
+		}
 	}
 	if cause := context.Cause(ctx); errors.Is(err, ctx.Err()) {
 		if errors.Is(cause, context.Canceled) {

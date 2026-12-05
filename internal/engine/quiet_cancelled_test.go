@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -36,7 +37,7 @@ func left(r *http.Request) *http.Request {
 // Rule counters a client left before they were read: the helper killed with the request is no error.
 func TestRuleCountersOfAClientThatLeft(t *testing.T) {
 	logged := journal(t)
-	killed := errors.New("signal: killed")
+	killed := exitOf(t, "kill -KILL $$")
 	a := &ruleCountersAPI{stateDir: t.TempDir(), read: func(ctx context.Context, _ string) error {
 		return helperError(ctx, "/usr/bin/systemd-run", killed, nil) // as runHelper reports what its context killed
 	}}
@@ -103,7 +104,7 @@ func TestHelperEndedByTheEnginesStop(t *testing.T) {
 	}
 	// A helper its context killed failed because the context ended: a cancellation when it was cancelled for no
 	// failure, but neither when the engine ended it for one nor when its deadline passed.
-	killed := errors.New("signal: killed")
+	killed := exitOf(t, "kill -KILL $$")
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	failed, fail := context.WithCancelCause(t.Context())
@@ -118,6 +119,10 @@ func TestHelperEndedByTheEnginesStop(t *testing.T) {
 			t.Fatalf("%v: %v", context.Cause(ctx), err)
 		}
 	}
+	// One that exited with a status of its own failed on its own, whatever became of its context.
+	if err = helperError(cancelled, "helper", exitOf(t, "exit 1"), nil); errors.Is(err, context.Canceled) {
+		t.Fatalf("exited 1: %v", err)
+	}
 	// A helper never started: exec reports ctx.Err(), a cancellation whatever ended ctx.
 	if err = runHelper(failed, "/bin/sh", "-c", "exit 0"); errors.Is(err, context.Canceled) {
 		t.Fatalf("not started after a failure: %v", err)
@@ -130,4 +135,14 @@ func TestHelperEndedByTheEnginesStop(t *testing.T) {
 			t.Fatalf("%s: %v", script, err)
 		}
 	}
+}
+
+// exitOf is how a shell running script ends: an *exec.ExitError.
+func exitOf(t *testing.T, script string) error {
+	t.Helper()
+	err := exec.Command("/bin/sh", "-c", script).Run()
+	if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+		t.Fatalf("%s: %v", script, err)
+	}
+	return err
 }
