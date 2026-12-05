@@ -64,9 +64,11 @@ type installSeed struct {
 	mu        sync.Mutex
 	refused   *msg.Error
 	confirmed bool
-	// confirming makes one confirmation at a time; lastRefusal is the last one's refusal, logged once.
+	// confirming makes one confirmation at a time; lastRefusal is the last one's refusal, logged once. saved is the
+	// version the seed saved on this start, should the record not hold it.
 	confirming  sync.Mutex
 	lastRefusal string
+	saved       string
 }
 
 func (s *installSeed) path() string   { return filepath.Join(s.stateDir, "install-seed.json") }
@@ -169,6 +171,9 @@ func (s *installSeed) apply(ctx context.Context) {
 		return
 	}
 	// The record now names the version the seed saved: only an apply of it is the seed's to confirm.
+	s.confirming.Lock()
+	s.saved = version
+	s.confirming.Unlock()
 	recorded, _ := json.Marshal(seedRecord{SavedVersion: version})
 	if err = errors.Join(writeFileAtomic(s.record(), recorded, 0o600), syncStateDir(s.stateDir)); err != nil {
 		slog.ErrorContext(ctx, "record the install settings' version", "error", err)
@@ -187,8 +192,8 @@ type seedRecord struct {
 }
 
 // confirm confirms the seed's apply while it awaits confirmation. It runs after the apply and on each of the console's
-// rounds, so an apply that settled late, or one an engine restart cut short, is confirmed too. It confirms only an
-// apply of the version the seed saved, never one an administrator made of their own changes.
+// rounds, so an apply that settled late, or one an engine restart cut short, is confirmed too. It confirms only the
+// first apply, of the version the seed saved: never one an administrator made later, or of their own changes.
 func (s *installSeed) confirm(ctx context.Context) {
 	s.confirming.Lock()
 	defer s.confirming.Unlock()
@@ -197,20 +202,20 @@ func (s *installSeed) confirm(ctx context.Context) {
 	if err != nil || json.Unmarshal(raw, &record) != nil {
 		return
 	}
-	pointers, _, err := generation.List(generation.Dir(s.stateDir))
-	if err != nil || pointers.Pending == nil {
-		return
+	if record.SavedVersion == "" {
+		record.SavedVersion = s.saved
 	}
-	g, err := generation.Read(generation.Dir(s.stateDir), *pointers.Pending)
-	if err != nil || g.State.State != generation.Awaiting || g.SavedVersion != record.SavedVersion {
+	g, err := s.first()
+	if err != nil || g == nil || g.State.State != generation.Awaiting || g.SavedVersion != record.SavedVersion {
 		return
 	}
 	code, reply, _ := s.call(ctx, "/api/v1/applies/"+strconv.Itoa(g.ID)+"/confirmation", nil)
 	if code == http.StatusOK {
 		slog.InfoContext(ctx, "confirmed the install settings", "generation", g.ID)
+		s.lastRefusal = ""
 		return
 	}
-	if refusal := strconv.Itoa(code) + " " + reply; refusal != s.lastRefusal {
+	if refusal := strconv.Itoa(g.ID) + " " + strconv.Itoa(code) + " " + reply; refusal != s.lastRefusal {
 		slog.ErrorContext(ctx, "the install settings are not confirmed", "generation", g.ID, "status", code, "error", reply)
 		s.lastRefusal = refusal
 	}

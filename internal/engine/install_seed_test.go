@@ -252,6 +252,20 @@ func TestInstallSeedConfirmsLater(t *testing.T) {
 	if b.seed.confirm(t.Context()); len(b.calls) != 0 {
 		t.Fatalf("rolled back: %q", b.calls)
 	}
+	// An administrator's apply of the same version after the rollback keeps its own confirmation.
+	if _, err := generation.Create(generation.Dir(b.seed.stateDir), generation.Manifest{SavedVersion: "1", CreatedAt: created, ConfirmTimeoutSeconds: 120}, nil); err != nil {
+		t.Fatal(err)
+	}
+	two := 2
+	for name, v := range map[string]any{"pointers.json": generation.Pointers{Pending: &two, Live: &two}, "2/state.json": generation.State{State: generation.Awaiting}} {
+		raw, _ := json.Marshal(v)
+		if err := os.WriteFile(filepath.Join(generation.Dir(b.seed.stateDir), name), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if b.seed.confirm(t.Context()); len(b.calls) != 0 {
+		t.Fatalf("re-applied: %q", b.calls)
+	}
 }
 
 // When the seed's apply never ran, the administrator's own apply of other settings is theirs to confirm.
@@ -259,7 +273,7 @@ func TestInstallSeedConfirmsOnlyItsOwn(t *testing.T) {
 	b := newSeedBench(t, "management.json")
 	b.applied = ""
 	b.seed.apply(t.Context())
-	if _, err := generation.Create(generation.Dir(b.seed.stateDir), generation.Manifest{SavedVersion: "2", CreatedAt: time.Now().UTC(), ConfirmTimeoutSeconds: 120}, nil); err != nil {
+	if _, err := generation.Create(generation.Dir(b.seed.stateDir), generation.Manifest{SavedVersion: "2", CreatedAt: created, ConfirmTimeoutSeconds: 120}, nil); err != nil {
 		t.Fatal(err)
 	}
 	writeGenerationState(t, b.seed.stateDir, generation.Awaiting)
@@ -288,7 +302,7 @@ func TestInstallSeedFinishAfterRollback(t *testing.T) {
 	if _, err := os.Stat(b.seed.record()); err != nil {
 		t.Fatalf("rolled back: %v", err)
 	}
-	if _, err := generation.Create(generation.Dir(b.seed.stateDir), generation.Manifest{CreatedAt: time.Now().UTC(), ConfirmTimeoutSeconds: 600}, nil); err != nil {
+	if _, err := generation.Create(generation.Dir(b.seed.stateDir), generation.Manifest{CreatedAt: created, ConfirmTimeoutSeconds: 600}, nil); err != nil {
 		t.Fatal(err)
 	}
 	two := 2
@@ -304,10 +318,13 @@ func TestInstallSeedFinishAfterRollback(t *testing.T) {
 	}
 }
 
+// created is when the bench's generations were made, and their deadline is a minute later.
+var created = time.Date(2026, 12, 5, 10, 12, 0, 0, time.UTC)
+
 // seedGeneration creates generation 1 in state; pending while it awaits confirmation.
 func seedGeneration(t *testing.T, stateDir, state string) {
 	t.Helper()
-	if _, err := generation.Create(generation.Dir(stateDir), generation.Manifest{SavedVersion: "1", CreatedAt: time.Now().UTC(), ConfirmTimeoutSeconds: 600}, nil); err != nil {
+	if _, err := generation.Create(generation.Dir(stateDir), generation.Manifest{SavedVersion: "1", CreatedAt: created, ConfirmTimeoutSeconds: 600}, nil); err != nil {
 		t.Fatal(err)
 	}
 	writeGenerationState(t, stateDir, state)
@@ -323,7 +340,7 @@ func writeGenerationState(t *testing.T, stateDir, state string) {
 	case generation.Confirmed:
 		p.Confirmed, p.Live = &one, &one
 	}
-	deadline := time.Now().Add(time.Minute)
+	deadline := created.Add(time.Minute)
 	for name, v := range map[string]any{"pointers.json": p, "1/state.json": generation.State{State: state, Deadline: &deadline}} {
 		raw, _ := json.Marshal(v)
 		if err := os.WriteFile(filepath.Join(generation.Dir(stateDir), name), raw, 0o600); err != nil {
