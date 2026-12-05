@@ -467,6 +467,7 @@ func TestConfigFilterCollections(t *testing.T) {
 		"config list rules":                                                 {method: "GET", path: "/api/v1/config/rules", kind: "collection"},
 		"config create aliases/addresses":                                   {method: "POST", path: "/api/v1/config/aliases/addresses", kind: "object"},
 		"config get management":                                             {method: "GET", path: "/api/v1/config/management", kind: "singleton"},
+		"config get system":                                                 {method: "GET", path: "/api/v1/config/system", kind: "singleton"},
 		"config replace --version 0 dns":                                    {method: "PUT", path: "/api/v1/config/dns", kind: "singleton", tag: `"dns.0"`},
 		"config create dhcp":                                                {method: "POST", path: "/api/v1/config/dhcp", kind: "object"},
 		"config get dhcp dhp_00000001-0000-4000-8000-000000000001":          {method: "GET", path: "/api/v1/config/dhcp/dhp_00000001-0000-4000-8000-000000000001", kind: "object"},
