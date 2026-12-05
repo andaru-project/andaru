@@ -483,7 +483,7 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
       )}
 
       {editor !== undefined && loaded && (
-        <OpenVPNModal
+        <OpenVPNEditor
           api={api}
           existing={editor === 'new' ? undefined : editor}
           config={loaded}
@@ -542,7 +542,7 @@ interface OverrideDraft {
   remoteSubnets: string;
 }
 
-interface OpenVPNModalProps {
+interface OpenVPNEditorProps {
   api: ApiClient;
   existing?: SavedObject<OpenVPNInstance>;
   config: LoadedOpenVPNConfig;
@@ -552,7 +552,7 @@ interface OpenVPNModalProps {
   onSessionLost(): void;
 }
 
-function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onSessionLost }: OpenVPNModalProps) {
+function OpenVPNEditor({ api, existing, config, onClose, onSaved, onConflict, onSessionLost }: OpenVPNEditorProps) {
   const initial = existing?.value;
   const zones = byName(config.zones);
   const cas = byName(config.cas);
@@ -734,7 +734,7 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
           {failure && <Alert ref={failureRef} color="red" role="alert" title={t('openvpn.editor.notSaved')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy || stale}>
             <Stack>
-              <TextInput label={t('common.name')} required value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
+              <TextInput data-autofocus label={t('common.name')} required value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
               <Textarea
                 label={t('common.description')}
                 autosize
@@ -746,7 +746,6 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
               />
               <Group grow align="flex-start">
                 <Select
-                  data-autofocus
                   label={t('openvpn.field.role')}
                   required
                   allowDeselect={false}

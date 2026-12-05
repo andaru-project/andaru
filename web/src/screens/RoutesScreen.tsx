@@ -257,7 +257,7 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
       </Loaded>
 
       {editor !== undefined && (
-        <RouteModal
+        <RouteEditor
           api={api}
           existing={editor === 'new' ? undefined : editor}
           segments={segments}
@@ -298,7 +298,7 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
   );
 }
 
-interface RouteModalProps {
+interface RouteEditorProps {
   api: ApiClient;
   existing?: SavedObject<StaticRoute>;
   segments: Segment[];
@@ -310,7 +310,7 @@ interface RouteModalProps {
   onSessionLost(): void;
 }
 
-function RouteModal({ api, existing, segments, wireguard, ipsec, onClose, onSaved, onConflict, onSessionLost }: RouteModalProps) {
+function RouteEditor({ api, existing, segments, wireguard, ipsec, onClose, onSaved, onConflict, onSessionLost }: RouteEditorProps) {
   const sortedSegments = [...segments].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const sortedWireguard = [...wireguard].sort((a, b) => a.ifname.localeCompare(b.ifname, undefined, { numeric: true }));
   const sortedIpsec = [...ipsec].sort((a, b) => (a.ifname ?? '').localeCompare(b.ifname ?? '', undefined, { numeric: true }));

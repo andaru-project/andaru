@@ -50,15 +50,19 @@ export function FirewallWidget({ api, onSessionLost }: { api: ApiClient; onSessi
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody className="tabular">
-              {([['blocked', totals?.blocked ?? none], ['allowed', totals?.allowed ?? none]] as const).map(([kind, count]) => (
-                <Table.Tr key={kind}>
-                  <Table.Th scope="row">{t(`dashboard.firewall.${kind}`)}</Table.Th>
-                  {/* Allowed connections are not counted as attempts. */}
-                  {kind === 'blocked' ? <Table.Td ta="right">{number.format(finite(count.attempts))}</Table.Td> : <Table.Td ta="right" aria-label={t('dashboard.firewall.notCounted')}>—</Table.Td>}
-                  <Table.Td ta="right">{number.format(traffic(count).packets)}</Table.Td>
-                  <Table.Td ta="right">{bytes(traffic(count).bytes)}</Table.Td>
-                </Table.Tr>
-              ))}
+              {([['blocked', totals?.blocked ?? none], ['allowed', totals?.allowed ?? none]] as const).map(([kind, count]) => {
+                // Only an allow total adds its connections' traffic; a blocked total is what was dropped.
+                const shown = kind === 'allowed' ? traffic(count) : { packets: finite(count.packets), bytes: finite(count.bytes) };
+                return (
+                  <Table.Tr key={kind}>
+                    <Table.Th scope="row">{t(`dashboard.firewall.${kind}`)}</Table.Th>
+                    {/* Allowed connections are not counted as attempts. */}
+                    {kind === 'blocked' ? <Table.Td ta="right">{number.format(finite(count.attempts))}</Table.Td> : <Table.Td ta="right" aria-label={t('dashboard.firewall.notCounted')}>—</Table.Td>}
+                    <Table.Td ta="right">{number.format(shown.packets)}</Table.Td>
+                    <Table.Td ta="right">{bytes(shown.bytes)}</Table.Td>
+                  </Table.Tr>
+                );
+              })}
             </Table.Tbody>
           </Table>
       )}

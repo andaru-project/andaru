@@ -666,7 +666,7 @@ export function WireGuardScreen({
       )}
 
       {ifaceEditor !== undefined && (
-        <InterfaceModal
+        <WireGuardInterfaceEditor
           api={api}
           existing={ifaceEditor === 'new' ? undefined : ifaceEditor}
           defaultIfname={nextIfname(loadedInterfaces)}
@@ -685,7 +685,7 @@ export function WireGuardScreen({
       )}
 
       {peerEditor && (
-        <PeerModal
+        <PeerEditor
           api={api}
           iface={peerEditor.iface}
           existing={peerEditor.peer}
@@ -751,7 +751,7 @@ export function WireGuardScreen({
   );
 }
 
-interface InterfaceModalProps {
+interface WireGuardInterfaceEditorProps {
   api: ApiClient;
   existing?: SavedObject<WireGuardInterface>;
   defaultIfname: string;
@@ -765,7 +765,7 @@ interface InterfaceModalProps {
   onSessionLost(): void;
 }
 
-function InterfaceModal({
+function WireGuardInterfaceEditor({
   api,
   existing,
   defaultIfname,
@@ -777,7 +777,7 @@ function InterfaceModal({
   onSaved,
   onConflict,
   onSessionLost,
-}: InterfaceModalProps) {
+}: WireGuardInterfaceEditorProps) {
   const sortedZones = [...zones].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const sortedSegments = [...segments].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 
@@ -1059,7 +1059,7 @@ function InterfaceModal({
   );
 }
 
-interface PeerModalProps {
+interface PeerEditorProps {
   api: ApiClient;
   iface: SavedObject<WireGuardInterface>;
   existing?: WireGuardPeer;
@@ -1075,7 +1075,7 @@ interface PeerModalProps {
   onSessionLost(): void;
 }
 
-function PeerModal({
+function PeerEditor({
   api,
   iface,
   existing,
@@ -1084,7 +1084,7 @@ function PeerModal({
   onSaved,
   onConflict,
   onSessionLost,
-}: PeerModalProps) {
+}: PeerEditorProps) {
   const [name, setName] = useState(existing?.name ?? '');
   const [description, setDescription] = useState(existing?.description ?? '');
   const [publicKey, setPublicKey] = useState(existing?.publicKey ?? '');

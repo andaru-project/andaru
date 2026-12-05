@@ -812,7 +812,7 @@
   "certificates.keyUnresolved": "Key unresolved",
   "certificates.refresh": "Refresh",
   "certificates.sans": "SANs: {sans}",
-  "certificates.select.expired.text": "This certificate has passed its validity window. Clients will refuse it until it is renewed or replaced.",
+  "certificates.select.expired.text": "This certificate has passed its validity window. Connections that rely on it fail until it is renewed or replaced.",
   "certificates.select.expired.title": "Selected certificate is expired",
   "certificates.select.manage": "Manage certificates",
   "certificates.select.missing": "{id} (missing)",
