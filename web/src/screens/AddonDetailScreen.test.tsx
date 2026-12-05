@@ -666,6 +666,8 @@ it('keeps the installed version until an update is reviewed, then downloads and 
   expect(screen.queryByRole('button', { name: 'Download update' })).not.toBeInTheDocument();
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   expect(await screen.findAllByRole('button', { name: 'Downloading update…' })).toHaveLength(2);
+  // A reset would refill the form under the install that follows the download.
+  expect(screen.getByRole('button', { name: 'Reset' })).toBeDisabled();
   expect(calls).toEqual(['stage update']);
   // The page reads the add-on again, as its poll does: the download failed, and Install update is back.
   const poll = () => act(() => { document.dispatchEvent(new Event('visibilitychange')); });
@@ -1462,7 +1464,7 @@ it('checks the form itself and puts the focus on a missing zone, not leaving the
   await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }));
   // A browser would stop the save itself, without opening the tab or Advanced part the field is on.
   expect(document.getElementById('addon-config')).toHaveAttribute('novalidate');
-  expect(await screen.findByText('Some of the fields below need attention.')).toBeInTheDocument();
+  expect(await screen.findByText('Some fields need attention.')).toBeInTheDocument();
   expect(screen.getByText('Choose a firewall zone.')).toBeInTheDocument();
   expect(screen.getAllByLabelText(/Sample Tunnel/)[0]).toHaveFocus();
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
@@ -1475,13 +1477,18 @@ it('resets the form to the saved settings', async () => {
     '/api/v1/config/zones': zonesFixture,
     '/api/v1/config/addons/org.andaru.sample': { value: base.saved, version: '4' },
     '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'PUT /api/v1/config/addons/org.andaru.sample': { value: base.saved, version: '4' },
   });
   renderDetail();
+  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }));
+  expect(await screen.findByText('Saved add-on configuration.')).toBeInTheDocument();
   const host = await screen.findByRole('textbox', { name: /WebUI Hostname/ });
   await userEvent.clear(host);
   await userEvent.type(host, 'other.lan');
   await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
   expect(screen.getByRole('textbox', { name: /WebUI Hostname/ })).toHaveValue('sample.lan');
+  // The notice was about the save the reset leaves behind.
+  expect(screen.queryByText('Saved add-on configuration.')).not.toBeInTheDocument();
 });
 
 it('shows a refusal that is not about a field, not a field an earlier save refused', async () => {
@@ -1501,10 +1508,37 @@ it('shows a refusal that is not about a field, not a field an earlier save refus
   await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }));
   const host = screen.getByRole('textbox', { name: /WebUI Hostname/ });
   await vi.waitFor(() => expect(host).toHaveFocus());
+  // Said as the page's own checks say it, not as fields "below" the error beside Save.
+  expect(screen.getByText('Some fields need attention.')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('switch', { name: /Enable add-on/ }));
   scrolled.length = 0;
   await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
   const alert = (await screen.findByText('Sample Add-on is still downloading. Enable it once the download finishes.')).closest('[role="alert"]');
   expect(host).not.toHaveFocus();
   expect(scrolled).toContain(alert);
+});
+
+it('leaves the focus alone when removing a port drops its refusal while a setting is still refused', async () => {
+  const detail = portsDetail();
+  fetchRoutes({
+    '/api/v1/addons/sample': detail,
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/segments': portsSegments,
+    '/api/v1/config/vpn/wireguard': { items: [] },
+    '/api/v1/config/virtualAddresses': portsVirtuals,
+    '/api/v1/config/addons/org.andaru.sample': { value: detail.saved, version: '4' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'PUT /api/v1/config/addons/org.andaru.sample': jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [
+      { path: '/settings/uiHost', message: 'bad host' },
+      { path: '/ports/1/port', message: 'Port 443/tcp is taken.' },
+    ] } }),
+  });
+  renderDetail();
+  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }));
+  const host = screen.getByRole('textbox', { name: /WebUI Hostname/ });
+  await vi.waitFor(() => expect(host).toHaveFocus());
+  await userEvent.click(within(screen.getByRole('region', { name: 'Port web' })).getByRole('button', { name: /Remove/ }));
+  expect(screen.queryByText('Port 443/tcp is taken.')).not.toBeInTheDocument();
+  expect(screen.getByText('bad host')).toBeInTheDocument();
+  expect(host).not.toHaveFocus();
 });

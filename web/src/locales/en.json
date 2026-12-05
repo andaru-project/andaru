@@ -157,7 +157,7 @@
   "addons.detail.enable.downloading": "{name} is still downloading. Enable it once the download finishes.",
   "addons.detail.enable.needsManager": "Someone who manages add-ons must download {name} before you can enable it.",
   "addons.detail.enable.notDownloaded": "Download {name} before you enable it.",
-  "addons.detail.fieldsNeedAttention": "Some of the fields below need attention.",
+  "addons.detail.fieldsNeedAttention": "Some fields need attention.",
   "addons.detail.install": "Install {name} to configure it.",
   "addons.detail.install.kept": "Install {name} again to configure it. It starts from the settings kept from its earlier install.",
   "addons.detail.installFailed": "Install failed",

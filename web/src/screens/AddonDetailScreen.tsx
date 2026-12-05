@@ -24,6 +24,7 @@ import { AddonMarkdown } from '../addonMarkdown';
 import {
   buildSettingsPayload,
   deprecationLabel,
+  editedErrors,
   healthBadgeColor,
   healthLabel,
   initialPropertyDraft,
@@ -480,7 +481,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       const mapped = fieldErrors(err, (path) => settingsErrorPointer(path) || portErrorPointer(path, rows));
       setPropErrors(mapped);
       const conflict = err instanceof ApiError && err.status === 412;
-      failSave(conflict ? t('addons.detail.conflict') : saveFailure(err, mapped, 'add-on'), !conflict && mapped.size > 0);
+      // Refused fields are said in the same words as the page's own checks: the error sits beside Save, not above them.
+      const fields = !conflict && mapped.size > 0 && !mapped.has('');
+      failSave(conflict ? t('addons.detail.conflict') : fields ? t('addons.detail.fieldsNeedAttention') : saveFailure(err, mapped, 'add-on'), fields);
     } finally {
       setSaving(false);
     }
@@ -901,7 +904,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                                   if (!errors.has(`interfaces/${spec.name}`)) return errors;
                                   const next = new Map(errors);
                                   next.delete(`interfaces/${spec.name}`);
-                                  return next;
+                                  return editedErrors(next);
                                 });
                               }}
                             />
@@ -973,7 +976,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     {saveError && <Alert ref={saveErrorRef} color="red" role="alert" title={t('addons.detail.saveFailed')}>{saveError}</Alert>}
                     {canWriteConfig && (
                       <Group justify="flex-end" gap="xs">
-                        <Button variant="default" disabled={saving} onClick={() => { initializedKey.current = ''; setResets((n) => n + 1); }}>{t('common.reset')}</Button>
+                        <Button variant="default" disabled={saving || Boolean(installAfterDownload)} onClick={() => { initializedKey.current = ''; setSaveNotice(null); setResets((n) => n + 1); }}>{t('common.reset')}</Button>
                         {reviewing ? installUpdateButton() : <Button type="submit" loading={saving}>{t('addons.detail.saveSettings')}</Button>}
                       </Group>
                     )}

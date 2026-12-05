@@ -263,8 +263,14 @@ export function errorsFollowingRows(
     const index = after.findIndex((r) => r.id === before[Number(row[1])]?.id);
     if (index >= 0) next.set(`${path}/${index}${row[2]}`, message);
   }
-  followedErrors.add(next);
-  return next;
+  return editedErrors(next);
+}
+
+// editedErrors marks a map that only edits the errors on show (one cleared, rows moved) as not a refused save's: the
+// focus stays where the user is.
+export function editedErrors(errors: Map<string, string>): Map<string, string> {
+  followedErrors.add(errors);
+  return errors;
 }
 
 // isNewErrors reports whether errors came from a refused save rather than from rows moving.
