@@ -440,7 +440,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       if (err instanceof ApiError && err.status === 412) {
         setSaveError(t('addons.detail.conflict'));
       } else {
-        setSaveError(saveFailure(err, mapped, 'add-on'));
+        setSaveError(saveFailure(err, mapped, t('addons.detail.noun')));
       }
     } finally {
       setSaving(false);
@@ -534,7 +534,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         </Button>
       </Group>
 
-      <Loaded resource={resource} what="add-on details">
+      <Loaded resource={resource} what={t('addons.detail.what')}>
         {() => detail && manifest && (
           <Stack gap="md">
             <div>

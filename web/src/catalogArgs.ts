@@ -182,6 +182,7 @@ export interface CatalogArgs {
   "addons.detail.logs.stream": Record<never, never>;
   "addons.detail.logs.truncated": Record<never, never>;
   "addons.detail.notDownloaded": Record<never, never>;
+  "addons.detail.noun": Record<never, never>;
   "addons.detail.ports": Record<never, never>;
   "addons.detail.privileged": Record<never, never>;
   "addons.detail.restart": Record<never, never>;
@@ -218,6 +219,7 @@ export interface CatalogArgs {
   "addons.detail.webui.originConflict": Record<never, never>;
   "addons.detail.webui.sameHost": Record<never, never>;
   "addons.detail.webui.separateOrigin": Record<never, never>;
+  "addons.detail.what": Record<never, never>;
   "addons.details": Record<never, never>;
   "addons.download": Record<never, never>;
   "addons.downloaded": Record<never, never>;
@@ -351,6 +353,7 @@ export interface CatalogArgs {
   "addons.version": { manifest: string | number; version: string | number };
   "addons.version.named": { application: string | number; manifest: string | number; version: string | number };
   "addons.versionUnavailable": Record<never, never>;
+  "addons.what": Record<never, never>;
   "aliases.addAddresses": Record<never, never>;
   "aliases.addPorts": Record<never, never>;
   "aliases.column.holds": Record<never, never>;
@@ -3400,6 +3403,7 @@ export interface CatalogArgs {
   "routes.validation.name": Record<never, never>;
   "routes.validation.segment": Record<never, never>;
   "routes.validation.wireguard": Record<never, never>;
+  "routes.what": Record<never, never>;
   "rules.action.accept": Record<never, never>;
   "rules.action.drop": Record<never, never>;
   "rules.action.reject": Record<never, never>;
@@ -4147,6 +4151,7 @@ export interface CatalogArgs {
   "virtualIps.title": Record<never, never>;
   "virtualIps.use.dns": Record<never, never>;
   "virtualIps.use.portForward": { name: string | number; number: string | number };
+  "virtualIps.what": Record<never, never>;
   "wireguard.addInterface": Record<never, never>;
   "wireguard.addPeer": Record<never, never>;
   "wireguard.addPeerTo.aria": { name: string | number };
