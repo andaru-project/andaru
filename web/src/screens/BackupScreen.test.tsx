@@ -123,7 +123,7 @@ describe('BackupScreen', () => {
     expect(screen.getByLabelText(/^Your current password/)).toHaveValue('');
   });
 
-  it('hides secret export switches when lacking backups.exportSecrets', () => {
+  it('hides secret export switches without permission to export secrets', () => {
     renderScreen(['backups.create']);
     expect(screen.queryByRole('switch', { name: /Include configuration secrets/ })).not.toBeInTheDocument();
     expect(screen.getByText(/does not have permission to export secrets/)).toBeInTheDocument();

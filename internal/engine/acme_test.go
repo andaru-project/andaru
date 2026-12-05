@@ -481,7 +481,7 @@ func TestACMEChangesNeedCertificatesManage(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, withActor(req, authz.ConfigurationRead, authz.ConfigurationWrite))
-		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "certificates.manage") {
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"key":"api.config.acmeForbidden"`) {
 			t.Fatalf("%s: %d %s", req.URL.Path, rec.Code, rec.Body)
 		}
 	}
