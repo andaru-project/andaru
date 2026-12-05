@@ -1,6 +1,12 @@
 package config
 
-import "testing"
+import (
+	"encoding/json"
+	"slices"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/pki"
+)
 
 // Logs are kept from 1 to 90 days.
 func TestLogRetention(t *testing.T) {
@@ -76,4 +82,26 @@ func TestLogForwarding(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { refusedAt(t, with(c.f), c.path) })
 	}
+	t.Run("intermediate CA", func(t *testing.T) {
+		root := testCA(t)
+		issuer, _ := pki.ParseIssuer(root.CertPEM, root.KeyPEM)
+		sub, err := pki.NewCA(pki.CARequest{CommonName: "Intermediate", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, &issuer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const subID = "ca_00000001-0000-4000-8000-0000000000aa"
+		var v map[string]any
+		if err := json.Unmarshal(pkiBody(t, "intermediate", sub, map[string]any{"parentCaId": ipsCA}), &v); err != nil {
+			t.Fatal(err)
+		}
+		v["id"] = subID
+		d := with(map[string]any{"transport": "tls", "caId": subID})
+		cas := d["pki"].(map[string]any)
+		cas["cas"] = append(cas["cas"].([]any), v)
+		_, e := decodeMap(t, d)
+		ve, _ := e.(validationError)
+		if !slices.ContainsFunc(ve, func(f FieldError) bool { return f.Path == p+"/caId" && f.Key == string(logsForwardingCaNotRoot) }) || len(ve) != 1 {
+			t.Fatalf("error %v; fields %+v", e, ve)
+		}
+	})
 }

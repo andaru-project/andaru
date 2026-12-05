@@ -180,6 +180,19 @@ func TestAddonTrustReferences(t *testing.T) {
 	if f, _ := err.(*Fault); f == nil || len(f.Details) != 1 || f.Details[0].Path != "/settings/upstream" || f.Details[0].Key != "addon.settings.trustCertificateNotRoot" {
 		t.Fatalf("a CA-issued certificate was trusted: %s", faultText(err))
 	}
+	// Nor is an intermediate CA a root: an OpenSSL client trusts no chain through it alone (#482).
+	sub, err := pki.NewCA(pki.CARequest{CommonName: "Andaru Intermediate", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, &issuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subID, ip, err := pkiCreate(t, &s, "pki.cas", pkiBody(t, "intermediate", sub, map[string]any{"parentCaId": caID}), "10")
+	if err != nil {
+		t.Fatalf("create intermediate CA: %s", faultText(err))
+	}
+	_, err = saveShipper(t, ip.State, cat, `{"upstream": "`+subID+`"}`, "11")
+	if f, _ := err.(*Fault); f == nil || len(f.Details) != 1 || f.Details[0].Path != "/settings/upstream" || f.Details[0].Key != "addon.settings.trustCertificateNotRoot" {
+		t.Fatalf("an intermediate CA was trusted: %s", faultText(err))
+	}
 	// Nor may a trusted self-signed certificate be replaced by one a CA issued, though the add-on is not written.
 	self := selfSignedLeaf(t)
 	selfID, p, err := pkiCreate(t, &p.State, "pki.certificates", pkiBody(t, "self", self, map[string]any{"sans": self.Info.SANs,

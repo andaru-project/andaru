@@ -21,7 +21,7 @@ import { AddonMarkdown } from '../addonMarkdown';
 import { followRenamedRows, hasErrorWithin, propertyVisible, referencedList, referenceOptions, isNewErrors, type AddonPropertyDraft, type AddonRowDraft, type AddonRowSecret } from '../addons';
 import { t } from '../i18n';
 import type { AddonDeprecated, AddonEnumOption, AddonPage, AddonProperty, PKICA, PKICertificate, Zone } from '../types';
-import { trustableCertificates } from '../x509';
+import { rootCAs, trustableCertificates } from '../x509';
 import { AddonObjectList } from './AddonObjectList';
 import { CertificateSelect } from './CertificateSelect';
 
@@ -45,7 +45,7 @@ const generalPage = '#general';
 export interface AddonFormContext {
   zones: Zone[];
   certificates: PKICertificate[];
-  // cas are the CAs a trust reference may name, besides the certificates.
+  // cas are the root CAs a trust reference may name, besides the certificates.
   cas: PKICA[];
   // canManageCertificates says whether a certificate field's link offers to manage the certificates or to view them.
   canManageCertificates: boolean;
@@ -79,7 +79,7 @@ export function AddonPropertyForm({ properties, pages, draft, zones, certificate
   const context: AddonFormContext = {
     zones,
     certificates,
-    cas,
+    cas: rootCAs(cas),
     canManageCertificates,
     readOnly,
     requireRequired,
