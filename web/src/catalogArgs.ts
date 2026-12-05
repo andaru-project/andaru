@@ -1061,6 +1061,8 @@ export interface CatalogArgs {
   "ddns.custom.auth.none": Record<never, never>;
   "ddns.custom.bearerToken": Record<never, never>;
   "ddns.custom.body": Record<never, never>;
+  "ddns.custom.cleartextBody": Record<never, never>;
+  "ddns.custom.cleartextTitle": Record<never, never>;
   "ddns.custom.headerName": { number: string | number };
   "ddns.custom.headerValue": { number: string | number };
   "ddns.custom.headers": Record<never, never>;
@@ -1103,13 +1105,14 @@ export interface CatalogArgs {
   "ddns.empty.title": Record<never, never>;
   "ddns.failures": { count: string | number };
   "ddns.family.chooseSegment": Record<never, never>;
+  "ddns.family.cleartextBody": Record<never, never>;
+  "ddns.family.cleartextTitle": Record<never, never>;
   "ddns.family.current": { address: string | number };
   "ddns.family.interfaceId": Record<never, never>;
   "ddns.family.interfaceIdHelp": Record<never, never>;
   "ddns.family.lanSegment": Record<never, never>;
   "ddns.family.lanSegmentHelp": Record<never, never>;
   "ddns.family.noneAvailable": Record<never, never>;
-  "ddns.family.plainHttp": Record<never, never>;
   "ddns.family.publish": { type: string | number };
   "ddns.family.publishedAt": { time: string | number };
   "ddns.family.service": Record<never, never>;
@@ -1144,6 +1147,8 @@ export interface CatalogArgs {
   "ddns.secret.secretKey": Record<never, never>;
   "ddns.secret.token": Record<never, never>;
   "ddns.secret.tsigKey": Record<never, never>;
+  "ddns.secret.unresolvedBody": { name: string | number };
+  "ddns.secret.unresolvedTitle": Record<never, never>;
   "ddns.service.dyndns": Record<never, never>;
   "ddns.service.icanhazip": Record<never, never>;
   "ddns.service.ipify": Record<never, never>;
