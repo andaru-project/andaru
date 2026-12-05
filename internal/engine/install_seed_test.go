@@ -109,8 +109,15 @@ func TestInstallSeedAppliesOnce(t *testing.T) {
 func TestInstallSeedNotConfirmed(t *testing.T) {
 	b := newSeedBench(t, "management.json")
 	b.applied = generation.Failed
-	if b.seed.apply(t.Context()); len(b.calls) != 2 {
+	b.confirmed = http.StatusConflict
+	if b.seed.apply(t.Context()); len(b.calls) != 3 {
 		t.Fatalf("failed: calls %q", b.calls)
+	}
+	if _, err := os.Stat(b.seed.record()); err != nil || len(b.audits.events) != 0 {
+		t.Fatalf("failed: record %v, audits %v", err, b.audits.events)
+	}
+	if text := b.seed.consoleText(); !strings.Contains(text, "did not take effect, so the firewall returned to its factory network") {
+		t.Fatalf("failed: console %q", text)
 	}
 	b = newSeedBench(t, "management.json")
 	b.confirmed = http.StatusServiceUnavailable
@@ -204,7 +211,7 @@ func TestInstallSeedFinish(t *testing.T) {
 		t.Fatalf("console %q", text)
 	}
 	writeGenerationState(t, b.seed.stateDir, generation.RolledBack)
-	if text := b.seed.consoleText(); !strings.Contains(text, "returned to its factory network") {
+	if text := b.seed.consoleText(); !strings.Contains(text, "did not take effect, so the firewall returned to its factory network") {
 		t.Fatalf("console %q", text)
 	}
 	writeGenerationState(t, b.seed.stateDir, generation.Confirmed)

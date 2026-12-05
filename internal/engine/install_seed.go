@@ -48,7 +48,8 @@ const (
 )
 
 // installSeed applies the installer's seed (docs/dev/install-seed.md) once, as the first configuration, confirms that
-// apply itself, and finishes it once the apply is confirmed. Renaming the seed to its record, before anything is saved, is what makes it once.
+// apply itself, and finishes it once the apply is confirmed. Renaming the seed to its record, before anything is
+// saved, is what makes it once.
 type installSeed struct {
 	stateDir string
 	keptRoot string
@@ -89,6 +90,9 @@ func (s *installSeed) finish(ctx context.Context) {
 		return
 	}
 	if all[len(all)-1].State.State == generation.Confirmed {
+		s.mu.Lock()
+		s.confirmed = true
+		s.mu.Unlock()
 		if _, err = s.audits.Append(ctx, audit.Event{
 			Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: audit.ActionSetupCompleted,
 			Result: audit.ResultSuccess, Category: audit.CategoryProtected,
@@ -96,9 +100,6 @@ func (s *installSeed) finish(ctx context.Context) {
 			slog.ErrorContext(ctx, "audit the install settings' confirmation", "error", err)
 			return
 		}
-		s.mu.Lock()
-		s.confirmed = true
-		s.mu.Unlock()
 	}
 	if err = errors.Join(os.Remove(s.record()), syncStateDir(s.stateDir)); err != nil {
 		slog.ErrorContext(ctx, "delete the install settings", "error", err)
@@ -169,14 +170,14 @@ func (s *installSeed) apply(ctx context.Context) {
 		s.refuse(ctx, msg.Wrap(installSeedNotActive, errors.New(reply)))
 		return
 	}
-	// An activation that failed was undone; the console says so.
+	// The confirmation refuses an apply that failed to activate, which was undone; the console says how it stands.
 	g, err := s.first()
-	if err != nil || g == nil || g.State.State != generation.Awaiting {
-		slog.ErrorContext(ctx, "the install settings did not activate", "error", err)
+	if err != nil || g == nil {
+		slog.ErrorContext(ctx, "read the install settings' apply", "error", err)
 		return
 	}
 	if code, reply, _ = s.call(ctx, "/api/v1/applies/"+strconv.Itoa(g.ID)+"/confirmation", nil); code != http.StatusOK {
-		slog.ErrorContext(ctx, "confirm the install settings; confirm the apply from the web interface", "error", reply, "timeout", seedConfirmSeconds)
+		slog.ErrorContext(ctx, "the install settings are not confirmed", "generation", g.ID, "error", reply, "timeout", seedConfirmSeconds)
 		return
 	}
 	slog.InfoContext(ctx, "applied and confirmed the install settings")
