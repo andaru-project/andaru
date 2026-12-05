@@ -86,6 +86,10 @@ func TestHelperEndedByTheEnginesStop(t *testing.T) {
 	if !errors.Is(err, errEngineStopping) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("terminated: %v", err)
 	}
+	// The update runner's too, which also reads the helper's exit code.
+	if err = runUpdateCommand(t.Context(), "/bin/sh", "-c", "kill -TERM $$"); !errors.Is(err, errEngineStopping) {
+		t.Fatalf("update helper terminated: %v", err)
+	}
 	for _, script := range []string{"exit 1", "kill -KILL $$"} {
 		if err = runHelper(t.Context(), "/bin/sh", "-c", script); err == nil || errors.Is(err, context.Canceled) {
 			t.Fatalf("%s: %v", script, err)

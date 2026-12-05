@@ -2,10 +2,8 @@ package engine
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net/http"
-	"os/exec"
 	"strings"
 	"sync"
 
@@ -41,15 +39,11 @@ func ValidateHostname(name string) (string, *msg.Error) {
 }
 
 func runSetHostnameUnit(ctx context.Context, hostname string) error {
-	out, err := exec.CommandContext(ctx, "/usr/bin/systemd-run",
+	return runHelper(ctx, "/usr/bin/systemd-run",
 		"--quiet", "--collect", "--wait",
 		"--unit=andaru-realize-set-hostname", "-p", "RuntimeMaxSec=30",
 		andaruBinary, "realize", "set-hostname", hostname,
-	).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("systemd-run: %w: %s", err, strings.TrimSpace(string(out)))
-	}
-	return nil
+	)
 }
 
 type hostnameRequest struct {
