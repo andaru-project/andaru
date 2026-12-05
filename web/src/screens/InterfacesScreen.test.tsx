@@ -1,5 +1,4 @@
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
@@ -376,10 +375,13 @@ it('points to the DNS page for the firewall\'s own servers while the DNS service
     links: [ethernet(lanPort, 'LAN port', '52:54:00:aa:bb:01')], segments: [lan], zones: [{ id: 'zon_lan', name: 'Trusted' }],
     management: { segment: 'seg_lan' }, dns: { mode: 'recursive', segments: ['seg_lan'] },
   } } });
-  render(<MemoryRouter><InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  render(<InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
   await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
   const panel = await screen.findByRole('dialog');
-  expect(within(panel).getByRole('link', { name: 'Open Network → DNS' })).toHaveAttribute('href', '/network/dns');
+  // A new tab keeps the panel's unsaved edits.
+  const link = within(panel).getByRole('link', { name: 'Open Network ▸ DNS in a new tab' });
+  expect(link).toHaveAttribute('href', '/network/dns');
+  expect(link).toHaveAttribute('target', '_blank');
   expect(within(panel).queryByLabelText(/^DNS servers/)).not.toBeInTheDocument();
 });
 

@@ -1,6 +1,5 @@
 import { Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, List, MultiSelect, NativeSelect, PasswordInput, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
 import { ApiError, saveFailure, type ApiClient } from '../api';
 import { t } from '../i18n';
 import { bondModes, draftOf, foldHiddenRaErrors, hashPolicyModes, interfaceErrors, interfaceOperations, ipv4Modes, ipv6Modes, lacpRates, lldpEmitModes, lldpReceiveModes, memberLinkOptions, modeLabel, newZoneOption, offloadOptions, raModeDescription, raModes, raPriorities, removeOperations, supportsRouterAdvertisements, transmitHashPolicies, validatePppoePassword, validatePppoeUsername, validatePref64, validateRaDnsServers, vlanParentOptions, words, type InterfaceDraft } from '../interfaceEdit';
@@ -626,7 +625,7 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
                   <Fieldset legend="DNS">
                     {/* With the DNS service on, the firewall's own servers are its upstreams, which a segment cannot hold. */}
                     {snapshot.value.dns ? (
-                      <Text size="sm">{t('interfaces.editor.dnsService')} <Anchor component={Link} to="/network/dns">{t('interfaces.editor.dnsService.link')}</Anchor></Text>
+                      <Text size="sm">{t('interfaces.editor.dnsService')} <Anchor href="/network/dns" target="_blank" rel="noopener noreferrer">{t('interfaces.editor.dnsService.link')}</Anchor></Text>
                     ) : (
                     <Stack gap="xs">
                       <TextInput classNames={mono} label={t('interfaces.editor.dnsServers')} description={t('interfaces.editor.dnsServers.description')} placeholder="1.1.1.1, 2606:4700:4700::1111" value={draft.dnsServers} error={errors.get('dns')} onChange={(event) => set({ dnsServers: event.currentTarget.value })} />

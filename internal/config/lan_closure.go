@@ -183,7 +183,8 @@ func boxDefaults(d *declaration) error {
 		d.Zones = append(d.Zones, zone{identity: identity{ID: id, Name: "WAN"}})
 	}
 	var err error
-	d.Rules = defaultRules(seg.Zone)
+	name := d.Zones[slices.IndexFunc(d.Zones, func(z zone) bool { return z.ID == seg.Zone })].Name
+	d.Rules = defaultRules(seg.Zone, name)
 	for i := range d.Rules {
 		if d.Rules[i].ID, err = newID("rules"); err != nil {
 			return err

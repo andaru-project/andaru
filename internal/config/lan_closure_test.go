@@ -84,7 +84,8 @@ func TestKeptLANDeclaration(t *testing.T) {
 		t.Fatalf("services or policy came along: %s", docs.Configuration)
 	}
 	// The policy is the box's defaults, as after the install seed.
-	if !defaultRulesFrom(d, d.Segments[0].Zone) || d.NAT.Outbound.Mode != "automatic" || !reflect.DeepEqual(d.DNS, defaultDNS(d.Segments[0].ID)) {
+	// The rules are named after the kept zone, which the fixture calls lan.
+	if !defaultRulesFrom(d, d.Segments[0].Zone, "Allow lan to this firewall", "Allow lan to any network") || d.NAT.Outbound.Mode != "automatic" || !reflect.DeepEqual(d.DNS, defaultDNS(d.Segments[0].ID)) {
 		t.Fatalf("defaults = %s", docs.Configuration)
 	}
 	if strings.Contains(string(docs.ConfigurationSecrets), "TEST_ONLY_SECRET") || strings.Contains(string(docs.Configuration), "wan") {
@@ -207,13 +208,13 @@ func TestKeptLANDropsSegmentDNS(t *testing.T) {
 
 // defaultRulesFrom reports that d's rules are the default ones from zone: to this firewall and to any network, from
 // every address of zone, any port.
-func defaultRulesFrom(d declaration, zone string) bool {
+func defaultRulesFrom(d declaration, zone, toFirewall, toAny string) bool {
 	side := func(zones ...string) ruleSide {
 		return ruleSide{Zones: append([]string{}, zones...), Addresses: []string{}}
 	}
 	want := []rule{
-		{identity: identity{Name: "Allow LAN to this firewall"}, Enabled: true, Action: "accept", From: side(zone), To: side(firewallZone), Ports: []string{}},
-		{identity: identity{Name: "Allow LAN to any network"}, Enabled: true, Action: "accept", From: side(zone), To: side(), Ports: []string{}},
+		{identity: identity{Name: toFirewall}, Enabled: true, Action: "accept", From: side(zone), To: side(firewallZone), Ports: []string{}},
+		{identity: identity{Name: toAny}, Enabled: true, Action: "accept", From: side(zone), To: side(), Ports: []string{}},
 	}
 	if len(d.Rules) != len(want) {
 		return false
@@ -228,4 +229,22 @@ func defaultRulesFrom(d declaration, zone string) bool {
 		}
 	}
 	return true
+}
+
+// A zone name too long to fit in a rule's name leaves it out of the default rules' names.
+func TestKeptLANLongZoneName(t *testing.T) {
+	var doc map[string]any
+	if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["zones"].([]any)[0].(map[string]any)["name"] = strings.Repeat("z", 128)
+	body, _ := json.Marshal(doc)
+	docs, err := KeptDeclaration(body)
+	var d declaration
+	if err == nil {
+		err = json.Unmarshal(docs.Configuration, &d)
+	}
+	if err != nil || !defaultRulesFrom(d, d.Segments[0].Zone, "Default allow to this firewall", "Default allow to any network") {
+		t.Fatalf("%v: %s", err, docs.Configuration)
+	}
 }

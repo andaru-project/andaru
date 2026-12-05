@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/netip"
 	"regexp"
+	"unicode/utf8"
 
 	"github.com/andaru-project/andaru/internal/msg"
 )
@@ -57,15 +59,25 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 	return s, nil
 }
 
-// defaultRules are the box's default rules from the zone lan, pfSense's "Default allow LAN to any rule" as two, since
-// "any" never takes the firewall in: one to this firewall and one to any network, any port, both families. Both are
-// ordinary rules, edited or deleted as any.
-func defaultRules(lan string) []rule {
+// defaultRules are the box's default rules from the zone lan, called name, pfSense's "Default allow LAN to any rule" as
+// two, since "any" never takes the firewall in: one to this firewall and one to any network, any port, both families.
+// Both are ordinary rules, edited or deleted as any.
+func defaultRules(lan, name string) []rule {
+	// A rule's name is held to 128 characters, as a zone's is: a long zone name leaves it out.
+	called := func(format, fallback string) string {
+		if s := fmt.Sprintf(format, name); utf8.RuneCountInString(s) <= 128 {
+			return s
+		}
+		return fallback
+	}
 	allow := func(name string, to ...string) rule {
 		return rule{identity: identity{Name: name}, Enabled: true, Action: "accept", Ports: []string{},
 			From: ruleSide{Zones: []string{lan}, Addresses: []string{}}, To: ruleSide{Zones: append([]string{}, to...), Addresses: []string{}}}
 	}
-	return []rule{allow("Allow LAN to this firewall", firewallZone), allow("Allow LAN to any network")}
+	return []rule{
+		allow(called("Allow %s to this firewall", "Default allow to this firewall"), firewallZone),
+		allow(called("Allow %s to any network", "Default allow to any network")),
+	}
 }
 
 // defaultDNS is the box's DNS service, pfSense's resolver: recursive, for the management segment, naming its DHCP
@@ -99,7 +111,7 @@ func (s InstallSeed) Batch() ([]byte, error) {
 		op("replace", "nat.outbound", "", outbound{Mode: "automatic"}),
 		op("replace", "dns", "", defaultDNS("@mgmt_seg")),
 	}
-	for _, r := range defaultRules("@lan_zone") {
+	for _, r := range defaultRules("@lan_zone", "LAN") {
 		// A create names no ID: the store assigns it.
 		raw, err := json.Marshal(r)
 		var value map[string]any
