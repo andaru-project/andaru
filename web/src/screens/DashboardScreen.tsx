@@ -6,6 +6,7 @@ import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { useElementSize } from '@mantine/hooks';
 import { Link } from 'react-router';
 import { reportError, type ApiClient } from '../api';
+import type { ChangeState } from '../changes';
 import { t } from '../i18n';
 import { arrange, columnsFor, dropAt, readAcross, withHidden, withShown } from '../dashboardLayout';
 import { namesByInterface, zonesByInterface } from '../zones';
@@ -15,6 +16,7 @@ import { Address } from './Address';
 import { Loaded } from './Loaded';
 import { EditMark, Grip } from './Marks';
 import { FirewallWidget } from './FirewallCounters';
+import { GettingStartedCard } from './GettingStartedCard';
 import { NotificationsWidget } from './NotificationsScreen';
 import { RecentActivityWidget } from './RecentActivityWidget';
 import { ResourcesWidget } from './ResourcesWidget';
@@ -29,6 +31,8 @@ interface DashboardScreenProps {
   system: Resource<{ info: SystemInfo; loadedAt: number } | undefined>;
   notifications: Resource<NotificationList | undefined>;
   update?: UpdateStatus;
+  // The applies, for the getting-started card; the shell follows them.
+  changes?: ChangeState;
   onSessionLost(): void;
 }
 
@@ -148,19 +152,19 @@ function PrefixesWidget({ api, zones, zoneColors, names, onSessionLost }: Widget
 
 const noZones = new Map<string, string>();
 
-export function DashboardScreen({ api, session, system, notifications, update, onSessionLost }: DashboardScreenProps) {
+export function DashboardScreen({ api, session, system, notifications, update, changes, onSessionLost }: DashboardScreenProps) {
   // Which zone each interface is in comes from the saved configuration, for accounts that may read it. It is
   // read when the dashboard opens, and again until it has been read: it changes with a save, which is made on
   // another page. zonesKnown says the answer is in, so a choice that depends on it can be made; an account
   // that may not read the configuration has its answer at once, and it is that there are none to know.
   const canReadConfig = session.capabilities.includes('configuration.read');
   const zoneMap = useResource(useCallback(async () => {
-    if (!canReadConfig) return { zones: noZones, zoneColors: noZones, names: noZones };
+    if (!canReadConfig) return { zones: noZones, zoneColors: noZones, names: noZones, snapshot: undefined };
     const snapshot = await api.config();
     const preview = await api.previewNetwork(snapshot.savedVersion);
     const zones = zonesByInterface(snapshot, preview);
     const zoneColors = new Map(snapshot.value.zones.filter((z) => z.color).map((z) => [z.name, z.color!]));
-    return { zones, zoneColors, names: namesByInterface(snapshot, preview) };
+    return { zones, zoneColors, names: namesByInterface(snapshot, preview), snapshot };
   }, [api, canReadConfig]), onSessionLost);
   useVisiblePoll(zoneMap.refresh, pollMilliseconds, !zoneMap.data);
   const zones = zoneMap.data?.zones ?? noZones;
@@ -207,22 +211,35 @@ export function DashboardScreen({ api, session, system, notifications, update, o
   // Saves go one at a time, each on the document the last one stored, and a save that a newer one has overtaken
   // is not sent: every save is the whole layout. Another browser's save since this page loaded is still lost,
   // last writer wins; the engine keeps no version of the document to refuse it by.
+  // What this page changed is kept apart and laid over each save, so one overtaken save loses none of it.
   const sending = useRef(Promise.resolve());
   const newest = useRef(0);
   const stored = useRef<Preferences>(undefined);
-  function save(next: DashboardLayout) {
-    setEdited(next);
+  const changed = useRef<Preferences>({});
+  function store(patch: Preferences) {
+    changed.current = { ...changed.current, ...patch };
     setSaveError('');
     const mine = ++newest.current;
     sending.current = sending.current.then(async () => {
       if (mine !== newest.current) return;
       try {
-        stored.current = await api.savePreferences({ ...(stored.current ?? preferences.data), dashboard: next });
+        stored.current = await api.savePreferences({ ...(stored.current ?? preferences.data), ...changed.current });
       } catch (error) {
         if (mine === newest.current) reportError(error, onSessionLost, setSaveError);
       }
     });
   }
+  function save(next: DashboardLayout) {
+    setEdited(next);
+    store({ dashboard: next });
+  }
+  const [dismissed, setDismissed] = useState(false);
+  function dismiss() {
+    setDismissed(true);
+    store({ gettingStartedDismissed: true });
+  }
+  const snapshot = zoneMap.data?.snapshot;
+  const showGettingStarted = snapshot && changes && preferences.data && !dismissed && preferences.data.gettingStartedDismissed !== true;
   // The button that hid or showed a widget goes with it; focus goes to the edit button, not to the top of the page.
   function toggle(id: string) {
     save({ ...layout, hidden: layout.hidden.includes(id) ? layout.hidden.filter((item) => item !== id) : [...layout.hidden, id] });
@@ -275,7 +292,8 @@ export function DashboardScreen({ api, session, system, notifications, update, o
         </Group>
       </Group>
       {preferences.error && !preferences.data && <Text c="dimmed" size="sm">{t('dashboard.layout.unavailable', { error: preferences.error })}</Text>}
-      {saveError && <Alert color="red" role="alert" title={t('dashboard.layout.notSaved')}>{saveError}</Alert>}
+      {saveError && <Alert color="red" role="alert" title={t('dashboard.notSaved')}>{saveError}</Alert>}
+      {showGettingStarted && <GettingStartedCard snapshot={snapshot} changes={changes} onDismiss={dismiss} />}
       {!preferences.data && !preferences.error ? <Loader aria-label={t('dashboard.layout.loading')} /> : (
         <DndContext sensors={sensors} collisionDetection={underPointer} onDragEnd={dropped} accessibility={{ announcements, screenReaderInstructions: instructions }}>
           <div className="widget-columns" ref={gridRef} data-unlocked={unlocked || undefined}>

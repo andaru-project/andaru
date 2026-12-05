@@ -402,7 +402,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
         })()}
         {!onChangesPage && <PendingNotice api={api} session={session} state={changes.data} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />}
         <Routes>
-          <Route path="/" element={<DashboardScreen api={api} session={session} system={system} notifications={notifications} update={update.data} onSessionLost={onSessionLost} />} />
+          <Route path="/" element={<DashboardScreen api={api} session={session} system={system} notifications={notifications} update={update.data} changes={changes.data} onSessionLost={onSessionLost} />} />
           {canReadChanges && <Route path="/system/upgrade" element={<UpgradeScreen api={api} session={session} onFinished={() => { void reloadUpgrade(); void reloadChanges(); void system.reload(); }} onSessionLost={onSessionLost} />} />}
           {pages.filter(([path]) => visible.has(path)).map(([path, element]) => <Route key={path} path={path} element={element} />)}
           {capabilities.has('addons.read') && (
