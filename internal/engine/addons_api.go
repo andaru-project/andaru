@@ -1024,7 +1024,7 @@ func (a *addonsAPI) handleUnstage(w http.ResponseWriter, r *http.Request, cat *a
 			writeMessage(w, r, http.StatusConflict, "ADDON_IMAGE_IN_USE", msg.New(addonsImageInGeneration))
 			return
 		}
-		slog.WarnContext(ctx, "addons: unstage image failed", "slug", m.Slug, "error", err)
+		slog.WarnContext(r.Context(), "addons: unstage image failed", "slug", m.Slug, "error", err)
 		writeMessage(w, r, http.StatusBadGateway, "ADDON_UNSTAGE_FAILED", msg.New(addonsUnstageFailed))
 		return
 	}
@@ -1069,7 +1069,7 @@ func (a *addonsAPI) handleControl(w http.ResponseWriter, r *http.Request, m *add
 			writeMessage(w, r, http.StatusConflict, "ADDON_NOT_APPLIED", msg.New(addonsNotApplied))
 			return
 		}
-		slog.WarnContext(ctx, "addons: lifecycle control failed", "action", action, "slug", m.Slug, "error", err)
+		slog.WarnContext(r.Context(), "addons: lifecycle control failed", "action", action, "slug", m.Slug, "error", err)
 		switch action {
 		case "start":
 			writeMessage(w, r, http.StatusBadGateway, "ADDON_CONTROL_FAILED", msg.New(addonsStartFailed))
@@ -1235,7 +1235,7 @@ func defaultReadSystemdJournal(ctx context.Context, unit string, lines int, curs
 	cmd.Stderr = &limitedBuffer{buf: &stderrBuf, limit: maxAddonStderrBytes}
 	if err := cmd.Run(); err != nil {
 		// journalctl exits 0 even with empty matches, so non-zero is a real failure.
-		return nil, "", false, fmt.Errorf("journalctl: %w: %s", err, strings.TrimSpace(stderrBuf.String()))
+		return nil, "", false, fmt.Errorf("journalctl: %w: %s", ended(ctx, err), strings.TrimSpace(stderrBuf.String()))
 	}
 	entries, nextCursor, truncated := parseJournalOutput(stdout.Bytes(), stdout.Truncated(), maxAddonLogBytes)
 	return entries, nextCursor, truncated, nil

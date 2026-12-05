@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
@@ -35,8 +36,9 @@ func left(r *http.Request) *http.Request {
 // Rule counters a client left before they were read: the helper killed with the request is no error.
 func TestRuleCountersOfAClientThatLeft(t *testing.T) {
 	logged := journal(t)
-	a := &ruleCountersAPI{stateDir: t.TempDir(), read: func(context.Context, string) error {
-		return errors.New("/usr/bin/systemd-run: signal: killed: ")
+	killed := errors.New("signal: killed")
+	a := &ruleCountersAPI{stateDir: t.TempDir(), read: func(ctx context.Context, _ string) error {
+		return helperError(ctx, "/usr/bin/systemd-run", killed, nil) // as runHelper reports what its context killed
 	}}
 	w := httptest.NewRecorder()
 	a.ServeHTTP(w, left(withActor(httptest.NewRequest(http.MethodGet, ruleCountersPath, nil), authz.StatusRead)))
@@ -54,14 +56,20 @@ func TestRuleCountersOfAClientThatLeft(t *testing.T) {
 // The applies list of a client that left: the saved head's read it interrupted is no storage failure.
 func TestAppliesListOfAClientThatLeft(t *testing.T) {
 	logged := journal(t)
-	h := &appliesHandler{dir: t.TempDir(), realization: func(context.Context, *config.Version) (config.RealizationInput, error) {
+	interrupted := true
+	h := &appliesHandler{dir: t.TempDir(), realization: func(ctx context.Context, _ *config.Version) (config.RealizationInput, error) {
+		if interrupted { // as the store's fault for a read its caller cancelled unwraps to why
+			return config.RealizationInput{}, errors.Join(&config.Fault{Code: "STORE_UNAVAILABLE"}, context.Cause(ctx))
+		}
 		return config.RealizationInput{}, &config.Fault{Code: "STORE_UNAVAILABLE"}
 	}}
 	h.list(httptest.NewRecorder(), left(rootRequest(http.MethodGet, "/api/v1/applies")))
 	if logged.Len() != 0 {
 		t.Fatalf("logged %q", logged.String())
 	}
-	h.list(httptest.NewRecorder(), rootRequest(http.MethodGet, "/api/v1/applies"))
+	// Storage failing is a failure, whether or not the client stayed.
+	interrupted = false
+	h.list(httptest.NewRecorder(), left(rootRequest(http.MethodGet, "/api/v1/applies")))
 	if !strings.Contains(logged.String(), `level=WARN msg="compare the saved head with the live generation"`) {
 		t.Fatalf("logged %q", logged.String())
 	}
@@ -89,6 +97,23 @@ func TestHelperEndedByTheEnginesStop(t *testing.T) {
 	// The update runner's too, which also reads the helper's exit code.
 	if err = runUpdateCommand(t.Context(), "/bin/sh", "-c", "kill -TERM $$"); !errors.Is(err, errEngineStopping) {
 		t.Fatalf("update helper terminated: %v", err)
+	}
+	// A helper its context killed failed because the context ended: a cancellation when it was cancelled for no
+	// failure, but neither when the engine ended it for one nor when its deadline passed.
+	killed := errors.New("signal: killed")
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	failed, fail := context.WithCancelCause(t.Context())
+	fail(errors.New("storage failed"))
+	expired, stop := context.WithDeadline(t.Context(), time.Unix(0, 0))
+	defer stop()
+	if err = helperError(cancelled, "helper", killed, nil); !errors.Is(err, context.Canceled) || !errors.Is(err, killed) {
+		t.Fatalf("cancelled: %v", err)
+	}
+	for _, ctx := range []context.Context{t.Context(), failed, expired} {
+		if err = helperError(ctx, "helper", killed, nil); errors.Is(err, context.Canceled) {
+			t.Fatalf("%v: %v", context.Cause(ctx), err)
+		}
 	}
 	for _, script := range []string{"exit 1", "kill -KILL $$"} {
 		if err = runHelper(t.Context(), "/bin/sh", "-c", script); err == nil || errors.Is(err, context.Canceled) {

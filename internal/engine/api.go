@@ -414,7 +414,7 @@ func secretLearner(ctx context.Context, read func(context.Context) ([]secret.Sec
 		defer learning.Unlock()
 		values, err := read(ctx)
 		if err != nil {
-			slog.ErrorContext(ctx, "the engine's outputs are scrubbed of the secrets it knew before", "error", err)
+			slog.Error("the engine's outputs are scrubbed of the secrets it knew before", "error", err)
 			return
 		}
 		redact.Learn(values)

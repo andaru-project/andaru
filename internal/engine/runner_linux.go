@@ -47,13 +47,24 @@ var errEngineStopping = fmt.Errorf("the engine is stopping: %w", context.Cancele
 // runHelper runs name with args; its failure says what it printed (helperError).
 func runHelper(ctx context.Context, name string, args ...string) error {
 	if out, err := exec.CommandContext(ctx, name, args...).CombinedOutput(); err != nil {
-		return helperError(name, err, bytes.TrimSpace(out))
+		return helperError(ctx, name, err, bytes.TrimSpace(out))
 	}
 	return nil
 }
 
-// helperError is name's failure err, with what it printed, out, and errEngineStopping when it was terminated.
-func helperError(name string, err error, out []byte) error {
+// ended is err of a process run under ctx, ending with why ctx ended (context.Cause) when it has: a process its
+// context killed says only "signal: killed".
+func ended(ctx context.Context, err error) error {
+	if err != nil && ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
+		return fmt.Errorf("%w: %w", err, context.Cause(ctx))
+	}
+	return err
+}
+
+// helperError is name's failure err under ctx (ended), with what it printed, out, and errEngineStopping when it was
+// terminated.
+func helperError(ctx context.Context, name string, err error, out []byte) error {
+	err = ended(ctx, err)
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() && status.Signal() == syscall.SIGTERM {
 			return fmt.Errorf("%s: %w: %s: %w", name, err, out, errEngineStopping)

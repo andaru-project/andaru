@@ -127,7 +127,7 @@ func (w writer) Write(p []byte) (int, error) {
 // process knows (Known); and the value of an attribute, or of a key in a map an attribute holds (masked), whose name
 // says it holds a secret (Secret), whatever it is.
 // An attribute added to a logger (WithAttrs) is scrubbed of the secrets known then.
-// A record about cancelled work (cancelled) is logged at debug level: cancelling is what someone asked for, not a
+// A record about a cancellation (cancelled) is logged at debug level: cancelling is what someone asked for, not a
 // failure.
 func Handler(h slog.Handler) slog.Handler { return handler{h} }
 
@@ -137,7 +137,7 @@ func (h handler) Enabled(ctx context.Context, l slog.Level) bool { return h.next
 
 func (h handler) Handle(ctx context.Context, r slog.Record) error {
 	level := r.Level
-	if level > slog.LevelDebug && cancelled(ctx, r) {
+	if level > slog.LevelDebug && cancelled(r) {
 		level = slog.LevelDebug
 		if !h.next.Enabled(ctx, level) {
 			return nil
@@ -152,13 +152,10 @@ func (h handler) Handle(ctx context.Context, r slog.Record) error {
 	return h.next.Handle(ctx, c)
 }
 
-// cancelled reports whether r is about work that was cancelled: logged with a context cancelled for no failure (a
-// request its client left, or a program's work when it stops; not work a failure ended, such as storage's), or with
-// an error that is a cancellation (such as a helper the engine's stop ended). A deadline that passed is not one.
-func cancelled(ctx context.Context, r slog.Record) bool {
-	if errors.Is(context.Cause(ctx), context.Canceled) {
-		return true
-	}
+// cancelled reports whether r is about a cancellation: one of its errors is one, such as a request's read its client
+// left, or a helper the engine's stop ended. A deadline that passed is not one, nor is a failure of its own logged
+// under a cancelled context.
+func cancelled(r slog.Record) bool {
 	found := false
 	r.Attrs(func(a slog.Attr) bool {
 		err, ok := a.Value.Any().(error)

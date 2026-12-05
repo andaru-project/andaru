@@ -231,8 +231,7 @@ func (h *appliesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *appliesHandler) unavailable(w http.ResponseWriter, r *http.Request, what string, err error) {
-	// Not with r's context: an apply goes on after its client leaves, so its failures are failures still.
-	slog.Error(what, "error", err)
+	slog.ErrorContext(r.Context(), what, "error", err)
 	writeMessage(w, r, http.StatusServiceUnavailable, "REALIZE_UNAVAILABLE", msg.New(applyRealizeUnavailable))
 }
 

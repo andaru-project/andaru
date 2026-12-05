@@ -164,7 +164,7 @@ func (c *addonCatalogRefresher) check(ctx context.Context, floor, current int64)
 	case err == nil && result.Error != nil:
 		return 0, result.Error
 	case runErr != nil:
-		slog.WarnContext(ctx, "add-on catalog fetch failed", "error", runErr)
+		slog.Warn("add-on catalog fetch failed", "error", runErr)
 		return 0, msg.New(addonCatalogFetchNotRun)
 	case err != nil:
 		return 0, err
@@ -191,7 +191,7 @@ func (c *addonCatalogRefresher) loop(ctx context.Context) {
 		}
 		delay = addonCatalogInterval + time.Duration(rand.Int64N(int64(2*addonCatalogJitter))) - addonCatalogJitter
 		if err := c.refresh(ctx); err != nil && ctx.Err() == nil {
-			slog.WarnContext(ctx, "add-on catalog refresh", "error", err)
+			slog.Warn("add-on catalog refresh", "error", err)
 			delay = addonCatalogRetry
 		}
 	}

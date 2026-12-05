@@ -117,9 +117,11 @@ type Fault struct {
 	Code    string
 	Details []FieldError
 	Current *Current
+	cause   error // why, when the caller cancelled (cancelledFault)
 }
 
 func (f *Fault) Error() string { return f.Code }
+func (f *Fault) Unwrap() error { return f.cause }
 func fault(code, path string, m *msg.Error) *Fault {
 	return &Fault{Code: code, Details: []FieldError{fieldError(path, m)}}
 }

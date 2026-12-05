@@ -92,7 +92,7 @@ func (h *addonsHold) check(ctx context.Context) (retry bool) {
 	needDecision, err := h.pending(pendingCtx)
 	cancelPending()
 	if err != nil {
-		slog.WarnContext(ctx, "safe mode: check pending upgrade decisions before releasing add-on hold", "error", err)
+		slog.Warn("safe mode: check pending upgrade decisions before releasing add-on hold", "error", err)
 		return true
 	}
 	if needDecision {
@@ -101,7 +101,7 @@ func (h *addonsHold) check(ctx context.Context) (retry bool) {
 	releaseCtx, cancelRelease := context.WithTimeout(ctx, addonsHoldReleaseTimeout)
 	defer cancelRelease()
 	if err := h.release(releaseCtx); err != nil {
-		slog.WarnContext(ctx, "safe mode: release add-on hold", "error", err)
+		slog.Warn("safe mode: release add-on hold", "error", err)
 		return true
 	}
 	return false

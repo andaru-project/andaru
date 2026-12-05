@@ -283,8 +283,8 @@ func deviceInode(t *testing.T, f *os.File) string {
 	return fmt.Sprintf("%d:%d", st.Dev, st.Ino)
 }
 
-// A record about cancelled work is logged at debug level: one logged with a cancelled context (a request its client
-// left, or work its program stopped), or whose error is a cancellation. A deadline that passed is still a failure.
+// A record whose error is a cancellation is logged at debug level; any other, under a cancelled context too, keeps its
+// level. A deadline that passed is still a failure.
 func TestHandlerQuietsCancelledWork(t *testing.T) {
 	var out strings.Builder
 	debug := slog.New(Handler(slog.NewTextHandler(&out, &slog.HandlerOptions{
@@ -300,28 +300,27 @@ func TestHandlerQuietsCancelledWork(t *testing.T) {
 	expired, stop := context.WithDeadline(context.Background(), time.Unix(0, 0))
 	defer stop()
 	stopping := fmt.Errorf("helper: signal: terminated: %w", context.Canceled)
-	debug.ErrorContext(cancelled, "left", "error", errors.New("signal: killed"))
+	debug.ErrorContext(cancelled, "left", "error", fmt.Errorf("signal: killed: %w", context.Canceled))
+	// A failure of its own, logged under a cancelled context, is still one.
+	debug.ErrorContext(cancelled, "corrupt", "error", errors.New("record damaged"))
 	debug.Warn("stopped", "error", stopping)
 	debug.ErrorContext(expired, "slow", "error", context.DeadlineExceeded)
 	debug.Error("failed", "error", errors.New("disk full"), "count", 3)
-	// Work a failure ended (a cancellation's cause) is no cancellation someone asked for.
-	failing, fail := context.WithCancelCause(context.Background())
-	fail(errors.New("storage failed"))
-	debug.WarnContext(failing, "ended")
 	// A typed nil error, whose Unwrap would dereference it, is no cancellation.
 	debug.Warn("odd", "error", (*os.PathError)(nil))
-	want := `level=DEBUG msg=left error="signal: killed"` + "\n" +
+	want := `level=DEBUG msg=left error="signal: killed: context canceled"` + "\n" +
+		`level=ERROR msg=corrupt error="record damaged"` + "\n" +
 		`level=DEBUG msg=stopped error="helper: signal: terminated: context canceled"` + "\n" +
 		`level=ERROR msg=slow error="context deadline exceeded"` + "\n" +
 		`level=ERROR msg=failed error="disk full" count=3` + "\n" +
-		`level=WARN msg=ended` + "\n" + `level=WARN msg=odd error=<nil>` + "\n"
+		`level=WARN msg=odd error=<nil>` + "\n"
 	if out.String() != want {
 		t.Errorf("logged\n%s\nwant\n%s", out.String(), want)
 	}
 	// Where debugging is off, as it is in the journal, a cancelled one is not logged at all.
 	out.Reset()
 	quiet := slog.New(Handler(leveled(&out)))
-	quiet.ErrorContext(cancelled, "left")
+	quiet.ErrorContext(cancelled, "left", "error", context.Canceled)
 	quiet.Warn("stopped", "error", stopping)
 	if out.Len() != 0 {
 		t.Errorf("logged %q", out.String())

@@ -47,7 +47,7 @@ func (c *addonCollector) run(ctx context.Context) {
 		case <-c.wake:
 		}
 		if err := c.collect(ctx); err != nil && ctx.Err() == nil {
-			slog.WarnContext(ctx, "add-on cleanup; retrying after the next change", "error", err)
+			slog.Warn("add-on cleanup; retrying after the next change", "error", err)
 		}
 	}
 }
@@ -104,7 +104,7 @@ func (c *addonCollector) unstageStale(ctx context.Context, key string) error {
 		return nil
 	}
 	if err := c.unstage(ctx, f[0], f[1], f[2]); err != nil && !imageReferenced(err) {
-		slog.WarnContext(ctx, "remove an add-on image nothing retained needs", "addon", f[0], "storage", f[1], "image", f[2], "error", err)
+		slog.Warn("remove an add-on image nothing retained needs", "addon", f[0], "storage", f[1], "image", f[2], "error", err)
 	}
 	return nil
 }
@@ -134,7 +134,7 @@ func (c *addonCollector) stale(ctx context.Context) ([]string, error) {
 		case errors.Is(err, addon.ErrPinInvalid):
 			// Its add-on fails closed and renders nothing; a generation that ran its image keeps it (the realizer).
 			if _, warned := c.unloadable.LoadOrStore(digest, true); !warned {
-				slog.WarnContext(ctx, "a pinned add-on manifest does not load; its image is kept only while a generation names it", "digest", digest, "error", err)
+				slog.Warn("a pinned add-on manifest does not load; its image is kept only while a generation names it", "digest", digest, "error", err)
 			}
 			continue
 		case err != nil:

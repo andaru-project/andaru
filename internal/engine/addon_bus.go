@@ -197,18 +197,18 @@ func (s *addonBusSync) syncLiveLocked(ctx context.Context) (err error, notifyRea
 	dir := generation.Dir(s.stateDir)
 	p, err := generation.ReadPointers(dir)
 	if err != nil {
-		slog.WarnContext(ctx, "addon bus: read generation pointers", "error", err)
+		slog.Warn("addon bus: read generation pointers", "error", err)
 		return err, nil
 	}
 	err, notifyReady = s.syncTargetLocked(ctx, p.Live, true)
 	if err == nil && p.Live != nil && p.Confirmed != nil && *p.Confirmed == *p.Live && s.queuesAt == int64(*p.Live) && s.queues != nil {
 		if err := s.events.KeepQueues(s.queues); err != nil {
-			slog.WarnContext(ctx, "addon bus: delete the queues of add-ons gone", "error", err)
+			slog.Warn("addon bus: delete the queues of add-ons gone", "error", err)
 		}
 	}
 	if err == nil {
 		if err = s.syncEventsLocked(ctx, p.Live); err != nil {
-			slog.WarnContext(ctx, "addon bus: subscribe add-on event handlers", "error", err)
+			slog.Warn("addon bus: subscribe add-on event handlers", "error", err)
 		}
 	}
 	return err, notifyReady
@@ -250,7 +250,7 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 
 	desired, queues, complete, retryErr := s.desiredGrants(syncCtx, dir, target)
 	if retryErr != nil {
-		slog.WarnContext(ctx, "addon bus: compute live grants", "error", retryErr)
+		slog.Warn("addon bus: compute live grants", "error", retryErr)
 		return retryErr, nil
 	}
 	// Mark unsynced BEFORE mutating bus clients so a transient failure followed by rollback to lastLive
@@ -271,7 +271,7 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 	// syncLiveLocked checks: a generation still being prepared, or awaiting confirmation, may be rolled back.
 	for user := range queues {
 		if err := s.events.EnsureQueue(user); err != nil {
-			slog.WarnContext(ctx, "addon bus: create a queue", "user", user, "error", err)
+			slog.Warn("addon bus: create a queue", "user", user, "error", err)
 			return err, nil
 		}
 	}
@@ -300,7 +300,7 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 		tokens[slug] = tok
 	}
 	if err := s.deliverTokens(syncCtx, tokens); err != nil {
-		slog.WarnContext(ctx, "addon bus: sync token files", "error", err)
+		slog.Warn("addon bus: sync token files", "error", err)
 		return err, nil
 	}
 
@@ -310,7 +310,7 @@ func (s *addonBusSync) syncTargetLocked(ctx context.Context, target *int, isLive
 	for slug, grants := range desired {
 		user := "addon." + slug
 		if err := s.events.SetClient(user, tokens[slug], grants); err != nil {
-			slog.ErrorContext(ctx, "addon bus: register client refused", "user", user, "error", err)
+			slog.Error("addon bus: register client refused", "user", user, "error", err)
 			s.events.RemoveClient(user)
 			delete(s.registered, user)
 			continue
@@ -347,7 +347,7 @@ func (s *addonBusSync) desiredGrants(ctx context.Context, dir string, target *in
 	}
 	entries, err := s.grantsAt(ctx, config.Version(g.SavedVersion))
 	if fault := (*config.Fault)(nil); errors.As(err, &fault) && fault.Code == "NOT_FOUND" {
-		slog.WarnContext(ctx, "addon bus: live generation saved version unavailable; granting no bus access",
+		slog.Warn("addon bus: live generation saved version unavailable; granting no bus access",
 			"generation", g.ID, "version", g.SavedVersion, "error", err)
 		return desired, queues, false, nil
 	}

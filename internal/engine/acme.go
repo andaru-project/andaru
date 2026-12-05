@@ -268,7 +268,7 @@ func (c *acmeCoordinator) check(ctx context.Context) {
 	}
 	settings, err := c.store.ACME(ctx)
 	if err != nil {
-		slog.WarnContext(ctx, "acme: read the orders", "error", err)
+		slog.Warn("acme: read the orders", "error", err)
 		return
 	}
 	now := c.now()
@@ -284,7 +284,7 @@ func (c *acmeCoordinator) check(ctx context.Context) {
 			continue
 		}
 		if err := c.start(o, false); err != nil && !errors.Is(err, errACMERunning) {
-			slog.WarnContext(ctx, "acme: renewal not started", "order", o.ID, "error", err)
+			slog.Warn("acme: renewal not started", "order", o.ID, "error", err)
 		}
 	}
 }
@@ -733,7 +733,7 @@ func (c *acmeCoordinator) save(ctx context.Context, o config.ACMEOrder, certID *
 	}
 	c.certs.enqueueRenewal(*certID, renewed)
 	if err := c.certs.sync(ctx); err != nil {
-		slog.WarnContext(ctx, "acme: cert-sync after renewal; renewal event deferred until a retry succeeds", "error", err)
+		slog.Warn("acme: cert-sync after renewal; renewal event deferred until a retry succeeds", "error", err)
 		c.certs.nudge()
 	}
 	return nil

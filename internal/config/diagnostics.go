@@ -34,8 +34,8 @@ func diagnostic(ctx context.Context, stage string, cause error) *Fault {
 	// The driver reports a statement or lock wait the context ended as INTERRUPT or BUSY, not as ctx.Err().
 	if errors.Is(ctx.Err(), context.Canceled) && (errors.Is(cause, context.Canceled) || errors.Is(cause, sqlite3.INTERRUPT) || errors.Is(cause, sqlite3.BUSY)) {
 		slog.Debug("configuration storage operation cancelled", attrs...)
-	} else {
-		slog.Error("configuration storage unavailable", attrs...)
+		return cancelledFault(ctx)
 	}
+	slog.Error("configuration storage unavailable", attrs...)
 	return unavailable()
 }
