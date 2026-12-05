@@ -446,7 +446,9 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 		}
 		validateDHCP6Options(e.DomainSearch, e.NTPServers, e.Options, p, bad)
 		var pool netip.Prefix
-		if pd := e.PrefixDelegation; pd != nil {
+		// On an unbound segment the entry may be in the delegated form (a pool by subnet ID and length, leases by prefix
+		// ID), which this node cannot place: only a literal pool is checked here.
+		if pd := e.PrefixDelegation; pd != nil && (ok || pd.Prefix != "") {
 			pp := p + "/prefixDelegation"
 			if pd.SubnetID != "" || pd.Length != 0 {
 				bad(pp, msg.New(dhcp6PoolLiteralPrefix))
@@ -495,10 +497,10 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 				duids[duid] = true
 				e.StaticLeases[j].DUID = duid
 			}
-			if l.PrefixID != "" {
+			if l.PrefixID != "" && ok {
 				bad(lp+"/prefixId", msg.New(dhcp6LeasePrefixRequired))
 			}
-			if l.Address == "" && l.Prefix == "" {
+			if l.Address == "" && l.Prefix == "" && (ok || l.PrefixID == "") {
 				bad(lp, msg.New(dhcp6LeaseEmpty))
 			}
 			if l.Address != "" {

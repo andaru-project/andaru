@@ -114,3 +114,15 @@ func TestUnboundSegmentKeepsOtherChecks(t *testing.T) {
 		})
 	}
 }
+
+// A DHCPv6 entry on an unbound segment keeps the form it has where the segment is bound, delegated as well as static.
+func TestUnboundSegmentKeepsDelegatedDHCPv6(t *testing.T) {
+	d := delegatedFixture(t, nil)
+	lan := item(segmentsOf(d), 1)
+	delete(lan, "link")
+	delete(lan, "addressing")
+	got := accepted(t, d)
+	if pd := got.DHCP6[0].PrefixDelegation; pd == nil || pd.SubnetID != "8" || got.DHCP6[0].StaticLeases[0].PrefixID != "1" {
+		t.Fatalf("decoded %+v", got.DHCP6)
+	}
+}
