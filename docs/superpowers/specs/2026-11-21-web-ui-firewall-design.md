@@ -83,7 +83,7 @@ The Rules page (2026-11-22): the list in execution order with each rule as a sen
    - It has no off switch: "always" is the point. Narrowing it is `allowedSources`' job.
    - The rollback timer stays the backstop for everything the rule does not cover, such as a change to the management segment's own addressing.
 
-10. **Starter rules.** The setup assistant already writes them: for each zone without an uplink, accept to any network, and ping and DNS to the box. The Rules page adds nothing to that. Only when the list is empty does it say why nothing passes ("No rules: traffic between networks is dropped, except what port forwards let in") and offer to add the same starter rules, saved like any rule and never automatic.
+10. **Starter rules.** For each zone without an uplink: accept to any network, and ping and DNS to the box. There is no setup assistant to write them (removed 2026-12-05), so only when the list is empty does it say why nothing passes ("No rules: traffic between networks is dropped, except what port forwards let in") and offer to add the same starter rules, saved like any rule and never automatic.
 
 11. **States each page covers:** loading, empty, read-only, validation errors, version conflict, saved-but-unapplied (the shell's notice), filter off, and connection lost.
 

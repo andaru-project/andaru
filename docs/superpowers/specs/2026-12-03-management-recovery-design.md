@@ -17,8 +17,8 @@ the [setup design](2026-11-18-andaru-setup-design.md) deferred, under the rules 
 
 `management.recoverySegments` is an ordered list of segment IDs, empty by default. A save refuses a segment that does
 not exist, appears twice, is the management segment, or is an uplink (a gateway, DHCPv4, DHCPv6, SLAAC or PPPoE).
-The management card of the Interfaces page edits it. The setup assistant and the installer create only the management
-and WAN segments, so they have no segment to offer; an administrator adds LAN segments, then names them here.
+The management card of the Interfaces page edits it. The installer creates only the management segment, so it has no
+segment to offer; an administrator adds LAN segments, then names them here.
 
 ## When recovery starts and ends
 

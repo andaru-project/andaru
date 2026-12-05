@@ -9,9 +9,8 @@ No answer is written to `/boot` or passes through Ignition.
 
 The seed holds the management interface only, the same thing a factory reset keeps. It carries no WAN, no other
 segment, no service, no account and no key: the rest of the setup happens in the web interface, where the
-administrator first signs in as `admin` with the password `admin` and must change it. While the saved configuration
-holds nothing beyond the management network, as after the seed or a factory reset, the web interface offers the setup
-assistant, which keeps the management link, segment and zone as they are and builds the rest on them.
+administrator first signs in as `admin` with the password `admin` and must change it. There is no setup assistant:
+the administrator then configures everything else in the web interface's usual pages.
 
 The installer checks the address as Andaru's validator (`internal/config/validate.go`) would, so a seed it writes does
 not fail on a value first boot would refuse. The fixture in [`image/iso/testdata/`](../../image/iso/testdata/) is the

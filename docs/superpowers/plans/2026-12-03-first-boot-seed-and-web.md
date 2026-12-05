@@ -1,6 +1,8 @@
 # First boot: the install seed and the web service
 
-Status: implemented for [#409](https://github.com/andaru-project/andaru/issues/409), 2026-12-03.
+Status: implemented for [#409](https://github.com/andaru-project/andaru/issues/409), 2026-12-03. The web setup
+assistant it mentions was removed on 2026-12-05: after the forced password change, the administrator configures the
+box in the web interface's usual pages.
 
 **Goal:** a box installed from the ISO applies the installer's seed as its first configuration and serves the web UI
 on its management addresses, so the operator confirms that apply from the web with nothing written by hand.
