@@ -100,3 +100,12 @@ func TestIdentityCLIRejectsUntrustedSuccessResponse(t *testing.T) {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 }
+
+// The audit list takes the engine's page as it is: an account's name, and when a repeated event last occurred.
+func TestIdentityAuditPageTakesNamesAndLatestTimes(t *testing.T) {
+	page := `{"items":[{"id":7,"at":"2026-12-05T09:00:00Z","actor":{"kind":"account","id":"00000000-0000-4000-8000-000000000001","name":"admin"},` +
+		`"source":"unix","action":"audit.queried","target":"","result":"success","category":"general","count":3,"latestAt":"2026-12-05T09:01:30Z","metadata":{}}]}`
+	if !validIdentityResponse("audit", []byte(page)) {
+		t.Fatal("audit page with a name and a latest time refused")
+	}
+}

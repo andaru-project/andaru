@@ -385,6 +385,11 @@ func (s *Store) Get(ctx context.Context, collection, id string) (result ObjectVi
 		}
 		v, ok := objects(&state.Config)[key]
 		if !ok {
+			if slices.Contains(singletons, collection) {
+				// An unset singleton has no value, and the version a first save names.
+				result, version = ObjectView{Value: json.RawMessage("null"), Version: "0"}, state.Version
+				return nil
+			}
 			return fault("NOT_FOUND", "", msg.New(changesObjectNotFound))
 		}
 		var e error

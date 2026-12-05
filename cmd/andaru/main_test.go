@@ -109,6 +109,20 @@ func TestEnvelopeAcceptsEmptyCollections(t *testing.T) {
 	}
 }
 
+func TestSingletonEnvelopeReadsUnsetAsNullAtVersionZero(t *testing.T) {
+	for body, want := range map[string]bool{
+		`{"value":null,"version":"0"}`:                 true,
+		`{"value":{"mode":"automatic"},"version":"3"}`: true,
+		`{"value":{},"version":"0"}`:                   false,
+		`{"value":null,"version":"3"}`:                 false,
+		`{"value":[],"version":"3"}`:                   false,
+	} {
+		if validEnvelope("singleton", []byte(body)) != want {
+			t.Fatalf("%s: want %v", body, want)
+		}
+	}
+}
+
 func TestInvalidArgumentsAreUsageErrors(t *testing.T) {
 	for _, args := range [][]string{
 		nil, {"unknown"}, {"engine", "extra"}, {"engine", "--socket", "relative"},
@@ -453,6 +467,7 @@ func TestConfigFilterCollections(t *testing.T) {
 		"config list rules":                                                 {method: "GET", path: "/api/v1/config/rules", kind: "collection"},
 		"config create aliases/addresses":                                   {method: "POST", path: "/api/v1/config/aliases/addresses", kind: "object"},
 		"config get management":                                             {method: "GET", path: "/api/v1/config/management", kind: "singleton"},
+		"config get system":                                                 {method: "GET", path: "/api/v1/config/system", kind: "singleton"},
 		"config replace --version 0 dns":                                    {method: "PUT", path: "/api/v1/config/dns", kind: "singleton", tag: `"dns.0"`},
 		"config create dhcp":                                                {method: "POST", path: "/api/v1/config/dhcp", kind: "object"},
 		"config get dhcp dhp_00000001-0000-4000-8000-000000000001":          {method: "GET", path: "/api/v1/config/dhcp/dhp_00000001-0000-4000-8000-000000000001", kind: "object"},
@@ -473,6 +488,7 @@ func TestSaveEnvelopeAcceptsFilterResults(t *testing.T) {
 		{"collection":"rules","id":"rules","version":"4"},
 		{"collection":"roles","id":"rol_00000001-0000-4000-8000-000000000001","value":{"id":"rol_00000001-0000-4000-8000-000000000001","name":"Operator","capabilities":["status.read"]},"version":"4"},
 		{"collection":"management","id":"management","value":{"segment":"seg_00000001-0000-4000-8000-000000000001"},"version":"4"},
+		{"collection":"system","id":"system","value":{"history":{"keepSavedVersions":50}},"version":"4"},
 		{"collection":"nat.outbound","id":"nat.outbound","deleted":true}]}`
 	if !validEnvelope("save", []byte(save)) {
 		t.Fatal("save reply with filter items rejected")

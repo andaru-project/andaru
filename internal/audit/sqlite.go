@@ -29,7 +29,8 @@ var layoutObjects = []layoutObject{
 	result TEXT NOT NULL CHECK(result IN ('pending','success','failure','denied','committed','not_committed','unavailable','recovered','rolled_back')),
 	operation_id TEXT NOT NULL CHECK(length(operation_id)<=128),
 	category TEXT NOT NULL CHECK(category IN ('general','protected')),
-	coalesced_count INTEGER NOT NULL CHECK(coalesced_count BETWEEN 1 AND 9223372036854775807)
+	coalesced_count INTEGER NOT NULL CHECK(coalesced_count BETWEEN 1 AND 9223372036854775807),
+	latest_at INTEGER NOT NULL CHECK(latest_at>=0)
 ) STRICT`},
 	{kind: "table", name: "event_metadata", ddl: `CREATE TABLE event_metadata (
 	event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
@@ -79,7 +80,7 @@ var layoutObjects = []layoutObject{
 	integrity_failure INTEGER NOT NULL CHECK(integrity_failure IN (0,1))
 ) STRICT`},
 	{kind: "index", name: "events_category_at", ddl: `CREATE INDEX events_category_at ON events(category,at,id)`},
-	{kind: "index", name: "events_coalesce", ddl: `CREATE INDEX events_coalesce ON events(action,source,result,at)`},
+	{kind: "index", name: "events_coalesce", ddl: `CREATE INDEX events_coalesce ON events(action,source,result,latest_at)`},
 	{kind: "index", name: "operations_state_id", ddl: `CREATE INDEX operations_state_id ON operations(state,operation_id)`},
 }
 
@@ -189,9 +190,10 @@ func layoutDDL(name string) string {
 	panic("audit: missing layout DDL for " + name)
 }
 
-// migrateAuditV2 upgrades a v1 to v5 audit database to LayoutVersion by rebuilding events with the current
+// migrateAuditV2 upgrades a v1 to v6 audit database to LayoutVersion by rebuilding events with the current
 // action CHECK constraint (v2 added add-on lifecycle actions, v3 the certificate, ACME and VPN actions, v4 the UPnP
-// mappings clear, v5 dynamic DNS's Update now, v6 the settings repository's actions) while
+// mappings clear, v5 dynamic DNS's Update now, v6 the settings repository's actions) and columns (v7 added latest_at,
+// a coalesced event's latest occurrence, which starts as its time) while
 // preserving all existing events, metadata rows and the event sequence.
 func migrateAuditV2(ctx context.Context, db *sql.DB) error {
 	conn, err := db.Conn(ctx)
@@ -220,8 +222,8 @@ func migrateAuditV2(ctx context.Context, db *sql.DB) error {
 		`CREATE TEMP TABLE events_bak AS SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count FROM events`,
 		`DROP TABLE events`,
 		layoutDDL("events"),
-		`INSERT INTO events(id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count)
-		 SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count FROM events_bak`,
+		`INSERT INTO events(id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,latest_at)
+		 SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,at FROM events_bak`,
 		`DROP TABLE events_bak`,
 		layoutDDL("events_category_at"),
 		layoutDDL("events_coalesce"),

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
@@ -32,7 +33,7 @@ func openTestStore(t *testing.T) (*Store, string) {
 
 func ageEvent(t *testing.T, s *Store, id uint64, at time.Time) {
 	t.Helper()
-	if _, err := s.db.Exec("UPDATE events SET at=? WHERE id=?", at.UnixMilli(), id); err != nil {
+	if _, err := s.db.Exec("UPDATE events SET at=?1,latest_at=?1 WHERE id=?2", at.UnixMilli(), id); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1140,8 +1141,8 @@ func seedEvents(t *testing.T, s *Store, category Category, count uint64) {
 	}
 	res, err := s.db.Exec(`WITH d(n) AS (VALUES(0),(1),(2),(3),(4),(5),(6),(7),(8),(9)),
 		seq(i) AS (SELECT a.n*10000+b.n*1000+c.n*100+d.n*10+e.n+1 FROM d a CROSS JOIN d b CROSS JOIN d c CROSS JOIN d d CROSS JOIN d e)
-		INSERT INTO events(at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count)
-		SELECT ?, 'system','root','unix',?,'',?,'',?,1 FROM seq WHERE i<=?`, time.Now().UnixMilli(), action, result, category, count)
+		INSERT INTO events(at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,latest_at)
+		SELECT ?1, 'system','root','unix',?2,'',?3,'',?4,1,?1 FROM seq WHERE i<=?5`, time.Now().UnixMilli(), action, result, category, count)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1201,6 +1202,79 @@ func TestAuditQueriesCoalesce(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0].Count != 3 || got[1].Result != ResultUnavailable {
 		t.Fatalf("events = %+v, %v", got, err)
 	}
+}
+
+// A repeat counts into its first event, which keeps its time, so the newest-first list stays in time order; one a
+// minute after the first starts an event of its own.
+func TestCoalescedEventKeepsItsTimeAndPlace(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := openTestStore(t)
+		ctx := context.Background()
+		read := testEvent(ActionAuditQueried, CategoryGeneral, ResultSuccess)
+		appendAfter := func(wait time.Duration, event Event) Event {
+			t.Helper()
+			time.Sleep(wait)
+			appended, err := s.Append(ctx, event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return appended
+		}
+		first := appendAfter(0, read)
+		appendAfter(10*time.Second, testEvent(ActionSessionLogout, CategoryGeneral, ResultSuccess))
+		if repeat := appendAfter(10*time.Second, read); repeat.ID != first.ID || repeat.Count != 2 || !repeat.At.Equal(first.At) {
+			t.Fatalf("repeat = %+v, first %+v", repeat, first)
+		}
+		if repeat := appendAfter(coalesceWindow-time.Second, read); repeat.ID != first.ID || repeat.Count != 3 {
+			t.Fatalf("repeat within a minute of the last = %+v", repeat)
+		}
+		appendAfter(coalesceWindow+time.Second, read)
+		got, err := s.ListEventsBefore(ctx, 0, 100)
+		if err != nil || len(got) != 3 {
+			t.Fatalf("events = %+v, %v", got, err)
+		}
+		if got[0].Action != ActionAuditQueried || got[0].Count != 1 || got[1].Action != ActionSessionLogout || got[2].ID != first.ID || got[2].Count != 3 {
+			t.Fatalf("events = %+v", got)
+		}
+		// The latest occurrence is the third read's, 79 s after the first; an event never repeated last occurred at its time.
+		if !got[2].LatestAt.Equal(first.At.Add(79*time.Second)) || !got[0].LatestAt.Equal(got[0].At) {
+			t.Fatalf("latest occurrences = %v, %v", got[2].LatestAt, got[0].LatestAt)
+		}
+		for i := 1; i < len(got); i++ {
+			if !got[i].At.Before(got[i-1].At) {
+				t.Fatalf("event %d at %v is not before %v: %+v", i, got[i].At, got[i-1].At, got)
+			}
+		}
+	})
+}
+
+// Repeats count into one event for a day at most, so retention, which goes by an event's first time, never drops an
+// event that still takes repeats.
+func TestCoalescedEventSpansADayAtMost(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := openTestStore(t)
+		ctx := context.Background()
+		read := testEvent(ActionAuditQueried, CategoryGeneral, ResultSuccess)
+		first, err := s.Append(ctx, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// As if repeats had come every few seconds since: the first time moves back, the latest stays.
+		begun := func(ago time.Duration) {
+			t.Helper()
+			if _, err := s.db.Exec("UPDATE events SET at=? WHERE id=?", time.Now().Add(-ago).UnixMilli(), first.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		begun(coalesceSpan - time.Second)
+		if repeat, err := s.Append(ctx, read); err != nil || repeat.ID != first.ID {
+			t.Fatalf("repeat within the span = %+v, %v", repeat, err)
+		}
+		begun(coalesceSpan)
+		if repeat, err := s.Append(ctx, read); err != nil || repeat.ID == first.ID || repeat.Count != 1 {
+			t.Fatalf("repeat after the span = %+v, %v", repeat, err)
+		}
+	})
 }
 
 func TestListEventsBeforeReadsNewestFirst(t *testing.T) {

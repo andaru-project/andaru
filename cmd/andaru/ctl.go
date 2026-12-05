@@ -50,7 +50,7 @@ var errUsage = errors.New("invalid arguments")
 var collections = []string{"links", "segments", "zones", "aliases/addresses", "aliases/ports", "dhcp", "dhcp6", "virtualAddresses", "notifications/channels", "rules", "nat/port-forwards", "nat/one-to-one", "routes", "vpn/wireguard", "vpn/ipsec", "vpn/openvpn", "ddns"}
 
 // singletons are the configuration objects that exist at most once and have no ID.
-var singletons = []string{"management", "nat/outbound", "dns", "upnp", "metrics", "logs"}
+var singletons = []string{"management", "nat/outbound", "dns", "upnp", "metrics", "logs", "system"}
 
 func collectionName(s string) bool { return slices.Contains(collections, s) }
 func singletonName(s string) bool  { return slices.Contains(singletons, s) }
@@ -59,7 +59,7 @@ func singletonName(s string) bool  { return slices.Contains(singletons, s) }
 // a singleton's or a list order's ID is its collection, and a list order carries only a version.
 func validChanged(item config.ChangedView) bool {
 	switch item.Collection {
-	case "management", "nat.outbound", "dns", "upnp", "metrics", "logs":
+	case "management", "nat.outbound", "dns", "upnp", "metrics", "logs", "system":
 		var value map[string]any
 		return item.ID == item.Collection && (item.Deleted || validVersion(item.Version) && item.Version != "0" && json.Unmarshal(item.Value, &value) == nil)
 	case "rules", "nat.portForwards", "nat.oneToOne":
@@ -560,7 +560,8 @@ func validEnvelope(kind string, body []byte) bool {
 	case "singleton":
 		var v config.ObjectView
 		var value map[string]any
-		return json.Unmarshal(body, &v) == nil && validVersion(v.Version) && v.Version != "0" && json.Unmarshal(v.Value, &value) == nil
+		// An unset singleton reads as a null value at version 0, and only it.
+		return json.Unmarshal(body, &v) == nil && validVersion(v.Version) && json.Unmarshal(v.Value, &value) == nil && (value == nil) == (v.Version == "0")
 	case "collection":
 		var v config.CollectionView
 		if json.Unmarshal(body, &v) != nil || v.State != "saved" || !validVersion(v.SavedVersion) || v.Items == nil {

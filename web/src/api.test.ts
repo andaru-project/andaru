@@ -71,6 +71,20 @@ describe('ApiClient', () => {
   });
 });
 
+it('reads an unset singleton, a null value at version 0, as not set', async () => {
+  const api = new ApiClient();
+  const reads = [
+    () => api.management(), () => api.outboundNat(), () => api.dns(), () => api.upnp(),
+    () => api.systemSettings(), () => api.metrics(), () => api.logSettings(),
+  ];
+  for (const read of reads) {
+    fetchQueue(jsonResponse(200, { value: null, version: '0' }));
+    expect(await read()).toBeNull();
+  }
+  fetchQueue(jsonResponse(200, { value: { mode: 'automatic' }, version: '3' }));
+  expect(await api.outboundNat()).toEqual({ value: { mode: 'automatic' }, version: '3' });
+});
+
 it('gives a read a time limit, so a box that never answers cannot hold a page, and a write none', async () => {
   const fetchMock = fetchRoutes({ '/api/v1/status/links': { items: [] }, 'POST /api/v1/applies/1/rollback': {} });
   const api = new ApiClient('csrf');

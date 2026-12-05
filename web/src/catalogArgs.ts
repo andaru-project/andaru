@@ -600,6 +600,7 @@ export interface CatalogArgs {
   "audit.localSource": Record<never, never>;
   "audit.noMatch": Record<never, never>;
   "audit.repeated": { count: number };
+  "audit.repeatedLast": { count: number; time: string | number };
   "backups.archive.clear": Record<never, never>;
   "backups.archive.description": { limit: string | number };
   "backups.archive.empty": Record<never, never>;

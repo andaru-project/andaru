@@ -6,7 +6,7 @@ import { newRowKey } from '../dhcpEdit';
 import {
   checkDns, defaultDnsSegments, dnsErrors, dnsListenAddresses, dnsPayload, isDnsEligibleSegment, pruneDnsDraft, servedDnsIpv6,
 } from '../dnsEdit';
-import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
 import type { DnsService, Segment, Snapshot } from '../types';
@@ -97,7 +97,7 @@ describe('DnsScreen', () => {
       '/api/v1/config': sampleSnapshot,
       '/api/v1/config/dns': () => (savedDns
         ? jsonResponse(200, { state: 'saved', savedVersion: '9', version: '1', value: savedDns })
-        : jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not configured.', details: [] } })),
+        : unsetSingleton()),
       'PUT /api/v1/config/dns': (init) => {
         putHeaders = init?.headers;
         putBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -186,7 +186,7 @@ describe('DnsScreen', () => {
         value: { ...sampleSnapshot.value, ...(deleted ? {} : { dns: existingDns }) },
       }),
       '/api/v1/config/dns': () => (deleted
-        ? jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not configured.', details: [] } })
+        ? unsetSingleton()
         : jsonResponse(200, { state: 'saved', savedVersion: '8', version: '4', value: existingDns })),
       'DELETE /api/v1/config/dns': (init) => {
         deleteHeaders = init?.headers;
@@ -225,7 +225,7 @@ describe('DnsScreen', () => {
   it('hides Enable button in off state for read-only accounts', async () => {
     fetchRoutes({
       '/api/v1/config': sampleSnapshot,
-      '/api/v1/config/dns': () => jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not configured.', details: [] } }),
+      '/api/v1/config/dns': unsetSingleton,
     });
     renderDns(roCaps);
 
@@ -498,7 +498,7 @@ describe('DnsScreen', () => {
         }
         return jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Temporary read error.', details: [] } });
       },
-      '/api/v1/config/dns': () => jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not configured.', details: [] } }),
+      '/api/v1/config/dns': unsetSingleton,
       'PUT /api/v1/config/dns': (init) => new Promise<Response>((resolve) => {
         const body = JSON.parse(String(init?.body)) as DnsService;
         releasePut = () => resolve(jsonResponse(200, { state: 'saved', savedVersion: '9', version: '1', value: body }));

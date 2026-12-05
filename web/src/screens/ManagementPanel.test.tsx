@@ -2,7 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
-import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { render, screen, waitFor, within } from '../test/render';
 import type { Snapshot } from '../types';
 import { ManagementPanel } from './ManagementPanel';
@@ -169,7 +169,7 @@ describe('ManagementPanel', () => {
     let ifMatch: string | null = null;
     let savedBody: unknown;
     fetchRoutes({
-      '/api/v1/config/management': () => jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not set.' } }),
+      '/api/v1/config/management': unsetSingleton,
       '/api/v1/config': () => jsonResponse(200, unsetSnapshot),
       'PUT /api/v1/config/management': (init) => {
         ifMatch = new Headers(init?.headers).get('If-Match');

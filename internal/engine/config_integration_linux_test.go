@@ -591,7 +591,7 @@ func TestPolicyRoutes(t *testing.T) {
 		t.Fatalf("order after PUT %v", ids)
 	}
 
-	expect(configCall(h, "GET", "/api/v1/config/management", "", ""), 404)
+	expect(configCall(h, "GET", "/api/v1/config/management", "", ""), 200)
 	expect(configCall(h, "PUT", "/api/v1/config/nat/outbound", `{"mode":"automatic"}`, `"nat.outbound.0"`), 200)
 	w = configCall(h, "GET", "/api/v1/config/nat/outbound", "", "")
 	expect(w, 200)
@@ -651,6 +651,7 @@ func TestFilterRoutesMatchTheContract(t *testing.T) {
 	}
 	conforms("objectView", w.Body.String())
 	conforms("objectView", configCall(h, "GET", "/api/v1/config/nat/outbound", "", "").Body.String())
+	conforms("objectView", configCall(h, "GET", "/api/v1/config/management", "", "").Body.String())
 	// A rule list carries its own order version.
 	list := configCall(h, "GET", "/api/v1/config/rules", "", "")
 	if !strings.Contains(list.Body.String(), `"version"`) {
@@ -709,11 +710,40 @@ func TestFilterRoutesMatchTheContract(t *testing.T) {
 	}
 }
 
+// An unset singleton is a resource without a value, not a missing one: 200 with a null value at version 0, the tag a
+// first save names, so a client reads "not set" without an error answer.
+func TestUnsetSingletonsAnswerANullValue(t *testing.T) {
+	h, _ := configurationFixture(t)
+	unset := func(path, tag string) {
+		t.Helper()
+		for _, method := range []string{"GET", "HEAD"} {
+			w := configCall(h, method, path, "", "")
+			if w.Code != 200 || w.Header().Get("ETag") != tag || w.Header().Get("Andaru-Saved-Version") == "" {
+				t.Fatalf("%s %s: %d %q %v %s", method, path, w.Code, w.Header().Get("ETag"), w.Header(), w.Body)
+			}
+			if method == "GET" && w.Body.String() != `{"value":null,"version":"0"}`+"\n" {
+				t.Fatalf("GET %s: %q", path, w.Body)
+			}
+		}
+	}
+	for _, path := range []string{"management", "nat/outbound", "dns", "upnp", "metrics", "logs", "system"} {
+		unset("/api/v1/config/"+path, `"`+strings.ReplaceAll(path, "/", ".")+`.0"`)
+	}
+	// One deleted after a save reads as unset again, and its tag still names the first save's version.
+	if w := configCall(h, "PUT", "/api/v1/config/nat/outbound", `{"mode":"automatic"}`, `"nat.outbound.0"`); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	if w := configCall(h, "DELETE", "/api/v1/config/nat/outbound", "", `"nat.outbound.1"`); w.Code/100 != 2 {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	unset("/api/v1/config/nat/outbound", `"nat.outbound.0"`)
+	assertAPIError(t, configCall(h, "DELETE", "/api/v1/config/nat/outbound", "", `"nat.outbound.0"`), 404, "NOT_FOUND")
+}
+
 func TestSingletonAndOrderTagsAreNotInterchangeable(t *testing.T) {
 	h, _ := configurationFixture(t)
 	// Another resource's tag must not pass as "unset" (version 0).
 	assertAPIError(t, configCall(h, "PUT", "/api/v1/config/nat/outbound", `{"mode":"automatic"}`, `"management.1"`), 412, "PRECONDITION_FAILED")
-	assertAPIError(t, configCall(h, "GET", "/api/v1/config/nat/outbound", "", ""), 404, "NOT_FOUND")
 	assertAPIError(t, configCall(h, "PUT", "/api/v1/config/rules/order", `[]`, `"nat.outbound.0"`), 412, "PRECONDITION_FAILED")
 
 	rule := func(name string) string {

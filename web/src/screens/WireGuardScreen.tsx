@@ -1006,9 +1006,10 @@ function WireGuardInterfaceEditor({
                     }}
                     error={errors.get('privateKeyRef')}
                     required={!existing}
-                    // The button sits beside the input box itself, so an error below it does not misalign it; on a phone it goes under it.
+                    // The button sits beside the input box itself, so an error below it does not misalign it; on a phone it goes under the error.
+                    className="field-actions"
                     inputContainer={(input) => (
-                      <Group gap="xs" wrap="wrap" align="center">
+                      <Group gap="xs" wrap="nowrap" align="center" className="field-actions-row">
                         <div className="grow" style={{ minWidth: 0 }}>{input}</div>
                         {canControl && (
                           <Button variant="light" className="no-shrink" loading={generatingKey} onClick={() => void generateKey()}>
@@ -1263,8 +1264,10 @@ function PeerEditor({
                   }}
                   error={errors.get('publicKey')}
                   required
+                  // The button sits beside the input box itself; on a phone it goes under the box's error.
+                  className="field-actions"
                   inputContainer={(input) => (
-                    <Group gap="xs" wrap="wrap" align="center">
+                    <Group gap="xs" wrap="nowrap" align="center" className="field-actions-row">
                       <div className="grow" style={{ minWidth: 0 }}>{input}</div>
                       {canControl && (
                         <Button variant="light" className="no-shrink" loading={generating} onClick={() => void generateClientKeys()}>

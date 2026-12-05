@@ -5,7 +5,7 @@ import { ApiClient, ApiError } from '../api';
 import {
   checkOneToOne, checkPortForward, oneToOneErrors, oneToOnePayload, parsePortSpan, portForwardDraftOf, portForwardErrors, portForwardPayload,
 } from '../natEdit';
-import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
 import type { OneToOneNat, OutboundNat, PortForward, Snapshot } from '../types';
@@ -162,7 +162,7 @@ describe('NatScreen', () => {
     expect(new Headers(deleteHeaders).get('If-Match')).toBe('"o2o_1.2"');
   });
 
-  it('saves outbound NAT mode from unset 404 using If-Match nat.outbound.0', async () => {
+  it('saves outbound NAT mode from unset using If-Match nat.outbound.0', async () => {
     let putBody: OutboundNat | undefined;
     let putHeaders: HeadersInit | undefined;
     fetchRoutes({
@@ -171,7 +171,7 @@ describe('NatScreen', () => {
       '/api/v1/config/nat/one-to-one': { state: 'saved', savedVersion: '5', version: '1', items: [] },
       '/api/v1/config/nat/outbound': () => (putBody
         ? jsonResponse(200, { state: 'saved', savedVersion: '6', version: '1', value: putBody })
-        : jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Unset.', details: [] } })),
+        : unsetSingleton()),
       'PUT /api/v1/config/nat/outbound': (init) => {
         putHeaders = init?.headers;
         putBody = JSON.parse(String(init?.body)) as OutboundNat;

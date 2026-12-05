@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
-import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { MantineProvider } from '@mantine/core';
 import { render as renderWithoutTestEnv } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
@@ -66,7 +66,6 @@ it('saves the retention as a change to apply, keeping the forwarding', async () 
 
 const page = (capabilities = ['configuration.read', 'configuration.write']) =>
   render(<MemoryRouter><LogsScreen api={new ApiClient()} session={session(capabilities)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
-const notFound = () => jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not found.' } });
 const cas = { state: 'saved', savedVersion: '1', items: [{ value: { id: 'ca_1', name: 'Logging CA', subject: 'CN=Logging CA' }, version: '1' }] };
 const pick = async (panel: HTMLElement, label: string, option: string) => {
   await userEvent.click(within(panel).getByLabelText(label, { selector: 'input' }));
@@ -275,7 +274,7 @@ it('says the CAs could not be read, rather than that there are none', async () =
 it('reads the settings again after a failed read', async () => {
   let fail = true;
   fetchRoutes({
-    '/api/v1/config/logs': () => (fail ? jsonResponse(500, { error: { code: 'INTERNAL', message: 'Store unavailable.' } }) : notFound()),
+    '/api/v1/config/logs': () => (fail ? jsonResponse(500, { error: { code: 'INTERNAL', message: 'Store unavailable.' } }) : unsetSingleton()),
   });
   page();
 

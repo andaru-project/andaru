@@ -165,6 +165,7 @@ func (s *Store) append(ctx context.Context, event Event, safety bool) (Event, er
 	}
 	prepared.ID = id
 	prepared.Count = 1
+	prepared.LatestAt = prepared.At
 	if e = pruneAfterAppend(ctx, tx, now); e != nil {
 		return Event{}, s.abortStorage(ctx, tx, e)
 	}
@@ -407,7 +408,7 @@ func (s *Store) listEvents(ctx context.Context, where string, bound uint64, limi
 	if limit < 1 || limit > maxEventPage {
 		return nil, ErrInvalid
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count
+	rows, err := s.db.QueryContext(ctx, `SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,latest_at
 		FROM events WHERE `+where+` LIMIT ?`, bound, limit)
 	if err != nil {
 		return nil, s.storageError(ctx, err)
@@ -415,9 +416,9 @@ func (s *Store) listEvents(ctx context.Context, where string, bound uint64, limi
 	events := make([]Event, 0, limit)
 	for rows.Next() {
 		var event Event
-		var id, at, count int64
+		var id, at, count, latestAt int64
 		var actorKind, action, result, category string
-		if err = rows.Scan(&id, &at, &actorKind, &event.Actor.ID, &event.Source, &action, &event.Target, &result, &event.OperationID, &category, &count); err != nil {
+		if err = rows.Scan(&id, &at, &actorKind, &event.Actor.ID, &event.Source, &action, &event.Target, &result, &event.OperationID, &category, &count, &latestAt); err != nil {
 			rows.Close()
 			return nil, s.storageError(ctx, err)
 		}
@@ -428,6 +429,7 @@ func (s *Store) listEvents(ctx context.Context, where string, bound uint64, limi
 		event.Result = Result(result)
 		event.Category = Category(category)
 		event.Count = uint64(count)
+		event.LatestAt = time.UnixMilli(latestAt).UTC()
 		events = append(events, event)
 	}
 	if err = rows.Err(); err != nil {
@@ -707,8 +709,8 @@ func removeDatabaseFiles(path string) {
 }
 
 func insertEvent(ctx context.Context, tx *sql.Tx, event Event) (uint64, error) {
-	result, err := tx.ExecContext(ctx, `INSERT INTO events(at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count)
-		VALUES(?,?,?,?,?,?,?,?,?,1)`, event.At.UnixMilli(), event.Actor.Kind, event.Actor.ID, event.Source, event.Action, event.Target, event.Result, event.OperationID, event.Category)
+	result, err := tx.ExecContext(ctx, `INSERT INTO events(at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,latest_at)
+		VALUES(?,?,?,?,?,?,?,?,?,1,?)`, event.At.UnixMilli(), event.Actor.Kind, event.Actor.ID, event.Source, event.Action, event.Target, event.Result, event.OperationID, event.Category, event.At.UnixMilli())
 	if err != nil {
 		return 0, err
 	}
@@ -745,10 +747,13 @@ func coalesceFailure(ctx context.Context, tx *sql.Tx, event Event, now time.Time
 	if event.OperationID != "" {
 		return Event{}, false, nil
 	}
-	var id, count int64
-	err := tx.QueryRowContext(ctx, `SELECT id,coalesced_count FROM events
-		WHERE action=? AND actor_kind=? AND actor_id=? AND source=? AND result=? AND target=? AND category=? AND operation_id='' AND at>=?
-		ORDER BY id DESC LIMIT 1`, event.Action, event.Actor.Kind, event.Actor.ID, event.Source, event.Result, event.Target, event.Category, now.Add(-coalesceWindow).UnixMilli()).Scan(&id, &count)
+	// A repeat within a minute of the last counts into the event, which keeps its first time and so its place among the
+	// others: IDs follow time. One event takes repeats for a day at most, so retention, by first time, never drops it
+	// while it takes them.
+	var id, at, count int64
+	err := tx.QueryRowContext(ctx, `SELECT id,at,coalesced_count FROM events
+		WHERE action=? AND actor_kind=? AND actor_id=? AND source=? AND result=? AND target=? AND category=? AND operation_id='' AND latest_at>=? AND at>?
+		ORDER BY id DESC LIMIT 1`, event.Action, event.Actor.Kind, event.Actor.ID, event.Source, event.Result, event.Target, event.Category, now.Add(-coalesceWindow).UnixMilli(), now.Add(-coalesceSpan).UnixMilli()).Scan(&id, &at, &count)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Event{}, false, nil
 	}
@@ -762,11 +767,12 @@ func coalesceFailure(ctx context.Context, tx *sql.Tx, event Event, now time.Time
 	if count < 1 || count == int64(^uint64(0)>>1) {
 		return Event{}, false, errors.New("invalid coalesced event count")
 	}
-	if _, err = tx.ExecContext(ctx, "UPDATE events SET at=?,coalesced_count=coalesced_count+1 WHERE id=?", now.UnixMilli(), id); err != nil {
+	if _, err = tx.ExecContext(ctx, "UPDATE events SET latest_at=?,coalesced_count=coalesced_count+1 WHERE id=?", now.UnixMilli(), id); err != nil {
 		return Event{}, false, err
 	}
 	event.ID = uint64(id)
-	event.At = now
+	event.At = time.UnixMilli(at).UTC()
+	event.LatestAt = time.UnixMilli(now.UnixMilli()).UTC()
 	event.Count = uint64(count + 1)
 	event.Metadata = metadata
 	return event, true, nil

@@ -38,7 +38,7 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if cut < 0 || end < cut {
 		t.Fatal("events DDL lacks the v3 actions")
 	}
-	v2Events = v2Events[:cut] + v2Events[end:]
+	v2Events = beforeV7(v2Events[:cut] + v2Events[end:])
 	exec := func(stmt string, args ...any) {
 		t.Helper()
 		if _, err := db.ExecContext(ctx, stmt, args...); err != nil {
@@ -48,7 +48,7 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	}
 	exec(v2Events)
 	for _, obj := range layoutObjects[1:] {
-		exec(obj.ddl)
+		exec(beforeV7(obj.ddl))
 	}
 	exec(seedSchema)
 	exec(`INSERT INTO events(id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count) VALUES(7,?,'system','root','local','addon.staged','tailscale','success','','general',1)`, time.Now().UnixMilli())
@@ -103,6 +103,17 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if err != nil || len(items) != 5 {
 		t.Fatalf("events after migration = %d, %v; want 5", len(items), err)
 	}
+	// An event kept from before v7 last occurred at its time.
+	var at, lastAt int64
+	if err := s.db.QueryRow("SELECT at,latest_at FROM events WHERE id=7").Scan(&at, &lastAt); err != nil || lastAt != at {
+		t.Fatalf("migrated latest_at = %d, at %d, %v", lastAt, at, err)
+	}
+}
+
+// beforeV7 is a layout statement as it was before v7 added latest_at.
+func beforeV7(ddl string) string {
+	ddl = strings.Replace(ddl, ",\n\tlatest_at INTEGER NOT NULL CHECK(latest_at>=0)", "", 1)
+	return strings.Replace(ddl, "ON events(action,source,result,latest_at)", "ON events(action,source,result,at)", 1)
 }
 
 func TestCertificateActionTargets(t *testing.T) {

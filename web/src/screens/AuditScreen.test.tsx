@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchQueue, jsonResponse } from '../test/fetch';
 import { render, screen, waitFor } from '../test/render';
+import { setTimeZone } from '../timezone';
 import { AuditScreen } from './AuditScreen';
 
 const origCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
@@ -10,6 +11,7 @@ const origRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectUR
 
 afterEach(() => {
   vi.restoreAllMocks();
+  setTimeZone('local');
   if (origCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', origCreateObjectURL);
   else delete (URL as unknown as Record<string, unknown>).createObjectURL;
   if (origRevokeObjectURL) Object.defineProperty(URL, 'revokeObjectURL', origRevokeObjectURL);
@@ -115,4 +117,22 @@ it('exports audit JSON via /api/v1/audit/export with filename and blob, announce
 
   await user.click(screen.getByRole('button', { name: 'Export JSON' }));
   await waitFor(() => expect(onSessionLost).toHaveBeenCalledTimes(1));
+});
+
+// A repeated event shows when it last occurred, and only its count when that time is missing, odd or its first.
+it('shows when a repeated event last occurred', async () => {
+  const event = { actor: { kind: 'account', id: 'admin' }, source: '192.0.2.1', action: 'audit.queried', target: '', result: 'success', category: 'general', metadata: {} };
+  fetchQueue(jsonResponse(200, { items: [
+    { ...event, id: 4, at: '2026-11-16T11:00:00Z', count: 3, latestAt: '2026-11-16T11:30:15Z' },
+    { ...event, id: 3, at: '2026-11-16T10:00:00Z', count: 2 },
+    { ...event, id: 2, at: '2026-11-16T09:00:00Z', count: 4, latestAt: 'not a time' },
+    { ...event, id: 1, at: '2026-11-16T08:00:00Z', count: 5, latestAt: '2026-11-16T08:00:00Z' },
+  ] }));
+  setTimeZone('UTC');
+  render(<AuditScreen api={new ApiClient()} onSessionLost={vi.fn()} />);
+
+  expect(await screen.findByText('Repeated 3 times, last at 2026-11-16 11:30:15 +00:00')).toBeInTheDocument();
+  expect(screen.getByText('Repeated 2 times')).toBeInTheDocument();
+  expect(screen.getByText('Repeated 4 times')).toBeInTheDocument();
+  expect(screen.getByText('Repeated 5 times')).toBeInTheDocument();
 });
