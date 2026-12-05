@@ -438,7 +438,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 					pkiHandler.certs.enqueueRenewal(item.id, item.r)
 				}
 				if err := pkiHandler.certs.sync(r.Context()); err != nil {
-					slog.Warn("cert-sync after certificate replacement; renewal event deferred until retry succeeds", "error", err)
+					slog.WarnContext(r.Context(), "cert-sync after certificate replacement; renewal event deferred until retry succeeds", "error", err)
 					pkiHandler.certs.nudge()
 				}
 			} else {

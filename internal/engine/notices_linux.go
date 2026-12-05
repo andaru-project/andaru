@@ -155,7 +155,7 @@ func (n *notices) state(ctx context.Context) {
 		}
 		if n.failing[part] != err.Error() {
 			n.failing[part] = err.Error()
-			slog.Warn("notifications: read "+part, "error", err)
+			slog.WarnContext(ctx, "notifications: read "+part, "error", err)
 		}
 		for k, r := range n.sent {
 			if match(k) {

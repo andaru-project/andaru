@@ -183,7 +183,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	dynamicDNS.secrets = secrets
 	writeSecrets := func() {
 		if err := secrets.rewrite(ctx); err != nil {
-			slog.Error("notification deliveries and dynamic DNS updates wait for their secrets", "error", err)
+			slog.ErrorContext(ctx, "notification deliveries and dynamic DNS updates wait for their secrets", "error", err)
 		}
 	}
 	writeSecrets()
@@ -314,7 +314,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	// or a rollback that happened while the engine was down.
 	initialCertErr := certs.sync(lifetime)
 	if initialCertErr != nil {
-		slog.Warn("cert-sync at startup; retrying", "error", initialCertErr)
+		slog.WarnContext(lifetime, "cert-sync at startup; retrying", "error", initialCertErr)
 	}
 	certSynced := make(chan struct{})
 	go func() { defer close(certSynced); certs.run(lifetime, initialCertErr != nil) }()

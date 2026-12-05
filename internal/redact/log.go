@@ -3,6 +3,7 @@ package redact
 import (
 	"context"
 	"encoding"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,12 +17,14 @@ import (
 // Stderr is the process's standard error, scrubbed (Writer), and makes the default loggers, slog's and the log
 // package's, write to it through Handler. Every Andaru program's main starts with it, which a test checks: what a
 // program writes to standard error reaches the journal, and from there a remote syslog server. When standard error
-// is the journal (journalStream), each record carries its level as the journal's priority (leveled).
+// is the journal (journalStream), each record carries its level as the journal's priority (leveled), and what the
+// program writes to the returned writer itself, a failure it reports, an error's.
 func Stderr() io.Writer {
 	w := Writer(os.Stderr)
 	var h slog.Handler = slog.NewTextHandler(w, nil)
 	if journalStream(os.Getenv("JOURNAL_STREAM"), os.Stderr) {
 		h = leveled(w)
+		w = prefixed{w, "<3>"}
 	}
 	slog.SetDefault(slog.New(Handler(h)))
 	return w
@@ -88,14 +91,20 @@ func (l leveledHandler) WithGroup(name string) slog.Handler {
 	return l
 }
 
-// prefixed is w with each write behind prefix; a text handler writes a record at a time.
+// prefixed is w with each line of a write behind prefix; a text handler writes a record at a time, and fmt's Fprintln
+// a line. A write that ends inside a line is taken to end it.
 type prefixed struct {
 	w      io.Writer
 	prefix string
 }
 
 func (p prefixed) Write(b []byte) (int, error) {
-	if _, err := io.WriteString(p.w, p.prefix+string(b)); err != nil {
+	text, end := strings.CutSuffix(string(b), "\n")
+	text = p.prefix + strings.ReplaceAll(text, "\n", "\n"+p.prefix)
+	if end {
+		text += "\n"
+	}
+	if _, err := io.WriteString(p.w, text); err != nil {
 		return 0, err
 	}
 	return len(b), nil
@@ -118,6 +127,8 @@ func (w writer) Write(p []byte) (int, error) {
 // process knows (Known); and the value of an attribute, or of a key in a map an attribute holds (masked), whose name
 // says it holds a secret (Secret), whatever it is.
 // An attribute added to a logger (WithAttrs) is scrubbed of the secrets known then.
+// A record about cancelled work (cancelled) is logged at debug level: cancelling is what someone asked for, not a
+// failure.
 func Handler(h slog.Handler) slog.Handler { return handler{h} }
 
 type handler struct{ next slog.Handler }
@@ -125,13 +136,33 @@ type handler struct{ next slog.Handler }
 func (h handler) Enabled(ctx context.Context, l slog.Level) bool { return h.next.Enabled(ctx, l) }
 
 func (h handler) Handle(ctx context.Context, r slog.Record) error {
+	level := r.Level
+	if level > slog.LevelDebug && cancelled(ctx, r) {
+		if level = slog.LevelDebug; !h.next.Enabled(ctx, level) {
+			return nil
+		}
+	}
 	forms := Known()
-	c := slog.NewRecord(r.Time, r.Level, Text(r.Message, forms), r.PC)
+	c := slog.NewRecord(r.Time, level, Text(r.Message, forms), r.PC)
 	r.Attrs(func(a slog.Attr) bool {
 		c.AddAttrs(attr(a, forms))
 		return true
 	})
 	return h.next.Handle(ctx, c)
+}
+
+// cancelled reports whether r is about work that was cancelled: logged with a cancelled context (a request its client
+// left, or a program's work when it stops), or with an error that is a cancellation (such as a helper the engine's
+// stop ended). A deadline that passed is not one.
+func cancelled(ctx context.Context, r slog.Record) bool {
+	found := errors.Is(ctx.Err(), context.Canceled)
+	r.Attrs(func(a slog.Attr) bool {
+		if err, ok := a.Value.Any().(error); ok && errors.Is(err, context.Canceled) {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 func (h handler) WithAttrs(attrs []slog.Attr) slog.Handler {

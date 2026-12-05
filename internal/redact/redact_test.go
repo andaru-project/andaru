@@ -190,7 +190,10 @@ func TestStderr(t *testing.T) {
 	}
 	// The journal's stream: records carry their priorities.
 	t.Setenv("JOURNAL_STREAM", deviceInode(t, os.Stderr))
-	Stderr()
+	// What a program writes to it itself is a failure: an error's priority.
+	if w, ok := Stderr().(prefixed); !ok || w.prefix != "<3>" {
+		t.Fatalf("journal writer %T %v", w, w)
+	}
 	if h, ok := slog.Default().Handler().(handler); !ok {
 		t.Fatalf("default handler %T", slog.Default().Handler())
 	} else if _, journal := h.next.(leveledHandler); !journal {
@@ -243,6 +246,11 @@ func TestLeveled(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("logged\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+	// Each line of a write carries the prefix: the journal reads it at a line's start only.
+	out.Reset()
+	if n, err := (prefixed{&out, "<3>"}).Write([]byte("failed:\n  disk full\n")); n != 20 || err != nil || out.String() != "<3>failed:\n<3>  disk full\n" {
+		t.Fatalf("wrote %d %v %q", n, err, out.String())
+	}
 	if !leveled(io.Discard).Enabled(context.Background(), slog.LevelInfo) || leveled(io.Discard).Enabled(context.Background(), slog.LevelDebug) {
 		t.Error("Leveled enables what the text handler does not")
 	}
@@ -273,4 +281,42 @@ func deviceInode(t *testing.T, f *os.File) string {
 	}
 	st := fi.Sys().(*syscall.Stat_t)
 	return fmt.Sprintf("%d:%d", st.Dev, st.Ino)
+}
+
+// A record about cancelled work is logged at debug level: one logged with a cancelled context (a request its client
+// left, or work its program stopped), or whose error is a cancellation. A deadline that passed is still a failure.
+func TestHandlerQuietsCancelledWork(t *testing.T) {
+	var out strings.Builder
+	debug := slog.New(Handler(slog.NewTextHandler(&out, &slog.HandlerOptions{
+		Level: slog.LevelDebug,
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		}})))
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	expired, stop := context.WithDeadline(context.Background(), time.Unix(0, 0))
+	defer stop()
+	stopping := fmt.Errorf("helper: signal: terminated: %w", context.Canceled)
+	debug.ErrorContext(cancelled, "left", "error", errors.New("signal: killed"))
+	debug.Warn("stopped", "error", stopping)
+	debug.ErrorContext(expired, "slow", "error", context.DeadlineExceeded)
+	debug.Error("failed", "error", errors.New("disk full"), "count", 3)
+	want := `level=DEBUG msg=left error="signal: killed"` + "\n" +
+		`level=DEBUG msg=stopped error="helper: signal: terminated: context canceled"` + "\n" +
+		`level=ERROR msg=slow error="context deadline exceeded"` + "\n" +
+		`level=ERROR msg=failed error="disk full" count=3` + "\n"
+	if out.String() != want {
+		t.Errorf("logged\n%s\nwant\n%s", out.String(), want)
+	}
+	// Where debugging is off, as it is in the journal, a cancelled one is not logged at all.
+	out.Reset()
+	quiet := slog.New(Handler(leveled(&out)))
+	quiet.ErrorContext(cancelled, "left")
+	quiet.Warn("stopped", "error", stopping)
+	if out.Len() != 0 {
+		t.Errorf("logged %q", out.String())
+	}
 }

@@ -132,7 +132,7 @@ func (c *certSync) run(ctx context.Context, retry bool) {
 		}
 		timer.Stop()
 		if err := c.sync(ctx); err != nil {
-			slog.Warn("cert-sync: certificates not placed; retrying", "error", err)
+			slog.WarnContext(ctx, "cert-sync: certificates not placed; retrying", "error", err)
 			timer.Reset(certSyncRetryDelay)
 		}
 	}
@@ -223,7 +223,7 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 	}
 	consumers, material, err := c.bindings(ctx, config.Version(g.SavedVersion))
 	if fault := (*config.Fault)(nil); errors.As(err, &fault) && fault.Code == "NOT_FOUND" {
-		slog.Warn("cert-sync: the live generation's saved version is unavailable; serving no managed certificate", "generation", g.ID, "version", g.SavedVersion)
+		slog.WarnContext(ctx, "cert-sync: the live generation's saved version is unavailable; serving no managed certificate", "generation", g.ID, "version", g.SavedVersion)
 		return g.ID, payload, nil
 	}
 	if err != nil {

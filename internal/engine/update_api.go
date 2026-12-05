@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -53,7 +54,7 @@ func runUpdateCommand(ctx context.Context, name string, args ...string) error {
 	if err == nil {
 		return nil
 	}
-	err = fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(string(out)))
+	err = helperError(name, err, bytes.TrimSpace(out))
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		if refused := update.ExitError(exit.ExitCode()); refused != nil {

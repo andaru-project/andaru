@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -35,13 +36,31 @@ type systemdRunner struct {
 }
 
 func newSystemdRunner(stateDir, busSocket string) realizeRunner {
-	return systemdRunner{stateDir: stateDir, busSocket: busSocket, exec: func(ctx context.Context, name string, args ...string) error {
-		out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("%s: %w: %s", name, err, out)
+	return systemdRunner{stateDir: stateDir, busSocket: busSocket, exec: runHelper}
+}
+
+// errEngineStopping is the cause of a helper's failure when the engine's stop ended it: systemd terminates every
+// process of the engine's unit (SIGTERM) when it stops it, while the engine ends a helper only through its context,
+// which kills it. It is a cancellation, which the logs record at debug level (redact.Handler): the helper's work, such
+// as an activation that restarts the engine, goes on in its own unit.
+var errEngineStopping = fmt.Errorf("the engine is stopping: %w", context.Canceled)
+
+// runHelper runs name with args; its failure says what it printed (helperError).
+func runHelper(ctx context.Context, name string, args ...string) error {
+	if out, err := exec.CommandContext(ctx, name, args...).CombinedOutput(); err != nil {
+		return helperError(name, err, out)
+	}
+	return nil
+}
+
+// helperError is name's failure err, with what it printed, out, and errEngineStopping when it was terminated.
+func helperError(name string, err error, out []byte) error {
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() && status.Signal() == syscall.SIGTERM {
+			return fmt.Errorf("%s: %w: %s: %w", name, err, out, errEngineStopping)
 		}
-		return nil
-	}}
+	}
+	return fmt.Errorf("%s: %w: %s", name, err, out)
 }
 
 // command runs verb on generation id; id 0 is a verb on no generation.

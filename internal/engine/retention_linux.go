@@ -48,7 +48,7 @@ func (p *historyPruner) run(ctx context.Context) {
 		case <-p.wake:
 		}
 		if _, err := p.prune(ctx, 0, false); err != nil && ctx.Err() == nil {
-			slog.Warn("settings history not pruned; retrying after the next save", "error", err)
+			slog.WarnContext(ctx, "settings history not pruned; retrying after the next save", "error", err)
 		}
 	}
 }

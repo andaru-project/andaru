@@ -173,7 +173,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	// While a reset stops, tears down or wipes the tree, nothing else touches it; boot only shuts the host.
 	blocked, denyAll := resetBlocks()
 	if blocked && verb != "boot" {
-		fmt.Fprintln(stderr, "a factory reset is in progress; "+verb+" waits for it")
+		slog.Warn("a factory reset is in progress; the verb waits for it", "verb", verb)
 		// The engine keeps owing these: it tries them again after the reset.
 		switch verb {
 		case "set-hostname", "aliases", "addons-release-hold", "addon-stage", "addon-unstage", "addon-ctl", "addon-bus-tokens", "cert-sync", "addon-log", "addon-catalog-fetch", "acme-http01-open", "wg-status", "ipsec-status", "ipsec-ctl", "upnp-status", "upnp-ctl", "upnp-ready", "rule-counters", "openvpn-status", "openvpn-ctl":
