@@ -424,7 +424,7 @@ it('offers static or delegated IPv6 on the management segment, and asks to chang
   await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
   const panel = await screen.findByRole('dialog');
   const method = within(panel).getByLabelText(/^IPv6 method/);
-  expect(within(panel).getByText('Optional. The management segment cannot be an uplink, so its IPv6 is static (with no gateway) or from a delegated prefix. SSH answers over IPv6 too, while the web interface stays on the static IPv4 address, the only one a factory reset keeps.')).toBeInTheDocument();
+  expect(within(panel).getByText('Optional. The management segment cannot be an uplink, so its IPv6 is static (with no gateway) or from a delegated prefix. SSH can also answer over IPv6, from the allowed sources if you name any, while the web interface stays on the static IPv4 address, the only one a factory reset keeps.')).toBeInTheDocument();
   expect(within(method).getAllByRole('option').filter((option) => !(option as HTMLOptionElement).disabled).map((option) => option.textContent)).toEqual(['None', 'Static', 'From a delegated prefix']);
   await user.click(within(panel).getByRole('button', { name: 'Save interface' }));
 
