@@ -70,7 +70,7 @@ const (
 // maxAnswer bounds the answer the helper writes and the engine reads: JSON may spell a byte of output in six, \u003c.
 const maxAnswer = 6*MaxOutput + 1<<20
 
-// maxSaid bounds what the engine keeps of what the helper and systemd-run say: the end, where the failure line is.
+// maxSaid bounds what the engine keeps of what the helper and systemd-run say.
 const maxSaid = 64 << 10
 
 // scriptDir holds a root-only directory per run, the host side of the sandbox's files; a variable only for tests.
@@ -124,16 +124,9 @@ func Sandboxed(ctx context.Context, slug string, req Request) (Answer, error) {
 	defer cancel()
 	stderr := &tail{limit: maxSaid}
 	runErr := systemdRun(ctx, SandboxArgs("Andaru add-on script: "+slug+" "+req.Job, dir, Helper), stderr)
-	if runErr != nil && ctx.Err() != nil {
-		return Answer{}, fmt.Errorf("add-on script: %w", ctx.Err())
-	}
 	if runErr != nil {
-		said := &tail{limit: maxSaid}
-		if f, err := os.Open(filepath.Join(dir, "err")); err == nil {
-			_, _ = io.Copy(said, f)
-			f.Close()
-		}
-		return Answer{}, &Error{Msg: sandboxFailure(stderr.String()+"\n"+said.String(), runErr)}
+		said, _ := readCapped(filepath.Join(dir, "err"), maxSaid)
+		return Answer{}, sandboxFailure(ctx, string(said), stderr.String(), runErr)
 	}
 	out, err := readCapped(filepath.Join(dir, "out"), maxAnswer)
 	if err != nil {
@@ -173,10 +166,10 @@ func readCapped(path string, limit int64) ([]byte, error) {
 	return b, err
 }
 
-// sandboxFailure is the helper's last line of its own, which follows systemd-run's in stderr, or the limit systemd-run
-// says the unit hit.
-func sandboxFailure(stderr string, runErr error) string {
-	var said, result string
+// sandboxFailure says why a run failed: the limit systemd-run says the unit hit, the helper's failure line, the caller
+// leaving, or what systemd-run said last.
+func sandboxFailure(ctx context.Context, said, stderr string, runErr error) error {
+	var result, other string
 	for line := range strings.SplitSeq(strings.TrimSpace(stderr), "\n") {
 		line = strings.TrimSpace(line)
 		switch {
@@ -187,19 +180,22 @@ func sandboxFailure(stderr string, runErr error) string {
 			strings.HasPrefix(line, "CPU time consumed: "), strings.HasPrefix(line, "Memory peak: "),
 			strings.HasPrefix(line, "Memory swap peak: "), strings.HasPrefix(line, "IO bytes "), strings.HasPrefix(line, "IP traffic "):
 		default:
-			said = line
+			other = line
 		}
 	}
-	switch result {
-	case "oom-kill":
-		return "the script ran out of memory"
-	case "timeout":
-		return "the script timed out"
+	switch {
+	case result == "oom-kill":
+		return &Error{Msg: "the script ran out of memory"}
+	case result == "timeout":
+		return &Error{Msg: "the script timed out"}
+	case strings.TrimSpace(said) != "":
+		return &Error{Msg: strings.TrimSpace(said)}
+	case ctx.Err() != nil:
+		return fmt.Errorf("add-on script: %w", ctx.Err())
+	case other != "":
+		return &Error{Msg: other}
 	}
-	if said != "" {
-		return said
-	}
-	return fmt.Sprintf("the script's sandbox failed: %v", runErr)
+	return &Error{Msg: fmt.Sprintf("the script's sandbox failed: %v", runErr)}
 }
 
 // tail keeps the last limit bytes written.

@@ -48,7 +48,7 @@ func TestSandboxed(t *testing.T) {
 		if strings.Contains(req.Files["scripts/a.star"], "fail") {
 			fmt.Fprintln(stderr, "Running as unit: run-u1.service")
 			fmt.Fprintln(stderr, "a line of systemd-run's the filter does not know")
-			if err := os.WriteFile(filepath.Join(dir, "err"), []byte("hello\nscripts/a.star:1:23: no master\n"), 0); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "err"), []byte("scripts/a.star:1:23: no master\n"), 0); err != nil {
 				return err
 			}
 			fmt.Fprintln(stderr, "Finished with result: exit-code")
@@ -143,9 +143,9 @@ func TestSandboxedCleansUp(t *testing.T) {
 	t.Run("cancelled says so", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		fakeSystemd(t, func(ctx context.Context, dir string, _ io.Writer) error {
-			_ = os.WriteFile(filepath.Join(dir, "err"), []byte("a print\n"), 0)
-			return ctx.Err()
+		fakeSystemd(t, func(ctx context.Context, _ string, stderr io.Writer) error {
+			fmt.Fprintln(stderr, "a line of systemd-run's")
+			return errors.New("signal: killed")
 		})
 		if _, err := Sandboxed(ctx, "proxy", Request{Job: JobReload}); !errors.Is(err, context.Canceled) {
 			t.Fatalf("got %v", err)
@@ -170,13 +170,24 @@ func TestReadCapped(t *testing.T) {
 }
 
 func TestSandboxFailure(t *testing.T) {
-	for stderr, want := range map[string]string{
-		"Running as unit: run-u2.service\nFinished with result: oom-kill\nMain processes terminated with: code=killed/status=KILL\n": "ran out of memory",
-		"Running as unit: run-u2.service\nFinished with result: timeout\n":                                                           "timed out",
-		"": "sandbox failed: exit status 1",
+	done, cancel := context.WithCancel(t.Context())
+	cancel()
+	runErr := errors.New("exit status 1")
+	for _, c := range []struct {
+		ctx          context.Context
+		said, stderr string
+		want         string
+	}{
+		{t.Context(), "", "Running as unit: run-u2.service\nFinished with result: oom-kill\nMain processes terminated with: code=killed/status=KILL\n", "the script ran out of memory"},
+		{t.Context(), "a.star:1: no master\n", "Finished with result: timeout\n", "the script timed out"},
+		// The helper's line wins over systemd-run's, and over a caller that left as it failed.
+		{done, "a.star:1: no master\n", "Failed to start\nFinished with result: exit-code\n", "a.star:1: no master"},
+		{done, "", "Failed to start\n", "add-on script: context canceled"},
+		{t.Context(), "", "Running as unit: run-u2.service\nFailed to start transient service unit: Connection reset by peer\n", "Failed to start transient service unit: Connection reset by peer"},
+		{t.Context(), "", "", "the script's sandbox failed: exit status 1"},
 	} {
-		if got := sandboxFailure(stderr, errors.New("exit status 1")); !strings.Contains(got, want) {
-			t.Errorf("%q: got %q, want %q", stderr, got, want)
+		if got := sandboxFailure(c.ctx, c.said, c.stderr, runErr); got.Error() != c.want {
+			t.Errorf("%q, %q: got %q, want %q", c.said, c.stderr, got, c.want)
 		}
 	}
 }
