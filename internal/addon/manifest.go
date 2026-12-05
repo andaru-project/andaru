@@ -492,9 +492,9 @@ type JournalAccess struct {
 	Reasons []Text `json:"reasons"`
 }
 
-// checkReason is what a systemAccess or journalAccess reason, literal or translated, must be: 1 to 200 characters
+// validReason is what a systemAccess or journalAccess reason, literal or translated, must be: 1 to 200 characters
 // with no control characters. It is checked as written, since it is kept as written.
-func checkReason(s string) bool {
+func validReason(s string) bool {
 	return !hasControlChar(s) && utf8.RuneCountInString(s) <= 200 && strings.TrimSpace(s) != ""
 }
 
@@ -507,7 +507,7 @@ func checkReasons(bad func(string, *msg.Error), field string, reasons []Text) {
 	seen := map[Text]bool{}
 	for i, r := range reasons {
 		p := fmt.Sprintf("/%s/reasons/%d", field, i)
-		if r.I18n == "" && !checkReason(r.Literal) {
+		if r.I18n == "" && !validReason(r.Literal) {
 			bad(p, msg.New(manifestReasonInvalid).With(map[string]any{"field": field}))
 		} else if r.Literal = strings.TrimSpace(r.Literal); seen[r] {
 			bad(p, msg.New(manifestReasonDuplicate).With(map[string]any{"field": field}))

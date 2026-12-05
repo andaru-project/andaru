@@ -537,13 +537,6 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		volumes = append(volumes, fmt.Sprintf("%s%s/bus:%s:ro,Z,U", addonRuntimeDir, m.Slug, addonBusTokenContDir))
 		volumes = append(volumes, fmt.Sprintf("%s:%s:ro,z", addonBusSocketHostDir, addonBusSocketContDir))
 	}
-	if m.JournalAccess != nil {
-		// The host's journal as it is, read-only and never relabelled (no z or Z): container_logreader_t reads it.
-		// The machine ID, which a reader needs to find the box's own journal, is a copy the service makes (ExecStartPre=),
-		// since no container type may read the host's machineid_t file.
-		volumes = append(volumes, "/var/log/journal:/var/log/journal:ro", "/run/log/journal:/run/log/journal:ro",
-			addon.RuntimeDir(m.Slug)+"/machine-id:/etc/machine-id:ro,Z")
-	}
 
 	stopSec := deref(m.Runtime.StopTimeoutSeconds, 5)
 	serviceLines := []string{
@@ -642,7 +635,12 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 		// systemd-journal's files are 0640 to that group: the service holds it, and crun keeps it (keep-groups) for the
 		// container, where it shows as nogroup. container_logreader_t is container_t that may also read log files.
 		argv = append(argv, "--group-add=keep-groups", "--security-opt=label=type:container_logreader_t")
-		journalLines = []string{"SupplementaryGroups=systemd-journal", "ExecStartPre=/usr/bin/cp /etc/machine-id " + addon.RuntimeDir(m.Slug) + "/machine-id"}
+		// The host's journal as it is, read-only and never relabelled (no z or Z). The machine ID, which a reader needs
+		// to find the box's own journal, is a copy the service makes, since no container type may read machineid_t.
+		machineID := addon.RuntimeDir(m.Slug) + "/machine-id"
+		volumes = append(slices.Clone(volumes), "/var/log/journal:/var/log/journal:ro", "/run/log/journal:/run/log/journal:ro",
+			machineID+":/etc/machine-id:ro,Z")
+		journalLines = []string{"SupplementaryGroups=systemd-journal", "ExecStartPre=/usr/bin/cp /etc/machine-id " + machineID}
 	}
 	for _, v := range volumes {
 		argv = append(argv, "-v", v)

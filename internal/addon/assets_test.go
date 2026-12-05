@@ -85,7 +85,7 @@ func TestLoadCatalogI18n(t *testing.T) {
 		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), i18nReason)
 		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "C", "reason": "Create the tailscale0 network interface"}`)
 		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "pt-BR.json"), `{"reason": "`+strings.Repeat("x", 201)+`"}`)
-		if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "pt-BR.json") || !strings.Contains(err.Error(), "a reason must be") {
+		if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), "pt-BR.json") || !strings.Contains(err.Error(), "a systemAccess reason must be") {
 			t.Fatalf("err = %v, want the pt-BR reason refused", err)
 		}
 	})
@@ -95,7 +95,7 @@ func TestLoadCatalogI18n(t *testing.T) {
 		writeFile(t, filepath.Join(dir, "tailscale", "manifest.json"), withJournalAccess(rootlessManifest(), `{"i18n": "journal"}`))
 		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "en.json"), `{"perm.configure": "C", "journal": "Ship the box's logs"}`)
 		writeFile(t, filepath.Join(dir, "tailscale", "i18n", "pt-BR.json"), `{"journal": "a\tb"}`)
-		if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), `pt-BR.json: "journal": a reason must be`) {
+		if _, err := LoadCatalog(dir); err == nil || !strings.Contains(err.Error(), `pt-BR.json: "journal": a journalAccess reason must be`) {
 			t.Fatalf("err = %v, want the pt-BR journalAccess reason refused", err)
 		}
 	})

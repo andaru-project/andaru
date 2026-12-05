@@ -1081,6 +1081,7 @@ it('asks to confirm an update to a version that newly reads the journal', async 
   await user.click(await screen.findByRole('button', { name: 'Review update' }));
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
+  expect(within(dialog).getByText('This version of Sample Add-on reads every log on this box.')).toBeInTheDocument();
   expect(within(dialog).getByText('Reads every log on this box')).toBeInTheDocument();
   expect(within(dialog).getByText('Ships the logs to your server.')).toBeInTheDocument();
   expect(within(dialog).queryByText('This version of Sample Add-on is privileged.')).not.toBeInTheDocument();

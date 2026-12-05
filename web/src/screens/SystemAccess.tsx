@@ -48,7 +48,7 @@ export function ConfirmGrantsModal({ opened, name, systemAccess, journalAccess, 
     <Modal
       opened={opened}
       onClose={onClose}
-      title={t('addons.systemAccess.updateTitle', { name })}
+      title={t('addons.grants.updateTitle', { name })}
       centered
       lockScroll={false}
       closeButtonProps={{ 'aria-label': t('common.close') }}
@@ -62,10 +62,15 @@ export function ConfirmGrantsModal({ opened, name, systemAccess, journalAccess, 
             <Text size="sm">{t('addons.systemAccess.updateText', { name })}</Text>
           </>
         )}
-        {journalAccess && <JournalAccessNote reasons={journalAccess} />}
+        {journalAccess && (
+          <>
+            <Text size="sm">{t('addons.journalAccess.updateText', { name })}</Text>
+            <JournalAccessNote reasons={journalAccess} />
+          </>
+        )}
         <Group justify="flex-end" gap="xs">
           <Button variant="default" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button onClick={onConfirm}>{t('addons.systemAccess.installUpdate')}</Button>
+          <Button onClick={onConfirm}>{t('addons.grants.installUpdate')}</Button>
         </Group>
       </Stack>
     </Modal>

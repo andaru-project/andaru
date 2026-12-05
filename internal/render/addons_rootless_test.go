@@ -217,14 +217,5 @@ func TestRenderRootlessAddonJournalAccess(t *testing.T) {
 			svc = f.Content
 		}
 	}
-	file := filepath.Join("testdata", "addon-rootless-journal.service.golden")
-	if *update {
-		if err := os.WriteFile(file, []byte(svc), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(file)
-	if err != nil || string(want) != svc {
-		t.Fatalf("golden mismatch (%v); run go test -update and review the diff.\n%s", err, svc)
-	}
+	matchGolden(t, "addon-rootless-journal.service.golden", svc)
 }
