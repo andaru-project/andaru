@@ -40,6 +40,7 @@ const (
 	syncCommitActor              msg.Key = "sync.commitActor"
 	syncCommitFailed             msg.Key = "sync.commitFailed"
 	syncCommitMessage            msg.Key = "sync.commitMessage"
+	syncCommitRestore            msg.Key = "sync.commitRestore"
 	syncCommitUsers              msg.Key = "sync.commitUsers"
 	syncCommitVersion            msg.Key = "sync.commitVersion"
 	syncIdentityInvalid          msg.Key = "sync.identityInvalid"
@@ -686,11 +687,11 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 		if err != nil {
 			return err
 		}
-		if head, err = c.commitVersion(ctx, head, st.NodeName, id, docs, false, false, false); err != nil {
+		if head, err = c.commitVersion(ctx, head, st.NodeName, id, docs, false, false, ""); err != nil {
 			return err
 		}
 	}
-	if _, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, committed && last == savedNumber, false); err != nil {
+	if _, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, committed && last == savedNumber, ""); err != nil {
 		return err
 	}
 	if st.Processed != savedNumber {
@@ -727,9 +728,9 @@ func (c *syncCoordinator) versionsBetween(ctx context.Context, last int64, head 
 
 // commitVersion writes docs into the work tree and commits them when they change it. The newest version takes the
 // identity store's users; an earlier one keeps HEAD's, since users have no history. usersOnly says docs' version was
-// written already, so only the users can have changed; always commits even an unchanged tree. It returns the head
-// after it, head when it made no commit.
-func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, id *age.X25519Identity, docs config.BackupDocuments, newest, usersOnly, always bool) (string, error) {
+// written already, so only the users can have changed; restoredFrom, a restore's fetched head, commits even an unchanged
+// tree and says it restores that head. It returns the head after it, head when it made no commit.
+func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, id *age.X25519Identity, docs config.BackupDocuments, newest, usersOnly bool, restoredFrom string) (string, error) {
 	catalog, err := c.store.AddonCatalogAt(ctx, docs.SavedVersion)
 	if err != nil {
 		return "", err
@@ -784,14 +785,14 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 		return "", err
 	}
 	status, err := c.git(ctx, "", append([]string{"status", "--porcelain", "--"}, folders...)...)
-	if err != nil || status == "" && !always {
+	if err != nil || status == "" && restoredFrom == "" {
 		return head, err
 	}
 	signing, err := c.key("signing")
 	if err != nil {
 		return "", err
 	}
-	if _, err = c.git(ctx, c.message(ctx, docs.SavedVersion, usersOnly),
+	if _, err = c.git(ctx, c.message(ctx, docs.SavedVersion, usersOnly, restoredFrom),
 		"-c", "user.name=Andaru", "-c", "user.email="+node, "-c", "gpg.format=ssh", "-c", "user.signingKey="+signing,
 		"commit", "-q", "-S", "--no-verify", "--allow-empty", "-F", "-"); err != nil {
 		return "", err
@@ -801,8 +802,12 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 
 // message is a commit's message: what the version changed, who saved it, and the trailer naming it. It is English,
 // as the engine's messages are for logs.
-func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOnly bool) string {
+func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOnly bool, restoredFrom string) string {
 	trailer := "\n\n" + syncTrailer + ": " + string(v) + "\n"
+	if restoredFrom != "" {
+		// Its files are the restored commit's: a summary of the version would describe the node's own history instead.
+		return msg.New(syncCommitRestore).With(map[string]any{"commit": restoredFrom[:min(12, len(restoredFrom))]}).Error() + trailer
+	}
 	if usersOnly {
 		return msg.New(syncCommitUsers).Error() + trailer
 	}

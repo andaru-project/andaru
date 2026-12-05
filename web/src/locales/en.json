@@ -3082,6 +3082,7 @@
   "engine.sync.commitFailed": "The settings could not be committed to the local repository: {detail}",
   "engine.sync.commitMessage.one": "Change {object}",
   "engine.sync.commitMessage.other": "Change {count} objects, starting with {object}",
+  "engine.sync.commitRestore": "Restore this node from commit {commit}",
   "engine.sync.commitUsers": "Change users",
   "engine.sync.commitVersion": "Save settings version {version}",
   "engine.sync.identityInvalid": "The sync identity file does not hold one X25519 identity.",

@@ -246,6 +246,13 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	if got := b.commits(t); got[len(got)-1] != string(saved.SavedVersion) {
 		t.Fatalf("trailers = %v, want the last to be %s", got, saved.SavedVersion)
 	}
+	// It changes no file, and says so rather than listing the version's changes against this node's own history.
+	if subject := strings.TrimSpace(b.git(t, "log", "-1", "--format=%s")); subject != "Restore this node from commit "+fetched.Head[:12] {
+		t.Fatalf("subject = %q", subject)
+	}
+	if diff := b.git(t, "diff", "--name-only", "HEAD~", "HEAD"); diff != "" {
+		t.Fatalf("the restore's commit changes %s", diff)
+	}
 	signers := filepath.Join(t.TempDir(), "allowed_signers")
 	if err := os.WriteFile(signers, []byte("node:a "+b.sync.publicKey("signing")+"\n"), 0o600); err != nil {
 		t.Fatal(err)

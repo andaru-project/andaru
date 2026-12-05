@@ -129,11 +129,18 @@ x"
     The error should start with "build.sh: the image's OSTREE_VERSION is"
     The path "$work/ran" should not be exist
   End
-  It 'refuses a stream of more than one line'
-    export FAKE_OSRELEASE="RELEASE_TYPE=stable\nRELEASE_TYPE=x\nOSTREE_VERSION=44.20261023.3.1\n"
+  It "takes the stream from the build ID, not RELEASE_TYPE"
+    export FAKE_OSRELEASE="RELEASE_TYPE=stable\nOSTREE_VERSION=44.20261023.2.1\n" FAKE_VOLUME=fedora-coreos-44.20261023.2.1
+    When call build
+    The status should be success
+    The line 1 of output should equal 'build.sh: Fedora CoreOS 44.20261023.2.1 (testing), aarch64'
+    The contents of file "$log" should include "/prod/streams/testing/builds/44.20261023.2.1/aarch64/"
+  End
+  It 'refuses a build ID that names no stream'
+    export FAKE_OSRELEASE="OSTREE_VERSION=44.20261023.9.1\n"
     When call build
     The status should be failure
-    The error should start with "build.sh: the image's RELEASE_TYPE is"
+    The error should equal "build.sh: the image's OSTREE_VERSION 44.20261023.9.1 names no Fedora CoreOS stream"
   End
   It 'stops when the download wrote nothing'
     export FAKE_NO_DOWNLOAD=1
