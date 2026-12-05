@@ -806,7 +806,7 @@ func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOn
 	trailer := "\n\n" + syncTrailer + ": " + string(v) + "\n"
 	if restoredFrom != "" {
 		// Its files are the restored commit's: a summary of the version would describe the node's own history instead.
-		return msg.New(syncCommitRestore).With(map[string]any{"commit": restoredFrom[:min(12, len(restoredFrom))]}).Error() + trailer
+		return msg.New(syncCommitRestore).With(map[string]any{"commit": restoredFrom[:12]}).Error() + trailer
 	}
 	if usersOnly {
 		return msg.New(syncCommitUsers).Error() + trailer
