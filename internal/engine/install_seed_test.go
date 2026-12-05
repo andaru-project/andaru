@@ -61,6 +61,11 @@ func newSeedBench(t *testing.T, fixture string) *seedBench {
 			writeJSON(w, r, b.confirmed, errorResponse{Error: errorBody{Message: "unavailable"}})
 			return
 		case r.URL.Path == "/api/v1/applies/1/confirmation":
+			// As the realizer, which confirms only an apply awaiting confirmation.
+			if g, err := b.seed.first(); err != nil || g == nil || g.State.State != generation.Awaiting {
+				writeJSON(w, r, http.StatusConflict, errorResponse{Error: errorBody{Message: "not awaiting"}})
+				return
+			}
 			writeGenerationState(t, dir, generation.Confirmed)
 			b.seed.finish(r.Context())
 		}
@@ -104,20 +109,23 @@ func TestInstallSeedAppliesOnce(t *testing.T) {
 	}
 }
 
-// An apply that did not activate is not confirmed; one whose confirmation fails waits for the administrator's, and
-// the console says until when.
+// An apply that failed to activate, or is still activating, is not confirmed; one whose confirmation fails waits for
+// the administrator's, and the console says until when.
 func TestInstallSeedNotConfirmed(t *testing.T) {
+	for _, state := range []string{generation.Failed, generation.Activating} {
+		b := newSeedBench(t, "management.json")
+		b.applied = state
+		if b.seed.apply(t.Context()); len(b.calls) != 3 {
+			t.Fatalf("%s: calls %q", state, b.calls)
+		}
+		if _, err := os.Stat(b.seed.record()); err != nil || len(b.audits.events) != 0 || b.seed.confirmed {
+			t.Fatalf("%s: record %v, audits %v", state, err, b.audits.events)
+		}
+	}
 	b := newSeedBench(t, "management.json")
 	b.applied = generation.Failed
-	b.confirmed = http.StatusConflict
-	if b.seed.apply(t.Context()); len(b.calls) != 3 {
-		t.Fatalf("failed: calls %q", b.calls)
-	}
-	if _, err := os.Stat(b.seed.record()); err != nil || len(b.audits.events) != 0 {
-		t.Fatalf("failed: record %v, audits %v", err, b.audits.events)
-	}
-	if text := b.seed.consoleText(); !strings.Contains(text, "did not take effect, so the firewall returned to its factory network") {
-		t.Fatalf("failed: console %q", text)
+	if b.seed.apply(t.Context()); !strings.Contains(b.seed.consoleText(), "are not live: the firewall returned to its factory network") {
+		t.Fatalf("failed: console %q", b.seed.consoleText())
 	}
 	b = newSeedBench(t, "management.json")
 	b.confirmed = http.StatusServiceUnavailable
@@ -211,7 +219,7 @@ func TestInstallSeedFinish(t *testing.T) {
 		t.Fatalf("console %q", text)
 	}
 	writeGenerationState(t, b.seed.stateDir, generation.RolledBack)
-	if text := b.seed.consoleText(); !strings.Contains(text, "did not take effect, so the firewall returned to its factory network") {
+	if text := b.seed.consoleText(); !strings.Contains(text, "are not live: the firewall returned to its factory network") {
 		t.Fatalf("console %q", text)
 	}
 	writeGenerationState(t, b.seed.stateDir, generation.Confirmed)
