@@ -126,3 +126,34 @@ func TestUnboundSegmentKeepsDelegatedDHCPv6(t *testing.T) {
 		t.Fatalf("decoded %+v", got.DHCP6)
 	}
 }
+
+// In the delegated form, what this node can judge without the binding node's request is still checked.
+func TestUnboundSegmentChecksDelegatedDHCPv6(t *testing.T) {
+	const p = "/dhcp6/0"
+	lease := func(fields map[string]any) []any {
+		l := map[string]any{"duid": "00:01:00:01:aa:bb:cc:dd:ee:ff", "address": "::10", "prefixId": "1"}
+		for k, v := range fields {
+			l[k] = v
+		}
+		return []any{l}
+	}
+	for name, tc := range map[string]struct {
+		fields map[string]any
+		path   string
+	}{
+		"delegated length short":   {map[string]any{"prefixDelegation": map[string]any{"subnetId": "8", "length": 60, "delegatedLength": 56}}, p + "/prefixDelegation/delegatedLength"},
+		"excluded prefix":          {map[string]any{"prefixDelegation": map[string]any{"subnetId": "8", "length": 60, "delegatedLength": 64, "excludedPrefix": "fd00::/72"}}, p + "/prefixDelegation/excludedPrefix"},
+		"literal pool, prefix ID":  {map[string]any{"prefixDelegation": map[string]any{"prefix": "fd00:5::/56", "delegatedLength": 64}}, p + "/prefixDelegation/prefix"},
+		"prefix ID without a pool": {map[string]any{"prefixDelegation": nil}, p + "/staticLeases/0/prefixId"},
+		"prefix ID out of range":   {map[string]any{"staticLeases": lease(map[string]any{"prefixId": "ff"})}, p + "/staticLeases/0/prefixId"},
+		"suffix range, full lease": {map[string]any{"staticLeases": lease(map[string]any{"address": "fd00:1::10"})}, p + "/staticLeases/0/address"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := delegatedFixture(t, tc.fields)
+			lan := item(segmentsOf(d), 1)
+			delete(lan, "link")
+			delete(lan, "addressing")
+			refusedAt(t, d, tc.path)
+		})
+	}
+}

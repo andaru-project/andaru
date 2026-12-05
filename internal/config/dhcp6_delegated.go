@@ -52,6 +52,15 @@ func delegatedFrom(d *declaration, id string) (segment, bool) {
 	return d.Segments[j], true
 }
 
+// delegatedForm says whether a DHCPv6 entry is written for a delegated segment: a pool placed by subnet ID, a lease
+// by prefix ID, or a range or lease address as an interface identifier.
+func delegatedForm(e dhcp6Entry) bool {
+	isSuffix := func(raw string) bool { _, ok := suffix(raw); return ok }
+	return e.PrefixDelegation != nil && e.PrefixDelegation.Prefix == "" ||
+		slices.ContainsFunc(e.Ranges, func(r dhcpRange) bool { return isSuffix(r.First) || isSuffix(r.Last) }) ||
+		slices.ContainsFunc(e.StaticLeases, func(l staticLease6) bool { return l.PrefixID != "" || l.Address != "" && isSuffix(l.Address) })
+}
+
 // suffix parses an interface identifier: an IPv6 address whose first 64 bits are zero.
 func suffix(raw string) (netip.Addr, bool) {
 	a, err := netip.ParseAddr(raw)

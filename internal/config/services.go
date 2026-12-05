@@ -393,7 +393,13 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 			bad(p+"/name", msg.New(objectNameExists))
 		}
 		seen[e.ID], seen["name:"+e.Name] = true, true
-		if wan, ok := delegatedFrom(d, e.Segment); ok {
+		wan, delegated := delegatedFrom(d, e.Segment)
+		if !delegated && unbound(d, e.Segment) && delegatedForm(e) {
+			// Where it is bound, the segment's prefix is delegated, by a request this node does not know: the entry is
+			// judged under the widest one, by the checks that hold whatever it is.
+			wan, delegated = segment{identity: identity{ID: e.Segment}, Addressing: addressing{IPv6: ipv6{RequestPrefixLength: new(0)}}}, true
+		}
+		if delegated {
 			if served[e.Segment] {
 				bad(p+"/segment", msg.New(dhcp6SegmentServed))
 			}
@@ -446,9 +452,7 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 		}
 		validateDHCP6Options(e.DomainSearch, e.NTPServers, e.Options, p, bad)
 		var pool netip.Prefix
-		// On an unbound segment the entry may be in the delegated form (a pool by subnet ID and length, leases by prefix
-		// ID), which this node cannot place: only a literal pool is checked here.
-		if pd := e.PrefixDelegation; pd != nil && (ok || pd.Prefix != "") {
+		if pd := e.PrefixDelegation; pd != nil {
 			pp := p + "/prefixDelegation"
 			if pd.SubnetID != "" || pd.Length != 0 {
 				bad(pp, msg.New(dhcp6PoolLiteralPrefix))
@@ -497,10 +501,10 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 				duids[duid] = true
 				e.StaticLeases[j].DUID = duid
 			}
-			if l.PrefixID != "" && ok {
+			if l.PrefixID != "" {
 				bad(lp+"/prefixId", msg.New(dhcp6LeasePrefixRequired))
 			}
-			if l.Address == "" && l.Prefix == "" && (ok || l.PrefixID == "") {
+			if l.Address == "" && l.Prefix == "" {
 				bad(lp, msg.New(dhcp6LeaseEmpty))
 			}
 			if l.Address != "" {
