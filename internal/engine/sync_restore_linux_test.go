@@ -801,6 +801,25 @@ func TestSyncRestoreFinishRefusesChangedSettings(t *testing.T) {
 			}
 		})
 	}
+	// The allowed signers changed meanwhile: the restore would save the list it verified with over them.
+	t.Run("signers", func(t *testing.T) {
+		b, api, _ := newRestoreTarget(t)
+		b.fetchAndPreview(t, api, src)
+		read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err = b.sync.setSigners(t.Context(), []string{b.ownSigner("a")}); err != nil {
+			t.Fatal(err)
+		}
+		var refusal *msg.Error
+		if err = b.sync.finishRestore(t.Context(), read); !errors.As(err, &refusal) || refusal.Key != syncFetchChanged {
+			t.Fatalf("finishRestore = %v, want %s", err, syncFetchChanged)
+		}
+		if got := b.signers(t); !slices.Equal(got, []string{b.ownSigner("a")}) {
+			t.Fatalf("signers after the refusal = %q", got)
+		}
+	})
 }
 
 // The engine refuses an inbox outbound should not have left: a bundle of another head than it reported, a FIFO or a

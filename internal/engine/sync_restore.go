@@ -365,6 +365,9 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if err == nil && restoreSettings(st) != src.settings {
 		err = msg.New(syncFetchChanged) // sync would continue for another node, repository or pin than verified
 	}
+	if err == nil && c.fetched() != src.head {
+		err = msg.New(syncFetchChanged) // the allowed signers changed meanwhile, dropping the fetch src was read from
+	}
 	if err != nil {
 		return err
 	}

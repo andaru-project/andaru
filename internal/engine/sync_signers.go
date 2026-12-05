@@ -84,7 +84,7 @@ func (c *syncCoordinator) withOwnSigner(signers []string, node string, add bool)
 // setSigners replaces the allowed signers; it returns the list it replaced and the one it saved, where the node's own
 // key has its principal. The own key cannot be removed while sync is enabled, and the list cannot change while a
 // restore is interrupted; a change drops the last fetch, verified with the list it replaces, so a restore that keeps
-// the fetch's list fetches again first.
+// the fetch's list fetches again first (finishRestore refuses one whose fetch was dropped).
 func (c *syncCoordinator) setSigners(ctx context.Context, signers []string) ([]string, []string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -113,7 +113,9 @@ func (c *syncCoordinator) setSigners(ctx context.Context, signers []string) ([]s
 	if err = c.save(st); err != nil {
 		return nil, nil, err
 	}
-	c.fetch = nil
+	if !slices.Equal(old, signers) {
+		c.fetch = nil
+	}
 	return old, signers, nil
 }
 
