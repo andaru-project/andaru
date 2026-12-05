@@ -244,6 +244,8 @@ export interface CatalogArgs {
   "addons.form.tab.hasErrors": Record<never, never>;
   "addons.form.zone.none": Record<never, never>;
   "addons.form.zone.placeholder": Record<never, never>;
+  "addons.grants.installUpdate": Record<never, never>;
+  "addons.grants.updateTitle": { name: string | number };
   "addons.health.healthy": Record<never, never>;
   "addons.health.held": Record<never, never>;
   "addons.health.none": Record<never, never>;
@@ -268,6 +270,8 @@ export interface CatalogArgs {
   "addons.install.ports.more": Record<never, never>;
   "addons.install.settingsKept": Record<never, never>;
   "addons.install.title": { name: string | number };
+  "addons.journalAccess": Record<never, never>;
+  "addons.journalAccess.updateText": { name: string | number };
   "addons.list.actions": Record<never, never>;
   "addons.list.add": Record<never, never>;
   "addons.list.add.label": { title: string | number };
@@ -332,9 +336,7 @@ export interface CatalogArgs {
   "addons.state.notInCatalog": Record<never, never>;
   "addons.state.notInstalled": Record<never, never>;
   "addons.state.settingsKept": Record<never, never>;
-  "addons.systemAccess.installUpdate": Record<never, never>;
   "addons.systemAccess.updateText": { name: string | number };
-  "addons.systemAccess.updateTitle": { name: string | number };
   "addons.title": Record<never, never>;
   "addons.uninstall": Record<never, never>;
   "addons.uninstall.body.after": Record<never, never>;

@@ -202,3 +202,20 @@ func TestRenderNeedsTheCopyInTheRuntimesStorage(t *testing.T) {
 		t.Fatalf("StagedKeyOf = %q", addon.StagedKeyOf(m))
 	}
 }
+
+// A journalAccess grant mounts the host's journal read-only without relabelling it, keeps the service's
+// systemd-journal group for the container, and copies the machine ID for it.
+func TestRenderRootlessAddonJournalAccess(t *testing.T) {
+	manifest := strings.Replace(renderTestRootlessManifest, `"storage": [`, `"journalAccess": { "reasons": ["Ships the box's logs."] }, "storage": [`, 1)
+	res := rootlessFixtureOf(t, manifest, map[string]addon.User{"proxy": {UID: 901, GID: 901, SubUID: 1065536, SubGID: 1065536}}, true)
+	if !res.Realizable {
+		t.Fatalf("findings: %+v", res.Findings)
+	}
+	var svc string
+	for _, f := range res.Files {
+		if f.Path == "/run/systemd/system/andaru-addon-proxy.service" {
+			svc = f.Content
+		}
+	}
+	matchGolden(t, "addon-rootless-journal.service.golden", svc)
+}

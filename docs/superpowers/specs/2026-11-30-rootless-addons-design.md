@@ -216,6 +216,49 @@ capabilities. The `network-interface` profile and its allowlist move under it.
   Tailscale's userspace networking runs without system access, but it gives no `tailscale0`. Tailnet traffic then can't
   join a zone, and LAN hosts see the box's address instead of the tailnet client's.
 
+### Journal access
+
+`journalAccess: {"reasons": ["…"]}` in the manifest, with the same rules for its reasons as `systemAccess`, lets a
+rootless add-on read the host's journal: every log on the box, so a log shipper (Vector) can forward it (owner,
+2026-12-05, #447). It grants read access to the journal and nothing else of the host. An add-on with system access may
+not declare it.
+
+- **UI:** the install dialog and the add-on's details page show **Reads every log on this box** with the reasons. A
+  reviewed update that newly declares it asks the administrator to confirm, as one that newly runs with system access
+  does.
+- **Mounts:** `/var/log/journal`, `/run/log/journal` and `/etc/machine-id`, read-only and never relabelled (no `:z`
+  or `:Z`): journald, and every other reader, keep their labels. A reader needs the machine ID to find the box's own
+  journal.
+- **Group:** journal files are `root:systemd-journal 0640`. The service runs with `SupplementaryGroups=systemd-journal`,
+  so the add-on's user holds the group only while its service runs, and Podman's `--group-add=keep-groups` has crun
+  keep it for the container. Inside, the group is unmapped and shows as `nogroup`; the kernel checks the host's. The
+  add-on user is not added to the group in `/etc/group`.
+- **SELinux:** the container runs as `container_logreader_t` (`--security-opt=label=type:container_logreader_t`), a
+  type container-selinux has shipped since 2018 for this: `container_t`'s rules plus reading log files (`logfile`,
+  which holds `/var/log/journal`'s `var_log_t`) and the audit log file. It keeps the container's MCS categories and
+  confinement. `label=disable` would drop confinement altogether, and relabelling would change the host's files. The
+  type falls short in three ways, which `andaru.cil` fills for it alone:
+  - `watch` on `var_log_t` directories: `journalctl --follow` (Vector's `journald` source) learns of new entries only
+    through inotify, and sd-journal ignores a failed watch, so without it the reader prints the backlog and then
+    nothing;
+  - reading `syslogd_var_run_t`, the volatile journal's type in `/run/log/journal`;
+  - connecting to the add-on bus, as `container_t` does.
+
+  Every domain reads `machineid_t`, `/etc/machine-id`'s type, already.
+- **What it reads:** the audit log file is not mounted, but the audit records journald collects are in the journal,
+  and so is every add-on's output (`--log-driver=passthrough`), which Andaru does not scrub: only its own programs'
+  output is scrubbed at the source. "Every log on this box" means all of it.
+- **Lab (2026-12-05, Debian 13, no SELinux):** Podman 5.4 with crun 1.31, as a system unit with `User=` like an add-on's:
+  without the group, or with it but without `keep-groups`, `journalctl` opened no journal file ("insufficient
+  permissions"); with both, `journalctl` read the box's journal and Vector 0.51's `journald` source forwarded it.
+  Without the machine ID, `journalctl` found no journal unless given `--directory`. Writing to the journal failed
+  (read-only file system). `andaru.cil` loads (`semodule -i`) into Fedora 43's `selinux-policy-targeted` 43.10 with
+  `container-selinux` 2.251, and `sesearch` shows `container_logreader_t` reading and mapping `var_log_t` and
+  `syslogd_var_run_t` files, watching `var_log_t` directories, reading `machineid_t` and connecting to
+  `unconfined_service_t`; `matchpathcon` gives `var_log_t` for `/var/log/journal`, `syslogd_var_run_t` for
+  `/run/log/journal` and `machineid_t` for `/etc/machine-id`. **Not verified:** the add-on on Fedora CoreOS with SELinux enforcing, which the lab
+  qualification checks.
+
 ## Reloads
 
 `settingsActivation` takes `reload` beside `recreate`. With `reload`, a change to the add-on's settings reaches it while it
@@ -292,6 +335,8 @@ On a nightly, before the HAProxy add-on is published:
 - load: requests per second and CPU, over HTTPS (TCP) and HTTP/3, against the rootful bind-then-drop configuration from the
   spike;
 - Tailscale with system access, unchanged.
+- an add-on with `journalAccess` following the journal (`journalctl --follow` sees new entries), with no AVC denial,
+  and refused a write.
 
 The results go into `docs/research/rootless-addons-lab-qualification.md`.
 

@@ -45,7 +45,7 @@ import { AddonReleaseNotes } from './AddonReleaseNotes';
 import { PlayMark, RestartMark, StopMark } from './Marks';
 import { InstallAddonModal } from './InstallAddonModal';
 import { UninstallAddonModal } from './UninstallAddonModal';
-import { ConfirmSystemAccessModal, SystemAccessNote } from './SystemAccess';
+import { ConfirmGrantsModal, JournalAccessNote, SystemAccessNote } from './SystemAccess';
 import type {
   AddonBusGrantDecision,
   AddonDetailResponse,
@@ -152,6 +152,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const stagedError = detail?.staged.error ? engineText(detail.staged.error) : '';
   const updateStagedError = update?.staged.error ? engineText(update.staged.error) : '';
   const manifest = reviewing ? update?.manifest : detail?.manifest;
+  // What a reviewed update newly asks for, which saving it asks the administrator to confirm.
+  const newSystemAccess = Boolean(reviewing && manifest?.systemAccess && !detail?.manifest.systemAccess);
+  const newJournalAccess = reviewing && manifest?.journalAccess && !detail?.manifest.journalAccess ? manifest.journalAccess.reasons ?? [] : undefined;
 
   // A download, or a unit between states, changes what the page offers: follow it until it settles.
   // A unit restarting after a crash stays activating, so only a unit really changing state counts.
@@ -179,9 +182,9 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const [installOpen, setInstallOpen] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [technicalOpen, setTechnicalOpen] = useState(false);
-  // An update to a version that newly needs it asks the administrator to confirm system access.
+  // An update to a version that newly needs them asks the administrator to confirm system access or journal access.
   // The update digest the confirmation is for, or null while no confirmation is open.
-  const [confirmSystemAccess, setConfirmSystemAccess] = useState<string | null>(null);
+  const [confirmGrants, setConfirmGrants] = useState<string | null>(null);
   // Install update on an update not downloaded yet downloads it, then installs it: the update being downloaded, and
   // the error of an earlier download (as JSON: a poll reads it anew), which the page shows until the new download has
   // started.
@@ -194,8 +197,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const updateDownloaded = Boolean(installAfterDownload && update?.staged.present);
   const [updateChanged, setUpdateChanged] = useState(false);
   // A poll may bring a newer update, or none, while the dialog is open: the confirmation was not for that one.
-  if (confirmSystemAccess !== null && !(reviewing && update?.manifestDigest === confirmSystemAccess)) {
-    setConfirmSystemAccess(null);
+  if (confirmGrants !== null && !(reviewing && update?.manifestDigest === confirmGrants)) {
+    setConfirmGrants(null);
     setUpdateChanged(true);
   }
   const [uninstalling, setUninstalling] = useState(false);
@@ -309,8 +312,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
           : t('addons.detail.enable.needsManager', { name: detail.name }));
       return;
     }
-    if (reviewing && manifest.systemAccess && !detail.manifest.systemAccess) {
-      setConfirmSystemAccess(update?.manifestDigest ?? '');
+    if (reviewing && (newSystemAccess || newJournalAccess !== undefined)) {
+      setConfirmGrants(update?.manifestDigest ?? '');
       return;
     }
     void save();
@@ -357,7 +360,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   }
 
   async function save(confirmed?: string) {
-    setConfirmSystemAccess(null);
+    setConfirmGrants(null);
     if (!detail || !manifest || !canWriteConfig) return;
     // A poll may have brought a newer update while the dialog was open: only the one confirmed is saved.
     if (confirmed !== undefined && !(reviewing && update?.manifestDigest === confirmed)) {
@@ -550,6 +553,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
               </Group>
               {detail.description && <AddonMarkdown source={detail.description} />}
               {manifest.systemAccess && <Box mt="sm"><SystemAccessNote reasons={manifest.systemAccess.reasons} /></Box>}
+              {manifest.journalAccess && <Box mt="sm"><JournalAccessNote reasons={manifest.journalAccess.reasons} /></Box>}
             </div>
 
             {detail.safeMode.active && (() => {
@@ -978,11 +982,13 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         )}
       </Loaded>
 
-      <ConfirmSystemAccessModal
-        opened={confirmSystemAccess !== null}
+      <ConfirmGrantsModal
+        opened={confirmGrants !== null}
         name={detail?.name ?? ''}
-        onClose={() => setConfirmSystemAccess(null)}
-        onConfirm={() => void save(confirmSystemAccess ?? undefined)}
+        systemAccess={newSystemAccess}
+        journalAccess={newJournalAccess}
+        onClose={() => setConfirmGrants(null)}
+        onConfirm={() => void save(confirmGrants ?? undefined)}
       />
 
       <InstallAddonModal
