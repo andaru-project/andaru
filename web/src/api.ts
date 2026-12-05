@@ -338,23 +338,11 @@ export class ApiClient {
     }, true);
   }
 
-  applyConfigChanges(operations: ConfigBatchOperation[], expectedSavedVersion?: string) {
-    const body: { operations: ConfigBatchOperation[]; expectedSavedVersion?: string } = { operations };
-    if (expectedSavedVersion !== undefined) body.expectedSavedVersion = expectedSavedVersion;
+  applyConfigChanges(operations: ConfigBatchOperation[]) {
     return this.request<ConfigChangesResult>('/api/v1/config/changes', {
       method: 'POST',
-      body: JSON.stringify(body),
+      body: JSON.stringify({ operations }),
     }, true);
-  }
-
-  async singletonVersion(singleton: 'management' | 'dns' | 'nat/outbound'): Promise<string> {
-    try {
-      const obj = await this.request<{ version: string }>(`/api/v1/config/${singleton}`);
-      return obj.version || '0';
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return '0';
-      throw error;
-    }
   }
 
   listUsers(cursor = '') {

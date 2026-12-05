@@ -54,7 +54,7 @@ sudo "$BUILD_DIR/andaru" ctl links
 sudo "$BUILD_DIR/andaru" ctl openapi
 ```
 
-The engine creates the first administrator when it starts with an empty identity store: login `admin`, password `admin`, which must be changed at the first sign-in before anything else is allowed.
+The engine creates the first administrator when it starts with an empty identity store: login `admin`, password `admin`, which must be changed at the first sign-in before anything else is allowed. The administrator then configures everything else in the web interface's usual pages; there is no setup assistant.
 
 The default endpoint is `/run/andaru/engine.sock`. An explicitly selected endpoint is supported on both commands; flags precede the CLI operation:
 

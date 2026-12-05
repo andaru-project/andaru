@@ -5,7 +5,6 @@ import { ApiClient, reportError } from './api';
 import { t } from './i18n';
 import { AppFrame } from './AppFrame';
 import { loadChangeState, pendingNotice } from './changes';
-import { holdsOnlyManagement } from './setup';
 import { highestSeverity, severityColor, useBrowserNotificationsActive } from './notifications';
 import { NotificationToaster } from './NotificationToaster';
 import { PendingNotice } from './PendingNotice';
@@ -36,7 +35,6 @@ import { RolesScreen } from './screens/RolesScreen';
 import { RoutesScreen } from './screens/RoutesScreen';
 import { RulesScreen } from './screens/RulesScreen';
 import { SessionScreen } from './screens/SessionScreen';
-import { SetupWizardScreen } from './screens/SetupWizardScreen';
 import { TokensScreen } from './screens/TokensScreen';
 import { TrafficFlowScreen } from './screens/TrafficFlowScreen';
 import { UpgradeScreen } from './screens/UpgradeScreen';
@@ -62,7 +60,6 @@ const retryMilliseconds = 15_000;
 
 const pageTitles: Record<string, string> = {
   '/': t('page.root'),
-  '/setup': t('page.setup'),
   '/network/interfaces': t('page.network.interfaces'),
   '/network/dhcp': t('page.network.dhcp'),
   '/network/dns': t('page.network.dns'),
@@ -296,14 +293,6 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
   const hostname = system.data?.info.hostname;
 
   const pending = changes.data ? pendingNotice(changes.data) : null;
-  // The setup assistant reads the ports and the configuration, saves and applies it.
-  const canSetUp = ['status.read', 'configuration.read', 'configuration.write', 'configuration.apply'].every((c) => capabilities.has(c));
-  // The assistant is offered while the saved configuration holds the management network at most: read again at
-  // each saved version.
-  const loadSetupConfig = useCallback(() => (canSetUp && head !== undefined ? api.config() : Promise.resolve(undefined)), [api, canSetUp, head]);
-  const setupConfig = useResource(loadSetupConfig, onSessionLost);
-  useVisiblePoll(setupConfig.refresh, retryMilliseconds, setupConfig.error !== '');
-  const offerSetup = canSetUp && !setupConfig.loading && setupConfig.data !== undefined && holdsOnlyManagement(setupConfig.data.value);
   const badge = pending ? pendingBadges[pending.kind] : undefined;
   const changesBadge = badge ? <Badge size="xs" color={badge.color} variant={badge.variant}>{badge.label}</Badge> : undefined;
   const updNotice = updateNotice(update.data);
@@ -411,31 +400,9 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
             </Alert>
           );
         })()}
-        {offerSetup && pending?.kind !== 'awaiting' && pending?.kind !== 'activating' && pathname !== '/setup' && (
-          <Alert color="blue" role="status" title={t('shell.setup.title')}>
-            {t('shell.setup.text')} <Anchor component={Link} to="/setup">{t('shell.setup.link')}</Anchor>
-          </Alert>
-        )}
         {!onChangesPage && <PendingNotice api={api} session={session} state={changes.data} onChanged={() => void reloadChanges()} onSessionLost={onSessionLost} />}
         <Routes>
           <Route path="/" element={<DashboardScreen api={api} session={session} system={system} notifications={notifications} update={update.data} onSessionLost={onSessionLost} />} />
-          {canSetUp && (
-            <Route
-              path="/setup"
-              element={
-                <SetupWizardScreen
-                  api={api}
-                  session={session}
-                  onSessionLost={onSessionLost}
-                  onComplete={() => {
-                    void reloadChanges();
-                    void system.reload();
-                    void navigate('/');
-                  }}
-                />
-              }
-            />
-          )}
           {canReadChanges && <Route path="/system/upgrade" element={<UpgradeScreen api={api} session={session} onFinished={() => { void reloadUpgrade(); void reloadChanges(); void system.reload(); }} onSessionLost={onSessionLost} />} />}
           {pages.filter(([path]) => visible.has(path)).map(([path, element]) => <Route key={path} path={path} element={element} />)}
           {capabilities.has('addons.read') && (
