@@ -283,6 +283,47 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			payload.IPsec[ca] = strings.TrimRight(m.CertPEM, "\n") + "\n"
 			continue
 		}
+		if consumer.Kind == "addon" {
+			manifest, ok := catalog.ByID(consumer.AddonID)
+			if !ok || catalog.PinUnavailable(consumer.AddonID) || !realized[manifest.Slug] {
+				continue
+			}
+			placed := func(name string) bool {
+				return slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == addonRuntimeDir+manifest.Slug+"/certs/"+name })
+			}
+			var files map[string]string
+			var needsKey bool
+			key := func() string { // a key only trusted is never handled
+				if needsKey {
+					return m.Key
+				}
+				return ""
+			}
+			i := slices.IndexFunc(manifest.Properties, func(p addon.Property) bool { return p.Name == consumer.Setting })
+			switch {
+			case i >= 0 && manifest.Properties[i].Type == "certificate-reference" && manifest.Properties[i].Binding != nil:
+				prop := manifest.Properties[i]
+				needsKey = prop.Format != "trust"
+				files, _ = render.CertificateFiles(prop.Binding, m.CertPEM, m.ChainPEM, key())
+			case placed("cert-" + consumer.CertificateID + ".crt"):
+				// A certificate a settings list names: realized when the live generation placed its files, its key
+				// only when a reference to it placed it.
+				needsKey = placed("cert-" + consumer.CertificateID + ".key")
+				files = render.ListCertificateFiles(consumer.CertificateID, m.CertPEM, m.ChainPEM, key(), needsKey)
+			default:
+				continue
+			}
+			if needsKey && (m.Unresolved || m.Key == "") {
+				continue
+			}
+			if payload.Addons[manifest.Slug] == nil {
+				payload.Addons[manifest.Slug] = map[string]string{}
+			}
+			for name, content := range files {
+				payload.Addons[manifest.Slug][name] = content
+			}
+			continue
+		}
 		if m.Unresolved || m.Key == "" {
 			continue // with no key there is nothing to serve: management falls back to the bootstrap certificate
 		}
@@ -309,27 +350,6 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 		case "openvpn":
 			openvpnFile("cert.crt", render.OpenVPNCertificate(m.CertPEM, m.ChainPEM))
 			openvpnFile("cert.key", render.OpenVPNPEM(m.Key))
-		case "addon":
-			manifest, ok := catalog.ByID(consumer.AddonID)
-			if !ok || catalog.PinUnavailable(consumer.AddonID) || !realized[manifest.Slug] {
-				continue
-			}
-			var files map[string]string
-			i := slices.IndexFunc(manifest.Properties, func(p addon.Property) bool { return p.Name == consumer.Setting })
-			if i >= 0 && manifest.Properties[i].Type == "certificate-reference" && manifest.Properties[i].Binding != nil {
-				files, _ = render.CertificateFiles(manifest.Properties[i].Binding, m.CertPEM, m.ChainPEM, m.Key)
-			} else if listCert := addonRuntimeDir + manifest.Slug + "/certs/cert-" + consumer.CertificateID + ".crt"; slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == listCert }) {
-				// A certificate a settings list names: realized when the live generation placed its files.
-				files = render.ListCertificateFiles(consumer.CertificateID, m.CertPEM, m.ChainPEM, m.Key)
-			} else {
-				continue
-			}
-			if payload.Addons[manifest.Slug] == nil {
-				payload.Addons[manifest.Slug] = map[string]string{}
-			}
-			for name, content := range files {
-				payload.Addons[manifest.Slug][name] = content
-			}
 		}
 	}
 	return g.ID, payload, nil

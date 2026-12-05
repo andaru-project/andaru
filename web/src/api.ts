@@ -130,7 +130,8 @@ export class ApiError extends Error {
 
 export function apiErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    const details = error.details.map((detail) => detail.message).filter(Boolean).join(' ');
+    // A refusal said once for each of several rows is said once.
+    const details = [...new Set(error.details.map((detail) => detail.message).filter(Boolean))].join(' ');
     return details ? `${error.message} ${details}` : error.message;
   }
   return t('api.requestFailed');

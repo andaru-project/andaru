@@ -29,6 +29,7 @@ const (
 	settingsExpectedObjectArray         msg.Key = "addon.settings.expectedObjectArray"
 	settingsExpectedRowKey              msg.Key = "addon.settings.expectedRowKey"
 	settingsExpectedSecretReference     msg.Key = "addon.settings.expectedSecretReference"
+	settingsExpectedTrustCertificate    msg.Key = "addon.settings.expectedTrustCertificate"
 	settingsExpectedString              msg.Key = "addon.settings.expectedString"
 	settingsExpectedStringArray         msg.Key = "addon.settings.expectedStringArray"
 	settingsExpectedZone                msg.Key = "addon.settings.expectedZone"
@@ -103,7 +104,7 @@ func validateObject(props []Property, raw map[string]any, base string, validZone
 				continue
 			}
 		} else if prop.Default != nil {
-			val = cloneDefault(prop.Default)
+			val = CloneValue(prop.Default)
 		} else {
 			if prop.Required && complete {
 				errs = append(errs, fieldError(p, msg.New(settingsRequired)))
@@ -271,18 +272,19 @@ func deprecations(props []Property, obj map[string]any, base string) []Deprecati
 	return out
 }
 
-func cloneDefault(v any) any {
+// CloneValue is a deep copy of a settings value: its objects and lists, at any depth, are new.
+func CloneValue(v any) any {
 	switch x := v.(type) {
 	case []any:
 		cp := make([]any, len(x))
 		for i, item := range x {
-			cp[i] = cloneDefault(item)
+			cp[i] = CloneValue(item)
 		}
 		return cp
 	case map[string]any:
 		cp := make(map[string]any, len(x))
 		for k, val := range x {
-			cp[k] = cloneDefault(val)
+			cp[k] = CloneValue(val)
 		}
 		return cp
 	default:
@@ -430,7 +432,12 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 		}
 	case "certificate-reference":
 		id, ok := val.(string)
-		if !ok || !certificateIDPattern.MatchString(id) {
+		// Only trusted, a reference may name a CA too: its key is not placed.
+		trust := prop.Format == "trust"
+		if !ok || !CertificateIDPattern.MatchString(id) && !(trust && CAIDPattern.MatchString(id)) {
+			if trust {
+				return []FieldError{fieldError(p, msg.New(settingsExpectedTrustCertificate))}
+			}
 			return []FieldError{fieldError(p, msg.New(settingsExpectedCertificate))}
 		}
 		if validCerts != nil && !validCerts[id] {
@@ -440,7 +447,11 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 	return nil
 }
 
-var certificateIDPattern = regexp.MustCompile(`^crt_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+// CertificateIDPattern and CAIDPattern are the IDs of a certificate and of a CA.
+var (
+	CertificateIDPattern = regexp.MustCompile(`^crt_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	CAIDPattern          = regexp.MustCompile(`^ca_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+)
 
 // ToStringSlice converts []string or []any of strings into a []string.
 func ToStringSlice(v any) ([]string, bool) { return toStringSlice(v) }
@@ -486,4 +497,37 @@ func toExactInt64(v any) (int64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+// WalkCertificateRefs calls fn with each ID a certificate-reference setting holds in settings, its JSON Pointer and
+// whether the setting only trusts it: at the top level and in settings lists' rows, at any depth.
+func (m *Manifest) WalkCertificateRefs(settings map[string]any, fn func(path, id string, trust bool)) {
+	var walk func(props []Property, values map[string]any, base string)
+	walk = func(props []Property, values map[string]any, base string) {
+		for _, prop := range props {
+			at := base + "/" + escapePointer(prop.Name)
+			switch prop.Type {
+			case "certificate-reference":
+				if id, ok := values[prop.Name].(string); ok && id != "" {
+					fn(at, id, prop.Format == "trust")
+				}
+			case "object-list":
+				rows, _ := values[prop.Name].([]any)
+				for i, r := range rows {
+					if row, ok := r.(map[string]any); ok {
+						walk(prop.Items, row, fmt.Sprintf("%s/%d", at, i))
+					}
+				}
+			}
+		}
+	}
+	walk(m.Properties, settings, "")
+}
+
+// CertificateRefs are the certificates and CAs settings name, at the top level or in a settings list's rows, each
+// with whether a reference to it places its private key: false when only trust references name it.
+func (m *Manifest) CertificateRefs(settings map[string]any) map[string]bool {
+	out := map[string]bool{}
+	m.WalkCertificateRefs(settings, func(_, id string, trust bool) { out[id] = out[id] || !trust })
+	return out
 }

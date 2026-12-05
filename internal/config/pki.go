@@ -5,11 +5,11 @@ import (
 	"crypto/x509"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
 )
@@ -78,7 +78,16 @@ type tlsCryptKey struct {
 
 var pkiCollections = []string{"pki.cas", "pki.certificates", "pki.tlsCryptKeys"}
 
-var certificateIDPattern = regexp.MustCompile(`^crt_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var (
+	certificateIDPattern = addon.CertificateIDPattern
+	caIDPattern          = addon.CAIDPattern
+)
+
+// addonCertificateRef says whether s, a string in an add-on's settings, names a certificate, or a CA a trust
+// reference names: no other setting holds one.
+func addonCertificateRef(s string) bool {
+	return certificateIDPattern.MatchString(s) || caIDPattern.MatchString(s)
+}
 
 // keyRefOf is a PKI object's key reference, nil for any other object or a CA without a key.
 func keyRefOf(v any) *secretReference {
@@ -93,17 +102,28 @@ func keyRefOf(v any) *secretReference {
 	return nil
 }
 
-// addonCertificateRefs are the certificates an add-on's settings name: a certificate-reference setting's value is
-// the certificate's ID, at the top level or in a settings list's rows, and no other setting holds one.
+// addonCertificateRefs are the certificates and CAs an add-on's settings name: a certificate-reference setting's
+// value is the certificate's ID, at the top level or in a settings list's rows, and no other setting holds one.
 func addonCertificateRefs(a *addonConfig) []string {
 	var out []string
 	addonSettingStrings(a.Settings, "", func(_, s string) {
-		if certificateIDPattern.MatchString(s) && !slices.Contains(out, s) {
+		if addonCertificateRef(s) && !slices.Contains(out, s) {
 			out = append(out, s)
 		}
 	})
 	slices.Sort(out)
 	return out
+}
+
+// addonKeyedCertificateRefs are the certificates an add-on's settings name whose keys it is given: all of them but
+// those only trust references name, which catalog's manifest tells; without it, all of them.
+func addonKeyedCertificateRefs(a *addonConfig, catalog *addon.Catalog) []string {
+	refs := addonCertificateRefs(a)
+	if m, ok := catalog.ByID(a.ID); ok {
+		keyed := m.CertificateRefs(a.Settings)
+		refs = slices.DeleteFunc(refs, func(id string) bool { return !keyed[id] })
+	}
+	return refs
 }
 
 // addonCertificateConsumers are the certificates an add-on's settings name, each under the top-level setting that
@@ -112,7 +132,7 @@ func addonCertificateConsumers(a *addonConfig) []CertificateConsumer {
 	var out []CertificateConsumer
 	for _, k := range slices.Sorted(maps.Keys(a.Settings)) {
 		addonSettingStrings(a.Settings[k], "", func(_, v string) {
-			if certificateIDPattern.MatchString(v) {
+			if addonCertificateRef(v) {
 				out = append(out, CertificateConsumer{Kind: "addon", AddonID: a.ID, Setting: k, CertificateID: v})
 			}
 		})
@@ -240,11 +260,43 @@ func validatePKI(d *declaration) []FieldError {
 		if !d.Addons[i].installed() {
 			continue // kept settings: an install validates them again
 		}
+		// A CA only a trust reference names, which the manifest tells: validateAddonTrustRefs checks those.
 		addonSettingStrings(d.Addons[i].Settings, fmt.Sprintf("/addons/%d/settings", i), func(path, id string) {
 			if certificateIDPattern.MatchString(id) && !seen[id] {
 				bad(path, msg.New(objectCertificateUnknown))
 			}
 		})
+	}
+	return out
+}
+
+// validateAddonTrustRefs refuses a CA that a trust reference names and that does not exist, so a batch cannot delete a
+// CA an add-on trusts. It checks the add-ons the batch did not write, as ValidateSettings checks those it did, at the
+// settings their manifest declares as certificate references; without the manifest, any setting shaped like a CA ID.
+func validateAddonTrustRefs(cat *addon.Catalog, d *declaration, written map[objectKey][]byte) []FieldError {
+	cas := map[string]bool{}
+	for _, ca := range d.PKI.CAs {
+		cas[ca.ID] = true
+	}
+	var out []FieldError
+	check := func(path, id string) {
+		if caIDPattern.MatchString(id) && !cas[id] && len(out) < 100 {
+			out = append(out, fieldError(path, msg.New(objectCertificateUnknown)))
+		}
+	}
+	for i := range d.Addons {
+		a := &d.Addons[i]
+		m, ok := cat.ByID(a.ID)
+		ok = ok && !cat.PinUnavailable(a.ID)
+		if _, w := written[objectKey{"addons", a.ID}]; !a.installed() || w && ok {
+			continue
+		}
+		base := fmt.Sprintf("/addons/%d/settings", i)
+		if ok {
+			m.WalkCertificateRefs(a.Settings, func(path, id string, _ bool) { check(base+path, id) })
+		} else {
+			addonSettingStrings(a.Settings, base, check)
+		}
 	}
 	return out
 }
@@ -435,7 +487,7 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 			cas[state.Config.PKI.CAs[i].ID] = &state.Config.PKI.CAs[i]
 		}
 		for _, c := range consumers {
-			if c.Kind == "ipsec-ca" || c.Kind == "openvpn-ca" || c.Kind == "syslog-ca" {
+			if c.Kind == "ipsec-ca" || c.Kind == "openvpn-ca" || c.Kind == "syslog-ca" || caIDPattern.MatchString(c.CertificateID) {
 				if ca, ok := cas[c.CertificateID]; ok {
 					material[c.CertificateID] = CertificateMaterial{Name: ca.Name, CertPEM: ca.CertPEM}
 				}

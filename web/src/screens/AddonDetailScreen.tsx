@@ -56,6 +56,7 @@ import type {
   AddonSavedInterface,
   AddonSettingsChoice,
   AddonStagedView,
+  PKICA,
   PKICertificate,
   SavedObject,
   Session,
@@ -76,6 +77,8 @@ interface LoadedAddonDetail {
   savedObject?: SavedObject<AddonSavedEntry>;
   zones: Zone[];
   certificates: PKICertificate[];
+  // The CAs a trust reference may name, besides the certificates.
+  cas: PKICA[];
   // What its ports may listen on, when its manifest has ports.
   listen: PortChoiceGroup[];
 }
@@ -87,8 +90,8 @@ const busGrantOptions = [
 ];
 
 // usesType says whether a property of the type is among the properties, or among an object-list's row fields.
-function usesType(properties: AddonProperty[] | undefined, type: AddonProperty['type']): boolean {
-  return (properties ?? []).some((prop) => prop.type === type || usesType(prop.items, type));
+function usesType(properties: AddonProperty[] | undefined, type: AddonProperty['type'], format?: string): boolean {
+  return (properties ?? []).some((prop) => (prop.type === type && (format === undefined || prop.format === format)) || usesType(prop.items, type, format));
 }
 
 const logLineOptions = [50, 200, 500, 1000].map((count) => ({ value: String(count), label: t('addons.detail.logs.lines', { count }) }));
@@ -111,15 +114,18 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const load = useCallback(async (): Promise<LoadedAddonDetail> => {
     const detail = await api.addon(slug);
     if (!canReadConfig) {
-      return { detail, zones: [], certificates: [], listen: [] };
+      return { detail, zones: [], certificates: [], cas: [], listen: [] };
     }
     const needsCerts = usesType(detail.manifest.properties, 'certificate-reference')
       || usesType(detail.update?.manifest?.properties, 'certificate-reference');
+    const needsCAs = usesType(detail.manifest.properties, 'certificate-reference', 'trust')
+      || usesType(detail.update?.manifest?.properties, 'certificate-reference', 'trust');
     const needsPorts = Boolean(detail.manifest.ports || detail.update?.manifest?.ports);
-    const [zonesList, savedObject, certsList, segments, wireguards, virtuals] = await Promise.all([
+    const [zonesList, savedObject, certsList, casList, segments, wireguards, virtuals] = await Promise.all([
       api.zones(),
       detail.installed || detail.settingsKept ? api.addonConfig(detail.id) : Promise.resolve(undefined),
       needsCerts ? api.pkiCertificates() : Promise.resolve(undefined),
+      needsCAs ? api.pkiCAs() : Promise.resolve(undefined),
       needsPorts ? api.segments() : Promise.resolve(undefined),
       needsPorts ? api.wireguardInterfaces() : Promise.resolve(undefined),
       needsPorts ? api.virtualAddresses() : Promise.resolve(undefined),
@@ -131,6 +137,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       savedObject,
       zones: zonesList.items.map((item) => item.value),
       certificates: certsList?.items.map((item) => item.value) ?? [],
+      cas: casList?.items.map((item) => item.value) ?? [],
       listen: listenChoices(
         segments?.items.map((item) => item.value) ?? [],
         wireguards?.items.map((item) => item.value) ?? [],
@@ -872,6 +879,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           draft={propDraft}
                           zones={loaded?.zones ?? []}
                           certificates={loaded?.certificates ?? []}
+                          cas={loaded?.cas ?? []}
                           canManageCertificates={capabilities.has('certificates.manage')}
                           readOnly={!canWriteConfig || saving}
                           requireRequired={enabled}

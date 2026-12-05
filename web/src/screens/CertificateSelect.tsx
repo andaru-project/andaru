@@ -1,4 +1,4 @@
-import { Alert, Anchor, Select, Stack, Text, type SelectProps } from '@mantine/core';
+import { Alert, Anchor, Select, Stack, Text, type ComboboxItem, type ComboboxItemGroup, type SelectProps } from '@mantine/core';
 import { useState } from 'react';
 import { t } from '../i18n';
 import type { SecretView } from '../types';
@@ -15,6 +15,8 @@ export interface CertificateChoice {
 interface CertificateSelectProps extends Omit<SelectProps, 'data' | 'value' | 'onChange'> {
   // The choices, or null when they could not be read: a saved ID then shows as it is, not as missing.
   certificates: CertificateChoice[] | null;
+  // cas, when given, are offered too: the choices then show in two groups, the CAs first.
+  cas?: CertificateChoice[];
   value: string;
   onChange(id: string): void;
   // A CA is only trusted, so its private key does not matter; a certificate the firewall serves needs its key.
@@ -30,16 +32,22 @@ interface CertificateSelectProps extends Omit<SelectProps, 'data' | 'value' | 'o
  * warnings for an expired choice and for one whose private key was not restored, and a link to the certificates page
  * in a new tab, so unsaved edits stay where they are.
  */
-export function CertificateSelect({ certificates, value, onChange, needsKey = true, canManage, manageLink = true, ...select }: CertificateSelectProps) {
+export function CertificateSelect({ certificates, cas, value, onChange, needsKey = true, canManage, manageLink = true, ...select }: CertificateSelectProps) {
   // The moment the expiry is judged at: when the picker opened or its choice last changed, by the user or the parent.
   const [judged, setJudged] = useState(() => ({ value, at: Date.now() }));
   if (judged.value !== value) setJudged(() => ({ value, at: Date.now() }));
-  const list = certificates ?? [];
-  const data = list.map((c) => {
+  const list = [...(cas ?? []), ...(certificates ?? [])];
+  const option = (c: CertificateChoice) => {
     const name = c.name || c.id;
     return { value: c.id, label: c.subject ? `${name} (${c.subject})` : name };
-  });
-  if (value && !data.some((o) => o.value === value)) data.push({ value, label: certificates ? t('certificates.select.missing', { id: value }) : value });
+  };
+  const data: Array<ComboboxItem | ComboboxItemGroup<ComboboxItem>> = cas
+    ? [
+        { group: t('certificates.select.group.cas'), items: cas.map(option) },
+        { group: t('certificates.select.group.certificates'), items: (certificates ?? []).map(option) },
+      ].filter((g) => g.items.length > 0)
+    : list.map(option);
+  if (value && !list.some((c) => c.id === value)) data.push({ value, label: certificates ? t('certificates.select.missing', { id: value }) : value });
   const chosen = list.find((c) => c.id === value);
   const notAfter = chosen?.notAfter ? Date.parse(chosen.notAfter) : NaN;
   const expired = Number.isFinite(notAfter) && notAfter <= judged.at;

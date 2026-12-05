@@ -230,13 +230,19 @@ export interface CatalogArgs {
   "addons.form.advanced": Record<never, never>;
   "addons.form.certificate.none": Record<never, never>;
   "addons.form.certificate.placeholder": Record<never, never>;
+  "addons.form.certificate.trust.hint": Record<never, never>;
+  "addons.form.certificate.trust.none": Record<never, never>;
+  "addons.form.certificate.trust.placeholder": Record<never, never>;
   "addons.form.general": Record<never, never>;
   "addons.form.missing": { value: string | number };
   "addons.form.option.deprecated": { option: string | number };
   "addons.form.reference.empty": { list: string | number };
+  "addons.form.secret.entered": Record<never, never>;
   "addons.form.secret.keep.placeholder": Record<never, never>;
   "addons.form.secret.placeholder": Record<never, never>;
   "addons.form.secret.remove": { title: string | number };
+  "addons.form.secret.row.stored": Record<never, never>;
+  "addons.form.secret.row.unresolved": Record<never, never>;
   "addons.form.secret.stored": { secret: string | number };
   "addons.form.secret.toggle": { title: string | number };
   "addons.form.secret.unresolved": { secret: string | number };
@@ -295,6 +301,9 @@ export interface CatalogArgs {
   "addons.list.order.hint": Record<never, never>;
   "addons.list.position": Record<never, never>;
   "addons.list.row": { number: string | number; title: string | number };
+  "addons.list.secret.set": Record<never, never>;
+  "addons.list.secret.unresolved": Record<never, never>;
+  "addons.list.secret.unresolvedBadge": Record<never, never>;
   "addons.list.view": Record<never, never>;
   "addons.list.view.label": { name: string | number };
   "addons.list.view.title": { row: string | number; title: string | number };
@@ -804,6 +813,8 @@ export interface CatalogArgs {
   "certificates.sans": { sans: string | number };
   "certificates.select.expired.text": Record<never, never>;
   "certificates.select.expired.title": Record<never, never>;
+  "certificates.select.group.cas": Record<never, never>;
+  "certificates.select.group.certificates": Record<never, never>;
   "certificates.select.manage": Record<never, never>;
   "certificates.select.missing": { id: string | number };
   "certificates.select.nothingFound": Record<never, never>;

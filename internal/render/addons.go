@@ -56,7 +56,8 @@ const (
 
 // CertificateFiles are the files a certificate binding places in an add-on's certs directory, by file name, with
 // their container paths' environment variables: split is NAME.crt (certificate and chain) and NAME.key, bundle is
-// NAME.pem (certificate, chain and key). cert-sync writes the same files when a certificate is renewed.
+// NAME.pem (certificate, chain and key), and a trust binding (no format) is NAME.crt alone. cert-sync writes the same
+// files when a certificate is renewed.
 func CertificateFiles(b *addon.Binding, certPEM, chainPEM, key string) (files map[string]string, env map[string]string) {
 	upper := strings.ToUpper(b.Name)
 	chain := strings.TrimRight(certPEM, "\n") + "\n"
@@ -72,44 +73,82 @@ func CertificateFiles(b *addon.Binding, certPEM, chainPEM, key string) (files ma
 			env[extra] = addonCertsContDir + "/" + name
 		}
 	}
-	if b.Format == "bundle" {
+	switch b.Format {
+	case "bundle":
 		set(b.Name+".pem", chain+key, "BUNDLE", b.BundleEnv)
-	} else {
+	case "split":
 		set(b.Name+".crt", chain, "CERT", b.CertEnv)
 		set(b.Name+".key", key, "KEY", b.KeyEnv)
+	default:
+		set(b.Name+".crt", chain, "CERT", b.CertEnv)
 	}
 	return files, env
 }
 
 // ListCertificateFiles are the files of a certificate a settings list names, by file name: cert-ID.crt and
-// cert-ID.key, as a split binding writes them, and cert-ID.pem, as a bundle binding does.
-func ListCertificateFiles(id, certPEM, chainPEM, key string) map[string]string {
+// cert-ID.key, as a split binding writes them, and cert-ID.pem, as a bundle binding does. Without key, only trust
+// references name it, and only cert-ID.crt is placed.
+func ListCertificateFiles(id, certPEM, chainPEM, key string, withKey bool) map[string]string {
+	if !withKey {
+		files, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id}, certPEM, chainPEM, "")
+		return files
+	}
 	files, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: "split"}, certPEM, chainPEM, key)
 	bundle, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: "bundle"}, certPEM, chainPEM, key)
 	maps.Copy(files, bundle)
 	return files
 }
 
+// listCert is a certificate the settings lists name: the path of the first setting that names it, and whether any
+// reference to it places its key.
+type listCert struct {
+	path      string
+	placesKey bool
+}
+
+// addonListRefs collects what a settings list's rows name: the certificates, placed once each, and places each
+// row's secret, returning its container path, or false when it is unresolved.
+type addonListRefs struct {
+	certs  map[string]listCert
+	secret func(ref map[string]any, path string) (string, bool)
+}
+
 // addonListJSON is a settings list as its JSON file holds it: each certificate a row names becomes its ID and its
-// files' container paths, and is added to certIDs with the path of the first setting that names it.
-func addonListJSON(items []addon.Property, v any, certIDs map[string]string, path string) []any {
+// files' container paths, and each secret its file's container path. path is the list's settings path.
+func addonListJSON(items []addon.Property, v any, refs *addonListRefs, listPath, path string) []any {
 	rows, _ := v.([]any)
 	out := make([]any, len(rows))
 	for i, r := range rows {
 		row, _ := r.(map[string]any)
 		row = maps.Clone(row)
+		rowPath := fmt.Sprintf("%s/%d", path, i)
 		for _, item := range items {
 			switch item.Type {
 			case "certificate-reference":
 				if id, ok := row[item.Name].(string); ok {
-					if _, seen := certIDs[id]; !seen {
-						certIDs[id] = path
+					c, seen := refs.certs[id]
+					if !seen {
+						c.path = listPath
 					}
+					c.placesKey = c.placesKey || item.Format != "trust"
+					refs.certs[id] = c
 					base := addonCertsContDir + "/cert-" + id
-					row[item.Name] = map[string]string{"id": id, "cert": base + ".crt", "key": base + ".key", "bundle": base + ".pem"}
+					if item.Format == "trust" {
+						row[item.Name] = map[string]string{"id": id, "cert": base + ".crt"}
+					} else {
+						row[item.Name] = map[string]string{"id": id, "cert": base + ".crt", "key": base + ".key", "bundle": base + ".pem"}
+					}
+				}
+			case "secret-reference":
+				if ref, ok := row[item.Name].(map[string]any); ok {
+					if file, ok := refs.secret(ref, rowPath+"/"+item.Name); ok {
+						row[item.Name] = map[string]string{"file": file}
+					} else {
+						delete(row, item.Name)
+					}
 				}
 			case "object-list": // an unset nested list is written empty, as a top-level one is
-				row[item.Name] = addonListJSON(item.Items, row[item.Name], certIDs, path)
+				row[item.Name] = addonListJSON(item.Items, row[item.Name], refs, listPath, rowPath+"/"+item.Name)
 			}
 		}
 		out[i] = row
@@ -132,6 +171,12 @@ func addonEnvPath(slug string) string {
 
 func addonSecretFileName(slug, name string) string {
 	return "andaru-addon-" + slug + "-" + name + ".secret"
+}
+
+// addonItemSecretFileName is the file of a secret a settings list's row holds, named after its stored name: "item-"
+// keeps it apart from a binding's, whose name has no hyphen.
+func addonItemSecretFileName(slug, name string) string {
+	return addonSecretFileName(slug, "item-"+name)
 }
 
 func addonSecretHostPath(slug, name string) string {
@@ -208,6 +253,35 @@ func (r *renderer) addons() {
 	}
 }
 
+// stripSecretViews is settings without the fields a secret's read view adds (isSet, updatedAt and version), at the
+// top level and in settings lists' rows; any other unknown field still fails the strict validator.
+func stripSecretViews(props []addon.Property, settings map[string]any) map[string]any {
+	out := maps.Clone(settings)
+	for _, prop := range props {
+		switch prop.Type {
+		case "secret-reference":
+			if ref, ok := out[prop.Name].(map[string]any); ok {
+				ref = maps.Clone(ref)
+				delete(ref, "isSet")
+				delete(ref, "updatedAt")
+				delete(ref, "version")
+				out[prop.Name] = ref
+			}
+		case "object-list":
+			if rows, ok := out[prop.Name].([]any); ok {
+				rows = slices.Clone(rows)
+				for i, r := range rows {
+					if row, ok := r.(map[string]any); ok {
+						rows[i] = stripSecretViews(prop.Items, row)
+					}
+				}
+				out[prop.Name] = rows
+			}
+		}
+	}
+	return out
+}
+
 type renderedAddonSecret struct {
 	hostPath string
 	real     string
@@ -231,21 +305,13 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	}
 	certs := make(map[string]certificate, len(r.d.PKI.Certificates))
 	valid := make(map[string]bool, len(r.d.PKI.Certificates))
-	for _, c := range r.d.PKI.Certificates {
+	// A trust reference may name a CA: CA and certificate IDs never collide.
+	for _, c := range slices.Concat(r.d.PKI.Certificates, r.d.PKI.CAs) {
 		certs[c.ID], valid[c.ID] = c, true
 	}
 	// An apply renders the saved state's read view, whose secrets also carry isSet, updatedAt and version; drop
 	// only those, so any other unknown field still fails the strict validator.
-	raw := maps.Clone(a.Settings)
-	for _, prop := range m.Properties {
-		if ref, ok := raw[prop.Name].(map[string]any); ok && prop.Type == "secret-reference" {
-			ref = maps.Clone(ref)
-			delete(ref, "isSet")
-			delete(ref, "updatedAt")
-			delete(ref, "version")
-			raw[prop.Name] = ref
-		}
-	}
+	raw := stripSecretViews(m.Properties, a.Settings)
 	settings, valErrs := addon.ValidateSettings(m, raw, zones, valid)
 	if len(valErrs) > 0 {
 		for _, fe := range valErrs {
@@ -290,8 +356,23 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 
 	var execArgs []string
 	var secrets, certFiles, settingsFiles []renderedAddonSecret
-	certIDs := map[string]string{}              // the certificates the settings lists name, placed once each
 	certPaths := map[string]map[string]string{} // every certificate placed, by ID: its files' container paths
+	secretPaths := map[string]string{}          // every secret placed, by its stored name: its file's container path
+	listRefs := &addonListRefs{certs: map[string]listCert{}, secret: func(ref map[string]any, path string) (string, bool) {
+		name, _ := ref["secret"].(string)
+		unresolved, _ := ref["unresolved"].(bool)
+		value, ok := r.in.AddonSecrets[a.ID][name]
+		if name == "" || unresolved || !ok {
+			r.find("error", "SECRET_UNRESOLVED", path, msg.New(addonsSecretUnresolved))
+			return "", false
+		}
+		file := addonItemSecretFileName(m.Slug, name)
+		if _, placed := secretPaths[name]; !placed {
+			secrets = append(secrets, renderedAddonSecret{hostPath: addonRuntimeDir + m.Slug + "/secrets/" + file, real: value})
+		}
+		secretPaths[name] = addonSecretsContDir + "/" + file
+		return secretPaths[name], true
+	}}
 	placeCert := func(id string, files map[string]string) {
 		for _, name := range slices.Sorted(maps.Keys(files)) {
 			certFiles = append(certFiles, renderedAddonSecret{hostPath: addonRuntimeDir + m.Slug + "/certs/" + name, real: files[name]})
@@ -337,6 +418,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 					hostPath: addonSecretHostPath(m.Slug, prop.Binding.Name),
 					real:     secVal,
 				})
+				secretPaths[secName] = contPath
 				envMap["ANDARU_SECRET_"+strings.ToUpper(prop.Binding.Name)+"_FILE"] = contPath
 				if prop.Binding.Env != "" {
 					envMap[prop.Binding.Env] = prop.Binding.Prefix + contPath
@@ -347,7 +429,10 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 
 		if prop.Type == "certificate-reference" {
 			id, _ := val.(string)
-			key, hasKey := r.in.CertificateKeys[id]
+			key, hasKey := "", true // only trusted: its key is not placed
+			if prop.Format != "trust" {
+				key, hasKey = r.in.CertificateKeys[id]
+			}
 			if !hasKey {
 				r.find("error", "CERTIFICATE_UNRESOLVED", propPath, msg.New(addonsCertificateKeyUnresolved))
 				unsafe = true
@@ -360,7 +445,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		}
 		if prop.Binding != nil && prop.Binding.Type == "file" && prop.Binding.Format == "json" {
 			if prop.Type == "object-list" {
-				val = addonListJSON(prop.Items, val, certIDs, propPath)
+				val = addonListJSON(prop.Items, val, listRefs, propPath, propPath)
 			}
 			raw, err := json.Marshal(val)
 			if err != nil {
@@ -374,7 +459,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		if prop.Binding == nil {
 			// Scripts read unbound settings: the certificates their lists name are placed for them too.
 			if prop.Type == "object-list" && m.Scripts != nil {
-				addonListJSON(prop.Items, val, certIDs, propPath)
+				addonListJSON(prop.Items, val, listRefs, propPath, propPath)
 			}
 			continue
 		}
@@ -384,14 +469,15 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		}
 	}
 
-	for _, id := range slices.Sorted(maps.Keys(certIDs)) {
+	for _, id := range slices.Sorted(maps.Keys(listRefs.certs)) {
+		c := listRefs.certs[id]
 		key, hasKey := r.in.CertificateKeys[id]
-		if !hasKey {
-			r.find("error", "CERTIFICATE_UNRESOLVED", certIDs[id], msg.New(addonsNamedCertificateKeyUnresolved).With(map[string]any{"id": id}))
+		if c.placesKey && !hasKey {
+			r.find("error", "CERTIFICATE_UNRESOLVED", c.path, msg.New(addonsNamedCertificateKeyUnresolved).With(map[string]any{"id": id}))
 			unsafe = true
 			continue
 		}
-		placeCert(id, ListCertificateFiles(id, certs[id].CertPEM, certs[id].ChainPEM, key))
+		placeCert(id, ListCertificateFiles(id, certs[id].CertPEM, certs[id].ChainPEM, key, c.placesKey))
 	}
 
 	// Ports: the descriptor map in the environment and in ports.json, beside the settings.
@@ -411,7 +497,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	// settings are no input for a script.
 	var bundle []byte
 	if m.Scripts != nil && len(valErrs) == 0 {
-		files, b, ok := r.addonScripts(basePath, m, a, settings, envMap, certPaths, settingsFiles)
+		files, b, ok := r.addonScripts(basePath, m, a, settings, envMap, certPaths, secretPaths, settingsFiles)
 		unsafe = unsafe || !ok
 		settingsFiles = append(settingsFiles, files...)
 		bundle = b

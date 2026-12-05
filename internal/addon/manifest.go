@@ -37,6 +37,7 @@ const (
 	manifestBindingCertificateEnvFormat         msg.Key = "addon.manifest.bindingCertificateEnvFormat"
 	manifestBindingCertificateFields            msg.Key = "addon.manifest.bindingCertificateFields"
 	manifestBindingCertificateFormatInvalid     msg.Key = "addon.manifest.bindingCertificateFormatInvalid"
+	manifestBindingCertificateTrustFormat       msg.Key = "addon.manifest.bindingCertificateTrustFormat"
 	manifestBindingCertificateNameInvalid       msg.Key = "addon.manifest.bindingCertificateNameInvalid"
 	manifestBindingCertificateType              msg.Key = "addon.manifest.bindingCertificateType"
 	manifestBindingEncodingSingleValue          msg.Key = "addon.manifest.bindingEncodingSingleValue"
@@ -156,6 +157,7 @@ const (
 	manifestPropertyEnumValueDuplicate          msg.Key = "addon.manifest.propertyEnumValueDuplicate"
 	manifestPropertyEnumValueInvalid            msg.Key = "addon.manifest.propertyEnumValueInvalid"
 	manifestPropertyFormatUnsupported           msg.Key = "addon.manifest.propertyFormatUnsupported"
+	manifestPropertyCertificateFormat           msg.Key = "addon.manifest.propertyCertificateFormat"
 	manifestPropertyItemBinding                 msg.Key = "addon.manifest.propertyItemBinding"
 	manifestPropertyItemFormatUnsupported       msg.Key = "addon.manifest.propertyItemFormatUnsupported"
 	manifestPropertyItemSync                    msg.Key = "addon.manifest.propertyItemSync"
@@ -178,7 +180,6 @@ const (
 	manifestPropertyPatternInvalid              msg.Key = "addon.manifest.propertyPatternInvalid"
 	manifestPropertyReferenceDefault            msg.Key = "addon.manifest.propertyReferenceDefault"
 	manifestPropertySecretDefault               msg.Key = "addon.manifest.propertySecretDefault"
-	manifestPropertySecretInObjectList          msg.Key = "addon.manifest.propertySecretInObjectList"
 	manifestPropertySyncInvalid                 msg.Key = "addon.manifest.propertySyncInvalid"
 	manifestPropertyTextBinding                 msg.Key = "addon.manifest.propertyTextBinding"
 	manifestPropertyTextFormat                  msg.Key = "addon.manifest.propertyTextFormat"
@@ -1853,9 +1854,6 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 		}
 		validateCardinality(prop, p, bad)
 	case "secret-reference":
-		if depth > 0 {
-			bad(p+"/type", msg.New(manifestPropertySecretInObjectList))
-		}
 		if prop.Default != nil {
 			bad(p+"/default", msg.New(manifestPropertySecretDefault))
 		}
@@ -1866,6 +1864,9 @@ func validateProperty(prop *Property, p string, depth int, usedEnv, usedArg, use
 	case "certificate-reference":
 		if prop.Default != nil {
 			bad(p+"/default", msg.New(manifestPropertyCertificateDefault))
+		}
+		if prop.Format != "" && prop.Format != "trust" {
+			bad(p+"/format", msg.New(manifestPropertyCertificateFormat))
 		}
 		if depth == 0 && (prop.Binding == nil || prop.Binding.Type != "certificate") {
 			bad(p+"/binding", msg.New(manifestPropertyCertificateBindingRequired))
@@ -2112,7 +2113,13 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 		}
 		upper := strings.ToUpper(b.Name)
 		generated := map[string]string{"split": "CERT KEY", "bundle": "BUNDLE"}[b.Format]
-		if generated == "" {
+		if prop.Format == "trust" {
+			// A trust reference places the certificate and its chain only: NAME.crt, as split does, without the key.
+			generated = "CERT"
+			if b.Format != "" {
+				bad(p+"/format", msg.New(manifestBindingCertificateTrustFormat))
+			}
+		} else if generated == "" {
 			bad(p+"/format", msg.New(manifestBindingCertificateFormatInvalid))
 		}
 		if !propNamePattern.MatchString(b.Name) {
@@ -2129,11 +2136,13 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 				usedEnv[envKey] = p
 			}
 		}
+		// A trust binding places NAME.crt alone: certEnv is its one extra.
+		trustCert := func(name string) bool { return prop.Format == "trust" && name == "certEnv" }
 		for _, extra := range []struct{ name, value, format string }{{"certEnv", b.CertEnv, "split"}, {"keyEnv", b.KeyEnv, "split"}, {"bundleEnv", b.BundleEnv, "bundle"}} {
 			if extra.value == "" {
 				continue
 			}
-			if b.Format != extra.format {
+			if b.Format != extra.format && !trustCert(extra.name) {
 				bad(p+"/"+extra.name, msg.New(manifestBindingCertificateEnvFormat).With(map[string]any{"field": extra.name, "format": extra.format}))
 				continue
 			}

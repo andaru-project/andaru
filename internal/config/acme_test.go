@@ -273,7 +273,7 @@ func TestACMEUnresolvedSecretsDoNotGateApply(t *testing.T) {
 	d.ACME.Accounts = []acmeAccount{{identity: identity{ID: "aca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", Name: "le"}, AccountKeyRef: &secretReference{Secret: "acme_key", Unresolved: true}}}
 	d.ACME.Orders = []acmeOrder{{identity: identity{ID: "aco_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", Name: "o"}, Enabled: true, AccountID: d.ACME.Accounts[0].ID,
 		Challenge: acmeChallenge{Type: "dns-01", DNS01: &acmeDNS01{Provider: "cloudflare", Cloudflare: &acmeAPIToken{APITokenRef: &secretReference{Secret: "acme_cf", Unresolved: true}}}}}}
-	if err := checkResolvedReferences(&d); err != nil {
+	if err := checkResolvedReferences(&d, nil); err != nil {
 		t.Fatalf("unresolved ACME secrets blocked an apply: %s", faultText(err))
 	}
 	held := 0

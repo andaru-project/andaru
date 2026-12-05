@@ -1,5 +1,6 @@
 import { t } from './i18n';
 import { ApiError, type ApiClient } from './api';
+import { newSecretName } from './secrets';
 import type { AddonBusGrantDecision, AddonDetailResponse, AddonProperty, AddonSavedEntry, SecretView, SecretWrite } from './types';
 
 export function safeExternalHttpUrl(raw: string): string | null {
@@ -68,13 +69,23 @@ export interface AddonRowDraft {
   values: Record<string, unknown>;
 }
 
+// AddonRowSecret is a row's secret as the form edits it: the name it is stored under, which stays with the row as rows
+// move, what is stored now, and the new value typed or its removal.
+export interface AddonRowSecret {
+  secret: string;
+  existing?: SecretView;
+  input: string;
+  removed: boolean;
+}
+
 let nextRowId = 1;
 
 function isSecretView(value: unknown): value is SecretView {
   return (
     typeof value === 'object' &&
     value !== null &&
-    typeof (value as { secret?: unknown }).secret === 'string'
+    typeof (value as { secret?: unknown }).secret === 'string' &&
+    (value as { secret: string }).secret.trim() !== ''
   );
 }
 
@@ -100,6 +111,14 @@ function draftValue(prop: AddonProperty, raw: unknown): unknown {
     case 'certificate-reference':
     case 'reference':
       return typeof raw === 'string' ? raw : '';
+    case 'secret-reference': {
+      // A new row's secret is named once, so its name holds while the row is edited and moved: a secret name is up to
+      // 64 characters, 13 of them the random part.
+      const existing = isSecretView(raw) ? raw : undefined;
+      const secret: AddonRowSecret = { secret: existing?.secret ?? newSecretName(prop.name.slice(0, 51)), input: '', removed: false };
+      if (existing) secret.existing = existing;
+      return secret;
+    }
     case 'object-list': {
       const rows = Array.isArray(raw) ? raw : Array.isArray(prop.default) ? prop.default : [];
       return rows
@@ -162,6 +181,19 @@ export function propertyVisible(prop: AddonProperty, siblings: Record<string, un
   if (!prop.visibleWhen) return true;
   const conditions = Array.isArray(prop.visibleWhen) ? prop.visibleWhen : [prop.visibleWhen];
   return conditions.every((c) => conditionHolds(siblings[c.property], c.in));
+}
+
+// unresolvedSecret says whether a secret a row shows is unresolved and not yet replaced.
+export function unresolvedSecret(item: AddonProperty, values: Record<string, unknown>): boolean {
+  if (item.type !== 'secret-reference' || !propertyVisible(item, values)) return false;
+  const secret = values[item.name] as AddonRowSecret | undefined;
+  return Boolean(secret && !secret.removed && secret.input === '' && secret.existing?.unresolved);
+}
+
+// holdsUnresolved says whether a row, its nested lists' rows included, holds a secret a restore left unresolved.
+export function holdsUnresolved(items: AddonProperty[], values: Record<string, unknown>): boolean {
+  return items.some((item) => unresolvedSecret(item, values) || (item.type === 'object-list' && propertyVisible(item, values) &&
+    Array.isArray(values[item.name]) && (values[item.name] as AddonRowDraft[]).some((row) => holdsUnresolved(item.items ?? [], row.values))));
 }
 
 // referencedList is the top-level object-list a reference names.
@@ -402,7 +434,19 @@ function payloadValues(
         break;
       }
       case 'secret-reference': {
-        if (!draft) break;
+        if (!draft) {
+          // A row's secret: its value holds it.
+          const row = values[prop.name] as AddonRowSecret | undefined;
+          if (!row || row.removed) break;
+          if (row.input !== '') {
+            settings[prop.name] = { secret: row.secret, set: row.input, expectedVersion: row.existing?.version || '0' } satisfies SecretWrite;
+          } else if (row.existing) {
+            const keep: SecretWrite = { secret: row.existing.secret };
+            if (row.existing.unresolved) keep.unresolved = true;
+            settings[prop.name] = keep;
+          }
+          break;
+        }
         const existing = Object.hasOwn(draft.existingSecrets, prop.name)
           ? draft.existingSecrets[prop.name]
           : undefined;

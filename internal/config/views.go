@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/msg"
 )
@@ -212,18 +213,14 @@ func viewObject(v any, version Version, secrets secretDocument) (ObjectView, err
 	case *addonConfig:
 		view := *x
 		if len(x.Settings) > 0 {
-			cp := make(map[string]any, len(x.Settings))
+			cp := addon.CloneValue(x.Settings).(map[string]any)
 			scope := addonSecretScope(x.ID)
-			for k, val := range x.Settings {
-				if ref, ok := addonSecretRef(val); ok {
-					sv, err := viewSecretInScope(ref, scope, secrets)
-					if err != nil {
-						return ObjectView{}, err
-					}
-					cp[k] = sv
-				} else {
-					cp[k] = val
+			for _, o := range addonSettingSecrets(cp) {
+				sv, err := viewSecretInScope(o.ref, scope, secrets)
+				if err != nil {
+					return ObjectView{}, err
 				}
+				o.parent[o.name] = sv
 			}
 			view.Settings = cp
 		}

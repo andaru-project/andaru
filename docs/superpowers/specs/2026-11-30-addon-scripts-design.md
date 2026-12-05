@@ -92,6 +92,10 @@ Scripts run in a helper process, `andaru-addon-script`, never inside the engine.
   - `ports`, each with its name, protocol, where it listens and its descriptor (`fd@N`);
   - `certificates`, each with its ID and container paths: the certificates the settings bind, and those any settings list
     names, bound to a file or not;
+  - `secrets`, each with its stored name (`secret`) and its file's container path (`file`): those bound to a file, and
+    those a settings list's rows hold, whose `settings` value is `{"secret": "<name>"}`. A row secret that is
+    unresolved or missing has no entry (the render is refused at its row, but a preview still runs the script), so a
+    script finds a row's file by its name and handles its absence;
   - `addon`, the add-on's ID, slug and version.
 - **When it runs:** at preview and at apply, from the saved settings.
 - **Files:** they are written to the add-on's settings directory (`/run/andaru/settings/` in the container) and belong to

@@ -527,7 +527,8 @@ type RealizationInput struct {
 	Value        json.RawMessage
 	Secrets      map[string]string
 	AddonSecrets map[string]map[string]string
-	// CertificateKeys are the private keys of the certificates enabled add-ons name, by certificate ID. They are not
+	// CertificateKeys are the private keys of the certificates enabled add-ons name, by certificate ID, but for those
+	// only trust references name, whose keys are never placed. They are not
 	// compared by SameRealization: andaru realize cert-sync deploys a renewed certificate without an apply.
 	CertificateKeys map[string]string
 	Authorization   authz.Snapshot
@@ -781,7 +782,8 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 		if held && len(state.questions) > 0 {
 			return ErrUpgradePending
 		}
-		if e := checkResolvedReferences(&state.Config); e != nil {
+		catalog := s.catalogWith(state.pins, s.Catalog(), "")
+		if e := checkResolvedReferences(&state.Config, catalog); e != nil {
 			return e
 		}
 		view, e := publicSnapshot(state)
@@ -793,7 +795,7 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 			return e
 		}
 		result = RealizationInput{SavedVersion: state.Version, Value: view.Value, Secrets: map[string]string{}, Authorization: authorization,
-			Catalog: s.catalogWith(state.pins, s.Catalog(), ""), AddonPins: state.pins}
+			Catalog: catalog, AddonPins: state.pins}
 		for _, l := range state.Config.Links {
 			if l.Password != nil {
 				result.Secrets[l.Password.Secret] = state.Secrets.Scopes["core"][l.Password.Secret].Value
@@ -824,14 +826,14 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 			if !a.Enabled {
 				continue
 			}
-			for _, id := range addonCertificateRefs(a) {
+			for _, id := range addonKeyedCertificateRefs(a, catalog) { // a key only trusted stays in the store
 				if c, ok := certs[id]; ok && !c.KeyRef.Unresolved {
 					addCertKey(id, state.Secrets.Scopes["core"][c.KeyRef.Secret].Value)
 				}
 			}
 			scoped := state.Secrets.Scopes[addonSecretScope(a.ID)]
-			for _, k := range addonSettingSecretKeys(a.Settings) {
-				if ref, ok := addonSecretRef(a.Settings[k]); ok && !ref.Unresolved {
+			for _, o := range addonSettingSecrets(a.Settings) {
+				if ref := o.ref; !ref.Unresolved {
 					if result.AddonSecrets == nil {
 						result.AddonSecrets = map[string]map[string]string{}
 					}

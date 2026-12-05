@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -22,6 +24,7 @@ const (
 	addonsEnabledNotInstalled         msg.Key = "config.addons.enabledNotInstalled"
 	addonsIDDuplicate                 msg.Key = "config.addons.idDuplicate"
 	addonsIDInvalid                   msg.Key = "config.addons.idInvalid"
+	addonsSecretShared                msg.Key = "config.addons.secretShared"
 	addonsInterfaceDuplicate          msg.Key = "config.addons.interfaceDuplicate"
 	addonsInterfaceNameInvalid        msg.Key = "config.addons.interfaceNameInvalid"
 	addonsInterfaceNeedsZone          msg.Key = "config.addons.interfaceNeedsZone"
@@ -157,7 +160,9 @@ func validateAddonSecretWrite(pw map[string]any, path string) *Fault {
 	return nil
 }
 
-func addonPropIsSecretRef(cat *addon.Catalog, addonID, propName string) (knownAddon, isSecret bool) {
+// addonPropIsSecretRef says whether the setting at path, a JSON Pointer under the settings that may pass through a
+// settings list's rows, is a secret-reference.
+func addonPropIsSecretRef(cat *addon.Catalog, addonID, path string) (knownAddon, isSecret bool) {
 	if cat == nil {
 		return false, true
 	}
@@ -165,12 +170,21 @@ func addonPropIsSecretRef(cat *addon.Catalog, addonID, propName string) (knownAd
 	if !ok {
 		return false, true
 	}
-	for i := range m.Properties {
-		if m.Properties[i].Name == propName {
-			return true, m.Properties[i].Type == "secret-reference"
+	props := m.Properties
+	var prop *addon.Property
+	for _, token := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
+		if _, err := strconv.Atoi(token); err == nil && prop != nil && prop.Type == "object-list" {
+			props = prop.Items // a row of the list
+			continue
 		}
+		name := strings.ReplaceAll(strings.ReplaceAll(token, "~1", "/"), "~0", "~")
+		i := slices.IndexFunc(props, func(p addon.Property) bool { return p.Name == name })
+		if i < 0 {
+			return true, false
+		}
+		prop, props = &props[i], nil
 	}
-	return true, false
+	return true, prop != nil && prop.Type == "secret-reference"
 }
 
 func validateAddons(d *declaration) []FieldError {
@@ -230,25 +244,35 @@ func validateAddons(d *declaration) []FieldError {
 			if v == nil {
 				bad(sp, msg.New(addonsSettingNull))
 			}
-			if obj, ok := v.(map[string]any); ok {
-				for _, fk := range slices.Sorted(maps.Keys(obj)) {
-					fv := obj[fk]
-					switch fk {
-					case "secret":
-						if name, ok := fv.(string); !ok || !secretNamePattern.MatchString(name) {
-							bad(sp+"/secret", msg.New(secretsNameInvalid))
-						}
-					case "unresolved":
-						if _, ok := fv.(bool); !ok {
-							bad(sp+"/unresolved", msg.New(secretsUnresolvedNotBoolean))
-						}
-					default:
-						bad(sp+"/"+escapeJSONPointer(fk), msg.New(addonsStoredReferenceFieldUnknown))
+		}
+		// Each secret is held by one setting: a copied row must not share, nor a removed one take, another's.
+		held := map[string]bool{}
+		for _, o := range addonSettingObjects(a.Settings) {
+			sp := p + "/settings" + o.path
+			obj := o.parent[o.name].(map[string]any)
+			if name, ok := obj["secret"].(string); ok {
+				if held[name] {
+					bad(sp+"/secret", msg.New(addonsSecretShared))
+				}
+				held[name] = true
+			}
+			for _, fk := range slices.Sorted(maps.Keys(obj)) {
+				fv := obj[fk]
+				switch fk {
+				case "secret":
+					if name, ok := fv.(string); !ok || !secretNamePattern.MatchString(name) {
+						bad(sp+"/secret", msg.New(secretsNameInvalid))
 					}
+				case "unresolved":
+					if _, ok := fv.(bool); !ok {
+						bad(sp+"/unresolved", msg.New(secretsUnresolvedNotBoolean))
+					}
+				default:
+					bad(sp+"/"+escapeJSONPointer(fk), msg.New(addonsStoredReferenceFieldUnknown))
 				}
-				if _, hasSecret := obj["secret"]; !hasSecret {
-					bad(sp+"/secret", msg.New(addonsStoredReferenceNeedsSecret))
-				}
+			}
+			if _, hasSecret := obj["secret"]; !hasSecret {
+				bad(sp+"/secret", msg.New(addonsStoredReferenceNeedsSecret))
 			}
 		}
 		validateAddonPortShapes(d, i, bad)
@@ -319,9 +343,12 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 	for _, z := range d.Zones {
 		zones[z.ID] = true
 	}
-	certs := make(map[string]bool, len(d.PKI.Certificates))
+	certs := make(map[string]bool, len(d.PKI.Certificates)+len(d.PKI.CAs))
 	for _, c := range d.PKI.Certificates {
 		certs[c.ID] = true
+	}
+	for _, ca := range d.PKI.CAs { // a trust reference may name one
+		certs[ca.ID] = true
 	}
 	var out []FieldError
 	keep := func(fe FieldError) {
@@ -466,15 +493,51 @@ func validateAddonsWebUISeparation(cat *addon.Catalog, d *declaration, managemen
 	return out
 }
 
-func addonSettingSecretKeys(settings map[string]any) []string {
-	var keys []string
-	for k, v := range settings {
-		if _, ok := addonSecretRef(v); ok {
-			keys = append(keys, k)
+// addonSettingObject is an object in an add-on's settings, parent[name]: a top-level setting's value, or an item's
+// in a settings list's row at any depth. Every object there is a secret reference. property is the top-level setting
+// that holds it, and path its JSON Pointer under the settings.
+type addonSettingObject struct {
+	property, path string
+	parent         map[string]any
+	name           string
+	// ref is the secret reference it holds, for addonSettingSecrets.
+	ref *secretReference
+}
+
+// addonSettingObjects are the objects in settings, in a stable order.
+func addonSettingObjects(settings map[string]any) []addonSettingObject {
+	var out []addonSettingObject
+	var walk func(property, base string, values map[string]any)
+	walk = func(property, base string, values map[string]any) {
+		for _, k := range slices.Sorted(maps.Keys(values)) {
+			p := base + "/" + escapeJSONPointer(k)
+			prop := cmp.Or(property, k)
+			switch v := values[k].(type) {
+			case map[string]any:
+				out = append(out, addonSettingObject{property: prop, path: p, parent: values, name: k})
+			case []any:
+				for i, item := range v {
+					if row, ok := item.(map[string]any); ok {
+						walk(prop, p+"/"+strconv.Itoa(i), row)
+					}
+				}
+			}
 		}
 	}
-	slices.Sort(keys)
-	return keys
+	walk("", "", settings)
+	return out
+}
+
+// addonSettingSecrets are the secret references in settings, at the top level or in settings lists' rows.
+func addonSettingSecrets(settings map[string]any) []addonSettingObject {
+	var out []addonSettingObject
+	for _, o := range addonSettingObjects(settings) {
+		if ref, ok := addonSecretRef(o.parent[o.name]); ok {
+			o.ref = ref
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 func extractOriginHosts(origins []string) []string {

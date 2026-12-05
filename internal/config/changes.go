@@ -29,6 +29,7 @@ const (
 	changesAccountKeyFailed            msg.Key = "config.changes.accountKeyFailed"
 	changesAcmeSecretUnresolved        msg.Key = "config.changes.acmeSecretUnresolved"
 	changesAddonSecretUnresolved       msg.Key = "config.changes.addonSecretUnresolved"
+	changesAddonStillUsing             msg.Key = "config.changes.addonStillUsing"
 	changesAssignIdNeedsCreate         msg.Key = "config.changes.assignIdNeedsCreate"
 	changesBeforeOnlyForRuleCreate     msg.Key = "config.changes.beforeOnlyForRuleCreate"
 	changesChannelSecretUnresolved     msg.Key = "config.changes.channelSecretUnresolved"
@@ -595,7 +596,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			if pw, ok := f.parent[f.name].(map[string]any); ok {
 				if op.Collection == "addons" {
 					// Kept settings are checked against a manifest only when installed again.
-					if known, isSec := addonPropIsSecretRef(catalog, scopeID, f.name); known && !isSec && value["installed"] != false {
+					if known, isSec := addonPropIsSecretRef(catalog, scopeID, strings.TrimPrefix(f.path, "/settings")); known && !isSec && value["installed"] != false {
 						pick(fault("VALIDATION_FAILED", input.path(i, f.path, true), msg.New(changesSettingNotSecret)), i)
 						continue
 					}
@@ -901,12 +902,8 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			continue
 		}
 		referenced := map[string]bool{}
-		for _, v := range a.Settings {
-			if ref, ok := v.(map[string]any); ok {
-				if name, ok := ref["secret"].(string); ok {
-					referenced[name] = true
-				}
-			}
+		for _, o := range addonSettingSecrets(a.Settings) {
+			referenced[o.ref.Secret] = true
 		}
 		for name := range entries {
 			if !referenced[name] {
@@ -1026,6 +1023,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		return empty, boundaryFault(e)
 	}
 	d = validated
+	if errs := validateAddonTrustRefs(catalog, &d, writes); len(errs) > 0 {
+		return empty, rebaseValidation(validationError(errs), &d, origins, input)
+	}
 	if catalog != nil {
 		if pinErrs := checkUnavailablePins(catalog, &current.Config, &d, writes); len(pinErrs) > 0 {
 			return empty, rebaseValidation(validationError(pinErrs), &d, origins, input)
@@ -1563,7 +1563,13 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 					break
 				}
 			}
-			if key.ID != "" {
+			// An add-on's setting names the deleted certificate or CA: by the add-on's catalog ID, which the UI names.
+			if setting, ok := strings.CutPrefix(tail, "/settings/"); ok && key.Collection == "addons" && detail.Key == string(objectCertificateUnknown) {
+				setting, _, _ = strings.Cut(setting, "/")
+				setting = strings.NewReplacer("~1", "/", "~0", "~").Replace(setting)
+				m := msg.New(changesAddonStillUsing).With(map[string]any{"addon": key.ID, "setting": setting})
+				detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
+			} else if key.ID != "" {
 				m := msg.New(changesObjectStillReferenced).With(map[string]any{"id": key.ID})
 				detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
 			}
@@ -1575,8 +1581,10 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 			f.Details = nil
 			bestOp = i
 		}
-		if i == bestOp && len(f.Details) < 100 {
-			detail.Path = path
+		detail.Path = path
+		// The rows of a list say one thing once: their details often land on the same path.
+		said := slices.ContainsFunc(f.Details, func(x FieldError) bool { return x.Path == path && x.Message == detail.Message })
+		if i == bestOp && len(f.Details) < 100 && !said {
 			f.Details = append(f.Details, detail)
 		}
 	}
@@ -1612,17 +1620,10 @@ func heldUnresolved(old any, path, name string) bool {
 			}
 		}
 	case *addonConfig:
-		propName, ok := strings.CutPrefix(path, "/settings/")
-		if !ok {
-			return false
-		}
-		ref, ok := obj.Settings[propName].(map[string]any)
-		if !ok {
-			return false
-		}
-		sec, _ := ref["secret"].(string)
-		unres, _ := ref["unresolved"].(bool)
-		return sec == name && unres
+		// By name: a row's path moves with the rows around it.
+		return slices.ContainsFunc(addonSettingSecrets(obj.Settings), func(o addonSettingObject) bool {
+			return o.ref.Secret == name && o.ref.Unresolved
+		})
 	}
 	return false
 }

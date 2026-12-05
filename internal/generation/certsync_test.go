@@ -33,13 +33,15 @@ func TestSyncCertificates(t *testing.T) {
 		return nil, nil
 	}}
 	payload := CertSync{
-		Web:    &CertPair{Cert: "CERT\n", Key: "KEY\n"},
-		Addons: map[string]map[string]string{"proxy": {"web.crt": "CERT\n", "web.key": "KEY\n", "cert-crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.pem": "PEM\n"}, "absent": {"web.pem": "X"}},
+		Web: &CertPair{Cert: "CERT\n", Key: "KEY\n"},
+		Addons: map[string]map[string]string{"proxy": {"web.crt": "CERT\n", "web.key": "KEY\n", "cert-crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.pem": "PEM\n",
+			"cert-ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.crt": "CA\n"}, "absent": {"web.pem": "X"}},
 	}
 	if err := r.SyncCertificates(context.Background(), payload); err != nil {
 		t.Fatal(err)
 	}
-	for path, want := range map[string]string{WebCertificate: "CERT\n", WebKey: "KEY\n", "/run/andaru-addons/proxy/certs/web.key": "KEY\n", "/run/andaru-addons/proxy/certs/cert-crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.pem": "PEM\n"} {
+	for path, want := range map[string]string{WebCertificate: "CERT\n", WebKey: "KEY\n", "/run/andaru-addons/proxy/certs/web.key": "KEY\n", "/run/andaru-addons/proxy/certs/cert-crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.pem": "PEM\n",
+		"/run/andaru-addons/proxy/certs/cert-ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.crt": "CA\n"} {
 		info, err := os.Stat(root + path)
 		got, _ := os.ReadFile(root + path)
 		mode := fs.FileMode(0o400)
@@ -91,6 +93,9 @@ func TestAddonSettingsFiles(t *testing.T) {
 		"/run/andaru-addons/haproxy/settings/backends.json",
 		"/run/andaru-addons/haproxy/settings/haproxy.cfg",
 		"/run/andaru-addons/haproxy/certs/cert-crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.pem",
+		// A CA a trust reference in a list names, and the secret a list's row holds.
+		"/run/andaru-addons/haproxy/certs/cert-ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f.crt",
+		"/run/andaru-addons/haproxy/secrets/andaru-addon-haproxy-item-password_0a1b2c3d4e5f.secret",
 	} {
 		if slug, ok := addonSlugFromPath(path); !allowed(path) || modeFor(path) != "0400" || !ok || slug != "haproxy" {
 			t.Errorf("%s: allowed %v mode %s slug %q", path, allowed(path), modeFor(path), slug)
@@ -103,10 +108,16 @@ func TestAddonSettingsFiles(t *testing.T) {
 		"/run/andaru-addon-scripts/haproxy/x.json",
 		"/run/andaru-addons/haproxy/settings/sub/backends.json",
 		"/run/andaru-addons/haproxy/certs/cert-x.pem",
+		"/run/andaru-addons/haproxy/secrets/andaru-addon-haproxy-item-../x.secret",
+		"/run/andaru-addons/haproxy/secrets/andaru-addon-other-item-password.secret",
 	} {
 		if allowed(path) {
 			t.Errorf("%s allowed", path)
 		}
+	}
+	// A slug that ends in -item still names its own row secrets.
+	if slug, ok := addonSlugFromPath("/run/andaru-addons/haproxy-item/secrets/andaru-addon-haproxy-item-item-password_0a1b2c3d4e5f.secret"); !ok || slug != "haproxy-item" {
+		t.Errorf("slug %q %v", slug, ok)
 	}
 	if bundle := "/run/andaru-addon-scripts/haproxy.json"; !allowed(bundle) || modeFor(bundle) != "0600" {
 		t.Errorf("%s: allowed %v mode %s", bundle, allowed(bundle), modeFor(bundle))
