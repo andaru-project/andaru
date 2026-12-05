@@ -84,6 +84,7 @@ const algorithmOptions: Array<{ value: PkiKeyAlgorithm; label: string }> = [
 const commonNameExample = 'fw.example.lan';
 const sansExample = 'fw.example.lan\n192.168.1.1';
 const certificatePemMarker = '-----BEGIN CERTIFICATE-----';
+const pkiTabs = ['certificates', 'cas', 'tls-crypt', 'acme'];
 const privateKeyPemMarker = '-----BEGIN PRIVATE KEY-----';
 
 const usageOptions: Array<{ value: 'server' | 'client' | 'both'; label: string }> = [
@@ -127,12 +128,16 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
   const canReadCerts = capabilities.has('certificates.read');
   const canManageCerts = capabilities.has('certificates.manage');
 
-  const [activeTab, setActiveTab] = useState<string>('certificates');
+  // A link may open a tab, as the trust pickers open the CAs: ?tab=cas.
+  const [activeTab, setActiveTab] = useState(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    return tab && pkiTabs.includes(tab) ? tab : 'certificates';
+  });
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
-  const [activeModal, setActiveModal] = useState<'ca' | 'cert' | 'import' | 'tls-crypt' | null>(null);
+  const [activeModal, setActiveModal] = useState<'ca' | 'cert' | 'import' | 'trust-ca' | 'tls-crypt' | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -238,9 +243,14 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
             </>
           )}
           {canManageCerts && activeTab === 'cas' && (
-            <Button size="xs" onClick={() => setActiveModal('ca')}>
-              {t('certificates.createCa')}
-            </Button>
+            <>
+              <Button size="xs" variant="default" onClick={() => setActiveModal('trust-ca')}>
+                {t('certificates.addTrustedCa')}
+              </Button>
+              <Button size="xs" onClick={() => setActiveModal('ca')}>
+                {t('certificates.createCa')}
+              </Button>
+            </>
           )}
           {canManageCerts && activeTab === 'tls-crypt' && (
             <Button size="xs" onClick={() => setActiveModal('tls-crypt')}>
@@ -556,13 +566,16 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
         />
       )}
 
-      {activeModal === 'import' && (
+      {(activeModal === 'import' || activeModal === 'trust-ca') && (
         <ImportCertModal
           api={api}
+          ca={activeModal === 'trust-ca'}
           onClose={() => setActiveModal(null)}
           onCreated={(created) => {
             setActiveModal(null);
-            handleCreated(t('certificates.created.imported', { name: created.value.name }));
+            handleCreated(activeModal === 'trust-ca'
+              ? t('certificates.created.trustedCa', { name: created.value.name })
+              : t('certificates.created.imported', { name: created.value.name }));
           }}
           onSessionLost={onSessionLost}
         />
@@ -926,12 +939,14 @@ function GenerateCertModal({ api, signingCAs, onClose, onCreated, onSessionLost 
 
 interface ImportCertModalProps {
   api: ApiClient;
+  // ca adds an external CA from its certificate alone, which Andaru trusts but signs nothing with.
+  ca?: boolean;
   onClose(): void;
-  onCreated(created: SavedObject<PKICertificate>): void;
+  onCreated(created: SavedObject<PKICertificate> | SavedObject<PKICA>): void;
   onSessionLost(): void;
 }
 
-function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertModalProps) {
+function ImportCertModal({ api, ca = false, onClose, onCreated, onSessionLost }: ImportCertModalProps) {
   const [name, setName] = useState('');
   const [certPem, setCertPem] = useState('');
   const [chainPem, setChainPem] = useState('');
@@ -947,7 +962,7 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
     const nextErrors = new Map<string, string>();
     if (!name.trim()) nextErrors.set('name', t('certificates.error.name'));
     if (!certPem.trim()) nextErrors.set('certPem', t('certificates.error.certPem'));
-    if (!privateKeyPem.trim()) nextErrors.set('privateKeyPem', t('certificates.error.privateKeyPem'));
+    if (!ca && !privateKeyPem.trim()) nextErrors.set('privateKeyPem', t('certificates.error.privateKeyPem'));
     if (nextErrors.size > 0) {
       setErrors(nextErrors);
       return;
@@ -958,12 +973,14 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
     setErrors(new Map());
     setFailure('');
     try {
-      const created = await api.importPkiCertificate({
-        name: name.trim(),
-        certPem: certPem.trim(),
-        ...(chainPem.trim() ? { chainPem: chainPem.trim() } : {}),
-        privateKeyPem: privateKeyPem.trim(),
-      });
+      const created = ca
+        ? await api.importPkiCA({ name: name.trim(), certPem: certPem.trim() })
+        : await api.importPkiCertificate({
+          name: name.trim(),
+          certPem: certPem.trim(),
+          ...(chainPem.trim() ? { chainPem: chainPem.trim() } : {}),
+          privateKeyPem: privateKeyPem.trim(),
+        });
       setPrivateKeyPem('');
       onCreated(created);
     } catch (error) {
@@ -975,7 +992,7 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
       setErrors(fields);
       setFailure(error instanceof ApiError && error.code === 'CA_KEY_UNAVAILABLE'
         ? error.message
-        : saveFailure(error, fields, t('certificates.what.certificate')));
+        : saveFailure(error, fields, ca ? t('certificates.what.ca') : t('certificates.what.certificate')));
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -986,7 +1003,7 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
     <Modal
       opened
       onClose={() => { if (!busy) onClose(); }}
-      title={t('certificates.import.title')}
+      title={ca ? t('certificates.trustCa.title') : t('certificates.import.title')}
       size="lg"
       centered
       lockScroll={false}
@@ -994,10 +1011,11 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title={t('certificates.import.failed')}>{failure}</Alert>}
+          {failure && <Alert color="red" role="alert" title={ca ? t('certificates.trustCa.failed') : t('certificates.import.failed')}>{failure}</Alert>}
+          {ca && <Text size="sm" c="dimmed">{t('certificates.trustCa.description')}</Text>}
           <TextInput
             label={t('certificates.field.name')}
-            placeholder={t('certificates.import.namePlaceholder')}
+            placeholder={ca ? t('certificates.trustCa.namePlaceholder') : t('certificates.import.namePlaceholder')}
             required
             disabled={busy}
             value={name}
@@ -1005,7 +1023,7 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
             onChange={(e) => setName(e.currentTarget.value)}
           />
           <Textarea
-            label={t('certificates.import.certPem')}
+            label={ca ? t('certificates.trustCa.certPem') : t('certificates.import.certPem')}
             placeholder={certificatePemMarker}
             required
             autosize
@@ -1017,35 +1035,39 @@ function ImportCertModal({ api, onClose, onCreated, onSessionLost }: ImportCertM
             error={errors.get('certPem')}
             onChange={(e) => setCertPem(e.currentTarget.value)}
           />
-          <Textarea
-            label={t('certificates.import.chainPem')}
-            placeholder={certificatePemMarker}
-            autosize
-            minRows={3}
-            maxRows={6}
-            ff="monospace"
-            disabled={busy}
-            value={chainPem}
-            error={errors.get('chainPem')}
-            onChange={(e) => setChainPem(e.currentTarget.value)}
-          />
-          <Textarea
-            label={t('certificates.import.privateKeyPem')}
-            description={t('certificates.import.privateKeyDescription')}
-            placeholder={privateKeyPemMarker}
-            required
-            autosize
-            minRows={4}
-            maxRows={8}
-            ff="monospace"
-            disabled={busy}
-            value={privateKeyPem}
-            error={errors.get('privateKeyPem')}
-            onChange={(e) => setPrivateKeyPem(e.currentTarget.value)}
-          />
+          {!ca && (
+            <>
+              <Textarea
+                label={t('certificates.import.chainPem')}
+                placeholder={certificatePemMarker}
+                autosize
+                minRows={3}
+                maxRows={6}
+                ff="monospace"
+                disabled={busy}
+                value={chainPem}
+                error={errors.get('chainPem')}
+                onChange={(e) => setChainPem(e.currentTarget.value)}
+              />
+              <Textarea
+                label={t('certificates.import.privateKeyPem')}
+                description={t('certificates.import.privateKeyDescription')}
+                placeholder={privateKeyPemMarker}
+                required
+                autosize
+                minRows={4}
+                maxRows={8}
+                ff="monospace"
+                disabled={busy}
+                value={privateKeyPem}
+                error={errors.get('privateKeyPem')}
+                onChange={(e) => setPrivateKeyPem(e.currentTarget.value)}
+              />
+            </>
+          )}
           <Group justify="flex-end" gap="xs">
             <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
-            <Button type="submit" loading={busy}>{t('certificates.import.submit')}</Button>
+            <Button type="submit" loading={busy}>{ca ? t('certificates.trustCa.submit') : t('certificates.import.submit')}</Button>
           </Group>
         </Stack>
       </form>

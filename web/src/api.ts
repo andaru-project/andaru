@@ -52,6 +52,7 @@ import type {
   GenerateCertificateRequest,
   GenerateTlsCryptKeyRequest,
   History,
+  ImportCARequest,
   ImportCertificateRequest,
   IPsecConnection,
   IPsecConnectionWrite,
@@ -984,6 +985,13 @@ export class ApiClient {
 
   importPkiCertificate(body: ImportCertificateRequest) {
     return this.request<SavedObject<PKICertificate>>('/api/v1/pki/certificates/import', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }, true);
+  }
+
+  importPkiCA(body: ImportCARequest) {
+    return this.request<SavedObject<PKICA>>('/api/v1/pki/cas/import', {
       method: 'POST',
       body: JSON.stringify(body),
     }, true);

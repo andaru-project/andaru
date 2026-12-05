@@ -789,6 +789,7 @@ export interface CatalogArgs {
   "backups.sync.title": Record<never, never>;
   "backups.sync.what": Record<never, never>;
   "certificates.actionFailed": Record<never, never>;
+  "certificates.addTrustedCa": Record<never, never>;
   "certificates.algorithm.recommended": { name: string | number };
   "certificates.ca.commonNamePlaceholder": Record<never, never>;
   "certificates.ca.failed": Record<never, never>;
@@ -814,6 +815,7 @@ export interface CatalogArgs {
   "certificates.created.certificate": { name: string | number };
   "certificates.created.imported": { name: string | number };
   "certificates.created.tlsCrypt": { name: string | number };
+  "certificates.created.trustedCa": { name: string | number };
   "certificates.delete.after": Record<never, never>;
   "certificates.delete.before": Record<never, never>;
   "certificates.delete.failed": Record<never, never>;
@@ -869,6 +871,8 @@ export interface CatalogArgs {
   "certificates.select.group.certificates": Record<never, never>;
   "certificates.select.manage": Record<never, never>;
   "certificates.select.missing": { id: string | number };
+  "certificates.select.notRoot.text": Record<never, never>;
+  "certificates.select.notRoot.title": Record<never, never>;
   "certificates.select.nothingFound": Record<never, never>;
   "certificates.select.unresolved.text": Record<never, never>;
   "certificates.select.unresolved.title": Record<never, never>;
@@ -886,6 +890,12 @@ export interface CatalogArgs {
   "certificates.tlsCrypt.namePlaceholder": Record<never, never>;
   "certificates.tlsCrypt.submit": Record<never, never>;
   "certificates.tlsCrypt.title": Record<never, never>;
+  "certificates.trustCa.certPem": Record<never, never>;
+  "certificates.trustCa.description": Record<never, never>;
+  "certificates.trustCa.failed": Record<never, never>;
+  "certificates.trustCa.namePlaceholder": Record<never, never>;
+  "certificates.trustCa.submit": Record<never, never>;
+  "certificates.trustCa.title": Record<never, never>;
   "certificates.until": { time: string | number };
   "certificates.usage.both": Record<never, never>;
   "certificates.usage.client": Record<never, never>;
