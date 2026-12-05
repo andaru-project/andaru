@@ -45,6 +45,7 @@ import type {
 } from '../types';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { useResource, useVisiblePoll } from '../useResource';
+import { CertificateSelect } from './CertificateSelect';
 import { Loaded } from './Loaded';
 
 interface OpenVPNScreenProps {
@@ -598,15 +599,10 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
 
   const server = role === 'server';
   // missing is the key of the label a saved value shows when what it names is gone.
-  const withMissing = (data: Array<{ value: string; label: string }>, value: string, missing: `openvpn.missing.${'ca' | 'certificate' | 'key' | 'zone'}`) =>
+  const withMissing = (data: Array<{ value: string; label: string }>, value: string, missing: `openvpn.missing.${'key' | 'zone'}`) =>
     value && !data.some((d) => d.value === value) ? [{ value, label: t(missing, { value }) }, ...data] : data;
   const zoneData = withMissing(zones.map((z) => ({ value: z.id, label: z.name })), zone, 'openvpn.missing.zone');
-  const caData = withMissing(cas.map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` })), caId, 'openvpn.missing.ca');
-  const certData = withMissing(
-    byName(config.certificates.filter((c) => !caId || !c.caId || c.caId === caId)).map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` })),
-    certId,
-    'openvpn.missing.certificate',
-  );
+  const certificates = byName(config.certificates.filter((c) => !caId || !c.caId || c.caId === caId));
   const keyData = withMissing(byName(config.tlsCryptKeys).map((k) => ({ value: k.id, label: k.name })), tlsCryptKeyId, 'openvpn.missing.key');
   const segmentData = byName(config.segments).map((s) => ({ value: s.id, label: s.name }));
 
@@ -790,28 +786,32 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
                   onChange={(e) => setRemoteHost(e.currentTarget.value)}
                 />
               )}
-              <Select
+              <CertificateSelect
                 label={t('openvpn.field.ca')}
                 description={server ? t('openvpn.field.caServer') : t('openvpn.field.caClient')}
                 required
-                data={caData}
-                value={caId || null}
+                allowDeselect={false}
+                needsKey={false}
+                manageLink={false}
+                certificates={cas}
+                value={caId}
                 error={errors.get('caId')}
                 onChange={(v) => {
-                  setCaId(v ?? '');
+                  setCaId(v);
                   const selected = config.certificates.find((c) => c.id === certId);
                   if (selected?.caId && selected.caId !== v) setCertId('');
                 }}
               />
               <Group grow align="flex-start">
-                <Select
+                <CertificateSelect
                   label={server ? t('openvpn.field.serverCert') : t('openvpn.field.clientCert')}
                   required={server}
                   clearable={!server}
-                  data={certData}
-                  value={certId || null}
+                  allowDeselect={!server}
+                  certificates={certificates}
+                  value={certId}
                   error={errors.get('certId')}
-                  onChange={(v) => setCertId(v ?? '')}
+                  onChange={setCertId}
                 />
                 <Select
                   label={t('openvpn.field.tlsCryptKey')}

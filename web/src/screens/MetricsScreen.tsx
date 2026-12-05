@@ -1,6 +1,6 @@
 import {
   AccordionChevron, Alert, Anchor, Badge, Button, Checkbox, Collapse, CopyButton, Fieldset, Group, List, Loader, Paper, PasswordInput, SegmentedControl,
-  Select, Stack, Switch, Text, TextInput, Title, UnstyledButton,
+  Stack, Switch, Text, TextInput, Title, UnstyledButton,
 } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
@@ -14,6 +14,7 @@ import type { AddonSummary, MetricsAuthMethod, MetricsService, SavedObject, Sess
 import { useConnected, useResource } from '../useResource';
 import { isSingleVirtualAddress, virtualAddressKind, virtualAddressKindLabel } from '../virtualIps';
 import { zoneColorMap } from '../zones';
+import { CertificateSelect } from './CertificateSelect';
 import { ZoneBadge } from './ZoneBadge';
 
 interface MetricsScreenProps {
@@ -119,12 +120,6 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const vipIds = new Set(allVips.map((v) => v.id));
   const vips = allVips.filter((v) => isSingleVirtualAddress(v) || listed('virtualAddresses').includes(v.id));
   const danglingVips = listed('virtualAddresses').filter((id) => !vipIds.has(id));
-
-  const certificateOptions = certificates.map((c) => ({ value: c.id, label: c.subject ? `${c.name} (${c.subject})` : c.name }));
-  if (active.certificate && !certificateOptions.some((o) => o.value === active.certificate)) {
-    certificateOptions.push({ value: active.certificate, label: t('metrics.missing', { id: active.certificate }) });
-  }
-  const certificateKeyLost = Boolean(certificates.find((c) => c.id === active.certificate)?.keyRef?.unresolved);
 
   const serving = Boolean(saved?.enabled && saved.nodeExporter);
   const urls = metricsUrls(saved, segments, allVips);
@@ -339,24 +334,17 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                     <Title order={3} size="h5" id="metrics-http">{t('metrics.http.title')}</Title>
                     <TextInput label={t('metrics.http.port')} classNames={mono} styles={{ wrapper: { maxWidth: '12rem' } }} inputMode="numeric" value={active.port} error={errors.get('port')}
                       onChange={(e) => patch({ port: e.currentTarget.value })} />
-                    <Select
+                    <CertificateSelect
                       label={t('metrics.http.certificate')}
                       description={t('metrics.http.certificateHelp')}
                       placeholder={t('metrics.http.plain')}
-                      searchable
                       clearable
-                      nothingFoundMessage={t('metrics.http.noCertificate')}
-                      data={certificateOptions}
-                      value={active.certificate || null}
+                      canWrite={canWrite}
+                      certificates={certificates}
+                      value={active.certificate}
                       error={errors.get('certificate')}
-                      onChange={(value) => patch({ certificate: value ?? '' })}
+                      onChange={(id) => patch({ certificate: id })}
                     />
-                    {certificateKeyLost && (
-                      <Alert color="orange" role="status" title={t('metrics.http.keyUnresolvedTitle')}>{t('metrics.http.keyUnresolvedBody')}</Alert>
-                    )}
-                    <Text size="xs">
-                      <Anchor component={Link} to="/system/certificates" size="xs">{canWrite ? t('metrics.http.manageCertificates') : t('metrics.http.viewCertificates')}</Anchor>
-                    </Text>
                   </Stack>
                 </Paper>
 
