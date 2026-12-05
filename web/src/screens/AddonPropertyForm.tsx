@@ -22,6 +22,7 @@ import { followRenamedRows, hasErrorWithin, propertyVisible, referencedList, ref
 import { t } from '../i18n';
 import type { AddonDeprecated, AddonEnumOption, AddonPage, AddonProperty, PKICertificate, Zone } from '../types';
 import { AddonObjectList } from './AddonObjectList';
+import { CertificateSelect } from './CertificateSelect';
 
 const formatPlaceholders: Record<string, string> = {
   hostname: 'service.example.lan',
@@ -136,10 +137,6 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
   const { zones, certificates, readOnly, requireRequired, errors } = context;
   const formRef = useRef<HTMLDivElement>(null);
   const zoneOptions = zones.map((z) => ({ value: z.id, label: z.name }));
-  const certificateOptions = certificates.map((c) => ({
-    value: c.id,
-    label: c.subject ? `${c.name} (${c.subject})` : c.name,
-  }));
 
   const onPage = new Set((pages ?? []).flatMap((p) => p.properties));
   const general = properties.filter((p) => !onPage.has(p.name));
@@ -384,29 +381,24 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
           />
         );
 
-      case 'certificate-reference': {
-        const selectedCertId = chosen;
-        const options = selectedCertId && !certificateOptions.some((o) => o.value === selectedCertId)
-          ? [...certificateOptions, { value: selectedCertId, label: t('addons.form.missing', { value: selectedCertId }) }]
-          : certificateOptions;
+      case 'certificate-reference':
         return (
-          <Select
+          <CertificateSelect
             label={title}
             description={descriptionNode}
             descriptionProps={descriptionProps}
             required={prop.required && requireRequired}
             disabled={readOnly}
-            searchable
-            data={options}
-            value={selectedCertId}
+            canWrite={!readOnly}
+            certificates={certificates}
+            value={chosen ?? ''}
             clearable={!prop.required}
             allowDeselect={!prop.required}
-            placeholder={options.length > 0 ? t('addons.form.certificate.placeholder') : t('addons.form.certificate.none')}
+            placeholder={certificates.length > 0 ? t('addons.form.certificate.placeholder') : t('addons.form.certificate.none')}
             error={fieldError}
-            onChange={(val) => setValue(prop.name, val ?? '')}
+            onChange={(id) => setValue(prop.name, id)}
           />
         );
-      }
 
       case 'reference': {
         const keys = referenceOptions(prop, context.root.properties, context.root.values);

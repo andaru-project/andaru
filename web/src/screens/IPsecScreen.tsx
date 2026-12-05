@@ -43,6 +43,7 @@ import type {
   Zone,
 } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
+import { CertificateSelect } from './CertificateSelect';
 import { Loaded } from './Loaded';
 
 interface IPsecScreenProps {
@@ -828,14 +829,6 @@ function IPsecModal({
   if (localSegment && !segmentData.some((s) => s.value === localSegment)) {
     segmentData.push({ value: localSegment, label: t('ipsec.form.missingSegment', { id: localSegment }) });
   }
-  const certData = sortedCerts.map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` }));
-  if (localCertId && !certData.some((c) => c.value === localCertId)) {
-    certData.unshift({ value: localCertId, label: t('ipsec.form.missingCertificate', { id: localCertId }) });
-  }
-  const caData = sortedCAs.map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` }));
-  if (caId && !caData.some((c) => c.value === caId)) {
-    caData.unshift({ value: caId, label: t('ipsec.form.missingCa', { id: caId }) });
-  }
 
   function handleModeChange(nextMode: IPsecMode) {
     setMode(nextMode);
@@ -1287,30 +1280,30 @@ function IPsecModal({
               )}
 
               {localType === 'cert' && (
-                <Select
+                <CertificateSelect
                   label={t('ipsec.form.localCert')}
                   description={t('ipsec.form.localCertHelp')}
                   required
-                  searchable
                   allowDeselect={false}
-                  data={certData}
-                  value={localCertId || null}
+                  certificates={sortedCerts}
+                  value={localCertId}
                   error={errors.get('auth/localCertId')}
-                  onChange={(val) => setLocalCertId(val ?? '')}
+                  onChange={setLocalCertId}
                 />
               )}
 
               {remoteType === 'cert' && (
-                <Select
+                <CertificateSelect
                   label={t('ipsec.form.ca')}
                   description={t('ipsec.form.caHelp')}
                   required
-                  searchable
                   allowDeselect={false}
-                  data={caData}
-                  value={caId || null}
+                  needsKey={false}
+                  manageLink={localType !== 'cert'}
+                  certificates={sortedCAs}
+                  value={caId}
                   error={errors.get('auth/caId')}
-                  onChange={(val) => setCaId(val ?? '')}
+                  onChange={setCaId}
                 />
               )}
 

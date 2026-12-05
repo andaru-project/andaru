@@ -514,7 +514,7 @@ describe('MetricsScreen', () => {
     // Unticked, it stays listed so it can be ticked back.
     expect(screen.getByRole('checkbox', { name: 'seg_gone (missing)' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'vip_gone (missing)' })).toBeChecked();
-    expect(screen.getByText('Certificate key cannot be resolved')).toBeInTheDocument();
+    expect(screen.getByText('Certificate private key is unresolved')).toBeInTheDocument();
     expect(screen.queryByText('Credentials travel in cleartext')).not.toBeInTheDocument();
   });
 
