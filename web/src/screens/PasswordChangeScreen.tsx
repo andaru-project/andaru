@@ -1,6 +1,6 @@
 import { Button, PasswordInput, Text } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
-import type { ApiClient } from '../api';
+import { ApiError, type ApiClient } from '../api';
 import { t } from '../i18n';
 import { newPasswordError, passwordChangeFailed } from '../password';
 import type { Session } from '../types';
@@ -46,9 +46,11 @@ export function PasswordChangeScreen({ api, session, onChanged, onLogout, onSess
       onChanged();
     } catch (requestError) {
       await passwordChangeFailed(api, requestError, setError, onSessionLost);
-      // The new password stays: a wrong current password is typed again, and only it.
-      setCurrentPassword('');
-      requestAnimationFrame(() => currentRef.current?.focus());
+      // The new password stays: a wrong current password (401) is typed again, and only it.
+      if (requestError instanceof ApiError && requestError.status === 401) {
+        setCurrentPassword('');
+        requestAnimationFrame(() => currentRef.current?.focus());
+      }
     } finally {
       setBusy(false);
     }

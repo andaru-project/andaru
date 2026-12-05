@@ -638,8 +638,10 @@ export interface CatalogArgs {
   "backups.sync.enable": Record<never, never>;
   "backups.sync.enable.missing": Record<never, never>;
   "backups.sync.enable.missing.check": Record<never, never>;
+  "backups.sync.enable.missing.generate": Record<never, never>;
   "backups.sync.enable.missing.hostKey": Record<never, never>;
   "backups.sync.enable.missing.identity": Record<never, never>;
+  "backups.sync.enable.missing.replaceHostKey": Record<never, never>;
   "backups.sync.enable.missing.save": Record<never, never>;
   "backups.sync.failed": Record<never, never>;
   "backups.sync.hostKey.changedText": Record<never, never>;

@@ -49,6 +49,8 @@ export function LoginScreen({ notice, noticeTone, onLogin }: LoginScreenProps) {
       <PasswordInput
         ref={passwordRef}
         autoComplete="current-password"
+        // The error is said once, in the alert above the form: the field is only marked invalid.
+        aria-invalid={Boolean(error)}
         label={t('login.password')}
         maxLength={512}
         required

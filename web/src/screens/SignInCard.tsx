@@ -37,9 +37,7 @@ export function SignInCard({ title, description, notice, noticeTone = 'warning',
                 <Text c="dimmed">{description}</Text>
               </div>
             </Group>
-            {notice && (noticeTone === 'info'
-              ? <Alert color="blue" role="status">{notice}</Alert>
-              : <Alert color="yellow" role="alert">{notice}</Alert>)}
+            {notice && <Alert color={noticeTone === 'info' ? 'blue' : 'yellow'} role={noticeTone === 'info' ? 'status' : 'alert'}>{notice}</Alert>}
             {error && <Alert color="red" role="alert" title={errorTitle ?? t('signIn.failed')}>{error}</Alert>}
             {children}
             <Button loading={busy} type="submit">{submitLabel ?? t('signIn.submit')}</Button>

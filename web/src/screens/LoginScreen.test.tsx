@@ -18,6 +18,7 @@ it('keeps login failures generic, associated and focused for another attempt', a
   expect(screen.getAllByText('Login or password is incorrect.')).toHaveLength(1);
   await waitFor(() => expect(screen.getByLabelText(/^Password/)).toHaveValue(''));
   await waitFor(() => expect(screen.getByLabelText(/^Password/)).toHaveFocus());
+  expect(screen.getByLabelText(/^Password/)).toHaveAttribute('aria-invalid', 'true');
   expect(screen.queryByText(/missing account/i)).not.toBeInTheDocument();
 });
 
