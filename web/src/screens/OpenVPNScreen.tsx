@@ -922,7 +922,7 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                       </Text>
                       {errors.get('clientOverrides') && <Text size="xs" className="error-text" role="alert">{errors.get('clientOverrides')}</Text>}
                       {overrides.map((o, i) => (
-                        <Group key={o.key} align="flex-end" wrap="nowrap">
+                        <Group key={o.key} align="flex-start" wrap="nowrap">
                           <TextInput
                             label={i === 0 ? t('openvpn.clients.commonName') : undefined}
                             aria-label={t('openvpn.overrides.commonNameRow', { row: i + 1 })}
@@ -946,16 +946,27 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                             value={o.remoteSubnets}
                             error={errors.get(`clientOverrides/${i}/remoteSubnets`)}
                             onChange={(e) => updateOverride(o.key, { remoteSubnets: e.currentTarget.value })}
+                            // The button sits beside the input box itself, so a label or an error does not misalign it.
+                            inputContainer={(input) => (
+                              <Group gap="xs" wrap="nowrap" align="center">
+                                <div className="grow" style={{ minWidth: 0 }}>{input}</div>
+                                <Button
+                                  size="compact-xs"
+                                  variant="subtle"
+                                  color="red"
+                                  className="no-shrink"
+                                  aria-label={t('openvpn.overrides.removeLabel', { name: o.commonName || i + 1 })}
+                                  onClick={() => {
+                                    setOverrides((prev) => prev.filter((x) => x.key !== o.key));
+                                    // Row errors go by position, so they no longer fit the rows once one is removed.
+                                    setErrors((prev) => new Map([...prev].filter(([field]) => !field.startsWith('clientOverrides/'))));
+                                  }}
+                                >
+                                  {t('common.remove')}
+                                </Button>
+                              </Group>
+                            )}
                           />
-                          <Button
-                            size="compact-xs"
-                            variant="subtle"
-                            color="red"
-                            aria-label={t('openvpn.overrides.removeLabel', { name: o.commonName || i + 1 })}
-                            onClick={() => setOverrides((prev) => prev.filter((x) => x.key !== o.key))}
-                          >
-                            {t('common.remove')}
-                          </Button>
                         </Group>
                       ))}
                       <Group>

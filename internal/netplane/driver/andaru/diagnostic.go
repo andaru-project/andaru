@@ -60,7 +60,7 @@ func (d *Driver) RunDiagnostic(ctx context.Context, cfg driver.TargetConfig, req
 		case http.StatusNotImplemented:
 			return nil, fmt.Errorf("%w: andaru fleet/diagnostics: %v (the remote Andaru firewall is too old to run diagnostics)", driver.ErrDiagnosticUnsupported, err)
 		case http.StatusUnauthorized, http.StatusForbidden:
-			return nil, fmt.Errorf("andaru fleet/diagnostics: %w (the token needs configuration.write)", err)
+			return nil, fmt.Errorf("andaru fleet/diagnostics: %w (the token needs permission to write the configuration)", err)
 		}
 		return nil, fmt.Errorf("andaru fleet/diagnostics: %w", err)
 	}

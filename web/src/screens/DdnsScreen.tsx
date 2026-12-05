@@ -180,7 +180,7 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
                             <Text size="sm" fw={600}>{entry.name}</Text>
                             {!entry.enabled && <Badge size="xs" variant="light" color="gray">{t('ddns.disabled')}</Badge>}
                             {st?.held && <Badge size="xs" variant="light" color="red">{t('ddns.paused')}</Badge>}
-                            {Object.values(entry.secrets ?? {}).some((s) => s.unresolved) && <Badge size="xs" variant="light" color="orange">{t('ddns.secret.unresolvedBadge')}</Badge>}
+                            {Object.values(entry.secrets ?? {}).some((s) => s?.unresolved) && <Badge size="xs" variant="light" color="orange">{t('ddns.secret.unresolvedBadge')}</Badge>}
                           </Group>
                           <Text size="sm" ff="monospace">{entry.hostname}</Text>
                           <Text size="xs" c="dimmed">{ddnsProviderLabel(entry.provider)}</Text>

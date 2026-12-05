@@ -1371,16 +1371,27 @@ function IPsecEditor({
                           const value = e.currentTarget.value;
                           setEapUsers((prev) => prev.map((row) => (row.key === user.key ? { ...row, password: value } : row)));
                         }}
+                        // The button sits beside the input box itself, so a label or an error does not misalign it.
+                        inputContainer={(input) => (
+                          <Group gap="xs" wrap="nowrap" align="center">
+                            <div className="grow" style={{ minWidth: 0 }}>{input}</div>
+                            <Button
+                              size="compact-xs"
+                              variant="subtle"
+                              color="red"
+                              className="no-shrink"
+                              aria-label={t('ipsec.form.eap.removeN', { n: idx + 1 })}
+                              onClick={() => {
+                                setEapUsers((prev) => prev.filter((row) => row.key !== user.key));
+                                // Row errors go by position, so they no longer fit the rows once one is removed.
+                                setErrors((prev) => new Map([...prev].filter(([field]) => !field.startsWith('auth/eapUsers/'))));
+                              }}
+                            >
+                              {t('common.remove')}
+                            </Button>
+                          </Group>
+                        )}
                       />
-                      <Button
-                        size="compact-xs"
-                        variant="subtle"
-                        color="red"
-                        aria-label={t('ipsec.form.eap.removeN', { n: idx + 1 })}
-                        onClick={() => setEapUsers((prev) => prev.filter((row) => row.key !== user.key))}
-                      >
-                        {t('common.remove')}
-                      </Button>
                     </Group>
                   ))}
                 </Stack>

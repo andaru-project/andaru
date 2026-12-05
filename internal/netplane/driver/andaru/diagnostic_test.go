@@ -48,7 +48,7 @@ func TestAndaruRemoteDiagnosticErrors(t *testing.T) {
 		// A remote 503 may be busy or unavailable: its own message says which.
 		{http.StatusServiceUnavailable, nil, "HTTP 503"},
 		{http.StatusNotImplemented, driver.ErrDiagnosticUnsupported, "too old to run diagnostics"},
-		{http.StatusForbidden, nil, "configuration.write"},
+		{http.StatusForbidden, nil, "permission to write the configuration"},
 		{http.StatusBadGateway, nil, "HTTP 502"},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

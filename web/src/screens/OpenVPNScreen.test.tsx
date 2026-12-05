@@ -119,6 +119,11 @@ describe('OpenVPNScreen', () => {
     expect(await within(add).findByText("Enter the client's common name.")).toBeInTheDocument();
     expect(within(add).getByLabelText('Common name 1')).toHaveFocus();
     expect(within(add).getByLabelText('Common name 1')).toHaveAttribute('aria-invalid', 'true');
+    // Removing a row drops the row errors, which go by position.
+    await user.click(within(add).getByRole('button', { name: 'Remove override 1' }));
+    expect(within(add).queryByText("Enter the client's common name.")).not.toBeInTheDocument();
+    await user.click(within(add).getByRole('button', { name: 'Add override' }));
+    expect(within(add).getByLabelText('Common name 1')).not.toHaveAttribute('aria-invalid');
     fireEvent.change(within(add).getByLabelText('Common name 1'), { target: { value: 'branch-1' } });
     fireEvent.change(within(add).getByLabelText('Networks behind it 1'), { target: { value: '10.50.0.0/24' } });
     await user.click(within(add).getByRole('button', { name: 'Save' }));
