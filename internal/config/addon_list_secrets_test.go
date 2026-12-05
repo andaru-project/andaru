@@ -144,7 +144,7 @@ func TestAddonTrustReferences(t *testing.T) {
 	v := s.Versions[objectKey{"pki.cas", caID}].Version
 	c, _ := ObjectChange("delete", "pki.cas", caID, &v, nil)
 	// Refused once for each setting that names it, not once for each row.
-	_, err = prepareChanges(&s, c, "10", fixedTime)
+	_, err = prepareChangesWithCatalog(&s, c, "10", fixedTime, cat, nil)
 	f, _ := err.(*Fault)
 	var used []string
 	for _, d := range f.Details {
@@ -157,6 +157,15 @@ func TestAddonTrustReferences(t *testing.T) {
 	}
 	if _, err := saveShipper(t, s, cat, `{"upstream": "ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e50"}`, "10"); err == nil {
 		t.Fatal("an unknown CA was trusted")
+	}
+	// A setting that is no certificate reference may hold any text, a CA's ID in its shape too.
+	d0 := s.Config
+	d0.Addons = []addonConfig{{ID: shipperID, Enabled: true, Settings: map[string]any{"destinations": []any{map[string]any{"name": "ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e50"}}}}}
+	if errs := validatePKI(&d0); len(errs) > 0 {
+		t.Fatalf("a name shaped like a CA ID: %+v", errs)
+	}
+	if errs := validateAddonsAgainstCatalog(cat, &d0, map[objectKey][]byte{}, nil); len(errs) > 0 {
+		t.Fatalf("a name shaped like a CA ID: %+v", errs)
 	}
 
 	// A trusted certificate with its key unresolved does not block an apply; a keyed reference to it would.

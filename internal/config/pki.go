@@ -260,8 +260,9 @@ func validatePKI(d *declaration) []FieldError {
 		if !d.Addons[i].installed() {
 			continue // kept settings: an install validates them again
 		}
+		// A CA only a trust reference names, which the manifest tells: validateAddonsAgainstCatalog checks those.
 		addonSettingStrings(d.Addons[i].Settings, fmt.Sprintf("/addons/%d/settings", i), func(path, id string) {
-			if certificateIDPattern.MatchString(id) && !seen[id] || caIDPattern.MatchString(id) && !cas[id] {
+			if certificateIDPattern.MatchString(id) && !seen[id] {
 				bad(path, msg.New(objectCertificateUnknown))
 			}
 		})

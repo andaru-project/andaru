@@ -34,8 +34,11 @@ const (
 	trustCertID = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
 )
 
-// renderTrust renders the shipper with settings, its secrets' values by stored name and the certificate's key.
-func renderTrust(t *testing.T, settings string, secrets map[string]string) (Result, map[string]File) {
+// leafKey is the certificate's key, as an apply reads it.
+var leafKey = map[string]string{trustCertID: "LEAF_KEY\n"}
+
+// renderTrust renders the shipper with settings, its secrets' values by stored name and the certificates' keys.
+func renderTrust(t *testing.T, settings string, secrets, keys map[string]string) (Result, map[string]File) {
 	t.Helper()
 	cat := testAddonCatalog(t, renderTrustManifest)
 	facts := allFacts
@@ -53,7 +56,7 @@ func renderTrust(t *testing.T, settings string, secrets map[string]string) (Resu
 			"addons": [{"id": "org.andaru.tailscale", "enabled": true, "settings": ` + settings + `}]
 		}`),
 		AddonSecrets:    map[string]map[string]string{"org.andaru.tailscale": secrets},
-		CertificateKeys: map[string]string{trustCertID: "LEAF_KEY\n"},
+		CertificateKeys: keys,
 		Catalog:         cat,
 		Links:           []host.LinkStatus{{IfIndex: 2, Name: "enp1s0", LinkType: "ether", LinkAddress: "02:00:00:00:00:01", PermanentAddress: "02:00:00:00:00:01"}},
 		Facts:           facts,
@@ -79,7 +82,7 @@ const (
 func TestRenderAddonTrustCertificates(t *testing.T) {
 	res, files := renderTrust(t, `{"upstream": "`+trustCAID+`", "destinations": [
 		{"name": "a", "ca": "`+trustCAID+`"},
-		{"name": "b", "ca": "`+trustCertID+`", "client": "`+trustCertID+`"}]}`, nil)
+		{"name": "b", "ca": "`+trustCertID+`", "client": "`+trustCertID+`"}]}`, nil, leafKey)
 	if !res.Realizable {
 		t.Fatalf("findings %+v", res.Findings)
 	}
@@ -109,9 +112,15 @@ func TestRenderAddonTrustCertificates(t *testing.T) {
 		t.Fatalf("list\n%s\nwant\n%s", got, want)
 	}
 	// A trusted certificate whose key is not restored is placed all the same.
-	res, files = renderTrust(t, `{"destinations": [{"name": "a", "ca": "`+trustCertID+`"}]}`, nil)
-	if _, ok := files[shipperCerts+"cert-"+trustCertID+".crt"]; !res.Realizable || !ok {
-		t.Fatalf("findings %+v", res.Findings)
+	res, files = renderTrust(t, `{"destinations": [{"name": "a", "ca": "`+trustCertID+`"}]}`, nil, nil)
+	_, crt := files[shipperCerts+"cert-"+trustCertID+".crt"]
+	_, key := files[shipperCerts+"cert-"+trustCertID+".key"]
+	if !res.Realizable || !crt || key {
+		t.Fatalf("crt %v, key %v, findings %+v", crt, key, res.Findings)
+	}
+	// Named with its key too, it needs the key.
+	if res, _ := renderTrust(t, `{"destinations": [{"name": "a", "ca": "`+trustCertID+`", "client": "`+trustCertID+`"}]}`, nil, nil); res.Realizable {
+		t.Fatal("a keyed reference rendered without its key")
 	}
 }
 
@@ -139,7 +148,7 @@ func TestRenderAddonListSecrets(t *testing.T) {
 			map[string]string{"password_bbbbbbbbbbbb": "bravo-pass"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			res, files := renderTrust(t, `{"destinations": [`+tc.rows+`]}`, secrets)
+			res, files := renderTrust(t, `{"destinations": [`+tc.rows+`]}`, secrets, nil)
 			if !res.Realizable {
 				t.Fatalf("findings %+v", res.Findings)
 			}
@@ -170,7 +179,7 @@ func TestRenderAddonListSecrets(t *testing.T) {
 		"missing":    `{"name": "a"}, {"name": "b", "password": {"secret": "password_cccccccccccc"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			res, _ := renderTrust(t, `{"destinations": [`+rows+`]}`, secrets)
+			res, _ := renderTrust(t, `{"destinations": [`+rows+`]}`, secrets, nil)
 			if res.Realizable || len(res.Findings) != 1 || res.Findings[0].Code != "SECRET_UNRESOLVED" || res.Findings[0].Path != "/addons/0/settings/destinations/1/password" {
 				t.Fatalf("findings %+v", res.Findings)
 			}
