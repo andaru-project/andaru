@@ -1,6 +1,7 @@
 import { fieldErrors } from './api';
 import { t } from './i18n';
 import { newRowKey, parseDecimalInt, parseIpv6Groups, servedIpv4 } from './dhcpEdit';
+import { isIpv6Uplink, isUplink } from './trafficFlow';
 import type { DnsMode, DnsService, DnsUpstreamProtocol, Segment, Snapshot } from './types';
 
 export interface DnsUpstreamDraft {
@@ -59,9 +60,10 @@ export function isDnsEligibleSegment(segment: Segment): boolean {
 }
 
 export function defaultDnsSegments(snapshot: Snapshot): string[] {
-  const zones = new Map(snapshot.value.zones.map((z) => [z.id, z.name.toLowerCase()]));
+  // A segment that reaches out is an uplink, whatever its zone is called.
+  const linksById = new Map(snapshot.value.links.map((l) => [l.id, l]));
   return snapshot.value.segments
-    .filter((s) => isDnsEligibleSegment(s) && zones.get(s.zone) !== 'wan')
+    .filter((s) => isDnsEligibleSegment(s) && !isUplink(s, linksById) && !isIpv6Uplink(s))
     .slice(0, 64)
     .map((s) => s.id);
 }

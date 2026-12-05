@@ -50,8 +50,8 @@ func TestReadInstallSeedFixtures(t *testing.T) {
 		if d.Management == nil || len(d.Segments) != 1 || d.Segments[0].Addressing.IPv4.Mode != "static" || d.Segments[0].Addressing.IPv4.Addresses[0] != seed.Management.Address {
 			t.Errorf("%s: management is not the static address: %+v", f, d)
 		}
-		if len(d.Zones) != 2 || !slices.ContainsFunc(d.Zones, func(z zone) bool { return z.Name == "WAN" && z.ID != d.Segments[0].Zone }) || !defaultRulesFrom(d, d.Segments[0].Zone) || d.NAT.Outbound.Mode != "automatic" {
-			t.Errorf("%s: no defaults: zones %+v, rules %+v, outbound %+v", f, d.Zones, d.Rules, d.NAT.Outbound)
+		if len(d.Zones) != 2 || !slices.ContainsFunc(d.Zones, func(z zone) bool { return z.Name == "WAN" && z.ID != d.Segments[0].Zone }) || !defaultRulesFrom(d, d.Segments[0].Zone) || d.NAT.Outbound.Mode != "automatic" || !reflect.DeepEqual(d.DNS, defaultDNS(d.Segments[0].ID)) {
+			t.Errorf("%s: no defaults: zones %+v, rules %+v, outbound %+v, dns %+v", f, d.Zones, d.Rules, d.NAT.Outbound, d.DNS)
 		}
 	}
 }
@@ -92,7 +92,13 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 // defaultRulesFrom reports that d's rules are the default ones from zone: to this firewall and to any network, from
 // every address of zone, any port.
 func defaultRulesFrom(d declaration, zone string) bool {
-	want := defaultRules(zone)
+	side := func(zones ...string) ruleSide {
+		return ruleSide{Zones: append([]string{}, zones...), Addresses: []string{}}
+	}
+	want := []rule{
+		{identity: identity{Name: "Allow LAN to this firewall"}, Enabled: true, Action: "accept", From: side(zone), To: side(firewallZone), Ports: []string{}},
+		{identity: identity{Name: "Allow LAN to any network"}, Enabled: true, Action: "accept", From: side(zone), To: side(), Ports: []string{}},
+	}
 	if len(d.Rules) != len(want) {
 		return false
 	}
@@ -105,5 +111,5 @@ func defaultRulesFrom(d declaration, zone string) bool {
 			return false
 		}
 	}
-	return want[0].toFirewall() && len(want[1].To.Zones) == 0
+	return true
 }

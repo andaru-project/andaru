@@ -1,4 +1,5 @@
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
@@ -366,6 +367,20 @@ it('brings the first refused field into focus', async () => {
 
   expect(addresses).toHaveFocus();
   expect(within(panel).getByText('A static address needs at least one address, such as 192.168.2.1/24.')).toBeInTheDocument();
+});
+
+it('points to the DNS page for the firewall\'s own servers while the DNS service is on', async () => {
+  const user = userEvent.setup();
+  const lan = lanObjects['/api/v1/config/segments/seg_lan'].value;
+  routes({ extra: lanObjects, config: { state: 'saved', savedVersion: '7', unusedSecrets: [], value: {
+    links: [ethernet(lanPort, 'LAN port', '52:54:00:aa:bb:01')], segments: [lan], zones: [{ id: 'zon_lan', name: 'Trusted' }],
+    management: { segment: 'seg_lan' }, dns: { mode: 'recursive', segments: ['seg_lan'] },
+  } } });
+  render(<MemoryRouter><InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
+  const panel = await screen.findByRole('dialog');
+  expect(within(panel).getByRole('link', { name: 'Open Network → DNS' })).toHaveAttribute('href', '/network/dns');
+  expect(within(panel).queryByLabelText(/^DNS servers/)).not.toBeInTheDocument();
 });
 
 it('offers no gateway on the management segment, and asks to clear one it has', async () => {

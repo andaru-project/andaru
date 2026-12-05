@@ -68,9 +68,16 @@ func defaultRules(lan string) []rule {
 	return []rule{allow("Allow LAN to this firewall", firewallZone), allow("Allow LAN to any network")}
 }
 
+// defaultDNS is the box's DNS service, pfSense's resolver: recursive, for the management segment, naming its DHCP
+// clients under home.arpa once the administrator turns DHCP on.
+func defaultDNS(segment string) *dnsService {
+	register := true
+	return &dnsService{Mode: "recursive", Segments: []string{segment}, LocalDomain: "home.arpa", RegisterLeases: &register}
+}
+
 // Batch is the seed as one /api/v1/config/changes batch on an empty configuration: the management port and its
 // segment, with the static address, in a LAN zone, with the box's defaults (KeptDeclaration sets the same): an empty
-// WAN zone for the uplink the administrator adds, the default rules, and automatic outbound NAT.
+// WAN zone for the uplink the administrator adds, the default rules, automatic outbound NAT and the DNS resolver.
 func (s InstallSeed) Batch() ([]byte, error) {
 	op := func(o, collection, localID string, value any) map[string]any {
 		m := map[string]any{"op": o, "collection": collection, "value": value}
@@ -90,6 +97,7 @@ func (s InstallSeed) Batch() ([]byte, error) {
 		op("create", "segments", "mgmt_seg", map[string]any{"name": "Management LAN", "link": "@mgmt_link", "zone": "@lan_zone", "addressing": addressing}),
 		op("replace", "management", "", map[string]any{"segment": "@mgmt_seg"}),
 		op("replace", "nat.outbound", "", outbound{Mode: "automatic"}),
+		op("replace", "dns", "", defaultDNS("@mgmt_seg")),
 	}
 	for _, r := range defaultRules("@lan_zone") {
 		// A create names no ID: the store assigns it.

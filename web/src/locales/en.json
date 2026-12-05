@@ -3142,6 +3142,8 @@
   "interfaces.editor.choose": "Choose…",
   "interfaces.editor.dnsServers": "DNS servers",
   "interfaces.editor.dnsServers.description": "Resolvers for Andaru itself, on this segment. Empty uses those DHCP or router advertisements give, if any.",
+  "interfaces.editor.dnsService": "The DNS service is on, so this firewall's own upstream servers and search domains are set with it.",
+  "interfaces.editor.dnsService.link": "Open Network → DNS",
   "interfaces.editor.dropsSegment.body": "Its zone, IPv4 and IPv6 addresses, DNS and router advertisement settings go with it.",
   "interfaces.editor.dropsSegment.title": "Saving removes the segment {name}",
   "interfaces.editor.enabled": "Enabled",

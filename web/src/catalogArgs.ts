@@ -1512,6 +1512,8 @@ export interface CatalogArgs {
   "interfaces.editor.choose": Record<never, never>;
   "interfaces.editor.dnsServers": Record<never, never>;
   "interfaces.editor.dnsServers.description": Record<never, never>;
+  "interfaces.editor.dnsService": Record<never, never>;
+  "interfaces.editor.dnsService.link": Record<never, never>;
   "interfaces.editor.dropsSegment.body": Record<never, never>;
   "interfaces.editor.dropsSegment.title": { name: string | number };
   "interfaces.editor.enabled": Record<never, never>;

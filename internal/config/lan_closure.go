@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 )
 
 // managementLAN copies the management segment, its zone, and its link ancestry.
@@ -170,10 +171,11 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 }
 
 // boxDefaults gives a reset box the install seed's defaults: an empty WAN zone unless a zone has that name, the default
-// rules from the management segment's zone (validation gives every segment one), and automatic outbound NAT.
+// rules from the management segment's zone (validation gives every segment one), automatic outbound NAT and the DNS
+// resolver.
 func boxDefaults(d *declaration) error {
 	seg := &d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
-	if !slices.ContainsFunc(d.Zones, func(z zone) bool { return z.Name == "WAN" }) {
+	if !slices.ContainsFunc(d.Zones, func(z zone) bool { return strings.EqualFold(z.Name, "WAN") }) {
 		id, err := newID("zones")
 		if err != nil {
 			return err
@@ -188,6 +190,7 @@ func boxDefaults(d *declaration) error {
 		}
 	}
 	d.NAT.Outbound = outbound{Mode: "automatic"}
+	d.DNS = defaultDNS(seg.ID)
 	return nil
 }
 

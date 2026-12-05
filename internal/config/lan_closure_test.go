@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -79,11 +80,11 @@ func TestKeptLANDeclaration(t *testing.T) {
 	if d.Management == nil || len(d.Segments) != 1 || d.Segments[0].Name != "lan" || len(d.Links) != 3 || len(d.Zones) != 2 || d.Zones[1].Name != "WAN" || len(d.Aliases.Addresses) != 2 {
 		t.Fatalf("declaration = %s", docs.Configuration)
 	}
-	if d.DNS != nil || len(d.DHCP) != 0 || len(d.DHCP6) != 0 || len(d.NAT.PortForwards) != 0 {
+	if len(d.DHCP) != 0 || len(d.DHCP6) != 0 || len(d.NAT.PortForwards) != 0 {
 		t.Fatalf("services or policy came along: %s", docs.Configuration)
 	}
 	// The policy is the box's defaults, as after the install seed.
-	if !defaultRulesFrom(d, d.Segments[0].Zone) || d.NAT.Outbound.Mode != "automatic" {
+	if !defaultRulesFrom(d, d.Segments[0].Zone) || d.NAT.Outbound.Mode != "automatic" || !reflect.DeepEqual(d.DNS, defaultDNS(d.Segments[0].ID)) {
 		t.Fatalf("defaults = %s", docs.Configuration)
 	}
 	if strings.Contains(string(docs.ConfigurationSecrets), "TEST_ONLY_SECRET") || strings.Contains(string(docs.Configuration), "wan") {
