@@ -103,7 +103,8 @@ func showAddonUnits(ctx context.Context, units []string) ([]byte, error) {
 		props = append(props, p[0])
 	}
 	args := append([]string{"show", "--property=" + strings.Join(props, ",")}, units...)
-	return exec.CommandContext(ctx, "/usr/bin/systemctl", args...).Output()
+	out, err := exec.CommandContext(ctx, "/usr/bin/systemctl", args...).Output()
+	return out, ended(ctx, err)
 }
 
 // addonResources answers the metrics listener's GET /addon-resources: the resources of each add-on the live generation

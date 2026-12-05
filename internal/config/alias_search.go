@@ -102,7 +102,7 @@ func searchAliasesInSet(ctx context.Context, set *aliasSet, savedVersion Version
 		}
 		for _, a := range set.Addresses {
 			if err := ctx.Err(); err != nil {
-				return AliasSearchView{}, unavailable()
+				return AliasSearchView{}, cancelledFault(ctx)
 			}
 			if query.Exclude != "" && a.ID == query.Exclude {
 				continue
@@ -130,7 +130,7 @@ func searchAliasesInSet(ctx context.Context, set *aliasSet, savedVersion Version
 		}
 		for _, p := range set.Ports {
 			if err := ctx.Err(); err != nil {
-				return AliasSearchView{}, unavailable()
+				return AliasSearchView{}, cancelledFault(ctx)
 			}
 			if query.Exclude != "" && p.ID == query.Exclude {
 				continue

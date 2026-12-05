@@ -70,21 +70,35 @@ func TestDiagnosticCancelledIsNotAFailure(t *testing.T) {
 	buf := captureLog(t)
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	diagnostic(cancelled, "load-config-scan", sqlite3.INTERRUPT)
+	// Its fault says why, so the caller's logs can tell it from storage failing.
+	if f := diagnostic(cancelled, "load-config-scan", sqlite3.INTERRUPT); !errors.Is(f, context.Canceled) || f.Code != "STORE_UNAVAILABLE" {
+		t.Fatalf("cancelled read's fault %#v", f)
+	}
 	if out := buf.String(); !strings.Contains(out, "level=DEBUG") || strings.Contains(out, "level=ERROR") || !strings.Contains(out, "sqlite_code=9") {
 		t.Fatalf("cancelled read logged %s", out)
 	}
 	// Not an interruption: a failure, whatever became of the caller.
 	buf.Reset()
-	diagnostic(cancelled, "load-config-schema", errors.New("invalid character"))
+	if f := diagnostic(cancelled, "load-config-schema", errors.New("invalid character")); errors.Is(f, context.Canceled) {
+		t.Fatal("a failure after a cancel is a cancellation")
+	}
 	diagnostic(cancelled, "load-config-hash", nil)
 	if out := buf.String(); strings.Count(out, "level=ERROR") != 2 {
 		t.Fatalf("failures after a cancel logged %s", out)
 	}
+	// Interrupted because a failure ended the context: a failure too.
+	buf.Reset()
+	failed, fail := context.WithCancelCause(context.Background())
+	fail(errors.New("listener stopped"))
+	if f := diagnostic(failed, "load-config-scan", sqlite3.INTERRUPT); errors.Is(f, context.Canceled) || !strings.Contains(buf.String(), "level=ERROR") {
+		t.Fatalf("read a failure interrupted: %#v, logged %s", f, buf.String())
+	}
 	buf.Reset()
 	expired, stop := context.WithDeadline(context.Background(), time.Unix(0, 0))
 	defer stop()
-	diagnostic(expired, "load-config-scan", sqlite3.INTERRUPT)
+	if f := diagnostic(expired, "load-config-scan", sqlite3.INTERRUPT); errors.Is(f, context.Canceled) {
+		t.Fatal("an expired read is a cancellation")
+	}
 	if out := buf.String(); !strings.Contains(out, "level=ERROR") {
 		t.Fatalf("expired read logged %s", out)
 	}

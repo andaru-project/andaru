@@ -68,6 +68,14 @@ func (s *Store) StateDir() string { return s.root }
 func unavailable() *Fault {
 	return fault("STORE_UNAVAILABLE", "", msg.New(storeUnavailable))
 }
+
+// cancelledFault is storage unavailable to a caller that cancelled ctx, unwrapping to why (context.Cause): the
+// caller's logs tell it from storage failing.
+func cancelledFault(ctx context.Context) *Fault {
+	f := unavailable()
+	f.cause = context.Cause(ctx)
+	return f
+}
 func (s *Store) Failure() <-chan error { return s.failure }
 
 // OnSave calls fn with each version saved as the head, after its commit and while the store is still held, so the
@@ -86,7 +94,7 @@ func (s *Store) acquire(ctx context.Context) (func(), error) {
 	}
 	select {
 	case <-ctx.Done():
-		return nil, unavailable()
+		return nil, cancelledFault(ctx)
 	case <-s.gate:
 	}
 	release := func() { s.gate <- struct{}{} }
@@ -544,7 +552,7 @@ func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Change
 		return nil, e
 	}
 	if ctx.Err() != nil {
-		return nil, unavailable()
+		return nil, cancelledFault(ctx)
 	}
 	p.deadline = time.Now().Add(2 * time.Second)
 	success = true

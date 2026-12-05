@@ -423,7 +423,12 @@ func secretLearner(ctx context.Context, read func(context.Context) ([]secret.Sec
 
 // writeJSON writes body as the response; an error's scrubbed of the secrets the engine knows (redact.KnownData), as its
 // message and params may carry a library's or a remote service's text.
+// A failure of a request its client left is answered 499 alone (clientLeft), as a configuration read's is.
 func writeJSON(w http.ResponseWriter, r *http.Request, status int, body any) {
+	if status >= http.StatusInternalServerError && clientLeft(r) {
+		w.WriteHeader(clientClosedRequest)
+		return
+	}
 	b, err := json.Marshal(body)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "write engine API response", "error", err)

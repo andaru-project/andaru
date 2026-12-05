@@ -1,12 +1,14 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os/exec"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -35,13 +37,52 @@ type systemdRunner struct {
 }
 
 func newSystemdRunner(stateDir, busSocket string) realizeRunner {
-	return systemdRunner{stateDir: stateDir, busSocket: busSocket, exec: func(ctx context.Context, name string, args ...string) error {
-		out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("%s: %w: %s", name, err, out)
+	return systemdRunner{stateDir: stateDir, busSocket: busSocket, exec: runHelper}
+}
+
+// errEngineStopping ends the error of a helper systemd terminated (SIGTERM), as it does every process of the engine's
+// unit when it stops it; the engine itself kills a helper, through its context. A cancellation: logged at debug level.
+var errEngineStopping = fmt.Errorf("the engine is stopping: %w", context.Canceled)
+
+// runHelper runs name with args; its failure says what it printed (helperError).
+func runHelper(ctx context.Context, name string, args ...string) error {
+	if out, err := exec.CommandContext(ctx, name, args...).CombinedOutput(); err != nil {
+		return helperError(ctx, name, err, bytes.TrimSpace(out))
+	}
+	return nil
+}
+
+// ended is err of a process run under ctx, ending with why ctx ended (context.Cause) when it has: a process its
+// context killed says only "signal: killed", and one it never started only ctx.Err(), a cancellation even when a
+// failure ended ctx. A process that exited with a status of its own failed on its own.
+func ended(ctx context.Context, err error) error {
+	if err == nil || ctx.Err() == nil {
+		return err
+	}
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		if status, ok := exit.Sys().(syscall.WaitStatus); !ok || !status.Signaled() {
+			return err
 		}
-		return nil
-	}}
+	}
+	if cause := context.Cause(ctx); errors.Is(err, ctx.Err()) {
+		if errors.Is(cause, context.Canceled) {
+			return err
+		}
+		return fmt.Errorf("%v: %w", err, cause)
+	}
+	return fmt.Errorf("%w: %w", err, context.Cause(ctx))
+}
+
+// helperError is name's failure err under ctx (ended), with what it printed, out, and errEngineStopping when it was
+// terminated.
+func helperError(ctx context.Context, name string, err error, out []byte) error {
+	err = ended(ctx, err)
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() && status.Signal() == syscall.SIGTERM {
+			return fmt.Errorf("%s: %w: %s: %w", name, err, out, errEngineStopping)
+		}
+	}
+	return fmt.Errorf("%s: %w: %s", name, err, out)
 }
 
 // command runs verb on generation id; id 0 is a verb on no generation.

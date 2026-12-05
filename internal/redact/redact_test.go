@@ -223,7 +223,7 @@ func TestLeveled(t *testing.T) {
 	defer Learn(nil)
 	Learn([]secret.SecretValue{"hunter2!x"})
 	var out strings.Builder
-	l := slog.New(Handler(leveled(Writer(&out)))).With("unit", "engine").WithGroup("g")
+	l := slog.New(Handler(leveled(&out))).With("unit", "engine").WithGroup("g")
 	l.Debug("hidden")
 	l.Info("started")
 	l.Warn("slow")
@@ -242,6 +242,11 @@ func TestLeveled(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("logged\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// Each line of a write carries the prefix: the journal reads it at a line's start only.
+	out.Reset()
+	if n, err := (prefixed{&out, "<3>"}).Write([]byte("failed:\n  disk full\n")); n != 20 || err != nil || out.String() != "<3>failed:\n<3>  disk full\n" {
+		t.Fatalf("wrote %d %v %q", n, err, out.String())
 	}
 	if !leveled(io.Discard).Enabled(context.Background(), slog.LevelInfo) || leveled(io.Discard).Enabled(context.Background(), slog.LevelDebug) {
 		t.Error("Leveled enables what the text handler does not")
@@ -273,4 +278,80 @@ func deviceInode(t *testing.T, f *os.File) string {
 	}
 	st := fi.Sys().(*syscall.Stat_t)
 	return fmt.Sprintf("%d:%d", st.Dev, st.Ino)
+}
+
+// A record whose error is a cancellation is logged at debug level; any other, under a cancelled context too, keeps its
+// level. A deadline that passed is still a failure.
+func TestHandlerQuietsCancelledWork(t *testing.T) {
+	var out strings.Builder
+	debug := slog.New(Handler(slog.NewTextHandler(&out, &slog.HandlerOptions{
+		Level: slog.LevelDebug,
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		}})))
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	expired, stop := context.WithDeadline(context.Background(), time.Unix(0, 0))
+	defer stop()
+	stopping := fmt.Errorf("helper: signal: terminated: %w", context.Canceled)
+	debug.ErrorContext(cancelled, "left", "error", fmt.Errorf("signal: killed: %w", context.Canceled))
+	// A failure of its own, logged under a cancelled context, is still one.
+	debug.ErrorContext(cancelled, "corrupt", "error", errors.New("record damaged"))
+	debug.Warn("stopped", "error", stopping)
+	debug.ErrorContext(expired, "slow", "error", context.DeadlineExceeded)
+	debug.Error("failed", "error", errors.New("disk full"), "count", 3)
+	// A typed nil error, whose Unwrap would dereference it, is no cancellation.
+	debug.Warn("odd", "error", (*os.PathError)(nil))
+	want := `level=DEBUG msg=left error="signal: killed: context canceled"` + "\n" +
+		`level=ERROR msg=corrupt error="record damaged"` + "\n" +
+		`level=DEBUG msg=stopped error="helper: signal: terminated: context canceled"` + "\n" +
+		`level=ERROR msg=slow error="context deadline exceeded"` + "\n" +
+		`level=ERROR msg=failed error="disk full" count=3` + "\n" +
+		`level=WARN msg=odd error=<nil>` + "\n"
+	if out.String() != want {
+		t.Errorf("logged\n%s\nwant\n%s", out.String(), want)
+	}
+	// Where debugging is off, as it is in the journal, a cancelled one is not logged at all.
+	out.Reset()
+	quiet := slog.New(Handler(leveled(&out)))
+	quiet.ErrorContext(cancelled, "left", "error", context.Canceled)
+	quiet.Warn("stopped", "error", stopping)
+	if out.Len() != 0 {
+		t.Errorf("logged %q", out.String())
+	}
+}
+
+// On the journal, what a program writes to standard error itself carries an error's priority on each line, and is
+// scrubbed before the prefixes go in: a secret over several lines, each under the scrub's 6 bytes, is still found.
+func TestJournalStderrScrubsBeforePrefixing(t *testing.T) {
+	defer func(l *slog.Logger, w io.Writer, flags int, stderr *os.File) {
+		slog.SetDefault(l)
+		log.SetOutput(w)
+		log.SetFlags(flags)
+		os.Stderr = stderr
+	}(slog.Default(), log.Writer(), log.Flags(), os.Stderr)
+	defer Learn(nil)
+	journal, err := os.Create(filepath.Join(t.TempDir(), "journal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer journal.Close()
+	os.Stderr = journal
+	t.Setenv("JOURNAL_STREAM", deviceInode(t, journal))
+	w := Stderr()
+	Learn([]secret.SecretValue{"abc\ndef"})
+	fmt.Fprintln(w, "failed: abc\ndef here")
+	slog.Warn("retrying abc\ndef", "detail", "abc\ndef")
+	got, err := os.ReadFile(journal.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(got), "\n"), "\n")
+	if len(lines) != 2 || lines[0] != "<3>failed: *** here" || !strings.HasPrefix(lines[1], "<4>time=") ||
+		!strings.HasSuffix(lines[1], `level=WARN msg="retrying ***" detail=***`) {
+		t.Fatalf("journal got %q", got)
+	}
 }
