@@ -31,8 +31,9 @@ interface CertificateSelectProps extends Omit<SelectProps, 'data' | 'value' | 'o
  * in a new tab, so unsaved edits stay where they are.
  */
 export function CertificateSelect({ certificates, value, onChange, needsKey = true, canManage, manageLink = true, ...select }: CertificateSelectProps) {
-  // The moment the expiry is judged at: when the picker opened or its choice last changed.
-  const [checkedAt, setCheckedAt] = useState(() => Date.now());
+  // The moment the expiry is judged at: when the picker opened or its choice last changed, by the user or the parent.
+  const [judged, setJudged] = useState(() => ({ value, at: Date.now() }));
+  if (judged.value !== value) setJudged(() => ({ value, at: Date.now() }));
   const list = certificates ?? [];
   const data = list.map((c) => {
     const name = c.name || c.id;
@@ -41,12 +42,12 @@ export function CertificateSelect({ certificates, value, onChange, needsKey = tr
   if (value && !data.some((o) => o.value === value)) data.push({ value, label: certificates ? t('certificates.select.missing', { id: value }) : value });
   const chosen = list.find((c) => c.id === value);
   const notAfter = chosen?.notAfter ? Date.parse(chosen.notAfter) : NaN;
-  const expired = Number.isFinite(notAfter) && notAfter <= checkedAt;
+  const expired = Number.isFinite(notAfter) && notAfter <= judged.at;
   const unresolved = needsKey && Boolean(chosen?.keyRef?.unresolved);
   return (
     <Stack gap={4}>
       <Select searchable nothingFoundMessage={t('certificates.select.nothingFound')} {...select} data={data} value={value || null}
-        onChange={(id) => { onChange(id ?? ''); setCheckedAt(Date.now()); }} />
+        onChange={(id) => onChange(id ?? '')} />
       {unresolved && <Alert color="orange" role="status" title={t('certificates.select.unresolved.title')}>{t('certificates.select.unresolved.text')}</Alert>}
       {expired && <Alert color="orange" role="status" title={t('certificates.select.expired.title')}>{t('certificates.select.expired.text')}</Alert>}
       {manageLink && (

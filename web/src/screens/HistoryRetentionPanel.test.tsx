@@ -119,3 +119,22 @@ it('signs out when the count finds the session lost', async () => {
   await vi.waitFor(() => expect(onSessionLost).toHaveBeenCalled());
   expect(screen.queryByText('Andaru could not count how many saved versions this removes.')).not.toBeInTheDocument();
 });
+
+it('shows the saved value with the notice when the reload after the save fails', async () => {
+  let put = false;
+  fetchRoutes({
+    '/api/v1/config/system': () => (put ? jsonResponse(500, { error: { code: 'INTERNAL', message: 'Broken.' } })
+      : jsonResponse(200, { value: { history: { keepSavedVersions: 50 } }, version: '7' })),
+    '/api/v1/versions/retention?keepSavedVersions=20': { removes: 1 },
+    'PUT /api/v1/config/system': () => { put = true; return jsonResponse(200, { value: { history: { keepSavedVersions: 20 } }, version: '8' }); },
+  });
+  show();
+  const input = await screen.findByLabelText('Saved versions to keep');
+  await userEvent.clear(input);
+  await userEvent.type(input, '20');
+  await screen.findByText('Saving removes 1 older saved version and the applies made from it.');
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Saved. The history keeps this many saved versions from now on.')).toBeInTheDocument();
+  expect(input).toHaveValue('20');
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+});

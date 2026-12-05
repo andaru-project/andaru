@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { useResource } from '../useResource';
+import type { SavedObject, SystemSettings } from '../types';
 
 const defaultKeep = 100;
 const minKeep = 10;
@@ -27,13 +28,16 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
   const [count, setCount] = useState<{ keep: number; version: string; removes: number; failed?: boolean } | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const saved = resource.data?.value.history.keepSavedVersions ?? defaultKeep;
+  // What a save answered stands until the setting is read again, so a failed reload does not show the old value.
+  const [stored, setStored] = useState<{ read: typeof resource.data; answer: SavedObject<SystemSettings> } | null>(null);
+  const current = stored && stored.read === resource.data ? stored.answer : resource.data;
+  const saved = current?.value.history.keepSavedVersions ?? defaultKeep;
   const typed = draft ?? saved;
   const keep = typeof typed === 'number' ? typed : Number.NaN;
   const valid = Number.isInteger(keep) && keep >= minKeep && keep <= maxKeep;
   // Any change asks: a history held back by a pending apply can be longer than the setting.
   const changed = resource.data !== undefined && valid && keep !== saved;
-  const version = resource.data?.version ?? '0';
+  const version = current?.version ?? '0';
 
   useEffect(() => {
     if (!changed) return;
@@ -60,7 +64,7 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
     setMessage('');
     setNotice('');
     try {
-      await api.saveSystemSettings({ history: { keepSavedVersions: keep } }, version);
+      setStored({ read: resource.data, answer: await api.saveSystemSettings({ history: { keepSavedVersions: keep } }, version) });
       setDraft(null);
       setNotice(t('changes.retention.saved'));
       onSaved();

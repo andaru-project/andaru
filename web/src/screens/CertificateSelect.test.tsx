@@ -46,3 +46,13 @@ it('calls a saved ID missing only when the list was read', () => {
   render(<CertificateSelect canManage label="Certificate" certificates={null} value="crt_gone" onChange={vi.fn()} />);
   expect(select()).toHaveValue('crt_gone');
 });
+
+it('judges the expiry again when the parent changes the choice', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
+  const soon: CertificateChoice[] = [{ id: 'crt_soon', name: 'Soon', notAfter: '2026-12-05T10:01:00Z' }];
+  const { rerender } = render(<CertificateSelect canManage label="Certificate" certificates={soon} value="" onChange={vi.fn()} />);
+  vi.setSystemTime(new Date('2026-12-05T10:02:00Z'));
+  rerender(<CertificateSelect canManage label="Certificate" certificates={soon} value="crt_soon" onChange={vi.fn()} />);
+  expect(screen.getByText('Selected certificate is expired')).toBeInTheDocument();
+});

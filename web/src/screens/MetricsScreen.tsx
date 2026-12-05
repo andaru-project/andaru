@@ -228,7 +228,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
           <Stack gap="sm" align="flex-start">
             <Title order={3} size="h5" id="metrics-off">{t('metrics.off.title')}</Title>
             <Text size="sm" c="dimmed">{t('metrics.off.description')}</Text>
-            {canWrite && <Button onClick={() => { setConfiguring(true); setDraft(metricsDraftOf(null, managementSegment)); setBaseVersion(serverVersion); setDirty(true); }}>{t('metrics.off.setUp')}</Button>}
+            {canWrite && <Button onClick={() => { setConfiguring(true); setDraft(metricsDraftOf(null, managementSegment)); setBaseVersion(serverVersion); setDirty(true); setNotice(''); }}>{t('metrics.off.setUp')}</Button>}
           </Stack>
         </Paper>
       ) : (

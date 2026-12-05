@@ -267,6 +267,28 @@ describe('MetricsScreen', () => {
     expect(screen.queryByText('Saved. Apply the changes to use these metrics settings.')).not.toBeInTheDocument();
   });
 
+  it('drops the saved notice when a new listener is set up after another session deleted the saved one', async () => {
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      // The save succeeds, but the read after it finds the listener deleted elsewhere.
+      '/api/v1/config/metrics': () => notFound(),
+      'PUT /api/v1/config/metrics': () => jsonResponse(200, { state: 'saved', savedVersion: '9', version: '1', value: stored }),
+    });
+    vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation((a) => {
+      if (a instanceof Uint8Array) a.fill(0xab);
+      return a;
+    });
+    renderMetrics();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up metrics export' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Bearer token' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up metrics export' }));
+    expect(screen.getByLabelText('Port')).toBeInTheDocument();
+    expect(screen.queryByText('Saved. Apply the changes to use these metrics settings.')).not.toBeInTheDocument();
+  });
+
   it('keeps a stored token, saves with the stored version, lists scrape URLs, and maps refused fields', async () => {
     let putBody: { auth?: unknown } = {};
     let putHeaders: HeadersInit | undefined;

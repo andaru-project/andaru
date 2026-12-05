@@ -66,6 +66,12 @@ const STATUS_POLL_MS = 15_000;
 const ipsecIfnamePattern = /^ipsec([0-9]|[1-9][0-9])$/;
 const connFieldPattern =
   /^\/?(name|description|mode|ifname|xfrmIfId|zone|tunnelAddresses|localSegment|localAddress|remoteAddress|proposals|espProposals|localSubnets|remoteSubnets|virtualPool|dpdDelaySeconds|startAction|auth\/localType|auth\/remoteType|auth\/localId|auth\/remoteId|auth\/pskRef|auth\/localCertId|auth\/caId|auth\/eapUsers|auth)(?:\/|$)/;
+// An EAP user's refusal goes to its row's input, as the form's own checks do (passwordRef to the password).
+const eapRowPattern = /^\/?auth\/eapUsers\/(\d+)\/(username|password)/;
+const connField = (path: string) => {
+  const row = eapRowPattern.exec(path);
+  return row ? `auth/eapUsers/${row[1]}/${row[2]}` : connFieldPattern.exec(path)?.[1] ?? '';
+};
 
 // strongSwan's address that matches any peer, typed as is in any language.
 const anyAddress = '%any';
@@ -1017,7 +1023,7 @@ function IPsecEditor({
         setStale(true);
         onConflict();
       }
-      const fields = fieldErrors(error, connFieldPattern);
+      const fields = fieldErrors(error, connField);
       setErrors(fields);
       if (fields.size > 0) setErrorFocusTick((n) => n + 1);
       setFailure(saveFailure(error, fields, t('ipsec.what.connection')));
