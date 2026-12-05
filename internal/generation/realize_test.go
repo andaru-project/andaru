@@ -1055,21 +1055,42 @@ func TestDeclaredDNSReadsOnlyTheHostsServers(t *testing.T) {
 }
 
 // The install seed's first apply leaves the WAN, which the factory network gave a lease and the default route, to the
-// catch-all: it goes down on purpose and the apply awaits confirmation (#454). A file of its own would still be held to
-// its address.
+// catch-all: it goes down on purpose and the apply awaits confirmation (#454). Any other link that loses its address
+// still fails the apply: one with a file of its own in the new set, or one a generation ran before.
 func TestActivateSeedLeavesFactoryLinkOut(t *testing.T) {
-	b := newBench(t)
-	b.net.devices["eth1"], b.net.factory = true, true
-	b.net.apply()
-	b.r.VerifyWait = 100 * b.r.Poll
-	id := b.gen(map[string]string{
-		"50-andaru-eth1.network":         "[Match]\nName=eth1\n\n[Network]\nAddress=192.168.1.1/24\n",
-		"51-andaru-unclassified.network": "[Match]\nName=eth0\n\n[Link]\nActivationPolicy=down\n",
-	})
-	if err := b.r.Activate(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	if g := b.read(id); g.State.State != Awaiting {
-		t.Fatalf("state = %+v", g.State)
+	lan := "[Match]\nName=eth1\n\n[Network]\nAddress=192.168.1.1/24\n"
+	down := "[Match]\nName=eth0\n\n[Link]\nActivationPolicy=down\n"
+	for name, c := range map[string]struct {
+		live  bool // eth0 runs on a generation's file rather than the factory network
+		files map[string]string
+		want  string // the failure, or "" for an apply that awaits confirmation
+	}{
+		"factory link left out":               {false, map[string]string{"50-andaru-eth1.network": lan, "51-andaru-unclassified.network": down}, ""},
+		"factory link with a file of its own": {false, map[string]string{"50-andaru-eth0.network": down, "50-andaru-eth1.network": lan}, "eth0 lost its IPv4 address"},
+		"generation's link left out":          {true, map[string]string{"50-andaru-eth1.network": lan, "51-andaru-unclassified.network": down}, "eth0 lost its IPv4 address"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.net.devices["eth1"], b.net.factory = true, !c.live
+			if c.live {
+				b.live(one)
+			} else {
+				b.net.apply()
+			}
+			id := b.gen(c.files)
+			err := b.r.Activate(t.Context(), id)
+			if c.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if g := b.read(id); g.State.State != Awaiting {
+					t.Fatalf("state = %+v", g.State)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("activate = %v, want %q", err, c.want)
+			}
+		})
 	}
 }
