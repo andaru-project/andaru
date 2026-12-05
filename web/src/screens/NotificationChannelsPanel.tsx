@@ -1029,7 +1029,7 @@ export function NotificationChannelsPanel({ api, canManage, onSaved, onSessionLo
                           </Group>
                           {ch.description && <Text size="sm" c="dimmed">{ch.description}</Text>}
                         </Table.Td>
-                        <Table.Td data-label={t('notifications.channels.column.kind')}>
+                        <Table.Td data-label={t('notifications.channels.column.kind')} data-column="kind">
                           <Stack gap={2} align="flex-start">
                             <Badge size="sm" variant="default" className="plain-badge">{channelKindDisplay(ch.kind)}</Badge>
                             {targetSummary && <Text size="xs" c="dimmed" className="channel-target">{targetSummary}</Text>}
