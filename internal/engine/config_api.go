@@ -533,7 +533,26 @@ func objectPrecondition(id string, tags []string, whole bool) (*config.Version, 
 	}
 	return &v, nil
 }
+
+// clientClosedRequest is nginx's status for a request its client abandoned before the response.
+const clientClosedRequest = 499
+
+// daemonKey holds, in a request's context, the server's own (serveHTTP), which ends when the engine stops.
+type daemonKey struct{}
+
+// clientLeft reports whether r, served by serveHTTP, was cancelled because its client went away while the engine
+// runs: not because it is stopping, nor a request the engine makes of itself (the install seed), which has no client.
+func clientLeft(r *http.Request) bool {
+	daemon, ok := r.Context().Value(daemonKey{}).(context.Context)
+	return ok && daemon.Err() == nil && errors.Is(r.Context().Err(), context.Canceled)
+}
+
 func writeConfigurationError(w http.ResponseWriter, r *http.Request, e error) {
+	if clientLeft(r) {
+		// The client gave up on the request, which is what failed, not storage: nginx's 499, which it never reads.
+		w.WriteHeader(clientClosedRequest)
+		return
+	}
 	var f *config.Fault
 	if !errors.As(e, &f) {
 		writeMessage(w, r, 503, "STORE_UNAVAILABLE", msg.New(configStorageUnavailable))

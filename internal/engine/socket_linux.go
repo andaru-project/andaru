@@ -671,8 +671,10 @@ func serveHTTP(ctx context.Context, listener net.Listener, handler http.Handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    32 << 10,
-		BaseContext:       func(net.Listener) context.Context { return daemonContext },
-		ConnContext:       connContext,
+		BaseContext: func(net.Listener) context.Context {
+			return context.WithValue(daemonContext, daemonKey{}, daemonContext)
+		},
+		ConnContext: connContext,
 	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()

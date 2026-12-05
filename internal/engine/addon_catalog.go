@@ -200,12 +200,19 @@ func (c *addonCatalogRefresher) loop(ctx context.Context) {
 func (c *addonCatalogRefresher) status() addonCatalogStatus {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.statusLocked()
+}
+
+// statusLocked is status, under mu.
+func (c *addonCatalogRefresher) statusLocked() addonCatalogStatus {
 	st := addonCatalogStatus{Serial: c.serial, Running: c.running > 0}
 	if !c.checkedAt.IsZero() {
 		t := c.checkedAt
 		st.CheckedAt = &t
 	}
-	st.Error = c.lastErr
+	if !st.Running {
+		st.Error = c.lastErr // a check running supersedes the last one's outcome
+	}
 	return st
 }
 
@@ -245,6 +252,7 @@ func (c *addonCatalogRefresher) ServeHTTP(w http.ResponseWriter, r *http.Request
 			_ = c.refresh(c.lifetime) // the status holds its outcome
 		}()
 	}
+	st := c.statusLocked() // running, even if the refresh ends before the answer is written
 	c.mu.Unlock()
-	writeJSON(w, r, http.StatusAccepted, c.status())
+	writeJSON(w, r, http.StatusAccepted, st)
 }

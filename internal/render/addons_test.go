@@ -195,9 +195,11 @@ func TestRenderAddonQuadletEnvSecretsAndNFTZone(t *testing.T) {
 		"Volume=/run/andaru-addons/tailscale/bus:/run/andaru/bus:ro,Z,U",
 		"Volume=/run/andaru-addons/bus-socket:/run/andaru/bus-socket:ro,z",
 		"EnvironmentFile=/run/andaru-addons/tailscale/andaru-addon-tailscale.env",
+		"LogOpt=tag=andaru-addon-tailscale",
 		`Exec="--accept-routes" "--tag" "tag:edge" "--tag" "tag:$$100%% \"quoted\""`,
 		"TimeoutStopSec=15",
 		"IPAccounting=yes",
+		"SyslogIdentifier=andaru-addon-tailscale",
 	} {
 		if !strings.Contains(ctr.Content, want) {
 			t.Errorf("container missing %q\nfull:\n%s", want, ctr.Content)

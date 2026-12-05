@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 
 	"slices"
 	"strings"
@@ -254,5 +255,18 @@ func TestDNSServesAnIPv6OnlySegment(t *testing.T) {
 		return f.Path == "/dns/segments/0" && f.Message == "Expected an existing segment with a static IPv4 or IPv6 address."
 	}) {
 		t.Fatalf("got %v", e)
+	}
+}
+
+// A create that names its own id is refused at /id alone, not at every field the schema stops counting.
+func TestCreateWithAnIDRefusesOnlyTheID(t *testing.T) {
+	s := seededState(t)
+	lan := s.Config.Segments[1].ID
+	_, e := run(t, &s, `{"operations":[{"op":"create","collection":"dhcp","value":{"id":"lan","name":"lan","segment":"`+lan+`","ranges":[{"first":"192.0.2.100","last":"192.0.2.199"}]}}]}`)
+	var f *Fault
+	if !errors.As(e, &f) || f.Code != "VALIDATION_FAILED" || len(f.Details) != 1 ||
+		f.Details[0].Path != "/operations/0/value/id" || f.Details[0].Key != string(changesCreateIdAssigned) {
+		raw, _ := json.Marshal(e)
+		t.Fatalf("refused %s", raw)
 	}
 }

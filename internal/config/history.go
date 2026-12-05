@@ -48,7 +48,7 @@ func (s *Store) Newer(ctx context.Context, version Version) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
-		return false, diagnostic("newer-scan", err)
+		return false, diagnostic(ctx, "newer-scan", err)
 	}
 	return schema > schemaVersion, nil
 }
@@ -73,7 +73,7 @@ func (s *Store) Roles(ctx context.Context, version Version) ([]authz.Role, error
 		return nil, fault("NOT_FOUND", "", msg.New(historyVersionNotFound))
 	}
 	if err != nil {
-		return nil, diagnostic("roles-scan", err)
+		return nil, diagnostic(ctx, "roles-scan", err)
 	}
 	var doc struct {
 		Roles []authz.Role `json:"roles"`
@@ -85,10 +85,10 @@ func (s *Store) Roles(ctx context.Context, version Version) ([]authz.Role, error
 		}
 		body = saved.Value
 	} else if sum := sha256.Sum256(body); !bytes.Equal(sum[:], hash) || len(body) > documentLimit {
-		return nil, diagnostic("roles-hash", nil)
+		return nil, diagnostic(ctx, "roles-hash", nil)
 	}
 	if err = json.Unmarshal(body, &doc); err != nil {
-		return nil, diagnostic("roles-decode", err)
+		return nil, diagnostic(ctx, "roles-decode", err)
 	}
 	return doc.Roles, nil
 }
@@ -115,31 +115,31 @@ func (s *Store) loadState(ctx context.Context, conn *sql.Conn, id Version, reque
 		if errors.Is(e, sql.ErrNoRows) && id != "" {
 			return state, info, fault("NOT_FOUND", "", msg.New(historyVersionNotFound))
 		}
-		return state, info, diagnostic("load-config-scan", e)
+		return state, info, diagnostic(ctx, "load-config-scan", e)
 	}
 	if id != "" && schema > schemaVersion {
 		return state, info, fault("NOT_FOUND", "", msg.New(historyVersionTooNew))
 	}
 	if number < 0 || schema < 1 || schema > schemaVersion || len(ch) != 32 || len(sh) != 32 || len(cb) > documentLimit {
-		return state, info, diagnostic("load-config-metadata", nil)
+		return state, info, diagnostic(ctx, "load-config-metadata", nil)
 	}
 	hash := sha256.Sum256(cb)
 	if !bytes.Equal(hash[:], ch) {
-		return state, info, diagnostic("load-config-hash", nil)
+		return state, info, diagnostic(ctx, "load-config-hash", nil)
 	}
 	d, stored, origin, questions, e := decodeSavedWith(cb, nil)
 	if e != nil {
-		return state, info, diagnostic("load-config-schema", e)
+		return state, info, diagnostic(ctx, "load-config-schema", e)
 	}
 	if stored != schema {
-		return state, info, diagnostic("load-config-schema-mismatch", nil)
+		return state, info, diagnostic(ctx, "load-config-schema-mismatch", nil)
 	}
 	// A version of an earlier form keeps the bytes it was saved with, and the document as it reads now is what
 	// a batch that changes nothing is compared with.
 	canonicalBody, e := canonical(d)
 	state.legacy, state.origin, state.storedBody, state.questions = stored < schemaVersion, origin, cb, questions
 	if e != nil || !state.legacy && !bytes.Equal(canonicalBody, cb) {
-		return state, info, diagnostic("load-config-canonical", e)
+		return state, info, diagnostic(ctx, "load-config-canonical", e)
 	}
 	cb = canonicalBody
 	state.Version = Version(strconv.FormatInt(number, 10))
@@ -151,11 +151,11 @@ func (s *Store) loadState(ctx context.Context, conn *sql.Conn, id Version, reque
 	state.Config = d
 	state.configBody = cb
 	if state.pins, e = loadPins(ctx, conn, number); e != nil {
-		return state, info, diagnostic("load-config-pins", e)
+		return state, info, diagnostic(ctx, "load-config-pins", e)
 	}
 	sec, e := s.secretDB.Conn(ctx)
 	if e != nil {
-		return state, info, diagnostic("load-secret-connect", e)
+		return state, info, diagnostic(ctx, "load-secret-connect", e)
 	}
 	defer sec.Close()
 	if e = verifyPragmas(ctx, sec, true); e != nil {
@@ -163,33 +163,33 @@ func (s *Store) loadState(ctx context.Context, conn *sql.Conn, id Version, reque
 	}
 	var sb []byte
 	if e = sec.QueryRowContext(ctx, "SELECT body FROM documents WHERE sha256=?", sh).Scan(&sb); e != nil {
-		return state, info, diagnostic("load-secret-lookup", e)
+		return state, info, diagnostic(ctx, "load-secret-lookup", e)
 	}
 	if len(sb) > documentLimit {
-		return state, info, diagnostic("load-secret-lookup-size", nil)
+		return state, info, diagnostic(ctx, "load-secret-lookup-size", nil)
 	}
 	hash = sha256.Sum256(sb)
 	if !bytes.Equal(hash[:], sh) {
-		return state, info, diagnostic("load-secret-hash", nil)
+		return state, info, diagnostic(ctx, "load-secret-hash", nil)
 	}
 	if _, e = decodeStrictLimit(sb, documentLimit); e != nil {
-		return state, info, diagnostic("load-secret-strict", e)
+		return state, info, diagnostic(ctx, "load-secret-strict", e)
 	}
 	if e = json.Unmarshal(sb, &state.Secrets); e != nil {
-		return state, info, diagnostic("load-secret-strict", e)
+		return state, info, diagnostic(ctx, "load-secret-strict", e)
 	}
 	if e = validateSecrets(state.Secrets, state.Version); e != nil {
-		return state, info, diagnostic("load-secret-schema", e)
+		return state, info, diagnostic(ctx, "load-secret-schema", e)
 	}
 	canonicalSecret, e := canonical(state.Secrets)
 	if e != nil || !bytes.Equal(canonicalSecret, sb) {
-		return state, info, diagnostic("load-secret-canonical", e)
+		return state, info, diagnostic(ctx, "load-secret-canonical", e)
 	}
 	state.secretBody = sb
 	for _, h := range heldSecrets(&d) {
 		if !h.ref.Unresolved {
 			if _, ok := state.Secrets.Scopes[h.scope][h.ref.Secret]; !ok {
-				return state, info, diagnostic("load-secret-missing-ref", nil)
+				return state, info, diagnostic(ctx, "load-secret-missing-ref", nil)
 			}
 		}
 	}
@@ -255,7 +255,7 @@ func loadObjectVersions(ctx context.Context, conn *sql.Conn, state *savedState, 
 			raw, _ := json.Marshal(slices.Collect(maps.Keys(asked)))
 			rows, err := conn.QueryContext(ctx, `SELECT c.object_id,c.version_id,c.deleted FROM `+table+` c WHERE c.collection=? AND c.object_id IN (SELECT value FROM json_each(?)) AND c.version_id=(SELECT max(n.version_id) FROM `+table+` n WHERE n.collection=c.collection AND n.object_id=c.object_id AND n.version_id<=?)`, name, string(raw), number)
 			if err != nil {
-				return nil, diagnostic("load-object-metadata-query", err)
+				return nil, diagnostic(ctx, "load-object-metadata-query", err)
 			}
 			for rows.Next() {
 				var oid string
@@ -263,11 +263,11 @@ func loadObjectVersions(ctx context.Context, conn *sql.Conn, state *savedState, 
 				var deleted bool
 				if err = rows.Scan(&oid, &version, &deleted); err != nil {
 					rows.Close()
-					return nil, diagnostic("load-object-metadata-scan", err)
+					return nil, diagnostic(ctx, "load-object-metadata-scan", err)
 				}
 				if version <= 0 || version > number {
 					rows.Close()
-					return nil, diagnostic("load-object-metadata-range", nil)
+					return nil, diagnostic(ctx, "load-object-metadata-range", nil)
 				}
 				for _, id := range asked[oid] {
 					// The rule list was two lists: it changed last when either did.
@@ -280,14 +280,14 @@ func loadObjectVersions(ctx context.Context, conn *sql.Conn, state *savedState, 
 			err = rows.Err()
 			rows.Close()
 			if err != nil {
-				return nil, diagnostic("load-object-metadata-rows", err)
+				return nil, diagnostic(ctx, "load-object-metadata-rows", err)
 			}
 		}
 	}
 	for key := range active {
 		meta, ok := versions[key]
 		if !ok || meta.Deleted {
-			return nil, diagnostic("load-object-metadata-missing", nil)
+			return nil, diagnostic(ctx, "load-object-metadata-missing", nil)
 		}
 	}
 	return versions, nil
@@ -313,7 +313,7 @@ func (s *Store) withConfig(ctx context.Context, fn func(context.Context, *sql.Co
 	defer release()
 	conn, e := s.configDB.Conn(ctx)
 	if e != nil {
-		return diagnostic("read-config-connect", e)
+		return diagnostic(ctx, "read-config-connect", e)
 	}
 	defer conn.Close()
 	if e = verifyPragmas(ctx, conn, false); e != nil {
@@ -415,7 +415,7 @@ func (s *Store) History(ctx context.Context, before *Version, limit int) (result
 	defer release()
 	conn, e := s.configDB.Conn(ctx)
 	if e != nil {
-		return result, diagnostic("history-config-connect", e)
+		return result, diagnostic(ctx, "history-config-connect", e)
 	}
 	defer conn.Close()
 	if e = verifyPragmas(ctx, conn, false); e != nil {
@@ -423,7 +423,7 @@ func (s *Store) History(ctx context.Context, before *Version, limit int) (result
 	}
 	rows, e := conn.QueryContext(ctx, "SELECT v.id,v.parent_id,v.created_at,v.actor,v.changed_object_count,coalesce(w.andaru_version,'') FROM versions v LEFT JOIN version_writers w ON w.version_id=v.id WHERE v.id<? ORDER BY v.id DESC LIMIT ?", upper, limit+1)
 	if e != nil {
-		return result, diagnostic("history-query", e)
+		return result, diagnostic(ctx, "history-query", e)
 	}
 	defer rows.Close()
 	result = HistoryView{State: "saved", Items: []VersionInfo{}}
@@ -432,7 +432,7 @@ func (s *Store) History(ctx context.Context, before *Version, limit int) (result
 		var parent sql.NullInt64
 		var info VersionInfo
 		if e = rows.Scan(&number, &parent, &info.CreatedAt, &info.Actor, &info.ChangedObjectCount, &info.WrittenBy); e != nil {
-			return result, diagnostic("history-scan", e)
+			return result, diagnostic(ctx, "history-scan", e)
 		}
 		info.ID = Version(fmt.Sprint(number))
 		if parent.Valid {
@@ -447,7 +447,7 @@ func (s *Store) History(ctx context.Context, before *Version, limit int) (result
 		result.Items = append(result.Items, info)
 	}
 	if e = rows.Err(); e != nil {
-		return result, diagnostic("history-rows", e)
+		return result, diagnostic(ctx, "history-rows", e)
 	}
 	return result, nil
 }
@@ -464,7 +464,7 @@ func (s *Store) Version(ctx context.Context, id Version) (result VersionView, er
 	defer release()
 	conn, e := s.configDB.Conn(ctx)
 	if e != nil {
-		return result, diagnostic("version-config-connect", e)
+		return result, diagnostic(ctx, "version-config-connect", e)
 	}
 	defer conn.Close()
 	state, info, e := s.loadState(ctx, conn, id, nil)
@@ -485,13 +485,13 @@ func (s *Store) Version(ctx context.Context, id Version) (result VersionView, er
 	}
 	rows, e := conn.QueryContext(ctx, strings.Join(query, " UNION ALL "), arguments...)
 	if e != nil {
-		return result, diagnostic("version-changes-query", e)
+		return result, diagnostic(ctx, "version-changes-query", e)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var change objectChange
 		if e = rows.Scan(&change.Collection, &change.ID, &change.Created, &change.Deleted); e != nil {
-			return result, diagnostic("version-changes-scan", e)
+			return result, diagnostic(ctx, "version-changes-scan", e)
 		}
 		// A version of a form before schema 4 recorded the aliases and the two rule lists under other names.
 		if current := currentCollection(change.Collection); current != change.Collection {
@@ -511,7 +511,7 @@ func (s *Store) Version(ctx context.Context, id Version) (result VersionView, er
 		}
 	}
 	if e = rows.Err(); e != nil {
-		return result, diagnostic("version-changes-rows", e)
+		return result, diagnostic(ctx, "version-changes-rows", e)
 	}
 	slices.SortFunc(result.Changes, func(a, b objectChange) int {
 		return compareKeys(objectKey{a.Collection, a.ID}, objectKey{b.Collection, b.ID})

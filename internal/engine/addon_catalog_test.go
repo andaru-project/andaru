@@ -173,6 +173,11 @@ func TestAddonCatalogRefresherJoins(t *testing.T) {
 	if rec.Code != http.StatusAccepted || !c.status().Running {
 		t.Fatalf("joined POST: %d, running %v", rec.Code, c.status().Running)
 	}
+	// The answer while it runs is not the last check's outcome: its error is gone until this one ends.
+	var st addonCatalogStatus
+	if json.Unmarshal(rec.Body.Bytes(), &st); !st.Running || st.Error != nil {
+		t.Fatalf("answer while running: %s", rec.Body.String())
+	}
 	close(f.gate)
 	if err := <-tick; err != nil {
 		t.Fatal(err)

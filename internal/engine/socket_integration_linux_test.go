@@ -463,6 +463,10 @@ func TestUnixAPIShutdownCancelsReadsAndClosesHeldConnections(t *testing.T) {
 	h := newHandler(func(ctx context.Context) ([]host.LinkStatus, error) {
 		close(started)
 		<-ctx.Done()
+		if _, ok := ctx.Value(daemonKey{}).(context.Context); !ok {
+			cancelled <- errors.New("a request without the daemon's context, which clientLeft reads")
+			return nil, ctx.Err()
+		}
 		cancelled <- context.Cause(ctx)
 		return nil, ctx.Err()
 	}, http.NotFoundHandler())

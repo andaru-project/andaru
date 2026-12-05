@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -10,8 +11,11 @@ import (
 	"log/slog"
 	"maps"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -177,9 +181,20 @@ func TestStderr(t *testing.T) {
 		log.SetFlags(flags)
 	}(slog.Default(), log.Writer(), log.Flags())
 	defer Learn(nil)
+	t.Setenv("JOURNAL_STREAM", "") // whatever runs the tests
 	Stderr()
-	if _, ok := slog.Default().Handler().(handler); !ok {
+	if h, ok := slog.Default().Handler().(handler); !ok {
 		t.Fatalf("default handler %T", slog.Default().Handler())
+	} else if _, journal := h.next.(leveledHandler); journal {
+		t.Fatal("prefixed priorities on a standard error that is not the journal")
+	}
+	// The journal's stream: records carry their priorities.
+	t.Setenv("JOURNAL_STREAM", deviceInode(t, os.Stderr))
+	Stderr()
+	if h, ok := slog.Default().Handler().(handler); !ok {
+		t.Fatalf("default handler %T", slog.Default().Handler())
+	} else if _, journal := h.next.(leveledHandler); !journal {
+		t.Fatalf("journal handler %T", h.next)
 	}
 	Learn([]secret.SecretValue{"hunter2!x"})
 	var out strings.Builder
@@ -201,4 +216,61 @@ func TestAdd(t *testing.T) {
 	if Add("third-value"); Text("hunter2!x third-value other-value", Known()) != "hunter2!x *** ***" {
 		t.Fatal("Learn kept what Add learnt, or Add forgot what Learn learnt")
 	}
+}
+
+// Each record reaches the journal behind the sd-daemon prefix of its level's priority, through what scrubs it.
+func TestLeveled(t *testing.T) {
+	defer Learn(nil)
+	Learn([]secret.SecretValue{"hunter2!x"})
+	var out strings.Builder
+	l := slog.New(Handler(leveled(Writer(&out)))).With("unit", "engine").WithGroup("g")
+	l.Debug("hidden")
+	l.Info("started")
+	l.Warn("slow")
+	l.Error("failed", "err", "bad hunter2!x")
+	l.Log(context.Background(), slog.LevelError+4, "worse")
+	var got []string
+	for _, line := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
+		_, rest, _ := strings.Cut(line, " ") // the time
+		got = append(got, line[:3]+" "+rest)
+	}
+	want := []string{
+		`<6> level=INFO msg=started unit=engine`,
+		`<4> level=WARN msg=slow unit=engine`,
+		`<3> level=ERROR msg=failed unit=engine g.err="bad ***"`,
+		`<3> level=ERROR+4 msg=worse unit=engine`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("logged\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if !leveled(io.Discard).Enabled(context.Background(), slog.LevelInfo) || leveled(io.Discard).Enabled(context.Background(), slog.LevelDebug) {
+		t.Error("Leveled enables what the text handler does not")
+	}
+}
+
+// Standard error is the journal only when it is the stream $JOURNAL_STREAM names, not a pipe that inherited it.
+func TestJournalStream(t *testing.T) {
+	f, err := os.Create(filepath.Join(t.TempDir(), "stream"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	stream := deviceInode(t, f)
+	if !journalStream(stream, f) {
+		t.Error("its own stream")
+	}
+	if journalStream(stream+"1", f) || journalStream("", f) {
+		t.Error("another stream or none")
+	}
+}
+
+// deviceInode is f's "<device>:<inode>", as $JOURNAL_STREAM names a stream.
+func deviceInode(t *testing.T, f *os.File) string {
+	t.Helper()
+	fi, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := fi.Sys().(*syscall.Stat_t)
+	return fmt.Sprintf("%d:%d", st.Dev, st.Ino)
 }
