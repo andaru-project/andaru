@@ -32,6 +32,23 @@ it('says how many saved versions a lower value removes, and saves it', async () 
   expect(JSON.parse(String(put?.[1]?.body))).toEqual({ history: { keepSavedVersions: 12 } });
   expect(new Headers(put?.[1]?.headers).get('If-Match')).toBe('"system.7"');
   expect(onSaved).toHaveBeenCalled();
+  expect(await screen.findByText('Saved. The history keeps this many saved versions from now on.')).toBeInTheDocument();
+  await userEvent.type(input, '0');
+  expect(screen.queryByText('Saved. The history keeps this many saved versions from now on.')).not.toBeInTheDocument();
+});
+
+it('judges an emptied input when it is saved, not as it is cleared', async () => {
+  const fetchMock = fetchRoutes({ '/api/v1/config/system': { value: { history: { keepSavedVersions: 50 } }, version: '7' } });
+  show();
+  const input = await screen.findByLabelText('Saved versions to keep');
+  await userEvent.clear(input);
+  expect(input).toHaveValue('');
+  expect(screen.queryByText('Enter a whole number from 10 to 100000.')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(screen.getByText('Enter a whole number from 10 to 100000.')).toBeInTheDocument();
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+  await userEvent.type(input, '2');
+  expect(screen.getByText('Enter a whole number from 10 to 100000.')).toBeInTheDocument();
 });
 
 it('keeps 100 while unset and refuses fewer than 10', async () => {

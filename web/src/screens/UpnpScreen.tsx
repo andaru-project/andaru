@@ -58,6 +58,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
   const [configuring, setConfiguring] = useState(false);
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -121,6 +122,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
   const patch = (change: Partial<UpnpDraft>) => {
     setDraft({ ...active, ...change });
     setDirty(true);
+    setNotice('');
   };
   const patchRule = (i: number, change: Partial<UpnpRuleDraft>) => patch({ acl: active.acl.map((r, j) => (j === i ? { ...r, ...change } : r)) });
   // Rule errors are keyed by position: once rules move, they no longer name the right row.
@@ -140,6 +142,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
     setDirty(false);
     setErrors(new Map());
     setFailure('');
+    setNotice('');
     if (!current) setConfiguring(false);
   }
 
@@ -156,6 +159,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
     setBusy(true);
     setErrors(new Map());
     setFailure('');
+    setNotice('');
     try {
       const result = await api.saveUpnp(upnpPayload(active), baseVersion);
       if (!mounted.current) return;
@@ -164,6 +168,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
       setBaseVersion(result.version);
       setDirty(false);
       setConfiguring(false);
+      setNotice(t('upnp.saved'));
       onSaved();
       await resource.reload();
     } catch (error) {
@@ -394,6 +399,7 @@ export function UpnpScreen({ api, session, onSaved, onSessionLost }: UpnpScreenP
                 <Button type="submit" loading={busy} disabled={Boolean(current) && !dirty}>{t('common.save')}</Button>
               </Group>
             )}
+            {notice && <Alert role="status">{notice}</Alert>}
           </Stack>
         </form>
       )}

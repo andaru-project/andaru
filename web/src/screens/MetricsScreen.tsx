@@ -56,6 +56,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const [configuring, setConfiguring] = useState(false);
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -149,6 +150,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const patch = (change: Partial<MetricsDraft>) => {
     setDraft({ ...active, ...change });
     setDirty(true);
+    setNotice('');
   };
 
   function reset() {
@@ -157,6 +159,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
     setDirty(false);
     setErrors(new Map());
     setFailure('');
+    setNotice('');
     if (!current) setConfiguring(false);
   }
 
@@ -173,6 +176,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
     setBusy(true);
     setErrors(new Map());
     setFailure('');
+    setNotice('');
     try {
       const result = await api.saveMetrics(metricsPayload(active, saved), baseVersion);
       if (!mounted.current) return;
@@ -181,6 +185,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
       setBaseVersion(result.version);
       setDirty(false);
       setConfiguring(false);
+      setNotice(t('metrics.saved'));
       onSaved();
       await resource.reload();
     } catch (error) {
@@ -412,6 +417,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                 <Button type="submit" loading={busy} disabled={Boolean(current) && !dirty}>{t('common.save')}</Button>
               </Group>
             )}
+            {notice && <Alert role="status">{notice}</Alert>}
           </Stack>
         </form>
       )}
