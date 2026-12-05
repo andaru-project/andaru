@@ -41,7 +41,7 @@ export function FirewallWidget({ api, onSessionLost }: { api: ApiClient; onSessi
   return (
     <Loaded resource={resource} what={t('dashboard.firewall.what')}>
       {({ totals }) => (
-        <Table.ScrollContainer minWidth={0} type="native">
+          <Table.ScrollContainer minWidth={0} type="native">
             <Table className="traffic-figures firewall-figures" withRowBorders={false} verticalSpacing={2} horizontalSpacing={4}>
               <Table.Thead>
                 <Table.Tr>
@@ -67,7 +67,7 @@ export function FirewallWidget({ api, onSessionLost }: { api: ApiClient; onSessi
                 })}
               </Table.Tbody>
             </Table>
-        </Table.ScrollContainer>
+          </Table.ScrollContainer>
       )}
     </Loaded>
   );

@@ -459,7 +459,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                     {!addonRows && <Text size="sm" c="dimmed">{canReadAddons ? t('metrics.addons.unavailable') : t('metrics.addons.noAccess')}</Text>}
                     {addonRows?.length === 0 && <Text size="sm" c="dimmed">{t('metrics.addons.none')}</Text>}
                     {addonRows?.map(({ addon, metrics }) => {
-                      const addonName = addon.name?.trim() || addon.slug;
+                      const addonName = (typeof addon.name === 'string' && addon.name.trim()) || addon.slug;
                       return (
                         <Stack key={addon.slug} gap={4}>
                           <Group gap="xs">
@@ -468,7 +468,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                           </Group>
                           {metrics.map((m) => {
                             // A metric named as its add-on is (Vector's "vector") goes by the add-on's name alone.
-                            const title = (typeof m.title === 'string' && m.title.trim()) || m.name;
+                            const title = (typeof m.title === 'string' && m.title.trim()) || m.name.trim();
                             return (
                               <div key={m.name}>
                                 {title.toLowerCase() !== addonName.toLowerCase() && <Text size="xs" c="dimmed">{title}</Text>}
