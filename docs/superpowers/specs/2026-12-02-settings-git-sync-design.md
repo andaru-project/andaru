@@ -317,7 +317,7 @@ follows the existing `/api/v1` conventions; each stage's plan settles exact path
   by an unknown key, a node key changing another node's folder, a symlinked or oversized document, a newer schema,
   an unknown add-on property.
 - The identity file round-trips between two engines; a wrong passphrase and an excessive work factor are refused;
-  rotation re-encrypts every value.
+  rotation re-encrypts `shared/` and the rotating node's folder, and each node re-encrypts its own.
 - A standby node sends no DDNS update and places no ACME order.
 - No secret value, passphrase or identity appears in the repository in plain text, in logs or in API responses.
 

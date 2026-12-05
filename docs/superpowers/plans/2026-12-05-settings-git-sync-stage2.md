@@ -43,13 +43,22 @@ Every pull, accept and push reasons over three commits:
   included. Enabling on an empty repository sets it to the first pushed commit, a restore to the restored head, a
   `pushed` result to the pushed commit, an accepted pull to the pulled head.
 - **Local HEAD:** the node's branch. **Unpushed** commits are `Accepted..HEAD`.
-- **`Processed`:** the last saved version written. With `Accepted` set, catch-up starts after `Processed` alone, and
-  HEAD's trailer is read only when `Processed` is zero (a stage 1 state file). A commit with no trailer (another
-  node's, an administrator's) is never a reason to stop committing.
+- **`Processed`:** the last saved version written. Catch-up starts after `Processed` alone; HEAD's trailer is read
+  only when `Processed` is zero (no commit recorded yet, such as a restore interrupted before its save). A commit with
+  no trailer (another node's, an administrator's) is never a reason to stop committing.
 
-Every step that moves the branch, `Accepted` or `Processed` runs under the coordinator's lock, as `finishRestore`
-does, so a save arriving meanwhile is committed after it, on the new branch. A node with a pending import or conflict
-commits locally but never pushes.
+**Branch moves.** Every step that moves `main`, `Accepted` or `Processed` runs under the coordinator's lock, as
+`finishRestore` does, so a save arriving meanwhile is committed after it, on the new branch. A branch move is always
+`update-ref` followed by `read-tree <head>`: the index must hold the new head's tree, or the next commit
+(`add -A -- shared nodes/<self>`, then a commit of the whole index) would revert other nodes' folders. A node with a
+pending import or conflict commits locally but never pushes.
+
+**Stage 1 nodes.** A `settings.json` without `Accepted` takes `LastPush.Commit` when the last push was `pushed`;
+otherwise the next pull is a first fetch (head strict, history warnings only).
+
+**Disabling and moving.** Disabling keeps `Accepted` and the allowed signers, so re-enabling continues where the node
+stopped; a local head is never "occupied". A `configure` that moves the repository or the node clears `Accepted`, the
+pending import and any refused head, as `forgetPush` clears the push state.
 
 ## PRs
 
@@ -112,7 +121,7 @@ status component and a setup component.
      `backups.exportSecrets` (a signer can change secrets), audited with the principals and key fingerprints. The
      node's own key cannot be removed while sync is enabled.
    - `configure` (`sync.go:397`) keeps the list on a URL change; a node rename replaces the own key's principal, so
-     one key never carries two principals. Disabling clears the list.
+     one key never carries two principals. Disabling keeps the list (above).
    - Changing the list re-runs the verification of a refused head (PR 4), so adding a missing key clears an
      unknown-signer refusal.
    - `GET /api/v1/sync` lists the principals and fingerprints.
@@ -134,7 +143,8 @@ status component and a setup component.
      `History` stays for a first fetch, whose earlier commits only warn.
    - **Bundle:** an incremental bundle `since..head` in the inbox as `pull.bundle`, beside `restore.bundle`, so a pull
      never overwrites a restore's. The engine fetches it with `transfer.fsckObjects` into `refs/andaru/pulled` and
-     runs `Range` again on its own copy, as a restore does (`sync_restore.go:255`).
+     runs `Range` again on its own copy, as a restore verifies its head (`sync_restore.go:261`). A head equal to
+     `Since` is answered "no change", with no bundle: git refuses an empty one.
    - **Engine loop:** `cycle` asks for a pull every `PullEvery` (5 minutes), on **Sync now**
      (`POST /api/v1/sync/pull`), and at once after a rejected push with `Behind`, with the push's ID and lease pattern.
    - **Outcome in this PR:** a head that changes only other nodes' folders, with no unpushed commits, is accepted
@@ -144,11 +154,12 @@ status component and a setup component.
      - `diverged`: the head does not descend from `Accepted`. The node stops pushing and pulling until an
        administrator confirms the new head on this node (`POST /api/v1/sync/history`, the head, the account password,
        audited). The head is then checked as a first fetch and classified against the local HEAD's tree, never against
-       `Accepted`, so a rewritten history's changes reach `shared/` and the node's folder only as a pending import
-       (PR 5). The local branch is rebuilt on the confirmed head as a replay does;
+       `Accepted`: a pending import without unpushed commits, a conflict with them (PR 5). The branch moves only
+       through Accept or Keep;
      - an unsigned commit, an unknown signer, a merge, a path its signer may not change, a symlinked or oversized
-       document, a newer schema. A newer commit on top does not clear it; a rewritten history does, through the same
-       confirmation, and so does adding a missing signer (PR 3).
+       document. A newer commit on top does not clear it; a rewritten history does, through the same
+       confirmation, and so does adding a missing signer (PR 3). A newer schema or an unknown add-on property is not
+       a refusal: it is a pending import that cannot be accepted yet (PR 5).
    - Tests (two engines and outbounds on one bare repository): a node's own push, then a pull, takes nothing; another
      node's folder change is accepted with nothing saved; an administrator's commit with no trailer is accepted, and
      the next local save still commits; each refusal above with nothing saved; a force-push is `diverged` until
@@ -170,23 +181,26 @@ status component and a setup component.
      validation (a newer schema, an add-on property this node does not know or declares on the other side) stays
      pending with its errors, and **Accept** is refused until the node is upgraded or the errors are gone.
    - **Accept** (`POST /api/v1/sync/import`) takes the same checks as the sync restore: `backups.restore` and
-     `backups.exportSecrets`, the account password, an `operationId`, the expected saved version and identity
-     revision, and the refusal of a root-administrator recovery (`sync_restore.go:447`, `:537`). Under the lock:
-     1. point `main` at the head (the node's unpushed commits leave the branch; their versions stay in the node's
-        settings history);
-     2. `executeRestore` with the target `sync:<head>`;
-     3. set `Processed` to the restored version, so the save itself makes no commit;
-     4. move `Accepted` to the head.
-     The node's next commit happens only when its settings differ from the repository's, as the spec requires.
-   - **Keep this node's** (`POST /api/v1/sync/keep`, same checks), offered for any pending import, a conflict or not:
+     `backups.exportSecrets`, the account password, an `operationId`, the expected saved version, identity revision
+     and head (the pending head, refused with `syncFetchChanged` when a pull replaced it), and the refusal of a
+     root-administrator recovery (`sync_restore.go:447`, `:494`, `:537`). Under the lock:
+     1. write a marker ref naming the head, as `syncRestoreRef` does, so a crash resumes the accept;
+     2. `executeRestore` with the target `sync:<head>`; on failure, remove the marker and leave everything as it was;
+     3. move the branch to the head (`update-ref`, `read-tree`); the node's unpushed commits leave it, and their
+        versions stay in the node's settings history;
+     4. move `Accepted` to the head and remove the marker.
+     `Processed` is left alone: the next run writes the restored version, finds the tree equal to the head's and
+     commits nothing, as the spec requires.
+   - **Keep this node's** (`POST /api/v1/sync/keep`, same checks, the expected head included), offered for any pending import, a conflict or not:
      the node writes its current saved version on top of the head, pushes, and moves `Accepted`. Refused when the
      head's schema versions are newer than the node's.
    - **Notifications:** `sync/import` (an import waits), `sync/conflict` (a choice is needed); both clear when it is
      resolved.
    - Tests: the spec's two-engine cases: a change on one node becomes a pending import on the other; accepting saves
      it, and a save of the imported version makes no commit; simultaneous changes are a conflict; a save while an
-     import waits makes it a conflict; both choices; a save between Accept's store write and its branch update lands
-     on the new branch; a push rejected because the other node wrote only its folder is replayed and pushed; an import
+     import waits makes it a conflict; both choices; a save during Accept is committed after it, on the new branch; a
+     failed accept leaves the branch and `Accepted` unchanged; a crash after the save resumes the accept; after a
+     fast-forward to the other node's folder change, a local save leaves `nodes/<other>/` unchanged; a push rejected because the other node wrote only its folder is replayed and pushed; an import
      with an unknown add-on property or a newer schema stays pending and cannot be accepted; `pending.json` and the
      API responses hold no secret value.
 
@@ -201,27 +215,32 @@ status component and a setup component.
      Every other repository segment starts unbound.
    - A new `config.JoinNode(shared SyncTree, current Declaration, mapping)` builds the joined declaration: the
      repository's `shared/`, this node's links, and its management and recovery bindings moved onto the mapped
-     segments. Its management sources must resolve in the joined declaration (aliases the repository lacks are
+     segments. The users and credentials are the repository's, through `identity.FromSyncDocuments` as a restore
+     takes them, so the joined node never writes its own users over the other node's. Its management sources must resolve in the joined declaration (aliases the repository lacks are
      refused, named). The whole declaration is validated as usual.
    - Before the join, the docs tell the administrator to add the new node's signing key to the other nodes' allowed
      signers. Otherwise they refuse its first push as an unknown signer, until the key is added (PR 3).
    - Saving uses the restore's execute path, then the node writes its folder on top of the head and pushes. `Accepted`
      is the head.
    - Tests: a join from a two-segment repository with one mapped and one unbound; a management source naming a missing
-     alias is refused; a name whose folder exists is refused; the existing node pulls the new node's folder and takes
-     nothing.
+     alias is refused; a name whose folder exists is refused; the new node's first commit leaves `shared/` byte-identical,
+     and the existing node pulls the new node's folder and takes nothing.
 
 7. **Identity rotation (PR 7).**
    - `POST /api/v1/sync/identity/rotate` (the account password, `backups.exportSecrets`, audited, refused while an
      import or conflict waits): catch-up commits run first, then a new identity is generated and written,
-     `IdentityExported` is set false, and `shared/` and the node's folder are committed re-encrypted to it
+     `IdentityExported` is set false, and `shared/` and the node's folder are committed re-encrypted to it, with a
+     rotation message (a reason, as `restoredFrom` is for a restore)
      (`EncryptSecrets` re-encrypts everything, as no old ciphertext decrypts with the new identity). Pushing waits
      until the new identity file is downloaded.
    - **Other nodes' folders:** a node key may change only `shared/` and its own folder (`gitsync.May`), so the rotating
      node cannot re-encrypt another node's folder. A node whose identity no longer decrypts a pulled `shared/` holds
-     the head and asks for the new identity file. Given it, the node decrypts `shared/` with the new identity, takes
-     its own folder's secrets from its local store (the repository's copy is still encrypted to the old identity),
-     re-encrypts its folder and pushes. The folder of a node that left keeps the old encryption; the docs say to
+     the head and asks for the new identity file. Given it, the node keeps both identities for reading (age opens a
+     value with any of several) until its re-encrypted folder is accepted, classifies the head on the decrypted
+     plaintext as any pull (a rotation alone changes no plaintext, so it is accepted; real changes are a pending
+     import), takes its own folder's secrets from its local store, re-encrypts its folder and pushes. The rotating
+     node likewise keeps the old identity for reading until its rotation commit is accepted, so a change the other
+     node pushed under the old identity meanwhile still reads. The folder of a node that left keeps the old encryption; the docs say to
      remove it with an administrator-signed commit.
    - Tests: rotation re-encrypts every value in `shared/` and the own folder, and none decrypts with the old identity;
      the other node holds the head until given the new identity, then re-encrypts its folder; rotation while an import
