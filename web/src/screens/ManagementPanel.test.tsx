@@ -124,7 +124,7 @@ describe('ManagementPanel', () => {
         },
       }),
     });
-    render(<ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    render(<ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: 'Edit management access' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
 
