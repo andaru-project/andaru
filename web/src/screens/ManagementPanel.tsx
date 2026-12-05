@@ -97,6 +97,10 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
   const recoveryOptions = snapshot.value.segments
     .filter((seg) => recoverySegments.includes(seg.id) || (seg.id !== segmentId && !isUplink(seg, linksById) && !isIpv6Uplink(seg)))
     .map((seg) => ({ value: seg.id, label: segmentSummaryLabel(seg, zonesById, linksById) }));
+  // A saved recovery segment that no longer exists stays listed, so it can be removed.
+  for (const id of recoverySegments) {
+    if (!recoveryOptions.some((o) => o.value === id)) recoveryOptions.push({ value: id, label: t('management.missing', { id }) });
+  }
   const addressOptions = (snapshot.value.aliases?.addresses ?? [])
     .filter((a) => !isDynamicAddressAlias(a) || allowedSources.includes(a.id))
     .map((a) => ({ value: a.id, label: a.name }));

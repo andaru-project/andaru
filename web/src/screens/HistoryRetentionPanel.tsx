@@ -85,13 +85,17 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
       <Stack>
         <div><Title order={3} size="h4">{t('changes.retention.title')}</Title><Text size="sm" c="dimmed">{t('changes.retention.description')}</Text></div>
         {message && <Alert color="red" role="alert">{message}</Alert>}
-        <Group align="flex-end">
-          <NumberInput label={t('changes.retention.keep')} min={minKeep} max={maxKeep} allowDecimal={false} allowNegative={false} value={typed} disabled={!canWrite || busy}
+        <NumberInput label={t('changes.retention.keep')} min={minKeep} max={maxKeep} allowDecimal={false} allowNegative={false} value={typed} disabled={!canWrite || busy}
             onChange={(value) => { setDraft(value); setTried(false); setNotice(''); setMessage(''); }}
             // An emptied input is judged on save; a number out of range at once.
-            error={valid || (typed === '' && !tried) ? undefined : t('changes.retention.range', { min: minKeep, max: maxKeep })} />
-          {canWrite && <Button loading={busy || (changed && !counted)} disabled={typed === saved || (typeof typed === 'number' && !valid) || (valid && !counted)} onClick={() => void save()}>{t('common.save')}</Button>}
-        </Group>
+            error={valid || (typed === '' && !tried) ? undefined : t('changes.retention.range', { min: minKeep, max: maxKeep })}
+            // The button sits beside the input box itself, so an error below it does not misalign it.
+            inputContainer={(input) => (
+              <Group gap="xs" wrap="nowrap" align="center">
+                <div style={{ maxWidth: '12rem' }}>{input}</div>
+                {canWrite && <Button className="no-shrink" loading={busy || (changed && !counted)} disabled={typed === saved || (typeof typed === 'number' && !valid) || (valid && !counted)} onClick={() => void save()}>{t('common.save')}</Button>}
+              </Group>
+            )} />
         {counted?.failed && <Alert color="yellow" role="status">{t('changes.retention.countFailed')}</Alert>}
         {counted && counted.removes > 0 && <Alert color="yellow" role="status">{t('changes.retention.removes', { count: counted.removes })}</Alert>}
         {notice && <Alert role="status">{notice}</Alert>}

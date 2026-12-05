@@ -14,7 +14,9 @@ interface ConnectionsScreenProps { api: ApiClient; onSessionLost(): void }
 // endpoint is the form the engine's filter matches: [2001:db8::1]:443.
 const endpoint = (address: string, port?: number) =>
   port === undefined ? address : `${address.includes(':') ? `[${address}]` : address}:${port}`;
-const byteCount = (value: number | null) => (value === null ? '—' : bytes(value));
+// Protocols read as elsewhere on the screens: TCP, UDP, ICMPv6.
+const protocolLabel = (protocol: unknown) => (typeof protocol !== 'string' || !protocol ? '—' : protocol === 'icmpv6' ? 'ICMPv6' : protocol.toUpperCase());
+const byteCount = (value: number | null) => (typeof value === 'number' && Number.isFinite(value) ? bytes(value) : '—');
 
 export function ConnectionsScreen({ api, onSessionLost }: ConnectionsScreenProps) {
   const [filter, setFilter] = useState('');
@@ -54,7 +56,7 @@ export function ConnectionsScreen({ api, onSessionLost }: ConnectionsScreenProps
                   {list.items.map((c, index) => (
                     // A connection has no key of its own (two pings to one host look alike); the rows hold no state.
                     <Table.Tr key={index}>
-                      <Table.Td data-label={column.protocol}>{c.protocol}</Table.Td>
+                      <Table.Td data-label={column.protocol}>{protocolLabel(c.protocol)}</Table.Td>
                       <Table.Td data-label={column.source} ff="monospace">{endpoint(c.source, c.sourcePort)}</Table.Td>
                       <Table.Td data-label={column.destination} ff="monospace">{endpoint(c.destination, c.destinationPort)}</Table.Td>
                       <Table.Td data-label={column.state}>{c.state || '—'}</Table.Td>

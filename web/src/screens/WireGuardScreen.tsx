@@ -977,9 +977,7 @@ function InterfaceModal({
               required={enabled}
             />
             <Stack gap="xs">
-              <Group justify="space-between" align="flex-end" wrap="nowrap">
-                <PasswordInput
-                  style={{ flex: 1 }}
+              <PasswordInput
                   label={existing && !existing.value.privateKeyRef.unresolved ? t('wireguard.iface.privateKeyKeep') : t('wireguard.iface.privateKey')}
                   placeholder={existing?.value.privateKeyRef.unresolved ? t('wireguard.keyUnresolved') : existing ? t('wireguard.iface.privateKeyStored') : t('wireguard.iface.privateKeyPlaceholder')}
                   value={privateKey}
@@ -990,17 +988,18 @@ function InterfaceModal({
                   }}
                   error={errors.get('privateKeyRef')}
                   required={!existing}
+                  // The button sits beside the input box itself, so an error below it does not misalign it.
+                  inputContainer={(input) => (
+                    <Group gap="xs" wrap="nowrap" align="center">
+                      <div className="grow" style={{ minWidth: 0 }}>{input}</div>
+                      {canControl && (
+                        <Button variant="light" className="no-shrink" loading={generatingKey} onClick={() => void generateKey()}>
+                          {t('wireguard.iface.generateKeypair')}
+                        </Button>
+                      )}
+                    </Group>
+                  )}
                 />
-                {canControl && (
-                  <Button
-                    variant="light"
-                    loading={generatingKey}
-                    onClick={() => void generateKey()}
-                  >
-                    {t('wireguard.iface.generateKeypair')}
-                  </Button>
-                )}
-              </Group>
               {derivedPublicKey && (
                 <Text size="xs" c="dimmed">
                   {t('wireguard.publicKeyLabel')} <Code fz="xs">{derivedPublicKey}</Code>
@@ -1218,9 +1217,7 @@ function PeerModal({
                 error={errors.get('description')}
               />
             </Group>
-            <Group justify="space-between" align="flex-end" wrap="nowrap">
-              <TextInput
-                style={{ flex: 1 }}
+            <TextInput
                 label={t('wireguard.peer.publicKey')}
                 placeholder={t('wireguard.peer.publicKeyPlaceholder')}
                 value={publicKey}
@@ -1230,13 +1227,17 @@ function PeerModal({
                 }}
                 error={errors.get('publicKey')}
                 required
+                inputContainer={(input) => (
+                  <Group gap="xs" wrap="nowrap" align="center">
+                    <div className="grow" style={{ minWidth: 0 }}>{input}</div>
+                    {canControl && (
+                      <Button variant="light" className="no-shrink" loading={generating} onClick={() => void generateClientKeys()}>
+                        {t('wireguard.peer.generateClientKeys')}
+                      </Button>
+                    )}
+                  </Group>
+                )}
               />
-              {canControl && (
-                <Button variant="light" loading={generating} onClick={() => void generateClientKeys()}>
-                  {t('wireguard.peer.generateClientKeys')}
-                </Button>
-              )}
-            </Group>
             {generatedPrivateKey && (
               <Alert color="blue" role="status" title={t('wireguard.peer.browserKey.title')}>
                 {t('wireguard.peer.browserKey.body')}

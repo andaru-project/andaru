@@ -236,11 +236,15 @@ function RetentionSettings({ api, canWrite, saved, reading, onReload, onSaved, o
           {failure && <Alert color="red" role="alert">{failure}</Alert>}
           {stale && <ChangedElsewhere reading={reading} onReload={onReload} />}
           {saved === undefined ? (reading && <Loader size="sm" aria-label={t('logs.retention.loading')} />) : (
-            <Group align="flex-end" wrap="wrap">
-              <NumberInput label={t('logs.retention.label')} description={t('logs.retention.help')} min={1} max={90} allowDecimal={false} clampBehavior="strict"
-                disabled={!canWrite || busy} value={days} onChange={(value) => { setDays(value); setNotice(''); setFailure(''); }} error={valid ? undefined : t('logs.retention.range')} />
-              {canWrite && <Button type="submit" loading={busy} disabled={!valid || days === current}>{t('common.save')}</Button>}
-            </Group>
+            <NumberInput label={t('logs.retention.label')} description={t('logs.retention.help')} min={1} max={90} allowDecimal={false} clampBehavior="strict"
+              disabled={!canWrite || busy} value={days} onChange={(value) => { setDays(value); setNotice(''); setFailure(''); }} error={valid ? undefined : t('logs.retention.range')}
+              // The button sits beside the input box itself, so an error below it does not misalign it.
+              inputContainer={(input) => (
+                <Group gap="xs" wrap="nowrap" align="center">
+                  <div style={{ maxWidth: '10rem' }}>{input}</div>
+                  {canWrite && <Button type="submit" className="no-shrink" loading={busy} disabled={!valid || days === current}>{t('common.save')}</Button>}
+                </Group>
+              )} />
           )}
           {notice && <Alert role="status">{notice}</Alert>}
         </Stack>
