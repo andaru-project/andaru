@@ -922,27 +922,24 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                       </Text>
                       {errors.get('clientOverrides') && <Text size="xs" className="error-text" role="alert">{errors.get('clientOverrides')}</Text>}
                       {overrides.map((o, i) => (
-                        <Group key={o.key} align="flex-start" wrap="nowrap">
+                        <Group key={o.key} className="field-row" align="flex-start" wrap="nowrap">
                           <TextInput
-                            label={i === 0 ? t('openvpn.clients.commonName') : undefined}
+                            label={t('openvpn.clients.commonName')}
                             aria-label={t('openvpn.overrides.commonNameRow', { row: i + 1 })}
-                            style={{ flex: 1 }}
                             value={o.commonName}
                             error={errors.get(`clientOverrides/${i}/commonName`)}
                             onChange={(e) => updateOverride(o.key, { commonName: e.currentTarget.value })}
                           />
                           <TextInput
-                            label={i === 0 ? t('openvpn.clients.tunnelAddress') : undefined}
+                            label={t('openvpn.clients.tunnelAddress')}
                             aria-label={t('openvpn.overrides.tunnelAddressRow', { row: i + 1 })}
-                            style={{ flex: 1 }}
                             value={o.staticIp4}
                             error={errors.get(`clientOverrides/${i}/staticIp4`)}
                             onChange={(e) => updateOverride(o.key, { staticIp4: e.currentTarget.value })}
                           />
                           <TextInput
-                            label={i === 0 ? t('openvpn.overrides.networks') : undefined}
+                            label={t('openvpn.overrides.networks')}
                             aria-label={t('openvpn.overrides.networksRow', { row: i + 1 })}
-                            style={{ flex: 1 }}
                             value={o.remoteSubnets}
                             error={errors.get(`clientOverrides/${i}/remoteSubnets`)}
                             onChange={(e) => updateOverride(o.key, { remoteSubnets: e.currentTarget.value })}

@@ -416,6 +416,11 @@ path.traffic-sent {
   text-align: left;
 }
 
+/* The firewall's totals: a long row name wraps, so the figures keep their room on a phone. */
+.firewall-figures th[scope="row"] {
+  white-space: normal;
+}
+
 /* The places a delegated prefix went, under the uplink that holds it. */
 .prefix-parts {
   border-left: 2px solid var(--mantine-color-default-border);
@@ -462,6 +467,13 @@ path.traffic-sent {
   .mantine-ActionIcon-root,
   .notification-toast-close {
     min-width: 2.75rem;
+  }
+
+  /* A compact button grown to 44px takes padding to match, or it reads as a tall, narrow block. */
+  .mantine-Button-root {
+    --button-padding-x-compact-xs: var(--mantine-spacing-sm);
+    --button-padding-x-compact-sm: var(--mantine-spacing-sm);
+    --button-padding-x-compact-md: var(--mantine-spacing-sm);
   }
 
   /* A switch saves at a tap, and a list of uses opens at one: their whole row is the target. Padding, not a
@@ -694,13 +706,31 @@ path.traffic-sent {
 
 /* A side panel's Save and Cancel stay in view however long its form, and a focused field never hides under them. */
 .mantine-Drawer-content {
+  display: flex;
+  flex-direction: column;
   scroll-padding-bottom: 5rem;
+}
+
+.mantine-Drawer-header {
+  flex-shrink: 0;
+}
+
+/* A short form's Save and Cancel sit at the panel's foot, as a long one's do: each box from the panel's body down to
+   them fills the height left, and they take what is left over. */
+.mantine-Drawer-body,
+.mantine-Drawer-body :has(.drawer-actions) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
 }
 
 .drawer-actions {
   background: var(--mantine-color-body);
   border-top: 1px solid var(--mantine-color-default-border);
   bottom: 0;
+  margin-top: auto;
+  /* Down to the panel's edge: the body's bottom padding would leave a strip under the actions. */
+  margin-bottom: calc(var(--mantine-spacing-md) * -1);
   margin-inline: calc(var(--mantine-spacing-md) * -1);
   padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
   position: sticky;
@@ -1098,6 +1128,49 @@ path.traffic-sent {
 .metrics-url {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* A field that refuses its value keeps its hint dimmed: a red placeholder reads as a value typed in. Mantine colours
+   an invalid input's placeholder as its text; this rule comes later and weighs as much. */
+:root[data-mantine-color-scheme] [data-error],
+:root[data-mantine-color-scheme] [data-error] .mantine-InputPlaceholder-placeholder {
+  --input-placeholder-color: var(--mantine-color-placeholder);
+}
+
+/* A choice too long for its box ends in an ellipsis rather than a cut. */
+.mantine-Select-input,
+.mantine-NativeSelect-input,
+.mantine-MultiSelect-inputField,
+.mantine-Autocomplete-input {
+  text-overflow: ellipsis;
+}
+
+/* A row of several fields (an EAP user, a client override) is one field per line on a phone, each as wide as the
+   panel, and every row shows its labels; on a wider screen the rows line up under the first row's labels. */
+@media (max-width: 37.4375em) {
+  .field-row {
+    align-items: stretch;
+    border: 1px solid var(--mantine-color-default-border);
+    border-radius: var(--mantine-radius-default);
+    flex-direction: column;
+    gap: var(--mantine-spacing-xs);
+    padding: var(--mantine-spacing-xs);
+  }
+}
+
+@media (min-width: 37.5em) {
+  .field-row > * {
+    flex: 1;
+  }
+
+  .field-row + .field-row .mantine-InputWrapper-label {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
 }
 
 /* A button beside a field or a long URL keeps its size. */

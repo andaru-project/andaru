@@ -72,3 +72,20 @@ it('picks table columns by data-column, never by their translated label', () => 
   const tsx = listTsxFiles('src').map((file) => readFileSync(file, 'utf8')).join('\n');
   for (const [, column] of css.matchAll(/\[data-column="([^"]+)"\]/g)) expect(tsx).toContain(`data-column="${column}"`);
 });
+
+// An invalid field's placeholder stays dimmed: Mantine draws it in the error colour, which reads as a typed value.
+it('keeps an invalid field\'s placeholder dimmed', () => {
+  expect(/:root\[data-mantine-color-scheme\] \[data-error\],\s*:root\[data-mantine-color-scheme\] \[data-error\] \.mantine-InputPlaceholder-placeholder \{\s*--input-placeholder-color: var\(--mantine-color-placeholder\)/.test(read('src/styles.css'))).toBe(true);
+});
+
+// A short form's Save and Cancel sit at the side panel's foot, as a long one's do.
+it('keeps a side panel\'s actions at its foot', () => {
+  const css = read('src/styles.css');
+  expect(/\.mantine-Drawer-body :has\(\.drawer-actions\) \{[^}]*flex: 1 0 auto/.test(css)).toBe(true);
+  expect(/\.drawer-actions \{[^}]*margin-top: auto/.test(css)).toBe(true);
+});
+
+// On a phone a row of several fields is one field per line.
+it('stacks a row of fields on a phone', () => {
+  expect(/@media \(max-width: 37\.4375em\) \{\s*\.field-row \{[^}]*flex-direction: column/.test(read('src/styles.css'))).toBe(true);
+});

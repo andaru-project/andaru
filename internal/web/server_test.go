@@ -2,6 +2,7 @@ package web
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -95,6 +96,40 @@ func TestPublicHostOriginHeadersAndStaticFallback(t *testing.T) {
 	handler.ServeHTTP(pageResponse, page)
 	if pageResponse.Code != http.StatusOK || pageResponse.Body.String() != "INDEX" || pageResponse.Header().Get("Content-Security-Policy") == "" || pageResponse.Header().Get("Strict-Transport-Security") == "" {
 		t.Fatalf("static fallback status=%d headers=%v body=%q", pageResponse.Code, pageResponse.Header(), pageResponse.Body.String())
+	}
+}
+
+// Each page gets a fresh nonce in the build's placeholder's place, and its policy allows styles carrying it.
+func TestPageNonce(t *testing.T) {
+	assets := t.TempDir()
+	if err := os.WriteFile(filepath.Join(assets, "index.html"), []byte(`<meta property="csp-nonce" nonce="ANDARU_CSP_NONCE">`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	handler, err := newHandler(filepath.Join(t.TempDir(), "missing.sock"), assets, map[string]struct{}{"https://router.example": {}}, map[string]struct{}{"router.example": {}}, context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two pages' worth of fixed bytes: each page reads its own 16.
+	source := bytes.NewReader(append(bytes.Repeat([]byte{0x01}, 16), bytes.Repeat([]byte{0xfe}, 16)...))
+	original := nonceSource
+	nonceSource = source
+	t.Cleanup(func() { nonceSource = original })
+	for _, page := range []struct{ target, nonce string }{{"/", "AQEBAQEBAQEBAQEBAQEBAQ=="}, {"/dashboard", "/v7+/v7+/v7+/v7+/v7+/g=="}} {
+		request := httptest.NewRequest(http.MethodGet, "https://router.example"+page.target, nil)
+		request.Host = "router.example"
+		request.RemoteAddr = "192.0.2.1:1"
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusOK || response.Body.String() != `<meta property="csp-nonce" nonce="`+page.nonce+`">` {
+			t.Fatalf("%s status=%d body=%q", page.target, response.Code, response.Body.String())
+		}
+		csp := response.Header().Values("Content-Security-Policy")
+		if len(csp) != 1 || !strings.Contains(csp[0], "; style-src 'self' 'nonce-"+page.nonce+"';") || response.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s headers=%v", page.target, response.Header())
+		}
+	}
+	if source.Len() != 0 {
+		t.Fatalf("%d nonce bytes left unread", source.Len())
 	}
 }
 

@@ -11706,7 +11706,7 @@
         "properties": {
           "id": {"type": "integer", "minimum": 0},
           "at": {"type": "string", "format": "date-time"},
-          "actor": {"type": "object", "required": ["kind", "id"], "properties": {"kind": {"type": "string", "enum": ["system", "account", "token"]}, "id": {"type": "string"}}},
+          "actor": {"type": "object", "required": ["kind", "id"], "properties": {"kind": {"type": "string", "enum": ["system", "account", "token"]}, "id": {"type": "string"}, "name": {"type": "string", "description": "An account's login, for a caller that may read users; absent when the account is gone."}}},
           "source": {"type": "string"},
           "action": {"type": "string"},
           "target": {"type": "string"},

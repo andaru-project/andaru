@@ -42,7 +42,7 @@ func identityTestServices(t *testing.T) (identity.Store, *audit.Store, *security
 }
 
 func TestIdentityAPICreationTargetsAndTokenReplay(t *testing.T) {
-	identities, audits, _, handler := identityTestServices(t)
+	identities, audits, coordinator, handler := identityTestServices(t)
 	admin, _, err := identities.BootstrapAdmin(context.Background(), "rootadmin", "Root", []byte("unique-admin-password-41"))
 	if err != nil {
 		t.Fatal(err)
@@ -172,6 +172,26 @@ func TestIdentityAPICreationTargetsAndTokenReplay(t *testing.T) {
 	after, err := audits.ListEventsBefore(context.Background(), 0, 1)
 	if err != nil || len(after) != 1 || after[0].Result == audit.ResultUnavailable {
 		t.Fatalf("newest event after refused queries = %+v, %v", after, err)
+	}
+	// An account's events carry its login, so the page names who acted; a gone account's carry none.
+	for _, id := range []string{admin.ID, "00000000-0000-4000-8000-000000000000"} {
+		if _, err = audits.Append(context.Background(), audit.Event{Actor: authz.Actor{Kind: authz.ActorAccount, ID: id}, Source: "local", Action: audit.ActionLoginSuccess, Target: id, Result: audit.ResultSuccess, Category: audit.CategoryGeneral}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, rootRequest(http.MethodGet, "/api/v1/audit/events?order=desc&limit=2"))
+	body := response.Body.String()
+	if response.Code != http.StatusOK || !strings.Contains(body, `"actor":{"kind":"account","id":"`+admin.ID+`","name":"rootadmin"}`) || !strings.Contains(body, `"actor":{"kind":"account","id":"00000000-0000-4000-8000-000000000000"}`) {
+		t.Fatalf("account actors not named by login: status=%d body=%s", response.Code, body)
+	}
+	// A caller that may read the log but not the users sees account IDs only.
+	auditor := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: admin.ID}, AccountID: admin.ID, Source: "local", Capabilities: []authz.Capability{authz.AuditRead}}
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/audit/events?order=desc&limit=3", nil)
+	response = httptest.NewRecorder()
+	newAuditAPI(coordinator).ServeHTTP(response, request.WithContext(context.WithValue(request.Context(), authenticatedActorKey{}, auditor)))
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), `"name":`) || !strings.Contains(response.Body.String(), `"kind":"account","id":"`+admin.ID+`"`) {
+		t.Fatalf("logins shown without users.read: status=%d body=%s", response.Code, response.Body)
 	}
 }
 

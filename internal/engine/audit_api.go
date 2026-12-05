@@ -28,6 +28,9 @@ type auditAPI struct {
 type auditActorView struct {
 	Kind authz.ActorKind `json:"kind"`
 	ID   string          `json:"id"`
+	// Name is an account's login, so the page names who acted; empty when the account is gone or the caller may not
+	// read users.
+	Name string `json:"name,omitempty"`
 }
 
 type auditEventView struct {
@@ -117,10 +120,24 @@ func (h *auditAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page := auditPage{Items: make([]auditEventView, 0, len(events))}
+	// Logins are what /api/v1/users shows: a caller that may not read users sees account IDs only.
+	named := hasCapability(actor, authz.UsersRead)
+	logins := map[string]string{}
 	for _, event := range events {
+		name := ""
+		if named && event.Actor.Kind == authz.ActorAccount {
+			if cached, ok := logins[event.Actor.ID]; ok {
+				name = cached
+			} else {
+				if account, err := h.coordinator.identities.GetAccount(r.Context(), event.Actor.ID); err == nil {
+					name = account.Login
+				}
+				logins[event.Actor.ID] = name
+			}
+		}
 		metadata := cloneStringMap(event.Metadata)
 		page.Items = append(page.Items, auditEventView{
-			ID: event.ID, At: event.At.UTC().Format(time.RFC3339Nano), Actor: auditActorView{Kind: event.Actor.Kind, ID: event.Actor.ID},
+			ID: event.ID, At: event.At.UTC().Format(time.RFC3339Nano), Actor: auditActorView{Kind: event.Actor.Kind, ID: event.Actor.ID, Name: name},
 			Source: event.Source, Action: event.Action, Target: event.Target, Result: event.Result,
 			OperationID: event.OperationID, Category: event.Category, Count: event.Count, Metadata: metadata,
 		})

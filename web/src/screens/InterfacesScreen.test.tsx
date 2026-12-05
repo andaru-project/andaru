@@ -379,7 +379,7 @@ it('points to the DNS page for the firewall\'s own servers while the DNS service
   await user.click(await screen.findByRole('button', { name: 'Edit LAN port' }));
   const panel = await screen.findByRole('dialog');
   // A new tab keeps the panel's unsaved edits.
-  const link = within(panel).getByRole('link', { name: 'Open Network ▸ DNS in a new tab' });
+  const link = within(panel).getByRole('link', { name: 'Open Network › DNS in a new tab' });
   expect(link).toHaveAttribute('href', '/network/dns');
   expect(link).toHaveAttribute('target', '_blank');
   expect(within(panel).queryByLabelText(/^DNS servers/)).not.toBeInTheDocument();
