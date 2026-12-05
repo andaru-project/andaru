@@ -210,7 +210,8 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
 
   function setSecretRemoved(name: string, removed: boolean) {
     if (inRow) {
-      setValue(name, { ...(draft.values[name] as AddonRowSecret), input: removed ? '' : (draft.values[name] as AddonRowSecret).input, removed });
+      const secret = draft.values[name] as AddonRowSecret;
+      setValue(name, { ...secret, input: removed ? '' : secret.input, removed });
       return;
     }
     onChange({
@@ -463,22 +464,12 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
         );
 
       case 'secret-reference': {
-        const rowSecret = inRow ? (draft.values[prop.name] as AddonRowSecret | undefined) : undefined;
-        const existing = inRow
-          ? rowSecret?.existing
-          : Object.hasOwn(draft.existingSecrets, prop.name)
-            ? draft.existingSecrets[prop.name]
-            : undefined;
-        const removed = inRow
-          ? Boolean(rowSecret?.removed)
-          : Object.hasOwn(draft.secretRemovals, prop.name)
-            ? Boolean(draft.secretRemovals[prop.name])
-            : false;
-        const typed = inRow
-          ? rowSecret?.input ?? ''
-          : Object.hasOwn(draft.secretInputs, prop.name)
-            ? draft.secretInputs[prop.name]
-            : '';
+        // Own keys only: a setting may be named like an object's built-in.
+        const own = <T,>(map: Record<string, T>) => (Object.hasOwn(map, prop.name) ? map[prop.name] : undefined);
+        const rowSecret = draft.values[prop.name] as AddonRowSecret | undefined;
+        const { existing, removed, typed } = inRow
+          ? { existing: rowSecret?.existing, removed: Boolean(rowSecret?.removed), typed: rowSecret?.input ?? '' }
+          : { existing: own(draft.existingSecrets), removed: Boolean(own(draft.secretRemovals)), typed: own(draft.secretInputs) ?? '' };
         const statusHint = existing
           ? existing.unresolved
             ? t('addons.form.secret.unresolved', { secret: existing.secret })

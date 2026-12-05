@@ -2136,11 +2136,13 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 				usedEnv[envKey] = p
 			}
 		}
+		// A trust binding places NAME.crt alone: certEnv is its one extra.
+		trustCert := func(name string) bool { return prop.Format == "trust" && name == "certEnv" }
 		for _, extra := range []struct{ name, value, format string }{{"certEnv", b.CertEnv, "split"}, {"keyEnv", b.KeyEnv, "split"}, {"bundleEnv", b.BundleEnv, "bundle"}} {
 			if extra.value == "" {
 				continue
 			}
-			if b.Format != extra.format && (prop.Format != "trust" || extra.name != "certEnv") {
+			if b.Format != extra.format && !trustCert(extra.name) {
 				bad(p+"/"+extra.name, msg.New(manifestBindingCertificateEnvFormat).With(map[string]any{"field": extra.name, "format": extra.format}))
 				continue
 			}

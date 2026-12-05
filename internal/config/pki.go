@@ -5,11 +5,11 @@ import (
 	"crypto/x509"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
 )
@@ -79,8 +79,8 @@ type tlsCryptKey struct {
 var pkiCollections = []string{"pki.cas", "pki.certificates", "pki.tlsCryptKeys"}
 
 var (
-	certificateIDPattern = regexp.MustCompile(`^crt_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-	caIDPattern          = regexp.MustCompile(`^ca_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	certificateIDPattern = addon.CertificateIDPattern
+	caIDPattern          = addon.CAIDPattern
 )
 
 // addonCertificateRef says whether s, a string in an add-on's settings, names a certificate, or a CA a trust
@@ -113,6 +113,17 @@ func addonCertificateRefs(a *addonConfig) []string {
 	})
 	slices.Sort(out)
 	return out
+}
+
+// addonKeyedCertificateRefs are the certificates an add-on's settings name whose keys it is given: all of them but
+// those only trust references name, which catalog's manifest tells; without it, all of them.
+func addonKeyedCertificateRefs(a *addonConfig, catalog *addon.Catalog) []string {
+	refs := addonCertificateRefs(a)
+	if m, ok := catalog.ByID(a.ID); ok {
+		keyed := m.CertificateRefs(a.Settings)
+		refs = slices.DeleteFunc(refs, func(id string) bool { return !keyed[id] })
+	}
+	return refs
 }
 
 // addonCertificateConsumers are the certificates an add-on's settings name, each under the top-level setting that

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/msg"
 )
@@ -212,11 +213,10 @@ func viewObject(v any, version Version, secrets secretDocument) (ObjectView, err
 	case *addonConfig:
 		view := *x
 		if len(x.Settings) > 0 {
-			cp := cloneSettings(x.Settings)
+			cp := addon.CloneValue(x.Settings).(map[string]any)
 			scope := addonSecretScope(x.ID)
 			for _, o := range addonSettingSecrets(cp) {
-				ref, _ := addonSecretRef(o.parent[o.name])
-				sv, err := viewSecretInScope(ref, scope, secrets)
+				sv, err := viewSecretInScope(o.ref, scope, secrets)
 				if err != nil {
 					return ObjectView{}, err
 				}
@@ -452,27 +452,4 @@ func acmeView(v any, secrets secretDocument) (map[string]any, error) {
 		}
 	}
 	return m, nil
-}
-
-// cloneSettings is a deep copy of an add-on's settings: its objects and lists, at any depth, are new.
-func cloneSettings(settings map[string]any) map[string]any {
-	var clone func(v any) any
-	clone = func(v any) any {
-		switch x := v.(type) {
-		case map[string]any:
-			out := make(map[string]any, len(x))
-			for k, e := range x {
-				out[k] = clone(e)
-			}
-			return out
-		case []any:
-			out := make([]any, len(x))
-			for i, e := range x {
-				out[i] = clone(e)
-			}
-			return out
-		}
-		return v
-	}
-	return clone(settings).(map[string]any)
 }

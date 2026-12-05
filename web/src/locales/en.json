@@ -295,6 +295,7 @@
   "addons.list.position": "Position",
   "addons.list.row": "{title} #{number}",
   "addons.list.secret.set": "Set",
+  "addons.list.secret.unresolved": "Unresolved",
   "addons.list.view": "View",
   "addons.list.view.label": "View {name}",
   "addons.list.view.title": "View {title}: {row}",

@@ -37,7 +37,10 @@ function cellText(item: AddonProperty, values: Record<string, unknown>, context:
       return [...context.certificates, ...context.cas].find((c) => c.id === value)?.name ?? String(value ?? '');
     case 'secret-reference': {
       const secret = value as AddonRowSecret | undefined;
-      return secret && !secret.removed && (secret.input !== '' || secret.existing) ? t('addons.list.secret.set') : '';
+      if (!secret || secret.removed) return '';
+      if (secret.input !== '') return t('addons.list.secret.set');
+      if (secret.existing?.unresolved) return t('addons.list.secret.unresolved');
+      return secret.existing?.isSet ? t('addons.list.secret.set') : '';
     }
     case 'object-list':
       return String(Array.isArray(value) ? value.length : 0);

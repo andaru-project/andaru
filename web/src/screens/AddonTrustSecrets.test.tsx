@@ -80,7 +80,8 @@ it('keeps each row\'s secret with its row, asks again for an unresolved one, and
   const bodies = show();
   const destinations = await screen.findByRole('table', { name: 'Destinations' });
   const rows = within(destinations).getAllByRole('row').slice(1);
-  expect(rows.map((row) => row.textContent)).toEqual([expect.stringContaining('aSet'), expect.stringContaining('bSet')]);
+  // A restore left b's secret unresolved: its row says so, not that it is set.
+  expect(rows.map((row) => row.textContent)).toEqual([expect.stringContaining('aSet'), expect.stringContaining('bUnresolved')]);
 
   await u.click(screen.getByRole('button', { name: 'Edit b' }));
   const b = await drawer('Edit Destinations: b');

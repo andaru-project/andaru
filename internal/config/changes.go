@@ -902,8 +902,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		}
 		referenced := map[string]bool{}
 		for _, o := range addonSettingSecrets(a.Settings) {
-			ref, _ := addonSecretRef(o.parent[o.name])
-			referenced[ref.Secret] = true
+			referenced[o.ref.Secret] = true
 		}
 		for name := range entries {
 			if !referenced[name] {
@@ -1611,8 +1610,7 @@ func heldUnresolved(old any, path, name string) bool {
 	case *addonConfig:
 		// By name: a row's path moves with the rows around it.
 		return slices.ContainsFunc(addonSettingSecrets(obj.Settings), func(o addonSettingObject) bool {
-			ref, _ := addonSecretRef(o.parent[o.name])
-			return ref.Secret == name && ref.Unresolved
+			return o.ref.Secret == name && o.ref.Unresolved
 		})
 	}
 	return false

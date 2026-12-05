@@ -126,10 +126,7 @@ func checkResolvedReferences(d *declaration, catalog *addon.Catalog) error {
 	}
 	for i := range d.Addons {
 		if d.Addons[i].Enabled {
-			for _, id := range addonCertificateRefs(&d.Addons[i]) {
-				if m, ok := catalog.ByID(d.Addons[i].ID); ok && !m.CertificateRefs(d.Addons[i].Settings)[id] {
-					continue // only trusted
-				}
+			for _, id := range addonKeyedCertificateRefs(&d.Addons[i], catalog) {
 				unresolvedCert(fmt.Sprintf("/addons/%d/settings", i), id)
 			}
 		}
@@ -145,7 +142,7 @@ func checkResolvedReferences(d *declaration, catalog *addon.Catalog) error {
 			continue
 		}
 		for _, o := range addonSettingSecrets(a.Settings) {
-			if ref, _ := addonSecretRef(o.parent[o.name]); ref.Unresolved {
+			if ref := o.ref; ref.Unresolved {
 				details = append(details, fieldError(fmt.Sprintf("/addons/%d/settings%s", i, o.path), msg.New(fieldSecretUnresolved).With(map[string]any{"secret": ref.Secret})))
 			}
 		}
@@ -264,7 +261,7 @@ func heldSecrets(d *declaration) []heldSecret {
 		a := &d.Addons[i]
 		scope := addonSecretScope(a.ID)
 		for _, o := range addonSettingSecrets(a.Settings) {
-			ref, _ := addonSecretRef(o.parent[o.name])
+			ref := o.ref
 			m := o.parent[o.name].(map[string]any)
 			out = append(out, heldSecret{
 				key:      objectKey{"addons", a.ID},

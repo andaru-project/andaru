@@ -500,6 +500,8 @@ type addonSettingObject struct {
 	property, path string
 	parent         map[string]any
 	name           string
+	// ref is the secret reference it holds, for addonSettingSecrets.
+	ref *secretReference
 }
 
 // addonSettingObjects are the objects in settings, in a stable order.
@@ -530,7 +532,8 @@ func addonSettingObjects(settings map[string]any) []addonSettingObject {
 func addonSettingSecrets(settings map[string]any) []addonSettingObject {
 	var out []addonSettingObject
 	for _, o := range addonSettingObjects(settings) {
-		if _, ok := addonSecretRef(o.parent[o.name]); ok {
+		if ref, ok := addonSecretRef(o.parent[o.name]); ok {
+			o.ref = ref
 			out = append(out, o)
 		}
 	}

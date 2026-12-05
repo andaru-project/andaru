@@ -102,8 +102,8 @@ func ListCertificateFiles(id, certPEM, chainPEM, key string, withKey bool) map[s
 // listCert is a certificate the settings lists name: the path of the first setting that names it, and whether any
 // reference to it places its key.
 type listCert struct {
-	path string
-	key  bool
+	path      string
+	placesKey bool
 }
 
 // addonListRefs collects what a settings list's rows name: the certificates, placed once each, and places each
@@ -130,7 +130,7 @@ func addonListJSON(items []addon.Property, v any, refs *addonListRefs, listPath,
 					if !seen {
 						c.path = listPath
 					}
-					c.key = c.key || item.Format != "trust"
+					c.placesKey = c.placesKey || item.Format != "trust"
 					refs.certs[id] = c
 					base := addonCertsContDir + "/cert-" + id
 					if item.Format == "trust" {
@@ -429,9 +429,9 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 
 		if prop.Type == "certificate-reference" {
 			id, _ := val.(string)
-			key, hasKey := r.in.CertificateKeys[id]
-			if prop.Format == "trust" {
-				key, hasKey = "", true // only trusted: its key is not placed
+			key, hasKey := "", true // only trusted: its key is not placed
+			if prop.Format != "trust" {
+				key, hasKey = r.in.CertificateKeys[id]
 			}
 			if !hasKey {
 				r.find("error", "CERTIFICATE_UNRESOLVED", propPath, msg.New(addonsCertificateKeyUnresolved))
@@ -472,12 +472,12 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	for _, id := range slices.Sorted(maps.Keys(listRefs.certs)) {
 		c := listRefs.certs[id]
 		key, hasKey := r.in.CertificateKeys[id]
-		if c.key && !hasKey {
+		if c.placesKey && !hasKey {
 			r.find("error", "CERTIFICATE_UNRESOLVED", c.path, msg.New(addonsNamedCertificateKeyUnresolved).With(map[string]any{"id": id}))
 			unsafe = true
 			continue
 		}
-		placeCert(id, ListCertificateFiles(id, certs[id].CertPEM, certs[id].ChainPEM, key, c.key))
+		placeCert(id, ListCertificateFiles(id, certs[id].CertPEM, certs[id].ChainPEM, key, c.placesKey))
 	}
 
 	// Ports: the descriptor map in the environment and in ports.json, beside the settings.

@@ -292,23 +292,22 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 				return slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == addonRuntimeDir+manifest.Slug+"/certs/"+name })
 			}
 			var files map[string]string
+			var needsKey bool
 			i := slices.IndexFunc(manifest.Properties, func(p addon.Property) bool { return p.Name == consumer.Setting })
 			switch {
 			case i >= 0 && manifest.Properties[i].Type == "certificate-reference" && manifest.Properties[i].Binding != nil:
 				prop := manifest.Properties[i]
-				if prop.Format != "trust" && (m.Unresolved || m.Key == "") {
-					continue
-				}
+				needsKey = prop.Format != "trust"
 				files, _ = render.CertificateFiles(prop.Binding, m.CertPEM, m.ChainPEM, m.Key)
 			case placed("cert-" + consumer.CertificateID + ".crt"):
 				// A certificate a settings list names: realized when the live generation placed its files, its key
 				// only when a reference to it placed it.
-				withKey := placed("cert-" + consumer.CertificateID + ".key")
-				if withKey && (m.Unresolved || m.Key == "") {
-					continue
-				}
-				files = render.ListCertificateFiles(consumer.CertificateID, m.CertPEM, m.ChainPEM, m.Key, withKey)
+				needsKey = placed("cert-" + consumer.CertificateID + ".key")
+				files = render.ListCertificateFiles(consumer.CertificateID, m.CertPEM, m.ChainPEM, m.Key, needsKey)
 			default:
+				continue
+			}
+			if needsKey && (m.Unresolved || m.Key == "") {
 				continue
 			}
 			if payload.Addons[manifest.Slug] == nil {

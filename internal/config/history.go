@@ -825,14 +825,14 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 			if !a.Enabled {
 				continue
 			}
-			for _, id := range addonCertificateRefs(a) {
+			for _, id := range addonKeyedCertificateRefs(a, catalog) { // a key only trusted stays in the store
 				if c, ok := certs[id]; ok && !c.KeyRef.Unresolved {
 					addCertKey(id, state.Secrets.Scopes["core"][c.KeyRef.Secret].Value)
 				}
 			}
 			scoped := state.Secrets.Scopes[addonSecretScope(a.ID)]
 			for _, o := range addonSettingSecrets(a.Settings) {
-				if ref, _ := addonSecretRef(o.parent[o.name]); !ref.Unresolved {
+				if ref := o.ref; !ref.Unresolved {
 					if result.AddonSecrets == nil {
 						result.AddonSecrets = map[string]map[string]string{}
 					}

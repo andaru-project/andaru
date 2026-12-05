@@ -296,6 +296,7 @@ export interface CatalogArgs {
   "addons.list.position": Record<never, never>;
   "addons.list.row": { number: string | number; title: string | number };
   "addons.list.secret.set": Record<never, never>;
+  "addons.list.secret.unresolved": Record<never, never>;
   "addons.list.view": Record<never, never>;
   "addons.list.view.label": { name: string | number };
   "addons.list.view.title": { row: string | number; title: string | number };
