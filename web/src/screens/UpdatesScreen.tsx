@@ -313,7 +313,7 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
       )}
       {!canManage && (
         <Alert color="blue" variant="light" role="status" title={t('updates.readOnly.title')}>
-          {t('updates.readOnly.text', { capability: applyCapability })}
+          {t('updates.readOnly.text')}
         </Alert>
       )}
 

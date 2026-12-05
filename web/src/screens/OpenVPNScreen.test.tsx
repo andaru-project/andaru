@@ -150,7 +150,7 @@ describe('OpenVPNScreen', () => {
     await user.click(await screen.findByRole('option', { name: 'Client' }));
     fireEvent.change(within(add).getByLabelText(/^Server address/), { target: { value: 'vpn.example.com' } });
     await user.click(within(add).getByRole('button', { name: 'Save' }));
-    expect(await within(add).findByText('Select a certificate, or enter a user name and password.')).toBeInTheDocument();
+    expect(await within(add).findByText('Select a certificate, or enter a username and password.')).toBeInTheDocument();
     // The first refused field takes the focus.
     expect(within(add).getByLabelText(/^Client certificate/, { selector: 'input' })).toHaveFocus();
     expect(post).not.toHaveBeenCalled();
@@ -172,7 +172,7 @@ describe('OpenVPNScreen', () => {
     await user.click(await screen.findByRole('button', { name: 'Client profile for Road' }));
     const dialog = await screen.findByRole('dialog', { name: /Client profile/ });
     await user.click(within(dialog).getByRole('button', { name: 'Generate' }));
-    expect(await within(dialog).findByText('Enter the address or host name clients reach the server at.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Enter the address or hostname clients reach the server at.')).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText(/^Server address/), { target: { value: 'vpn.example.com' } });
     await user.click(within(dialog).getByLabelText(/^Client certificate/, { selector: 'input' }));
     // The server's own certificate is not offered.

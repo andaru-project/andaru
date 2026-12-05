@@ -20,7 +20,7 @@ describe('ApiClient', () => {
     expect(error).toMatchObject({
       code: 'OPENVPN_NOT_RUNNING',
       message: 'The instance is not running; apply it first.',
-      details: [{ message: 'Expected the host name or address clients reach the server at.' }, { message: 'unkeyed detail' }],
+      details: [{ message: 'Expected the hostname or address clients reach the server at.' }, { message: 'unkeyed detail' }],
     });
     fetchQueue(jsonResponse(422, { error: {
       code: 'X', message: 'newer engine English', key: 'no.such.key', details: [], findings: [{ severity: 'error', code: 'Y', path: '/c', message: 'f', key: 'openvpn.notRunning' }],

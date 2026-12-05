@@ -145,11 +145,11 @@ it('checks the form before saving and shows refusals beside their fields', async
   await userEvent.clear(host);
   await userEvent.type(host, '192.0.2.10');
   await userEvent.click(save);
-  expect(within(panel).getByText("Over TLS, enter a host name the server's certificate carries, not an IP address.")).toBeInTheDocument();
+  expect(within(panel).getByText("Over TLS, enter a hostname the server's certificate carries, not an IP address.")).toBeInTheDocument();
   expect(host).toHaveFocus();
   // Editing a field clears its error.
   await userEvent.type(host, 'x');
-  expect(within(panel).queryByText("Over TLS, enter a host name the server's certificate carries, not an IP address.")).not.toBeInTheDocument();
+  expect(within(panel).queryByText("Over TLS, enter a hostname the server's certificate carries, not an IP address.")).not.toBeInTheDocument();
 
   await pick(panel, 'Transport', 'TCP');
   await userEvent.clear(host);
@@ -227,7 +227,7 @@ it('turns a saved forwarding off keeping its settings, and says when another ses
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
   const host = within(panel).getByRole('textbox', { name: /Server/ });
   expect(host).toHaveFocus();
-  expect(within(panel).getByText("Enter the server's host name or IP address.")).toBeInTheDocument();
+  expect(within(panel).getByText("Enter the server's hostname or IP address.")).toBeInTheDocument();
   await userEvent.type(host, 'logs.example.com');
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
   expect(await within(panel).findByText('Changed elsewhere')).toBeInTheDocument();

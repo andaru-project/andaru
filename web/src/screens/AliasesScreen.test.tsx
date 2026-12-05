@@ -467,7 +467,7 @@ it('creates URL list and host-name aliases, validates locally, and maps 422 fiel
   await user.selectOptions(within(panel).getByLabelText('Kind'), 'hostnames');
   expect(within(panel).getByLabelText(/^Refresh interval/)).toHaveValue('300');
   await pasteInto(within(panel).getByLabelText(/^Name/), 'remote-office');
-  await pasteInto(within(panel).getByLabelText(/^Host names/, { selector: 'input' }), 'Office.Example.COM, office.example.com');
+  await pasteInto(within(panel).getByLabelText(/^Hostnames/, { selector: 'input' }), 'Office.Example.COM, office.example.com');
   await user.click(within(panel).getByRole('button', { name: 'Save alias' }));
   await waitFor(() => expect(created).toHaveLength(2));
   expect(created[1]).toEqual({ name: 'remote-office', kind: 'hostnames', names: ['office.example.com'], refreshSeconds: 300 });
@@ -721,7 +721,7 @@ it('requests an immediate dynamic alias refresh without marking config unsaved, 
   mode = '404';
   const before404 = statusCalls;
   await user.click(screen.getByRole('button', { name: 'Refresh address alias cf-feed' }));
-  expect(await screen.findByText(/deleted or is no longer fed from a URL or host names/i)).toBeInTheDocument();
+  expect(await screen.findByText(/deleted or is no longer fed from a URL or hostnames/i)).toBeInTheDocument();
   await waitFor(() => expect(statusCalls).toBeGreaterThan(before404));
 
   // Unmounting mid-flight while 401 arrives still notifies onSessionLost.

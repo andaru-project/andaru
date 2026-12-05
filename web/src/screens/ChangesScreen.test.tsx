@@ -127,13 +127,13 @@ it('reports any other refusal as the server words it, without a reload', async (
 });
 
 it('lists the findings of a refused apply', async () => {
-  routes({ 'POST /api/v1/applies': failure(422, 'APPLY_REFUSED', 'This configuration cannot be applied to this host as it stands.', {
+  routes({ 'POST /api/v1/applies': failure(422, 'APPLY_REFUSED', 'This configuration cannot be applied to this firewall as it stands.', {
     findings: [{ severity: 'error', code: 'WOULD_UNCONFIGURE', path: 'enp1s0', message: 'Applying would unconfigure enp1s0.' }],
   }) });
   show(unapplied);
 
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
-  expect(await screen.findByText('This configuration cannot be applied to this host as it stands.')).toBeInTheDocument();
+  expect(await screen.findByText('This configuration cannot be applied to this firewall as it stands.')).toBeInTheDocument();
   const refused = screen.getByRole('alert', { name: 'The engine refused the apply' });
   expect(refused).toHaveTextContent('Applying would unconfigure enp1s0.');
   expect(within(refused).getByText('enp1s0')).toBeInTheDocument();
@@ -191,7 +191,7 @@ it('confirms an apply awaiting confirmation and reports the server answer', asyn
   const fetchMock = routes({ '/api/v1/applies': awaitingApplies, 'POST /api/v1/applies/2/confirmation': apply({ id: '2', savedVersion: '5', state: 'confirmed' }) });
   const { onChanged } = show(awaiting);
 
-  expect(screen.getByText(/The box rolls back at/)).toHaveTextContent(clock('2026-11-21T12:05:00Z'));
+  expect(screen.getByText(/The firewall rolls back at/)).toHaveTextContent(clock('2026-11-21T12:05:00Z'));
   expect(screen.getByRole('button', { name: 'Roll back' })).toBeInTheDocument();
   expect(await screen.findByText('Nothing to apply: every saved change is live.')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
@@ -213,7 +213,7 @@ it('says the state is unknown when the connection is lost while awaiting confirm
   routes({ '/api/v1/applies': awaitingApplies });
   show(awaiting, { connected: false });
 
-  expect(await screen.findByRole('alert', { name: 'Connection lost' })).toHaveTextContent(`Connection lost: the box will roll back at ${clock('2026-11-21T12:05:00Z')} unless this apply is confirmed. Its state is unknown until the box answers again.`);
+  expect(await screen.findByRole('alert', { name: 'Connection lost' })).toHaveTextContent(`Connection lost: the firewall will roll back at ${clock('2026-11-21T12:05:00Z')} unless this apply is confirmed. Its state is unknown until the firewall answers again.`);
   expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Roll back' })).toBeInTheDocument();
 });
@@ -232,7 +232,7 @@ it('says the factory network runs when nothing was applied', async () => {
   routes({ '/api/v1/applies': none, '/api/v1/versions?': history('0') });
   show({ applies: none, head: '0' });
 
-  expect(screen.getByText('Nothing has been applied; the box runs its factory network.')).toBeInTheDocument();
+  expect(screen.getByText('Nothing has been applied; the firewall runs its factory network.')).toBeInTheDocument();
   expect(await screen.findByText('Nothing to apply: every saved change is live.')).toBeInTheDocument();
   expect(screen.getByText('No apply yet.')).toBeInTheDocument();
 });
@@ -247,7 +247,7 @@ it('lists the last 20 applies', async () => {
   expect(await screen.findByText('Nothing to apply: every saved change is live.')).toBeInTheDocument();
 });
 
-const refusal = failure(422, 'APPLY_REFUSED', 'This configuration cannot be applied to this host as it stands.', {
+const refusal = failure(422, 'APPLY_REFUSED', 'This configuration cannot be applied to this firewall as it stands.', {
   findings: [{ severity: 'error', code: 'WOULD_UNCONFIGURE', path: 'enp1s0', message: 'Applying would unconfigure enp1s0.' }],
 });
 
@@ -293,7 +293,7 @@ it('reloads the review when the connection comes back, dropping old answers', as
   rerender(unapplied, true);
   expect(versionLists(fetchMock)).toHaveLength(2);
   expect(screen.queryByText('Applying would unconfigure enp1s0.')).not.toBeInTheDocument();
-  expect(screen.queryByText('This configuration cannot be applied to this host as it stands.')).not.toBeInTheDocument();
+  expect(screen.queryByText('This configuration cannot be applied to this firewall as it stands.')).not.toBeInTheDocument();
 });
 
 it('drops the findings of a refused apply on confirm or roll back', async () => {

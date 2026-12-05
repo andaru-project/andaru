@@ -335,7 +335,7 @@ describe('simulateTrafficFlow', () => {
       configWithDmzRules,
     );
     expect(outboundExcluded.finalTuple).toBe('TCP 203.0.113.2 → 1.1.1.1:80');
-    expect(outboundExcluded.steps.find((s) => s.stage === 'postrouting')?.decidedBy?.label).toBe('Outbound NAT (Automatic)');
+    expect(outboundExcluded.steps.find((s) => s.stage === 'postrouting')?.decidedBy?.label).toBe('Outbound NAT (automatic)');
   });
 
   it('routes VIPs, local broadcasts, and link-local multicast to input and sets decidedBy on fixed rules', () => {

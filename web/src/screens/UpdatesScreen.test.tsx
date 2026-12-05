@@ -100,9 +100,9 @@ it('shows available update, stages it, and confirms reboot with CSRF header', as
   expect(within(screen.getByRole('region', { name: 'Staged for next boot' })).getByText('Reboot required')).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole('button', { name: 'Reboot to apply' }));
-  expect(await screen.findByText('Reboot appliance now?')).toBeInTheDocument();
+  expect(await screen.findByText('Reboot the firewall now?')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Reboot now' }));
-  expect(await screen.findByText('Rebooting appliance')).toBeInTheDocument();
+  expect(await screen.findByText('Rebooting the firewall')).toBeInTheDocument();
 
   const rebootCall = fetchMock.mock.calls.find(([url, init]) => url === '/api/v1/system/update/reboot' && init?.method === 'POST');
   expect(rebootCall).toBeDefined();
@@ -142,7 +142,7 @@ it('explains when the host is not running a bootc appliance image', async () => 
   fetchRoutes({ '/api/v1/system/update': { supported: false, state: 'unsupported', rebootNeeded: false } });
   render(<Harness api={new ApiClient('csrf-tok')} capabilities={['status.read', 'configuration.apply']} />);
 
-  expect(await screen.findByText(/not booted from a bootc-managed Andaru appliance image/i)).toBeInTheDocument();
+  expect(await screen.findByText(/not booted from a bootc-managed Andaru image/i)).toBeInTheDocument();
 });
 
 it('clears the rebooting banner and re-enables controls once the appliance returns on the new image', async () => {
@@ -170,20 +170,20 @@ it('clears the rebooting banner and re-enables controls once the appliance retur
   await userEvent.click(screen.getByRole('button', { name: 'Reboot to apply' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Reboot now' }));
 
-  expect(await screen.findByText('Rebooting appliance')).toBeInTheDocument();
+  expect(await screen.findByText('Rebooting the firewall')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Check for updates' })).toBeDisabled();
 
   // Stale poll, same booted image with rebootNeeded=false, or unchecked status with missing booted keep rebooting active.
   rerender(<UpdatesScreen api={api} session={mgr} update={makeResource({ ...staged })} onSessionLost={noopSessionLost} />);
-  expect(screen.getByText('Rebooting appliance')).toBeInTheDocument();
+  expect(screen.getByText('Rebooting the firewall')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Check for updates' })).toBeDisabled();
 
   rerender(<UpdatesScreen api={api} session={mgr} update={makeResource({ ...staged, rebootNeeded: false })} onSessionLost={noopSessionLost} />);
-  expect(screen.getByText('Rebooting appliance')).toBeInTheDocument();
+  expect(screen.getByText('Rebooting the firewall')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Check for updates' })).toBeDisabled();
 
   rerender(<UpdatesScreen api={api} session={mgr} update={makeResource({ supported: true, state: 'unchecked', rebootNeeded: false })} onSessionLost={noopSessionLost} />);
-  expect(screen.getByText('Rebooting appliance')).toBeInTheDocument();
+  expect(screen.getByText('Rebooting the firewall')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Check for updates' })).toBeDisabled();
 
   // Post-reboot status with the new booted deployment clears rebooting and re-enables controls.
@@ -195,12 +195,12 @@ it('clears the rebooting banner and re-enables controls once the appliance retur
     rebootNeeded: false,
   };
   rerender(<UpdatesScreen api={api} session={mgr} update={makeResource(bootedNew)} onSessionLost={noopSessionLost} />);
-  expect(screen.queryByText('Rebooting appliance')).not.toBeInTheDocument();
+  expect(screen.queryByText('Rebooting the firewall')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Check for updates' })).toBeEnabled();
 
   // Once cleared, a later poll without booted info does not falsely re-enter the rebooting state.
   rerender(<UpdatesScreen api={api} session={mgr} update={makeResource({ supported: true, state: 'unchecked', rebootNeeded: false })} onSessionLost={noopSessionLost} />);
-  expect(screen.queryByText('Rebooting appliance')).not.toBeInTheDocument();
+  expect(screen.queryByText('Rebooting the firewall')).not.toBeInTheDocument();
 });
 
 it('shows Active on Running image with Queueing rollback on rollback card, and falls back when secondary cards are absent', () => {
@@ -222,7 +222,7 @@ it('shows Active on Running image with Queueing rollback on rollback card, and f
   };
   const { rerender } = render(<UpdatesScreen api={api} session={mgr} update={makeResource(rollingBack)} onSessionLost={noopSessionLost} />);
   expect(within(screen.getByRole('region', { name: 'Running image' })).getByText('Active')).toBeInTheDocument();
-  expect(within(screen.getByRole('region', { name: 'Previous image (rollback)' })).getByText('Queueing rollback…')).toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Previous image (rollback)' })).getByText('Queuing rollback…')).toBeInTheDocument();
 
   // If a state has no secondary card rendered, Running image preserves the state label instead of hiding it behind Active.
   rerender(<UpdatesScreen api={api} session={mgr} update={makeResource({ supported: true, state: 'staged', booted: availableStatus.booted, rebootNeeded: false })} onSessionLost={noopSessionLost} />);

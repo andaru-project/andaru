@@ -93,7 +93,7 @@ describe('SyncPanel', () => {
     // The public keys, with copy buttons and the reason to keep the signing key.
     expect(screen.getByText('ssh-ed25519 DEPLOY')).toBeInTheDocument();
     expect(screen.getByText('ssh-ed25519 SIGNING')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Copy the Signing key' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy: Signing key' })).toBeInTheDocument();
     expect(screen.getByText(/a restore from the repository asks for it/)).toBeInTheDocument();
 
     // Enabling waits for the identity file.
@@ -249,7 +249,7 @@ describe('SyncPanel', () => {
     expect(screen.queryByText('English fallback')).not.toBeInTheDocument();
     // Enabled, the public keys and the pinned host key stay on show.
     expect(screen.getByText('ssh-ed25519 DEPLOY')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Copy the Signing key' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy: Signing key' })).toBeInTheDocument();
     expect(screen.getByText(fingerprint)).toBeInTheDocument();
   });
 
@@ -278,7 +278,7 @@ describe('SyncPanel', () => {
   it('leaves the identity and enabling to accounts that may export secrets', async () => {
     fetchRoutes({ '/api/v1/sync': syncStatus({ repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1' }) });
     renderPanel(['backups.create']);
-    expect(await screen.findByText(/need the backups.exportSecrets capability/)).toBeInTheDocument();
+    expect(await screen.findByText(/need permission to export secrets/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Generate identity' })).not.toBeInTheDocument();
   });
 

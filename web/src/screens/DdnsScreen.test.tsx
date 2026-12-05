@@ -272,7 +272,7 @@ describe('DdnsScreen', () => {
     expect(within(duckRow).getByText('Paused')).toBeInTheDocument();
     expect(within(cell(duckRow, 'IPv4')).getByText('Waiting')).toBeInTheDocument();
     // The explanation is in the badge for screen readers, and in a tooltip that also opens on a tap.
-    expect(within(cell(duckRow, 'IPv4')).getByText(/^Private address/)).toHaveTextContent(/Private address: Inbound IPv4 may not reach the box/);
+    expect(within(cell(duckRow, 'IPv4')).getByText(/^Private address/)).toHaveTextContent(/Private address: Inbound IPv4 may not reach the firewall/);
     expect(within(cell(homeRow, 'IPv4')).queryByText('Private address')).not.toBeInTheDocument();
     await waitFor(() => expect(interval).toHaveBeenCalledWith(expect.any(Function), 3_000));
   });
@@ -385,7 +385,7 @@ describe('DdnsScreen', () => {
     expect(screen.queryByLabelText(/^Password/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Basic' }));
     expect(screen.getByLabelText(/^Password/)).toBeInTheDocument();
-    expect(screen.getByLabelText('User name')).toBeInTheDocument();
+    expect(screen.getByLabelText('Username')).toBeInTheDocument();
   });
 
   it('warns of a private uplink address for an interface source, and not for a check source', async () => {
@@ -407,7 +407,7 @@ describe('DdnsScreen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add entry' }));
     fireEvent.change(await screen.findByLabelText(/^Name/), { target: { value: 'custom' } });
     fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'custom' } });
-    fireEvent.change(screen.getByLabelText(/^Host name/), { target: { value: 'Home.Example.com' } });
+    fireEvent.change(screen.getByLabelText(/^Hostname/), { target: { value: 'Home.Example.com' } });
     fireEvent.change(screen.getByLabelText('Method'), { target: { value: 'POST' } });
     fireEvent.change(screen.getByLabelText(/^URL/), { target: { value: 'https://dyn.example.com/update' } });
     fireEvent.change(screen.getByLabelText('Body'), { target: { value: '{"ip":"{ip}","key":"{secret.apiKey}"}' } });

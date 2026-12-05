@@ -3849,7 +3849,7 @@ export interface CatalogArgs {
   "updates.progress.inProgress": Record<never, never>;
   "updates.progress.steps": { done: string | number; total: string | number };
   "updates.progress.title": Record<never, never>;
-  "updates.readOnly.text": { capability: string | number };
+  "updates.readOnly.text": Record<never, never>;
   "updates.readOnly.title": Record<never, never>;
   "updates.rebooting.text": Record<never, never>;
   "updates.rebooting.title": Record<never, never>;

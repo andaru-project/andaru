@@ -39,13 +39,13 @@ describe('dynamicAlias', () => {
     expect(validateAliasHostname('VPN.Example.COM')).toBeUndefined();
     expect(validateAliasHostname('app.cafe')).toBeUndefined();
     expect(validateAliasHostname('edge-1.internal')).toBeUndefined();
-    expect(validateAliasHostname('192.0.2.1')).toMatch(/host name/i);
-    expect(validateAliasHostname('2001:db8::1')).toMatch(/host name/i);
-    expect(validateAliasHostname('127.1')).toMatch(/host name/i);
-    expect(validateAliasHostname('0x7f.1')).toMatch(/host name/i);
-    expect(validateAliasHostname('0x7f000001')).toMatch(/host name/i);
-    expect(validateAliasHostname('vpn.example.com.')).toMatch(/host name/i);
-    expect(validateAliasHostname('bad host')).toMatch(/host name/i);
+    expect(validateAliasHostname('192.0.2.1')).toMatch(/hostname/i);
+    expect(validateAliasHostname('2001:db8::1')).toMatch(/hostname/i);
+    expect(validateAliasHostname('127.1')).toMatch(/hostname/i);
+    expect(validateAliasHostname('0x7f.1')).toMatch(/hostname/i);
+    expect(validateAliasHostname('0x7f000001')).toMatch(/hostname/i);
+    expect(validateAliasHostname('vpn.example.com.')).toMatch(/hostname/i);
+    expect(validateAliasHostname('bad host')).toMatch(/hostname/i);
 
     expect(normalizeAliasHostnames(['  VPN.Example.COM ', 'vpn.example.com', 'app.cafe', ''])).toEqual([
       'vpn.example.com',

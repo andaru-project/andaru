@@ -635,7 +635,7 @@ it('creates a bridge with STP, timers, and L2 options, enforces IEEE 802.1D time
   const panel = await screen.findByRole('dialog');
   await user.type(within(panel).getByLabelText(/^Name/), 'Loop-safe bridge');
   await user.click(within(panel).getByRole('switch', { name: /Carries a segment/ }));
-  await user.click(within(panel).getByRole('switch', { name: /Spanning Tree Protocol \(STP\)/ }));
+  await user.click(within(panel).getByRole('switch', { name: /Spanning tree protocol \(STP\)/ }));
   await user.type(within(panel).getByLabelText(/^STP priority/), '4096');
   const fwdInput = within(panel).getByLabelText(/^Forward delay/);
   await user.type(fwdInput, '10');
@@ -1267,7 +1267,7 @@ it('shows live offloads on Ethernet and saves the ones changed', async () => {
   expect(rowOf(/^Large receive \(LRO\)/)).toHaveTextContent('Not configurable');
   expect(liveCellOf(/^Large receive \(LRO\)/)).toHaveTextContent(/^Current:\s*Off$/);
   expect(lroSelect).toHaveAccessibleDescription('Current: Off Not configurable');
-  expect(defaultOptionText(/^Large receive \(LRO\)/)).toBe('Default (Off)');
+  expect(defaultOptionText(/^Large receive \(LRO\)/)).toBe('Default (off)');
   expect(panel).not.toHaveTextContent('fixed by the device');
 
   // A non-configurable offload with an existing saved override stays enabled so the user can return it to Default.
@@ -1275,16 +1275,16 @@ it('shows live offloads on Ethernet and saves the ones changed', async () => {
   expect(groHwSelect).not.toBeDisabled();
   expect(rowOf(/^Hardware generic receive \(GRO-HW\)/)).toHaveTextContent('Not configurable');
   expect(liveCellOf(/^Hardware generic receive \(GRO-HW\)/)).toHaveTextContent(/^Current:\s*Off$/);
-  expect(defaultOptionText(/^Hardware generic receive \(GRO-HW\)/)).toBe('Default (Off)');
+  expect(defaultOptionText(/^Hardware generic receive \(GRO-HW\)/)).toBe('Default (off)');
 
   // Overridden GRO runs Off now, while its card default is On.
   expect(liveCellOf(/^Generic receive \(GRO\)/)).toHaveTextContent(/^Current:\s*Off$/);
   expect(within(panel).getByLabelText(/^Generic receive \(GRO\)/)).toHaveAccessibleDescription('Current: Off');
-  expect(defaultOptionText(/^Generic receive \(GRO\)/)).toBe('Default (On)');
+  expect(defaultOptionText(/^Generic receive \(GRO\)/)).toBe('Default (on)');
 
   // TSO runs On now with card default On; n-tuple has unknown default so shows plain Default; unreported shows Not reported.
   expect(liveCellOf(/^TCP segmentation \(TSO\)/)).toHaveTextContent(/^Current:\s*On$/);
-  expect(defaultOptionText(/^TCP segmentation \(TSO\)/)).toBe('Default (On)');
+  expect(defaultOptionText(/^TCP segmentation \(TSO\)/)).toBe('Default (on)');
   expect(liveCellOf(/^N-tuple filters/)).toHaveTextContent(/^Current:\s*Off$/);
   expect(defaultOptionText(/^N-tuple filters/)).toBe('Default');
   expect(liveCellOf(/^Receive checksum/)).toHaveTextContent(/^Current:\s*Not reported$/);
