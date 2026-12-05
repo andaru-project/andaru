@@ -21,7 +21,7 @@ func fakeSystemd(t *testing.T, fn func(ctx context.Context, dir string, stderr i
 	t.Helper()
 	realRun, realDir := systemdRun, scriptDir
 	t.Cleanup(func() { systemdRun, scriptDir = realRun, realDir })
-	scriptDir = filepath.Join(t.TempDir(), "script")
+	scriptDir = t.TempDir()
 	args, dir = new([]string), new(string)
 	systemdRun = func(ctx context.Context, a []string, stderr io.Writer) error {
 		*args = a
@@ -166,6 +166,22 @@ func TestReadCapped(t *testing.T) {
 	}
 	if b, err := readCapped(path, 4); len(b) != 5 || err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Fatalf("over the cap: %v", err)
+	}
+}
+
+// The directory exists on the box and the engine, under ProtectSystem=strict, may write it.
+func TestScriptDirPackaged(t *testing.T) {
+	for file, want := range map[string]string{
+		"../../packaging/tmpfiles.d/andaru.conf":        "d " + scriptDir + "   0700 root root -",
+		"../../packaging/systemd/andaru-engine.service": "ReadWritePaths=-" + scriptDir,
+	} {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(strings.Split(string(b), "\n"), want) {
+			t.Errorf("%s lacks %q", file, want)
+		}
 	}
 }
 

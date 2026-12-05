@@ -19,6 +19,9 @@ func TestSandboxedReal(t *testing.T) {
 	}
 	realHelper, realDir := Helper, scriptDir
 	scriptDir = "/run/andaru-test-addon-script"
+	if err := os.Mkdir(scriptDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { Helper, scriptDir = realHelper, realDir; os.RemoveAll("/run/andaru-test-addon-script") })
 	Helper = helper
 	req := Request{Job: JobReload, Entry: "scripts/a.star", Files: map[string]string{"scripts/a.star": `def reload(ctx): return [signal("HUP")]`}}

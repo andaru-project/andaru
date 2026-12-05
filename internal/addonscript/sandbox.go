@@ -73,8 +73,9 @@ const maxAnswer = 6*MaxOutput + 1<<20
 // maxSaid bounds what the engine reads of what the helper and systemd-run say.
 const maxSaid = 64 << 10
 
-// scriptDir holds a root-only directory per run, the host side of the sandbox's files; a variable only for tests.
-var scriptDir = "/run/andaru/script"
+// scriptDir holds a root-only directory per run, the host side of the sandbox's files: tmpfiles.d's, so that an engine
+// restart does not wipe a run that andaru realize started (packaging/tmpfiles.d/andaru.conf); a variable only for tests.
+var scriptDir = "/run/andaru-script"
 
 // SandboxArgs are systemd-run's arguments to run argv in the sandbox, with dir's in, out and err files bound at
 // SandboxIn (read-only), SandboxOut and SandboxErr. Its /run is an empty read-only tmpfs below them, as in systemd's
@@ -105,9 +106,6 @@ var systemdRun = func(ctx context.Context, args []string, stderr io.Writer) erro
 func Sandboxed(ctx context.Context, slug string, req Request) (Answer, error) {
 	raw, err := json.Marshal(req)
 	if err != nil {
-		return Answer{}, err
-	}
-	if err := os.MkdirAll(scriptDir, 0o700); err != nil {
 		return Answer{}, err
 	}
 	dir, err := os.MkdirTemp(scriptDir, "")
