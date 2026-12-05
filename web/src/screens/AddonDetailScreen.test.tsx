@@ -964,12 +964,12 @@ it('says an add-on reads every log on the box, and why, before installing it', a
   renderDetail();
 
   const note = await screen.findByRole('note');
-  expect(within(note).getByText('Reads every log on this box')).toBeInTheDocument();
+  expect(within(note).getByText('Reads every log on this firewall')).toBeInTheDocument();
   expect(within(note).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Ships the logs to your server.']);
   expect(screen.queryByText('Privileged mode')).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Install' }));
   const dialog = await screen.findByRole('dialog', { name: 'Install Sample Add-on' });
-  expect(within(dialog).getByText('Reads every log on this box')).toBeInTheDocument();
+  expect(within(dialog).getByText('Reads every log on this firewall')).toBeInTheDocument();
   expect(within(dialog).getByText('Ships the logs to your server.')).toBeInTheDocument();
 });
 
@@ -1092,8 +1092,8 @@ it('asks to confirm an update to a version that newly reads the journal', async 
   await user.click(await screen.findByRole('button', { name: 'Review update' }));
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
-  expect(within(dialog).getByText('This version of Sample Add-on reads every log on this box.')).toBeInTheDocument();
-  expect(within(dialog).getByText('Reads every log on this box')).toBeInTheDocument();
+  expect(within(dialog).getByText('This version of Sample Add-on reads every log on this firewall.')).toBeInTheDocument();
+  expect(within(dialog).getByText('Reads every log on this firewall')).toBeInTheDocument();
   expect(within(dialog).getByText('Ships the logs to your server.')).toBeInTheDocument();
   expect(within(dialog).queryByText('This version of Sample Add-on is privileged.')).not.toBeInTheDocument();
   expect(calls).toEqual([]);
@@ -1147,7 +1147,7 @@ it('asks to confirm an update that newly reads the journal even when it names no
   await user.click(await screen.findByRole('button', { name: 'Review update' }));
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
-  expect(within(dialog).getByText('This version of Sample Add-on reads every log on this box.')).toBeInTheDocument();
+  expect(within(dialog).getByText('This version of Sample Add-on reads every log on this firewall.')).toBeInTheDocument();
   expect(within(dialog).queryByRole('note')).not.toBeInTheDocument();
   expect(within(dialog).queryByRole('listitem')).not.toBeInTheDocument();
   expect(calls).toEqual([]);
