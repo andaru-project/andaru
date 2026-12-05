@@ -2,9 +2,15 @@ package config
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/pki"
 )
@@ -22,6 +28,30 @@ func pkiBody(t *testing.T, name string, issued pki.Issued, extra map[string]any)
 		t.Fatal(err)
 	}
 	return raw
+}
+
+// selfSignedLeaf is a self-signed leaf certificate and its key, which a trust reference may name.
+func selfSignedLeaf(t *testing.T) pki.Issued {
+	t.Helper()
+	key, err := pki.GenerateKey("ecdsa-p256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "client.example.com"}, DNSNames: []string{"client.example.com"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := pki.Issued{CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), KeyPEM: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})}
+	if out.Info, _, err = pki.Inspect(out.CertPEM); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func keyWrite(name string, key []byte) map[string]any {

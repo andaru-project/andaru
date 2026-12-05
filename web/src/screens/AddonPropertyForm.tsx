@@ -415,8 +415,8 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             label={title}
             description={trust ? (
               <Stack gap={4}>
-                <Text size="xs" c="dimmed">{t('addons.form.certificate.trust.hint')}</Text>
                 {descriptionNode}
+                <Text size="xs" c="dimmed">{t('addons.form.certificate.trust.hint')}</Text>
               </Stack>
             ) : descriptionNode}
             descriptionProps={trust ? { component: 'div', id: descriptionId } : descriptionProps}

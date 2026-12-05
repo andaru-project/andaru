@@ -270,8 +270,8 @@ describe('CertificatesScreen', () => {
       window.history.pushState({}, '', '/');
     }
 
-    await user.click(screen.getByRole('button', { name: 'Add a trusted CA' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add a trusted certificate authority' });
+    await user.click(screen.getByRole('button', { name: 'Add trusted CA' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add trusted certificate authority' });
     // No key is asked for.
     expect(within(dialog).queryByLabelText(/Private key/)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Add CA' }));
@@ -299,9 +299,9 @@ describe('CertificatesScreen', () => {
     });
     render(<CertificatesScreen api={new ApiClient('csrf')} session={session(['configuration.read', 'configuration.write', 'certificates.read', 'certificates.manage'])} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
     await user.click(await screen.findByRole('tab', { name: /Certificate authorities/ }));
-    expect(screen.getByText(/or add a CA you trust from its certificate/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Add a trusted CA' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Add a trusted certificate authority' });
+    expect(screen.getByText(/or use Add trusted CA to trust an external CA/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add trusted CA' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add trusted certificate authority' });
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Leaf' } });
     fireEvent.change(within(dialog).getByLabelText(/^CA certificate PEM/), { target: { value: caPem } });
     await user.click(within(dialog).getByRole('button', { name: 'Add CA' }));

@@ -168,7 +168,7 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/config/pki/certificates": {"get", "head", "post"}, "/api/v1/config/pki/certificates/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pki/tls-crypt-keys": {"get", "head", "post"}, "/api/v1/config/pki/tls-crypt-keys/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/pki/cas/generate": {"post"}, "/api/v1/pki/certificates/generate": {"post"},
-		"/api/v1/pki/certificates/import": {"post"}, "/api/v1/pki/tls-crypt-keys/generate": {"post"},
+		"/api/v1/pki/cas/import": {"post"}, "/api/v1/pki/certificates/import": {"post"}, "/api/v1/pki/tls-crypt-keys/generate": {"post"},
 		"/api/v1/pki/cas/{id}/pem": {"get", "head"}, "/api/v1/pki/certificates/{id}/pem": {"get", "head"},
 		"/api/v1/config/acme/accounts": {"get", "head", "post"}, "/api/v1/config/acme/accounts/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/acme/orders": {"get", "head", "post"}, "/api/v1/config/acme/orders/{id}": {"get", "head", "put", "delete"},

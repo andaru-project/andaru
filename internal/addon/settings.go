@@ -43,7 +43,6 @@ const (
 	settingsNullSetting                 msg.Key = "addon.settings.nullSetting"
 	settingsNullValue                   msg.Key = "addon.settings.nullValue"
 	settingsOptionsAboveMax             msg.Key = "addon.settings.optionsAboveMax"
-	settingsTrustCertificateNotRoot     msg.Key = "addon.settings.trustCertificateNotRoot"
 	settingsOptionsBelowMin             msg.Key = "addon.settings.optionsBelowMin"
 	settingsPatternMismatch             msg.Key = "addon.settings.patternMismatch"
 	settingsReferenceNotAllowed         msg.Key = "addon.settings.referenceNotAllowed"
@@ -52,6 +51,7 @@ const (
 	settingsRowKeyEmpty                 msg.Key = "addon.settings.rowKeyEmpty"
 	settingsSecretNameInvalid           msg.Key = "addon.settings.secretNameInvalid"
 	settingsSecretReferenceFieldUnknown msg.Key = "addon.settings.secretReferenceFieldUnknown"
+	settingsTrustCertificateNotRoot     msg.Key = "addon.settings.trustCertificateNotRoot"
 	settingsUnknownSetting              msg.Key = "addon.settings.unknownSetting"
 	settingsUnresolvedNotBoolean        msg.Key = "addon.settings.unresolvedNotBoolean"
 	settingsValueAboveMax               msg.Key = "addon.settings.valueAboveMax"
@@ -442,13 +442,15 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 			}
 			return []FieldError{fieldError(p, msg.New(settingsExpectedCertificate))}
 		}
-		trustable, known := validCerts[id]
-		if validCerts != nil && !known {
-			return []FieldError{fieldError(p, msg.New(settingsCertificateUnknown).With(map[string]any{"certificate": id}))}
-		}
-		// A chain that does not end at its root gives a TLS client none to stop at: it trusts the issuing CA instead.
-		if validCerts != nil && trust && !trustable {
-			return []FieldError{fieldError(p, msg.New(settingsTrustCertificateNotRoot))}
+		if validCerts != nil {
+			trustable, known := validCerts[id]
+			if !known {
+				return []FieldError{fieldError(p, msg.New(settingsCertificateUnknown).With(map[string]any{"certificate": id}))}
+			}
+			// A chain that does not end at its root gives a TLS client none to stop at: it trusts the issuing CA instead.
+			if trust && !trustable {
+				return []FieldError{fieldError(p, msg.New(settingsTrustCertificateNotRoot))}
+			}
 		}
 	}
 	return nil

@@ -2,7 +2,7 @@
 
 interface Element { tag: number; start: number; end: number }
 
-// element reads the DER element at offset: its tag, where its content starts and ends,.
+// element reads the DER element at offset: its tag, where its content starts and ends.
 function element(der: Uint8Array, offset: number, limit: number): Element | null {
   if (offset + 2 > limit) return null;
   const tag = der[offset];
@@ -43,7 +43,7 @@ export function selfIssued(pem: string): boolean {
     fields.push(field);
     at = field.end;
   }
-  const [issuer, , subject] = fields[0]?.tag === 0xa0 ? fields.slice(3) : fields.slice(2);
+  const [issuer, , subject] = fields.slice(fields[0]?.tag === 0xa0 ? 3 : 2);
   if (issuer?.tag !== 0x30 || subject?.tag !== 0x30) return false;
   const name = (e: Element) => der.subarray(e.start, e.end).join(',');
   return name(issuer) === name(subject);
@@ -51,5 +51,5 @@ export function selfIssued(pem: string): boolean {
 
 // trustableCertificates are the certificates a trust picker offers: those that are their own root.
 export function trustableCertificates<T extends { certPem?: string }>(certificates: T[]): T[] {
-  return certificates.filter((c) => c.certPem !== undefined && selfIssued(c.certPem));
+  return certificates.filter((c) => selfIssued(c.certPem ?? ''));
 }

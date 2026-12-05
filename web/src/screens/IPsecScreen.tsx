@@ -1329,6 +1329,7 @@ function IPsecEditor({
                   allowDeselect={false}
                   needsKey={false}
                   manageLink={localType !== 'cert'}
+                  linkToCAs
                   canManage={canManageCertificates}
                   certificates={sortedCAs}
                   value={caId}

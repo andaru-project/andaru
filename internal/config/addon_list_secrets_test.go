@@ -180,6 +180,24 @@ func TestAddonTrustReferences(t *testing.T) {
 	if f, _ := err.(*Fault); f == nil || len(f.Details) != 1 || f.Details[0].Path != "/settings/upstream" || f.Details[0].Key != "addon.settings.trustCertificateNotRoot" {
 		t.Fatalf("a CA-issued certificate was trusted: %s", faultText(err))
 	}
+	// Nor may a trusted self-signed certificate be replaced by one a CA issued, though the add-on is not written.
+	self := selfSignedLeaf(t)
+	selfID, p, err := pkiCreate(t, &p.State, "pki.certificates", pkiBody(t, "self", self, map[string]any{"sans": self.Info.SANs,
+		"keyAlgorithm": self.Info.KeyAlgorithm, "keyRef": keyWrite("pki_self", self.KeyPEM)}), "11")
+	if err != nil {
+		t.Fatalf("create self-signed certificate: %s", faultText(err))
+	}
+	trusting, err := saveShipper(t, p.State, cat, `{"upstream": "`+selfID+`"}`, "12")
+	if err != nil {
+		t.Fatalf("trust a self-signed certificate: %s", faultText(err))
+	}
+	sv := trusting.Versions[objectKey{"pki.certificates", selfID}].Version
+	swap, _ := ObjectChange("replace", "pki.certificates", selfID, &sv, pkiBody(t, "self", leaf, map[string]any{"sans": leaf.Info.SANs,
+		"keyAlgorithm": leaf.Info.KeyAlgorithm, "keyRef": map[string]any{"secret": "pki_self", "set": string(leaf.KeyPEM), "expectedVersion": string(trusting.Secrets.Scopes["core"]["pki_self"].Version)}}))
+	_, err = prepareChangesWithCatalog(&trusting, swap, "13", fixedTime, cat, nil)
+	if f, _ := err.(*Fault); f == nil || len(f.Details) != 1 || f.Details[0].Key != string(changesAddonStillUsing) || f.Details[0].Params["setting"] != "upstream" {
+		t.Fatalf("a trusted certificate replaced by a CA-issued one: %s", faultText(err))
+	}
 	// Without the manifest, a CA's delete is refused all the same.
 	if _, err := prepareChanges(&s, c, "10", fixedTime); !strings.Contains(faultText(err), string(changesAddonStillUsing)) {
 		t.Fatalf("delete a CA without the catalog: %s", faultText(err))

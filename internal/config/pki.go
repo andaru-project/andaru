@@ -17,19 +17,21 @@ import (
 // Message keys of the PKI.
 const (
 	objectCertificateUnknown msg.Key = "config.object.certificateUnknown"
-	pkiCaUnknown             msg.Key = "config.pki.caUnknown"
-	pkiCertInfoMismatch      msg.Key = "config.pki.certInfoMismatch"
-	pkiCertPemInvalid        msg.Key = "config.pki.certPemInvalid"
-	pkiChainPemInvalid       msg.Key = "config.pki.chainPemInvalid"
-	pkiKeyAlgorithmMismatch  msg.Key = "config.pki.keyAlgorithmMismatch"
-	pkiKeyInvalid            msg.Key = "config.pki.keyInvalid"
-	pkiKeyMismatch           msg.Key = "config.pki.keyMismatch"
-	pkiNotCA                 msg.Key = "config.pki.notCA"
-	pkiNotLeaf               msg.Key = "config.pki.notLeaf"
-	pkiNotSignedByCA         msg.Key = "config.pki.notSignedByCA"
-	pkiParentUnknown         msg.Key = "config.pki.parentUnknown"
-	pkiSansMismatch          msg.Key = "config.pki.sansMismatch"
-	pkiTlsCryptKeyInvalid    msg.Key = "config.pki.tlsCryptKeyInvalid"
+	// addonTrustCertificateNotRoot is the add-on settings' own message: the same refusal, of a reference not written.
+	addonTrustCertificateNotRoot msg.Key = "addon.settings.trustCertificateNotRoot"
+	pkiCaUnknown                 msg.Key = "config.pki.caUnknown"
+	pkiCertInfoMismatch          msg.Key = "config.pki.certInfoMismatch"
+	pkiCertPemInvalid            msg.Key = "config.pki.certPemInvalid"
+	pkiChainPemInvalid           msg.Key = "config.pki.chainPemInvalid"
+	pkiKeyAlgorithmMismatch      msg.Key = "config.pki.keyAlgorithmMismatch"
+	pkiKeyInvalid                msg.Key = "config.pki.keyInvalid"
+	pkiKeyMismatch               msg.Key = "config.pki.keyMismatch"
+	pkiNotCA                     msg.Key = "config.pki.notCA"
+	pkiNotLeaf                   msg.Key = "config.pki.notLeaf"
+	pkiNotSignedByCA             msg.Key = "config.pki.notSignedByCA"
+	pkiParentUnknown             msg.Key = "config.pki.parentUnknown"
+	pkiSansMismatch              msg.Key = "config.pki.sansMismatch"
+	pkiTlsCryptKeyInvalid        msg.Key = "config.pki.tlsCryptKeyInvalid"
 )
 
 // pkiSettings are the certificate authorities, certificates and OpenVPN static keys Andaru manages. They take effect
@@ -165,7 +167,7 @@ func trustableCertificates(d *declaration) map[string]bool {
 	out := make(map[string]bool, len(d.PKI.Certificates)+len(d.PKI.CAs))
 	for _, c := range d.PKI.Certificates {
 		_, cert, err := pki.Inspect([]byte(c.CertPEM))
-		out[c.ID] = err == nil && pki.SelfSigned(cert)
+		out[c.ID] = err != nil || pki.SelfSigned(cert) // validatePKI reports a PEM that does not parse
 	}
 	for _, ca := range d.PKI.CAs {
 		out[ca.ID] = true
@@ -285,17 +287,23 @@ func validatePKI(d *declaration) []FieldError {
 }
 
 // validateAddonTrustRefs refuses a CA that a trust reference names and that does not exist, so a batch cannot delete a
-// CA an add-on trusts. It checks the add-ons the batch did not write, as ValidateSettings checks those it did, at the
+// CA an add-on trusts, and a certificate it names that the batch replaced by one that is not its own root. It checks the add-ons the batch did not write, as ValidateSettings checks those it did, at the
 // settings their manifest declares as certificate references; without the manifest, any setting shaped like a CA ID.
 func validateAddonTrustRefs(cat *addon.Catalog, d *declaration, written map[objectKey][]byte) []FieldError {
 	cas := map[string]bool{}
 	for _, ca := range d.PKI.CAs {
 		cas[ca.ID] = true
 	}
+	trustable := trustableCertificates(d)
 	var out []FieldError
+	bad := func(path string, m *msg.Error) {
+		if len(out) < 100 {
+			out = append(out, fieldError(path, m))
+		}
+	}
 	check := func(path, id string) {
-		if caIDPattern.MatchString(id) && !cas[id] && len(out) < 100 {
-			out = append(out, fieldError(path, msg.New(objectCertificateUnknown)))
+		if caIDPattern.MatchString(id) && !cas[id] {
+			bad(path, msg.New(objectCertificateUnknown))
 		}
 	}
 	for i := range d.Addons {
@@ -307,7 +315,13 @@ func validateAddonTrustRefs(cat *addon.Catalog, d *declaration, written map[obje
 		}
 		base := fmt.Sprintf("/addons/%d/settings", i)
 		if ok {
-			m.WalkCertificateRefs(a.Settings, func(path, id string, _ bool) { check(base+path, id) })
+			m.WalkCertificateRefs(a.Settings, func(path, id string, trust bool) {
+				check(base+path, id)
+				// A trusted certificate the batch replaced must still be its own root.
+				if _, w := written[objectKey{"pki.certificates", id}]; w && trust && !trustable[id] {
+					bad(base+path, msg.New(addonTrustCertificateNotRoot))
+				}
+			})
 		} else {
 			addonSettingStrings(a.Settings, base, check)
 		}
