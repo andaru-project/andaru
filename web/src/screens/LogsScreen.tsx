@@ -1,10 +1,10 @@
-import { Alert, Anchor, Badge, Button, Checkbox, Group, Loader, NumberInput, Paper, ScrollArea, Select, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Badge, Button, Checkbox, Group, Loader, NumberInput, Paper, ScrollArea, Select, Stack, Switch, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { parseIp } from '../trafficFlow';
+import { CertificateSelect } from './CertificateSelect';
 import type { LogEntry, LogForwarding, LogSource, LogTransport, PKICA, SavedObject, LogSettings, Session } from '../types';
 
 // The image keeps 30 days while no setting says otherwise.
@@ -24,11 +24,23 @@ interface LogsScreenProps { api: ApiClient; session: Session; onSaved(): void; o
 export function LogsScreen({ api, session, onSaved, onSessionLost }: LogsScreenProps) {
   const canRead = session.capabilities.includes('logs.read');
   const canReadSettings = session.capabilities.includes('configuration.read');
+  const [tab, setTab] = useState<'logs' | 'settings'>('logs');
+  const viewer = canRead && <LogViewer api={api} onSessionLost={onSessionLost} />;
+  const settings = canReadSettings && <LogSettingsPanels api={api} canWrite={session.capabilities.includes('configuration.write')} onSaved={onSaved} onSessionLost={onSessionLost} />;
   return (
     <Stack>
       <div><Title order={2}>{t('page.system.logs')}</Title><Text c="dimmed">{t('logs.description')}</Text></div>
-      {canRead && <LogViewer api={api} onSessionLost={onSessionLost} />}
-      {canReadSettings && <LogSettingsPanels api={api} canWrite={session.capabilities.includes('configuration.write')} onSaved={onSaved} onSessionLost={onSessionLost} />}
+      {/* Both panels stay mounted, so a draft in the settings survives a look at the logs. */}
+      {canRead && canReadSettings ? (
+        <Tabs value={tab} onChange={(value) => setTab(value === 'settings' ? 'settings' : 'logs')}>
+          <Tabs.List mb="md">
+            <Tabs.Tab value="logs">{t('logs.tab.logs')}</Tabs.Tab>
+            <Tabs.Tab value="settings">{t('logs.tab.settings')}</Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="logs">{viewer}</Tabs.Panel>
+          <Tabs.Panel value="settings"><Stack>{settings}</Stack></Tabs.Panel>
+        </Tabs>
+      ) : (viewer || settings)}
     </Stack>
   );
 }
@@ -116,9 +128,12 @@ function LogSettingsPanels({ api, canWrite, onSaved, onSessionLost }: SettingsPr
   const [saved, setSaved] = useState<SavedObject<LogSettings> | null>();
   const [readFailure, setReadFailure] = useState('');
   const [reading, setReading] = useState(true);
+  const [cas, setCAs] = useState<PKICA[] | null>(null);
+  const [casFailed, setCAsFailed] = useState(false);
   const readId = useRef(0);
   useEffect(() => () => { readId.current += 1; }, []);
 
+  // A reload reads the CAs again too, so a list that failed once comes back.
   const read = useCallback(() => {
     const id = ++readId.current;
     setReading(true);
@@ -126,6 +141,16 @@ function LogSettingsPanels({ api, canWrite, onSaved, onSessionLost }: SettingsPr
     api.logSettings().then((result) => { if (id === readId.current) setSaved(result); },
       (error) => { if (id === readId.current) reportError(error, onSessionLost, setReadFailure); })
       .finally(() => { if (id === readId.current) setReading(false); });
+    // Without the CAs the picker offers the system trust store only, and says why; the save still checks a reference.
+    api.pkiCAs().then((list) => {
+      if (id !== readId.current) return;
+      setCAs(list.items.map((item) => item.value));
+      setCAsFailed(false);
+    }, (error) => {
+      if (id !== readId.current) return;
+      if (error instanceof ApiError && error.status === 401) onSessionLost();
+      else setCAsFailed(true);
+    });
   }, [api, onSessionLost]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- read on mount, not derived state
   useEffect(() => { read(); }, [read]);
@@ -139,7 +164,7 @@ function LogSettingsPanels({ api, canWrite, onSaved, onSessionLost }: SettingsPr
         </Alert>
       )}
       <RetentionSettings {...panel} />
-      <ForwardingSettings {...panel} />
+      <ForwardingSettings {...panel} cas={casFailed ? null : cas} casFailed={casFailed} />
     </>
   );
 }
@@ -273,12 +298,10 @@ function forwardingErrors(error: unknown) {
   return fieldErrors(error, (path) => /^(?:\/logs)?\/forwarding\/(host|port|transport|sources|caId)/.exec(path)?.[1] ?? '');
 }
 
-function ForwardingSettings({ api, canWrite, saved, reading, onReload, onSaved, onSessionLost }: PanelProps) {
+function ForwardingSettings({ canWrite, saved, reading, onReload, onSaved, onSessionLost, api, cas, casFailed }: PanelProps & { cas: PKICA[] | null; casFailed: boolean }) {
   const savedForwarding = saved?.value.forwarding ? forwardingDraft(saved.value.forwarding) : undefined;
   const [draft, setDraft] = useState(() => forwardingDraft(saved?.value.forwarding));
   const [configuring, setConfiguring] = useState(false);
-  const [cas, setCAs] = useState<Array<SavedObject<PKICA>> | null>(null);
-  const [casFailed, setCAsFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const [stale, setStale] = useState(false);
@@ -318,27 +341,10 @@ function ForwardingSettings({ api, canWrite, saved, reading, onReload, onSaved, 
     setStale(false);
   }
 
-  // Without the CAs the picker offers the system trust store only, and says why; the save still checks a reference.
-  useEffect(() => {
-    let live = true;
-    api.pkiCAs().then((list) => { if (live) setCAs(list.items); }, (error) => {
-      if (!live) return;
-      if (error instanceof ApiError && error.status === 401) onSessionLost();
-      else setCAsFailed(true);
-    });
-    return () => { live = false; };
-  }, [api, onSessionLost]);
-
   const payload = forwardingPayload(draft);
   const changed = JSON.stringify(payload) !== savedPayload;
   const showForm = Boolean(savedForwarding) || configuring;
   const disabled = !canWrite || busy;
-  const caOptions = (cas ?? []).map((c) => {
-    const name = c.value.name || c.value.id;
-    return { value: c.value.id, label: c.value.subject ? `${name} (${c.value.subject})` : name };
-  });
-  // Only a CA list that was read can say a CA is missing from it.
-  if (draft.caId && !caOptions.some((o) => o.value === draft.caId)) caOptions.push({ value: draft.caId, label: cas ? t('logs.forwarding.caMissing', { id: draft.caId }) : draft.caId });
   const transportLabels: Record<LogTransport, string> = { udp: t('logs.forwarding.transport.udp'), tcp: t('logs.forwarding.transport.tcp'), tls: t('logs.forwarding.transport.tls') };
 
   const patch = (change: Partial<ForwardingDraft>) => {
@@ -450,13 +456,10 @@ function ForwardingSettings({ api, canWrite, saved, reading, onReload, onSaved, 
                   </Checkbox.Group>
                   {draft.transport === 'tls' ? (
                     <Stack gap={4}>
-                      <Select label={t('logs.forwarding.ca')} description={t('logs.forwarding.caHelp')} placeholder={t('logs.forwarding.systemTrust')} searchable clearable disabled={disabled}
-                        nothingFoundMessage={t('logs.forwarding.noCa')} data={caOptions} value={draft.caId || null} error={errors.get('caId')}
-                        onChange={(value) => patch({ caId: value ?? '' })} />
+                      <CertificateSelect label={t('logs.forwarding.ca')} description={t('logs.forwarding.caHelp')} placeholder={t('logs.forwarding.systemTrust')} clearable disabled={disabled}
+                        needsKey={false} canWrite={canWrite} certificates={cas} value={draft.caId} error={errors.get('caId')}
+                        onChange={(caId) => patch({ caId })} />
                       {casFailed && <Text size="xs" c="dimmed" role="status">{t('logs.forwarding.casUnavailable')}</Text>}
-                      <Text size="xs">
-                        <Anchor component={Link} to="/system/certificates" size="xs">{canWrite ? t('logs.forwarding.manageCertificates') : t('logs.forwarding.viewCertificates')}</Anchor>
-                      </Text>
                     </Stack>
                   ) : (
                     <Alert color="yellow" role="status" title={t('logs.forwarding.cleartextTitle')}>{t('logs.forwarding.cleartextBody')}</Alert>
@@ -464,9 +467,9 @@ function ForwardingSettings({ api, canWrite, saved, reading, onReload, onSaved, 
                 </Stack>
               )}
               {canWrite && (
-                <Group gap="xs">
-                  <Button type="submit" loading={busy} disabled={!changed && !configuring}>{t('common.save')}</Button>
+                <Group justify="flex-end" gap="xs">
                   {(changed || configuring) && <Button variant="default" disabled={busy} onClick={reset}>{savedForwarding ? t('common.reset') : t('common.cancel')}</Button>}
+                  <Button type="submit" loading={busy} disabled={!changed && !configuring}>{t('common.save')}</Button>
                 </Group>
               )}
             </>
