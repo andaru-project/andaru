@@ -15,41 +15,65 @@ identity can be rotated.
 - **State** (`internal/engine/sync.go:90`): `settings.json` has no accepted commit. After a restore, the restored head
   is the parent of the node's first commit (`sync_restore.go:369`). `AllowedSigners` is written only by a restore and
   read by nothing.
-- **Verification** (`internal/gitsync/verify.go`): `Verify` checks one commit strictly. `History` checks a range but
-  only warns, and falls back to the whole history when `since` is not an ancestor.
+- **Catch-up** (`commitAll`, `sync.go:671`) starts after `max(headVersion(HEAD), Processed)`, where `headVersion`
+  reads HEAD's `Andaru-Saved-Version` trailer and fails when it is missing. That holds while HEAD is always the node's
+  own commit; it breaks once HEAD can be another node's or an administrator's.
+- **Verification** (`internal/gitsync/verify.go`): `Verify` checks one commit strictly, and requires the node's own
+  folder (`Documents`, `verify.go:206`). `History` checks a range but only warns, and falls back to the whole history
+  when `since` is not an ancestor.
 - **Fetch:** `sync-fetch` clones the whole repository each time and writes a full bundle to the inbox under a fixed
-  name. Outbound already keeps a persistent bare clone for pushes (`<cache>/sync/repo`).
-- **Push:** a rejected push only notifies; `Result.Behind` marks a non-fast-forward.
+  name. Outbound keeps a bare clone for pushes (`<cache>/sync/repo`), whose `main` `fetchLocal` force-updates and
+  whose directory it removes after a failure; fetches and pushes run in separate goroutines.
+- **Push:** a rejected push only notifies; `Result.Behind` marks a non-fast-forward. A successful push records
+  nothing but `LastPush`.
 - **Joining:** the panel refuses a non-empty repository, in the UI only (`SyncPanel.tsx:244`). `setEnabled` does not
-  check, so an API enable on an occupied repository would push a second root history and be rejected.
+  check, so an API enable on an occupied repository would push a second root history and be rejected. Object IDs are
+  random per node (`config/changes.go:316`), so two nodes' segments never share an ID by chance.
 - **Validation** has no warning channel (`FieldError` has no severity), and a segment's `link` is required by the
   schema. Render already leaves out a segment whose link is not usable (`internal/render/resolve.go:140`) and reports
   render findings with a warning level.
-- **Roles** do not exist. The safe-mode gates in `acme.go` `check` and `trigger` are the precedent for gating ACME;
-  DDNS publishes jobs only from `ddnsCoordinator.schedule` (`ddns.go:423`).
+- **Roles** do not exist. The safe-mode gates in `acme.go` (`check` at :264, `trigger` at :316) are the precedent for
+  gating ACME; DDNS publishes jobs only from `ddnsCoordinator.schedule` (`ddns.go:423`).
+
+## The sync state machine
+
+Every pull, accept and push reasons over three commits:
+
+- **`Accepted`** (new, in `settings.json`): the newest remote commit this node has taken, its own pushed commits
+  included. Enabling on an empty repository sets it to the first pushed commit, a restore to the restored head, a
+  `pushed` result to the pushed commit, an accepted pull to the pulled head.
+- **Local HEAD:** the node's branch. **Unpushed** commits are `Accepted..HEAD`.
+- **`Processed`:** the last saved version written. With `Accepted` set, catch-up starts after `Processed` alone, and
+  HEAD's trailer is read only when `Processed` is zero (a stage 1 state file). A commit with no trailer (another
+  node's, an administrator's) is never a reason to stop committing.
+
+Every step that moves the branch, `Accepted` or `Processed` runs under the coordinator's lock, as `finishRestore`
+does, so a save arriving meanwhile is committed after it, on the new branch. A node with a pending import or conflict
+commits locally but never pushes.
 
 ## PRs
 
 | PR | Content | Depends on |
 | --- | --- | --- |
-| 1 | Unbound segments: an optional segment `link`, validators that skip an unbound segment, preview findings | — |
+| 1 | Unbound segments: an optional segment `link`, validators that skip an unbound segment, render and preview | — |
 | 2 | Roles: the local role, the DDNS and ACME gates, API | — |
-| 3 | Allowed signers: a local setting with its API, the node's own key added at enable | — |
-| 4 | Pull: outbound fetch since the accepted commit, strict range verification, the engine's accepted commit | 3 |
-| 5 | Pending imports and conflicts: classify a pulled head, accept, keep this node's, replay unpushed commits | 4 |
+| 3 | Allowed signers: a local setting with its API, the node's own key at enable | — |
+| 4 | Pull: `Accepted`, catch-up by `Processed`, outbound fetch since `Accepted`, strict range verification | 3 |
+| 5 | Pending imports and conflicts: classify, accept, keep this node's, replay unpushed commits | 4 |
 | 6 | Join an existing repository | 1, 5 |
 | 7 | Identity rotation | 5 |
-| 8 | Web: status, pending import, conflict, signers, role, join, rotation | 2, 3, 5 (6, 7 as they land) |
+| 8 | Web: status, pending import, conflict, refused history, join, rotation | 2, 3, 5 (6, 7 as they land) |
 | 9 | Docs and lab with two nodes | all |
 
-Each PR gets its own review round. PRs 1, 2 and 3 can be built in parallel. The web panel grows with each engine PR
-where that is small (PR 2's role selector, PR 3's signers list), and PR 8 holds the larger screens.
+Each PR gets its own review round. PRs 1, 2 and 3 can be built in parallel. The web panel gains PR 2's role selector
+and PR 3's signer list in those PRs; PR 8 holds the larger screens, and first splits `SyncPanel.tsx` (621 lines) into a
+status component and a setup component.
 
 ## Calls
 
 1. **Unbound segments (PR 1), `internal/config`, `internal/render`.**
    - `schema.json`: a segment's `link` becomes optional. A segment with no `link` is **unbound**; it may not have
-     `addressing`, the `addressing` belonging to the link side of the split.
+     `addressing`, which belongs to the link side of the split.
    - Validators skip an unbound segment where they read its own addresses, instead of refusing:
      - topology (`validateTopology`, `validate.go:276`): no link-exists or MTU check for it;
      - DHCP and DNS (`services.go`: `servedPrefix`, `servedV6`, `ownAddresses`, `listensOn`), delegated DHCPv6
@@ -57,144 +81,167 @@ where that is small (PR 2's role selector, PR 3's signers list), and PR 8 holds 
      - UPnP (`upnp.go:84`, `:98`), add-on listen places (`addon_ports.go:62`, `addons.go:577`), virtual addresses
        (`virtual.go:66`, `:244`), NAT's own addresses (`nat.go:249`), DDNS (`ddns.go:120`).
    - Refused even unbound: the management segment and the recovery segment (`policy.go:384`, `:413`). A node must
-     reach its own management path; joining binds it before anything is saved (PR 6).
-   - Render leaves an unbound segment out as it does an unusable link (`resolve.go:140`), and adds a warning finding
-     per unbound segment, which the preview lists. The two `d.Links[r.index[s.Link]]` reads (`nat.go:269`,
-     `nft.go:150`) gain the same `usable` guard their callers have.
+     reach its own management path.
+   - Render leaves an unbound segment out as it does an unusable link (`resolve.go:140`), and so everything that needs
+     it: its DHCP, virtual addresses and UPnP places, and rules whose only zone has no bound segment. It adds one
+     warning finding per unbound segment, which the preview lists. The two `d.Links[r.index[s.Link]]` reads
+     (`nat.go:269`, `nft.go:150`) gain the `usable` guard their callers have.
    - Binding is the ordinary segment edit; the web segment editor offers "not bound on this node".
    - Tests: a declaration with an unbound segment that DHCP, UPnP, a virtual address and a rule name validates, and
-     renders without them, with one warning each; an unbound management segment is refused; split and join keep an
-     unbound segment unbound.
+     renders without them, with one warning; a rule whose only zone is unbound renders nothing; an unbound management
+     segment is refused; split and join keep an unbound segment unbound.
 
 2. **Roles (PR 2), `internal/engine`.**
-   - The role is host state, in `settings.json` (`Role`, `"active"` by default, the stage 1 behaviour). It is not in
+   - The role is host state in `settings.json` (`Role`, `"active"` by default, the stage 1 behaviour). It is not in
      the declaration, so it is never synced, exported or restored.
-   - `GET /api/v1/sync` shows it; `PUT /api/v1/sync/role` sets it, needs `backups.create` and fresh
-     reauthentication, and is audited. It works with sync disabled too, so a standby can be prepared before its first
-     pull.
+   - `GET /api/v1/sync` shows it; `PUT /api/v1/sync/role` sets it, takes the account password, needs
+     `backups.create`, and is audited. It works with sync disabled, so a standby can be prepared before its first pull.
    - DDNS: `ddnsCoordinator.schedule` asks for no job on a standby, and keeps observing addresses and serving status;
      `updateNow` is refused with a `msg.Key` naming the role.
-   - ACME: `check` places no renewal and `trigger` refuses an order on a standby, mirroring the safe-mode gates
-     (`acme.go:265`, `:317`).
-   - A role change nudges both coordinators, so an active node catches up at once.
-   - Tests: a standby publishes no DDNS job and starts no ACME order, observed with `synctest.Wait()`; switching to
+   - ACME: `check` places no renewal and `trigger` refuses an order on a standby, staging included: a standby never
+     talks to the CA.
+   - A role change nudges both coordinators, so a node switched to active catches up at once.
+   - Tests: a standby publishes no DDNS job and starts no ACME order, shown with `synctest.Wait()`; switching to
      active publishes the pending update.
 
 3. **Allowed signers (PR 3), `internal/engine/sync.go`, `sync_api.go`.**
    - `AllowedSigners` becomes the node's setting for every verification, not only a restore's.
    - Enabling adds the node's own signing key as `node:<name>` when it is missing, so a single node verifies its own
-     history. A restore keeps the list it verified with plus the new key.
-   - `PUT /api/v1/sync/signers` replaces the list: `gitsync.ParseSigners`, at most `MaxSigners`, fresh
-     reauthentication, `backups.exportSecrets` (a signer can change secrets), audited with the principals and key
-     fingerprints. The node's own key cannot be removed while sync is enabled.
-   - `configure` (`sync.go:433`) no longer clears the list on a URL or node change; it is cleared only by disabling.
+     history. A restore keeps the list it verified with, plus the new key.
+   - `PUT /api/v1/sync/signers` replaces the list: `gitsync.ParseSigners`, at most `MaxSigners`, the account password,
+     `backups.exportSecrets` (a signer can change secrets), audited with the principals and key fingerprints. The
+     node's own key cannot be removed while sync is enabled.
+   - `configure` (`sync.go:397`) keeps the list on a URL change; a node rename replaces the own key's principal, so
+     one key never carries two principals. Disabling clears the list.
+   - Changing the list re-runs the verification of a refused head (PR 4), so adding a missing key clears an
+     unknown-signer refusal.
    - `GET /api/v1/sync` lists the principals and fingerprints.
-   - Tests: enable adds the own key; replacing the list is refused without the password or capability; a malformed
-     line is refused with its line number.
+   - Tests: enable adds the own key; a rename replaces its principal; replacing the list is refused without the
+     password or capability; a malformed line is refused with its line number.
 
 4. **Pull (PR 4), `internal/gitsync`, `internal/outbound/gitsync.go`, `internal/engine/sync.go`.**
-   - **State:** `settings.json` gains `Accepted`, the last remote commit the node accepted. Enabling on an empty
-     repository sets it to the node's first pushed commit; a restore sets it to the restored head; each accepted pull
-     moves it.
-   - **Job:** `gitsync.Fetch` gains `Since` (the accepted commit). With `Since` set, outbound fetches `main` into its
-     persistent clone instead of cloning, so a pull costs only the new objects.
+   - **State:** `Accepted` and catch-up by `Processed`, as in the state machine above. A `pushed` result moves
+     `Accepted`.
+   - **Job:** `gitsync.Fetch` gains `Since` (`Accepted`). With `Since` set, outbound fetches the remote's `main` into
+     `refs/remotes/origin/main` of its clone, never into the `refs/heads/main` that pushes use, and runs fetches and
+     pushes behind one lock. A missing clone, or a `Since` the clone lacks, falls back to a full clone.
    - **Strict verification:** a new `gitsync.Range(git, since, head, node, signers)`:
      1. `merge-base --is-ancestor since head`, else a `diverged` error: no fall-back to the whole history.
      2. Every commit in `since..head`, oldest first: signed by an allowed signer, not a merge, its diff within its
-        signer's principal (`May`), and the documents of the head (`Documents`).
-     3. The first commit that fails stops the range with its error; the result names it.
-     `History` stays for the first fetch, whose earlier commits only warn.
+        signer's principal (`May`).
+     3. The head's documents (`Documents`).
+     4. The first commit that fails stops the range; the result names it and the reason.
+     `History` stays for a first fetch, whose earlier commits only warn.
    - **Bundle:** an incremental bundle `since..head` in the inbox as `pull.bundle`, beside `restore.bundle`, so a pull
      never overwrites a restore's. The engine fetches it with `transfer.fsckObjects` into `refs/andaru/pulled` and
-     verifies the range again on its own copy, as a restore does (`sync_restore.go:255`).
-   - **Engine loop:** `cycle` asks for a pull every `PullEvery` (5 minutes), on **Sync now**, and at once after a
-     rejected push with `Behind`. Asks use the push's ID and lease pattern.
+     runs `Range` again on its own copy, as a restore does (`sync_restore.go:255`).
+   - **Engine loop:** `cycle` asks for a pull every `PullEvery` (5 minutes), on **Sync now**
+     (`POST /api/v1/sync/pull`), and at once after a rejected push with `Behind`, with the push's ID and lease pattern.
+   - **Outcome in this PR:** a head that changes only other nodes' folders, with no unpushed commits, is accepted
+     (`Accepted` moves, the branch fast-forwards). Every other verified head is **held**: recorded, notified, nothing
+     saved, pushing stopped. PR 5 turns held heads into imports, conflicts and replays.
    - **Refusals** raise a notification `sync/refused` that names the commit and the reason, with nothing saved:
      - `diverged`: the head does not descend from `Accepted`. The node stops pushing and pulling until an
-       administrator confirms the new head on this node (`POST /api/v1/sync/accept-history` with the head, fresh
-       reauthentication, audited), after which it is checked from that head as a first fetch;
+       administrator confirms the new head on this node (`POST /api/v1/sync/history`, the head, the account password,
+       audited). The head is then checked as a first fetch and classified against the local HEAD's tree, never against
+       `Accepted`, so a rewritten history's changes reach `shared/` and the node's folder only as a pending import
+       (PR 5). The local branch is rebuilt on the confirmed head as a replay does;
      - an unsigned commit, an unknown signer, a merge, a path its signer may not change, a symlinked or oversized
-       document. A newer commit on top does not clear it: only a rewritten history does, through the same
-       confirmation.
-   - Tests (two engines and outbounds on one bare repository): a head with only another node's folder changed is
-     accepted with nothing saved; each refusal above with nothing saved; a force-push is `diverged` until confirmed.
+       document, a newer schema. A newer commit on top does not clear it; a rewritten history does, through the same
+       confirmation, and so does adding a missing signer (PR 3).
+   - Tests (two engines and outbounds on one bare repository): a node's own push, then a pull, takes nothing; another
+     node's folder change is accepted with nothing saved; an administrator's commit with no trailer is accepted, and
+     the next local save still commits; each refusal above with nothing saved; a force-push is `diverged` until
+     confirmed; a fetch and a push at once both complete.
 
-5. **Pending imports and conflicts (PR 5), `internal/engine/sync_import.go`.**
-   - **Classify** a verified head against `Accepted` by `git diff --name-only Accepted head`:
+5. **Pending imports and conflicts (PR 5), new `internal/engine/sync_import.go`.**
+   - **Classify** a verified head by `git diff --name-only Accepted head`, under the lock:
      - only other nodes' folders: accept it. With unpushed commits, **replay** them: for each, oldest first, write
        its `shared/` and own folder onto the new head and commit it with the same message, re-signed. The paths do
        not overlap, so no content changes. Then push;
      - `shared/` or the node's own folder changed, and no unpushed commits: a **pending import**;
-     - both sides changed (unpushed commits too): a **conflict**, which is a pending import the administrator must
-       resolve with one of the two choices.
-   - **Pending import** (`<stateDir>/sync/pending.json`, `0600`): the head, its signer and date, and the preview.
-     The documents are read from the commit when needed, never stored apart. The node stops pushing while one waits.
-     A later pull replaces it with the newer head.
+     - both: a **conflict**.
+   - A local commit while an import waits turns it into a conflict; a later pull re-classifies against the newer head.
+   - **Pending import** (`<stateDir>/sync/pending.json`, `0600`): the head, its signer and date, the kind (import or
+     conflict) and the validation errors. Never the documents, never a secret: they are read from the commit when
+     needed. The preview is computed on each `GET`, as it diffs against the current store.
    - **Building it** reuses the restore's document path (`readRestore`'s second half): `readTree`, `DecryptSecrets`,
      `JoinFromSync` with the pinned catalog, `identity.FromSyncDocuments`, then `previewRestore`. An import that fails
      validation (a newer schema, an add-on property this node does not know or declares on the other side) stays
-     pending with its errors; accepting it is refused until the node is upgraded or the errors are gone.
-   - **Accept** (`POST /api/v1/sync/import`, the head and the expected saved version and identity revision, fresh
-     reauthentication, `backups.restore`): `executeRestore` with the target `sync:<head>`, then a commit on top of the
-     head with `restoredFrom` = the head, so the node's history continues from it. `Accepted` moves to the head. The
-     local versions it replaces stay in the node's settings history. Applying stays the ordinary apply.
-   - **Keep this node's** (`POST /api/v1/sync/keep`, same checks): the node writes its current saved version on top
-     of the head and pushes; `Accepted` moves to the head. Refused when the head's schema versions are newer than the
-     node's.
+     pending with its errors, and **Accept** is refused until the node is upgraded or the errors are gone.
+   - **Accept** (`POST /api/v1/sync/import`) takes the same checks as the sync restore: `backups.restore` and
+     `backups.exportSecrets`, the account password, an `operationId`, the expected saved version and identity
+     revision, and the refusal of a root-administrator recovery (`sync_restore.go:447`, `:537`). Under the lock:
+     1. point `main` at the head (the node's unpushed commits leave the branch; their versions stay in the node's
+        settings history);
+     2. `executeRestore` with the target `sync:<head>`;
+     3. set `Processed` to the restored version, so the save itself makes no commit;
+     4. move `Accepted` to the head.
+     The node's next commit happens only when its settings differ from the repository's, as the spec requires.
+   - **Keep this node's** (`POST /api/v1/sync/keep`, same checks), offered for any pending import, a conflict or not:
+     the node writes its current saved version on top of the head, pushes, and moves `Accepted`. Refused when the
+     head's schema versions are newer than the node's.
    - **Notifications:** `sync/import` (an import waits), `sync/conflict` (a choice is needed); both clear when it is
      resolved.
    - Tests: the spec's two-engine cases: a change on one node becomes a pending import on the other; accepting saves
-     it and the accepting node's next commit is empty; simultaneous changes are a conflict; both choices; a push
-     rejected because the other node wrote only its folder is replayed and pushed; an import with an unknown add-on
-     property stays pending and cannot be accepted.
+     it, and a save of the imported version makes no commit; simultaneous changes are a conflict; a save while an
+     import waits makes it a conflict; both choices; a save between Accept's store write and its branch update lands
+     on the new branch; a push rejected because the other node wrote only its folder is replayed and pushed; an import
+     with an unknown add-on property or a newer schema stays pending and cannot be accepted; `pending.json` and the
+     API responses hold no secret value.
 
 6. **Join an existing repository (PR 6).**
-   - The panel's "occupied" state offers **Join** beside **Restore**. `setEnabled` refuses an occupied repository
-     unless the node is joining or restoring, closing the API gap.
-   - **Join** takes the allowed signers, then a first fetch (head checks strict, history warnings only, as a
-     restore), then the identity file and passphrase, and a new node name whose folder does not exist.
-   - The joined declaration is the repository's `shared/` and the node's current node side: its links, management,
-     and its bindings of segments the repository also has (matched by segment ID).
-   - The node's management and recovery segments must exist in the repository's `shared/` and be bound, or the join
-     is refused with the missing segments named. The administrator first adds them on the existing node (they are
-     then shared), or joins a node whose management segment the repository already has.
-   - Every other shared segment is unbound on the joined node. The preview lists them.
-   - Saving uses the restore's execute path, then the node writes its folder on top of the head and pushes.
-     `Accepted` is the head.
-   - Tests: a join from a two-segment repository with one bound and one unbound; a join whose management segment the
-     repository lacks is refused; a name whose folder exists is refused.
+   - The panel's occupied state offers **Join** beside **Restore**. `setEnabled` refuses an occupied repository unless
+     the node is joining or restoring, closing the API gap.
+   - **Join mode in verification:** `Verify` and `Documents` gain a join mode that requires `shared/` only, and refuse
+     a name whose `nodes/<name>/` exists. Outbound's `fetchSync` passes it through.
+   - **Steps:** the allowed signers, then a first fetch (head checks strict, history warnings only), then the identity
+     file and passphrase, a new node name, and the **segment mapping**: the repository's segments are listed by name,
+     and the administrator says which one this node's management segment is, and its recovery segment if separate.
+     Every other repository segment starts unbound.
+   - A new `config.JoinNode(shared SyncTree, current Declaration, mapping)` builds the joined declaration: the
+     repository's `shared/`, this node's links, and its management and recovery bindings moved onto the mapped
+     segments. Its management sources must resolve in the joined declaration (aliases the repository lacks are
+     refused, named). The whole declaration is validated as usual.
+   - Before the join, the docs tell the administrator to add the new node's signing key to the other nodes' allowed
+     signers. Otherwise they refuse its first push as an unknown signer, until the key is added (PR 3).
+   - Saving uses the restore's execute path, then the node writes its folder on top of the head and pushes. `Accepted`
+     is the head.
+   - Tests: a join from a two-segment repository with one mapped and one unbound; a management source naming a missing
+     alias is refused; a name whose folder exists is refused; the existing node pulls the new node's folder and takes
+     nothing.
 
 7. **Identity rotation (PR 7).**
-   - `POST /api/v1/sync/identity/rotate` (fresh reauthentication, `backups.exportSecrets`, audited, refused while an
-     import or conflict waits): generate a new identity, write it, set `IdentityExported` false, and commit `shared/`
-     and the node's folder re-encrypted to it (`EncryptSecrets` re-encrypts everything, as no old ciphertext decrypts
-     with the new identity). Pushing waits until the new identity file is downloaded.
-   - **Other nodes' folders:** a node key may change only `shared/` and its own folder (`gitsync.May`), so the
-     rotating node cannot re-encrypt another node's folder in the same commit. Each other node re-encrypts its own
-     folder when it imports the new identity file: a pulled head whose `shared/` secrets fail to decrypt with its
-     identity becomes a pending import that asks for the new identity file. The folder of a node that left keeps the
-     old encryption; the docs say to remove it with an administrator-signed commit. This amends the spec's "in one
-     commit".
-   - Catch-up commits run before the swap, so `commitVersion` never decrypts an old commit's users with the new
-     identity.
-   - Tests: rotation re-encrypts every value in `shared/` and the own folder, and none decrypts with the old
-     identity; the other node's pull asks for the new identity and, given it, re-encrypts its folder; a rotation
-     while an import waits is refused.
+   - `POST /api/v1/sync/identity/rotate` (the account password, `backups.exportSecrets`, audited, refused while an
+     import or conflict waits): catch-up commits run first, then a new identity is generated and written,
+     `IdentityExported` is set false, and `shared/` and the node's folder are committed re-encrypted to it
+     (`EncryptSecrets` re-encrypts everything, as no old ciphertext decrypts with the new identity). Pushing waits
+     until the new identity file is downloaded.
+   - **Other nodes' folders:** a node key may change only `shared/` and its own folder (`gitsync.May`), so the rotating
+     node cannot re-encrypt another node's folder. A node whose identity no longer decrypts a pulled `shared/` holds
+     the head and asks for the new identity file. Given it, the node decrypts `shared/` with the new identity, takes
+     its own folder's secrets from its local store (the repository's copy is still encrypted to the old identity),
+     re-encrypts its folder and pushes. The folder of a node that left keeps the old encryption; the docs say to
+     remove it with an administrator-signed commit.
+   - Tests: rotation re-encrypts every value in `shared/` and the own folder, and none decrypts with the old identity;
+     the other node holds the head until given the new identity, then re-encrypts its folder; rotation while an import
+     waits is refused; no identity or passphrase appears in a response or log.
 
 8. **Web (PR 8), `web/src/screens/SyncPanel.tsx`.**
-   - The panel (621 lines) splits into a status section and a setup section, each its own component, before it grows.
-   - Status: the last push, the accepted commit and its signer, the last pull and its result, **Sync now**.
-   - Pending import: the head's signer and date, `RestorePreviewSummary`, errors, **Accept**; a conflict adds **Keep
-     this node's settings**, with its refusal when the schema is newer.
+   - Status: the last push, the unpushed commit count, the accepted commit and its signer, the last pull and its
+     result, **Sync now**.
+   - Pending import: the head's signer and date, `RestorePreviewSummary`, errors, **Accept** and **Keep this node's
+     settings**, with Keep's refusal when the schema is newer; a conflict says both sides changed.
    - Refused history: the commit and reason, and **Accept this history** behind a confirmation.
-   - Allowed signers (PR 3), role (PR 2), **Join** (PR 6), **Rotate identity** with the download step (PR 7).
+   - **Join** with the segment mapping (PR 6), **Rotate identity** with the download step and the new-identity prompt
+     on the other node (PR 7).
    - Every text through `t()`, plural keys for counts, `npm run catalog:types`. Screenshots in the PR.
 
 9. **Docs and lab (PR 9).**
-   - `docs/settings-sync.md`: joining, roles and taking over, pending imports and conflicts, refused history and how
-     to repair it, allowed signers, rotation, and removing a departed node's folder.
+   - `docs/settings-sync.md`: joining (signing keys first), roles and taking over, pending imports and conflicts,
+     refused history and its repair, allowed signers, rotation, and removing a departed node's folder.
    - **Lab** with VM 130 and a second node on the same networks, against `andrebrait/andaru-lab-settings`:
-     1. Join the second node as a standby, with one segment bound and one unbound.
+     1. Join the second node as a standby, mapping its management segment, with one other segment unbound.
      2. A change on the active node becomes a pending import on the standby; accept it and see it apply.
      3. Change both nodes at once and resolve the conflict each way.
      4. A standby sends no DDNS update while the active node does.
@@ -206,9 +253,9 @@ where that is small (PR 2's role selector, PR 3's signers list), and PR 8 holds 
 
 - **Rotation in more than one commit** (call 7): the spec says one commit re-encrypts every secret, which the trust
   rules forbid for other nodes' folders. The plan has each node re-encrypt its own folder.
-- **Joining keeps the node's own bindings** (call 6): the spec says every segment is unbound on a newly joined node.
-  The plan also requires the management segment to be shared and bound before the join, so a joined node is never
-  cut off from its own web interface.
+- **Joining maps the management segment** (call 6): the spec says every segment is unbound on a newly joined node.
+  Segment IDs differ between nodes, so the plan has the administrator map this node's management (and recovery)
+  segment to a repository segment during the join, so a joined node is never cut off from its own web interface.
 
 ## Not in this stage
 
