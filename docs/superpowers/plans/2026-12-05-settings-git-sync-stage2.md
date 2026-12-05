@@ -1,7 +1,7 @@
 # Settings sync through Git, stage 2: sync
 
 **Spec:** [2026-12-02-settings-git-sync-design.md](../specs/2026-12-02-settings-git-sync-design.md), approved by the
-owner on 2026-12-02, as amended under **Decisions** below. The plan was approved on 2026-12-05. **Stage 1:** [2026-12-02-settings-git-sync-stage1.md](2026-12-02-settings-git-sync-stage1.md),
+owner on 2026-12-02, as amended under **Decisions** below. **Stage 1:** [2026-12-02-settings-git-sync-stage1.md](2026-12-02-settings-git-sync-stage1.md),
 merged and run in the lab (#434).
 
 **Goal:** two nodes share their common settings through one repository. Each node pulls, verifies every new commit,
