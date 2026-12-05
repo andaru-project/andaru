@@ -1,3 +1,4 @@
+import { editedErrors } from './addons';
 import { t } from './i18n';
 import type { AddonPortsSpec, AddonSavedPort, Segment, VirtualAddress, WireGuardInterface } from './types';
 
@@ -83,7 +84,7 @@ export function withoutRow(errors: Map<string, string>, removed: number): Map<st
     if (row === removed) continue;
     out.set(row > removed ? `ports/${row - 1}${m?.[2] ?? ''}` : key, message);
   }
-  return out;
+  return editedErrors(out);
 }
 
 // portErrorPointer keys the engine's errors on the saved entry's ports as ports/<n>/<field>, n the port's draft row.

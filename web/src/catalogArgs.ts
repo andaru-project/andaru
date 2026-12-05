@@ -168,6 +168,7 @@ export interface CatalogArgs {
   "addons.detail.installedVersion": { version: string | number };
   "addons.detail.interfaces": Record<never, never>;
   "addons.detail.interfaces.zone": Record<never, never>;
+  "addons.detail.interfaces.zoneMissing": Record<never, never>;
   "addons.detail.interfaces.zoneOptional": Record<never, never>;
   "addons.detail.interfaces.zoneRequired": Record<never, never>;
   "addons.detail.keepVersion": { version: string | number };
@@ -566,8 +567,7 @@ export interface CatalogArgs {
   "backups.create.includeCredentials.label": Record<never, never>;
   "backups.create.includeSecrets.description": Record<never, never>;
   "backups.create.includeSecrets.label": Record<never, never>;
-  "backups.create.noExportSecrets.after": Record<never, never>;
-  "backups.create.noExportSecrets.before": Record<never, never>;
+  "backups.create.noExportSecrets": Record<never, never>;
   "backups.create.passphrase.description": { max: string | number };
   "backups.create.passphrase.label": Record<never, never>;
   "backups.create.passphraseConfirm": Record<never, never>;
@@ -637,6 +637,13 @@ export interface CatalogArgs {
   "backups.store.users.label": Record<never, never>;
   "backups.sync.disable": Record<never, never>;
   "backups.sync.enable": Record<never, never>;
+  "backups.sync.enable.missing": Record<never, never>;
+  "backups.sync.enable.missing.check": Record<never, never>;
+  "backups.sync.enable.missing.generate": Record<never, never>;
+  "backups.sync.enable.missing.hostKey": Record<never, never>;
+  "backups.sync.enable.missing.identity": Record<never, never>;
+  "backups.sync.enable.missing.replaceHostKey": Record<never, never>;
+  "backups.sync.enable.missing.save": Record<never, never>;
   "backups.sync.failed": Record<never, never>;
   "backups.sync.hostKey.changedText": Record<never, never>;
   "backups.sync.hostKey.changedTitle": Record<never, never>;
@@ -659,6 +666,9 @@ export interface CatalogArgs {
   "backups.sync.keys.deployText": Record<never, never>;
   "backups.sync.keys.signing": Record<never, never>;
   "backups.sync.keys.signingText": Record<never, never>;
+  "backups.sync.keys.title": Record<never, never>;
+  "backups.sync.needsCreate": Record<never, never>;
+  "backups.sync.needsCreateAndExport": Record<never, never>;
   "backups.sync.noExportSecrets": Record<never, never>;
   "backups.sync.node.description": Record<never, never>;
   "backups.sync.node.label": Record<never, never>;
@@ -675,6 +685,8 @@ export interface CatalogArgs {
   "backups.sync.push.unreachable": Record<never, never>;
   "backups.sync.repository.description": Record<never, never>;
   "backups.sync.repository.label": Record<never, never>;
+  "backups.sync.restore.confirmText": { node: string | number };
+  "backups.sync.restore.confirmTitle": Record<never, never>;
   "backups.sync.restore.done": Record<never, never>;
   "backups.sync.restore.doneTitle": Record<never, never>;
   "backups.sync.restore.fetch": Record<never, never>;
@@ -689,8 +701,11 @@ export interface CatalogArgs {
   "backups.sync.restore.identity.description": Record<never, never>;
   "backups.sync.restore.identity.label": Record<never, never>;
   "backups.sync.restore.identityRequired": Record<never, never>;
-  "backups.sync.restore.noCapability": Record<never, never>;
+  "backups.sync.restore.needsBoth": Record<never, never>;
+  "backups.sync.restore.needsExportSecrets": Record<never, never>;
+  "backups.sync.restore.needsRestore": Record<never, never>;
   "backups.sync.restore.passphrase": Record<never, never>;
+  "backups.sync.restore.passphraseRequired": Record<never, never>;
   "backups.sync.restore.passwordDescription": Record<never, never>;
   "backups.sync.restore.preview": Record<never, never>;
   "backups.sync.restore.restore": Record<never, never>;
@@ -708,6 +723,7 @@ export interface CatalogArgs {
   "backups.sync.status.pushFailed": Record<never, never>;
   "backups.sync.status.version": { version: string | number };
   "backups.sync.title": Record<never, never>;
+  "backups.sync.what": Record<never, never>;
   "certificates.actionFailed": Record<never, never>;
   "certificates.algorithm.recommended": { name: string | number };
   "certificates.ca.commonNamePlaceholder": Record<never, never>;

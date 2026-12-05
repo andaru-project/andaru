@@ -53,7 +53,6 @@ interface BackupScreenProps {
 
 const mono = { input: 'mono-input' };
 const zipExtension = '.zip';
-const exportSecretsCapability = 'backups.exportSecrets';
 
 function archiveFileError(file: File | null): string | undefined {
   if (!file) return t('backups.archive.missing');
@@ -359,7 +358,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
                 </Stack>
               ) : (
                 <Text size="sm" c="dimmed">
-                  {t('backups.create.noExportSecrets.before')}{' '}<Text span ff="monospace" inherit>{exportSecretsCapability}</Text>{' '}{t('backups.create.noExportSecrets.after')}
+                  {t('backups.create.noExportSecrets')}
                 </Text>
               )}
 
@@ -411,7 +410,17 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
         </Paper>
       )}
 
-      {canCreate && <SyncPanel api={api} session={session} onSessionLost={onSessionLost} />}
+      {canCreate && <SyncPanel api={api} session={session} onRestored={onRestored} onSessionLost={onSessionLost} />}
+      {/* The settings repository is set up, and restored from, with the permissions to create backups and to export
+          secrets: say what is missing rather than leave it out. */}
+      {!canCreate && canRestore && (
+        <Paper withBorder p="lg">
+          <Stack gap="xs">
+            <Title order={3} size="h4">{t('backups.sync.title')}</Title>
+            <Text size="sm" c="dimmed">{t(canExportSecrets ? 'backups.sync.needsCreate' : 'backups.sync.needsCreateAndExport')}</Text>
+          </Stack>
+        </Paper>
+      )}
 
       {canRestore && (
         <Paper withBorder p="lg">

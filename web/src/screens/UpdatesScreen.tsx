@@ -448,7 +448,7 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
                   action={
                     canManage && !status.rollbackQueued ? (
                       <Button
-                        variant="default"
+                        variant="light"
                         color="orange"
                         loading={busy === 'rollback' || status.state === 'rolling_back'}
                         disabled={inProgress || rebooting}
@@ -465,13 +465,16 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
         }}
       </Loaded>
 
+      {/* The dialog stays open, locked, until the engine has answered. */}
       <Modal
         opened={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
+        onClose={() => { if (busy === null) setConfirmOpen(false); }}
         title={confirmKind === 'reboot' ? t('updates.confirm.rebootTitle') : t('updates.confirm.rollbackTitle')}
         centered
         lockScroll={false}
-        closeButtonProps={{ 'aria-label': t('common.close') }}
+        closeOnEscape={busy === null}
+        closeOnClickOutside={busy === null}
+        closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy !== null }}
       >
         <Stack>
           <Text size="sm">
@@ -480,13 +483,12 @@ export function UpdatesScreen({ api, session, update, onSessionLost }: UpdatesSc
               : t('updates.confirm.rollbackText')}
           </Text>
           <Group justify="flex-end">
-            <Button variant="default" onClick={() => setConfirmOpen(false)}>{t('common.cancel')}</Button>
+            <Button variant="default" disabled={busy !== null} onClick={() => setConfirmOpen(false)}>{t('common.cancel')}</Button>
             <Button
               color={confirmKind === 'reboot' ? 'teal' : 'orange'}
-              onClick={() => {
-                setConfirmOpen(false);
-                void runAction(confirmKind);
-              }}
+              loading={busy === confirmKind}
+              disabled={busy !== null && busy !== confirmKind}
+              onClick={() => void runAction(confirmKind).finally(() => setConfirmOpen(false))}
             >
               {confirmKind === 'reboot' ? t('updates.confirm.reboot') : t('updates.confirm.rollback')}
             </Button>

@@ -14,8 +14,28 @@ it('keeps login failures generic, associated and focused for another attempt', a
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Login or password is incorrect.');
+  // Said once, at the top, not again under the field.
+  expect(screen.getAllByText('Login or password is incorrect.')).toHaveLength(1);
   await waitFor(() => expect(screen.getByLabelText(/^Password/)).toHaveValue(''));
+  await waitFor(() => expect(screen.getByLabelText(/^Password/)).toHaveFocus());
+  expect(screen.getByLabelText(/^Password/)).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByLabelText(/^Password/)).toHaveAccessibleDescription(/Login or password is incorrect\./);
+  // Typing again clears the mark.
+  await userEvent.type(screen.getByLabelText(/^Password/), 'x');
+  expect(screen.getByLabelText(/^Password/)).not.toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByLabelText(/^Password/)).not.toHaveAccessibleDescription();
   expect(screen.queryByText(/missing account/i)).not.toBeInTheDocument();
+});
+
+it('does not mark the password refused when the engine cannot be reached', async () => {
+  const login = vi.fn().mockRejectedValue(new ApiError(0, 'DISCONNECTED', 'Cannot reach the engine.'));
+  render(<LoginScreen onLogin={login} />);
+  await userEvent.type(screen.getByLabelText(/^Login/), 'admin');
+  await userEvent.type(screen.getByLabelText(/^Password/), 'secret-pass');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach the engine.');
+  expect(screen.getByLabelText(/^Password/)).not.toHaveAttribute('aria-invalid', 'true');
 });
 
 it('offers the source to whoever reaches the sign-in page', () => {

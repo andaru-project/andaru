@@ -1,22 +1,27 @@
 import { PasswordInput, TextInput } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
-import { apiErrorMessage } from '../api';
+import { ApiError, apiErrorMessage } from '../api';
 import { chooseLocale, t } from '../i18n';
 import { LanguageSelect } from './LanguageSelect';
 import type { Session } from '../types';
 import { SignInCard } from './SignInCard';
+import { useErrorField } from '../useErrorField';
 
 interface LoginScreenProps {
   notice?: string;
+  noticeTone?: 'info' | 'warning';
   onLogin(login: string, password: string): Promise<Session>;
 }
 
-export function LoginScreen({ notice, onLogin }: LoginScreenProps) {
+export function LoginScreen({ notice, noticeTone, onLogin }: LoginScreenProps) {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // The password is marked refused until it is typed again.
+  const [invalid, setInvalid] = useState(false);
   const passwordRef = useRef<HTMLInputElement>(null);
+  useErrorField(passwordRef, invalid);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -26,6 +31,8 @@ export function LoginScreen({ notice, onLogin }: LoginScreenProps) {
       await onLogin(login, password);
     } catch (requestError) {
       setError(apiErrorMessage(requestError));
+      // Only a refused credential is the field's fault; a lost connection is not.
+      setInvalid(requestError instanceof ApiError && requestError.status === 401);
       setPassword('');
       requestAnimationFrame(() => passwordRef.current?.focus());
     } finally {
@@ -34,7 +41,7 @@ export function LoginScreen({ notice, onLogin }: LoginScreenProps) {
   }
 
   return (
-    <SignInCard title="Andaru" description={t('login.description')} notice={notice} error={error} busy={busy} onSubmit={submit}
+    <SignInCard title="Andaru" description={t('login.description')} notice={notice} noticeTone={noticeTone} error={error} busy={busy} onSubmit={submit}
       corner={<LanguageSelect compact disabled={busy} onChange={(tag) => chooseLocale(tag)} />}>
       <TextInput
         autoComplete="username"
@@ -48,12 +55,14 @@ export function LoginScreen({ notice, onLogin }: LoginScreenProps) {
       <PasswordInput
         ref={passwordRef}
         autoComplete="current-password"
-        error={error || undefined}
+        // The error is said once, in the alert above the form: the field is only marked invalid.
+        error={invalid}
+        aria-invalid={invalid}
         label={t('login.password')}
         maxLength={512}
         required
         value={password}
-        onChange={(event) => setPassword(event.currentTarget.value)}
+        onChange={(event) => { setPassword(event.currentTarget.value); setInvalid(false); }}
       />
     </SignInCard>
   );
