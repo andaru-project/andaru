@@ -102,7 +102,7 @@ describe('SyncPanel', () => {
     // Enabling waits for the identity file, and says so.
     const enable = screen.getByRole('button', { name: 'Enable settings sync' });
     expect(enable).toBeDisabled();
-    expect(enable).toHaveAccessibleDescription(/Download the identity file/);
+    expect(enable).toHaveAccessibleDescription(/Generate the identity\..*Download the identity file/);
     await user.click(screen.getByRole('button', { name: 'Generate identity' }));
     // The error shows beside the action, and takes the focus.
     expect(screen.getByRole('alert')).toHaveTextContent('Enter your current account password.');
@@ -350,6 +350,23 @@ describe('SyncPanel', () => {
     await answered();
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(screen.getByRole('button', { name: 'Check connection' })).toBeEnabled();
+  });
+
+  it('shows an error whose action a reload took off the page at the top', async () => {
+    const user = userEvent.setup();
+    let st = pinned({ enabled: true });
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      'POST /api/v1/sync/disable': () => {
+        // Someone else disabled it meanwhile.
+        st = pinned();
+        return jsonResponse(409, { error: { code: 'CONFLICT', message: 'Sync is not enabled.' } });
+      },
+    });
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Disable settings sync' }));
+    expect(await screen.findByRole('button', { name: 'Save and check connection' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Sync is not enabled.');
   });
 
   it('polls the status while sync is enabled', async () => {

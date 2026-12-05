@@ -1483,3 +1483,28 @@ it('resets the form to the saved settings', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
   expect(screen.getByRole('textbox', { name: /WebUI Hostname/ })).toHaveValue('sample.lan');
 });
+
+it('shows a refusal that is not about a field, not a field an earlier save refused', async () => {
+  const scrolled: Element[] = [];
+  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this); });
+  const base = makeDetail();
+  const saved = { ...base.saved!, enabled: false };
+  fetchRoutes({
+    '/api/v1/addons/sample': makeDetail({ saved, staged: { present: false, staging: true, digest: sampleDigest }, runtime: { applied: false, activeState: 'not-applied', health: 'none', updateAvailable: false } }),
+    '/api/v1/config/zones': zonesFixture,
+    '/api/v1/config/addons/org.andaru.sample': { value: saved, version: '4' },
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    'PUT /api/v1/config/addons/org.andaru.sample': jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [{ path: '/settings/uiHost', message: 'bad host' }] } }),
+  });
+  renderDetail();
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Save settings' }));
+  const host = screen.getByRole('textbox', { name: /WebUI Hostname/ });
+  await vi.waitFor(() => expect(host).toHaveFocus());
+  await userEvent.click(screen.getByRole('switch', { name: /Enable add-on/ }));
+  scrolled.length = 0;
+  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  const alert = (await screen.findByText('Sample Add-on is still downloading. Enable it once the download finishes.')).closest('[role="alert"]');
+  expect(host).not.toHaveFocus();
+  expect(scrolled).toContain(alert);
+});

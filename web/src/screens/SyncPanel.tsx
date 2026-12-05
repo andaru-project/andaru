@@ -164,12 +164,14 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
     const lines = signers.split('\n').map((line) => line.trim()).filter(Boolean);
     if (lines.length === 0) return fail('fetch')(t('backups.sync.restore.signersRequired'));
     setPreview(null);
+    setConfirmRestore(false);
     void run('fetch', () => api.fetchSyncRestore(lines));
   }
 
   function previewRestore() {
     if (!identityFile || !restorePassphrase) return fail('preview')(t('backups.sync.restore.identityRequired'));
     setPreview(null);
+    setConfirmRestore(false);
     void run('preview', async () => {
       const identity = await fileBase64(identityFile);
       const data = await api.previewSyncRestore(identity, restorePassphrase);
@@ -228,9 +230,18 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
           const missing = [
             edited && t('backups.sync.enable.missing.save'),
             !status.hostKey && t('backups.sync.enable.missing.hostKey'),
-            status.hostKey && !probed && t('backups.sync.enable.missing.check'),
+            status.hostKey && (offered ? t('backups.sync.enable.missing.replaceHostKey') : !probed && t('backups.sync.enable.missing.check')),
+            !status.identity && t('backups.sync.enable.missing.generate'),
             !status.identityExported && t('backups.sync.enable.missing.identity'),
           ].filter((item): item is string => Boolean(item));
+          // Where each action's error shows, when it is on the page now: an error whose place a reload took away shows
+          // at the top.
+          const places = {
+            settings: !status.enabled,
+            identity: !status.enabled && !occupied && canExportSecrets && Boolean(status.repositoryUrl),
+            disable: status.enabled,
+            restore: !status.enabled && occupied && canRestore,
+          };
           // Commits and pushes exist once sync was enabled.
           const history = status.enabled || Boolean(status.head) || Boolean(status.lastPush);
           const keys = (
@@ -251,6 +262,7 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
               </Group>
               <Text size="sm" c="dimmed">{t('backups.sync.intro')}</Text>
 
+              {error && !places[errorPlace[error.kind]] && <ActionError key={error.n} message={error.message} />}
               {restored && <Alert color="green" role="status" title={t('backups.sync.restore.doneTitle')}>{t('backups.sync.restore.done')}</Alert>}
 
               {history && (

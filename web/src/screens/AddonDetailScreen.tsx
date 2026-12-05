@@ -176,11 +176,12 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  // Each failed save counts once: the page then shows where it failed, the first field refused or the error.
-  const [saveFailures, setSaveFailures] = useState(0);
-  const failSave = (message: string) => {
+  // Each failed save counts once: the page then shows where it failed, the first field refused when fields were
+  // refused, or else the error.
+  const [failedSave, setFailedSave] = useState({ n: 0, fields: false });
+  const failSave = (message: string, fields = false) => {
     setSaveError(message);
-    setSaveFailures((n) => n + 1);
+    setFailedSave((prev) => ({ n: prev.n + 1, fields }));
   };
   // A notice links to Review and apply when the change waits to be applied there.
   // An install from the add-ons list that left out kept settings says so here, where they are configured again.
@@ -273,23 +274,23 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
   const formRef = useRef<HTMLFormElement>(null);
   const saveErrorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (saveFailures === 0) return;
+    if (failedSave.n === 0) return;
     // The settings form puts the focus on its first refused field itself, opening its tab or Advanced part first.
     const form = formRef.current;
     const focused = document.activeElement;
     const refused = '[aria-invalid="true"]:not(:disabled), [data-error-row] [data-error-edit]';
-    if (form && focused instanceof HTMLElement && form.contains(focused) && focused.matches(refused)) {
+    if (failedSave.fields && form && focused instanceof HTMLElement && form.contains(focused) && focused.matches(refused)) {
       focused.scrollIntoView?.({ block: 'center' });
       return;
     }
-    const invalid = form?.querySelector<HTMLElement>(refused);
+    const invalid = failedSave.fields ? form?.querySelector<HTMLElement>(refused) : null;
     if (invalid) {
       invalid.focus();
       invalid.scrollIntoView?.({ block: 'center' });
       return;
     }
     saveErrorRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [saveFailures]);
+  }, [failedSave]);
   const downloadAttempt = useRef(0);
   useEffect(() => {
     // Submitting clears it, as a click on Install update would. A submit the form's own checks stop leaves Install
@@ -413,7 +414,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     }
     if (clientErrors.size > 0) {
       setPropErrors(clientErrors);
-      failSave(t('addons.detail.fieldsNeedAttention'));
+      failSave(t('addons.detail.fieldsNeedAttention'), true);
       return;
     }
 
@@ -478,7 +479,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       // A setting's errors go by its pointer, a port's as ports/<row>/<field>.
       const mapped = fieldErrors(err, (path) => settingsErrorPointer(path) || portErrorPointer(path, rows));
       setPropErrors(mapped);
-      failSave(err instanceof ApiError && err.status === 412 ? t('addons.detail.conflict') : saveFailure(err, mapped, 'add-on'));
+      failSave(err instanceof ApiError && err.status === 412 ? t('addons.detail.conflict') : saveFailure(err, mapped, 'add-on'), mapped.size > 0);
     } finally {
       setSaving(false);
     }
@@ -544,6 +545,12 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     { key: 'pub', label: t('addons.detail.bus.publish'), permission: (topic: string) => t('addons.detail.bus.publish.permission', { topic }), color: 'blue', specs: manifest?.bus?.publish ?? [], grants: pubGrants, setGrants: setPubGrants },
     { key: 'sub', label: t('addons.detail.bus.subscribe'), permission: (topic: string) => t('addons.detail.bus.subscribe.permission', { topic }), color: 'grape', specs: manifest?.bus?.subscribe ?? [], grants: subGrants, setGrants: setSubGrants },
   ];
+
+  const noticeAlert = saveNotice && (
+    <Alert role="status">
+      {saveNotice.text}{saveNotice.changes && <> <Anchor component={Link} to="/changes">{t('nav.changes')}</Anchor></>}
+    </Alert>
+  );
 
   // installUpdateButton installs the reviewed update, downloading it first when it is not yet.
   function installUpdateButton(size?: 'xs') {
@@ -790,11 +797,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                   <Title order={3} size="h4">{t('addons.detail.configuration')}</Title>
                   {saveError && <Alert ref={saveErrorRef} color="red" role="alert" title={t('addons.detail.installFailed')}>{saveError}</Alert>}
                   {/* An uninstall lands here: its notice stays. */}
-                  {saveNotice && (
-                    <Alert role="status">
-                      {saveNotice.text}{saveNotice.changes && <> <Anchor component={Link} to="/changes">{t('nav.changes')}</Anchor></>}
-                    </Alert>
-                  )}
+                  {noticeAlert}
                   <Text size="sm">{detail.settingsKept ? t('addons.detail.install.kept', { name: detail.name }) : t('addons.detail.install', { name: detail.name })}</Text>
                   {(() => {
                     const blocked = !detail.staged.present && !detail.staged.staging && !canManage;
@@ -832,11 +835,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                     )}
 
                     {updateChanged && <Alert color="orange" role="alert">{t('addons.detail.updateChanged')}</Alert>}
-                    {saveNotice && (
-                      <Alert role="status">
-                        {saveNotice.text}{saveNotice.changes && <> <Anchor component={Link} to="/changes">{t('nav.changes')}</Anchor></>}
-                      </Alert>
-                    )}
+                    {noticeAlert}
 
                     <Switch
                       label={t('addons.detail.enable')}

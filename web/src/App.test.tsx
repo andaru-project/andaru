@@ -209,6 +209,23 @@ it('keeps the default-password screen when the current password is wrong', async
   expect(screen.getByLabelText(/^Confirm new password/, { selector: 'input' })).toHaveValue('violet-lemur-session-key-2026');
 });
 
+it('keeps the current password when the engine refuses the change for another reason', async () => {
+  fetchRoutes({
+    '/api/v1/session': session([], true),
+    [`/api/v1/users/${account.id}`]: { ...account, kind: 'human', enabled: true, roleIds: ['administrator'], revision: 4 },
+    [`PUT /api/v1/users/${account.id}/password`]: () => jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'The account changed.', details: [] } }),
+  });
+  render(<App />);
+
+  await userEvent.type(await screen.findByLabelText(/^Your current password/, { selector: 'input' }), 'admin');
+  await userEvent.type(screen.getByLabelText(/^New password/, { selector: 'input' }), 'violet-lemur-session-key-2026');
+  await userEvent.type(screen.getByLabelText(/^Confirm new password/, { selector: 'input' }), 'violet-lemur-session-key-2026');
+  await userEvent.click(screen.getByRole('button', { name: 'Change password' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The password was not changed');
+  expect(screen.getByLabelText(/^Your current password/, { selector: 'input' })).toHaveValue('admin');
+});
+
 it('refuses a new password on its field and keeps what was typed', async () => {
   const fetchMock = fetchRoutes({ '/api/v1/session': session([], true) });
   render(<App />);
