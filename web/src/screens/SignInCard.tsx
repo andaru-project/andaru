@@ -8,6 +8,8 @@ interface SignInCardProps {
   title: string;
   description: string;
   notice?: string;
+  // A warning, such as a lost session, by default; info for what the user did, such as signing out.
+  noticeTone?: 'info' | 'warning';
   error: string;
   // The error's heading; a failed sign-in by default.
   errorTitle?: string;
@@ -21,7 +23,7 @@ interface SignInCardProps {
 }
 
 // The sign-in page Andaru and standalone Netplane share; each brings its own fields.
-export function SignInCard({ title, description, notice, error, errorTitle, busy, submitLabel, onSubmit, corner, children }: SignInCardProps) {
+export function SignInCard({ title, description, notice, noticeTone = 'warning', error, errorTitle, busy, submitLabel, onSubmit, corner, children }: SignInCardProps) {
   return (
     <div className="login-page">
       {corner && <header className="login-corner">{corner}</header>}
@@ -35,7 +37,9 @@ export function SignInCard({ title, description, notice, error, errorTitle, busy
                 <Text c="dimmed">{description}</Text>
               </div>
             </Group>
-            {notice && <Alert color="yellow" role="alert">{notice}</Alert>}
+            {notice && (noticeTone === 'info'
+              ? <Alert color="blue" role="status">{notice}</Alert>
+              : <Alert color="yellow" role="alert">{notice}</Alert>)}
             {error && <Alert color="red" role="alert" title={errorTitle ?? t('signIn.failed')}>{error}</Alert>}
             {children}
             <Button loading={busy} type="submit">{submitLabel ?? t('signIn.submit')}</Button>

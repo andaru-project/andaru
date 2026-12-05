@@ -14,7 +14,10 @@ it('keeps login failures generic, associated and focused for another attempt', a
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Login or password is incorrect.');
+  // Said once, at the top, not again under the field.
+  expect(screen.getAllByText('Login or password is incorrect.')).toHaveLength(1);
   await waitFor(() => expect(screen.getByLabelText(/^Password/)).toHaveValue(''));
+  await waitFor(() => expect(screen.getByLabelText(/^Password/)).toHaveFocus());
   expect(screen.queryByText(/missing account/i)).not.toBeInTheDocument();
 });
 
