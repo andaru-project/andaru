@@ -338,7 +338,7 @@ it('says when a change was not saved', async () => {
   await mount(everything);
   await unlock();
   await userEvent.click(screen.getByRole('button', { name: 'Hide Interfaces' }));
-  expect(await screen.findByText('The layout was not saved')).toBeInTheDocument();
+  expect(await screen.findByText('Your dashboard changes were not saved')).toBeInTheDocument();
 });
 
 it('shows the system description it is handed, or why it has none', async () => {
