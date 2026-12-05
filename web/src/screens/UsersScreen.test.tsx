@@ -96,4 +96,11 @@ it('keeps the password dialog open on a wrong current password', async () => {
 
   expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('The current password is wrong.');
   expect(onSessionLost).not.toHaveBeenCalled();
+  // Only the current password is typed again; the error is said once.
+  const current = screen.getByLabelText(/^Your current password/, { selector: 'input' });
+  expect(current).toHaveValue('');
+  await vi.waitFor(() => expect(current).toHaveFocus());
+  expect(screen.getByLabelText(/^New password/, { selector: 'input' })).toHaveValue('violet-lemur-session-key-2026');
+  expect(screen.getByLabelText(/^Confirm new password/, { selector: 'input' })).toHaveValue('violet-lemur-session-key-2026');
+  expect(screen.getAllByText('The current password is wrong.')).toHaveLength(1);
 });

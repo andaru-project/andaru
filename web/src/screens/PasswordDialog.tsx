@@ -1,8 +1,8 @@
 import { Alert, Button, Group, Modal, PasswordInput, Stack, Text } from '@mantine/core';
-import { useState, type FormEvent } from 'react';
-import type { ApiClient } from '../api';
+import { useRef, useState, type FormEvent } from 'react';
+import { ApiError, type ApiClient } from '../api';
 import { t } from '../i18n';
-import { newPasswordError, passwordChangeFailed } from '../password';
+import { newPasswordRefusal, passwordChangeFailed } from '../password';
 import type { User } from '../types';
 
 interface PasswordDialogProps {
@@ -19,46 +19,61 @@ export function PasswordDialog({ api, user, selfAccountId, onClose, onSessionLos
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  // error is the engine's refusal; fieldError the form's own, on the field it is about.
   const [error, setError] = useState('');
+  const [fieldError, setFieldError] = useState<{ field: 'new' | 'confirm'; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const currentRef = useRef<HTMLInputElement>(null);
+  const newRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLInputElement>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const refused = newPasswordError(newPassword, confirmation);
+    setError('');
+    const refused = newPasswordRefusal(newPassword, confirmation);
+    setFieldError(refused);
     if (refused) {
-      setError(refused);
+      (refused.field === 'confirm' ? confirmRef : newRef).current?.focus();
       return;
     }
     setBusy(true);
-    setError('');
     try {
       await onSave(currentPassword, newPassword);
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmation('');
       onClose();
     } catch (requestError) {
       await passwordChangeFailed(api, requestError, setError, onSessionLost);
+      // The new password stays: a wrong current password (401) is typed again, and only it.
+      if (requestError instanceof ApiError && requestError.status === 401) {
+        setCurrentPassword('');
+        requestAnimationFrame(() => currentRef.current?.focus());
+      }
     } finally {
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmation('');
       setBusy(false);
     }
   }
 
   return (
-    <Modal opened onClose={onClose} title={t('users.password.title', { login: user.login })} centered>
+    <Modal
+      opened
+      onClose={() => { if (!busy) onClose(); }}
+      title={t('users.password.title', { login: user.login })}
+      centered
+      closeOnEscape={!busy}
+      closeOnClickOutside={!busy}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
+    >
       <form onSubmit={submit}>
         <Stack>
           <Text size="sm">{t('users.password.rules')}</Text>
           {consoleOnly && <Alert color="yellow" role="status">{t('users.password.consoleOnly')}</Alert>}
           {error && <Alert color="red" role="alert">{error}</Alert>}
-          <PasswordInput autoComplete="current-password" disabled={consoleOnly} label={t('users.password.current')} maxLength={512} required={!consoleOnly} value={currentPassword} onChange={(event) => setCurrentPassword(event.currentTarget.value)} />
-          <PasswordInput autoComplete="new-password" disabled={consoleOnly} label={t('users.password.new')} maxLength={512} required={!consoleOnly} value={newPassword} onChange={(event) => setNewPassword(event.currentTarget.value)} />
-          <PasswordInput autoComplete="new-password" disabled={consoleOnly} error={error || undefined} label={t('users.password.confirm')} maxLength={512} required={!consoleOnly} value={confirmation} onChange={(event) => setConfirmation(event.currentTarget.value)} />
+          <PasswordInput ref={currentRef} autoComplete="current-password" disabled={consoleOnly} label={t('users.password.current')} maxLength={512} required={!consoleOnly} value={currentPassword} onChange={(event) => setCurrentPassword(event.currentTarget.value)} />
+          <PasswordInput ref={newRef} autoComplete="new-password" disabled={consoleOnly} label={t('users.password.new')} maxLength={512} required={!consoleOnly} error={fieldError?.field === 'new' ? fieldError.message : undefined}
+            value={newPassword} onChange={(event) => { setNewPassword(event.currentTarget.value); setFieldError(null); }} />
+          <PasswordInput ref={confirmRef} autoComplete="new-password" disabled={consoleOnly} label={t('users.password.confirm')} maxLength={512} required={!consoleOnly} error={fieldError?.field === 'confirm' ? fieldError.message : undefined}
+            value={confirmation} onChange={(event) => { setConfirmation(event.currentTarget.value); setFieldError(null); }} />
           <Group justify="flex-end">
-            <Button variant="default" onClick={onClose}>{t('common.cancel')}</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
             <Button disabled={consoleOnly} loading={busy} type="submit">{t('users.password.submit')}</Button>
           </Group>
         </Stack>

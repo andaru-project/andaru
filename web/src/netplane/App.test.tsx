@@ -43,15 +43,21 @@ it('asks for the token on a 401, keeps it in the cookie, and signs out to the si
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('The server did not accept this token.');
   await waitFor(() => expect(input).toHaveValue(''));
+  // Said once, above the form; the field is marked refused and points at it until it is typed again.
+  expect(screen.getAllByText('The server did not accept this token.')).toHaveLength(1);
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+  expect(input).toHaveAccessibleDescription(/The server did not accept this token\./);
   expect(document.cookie).not.toContain('netplane_token=');
 
   await userEvent.type(input, 'secret');
+  expect(input).not.toHaveAttribute('aria-invalid', 'true');
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument();
   expect(document.cookie).toContain('netplane_token=secret');
 
   await userEvent.click(within(await openAccount()).getByRole('menuitem', { name: 'Sign out' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('You signed out.');
+  expect(await screen.findByRole('status')).toHaveTextContent('You signed out.');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.getByLabelText(/^API token/)).toBeInTheDocument();
   expect(document.cookie).not.toContain('netplane_token=');
 });

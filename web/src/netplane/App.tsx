@@ -12,6 +12,8 @@ export function App() {
   // Whether the server answers only with the stored token, so signing out means something.
   const [tokenNeeded, setTokenNeeded] = useState(false);
   const [notice, setNotice] = useState('');
+  // Signing out is the user's doing: said as information, not as a warning.
+  const [noticeTone, setNoticeTone] = useState<'info' | 'warning'>('warning');
 
   const connect = useCallback(async (signedOutNotice = '') => {
     setSignedIn(null);
@@ -23,7 +25,10 @@ export function App() {
       if (stored && !needed) signOut();
       setTokenNeeded(needed);
       setSignedIn(answered);
-      if (!answered) setNotice(signedOutNotice);
+      if (!answered) {
+        setNotice(signedOutNotice);
+        setNoticeTone('info');
+      }
     } catch {
       // An unreachable server is the shell's to show: its connection badge and fleet errors say so.
       setTokenNeeded(hasToken());
@@ -40,6 +45,7 @@ export function App() {
     signOut();
     setSignedIn(false);
     setNotice(t(stored ? 'netplane.app.tokenRejected' : 'netplane.app.tokenRequired'));
+    setNoticeTone('warning');
   }, []);
 
   async function login(token: string) {
@@ -50,7 +56,7 @@ export function App() {
   }
 
   if (signedIn === null) return <Container py="xl"><Loader aria-label={t('netplane.app.connecting')} /></Container>;
-  if (!signedIn) return <SignInScreen notice={notice} onSignIn={login} />;
+  if (!signedIn) return <SignInScreen notice={notice} noticeTone={noticeTone} onSignIn={login} />;
   // Signing out checks again: the sign-in page shows only if the server still asks for the token.
   return <Shell onSignOut={tokenNeeded ? () => { signOut(); void connect(t('netplane.app.signedOut')); } : undefined} onSessionLost={sessionLost} />;
 }

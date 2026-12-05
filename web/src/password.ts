@@ -8,6 +8,14 @@ export function newPasswordError(newPassword: string, confirmation: string) {
   return newPassword === confirmation ? '' : t('users.password.mismatch');
 }
 
+// newPasswordRefusal is the form's refusal of a new password and the field it is about: the new password itself,
+// or, when that is fit to use, its confirmation. null when it may be sent.
+export function newPasswordRefusal(newPassword: string, confirmation: string): { field: 'new' | 'confirm'; message: string } | null {
+  const message = newPasswordError(newPassword, confirmation);
+  if (!message) return null;
+  return { field: newPasswordError(newPassword, newPassword) ? 'new' : 'confirm', message };
+}
+
 // passwordChangeFailed reports a refused password change. A wrong current password answers 401 as a lost session
 // does; only a session that no longer reads is lost.
 export async function passwordChangeFailed(api: ApiClient, error: unknown, setError: (message: string) => void, onSessionLost: () => void) {

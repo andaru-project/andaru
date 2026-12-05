@@ -5,6 +5,7 @@ import { chooseLocale, t } from '../i18n';
 import { LanguageSelect } from './LanguageSelect';
 import type { Session } from '../types';
 import { SignInCard } from './SignInCard';
+import { useErrorField } from '../useErrorField';
 
 interface LoginScreenProps {
   notice?: string;
@@ -17,7 +18,10 @@ export function LoginScreen({ notice, noticeTone, onLogin }: LoginScreenProps) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // The password is marked refused until it is typed again.
+  const [invalid, setInvalid] = useState(false);
   const passwordRef = useRef<HTMLInputElement>(null);
+  useErrorField(passwordRef, invalid);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -27,6 +31,7 @@ export function LoginScreen({ notice, noticeTone, onLogin }: LoginScreenProps) {
       await onLogin(login, password);
     } catch (requestError) {
       setError(apiErrorMessage(requestError));
+      setInvalid(true);
       setPassword('');
       requestAnimationFrame(() => passwordRef.current?.focus());
     } finally {
@@ -50,12 +55,13 @@ export function LoginScreen({ notice, noticeTone, onLogin }: LoginScreenProps) {
         ref={passwordRef}
         autoComplete="current-password"
         // The error is said once, in the alert above the form: the field is only marked invalid.
-        aria-invalid={Boolean(error)}
+        error={invalid}
+        aria-invalid={invalid}
         label={t('login.password')}
         maxLength={512}
         required
         value={password}
-        onChange={(event) => setPassword(event.currentTarget.value)}
+        onChange={(event) => { setPassword(event.currentTarget.value); setInvalid(false); }}
       />
     </SignInCard>
   );

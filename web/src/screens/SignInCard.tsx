@@ -1,5 +1,6 @@
 import { Alert, Anchor, Button, Group, Image, Paper, Stack, Text, Title } from '@mantine/core';
 import type { FormEvent, ReactNode } from 'react';
+import { signInErrorId } from '../useErrorField';
 import mark from '../andaru-icon.svg';
 import { t } from '../i18n';
 import { sourceRepository } from '../source';
@@ -38,7 +39,7 @@ export function SignInCard({ title, description, notice, noticeTone = 'warning',
               </div>
             </Group>
             {notice && <Alert color={noticeTone === 'info' ? 'blue' : 'yellow'} role={noticeTone === 'info' ? 'status' : 'alert'}>{notice}</Alert>}
-            {error && <Alert color="red" role="alert" title={errorTitle ?? t('signIn.failed')}>{error}</Alert>}
+            {error && <Alert id={signInErrorId} color="red" role="alert" title={errorTitle ?? t('signIn.failed')}>{error}</Alert>}
             {children}
             <Button loading={busy} type="submit">{submitLabel ?? t('signIn.submit')}</Button>
           </Stack>

@@ -2,7 +2,7 @@ import { Button, PasswordInput, Text } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
 import { ApiError, type ApiClient } from '../api';
 import { t } from '../i18n';
-import { newPasswordError, passwordChangeFailed } from '../password';
+import { newPasswordRefusal, passwordChangeFailed } from '../password';
 import type { Session } from '../types';
 import { SignInCard } from './SignInCard';
 
@@ -30,15 +30,12 @@ export function PasswordChangeScreen({ api, session, onChanged, onLogout, onSess
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
-    const refused = newPasswordError(newPassword, confirmation);
+    const refused = newPasswordRefusal(newPassword, confirmation);
+    setFieldError(refused);
     if (refused) {
-      // A new password fit to use is refused for its confirmation.
-      const field = newPasswordError(newPassword, newPassword) ? 'new' : 'confirm';
-      setFieldError({ field, message: refused });
-      (field === 'confirm' ? confirmRef : newRef).current?.focus();
+      (refused.field === 'confirm' ? confirmRef : newRef).current?.focus();
       return;
     }
-    setFieldError(null);
     setBusy(true);
     try {
       const user = await api.getUser(session.account.id);
