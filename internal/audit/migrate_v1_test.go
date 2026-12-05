@@ -48,7 +48,7 @@ func TestAuditV1MigratesToV2AndAcceptsAddonActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, obj := range layoutObjects[1:] {
-		if _, err := db.ExecContext(ctx, obj.ddl); err != nil {
+		if _, err := db.ExecContext(ctx, beforeV7(obj.ddl)); err != nil {
 			db.Close()
 			t.Fatal(err)
 		}

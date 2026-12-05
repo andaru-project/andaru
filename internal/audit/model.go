@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	LayoutVersion        = 6
+	LayoutVersion        = 7
 	generalBudget        = 80_000
 	protectedBudget      = 20_000
 	maxEvents            = generalBudget + protectedBudget
