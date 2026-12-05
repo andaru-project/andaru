@@ -616,7 +616,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           return update.staged.staging ? t('addons.detail.update.line.downloading', args) : t('addons.detail.update.line', args);
                         })()}
                       </Text>
-                      {updateStagedError && <Text size="xs" c="red" role="alert">{updateStagedError}</Text>}
+                      {updateStagedError && <Text size="xs" className="error-text" role="alert">{updateStagedError}</Text>}
                       <Group gap="xs" wrap="wrap">
                         {!reviewing && canReadConfig && canWriteConfig && update.manifest && (
                           <Button size="xs" color="yellow" variant="light" onClick={() => setReviewingUpdate(true)}>{t('addons.reviewUpdate')}</Button>

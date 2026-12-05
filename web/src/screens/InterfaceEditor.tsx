@@ -58,9 +58,9 @@ function OffloadSettings({ api, mac, value, error, onSessionLost, onChange }: {
     <Fieldset legend={t('interfaces.editor.offloads.legend')}>
       <Stack gap="xs">
         <Text size="sm" c="dimmed">{t('interfaces.editor.offloads.description')}</Text>
-        {live.error && <Text size="sm" c="red" role="alert">{t('interfaces.editor.offloads.unavailable', { error: live.error })}</Text>}
+        {live.error && <Text size="sm" className="error-text" role="alert">{t('interfaces.editor.offloads.unavailable', { error: live.error })}</Text>}
         {live.data === null && <Text size="sm" c="dimmed">{t('interfaces.editor.offloads.absent')}</Text>}
-        {error && <Text size="sm" c="red" role="alert">{error}</Text>}
+        {error && <Text size="sm" className="error-text" role="alert">{error}</Text>}
         <div className={showLive ? 'offload-list--live' : undefined}>
           <div className="offload-header" aria-hidden="true">
             <span>{t('interfaces.editor.offloads.offload')}</span>

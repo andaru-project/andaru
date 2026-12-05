@@ -164,7 +164,7 @@ export function DiagnosticsScreen({
                     </Group>
                   </Group>
                   {summary && <Text size="xs" mt={4}>{summary}</Text>}
-                  {error && <Text size="xs" c="red" mt={2}>{error}</Text>}
+                  {error && <Text size="xs" className="error-text" mt={2}>{error}</Text>}
                   {r.raw_output && <Code block mt={6} fz="xs">{r.raw_output}</Code>}
                 </Paper>
               );

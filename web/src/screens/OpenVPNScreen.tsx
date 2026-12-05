@@ -899,7 +899,7 @@ function OpenVPNModal({ api, existing, config, onClose, onSaved, onConflict, onS
                       <Text size="xs" c="dimmed">
                         {t('openvpn.overrides.description')}
                       </Text>
-                      {errors.get('clientOverrides') && <Text size="xs" c="red">{errors.get('clientOverrides')}</Text>}
+                      {errors.get('clientOverrides') && <Text size="xs" className="error-text">{errors.get('clientOverrides')}</Text>}
                       {overrides.map((o, i) => (
                         <Group key={o.key} align="flex-end" wrap="nowrap">
                           <TextInput
