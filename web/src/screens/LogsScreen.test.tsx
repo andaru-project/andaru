@@ -252,7 +252,7 @@ it('shows a saved forwarding read-only, with a CA missing from the certificates'
   const panel = await screen.findByRole('region', { name: /Remote forwarding/ });
   expect(await within(panel).findByRole('textbox', { name: /Server/ })).toBeDisabled();
   expect(within(panel).getByText('Enabled')).toBeInTheDocument();
-  await waitFor(() => expect(within(panel).getByLabelText('Certificate authority', { selector: 'input' })).toHaveValue('Missing certificate authority ca_gone'));
+  await waitFor(() => expect(within(panel).getByLabelText('Certificate authority', { selector: 'input' })).toHaveValue('ca_gone (missing)'));
   expect(within(panel).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   expect(within(panel).getByRole('link', { name: 'View certificates' })).toBeInTheDocument();
 });
@@ -307,4 +307,37 @@ it('reads odd engine values as the nearest valid form', async () => {
   expect(within(panel).getByRole('checkbox', { name: 'Andaru' })).not.toBeChecked();
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(bodies).toEqual([{ forwarding: { enabled: true, host: 'logs.example.com', transport: 'udp', sources: ['dns'] } }]));
+});
+
+it('puts the logs and their settings on tabs for a reader of both', async () => {
+  fetchRoutes({
+    '/api/v1/logs?source=andaru': { items: [{ time: '2026-12-03T17:44:19Z', priority: 6, identifier: 'andaru-engine', message: 'applied' }] },
+    '/api/v1/config/logs': { value: { retentionDays: 14 }, version: '1' },
+    '/api/v1/config/pki/cas': cas,
+  });
+  page(['logs.read', 'configuration.read']);
+
+  expect(await screen.findByText('applied')).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.queryByRole('region', { name: 'Retention' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+  expect(await screen.findByRole('region', { name: 'Retention' })).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: /Remote forwarding/ })).toBeInTheDocument();
+});
+
+it('reads the CAs again on a reload after they failed', async () => {
+  let fail = true;
+  fetchRoutes({
+    '/api/v1/config/logs': () => (fail ? jsonResponse(500, { error: { code: 'INTERNAL', message: 'Store unavailable.' } })
+      : jsonResponse(200, { value: { forwarding: { enabled: true, host: 'logs.example.com', transport: 'tls', sources: ['dns'], caId: 'ca_1' } }, version: '2' })),
+    '/api/v1/config/pki/cas': () => (fail ? jsonResponse(500, { error: { code: 'INTERNAL', message: 'Broken.' } }) : jsonResponse(200, cas)),
+  });
+  page();
+
+  expect(await screen.findByText('Log settings request failed')).toBeInTheDocument();
+  fail = false;
+  await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+  const panel = screen.getByRole('region', { name: /Remote forwarding/ });
+  await waitFor(() => expect(within(panel).getByLabelText('Certificate authority', { selector: 'input' })).toHaveValue('Logging CA (CN=Logging CA)'));
+  expect(within(panel).queryByText('The certificate authorities could not be read; the system trust store is still available.')).not.toBeInTheDocument();
 });
