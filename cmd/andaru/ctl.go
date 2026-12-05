@@ -59,7 +59,7 @@ func singletonName(s string) bool  { return slices.Contains(singletons, s) }
 // a singleton's or a list order's ID is its collection, and a list order carries only a version.
 func validChanged(item config.ChangedView) bool {
 	switch item.Collection {
-	case "management", "nat.outbound", "dns", "upnp", "metrics", "logs":
+	case "management", "nat.outbound", "dns", "upnp", "metrics", "logs", "system":
 		var value map[string]any
 		return item.ID == item.Collection && (item.Deleted || validVersion(item.Version) && item.Version != "0" && json.Unmarshal(item.Value, &value) == nil)
 	case "rules", "nat.portForwards", "nat.oneToOne":
