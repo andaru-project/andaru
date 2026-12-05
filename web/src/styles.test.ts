@@ -63,3 +63,12 @@ it('uses no Mantine SimpleGrid/Grid, responsive style objects, or unlabelled .da
     expect(src, `${file} must use np-data-table instead of data-table`).not.toContain('className="data-table"');
   }
 });
+
+// A cell's data-label is its column's name in the page language: a rule keyed on it stops matching in any other.
+// Rules pick a column by its data-column, which every screen writes the same in every language.
+it('picks table columns by data-column, never by their translated label', () => {
+  const css = read('src/styles.css');
+  expect(css).not.toMatch(/\[data-label=/);
+  const tsx = listTsxFiles('src').map((file) => readFileSync(file, 'utf8')).join('\n');
+  for (const [, column] of css.matchAll(/\[data-column="([^"]+)"\]/g)) expect(tsx).toContain(`data-column="${column}"`);
+});

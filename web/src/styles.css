@@ -291,8 +291,6 @@ body {
 }
 
 /* A state is a word or two, and so is what a rule names: they are never cut short to fit a column. */
-.data-table td[data-label="State"] .mantine-Badge-root,
-.data-table td[data-label="Kind"] .mantine-Badge-root,
 .data-table td[data-column="state"] .mantine-Badge-root,
 .data-table td[data-column="kind"] .mantine-Badge-root,
 .rules .mantine-Badge-root {
@@ -533,21 +531,21 @@ path.traffic-sent {
     grid-column: 1 / -1;
   }
 
-  .rules td[data-label="Position"],
-  .rules td[data-label="Enabled"],
-  .rules td[data-label="Action"] {
+  .rules td[data-column="position"],
+  .rules td[data-column="enabled"],
+  .rules td[data-column="action"] {
     grid-column: auto;
     grid-row: 1;
   }
 
-  .rules td[data-label="Name"] {
+  .rules td[data-column="name"] {
     grid-row: 2;
   }
 
-  .rules td[data-label="Position"]::before,
-  .rules td[data-label="Enabled"]::before,
-  .rules td[data-label="Action"]::before,
-  .rules td[data-label="Name"]::before {
+  .rules td[data-column="position"]::before,
+  .rules td[data-column="enabled"]::before,
+  .rules td[data-column="action"]::before,
+  .rules td[data-column="name"]::before {
     content: none;
   }
 

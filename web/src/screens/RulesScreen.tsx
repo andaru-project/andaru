@@ -93,19 +93,19 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
   const title = t('rules.row.title', { position, name: rule.name });
   return (
     <Table.Tr ref={setNodeRef} className="rule" data-disabled={!rule.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
-      <Table.Td data-label={t('rules.column.position')}>
+      <Table.Td data-label={t('rules.column.position')} data-column="position">
         <Group gap="xs" wrap="nowrap">
           {/* While a save is out the grip stays, so the keyboard keeps its place, and looks as idle as it is. */}
           {unlocked && <ActionIcon className="widget-grip" size="lg" variant="subtle" color="gray" id={`grip-${rule.id}`} data-disabled={busy || undefined} ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={t('rules.row.move', { title })}><Grip /></ActionIcon>}
           <Text size="sm" className="tabular">{position}</Text>
         </Group>
       </Table.Td>
-      <Table.Td data-label={t('rules.column.enabled')}>
+      <Table.Td data-label={t('rules.column.enabled')} data-column="enabled">
         {/* While the order is unlocked only the grips act, so a finger near one changes nothing else: the state is
             then said in words, as a disabled switch reads as off whatever it holds. */}
         {canWrite && !unlocked ? <Switch checked={rule.enabled} disabled={busy} onChange={onToggle} aria-label={t('rules.row.enable', { title })} /> : <Text size="sm">{t(rule.enabled ? 'common.on' : 'common.off')}</Text>}
       </Table.Td>
-      <Table.Td data-label={t('rules.column.action')}>
+      <Table.Td data-label={t('rules.column.action')} data-column="action">
         <Group gap={6} wrap="nowrap">
           <Badge color={actions[rule.action].color} variant="light" leftSection={<ActionMark action={rule.action} />}>{t(`rules.action.${rule.action}`)}</Badge>
           {rule.log && <Badge variant="outline" color="gray">{t('rules.row.logs')}</Badge>}
@@ -128,7 +128,7 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
           </Group>
         )}
       </Table.Td>
-      <Table.Td data-label={t('rules.column.name')}><Text size="sm" fw={600}>{rule.name}</Text>{rule.description && <Text size="sm" c="dimmed">{rule.description}</Text>}</Table.Td>
+      <Table.Td data-label={t('rules.column.name')} data-column="name"><Text size="sm" fw={600}>{rule.name}</Text>{rule.description && <Text size="sm" c="dimmed">{rule.description}</Text>}</Table.Td>
       {/* A rule the counters do not name has matched nothing since it was added. */}
       {counters && <Table.Td data-label={t('rules.column.traffic')}><CounterFigures count={counters[rule.id]} blocked={rule.action !== 'accept'} /></Table.Td>}
       {canWrite && (
