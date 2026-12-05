@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
+import { caPem } from '../test/pem';
 import { render, screen, waitFor, within } from '../test/render';
 import { CertificatesScreen } from './CertificatesScreen';
 
@@ -242,5 +243,68 @@ describe('CertificatesScreen', () => {
     const alert = await within(dialog).findByRole('alert');
     expect(alert).toHaveTextContent('Still used by add-on Log Shipper (destinations). Still used by add-on org.example.gone (ca).');
     expect(alert.textContent?.match(/Log Shipper/g)).toHaveLength(1);
+  });
+  it('adds a trusted CA from its certificate alone, from a link to the CAs', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    let importedCaBody: unknown;
+    // A trust anchor: no key.
+    const trusted = { ...sampleCA, value: { ...sampleCA.value, id: 'ca_lab', name: 'Lab receiver CA', keyRef: undefined as typeof sampleCA.value.keyRef | undefined } };
+    let cas: Array<typeof trusted> = [sampleCA];
+    fetchRoutes({
+      '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: cas }),
+      '/api/v1/config/pki/certificates': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
+      '/api/v1/config/pki/tls-crypt-keys': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
+      'POST /api/v1/pki/cas/import': (init) => {
+        importedCaBody = JSON.parse(String(init?.body ?? '{}'));
+        cas = [sampleCA, trusted];
+        return jsonResponse(201, trusted);
+      },
+    });
+    // A trust picker links here: the CAs show first.
+    window.history.pushState({}, '', '/system/certificates?tab=cas');
+    try {
+      render(<CertificatesScreen api={new ApiClient('csrf')} session={session(['configuration.read', 'configuration.write', 'certificates.read', 'certificates.manage'])} onSaved={onSaved} onSessionLost={vi.fn()} />);
+      expect(await screen.findByText('Can sign')).toBeInTheDocument();
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Add trusted CA' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add trusted certificate authority' });
+    // No key is asked for.
+    expect(within(dialog).queryByLabelText(/Private key/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Add CA' }));
+    expect(within(dialog).getByText('Enter a name.')).toBeInTheDocument();
+    expect(importedCaBody).toBeUndefined();
+    fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: ' Lab receiver CA ' } });
+    fireEvent.change(within(dialog).getByLabelText(/^CA certificate PEM/), { target: { value: `\n${caPem}\n` } });
+    await user.click(within(dialog).getByRole('button', { name: 'Add CA' }));
+    await waitFor(() => expect(importedCaBody).toEqual({ name: 'Lab receiver CA', certPem: caPem.trim() }));
+    expect(await screen.findByText('Added trusted certificate authority "Lab receiver CA".')).toBeInTheDocument();
+    expect(await screen.findByText('Trust anchor only')).toBeInTheDocument();
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows why the engine refused a CA certificate', async () => {
+    const user = userEvent.setup();
+    fetchRoutes({
+      '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
+      '/api/v1/config/pki/certificates': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
+      '/api/v1/config/pki/tls-crypt-keys': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
+      'POST /api/v1/pki/cas/import': () => jsonResponse(422, { error: {
+        code: 'VALIDATION_FAILED', message: 'The request is not valid.', key: 'common.requestInvalid',
+        details: [{ path: '/certPem', key: 'api.pki.importFailed', params: { detail: 'expected a CA certificate, not a leaf' }, message: 'The certificate could not be imported: expected a CA certificate, not a leaf.' }],
+      } }),
+    });
+    render(<CertificatesScreen api={new ApiClient('csrf')} session={session(['configuration.read', 'configuration.write', 'certificates.read', 'certificates.manage'])} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('tab', { name: /Certificate authorities/ }));
+    expect(screen.getByText(/or use Add trusted CA to trust an external CA/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add trusted CA' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add trusted certificate authority' });
+    fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Leaf' } });
+    fireEvent.change(within(dialog).getByLabelText(/^CA certificate PEM/), { target: { value: caPem } });
+    await user.click(within(dialog).getByRole('button', { name: 'Add CA' }));
+    expect(await within(dialog).findByText('The certificate could not be imported: expected a CA certificate, not a leaf.')).toBeInTheDocument();
   });
 });

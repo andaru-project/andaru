@@ -51,6 +51,7 @@ const (
 	settingsRowKeyEmpty                 msg.Key = "addon.settings.rowKeyEmpty"
 	settingsSecretNameInvalid           msg.Key = "addon.settings.secretNameInvalid"
 	settingsSecretReferenceFieldUnknown msg.Key = "addon.settings.secretReferenceFieldUnknown"
+	settingsTrustCertificateNotRoot     msg.Key = "addon.settings.trustCertificateNotRoot"
 	settingsUnknownSetting              msg.Key = "addon.settings.unknownSetting"
 	settingsUnresolvedNotBoolean        msg.Key = "addon.settings.unresolvedNotBoolean"
 	settingsValueAboveMax               msg.Key = "addon.settings.valueAboveMax"
@@ -60,7 +61,8 @@ const (
 
 // ValidateSettings validates raw add-on settings against m.Properties, rejects unknown keys and explicit null
 // values, materializes declared defaults onto the returned map, preserves explicit false/0/"", and checks
-// zone references against validZones and certificate references against validCerts (each when non-nil). It does the
+// zone references against validZones and certificate references against validCerts (each when non-nil): an ID it
+// holds is known, and true when a trust reference may name it (a CA, or a self-signed certificate). It does the
 // same in each row of an object-list, drops properties whose visibleWhen does not hold without validating them, and
 // once everything else checks out, checks each reference against the rows of its list.
 func ValidateSettings(m *Manifest, raw map[string]any, validZones, validCerts map[string]bool) (map[string]any, []FieldError) {
@@ -440,8 +442,15 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 			}
 			return []FieldError{fieldError(p, msg.New(settingsExpectedCertificate))}
 		}
-		if validCerts != nil && !validCerts[id] {
-			return []FieldError{fieldError(p, msg.New(settingsCertificateUnknown).With(map[string]any{"certificate": id}))}
+		if validCerts != nil {
+			trustable, known := validCerts[id]
+			if !known {
+				return []FieldError{fieldError(p, msg.New(settingsCertificateUnknown).With(map[string]any{"certificate": id}))}
+			}
+			// A chain that does not end at its root gives a TLS client none to stop at: it trusts the issuing CA instead.
+			if trust && !trustable {
+				return []FieldError{fieldError(p, msg.New(settingsTrustCertificateNotRoot))}
+			}
 		}
 	}
 	return nil

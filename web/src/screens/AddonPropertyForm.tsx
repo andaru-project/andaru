@@ -21,6 +21,7 @@ import { AddonMarkdown } from '../addonMarkdown';
 import { followRenamedRows, hasErrorWithin, propertyVisible, referencedList, referenceOptions, isNewErrors, type AddonPropertyDraft, type AddonRowDraft, type AddonRowSecret } from '../addons';
 import { t } from '../i18n';
 import type { AddonDeprecated, AddonEnumOption, AddonPage, AddonProperty, PKICA, PKICertificate, Zone } from '../types';
+import { trustableCertificates } from '../x509';
 import { AddonObjectList } from './AddonObjectList';
 import { CertificateSelect } from './CertificateSelect';
 
@@ -403,9 +404,9 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
         );
 
       case 'certificate-reference': {
-        // A trust reference takes a CA too, and does not need the key.
+        // A trust reference takes a CA or a self-signed certificate, and does not need the key.
         const trust = prop.format === 'trust';
-        const choices = trust ? cas.length + certificates.length : certificates.length;
+        const choices = trust ? cas.length + trustableCertificates(certificates).length : certificates.length;
         const placeholder = trust
           ? choices > 0 ? t('addons.form.certificate.trust.placeholder') : t('addons.form.certificate.trust.none')
           : choices > 0 ? t('addons.form.certificate.placeholder') : t('addons.form.certificate.none');
@@ -414,8 +415,8 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
             label={title}
             description={trust ? (
               <Stack gap={4}>
-                <Text size="xs" c="dimmed">{t('addons.form.certificate.trust.hint')}</Text>
                 {descriptionNode}
+                <Text size="xs" c="dimmed">{t('addons.form.certificate.trust.hint')}</Text>
               </Stack>
             ) : descriptionNode}
             descriptionProps={trust ? { component: 'div', id: descriptionId } : descriptionProps}

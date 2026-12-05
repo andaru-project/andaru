@@ -1,7 +1,14 @@
 package pki
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -158,5 +165,74 @@ func TestTLSCryptKey(t *testing.T) {
 	}
 	if ValidTLSCryptKey([]byte(strings.Replace(string(key), lines[3], "zz"+lines[3][2:], 1))) {
 		t.Fatal("non-hex line accepted")
+	}
+}
+
+func TestSelfSignedAndImportCA(t *testing.T) {
+	clock := now
+	defer func() { now = clock }()
+	issued := time.Date(2026, 3, 8, 12, 0, 0, 0, time.UTC)
+	now = func() time.Time { return issued }
+	root, issuer := mustCA(t, "ecdsa-p256", nil)
+	inter, interIssuer := mustCA(t, "ecdsa-p256", &issuer)
+	leaf, err := NewLeaf(LeafRequest{CommonName: "a.example", Usage: "server", KeyAlgorithm: "ecdsa-p256", ValidDays: 10}, interIssuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		pem  []byte
+		want bool
+	}{{"root", root.CertPEM, true}, {"intermediate", inter.CertPEM, false}, {"leaf", leaf.CertPEM, false}} {
+		if _, c, err := Inspect(tc.pem); err != nil || SelfSigned(c) != tc.want {
+			t.Errorf("%s: SelfSigned = %v (%v), want %v", tc.name, !tc.want, err, tc.want)
+		}
+	}
+
+	// An external CA is a root's certificate alone, whatever its key; an intermediate (which gives a TLS client no root
+	// to stop at), a leaf, a bundle or a key is refused.
+	if info, err := ImportCA(root.CertPEM); err != nil || !info.IsCA || info.Subject != "CN=Andaru Test CA,O=Andaru" {
+		t.Fatalf("ImportCA = %+v, %v", info, err)
+	}
+	p521, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "P-521 root"}, NotBefore: issued.Add(-time.Hour), NotAfter: issued.AddDate(1, 0, 0),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, p521.Public(), p521)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := ImportCA(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})); err != nil || info.KeyAlgorithm != "" {
+		t.Fatalf("P-521 root: %+v, %v", info, err)
+	}
+	rsa1024, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err = x509.CreateCertificate(rand.Reader, tmpl, tmpl, rsa1024.Public(), rsa1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, pem := range map[string][]byte{
+		"weak key":     pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		"intermediate": inter.CertPEM,
+		"leaf":         leaf.CertPEM,
+		"bundle":       append(append([]byte{}, inter.CertPEM...), root.CertPEM...),
+		"key":          root.KeyPEM,
+		"junk":         append([]byte("junk\n"), root.CertPEM...),
+	} {
+		if _, err := ImportCA(pem); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	now = func() time.Time { return issued.AddDate(2, 0, 0) }
+	if _, err := ImportCA(root.CertPEM); err == nil {
+		t.Error("expired CA accepted")
+	}
+	now = func() time.Time { return issued.Add(-time.Hour) }
+	if _, err := ImportCA(root.CertPEM); err == nil {
+		t.Error("CA not yet valid accepted")
 	}
 }

@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { render, screen } from '../test/render';
+import { issuedPem, selfSignedPem } from '../test/pem';
 import { CertificateSelect, type CertificateChoice } from './CertificateSelect';
 
 afterEach(() => vi.useRealTimers());
@@ -55,4 +57,20 @@ it('judges the expiry again when the parent changes the choice', () => {
   vi.setSystemTime(new Date('2026-12-05T10:02:00Z'));
   rerender(<CertificateSelect canManage label="Certificate" certificates={soon} value="crt_soon" onChange={vi.fn()} />);
   expect(screen.getByText('Selected certificate is expired')).toBeInTheDocument();
+});
+
+it('trusts CAs and self-signed certificates only', async () => {
+  const trusted: CertificateChoice[] = [
+    { id: 'crt_self', name: 'Self', certPem: selfSignedPem },
+    { id: 'crt_issued', name: 'Issued', certPem: issuedPem },
+    { id: 'crt_nopem', name: 'No PEM' },
+  ];
+  const cas: CertificateChoice[] = [{ id: 'ca_lab', name: 'Lab CA' }];
+  render(<CertificateSelect canManage label="Certificate" certificates={trusted} cas={cas} needsKey={false} value="" onChange={vi.fn()} />);
+  await userEvent.click(select());
+  expect(screen.getByRole('option', { name: 'Lab CA' })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'Self' })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'Issued' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'No PEM' })).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Manage certificate authorities' })).toHaveAttribute('href', '/system/certificates?tab=cas');
 });

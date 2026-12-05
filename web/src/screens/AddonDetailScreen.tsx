@@ -148,6 +148,30 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
 
   const resource = useResource(load, onSessionLost);
   const loaded = resource.data;
+  // The pickers link to the certificates page in a new tab: back here, what was added there is offered, and the
+  // unsaved settings stay. A refresh that answers after the page reloaded is dropped.
+  const [pki, setPki] = useState<{ of: LoadedAddonDetail; certificates: PKICertificate[]; cas: PKICA[] } | null>(null);
+  useEffect(() => {
+    const props = [loaded?.detail.manifest.properties, loaded?.detail.update?.manifest?.properties];
+    if (!loaded || !canReadConfig || !props.some((p) => usesType(p, 'certificate-reference'))) return;
+    const needsCAs = props.some((p) => usesType(p, 'certificate-reference', 'trust'));
+    let latest = 0;
+    const refresh = () => {
+      const asked = ++latest;
+      void Promise.all([api.pkiCertificates(), needsCAs ? api.pkiCAs() : undefined]).then(
+        ([certs, cas]) => {
+          if (asked === latest) setPki({ of: loaded, certificates: certs.items.map((i) => i.value), cas: cas?.items.map((i) => i.value) ?? [] });
+        },
+        (error: unknown) => {
+          // Otherwise a failed refresh keeps the lists the page read.
+          if (error instanceof ApiError && error.status === 401) onSessionLost();
+        },
+      );
+    };
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [api, loaded, canReadConfig, onSessionLost]);
+  const choices = pki?.of === loaded ? pki : loaded;
   const detail = loaded?.detail;
   // While an update is reviewed, the form is the newer catalog entry's; saving it moves the add-on there.
   const location = useLocation();
@@ -878,8 +902,8 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           pages={manifest.pages}
                           draft={propDraft}
                           zones={loaded?.zones ?? []}
-                          certificates={loaded?.certificates ?? []}
-                          cas={loaded?.cas ?? []}
+                          certificates={choices?.certificates ?? []}
+                          cas={choices?.cas ?? []}
                           canManageCertificates={capabilities.has('certificates.manage')}
                           readOnly={!canWriteConfig || saving}
                           requireRequired={enabled}

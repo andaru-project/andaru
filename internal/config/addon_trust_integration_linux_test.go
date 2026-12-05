@@ -49,15 +49,8 @@ func TestApplyInputLeavesTrustedKeys(t *testing.T) {
 	store := openAddonTestStore(t)
 	store.SetCatalog(addon.NewCatalogSource(shipperCatalog(t)))
 	actor := authz.Actor{Kind: "system", ID: "root"}
-	ca, err := pki.NewCA(pki.CARequest{CommonName: "Andaru CA", KeyAlgorithm: "ecdsa-p256", ValidDays: 365}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	issuer, _ := pki.ParseIssuer(ca.CertPEM, ca.KeyPEM)
-	leaf, err := pki.NewLeaf(pki.LeafRequest{CommonName: "client.example.com", Usage: "client", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, issuer)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// A trust reference may name a certificate only when it is its own root.
+	leaf := selfSignedLeaf(t)
 	res, err := store.Save(ctx, actor, Changes{Operations: []Operation{{Op: "create", Collection: "pki.certificates", LocalID: "crt",
 		Value: pkiBody(t, "client", leaf, map[string]any{"sans": leaf.Info.SANs, "keyAlgorithm": "ecdsa-p256", "keyRef": keyWrite("pki_client", leaf.KeyPEM)})}}})
 	if err != nil {

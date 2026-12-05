@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
+import { issuedPem, selfSignedPem } from '../test/pem';
 import { listDetail } from '../test/addonLists';
 import { render, screen, waitFor, within } from '../test/render';
 import type { AddonProperty } from '../types';
@@ -32,7 +33,11 @@ const saved = {
 
 const pkiItem = <T,>(value: T) => ({ state: 'saved', savedVersion: '1', version: '1', value });
 
+const ca = (id: string, name: string, cn: string) => pkiItem({ id, name, subject: `CN=${cn}`, serial: '01', fingerprintSha256: '00', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: '' });
+let cas = [ca('ca_root', 'Root CA', 'Root')];
+
 function show() {
+  cas = [ca('ca_root', 'Root CA', 'Root')];
   const base = listDetail();
   const detail = { ...base, manifest: { ...base.manifest, pages: undefined, properties }, saved: { ...base.saved!, settings: saved }, deprecations: [] };
   const bodies: Array<{ settings?: Record<string, unknown> }> = [];
@@ -40,9 +45,12 @@ function show() {
     '/api/v1/addons/haproxy': detail,
     '/api/v1/config/zones': { items: [] },
     [`/api/v1/config/addons/${detail.id}`]: { value: detail.saved, version: '4' },
-    '/api/v1/config/pki/cas': { items: [pkiItem({ id: 'ca_root', name: 'Root CA', subject: 'CN=Root', serial: '01', fingerprintSha256: '00', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: '' })] },
-    // Its key was not restored: a trust reference does not need it.
-    '/api/v1/config/pki/certificates': { items: [pkiItem({ id: 'crt_edge', name: 'Edge TLS', subject: 'CN=edge', serial: '02', fingerprintSha256: '00', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: '', keyRef: { secret: 'pki_edge', isSet: false, unresolved: true }, keyAlgorithm: 'ecdsa-p256' })] },
+    '/api/v1/config/pki/cas': () => jsonResponse(200, { items: cas }),
+    // Edge's key was not restored: a trust reference does not need it. Web is not its own root.
+    '/api/v1/config/pki/certificates': { items: [
+      pkiItem({ id: 'crt_edge', name: 'Edge TLS', subject: 'CN=edge', serial: '02', fingerprintSha256: '00', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: selfSignedPem, keyRef: { secret: 'pki_edge', isSet: false, unresolved: true }, keyAlgorithm: 'ecdsa-p256' }),
+      pkiItem({ id: 'crt_web', name: 'Web TLS', subject: 'CN=web', serial: '03', fingerprintSha256: '00', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: issuedPem, keyRef: { secret: 'pki_web', isSet: true, version: '1' }, keyAlgorithm: 'ecdsa-p256' }),
+    ] },
     [`PUT /api/v1/config/addons/${detail.id}`]: (init) => {
       const body = JSON.parse(String(init?.body ?? '{}'));
       bodies.push(body);
@@ -64,19 +72,33 @@ function show() {
 const user = () => userEvent.setup();
 const drawer = (name: string) => screen.findByRole('dialog', { name });
 
-it('offers a trust reference the CAs and the certificates, without asking for a key', async () => {
+it('offers a trust reference the CAs and the self-signed certificates, without asking for a key', async () => {
   const u = user();
   show();
   const upstream = (await screen.findAllByLabelText('Upstream CA')).find((e) => e.tagName === 'INPUT')!;
   await waitFor(() => expect(upstream).toHaveValue('Root CA (CN=Root)'));
   await u.click(upstream);
   expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Root CA (CN=Root)', 'Edge TLS (CN=edge)']);
-  // CAs and certificates in their own groups, and the field says no key is shared.
+  // CAs and certificates in their own groups, not the one a CA issued, and the field says no key is shared.
   expect(screen.getByText('Certificate authorities')).toBeInTheDocument();
-  expect(screen.getByText('Certificates')).toBeInTheDocument();
-  expect(screen.getAllByText('Only the certificate is shared with the add-on, never a private key.')).not.toHaveLength(0);
+  expect(screen.getByText('Self-signed certificates')).toBeInTheDocument();
+  expect(screen.getAllByText('Pick the root CA of the server\'s certificate, or a self-signed certificate. No private key is shared.')).not.toHaveLength(0);
   await u.click(screen.getByRole('option', { name: 'Edge TLS (CN=edge)' }));
   expect(screen.queryByText('Certificate private key is unresolved')).not.toBeInTheDocument();
+});
+
+it('offers a CA added in another tab when the page is back in focus, keeping unsaved settings', async () => {
+  const u = user();
+  show();
+  const upstream = (await screen.findAllByLabelText('Upstream CA')).find((e) => e.tagName === 'INPUT')!;
+  await waitFor(() => expect(upstream).toHaveValue('Root CA (CN=Root)'));
+  await u.click(upstream);
+  await u.click(screen.getByRole('option', { name: 'Edge TLS (CN=edge)' }));
+  cas = [ca('ca_root', 'Root CA', 'Root'), ca('ca_lab', 'Lab CA', 'Lab')];
+  window.dispatchEvent(new Event('focus'));
+  await u.click(upstream);
+  expect(await screen.findByRole('option', { name: 'Lab CA (CN=Lab)' })).toBeInTheDocument();
+  expect(upstream).toHaveValue('Edge TLS (CN=edge)');
 });
 
 it('keeps each row\'s secret with its row, asks again for an unresolved one, and names a new row\'s', async () => {

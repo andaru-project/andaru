@@ -809,6 +809,12 @@ export interface GenerateCertificateRequest {
   validDays: number;
 }
 
+// An external CA, added from its certificate alone: a trust anchor that signs nothing.
+export interface ImportCARequest {
+  name: string;
+  certPem: string;
+}
+
 export interface ImportCertificateRequest {
   name: string;
   certPem: string;

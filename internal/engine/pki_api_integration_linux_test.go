@@ -107,6 +107,22 @@ func TestPKIRoutes(t *testing.T) {
 	if w := call("POST", "/api/v1/pki/certificates/import", string(body), ""); w.Code != 422 || strings.Contains(w.Body.String(), "PRIVATE KEY") {
 		t.Fatalf("mismatched import: %d %s", w.Code, w.Body)
 	}
+	// An external CA is added from its certificate alone: a trust anchor, its fields read from its PEM.
+	body, _ = json.Marshal(map[string]string{"name": "Remote CA", "certPem": string(ca.CertPEM)})
+	extID, ext := created(call("POST", "/api/v1/pki/cas/import", string(body), ""))
+	if !strings.HasPrefix(extID, "ca_") || ext["keyRef"] != nil || ext["subject"] != ca.Info.Subject || ext["fingerprintSha256"] != ca.Info.FingerprintSHA256 || ext["notAfter"] != ca.Info.NotAfter {
+		t.Fatalf("external CA %v", ext)
+	}
+	for _, bad := range []map[string]string{
+		{"name": "leaf", "certPem": string(leaf.CertPEM)},
+		{"name": "keyed", "certPem": string(ca.CertPEM), "privateKeyPem": string(ca.KeyPEM)},
+		{"name": "", "certPem": string(ca.CertPEM)},
+	} {
+		body, _ = json.Marshal(bad)
+		if w := call("POST", "/api/v1/pki/cas/import", string(body), ""); (w.Code != 422 && w.Code != 400) || strings.Contains(w.Body.String(), "PRIVATE KEY") {
+			t.Fatalf("CA import %v: %d %s", bad["name"], w.Code, w.Body)
+		}
+	}
 	tckID, _ := created(call("POST", "/api/v1/pki/tls-crypt-keys/generate", `{"name":"tc"}`, ""))
 	for _, bad := range []struct{ path, body string }{
 		{"/api/v1/pki/certificates/generate", `{"name":"x","caId":"ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f","commonName":"x","usage":"server","keyAlgorithm":"ecdsa-p256","validDays":1}`},
