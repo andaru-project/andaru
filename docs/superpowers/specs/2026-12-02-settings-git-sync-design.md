@@ -124,7 +124,8 @@ Reasons for the less obvious rows:
 ### Segments with no binding
 
 A shared segment that the node's folder does not bind to a link is **unbound** on that node, as every segment is on a
-newly joined node until the administrator binds it. Like an unresolved secret reference in the parent spec, it is an
+newly joined node until the administrator binds it, except the management and recovery segments, which the
+administrator maps to this node's own during the join, since segment IDs differ between nodes (amended 2026-12-05). Like an unresolved secret reference in the parent spec, it is an
 explicit saved state. Validators that today read a segment's own addresses (DHCP ranges and gateways, UPnP listen
 segments, add-on listen places) report a warning for an unbound segment instead of an error. Preview lists unbound
 segments, and rendering leaves out everything that needs one (its addresses, DHCP, virtual addresses, rules whose
@@ -171,8 +172,10 @@ node from the repository needs. The identity is kept in the node's local state, 
 2. **Import on another node.** Joining, or restoring a node, takes the identity file and its passphrase, decrypted
    with the parent spec's work-factor ceiling.
 3. **Rotation.** When a node leaves or its identity may have leaked, the administrator rotates: a new identity is
-   generated, every secret is re-encrypted to it in one commit, and the new identity file must be downloaded and
-   imported on the remaining node. The old identity can still read history, which rotation cannot change; secrets that
+   generated, the rotating node re-encrypts `shared/` and its own folder to it, and the new identity file must be
+   downloaded and imported on the remaining node, which then re-encrypts its own folder (a node key may change only
+   `shared/` and its own folder). A departed node's folder is removed with an administrator-signed commit (amended
+   2026-12-05). The old identity can still read history, which rotation cannot change; secrets that
    may have leaked are changed at their source.
 
 Export, import and rotation need fresh password reauthentication and the backup-secret permission, and are audited.
@@ -314,7 +317,7 @@ follows the existing `/api/v1` conventions; each stage's plan settles exact path
   by an unknown key, a node key changing another node's folder, a symlinked or oversized document, a newer schema,
   an unknown add-on property.
 - The identity file round-trips between two engines; a wrong passphrase and an excessive work factor are refused;
-  rotation re-encrypts every value.
+  rotation re-encrypts `shared/` and the rotating node's folder, and each node re-encrypts its own.
 - A standby node sends no DDNS update and places no ACME order.
 - No secret value, passphrase or identity appears in the repository in plain text, in logs or in API responses.
 
