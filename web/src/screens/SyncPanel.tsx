@@ -1,5 +1,5 @@
-import { Alert, Badge, Button, CopyButton, FileInput, Group, Paper, PasswordInput, Stack, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
-import { useCallback, useState } from 'react';
+import { AccordionChevron, Alert, Badge, Button, Collapse, CopyButton, FileInput, Group, List, Modal, Paper, PasswordInput, Stack, Table, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiClient, reportError } from '../api';
 import { backupStoreOrder, maxPassphraseBytes, restoreBlockers, validateBackupPassphrase } from '../backup';
 import { triggerDownload } from '../download';
@@ -13,7 +13,35 @@ import { RestorePreviewSummary } from './RestorePreviewSummary';
 interface SyncPanelProps {
   api: ApiClient;
   session: Session;
+  // onRestored follows a restore from the repository: the settings, secrets and users changed.
+  onRestored(): void;
   onSessionLost(): void;
+}
+
+type Busy = 'save' | 'confirm' | 'probe' | 'identity' | 'export' | 'enable' | 'disable' | 'fetch' | 'preview' | 'restore';
+
+// Where an action's error shows: beside the action.
+const errorPlace: Record<Busy, 'settings' | 'identity' | 'disable' | 'restore'> = {
+  save: 'settings',
+  confirm: 'settings',
+  probe: 'settings',
+  identity: 'identity',
+  export: 'identity',
+  enable: 'identity',
+  disable: 'disable',
+  fetch: 'restore',
+  preview: 'restore',
+  restore: 'restore',
+};
+
+// ActionError is an action's error, brought into view and focused when it shows.
+function ActionError({ message }: { message: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ block: 'nearest' });
+    ref.current?.focus();
+  }, []);
+  return <Alert ref={ref} tabIndex={-1} color="red" role="alert" title={t('backups.sync.failed')}>{message}</Alert>;
 }
 
 const mono = { input: 'mono-input' };
@@ -50,7 +78,7 @@ function fileBase64(file: File): Promise<string> {
 
 // SyncPanel sets up the settings repository: the remote and its host key, the node name, the public keys to
 // register, the identity file, and enabling; and shows the last commit and push.
-export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
+export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanelProps) {
   const timeZone = useTimeZone();
   const canExportSecrets = session.capabilities.includes('backups.exportSecrets');
   const canRestore = canExportSecrets && session.capabilities.includes('backups.restore');
@@ -74,18 +102,24 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
   // The preview, and the identity file it read, base64, which the restore takes.
   const [preview, setPreview] = useState<{ data: SyncRestorePreview; operationId: string; identity: string } | null>(null);
   const [restored, setRestored] = useState(false);
-  const [busy, setBusy] = useState<null | 'save' | 'confirm' | 'probe' | 'identity' | 'export' | 'enable' | 'disable' | 'fetch' | 'preview' | 'restore'>(null);
-  const [error, setError] = useState('');
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [busy, setBusy] = useState<Busy | null>(null);
+  // The error of the last action that failed, shown beside it; each failure shows anew.
+  const [error, setError] = useState<{ kind: Busy; message: string; n: number } | null>(null);
+  const fail = (kind: Busy) => (message: string) => setError((prev) => ({ kind, message, n: (prev?.n ?? 0) + 1 }));
   const locked = busy !== null;
 
-  async function run(kind: NonNullable<typeof busy>, action: () => Promise<unknown>) {
+  // A password check that failed clears the password: anything else keeps it for the next step of the setup.
+  async function run(kind: Busy, action: () => Promise<unknown>, clearPassword = false) {
     if (busy) return;
     setBusy(kind);
-    setError('');
+    setError(null);
     try {
       await action();
     } catch (err) {
-      reportError(err, onSessionLost, setError);
+      if (clearPassword) setPassword('');
+      reportError(err, onSessionLost, fail(kind));
     } finally {
       setBusy(null);
       void resource.reload();
@@ -104,36 +138,37 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
 
   function exportIdentity() {
     const invalid = validateBackupPassphrase(passphrase);
-    if (invalid) return setError(invalid);
-    if (passphrase !== passphraseConfirm) return setError(t('backups.passphrase.mismatch'));
-    if (!password) return setError(t('backups.sync.passwordRequired'));
+    if (invalid) return fail('export')(invalid);
+    if (passphrase !== passphraseConfirm) return fail('export')(t('backups.passphrase.mismatch'));
+    if (!password) return fail('export')(t('backups.sync.passwordRequired'));
     void run('export', async () => {
-      const download = await api.exportSyncIdentity(password, passphrase).finally(() => setPassword(''));
+      const download = await api.exportSyncIdentity(password, passphrase);
       triggerDownload(download.blob, download.filename);
       setPassphrase('');
       setPassphraseConfirm('');
-    });
+    }, true);
   }
 
   function generateIdentity() {
-    if (!password) return setError(t('backups.sync.passwordRequired'));
-    void run('identity', () => api.generateSyncIdentity(password).finally(() => setPassword('')));
+    if (!password) return fail('identity')(t('backups.sync.passwordRequired'));
+    void run('identity', () => api.generateSyncIdentity(password), true);
   }
 
+  // Enabling ends the setup: the password is not kept past it.
   function enable() {
-    if (!password) return setError(t('backups.sync.passwordRequired'));
+    if (!password) return fail('enable')(t('backups.sync.passwordRequired'));
     void run('enable', () => api.enableSync(password).finally(() => setPassword('')));
   }
 
   function fetchHead() {
     const lines = signers.split('\n').map((line) => line.trim()).filter(Boolean);
-    if (lines.length === 0) return setError(t('backups.sync.restore.signersRequired'));
+    if (lines.length === 0) return fail('fetch')(t('backups.sync.restore.signersRequired'));
     setPreview(null);
     void run('fetch', () => api.fetchSyncRestore(lines));
   }
 
   function previewRestore() {
-    if (!identityFile || !restorePassphrase) return setError(t('backups.sync.restore.identityRequired'));
+    if (!identityFile || !restorePassphrase) return fail('preview')(t('backups.sync.restore.identityRequired'));
     setPreview(null);
     void run('preview', async () => {
       const identity = await fileBase64(identityFile);
@@ -142,9 +177,15 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
     });
   }
 
-  function restore() {
+  function askRestore() {
     if (!preview) return;
-    if (!password) return setError(t('backups.sync.passwordRequired'));
+    if (!password) return fail('restore')(t('backups.sync.passwordRequired'));
+    setError(null);
+    setConfirmRestore(true);
+  }
+
+  function restore() {
+    if (!preview || !password) return;
     void run('restore', async () => {
       await api.restoreFromSync({
         identity: preview.identity,
@@ -154,13 +195,16 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
         expectedSavedVersion: preview.data.expectedSavedVersion,
         expectedIdentityRevision: preview.data.expectedIdentityRevision,
         expectedHead: preview.data.head,
-      }).finally(() => setPassword(''));
+      }).finally(() => { setPassword(''); setConfirmRestore(false); });
       setPreview(null);
       setRestorePassphrase('');
       setIdentityFile(null);
       setRestored(true);
+      onRestored();
     });
   }
+
+  const errorAt = (place: (typeof errorPlace)[Busy]) => (error && errorPlace[error.kind] === place ? <ActionError key={error.n} message={error.message} /> : null);
 
   return (
     <Paper withBorder p="lg">
@@ -180,6 +224,25 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
           const fetched = Boolean(status.fetch && !status.fetch.pending && !status.fetch.error && status.fetch.head);
           const shown = fetched && preview?.data.head === status.fetch?.head ? preview?.data : undefined;
           const confirmErr = passphraseConfirm && passphraseConfirm !== passphrase ? t('backups.passphrase.mismatch') : undefined;
+          // What enabling still waits for, in the order the setup does it.
+          const missing = [
+            edited && t('backups.sync.enable.missing.save'),
+            !status.hostKey && t('backups.sync.enable.missing.hostKey'),
+            status.hostKey && !probed && t('backups.sync.enable.missing.check'),
+            !status.identityExported && t('backups.sync.enable.missing.identity'),
+          ].filter((item): item is string => Boolean(item));
+          // Commits and pushes exist once sync was enabled.
+          const history = status.enabled || Boolean(status.head) || Boolean(status.lastPush);
+          const keys = (
+            <>
+              {status.deployKey && (
+                <PublicKey label={t('backups.sync.keys.deploy')} value={status.deployKey} description={t('backups.sync.keys.deployText')} />
+              )}
+              {status.signingKey && (
+                <PublicKey label={t('backups.sync.keys.signing')} value={status.signingKey} description={t('backups.sync.keys.signingText')} />
+              )}
+            </>
+          );
           return (
             <Stack gap="sm">
               <Group gap="xs">
@@ -188,9 +251,9 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
               </Group>
               <Text size="sm" c="dimmed">{t('backups.sync.intro')}</Text>
 
-              {error && <Alert color="red" role="alert" title={t('backups.sync.failed')}>{error}</Alert>}
               {restored && <Alert color="green" role="status" title={t('backups.sync.restore.doneTitle')}>{t('backups.sync.restore.done')}</Alert>}
 
+              {history && (
               <Table className="facts" withRowBorders={false} verticalSpacing={2} horizontalSpacing={0} aria-label={t('backups.sync.status.label')}>
                 <Table.Tbody>
                   <Table.Tr>
@@ -211,6 +274,7 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                   </Table.Tr>
                 </Table.Tbody>
               </Table>
+              )}
               {status.commitError && <Alert color="red" role="alert" title={t('backups.sync.status.commitFailed')}>{engineText(status.commitError)}</Alert>}
               {status.lastPush?.error && <Alert color="red" role="alert" title={t('backups.sync.status.pushFailed')}>{engineText(status.lastPush.error)}</Alert>}
 
@@ -243,6 +307,7 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                           </Button>
                         )}
                       </Group>
+                      {errorAt('settings')}
                     </Stack>
                   </form>
 
@@ -290,19 +355,28 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                   {t('backups.sync.hostKey.pinned')}{' '}<Text span ff="monospace" inherit style={{ overflowWrap: 'anywhere' }}>{status.hostKeyFingerprint}</Text>
                 </Text>
               )}
-              {status.deployKey && (
-                <PublicKey label={t('backups.sync.keys.deploy')} value={status.deployKey} description={t('backups.sync.keys.deployText')} />
-              )}
-              {status.signingKey && (
-                <PublicKey label={t('backups.sync.keys.signing')} value={status.signingKey} description={t('backups.sync.keys.signingText')} />
-              )}
+              {/* Registered while setting up, the keys are kept out of the way once sync runs. */}
+              {status.enabled && (status.deployKey || status.signingKey) ? (
+                <div>
+                  <UnstyledButton className="section-toggle" aria-expanded={keysOpen} aria-controls="sync-keys" onClick={() => setKeysOpen((o) => !o)}>
+                    <AccordionChevron aria-hidden />
+                    <Text size="sm" span>{t('backups.sync.keys.title')}</Text>
+                  </UnstyledButton>
+                  <Collapse expanded={keysOpen} id="sync-keys">
+                    <Stack gap="sm" pt="xs">{keys}</Stack>
+                  </Collapse>
+                </div>
+              ) : keys}
 
               {status.enabled && (
-                <Group>
-                  <Button variant="default" loading={busy === 'disable'} disabled={locked} onClick={() => void run('disable', () => api.disableSync())}>
-                    {t('backups.sync.disable')}
-                  </Button>
-                </Group>
+                <>
+                  <Group>
+                    <Button variant="default" loading={busy === 'disable'} disabled={locked} onClick={() => void run('disable', () => api.disableSync())}>
+                      {t('backups.sync.disable')}
+                    </Button>
+                  </Group>
+                  {errorAt('disable')}
+                </>
               )}
               {!status.enabled && occupied && canRestore && (
                 <Stack gap="xs">
@@ -387,7 +461,7 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                             onChange={(event) => setPassword(event.currentTarget.value)}
                           />
                           <Group>
-                            <Button color="red" loading={busy === 'restore'} disabled={locked || edited} onClick={restore}>
+                            <Button color="red" variant="light" disabled={locked || edited} onClick={askRestore}>
                               {t('backups.sync.restore.restore')}
                             </Button>
                           </Group>
@@ -395,6 +469,25 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                       )}
                     </>
                   )}
+                  {errorAt('restore')}
+                  <Modal
+                    opened={confirmRestore && Boolean(shown)}
+                    onClose={() => { if (!locked) setConfirmRestore(false); }}
+                    closeOnClickOutside={!locked}
+                    closeOnEscape={!locked}
+                    title={t('backups.sync.restore.confirmTitle')}
+                    centered
+                    lockScroll={false}
+                    closeButtonProps={{ 'aria-label': t('common.close'), disabled: locked }}
+                  >
+                    <Stack>
+                      <Text size="sm">{`${t('backups.sync.restore.confirmText', { node: status.nodeName })} ${t('backups.signOutWarning')}`}</Text>
+                      <Group justify="flex-end">
+                        <Button variant="default" disabled={locked} onClick={() => setConfirmRestore(false)}>{t('common.cancel')}</Button>
+                        <Button color="red" loading={busy === 'restore'} disabled={locked && busy !== 'restore'} onClick={restore}>{t('backups.sync.restore.restore')}</Button>
+                      </Group>
+                    </Stack>
+                  </Modal>
                 </Stack>
               )}
               {!status.enabled && occupied && !canRestore && <Text size="sm" c="dimmed">{t('backups.sync.restore.noCapability')}</Text>}
@@ -446,10 +539,19 @@ export function SyncPanel({ api, session, onSessionLost }: SyncPanelProps) {
                     </Group>
                   )}
                   <Group>
-                    <Button color="green" loading={busy === 'enable'} disabled={locked || !ready || edited} onClick={enable}>
+                    <Button color="green" loading={busy === 'enable'} disabled={locked || !ready || edited} aria-describedby={missing.length > 0 ? 'sync-enable-missing' : undefined} onClick={enable}>
                       {t('backups.sync.enable')}
                     </Button>
                   </Group>
+                  {missing.length > 0 && (
+                    <div id="sync-enable-missing">
+                      <Text size="sm" c="dimmed">{t('backups.sync.enable.missing')}</Text>
+                      <List size="sm" c="dimmed">
+                        {missing.map((item) => <List.Item key={item}>{item}</List.Item>)}
+                      </List>
+                    </div>
+                  )}
+                  {errorAt('identity')}
                 </Stack>
               )}
               {!status.enabled && !canExportSecrets && <Text size="sm" c="dimmed">{t('backups.sync.noExportSecrets')}</Text>}
