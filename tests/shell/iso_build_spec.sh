@@ -136,6 +136,13 @@ x"
     The line 1 of output should equal 'build.sh: Fedora CoreOS 44.20261023.2.1 (testing), aarch64'
     The contents of file "$log" should include "/prod/streams/testing/builds/44.20261023.2.1/aarch64/"
   End
+  It 'takes next from a build ID on next'
+    export FAKE_OSRELEASE="OSTREE_VERSION=44.20261023.1.1\n" FAKE_VOLUME=fedora-coreos-44.20261023.1.1
+    When call build
+    The status should be success
+    The line 1 of output should equal 'build.sh: Fedora CoreOS 44.20261023.1.1 (next), aarch64'
+    The output should include 'a.iso'
+  End
   It 'refuses a build ID that names no stream'
     export FAKE_OSRELEASE="OSTREE_VERSION=44.20261023.9.1\n"
     When call build

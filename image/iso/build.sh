@@ -71,6 +71,7 @@ case $(printf '%s' "$build" | cut -d. -f3) in
 3) stream=stable ;;
 2) stream=testing ;;
 1) stream=next ;;
+# Only the production streams: a development stream (10, 20, 91) is not a base Andaru builds on.
 *) fail "the image's OSTREE_VERSION $build names no Fedora CoreOS stream" ;;
 esac
 
