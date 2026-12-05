@@ -343,13 +343,7 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 	for _, z := range d.Zones {
 		zones[z.ID] = true
 	}
-	certs := make(map[string]bool, len(d.PKI.Certificates)+len(d.PKI.CAs))
-	for _, c := range d.PKI.Certificates {
-		certs[c.ID] = true
-	}
-	for _, ca := range d.PKI.CAs { // a trust reference may name one
-		certs[ca.ID] = true
-	}
+	certs := trustableCertificates(d)
 	var out []FieldError
 	keep := func(fe FieldError) {
 		if len(out) < 100 {

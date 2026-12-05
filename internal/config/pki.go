@@ -159,6 +159,20 @@ func addonSettingStrings(v any, base string, fn func(path, s string)) {
 	}
 }
 
+// trustableCertificates are the IDs of d's certificates and CAs, each true when a trust reference may name it: a CA,
+// or a self-signed certificate, which is its own root.
+func trustableCertificates(d *declaration) map[string]bool {
+	out := make(map[string]bool, len(d.PKI.Certificates)+len(d.PKI.CAs))
+	for _, c := range d.PKI.Certificates {
+		_, cert, err := pki.Inspect([]byte(c.CertPEM))
+		out[c.ID] = err == nil && pki.SelfSigned(cert)
+	}
+	for _, ca := range d.PKI.CAs {
+		out[ca.ID] = true
+	}
+	return out
+}
+
 func certificateIndex(d *declaration) map[string]*pkiCertificate {
 	out := make(map[string]*pkiCertificate, len(d.PKI.Certificates))
 	for i := range d.PKI.Certificates {

@@ -400,16 +400,10 @@ func Import(certPEM, chainPEM, keyPEM []byte) (Imported, error) {
 	if !Matches(leaf, key) {
 		return Imported{}, errors.New("the private key does not match the certificate")
 	}
+	if err := current(leaf); err != nil {
+		return Imported{}, err
+	}
 	currentTime := now()
-	if currentTime.After(leaf.NotAfter) {
-		return Imported{}, errors.New("the certificate has expired")
-	}
-	if currentTime.Add(5 * time.Minute).Before(leaf.NotBefore) {
-		return Imported{}, errors.New("the certificate is not yet valid")
-	}
-	if leaf.SerialNumber == nil || leaf.SerialNumber.Sign() <= 0 || len(fmt.Sprintf("%x", leaf.SerialNumber)) > 64 {
-		return Imported{}, errors.New("the certificate has an invalid serial number")
-	}
 	for i := 1; i < len(certs); i++ {
 		if !certs[i].IsCA {
 			return Imported{}, fmt.Errorf("chain certificate %d is not a CA", i)
@@ -439,6 +433,43 @@ func Import(certPEM, chainPEM, keyPEM []byte) (Imported, error) {
 		return Imported{}, err
 	}
 	return out, nil
+}
+
+// ImportCA checks an external CA's certificate, which Andaru trusts but holds no key of: exactly one certificate, a
+// current CA with a valid serial number.
+func ImportCA(certPEM []byte) (Info, error) {
+	info, c, err := Inspect(certPEM)
+	if err != nil {
+		return Info{}, err
+	}
+	if !c.IsCA {
+		return Info{}, errors.New("expected a CA certificate, not a leaf")
+	}
+	if err := current(c); err != nil {
+		return Info{}, err
+	}
+	return info, nil
+}
+
+// SelfSigned says whether c is its own issuer and its signature is its own: a root, and so a trust anchor on its own.
+func SelfSigned(c *x509.Certificate) bool {
+	// CheckSignature, not CheckSignatureFrom: a self-signed leaf is not a CA, which CheckSignatureFrom requires.
+	return bytes.Equal(c.RawIssuer, c.RawSubject) && c.CheckSignature(c.SignatureAlgorithm, c.RawTBSCertificate, c.Signature) == nil
+}
+
+// current checks that c is valid now, allowing for 5 minutes of clock skew, and has a valid serial number.
+func current(c *x509.Certificate) error {
+	currentTime := now()
+	if currentTime.After(c.NotAfter) {
+		return errors.New("the certificate has expired")
+	}
+	if currentTime.Add(5 * time.Minute).Before(c.NotBefore) {
+		return errors.New("the certificate is not yet valid")
+	}
+	if c.SerialNumber == nil || c.SerialNumber.Sign() <= 0 || len(fmt.Sprintf("%x", c.SerialNumber)) > 64 {
+		return errors.New("the certificate has an invalid serial number")
+	}
+	return nil
 }
 
 // Encode is certs as PEM.

@@ -61,7 +61,7 @@ func TestTrustAndListSecretManifest(t *testing.T) {
 	}
 }
 
-// A trust reference names a CA or a certificate; any other names a certificate. A row's secret is a reference.
+// A trust reference names a CA or a self-signed certificate; any other names a certificate. A row's secret is a reference.
 func TestTrustAndListSecretSettings(t *testing.T) {
 	m, err := trustManifest(t)
 	if err != nil {
@@ -93,6 +93,18 @@ func TestTrustAndListSecretSettings(t *testing.T) {
 	refused("not an ID", func(_, r map[string]any) { r["ca"] = "zon_x" }, "/frontends/0/ca")
 	refused("row secret not a reference", func(_, r map[string]any) { r["password"] = "plain" }, "/frontends/0/password")
 	refused("row secret unknown field", func(_, r map[string]any) { r["password"] = map[string]any{"secret": "x", "set": "y"} }, "/frontends/0/password/set")
+
+	// A certificate that is not its own root cannot be trusted: its chain gives a TLS client no root to stop at.
+	notRoot := map[string]bool{trustCA: true, trustCert: false}
+	_, errs := ValidateSettings(m, settings, nil, notRoot)
+	if len(errs) != 1 || errs[0].Path != "/upstream" || errs[0].Key != string(settingsTrustCertificateNotRoot) {
+		t.Fatalf("errors %+v, want the trusted certificate refused at /upstream", errs)
+	}
+	s, r := maps.Clone(settings), maps.Clone(row)
+	r["certificate"], s["frontends"], s["upstream"] = trustCert, []any{r}, trustCA
+	if _, errs := ValidateSettings(m, s, nil, notRoot); len(errs) != 0 {
+		t.Fatalf("errors %+v, want a keyed reference to any certificate", errs)
+	}
 
 	refs := m.CertificateRefs(map[string]any{"upstream": trustCA, "frontends": []any{
 		map[string]any{"ca": trustCA, "certificate": trustCert},

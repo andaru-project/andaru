@@ -403,7 +403,7 @@ func (a *pkiAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, pkiAPIPrefix+"/"), "/")
 	switch {
 	case len(parts) == 2 && parts[1] == "generate" && (parts[0] == "cas" || parts[0] == "certificates" || parts[0] == "tls-crypt-keys"),
-		len(parts) == 2 && parts[0] == "certificates" && parts[1] == "import":
+		len(parts) == 2 && (parts[0] == "certificates" || parts[0] == "cas") && parts[1] == "import":
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
 			writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed))
@@ -458,6 +458,8 @@ func (a *pkiAPI) create(w http.ResponseWriter, r *http.Request, kind, verb strin
 	// Each builder checks its request before anything is recorded, then makes the object under its new ID.
 	var build func(ctx context.Context, id string) (map[string]any, *renewal, *apiFailure)
 	switch {
+	case kind == "cas" && verb == "import":
+		build = importCA(raw)
 	case kind == "cas":
 		build = a.generateCA(raw)
 	case kind == "certificates" && verb == "generate":
@@ -697,6 +699,27 @@ func (a *pkiAPI) importCertificate(raw []byte) func(context.Context, string) (ma
 			value["chainPem"] = string(imported.ChainPEM)
 		}
 		return value, &renewal{name: req.Name, info: imported.Info, source: "import"}, nil
+	}
+}
+
+// importCA adds an external CA from its certificate alone: a trust anchor, which signs nothing.
+func importCA(raw []byte) func(context.Context, string) (map[string]any, *renewal, *apiFailure) {
+	var req struct {
+		Name    string `json:"name"`
+		CertPEM string `json:"certPem"`
+	}
+	if !strictJSON(raw, &req, "name", "certPem") {
+		return nil
+	}
+	return func(context.Context, string) (map[string]any, *renewal, *apiFailure) {
+		if f := validName(req.Name); f != nil {
+			return nil, nil, f
+		}
+		info, err := pki.ImportCA([]byte(req.CertPEM))
+		if err != nil {
+			return nil, nil, invalidMessage("/certPem", msg.New(pkiImportFailed).With(map[string]any{"detail": err.Error()}))
+		}
+		return certFields(req.Name, []byte(strings.TrimSpace(req.CertPEM)+"\n"), info), nil, nil
 	}
 }
 
