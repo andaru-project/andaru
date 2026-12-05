@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pki"
 )
 
 // Message keys of the log settings.
@@ -13,6 +14,7 @@ const (
 	logsForwardingHostInvalid msg.Key = "config.logs.forwardingHostInvalid"
 	logsForwardingSourceTwice msg.Key = "config.logs.forwardingSourceTwice"
 	logsForwardingCaNotTLS    msg.Key = "config.logs.forwardingCaNotTls"
+	logsForwardingCaNotRoot   msg.Key = "config.logs.forwardingCaNotRoot"
 	logsForwardingTLSAddress  msg.Key = "config.logs.forwardingTlsAddress"
 )
 
@@ -64,6 +66,12 @@ func validateLogs(d *declaration) []FieldError {
 		bad("/logs/forwarding/caId", msg.New(logsForwardingCaNotTLS))
 	case !slices.ContainsFunc(d.PKI.CAs, func(c pkiCA) bool { return c.ID == f.CAID }):
 		bad("/logs/forwarding/caId", msg.New(fieldCaUnknown))
+	case !slices.ContainsFunc(d.PKI.CAs, func(c pkiCA) bool {
+		_, cert, err := pki.Inspect([]byte(c.CertPEM))
+		return c.ID == f.CAID && (err != nil || pki.SelfSigned(cert)) // validatePKI reports a PEM that does not parse
+	}):
+		// rsyslog's OpenSSL trusts no chain through an intermediate alone (#482): a root CA is self-signed.
+		bad("/logs/forwarding/caId", msg.New(logsForwardingCaNotRoot))
 	}
 	return out
 }

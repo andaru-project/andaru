@@ -161,8 +161,9 @@ func addonSettingStrings(v any, base string, fn func(path, s string)) {
 	}
 }
 
-// trustableCertificates are the IDs of d's certificates and CAs, each true when a trust reference may name it: a CA,
-// or a self-signed certificate, which is its own root.
+// trustableCertificates are the IDs of d's certificates and CAs, each true when a trust reference may name it: a root
+// CA or a self-signed certificate: self-signed either way. An OpenSSL client trusts no chain through an intermediate
+// alone (#482).
 func trustableCertificates(d *declaration) map[string]bool {
 	out := make(map[string]bool, len(d.PKI.Certificates)+len(d.PKI.CAs))
 	for _, c := range d.PKI.Certificates {
@@ -170,7 +171,8 @@ func trustableCertificates(d *declaration) map[string]bool {
 		out[c.ID] = err != nil || pki.SelfSigned(cert) // validatePKI reports a PEM that does not parse
 	}
 	for _, ca := range d.PKI.CAs {
-		out[ca.ID] = true
+		_, cert, err := pki.Inspect([]byte(ca.CertPEM))
+		out[ca.ID] = err != nil || pki.SelfSigned(cert)
 	}
 	return out
 }
@@ -317,8 +319,9 @@ func validateAddonTrustRefs(cat *addon.Catalog, d *declaration, written map[obje
 		if ok {
 			m.WalkCertificateRefs(a.Settings, func(path, id string, trust bool) {
 				check(base+path, id)
-				// A trusted certificate the batch replaced must still be its own root.
-				if _, w := written[objectKey{"pki.certificates", id}]; w && trust && !trustable[id] {
+				// A trusted certificate or CA the batch replaced must still be its own root.
+				_, wc := written[objectKey{"pki.certificates", id}]
+				if _, wa := written[objectKey{"pki.cas", id}]; (wc || wa) && trust && !trustable[id] {
 					bad(base+path, msg.New(addonTrustCertificateNotRoot))
 				}
 			})

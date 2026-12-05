@@ -45,7 +45,7 @@ const generalPage = '#general';
 export interface AddonFormContext {
   zones: Zone[];
   certificates: PKICertificate[];
-  // cas are the CAs a trust reference may name, besides the certificates.
+  // cas are the root CAs a trust reference may name, besides the certificates.
   cas: PKICA[];
   // canManageCertificates says whether a certificate field's link offers to manage the certificates or to view them.
   canManageCertificates: boolean;
@@ -79,7 +79,7 @@ export function AddonPropertyForm({ properties, pages, draft, zones, certificate
   const context: AddonFormContext = {
     zones,
     certificates,
-    cas,
+    cas: trustableCertificates(cas),
     canManageCertificates,
     readOnly,
     requireRequired,

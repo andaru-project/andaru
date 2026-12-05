@@ -17,8 +17,8 @@ export interface CertificateChoice {
 interface CertificateSelectProps extends Omit<SelectProps, 'data' | 'value' | 'onChange'> {
   // The choices, or null when they could not be read: a saved ID then shows as it is, not as missing.
   certificates: CertificateChoice[] | null;
-  // cas, when given, make it a trust picker: the CAs are offered first, then only the certificates that are their own
-  // root (self-signed), which a TLS client can verify a server against.
+  // cas, when given, make it a trust picker: the root CAs the caller passes are offered first, then only the
+  // certificates that are their own root (self-signed), which a TLS client can verify a server against.
   cas?: CertificateChoice[];
   value: string;
   onChange(id: string): void;

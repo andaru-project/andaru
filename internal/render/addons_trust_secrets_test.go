@@ -1,6 +1,7 @@
 package render
 
 import (
+	"crypto"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -39,7 +40,37 @@ const renderTrustManifest = `{
 const (
 	trustCAID   = "ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
 	trustCertID = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
+	// subCAID is an intermediate CA: no OpenSSL client trusts a chain through it alone.
+	subCAID = "ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e50"
 )
+
+// rootCA and subCA are a root CA's PEM and an intermediate's that it issued, dated 2026.
+var rootCA, subCA = func() (string, string) {
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	ca := func(cn string, parent *x509.Certificate, parentKey crypto.Signer) (*x509.Certificate, crypto.Signer, string) {
+		key, err := pki.GenerateKey("ecdsa-p256")
+		if err != nil {
+			panic(err)
+		}
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: cn}, NotBefore: at, NotAfter: at.AddDate(2, 0, 0),
+			IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+		if parent == nil {
+			parent, parentKey = tmpl, key
+		}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, key.Public(), parentKey)
+		if err != nil {
+			panic(err)
+		}
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			panic(err)
+		}
+		return cert, key, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	}
+	root, key, rootPEM := ca("root", nil, nil)
+	_, _, subPEM := ca("sub", root, key)
+	return rootPEM, subPEM
+}()
 
 // selfSigned is a self-signed leaf certificate's PEM, which a trust reference may name.
 var selfSigned = func() string {
@@ -67,6 +98,8 @@ func renderTrust(t *testing.T, settings string, secrets, keys map[string]string)
 	t.Helper()
 	cat := testAddonCatalog(t, renderTrustManifest)
 	selfSignedJSON, _ := json.Marshal(selfSigned)
+	rootJSON, _ := json.Marshal(rootCA)
+	subJSON, _ := json.Marshal(subCA)
 	facts := allFacts
 	facts.PodmanTool = true
 	facts.StagedImages = []string{addon.StagedKey("tailscale", "user", renderTestTailscaleDigest)}
@@ -77,7 +110,7 @@ func renderTrust(t *testing.T, settings string, secrets, keys map[string]string)
 			"segments": [{"id":"seg_lan","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["10.0.0.1/24"]},"ipv6":{"mode":"none"}}}],
 			"zones": [{"id":"zon_lan"}],
 			"management": {"segment":"seg_lan"},
-			"pki": {"cas": [{"id":"` + trustCAID + `","certPem":"ROOT\n"}],
+			"pki": {"cas": [{"id":"` + trustCAID + `","certPem":` + string(rootJSON) + `}, {"id":"` + subCAID + `","certPem":` + string(subJSON) + `}],
 				"certificates": [{"id":"` + trustCertID + `","certPem":` + string(selfSignedJSON) + `,"chainPem":"ROOT\n"},
 					{"id":"` + notRootID + `","certPem":"LEAF\n","chainPem":"ROOT\n"}]},
 			"addons": [{"id": "org.andaru.tailscale", "enabled": true, "settings": ` + settings + `}]
@@ -114,8 +147,8 @@ func TestRenderAddonTrustCertificates(t *testing.T) {
 		t.Fatalf("findings %+v", res.Findings)
 	}
 	for path, want := range map[string]string{
-		shipperCerts + "upstream.crt":                 "ROOT\n",
-		shipperCerts + "cert-" + trustCAID + ".crt":   "ROOT\n",
+		shipperCerts + "upstream.crt":                 rootCA,
+		shipperCerts + "cert-" + trustCAID + ".crt":   rootCA,
 		shipperCerts + "cert-" + trustCertID + ".crt": selfSigned + "ROOT\n",
 		shipperCerts + "cert-" + trustCertID + ".key": "LEAF_KEY\n",
 	} {
@@ -149,6 +182,11 @@ func TestRenderAddonTrustCertificates(t *testing.T) {
 	res, _ = renderTrust(t, `{"destinations": [{"name": "a", "ca": "`+notRootID+`"}]}`, nil, nil)
 	if res.Realizable || len(res.Findings) != 1 || res.Findings[0].Path != "/addons/0/settings/destinations/0/ca" || res.Findings[0].Key != "addon.settings.trustCertificateNotRoot" {
 		t.Fatalf("findings %+v, want the certificate refused", res.Findings)
+	}
+	// Nor is an intermediate CA.
+	res, _ = renderTrust(t, `{"upstream": "`+subCAID+`"}`, nil, nil)
+	if res.Realizable || len(res.Findings) != 1 || res.Findings[0].Path != "/addons/0/settings/upstream" || res.Findings[0].Key != "addon.settings.trustCertificateNotRoot" {
+		t.Fatalf("findings %+v, want the intermediate CA refused", res.Findings)
 	}
 	// Named with its key too, it needs the key.
 	if res, _ := renderTrust(t, `{"destinations": [{"name": "a", "ca": "`+trustCertID+`", "client": "`+trustCertID+`"}]}`, nil, nil); res.Realizable {

@@ -54,6 +54,35 @@ func selfSignedLeaf(t *testing.T) pki.Issued {
 	return out
 }
 
+// fixedCA is a CA dated 2026, issued by parent, or self-signed (a root) when parent is nil.
+func fixedCA(t *testing.T, cn string, parent *pki.Issuer) pki.Issued {
+	t.Helper()
+	key, err := pki.GenerateKey("ecdsa-p256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: cn}, NotBefore: at, NotAfter: at.AddDate(2, 0, 0),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign}
+	issuer, signer := tmpl, key
+	if parent != nil {
+		issuer, signer = parent.Cert, parent.Key
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, issuer, key.Public(), signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := pki.Issued{CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), KeyPEM: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})}
+	if out.Info, _, err = pki.Inspect(out.CertPEM); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func keyWrite(name string, key []byte) map[string]any {
 	return map[string]any{"secret": name, "set": string(key), "expectedVersion": "0"}
 }
