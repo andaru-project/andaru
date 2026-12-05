@@ -17,7 +17,8 @@ const (
 )
 
 // webAddresses are the management segment's static IPv4 addresses, where the web interface listens; none when the
-// box has no filter. The configuration gives management a static IPv4 address and nothing else.
+// box has no filter. Management's IPv6, when it has any, is left out: a delegated prefix changes without a render, and
+// the web interface stays where a factory reset keeps it (management requires an IPv4 allowed source for that).
 func (r *renderer) webAddresses() []netip.Addr {
 	if !r.d.filtered() {
 		return nil

@@ -26,6 +26,7 @@ const baseSnapshot: Snapshot = {
       { id: 'seg_dmz', name: 'DMZ', link: 'lnk_dmz', zone: 'zon_dmz', addressing: { ipv4: { mode: 'dhcp' }, ipv6: { mode: 'none' } } },
       { id: 'seg_wan', name: 'Static WAN', link: 'lnk_dmz', zone: 'zon_dmz', addressing: { ipv4: { mode: 'static', addresses: ['203.0.113.2/24'], gateway: '203.0.113.1' }, ipv6: { mode: 'none' } } },
       { id: 'seg_v6', name: 'Dual stack', link: 'lnk_dmz', zone: 'zon_dmz', addressing: { ipv4: { mode: 'static', addresses: ['198.51.100.1/24'] }, ipv6: { mode: 'slaac' } } },
+      { id: 'seg_v6static', name: 'Static dual stack', link: 'lnk_dmz', zone: 'zon_lan', addressing: { ipv4: { mode: 'static', addresses: ['198.51.100.65/26'] }, ipv6: { mode: 'static', addresses: ['2001:db8:2::1/64'] } } },
       { id: 'seg_off', name: 'Mgmt VLAN', link: 'lnk_vlan_off', zone: 'zon_lan', addressing: { ipv4: { mode: 'static', addresses: ['10.0.20.1/24'] }, ipv6: { mode: 'none' } } },
     ],
     zones: [
@@ -81,12 +82,13 @@ describe('ManagementPanel', () => {
     expect(await screen.findByRole('dialog', { name: 'Edit management access' })).toBeInTheDocument();
     expect(screen.getByText('Verify management access before applying')).toBeInTheDocument();
 
-    // Management is reached at a static IPv4 address and nothing else: the DHCP DMZ, the static WAN with its gateway
-    // and the dual-stack segment are not offered.
+    // Management is reached at a static IPv4 address and never reaches out: the DHCP DMZ, the static WAN with its
+    // gateway and the segment taking IPv6 by SLAAC are not offered; a static IPv6 address beside the IPv4 one is.
     await user.click(screen.getByLabelText(/^Management segment/, { selector: 'input' }));
     expect(screen.queryByRole('option', { name: /DMZ/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Static WAN/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: /Dual stack/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^Dual stack/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Static dual stack/ })).toBeInTheDocument();
 
     // Moving management to a VLAN with a disabled parent link shows move and disabled warnings.
     await user.click(await screen.findByRole('option', { name: /Mgmt VLAN/ }));
@@ -97,6 +99,48 @@ describe('ManagementPanel', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(ifMatch).toBe('"management.3"');
     expect(savedBody).toEqual({ segment: 'seg_off', allowedSources: ['adr_admin'] });
+  });
+
+  it('offers a segment with delegated IPv6, says which segments are listed when a search finds none, and shows the IPv4-source refusal under the sources field', async () => {
+    const user = userEvent.setup();
+    const snapshot: Snapshot = {
+      ...baseSnapshot,
+      value: {
+        ...baseSnapshot.value,
+        segments: [
+          ...baseSnapshot.value.segments,
+          { id: 'seg_pd', name: 'Delegated LAN', link: 'lnk_lan', zone: 'zon_lan', addressing: { ipv4: { mode: 'static', addresses: ['192.168.2.1/24'] }, ipv6: { mode: 'delegated', from: 'seg_v6', subnetId: '1' } } },
+        ],
+      },
+    };
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: { segment: 'seg_lan', allowedSources: ['adr_admin'] } }),
+      '/api/v1/config': () => jsonResponse(200, snapshot),
+      'PUT /api/v1/config/management': () => jsonResponse(422, {
+        error: {
+          code: 'VALIDATION_FAILED',
+          message: 'configuration validation failed',
+          details: [{ path: '/management/allowedSources', key: 'config.policy.managementSourcesIPv4', message: 'IPv4 source needed.' }],
+        },
+      }),
+    });
+    render(<ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+
+    const picker = within(dialog).getByLabelText(/^Management segment/, { selector: 'input' });
+    await user.click(picker);
+    expect(await screen.findByRole('option', { name: /Delegated LAN/ })).toBeInTheDocument();
+    await user.clear(picker);
+    await user.type(picker, 'no such segment');
+    expect(await screen.findByText('No match. Only internal segments with a static IPv4 address are listed.')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    const message = await within(dialog).findByText('Management allowed sources need at least one IPv4 address: the web interface listens on the management segment\'s static IPv4 address, the only one a factory reset keeps.');
+    const sources = within(dialog).getByLabelText(/^Allowed management sources/, { selector: 'input' });
+    expect(sources).toHaveAttribute('aria-invalid', 'true');
+    expect(sources.getAttribute('aria-describedby') ?? '').toContain(message.id);
   });
 
   it('requires explicit segment selection when unset, hides Configure for read-only or empty segments, and omits empty allowedSources', async () => {

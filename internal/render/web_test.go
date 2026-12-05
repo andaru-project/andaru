@@ -43,3 +43,49 @@ func TestWebNeedsAStaticManagementAddress(t *testing.T) {
 		t.Fatalf("filter:\n%s", f.Content)
 	}
 }
+
+// IPv6 on management: the web interface keeps to the static IPv4 address, and the filter admits management over IPv6
+// as allowed sources say, on the interface as for IPv4.
+func TestManagementWithIPv6(t *testing.T) {
+	v6 := lanAddressing(map[string]any{"mode": "static", "addresses": []any{"192.0.2.1/24"}},
+		map[string]any{"mode": "static", "addresses": []any{"2001:db8:1::1/64"}})
+	r := render(t, change(t, fixture(t, "filter-two-zones"), v6))
+	if conf := metricsFile(t, r, WebConf); !strings.Contains(conf.Content, "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443\n") {
+		t.Fatalf("web.conf %s", conf.Content)
+	}
+	// Without allowed sources, every host there may manage, over either family.
+	if f, _ := nftFile(t, r); !strings.Contains(f.Content, `iifname "ens19" tcp dport { 22, 8443 } accept`) || strings.Contains(f.Content, "mgmt_6") {
+		t.Fatalf("filter:\n%s", f.Content)
+	}
+	for name, tc := range map[string]struct {
+		sources []any
+		want    []string
+	}{
+		// An IPv4 source alone keeps every IPv6 host off.
+		"IPv4 only": {[]any{"192.0.2.10"}, []string{
+			`iifname "ens19" ip saddr @mgmt_4 tcp dport { 22, 8443 } accept`,
+			`iifname "ens19" tcp dport { 22, 8443 } drop`,
+		}},
+		"both families": {[]any{"192.0.2.10", "2001:db8:1::10"}, []string{
+			"set mgmt_6 { type ipv6_addr; flags interval; auto-merge; elements = { 2001:db8:1::10 }; }",
+			`iifname "ens19" ip saddr @mgmt_4 tcp dport { 22, 8443 } accept`,
+			`iifname "ens19" ip6 saddr @mgmt_6 tcp dport { 22, 8443 } accept`,
+			`iifname "ens19" tcp dport { 22, 8443 } drop`,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, _ := nftFile(t, render(t, change(t, fixture(t, "filter-two-zones"), func(d map[string]any) {
+				v6(d)
+				d["management"].(map[string]any)["allowedSources"] = tc.sources
+			})))
+			for _, line := range tc.want {
+				if !strings.Contains(f.Content, line) {
+					t.Fatalf("missing %q:\n%s", line, f.Content)
+				}
+			}
+			if name == "IPv4 only" && strings.Contains(f.Content, "mgmt_6") {
+				t.Fatalf("an IPv6 set without an IPv6 source:\n%s", f.Content)
+			}
+		})
+	}
+}

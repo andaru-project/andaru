@@ -1595,6 +1595,7 @@ export interface CatalogArgs {
   "interfaces.editor.error.ipv6": Record<never, never>;
   "interfaces.editor.error.ipv6Addresses": Record<never, never>;
   "interfaces.editor.error.ipv6From": Record<never, never>;
+  "interfaces.editor.error.ipv6GatewayManagement": Record<never, never>;
   "interfaces.editor.error.ipv6Management": Record<never, never>;
   "interfaces.editor.error.ipv6Pppoe": Record<never, never>;
   "interfaces.editor.error.ipv6PrefixLength": Record<never, never>;
@@ -1624,6 +1625,7 @@ export interface CatalogArgs {
   "interfaces.editor.forwardDelay": Record<never, never>;
   "interfaces.editor.forwardDelay.description": Record<never, never>;
   "interfaces.editor.gateway.description": Record<never, never>;
+  "interfaces.editor.gateway.managed": Record<never, never>;
   "interfaces.editor.hashPolicy": Record<never, never>;
   "interfaces.editor.hashPolicy.description": Record<never, never>;
   "interfaces.editor.helloTime": Record<never, never>;
@@ -1696,7 +1698,9 @@ export interface CatalogArgs {
   "interfaces.editor.pppoeUsername": Record<never, never>;
   "interfaces.editor.prefixFrom": Record<never, never>;
   "interfaces.editor.prefixFrom.description": Record<never, never>;
+  "interfaces.editor.prefixFrom.missing": { id: string | number };
   "interfaces.editor.prefixFrom.none": Record<never, never>;
+  "interfaces.editor.prefixFrom.unsupported": { segment: string | number };
   "interfaces.editor.prefixLength": Record<never, never>;
   "interfaces.editor.prefixLength.description": Record<never, never>;
   "interfaces.editor.ra": Record<never, never>;
@@ -2139,6 +2143,7 @@ export interface CatalogArgs {
   "management.segment.description": Record<never, never>;
   "management.segment.disabled": Record<never, never>;
   "management.segment.label": Record<never, never>;
+  "management.segment.noMatch": Record<never, never>;
   "management.segment.noneStatic": Record<never, never>;
   "management.segment.placeholder": Record<never, never>;
   "management.segment.required": Record<never, never>;

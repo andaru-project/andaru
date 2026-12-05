@@ -32,7 +32,8 @@ const (
 	policyHostNamesRequired             msg.Key = "config.policy.hostNamesRequired"
 	policyIcmpTypeUnknown               msg.Key = "config.policy.icmpTypeUnknown"
 	policyLeftOutRequired               msg.Key = "config.policy.leftOutRequired"
-	policyManagementIPv4Only            msg.Key = "config.policy.managementIPv4Only"
+	policyManagementUplink              msg.Key = "config.policy.managementUplink"
+	policyManagementSourcesIPv4         msg.Key = "config.policy.managementSourcesIPv4"
 	policyManagementRuleInvalid         msg.Key = "config.policy.managementRuleInvalid"
 	policyManagementStaticIPv4          msg.Key = "config.policy.managementStaticIPv4"
 	policyMembersOnlyGroups             msg.Key = "config.policy.membersOnlyGroups"
@@ -380,23 +381,34 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 	}
 
 	if m := d.Management; m != nil {
-		// The management segment is reached at a static IPv4 address and nothing else, which a factory reset keeps.
+		// The management segment is reached at a static IPv4 address, which a factory reset keeps. It may carry IPv6 too,
+		// static or from a delegated prefix, which a reset drops.
 		if i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == m.Segment }); i < 0 {
 			bad("/management/segment", msg.New(policySegmentMissing))
 		} else if a := d.Segments[i].Addressing.IPv4; a.Mode != "static" || len(a.Addresses) == 0 {
 			bad("/management/segment", msg.New(policyManagementStaticIPv4))
-		} else if a.Gateway != "" || d.Segments[i].Addressing.IPv6.Mode != "none" {
-			// A gateway or any IPv6 makes it more than a static IPv4 address, which a factory reset does not keep.
-			bad("/management/segment", msg.New(policyManagementIPv4Only))
+		} else if anyUplink(d, d.Segments[i]) {
+			// A segment that reaches out would offer SSH and the web interface to the networks behind its gateway.
+			bad("/management/segment", msg.New(policyManagementUplink))
 		}
+		sourceFamilies := map[int]bool{}
 		for j, ref := range m.AllowedSources {
 			if a := addresses[ref]; a != nil {
+				for f := range families[ref] {
+					sourceFamilies[f] = true
+				}
 				if a.dynamic() {
 					bad(fmt.Sprintf("/management/allowedSources/%d", j), msg.New(policyDynamicManagementSource))
 				}
-			} else if _, ok := parseAddressLiteral(ref); !ok {
+			} else if lit, ok := parseAddressLiteral(ref); ok {
+				sourceFamilies[lit.family] = true
+			} else {
 				bad(fmt.Sprintf("/management/allowedSources/%d", j), msg.New(fieldAddressExpected))
 			}
+		}
+		// The web interface listens on the static IPv4 address, the one a reset keeps: IPv6 sources alone shut it out.
+		if sourceFamilies[6] && !sourceFamilies[4] {
+			bad("/management/allowedSources", msg.New(policyManagementSourcesIPv4))
 		}
 		// A recovery segment is a trusted LAN: never the management segment, and never one that reaches out, as a
 		// PPPoE link does whatever its addressing (the renderer counts it an uplink).

@@ -540,7 +540,7 @@ func matchesManagementHost(d *declaration, managementHosts []string, candidate s
 		if seg.ID != d.Management.Segment {
 			continue
 		}
-		for _, cidr := range seg.Addressing.IPv4.Addresses { // management takes a static IPv4 address only
+		for _, cidr := range seg.Addressing.IPv4.Addresses { // the web interface listens on these only
 			if pfx, err := netip.ParsePrefix(cidr); err == nil && pfx.Addr() == candAddr {
 				return true
 			}

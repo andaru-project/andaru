@@ -86,8 +86,8 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
 
   const zonesById = new Map(snapshot.value.zones.map((z) => [z.id, z.name]));
   const linksById = new Map(snapshot.value.links.map((l) => [l.id, l]));
-  // Management is reached at a static IPv4 address and nothing else: no gateway and no IPv6.
-  const segmentOptions = snapshot.value.segments.filter((seg) => seg.addressing.ipv4.mode === 'static' && (seg.addressing.ipv4.addresses?.length ?? 0) > 0 && !seg.addressing.ipv4.gateway && seg.addressing.ipv6.mode === 'none').map((seg) => ({
+  // Management is reached at a static IPv4 address and never reaches out; IPv6 beside it is static or delegated.
+  const segmentOptions = snapshot.value.segments.filter((seg) => seg.addressing.ipv4.mode === 'static' && (seg.addressing.ipv4.addresses?.length ?? 0) > 0 && !isUplink(seg, linksById) && !isIpv6Uplink(seg)).map((seg) => ({
     value: seg.id,
     label: segmentSummaryLabel(seg, zonesById, linksById),
   }));
@@ -182,7 +182,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                 searchable
                 allowDeselect={false}
                 data={segmentOptions}
-                nothingFoundMessage={segmentOptions.length === 0 ? t('management.segment.noneStatic') : undefined}
+                nothingFoundMessage={segmentOptions.length === 0 ? t('management.segment.noneStatic') : t('management.segment.noMatch')}
                 value={segmentId || null}
                 error={errors.get('segment')}
                 onChange={(value) => {
