@@ -1168,6 +1168,7 @@ export interface CatalogArgs {
   "ddns.secret.secretKey": Record<never, never>;
   "ddns.secret.token": Record<never, never>;
   "ddns.secret.tsigKey": Record<never, never>;
+  "ddns.secret.unresolvedBadge": Record<never, never>;
   "ddns.secret.unresolvedBody": { name: string | number };
   "ddns.secret.unresolvedTitle": Record<never, never>;
   "ddns.service.dyndns": Record<never, never>;

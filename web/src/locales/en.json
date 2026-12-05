@@ -1183,6 +1183,7 @@
   "ddns.secret.secretKey": "Secret API key",
   "ddns.secret.token": "Token",
   "ddns.secret.tsigKey": "TSIG key",
+  "ddns.secret.unresolvedBadge": "Unresolved secret",
   "ddns.secret.unresolvedBody": "The stored {name} could not be read, for example after a restore. Enter it again.",
   "ddns.secret.unresolvedTitle": "Stored secret cannot be resolved",
   "ddns.service.dyndns": "DynDNS (plain HTTP)",

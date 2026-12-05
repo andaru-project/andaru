@@ -479,6 +479,7 @@ describe('DdnsScreen', () => {
     const lost: DdnsEntry = { ...home, secrets: { apiToken: { secret: token.secret, isSet: false, unresolved: true, version: '2' } } };
     routes({ '/api/v1/config/ddns': list(lost) });
     renderDdns();
+    expect(await screen.findByText('Unresolved secret')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit home' }));
     expect(await screen.findByText('Stored secret cannot be resolved')).toBeInTheDocument();
     expect(screen.getByText('The stored API token could not be read, for example after a restore. Enter it again.')).toBeInTheDocument();
