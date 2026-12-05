@@ -663,21 +663,18 @@ type verifiedWebConn struct {
 	uid uint32
 }
 
-// errEngineStopping is why the requests in flight are cancelled when the engine stops, unlike those their client left.
-var errEngineStopping = errors.New("engine stopping")
-
 func serveHTTP(ctx context.Context, listener net.Listener, handler http.Handler, connContext func(context.Context, net.Conn) context.Context) error {
-	// Not ctx's child, whose cancellation would carry ctx's cause: cancelled with errEngineStopping, below.
-	daemonContext, cancelCause := context.WithCancelCause(context.WithoutCancel(ctx))
-	cancel := func() { cancelCause(errEngineStopping) }
+	daemonContext, cancel := context.WithCancel(ctx)
 	defer cancel()
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       30 * time.Second,
 		MaxHeaderBytes:    32 << 10,
-		BaseContext:       func(net.Listener) context.Context { return daemonContext },
-		ConnContext:       connContext,
+		BaseContext: func(net.Listener) context.Context {
+			return context.WithValue(daemonContext, daemonKey{}, daemonContext)
+		},
+		ConnContext: connContext,
 	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()

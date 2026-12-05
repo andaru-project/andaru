@@ -537,8 +537,20 @@ func objectPrecondition(id string, tags []string, whole bool) (*config.Version, 
 // clientClosedRequest is nginx's status for a request its client abandoned before the response.
 const clientClosedRequest = 499
 
+// daemonKey holds, in a request's context, the server's own (serveHTTP), which ends when the engine stops.
+type daemonKey struct{}
+
+// clientLeft reports whether r was cancelled because its client went away, not because the engine is stopping.
+func clientLeft(r *http.Request) bool {
+	if !errors.Is(r.Context().Err(), context.Canceled) {
+		return false
+	}
+	daemon, ok := r.Context().Value(daemonKey{}).(context.Context)
+	return !ok || daemon.Err() == nil
+}
+
 func writeConfigurationError(w http.ResponseWriter, r *http.Request, e error) {
-	if errors.Is(r.Context().Err(), context.Canceled) && !errors.Is(context.Cause(r.Context()), errEngineStopping) {
+	if clientLeft(r) {
 		// The client gave up on the request, which is what failed, not storage: nginx's 499, which it never reads.
 		w.WriteHeader(clientClosedRequest)
 		return

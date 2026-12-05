@@ -307,8 +307,9 @@ func TestConfigurationErrorOfAnAbandonedRequest(t *testing.T) {
 		t.Fatalf("status %d body %q", response.Code, response.Body.String())
 	}
 	// One the engine cancelled as it stops still has a client, which is told storage is unavailable.
-	stopping, stop := context.WithCancelCause(context.Background())
-	stop(errEngineStopping)
+	daemon, stop := context.WithCancel(context.Background())
+	stopping := context.WithValue(daemon, daemonKey{}, daemon)
+	stop()
 	response = httptest.NewRecorder()
 	writeConfigurationError(response, rootRequest(http.MethodGet, "/api/v1/config").WithContext(stopping), &config.Fault{Code: "STORE_UNAVAILABLE"})
 	if response.Code != http.StatusServiceUnavailable {
