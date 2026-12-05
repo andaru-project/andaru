@@ -1,12 +1,19 @@
 package render
 
 import (
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/pki"
 )
 
 const renderTrustManifest = `{
@@ -34,6 +41,24 @@ const (
 	trustCertID = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
 )
 
+// selfSigned is a self-signed leaf certificate's PEM, which a trust reference may name.
+var selfSigned = func() string {
+	key, err := pki.GenerateKey("ecdsa-p256")
+	if err != nil {
+		panic(err)
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "self"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	if err != nil {
+		panic(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}()
+
+// notRootID is a certificate whose chain does not end at its root, which only a keyed reference may name.
+const notRootID = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e50"
+
 // leafKey is the certificate's key, as an apply reads it.
 var leafKey = map[string]string{trustCertID: "LEAF_KEY\n"}
 
@@ -41,6 +66,7 @@ var leafKey = map[string]string{trustCertID: "LEAF_KEY\n"}
 func renderTrust(t *testing.T, settings string, secrets, keys map[string]string) (Result, map[string]File) {
 	t.Helper()
 	cat := testAddonCatalog(t, renderTrustManifest)
+	selfSignedJSON, _ := json.Marshal(selfSigned)
 	facts := allFacts
 	facts.PodmanTool = true
 	facts.StagedImages = []string{addon.StagedKey("tailscale", "user", renderTestTailscaleDigest)}
@@ -52,7 +78,8 @@ func renderTrust(t *testing.T, settings string, secrets, keys map[string]string)
 			"zones": [{"id":"zon_lan"}],
 			"management": {"segment":"seg_lan"},
 			"pki": {"cas": [{"id":"` + trustCAID + `","certPem":"ROOT\n"}],
-				"certificates": [{"id":"` + trustCertID + `","certPem":"LEAF\n","chainPem":"ROOT\n"}]},
+				"certificates": [{"id":"` + trustCertID + `","certPem":` + string(selfSignedJSON) + `,"chainPem":"ROOT\n"},
+					{"id":"` + notRootID + `","certPem":"LEAF\n","chainPem":"ROOT\n"}]},
 			"addons": [{"id": "org.andaru.tailscale", "enabled": true, "settings": ` + settings + `}]
 		}`),
 		AddonSecrets:    map[string]map[string]string{"org.andaru.tailscale": secrets},
@@ -89,7 +116,7 @@ func TestRenderAddonTrustCertificates(t *testing.T) {
 	for path, want := range map[string]string{
 		shipperCerts + "upstream.crt":                 "ROOT\n",
 		shipperCerts + "cert-" + trustCAID + ".crt":   "ROOT\n",
-		shipperCerts + "cert-" + trustCertID + ".crt": "LEAF\nROOT\n",
+		shipperCerts + "cert-" + trustCertID + ".crt": selfSigned + "ROOT\n",
 		shipperCerts + "cert-" + trustCertID + ".key": "LEAF_KEY\n",
 	} {
 		if f, ok := files[path]; !ok || !f.Secret || f.Mode != "0400" || f.Real() != want {
@@ -117,6 +144,11 @@ func TestRenderAddonTrustCertificates(t *testing.T) {
 	_, key := files[shipperCerts+"cert-"+trustCertID+".key"]
 	if !res.Realizable || !crt || key {
 		t.Fatalf("crt %v, key %v, findings %+v", crt, key, res.Findings)
+	}
+	// A certificate that is not its own root is not trusted, though a keyed reference may name it.
+	res, _ = renderTrust(t, `{"destinations": [{"name": "a", "ca": "`+notRootID+`"}]}`, nil, nil)
+	if res.Realizable || len(res.Findings) != 1 || res.Findings[0].Path != "/addons/0/settings/destinations/0/ca" || res.Findings[0].Key != "addon.settings.trustCertificateNotRoot" {
+		t.Fatalf("findings %+v, want the certificate refused", res.Findings)
 	}
 	// Named with its key too, it needs the key.
 	if res, _ := renderTrust(t, `{"destinations": [{"name": "a", "ca": "`+trustCertID+`", "client": "`+trustCertID+`"}]}`, nil, nil); res.Realizable {

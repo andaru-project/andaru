@@ -121,8 +121,8 @@ func TestAddonListSecrets(t *testing.T) {
 	}
 }
 
-// A trust reference may name a CA, which cannot be deleted while it does; a certificate it names needs no key at an
-// apply.
+// A trust reference may name a CA, which cannot be deleted while it does, but not a certificate a CA issued; a
+// certificate it names needs no key at an apply.
 func TestAddonTrustReferences(t *testing.T) {
 	cat := shipperCatalog(t)
 	s := seededState(t)
@@ -161,6 +161,24 @@ func TestAddonTrustReferences(t *testing.T) {
 	// Refused once, by the manifest's check.
 	if _, err := saveShipper(t, s, cat, `{"upstream": "ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e50"}`, "10"); err == nil || len(err.(*Fault).Details) != 1 {
 		t.Fatalf("an unknown CA was trusted: %s", faultText(err))
+	}
+	// A certificate the CA issued is not its own root: a trust reference names the CA instead.
+	issuer, err := pki.ParseIssuer(ca.CertPEM, ca.KeyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := pki.NewLeaf(pki.LeafRequest{CommonName: "web.example", Usage: "server", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, issuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leafID, p, err := pkiCreate(t, &s, "pki.certificates", pkiBody(t, "web", leaf, map[string]any{"caId": caID, "sans": leaf.Info.SANs,
+		"keyAlgorithm": leaf.Info.KeyAlgorithm, "keyRef": keyWrite("pki_web", leaf.KeyPEM)}), "10")
+	if err != nil {
+		t.Fatalf("create certificate: %s", faultText(err))
+	}
+	_, err = saveShipper(t, p.State, cat, `{"upstream": "`+leafID+`"}`, "11")
+	if f, _ := err.(*Fault); f == nil || len(f.Details) != 1 || f.Details[0].Path != "/settings/upstream" || f.Details[0].Key != "addon.settings.trustCertificateNotRoot" {
+		t.Fatalf("a CA-issued certificate was trusted: %s", faultText(err))
 	}
 	// Without the manifest, a CA's delete is refused all the same.
 	if _, err := prepareChanges(&s, c, "10", fixedTime); !strings.Contains(faultText(err), string(changesAddonStillUsing)) {

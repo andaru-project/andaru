@@ -15,6 +15,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pki"
 )
 
 // Message keys of add-on findings.
@@ -305,8 +306,12 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	}
 	certs := make(map[string]certificate, len(r.d.PKI.Certificates))
 	valid := make(map[string]bool, len(r.d.PKI.Certificates))
-	// A trust reference may name a CA: CA and certificate IDs never collide.
-	for _, c := range slices.Concat(r.d.PKI.Certificates, r.d.PKI.CAs) {
+	// A trust reference may name a CA or a self-signed certificate: CA and certificate IDs never collide.
+	for _, c := range r.d.PKI.Certificates {
+		_, cert, err := pki.Inspect([]byte(c.CertPEM))
+		certs[c.ID], valid[c.ID] = c, err == nil && pki.SelfSigned(cert)
+	}
+	for _, c := range r.d.PKI.CAs {
 		certs[c.ID], valid[c.ID] = c, true
 	}
 	// An apply renders the saved state's read view, whose secrets also carry isSet, updatedAt and version; drop

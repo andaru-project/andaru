@@ -160,3 +160,50 @@ func TestTLSCryptKey(t *testing.T) {
 		t.Fatal("non-hex line accepted")
 	}
 }
+
+func TestSelfSignedAndImportCA(t *testing.T) {
+	clock := now
+	defer func() { now = clock }()
+	issued := time.Date(2026, 3, 8, 12, 0, 0, 0, time.UTC)
+	now = func() time.Time { return issued }
+	root, issuer := mustCA(t, "ecdsa-p256", nil)
+	inter, interIssuer := mustCA(t, "ecdsa-p256", &issuer)
+	leaf, err := NewLeaf(LeafRequest{CommonName: "a.example", Usage: "server", KeyAlgorithm: "ecdsa-p256", ValidDays: 10}, interIssuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		pem  []byte
+		want bool
+	}{{"root", root.CertPEM, true}, {"intermediate", inter.CertPEM, false}, {"leaf", leaf.CertPEM, false}} {
+		if _, c, err := Inspect(tc.pem); err != nil || SelfSigned(c) != tc.want {
+			t.Errorf("%s: SelfSigned = %v (%v), want %v", tc.name, !tc.want, err, tc.want)
+		}
+	}
+
+	// An external CA is its certificate alone, root or intermediate; a leaf, a bundle or a key is refused.
+	for _, pem := range [][]byte{root.CertPEM, inter.CertPEM} {
+		if info, err := ImportCA(pem); err != nil || !info.IsCA || info.Subject != "CN=Andaru Test CA,O=Andaru" {
+			t.Fatalf("ImportCA = %+v, %v", info, err)
+		}
+	}
+	for name, pem := range map[string][]byte{
+		"leaf":   leaf.CertPEM,
+		"bundle": append(append([]byte{}, inter.CertPEM...), root.CertPEM...),
+		"key":    root.KeyPEM,
+		"junk":   append([]byte("junk\n"), root.CertPEM...),
+	} {
+		if _, err := ImportCA(pem); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	now = func() time.Time { return issued.AddDate(2, 0, 0) }
+	if _, err := ImportCA(root.CertPEM); err == nil {
+		t.Error("expired CA accepted")
+	}
+	now = func() time.Time { return issued.Add(-time.Hour) }
+	if _, err := ImportCA(root.CertPEM); err == nil {
+		t.Error("CA not yet valid accepted")
+	}
+}
