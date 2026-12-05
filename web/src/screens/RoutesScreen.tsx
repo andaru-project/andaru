@@ -139,7 +139,7 @@ export function RoutesScreen({ api, session, onSaved, onSessionLost }: RoutesScr
         </Alert>
       )}
 
-      <Loaded resource={resource} what="static routes">
+      <Loaded resource={resource} what={t('routes.what')}>
         {({ routes, segments: loadedSegments, wireguard: loadedWireguard, ipsec: loadedIpsec }) => {
           const segmentsById = new Map(loadedSegments.map((s) => [s.id, s.name]));
           const wireguardById = new Map(loadedWireguard.map((w) => [w.id, `${w.name} (${w.ifname})`]));

@@ -1,12 +1,14 @@
 import { Group, Progress, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { useCallback, useRef } from 'react';
 import type { ApiClient } from '../api';
-import { t } from '../i18n';
+import { locale, t } from '../i18n';
 import { bytes } from '../format';
 import type { Usage } from '../types';
 import { cpuShare } from '../usage';
 import { usePolledResource } from '../useResource';
 import { Loaded } from './Loaded';
+
+const number = new Intl.NumberFormat(locale);
 
 const pollSeconds = 5;
 
@@ -46,7 +48,7 @@ export function ResourcesView({ usage, before }: { usage: Usage; before?: Usage 
       {memory.totalBytes > 0 && <Room label={t('dashboard.resources.memory')} availableBytes={memory.availableBytes} totalBytes={memory.totalBytes} />}
       {memory.swapTotalBytes > 0 && <Room label={t('dashboard.resources.swap')} availableBytes={memory.swapFreeBytes} totalBytes={memory.swapTotalBytes} />}
       {usage.fileSystems.map((fileSystem, index) => <Room key={`${fileSystem.mountPoint} ${index}`} label={t('dashboard.resources.disk', { mountPoint: fileSystem.mountPoint })} availableBytes={fileSystem.availableBytes} totalBytes={fileSystem.totalBytes} />)}
-      {connections && <Measure label={t('dashboard.resources.connections')} share={part(connections.count, connections.limit)} figures={`${connections.count.toLocaleString('en')} / ${connections.limit.toLocaleString('en')} · ${percent(part(connections.count, connections.limit))}`} />}
+      {connections && <Measure label={t('dashboard.resources.connections')} share={part(connections.count, connections.limit)} figures={`${number.format(connections.count)} / ${number.format(connections.limit)} · ${percent(part(connections.count, connections.limit))}`} />}
       {usage.temperatures.map((temperature, index) => (
         <Group key={`${temperature.sensor} ${index}`} justify="space-between" gap="xs" wrap="nowrap">
           <Text size="sm" c="dimmed">{temperature.sensor || t('dashboard.resources.sensor')}</Text>

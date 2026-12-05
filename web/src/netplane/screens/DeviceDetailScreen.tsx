@@ -28,7 +28,7 @@ import {
   type VLANFlow,
   type VLANFlowVLAN,
 } from '../api';
-import { t } from '../../i18n';
+import { locale, t } from '../../i18n';
 import { DriverBadge, VlanChip } from '../components/Badges';
 import { PortFaceplate } from '../components/PortFaceplate';
 import { CardHeader, Stat } from '../components/ui';
@@ -38,6 +38,8 @@ import {
   getClientVlanIssue,
   isStpBlocked,
 } from '../vlanUtils';
+
+const number = new Intl.NumberFormat(locale);
 
 interface Props {
   devices: Device[];
@@ -453,8 +455,8 @@ export function DeviceDetailScreen({
                   <Text size="xs" ff="monospace">
                     {detail.firewall.states_used != null
                       ? detail.firewall.states_max != null
-                        ? t('netplane.device.firewall.statesOfMax', { used: detail.firewall.states_used.toLocaleString(), max: detail.firewall.states_max.toLocaleString() })
-                        : t('netplane.device.firewall.states', { used: detail.firewall.states_used.toLocaleString() })
+                        ? t('netplane.device.firewall.statesOfMax', { used: number.format(detail.firewall.states_used), max: number.format(detail.firewall.states_max) })
+                        : t('netplane.device.firewall.states', { used: number.format(detail.firewall.states_used) })
                       : ''}
                     {detail.firewall.policy_rule_count != null
                       ? `${detail.firewall.states_used != null ? ' · ' : ''}${t('netplane.device.firewall.policy', { count: detail.firewall.policy_rule_count })}`

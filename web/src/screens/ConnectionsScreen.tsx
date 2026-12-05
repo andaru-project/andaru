@@ -3,9 +3,11 @@ import { useDebouncedValue } from '@mantine/hooks';
 import { useCallback, useState } from 'react';
 import type { ApiClient } from '../api';
 import { bytes } from '../format';
-import { t } from '../i18n';
+import { locale, t } from '../i18n';
 import { usePolledResource } from '../useResource';
 import { Loaded } from './Loaded';
+
+const number = new Intl.NumberFormat(locale);
 
 interface ConnectionsScreenProps { api: ApiClient; onSessionLost(): void }
 
@@ -35,7 +37,7 @@ export function ConnectionsScreen({ api, onSessionLost }: ConnectionsScreenProps
       <Loaded resource={connections} what={t('connections.what')}>
         {({ filter: readWith, list }) => list.matched === 0 ? <Text c="dimmed" size="sm">{readWith ? t('connections.noMatch') : t('connections.empty')}</Text> : (
           <>
-            <Text size="sm" className="tabular">{t('connections.shown', { shown: list.items.length.toLocaleString('en'), matched: list.matched.toLocaleString('en') })}</Text>
+            <Text size="sm" className="tabular">{t('connections.shown', { shown: number.format(list.items.length), matched: number.format(list.matched) })}</Text>
             <ScrollArea>
               <Table className="data-table" striped highlightOnHover>
                 <Table.Thead>

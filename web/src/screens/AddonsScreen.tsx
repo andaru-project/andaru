@@ -251,7 +251,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
       {actionError && <Alert color="red" role="alert" title={t('addons.action.failed')}>{actionError}</Alert>}
       {actionNotice && <Alert role="status">{actionNotice}</Alert>}
 
-      <Loaded resource={resource} what="add-ons">
+      <Loaded resource={resource} what={t('addons.what')}>
         {(data) => data.items.length === 0 ? (
           <Alert role="status">{t('addons.empty')}</Alert>
         ) : (

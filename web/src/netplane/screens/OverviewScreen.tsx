@@ -19,7 +19,7 @@ import {
   type TopologyGraph,
   type VLANFlow,
 } from '../api';
-import { engineText, t } from '../../i18n';
+import { engineText, locale, t } from '../../i18n';
 import { DriverBadge, FindingBadge } from '../components/Badges';
 import { AlertRow, CardHeader, FindingCounts } from '../components/ui';
 import { devicePath, netplanePath, vlanFlowPath } from '../routing';
@@ -31,6 +31,8 @@ import {
   getSfpAlerts,
   portLabel,
 } from '../vlanUtils';
+
+const number = new Intl.NumberFormat(locale);
 
 interface Props {
   state: NetworkState | null;
@@ -438,7 +440,7 @@ export function OverviewScreen({
                         <Group justify="space-between" mb={4}>
                           <Text size="xs" c="dimmed">{t('netplane.overview.gateways.conntrack')}</Text>
                           <Text size="xs" ff="monospace">
-                            {fw.states_used.toLocaleString()} / {fw.states_max.toLocaleString()}
+                            {number.format(fw.states_used)} / {number.format(fw.states_max)}
                           </Text>
                         </Group>
                         <Progress
