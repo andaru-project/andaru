@@ -16,7 +16,7 @@ export function GettingStartedCard({ snapshot, changes, capabilities, onDismiss 
   const linksById = new Map(links.map((link) => [link.id, link]));
   const uplinks = segments.filter((segment) => isUplink(segment, linksById) || isIpv6Uplink(segment));
   const saved = uplinks.length > 0;
-  if (!can('configuration.write') && !can('configuration.confirm')) return null;
+  if (!['configuration.write', 'configuration.apply', 'configuration.confirm'].some(can)) return null;
   if (saved && notice === null) return null;
 
   const names = (list: Array<{ name: string }>) => list.map((item) => item.name).join(', ');
@@ -49,7 +49,7 @@ export function GettingStartedCard({ snapshot, changes, capabilities, onDismiss 
           title={t('dashboard.gettingStarted.uplink.title')}
           status={!saved ? <State color="gray" label={t('dashboard.gettingStarted.status.notYet')} /> : notApplied ? <State color="red" label={t('dashboard.gettingStarted.status.notApplied')} /> : <State color="yellow" label={t('dashboard.gettingStarted.status.saved')} />}
           // The interfaces page is routed for accounts that may read the box's status.
-          links={can('status.read') ? [['/network/interfaces', t('page.network.interfaces')]] : []}
+          links={[...(can('status.read') ? [['/network/interfaces', t('page.network.interfaces')] as [string, string]] : []), ...(notApplied ? changesLink : [])]}
         >
           {saved ? t('dashboard.gettingStarted.uplink.done', { names: names(uplinks) }) : t('dashboard.gettingStarted.uplink.todo')}
         </Item>

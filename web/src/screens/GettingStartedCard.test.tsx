@@ -128,6 +128,7 @@ it('marks a saved uplink not applied after its apply was rolled back', async () 
   const region = await card();
   expect(within(region).getByText('Add an internet uplink').parentElement).toHaveTextContent('Not applied');
   expect(within(region).queryByText('Apply the saved changes')).not.toBeInTheDocument();
+  expect(within(region).getByRole('link', { name: 'Add an internet uplink: Review and apply' })).toHaveAttribute('href', '/changes');
 });
 
 it('is not shown to an account that can neither change nor confirm the settings', async () => {
@@ -143,6 +144,40 @@ it('shows without the widgets an account may not see, leaving out the interfaces
   expect(screen.getByRole('status')).toHaveTextContent('none of the dashboard');
   expect(within(region).getByText('Add an internet uplink')).toBeInTheDocument();
   expect(within(region).queryByRole('link', { name: 'Add an internet uplink: Interfaces' })).not.toBeInTheDocument();
+  // Without the edit button, focus goes to the page's title when the dismissed card goes.
+  await userEvent.click(within(region).getByRole('button', { name: 'Dismiss getting started' }));
+  expect(screen.getByRole('heading', { level: 2 })).toHaveFocus();
+});
+
+it('shows to an account that may only apply, and asks it to apply', async () => {
+  routes({ ...fresh, segments: [lan, wan] });
+  mount(unapplied, ['configuration.read', 'configuration.apply', 'status.read']);
+  expect(within(await card()).getByText(/Review and apply them/)).toBeInTheDocument();
+});
+
+it('reads the settings again when the head moves while the first read is still out', async () => {
+  let value: object = fresh;
+  const held: Array<() => void> = [];
+  fetchRoutes({
+    '/api/v1/session/preferences': {},
+    // The first read is held until the head has moved, then answers with what it read: the old settings.
+    '/api/v1/config': () => {
+      const body = { state: 'saved', savedVersion: '3', value };
+      return held.length === 0 ? new Promise<Response>((resolve) => { held.push(() => resolve(jsonResponse(200, body))); }) : jsonResponse(200, body);
+    },
+    '/api/v1/preview/network': { state: 'preview', savedVersion: '3', realizable: true, resolved: [{ link: 'lnk_lan', interface: 'ens18' }], findings: [] },
+    '/api/v1/status/links': { items: [{ ifIndex: 2, name: 'ens18', linkType: 'ether', mtu: 1500, operState: 'UP', flags: [], addresses: [] }] },
+    '/api/v1/status/prefixes': { wans: [] },
+  });
+  const who = session(writer);
+  const { rerender } = render(screenFor(confirmed, writer, who));
+  await waitFor(() => expect(held).toHaveLength(1));
+  value = { ...fresh, segments: [lan, wan] };
+  rerender(screenFor({ ...confirmed, head: '4' }, writer, who));
+  await act(async () => { held[0](); await Promise.resolve(); });
+  // The newer read, with the uplink, wins: the card never settles on the old settings.
+  expect(await within(await screen.findByRole('region', { name: 'Interfaces' })).findByText('LAN')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument());
 });
 
 it('reads the settings again when a save moves the saved head', async () => {
@@ -177,7 +212,7 @@ it('reads settings that are missing or point nowhere as off', async () => {
   mount(confirmed);
   const region = await card();
   expect(within(region).getByText('DHCP server (optional)').parentElement).toHaveTextContent('Off');
-  expect(within(region).getByText('On, on no network segment.')).toBeInTheDocument();
+  expect(within(region).getByText('On, but it serves no network yet.')).toBeInTheDocument();
   expect(within(region).getByText('No allow rule is on. Outbound NAT is off.')).toBeInTheDocument();
 });
 
