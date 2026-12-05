@@ -26,16 +26,20 @@ func (a *seedAudits) Append(_ context.Context, e audit.Event) (audit.Event, erro
 }
 
 type seedBench struct {
-	seed   *installSeed
-	calls  []string
-	saved  int
-	audits *seedAudits
+	seed  *installSeed
+	calls []string
+	saved int
+	// applied is the state the apply leaves generation 1 in; none when empty. confirmed is the confirmation's status.
+	applied   string
+	confirmed int
+	audits    *seedAudits
 }
 
-// newSeedBench is a fresh box holding the named fixture as its seed, whose root API saves as version 1 and applies.
+// newSeedBench is a fresh box holding the named fixture as its seed, whose root API saves as version 1, applies it as
+// generation 1 awaiting confirmation, and confirms it.
 func newSeedBench(t *testing.T, fixture string) *seedBench {
 	t.Helper()
-	b := &seedBench{saved: http.StatusOK, audits: &seedAudits{}}
+	b := &seedBench{saved: http.StatusOK, applied: generation.Awaiting, confirmed: http.StatusOK, audits: &seedAudits{}}
 	dir := t.TempDir()
 	b.seed = &installSeed{stateDir: dir, keptRoot: t.TempDir(), resetDir: t.TempDir(), audits: b.audits}
 	b.seed.root = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,9 +51,18 @@ func newSeedBench(t *testing.T, fixture string) *seedBench {
 		}
 		body, _ := io.ReadAll(r.Body)
 		b.calls = append(b.calls, r.URL.Path+" "+string(body))
-		if r.URL.Path == "/api/v1/config/changes" && b.saved != http.StatusOK {
+		switch {
+		case r.URL.Path == "/api/v1/config/changes" && b.saved != http.StatusOK:
 			writeJSON(w, r, b.saved, errorResponse{Error: errorBody{Message: "refused"}})
 			return
+		case r.URL.Path == "/api/v1/applies" && b.applied != "":
+			seedGeneration(t, dir, b.applied)
+		case r.URL.Path == "/api/v1/applies/1/confirmation" && b.confirmed != http.StatusOK:
+			writeJSON(w, r, b.confirmed, errorResponse{Error: errorBody{Message: "unavailable"}})
+			return
+		case r.URL.Path == "/api/v1/applies/1/confirmation":
+			writeGenerationState(t, dir, generation.Confirmed)
+			b.seed.finish(r.Context())
 		}
 		w.Header().Set("Andaru-Saved-Version", "1")
 		writeJSON(w, r, http.StatusOK, map[string]any{})
@@ -66,24 +79,49 @@ func newSeedBench(t *testing.T, fixture string) *seedBench {
 	return b
 }
 
-// A fresh box saves its seed and applies it with the longest timer, once; the record replaces the seed first.
+// A fresh box saves its seed, applies it with the longest timer and confirms it, once; the record replaces the seed
+// first, and goes once the apply is confirmed.
 func TestInstallSeedAppliesOnce(t *testing.T) {
 	b := newSeedBench(t, "management.json")
 	b.seed.apply(t.Context())
-	if len(b.calls) != 2 || !strings.HasPrefix(b.calls[0], `/api/v1/config/changes {"expectedSavedVersion":"0","operations":[`) ||
-		b.calls[1] != `/api/v1/applies {"confirmTimeoutSeconds":600,"savedVersion":"1"}` {
+	if len(b.calls) != 3 || !strings.HasPrefix(b.calls[0], `/api/v1/config/changes {"expectedSavedVersion":"0","operations":[`) ||
+		b.calls[1] != `/api/v1/applies {"confirmTimeoutSeconds":600,"savedVersion":"1"}` || b.calls[2] != `/api/v1/applies/1/confirmation ` {
 		t.Fatalf("calls %q", b.calls)
 	}
 	if _, err := os.Stat(b.seed.path()); !os.IsNotExist(err) {
 		t.Fatalf("seed still there: %v", err)
 	}
-	if _, err := os.Stat(b.seed.record()); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(b.seed.record()); !os.IsNotExist(err) || len(b.audits.events) != 1 || b.audits.events[0].Action != audit.ActionSetupCompleted {
+		t.Fatalf("record %v, audits %v", err, b.audits.events)
+	}
+	if text := b.seed.consoleText(); !strings.Contains(text, "The install settings are live and confirmed.") {
+		t.Fatalf("console %q", text)
 	}
 	b.calls = nil
 	b.seed.apply(t.Context())
 	if len(b.calls) != 0 {
 		t.Fatalf("applied again: %q", b.calls)
+	}
+}
+
+// An apply that did not activate is not confirmed; one whose confirmation fails waits for the administrator's, and
+// the console says until when.
+func TestInstallSeedNotConfirmed(t *testing.T) {
+	b := newSeedBench(t, "management.json")
+	b.applied = generation.Failed
+	if b.seed.apply(t.Context()); len(b.calls) != 2 {
+		t.Fatalf("failed: calls %q", b.calls)
+	}
+	b = newSeedBench(t, "management.json")
+	b.confirmed = http.StatusServiceUnavailable
+	if b.seed.apply(t.Context()); len(b.calls) != 3 {
+		t.Fatalf("unconfirmed: calls %q", b.calls)
+	}
+	if _, err := os.Stat(b.seed.record()); err != nil {
+		t.Fatal(err)
+	}
+	if text := b.seed.consoleText(); !strings.Contains(text, "run as change 1. Confirm it") {
+		t.Fatalf("console %q", text)
 	}
 }
 
@@ -155,6 +193,7 @@ func TestInstallSeedOnlyOnAFreshBox(t *testing.T) {
 // it, and the console says how it stands.
 func TestInstallSeedFinish(t *testing.T) {
 	b := newSeedBench(t, "management.json")
+	b.applied = ""
 	b.seed.apply(t.Context())
 	seedGeneration(t, b.seed.stateDir, generation.Awaiting)
 	b.seed.finish(t.Context())
@@ -178,6 +217,7 @@ func TestInstallSeedFinish(t *testing.T) {
 // A seed that rolled back goes once a later configuration is confirmed, with no setup recorded for it.
 func TestInstallSeedFinishAfterRollback(t *testing.T) {
 	b := newSeedBench(t, "management.json")
+	b.applied = ""
 	b.seed.apply(t.Context())
 	seedGeneration(t, b.seed.stateDir, generation.RolledBack)
 	b.seed.finish(t.Context())

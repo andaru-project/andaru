@@ -3,8 +3,9 @@
 # installer on the serial console, boots the installed disk, and checks from a client on the management LAN:
 #   - the console shows the web interface's URL and certificate fingerprint before the login prompt;
 #   - the web interface answers there on 8443 with that certificate;
+#   - the install settings are the first configuration, live and confirmed with no action (#465);
+#   - a reboot right after first boot, before anyone signs in, keeps the web interface reachable;
 #   - admin/admin signs in and must change its password before anything else;
-#   - the install settings are the first configuration, and confirming them works;
 #   - after a reboot, the configuration and the web interface come back, with the new password.
 #   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl and jq)
 # It runs in a network namespace of its own: the box's management port is a tap device there, and the namespace is
@@ -13,6 +14,7 @@
 set -eu
 
 MGMT=192.168.1.1 # the installer's default management address, /24
+CONFIRMED='The install settings are live and confirmed\.' # what the console shows once they are
 CLIENT=192.168.1.2/24
 DISK=vda # the only disk the installer is offered
 OVMF_CODE=${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}
@@ -30,16 +32,13 @@ log() {
 plain() {
 	LC_ALL=C sed 's/\x1b\[[0-9;?]*[A-Za-z@]//g; s/\x1b[()][0-9A-Za-z]//g; s/\x1b[78=>]//g; s/\r//g'
 }
-# console_url, console_fingerprint and console_change read console output and print the last web URL, certificate
-# fingerprint and change the install settings run as that it shows.
+# console_url and console_fingerprint read console output and print the last web URL and certificate fingerprint it
+# shows.
 console_url() {
 	plain | sed -n 's/.*Web interface: \(https:\/\/[^ ]*\).*/\1/p' | tail -n 1
 }
 console_fingerprint() {
 	plain | sed -n "s/.*SHA-256 fingerprint: \\([0-9A-F][0-9A-F]\\(:[0-9A-F][0-9A-F]\\)\\{31\\}\\).*/\\1/p" | tail -n 1
-}
-console_change() {
-	plain | sed -n 's/.*The install settings run as change \([^ ]*\)\. .*/\1/p' | tail -n 1
 }
 
 ${__SOURCED__:+return}
@@ -208,9 +207,17 @@ halted 300
 log "first boot"
 boot
 web
-# The change is shown once it awaits confirmation, which can be just after the web interface.
-expect 'The install settings run as change [^ ]+\. ' 300
-change=$(since | console_change)
+# The engine confirms the install settings itself, which can be just after the web interface.
+expect "$CONFIRMED" 300
+first=$fingerprint
+
+log "reboot before signing in"
+# The ACPI power button: a clean shutdown, as an operator's.
+keys mon 'system_powerdown\n'
+halted 300
+boot
+web
+[ "$fingerprint" = "$first" ] || fail "after the reboot before signing in the certificate is $fingerprint, not $first"
 sign_in admin
 [ "$required" = true ] || fail "admin/admin signs in with no password change required"
 check "nothing but the password change before it" 403 '.error.code == "PASSWORD_CHANGE_REQUIRED"' GET /api/v1/applies
@@ -223,14 +230,12 @@ case $status in 2??) ;; *) fail "the password change answers $status: $(cat "$wo
 [ "$(session admin)" = 401 ] || fail "admin/admin is not refused after the password change: $(cat "$work/body")"
 sign_in "$password"
 [ "$required" = false ] || fail "the new password still requires a change"
-check "the install settings as the only change, pending" 200 '[.items[] | {id, state}] == [{id: $id, state: "awaiting_confirmation"}]' GET /api/v1/applies
-check "the confirmation" 200 '.state == "confirmed"' POST "/api/v1/applies/$change/confirmation"
-check "the install settings confirmed" 200 '.pointers.confirmed == $id' GET /api/v1/applies
+check "the install settings as the only change, confirmed and live" 200 \
+	'[.items[] | .state] == ["confirmed"] and .pointers.confirmed == .items[0].id and .pointers.live == .items[0].id' GET /api/v1/applies
+change=$(jq -er '.items[0].id' "$work/body")
 log "change $change confirmed"
-first=$fingerprint
 
 log "reboot"
-# The ACPI power button: a clean shutdown, as an operator's.
 keys mon 'system_powerdown\n'
 halted 300
 boot

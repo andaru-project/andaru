@@ -2028,6 +2028,7 @@
   "engine.api.config.upgradePending": "A settings upgrade is pending; finish it first.",
   "engine.api.config.versionRequired": "The request must name the configuration version it changes.",
   "engine.api.console.fingerprint": "Its certificate's SHA-256 fingerprint: {fingerprint}",
+  "engine.api.console.seedConfirmed": "The install settings are live and confirmed.",
   "engine.api.console.seedPending": "The install settings run as change {id}. Confirm it from the web interface before {deadline}, or the firewall returns to its factory network.",
   "engine.api.console.seedRefused": "The install settings were not applied: {detail}",
   "engine.api.console.seedRolledBack": "The install settings were not confirmed, so the firewall returned to its factory network. They stay on the firewall.",
