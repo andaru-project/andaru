@@ -104,11 +104,10 @@ describe('SyncPanel', () => {
     expect(enable).toBeDisabled();
     expect(enable).toHaveAccessibleDescription(/Generate the identity\..*Download the identity file/);
     await user.click(screen.getByRole('button', { name: 'Generate identity' }));
-    // The error shows beside the action, and takes the focus.
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter your current account password.');
-    expect(screen.getByRole('alert')).toHaveFocus();
-    // Beside the identity's actions, after them, not up at the repository settings.
-    expect(screen.getByRole('button', { name: 'Enable settings sync' }).compareDocumentPosition(screen.getByRole('alert')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // A missing password shows on its field, which takes the focus, and nowhere else.
+    expect(screen.getByLabelText(/^Account password/)).toHaveFocus();
+    expect(screen.getByLabelText(/^Account password/)).toHaveAccessibleDescription(/Enter your current account password\./);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Generate identity' }));
     await user.type(await screen.findByLabelText(/^Identity file passphrase/), 'correct horse');
@@ -206,7 +205,7 @@ describe('SyncPanel', () => {
     await user.type(await screen.findByLabelText(/^Allowed signers/), 'node:gw1 ssh-ed25519 AAAAKEY lost node{enter}{enter}admin:ops ssh-ed25519 AAAAOPS');
     await user.click(screen.getByRole('button', { name: 'Fetch' }));
     expect(calls).toContainEqual(['fetch', { allowedSigners: ['node:gw1 ssh-ed25519 AAAAKEY lost node', 'admin:ops ssh-ed25519 AAAAOPS'] }]);
-    expect(await polled(2_000, () => screen.getByText(/Head fedcba987654, signed by node:gw1/))).toBeInTheDocument();
+    expect(await polled(2_000, () => screen.getByText(/Latest commit fedcba987654, signed by node:gw1/))).toBeInTheDocument();
 
     const identity = new File([new Uint8Array([0x61, 0x67, 0x65, 0xff])], 'andaru-sync-identity.age');
     await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, identity);
@@ -381,6 +380,10 @@ describe('SyncPanel', () => {
     await user.type(await screen.findByLabelText(/^Account password/), 'wrong');
     await user.click(screen.getByRole('button', { name: 'Generate identity' }));
     expect(await screen.findByText('Wrong password.')).toBeInTheDocument();
+    // The engine's refusal shows beside the identity's actions, after them, and takes the focus.
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Enable settings sync' }).compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByLabelText(/^Account password/)).toHaveValue('');
   });
 
@@ -418,6 +421,23 @@ describe('SyncPanel', () => {
     await act(async () => { answer(jsonResponse(403, { error: { code: 'FORBIDDEN', message: 'Wrong password.' } })); });
     expect(await screen.findByText('Wrong password.')).toBeInTheDocument();
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // The closed dialog does not take the focus back from the error.
+    await vi.waitFor(() => expect(screen.getByText('Wrong password.').closest('[role="alert"]')).toHaveFocus());
+  });
+
+  it('asks for allowed signers on their field', async () => {
+    const user = userEvent.setup();
+    const fetchMock = fetchRoutes({ '/api/v1/sync': syncStatus({
+      repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint,
+      probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+    }) });
+    renderPanel([...allCaps, 'backups.restore']);
+    await user.click(await screen.findByRole('button', { name: 'Fetch' }));
+    const signers = screen.getByLabelText(/^Allowed signers/);
+    expect(signers).toHaveFocus();
+    expect(signers).toHaveAccessibleDescription(/Enter at least one allowed signer\./);
+    expect(screen.queryByText('Settings sync failed')).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 
   it('polls the status while sync is enabled', async () => {

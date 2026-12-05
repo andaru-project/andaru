@@ -1,5 +1,5 @@
 import { AccordionChevron, Alert, Badge, Button, Collapse, CopyButton, FileInput, Group, List, Modal, Paper, PasswordInput, Stack, Table, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiClient, reportError } from '../api';
 import { backupStoreOrder, maxPassphraseBytes, restoreBlockers, validateBackupPassphrase } from '../backup';
 import { triggerDownload } from '../download';
@@ -17,6 +17,8 @@ interface SyncPanelProps {
   onRestored(): void;
   onSessionLost(): void;
 }
+
+type SyncField = 'password' | 'passphrase' | 'passphraseConfirm' | 'signers' | 'identityFile' | 'restorePassphrase';
 
 type Busy = 'save' | 'confirm' | 'probe' | 'identity' | 'export' | 'enable' | 'disable' | 'fetch' | 'preview' | 'restore';
 
@@ -109,12 +111,37 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
   const [error, setError] = useState<{ kind: Busy; message: string; n: number } | null>(null);
   const fail = (kind: Busy) => (message: string) => setError((prev) => ({ kind, message, n: (prev?.n ?? 0) + 1 }));
   const locked = busy !== null;
+  // A field the panel's own checks refused: its error shows on it, and it takes the focus.
+  const [fieldError, setFieldError] = useState<{ field: SyncField; message: string } | null>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const passphraseRef = useRef<HTMLInputElement>(null);
+  const passphraseConfirmRef = useRef<HTMLInputElement>(null);
+  const signersRef = useRef<HTMLTextAreaElement>(null);
+  const identityFileRef = useRef<HTMLButtonElement>(null);
+  const restorePassphraseRef = useRef<HTMLInputElement>(null);
+  const fieldRefs: Record<SyncField, RefObject<HTMLElement | null>> = {
+    password: passwordRef, passphrase: passphraseRef, passphraseConfirm: passphraseConfirmRef,
+    signers: signersRef, identityFile: identityFileRef, restorePassphrase: restorePassphraseRef,
+  };
+  const refuse = (field: SyncField, message: string) => {
+    setError(null);
+    setFieldError({ field, message });
+    fieldRefs[field].current?.focus();
+  };
+  const fieldErrorOf = (field: SyncField) => (fieldError?.field === field ? fieldError.message : undefined);
+  const typed = (field: SyncField) => { if (fieldError?.field === field) setFieldError(null); };
+
+  // The restore is confirmed for the preview on show: one a poll took away (another session fetched) is not.
+  const st = resource.data;
+  const previewShown = Boolean(preview && st?.fetch && !st.fetch.pending && !st.fetch.error && st.fetch.head === preview.data.head);
+  if (confirmRestore && !previewShown) setConfirmRestore(false);
 
   // A password check that failed clears the password: anything else keeps it for the next step of the setup.
   async function run(kind: Busy, action: () => Promise<unknown>, clearPassword = false) {
     if (busy) return;
     setBusy(kind);
     setError(null);
+    setFieldError(null);
     try {
       await action();
     } catch (err) {
@@ -138,9 +165,10 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
 
   function exportIdentity() {
     const invalid = validateBackupPassphrase(passphrase);
-    if (invalid) return fail('export')(invalid);
-    if (passphrase !== passphraseConfirm) return fail('export')(t('backups.passphrase.mismatch'));
-    if (!password) return fail('export')(t('backups.sync.passwordRequired'));
+    if (invalid) return refuse('passphrase', invalid);
+    // A mismatch already shows on the confirmation as it is typed.
+    if (passphrase !== passphraseConfirm) return fieldRefs.passphraseConfirm.current?.focus();
+    if (!password) return refuse('password', t('backups.sync.passwordRequired'));
     void run('export', async () => {
       const download = await api.exportSyncIdentity(password, passphrase);
       triggerDownload(download.blob, download.filename);
@@ -150,28 +178,27 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
   }
 
   function generateIdentity() {
-    if (!password) return fail('identity')(t('backups.sync.passwordRequired'));
+    if (!password) return refuse('password', t('backups.sync.passwordRequired'));
     void run('identity', () => api.generateSyncIdentity(password), true);
   }
 
   // Enabling ends the setup: the password is not kept past it.
   function enable() {
-    if (!password) return fail('enable')(t('backups.sync.passwordRequired'));
+    if (!password) return refuse('password', t('backups.sync.passwordRequired'));
     void run('enable', () => api.enableSync(password).finally(() => setPassword('')));
   }
 
   function fetchHead() {
     const lines = signers.split('\n').map((line) => line.trim()).filter(Boolean);
-    if (lines.length === 0) return fail('fetch')(t('backups.sync.restore.signersRequired'));
+    if (lines.length === 0) return refuse('signers', t('backups.sync.restore.signersRequired'));
     setPreview(null);
-    setConfirmRestore(false);
     void run('fetch', () => api.fetchSyncRestore(lines));
   }
 
   function previewRestore() {
-    if (!identityFile || !restorePassphrase) return fail('preview')(t('backups.sync.restore.identityRequired'));
+    if (!identityFile) return refuse('identityFile', t('backups.sync.restore.identityRequired'));
+    if (!restorePassphrase) return refuse('restorePassphrase', t('backups.sync.restore.passphraseRequired'));
     setPreview(null);
-    setConfirmRestore(false);
     void run('preview', async () => {
       const identity = await fileBase64(identityFile);
       const data = await api.previewSyncRestore(identity, restorePassphrase);
@@ -181,7 +208,7 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
 
   function askRestore() {
     if (!preview) return;
-    if (!password) return fail('restore')(t('backups.sync.passwordRequired'));
+    if (!password) return refuse('password', t('backups.sync.passwordRequired'));
     setError(null);
     setConfirmRestore(true);
   }
@@ -401,8 +428,10 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                     autosize
                     minRows={2}
                     disabled={locked}
+                    ref={signersRef}
+                    error={fieldErrorOf('signers')}
                     value={signers}
-                    onChange={(event) => setSigners(event.currentTarget.value)}
+                    onChange={(event) => { setSigners(event.currentTarget.value); typed('signers'); }}
                   />
                   <Group>
                     <Button variant={fetched ? 'default' : 'filled'} loading={busy === 'fetch'} disabled={locked || edited} onClick={fetchHead}>
@@ -428,16 +457,20 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                         clearable
                         clearButtonProps={{ 'aria-label': t('backups.sync.restore.identity.clear') }}
                         disabled={locked}
+                        ref={identityFileRef}
+                        error={fieldErrorOf('identityFile')}
                         value={identityFile}
-                        onChange={(file) => { setIdentityFile(file); setPreview(null); }}
+                        onChange={(file) => { setIdentityFile(file); setPreview(null); typed('identityFile'); }}
                       />
                       <PasswordInput
                         classNames={mono}
                         label={t('backups.sync.restore.passphrase')}
                         autoComplete="off"
                         disabled={locked}
+                        ref={restorePassphraseRef}
+                        error={fieldErrorOf('restorePassphrase')}
                         value={restorePassphrase}
-                        onChange={(event) => { setRestorePassphrase(event.currentTarget.value); setPreview(null); }}
+                        onChange={(event) => { setRestorePassphrase(event.currentTarget.value); setPreview(null); typed('restorePassphrase'); }}
                       />
                       <Group>
                         <Button variant={shown ? 'default' : 'filled'} loading={busy === 'preview'} disabled={locked || edited} onClick={previewRestore}>
@@ -469,8 +502,10 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                             description={t('backups.sync.restore.passwordDescription')}
                             autoComplete="current-password"
                             disabled={locked}
+                            ref={passwordRef}
+                            error={fieldErrorOf('password')}
                             value={password}
-                            onChange={(event) => setPassword(event.currentTarget.value)}
+                            onChange={(event) => { setPassword(event.currentTarget.value); typed('password'); }}
                           />
                           <Group>
                             <Button color="red" variant="light" disabled={locked || edited} onClick={askRestore}>
@@ -487,6 +522,8 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                     onClose={() => { if (!locked) setConfirmRestore(false); }}
                     closeOnClickOutside={!locked}
                     closeOnEscape={!locked}
+                    // After a restore, failed or done, the focus stays with what the page says next.
+                    returnFocus={busy !== 'restore'}
                     title={t('backups.sync.restore.confirmTitle')}
                     centered
                     lockScroll={false}
@@ -512,8 +549,10 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                     description={t('backups.sync.password.description')}
                     autoComplete="current-password"
                     disabled={locked}
+                    ref={passwordRef}
+                    error={fieldErrorOf('password')}
                     value={password}
-                    onChange={(event) => setPassword(event.currentTarget.value)}
+                    onChange={(event) => { setPassword(event.currentTarget.value); typed('password'); }}
                   />
                   {status.identity ? (
                     <>
@@ -523,15 +562,17 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                         description={t('backups.create.passphrase.description', { max: maxPassphraseBytes })}
                         autoComplete="new-password"
                         disabled={locked}
+                        ref={passphraseRef}
                         value={passphrase}
-                        error={passphraseErr}
-                        onChange={(event) => setPassphrase(event.currentTarget.value)}
+                        error={passphraseErr ?? fieldErrorOf('passphrase')}
+                        onChange={(event) => { setPassphrase(event.currentTarget.value); typed('passphrase'); }}
                       />
                       <PasswordInput
                         classNames={mono}
                         label={t('backups.sync.identity.passphraseConfirm')}
                         autoComplete="new-password"
                         disabled={locked}
+                        ref={passphraseConfirmRef}
                         value={passphraseConfirm}
                         error={confirmErr}
                         onChange={(event) => setPassphraseConfirm(event.currentTarget.value)}

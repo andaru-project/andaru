@@ -703,6 +703,7 @@ export interface CatalogArgs {
   "backups.sync.restore.identityRequired": Record<never, never>;
   "backups.sync.restore.noCapability": Record<never, never>;
   "backups.sync.restore.passphrase": Record<never, never>;
+  "backups.sync.restore.passphraseRequired": Record<never, never>;
   "backups.sync.restore.passwordDescription": Record<never, never>;
   "backups.sync.restore.preview": Record<never, never>;
   "backups.sync.restore.restore": Record<never, never>;
