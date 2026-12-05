@@ -92,7 +92,7 @@ function PortForwardRow({
 
   return (
     <Table.Tr ref={setNodeRef} className="rule" data-disabled={!pf.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
-      <Table.Td data-label={t('nat.column.position')}>
+      <Table.Td data-label={t('nat.column.position')} data-column="position">
         <Group gap="xs" wrap="nowrap">
           {unlocked && (
             <ActionIcon className="widget-grip" size="lg" variant="subtle" color="gray" id={`grip-${pf.id}`} data-disabled={busy || undefined} ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={t('nat.row.move', { title })}>
@@ -102,7 +102,7 @@ function PortForwardRow({
           <Text size="sm" className="tabular">{position}</Text>
         </Group>
       </Table.Td>
-      <Table.Td data-label={t('nat.column.enabled')}>
+      <Table.Td data-label={t('nat.column.enabled')} data-column="enabled">
         {canWrite && !unlocked
           ? <Switch checked={pf.enabled} disabled={busy} onChange={onToggle} aria-label={t('nat.row.enable', { title })} />
           : <Text size="sm">{t(pf.enabled ? 'common.on' : 'common.off')}</Text>}
@@ -150,7 +150,7 @@ function PortForwardRow({
           </Stack>
         )}
       </Table.Td>
-      <Table.Td data-label={t('nat.column.name')}>
+      <Table.Td data-label={t('nat.column.name')} data-column="name">
         <Text size="sm" fw={600}>{pf.name}</Text>
         {pf.description && <Text size="sm" c="dimmed">{pf.description}</Text>}
       </Table.Td>
@@ -187,7 +187,7 @@ function OneToOneRow({
 
   return (
     <Table.Tr ref={setNodeRef} className="rule" data-disabled={!entry.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
-      <Table.Td data-label={t('nat.column.position')}>
+      <Table.Td data-label={t('nat.column.position')} data-column="position">
         <Group gap="xs" wrap="nowrap">
           {unlocked && (
             <ActionIcon className="widget-grip" size="lg" variant="subtle" color="gray" id={`grip-${entry.id}`} data-disabled={busy || undefined} ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={t('nat.row.move', { title })}>
@@ -197,7 +197,7 @@ function OneToOneRow({
           <Text size="sm" className="tabular">{position}</Text>
         </Group>
       </Table.Td>
-      <Table.Td data-label={t('nat.column.enabled')}>
+      <Table.Td data-label={t('nat.column.enabled')} data-column="enabled">
         {canWrite && !unlocked
           ? <Switch checked={entry.enabled} disabled={busy} onChange={onToggle} aria-label={t('nat.row.enable', { title })} />
           : <Text size="sm">{t(entry.enabled ? 'common.on' : 'common.off')}</Text>}
@@ -234,7 +234,7 @@ function OneToOneRow({
           {entry.reflection && <Badge size="xs" variant="outline" color="gray">{t('nat.reflection')}</Badge>}
         </Group>
       </Table.Td>
-      <Table.Td data-label={t('nat.column.name')}>
+      <Table.Td data-label={t('nat.column.name')} data-column="name">
         <Text size="sm" fw={600}>{entry.name}</Text>
         {entry.description && <Text size="sm" c="dimmed">{entry.description}</Text>}
       </Table.Td>
