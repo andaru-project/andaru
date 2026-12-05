@@ -473,4 +473,20 @@ describe('ManagementPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Save management access' }));
     await waitFor(() => expect(savedBody).toEqual({ segment: 'seg_off' }));
   });
+
+  it('lists a saved recovery segment that no longer exists, so it can be removed', async () => {
+    fetchRoutes({
+      '/api/v1/config/management': () =>
+        jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: { segment: 'seg_lan', recoverySegments: ['seg_gone'] } }),
+      '/api/v1/config': () => jsonResponse(200, baseSnapshot),
+    });
+    render(
+      <MemoryRouter>
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite onSaved={vi.fn()} onSessionLost={vi.fn()} />
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Edit management access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    expect(within(dialog).getAllByText('seg_gone (missing)').length).toBeGreaterThan(0);
+  });
 });
