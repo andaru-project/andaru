@@ -417,7 +417,7 @@ export function PortFaceplate({
                         size="xs"
                         ff="monospace"
                         fw={selected.sfp.alert_state !== 'ok' ? 700 : 500}
-                        c={selected.sfp.alert_state === 'crit' ? 'red' : selected.sfp.alert_state === 'warn' ? 'orange' : undefined}
+                        className={selected.sfp.alert_state === 'crit' ? 'error-text' : selected.sfp.alert_state === 'warn' ? 'warning-text' : undefined}
                       >
                         {selected.sfp.rx_power_dbm != null ? t('netplane.unit.dbm', { value: selected.sfp.rx_power_dbm.toFixed(2) }) : '—'}
                       </Text>

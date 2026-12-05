@@ -63,7 +63,7 @@ function FamilyCell({ name, publish, status, entry, timeZone }: { name: string; 
       </Group>
       {status?.current && status.published && status.current !== status.published && <Text size="xs" c="dimmed" ff="monospace">{t('ddns.family.current', { address: status.current })}</Text>}
       {status?.publishedAt && <Text size="xs" c="dimmed" className="tabular">{t('ddns.family.publishedAt', { time: formatTimestamp(status.publishedAt, timeZone) })}</Text>}
-      {note && <Text size="xs" c={status?.error ? 'red' : 'dimmed'} lineClamp={3} title={note}>{note}</Text>}
+      {note && <Text size="xs" c={status?.error ? undefined : 'dimmed'} className={status?.error ? 'error-text' : undefined} lineClamp={3} title={note}>{note}</Text>}
     </Stack>
   );
 }

@@ -234,7 +234,7 @@ describe('DdnsScreen', () => {
     expect(within(homeRow).getByText('2001:db8:1:1::10')).toBeInTheDocument();
     expect(within(homeRow).getByText('Current: 2001:db8:1:2::10')).toBeInTheDocument();
     // An error wins over a waiting reason on the same family, and shows in red.
-    expect(within(homeRow).getByText('The provider answered with status 500.').style.color).toContain('red');
+    expect(within(homeRow).getByText('The provider answered with status 500.')).toHaveClass('error-text');
     expect(within(homeRow).queryByText('The segment has no prefix yet.')).not.toBeInTheDocument();
     expect(within(homeRow).getByText('Failures: 2')).toBeInTheDocument();
     expect(within(homeRow).getByText(/^Next try: 2026-11-30/)).toBeInTheDocument();
