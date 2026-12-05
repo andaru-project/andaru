@@ -26,6 +26,9 @@ interface MetricsScreenProps {
 
 const mono = { input: 'mono-input' };
 
+// breakable is a URL that may break only after its scheme and its path's slashes (urlParts).
+const breakable = (url: string) => urlParts(url).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>);
+
 export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsScreenProps) {
   const connected = useConnected();
   const canWrite = session.capabilities.includes('configuration.write');
@@ -138,7 +141,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   // With no fixed host to name, an add-on row is its path alone.
   const urlRow = (url: string) => (
     <Group gap="xs" wrap="nowrap">
-      <Text size="sm" ff="monospace" className="grow metrics-url">{urlParts(url).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</Text>
+      <Text size="sm" ff="monospace" className="grow metrics-url">{breakable(url)}</Text>
       <CopyButton value={url}>
         {({ copied, copy }) => (
           <Button size="compact-xs" variant="subtle" className="no-shrink" aria-label={copied ? undefined : t('metrics.urls.copy', { url })} onClick={copy}>{copied ? t('common.copied') : t('common.copy')}</Button>
@@ -391,7 +394,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                           <Group gap="xs" wrap="nowrap" align="center" className="field-actions-row">
                             <div className="grow" style={{ minWidth: 0 }}>{input}</div>
                             {(canWrite || token) && (
-                              <Group gap="xs" wrap="nowrap" className="no-shrink">
+                              <Group gap="xs" wrap="wrap" className="no-shrink">
                                 {canWrite && <Button variant="default" onClick={() => patch({ token: newMetricsToken() })}>{t('metrics.auth.generate')}</Button>}
                                 {token && (
                                   <CopyButton value={token}>
@@ -489,7 +492,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                       <div>
                         <Text size="xs" c="dimmed">{t('metrics.addons.otherHosts')}</Text>
                         <List size="sm">
-                          {origins.slice(1).map((o) => <List.Item key={o}><Text size="sm" ff="monospace" className="metrics-url">{o}</Text></List.Item>)}
+                          {origins.slice(1).map((o) => <List.Item key={o}><Text size="sm" ff="monospace" className="metrics-url">{breakable(o)}</Text></List.Item>)}
                         </List>
                       </div>
                     )}

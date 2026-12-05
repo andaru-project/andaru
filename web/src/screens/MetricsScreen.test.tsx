@@ -532,7 +532,8 @@ describe('MetricsScreen', () => {
     expect(screen.getByText("Listing each add-on's metrics needs permission to view add-ons.")).toBeInTheDocument();
     // Two fixed addresses here beside the first: the same paths answer on them.
     expect(screen.getByText("The same paths answer on the listener's other fixed addresses:")).toBeInTheDocument();
-    expect(screen.getByText('http://[fd00::1]:9100')).toBeInTheDocument();
+    // Each breaks after its scheme, as the scrape URLs do.
+    expect(screen.getByText('http://[fd00::1]:9100').querySelector('wbr')).not.toBeNull();
   });
 
   it('lists deleted ids as missing so they can be unchecked', async () => {
