@@ -172,7 +172,7 @@ function isBroadcastOrMulticast(ip: ParsedIp, enabledPrefixes: ParsedPrefix[]): 
 }
 
 // Walk parent links (vlan/pppoe) with cycle guard to mirror internal/render/resolve.go usability.
-function isLinkUsable(linkId: string, linksById: Map<string, SavedLink>, visited = new Set<string>()): boolean {
+export function isLinkUsable(linkId: string, linksById: Map<string, SavedLink>, visited = new Set<string>()): boolean {
   if (visited.has(linkId)) return false;
   visited.add(linkId);
   const link = linksById.get(linkId);

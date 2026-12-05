@@ -967,6 +967,7 @@ export interface CatalogArgs {
   "dashboard.firewall.notCounted": Record<never, never>;
   "dashboard.firewall.title": Record<never, never>;
   "dashboard.firewall.what": Record<never, never>;
+  "dashboard.gettingStarted.confirm.ask": Record<never, never>;
   "dashboard.gettingStarted.confirm.link": Record<never, never>;
   "dashboard.gettingStarted.confirm.text": Record<never, never>;
   "dashboard.gettingStarted.confirm.title": Record<never, never>;
@@ -978,7 +979,6 @@ export interface CatalogArgs {
   "dashboard.gettingStarted.dns.off": Record<never, never>;
   "dashboard.gettingStarted.dns.on": { names: string | number };
   "dashboard.gettingStarted.dns.title": Record<never, never>;
-  "dashboard.gettingStarted.firewall.nat": Record<never, never>;
   "dashboard.gettingStarted.firewall.natOff": Record<never, never>;
   "dashboard.gettingStarted.firewall.natOn": Record<never, never>;
   "dashboard.gettingStarted.firewall.noRules": Record<never, never>;
