@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -133,7 +134,7 @@ func TestAddonTrustReferences(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create CA: %s", faultText(err))
 	}
-	s, err = saveShipper(t, p.State, cat, `{"upstream": "`+caID+`", "destinations": [{"name": "a", "ca": "`+caID+`"}]}`, "9")
+	s, err = saveShipper(t, p.State, cat, `{"upstream": "`+caID+`", "destinations": [{"name": "a", "ca": "`+caID+`"}, {"name": "b", "ca": "`+caID+`"}]}`, "9")
 	if err != nil {
 		t.Fatalf("trust a CA: %s", faultText(err))
 	}
@@ -142,7 +143,16 @@ func TestAddonTrustReferences(t *testing.T) {
 	}
 	v := s.Versions[objectKey{"pki.cas", caID}].Version
 	c, _ := ObjectChange("delete", "pki.cas", caID, &v, nil)
-	if _, err := prepareChanges(&s, c, "10", fixedTime); !strings.Contains(faultText(err), "remains referenced") {
+	// Refused once for each setting that names it, not once for each row.
+	_, err = prepareChanges(&s, c, "10", fixedTime)
+	f, _ := err.(*Fault)
+	var used []string
+	for _, d := range f.Details {
+		if d.Key == string(changesAddonStillUsing) && d.Params["addon"] == shipperID {
+			used = append(used, d.Params["setting"].(string))
+		}
+	}
+	if f == nil || len(f.Details) != 2 || !slices.Equal(used, []string{"destinations", "upstream"}) && !slices.Equal(used, []string{"upstream", "destinations"}) {
 		t.Fatalf("delete a trusted CA: %s", faultText(err))
 	}
 	if _, err := saveShipper(t, s, cat, `{"upstream": "ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e50"}`, "10"); err == nil {

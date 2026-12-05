@@ -18,9 +18,10 @@ import {
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { triggerDownload } from '../download';
-import { t } from '../i18n';
+import { localized, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type {
+  ErrorDetail,
   PKICA,
   PKICertificate,
   PkiKeyAlgorithm,
@@ -31,6 +32,20 @@ import type {
 import { useResource } from '../useResource';
 import { AcmePanel } from './AcmePanel';
 import { Loaded } from './Loaded';
+
+// withAddonNames is error with each add-on that still uses the object named as the add-ons page names it. The engine
+// names it by its ID, which stays when the add-ons cannot be read.
+async function withAddonNames(api: ApiClient, error: unknown) {
+  const using = (d: ErrorDetail) => d.key === 'config.changes.addonStillUsing' && typeof d.params?.addon === 'string';
+  if (!(error instanceof ApiError) || !error.details.some(using)) return error;
+  const addons = await api.addons().catch(() => undefined);
+  const names = new Map(addons?.items.map((a) => [a.id, a.name]) ?? []);
+  const details = error.details.map((d) => {
+    const name = using(d) ? names.get(String(d.params?.addon)) : undefined;
+    return name ? localized({ ...d, params: { ...d.params, addon: name } }) : d;
+  });
+  return new ApiError(error.status, error.code, error.message, details, error.findings);
+}
 
 interface CertificatesScreenProps {
   api: ApiClient;
@@ -189,7 +204,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
       if (error instanceof ApiError && error.status === 412) {
         void resource.reload();
       }
-      setDeleteError(saveFailure(error, new Map(), t('certificates.what.object')));
+      setDeleteError(saveFailure(await withAddonNames(api, error), new Map(), t('certificates.what.object')));
     } finally {
       setDeleting(false);
     }

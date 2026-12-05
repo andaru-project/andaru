@@ -198,7 +198,8 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
 
   function setSecretInput(name: string, value: string) {
     if (inRow) {
-      setValue(name, { ...(draft.values[name] as AddonRowSecret), input: value, removed: false });
+      const secret = draft.values[name] as AddonRowSecret | undefined;
+      if (secret) setValue(name, { ...secret, input: value, removed: false });
       return;
     }
     onChange({
@@ -210,8 +211,8 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
 
   function setSecretRemoved(name: string, removed: boolean) {
     if (inRow) {
-      const secret = draft.values[name] as AddonRowSecret;
-      setValue(name, { ...secret, input: removed ? '' : secret.input, removed });
+      const secret = draft.values[name] as AddonRowSecret | undefined;
+      if (secret) setValue(name, { ...secret, input: removed ? '' : secret.input, removed });
       return;
     }
     onChange({
@@ -404,21 +405,30 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
       case 'certificate-reference': {
         // A trust reference takes a CA too, and does not need the key.
         const trust = prop.format === 'trust';
-        const choices = trust ? [...cas, ...certificates] : certificates;
+        const choices = trust ? cas.length + certificates.length : certificates.length;
+        const placeholder = trust
+          ? choices > 0 ? t('addons.form.certificate.trust.placeholder') : t('addons.form.certificate.trust.none')
+          : choices > 0 ? t('addons.form.certificate.placeholder') : t('addons.form.certificate.none');
         return (
           <CertificateSelect
             label={title}
-            description={descriptionNode}
-            descriptionProps={descriptionProps}
+            description={trust ? (
+              <Stack gap={4}>
+                <Text size="xs" c="dimmed">{t('addons.form.certificate.trust.hint')}</Text>
+                {descriptionNode}
+              </Stack>
+            ) : descriptionNode}
+            descriptionProps={trust ? { component: 'div', id: descriptionId } : descriptionProps}
             required={prop.required && requireRequired}
             disabled={readOnly}
             canManage={canManageCertificates}
-            certificates={choices}
+            certificates={certificates}
+            cas={trust ? cas : undefined}
             needsKey={!trust}
             value={chosen ?? ''}
             clearable={!prop.required}
             allowDeselect={!prop.required}
-            placeholder={choices.length > 0 ? t('addons.form.certificate.placeholder') : t('addons.form.certificate.none')}
+            placeholder={placeholder}
             error={fieldError}
             onChange={(id) => setValue(prop.name, id)}
           />
@@ -470,14 +480,17 @@ export function AddonFields({ properties, pages, draft, path, context, onChange 
         const { existing, removed, typed } = inRow
           ? { existing: rowSecret?.existing, removed: Boolean(rowSecret?.removed), typed: rowSecret?.input ?? '' }
           : { existing: own(draft.existingSecrets), removed: Boolean(own(draft.secretRemovals)), typed: own(draft.secretInputs) ?? '' };
-        const statusHint = existing
-          ? existing.unresolved
-            ? t('addons.form.secret.unresolved', { secret: existing.secret })
-            : t('addons.form.secret.stored', { secret: existing.secret })
-          : t('addons.form.secret.writeOnly');
+        // A row's secret is named by the form, so its hints do not show the name.
+        const statusHint = typed !== ''
+          ? t('addons.form.secret.entered')
+          : existing
+            ? existing.unresolved
+              ? inRow ? t('addons.form.secret.row.unresolved') : t('addons.form.secret.unresolved', { secret: existing.secret })
+              : inRow ? t('addons.form.secret.row.stored') : t('addons.form.secret.stored', { secret: existing.secret })
+            : t('addons.form.secret.writeOnly');
         return (
           <Stack gap={6}>
-            {existing?.unresolved && !removed && (
+            {existing?.unresolved && !removed && typed === '' && (
               <Alert color="orange" role="status" title={t('addons.form.secret.unresolved.title')}>
                 {t('addons.form.secret.unresolved.body')}
               </Alert>

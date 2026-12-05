@@ -218,4 +218,29 @@ describe('CertificatesScreen', () => {
     expect(screen.queryByRole('button', { name: 'Import PEM' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
   });
+  it('names each add-on that still uses a CA once, by its name when the add-ons can be read', async () => {
+    const user = userEvent.setup();
+    const used = (addon: string, setting: string) => ({
+      path: '/operations/0/id', key: 'config.changes.addonStillUsing', params: { addon, setting },
+      message: `Still used by add-on ${addon} (${setting}).`,
+    });
+    fetchRoutes({
+      '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleCA] }),
+      '/api/v1/config/pki/certificates': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
+      '/api/v1/config/pki/tls-crypt-keys': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
+      '/api/v1/addons': () => jsonResponse(200, { items: [{ id: 'org.example.shipper', slug: 'shipper', name: 'Log Shipper' }], safeMode: {} }),
+      'DELETE /api/v1/config/pki/cas/ca_root': () => jsonResponse(400, { error: {
+        code: 'VALIDATION_FAILED', message: 'Validation failed.',
+        details: [used('org.example.shipper', 'destinations'), used('org.example.shipper', 'destinations'), used('org.example.gone', 'ca')],
+      } }),
+    });
+    render(<CertificatesScreen api={new ApiClient('csrf')} session={session(['configuration.read', 'configuration.write', 'certificates.read', 'certificates.manage'])} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('tab', { name: /Certificate authorities/ }));
+    await user.click(within(screen.getByRole('tabpanel')).getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete PKI object' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent('Still used by add-on Log Shipper (destinations). Still used by add-on org.example.gone (ca).');
+    expect(alert.textContent?.match(/Log Shipper/g)).toHaveLength(1);
+  });
 });

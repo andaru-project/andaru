@@ -3,7 +3,7 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities';
 import { ActionIcon, Badge, Button, Drawer, Group, Input, ScrollArea, Stack, Table, Text, VisuallyHidden } from '@mantine/core';
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { errorsFollowingRows, hasErrorWithin, isNewErrors, newRowDraft, propertyVisible, type AddonRowDraft, type AddonRowSecret } from '../addons';
+import { errorsFollowingRows, hasErrorWithin, holdsUnresolved, isNewErrors, newRowDraft, propertyVisible, unresolvedSecret, type AddonRowDraft, type AddonRowSecret } from '../addons';
 import { t } from '../i18n';
 import type { AddonProperty } from '../types';
 import { AddonFields, type AddonFormContext } from './AddonPropertyForm';
@@ -33,8 +33,10 @@ function cellText(item: AddonProperty, values: Record<string, unknown>, context:
       return typeof value === 'string' ? value.split('\n').filter((line) => line.trim() !== '').join(', ') : '';
     case 'zone-reference':
       return context.zones.find((z) => z.id === value)?.name ?? String(value ?? '');
-    case 'certificate-reference':
-      return [...context.certificates, ...context.cas].find((c) => c.id === value)?.name ?? String(value ?? '');
+    case 'certificate-reference': {
+      if (typeof value !== 'string' || value === '') return '';
+      return [...context.certificates, ...context.cas].find((c) => c.id === value)?.name ?? t('addons.form.missing', { value });
+    }
     case 'secret-reference': {
       const secret = value as AddonRowSecret | undefined;
       if (!secret || secret.removed) return '';
@@ -52,9 +54,10 @@ function cellText(item: AddonProperty, values: Record<string, unknown>, context:
 }
 
 function ListRow({
-  row, rowPath, name, columns, context, unlocked, onEdit, onDelete,
+  row, rowPath, name, items, columns, context, unlocked, onEdit, onDelete,
 }: {
   row: AddonRowDraft;
+  items: AddonProperty[];
   rowPath: string;
   // name is the row in button labels: its key, or the list's title and its place.
   name: string;
@@ -66,6 +69,7 @@ function ListRow({
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: row.id, disabled: !unlocked });
   const failed = hasErrorWithin(context.errors, rowPath);
+  const unresolved = holdsUnresolved(items, row.values);
   return (
     <Table.Tr ref={setNodeRef} className="rule" data-error-row={failed || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
       {unlocked && (
@@ -79,7 +83,8 @@ function ListRow({
         <Table.Td key={item.name} data-label={item.title || item.name}>
           <Group gap={6} wrap="nowrap">
             {index === 0 && failed && <Badge size="xs" color="red" variant="light" className="plain-badge">{t('addons.list.error')}</Badge>}
-            <Text size="sm" className="addon-cell">{cellText(item, row.values, context)}</Text>
+            {index === 0 && unresolved && <Badge size="xs" color="orange" variant="light" className="plain-badge">{t('addons.list.secret.unresolvedBadge')}</Badge>}
+            <Text size="sm" className={unresolvedSecret(item, row.values) ? 'addon-cell error-text' : 'addon-cell'}>{cellText(item, row.values, context)}</Text>
           </Group>
         </Table.Td>
       ))}
@@ -215,6 +220,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
                       row={row}
                       rowPath={`${path}/${index}`}
                       name={label(row, index)}
+                      items={items}
                       columns={columns}
                       context={context}
                       unlocked={unlocked}

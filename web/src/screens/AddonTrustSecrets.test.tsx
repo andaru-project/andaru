@@ -13,7 +13,7 @@ import { AddonDetailScreen } from './AddonDetailScreen';
 const properties: AddonProperty[] = [
   { name: 'upstream', type: 'certificate-reference', format: 'trust', title: 'Upstream CA' },
   {
-    name: 'destinations', type: 'object-list', title: 'Destinations', key: 'name', columns: ['name', 'password'],
+    name: 'destinations', type: 'object-list', title: 'Destinations', key: 'name', columns: ['name', 'ca', 'password'],
     items: [
       { name: 'name', type: 'string', required: true, title: 'Name' },
       { name: 'ca', type: 'certificate-reference', format: 'trust', title: 'CA' },
@@ -26,7 +26,7 @@ const saved = {
   upstream: 'ca_root',
   destinations: [
     { name: 'a', ca: 'ca_root', password: { secret: 'password_aaaaaaaaaaaa', isSet: true, version: '3' } },
-    { name: 'b', password: { secret: 'password_bbbbbbbbbbbb', isSet: false, unresolved: true } },
+    { name: 'b', ca: 'ca_gone', password: { secret: 'password_bbbbbbbbbbbb', isSet: false, unresolved: true } },
   ],
 };
 
@@ -71,6 +71,10 @@ it('offers a trust reference the CAs and the certificates, without asking for a 
   await waitFor(() => expect(upstream).toHaveValue('Root CA (CN=Root)'));
   await u.click(upstream);
   expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Root CA (CN=Root)', 'Edge TLS (CN=edge)']);
+  // CAs and certificates in their own groups, and the field says no key is shared.
+  expect(screen.getByText('Certificate authorities')).toBeInTheDocument();
+  expect(screen.getByText('Certificates')).toBeInTheDocument();
+  expect(screen.getAllByText('Only the certificate is shared with the add-on, never a private key.')).not.toHaveLength(0);
   await u.click(screen.getByRole('option', { name: 'Edge TLS (CN=edge)' }));
   expect(screen.queryByText('Certificate private key is unresolved')).not.toBeInTheDocument();
 });
@@ -80,16 +84,23 @@ it('keeps each row\'s secret with its row, asks again for an unresolved one, and
   const bodies = show();
   const destinations = await screen.findByRole('table', { name: 'Destinations' });
   const rows = within(destinations).getAllByRole('row').slice(1);
-  // A restore left b's secret unresolved: its row says so, not that it is set.
-  expect(rows.map((row) => row.textContent)).toEqual([expect.stringContaining('aSet'), expect.stringContaining('bUnresolved')]);
+  // A restore left b's secret unresolved: its row says so, not that it is set. Its CA was deleted.
+  expect(rows.map((row) => row.textContent)).toEqual([expect.stringContaining('aRoot CASet'), expect.stringContaining('bca_gone (missing)Unresolved')]);
+  expect(within(rows[1]).getByText('Unresolved secret')).toBeInTheDocument();
+  expect(within(rows[1]).getByText('Unresolved')).toHaveClass('error-text');
+  expect(within(rows[0]).queryByText('Unresolved secret')).not.toBeInTheDocument();
 
   await u.click(screen.getByRole('button', { name: 'Edit b' }));
   const b = await drawer('Edit Destinations: b');
   expect(within(b).getByRole('status', { name: 'Unresolved secret' })).toBeInTheDocument();
-  expect(within(b).getByText('Unresolved secret (password_bbbbbbbbbbbb). Enter a new value to restore it.')).toBeInTheDocument();
+  expect(within(b).getByText('Unresolved secret. Enter a new value to restore it.')).toBeInTheDocument();
   await u.type(within(b).getByLabelText('Password'), 'bravo-new');
+  // A replacement typed: no more warning, and a reminder to save it.
+  expect(within(b).queryByRole('status', { name: 'Unresolved secret' })).not.toBeInTheDocument();
+  expect(within(b).getByText('New value entered. Save settings to store it.')).toBeInTheDocument();
   await u.click(within(b).getByRole('button', { name: 'Done' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(screen.queryByText('Unresolved secret')).not.toBeInTheDocument();
 
   // The first row goes: the second keeps its own secret.
   await u.click(screen.getByRole('button', { name: 'Delete a' }));
@@ -104,7 +115,7 @@ it('keeps each row\'s secret with its row, asks again for an unresolved one, and
   await u.click(screen.getByRole('button', { name: 'Save settings' }));
   await waitFor(() => expect(bodies).toHaveLength(1));
   expect(bodies[0].settings?.destinations).toEqual([
-    { name: 'b', password: { secret: 'password_bbbbbbbbbbbb', set: 'bravo-new', expectedVersion: '0' } },
+    { name: 'b', ca: 'ca_gone', password: { secret: 'password_bbbbbbbbbbbb', set: 'bravo-new', expectedVersion: '0' } },
     { name: 'c', password: { secret: expect.stringMatching(/^password_[0-9a-f]{12}$/), set: 'charlie', expectedVersion: '0' } },
   ]);
 });
@@ -114,13 +125,13 @@ it('sends a row\'s stored secret back by name, and leaves out one removed', asyn
   const bodies = show();
   await u.click(await screen.findByRole('button', { name: 'Edit a' }));
   const a = await drawer('Edit Destinations: a');
-  expect(within(a).getByText('Stored securely (password_aaaaaaaaaaaa). Leave blank to keep the current value.')).toBeInTheDocument();
+  expect(within(a).getByText('Stored securely. Leave blank to keep the current value.')).toBeInTheDocument();
   await u.click(within(a).getByRole('button', { name: 'Done' }));
   await u.click(screen.getByRole('button', { name: 'Save settings' }));
   await waitFor(() => expect(bodies).toHaveLength(1));
   expect(bodies[0].settings?.destinations).toEqual([
     { name: 'a', ca: 'ca_root', password: { secret: 'password_aaaaaaaaaaaa' } },
-    { name: 'b', password: { secret: 'password_bbbbbbbbbbbb', unresolved: true } },
+    { name: 'b', ca: 'ca_gone', password: { secret: 'password_bbbbbbbbbbbb', unresolved: true } },
   ]);
 
   await u.click(screen.getByRole('button', { name: 'Edit a' }));

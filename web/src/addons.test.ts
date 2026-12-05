@@ -7,6 +7,7 @@ import {
   deprecationLabel,
   errorsFollowingRows,
   followRenamedRows,
+  holdsUnresolved,
   isNewErrors,
   initialPropertyDraft,
   installAddon,
@@ -15,7 +16,9 @@ import {
   referenceOptions,
   settingsErrorPointer,
   type AddonRowDraft,
+  type AddonRowSecret,
 } from './addons';
+import type { AddonProperty } from './types';
 import { listProperties, listSettings } from './test/addonLists';
 
 const rowsOf = (values: Record<string, unknown>, name: string) => values[name] as AddonRowDraft[];
@@ -255,4 +258,28 @@ it('reinstalls kept settings without a reference to a row left out, and gives up
   const addon = { id: 'org.example.a', slug: 'a', settingsKept: true, staged: { present: true, staging: false }, manifest: { properties } } as unknown as AddonDetailResponse;
   await expect(installAddon(api, addon, false)).rejects.toThrow(ApiError);
   expect(puts).toEqual([{ pools: [{ name: 'Bad Name' }], pool: 'Bad Name' }, { pools: [{}], pool: 'Bad Name' }, { pools: [{}] }]);
+});
+
+// Peers in a row, each with a password; a peer's keys are a nested list whose rows hold a secret too.
+const peers: AddonProperty[] = [{
+  name: 'peers', type: 'object-list', title: 'Peers', items: [
+    { name: 'name', type: 'string', title: 'Name' },
+    { name: 'password', type: 'secret-reference', title: 'Password' },
+    { name: 'keys', type: 'object-list', title: 'Keys', items: [{ name: 'key', type: 'secret-reference', title: 'Key' }] },
+  ],
+}];
+
+it('names a row secret saved without a name anew, and finds an unresolved secret in nested rows', () => {
+  const draft = initialPropertyDraft(peers, { peers: [
+    { name: 'a', password: { secret: ' ', isSet: true }, keys: [{ key: { secret: 'key_aaaaaaaaaaaa', isSet: false, unresolved: true } }] },
+  ] });
+  const [row] = rowsOf(draft.values, 'peers');
+  const password = row.values.password as AddonRowSecret;
+  expect(password.secret).toMatch(/^password_[0-9a-f]{12}$/);
+  expect(password.existing).toBeUndefined();
+  expect(holdsUnresolved(peers[0].items!, row.values)).toBe(true);
+  // A new value replaces it.
+  const [key] = rowsOf(row.values, 'keys');
+  key.values.key = { ...(key.values.key as AddonRowSecret), input: 'new' };
+  expect(holdsUnresolved(peers[0].items!, row.values)).toBe(false);
 });

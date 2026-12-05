@@ -29,6 +29,7 @@ const (
 	changesAccountKeyFailed            msg.Key = "config.changes.accountKeyFailed"
 	changesAcmeSecretUnresolved        msg.Key = "config.changes.acmeSecretUnresolved"
 	changesAddonSecretUnresolved       msg.Key = "config.changes.addonSecretUnresolved"
+	changesAddonStillUsing             msg.Key = "config.changes.addonStillUsing"
 	changesAssignIdNeedsCreate         msg.Key = "config.changes.assignIdNeedsCreate"
 	changesBeforeOnlyForRuleCreate     msg.Key = "config.changes.beforeOnlyForRuleCreate"
 	changesChannelSecretUnresolved     msg.Key = "config.changes.channelSecretUnresolved"
@@ -1559,7 +1560,12 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 					break
 				}
 			}
-			if key.ID != "" {
+			// An add-on's setting names the object by its catalog ID, and the UI names the add-on.
+			if setting, ok := strings.CutPrefix(tail, "/settings/"); ok && key.Collection == "addons" {
+				setting, _, _ = strings.Cut(setting, "/")
+				m := msg.New(changesAddonStillUsing).With(map[string]any{"addon": key.ID, "setting": setting})
+				detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
+			} else if key.ID != "" {
 				m := msg.New(changesObjectStillReferenced).With(map[string]any{"id": key.ID})
 				detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
 			}
@@ -1571,8 +1577,10 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 			f.Details = nil
 			bestOp = i
 		}
-		if i == bestOp && len(f.Details) < 100 {
-			detail.Path = path
+		detail.Path = path
+		// The rows of a list say one thing once: their details often land on the same path.
+		said := slices.ContainsFunc(f.Details, func(x FieldError) bool { return x.Path == path && x.Message == detail.Message })
+		if i == bestOp && len(f.Details) < 100 && !said {
 			f.Details = append(f.Details, detail)
 		}
 	}

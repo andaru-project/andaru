@@ -84,7 +84,8 @@ function isSecretView(value: unknown): value is SecretView {
   return (
     typeof value === 'object' &&
     value !== null &&
-    typeof (value as { secret?: unknown }).secret === 'string'
+    typeof (value as { secret?: unknown }).secret === 'string' &&
+    (value as { secret: string }).secret.trim() !== ''
   );
 }
 
@@ -180,6 +181,19 @@ export function propertyVisible(prop: AddonProperty, siblings: Record<string, un
   if (!prop.visibleWhen) return true;
   const conditions = Array.isArray(prop.visibleWhen) ? prop.visibleWhen : [prop.visibleWhen];
   return conditions.every((c) => conditionHolds(siblings[c.property], c.in));
+}
+
+// unresolvedSecret says whether a secret a row shows is unresolved and not yet replaced.
+export function unresolvedSecret(item: AddonProperty, values: Record<string, unknown>): boolean {
+  if (item.type !== 'secret-reference' || !propertyVisible(item, values)) return false;
+  const secret = values[item.name] as AddonRowSecret | undefined;
+  return Boolean(secret && !secret.removed && secret.input === '' && secret.existing?.unresolved);
+}
+
+// holdsUnresolved says whether a row, its nested lists' rows included, holds a secret a restore left unresolved.
+export function holdsUnresolved(items: AddonProperty[], values: Record<string, unknown>): boolean {
+  return items.some((item) => unresolvedSecret(item, values) || (item.type === 'object-list' && propertyVisible(item, values) &&
+    Array.isArray(values[item.name]) && (values[item.name] as AddonRowDraft[]).some((row) => holdsUnresolved(item.items ?? [], row.values))));
 }
 
 // referencedList is the top-level object-list a reference names.
