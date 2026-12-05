@@ -2,7 +2,7 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, pointerWithin
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { ActionIcon, Alert, Anchor, Badge, Button, Group, Loader, Paper, Stack, Text, Title } from '@mantine/core';
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useElementSize } from '@mantine/hooks';
 import { Link } from 'react-router';
 import { reportError, type ApiClient } from '../api';
@@ -167,6 +167,12 @@ export function DashboardScreen({ api, session, system, notifications, update, c
     return { zones, zoneColors, names: namesByInterface(snapshot, preview), snapshot };
   }, [api, canReadConfig]), onSessionLost);
   useVisiblePoll(zoneMap.refresh, pollMilliseconds, !zoneMap.data);
+  // A save moves the saved head, here or in another browser; the getting-started card reads the settings again.
+  const head = changes?.head;
+  const refreshZoneMap = zoneMap.refresh;
+  useEffect(() => {
+    if (head !== undefined) refreshZoneMap();
+  }, [head, refreshZoneMap]);
   const zones = zoneMap.data?.zones ?? noZones;
   const zoneColors = zoneMap.data?.zoneColors ?? noZones;
   const names = zoneMap.data?.names ?? noZones;
@@ -237,6 +243,7 @@ export function DashboardScreen({ api, session, system, notifications, update, c
   function dismiss() {
     setDismissed(true);
     store({ gettingStartedDismissed: true });
+    editButton.current?.focus();
   }
   const snapshot = zoneMap.data?.snapshot;
   const showGettingStarted = snapshot && changes && preferences.data && !dismissed && preferences.data.gettingStartedDismissed !== true;
@@ -279,22 +286,20 @@ export function DashboardScreen({ api, session, system, notifications, update, c
     save({ ...layout, order: withShown(layout.order, shownIds, readAcross(shownNext)), columns: { ...layout.columns, [columnCount]: next } });
   }
 
-  if (allowed.length === 0) return <Stack><Title order={2}>{t('page.root')}</Title><Alert role="status">{t('dashboard.noWidgets')}</Alert></Stack>;
-
   return (
     <Stack>
       <Group justify="space-between">
         <Title order={2}>{t('page.root')}</Title>
-        <Group gap="xs">
+        {allowed.length > 0 && <Group gap="xs">
           {unlocked && <Button size="xs" variant="default" onClick={() => save({})}>{t('dashboard.layout.reset')}</Button>}
           {/* The name says what a press does, so it is not also a pressed button. */}
           <Button ref={editButton} size="xs" variant="default" disabled={!preferences.data} leftSection={<EditMark editing={unlocked} />} onClick={() => setUnlocked(!unlocked)}>{unlocked ? t('common.done') : t('dashboard.layout.edit')}</Button>
-        </Group>
+        </Group>}
       </Group>
       {preferences.error && !preferences.data && <Text c="dimmed" size="sm">{t('dashboard.layout.unavailable', { error: preferences.error })}</Text>}
       {saveError && <Alert color="red" role="alert" title={t('dashboard.notSaved')}>{saveError}</Alert>}
-      {showGettingStarted && <GettingStartedCard snapshot={snapshot} changes={changes} canConfirm={session.capabilities.includes('configuration.confirm')} onDismiss={dismiss} />}
-      {!preferences.data && !preferences.error ? <Loader aria-label={t('dashboard.layout.loading')} /> : (
+      {showGettingStarted && <GettingStartedCard snapshot={snapshot} changes={changes} capabilities={session.capabilities} onDismiss={dismiss} />}
+      {allowed.length === 0 ? <Alert role="status">{t('dashboard.noWidgets')}</Alert> : !preferences.data && !preferences.error ? <Loader aria-label={t('dashboard.layout.loading')} /> : (
         <DndContext sensors={sensors} collisionDetection={underPointer} onDragEnd={dropped} accessibility={{ announcements, screenReaderInstructions: instructions }}>
           <div className="widget-columns" ref={gridRef} data-unlocked={unlocked || undefined}>
             {columns.map((column, index) => (
@@ -308,7 +313,7 @@ export function DashboardScreen({ api, session, system, notifications, update, c
           </div>
         </DndContext>
       )}
-      {shown.length === 0 && <Alert role="status">{unlocked ? t('dashboard.allHidden') : t('dashboard.allHiddenLocked')}</Alert>}
+      {allowed.length > 0 && shown.length === 0 && <Alert role="status">{unlocked ? t('dashboard.allHidden') : t('dashboard.allHiddenLocked')}</Alert>}
       {unlocked && hidden.length > 0 && (
         <Paper component="section" withBorder p="md" aria-labelledby="hidden-widgets">
           <Title order={3} size="h5" mb="sm" id="hidden-widgets">{t('dashboard.hidden')}</Title>

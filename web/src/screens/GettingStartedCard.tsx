@@ -7,21 +7,26 @@ import { isIpv6Uplink, isUplink } from '../trafficFlow';
 import type { Snapshot } from '../types';
 
 // What a freshly installed box still needs, read from its saved settings and its applies: nothing is kept but the
-// user's dismissal. It says what the settings are, not whether they run: the shell's notice says that. It is gone once
-// an uplink is saved and every apply is confirmed.
-export function GettingStartedCard({ snapshot, changes, canConfirm, onDismiss }: { snapshot: Snapshot; changes: ChangeState; canConfirm: boolean; onDismiss(): void }) {
+// user's dismissal. It says what the settings are and leads through save, apply and confirm. It is for accounts
+// that can act on it, and gone once an uplink is saved and every apply is confirmed.
+export function GettingStartedCard({ snapshot, changes, capabilities, onDismiss }: { snapshot: Snapshot; changes: ChangeState; capabilities: string[]; onDismiss(): void }) {
+  const can = (capability: string) => capabilities.includes(capability);
   const notice = pendingNotice(changes);
-  const { segments = [], links = [], dhcp = [], dhcp6 = [], dns, rules = [], nat } = snapshot.value;
+  const { segments = [], links = [], dhcp = [], dhcp6 = [], dns, rules = [], nat, virtualAddresses = [] } = snapshot.value;
   const linksById = new Map(links.map((link) => [link.id, link]));
   const uplinks = segments.filter((segment) => isUplink(segment, linksById) || isIpv6Uplink(segment));
-  const connected = uplinks.length > 0;
-  if (connected && notice === null) return null;
+  const saved = uplinks.length > 0;
+  if (!can('configuration.write') && !can('configuration.confirm')) return null;
+  if (saved && notice === null) return null;
 
-  const names = (list: typeof segments) => list.map((segment) => segment.name).join(', ');
+  const names = (list: Array<{ name: string }>) => list.map((item) => item.name).join(', ');
   const segmentNames = (ids: string[]) => names(segments.filter((segment) => ids.includes(segment.id)));
   const dhcpOn = segmentNames([...dhcp, ...dhcp6].map((entry) => entry.segment));
-  const dnsOn = segmentNames(dns?.segments ?? []);
+  const dnsSegments = segmentNames(dns?.segments ?? []);
+  const dnsVirtual = names(virtualAddresses.filter((address) => dns?.virtualAddresses?.includes(address.id)));
   const allowRules = rules.filter((rule) => rule.enabled && rule.action === 'accept').length;
+  const notApplied = notice?.kind === 'failed' || notice?.kind === 'rolled_back';
+  const changesLink: Array<[string, string]> = [['/changes', t('page.changes')]];
 
   return (
     <Paper component="section" withBorder p="md" aria-labelledby="getting-started">
@@ -30,19 +35,32 @@ export function GettingStartedCard({ snapshot, changes, canConfirm, onDismiss }:
         <Button size="compact-xs" variant="default" aria-label={t('dashboard.gettingStarted.dismissLabel')} onClick={onDismiss}>{t('dashboard.gettingStarted.dismiss')}</Button>
       </Group>
       <ul className="plain-list">
-        {notice?.kind === 'awaiting' && (
-          <Item title={t('dashboard.gettingStarted.confirm.title')} status={<Badge color="orange">{t('dashboard.gettingStarted.status.waiting')}</Badge>} links={[['/changes', t('dashboard.gettingStarted.confirm.link')]]}>
-            {canConfirm ? t('dashboard.gettingStarted.confirm.text') : t('dashboard.gettingStarted.confirm.ask')}
+        {notice?.kind === 'unapplied' && (
+          <Item title={t('dashboard.gettingStarted.apply.title')} status={<State color="orange" label={t('dashboard.gettingStarted.status.waiting')} />} links={changesLink}>
+            {can('configuration.apply') ? t('dashboard.gettingStarted.apply.text') : t('dashboard.gettingStarted.apply.ask')}
           </Item>
         )}
-        <Item title={t('dashboard.gettingStarted.uplink.title')} status={<Status on={connected} yes={t('dashboard.gettingStarted.status.done')} no={t('dashboard.gettingStarted.status.notYet')} />} links={[['/network/interfaces', t('page.network.interfaces')]]}>
-          {connected ? t('dashboard.gettingStarted.uplink.done', { names: names(uplinks) }) : t('dashboard.gettingStarted.uplink.todo')}
+        {notice?.kind === 'awaiting' && (
+          <Item title={t('dashboard.gettingStarted.confirm.title')} status={<State color="orange" label={t('dashboard.gettingStarted.status.waiting')} />} links={changesLink}>
+            {can('configuration.confirm') ? t('dashboard.gettingStarted.confirm.text') : t('dashboard.gettingStarted.confirm.ask')}
+          </Item>
+        )}
+        <Item
+          title={t('dashboard.gettingStarted.uplink.title')}
+          status={!saved ? <State color="gray" label={t('dashboard.gettingStarted.status.notYet')} /> : notApplied ? <State color="red" label={t('dashboard.gettingStarted.status.notApplied')} /> : <State color="yellow" label={t('dashboard.gettingStarted.status.saved')} />}
+          // The interfaces page is routed for accounts that may read the box's status.
+          links={can('status.read') ? [['/network/interfaces', t('page.network.interfaces')]] : []}
+        >
+          {saved ? t('dashboard.gettingStarted.uplink.done', { names: names(uplinks) }) : t('dashboard.gettingStarted.uplink.todo')}
         </Item>
-        <Item title={t('dashboard.gettingStarted.dhcp.title')} status={<Status on={Boolean(dhcpOn)} />} links={[['/network/dhcp', t('page.network.dhcp')]]}>
+        <Item title={t('dashboard.gettingStarted.dhcp.title')} status={<OnOff on={Boolean(dhcpOn)} />} links={[['/network/dhcp', t('page.network.dhcp')]]}>
           {dhcpOn ? t('dashboard.gettingStarted.dhcp.on', { names: dhcpOn }) : t('dashboard.gettingStarted.dhcp.off')}
         </Item>
-        <Item title={t('dashboard.gettingStarted.dns.title')} status={<Status on={Boolean(dnsOn)} />} links={[['/network/dns', t('page.network.dns')]]}>
-          {dnsOn ? t('dashboard.gettingStarted.dns.on', { names: dnsOn }) : t('dashboard.gettingStarted.dns.off')}
+        <Item title={t('dashboard.gettingStarted.dns.title')} status={<OnOff on={Boolean(dns)} />} links={[['/network/dns', t('page.network.dns')]]}>
+          {!dns ? t('dashboard.gettingStarted.dns.off')
+            : dnsSegments ? t('dashboard.gettingStarted.dns.on', { names: dnsSegments })
+              : dnsVirtual ? t('dashboard.gettingStarted.dns.onVirtual', { names: dnsVirtual })
+                : t('dashboard.gettingStarted.dns.onNoSegment')}
         </Item>
         <Item title={t('dashboard.gettingStarted.firewall.title')} links={[['/firewall/rules', t('page.firewall.rules')], ['/firewall/nat', t('page.firewall.nat')]]}>
           {allowRules > 0 ? t('dashboard.gettingStarted.firewall.rules', { count: allowRules }) : t('dashboard.gettingStarted.firewall.noRules')}
@@ -54,18 +72,25 @@ export function GettingStartedCard({ snapshot, changes, canConfirm, onDismiss }:
   );
 }
 
-function Status({ on, yes = t('dashboard.gettingStarted.status.on'), no = t('dashboard.gettingStarted.status.off') }: { on: boolean; yes?: string; no?: string }) {
-  return <Badge color={on ? 'green' : 'gray'}>{on ? yes : no}</Badge>;
+function State({ color, label }: { color: string; label: string }) {
+  return <Badge variant="light" color={color}>{label}</Badge>;
 }
 
+function OnOff({ on }: { on: boolean }) {
+  return on ? <State color="green" label={t('dashboard.gettingStarted.status.on')} /> : <State color="gray" label={t('dashboard.gettingStarted.status.off')} />;
+}
+
+// What and why on the left, where to do it on the right; the links wrap below on a narrow screen.
 function Item({ title, status, links, children }: { title: string; status?: ReactNode; links: Array<[string, string]>; children: ReactNode }) {
   return (
     <li>
-      <Stack gap={2}>
-        <Group gap="xs"><Text fw={500}>{title}</Text>{status}</Group>
-        <Text size="sm" c="dimmed">{children}</Text>
-        <Group gap="sm">{links.map(([to, label]) => <Anchor key={to} component={Link} to={to} size="sm" aria-label={`${title}: ${label}`}>{label} <span aria-hidden="true">→</span></Anchor>)}</Group>
-      </Stack>
+      <Group justify="space-between" align="flex-start" gap="xs" wrap="wrap">
+        <Stack gap={2} style={{ flex: '1 1 20rem' }}>
+          <Group gap="xs"><Text fw={500}>{title}</Text>{status}</Group>
+          <Text size="sm" c="dimmed">{children}</Text>
+        </Stack>
+        {links.length > 0 && <Group gap="sm">{links.map(([to, label]) => <Anchor key={to} component={Link} to={to} size="sm" aria-label={`${title}: ${label}`}>{label} <span aria-hidden="true">→</span></Anchor>)}</Group>}
+      </Group>
     </li>
   );
 }
