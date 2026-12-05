@@ -248,3 +248,18 @@ func TestKeptLANLongZoneName(t *testing.T) {
 		t.Fatalf("%v: %s", err, docs.Configuration)
 	}
 }
+
+// A copy whose management segment names a zone it does not hold is refused, not a panic, before a reset stops anything.
+func TestKeptLANRefusesMissingZone(t *testing.T) {
+	var doc map[string]any
+	if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["zones"] = []any{}
+	body, _ := json.Marshal(doc)
+	_, err := KeptDeclaration(body)
+	var f *Fault
+	if !errors.As(err, &f) || !slices.ContainsFunc(f.Details, func(e FieldError) bool { return e.Key == string(topologyZoneMissing) }) {
+		t.Fatalf("zone missing: %v", err)
+	}
+}

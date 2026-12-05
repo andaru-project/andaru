@@ -182,9 +182,13 @@ func boxDefaults(d *declaration) error {
 		}
 		d.Zones = append(d.Zones, zone{identity: identity{ID: id, Name: "WAN"}})
 	}
+	// A copy edited to name a zone it does not hold gets no defaults: validation then refuses it (topologyZoneMissing).
+	z := slices.IndexFunc(d.Zones, func(z zone) bool { return z.ID == seg.Zone })
+	if z < 0 {
+		return nil
+	}
 	var err error
-	name := d.Zones[slices.IndexFunc(d.Zones, func(z zone) bool { return z.ID == seg.Zone })].Name
-	d.Rules = defaultRules(seg.Zone, name)
+	d.Rules = defaultRules(seg.Zone, d.Zones[z].Name)
 	for i := range d.Rules {
 		if d.Rules[i].ID, err = newID("rules"); err != nil {
 			return err
