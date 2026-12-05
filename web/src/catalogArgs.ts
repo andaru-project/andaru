@@ -872,8 +872,6 @@ export interface CatalogArgs {
   "certificates.select.manage": Record<never, never>;
   "certificates.select.manageCas": Record<never, never>;
   "certificates.select.missing": { id: string | number };
-  "certificates.select.notRoot.text": Record<never, never>;
-  "certificates.select.notRoot.title": Record<never, never>;
   "certificates.select.nothingFound": Record<never, never>;
   "certificates.select.unresolved.text": Record<never, never>;
   "certificates.select.unresolved.title": Record<never, never>;

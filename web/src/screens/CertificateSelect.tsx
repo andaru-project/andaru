@@ -41,8 +41,8 @@ export function CertificateSelect({ certificates, cas, value, onChange, needsKey
   // The moment the expiry is judged at: when the picker opened or its choice last changed, by the user or the parent.
   const [judged, setJudged] = useState(() => ({ value, at: Date.now() }));
   if (judged.value !== value) setJudged(() => ({ value, at: Date.now() }));
-  const list = [...(cas ?? []), ...(certificates ?? [])];
   const offered = cas ? trustableCertificates(certificates ?? []) : certificates ?? [];
+  const list = [...(cas ?? []), ...offered];
   const option = (c: CertificateChoice) => {
     const name = c.name || c.id;
     return { value: c.id, label: c.subject ? `${name} (${c.subject})` : name };
@@ -54,10 +54,7 @@ export function CertificateSelect({ certificates, cas, value, onChange, needsKey
       ].filter((g) => g.items.length > 0)
     : list.map(option);
   const chosen = list.find((c) => c.id === value);
-  // A saved trust in a certificate a CA issued shows by its name, with what to pick instead, but is not offered again.
-  const notRoot = Boolean(cas && chosen && !cas.includes(chosen) && !offered.includes(chosen));
-  if (notRoot && chosen) data.push({ ...option(chosen), disabled: true });
-  else if (value && !chosen) data.push({ value, label: certificates ? t('certificates.select.missing', { id: value }) : value });
+  if (value && !chosen) data.push({ value, label: certificates ? t('certificates.select.missing', { id: value }) : value });
   const notAfter = chosen?.notAfter ? Date.parse(chosen.notAfter) : NaN;
   const expired = Number.isFinite(notAfter) && notAfter <= judged.at;
   const unresolved = needsKey && Boolean(chosen?.keyRef?.unresolved);
@@ -66,7 +63,6 @@ export function CertificateSelect({ certificates, cas, value, onChange, needsKey
       <Select searchable nothingFoundMessage={t('certificates.select.nothingFound')} {...select} data={data} value={value || null}
         onChange={(id) => onChange(id ?? '')} />
       {unresolved && <Alert color="orange" role="status" title={t('certificates.select.unresolved.title')}>{t('certificates.select.unresolved.text')}</Alert>}
-      {notRoot && <Alert color="orange" role="status" title={t('certificates.select.notRoot.title')}>{t('certificates.select.notRoot.text')}</Alert>}
       {expired && <Alert color="orange" role="status" title={t('certificates.select.expired.title')}>{t('certificates.select.expired.text')}</Alert>}
       {manageLink && (
         <Text size="xs">

@@ -59,25 +59,18 @@ it('judges the expiry again when the parent changes the choice', () => {
   expect(screen.getByText('Selected certificate is expired')).toBeInTheDocument();
 });
 
-it('trusts CAs and self-signed certificates only, and says what to pick instead of a certificate a CA issued', async () => {
+it('trusts CAs and self-signed certificates only', async () => {
   const trusted: CertificateChoice[] = [
     { id: 'crt_self', name: 'Self', certPem: selfSignedPem },
     { id: 'crt_issued', name: 'Issued', certPem: issuedPem },
     { id: 'crt_nopem', name: 'No PEM' },
   ];
   const cas: CertificateChoice[] = [{ id: 'ca_lab', name: 'Lab CA' }];
-  const { rerender } = render(<CertificateSelect canManage label="Certificate" certificates={trusted} cas={cas} needsKey={false} value="" onChange={vi.fn()} />);
+  render(<CertificateSelect canManage label="Certificate" certificates={trusted} cas={cas} needsKey={false} value="" onChange={vi.fn()} />);
   await userEvent.click(select());
   expect(screen.getByRole('option', { name: 'Lab CA' })).toBeInTheDocument();
   expect(screen.getByRole('option', { name: 'Self' })).toBeInTheDocument();
   expect(screen.queryByRole('option', { name: 'Issued' })).not.toBeInTheDocument();
   expect(screen.queryByRole('option', { name: 'No PEM' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Manage certificate authorities' })).toHaveAttribute('href', '/system/certificates?tab=cas');
-
-  // A saved reference to one shows by its name, not as missing, with what to do instead.
-  rerender(<CertificateSelect canManage label="Certificate" certificates={trusted} cas={cas} needsKey={false} value="crt_issued" onChange={vi.fn()} />);
-  expect(select()).toHaveValue('Issued');
-  expect(screen.getByText('Certificate is not self-signed')).toBeInTheDocument();
-  await userEvent.click(select());
-  expect(screen.getByRole('option', { name: 'Issued' })).toHaveAttribute('data-combobox-disabled', 'true');
 });

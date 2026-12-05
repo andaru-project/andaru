@@ -883,8 +883,6 @@
   "certificates.select.manage": "Manage certificates",
   "certificates.select.manageCas": "Manage certificate authorities",
   "certificates.select.missing": "{id} (missing)",
-  "certificates.select.notRoot.text": "A client cannot verify a server against a certificate that a CA issued. Pick the root CA that issued it instead, or add that CA under Certificate authorities.",
-  "certificates.select.notRoot.title": "Certificate is not self-signed",
   "certificates.select.nothingFound": "No certificate matches",
   "certificates.select.unresolved.text": "This certificate's private key was not restored. Import the certificate again or choose another.",
   "certificates.select.unresolved.title": "Certificate private key is unresolved",
