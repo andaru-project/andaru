@@ -136,7 +136,8 @@ A restore replaces a node's settings, secrets and users with the repository's sh
 then enables sync on it. Use it to rebuild a lost node, such as after reinstalling it.
 
 It needs an account with the capabilities `backups.create`, `backups.restore` and `backups.exportSecrets`, the
-identity file and its passphrase, and the lost node's signing key.
+identity file and its passphrase, the lost node's signing key, and the password of an administrator account in the
+repository.
 
 1. On the new node, enter the **Repository URL** and the **Node name** of the folder to restore, and choose **Save and
    probe**. Add the new node's **Deploy key** to the repository, then confirm the host key as in setup. If the server
@@ -149,6 +150,22 @@ identity file and its passphrase, and the lost node's signing key.
    shows, and continue only if you expect them.
 4. Choose the **Identity file**, enter its passphrase, and choose **Preview restore** to see what changes.
 5. Enter your account password and choose **Restore and enable sync**. The node pushes at once.
+6. Sign in again with a restored administrator account: the restore ends your session (below).
+7. Download the image of every add-on the restored settings enable, on each add-on's page: an add-on whose image is
+   not downloaded refuses the apply.
+8. Open **Review and apply**, apply the restored saved version, and confirm it. An apply that is not confirmed in time
+   rolls back. If the restored settings change the roles, the apply ends your session: sign in again as an
+   administrator to confirm it before its deadline.
+
+The restore saves the repository's settings as a new saved version but does not apply them: the node keeps running
+its current configuration until you apply it. The users and their passwords are replaced at once, because they have
+no saved versions, and every session ends. The account you restored with is gone unless the repository has it too, so
+sign in with a password the lost node used. Without one, you cannot apply the restored version. Use an administrator:
+custom roles come with the restored settings, so they take effect only once those are applied.
+
+The repository holds no API tokens, so the lost node's tokens are not restored: issue new ones. The new node keeps
+its own tokens of accounts the repository also has, except a token set to end on a password change when the restore
+changes that password.
 
 The restored node signs with a new signing key. Keep a copy of it, as at setup, and give it the node's name
 (`node:<name>`) wherever you list allowed signers: in the next restore, and in a `pre-receive` hook.
