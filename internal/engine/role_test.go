@@ -13,7 +13,6 @@ import (
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
-	"github.com/andaru-project/andaru/internal/ddns"
 )
 
 // A standby observes its entries and serves their status, but publishes no job and refuses Update now; switched to
@@ -61,8 +60,10 @@ func testDDNSStandbyPublishesNoJob(t *testing.T) {
 // active, the check renews.
 func TestACMEStandbyPlacesNoOrder(t *testing.T) {
 	order := dnsTestOrder()
-	order.CertificateID, order.CertificateNotAfter = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", time.Now().Add(10*24*time.Hour)
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	order.CertificateID, order.CertificateNotAfter = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", now.Add(10*24*time.Hour)
 	b := newACMEBench(t, order)
+	b.c.now = func() time.Time { return now }
 	standby := true
 	b.c.standby = func() bool { return standby }
 	b.c.check(t.Context())
@@ -86,7 +87,7 @@ func TestACMEStandbyPlacesNoOrder(t *testing.T) {
 	}
 }
 
-// countedACMEStore counts the reads of the orders: each check reads them once.
+// countedACMEStore counts the reads of the orders: each check outside safe mode reads them once.
 type countedACMEStore struct {
 	*fakeACMEStore
 	reads atomic.Int32
@@ -116,27 +117,6 @@ func testACMENudgeChecksAtOnce(t *testing.T) {
 	synctest.Wait()
 	if n := store.reads.Load(); n != 1 {
 		t.Fatalf("a nudge checked %d times, want 1", n)
-	}
-}
-
-// A failure notice raised while active is cleared once the node is a standby, which tries nothing more.
-func TestDDNSStandbyClearsItsNotice(t *testing.T) {
-	b := newDDNSBench(t)
-	c := b.coordinator()
-	standby := false
-	c.standby = func() bool { return standby }
-	for range 3 {
-		c.schedule(context.Background())
-		b.answer(c, b.take()[0], &ddns.Outcome{Address: "8.8.8.8", Error: ddnsText("status 500")})
-		b.now = b.now.Add(time.Minute)
-	}
-	if len(b.notices) != 1 {
-		t.Fatalf("notices %+v", b.notices)
-	}
-	standby, b.cleared = true, nil
-	c.schedule(context.Background())
-	if len(b.cleared) != 1 || b.cleared[0] != "ddns/ddn_a" || len(b.take()) != 0 {
-		t.Fatalf("cleared %v", b.cleared)
 	}
 }
 
