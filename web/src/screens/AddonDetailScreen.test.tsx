@@ -947,7 +947,8 @@ it('gives the reason for system access and asks to confirm it before installing'
 
 it('says an add-on reads every log on the box, and why, before installing it', async () => {
   const base = makeDetail({ installed: false, saved: undefined });
-  const detail = { ...base, manifest: { ...base.manifest, journalAccess: { reasons: ['Ships the logs to your server.'] } } };
+  // A blank or odd reason, which the engine never sends, shows nothing.
+  const detail = { ...base, manifest: { ...base.manifest, journalAccess: { reasons: ['Ships the logs to your server.', '  ', 7 as unknown as string] } } };
   fetchRoutes({
     '/api/v1/addons/sample': detail,
     '/api/v1/config/zones': { items: [] },
@@ -1137,7 +1138,8 @@ it('asks to confirm an update that newly reads the journal even when it names no
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
   expect(within(dialog).getByText('This version of Sample Add-on reads every log on this box.')).toBeInTheDocument();
-  expect(within(dialog).getByText('This version of Sample Add-on reads every log on this box.')).toBeInTheDocument();
+  expect(within(dialog).queryByRole('note')).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole('listitem')).not.toBeInTheDocument();
   expect(calls).toEqual([]);
   await user.click(within(dialog).getByRole('button', { name: 'Install update' }));
   await vi.waitFor(() => expect(calls).toEqual(['save update']));

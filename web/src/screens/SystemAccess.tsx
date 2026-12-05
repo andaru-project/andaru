@@ -17,8 +17,13 @@ export function JournalAccessNote({ reasons }: { reasons?: string[] }) {
   return <ReasonsNote title={t('addons.journalAccess')} reasons={reasons} />;
 }
 
+// shownReasons is a manifest's reasons that have text to show: the UI guards what the engine would never send.
+function shownReasons(reasons: unknown): string[] {
+  return Array.isArray(reasons) ? reasons.filter((r): r is string => typeof r === 'string' && r.trim() !== '') : [];
+}
+
 function ReasonsNote({ title, reasons }: { title: string; reasons?: string[] }) {
-  const shown = (reasons ?? []).filter(Boolean);
+  const shown = shownReasons(reasons);
   return (
     <Alert color="blue" variant="light" role="note" icon={<ShieldMark />} title={title}>
       {shown.length > 0 && (
@@ -44,6 +49,8 @@ interface ConfirmGrantsModalProps {
 
 // ConfirmGrantsModal confirms a reviewed update that newly runs with system access or newly reads the journal.
 export function ConfirmGrantsModal({ opened, name, systemAccess, journalAccess, onClose, onConfirm }: ConfirmGrantsModalProps) {
+  // With no reasons, the sentence alone says it: a note would only repeat it.
+  const journalReasons = shownReasons(journalAccess);
   return (
     <Modal
       opened={opened}
@@ -65,7 +72,7 @@ export function ConfirmGrantsModal({ opened, name, systemAccess, journalAccess, 
         {journalAccess && (
           <>
             <Text size="sm">{t('addons.journalAccess.updateText', { name })}</Text>
-            <JournalAccessNote reasons={journalAccess} />
+            {journalReasons.length > 0 && <JournalAccessNote reasons={journalReasons} />}
           </>
         )}
         <Group justify="flex-end" gap="xs">
