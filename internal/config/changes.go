@@ -595,7 +595,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			if pw, ok := f.parent[f.name].(map[string]any); ok {
 				if op.Collection == "addons" {
 					// Kept settings are checked against a manifest only when installed again.
-					if known, isSec := addonPropIsSecretRef(catalog, scopeID, f.name); known && !isSec && value["installed"] != false {
+					if known, isSec := addonPropIsSecretRef(catalog, scopeID, strings.TrimPrefix(f.path, "/settings")); known && !isSec && value["installed"] != false {
 						pick(fault("VALIDATION_FAILED", input.path(i, f.path, true), msg.New(changesSettingNotSecret)), i)
 						continue
 					}
@@ -901,12 +901,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			continue
 		}
 		referenced := map[string]bool{}
-		for _, v := range a.Settings {
-			if ref, ok := v.(map[string]any); ok {
-				if name, ok := ref["secret"].(string); ok {
-					referenced[name] = true
-				}
-			}
+		for _, o := range addonSettingSecrets(a.Settings) {
+			ref, _ := addonSecretRef(o.parent[o.name])
+			referenced[ref.Secret] = true
 		}
 		for name := range entries {
 			if !referenced[name] {
@@ -1612,17 +1609,11 @@ func heldUnresolved(old any, path, name string) bool {
 			}
 		}
 	case *addonConfig:
-		propName, ok := strings.CutPrefix(path, "/settings/")
-		if !ok {
-			return false
-		}
-		ref, ok := obj.Settings[propName].(map[string]any)
-		if !ok {
-			return false
-		}
-		sec, _ := ref["secret"].(string)
-		unres, _ := ref["unresolved"].(bool)
-		return sec == name && unres
+		// By name: a row's path moves with the rows around it.
+		return slices.ContainsFunc(addonSettingSecrets(obj.Settings), func(o addonSettingObject) bool {
+			ref, _ := addonSecretRef(o.parent[o.name])
+			return ref.Secret == name && ref.Unresolved
+		})
 	}
 	return false
 }

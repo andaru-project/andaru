@@ -141,11 +141,11 @@ func TestMetricsSecrets(t *testing.T) {
 func TestMetricsUnresolvedSecretBlocksApply(t *testing.T) {
 	d := accepted(t, metricsFixture(t, nil))
 	d.Metrics.Auth.Password.Unresolved = true
-	if err := checkResolvedReferences(&d); err == nil || !strings.Contains(faultText(err), "/metrics/auth/password") {
+	if err := checkResolvedReferences(&d, nil); err == nil || !strings.Contains(faultText(err), "/metrics/auth/password") {
 		t.Fatalf("enabled: %v", err)
 	}
 	d.Metrics.Enabled = false
-	if err := checkResolvedReferences(&d); err != nil {
+	if err := checkResolvedReferences(&d, nil); err != nil {
 		t.Fatalf("disabled: %v", err)
 	}
 }

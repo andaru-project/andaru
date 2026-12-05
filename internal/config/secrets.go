@@ -3,11 +3,11 @@ package config
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/secret"
 )
@@ -111,7 +111,9 @@ func validateSecrets(doc secretDocument, head Version) error {
 // checkResolvedReferences gates an apply, so it covers links, enabled add-ons and WireGuard interfaces with their
 // enabled peers, and the certificates management and enabled add-ons serve: channels take effect without an apply, and a CA without its key still verifies peers. A
 // channel, disabled add-on or PKI object a restore left unresolved may be saved with that reference unchanged.
-func checkResolvedReferences(d *declaration) error {
+// catalog says which certificate references are trusted only, whose keys are not needed; without it, or without an
+// add-on's manifest, every certificate an add-on names needs its key.
+func checkResolvedReferences(d *declaration, catalog *addon.Catalog) error {
 	var details []FieldError
 	certs := certificateIndex(d)
 	unresolvedCert := func(path, id string) {
@@ -125,6 +127,9 @@ func checkResolvedReferences(d *declaration) error {
 	for i := range d.Addons {
 		if d.Addons[i].Enabled {
 			for _, id := range addonCertificateRefs(&d.Addons[i]) {
+				if m, ok := catalog.ByID(d.Addons[i].ID); ok && !m.CertificateRefs(d.Addons[i].Settings)[id] {
+					continue // only trusted
+				}
 				unresolvedCert(fmt.Sprintf("/addons/%d/settings", i), id)
 			}
 		}
@@ -139,9 +144,9 @@ func checkResolvedReferences(d *declaration) error {
 		if !a.Enabled {
 			continue
 		}
-		for _, k := range addonSettingSecretKeys(a.Settings) {
-			if ref, ok := addonSecretRef(a.Settings[k]); ok && ref.Unresolved {
-				details = append(details, fieldError(fmt.Sprintf("/addons/%d/settings/%s", i, escapeJSONPointer(k)), msg.New(fieldSecretUnresolved).With(map[string]any{"secret": ref.Secret})))
+		for _, o := range addonSettingSecrets(a.Settings) {
+			if ref, _ := addonSecretRef(o.parent[o.name]); ref.Unresolved {
+				details = append(details, fieldError(fmt.Sprintf("/addons/%d/settings%s", i, o.path), msg.New(fieldSecretUnresolved).With(map[string]any{"secret": ref.Secret})))
 			}
 		}
 	}
@@ -258,17 +263,14 @@ func heldSecrets(d *declaration) []heldSecret {
 	for i := range d.Addons {
 		a := &d.Addons[i]
 		scope := addonSecretScope(a.ID)
-		for _, k := range addonSettingSecretKeys(a.Settings) {
-			ref, ok := addonSecretRef(a.Settings[k])
-			if !ok {
-				continue
-			}
-			m := a.Settings[k].(map[string]any)
+		for _, o := range addonSettingSecrets(a.Settings) {
+			ref, _ := addonSecretRef(o.parent[o.name])
+			m := o.parent[o.name].(map[string]any)
 			out = append(out, heldSecret{
 				key:      objectKey{"addons", a.ID},
 				scope:    scope,
-				path:     fmt.Sprintf("/addons/%d/settings/%s", i, escapeJSONPointer(k)),
-				property: k,
+				path:     fmt.Sprintf("/addons/%d/settings%s", i, o.path),
+				property: o.property,
 				ref:      ref,
 				markUnresolved: func() {
 					m["unresolved"] = true
@@ -356,18 +358,12 @@ func secretFields(collection string, value map[string]any) []secretField {
 		if !ok {
 			return nil
 		}
-		// Every JSON object in add-on settings is a secretWrite/secretRef (no other v1 property type is an object),
-		// so routing all object entries through secretFields ensures malformed secret objects never bypass validation.
-		var keys []string
-		for k, v := range settings {
-			if _, isObj := v.(map[string]any); isObj {
-				keys = append(keys, k)
-			}
-		}
-		slices.Sort(keys)
+		// Every JSON object in add-on settings, at the top level or in a settings list's rows, is a secretWrite or
+		// secretRef (no other property type is an object), so routing all of them through secretFields ensures
+		// malformed secret objects never bypass validation.
 		var out []secretField
-		for _, k := range keys {
-			out = append(out, secretField{"/settings/" + escapeJSONPointer(k), settings, k})
+		for _, o := range addonSettingObjects(settings) {
+			out = append(out, secretField{"/settings" + o.path, o.parent, o.name})
 		}
 		return out
 	}

@@ -360,3 +360,48 @@ func TestRunWarnsUndeclaredSync(t *testing.T) {
 		t.Fatalf("stderr = %s", out)
 	}
 }
+
+// TestRunTrustAndListSecrets: the lint accepts a trust certificate reference, at the top level and in a list's rows,
+// and a secret in a list's rows.
+func TestRunTrustAndListSecrets(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(filepath.Join(dir, "tailscale"), os.DirFS(filepath.Join("..", "..", "internal", "addon", "testdata", "catalog", "tailscale"))); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "tailscale", "manifest.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := strings.Replace(string(raw), `"properties": [`, `"properties": [
+    { "name": "upstream", "type": "certificate-reference", "format": "trust", "title": { "i18n": "properties.upstream.title" },
+      "binding": { "type": "certificate", "name": "upstream", "certEnv": "UPSTREAM_CA" } },
+    { "name": "destinations", "type": "object-list", "key": "name", "title": { "i18n": "properties.destinations.title" },
+      "binding": { "type": "file", "name": "destinations", "format": "json" },
+      "items": [
+        { "name": "name", "type": "string", "required": true, "title": { "i18n": "properties.destinations.name.title" } },
+        { "name": "ca", "type": "certificate-reference", "format": "trust", "title": { "i18n": "properties.destinations.ca.title" } },
+        { "name": "password", "type": "secret-reference", "title": { "i18n": "properties.destinations.password.title" } }
+      ] },`, 1)
+	if added == string(raw) {
+		t.Fatal("the fixture has no properties")
+	}
+	en := filepath.Join(dir, "tailscale", "i18n", "en.json")
+	locale, err := os.ReadFile(en)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := strings.Replace(string(locale), "{\n", `{
+  "properties.destinations.ca.title": "CA",
+  "properties.destinations.name.title": "Name",
+  "properties.destinations.password.title": "Password",
+  "properties.destinations.title": "Destinations",
+  "properties.upstream.title": "Upstream CA",
+`, 1)
+	if os.WriteFile(path, []byte(added), 0o644) != nil || os.WriteFile(en, []byte(keys), 0o644) != nil {
+		t.Fatal("write fixture")
+	}
+	if code := run([]string{dir}); code != 0 {
+		t.Fatalf("trust and list secrets: exit %d", code)
+	}
+}

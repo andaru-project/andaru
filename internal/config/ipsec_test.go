@@ -356,7 +356,7 @@ func TestIPsecUnresolvedApply(t *testing.T) {
 		{"disabled", false, true, true, true, ""},
 		{"resolved", true, false, false, false, ""},
 	} {
-		err := checkResolvedReferences(d(c.enabled, c.psk, c.eap, c.key))
+		err := checkResolvedReferences(d(c.enabled, c.psk, c.eap, c.key), nil)
 		var got string
 		if f, ok := err.(*Fault); ok {
 			got = f.Details[0].Path

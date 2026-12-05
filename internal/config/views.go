@@ -212,18 +212,15 @@ func viewObject(v any, version Version, secrets secretDocument) (ObjectView, err
 	case *addonConfig:
 		view := *x
 		if len(x.Settings) > 0 {
-			cp := make(map[string]any, len(x.Settings))
+			cp := cloneSettings(x.Settings)
 			scope := addonSecretScope(x.ID)
-			for k, val := range x.Settings {
-				if ref, ok := addonSecretRef(val); ok {
-					sv, err := viewSecretInScope(ref, scope, secrets)
-					if err != nil {
-						return ObjectView{}, err
-					}
-					cp[k] = sv
-				} else {
-					cp[k] = val
+			for _, o := range addonSettingSecrets(cp) {
+				ref, _ := addonSecretRef(o.parent[o.name])
+				sv, err := viewSecretInScope(ref, scope, secrets)
+				if err != nil {
+					return ObjectView{}, err
 				}
+				o.parent[o.name] = sv
 			}
 			view.Settings = cp
 		}
@@ -455,4 +452,27 @@ func acmeView(v any, secrets secretDocument) (map[string]any, error) {
 		}
 	}
 	return m, nil
+}
+
+// cloneSettings is a deep copy of an add-on's settings: its objects and lists, at any depth, are new.
+func cloneSettings(settings map[string]any) map[string]any {
+	var clone func(v any) any
+	clone = func(v any) any {
+		switch x := v.(type) {
+		case map[string]any:
+			out := make(map[string]any, len(x))
+			for k, e := range x {
+				out[k] = clone(e)
+			}
+			return out
+		case []any:
+			out := make([]any, len(x))
+			for i, e := range x {
+				out[i] = clone(e)
+			}
+			return out
+		}
+		return v
+	}
+	return clone(settings).(map[string]any)
 }

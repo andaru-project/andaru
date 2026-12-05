@@ -29,6 +29,7 @@ const (
 	settingsExpectedObjectArray         msg.Key = "addon.settings.expectedObjectArray"
 	settingsExpectedRowKey              msg.Key = "addon.settings.expectedRowKey"
 	settingsExpectedSecretReference     msg.Key = "addon.settings.expectedSecretReference"
+	settingsExpectedTrustCertificate    msg.Key = "addon.settings.expectedTrustCertificate"
 	settingsExpectedString              msg.Key = "addon.settings.expectedString"
 	settingsExpectedStringArray         msg.Key = "addon.settings.expectedStringArray"
 	settingsExpectedZone                msg.Key = "addon.settings.expectedZone"
@@ -430,7 +431,12 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 		}
 	case "certificate-reference":
 		id, ok := val.(string)
-		if !ok || !certificateIDPattern.MatchString(id) {
+		if prop.Format == "trust" {
+			// Only trusted: a CA, or a certificate whose key is not placed.
+			if !ok || !certificateIDPattern.MatchString(id) && !caIDPattern.MatchString(id) {
+				return []FieldError{fieldError(p, msg.New(settingsExpectedTrustCertificate))}
+			}
+		} else if !ok || !certificateIDPattern.MatchString(id) {
 			return []FieldError{fieldError(p, msg.New(settingsExpectedCertificate))}
 		}
 		if validCerts != nil && !validCerts[id] {
@@ -440,7 +446,10 @@ func validateValue(prop *Property, val any, p string, validZones, validCerts map
 	return nil
 }
 
-var certificateIDPattern = regexp.MustCompile(`^crt_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var (
+	certificateIDPattern = regexp.MustCompile(`^crt_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	caIDPattern          = regexp.MustCompile(`^ca_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+)
 
 // ToStringSlice converts []string or []any of strings into a []string.
 func ToStringSlice(v any) ([]string, bool) { return toStringSlice(v) }
@@ -486,4 +495,30 @@ func toExactInt64(v any) (int64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+// CertificateRefs are the certificates and CAs settings name, at the top level or in a settings list's rows, each
+// with whether a reference to it places its private key: false when only trust references name it.
+func (m *Manifest) CertificateRefs(settings map[string]any) map[string]bool {
+	out := map[string]bool{}
+	var walk func(props []Property, values map[string]any)
+	walk = func(props []Property, values map[string]any) {
+		for _, prop := range props {
+			switch prop.Type {
+			case "certificate-reference":
+				if id, ok := values[prop.Name].(string); ok && id != "" {
+					out[id] = out[id] || prop.Format != "trust"
+				}
+			case "object-list":
+				rows, _ := values[prop.Name].([]any)
+				for _, r := range rows {
+					if row, ok := r.(map[string]any); ok {
+						walk(prop.Items, row)
+					}
+				}
+			}
+		}
+	}
+	walk(m.Properties, settings)
+	return out
 }

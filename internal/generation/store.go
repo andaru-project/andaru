@@ -142,9 +142,11 @@ var (
 	addonDeviceDropIn = regexp.MustCompile(`^/run/systemd/system/sys-subsystem-net-devices-[A-Za-z0-9_.\\]{1,60}\.device\.d/andaru-addon-([a-z][a-z0-9-]{0,31})\.conf$`)
 	addonEnv          = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/andaru-addon-([a-z][a-z0-9-]{0,31})\.env$`)
 	addonSecret       = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/secrets/andaru-addon-([a-z][a-z0-9-]{0,31})-[A-Za-z][A-Za-z0-9_]{0,63}\.secret$`)
+	// A secret a settings list's row holds, named after its stored name.
+	addonItemSecret = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/secrets/andaru-addon-([a-z][a-z0-9-]{0,31})-item-[A-Za-z_][A-Za-z0-9_]{0,63}\.secret$`)
 	// An add-on's certificate-reference files: PEM certificate, key or bundle under its certs directory, named after
-	// the binding or, for a certificate a settings list names, cert-<id>.
-	addonCert = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/certs/([A-Za-z][A-Za-z0-9_]{0,63}|cert-crt_[0-9a-f-]{36})\.(crt|key|pem)$`)
+	// the binding or, for a certificate or CA a settings list names, cert-<id>.
+	addonCert = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/certs/([A-Za-z][A-Za-z0-9_]{0,63}|cert-(crt|ca)_[0-9a-f-]{36})\.(crt|key|pem)$`)
 	// An add-on's settings files under its settings directory: its settings lists, as JSON, and what its render script
 	// writes.
 	addonSettings = regexp.MustCompile(`^` + addonRuntimeDir + `([a-z][a-z0-9-]{0,31})/settings/[A-Za-z0-9][A-Za-z0-9_.-]{0,68}$`)
@@ -162,8 +164,18 @@ func isAddonEnv(path string) bool {
 }
 
 func isAddonSecret(path string) bool {
-	m := addonSecret.FindStringSubmatch(path)
-	return len(m) == 3 && m[1] == m[2]
+	_, ok := addonSecretSlug(path)
+	return ok
+}
+
+// addonSecretSlug is the add-on whose secret file path is: a binding's or a settings list row's.
+func addonSecretSlug(path string) (string, bool) {
+	for _, re := range []*regexp.Regexp{addonSecret, addonItemSecret} {
+		if m := re.FindStringSubmatch(path); len(m) == 3 && m[1] == m[2] {
+			return m[1], true
+		}
+	}
+	return "", false
 }
 
 func allowed(path string) bool {

@@ -129,10 +129,10 @@ func addonSlugFromPath(path string) (string, bool) {
 	if m := addonEnv.FindStringSubmatch(path); len(m) == 3 && m[1] == m[2] {
 		return m[1], true
 	}
-	if m := addonSecret.FindStringSubmatch(path); len(m) == 3 && m[1] == m[2] {
-		return m[1], true
+	if slug, ok := addonSecretSlug(path); ok {
+		return slug, true
 	}
-	if m := addonCert.FindStringSubmatch(path); len(m) == 4 {
+	if m := addonCert.FindStringSubmatch(path); len(m) == 5 {
 		return m[1], true
 	}
 	if m := addonSettings.FindStringSubmatch(path); len(m) == 2 {

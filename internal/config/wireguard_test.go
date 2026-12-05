@@ -327,7 +327,7 @@ func TestWireGuardUnresolvedApply(t *testing.T) {
 		{"disabled interface", false, true, true, true, ""},
 		{"resolved", true, true, false, false, ""},
 	} {
-		err := checkResolvedReferences(d(c.enabled, c.peer, c.unresKey, c.unresPS))
+		err := checkResolvedReferences(d(c.enabled, c.peer, c.unresKey, c.unresPS), nil)
 		var got string
 		if f, ok := err.(*Fault); ok {
 			got = f.Details[0].Path

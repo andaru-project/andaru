@@ -84,6 +84,7 @@ const scriptCert = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
 
 const wantScriptContext = `{"addon":{"id":"org.andaru.proxy","slug":"proxy","version":"1.0.0"},"certificates":[],` +
 	`"ports":[{"name":"web","protocol":"tcp","port":8080,"listen":["10.0.0.1"],"fd":"fd@3"}],` +
+	`"secrets":[{"secret":"token","file":"/run/andaru/secrets/andaru-addon-proxy-token.secret"}],` +
 	`"settings":{"motd":"50% off; \"$5\"","site":"example.org","token":{"secret":"token"},"verbose":true}}`
 
 // Render runs at preview and apply: its files join the settings directory, and the scripts and their context join the

@@ -222,20 +222,20 @@ func TestPKIUnresolvedKeysGateApply(t *testing.T) {
 	d := s.Config
 	d.PKI.CAs = []pkiCA{{identity: identity{ID: "ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", Name: "root"}, KeyRef: &secretReference{Secret: "pki_root", Unresolved: true}}}
 	d.PKI.Certificates = []pkiCertificate{{identity: identity{ID: "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", Name: "web"}, KeyRef: secretReference{Secret: "pki_web", Unresolved: true}}}
-	if err := checkResolvedReferences(&d); err != nil {
+	if err := checkResolvedReferences(&d, nil); err != nil {
 		t.Fatalf("unbound unresolved keys blocked an apply: %v", faultText(err))
 	}
 	d.Management = &management{Segment: d.Segments[0].ID, Certificate: d.PKI.Certificates[0].ID}
-	if err := checkResolvedReferences(&d); !strings.Contains(faultText(err), "/management/certificate") {
+	if err := checkResolvedReferences(&d, nil); !strings.Contains(faultText(err), "/management/certificate") {
 		t.Fatalf("unresolved management key: %s", faultText(err))
 	}
 	d.Management.Certificate = ""
 	d.Addons = []addonConfig{{ID: "org.andaru.sample", Enabled: false, Settings: map[string]any{"tls": d.PKI.Certificates[0].ID}}}
-	if err := checkResolvedReferences(&d); err != nil {
+	if err := checkResolvedReferences(&d, nil); err != nil {
 		t.Fatalf("disabled add-on blocked an apply: %s", faultText(err))
 	}
 	d.Addons[0].Enabled = true
-	if err := checkResolvedReferences(&d); !strings.Contains(faultText(err), "/addons/0/settings") {
+	if err := checkResolvedReferences(&d, nil); !strings.Contains(faultText(err), "/addons/0/settings") {
 		t.Fatalf("enabled add-on's unresolved certificate: %s", faultText(err))
 	}
 }

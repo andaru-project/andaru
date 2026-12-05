@@ -781,7 +781,8 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 		if held && len(state.questions) > 0 {
 			return ErrUpgradePending
 		}
-		if e := checkResolvedReferences(&state.Config); e != nil {
+		catalog := s.catalogWith(state.pins, s.Catalog(), "")
+		if e := checkResolvedReferences(&state.Config, catalog); e != nil {
 			return e
 		}
 		view, e := publicSnapshot(state)
@@ -793,7 +794,7 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 			return e
 		}
 		result = RealizationInput{SavedVersion: state.Version, Value: view.Value, Secrets: map[string]string{}, Authorization: authorization,
-			Catalog: s.catalogWith(state.pins, s.Catalog(), ""), AddonPins: state.pins}
+			Catalog: catalog, AddonPins: state.pins}
 		for _, l := range state.Config.Links {
 			if l.Password != nil {
 				result.Secrets[l.Password.Secret] = state.Secrets.Scopes["core"][l.Password.Secret].Value
@@ -830,8 +831,8 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 				}
 			}
 			scoped := state.Secrets.Scopes[addonSecretScope(a.ID)]
-			for _, k := range addonSettingSecretKeys(a.Settings) {
-				if ref, ok := addonSecretRef(a.Settings[k]); ok && !ref.Unresolved {
+			for _, o := range addonSettingSecrets(a.Settings) {
+				if ref, _ := addonSecretRef(o.parent[o.name]); !ref.Unresolved {
 					if result.AddonSecrets == nil {
 						result.AddonSecrets = map[string]map[string]string{}
 					}

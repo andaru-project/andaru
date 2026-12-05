@@ -21,8 +21,8 @@ const (
 )
 
 // addonScriptContext is what an add-on's scripts get as ctx: its settings, its ports with their descriptors, the
-// certificates it is given with their container paths, and the add-on itself.
-func addonScriptContext(m *addon.Manifest, a addonEntry, settings map[string]any, env map[string]string, certPaths map[string]map[string]string) ([]byte, error) {
+// certificates and secrets it is given with their container paths, and the add-on itself.
+func addonScriptContext(m *addon.Manifest, a addonEntry, settings map[string]any, env map[string]string, certPaths map[string]map[string]string, secretPaths map[string]string) ([]byte, error) {
 	type port struct {
 		Name     string   `json:"name"`
 		Protocol string   `json:"protocol"`
@@ -43,8 +43,17 @@ func addonScriptContext(m *addon.Manifest, a addonEntry, settings map[string]any
 	for _, id := range slices.Sorted(maps.Keys(certPaths)) {
 		certificates = append(certificates, certificate{id, certPaths[id]})
 	}
+	type secret struct {
+		Secret string `json:"secret"`
+		File   string `json:"file"`
+	}
+	secrets := []secret{}
+	for _, name := range slices.Sorted(maps.Keys(secretPaths)) {
+		secrets = append(secrets, secret{name, secretPaths[name]})
+	}
 	return json.Marshal(map[string]any{
 		"settings":     settings,
+		"secrets":      secrets,
 		"ports":        ports,
 		"certificates": certificates,
 		"addon":        map[string]string{"id": m.ID, "slug": m.Slug, "version": m.Version},
@@ -55,12 +64,12 @@ func addonScriptContext(m *addon.Manifest, a addonEntry, settings map[string]any
 // rendered (taken), and the bundle its handlers run on, if it has any. A script error is a finding at its settings
 // path; a failure, one at the add-on. ok is false when either blocks the apply.
 func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry, settings map[string]any, env map[string]string,
-	certPaths map[string]map[string]string, taken []renderedAddonSecret) (files []renderedAddonSecret, bundle []byte, ok bool) {
+	certPaths map[string]map[string]string, secretPaths map[string]string, taken []renderedAddonSecret) (files []renderedAddonSecret, bundle []byte, ok bool) {
 	failed := func(err error) ([]renderedAddonSecret, []byte, bool) {
 		r.find("error", "ADDON_SCRIPT_FAILED", basePath, msg.New(addonsScriptFailed).With(map[string]any{"name": m.Name, "error": err.Error()}))
 		return nil, nil, false
 	}
-	ctx, err := addonScriptContext(m, a, settings, env, certPaths)
+	ctx, err := addonScriptContext(m, a, settings, env, certPaths, secretPaths)
 	if err != nil {
 		return failed(err)
 	}
