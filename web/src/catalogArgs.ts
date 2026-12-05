@@ -863,6 +863,7 @@ export interface CatalogArgs {
   "changes.retention.range": { max: string | number; min: string | number };
   "changes.retention.removes": { count: number };
   "changes.retention.requestFailed": Record<never, never>;
+  "changes.retention.saved": Record<never, never>;
   "changes.retention.title": Record<never, never>;
   "changes.retention.what": Record<never, never>;
   "changes.review.loading": Record<never, never>;
@@ -2158,6 +2159,7 @@ export interface CatalogArgs {
   "metrics.remote.title": Record<never, never>;
   "metrics.requestFailed": Record<never, never>;
   "metrics.saveFailed": Record<never, never>;
+  "metrics.saved": Record<never, never>;
   "metrics.service.enable": Record<never, never>;
   "metrics.service.node": Record<never, never>;
   "metrics.service.nodeHelp": Record<never, never>;
@@ -3959,6 +3961,7 @@ export interface CatalogArgs {
   "upnp.remote.title": Record<never, never>;
   "upnp.requestFailed": Record<never, never>;
   "upnp.saveFailed": Record<never, never>;
+  "upnp.saved": Record<never, never>;
   "upnp.service.enable": Record<never, never>;
   "upnp.service.igd": Record<never, never>;
   "upnp.service.igdHelp": Record<never, never>;

@@ -100,7 +100,8 @@ describe('UpnpScreen', () => {
     let putHeaders: HeadersInit | undefined;
     fetchRoutes({
       '/api/v1/config': snapshot,
-      '/api/v1/config/upnp': jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not set.', details: [] } }),
+      // The reload after the save reads what it saved.
+      '/api/v1/config/upnp': () => (putBody ? jsonResponse(200, { version: '1', value: putBody }) : jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not set.', details: [] } })),
       'PUT /api/v1/config/upnp': (init) => {
         putHeaders = init?.headers;
         putBody = JSON.parse(String(init?.body));
@@ -125,6 +126,9 @@ describe('UpnpScreen', () => {
       acl: [{ action: 'allow', address: '192.168.10.0/24', ports: '1024-65535' }],
     });
     expect(await screen.findByText('miniupnpd is not running. It starts once an enabled UPnP service is applied.')).toBeInTheDocument();
+    expect(screen.getByText('Saved. Apply the changes to use these UPnP settings.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: /NAT-PMP and PCP/ }));
+    expect(screen.queryByText('Saved. Apply the changes to use these UPnP settings.')).not.toBeInTheDocument();
   });
 
   it('shows refused fields, the mappings with their client, and clears them after confirmation', async () => {

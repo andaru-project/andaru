@@ -260,6 +260,10 @@ describe('MetricsScreen', () => {
     expect(await screen.findByText('http://192.168.10.1:9100/metrics')).toBeInTheDocument();
     expect(screen.getByText('Enabled')).toBeInTheDocument();
     expect(screen.getByLabelText('Token')).toHaveValue('');
+    expect(screen.getByText('Saved. Apply the changes to use these metrics settings.')).toBeInTheDocument();
+    // The next edit clears it.
+    fireEvent.click(screen.getByRole('switch', { name: /Node metrics/ }));
+    expect(screen.queryByText('Saved. Apply the changes to use these metrics settings.')).not.toBeInTheDocument();
   });
 
   it('keeps a stored token, saves with the stored version, lists scrape URLs, and maps refused fields', async () => {
