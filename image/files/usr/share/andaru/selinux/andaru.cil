@@ -21,3 +21,12 @@
 ; forwarding's CA here. A syslog server listens on any port the log settings name, 514 being rsh_port_t for TCP.
 (filecon "/run/andaru-syslog(/.*)?" any (system_u object_r syslog_conf_t ((s0) (s0))))
 (allow syslogd_t port_type (tcp_socket (name_connect)))
+; An add-on with journalAccess runs as container_logreader_t, container-selinux's container_t that may also read log
+; files. It reads the journal mounted read-only and unrelabelled, so it also needs: watch on the journal's directories,
+; without which journalctl --follow never sees a new entry; the volatile journal in /run/log/journal; the machine ID,
+; with which a reader finds the box's own journal; and the add-on event bus, as container_t has it above.
+(allow container_logreader_t var_log_t (dir (watch)))
+(allow container_logreader_t syslogd_var_run_t (dir (getattr search open read lock ioctl watch)))
+(allow container_logreader_t syslogd_var_run_t (file (getattr open read lock ioctl map)))
+(allow container_logreader_t machineid_t (file (getattr open read)))
+(allow container_logreader_t unconfined_service_t (unix_stream_socket (connectto)))

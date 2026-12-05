@@ -635,12 +635,11 @@ func addonRootlessUnit(m *addon.Manifest, unitLines, serviceLines, volumes []str
 		// systemd-journal's files are 0640 to that group: the service holds it, and crun keeps it (keep-groups) for the
 		// container, where it shows as nogroup. container_logreader_t is container_t that may also read log files.
 		argv = append(argv, "--group-add=keep-groups", "--security-opt=label=type:container_logreader_t")
-		// The host's journal as it is, read-only and never relabelled (no z or Z). The machine ID, which a reader needs
-		// to find the box's own journal, is a copy the service makes, since no container type may read machineid_t.
-		machineID := addon.RuntimeDir(m.Slug) + "/machine-id"
+		// The host's journal and machine ID as they are, read-only and never relabelled (no z or Z); andaru.cil lets
+		// container_logreader_t watch the journal's directories and read the volatile journal and the machine ID.
 		volumes = append(slices.Clone(volumes), "/var/log/journal:/var/log/journal:ro", "/run/log/journal:/run/log/journal:ro",
-			machineID+":/etc/machine-id:ro,Z")
-		journalLines = []string{"SupplementaryGroups=systemd-journal", "ExecStartPre=/usr/bin/cp /etc/machine-id " + machineID}
+			"/etc/machine-id:/etc/machine-id:ro")
+		journalLines = []string{"SupplementaryGroups=systemd-journal"}
 	}
 	for _, v := range volumes {
 		argv = append(argv, "-v", v)

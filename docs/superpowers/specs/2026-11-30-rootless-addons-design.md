@@ -226,27 +226,34 @@ not declare it.
 - **UI:** the install dialog and the add-on's details page show **Reads every log on this box** with the reasons. A
   reviewed update that newly declares it asks the administrator to confirm, as one that newly runs with system access
   does.
-- **Mounts:** `/var/log/journal` and `/run/log/journal`, read-only, and `/etc/machine-id`, which a reader needs to find
-  the box's own journal. The machine ID is a copy: the service's `ExecStartPre=` copies it into the add-on's runtime
-  directory, and that copy is mounted (`:Z`), since no container type may read the host's `machineid_t` file. The
-  journal is never relabelled (no `:z` or `:Z`): journald, and every other reader, keep its labels.
+- **Mounts:** `/var/log/journal`, `/run/log/journal` and `/etc/machine-id`, read-only and never relabelled (no `:z`
+  or `:Z`): journald, and every other reader, keep their labels. A reader needs the machine ID to find the box's own
+  journal.
 - **Group:** journal files are `root:systemd-journal 0640`. The service runs with `SupplementaryGroups=systemd-journal`,
   so the add-on's user holds the group only while its service runs, and Podman's `--group-add=keep-groups` has crun
   keep it for the container. Inside, the group is unmapped and shows as `nogroup`; the kernel checks the host's. The
   add-on user is not added to the group in `/etc/group`.
 - **SELinux:** the container runs as `container_logreader_t` (`--security-opt=label=type:container_logreader_t`), a
   type container-selinux has shipped since 2018 for this: `container_t`'s rules plus reading log files (`logfile`,
-  which holds `/var/log/journal`'s `var_log_t`) and the audit log. It keeps the container's MCS categories and
-  confinement; only the journal is mounted, so the audit log stays out of reach. `label=disable` would drop
-  confinement altogether, and relabelling would change the host's files. `/run/log/journal` is `syslogd_var_run_t`,
-  which this type does not read: on a box whose journal is persistent (Fedora CoreOS keeps `/var/log/journal`), journald moves it to
-  `/var/log/journal` at boot, so it holds nothing an add-on misses.
+  which holds `/var/log/journal`'s `var_log_t`) and the audit log file. It keeps the container's MCS categories and
+  confinement. `label=disable` would drop confinement altogether, and relabelling would change the host's files. The
+  type falls short in four ways, which `andaru.cil` fills for it alone:
+  - `watch` on `var_log_t` directories: `journalctl --follow` (Vector's `journald` source) learns of new entries only
+    through inotify, and sd-journal ignores a failed watch, so without it the reader prints the backlog and then
+    nothing;
+  - reading `syslogd_var_run_t`, the volatile journal's type in `/run/log/journal`;
+  - reading `machineid_t`, `/etc/machine-id`'s type, which no container type reads;
+  - connecting to the add-on bus, as `container_t` does.
+- **What it reads:** the audit log file is not mounted, but the audit records journald collects are in the journal,
+  and so is every add-on's output (`--log-driver=passthrough`), which Andaru does not scrub: only its own programs'
+  output is scrubbed at the source. "Every log on this box" means all of it.
 - **Lab (2026-12-05, Debian 13, no SELinux):** Podman 5.4 with crun 1.31, as a system unit with `User=` like an add-on's:
   without the group, or with it but without `keep-groups`, `journalctl` opened no journal file ("insufficient
   permissions"); with both, `journalctl` read the box's journal and Vector 0.51's `journald` source forwarded it.
   Without the machine ID, `journalctl` found no journal unless given `--directory`. Writing to the journal failed
-  (read-only file system). **Not verified:** the SELinux type on Fedora CoreOS, which the lab qualification checks
-  (an add-on with `journalAccess` reading the journal with no AVC denial).
+  (read-only file system). `andaru.cil` loads into Fedora 43's targeted policy with container-selinux, and `sesearch`
+  shows the rules above. **Not verified:** the add-on on Fedora CoreOS with SELinux enforcing, which the lab
+  qualification checks.
 
 ## Reloads
 
@@ -324,7 +331,8 @@ On a nightly, before the HAProxy add-on is published:
 - load: requests per second and CPU, over HTTPS (TCP) and HTTP/3, against the rootful bind-then-drop configuration from the
   spike;
 - Tailscale with system access, unchanged.
-- an add-on with `journalAccess` reading the journal, with no AVC denial, and refused a write.
+- an add-on with `journalAccess` following the journal (`journalctl --follow` sees new entries), with no AVC denial,
+  and refused a write.
 
 The results go into `docs/research/rootless-addons-lab-qualification.md`.
 

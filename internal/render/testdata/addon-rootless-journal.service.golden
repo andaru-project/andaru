@@ -17,10 +17,9 @@ Group=andaru-addon-proxy
 Delegate=yes
 RuntimeDirectory=andaru-addon-proxy
 Environment=XDG_RUNTIME_DIR=/run/andaru-addon-proxy
-ExecStart=/usr/bin/podman --cgroup-manager=cgroupfs run --rm --replace --name andaru-addon-proxy --cgroups=split --network=host --cap-drop=all --security-opt=no-new-privileges --pull=never --log-driver=passthrough --sdnotify=conmon --group-add=keep-groups --security-opt=label=type:container_logreader_t -v /var/lib/andaru-addons/proxy/data:/var/lib/proxy:Z,U -v /run/andaru-addons/proxy/secrets:/run/andaru/secrets:ro,Z,U -v /run/andaru-addons/proxy/bus:/run/andaru/bus:ro,Z,U -v /run/andaru-addons/bus-socket:/run/andaru/bus-socket:ro,z -v /var/log/journal:/var/log/journal:ro -v /run/log/journal:/run/log/journal:ro -v /run/andaru-addon-proxy/machine-id:/etc/machine-id:ro,Z --env-file=/run/andaru-addons/proxy/andaru-addon-proxy.env --entrypoint=/usr/bin/proxy ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --serve --verbose --motd "50%% off; \"$$5\""
+ExecStart=/usr/bin/podman --cgroup-manager=cgroupfs run --rm --replace --name andaru-addon-proxy --cgroups=split --network=host --cap-drop=all --security-opt=no-new-privileges --pull=never --log-driver=passthrough --sdnotify=conmon --group-add=keep-groups --security-opt=label=type:container_logreader_t -v /var/lib/andaru-addons/proxy/data:/var/lib/proxy:Z,U -v /run/andaru-addons/proxy/secrets:/run/andaru/secrets:ro,Z,U -v /run/andaru-addons/proxy/bus:/run/andaru/bus:ro,Z,U -v /run/andaru-addons/bus-socket:/run/andaru/bus-socket:ro,z -v /var/log/journal:/var/log/journal:ro -v /run/log/journal:/run/log/journal:ro -v /etc/machine-id:/etc/machine-id:ro --env-file=/run/andaru-addons/proxy/andaru-addon-proxy.env --entrypoint=/usr/bin/proxy ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --serve --verbose --motd "50%% off; \"$$5\""
 ExecStop=/usr/bin/podman --cgroup-manager=cgroupfs stop --ignore --time=3 andaru-addon-proxy
 SupplementaryGroups=systemd-journal
-ExecStartPre=/usr/bin/cp /etc/machine-id /run/andaru-addon-proxy/machine-id
 KillMode=mixed
 SuccessExitStatus=143
 Restart=on-failure

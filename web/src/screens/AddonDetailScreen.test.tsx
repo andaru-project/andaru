@@ -1090,6 +1090,56 @@ it('asks to confirm an update to a version that newly reads the journal', async 
   await vi.waitFor(() => expect(calls).toEqual(['save update']));
 });
 
+it('asks nothing more of an update of an add-on that already reads the journal', async () => {
+  const user = userEvent.setup();
+  const detail = makeDetail();
+  detail.manifest.properties = [{ name: 'uiHost', type: 'string', title: 'WebUI Hostname' }];
+  detail.saved = { id: 'org.andaru.sample', enabled: true, settings: { uiHost: 'sample.lan' } };
+  detail.manifest.journalAccess = { reasons: ['Ships the logs to your server.'] };
+  detail.runtime.updateAvailable = true;
+  detail.update = {
+    manifestDigest: 'c'.repeat(64),
+    version: '2.0.0',
+    application: { name: 'SampleApp', version: '3.0.0' },
+    image: sampleDigest,
+    imageTag: 'v3.0.0',
+    staged: { present: true, staging: false, digest: sampleDigest },
+    manifest: { ...detail.manifest, version: '2.0.0', journalAccess: { reasons: ['Ships the logs to your server.'] } },
+  };
+  const calls: string[] = [];
+  fetchRoutes({
+    '/api/v1/addons/sample': detail,
+    '/api/v1/addons/sample/logs/runtime?lines=200': { name: 'runtime', format: 'text', lines: [], truncated: false },
+    '/api/v1/config/zones': { state: 'saved', savedVersion: '1', items: [] },
+    '/api/v1/config/addons/org.andaru.sample': { state: 'saved', savedVersion: '1', version: '3', value: detail.saved },
+    'PUT /api/v1/config/addons/org.andaru.sample?manifest=': () => {
+      calls.push('save update');
+      return jsonResponse(200, { state: 'saved', savedVersion: '2', version: '4', value: detail.saved });
+    },
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons/sample']}>
+      <Routes>
+        <Route
+          path="/system/addons/:slug"
+          element={
+            <AddonDetailScreen
+              api={new ApiClient('csrf-tok')}
+              session={session(['addons.read', 'addons.manage', 'configuration.read', 'configuration.write'])}
+              onSaved={() => {}}
+              onSessionLost={noopSessionLost}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Review update' }));
+  await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
+  await vi.waitFor(() => expect(calls).toEqual(['save update']));
+  expect(screen.queryByRole('dialog', { name: 'Update Sample Add-on' })).not.toBeInTheDocument();
+});
+
 it.each([
   ['a newer update arrives', true],
   ['the update goes away', false],
