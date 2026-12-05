@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -877,5 +878,15 @@ func TestSyncAPINormalizesTheNodeName(t *testing.T) {
 	w := f.call(f.api(nil), http.MethodPut, "/api/v1/sync/settings", `{"repositoryUrl":"git@example.com:settings.git","nodeName":"Router1"}`, authz.BackupsCreate)
 	if st, _ := f.sync.load(); w.Code != http.StatusOK || st.NodeName != "router1" {
 		t.Fatalf("answer %d %s, node %q", w.Code, w.Body.String(), st.NodeName)
+	}
+}
+
+// TestObjectNames: names are keyed by collection path and ID, nested lists included, and an item whose name is not
+// text costs only its own name.
+func TestObjectNames(t *testing.T) {
+	names := map[string]string{}
+	objectNames(json.RawMessage(`{"zones":[{"id":"z1","name":"LAN"},{"id":"z2","name":5},{"id":"z3"}],"aliases":{"addresses":[{"id":"a1","name":"Home"}]},"addons":[{"id":"org.x"}]}`), "", names)
+	if want := map[string]string{"zones/z1": "LAN", "aliases.addresses/a1": "Home"}; !maps.Equal(names, want) {
+		t.Fatalf("names = %v, want %v", names, want)
 	}
 }

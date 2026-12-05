@@ -811,11 +811,12 @@ func objectNames(raw json.RawMessage, path string, names map[string]string) {
 		}
 		return
 	}
-	var items []struct{ ID, Name string }
+	var items []map[string]any
 	if path != "" && json.Unmarshal(raw, &items) == nil {
 		for _, item := range items {
-			if item.ID != "" && item.Name != "" {
-				names[path+"/"+item.ID] = item.Name
+			id, _ := item["id"].(string)
+			if name, _ := item["name"].(string); id != "" && name != "" {
+				names[path+"/"+id] = name
 			}
 		}
 	}
@@ -840,8 +841,8 @@ func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOn
 	names := map[string]string{}
 	for _, change := range view.Changes {
 		// A deleted object's name is in the version before.
-		if n, err := strconv.ParseInt(string(v), 10, 64); change.Deleted && err == nil && n > 1 {
-			if before, err := c.store.Version(ctx, config.Version(strconv.FormatInt(n-1, 10))); err == nil {
+		if change.Deleted && view.ParentID != nil {
+			if before, err := c.store.Version(ctx, *view.ParentID); err == nil {
 				objectNames(before.Value, "", names)
 			}
 			break
@@ -856,8 +857,8 @@ func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOn
 			path += "/" + change.ID
 			label = path
 			if name := names[path]; name != "" {
-				label = change.Collection + ` "` + name + `"`
-				path += ` "` + name + `"`
+				quoted := " " + strconv.Quote(name) // a quote or line break in a name cannot split the message
+				label, path = change.Collection+quoted, path+quoted
 			}
 		}
 		first = cmp.Or(first, label)
@@ -930,7 +931,6 @@ func (c *syncCoordinator) pushResult(payload []byte) {
 // tell raises the notification of a push state, unreachable or rejected, with r's reason when outbound gave one, or
 // clears it, unless this run already cleared it.
 func (c *syncCoordinator) tell(state string, raise bool, r gitsync.Result) {
-	reason := r.Error
 	key := "sync/" + state
 	if was, ok := c.told[key]; ok && !was && !raise {
 		return
@@ -946,8 +946,8 @@ func (c *syncCoordinator) tell(state string, raise bool, r gitsync.Result) {
 		default:
 			n.Subject, n.Detail = msg.New(noticeSyncUnreachableSubject), msg.New(noticeSyncUnreachableDetail)
 		}
-		if reason != nil {
-			n.Lines = []*msg.Error{notify.Clip(reason)}
+		if r.Error != nil {
+			n.Lines = []*msg.Error{notify.Clip(r.Error)}
 		}
 	}
 	topic, payload, err := notify.Event(syncSource, n)
