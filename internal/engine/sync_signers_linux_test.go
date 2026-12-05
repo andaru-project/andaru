@@ -66,12 +66,14 @@ func TestSyncRenameReplacesTheOwnPrincipal(t *testing.T) {
 	if got := f.signers(t); !slices.Equal(got, []string{"node:b " + other, f.ownSigner("c")}) {
 		t.Fatalf("signers after the rename = %q", got)
 	}
-	// The own key under another principal takes the node's, once.
-	if _, _, err := f.sync.setSigners(t.Context(), []string{"admin:x " + f.sync.publicKey("signing"), f.ownSigner("c")}); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.signers(t); !slices.Equal(got, []string{f.ownSigner("c")}) {
-		t.Fatalf("signers with the own key as admin:x = %q", got)
+	// The own key under another principal takes the node's, kept once (a stage 1 list may repeat a key).
+	for _, list := range [][]string{{"admin:x " + f.sync.publicKey("signing")}, {"admin:x " + f.sync.publicKey("signing"), f.ownSigner("c")}} {
+		if _, _, err := f.sync.setSigners(t.Context(), list); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.signers(t); !slices.Equal(got, []string{f.ownSigner("c")}) {
+			t.Fatalf("signers %q saved as %q", list, got)
+		}
 	}
 }
 
@@ -154,8 +156,8 @@ func TestSyncSignersAPI(t *testing.T) {
 	}
 }
 
-// Enabling refuses a list the own key would take past gitsync.MaxSigners, and the list cannot change while a restore
-// from the repository is under way.
+// Enabling refuses a list the own key would take past gitsync.MaxSigners, and a change drops the last fetch, verified
+// with the list it replaced.
 func TestSyncSignersRefusals(t *testing.T) {
 	f := newSyncFixture(t)
 	if err := f.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "a"); err != nil {
@@ -178,11 +180,16 @@ func TestSyncSignersRefusals(t *testing.T) {
 	if err := f.sync.setEnabled(t.Context(), true); err != errSyncSignersFull {
 		t.Fatalf("enable with %d signers: %v", len(full), err)
 	}
-	f.sync.fetch = &syncFetchState{Pending: true}
-	if _, _, err := f.sync.setSigners(t.Context(), full[:1]); err != errSyncRestoreInterrupted {
-		t.Fatalf("change during a fetch: %v", err)
-	}
 	if got := f.signers(t); len(got) != gitsync.MaxSigners {
-		t.Fatalf("refusals changed the list: %d signers", len(got))
+		t.Fatalf("a refused enable changed the list: %d signers", len(got))
+	}
+	f.sync.mu.Lock()
+	f.sync.fetch = &syncFetchState{FetchResult: gitsync.FetchResult{ID: "f", Head: "0123456789abcdef0123456789abcdef01234567"}}
+	f.sync.mu.Unlock()
+	if _, _, err := f.sync.setSigners(t.Context(), full[:1]); err != nil {
+		t.Fatal(err)
+	}
+	if f.sync.fetched() != "" {
+		t.Fatal("a change of the signers kept the fetch verified with the old list")
 	}
 }

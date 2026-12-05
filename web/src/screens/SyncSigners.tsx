@@ -46,12 +46,12 @@ export function SyncSigners({ api, signers, canEdit, onSaved, onSessionLost }: S
     setFieldError(null);
     try {
       await api.saveSyncSigners(lines, password);
-      setDraft(null);
+      close();
       onSaved();
     } catch (err) {
+      setPassword('');
       reportError(err, onSessionLost, setError);
     } finally {
-      setPassword('');
       setBusy(false);
     }
   }

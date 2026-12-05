@@ -83,7 +83,8 @@ func (c *syncCoordinator) withOwnSigner(signers []string, node string, add bool)
 
 // setSigners replaces the allowed signers; it returns the list it replaced and the one it saved, where the node's own
 // key has its principal. The own key cannot be removed while sync is enabled, and the list cannot change while a
-// restore from the repository is under way: it ends by keeping the list it verified with.
+// restore is interrupted; a change drops the last fetch, verified with the list it replaces, so a restore that keeps
+// the fetch's list fetches again first.
 func (c *syncCoordinator) setSigners(ctx context.Context, signers []string) ([]string, []string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -95,7 +96,7 @@ func (c *syncCoordinator) setSigners(ctx context.Context, signers []string) ([]s
 	switch {
 	case err != nil:
 		return nil, nil, err
-	case interrupted || c.fetch != nil && c.fetch.Error == nil:
+	case interrupted:
 		return nil, nil, errSyncRestoreInterrupted
 	}
 	if st.NodeName != "" {
@@ -109,7 +110,11 @@ func (c *syncCoordinator) setSigners(ctx context.Context, signers []string) ([]s
 	}
 	old := st.AllowedSigners
 	st.AllowedSigners = signers
-	return old, signers, c.save(st)
+	if err = c.save(st); err != nil {
+		return nil, nil, err
+	}
+	c.fetch = nil
+	return old, signers, nil
 }
 
 // signers serves PUT /api/v1/sync/signers, which replaces the allowed signers. It takes the account's password and

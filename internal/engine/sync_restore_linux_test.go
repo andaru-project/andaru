@@ -623,6 +623,9 @@ func TestSyncRestoreInterruptedRefusesEnable(t *testing.T) {
 	if err := b.sync.setEnabled(t.Context(), true); err != errSyncRestoreInterrupted {
 		t.Fatalf("enable = %v, want %v", err, errSyncRestoreInterrupted)
 	}
+	if _, _, err := b.sync.setSigners(t.Context(), []string{src.signer()}); err != errSyncRestoreInterrupted {
+		t.Fatalf("signers = %v, want %v", err, errSyncRestoreInterrupted)
+	}
 	if st, _ := b.sync.load(); st.Enabled {
 		t.Fatal("sync was enabled")
 	}
