@@ -195,7 +195,7 @@ func TestAddonTrustReferences(t *testing.T) {
 	swap, _ := ObjectChange("replace", "pki.certificates", selfID, &sv, pkiBody(t, "self", leaf, map[string]any{"sans": leaf.Info.SANs,
 		"keyAlgorithm": leaf.Info.KeyAlgorithm, "keyRef": map[string]any{"secret": "pki_self", "set": string(leaf.KeyPEM), "expectedVersion": string(trusting.Secrets.Scopes["core"]["pki_self"].Version)}}))
 	_, err = prepareChangesWithCatalog(&trusting, swap, "13", fixedTime, cat, nil)
-	if f, _ := err.(*Fault); f == nil || len(f.Details) != 1 || f.Details[0].Key != string(changesAddonStillUsing) || f.Details[0].Params["setting"] != "upstream" {
+	if f, _ := err.(*Fault); f == nil || len(f.Details) != 1 || f.Details[0].Key != string(changesAddonTrustsCertificate) || f.Details[0].Params["setting"] != "upstream" {
 		t.Fatalf("a trusted certificate replaced by a CA-issued one: %s", faultText(err))
 	}
 	// Without the manifest, a CA's delete is refused all the same.

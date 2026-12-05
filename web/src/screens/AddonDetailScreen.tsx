@@ -155,15 +155,22 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
     const props = [loaded?.detail.manifest.properties, loaded?.detail.update?.manifest?.properties];
     if (!loaded || !canReadConfig || !props.some((p) => usesType(p, 'certificate-reference'))) return;
     const needsCAs = props.some((p) => usesType(p, 'certificate-reference', 'trust'));
+    let latest = 0;
     const refresh = () => {
+      const asked = ++latest;
       void Promise.all([api.pkiCertificates(), needsCAs ? api.pkiCAs() : undefined]).then(
-        ([certs, cas]) => setPki({ of: loaded, certificates: certs.items.map((i) => i.value), cas: cas?.items.map((i) => i.value) ?? [] }),
-        () => {}, // a failed refresh keeps the lists the page read
+        ([certs, cas]) => {
+          if (asked === latest) setPki({ of: loaded, certificates: certs.items.map((i) => i.value), cas: cas?.items.map((i) => i.value) ?? [] });
+        },
+        (error: unknown) => {
+          // Otherwise a failed refresh keeps the lists the page read.
+          if (error instanceof ApiError && error.status === 401) onSessionLost();
+        },
       );
     };
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
-  }, [api, loaded, canReadConfig]);
+  }, [api, loaded, canReadConfig, onSessionLost]);
   const choices = pki?.of === loaded ? pki : loaded;
   const detail = loaded?.detail;
   // While an update is reviewed, the form is the newer catalog entry's; saving it moves the add-on there.

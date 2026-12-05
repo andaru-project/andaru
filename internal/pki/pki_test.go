@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -206,7 +207,16 @@ func TestSelfSignedAndImportCA(t *testing.T) {
 	if info, err := ImportCA(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})); err != nil || info.KeyAlgorithm != "" {
 		t.Fatalf("P-521 root: %+v, %v", info, err)
 	}
+	rsa1024, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err = x509.CreateCertificate(rand.Reader, tmpl, tmpl, rsa1024.Public(), rsa1024)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, pem := range map[string][]byte{
+		"weak key":     pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
 		"intermediate": inter.CertPEM,
 		"leaf":         leaf.CertPEM,
 		"bundle":       append(append([]byte{}, inter.CertPEM...), root.CertPEM...),

@@ -55,6 +55,7 @@ const (
 	changesObjectIdRequired            msg.Key = "config.changes.objectIdRequired"
 	changesObjectNotFound              msg.Key = "config.changes.objectNotFound"
 	changesObjectStillReferenced       msg.Key = "config.changes.objectStillReferenced"
+	changesAddonTrustsCertificate      msg.Key = "config.changes.addonTrustsCertificate"
 	changesOpenVpnPasswordUnresolved   msg.Key = "config.changes.openVpnPasswordUnresolved"
 	changesOperationCount              msg.Key = "config.changes.operationCount"
 	changesOperationInvalid            msg.Key = "config.changes.operationInvalid"
@@ -1570,6 +1571,9 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 				setting, _, _ = strings.Cut(setting, "/")
 				setting = strings.NewReplacer("~1", "/", "~0", "~").Replace(setting)
 				m := msg.New(changesAddonStillUsing).With(map[string]any{"addon": key.ID, "setting": setting})
+				if detail.Key == string(addonTrustCertificateNotRoot) {
+					m = msg.New(changesAddonTrustsCertificate).With(map[string]any{"addon": key.ID, "setting": setting})
+				}
 				detail.Message, detail.Key, detail.Params = m.Error(), string(m.Key), m.Params
 			} else if key.ID != "" {
 				m := msg.New(changesObjectStillReferenced).With(map[string]any{"id": key.ID})
