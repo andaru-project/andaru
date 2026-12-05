@@ -3,16 +3,20 @@ import { useDebouncedValue } from '@mantine/hooks';
 import { useCallback, useState } from 'react';
 import type { ApiClient } from '../api';
 import { bytes } from '../format';
-import { t } from '../i18n';
+import { locale, t } from '../i18n';
 import { usePolledResource } from '../useResource';
 import { Loaded } from './Loaded';
+
+const number = new Intl.NumberFormat(locale);
 
 interface ConnectionsScreenProps { api: ApiClient; onSessionLost(): void }
 
 // endpoint is the form the engine's filter matches: [2001:db8::1]:443.
 const endpoint = (address: string, port?: number) =>
   port === undefined ? address : `${address.includes(':') ? `[${address}]` : address}:${port}`;
-const byteCount = (value: number | null) => (value === null ? '—' : bytes(value));
+// Protocols read as elsewhere on the screens: TCP, UDP, ICMPv6.
+const protocolLabel = (protocol: unknown) => (typeof protocol !== 'string' || !protocol ? '—' : protocol.toLowerCase() === 'icmpv6' ? 'ICMPv6' : protocol.toUpperCase());
+const byteCount = (value: number | null) => (typeof value === 'number' && Number.isFinite(value) ? bytes(value) : '—');
 
 export function ConnectionsScreen({ api, onSessionLost }: ConnectionsScreenProps) {
   const [filter, setFilter] = useState('');
@@ -35,7 +39,7 @@ export function ConnectionsScreen({ api, onSessionLost }: ConnectionsScreenProps
       <Loaded resource={connections} what={t('connections.what')}>
         {({ filter: readWith, list }) => list.matched === 0 ? <Text c="dimmed" size="sm">{readWith ? t('connections.noMatch') : t('connections.empty')}</Text> : (
           <>
-            <Text size="sm" className="tabular">{t('connections.shown', { shown: list.items.length.toLocaleString('en'), matched: list.matched.toLocaleString('en') })}</Text>
+            <Text size="sm" className="tabular">{t('connections.shown', { shown: number.format(list.items.length), matched: number.format(list.matched) })}</Text>
             <ScrollArea>
               <Table className="data-table" striped highlightOnHover>
                 <Table.Thead>
@@ -52,7 +56,7 @@ export function ConnectionsScreen({ api, onSessionLost }: ConnectionsScreenProps
                   {list.items.map((c, index) => (
                     // A connection has no key of its own (two pings to one host look alike); the rows hold no state.
                     <Table.Tr key={index}>
-                      <Table.Td data-label={column.protocol}>{c.protocol}</Table.Td>
+                      <Table.Td data-label={column.protocol}>{protocolLabel(c.protocol)}</Table.Td>
                       <Table.Td data-label={column.source} ff="monospace">{endpoint(c.source, c.sourcePort)}</Table.Td>
                       <Table.Td data-label={column.destination} ff="monospace">{endpoint(c.destination, c.destinationPort)}</Table.Td>
                       <Table.Td data-label={column.state}>{c.state || '—'}</Table.Td>

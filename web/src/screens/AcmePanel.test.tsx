@@ -138,7 +138,7 @@ describe('AcmePanel', () => {
     const ordDialog = await screen.findByRole('dialog', { name: 'Add ACME order' });
     fireEvent.change(within(ordDialog).getByLabelText(/^Name/), { target: { value: 'Wildcard TLS' } });
     fireEvent.change(within(ordDialog).getByLabelText(/^Domains/), { target: { value: 'example.com, *.example.com' } });
-    fireEvent.change(within(ordDialog).getByLabelText(/^API Token/), { target: { value: 'cf-secret-token' } });
+    fireEvent.change(within(ordDialog).getByLabelText(/^API token/), { target: { value: 'cf-secret-token' } });
     await user.click(within(ordDialog).getByRole('button', { name: 'Add order' }));
     await waitFor(() => expect(createdOrderBody).toEqual({
       name: 'Wildcard TLS',

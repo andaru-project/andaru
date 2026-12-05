@@ -483,7 +483,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
       const conflict = err instanceof ApiError && err.status === 412;
       // Refused fields are said in the same words as the page's own checks: the error sits beside Save, not above them.
       const fields = !conflict && mapped.size > 0 && !mapped.has('');
-      failSave(conflict ? t('addons.detail.conflict') : fields ? t('addons.detail.fieldsNeedAttention') : saveFailure(err, mapped, 'add-on'), fields);
+      failSave(conflict ? t('addons.detail.conflict') : fields ? t('addons.detail.fieldsNeedAttention') : saveFailure(err, mapped, t('addons.detail.noun')), fields);
     } finally {
       setSaving(false);
     }
@@ -582,7 +582,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
         </Button>
       </Group>
 
-      <Loaded resource={resource} what="add-on details">
+      <Loaded resource={resource} what={t('addons.detail.what')}>
         {() => detail && manifest && (
           <Stack gap="md">
             <div>
@@ -660,7 +660,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           return update.staged.staging ? t('addons.detail.update.line.downloading', args) : t('addons.detail.update.line', args);
                         })()}
                       </Text>
-                      {updateStagedError && <Text size="xs" c="red" role="alert">{updateStagedError}</Text>}
+                      {updateStagedError && <Text size="xs" className="error-text" role="alert">{updateStagedError}</Text>}
                       <Group gap="xs" wrap="wrap">
                         {!reviewing && canReadConfig && canWriteConfig && update.manifest && (
                           <Button size="xs" color="yellow" variant="light" onClick={() => setReviewingUpdate(true)}>{t('addons.reviewUpdate')}</Button>
@@ -872,6 +872,7 @@ export function AddonDetailScreen({ api, session, onSaved, onSessionLost }: Addo
                           draft={propDraft}
                           zones={loaded?.zones ?? []}
                           certificates={loaded?.certificates ?? []}
+                          canManageCertificates={capabilities.has('certificates.manage')}
                           readOnly={!canWriteConfig || saving}
                           requireRequired={enabled}
                           errors={propErrors}

@@ -121,8 +121,9 @@ export function SystemWidget({ info, loadedAt, update }: { info: SystemInfo; loa
   );
 }
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
-  const id = `system-${title.toLowerCase()}`;
+// The id is a fixed slug: a translated title can hold spaces or repeat across cards.
+function Card({ slug, title, children }: { slug: string; title: string; children: ReactNode }) {
+  const id = `system-${slug}`;
   return <Paper component="section" withBorder p="md" aria-labelledby={id}><Title order={3} size="h5" mb="sm" id={id}>{title}</Title><Facts>{children}</Facts></Paper>;
 }
 
@@ -139,7 +140,7 @@ export function SystemFacts({ info, loadedAt }: { info: SystemInfo; loadedAt: nu
   const firmware = words(hardware.biosVendor, hardware.biosVersion, firmwareDate(hardware.biosDate));
   return (
     <Stack className="details">
-      <Card title={t('system.card.software')}>
+      <Card slug="software" title={t('system.card.software')}>
         <Row label={t('system.hostname')}>{info.hostname || '—'}</Row>
         <Row label={t('system.version')}><Version version={info.version} /></Row>
         {info.safeMode?.active && (() => {
@@ -149,14 +150,14 @@ export function SystemFacts({ info, loadedAt }: { info: SystemInfo; loadedAt: nu
         <Row label={t('system.kernel')}>{info.kernel}</Row>
         {running}
       </Card>
-      <Card title={t('system.card.hardware')}>
+      <Card slug="hardware" title={t('system.card.hardware')}>
         <Row label={t('system.machine')}>{[machine, info.guest && (info.guest !== 'unknown' ? t('system.virtualMachineKind', { kind: info.guest }) : t('system.virtualMachine'))].filter(Boolean).join(' · ') || '—'}</Row>
         {board && board !== machine && <Row label={t('system.board')}>{board}</Row>}
         {hardware.serial && <Row label={t('system.serial')}>{hardware.serial}</Row>}
         {firmware && <Row label={t('system.bios')}>{firmware}</Row>}
         {info.memoryBytes > 0 && <Row label={t('system.memory')}>{bytes(info.memoryBytes)}</Row>}
       </Card>
-      <Card title={t('system.card.processor')}>
+      <Card slug="processor" title={t('system.card.processor')}>
         <Row label={t('system.cpu')}>{cpu.model || info.architecture}, {t('system.cores', { count: cpu.cores })}{cpu.threads !== cpu.cores && `, ${t('system.threads', { count: cpu.threads })}`}</Row>
         {cpu.level && <Row label={t('system.level')}>{cpu.level}</Row>}
         {cpu.microcode && <Row label={t('system.microcode')}>{cpu.microcode}</Row>}

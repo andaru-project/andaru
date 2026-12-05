@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import { useResource } from '../useResource';
+import type { SavedObject, SystemSettings } from '../types';
 
 const defaultKeep = 100;
 const minKeep = 10;
@@ -19,17 +20,24 @@ interface HistoryRetentionPanelProps {
 export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }: HistoryRetentionPanelProps) {
   const load = useCallback(() => api.systemSettings(), [api]);
   const resource = useResource(load, onSessionLost);
-  const [draft, setDraft] = useState<number | null>(null);
+  // What is typed: a number, or the text of a cleared or partial input, judged when it is saved.
+  const [draft, setDraft] = useState<number | string | null>(null);
+  const [tried, setTried] = useState(false);
+  const [notice, setNotice] = useState('');
   // A count holds for the value it was asked for while the setting stays at the version it was asked with.
   const [count, setCount] = useState<{ keep: number; version: string; removes: number; failed?: boolean } | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const saved = resource.data?.value.history.keepSavedVersions ?? defaultKeep;
-  const keep = draft ?? saved;
+  // What a save answered stands until the setting is read again, so a failed reload does not show the old value.
+  const [stored, setStored] = useState<{ read: typeof resource.data; answer: SavedObject<SystemSettings> } | null>(null);
+  const current = stored && stored.read === resource.data ? stored.answer : resource.data;
+  const saved = current?.value.history.keepSavedVersions ?? defaultKeep;
+  const typed = draft ?? saved;
+  const keep = typeof typed === 'number' ? typed : Number.NaN;
   const valid = Number.isInteger(keep) && keep >= minKeep && keep <= maxKeep;
   // Any change asks: a history held back by a pending apply can be longer than the setting.
   const changed = resource.data !== undefined && valid && keep !== saved;
-  const version = resource.data?.version ?? '0';
+  const version = current?.version ?? '0';
 
   useEffect(() => {
     if (!changed) return;
@@ -48,11 +56,17 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
   }, [api, keep, changed, version, onSessionLost]);
 
   async function save() {
+    if (!valid) {
+      setTried(true);
+      return;
+    }
     setBusy(true);
     setMessage('');
+    setNotice('');
     try {
-      await api.saveSystemSettings({ history: { keepSavedVersions: keep } }, version);
+      setStored({ read: resource.data, answer: await api.saveSystemSettings({ history: { keepSavedVersions: keep } }, version) });
       setDraft(null);
+      setNotice(t('changes.retention.saved'));
       onSaved();
       await resource.reload();
     } catch (error) {
@@ -75,13 +89,20 @@ export function HistoryRetentionPanel({ api, canWrite, onSaved, onSessionLost }:
       <Stack>
         <div><Title order={3} size="h4">{t('changes.retention.title')}</Title><Text size="sm" c="dimmed">{t('changes.retention.description')}</Text></div>
         {message && <Alert color="red" role="alert">{message}</Alert>}
-        <Group align="flex-end">
-          <NumberInput label={t('changes.retention.keep')} min={minKeep} max={maxKeep} allowDecimal={false} allowNegative={false} value={keep} disabled={!canWrite || busy}
-            onChange={(value) => setDraft(typeof value === 'number' ? value : Number.NaN)} error={valid ? undefined : t('changes.retention.range', { min: minKeep, max: maxKeep })} />
-          {canWrite && <Button loading={busy || (changed && !counted)} disabled={!valid || keep === saved || !counted} onClick={() => void save()}>{t('common.save')}</Button>}
-        </Group>
+        <NumberInput label={t('changes.retention.keep')} min={minKeep} max={maxKeep} allowDecimal={false} allowNegative={false} value={typed} disabled={!canWrite || busy}
+            onChange={(value) => { setDraft(value); setTried(false); setNotice(''); setMessage(''); }}
+            // An emptied input is judged on save; a number out of range at once.
+            error={valid || (typed === '' && !tried) ? undefined : t('changes.retention.range', { min: minKeep, max: maxKeep })}
+            // The button sits beside the input box itself, so an error below it does not misalign it.
+            inputContainer={(input) => (
+              <Group gap="xs" wrap="nowrap" align="center">
+                <div style={{ maxWidth: '12rem' }}>{input}</div>
+                {canWrite && <Button className="no-shrink" loading={busy || (changed && !counted)} disabled={typed === saved || (typeof typed === 'number' && !valid) || (valid && !counted)} onClick={() => void save()}>{t('common.save')}</Button>}
+              </Group>
+            )} />
         {counted?.failed && <Alert color="yellow" role="status">{t('changes.retention.countFailed')}</Alert>}
         {counted && counted.removes > 0 && <Alert color="yellow" role="status">{t('changes.retention.removes', { count: counted.removes })}</Alert>}
+        {notice && <Alert role="status">{notice}</Alert>}
       </Stack>
     </Paper>
   );

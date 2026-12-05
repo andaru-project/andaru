@@ -123,7 +123,7 @@ describe('BackupScreen', () => {
     expect(screen.getByLabelText(/^Your current password/)).toHaveValue('');
   });
 
-  it('hides secret export switches when lacking backups.exportSecrets', () => {
+  it('hides secret export switches without permission to export secrets', () => {
     renderScreen(['backups.create']);
     expect(screen.queryByRole('switch', { name: /Include configuration secrets/ })).not.toBeInTheDocument();
     expect(screen.getByText(/does not have permission to export secrets/)).toBeInTheDocument();
@@ -215,7 +215,7 @@ describe('BackupScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Restore selected data…' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm restore' }));
-    expect(await screen.findByText(/The appliance changed after this restore was previewed/)).toBeInTheDocument();
+    expect(await screen.findByText(/The firewall changed after this restore was previewed/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Restore selected data…' })).not.toBeInTheDocument();
     expect(restoreOptions[0]).toMatchObject({
       passphrase: 'restore-pass-2',

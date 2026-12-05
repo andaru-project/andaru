@@ -1,6 +1,6 @@
 import {
   AccordionChevron, Alert, Anchor, Badge, Button, Checkbox, Collapse, CopyButton, Fieldset, Group, List, Loader, Paper, PasswordInput, SegmentedControl,
-  Select, Stack, Switch, Text, TextInput, Title, UnstyledButton,
+  Stack, Switch, Text, TextInput, Title, UnstyledButton,
 } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
@@ -14,6 +14,7 @@ import type { AddonSummary, MetricsAuthMethod, MetricsService, SavedObject, Sess
 import { useConnected, useResource } from '../useResource';
 import { isSingleVirtualAddress, virtualAddressKind, virtualAddressKindLabel } from '../virtualIps';
 import { zoneColorMap } from '../zones';
+import { CertificateSelect } from './CertificateSelect';
 import { ZoneBadge } from './ZoneBadge';
 
 interface MetricsScreenProps {
@@ -55,6 +56,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const [configuring, setConfiguring] = useState(false);
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -112,19 +114,13 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const storedState = stored === 'set' ? t(active.method === 'basic' ? 'metrics.auth.passwordStored' : 'metrics.auth.tokenStored')
     : stored === 'unresolved' ? t('metrics.auth.unresolvedTitle') : undefined;
 
-  // Saved and ticked ids both stay listed, so a deleted one can be unticked.
+  // Saved and ticked ids both stay listed, so a deleted one can be unchecked.
   const listed = (field: 'segments' | 'virtualAddresses') => [...new Set([...(saved?.[field] ?? []), ...active[field]])];
   const segmentIds = new Set(segments.map((s) => s.id));
   const danglingSegments = listed('segments').filter((id) => !segmentIds.has(id));
   const vipIds = new Set(allVips.map((v) => v.id));
   const vips = allVips.filter((v) => isSingleVirtualAddress(v) || listed('virtualAddresses').includes(v.id));
   const danglingVips = listed('virtualAddresses').filter((id) => !vipIds.has(id));
-
-  const certificateOptions = certificates.map((c) => ({ value: c.id, label: c.subject ? `${c.name} (${c.subject})` : c.name }));
-  if (active.certificate && !certificateOptions.some((o) => o.value === active.certificate)) {
-    certificateOptions.push({ value: active.certificate, label: t('metrics.missing', { id: active.certificate }) });
-  }
-  const certificateKeyLost = Boolean(certificates.find((c) => c.id === active.certificate)?.keyRef?.unresolved);
 
   const serving = Boolean(saved?.enabled && saved.nodeExporter);
   const urls = metricsUrls(saved, segments, allVips);
@@ -154,6 +150,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const patch = (change: Partial<MetricsDraft>) => {
     setDraft({ ...active, ...change });
     setDirty(true);
+    setNotice('');
   };
 
   function reset() {
@@ -162,6 +159,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
     setDirty(false);
     setErrors(new Map());
     setFailure('');
+    setNotice('');
     if (!current) setConfiguring(false);
   }
 
@@ -178,6 +176,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
     setBusy(true);
     setErrors(new Map());
     setFailure('');
+    setNotice('');
     try {
       const result = await api.saveMetrics(metricsPayload(active, saved), baseVersion);
       if (!mounted.current) return;
@@ -186,6 +185,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
       setBaseVersion(result.version);
       setDirty(false);
       setConfiguring(false);
+      setNotice(t('metrics.saved'));
       onSaved();
       await resource.reload();
     } catch (error) {
@@ -228,7 +228,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
           <Stack gap="sm" align="flex-start">
             <Title order={3} size="h5" id="metrics-off">{t('metrics.off.title')}</Title>
             <Text size="sm" c="dimmed">{t('metrics.off.description')}</Text>
-            {canWrite && <Button onClick={() => { setConfiguring(true); setDraft(metricsDraftOf(null, managementSegment)); setBaseVersion(serverVersion); setDirty(true); }}>{t('metrics.off.setUp')}</Button>}
+            {canWrite && <Button onClick={() => { setConfiguring(true); setDraft(metricsDraftOf(null, managementSegment)); setBaseVersion(serverVersion); setDirty(true); setNotice(''); }}>{t('metrics.off.setUp')}</Button>}
           </Stack>
         </Paper>
       ) : (
@@ -339,24 +339,17 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                     <Title order={3} size="h5" id="metrics-http">{t('metrics.http.title')}</Title>
                     <TextInput label={t('metrics.http.port')} classNames={mono} styles={{ wrapper: { maxWidth: '12rem' } }} inputMode="numeric" value={active.port} error={errors.get('port')}
                       onChange={(e) => patch({ port: e.currentTarget.value })} />
-                    <Select
+                    <CertificateSelect
                       label={t('metrics.http.certificate')}
                       description={t('metrics.http.certificateHelp')}
                       placeholder={t('metrics.http.plain')}
-                      searchable
                       clearable
-                      nothingFoundMessage={t('metrics.http.noCertificate')}
-                      data={certificateOptions}
-                      value={active.certificate || null}
+                      canManage={session.capabilities.includes('certificates.manage')}
+                      certificates={certificates}
+                      value={active.certificate}
                       error={errors.get('certificate')}
-                      onChange={(value) => patch({ certificate: value ?? '' })}
+                      onChange={(id) => patch({ certificate: id })}
                     />
-                    {certificateKeyLost && (
-                      <Alert color="orange" role="status" title={t('metrics.http.keyUnresolvedTitle')}>{t('metrics.http.keyUnresolvedBody')}</Alert>
-                    )}
-                    <Text size="xs">
-                      <Anchor component={Link} to="/system/certificates" size="xs">{canWrite ? t('metrics.http.manageCertificates') : t('metrics.http.viewCertificates')}</Anchor>
-                    </Text>
                   </Stack>
                 </Paper>
 
@@ -424,6 +417,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                 <Button type="submit" loading={busy} disabled={Boolean(current) && !dirty}>{t('common.save')}</Button>
               </Group>
             )}
+            {notice && <Alert role="status">{notice}</Alert>}
           </Stack>
         </form>
       )}

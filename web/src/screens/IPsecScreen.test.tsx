@@ -193,7 +193,7 @@ describe('IPsecScreen', () => {
     );
 
     expect(await screen.findByText('HQ Tunnel')).toBeInTheDocument();
-    expect(screen.getByText('strongSwan Active')).toBeInTheDocument();
+    expect(screen.getByText('strongSwan active')).toBeInTheDocument();
     expect(screen.getByText('1 SA established')).toBeInTheDocument();
     expect(screen.getByText('ESTABLISHED')).toBeInTheDocument();
     expect(screen.getByText('INSTALLED')).toBeInTheDocument();
@@ -257,6 +257,7 @@ describe('IPsecScreen', () => {
   it('creates a road-warrior cert + EAP-MSCHAPv2 connection with dynamic EAP users', async () => {
     const user = userEvent.setup();
     let createdBody: unknown;
+    let posts = 0;
 
     fetchRoutes({
       '/api/v1/config/vpn/ipsec': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
@@ -266,6 +267,14 @@ describe('IPsecScreen', () => {
       '/api/v1/config/pki/certificates': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleCert] }),
       '/api/v1/status/vpn/ipsec': () => jsonResponse(200, { serviceActive: false, items: [] }),
       'POST /api/v1/config/vpn/ipsec': (init) => {
+        posts += 1;
+        // The first save is refused on the EAP user's row, as the engine names it.
+        if (posts === 1) {
+          return jsonResponse(400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [
+            { path: '/auth/eapUsers/0/username', message: 'Username taken elsewhere.' },
+            { path: '/auth/eapUsers/0/passwordRef', message: 'Password too weak.' },
+          ] } });
+        }
         createdBody = JSON.parse(String(init?.body ?? '{}'));
         return jsonResponse(201, {
           state: 'saved',
@@ -288,6 +297,9 @@ describe('IPsecScreen', () => {
     expect(await screen.findByText('No IPsec connections configured')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add connection' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add IPsec connection' });
+    // Saved empty, the first refused field takes the focus.
+    await user.click(within(dialog).getByRole('button', { name: 'Add connection' }));
+    await waitFor(() => expect(within(dialog).getByLabelText(/^Name/)).toHaveFocus());
 
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Mobile Clients' } });
     await user.click(within(dialog).getByLabelText(/^Connection mode/, { selector: 'input' }));
@@ -302,9 +314,17 @@ describe('IPsecScreen', () => {
 
     fireEvent.change(within(dialog).getByLabelText(/^Local IKE identity/), { target: { value: 'vpn.example.com' } });
     await user.click(within(dialog).getByRole('button', { name: 'Add EAP user' }));
+    // A user without a name is refused on its own row, which takes the focus.
+    await user.click(within(dialog).getByRole('button', { name: 'Add connection' }));
+    expect(await within(dialog).findByText('Enter a username.')).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByLabelText('EAP username 1')).toHaveFocus());
     fireEvent.change(within(dialog).getByLabelText('EAP username 1'), { target: { value: 'alice' } });
     fireEvent.change(within(dialog).getByLabelText('EAP password 1'), { target: { value: 'alice-secret' } });
 
+    await user.click(within(dialog).getByRole('button', { name: 'Add connection' }));
+    await waitFor(() => expect(within(dialog).getByLabelText('EAP username 1')).toHaveAttribute('aria-invalid', 'true'));
+    expect(within(dialog).getByText('Username taken elsewhere.')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('EAP password 1')).toHaveAccessibleDescription(/Password too weak\./);
     await user.click(within(dialog).getByRole('button', { name: 'Add connection' }));
 
     await waitFor(() => expect(createdBody).toMatchObject({

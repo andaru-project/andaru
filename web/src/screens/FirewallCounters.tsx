@@ -11,20 +11,23 @@ const number = new Intl.NumberFormat(locale);
 const none: RuleCount = { packets: 0, bytes: 0 };
 
 // An allow rule's traffic is the packets that opened its connections and the rest of those connections.
+// A count the engine left out or sent as something other than a number counts as none.
+const finite = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
 const traffic = (count: RuleCount) => ({
-  packets: count.packets + (count.connectionPackets ?? 0),
-  bytes: count.bytes + (count.connectionBytes ?? 0),
+  packets: finite(count.packets) + finite(count.connectionPackets),
+  bytes: finite(count.bytes) + finite(count.connectionBytes),
 });
 
 // Figures are labelled numbers on one line: what was matched and, for a refusal, how many connection attempts. No
 // count is nothing matched.
-export function CounterFigures({ count = none, blocked }: { count?: RuleCount; blocked: boolean }) {
+export function CounterFigures({ count: given, blocked }: { count?: RuleCount | null; blocked: boolean }) {
+  const count = given ?? none;
   // A rule that changed action keeps what it counted before; its connections' traffic is traffic all the same.
   const shown = traffic(count);
   const figure = (label: string, value: string) => <Text span size="sm" className="tabular" style={{ whiteSpace: 'nowrap' }}><Text span size="sm" c="dimmed">{label}</Text> {value}</Text>;
   return (
     <Group gap="xs" wrap="wrap">
-      {blocked && figure(t('firewall.counters.attempts'), number.format(count.attempts ?? 0))}
+      {blocked && figure(t('firewall.counters.attempts'), number.format(finite(count.attempts)))}
       {figure(t('firewall.counters.packets'), number.format(shown.packets))}
       {figure(t('firewall.counters.bytes'), bytes(shown.bytes))}
     </Group>
@@ -48,15 +51,19 @@ export function FirewallWidget({ api, onSessionLost }: { api: ApiClient; onSessi
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody className="tabular">
-              {([['blocked', totals.blocked], ['allowed', traffic(totals.allowed)]] as const).map(([kind, count]) => (
-                <Table.Tr key={kind}>
-                  <Table.Th scope="row">{t(`dashboard.firewall.${kind}`)}</Table.Th>
-                  {/* Allowed connections are not counted as attempts. */}
-                  {kind === 'blocked' ? <Table.Td ta="right">{number.format(count.attempts ?? 0)}</Table.Td> : <Table.Td ta="right" aria-label={t('dashboard.firewall.notCounted')}>—</Table.Td>}
-                  <Table.Td ta="right">{number.format(count.packets)}</Table.Td>
-                  <Table.Td ta="right">{bytes(count.bytes)}</Table.Td>
-                </Table.Tr>
-              ))}
+              {([['blocked', totals?.blocked ?? none], ['allowed', totals?.allowed ?? none]] as const).map(([kind, count]) => {
+                // Only an allow total adds its connections' traffic; a blocked total is what was dropped.
+                const shown = kind === 'allowed' ? traffic(count) : { packets: finite(count.packets), bytes: finite(count.bytes) };
+                return (
+                  <Table.Tr key={kind}>
+                    <Table.Th scope="row">{t(`dashboard.firewall.${kind}`)}</Table.Th>
+                    {/* Allowed connections are not counted as attempts. */}
+                    {kind === 'blocked' ? <Table.Td ta="right">{number.format(finite(count.attempts))}</Table.Td> : <Table.Td ta="right" aria-label={t('dashboard.firewall.notCounted')}>—</Table.Td>}
+                    <Table.Td ta="right">{number.format(shown.packets)}</Table.Td>
+                    <Table.Td ta="right">{bytes(shown.bytes)}</Table.Td>
+                  </Table.Tr>
+                );
+              })}
             </Table.Tbody>
           </Table>
       )}
@@ -74,7 +81,7 @@ export function PolicyFigures({ policies }: { policies: Record<string, RuleCount
           {(['input', 'forward'] as const).map((chain) => (
             <Table.Tr key={chain}>
               <Table.Th scope="row"><Text size="sm" c="dimmed">{t(`rules.policy.${chain}`)}</Text></Table.Th>
-              <Table.Td><CounterFigures count={policies[chain]} blocked /></Table.Td>
+              <Table.Td><CounterFigures count={policies?.[chain]} blocked /></Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>

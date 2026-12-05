@@ -177,6 +177,8 @@ describe('RoutesScreen', () => {
     fireEvent.change(within(dialog).getByLabelText(/^Destination CIDR/), { target: { value: '10.30.0.0' } });
     await user.click(within(dialog).getByRole('button', { name: 'Add route' }));
     expect(await within(dialog).findByText('Enter a route name.')).toBeInTheDocument();
+    // The first refused field takes the focus.
+    expect(within(dialog).getByRole('textbox', { name: /^Name/ })).toHaveFocus();
     expect(within(dialog).getByText('Enter an IPv4 or IPv6 destination in CIDR notation.')).toBeInTheDocument();
 
     // Server-side 422 maps to /gateway.

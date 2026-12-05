@@ -234,7 +234,7 @@ describe('DdnsScreen', () => {
     expect(within(homeRow).getByText('2001:db8:1:1::10')).toBeInTheDocument();
     expect(within(homeRow).getByText('Current: 2001:db8:1:2::10')).toBeInTheDocument();
     // An error wins over a waiting reason on the same family, and shows in red.
-    expect(within(homeRow).getByText('The provider answered with status 500.').style.color).toContain('red');
+    expect(within(homeRow).getByText('The provider answered with status 500.')).toHaveClass('error-text');
     expect(within(homeRow).queryByText('The segment has no prefix yet.')).not.toBeInTheDocument();
     expect(within(homeRow).getByText('Failures: 2')).toBeInTheDocument();
     expect(within(homeRow).getByText(/^Next try: 2026-11-30/)).toBeInTheDocument();
@@ -272,7 +272,7 @@ describe('DdnsScreen', () => {
     expect(within(duckRow).getByText('Paused')).toBeInTheDocument();
     expect(within(cell(duckRow, 'IPv4')).getByText('Waiting')).toBeInTheDocument();
     // The explanation is in the badge for screen readers, and in a tooltip that also opens on a tap.
-    expect(within(cell(duckRow, 'IPv4')).getByText(/^Private address/)).toHaveTextContent(/Private address: Inbound IPv4 may not reach the box/);
+    expect(within(cell(duckRow, 'IPv4')).getByText(/^Private address/)).toHaveTextContent(/Private address: Inbound IPv4 may not reach the firewall/);
     expect(within(cell(homeRow, 'IPv4')).queryByText('Private address')).not.toBeInTheDocument();
     await waitFor(() => expect(interval).toHaveBeenCalledWith(expect.any(Function), 3_000));
   });
@@ -385,7 +385,7 @@ describe('DdnsScreen', () => {
     expect(screen.queryByLabelText(/^Password/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Basic' }));
     expect(screen.getByLabelText(/^Password/)).toBeInTheDocument();
-    expect(screen.getByLabelText('User name')).toBeInTheDocument();
+    expect(screen.getByLabelText('Username')).toBeInTheDocument();
   });
 
   it('warns of a private uplink address for an interface source, and not for a check source', async () => {
@@ -407,7 +407,7 @@ describe('DdnsScreen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add entry' }));
     fireEvent.change(await screen.findByLabelText(/^Name/), { target: { value: 'custom' } });
     fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'custom' } });
-    fireEvent.change(screen.getByLabelText(/^Host name/), { target: { value: 'Home.Example.com' } });
+    fireEvent.change(screen.getByLabelText(/^Hostname/), { target: { value: 'Home.Example.com' } });
     fireEvent.change(screen.getByLabelText('Method'), { target: { value: 'POST' } });
     fireEvent.change(screen.getByLabelText(/^URL/), { target: { value: 'https://dyn.example.com/update' } });
     fireEvent.change(screen.getByLabelText('Body'), { target: { value: '{"ip":"{ip}","key":"{secret.apiKey}"}' } });
@@ -424,7 +424,7 @@ describe('DdnsScreen', () => {
     // IPv4 from a check service, No-IP's; IPv6 for a LAN host, then from a dual-stack check URL instead.
     fireEvent.change(screen.getAllByLabelText('Source')[0], { target: { value: 'check' } });
     fireEvent.change(screen.getAllByLabelText('Service')[0], { target: { value: 'noip' } });
-    expect(screen.getByText(/Plain http: anyone on the path/)).toBeInTheDocument();
+    expect(screen.getByText('Address check over HTTP')).toBeInTheDocument();
     fireEvent.change(screen.getAllByLabelText('Source')[1], { target: { value: 'host' } });
     expect(screen.getByLabelText(/^Interface ID/)).toBeInTheDocument();
     // The LAN has no unique local /64, so there is no address to choose between.
@@ -473,6 +473,52 @@ describe('DdnsScreen', () => {
     fireEvent.click(save);
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect((bodies[1] as DdnsEntry).secrets).toEqual({ apiToken: { secret: 'ddns_apiToken_0a1b2c', set: 'new-token', expectedVersion: '2' } });
+  });
+
+  it('warns of a stored secret a restore could not resolve, until a new one is typed', async () => {
+    const lost: DdnsEntry = { ...home, secrets: { apiToken: { secret: token.secret, isSet: false, unresolved: true, version: '2' } } };
+    routes({ '/api/v1/config/ddns': list(lost) });
+    renderDdns();
+    expect(await screen.findByText('Unresolved secret')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit home' }));
+    expect(await screen.findByText('Stored secret cannot be resolved')).toBeInTheDocument();
+    expect(screen.getByText('The stored API token could not be read, for example after a restore. Enter it again.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^API token/), { target: { value: 'new-token' } });
+    expect(screen.queryByText('Stored secret cannot be resolved')).not.toBeInTheDocument();
+  });
+
+  it('keeps the editor and the delete dialog open while they work', async () => {
+    let answer: (response: Response) => void = () => {};
+    const pending = () => new Promise<Response>((resolve) => { answer = resolve; });
+    routes({ 'PUT /api/v1/config/ddns/ddn_1': pending, 'DELETE /api/v1/config/ddns/ddn_1': pending });
+    renderDdns();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit home' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Edit home' });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save entry' }));
+    await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Cancel' })).toBeDisabled());
+    expect(within(drawer).getByRole('button', { name: 'Close' })).toBeDisabled();
+    fireEvent.keyDown(drawer, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Edit home' })).toBeInTheDocument();
+    answer(jsonResponse(200, { value: home, version: '4' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit home' })).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete home' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete entry' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete entry' }));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled());
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeDisabled();
+    answer(new Response(null, { status: 204 }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete entry' })).not.toBeInTheDocument());
+  });
+
+  it('warns of cleartext when plain HTTP is allowed', async () => {
+    routes();
+    renderDdns();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add entry' }));
+    fireEvent.change(await screen.findByLabelText('Provider'), { target: { value: 'custom' } });
+    expect(screen.queryByText('Updates travel in cleartext')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: /Allow plain HTTP/ }));
+    expect(screen.getByText('Updates travel in cleartext')).toBeInTheDocument();
   });
 
   it('offers the unique local address only on a segment with a static one, and sends the choice', async () => {

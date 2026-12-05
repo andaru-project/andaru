@@ -232,7 +232,8 @@ describe('MetricsScreen', () => {
     expect(screen.getByRole('radio', { name: 'Basic' })).toBeChecked();
     expect(screen.getByText('Credentials travel in cleartext')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Manage virtual IPs' })).toHaveAttribute('href', '/network/virtual-ips');
-    expect(screen.getByRole('link', { name: 'Manage certificates' })).toHaveAttribute('href', '/system/certificates');
+    // Writing the configuration is not managing certificates: the link only shows them.
+    expect(screen.getByRole('link', { name: 'View certificates' })).toHaveAttribute('href', '/system/certificates');
     expect(screen.getByRole('group', { name: 'Listen on' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'lan (lan)' }));
@@ -260,6 +261,32 @@ describe('MetricsScreen', () => {
     expect(await screen.findByText('http://192.168.10.1:9100/metrics')).toBeInTheDocument();
     expect(screen.getByText('Enabled')).toBeInTheDocument();
     expect(screen.getByLabelText('Token')).toHaveValue('');
+    expect(screen.getByText('Saved. Apply the changes to use these metrics settings.')).toBeInTheDocument();
+    // The next edit clears it.
+    fireEvent.click(screen.getByRole('switch', { name: /Node metrics/ }));
+    expect(screen.queryByText('Saved. Apply the changes to use these metrics settings.')).not.toBeInTheDocument();
+  });
+
+  it('drops the saved notice when a new listener is set up after another session deleted the saved one', async () => {
+    fetchRoutes({
+      '/api/v1/config': snapshot,
+      // The save succeeds, but the read after it finds the listener deleted elsewhere.
+      '/api/v1/config/metrics': () => notFound(),
+      'PUT /api/v1/config/metrics': () => jsonResponse(200, { state: 'saved', savedVersion: '9', version: '1', value: stored }),
+    });
+    vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation((a) => {
+      if (a instanceof Uint8Array) a.fill(0xab);
+      return a;
+    });
+    renderMetrics();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up metrics export' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Bearer token' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up metrics export' }));
+    expect(screen.getByLabelText('Port')).toBeInTheDocument();
+    expect(screen.queryByText('Saved. Apply the changes to use these metrics settings.')).not.toBeInTheDocument();
   });
 
   it('keeps a stored token, saves with the stored version, lists scrape URLs, and maps refused fields', async () => {
@@ -497,7 +524,7 @@ describe('MetricsScreen', () => {
     expect(screen.getByText('http://[fd00::1]:9100')).toBeInTheDocument();
   });
 
-  it('lists deleted ids as missing so they can be unticked', async () => {
+  it('lists deleted ids as missing so they can be unchecked', async () => {
     const certs = { cas: [], certificates: [{ id: 'crt_lost', name: 'old', subject: 'CN=old', serial: '1', fingerprintSha256: '', notBefore: '', notAfter: '', certPem: '', keyAlgorithm: 'ecdsa-p256', keyRef: { secret: 'k', isSet: false, version: '1', unresolved: true } }] };
     fetchRoutes({
       '/api/v1/config': { ...snapshot, value: { ...snapshot.value, pki: certs } },
@@ -514,7 +541,7 @@ describe('MetricsScreen', () => {
     // Unticked, it stays listed so it can be ticked back.
     expect(screen.getByRole('checkbox', { name: 'seg_gone (missing)' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'vip_gone (missing)' })).toBeChecked();
-    expect(screen.getByText('Certificate key cannot be resolved')).toBeInTheDocument();
+    expect(screen.getByText('Certificate private key is unresolved')).toBeInTheDocument();
     expect(screen.queryByText('Credentials travel in cleartext')).not.toBeInTheDocument();
   });
 
@@ -614,7 +641,7 @@ describe('MetricsScreen', () => {
     });
     renderMetrics();
 
-    expect(await screen.findByText('Block: the listener listens on single addresses only; untick it to enable the listener.')).toBeInTheDocument();
+    expect(await screen.findByText('Block: the listener listens on single addresses only; uncheck it to enable the listener.')).toBeInTheDocument();
     expect(screen.getByText('192.168.10.0/28')).toHaveClass('metrics-url');
     // Unticked, a saved address that the picker would not offer stays listed, so it can be ticked again.
     const net = screen.getByRole('checkbox', { name: 'net (192.168.10.0/28)' });

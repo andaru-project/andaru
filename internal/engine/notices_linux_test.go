@@ -283,7 +283,7 @@ func TestNoticesAdaptersAndRecovery(t *testing.T) {
 	b.lost = true
 	said := b.run(false)
 	if r := said[adaptersKey]; r.Severity != notify.Warning || r.Link != "/network/interfaces" ||
-		r.Body("en") != "The running configuration names adapters this box does not have, or cannot tell apart. Assign them again under Interfaces.\nlan: no adapter has the MAC 52:54:00:aa:bb:02" {
+		r.Body("en") != "The running configuration names adapters this firewall does not have, or cannot tell apart. Assign them again under Interfaces.\nlan: no adapter has the MAC 52:54:00:aa:bb:02" {
 		t.Fatalf("adapters not raised: %+v", said)
 	}
 	if r := said[recoveryKey]; r.Severity != notify.Critical || r.Subject.In("en") != "Management recovery: the management adapter is missing" {

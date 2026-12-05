@@ -114,6 +114,16 @@ describe('OpenVPNScreen', () => {
     await user.click(within(add).getByLabelText(/^Server certificate/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: 'vpn (CN=vpn)' }));
     await user.click(within(add).getByRole('button', { name: 'Add override' }));
+    // An override without a common name is refused on its own row, which takes the focus.
+    await user.click(within(add).getByRole('button', { name: 'Save' }));
+    expect(await within(add).findByText("Enter the client's common name.")).toBeInTheDocument();
+    expect(within(add).getByLabelText('Common name 1')).toHaveFocus();
+    expect(within(add).getByLabelText('Common name 1')).toHaveAttribute('aria-invalid', 'true');
+    // Removing a row drops the row errors, which go by position.
+    await user.click(within(add).getByRole('button', { name: 'Remove override 1' }));
+    expect(within(add).queryByText("Enter the client's common name.")).not.toBeInTheDocument();
+    await user.click(within(add).getByRole('button', { name: 'Add override' }));
+    expect(within(add).getByLabelText('Common name 1')).not.toHaveAttribute('aria-invalid');
     fireEvent.change(within(add).getByLabelText('Common name 1'), { target: { value: 'branch-1' } });
     fireEvent.change(within(add).getByLabelText('Networks behind it 1'), { target: { value: '10.50.0.0/24' } });
     await user.click(within(add).getByRole('button', { name: 'Save' }));
@@ -150,7 +160,9 @@ describe('OpenVPNScreen', () => {
     await user.click(await screen.findByRole('option', { name: 'Client' }));
     fireEvent.change(within(add).getByLabelText(/^Server address/), { target: { value: 'vpn.example.com' } });
     await user.click(within(add).getByRole('button', { name: 'Save' }));
-    expect(await within(add).findByText('Select a certificate, or enter a user name and password.')).toBeInTheDocument();
+    expect(await within(add).findByText('Select a certificate, or enter a username and password.')).toBeInTheDocument();
+    // The first refused field takes the focus.
+    expect(within(add).getByLabelText(/^Client certificate/, { selector: 'input' })).toHaveFocus();
     expect(post).not.toHaveBeenCalled();
   });
 
@@ -170,7 +182,7 @@ describe('OpenVPNScreen', () => {
     await user.click(await screen.findByRole('button', { name: 'Client profile for Road' }));
     const dialog = await screen.findByRole('dialog', { name: /Client profile/ });
     await user.click(within(dialog).getByRole('button', { name: 'Generate' }));
-    expect(await within(dialog).findByText('Enter the address or host name clients reach the server at.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Enter the address or hostname clients reach the server at.')).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText(/^Server address/), { target: { value: 'vpn.example.com' } });
     await user.click(within(dialog).getByLabelText(/^Client certificate/, { selector: 'input' }));
     // The server's own certificate is not offered.

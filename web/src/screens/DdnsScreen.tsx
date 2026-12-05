@@ -63,7 +63,7 @@ function FamilyCell({ name, publish, status, entry, timeZone }: { name: string; 
       </Group>
       {status?.current && status.published && status.current !== status.published && <Text size="xs" c="dimmed" ff="monospace">{t('ddns.family.current', { address: status.current })}</Text>}
       {status?.publishedAt && <Text size="xs" c="dimmed" className="tabular">{t('ddns.family.publishedAt', { time: formatTimestamp(status.publishedAt, timeZone) })}</Text>}
-      {note && <Text size="xs" c={status?.error ? 'red' : 'dimmed'} lineClamp={3} title={note}>{note}</Text>}
+      {note && <Text size="xs" c={status?.error ? undefined : 'dimmed'} className={status?.error ? 'error-text' : undefined} lineClamp={3} title={note}>{note}</Text>}
     </Stack>
   );
 }
@@ -180,6 +180,7 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
                             <Text size="sm" fw={600}>{entry.name}</Text>
                             {!entry.enabled && <Badge size="xs" variant="light" color="gray">{t('ddns.disabled')}</Badge>}
                             {st?.held && <Badge size="xs" variant="light" color="red">{t('ddns.paused')}</Badge>}
+                            {Object.values(entry.secrets ?? {}).some((s) => s?.unresolved) && <Badge size="xs" variant="light" color="orange">{t('ddns.secret.unresolvedBadge')}</Badge>}
                           </Group>
                           <Text size="sm" ff="monospace">{entry.hostname}</Text>
                           <Text size="xs" c="dimmed">{ddnsProviderLabel(entry.provider)}</Text>
@@ -225,12 +226,13 @@ export function DdnsScreen({ api, session, onSaved, onSessionLost }: DdnsScreenP
             onSaved(); void resource.reload(); void statusResource.reload();
           }} />
       )}
-      <Modal opened={Boolean(deleting)} onClose={() => setDeleting(undefined)} title={t('ddns.delete.title')} centered lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
+      <Modal opened={Boolean(deleting)} onClose={() => { if (!busy) setDeleting(undefined); }} closeOnClickOutside={!busy} closeOnEscape={!busy} title={t('ddns.delete.title')} centered
+        lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
         {deleting && (
           <Stack>
             <Text>{t('ddns.delete.before')}<strong>{deleting.value.name}</strong>{t('ddns.delete.after')}</Text>
             <Group justify="flex-end">
-              <Button variant="default" onClick={() => setDeleting(undefined)}>{t('common.cancel')}</Button>
+              <Button variant="default" disabled={busy} onClick={() => setDeleting(undefined)}>{t('common.cancel')}</Button>
               <Button color="red" loading={busy} onClick={() => void remove(deleting)}>{t('ddns.delete.title')}</Button>
             </Group>
           </Stack>
@@ -334,11 +336,16 @@ function DdnsEditor({ api, saved, snapshot, index, liveLinks, onClose, onSaved, 
     }
   }
 
+  // A secret a restore could not bring back asks for its value again, and says why.
+  const unresolvedSecret = (name: string) => saved?.value.provider === draft.provider && Boolean(saved.value.secrets?.[name]?.unresolved) && !own(draft.secrets, name);
   const secret = (name: string, label = ddnsSecretLabels[name]) => (
-    <PasswordInput key={name} label={label} autoComplete="new-password" required={!storedSecret(name)}
-      placeholder={storedSecret(name) ? t('ddns.secret.keep') : undefined}
-      value={own(draft.secrets, name) ?? ''} error={err(`secrets/${name}`)}
-      onChange={(e) => { const value = e.currentTarget.value; setDraft((d) => ({ ...d, secrets: { ...d.secrets, [name]: value } })); }} />
+    <Stack key={name} gap="xs">
+      {unresolvedSecret(name) && <Alert color="orange" role="status" title={t('ddns.secret.unresolvedTitle')}>{t('ddns.secret.unresolvedBody', { name: label })}</Alert>}
+      <PasswordInput label={label} autoComplete="new-password" required={!storedSecret(name)}
+        placeholder={storedSecret(name) ? t('ddns.secret.keep') : undefined}
+        value={own(draft.secrets, name) ?? ''} error={err(`secrets/${name}`)}
+        onChange={(e) => { const value = e.currentTarget.value; setDraft((d) => ({ ...d, secrets: { ...d.secrets, [name]: value } })); }} />
+    </Stack>
   );
   const ttlMin = ddnsTtlMin[draft.provider] ?? 1;
   // RFC 2136 sends the TTL with every update; the DNS APIs set it when they create the record.
@@ -384,7 +391,9 @@ function DdnsEditor({ api, saved, snapshot, index, liveLinks, onClose, onSaved, 
                       onChange={(e) => setFamily(key, { checkUrl: e.currentTarget.value })} />
                   )}
                   {f.check !== 'url' && fieldAlert(`${key}/service`)}
-                  {(f.check === 'dyndns' || f.check === 'noip') && <Text size="xs" c="dimmed">{t('ddns.family.plainHttp')}</Text>}
+                  {(f.check === 'dyndns' || f.check === 'noip') && (
+                    <Alert color="yellow" role="status" title={t('ddns.family.cleartextTitle')}>{t('ddns.family.cleartextBody')}</Alert>
+                  )}
                 </>
               )}
               {key === 'ipv4' && privateV4 && <PrivateUplinkWarning />}
@@ -396,8 +405,8 @@ function DdnsEditor({ api, saved, snapshot, index, liveLinks, onClose, onSaved, 
   };
 
   return (
-    <Drawer opened onClose={onClose} position="right" size="md" title={saved ? t('common.editNamed', { name: saved.value.name }) : t('ddns.editor.add')} lockScroll={false}
-      closeButtonProps={{ 'aria-label': t('common.close') }}>
+    <Drawer opened onClose={() => { if (!busy) onClose(); }} closeOnClickOutside={!busy} closeOnEscape={!busy} position="right" size="md"
+      title={saved ? t('common.editNamed', { name: saved.value.name }) : t('ddns.editor.add')} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Stack>
           {failure && <Alert color="red" role="alert" title={t('ddns.editor.failed')}>{failure}</Alert>}
@@ -491,6 +500,7 @@ function DdnsEditor({ api, saved, snapshot, index, liveLinks, onClose, onSaved, 
                       </Stack>
                       <Switch label={t('ddns.custom.allowHttp')} description={t('ddns.custom.allowHttpHelp')} checked={draft.allowInsecureHttp}
                         onChange={(e) => patch({ allowInsecureHttp: e.currentTarget.checked })} />
+                      {draft.allowInsecureHttp && <Alert color="yellow" role="status" title={t('ddns.custom.cleartextTitle')}>{t('ddns.custom.cleartextBody')}</Alert>}
                       <Switch label={t('ddns.custom.allowPrivate')} checked={draft.allowPrivateAddress} onChange={(e) => patch({ allowPrivateAddress: e.currentTarget.checked })} />
                     </>
                   )}
@@ -506,7 +516,7 @@ function DdnsEditor({ api, saved, snapshot, index, liveLinks, onClose, onSaved, 
             </Stack>
           </Fieldset>
           <Group justify="flex-end" className="drawer-actions">
-            <Button variant="default" onClick={onClose}>{t('common.cancel')}</Button>
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
             <Button type="submit" loading={busy}>{saved ? t('ddns.editor.save') : t('ddns.add')}</Button>
           </Group>
         </Stack>

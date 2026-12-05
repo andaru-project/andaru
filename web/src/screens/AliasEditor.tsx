@@ -264,7 +264,7 @@ export function AliasEditor({ api, editing, rows, snapshot, onClose, onSessionLo
                     onChange={(event) => { setUrl(event.currentTarget.value); clearError('url'); }}
                   />
                   {isInsecureHttpUrl(url) && (
-                    <Alert color="orange" role="status" title={t('aliases.editor.insecure.title')}>
+                    <Alert color="yellow" role="status" title={t('aliases.editor.insecure.title')}>
                       {t('aliases.editor.insecure.text')}
                     </Alert>
                   )}

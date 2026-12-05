@@ -2,6 +2,8 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { MantineProvider } from '@mantine/core';
+import { render as renderWithoutTestEnv } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { render, screen, waitFor, within } from '../test/render';
 import type { Session } from '../types';
@@ -145,11 +147,11 @@ it('checks the form before saving and shows refusals beside their fields', async
   await userEvent.clear(host);
   await userEvent.type(host, '192.0.2.10');
   await userEvent.click(save);
-  expect(within(panel).getByText("Over TLS, enter a host name the server's certificate carries, not an IP address.")).toBeInTheDocument();
+  expect(within(panel).getByText("Over TLS, enter a hostname the server's certificate carries, not an IP address.")).toBeInTheDocument();
   expect(host).toHaveFocus();
   // Editing a field clears its error.
   await userEvent.type(host, 'x');
-  expect(within(panel).queryByText("Over TLS, enter a host name the server's certificate carries, not an IP address.")).not.toBeInTheDocument();
+  expect(within(panel).queryByText("Over TLS, enter a hostname the server's certificate carries, not an IP address.")).not.toBeInTheDocument();
 
   await pick(panel, 'Transport', 'TCP');
   await userEvent.clear(host);
@@ -227,7 +229,7 @@ it('turns a saved forwarding off keeping its settings, and says when another ses
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
   const host = within(panel).getByRole('textbox', { name: /Server/ });
   expect(host).toHaveFocus();
-  expect(within(panel).getByText("Enter the server's host name or IP address.")).toBeInTheDocument();
+  expect(within(panel).getByText("Enter the server's hostname or IP address.")).toBeInTheDocument();
   await userEvent.type(host, 'logs.example.com');
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
   expect(await within(panel).findByText('Changed elsewhere')).toBeInTheDocument();
@@ -252,7 +254,7 @@ it('shows a saved forwarding read-only, with a CA missing from the certificates'
   const panel = await screen.findByRole('region', { name: /Remote forwarding/ });
   expect(await within(panel).findByRole('textbox', { name: /Server/ })).toBeDisabled();
   expect(within(panel).getByText('Enabled')).toBeInTheDocument();
-  await waitFor(() => expect(within(panel).getByLabelText('Certificate authority', { selector: 'input' })).toHaveValue('Missing certificate authority ca_gone'));
+  await waitFor(() => expect(within(panel).getByLabelText('Certificate authority', { selector: 'input' })).toHaveValue('ca_gone (missing)'));
   expect(within(panel).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   expect(within(panel).getByRole('link', { name: 'View certificates' })).toBeInTheDocument();
 });
@@ -307,4 +309,92 @@ it('reads odd engine values as the nearest valid form', async () => {
   expect(within(panel).getByRole('checkbox', { name: 'Andaru' })).not.toBeChecked();
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(bodies).toEqual([{ forwarding: { enabled: true, host: 'logs.example.com', transport: 'udp', sources: ['dns'] } }]));
+});
+
+it('puts the logs and their settings on tabs for a reader of both', async () => {
+  fetchRoutes({
+    '/api/v1/logs?source=andaru': { items: [{ time: '2026-12-03T17:44:19Z', priority: 6, identifier: 'andaru-engine', message: 'applied' }] },
+    '/api/v1/config/logs': { value: { retentionDays: 14 }, version: '1' },
+    '/api/v1/config/pki/cas': cas,
+  });
+  page(['logs.read', 'configuration.read']);
+
+  expect(await screen.findByText('applied')).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.queryByRole('region', { name: 'Retention' })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+  expect(await screen.findByRole('region', { name: 'Retention' })).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: /Remote forwarding/ })).toBeInTheDocument();
+});
+
+it('reads the CAs again on a reload after they failed', async () => {
+  let fail = true;
+  fetchRoutes({
+    '/api/v1/config/logs': () => (fail ? jsonResponse(500, { error: { code: 'INTERNAL', message: 'Store unavailable.' } })
+      : jsonResponse(200, { value: { forwarding: { enabled: true, host: 'logs.example.com', transport: 'tls', sources: ['dns'], caId: 'ca_1' } }, version: '2' })),
+    '/api/v1/config/pki/cas': () => (fail ? jsonResponse(500, { error: { code: 'INTERNAL', message: 'Broken.' } }) : jsonResponse(200, cas)),
+  });
+  page();
+
+  expect(await screen.findByText('Log settings request failed')).toBeInTheDocument();
+  fail = false;
+  await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+  const panel = screen.getByRole('region', { name: /Remote forwarding/ });
+  await waitFor(() => expect(within(panel).getByLabelText('Certificate authority', { selector: 'input' })).toHaveValue('Logging CA (CN=Logging CA)'));
+  expect(within(panel).queryByText('The certificate authorities could not be read; the system trust store is still available.')).not.toBeInTheDocument();
+});
+
+it('reads the CAs again on Try again, keeping the draft', async () => {
+  let fail = true;
+  let settingsReads = 0;
+  fetchRoutes({
+    '/api/v1/config/logs': () => {
+      settingsReads += 1;
+      return jsonResponse(200, { value: { forwarding: { enabled: true, host: 'logs.example.com', transport: 'tls', sources: ['dns'] } }, version: '1' });
+    },
+    '/api/v1/config/pki/cas': () => (fail ? jsonResponse(500, { error: { code: 'INTERNAL', message: 'Broken.' } }) : jsonResponse(200, cas)),
+  });
+  page();
+
+  const panel = await screen.findByRole('region', { name: /Remote forwarding/ });
+  expect(await within(panel).findByText('The certificate authorities could not be read; the system trust store is still available.')).toBeInTheDocument();
+  const host = within(panel).getByRole('textbox', { name: /^Server/ });
+  await userEvent.clear(host);
+  await userEvent.type(host, 'syslog.example.com');
+  fail = false;
+  await userEvent.click(within(panel).getByRole('button', { name: 'Try again' }));
+  await pick(panel, 'Certificate authority', 'Logging CA (CN=Logging CA)');
+  expect(within(panel).queryByText('The certificate authorities could not be read; the system trust store is still available.')).not.toBeInTheDocument();
+  expect(host).toHaveValue('syslog.example.com');
+  expect(settingsReads).toBe(1);
+});
+
+it('keeps a settings draft and the loaded log across a tab switch', async () => {
+  let settingsReads = 0;
+  let logReads = 0;
+  fetchRoutes({
+    '/api/v1/logs?source=andaru': () => {
+      logReads += 1;
+      return jsonResponse(200, { items: [{ time: '2026-12-03T17:44:19Z', priority: 6, identifier: 'andaru-engine', message: 'applied' }] });
+    },
+    '/api/v1/config/logs': () => { settingsReads += 1; return jsonResponse(200, { value: { retentionDays: 14 }, version: '1' }); },
+    '/api/v1/config/pki/cas': cas,
+  });
+  // Mantine's test environment never hides a panel the way a browser does (React's Activity, which reruns the panel's
+  // effects when it is shown again), so this one renders as the app does.
+  renderWithoutTestEnv(<MantineProvider><MemoryRouter>
+    <LogsScreen api={new ApiClient()} session={session(['logs.read', 'configuration.read', 'configuration.write'])} onSaved={vi.fn()} onSessionLost={vi.fn()} />
+  </MemoryRouter></MantineProvider>);
+
+  expect(await screen.findByText('applied')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+  const input = await screen.findByRole('textbox', { name: /Keep logs for/ });
+  await waitFor(() => expect(input).toHaveValue('14'));
+  await userEvent.clear(input);
+  await userEvent.type(input, '9');
+  await userEvent.click(screen.getByRole('tab', { name: 'Logs' }));
+  await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+  expect(screen.getByRole('textbox', { name: /Keep logs for/ })).toHaveValue('9');
+  expect(settingsReads).toBe(1);
+  expect(logReads).toBe(1);
 });

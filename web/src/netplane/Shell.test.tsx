@@ -37,7 +37,7 @@ it('offers Andaru\'s network and diagnostics pages, and none of its firewall, ch
   expect(navLinks(nav)).toEqual(['Overview']);
 
   await userEvent.click(within(nav).getByRole('button', { name: 'Network' }));
-  expect(navLinks(nav)).toEqual(['Overview', 'Topology', 'VLANs & Segments', 'VLAN Flow', 'Devices', 'Clients']);
+  expect(navLinks(nav)).toEqual(['Overview', 'Topology', 'VLANs & segments', 'VLAN flow', 'Devices', 'Clients']);
   // One branch is open at a time.
   await userEvent.click(within(nav).getByRole('button', { name: 'Diagnostics' }));
   expect(navLinks(nav)).toEqual(['Overview', 'Tools & events']);
@@ -46,11 +46,11 @@ it('offers Andaru\'s network and diagnostics pages, and none of its firewall, ch
 
 it.each([
   ['/network/topology', 'Topology', 'Topology'],
-  ['/network/vlans', 'VLANs & Segments', 'VLANs & Segments'],
-  ['/network/vlans/flow', 'VLAN Flow', 'VLAN Flow'],
+  ['/network/vlans', 'VLANs & segments', 'VLANs & segments'],
+  ['/network/vlans/flow', 'VLAN flow', 'VLAN flow'],
   ['/network/devices', 'Devices', 'Devices'],
   ['/network/clients', 'Clients', 'Clients'],
-  ['/network/diagnostics', 'Tools & events', 'Diagnostics & Events'],
+  ['/network/diagnostics', 'Tools & events', 'Diagnostics & events'],
 ])('routes %s as Andaru does, on the standalone API', async (path, link, heading) => {
   const fetchMock = mount(path);
   expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();

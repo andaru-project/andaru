@@ -389,6 +389,7 @@ export function InterfacesScreen({ api, session, webCertificateSha256, onSaved, 
               snapshot={saved?.snapshot}
               webCertificateSha256={webCertificateSha256}
               canWrite={editable}
+              canManageCertificates={session.capabilities.includes('certificates.manage')}
               onSaved={() => { onSaved(); void resource.reload(); }}
               onRefresh={() => void resource.reload()}
               onSessionLost={onSessionLost}

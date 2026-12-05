@@ -465,7 +465,7 @@ export function VirtualIpsScreen({ api, session, onSaved, onSessionLost }: Virtu
 
       {error && <Alert color="red" role="alert" title={t('virtualIps.notChanged')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
 
-      <Loaded resource={resource} what="virtual IPs">
+      <Loaded resource={resource} what={t('virtualIps.what')}>
         {({ virtualAddresses, snapshot }) => {
           const segmentById = new Map(snapshot.value.segments.map((s) => [s.id, s]));
           const sorted = [...virtualAddresses.items].sort((a, b) => a.value.name.localeCompare(b.value.name, undefined, { sensitivity: 'base' }));

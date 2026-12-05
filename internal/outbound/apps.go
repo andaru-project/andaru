@@ -32,7 +32,7 @@ func sendNtfy(ctx context.Context, client *http.Client, job delivery.Job, creds 
 	}
 	u, err := url.Parse(t.Server)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || t.Topic == "" {
-		return permanent(errors.New("the ntfy server is not an http or https URL, or the topic is empty"))
+		return permanent(errors.New("the ntfy server is not an HTTP or HTTPS URL, or the topic is empty"))
 	}
 	m := job.Message
 	message := map[string]any{"topic": t.Topic, "title": subject(job), "message": cut(text(job), 4096), "priority": ntfyPriority(m.Severity),

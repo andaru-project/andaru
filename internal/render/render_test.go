@@ -398,7 +398,7 @@ func TestDNSNotAppliedFinding(t *testing.T) {
 	in := fixture(t, "static-dns")
 	in.Facts.ResolvedInCharge = false
 	result := render(t, in)
-	want := Finding{Severity: "warning", Code: "DNS_NOT_APPLIED", Path: "/segments/0/addressing/dns", Message: "This host's /etc/resolv.conf is not managed by systemd-resolved, so these servers are saved but not used.", Key: "render.segments.dnsNotApplied"}
+	want := Finding{Severity: "warning", Code: "DNS_NOT_APPLIED", Path: "/segments/0/addressing/dns", Message: "This firewall's /etc/resolv.conf is not managed by systemd-resolved, so these servers are saved but not used.", Key: "render.segments.dnsNotApplied"}
 	if !reflect.DeepEqual(result.Findings, []Finding{want}) || !result.Realizable {
 		t.Fatalf("findings = %+v, realizable = %v", result.Findings, result.Realizable)
 	}

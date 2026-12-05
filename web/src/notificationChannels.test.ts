@@ -343,15 +343,15 @@ describe('notificationChannels', () => {
     expect(validateEmailHost('::ffff:192.0.2.1')).toBeUndefined();
     expect(validateEmailHost('::1')).toBeUndefined();
     expect(validateEmailHost('')).toMatch(/Enter an SMTP host/);
-    expect(validateEmailHost('smtp.example.com.')).toMatch(/host name or IP/i);
-    expect(validateEmailHost('12345')).toMatch(/host name or IP/i);
-    expect(validateEmailHost('192.168.1.300')).toMatch(/host name or IP/i);
-    expect(validateEmailHost('01.2.3.4')).toMatch(/host name or IP/i);
+    expect(validateEmailHost('smtp.example.com.')).toMatch(/hostname or IP/i);
+    expect(validateEmailHost('12345')).toMatch(/hostname or IP/i);
+    expect(validateEmailHost('192.168.1.300')).toMatch(/hostname or IP/i);
+    expect(validateEmailHost('01.2.3.4')).toMatch(/hostname or IP/i);
     expect(validateEmailHost('https://smtp.example.com')).toMatch(/no scheme, port, or path/i);
     expect(validateEmailHost('smtp.example.com:465')).toMatch(/no scheme, port, or path/i);
     expect(validateEmailHost('smtp.example.com/path')).toMatch(/no scheme, port, or path/i);
-    expect(validateEmailHost('fe80::1%eth0')).toMatch(/host name or IP/i);
-    expect(validateEmailHost('[::1]')).toMatch(/host name or IP/i);
+    expect(validateEmailHost('fe80::1%eth0')).toMatch(/hostname or IP/i);
+    expect(validateEmailHost('[::1]')).toMatch(/hostname or IP/i);
     expect(validateEmailHost(`${'a.'.repeat(127)}a`)).toMatch(/253 characters/);
 
     expect(validateEmailPort('465')).toBeUndefined();

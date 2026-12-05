@@ -32,6 +32,23 @@ it('says how many saved versions a lower value removes, and saves it', async () 
   expect(JSON.parse(String(put?.[1]?.body))).toEqual({ history: { keepSavedVersions: 12 } });
   expect(new Headers(put?.[1]?.headers).get('If-Match')).toBe('"system.7"');
   expect(onSaved).toHaveBeenCalled();
+  expect(await screen.findByText('Saved. The history keeps this many saved versions from now on.')).toBeInTheDocument();
+  await userEvent.type(input, '0');
+  expect(screen.queryByText('Saved. The history keeps this many saved versions from now on.')).not.toBeInTheDocument();
+});
+
+it('judges an emptied input when it is saved, not as it is cleared', async () => {
+  const fetchMock = fetchRoutes({ '/api/v1/config/system': { value: { history: { keepSavedVersions: 50 } }, version: '7' } });
+  show();
+  const input = await screen.findByLabelText('Saved versions to keep');
+  await userEvent.clear(input);
+  expect(input).toHaveValue('');
+  expect(screen.queryByText('Enter a whole number from 10 to 100000.')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(screen.getByText('Enter a whole number from 10 to 100000.')).toBeInTheDocument();
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+  await userEvent.type(input, '2');
+  expect(screen.getByText('Enter a whole number from 10 to 100000.')).toBeInTheDocument();
 });
 
 it('keeps 100 while unset and refuses fewer than 10', async () => {
@@ -101,4 +118,23 @@ it('signs out when the count finds the session lost', async () => {
   await userEvent.type(input, '20');
   await vi.waitFor(() => expect(onSessionLost).toHaveBeenCalled());
   expect(screen.queryByText('Andaru could not count how many saved versions this removes.')).not.toBeInTheDocument();
+});
+
+it('shows the saved value with the notice when the reload after the save fails', async () => {
+  let put = false;
+  fetchRoutes({
+    '/api/v1/config/system': () => (put ? jsonResponse(500, { error: { code: 'INTERNAL', message: 'Broken.' } })
+      : jsonResponse(200, { value: { history: { keepSavedVersions: 50 } }, version: '7' })),
+    '/api/v1/versions/retention?keepSavedVersions=20': { removes: 1 },
+    'PUT /api/v1/config/system': () => { put = true; return jsonResponse(200, { value: { history: { keepSavedVersions: 20 } }, version: '8' }); },
+  });
+  show();
+  const input = await screen.findByLabelText('Saved versions to keep');
+  await userEvent.clear(input);
+  await userEvent.type(input, '20');
+  await screen.findByText('Saving removes 1 older saved version and the applies made from it.');
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Saved. The history keeps this many saved versions from now on.')).toBeInTheDocument();
+  expect(input).toHaveValue('20');
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 });

@@ -222,7 +222,7 @@ export function AddonObjectList({ prop, title, description, rows, path, context,
         </DndContext>
       )}
       {unlocked && <Text c="dimmed" size="sm">{t('addons.list.order.hint')}</Text>}
-      {listError && <Text size="xs" c="red" role="alert">{listError}</Text>}
+      {listError && <Text size="xs" className="error-text" role="alert">{listError}</Text>}
 
       <Drawer opened={open} onClose={() => setEditing(undefined)} closeOnEscape={!nestedOpen} position="right" size="md" title={drawerTitle} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close') }}>
         {editing && (

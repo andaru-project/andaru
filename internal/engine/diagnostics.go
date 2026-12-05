@@ -25,7 +25,7 @@ const (
 )
 
 // errDiagnosticsBusy refuses a run while diagnosticSlots runs are going.
-var errDiagnosticsBusy = fmt.Errorf("%w: other diagnostics are running on this box; try again shortly", npdriver.ErrDiagnosticBusy)
+var errDiagnosticsBusy = fmt.Errorf("%w: other diagnostics are running on this firewall; try again shortly", npdriver.ErrDiagnosticBusy)
 
 // localDiagnostics runs ping and traceroute on this box for the fleet's built-in device. The
 // engine has no IP sockets of its own (its unit allows AF_UNIX and AF_NETLINK only), so each run

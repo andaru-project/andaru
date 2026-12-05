@@ -472,7 +472,7 @@ it('mounts the fleet screens under /network/* for status.read without requesting
     </MemoryRouter>,
   );
   expect(await screen.findByRole('heading', { name: 'Topology' })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'VLAN Flow' })).toHaveAttribute('href', '/network/vlans/flow');
+  expect(screen.getByRole('link', { name: 'VLAN flow' })).toHaveAttribute('href', '/network/vlans/flow');
   expect(screen.getByRole('link', { name: 'Devices' })).toHaveAttribute('href', '/network/devices');
   await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/v1/fleet/topology')).toBe(true));
   expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain('/api/v1/fleet/targets');

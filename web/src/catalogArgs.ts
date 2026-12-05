@@ -183,6 +183,7 @@ export interface CatalogArgs {
   "addons.detail.logs.stream": Record<never, never>;
   "addons.detail.logs.truncated": Record<never, never>;
   "addons.detail.notDownloaded": Record<never, never>;
+  "addons.detail.noun": Record<never, never>;
   "addons.detail.ports": Record<never, never>;
   "addons.detail.privileged": Record<never, never>;
   "addons.detail.restart": Record<never, never>;
@@ -219,6 +220,7 @@ export interface CatalogArgs {
   "addons.detail.webui.originConflict": Record<never, never>;
   "addons.detail.webui.sameHost": Record<never, never>;
   "addons.detail.webui.separateOrigin": Record<never, never>;
+  "addons.detail.what": Record<never, never>;
   "addons.details": Record<never, never>;
   "addons.download": Record<never, never>;
   "addons.downloaded": Record<never, never>;
@@ -354,6 +356,7 @@ export interface CatalogArgs {
   "addons.version": { manifest: string | number; version: string | number };
   "addons.version.named": { application: string | number; manifest: string | number; version: string | number };
   "addons.versionUnavailable": Record<never, never>;
+  "addons.what": Record<never, never>;
   "aliases.addAddresses": Record<never, never>;
   "aliases.addPorts": Record<never, never>;
   "aliases.column.holds": Record<never, never>;
@@ -799,6 +802,14 @@ export interface CatalogArgs {
   "certificates.keyUnresolved": Record<never, never>;
   "certificates.refresh": Record<never, never>;
   "certificates.sans": { sans: string | number };
+  "certificates.select.expired.text": Record<never, never>;
+  "certificates.select.expired.title": Record<never, never>;
+  "certificates.select.manage": Record<never, never>;
+  "certificates.select.missing": { id: string | number };
+  "certificates.select.nothingFound": Record<never, never>;
+  "certificates.select.unresolved.text": Record<never, never>;
+  "certificates.select.unresolved.title": Record<never, never>;
+  "certificates.select.view": Record<never, never>;
   "certificates.signing.canSign": Record<never, never>;
   "certificates.signing.trustAnchor": Record<never, never>;
   "certificates.tab.acme": Record<never, never>;
@@ -873,6 +884,7 @@ export interface CatalogArgs {
   "changes.retention.range": { max: string | number; min: string | number };
   "changes.retention.removes": { count: number };
   "changes.retention.requestFailed": Record<never, never>;
+  "changes.retention.saved": Record<never, never>;
   "changes.retention.title": Record<never, never>;
   "changes.retention.what": Record<never, never>;
   "changes.review.loading": Record<never, never>;
@@ -1101,6 +1113,8 @@ export interface CatalogArgs {
   "ddns.custom.auth.none": Record<never, never>;
   "ddns.custom.bearerToken": Record<never, never>;
   "ddns.custom.body": Record<never, never>;
+  "ddns.custom.cleartextBody": Record<never, never>;
+  "ddns.custom.cleartextTitle": Record<never, never>;
   "ddns.custom.headerName": { number: string | number };
   "ddns.custom.headerValue": { number: string | number };
   "ddns.custom.headers": Record<never, never>;
@@ -1143,13 +1157,14 @@ export interface CatalogArgs {
   "ddns.empty.title": Record<never, never>;
   "ddns.failures": { count: string | number };
   "ddns.family.chooseSegment": Record<never, never>;
+  "ddns.family.cleartextBody": Record<never, never>;
+  "ddns.family.cleartextTitle": Record<never, never>;
   "ddns.family.current": { address: string | number };
   "ddns.family.interfaceId": Record<never, never>;
   "ddns.family.interfaceIdHelp": Record<never, never>;
   "ddns.family.lanSegment": Record<never, never>;
   "ddns.family.lanSegmentHelp": Record<never, never>;
   "ddns.family.noneAvailable": Record<never, never>;
-  "ddns.family.plainHttp": Record<never, never>;
   "ddns.family.publish": { type: string | number };
   "ddns.family.publishedAt": { time: string | number };
   "ddns.family.service": Record<never, never>;
@@ -1184,6 +1199,9 @@ export interface CatalogArgs {
   "ddns.secret.secretKey": Record<never, never>;
   "ddns.secret.token": Record<never, never>;
   "ddns.secret.tsigKey": Record<never, never>;
+  "ddns.secret.unresolvedBadge": Record<never, never>;
+  "ddns.secret.unresolvedBody": { name: string | number };
+  "ddns.secret.unresolvedTitle": Record<never, never>;
   "ddns.service.dyndns": Record<never, never>;
   "ddns.service.icanhazip": Record<never, never>;
   "ddns.service.ipify": Record<never, never>;
@@ -1947,8 +1965,6 @@ export interface CatalogArgs {
   "ipsec.form.localSubnets": Record<never, never>;
   "ipsec.form.localSubnetsHelp": Record<never, never>;
   "ipsec.form.localSubnetsPlaceholder": Record<never, never>;
-  "ipsec.form.missingCa": { id: string | number };
-  "ipsec.form.missingCertificate": { id: string | number };
   "ipsec.form.missingSegment": { id: string | number };
   "ipsec.form.missingZone": { id: string | number };
   "ipsec.form.mode": Record<never, never>;
@@ -2043,7 +2059,7 @@ export interface CatalogArgs {
   "logs.failed": Record<never, never>;
   "logs.forwarding.ca": Record<never, never>;
   "logs.forwarding.caHelp": Record<never, never>;
-  "logs.forwarding.caMissing": { id: string | number };
+  "logs.forwarding.casRetry": Record<never, never>;
   "logs.forwarding.casUnavailable": Record<never, never>;
   "logs.forwarding.cleartextBody": Record<never, never>;
   "logs.forwarding.cleartextTitle": Record<never, never>;
@@ -2054,8 +2070,6 @@ export interface CatalogArgs {
   "logs.forwarding.hostHelpTls": Record<never, never>;
   "logs.forwarding.hostRequired": Record<never, never>;
   "logs.forwarding.loading": Record<never, never>;
-  "logs.forwarding.manageCertificates": Record<never, never>;
-  "logs.forwarding.noCa": Record<never, never>;
   "logs.forwarding.port": Record<never, never>;
   "logs.forwarding.portHelp": { port: string | number };
   "logs.forwarding.portRange": Record<never, never>;
@@ -2075,7 +2089,6 @@ export interface CatalogArgs {
   "logs.forwarding.transport.tcp": Record<never, never>;
   "logs.forwarding.transport.tls": Record<never, never>;
   "logs.forwarding.transport.udp": Record<never, never>;
-  "logs.forwarding.viewCertificates": Record<never, never>;
   "logs.forwarding.what": Record<never, never>;
   "logs.loadMore": Record<never, never>;
   "logs.loading": Record<never, never>;
@@ -2104,15 +2117,11 @@ export interface CatalogArgs {
   "logs.source.firewall": Record<never, never>;
   "logs.source.firewallHelp": Record<never, never>;
   "logs.source.label": Record<never, never>;
+  "logs.tab.logs": Record<never, never>;
+  "logs.tab.settings": Record<never, never>;
   "management.certificate.builtIn": Record<never, never>;
   "management.certificate.description": Record<never, never>;
-  "management.certificate.expired.text": Record<never, never>;
-  "management.certificate.expired.title": Record<never, never>;
   "management.certificate.label": Record<never, never>;
-  "management.certificate.manageLink": Record<never, never>;
-  "management.certificate.manageUnder": Record<never, never>;
-  "management.certificate.unresolved.text": Record<never, never>;
-  "management.certificate.unresolved.title": Record<never, never>;
   "management.configure": Record<never, never>;
   "management.edit": Record<never, never>;
   "management.intro": Record<never, never>;
@@ -2189,14 +2198,9 @@ export interface CatalogArgs {
   "metrics.draftNote": Record<never, never>;
   "metrics.http.certificate": Record<never, never>;
   "metrics.http.certificateHelp": Record<never, never>;
-  "metrics.http.keyUnresolvedBody": Record<never, never>;
-  "metrics.http.keyUnresolvedTitle": Record<never, never>;
-  "metrics.http.manageCertificates": Record<never, never>;
-  "metrics.http.noCertificate": Record<never, never>;
   "metrics.http.plain": Record<never, never>;
   "metrics.http.port": Record<never, never>;
   "metrics.http.title": Record<never, never>;
-  "metrics.http.viewCertificates": Record<never, never>;
   "metrics.intro": Record<never, never>;
   "metrics.listen.dynamic": Record<never, never>;
   "metrics.listen.help": Record<never, never>;
@@ -2216,6 +2220,7 @@ export interface CatalogArgs {
   "metrics.remote.title": Record<never, never>;
   "metrics.requestFailed": Record<never, never>;
   "metrics.saveFailed": Record<never, never>;
+  "metrics.saved": Record<never, never>;
   "metrics.service.enable": Record<never, never>;
   "metrics.service.node": Record<never, never>;
   "metrics.service.nodeHelp": Record<never, never>;
@@ -3267,8 +3272,6 @@ export interface CatalogArgs {
   "openvpn.intro": Record<never, never>;
   "openvpn.loaded.instances": Record<never, never>;
   "openvpn.loaded.status": Record<never, never>;
-  "openvpn.missing.ca": { value: string | number };
-  "openvpn.missing.certificate": { value: string | number };
   "openvpn.missing.key": { value: string | number };
   "openvpn.missing.zone": { value: string | number };
   "openvpn.notice.deleted": { name: string | number };
@@ -3453,6 +3456,7 @@ export interface CatalogArgs {
   "routes.validation.name": Record<never, never>;
   "routes.validation.segment": Record<never, never>;
   "routes.validation.wireguard": Record<never, never>;
+  "routes.what": Record<never, never>;
   "rules.action.accept": Record<never, never>;
   "rules.action.drop": Record<never, never>;
   "rules.action.reject": Record<never, never>;
@@ -3899,7 +3903,7 @@ export interface CatalogArgs {
   "updates.progress.inProgress": Record<never, never>;
   "updates.progress.steps": { done: string | number; total: string | number };
   "updates.progress.title": Record<never, never>;
-  "updates.readOnly.text": { capability: string | number };
+  "updates.readOnly.text": Record<never, never>;
   "updates.readOnly.title": Record<never, never>;
   "updates.rebooting.text": Record<never, never>;
   "updates.rebooting.title": Record<never, never>;
@@ -4020,6 +4024,7 @@ export interface CatalogArgs {
   "upnp.remote.title": Record<never, never>;
   "upnp.requestFailed": Record<never, never>;
   "upnp.saveFailed": Record<never, never>;
+  "upnp.saved": Record<never, never>;
   "upnp.service.enable": Record<never, never>;
   "upnp.service.igd": Record<never, never>;
   "upnp.service.igdHelp": Record<never, never>;
@@ -4200,6 +4205,7 @@ export interface CatalogArgs {
   "virtualIps.title": Record<never, never>;
   "virtualIps.use.dns": Record<never, never>;
   "virtualIps.use.portForward": { name: string | number; number: string | number };
+  "virtualIps.what": Record<never, never>;
   "wireguard.addInterface": Record<never, never>;
   "wireguard.addPeer": Record<never, never>;
   "wireguard.addPeerTo.aria": { name: string | number };

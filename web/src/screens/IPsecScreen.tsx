@@ -3,6 +3,7 @@ import {
   Badge,
   Button,
   Card,
+  Drawer,
   Fieldset,
   Group,
   Modal,
@@ -18,7 +19,7 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { bytes, duration } from '../format';
 import { t } from '../i18n';
@@ -43,6 +44,7 @@ import type {
   Zone,
 } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
+import { CertificateSelect } from './CertificateSelect';
 import { Loaded } from './Loaded';
 
 interface IPsecScreenProps {
@@ -64,6 +66,12 @@ const STATUS_POLL_MS = 15_000;
 const ipsecIfnamePattern = /^ipsec([0-9]|[1-9][0-9])$/;
 const connFieldPattern =
   /^\/?(name|description|mode|ifname|xfrmIfId|zone|tunnelAddresses|localSegment|localAddress|remoteAddress|proposals|espProposals|localSubnets|remoteSubnets|virtualPool|dpdDelaySeconds|startAction|auth\/localType|auth\/remoteType|auth\/localId|auth\/remoteId|auth\/pskRef|auth\/localCertId|auth\/caId|auth\/eapUsers|auth)(?:\/|$)/;
+// An EAP user's refusal goes to its row's input, as the form's own checks do (passwordRef to the password).
+const eapRowPattern = /^\/?auth\/eapUsers\/(\d+)\/(username|password)/;
+const connField = (path: string) => {
+  const row = eapRowPattern.exec(path);
+  return row ? `auth/eapUsers/${row[1]}/${row[2]}` : connFieldPattern.exec(path)?.[1] ?? '';
+};
 
 // strongSwan's address that matches any peer, typed as is in any language.
 const anyAddress = '%any';
@@ -230,6 +238,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
   const canWrite = session.capabilities.includes('configuration.write');
   const canReadStatus = session.capabilities.includes('vpn.read');
   const canControl = session.capabilities.includes('vpn.control');
+  const canManageCertificates = session.capabilities.includes('certificates.manage');
 
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
@@ -499,8 +508,8 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                           <Group gap="xs" wrap="wrap">
                             {canControl && conn.mode !== 'road-warrior' && (
                               <Button
-                                size="xs"
-                                variant="light"
+                                size="compact-xs"
+                                variant="default"
                                 disabled={!canControlConn || actionBusy !== null}
                                 loading={actionBusy === `initiate:${conn.id}`}
                                 aria-label={t('ipsec.action.initiateNamed', { name: conn.name })}
@@ -511,7 +520,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                             )}
                             {canControl && (
                               <Button
-                                size="xs"
+                                size="compact-xs"
                                 variant="default"
                                 disabled={!canControlConn || actionBusy !== null}
                                 loading={actionBusy === `terminate:${conn.id}`}
@@ -524,7 +533,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                             {canWrite && (
                               <>
                                 <Button
-                                  size="xs"
+                                  size="compact-xs"
                                   variant="default"
                                   aria-label={t('ipsec.action.editNamed', { name: conn.name })}
                                   onClick={() => setEditor(saved)}
@@ -532,8 +541,8 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                                   {t('common.edit')}
                                 </Button>
                                 <Button
-                                  size="xs"
-                                  variant="light"
+                                  size="compact-xs"
+                                  variant="subtle"
                                   color="red"
                                   aria-label={t('ipsec.action.deleteNamed', { name: conn.name })}
                                   onClick={() => {
@@ -645,8 +654,8 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                             <Group gap="xs">
                               {item.mode !== 'road-warrior' && (
                                 <Button
-                                  size="xs"
-                                  variant="light"
+                                  size="compact-xs"
+                                  variant="default"
                                   disabled={!status.serviceActive || item.applied === false || actionBusy !== null}
                                   loading={actionBusy === `initiate:${item.id}`}
                                   aria-label={t('ipsec.action.initiateNamed', { name: item.name || item.id })}
@@ -656,7 +665,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
                                 </Button>
                               )}
                               <Button
-                                size="xs"
+                                size="compact-xs"
                                 variant="default"
                                 disabled={!status.serviceActive || item.applied === false || actionBusy !== null}
                                 loading={actionBusy === `terminate:${item.id}`}
@@ -684,7 +693,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
       )}
 
       {editor !== undefined && (
-        <IPsecModal
+        <IPsecEditor
           api={api}
           existing={editor === 'new' ? undefined : editor}
           allConnections={loadedConnections}
@@ -692,6 +701,7 @@ export function IPsecScreen({ api, session, onSaved, onSessionLost }: IPsecScree
           segments={loadedSegments}
           cas={loadedCAs}
           certificates={loadedCerts}
+          canManageCertificates={canManageCertificates}
           onClose={() => setEditor(undefined)}
           onSaved={(saved) => {
             setEditor(undefined);
@@ -737,7 +747,7 @@ interface EapUserDraft {
   existing?: IPsecEapUser;
 }
 
-interface IPsecModalProps {
+interface IPsecEditorProps {
   api: ApiClient;
   existing?: SavedObject<IPsecConnection>;
   allConnections: Array<SavedObject<IPsecConnection>>;
@@ -745,13 +755,14 @@ interface IPsecModalProps {
   segments: Segment[];
   cas: PKICA[];
   certificates: PKICertificate[];
+  canManageCertificates: boolean;
   onClose(): void;
   onSaved(saved: SavedObject<IPsecConnection>): void;
   onConflict(): void;
   onSessionLost(): void;
 }
 
-function IPsecModal({
+function IPsecEditor({
   api,
   existing,
   allConnections,
@@ -759,11 +770,12 @@ function IPsecModal({
   segments,
   cas,
   certificates,
+  canManageCertificates,
   onClose,
   onSaved,
   onConflict,
   onSessionLost,
-}: IPsecModalProps) {
+}: IPsecEditorProps) {
   const initial = existing?.value;
   const sortedZones = [...zones].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const sortedSegments = [...segments].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
@@ -812,6 +824,18 @@ function IPsecModal({
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
   const submitting = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const failureRef = useRef<HTMLDivElement>(null);
+  const [errorFocusTick, setErrorFocusTick] = useState(0);
+  useEffect(() => { if (failure) failureRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [failure]);
+  // A refused field comes into view, focused, once per refusal.
+  useEffect(() => {
+    if (errorFocusTick === 0) return;
+    // A list's error that names no row has no field to focus: it is brought into view instead.
+    const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
+    (invalid ?? formRef.current?.querySelector<HTMLElement>('.error-text[role="alert"]'))?.scrollIntoView?.({ block: 'nearest' });
+    invalid?.focus?.();
+  }, [errorFocusTick]);
   const nextUserKey = useRef(1);
 
   const usesXfrm = mode === 'route-based' || mode === 'road-warrior';
@@ -827,14 +851,6 @@ function IPsecModal({
   ];
   if (localSegment && !segmentData.some((s) => s.value === localSegment)) {
     segmentData.push({ value: localSegment, label: t('ipsec.form.missingSegment', { id: localSegment }) });
-  }
-  const certData = sortedCerts.map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` }));
-  if (localCertId && !certData.some((c) => c.value === localCertId)) {
-    certData.unshift({ value: localCertId, label: t('ipsec.form.missingCertificate', { id: localCertId }) });
-  }
-  const caData = sortedCAs.map((c) => ({ value: c.id, label: `${c.name} (${c.subject})` }));
-  if (caId && !caData.some((c) => c.value === caId)) {
-    caData.unshift({ value: caId, label: t('ipsec.form.missingCa', { id: caId }) });
   }
 
   function handleModeChange(nextMode: IPsecMode) {
@@ -909,14 +925,14 @@ function IPsecModal({
         nextErrors.set('auth/eapUsers', t('ipsec.error.eapUsers'));
       } else {
         const seenUsers = new Set<string>();
-        for (const u of eapUsers) {
+        for (const [idx, u] of eapUsers.entries()) {
           const uname = u.username.trim();
           if (!uname) {
-            nextErrors.set('auth/eapUsers', t('ipsec.error.eapUsername'));
+            nextErrors.set(`auth/eapUsers/${idx}/username`, t('ipsec.error.eapUsername'));
             break;
           }
           if (seenUsers.has(uname)) {
-            nextErrors.set('auth/eapUsers', t('ipsec.error.eapDuplicate', { name: uname }));
+            nextErrors.set(`auth/eapUsers/${idx}/username`, t('ipsec.error.eapDuplicate', { name: uname }));
             break;
           }
           seenUsers.add(uname);
@@ -924,7 +940,7 @@ function IPsecModal({
             u.existing?.username === uname
             && Boolean(u.existing.passwordRef?.isSet || (!enabled && u.existing.passwordRef?.unresolved));
           if (u.password === '' && !canKeepExisting) {
-            nextErrors.set('auth/eapUsers', t('ipsec.error.eapPassword', { name: uname }));
+            nextErrors.set(`auth/eapUsers/${idx}/password`, t('ipsec.error.eapPassword', { name: uname }));
             break;
           }
         }
@@ -937,6 +953,7 @@ function IPsecModal({
     if (nextErrors.size > 0) {
       setFailure('');
       setErrors(nextErrors);
+      setErrorFocusTick((n) => n + 1);
       return;
     }
 
@@ -1006,8 +1023,9 @@ function IPsecModal({
         setStale(true);
         onConflict();
       }
-      const fields = fieldErrors(error, connFieldPattern);
+      const fields = fieldErrors(error, connField);
       setErrors(fields);
+      if (fields.size > 0) setErrorFocusTick((n) => n + 1);
       setFailure(saveFailure(error, fields, t('ipsec.what.connection')));
     } finally {
       submitting.current = false;
@@ -1024,21 +1042,24 @@ function IPsecModal({
   ];
 
   return (
-    <Modal
+    <Drawer
       opened
       onClose={() => { if (!busy) onClose(); }}
-      title={existing ? t('ipsec.form.editTitle') : t('ipsec.form.addTitle')}
+      closeOnClickOutside={!busy}
+      closeOnEscape={!busy}
+      position="right"
       size="lg"
-      centered
+      title={existing ? t('ipsec.form.editTitle') : t('ipsec.form.addTitle')}
       lockScroll={false}
       closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
-      <form onSubmit={submit} noValidate>
+      <form ref={formRef} onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title={t('ipsec.form.failed')}>{failure}</Alert>}
+          {failure && <Alert ref={failureRef} color="red" role="alert" title={t('ipsec.form.failed')}>{failure}</Alert>}
           <Fieldset variant="unstyled" disabled={busy || stale}>
             <Stack>
               <TextInput
+                data-autofocus
                 label={t('ipsec.form.name')}
                 placeholder={t('ipsec.form.namePlaceholder')}
                 required
@@ -1287,30 +1308,32 @@ function IPsecModal({
               )}
 
               {localType === 'cert' && (
-                <Select
+                <CertificateSelect
                   label={t('ipsec.form.localCert')}
                   description={t('ipsec.form.localCertHelp')}
                   required
-                  searchable
                   allowDeselect={false}
-                  data={certData}
-                  value={localCertId || null}
+                  canManage={canManageCertificates}
+                  certificates={sortedCerts}
+                  value={localCertId}
                   error={errors.get('auth/localCertId')}
-                  onChange={(val) => setLocalCertId(val ?? '')}
+                  onChange={setLocalCertId}
                 />
               )}
 
               {remoteType === 'cert' && (
-                <Select
+                <CertificateSelect
                   label={t('ipsec.form.ca')}
                   description={t('ipsec.form.caHelp')}
                   required
-                  searchable
                   allowDeselect={false}
-                  data={caData}
-                  value={caId || null}
+                  needsKey={false}
+                  manageLink={localType !== 'cert'}
+                  canManage={canManageCertificates}
+                  certificates={sortedCAs}
+                  value={caId}
                   error={errors.get('auth/caId')}
-                  onChange={(val) => setCaId(val ?? '')}
+                  onChange={setCaId}
                 />
               )}
 
@@ -1318,21 +1341,22 @@ function IPsecModal({
                 <Stack gap="xs">
                   <Group justify="space-between" align="center">
                     <Text size="sm" fw={500}>{t('ipsec.form.eap.users')}</Text>
-                    <Button size="xs" variant="default" onClick={addEapUser}>
+                    <Button size="compact-xs" variant="light" onClick={addEapUser}>
                       {t('ipsec.form.eap.add')}
                     </Button>
                   </Group>
                   {errors.get('auth/eapUsers') && (
-                    <Text size="xs" c="red">{errors.get('auth/eapUsers')}</Text>
+                    <Text size="xs" className="error-text" role="alert">{errors.get('auth/eapUsers')}</Text>
                   )}
                   {eapUsers.map((user, idx) => (
-                    <Group key={user.key} align="flex-end" wrap="nowrap">
+                    <Group key={user.key} align="flex-start" wrap="nowrap">
                       <TextInput
                         label={idx === 0 ? t('ipsec.form.eap.username') : undefined}
                         aria-label={t('ipsec.form.eap.usernameN', { n: idx + 1 })}
                         placeholder={t('ipsec.form.eap.usernamePlaceholder')}
                         style={{ flex: 1 }}
                         value={user.username}
+                        error={errors.get(`auth/eapUsers/${idx}/username`)}
                         onChange={(e) => {
                           const value = e.currentTarget.value;
                           setEapUsers((prev) => prev.map((row) => (row.key === user.key ? { ...row, username: value } : row)));
@@ -1348,20 +1372,32 @@ function IPsecModal({
                         }
                         style={{ flex: 1 }}
                         value={user.password}
+                        error={errors.get(`auth/eapUsers/${idx}/password`)}
                         onChange={(e) => {
                           const value = e.currentTarget.value;
                           setEapUsers((prev) => prev.map((row) => (row.key === user.key ? { ...row, password: value } : row)));
                         }}
+                        // The button sits beside the input box itself, so a label or an error does not misalign it.
+                        inputContainer={(input) => (
+                          <Group gap="xs" wrap="nowrap" align="center">
+                            <div className="grow" style={{ minWidth: 0 }}>{input}</div>
+                            <Button
+                              size="compact-xs"
+                              variant="subtle"
+                              color="red"
+                              className="no-shrink"
+                              aria-label={t('ipsec.form.eap.removeN', { n: idx + 1 })}
+                              onClick={() => {
+                                setEapUsers((prev) => prev.filter((row) => row.key !== user.key));
+                                // Row errors go by position, so they no longer fit the rows once one is removed.
+                                setErrors((prev) => new Map([...prev].filter(([field]) => !field.startsWith('auth/eapUsers/'))));
+                              }}
+                            >
+                              {t('common.remove')}
+                            </Button>
+                          </Group>
+                        )}
                       />
-                      <Button
-                        size="xs"
-                        variant="light"
-                        color="red"
-                        aria-label={t('ipsec.form.eap.removeN', { n: idx + 1 })}
-                        onClick={() => setEapUsers((prev) => prev.filter((row) => row.key !== user.key))}
-                      >
-                        {t('common.remove')}
-                      </Button>
                     </Group>
                   ))}
                 </Stack>
@@ -1432,7 +1468,7 @@ function IPsecModal({
               </Group>
             </Stack>
           </Fieldset>
-          <Group justify="flex-end" gap="xs">
+          <Group justify="flex-end" gap="xs" className="drawer-actions">
             <Button variant="default" disabled={busy} onClick={onClose}>
               {stale ? t('common.close') : t('common.cancel')}
             </Button>
@@ -1442,6 +1478,6 @@ function IPsecModal({
           </Group>
         </Stack>
       </form>
-    </Modal>
+    </Drawer>
   );
 }

@@ -7,6 +7,7 @@ import { isIpv6Uplink, isUplink } from '../trafficFlow';
 import { t } from '../i18n';
 import { isDynamicAddressAlias, type ManagementConfig, type SavedLink, type SavedObject, type Segment, type Snapshot } from '../types';
 import { AliasMultiSelect } from './AliasPicker';
+import { CertificateSelect } from './CertificateSelect';
 import { ZoneBadge } from './ZoneBadge';
 
 interface ManagementPanelProps {
@@ -15,6 +16,7 @@ interface ManagementPanelProps {
   // The fingerprint of the certificate the web UI serves, when known.
   webCertificateSha256?: string;
   canWrite: boolean;
+  canManageCertificates: boolean;
   onSaved(): void;
   onRefresh?(): void;
   onSessionLost(): void;
@@ -51,6 +53,7 @@ interface ManagementEditorProps {
   api: ApiClient;
   initial: SavedObject<ManagementConfig> | null;
   snapshot: Snapshot;
+  canManageCertificates: boolean;
   onClose(): void;
   onSaved(): void;
   onRefresh?(): void;
@@ -58,12 +61,11 @@ interface ManagementEditorProps {
   onSessionLost(): void;
 }
 
-function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh, onAbandoned, onSessionLost }: ManagementEditorProps) {
+function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClose, onSaved, onRefresh, onAbandoned, onSessionLost }: ManagementEditorProps) {
   const [segmentId, setSegmentId] = useState(initial?.value.segment ?? '');
   const [allowedSources, setAllowedSources] = useState<string[]>(() => Array.from(new Set(initial?.value.allowedSources ?? [])));
   const [recoverySegments, setRecoverySegments] = useState<string[]>(() => initial?.value.recoverySegments ?? []);
   const [certificateId, setCertificateId] = useState(initial?.value.certificate ?? '');
-  const [checkedAt, setCheckedAt] = useState(() => Date.now());
   const [errors, setErrors] = useState(new Map<string, string>());
   const [errorFocusTick, setErrorFocusTick] = useState(0);
   const [failure, setFailure] = useState('');
@@ -97,20 +99,13 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
   const recoveryOptions = snapshot.value.segments
     .filter((seg) => recoverySegments.includes(seg.id) || (seg.id !== segmentId && !isUplink(seg, linksById) && !isIpv6Uplink(seg)))
     .map((seg) => ({ value: seg.id, label: segmentSummaryLabel(seg, zonesById, linksById) }));
+  // A saved recovery segment that no longer exists stays listed, so it can be removed.
+  for (const id of recoverySegments) {
+    if (!recoveryOptions.some((o) => o.value === id)) recoveryOptions.push({ value: id, label: t('management.missing', { id }) });
+  }
   const addressOptions = (snapshot.value.aliases?.addresses ?? [])
     .filter((a) => !isDynamicAddressAlias(a) || allowedSources.includes(a.id))
     .map((a) => ({ value: a.id, label: a.name }));
-  const certificateOptions = (snapshot.value.pki?.certificates ?? []).map((cert) => ({
-    value: cert.id,
-    label: cert.subject ? `${cert.name} (${cert.subject})` : cert.name,
-  }));
-  if (certificateId && !certificateOptions.some((o) => o.value === certificateId)) {
-    certificateOptions.push({ value: certificateId, label: t('management.missing', { id: certificateId }) });
-  }
-  const selectedCert = (snapshot.value.pki?.certificates ?? []).find((c) => c.id === certificateId);
-  const selectedCertExpired = Boolean(selectedCert && Number.isFinite(Date.parse(selectedCert.notAfter)) && Date.parse(selectedCert.notAfter) <= checkedAt);
-  const selectedCertUnresolved = Boolean(selectedCert?.keyRef?.unresolved);
-
   const selectedSegment = snapshot.value.segments.find((s) => s.id === segmentId);
   const movingSegment = Boolean(initial?.value.segment && segmentId && initial.value.segment !== segmentId);
   const disabledSegment = Boolean(selectedSegment && !isLinkChainEnabled(selectedSegment.link, linksById));
@@ -239,34 +234,17 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
                 error={errors.get('recoverySegments')}
                 onChange={setRecoverySegments}
               />
-              <Select
+              <CertificateSelect
                 label={t('management.certificate.label')}
                 description={t('management.certificate.description')}
                 placeholder={t('management.certificate.builtIn')}
-                searchable
                 clearable
-                data={certificateOptions}
-                value={certificateId || null}
+                canManage={canManageCertificates}
+                certificates={snapshot.value.pki?.certificates ?? []}
+                value={certificateId}
                 error={errors.get('certificate')}
-                onChange={(value) => {
-                  setCertificateId(value ?? '');
-                  setCheckedAt(Date.now());
-                }}
+                onChange={setCertificateId}
               />
-              {selectedCertUnresolved && (
-                <Alert color="orange" role="status" title={t('management.certificate.unresolved.title')}>
-                  {t('management.certificate.unresolved.text')}
-                </Alert>
-              )}
-              {selectedCertExpired && (
-                <Alert color="orange" role="status" title={t('management.certificate.expired.title')}>
-                  {t('management.certificate.expired.text')}
-                </Alert>
-              )}
-              <Text size="xs" c="dimmed">
-                {t('management.certificate.manageUnder')}{' '}
-                <Anchor href="/system/certificates" target="_blank" rel="noopener noreferrer" size="xs">{t('management.certificate.manageLink')}</Anchor>.
-              </Text>
             </Stack>
           </Fieldset>
           <Group justify="flex-end" gap="xs" className="drawer-actions">
@@ -279,7 +257,7 @@ function ManagementEditor({ api, initial, snapshot, onClose, onSaved, onRefresh,
   );
 }
 
-export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite, onSaved, onRefresh, onSessionLost }: ManagementPanelProps) {
+export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite, canManageCertificates, onSaved, onRefresh, onSessionLost }: ManagementPanelProps) {
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
   const [editing, setEditing] = useState<{ current: SavedObject<ManagementConfig> | null; freshSnapshot: Snapshot } | null>(null);
@@ -433,6 +411,7 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
           api={api}
           initial={editing.current}
           snapshot={editing.freshSnapshot}
+          canManageCertificates={canManageCertificates}
           onClose={() => setEditing(null)}
           onSaved={onSaved}
           onRefresh={onRefresh}
