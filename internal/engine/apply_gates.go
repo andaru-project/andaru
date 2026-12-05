@@ -30,7 +30,7 @@ const (
 const networkDir = "/run/systemd/network/"
 
 // factoryFile is the image's DHCP on every en* link before setup; a link it configures can carry the session too.
-const factoryFile = "/usr/lib/systemd/network/99-andaru-factory.network"
+const factoryFile = generation.FactoryNetwork
 
 // gateInput is everything that decides whether a rendered generation may go live.
 type gateInput struct {

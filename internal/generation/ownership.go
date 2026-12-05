@@ -122,6 +122,9 @@ func (r Realizer) loadStatic(ctx context.Context, comment, accept, what string) 
 	return nil
 }
 
+// FactoryNetwork is the image's DHCP on every en* link before setup.
+const FactoryNetwork = "/usr/lib/systemd/network/99-andaru-factory.network"
+
 // catchAllPath is render.UnclassifiedPath; render's tests import this package, so it cannot import render.
 const catchAllPath = "/run/systemd/network/51-andaru-unclassified.network"
 

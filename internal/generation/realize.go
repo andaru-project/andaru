@@ -838,6 +838,15 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 		i := slices.IndexFunc(next, func(f placed) bool { return filepath.Base(f.path) == "50-andaru-"+name+".network" })
 		return i >= 0 && !asksIPv4(next[i].data)
 	})
+	// A link only the factory network ran, which the new set leaves to the catch-all, goes down on purpose: the install
+	// seed's first apply does that, the only apply the gates let leave a connected link out (#454).
+	leftOut := func(name string) bool {
+		i := slices.IndexFunc(before.managed, func(m host.Managed) bool { return m.Name == name })
+		return i >= 0 && before.managed[i].NetworkFile == FactoryNetwork &&
+			!slices.ContainsFunc(next, func(f placed) bool { return filepath.Base(f.path) == "50-andaru-"+name+".network" })
+	}
+	names = slices.DeleteFunc(names, leftOut)
+	route = route && !leftOut(before.route)
 
 	// State first: a kill before the pointer moves leaves a generation that was never pending.
 	if err := r.writeState("activate:state-activating", id, State{State: Activating, Previous: p.Live}); err != nil {

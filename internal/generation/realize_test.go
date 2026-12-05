@@ -46,6 +46,7 @@ type fakeNetworkd struct {
 	onRun       func(command string) // called with every command, the lock held
 
 	noAddress, noRoute bool
+	factory            bool // the image's factory network runs every link no file binds, with a DHCP lease
 	stopped            bool // networkd is not running: networkctl fails
 	// table is the comment of the loaded inet andaru table, "" when none is loaded; tableComment overrides what nft reports.
 	table, tableComment string
@@ -100,6 +101,13 @@ func (f *fakeNetworkd) apply() {
 	for device, a := range f.ppp {
 		f.address[device] = []string{a}
 	}
+	defer func() {
+		for device := range f.devices {
+			if f.factory && f.bound[device] == "" && f.ppp[device] == "" {
+				f.bound[device], f.address[device] = FactoryNetwork, []string{"10.0.1.19/20"}
+			}
+		}
+	}()
 	f.dns = map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if !strings.HasSuffix(name, ".network") {
@@ -1043,5 +1051,25 @@ func TestDeclaredDNSReadsOnlyTheHostsServers(t *testing.T) {
 	got := DeclaredDNS([]byte("[Network]\nDNS=192.0.2.53\nIPv6SendRA=yes\n\n[IPv6SendRA]\nEmitDNS=yes\nDNS=fd00:beef:1::1\n"))
 	if len(got) != 1 || got[0].String() != "192.0.2.53" {
 		t.Fatalf("declared = %v", got)
+	}
+}
+
+// The install seed's first apply leaves the WAN, which the factory network gave a lease and the default route, to the
+// catch-all: it goes down on purpose and the apply awaits confirmation (#454). A file of its own would still be held to
+// its address.
+func TestActivateSeedLeavesFactoryLinkOut(t *testing.T) {
+	b := newBench(t)
+	b.net.devices["eth1"], b.net.factory = true, true
+	b.net.apply()
+	b.r.VerifyWait = 100 * b.r.Poll
+	id := b.gen(map[string]string{
+		"50-andaru-eth1.network":         "[Match]\nName=eth1\n\n[Network]\nAddress=192.168.1.1/24\n",
+		"51-andaru-unclassified.network": "[Match]\nName=eth0\n\n[Link]\nActivationPolicy=down\n",
+	})
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if g := b.read(id); g.State.State != Awaiting {
+		t.Fatalf("state = %+v", g.State)
 	}
 }
