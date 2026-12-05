@@ -1,5 +1,6 @@
-// Command andaru-addon-script runs one add-on script job: it reads one JSON request from addonscript.SandboxIn, writes
-// one JSON answer to addonscript.SandboxOut, and its failure to addonscript.SandboxErr. It reads no other file. Andaru runs it in a sandboxed transient unit (addonscript.Sandboxed), which binds those files.
+// Command andaru-addon-script runs one add-on script job: it reads one JSON request from addonscript.SandboxIn,
+// writes one JSON answer to addonscript.SandboxOut, and its failure to addonscript.SandboxErr. It reads no other
+// file. Andaru runs it in a sandboxed transient unit (addonscript.Sandboxed), which binds those files.
 package main
 
 import (

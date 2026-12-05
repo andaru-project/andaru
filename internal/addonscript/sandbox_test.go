@@ -180,9 +180,9 @@ func TestSandboxFailure(t *testing.T) {
 	}{
 		{t.Context(), "", "Running as unit: run-u2.service\nFinished with result: oom-kill\nMain processes terminated with: code=killed/status=KILL\n", "the script ran out of memory"},
 		{t.Context(), "a.star:1: no master\n", "Finished with result: timeout\n", "the script timed out"},
-		// The helper's line wins over systemd-run's, and over a caller that left as it failed.
-		{done, "a.star:1: no master\n", "Failed to start\nFinished with result: exit-code\n", "a.star:1: no master"},
-		{done, "", "Failed to start\n", "add-on script: context canceled"},
+		// The helper's last line wins over systemd-run's; a caller that left gets its own error.
+		{t.Context(), "Traceback\na.star:1: no master\n\n", "Failed to start\nFinished with result: exit-code\n", "a.star:1: no master"},
+		{done, "a.star:1: no master\n", "Failed to start\n", "add-on script: context canceled"},
 		{t.Context(), "", "Running as unit: run-u2.service\nFailed to start transient service unit: Connection reset by peer\n", "Failed to start transient service unit: Connection reset by peer"},
 		{t.Context(), "", "", "the script's sandbox failed: exit status 1"},
 	} {

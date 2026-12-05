@@ -70,7 +70,7 @@ const (
 // maxAnswer bounds the answer the helper writes and the engine reads: JSON may spell a byte of output in six, \u003c.
 const maxAnswer = 6*MaxOutput + 1<<20
 
-// maxSaid bounds what the engine keeps of what the helper and systemd-run say.
+// maxSaid bounds what the engine reads of what the helper and systemd-run say.
 const maxSaid = 64 << 10
 
 // scriptDir holds a root-only directory per run, the host side of the sandbox's files; a variable only for tests.
@@ -166,10 +166,15 @@ func readCapped(path string, limit int64) ([]byte, error) {
 	return b, err
 }
 
-// sandboxFailure says why a run failed: the limit systemd-run says the unit hit, the helper's failure line, the caller
-// leaving, or what systemd-run said last.
-func sandboxFailure(ctx context.Context, said, stderr string, runErr error) error {
-	var result, other string
+// sandboxFailure says why a run failed: the limit systemd-run says the unit hit, the caller leaving, the helper's
+// failure line (the last of its err file), or what systemd-run said last.
+func sandboxFailure(ctx context.Context, errFile, stderr string, runErr error) error {
+	var said, result, other string
+	for line := range strings.SplitSeq(strings.ToValidUTF8(errFile, ""), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			said = line
+		}
+	}
 	for line := range strings.SplitSeq(strings.TrimSpace(stderr), "\n") {
 		line = strings.TrimSpace(line)
 		switch {
@@ -188,10 +193,11 @@ func sandboxFailure(ctx context.Context, said, stderr string, runErr error) erro
 		return &Error{Msg: "the script ran out of memory"}
 	case result == "timeout":
 		return &Error{Msg: "the script timed out"}
-	case strings.TrimSpace(said) != "":
-		return &Error{Msg: strings.TrimSpace(said)}
 	case ctx.Err() != nil:
+		// The caller left: what the unit, which outlives systemd-run, says next is no answer to it.
 		return fmt.Errorf("add-on script: %w", ctx.Err())
+	case said != "":
+		return &Error{Msg: said}
 	case other != "":
 		return &Error{Msg: other}
 	}
