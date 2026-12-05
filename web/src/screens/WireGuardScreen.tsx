@@ -5,6 +5,7 @@ import {
   Card,
   Checkbox,
   Code,
+  Drawer,
   Fieldset,
   Group,
   Modal,
@@ -21,7 +22,7 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { useCallback, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react';
 import { ApiClient, ApiError, fieldErrors, reportError, saveFailure } from '../api';
 import { triggerDownload } from '../download';
 import { bytes } from '../format';
@@ -400,15 +401,15 @@ export function WireGuardScreen({
                           {canWrite && (
                             <Group gap="xs" wrap="nowrap">
                               <Button
-                                size="xs"
-                                variant="light"
+                                size="compact-xs"
+                                variant="default"
                                 aria-label={t('wireguard.addPeerTo.aria', { name: wg.name })}
                                 onClick={() => setPeerEditor({ iface: saved })}
                               >
                                 {t('wireguard.addPeer')}
                               </Button>
                               <Button
-                                size="xs"
+                                size="compact-xs"
                                 variant="default"
                                 aria-label={t('wireguard.editInterface.aria', { name: wg.name })}
                                 onClick={() => setIfaceEditor(saved)}
@@ -416,8 +417,8 @@ export function WireGuardScreen({
                                 {t('common.edit')}
                               </Button>
                               <Button
-                                size="xs"
-                                variant="light"
+                                size="compact-xs"
+                                variant="subtle"
                                 color="red"
                                 aria-label={t('wireguard.deleteInterface.aria', { name: wg.name })}
                                 onClick={() => {
@@ -534,8 +535,8 @@ export function WireGuardScreen({
                                           <Group gap="xs" wrap="nowrap">
                                             {canControl && (
                                               <Button
-                                                size="xs"
-                                                variant="light"
+                                                size="compact-xs"
+                                                variant="default"
                                                 aria-label={t('wireguard.export.aria', { name: peer.name })}
                                                 onClick={() => setExportTarget({ iface: wg, peer })}
                                               >
@@ -545,7 +546,7 @@ export function WireGuardScreen({
                                             {canWrite && (
                                               <>
                                                 <Button
-                                                  size="xs"
+                                                  size="compact-xs"
                                                   variant="default"
                                                   aria-label={t('wireguard.editPeer.aria', { name: peer.name })}
                                                   onClick={() => setPeerEditor({ iface: saved, peer })}
@@ -553,8 +554,8 @@ export function WireGuardScreen({
                                                   {t('common.edit')}
                                                 </Button>
                                                 <Button
-                                                  size="xs"
-                                                  variant="light"
+                                                  size="compact-xs"
+                                                  variant="subtle"
                                                   color="red"
                                                   aria-label={t('wireguard.deletePeer.aria', { name: peer.name })}
                                                   onClick={() => {
@@ -798,6 +799,17 @@ function InterfaceModal({
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const failureRef = useRef<HTMLDivElement>(null);
+  const [errorFocusTick, setErrorFocusTick] = useState(0);
+  useEffect(() => { if (failure) failureRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [failure]);
+  // A refused field comes into view, focused, once per refusal.
+  useEffect(() => {
+    if (errorFocusTick === 0) return;
+    const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
+    invalid?.scrollIntoView?.({ block: 'nearest' });
+    invalid?.focus?.();
+  }, [errorFocusTick]);
 
   const zoneData = sortedZones.map((z) => ({ value: z.id, label: z.name }));
   if (zone && !zoneData.some((item) => item.value === zone)) {
@@ -852,6 +864,7 @@ function InterfaceModal({
     if (local.size > 0) {
       setFailure('');
       setErrors(local);
+      setErrorFocusTick((n) => n + 1);
       return;
     }
 
@@ -890,6 +903,7 @@ function InterfaceModal({
       }
       const fields = fieldErrors(error, ifaceFieldPattern);
       setErrors(fields);
+      if (fields.size > 0) setErrorFocusTick((n) => n + 1);
       setFailure(saveFailure(error, fields, t('wireguard.what.interface')));
     } finally {
       submitting.current = false;
@@ -898,21 +912,24 @@ function InterfaceModal({
   }
 
   return (
-    <Modal
+    <Drawer
       opened
       onClose={() => { if (!busy && !generatingKey) onClose(); }}
-      title={existing ? t('wireguard.iface.editTitle', { ifname: existing.value.ifname }) : t('wireguard.iface.addTitle')}
+      closeOnClickOutside={!(busy || generatingKey)}
+      closeOnEscape={!(busy || generatingKey)}
+      position="right"
       size="lg"
-      centered
+      title={existing ? t('wireguard.iface.editTitle', { ifname: existing.value.ifname }) : t('wireguard.iface.addTitle')}
       lockScroll={false}
       closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy || generatingKey }}
     >
-      <form onSubmit={(event) => void submit(event)} noValidate>
+      <form ref={formRef} onSubmit={(event) => void submit(event)} noValidate>
         <Fieldset disabled={busy || generatingKey || stale} variant="unstyled">
           <Stack gap="sm">
-            {failure && <Alert color="red" role="alert" title={t('wireguard.iface.saveFailed')}>{failure}</Alert>}
+            {failure && <Alert ref={failureRef} color="red" role="alert" title={t('wireguard.iface.saveFailed')}>{failure}</Alert>}
             <Group grow align="flex-start">
               <TextInput
+                data-autofocus
                 label={t('common.name')}
                 placeholder={t('wireguard.iface.namePlaceholder')}
                 value={name}
@@ -1029,7 +1046,7 @@ function InterfaceModal({
             />
           </Stack>
         </Fieldset>
-        <Group justify="flex-end" gap="xs" mt="md">
+        <Group justify="flex-end" gap="xs" className="drawer-actions">
           <Button variant="default" disabled={busy || generatingKey} onClick={onClose}>
             {stale ? t('common.close') : t('common.cancel')}
           </Button>
@@ -1038,7 +1055,7 @@ function InterfaceModal({
           </Button>
         </Group>
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 
@@ -1086,6 +1103,17 @@ function PeerModal({
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const failureRef = useRef<HTMLDivElement>(null);
+  const [errorFocusTick, setErrorFocusTick] = useState(0);
+  useEffect(() => { if (failure) failureRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [failure]);
+  // A refused field comes into view, focused, once per refusal.
+  useEffect(() => {
+    if (errorFocusTick === 0) return;
+    const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
+    invalid?.scrollIntoView?.({ block: 'nearest' });
+    invalid?.focus?.();
+  }, [errorFocusTick]);
 
   async function generateClientKeys() {
     setGenerating(true);
@@ -1134,6 +1162,7 @@ function PeerModal({
     if (local.size > 0) {
       setFailure('');
       setErrors(local);
+      setErrorFocusTick((n) => n + 1);
       return;
     }
 
@@ -1179,6 +1208,7 @@ function PeerModal({
       const index = existing ? existingPeers.findIndex((p) => p.id === existing.id) : existingPeers.length;
       const fields = fieldErrors(error, new RegExp(`^/?peers/${index}/(name|description|publicKey|presharedKeyRef|allowedIps|endpoint|persistentKeepalive)(?:/|$)`));
       setErrors(fields);
+      if (fields.size > 0) setErrorFocusTick((n) => n + 1);
       setFailure(saveFailure(error, fields, t('wireguard.what.peer')));
     } finally {
       submitting.current = false;
@@ -1187,21 +1217,24 @@ function PeerModal({
   }
 
   return (
-    <Modal
+    <Drawer
       opened
       onClose={() => { if (!busy && !generating) onClose(); }}
-      title={existing ? t('wireguard.peer.editTitle', { ifname: iface.value.ifname }) : t('wireguard.peer.addTitle', { ifname: iface.value.ifname })}
+      closeOnClickOutside={!(busy || generating)}
+      closeOnEscape={!(busy || generating)}
+      position="right"
       size="lg"
-      centered
+      title={existing ? t('wireguard.peer.editTitle', { ifname: iface.value.ifname }) : t('wireguard.peer.addTitle', { ifname: iface.value.ifname })}
       lockScroll={false}
       closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy || generating }}
     >
-      <form onSubmit={(event) => void submit(event)} noValidate>
+      <form ref={formRef} onSubmit={(event) => void submit(event)} noValidate>
         <Fieldset disabled={busy || generating || stale} variant="unstyled">
           <Stack gap="sm">
-            {failure && <Alert color="red" role="alert" title={t('wireguard.peer.saveFailed')}>{failure}</Alert>}
+            {failure && <Alert ref={failureRef} color="red" role="alert" title={t('wireguard.peer.saveFailed')}>{failure}</Alert>}
             <Group grow align="flex-start">
               <TextInput
+                data-autofocus
                 label={t('wireguard.peer.name')}
                 placeholder={t('wireguard.peer.namePlaceholder')}
                 value={name}
@@ -1306,7 +1339,7 @@ function PeerModal({
             />
           </Stack>
         </Fieldset>
-        <Group justify="flex-end" gap="xs" mt="md">
+        <Group justify="flex-end" gap="xs" className="drawer-actions">
           <Button variant="default" disabled={busy || generating} onClick={onClose}>
             {stale ? t('common.close') : t('common.cancel')}
           </Button>
@@ -1315,7 +1348,7 @@ function PeerModal({
           </Button>
         </Group>
       </form>
-    </Modal>
+    </Drawer>
   );
 }
 
