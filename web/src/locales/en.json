@@ -2245,7 +2245,7 @@
   "engine.api.sync.roleInvalid": "The role must be active or standby.",
   "engine.api.sync.settingsRequired": "Set the repository and the node name first.",
   "engine.api.sync.signersFull": "With this node's own signing key, there would be more than 64 allowed signers; remove one.",
-  "engine.api.sync.signersInvalid": "Allowed signer {line} must be node:<name> or admin:<label>, then an SSH public key without options.",
+  "engine.api.sync.signersInvalid": "Allowed signer {line} must be node:<name> or admin:<label>, then an SSH public key without options that no earlier signer has.",
   "engine.api.sync.unavailable": "Settings sync is temporarily unavailable; inspect the engine journal.",
   "engine.api.update.applyPending": "A network apply is pending or active; finish or confirm it before updating.",
   "engine.api.update.failed": "The software update failed: {detail}",

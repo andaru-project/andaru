@@ -30,6 +30,13 @@ export function SyncSigners({ api, signers, canEdit, onSaved, onSessionLost }: S
     (field === 'signers' ? signersRef : passwordRef).current?.focus();
   }
 
+  function close() {
+    setDraft(null);
+    setPassword('');
+    setError(null);
+    setFieldError(null);
+  }
+
   async function save() {
     const lines = (draft ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
     if (lines.length === 0) return refuse('signers', t('backups.sync.restore.signersRequired'));
@@ -107,7 +114,7 @@ export function SyncSigners({ api, signers, canEdit, onSaved, onSessionLost }: S
             />
             <Group>
               <Button type="submit" loading={busy}>{t('backups.sync.signers.save')}</Button>
-              <Button variant="default" disabled={busy} onClick={() => { setDraft(null); setPassword(''); setError(null); setFieldError(null); }}>
+              <Button variant="default" disabled={busy} onClick={close}>
                 {t('common.cancel')}
               </Button>
             </Group>

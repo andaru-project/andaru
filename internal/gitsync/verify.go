@@ -58,17 +58,21 @@ func ParseSigner(line string) (string, error) {
 }
 
 // ParseSigners reads allowed signers, one per line, as ParseSigner does; the 1-based number of the first that is not
-// one, or of the line past MaxSigners.
+// one, of the first that repeats an earlier line's key (one key never carries two principals), or of the line past
+// MaxSigners.
 func ParseSigners(lines []string) ([]string, int) {
 	if len(lines) == 0 || len(lines) > MaxSigners {
 		return nil, min(max(len(lines), 1), MaxSigners+1)
 	}
 	out := make([]string, 0, len(lines))
+	keys := make(map[string]bool, len(lines))
 	for i, line := range lines {
 		parsed, err := ParseSigner(line)
-		if err != nil {
+		_, key, _ := strings.Cut(parsed, " ")
+		if err != nil || keys[key] {
 			return nil, i + 1
 		}
+		keys[key] = true
 		out = append(out, parsed)
 	}
 	return out, 0

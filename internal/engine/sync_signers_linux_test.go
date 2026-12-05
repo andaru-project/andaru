@@ -11,6 +11,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/gitsync"
 )
 
 // ownSigner is the fixture's own allowed_signers line under node.
@@ -35,7 +36,7 @@ func TestSyncEnableAddsTheOwnKey(t *testing.T) {
 		t.Fatalf("signers after enable = %q", got)
 	}
 	_, other := testSigningKey(t)
-	if _, _, err := f.sync.setSigners([]string{"admin:ops " + other, f.ownSigner("a")}); err != nil {
+	if _, _, err := f.sync.setSigners(t.Context(), []string{"admin:ops " + other, f.ownSigner("a")}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.sync.setEnabled(t.Context(), false); err != nil {
@@ -56,7 +57,7 @@ func TestSyncRenameReplacesTheOwnPrincipal(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, other := testSigningKey(t)
-	if _, _, err := f.sync.setSigners([]string{"node:b " + other, f.ownSigner("a")}); err != nil {
+	if _, _, err := f.sync.setSigners(t.Context(), []string{"node:b " + other, f.ownSigner("a")}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, "c"); err != nil {
@@ -65,8 +66,8 @@ func TestSyncRenameReplacesTheOwnPrincipal(t *testing.T) {
 	if got := f.signers(t); !slices.Equal(got, []string{"node:b " + other, f.ownSigner("c")}) {
 		t.Fatalf("signers after the rename = %q", got)
 	}
-	// The own key under another principal takes the node's.
-	if _, _, err := f.sync.setSigners([]string{"admin:x " + f.sync.publicKey("signing")}); err != nil {
+	// The own key under another principal takes the node's, once.
+	if _, _, err := f.sync.setSigners(t.Context(), []string{"admin:x " + f.sync.publicKey("signing"), f.ownSigner("c")}); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.signers(t); !slices.Equal(got, []string{f.ownSigner("c")}) {
@@ -150,5 +151,38 @@ func TestSyncSignersAPI(t *testing.T) {
 	want := []string{" failure", " failure", " success", added + " success", " success", removed + " success"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("audit = %q, want %q", got, want)
+	}
+}
+
+// Enabling refuses a list the own key would take past gitsync.MaxSigners, and the list cannot change while a restore
+// from the repository is under way.
+func TestSyncSignersRefusals(t *testing.T) {
+	f := newSyncFixture(t)
+	if err := f.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "a"); err != nil {
+		t.Fatal(err)
+	}
+	var full []string
+	for range gitsync.MaxSigners {
+		_, key := testSigningKey(t)
+		full = append(full, "admin:x "+key)
+	}
+	if _, _, err := f.sync.setSigners(t.Context(), full); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.sync.generateIdentity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.sync.exportIdentity(t.Context(), syncTestPassphrase); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.sync.setEnabled(t.Context(), true); err != errSyncSignersFull {
+		t.Fatalf("enable with %d signers: %v", len(full), err)
+	}
+	f.sync.fetch = &syncFetchState{Pending: true}
+	if _, _, err := f.sync.setSigners(t.Context(), full[:1]); err != errSyncRestoreInterrupted {
+		t.Fatalf("change during a fetch: %v", err)
+	}
+	if got := f.signers(t); len(got) != gitsync.MaxSigners {
+		t.Fatalf("refusals changed the list: %d signers", len(got))
 	}
 }

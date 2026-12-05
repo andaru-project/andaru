@@ -43,6 +43,15 @@ func signerOf(line string) syncSigner {
 	return s
 }
 
+// signersOf is the allowed signers as the status shows them; never nil, so the JSON is [], not null.
+func signersOf(lines []string) []syncSigner {
+	out := make([]syncSigner, 0, len(lines))
+	for _, line := range lines {
+		out = append(out, signerOf(line))
+	}
+	return out
+}
+
 // withOwnSigner is signers with the node's signing key under node:<node> alone: a line of the key under another
 // principal becomes that one, kept once, so one key never carries two principals; add appends it when no line has
 // it. It also says whether the result holds it. c.mu held; the signing key exists once the settings are configured.
@@ -73,13 +82,21 @@ func (c *syncCoordinator) withOwnSigner(signers []string, node string, add bool)
 }
 
 // setSigners replaces the allowed signers; it returns the list it replaced and the one it saved, where the node's own
-// key has its principal. The own key cannot be removed while sync is enabled.
-func (c *syncCoordinator) setSigners(signers []string) ([]string, []string, error) {
+// key has its principal. The own key cannot be removed while sync is enabled, and the list cannot change while a
+// restore from the repository is under way: it ends by keeping the list it verified with.
+func (c *syncCoordinator) setSigners(ctx context.Context, signers []string) ([]string, []string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
-	if err != nil {
+	interrupted := false
+	if err == nil {
+		_, interrupted, err = c.restoreHead(ctx)
+	}
+	switch {
+	case err != nil:
 		return nil, nil, err
+	case interrupted || c.fetch != nil && c.fetch.Error == nil:
+		return nil, nil, errSyncRestoreInterrupted
 	}
 	if st.NodeName != "" {
 		var own bool
@@ -121,15 +138,17 @@ func (a *syncAPI) signers(w http.ResponseWriter, r *http.Request, actor requestA
 	if !a.audited(w, r, actor, audit.ActionSyncSettingsChanged, "", func() error {
 		return a.locked(r.Context(), func() (err error) {
 			if err = verifyExportPassword(r.Context(), a.verify, actor, password); err == nil {
-				old, signers, err = a.sync.setSigners(signers)
+				old, signers, err = a.sync.setSigners(r.Context(), signers)
 			}
 			return err
 		})
 	}) {
 		return
 	}
-	a.auditSigners(r.Context(), actor, "+", signers, old)
-	a.auditSigners(r.Context(), actor, "-", old, signers)
+	// Recorded whether or not the client is still there: the change was saved.
+	ctx := context.WithoutCancel(r.Context())
+	a.auditSigners(ctx, actor, "+", signers, old)
+	a.auditSigners(ctx, actor, "-", old, signers)
 	a.writeStatus(w, r)
 }
 
