@@ -519,13 +519,13 @@ export class ApiClient {
     return this.request<AliasSearchResponse>(`/api/v1/config/aliases/search?${query.toString()}`, signal ? { signal } : {});
   }
 
-  // An object is saved whole: created without a saved one, and otherwise replaced against its version.
   // An unset singleton answers a null value at version 0, the version its first save names.
   private async singleton<T>(path: string): Promise<SavedObject<T> | null> {
     const saved = await this.request<SavedObject<T | null>>(path);
     return saved.value == null ? null : saved as SavedObject<T>;
   }
 
+  // An object is saved whole: created without a saved one, and otherwise replaced against its version.
   private save<T extends { id: string }, W = Omit<T, 'id'>>(path: string, value: W, saved?: SavedObject<T>) {
     if (!saved) return this.request<SavedObject<T>>(path, { method: 'POST', body: JSON.stringify(value) }, true);
     return this.request<SavedObject<T>>(`${path}/${encodeURIComponent(saved.value.id)}`, {

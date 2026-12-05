@@ -169,7 +169,7 @@ describe('ManagementPanel', () => {
     let ifMatch: string | null = null;
     let savedBody: unknown;
     fetchRoutes({
-      '/api/v1/config/management': () => unsetSingleton(),
+      '/api/v1/config/management': unsetSingleton,
       '/api/v1/config': () => jsonResponse(200, unsetSnapshot),
       'PUT /api/v1/config/management': (init) => {
         ifMatch = new Headers(init?.headers).get('If-Match');

@@ -278,7 +278,7 @@ describe('MetricsScreen', () => {
     fetchRoutes({
       '/api/v1/config': snapshot,
       // The save succeeds, but the read after it finds the listener deleted elsewhere.
-      '/api/v1/config/metrics': () => unsetSingleton(),
+      '/api/v1/config/metrics': unsetSingleton,
       'PUT /api/v1/config/metrics': () => jsonResponse(200, { state: 'saved', savedVersion: '9', version: '1', value: stored }),
     });
     vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation((a) => {

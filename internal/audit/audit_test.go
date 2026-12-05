@@ -1244,6 +1244,35 @@ func TestCoalescedEventKeepsItsTimeAndPlace(t *testing.T) {
 	})
 }
 
+// Repeats count into one event for a day at most, so retention, which goes by an event's first time, never drops an
+// event that still takes repeats.
+func TestCoalescedEventSpansADayAtMost(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := openTestStore(t)
+		ctx := context.Background()
+		read := testEvent(ActionAuditQueried, CategoryGeneral, ResultSuccess)
+		first, err := s.Append(ctx, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// As if repeats had come every few seconds since: the first time moves back, the latest stays.
+		begun := func(ago time.Duration) {
+			t.Helper()
+			if _, err := s.db.Exec("UPDATE events SET at=? WHERE id=?", time.Now().Add(-ago).UnixMilli(), first.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		begun(coalesceSpan - time.Second)
+		if repeat, err := s.Append(ctx, read); err != nil || repeat.ID != first.ID {
+			t.Fatalf("repeat within the span = %+v, %v", repeat, err)
+		}
+		begun(coalesceSpan)
+		if repeat, err := s.Append(ctx, read); err != nil || repeat.ID == first.ID || repeat.Count != 1 {
+			t.Fatalf("repeat after the span = %+v, %v", repeat, err)
+		}
+	})
+}
+
 func TestListEventsBeforeReadsNewestFirst(t *testing.T) {
 	s, _ := openTestStore(t)
 	ctx := context.Background()

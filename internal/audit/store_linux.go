@@ -746,11 +746,12 @@ func coalesceFailure(ctx context.Context, tx *sql.Tx, event Event, now time.Time
 		return Event{}, false, nil
 	}
 	// A repeat within a minute of the last counts into the event, which keeps its first time and so its place among the
-	// others: IDs follow time.
+	// others: IDs follow time. One event takes repeats for a day at most, so retention, by first time, never drops it
+	// while it takes them.
 	var id, at, count int64
 	err := tx.QueryRowContext(ctx, `SELECT id,at,coalesced_count FROM events
-		WHERE action=? AND actor_kind=? AND actor_id=? AND source=? AND result=? AND target=? AND category=? AND operation_id='' AND latest_at>=?
-		ORDER BY id DESC LIMIT 1`, event.Action, event.Actor.Kind, event.Actor.ID, event.Source, event.Result, event.Target, event.Category, now.Add(-coalesceWindow).UnixMilli()).Scan(&id, &at, &count)
+		WHERE action=? AND actor_kind=? AND actor_id=? AND source=? AND result=? AND target=? AND category=? AND operation_id='' AND latest_at>=? AND at>?
+		ORDER BY id DESC LIMIT 1`, event.Action, event.Actor.Kind, event.Actor.ID, event.Source, event.Result, event.Target, event.Category, now.Add(-coalesceWindow).UnixMilli(), now.Add(-coalesceSpan).UnixMilli()).Scan(&id, &at, &count)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Event{}, false, nil
 	}

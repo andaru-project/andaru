@@ -225,7 +225,7 @@ describe('DnsScreen', () => {
   it('hides Enable button in off state for read-only accounts', async () => {
     fetchRoutes({
       '/api/v1/config': sampleSnapshot,
-      '/api/v1/config/dns': () => unsetSingleton(),
+      '/api/v1/config/dns': unsetSingleton,
     });
     renderDns(roCaps);
 
@@ -498,7 +498,7 @@ describe('DnsScreen', () => {
         }
         return jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'Temporary read error.', details: [] } });
       },
-      '/api/v1/config/dns': () => unsetSingleton(),
+      '/api/v1/config/dns': unsetSingleton,
       'PUT /api/v1/config/dns': (init) => new Promise<Response>((resolve) => {
         const body = JSON.parse(String(init?.body)) as DnsService;
         releasePut = () => resolve(jsonResponse(200, { state: 'saved', savedVersion: '9', version: '1', value: body }));

@@ -24,6 +24,7 @@ const (
 	maxEvents            = generalBudget + protectedBudget
 	retentionPeriod      = 365 * 24 * time.Hour
 	coalesceWindow       = time.Minute
+	coalesceSpan         = 24 * time.Hour
 	maxEventPage         = 100
 	maxMetadataEntries   = 8
 	maxReceiptBytes      = 64 * 1024
