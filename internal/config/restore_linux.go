@@ -152,7 +152,7 @@ func (s *Store) prepareRestore(ctx context.Context, actor authz.Actor, expected 
 		return nil, empty, fault("VALIDATION_FAILED", "/configurationSecrets", msg.New(restoreSecretsUnbound))
 	}
 	if ctx.Err() != nil {
-		return nil, empty, unavailable()
+		return nil, empty, cancelledFault(ctx)
 	}
 	p.prepared = prepared
 	p.deadline = time.Now().Add(2 * time.Second)

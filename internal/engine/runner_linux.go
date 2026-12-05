@@ -53,12 +53,19 @@ func runHelper(ctx context.Context, name string, args ...string) error {
 }
 
 // ended is err of a process run under ctx, ending with why ctx ended (context.Cause) when it has: a process its
-// context killed says only "signal: killed".
+// context killed says only "signal: killed", and one it never started only ctx.Err(), a cancellation even when a
+// failure ended ctx.
 func ended(ctx context.Context, err error) error {
-	if err != nil && ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
-		return fmt.Errorf("%w: %w", err, context.Cause(ctx))
+	if err == nil || ctx.Err() == nil {
+		return err
 	}
-	return err
+	if cause := context.Cause(ctx); errors.Is(err, ctx.Err()) {
+		if errors.Is(cause, context.Canceled) {
+			return err
+		}
+		return fmt.Errorf("%v: %w", err, cause)
+	}
+	return fmt.Errorf("%w: %w", err, context.Cause(ctx))
 }
 
 // helperError is name's failure err under ctx (ended), with what it printed, out, and errEngineStopping when it was

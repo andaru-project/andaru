@@ -86,6 +86,13 @@ func TestDiagnosticCancelledIsNotAFailure(t *testing.T) {
 	if out := buf.String(); strings.Count(out, "level=ERROR") != 2 {
 		t.Fatalf("failures after a cancel logged %s", out)
 	}
+	// Interrupted because a failure ended the context: a failure too.
+	buf.Reset()
+	failed, fail := context.WithCancelCause(context.Background())
+	fail(errors.New("listener stopped"))
+	if f := diagnostic(failed, "load-config-scan", sqlite3.INTERRUPT); errors.Is(f, context.Canceled) || !strings.Contains(buf.String(), "level=ERROR") {
+		t.Fatalf("read a failure interrupted: %#v, logged %s", f, buf.String())
+	}
 	buf.Reset()
 	expired, stop := context.WithDeadline(context.Background(), time.Unix(0, 0))
 	defer stop()

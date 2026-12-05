@@ -552,7 +552,7 @@ func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Change
 		return nil, e
 	}
 	if ctx.Err() != nil {
-		return nil, unavailable()
+		return nil, cancelledFault(ctx)
 	}
 	p.deadline = time.Now().Add(2 * time.Second)
 	success = true

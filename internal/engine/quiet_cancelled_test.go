@@ -69,9 +69,12 @@ func TestAppliesListOfAClientThatLeft(t *testing.T) {
 	}
 	// Storage failing is a failure, whether or not the client stayed.
 	interrupted = false
-	h.list(httptest.NewRecorder(), left(rootRequest(http.MethodGet, "/api/v1/applies")))
-	if !strings.Contains(logged.String(), `level=WARN msg="compare the saved head with the live generation"`) {
-		t.Fatalf("logged %q", logged.String())
+	for _, r := range []*http.Request{left(rootRequest(http.MethodGet, "/api/v1/applies")), rootRequest(http.MethodGet, "/api/v1/applies")} {
+		logged.Reset()
+		h.list(httptest.NewRecorder(), r)
+		if !strings.Contains(logged.String(), `level=WARN msg="compare the saved head with the live generation"`) {
+			t.Fatalf("logged %q", logged.String())
+		}
 	}
 }
 
@@ -114,6 +117,13 @@ func TestHelperEndedByTheEnginesStop(t *testing.T) {
 		if err = helperError(ctx, "helper", killed, nil); errors.Is(err, context.Canceled) {
 			t.Fatalf("%v: %v", context.Cause(ctx), err)
 		}
+	}
+	// A helper never started: exec reports ctx.Err(), a cancellation whatever ended ctx.
+	if err = runHelper(failed, "/bin/sh", "-c", "exit 0"); errors.Is(err, context.Canceled) {
+		t.Fatalf("not started after a failure: %v", err)
+	}
+	if err = runHelper(cancelled, "/bin/sh", "-c", "exit 0"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("not started after a cancel: %v", err)
 	}
 	for _, script := range []string{"exit 1", "kill -KILL $$"} {
 		if err = runHelper(t.Context(), "/bin/sh", "-c", script); err == nil || errors.Is(err, context.Canceled) {
