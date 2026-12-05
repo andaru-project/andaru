@@ -1,0 +1,96 @@
+package engine
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/identity"
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+// A node's role (syncSettings.Role, active when empty): only an active node sends dynamic DNS updates and places ACME
+// orders. The role is host state, never committed, exported or restored.
+const (
+	syncRoleActive  = "active"
+	syncRoleStandby = "standby"
+)
+
+const syncRoleInvalid msg.Key = "api.sync.roleInvalid"
+
+// standby reports whether this node is a standby. It reads settings.json without the lock, which a commit run may hold
+// for long: the file is replaced whole. One that cannot be read counts as a standby, so a node whose role is unknown
+// never competes with the active one.
+func (c *syncCoordinator) standby() bool {
+	st, err := c.load()
+	if err != nil {
+		c.log.Error("the node's role cannot be read; it acts as a standby", "error", err)
+		return true
+	}
+	return st.Role == syncRoleStandby
+}
+
+// setRole sets this node's role, with sync enabled or not, and nudges the coordinators it gates, so a node switched to
+// active catches up at once. Jobs published before the switch are not recalled: they run until they expire.
+func (c *syncCoordinator) setRole(role string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, err := c.load()
+	if err != nil {
+		return err
+	}
+	st.Role = role
+	if err = c.save(st); err != nil {
+		return err
+	}
+	if c.roleChanged != nil {
+		c.roleChanged()
+	}
+	return nil
+}
+
+// role serves PUT /api/v1/sync/role, which takes the role and the account's password; root over the socket needs none.
+// It is audited as a change of the sync settings, with the role as its target.
+func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActor) {
+	_, in, ok := decodeIdentityBody[struct {
+		Role     string `json:"role"`
+		Password string `json:"password"`
+	}](w, r, syncBodyMax, "role", "password")
+	if !ok {
+		return
+	}
+	password := []byte(in.Password)
+	defer clear(password)
+	switch {
+	case in.Role != syncRoleActive && in.Role != syncRoleStandby:
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncRoleInvalid))
+		return
+	case !actor.Root && actor.Actor.Kind != authz.ActorAccount:
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityReauthNeedsBrowserSession))
+		return
+	}
+	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionSyncSettingsChanged, in.Role)
+	if err != nil {
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
+		return
+	}
+	err = a.locked(r.Context(), func() error {
+		if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
+			return err
+		}
+		return a.sync.setRole(in.Role)
+	})
+	switch {
+	case errors.Is(err, identity.ErrAuthentication):
+		finish(audit.ResultFailure)
+		// 403, not 401, which would sign the web session out.
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityPasswordAuthFailed))
+	case err != nil:
+		finish(audit.ResultFailure)
+		a.fail(w, r, err)
+	default:
+		finish(audit.ResultSuccess)
+		a.writeStatus(w, r)
+	}
+}

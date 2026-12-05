@@ -179,6 +179,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	// Each saved version, and each change of the users, becomes a commit of the settings repository.
 	settingsRepository := newSyncCoordinator(stateDir, store, identities, events.Publish)
 	identities.OnChange(settingsRepository.nudge)
+	dynamicDNS.standby = settingsRepository.standby
 	secrets := &secretsFile{path: delivery.SecretsFile, read: store.OutboundSecrets}
 	dynamicDNS.secrets = secrets
 	writeSecrets := func() {
@@ -373,6 +374,8 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return runner.Realize(ctx, verb, 0, args...)
 	})
 	acmeOrders.secrets = secrets
+	acmeOrders.standby = settingsRepository.standby
+	settingsRepository.roleChanged = func() { dynamicDNS.nudge(); acmeOrders.nudge() }
 	stopACME, err := events.Subscribe(acme.ResultFilter, acmeOrders.onResult)
 	if err != nil {
 		return fmt.Errorf("follow ACME results: %w", err)

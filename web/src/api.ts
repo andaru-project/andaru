@@ -90,6 +90,7 @@ import type {
   Snapshot,
   StaticRoute,
   SyncRestorePreview,
+  SyncRole,
   SyncStatus,
   SystemInfo,
   TlsCryptKey,
@@ -1327,6 +1328,10 @@ export class ApiClient {
 
   enableSync(password: string) {
     return this.request<SyncStatus>('/api/v1/sync/enable', { method: 'POST', body: JSON.stringify({ password }) }, true);
+  }
+
+  setSyncRole(role: SyncRole, password: string) {
+    return this.request<SyncStatus>('/api/v1/sync/role', { method: 'PUT', body: JSON.stringify({ role, password }) }, true);
   }
 
   // The answer shows in syncStatus as fetch.

@@ -18,6 +18,6 @@ export const plain = (text: string): EngineMessage => ({ message: 'English fallb
 
 // syncStatus is GET /api/v1/sync before the settings repository is set up, with the given fields.
 export const syncStatus = (fields: Partial<SyncStatus> = {}): SyncStatus => ({
-  enabled: false, repositoryUrl: '', hostKey: '', hostKeyFingerprint: '', nodeName: '', identity: false, identityExported: false,
+  enabled: false, repositoryUrl: '', hostKey: '', hostKeyFingerprint: '', nodeName: '', role: 'active', identity: false, identityExported: false,
   deployKey: '', signingKey: '', head: '', savedVersion: '', ...fields,
 });

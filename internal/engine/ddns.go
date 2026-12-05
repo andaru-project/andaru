@@ -117,6 +117,8 @@ type ddnsCoordinator struct {
 	readErr string
 	// saved is the state as last written: an unchanged state is not written again.
 	saved []byte
+	// standby reports whether this node is a standby, which observes its entries but asks for no update.
+	standby func() bool
 }
 
 func newDDNSCoordinator(stateDir string, events *bus.Bus, entries func(context.Context) ([]config.DDNSEntry, error)) *ddnsCoordinator {
@@ -383,6 +385,7 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 	now := c.now().UTC()
 	addrs := c.read(ctx)
 	next := ddnsEvery
+	standby := c.standby != nil && c.standby()
 	known := map[string]bool{}
 	written := false
 	for _, e := range entries {
@@ -407,6 +410,9 @@ func (c *ddnsCoordinator) schedule(ctx context.Context) time.Duration {
 		if wait := c.due(e, st, now); wait > 0 {
 			next = min(next, wait)
 			continue
+		}
+		if standby {
+			continue // a role change nudges the coordinator
 		}
 		job, ok := c.job(e, st, now)
 		if !ok {
@@ -735,9 +741,12 @@ func (c *ddnsCoordinator) publishTold(id string, t ddnsTold) {
 	c.told[id] = t
 }
 
+// errDDNSStandby refuses Update now on a standby, which asks for no update.
+var errDDNSStandby = errors.New("this node is a standby")
+
 // updateNow asks for an entry's update now; ok is false when id is no enabled entry. One entry is asked for at most
 // once in ddnsNowEvery: wait is how long until it may be asked again when it was refused. It clears a stop answer's
-// hold: the operator asked.
+// hold: the operator asked. A standby refuses it with errDDNSStandby.
 func (c *ddnsCoordinator) updateNow(ctx context.Context, id string) (ok bool, wait time.Duration, err error) {
 	entries, err := c.entries(ctx)
 	if err != nil {
@@ -746,6 +755,9 @@ func (c *ddnsCoordinator) updateNow(ctx context.Context, id string) (ok bool, wa
 	i := slices.IndexFunc(entries, func(e config.DDNSEntry) bool { return e.ID == id && e.Enabled })
 	if i < 0 {
 		return false, 0, nil
+	}
+	if c.standby != nil && c.standby() {
+		return true, 0, errDDNSStandby
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

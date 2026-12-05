@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -45,7 +46,7 @@ const (
 
 // syncActions are the API's paths under syncAPIPath, by the method each takes; each needs syncCapability's.
 var syncActions = map[string]string{"": http.MethodGet, "settings": http.MethodPut, "probe": http.MethodPost, "identity": http.MethodPost,
-	"identity/export": http.MethodPost, "enable": http.MethodPost, "disable": http.MethodPost,
+	"identity/export": http.MethodPost, "enable": http.MethodPost, "disable": http.MethodPost, "role": http.MethodPut,
 	"restore/fetch": http.MethodPost, "restore/preview": http.MethodPost, "restore": http.MethodPost}
 
 // syncCapability is the capability an action under syncAPIPath needs: backups.restore to restore from the
@@ -77,6 +78,7 @@ type syncStatus struct {
 	HostKey            string          `json:"hostKey"`
 	HostKeyFingerprint string          `json:"hostKeyFingerprint"`
 	NodeName           string          `json:"nodeName"`
+	Role               string          `json:"role"`
 	Identity           bool            `json:"identity"`
 	IdentityExported   bool            `json:"identityExported"`
 	DeployKey          string          `json:"deployKey"`
@@ -105,7 +107,7 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 	if err != nil {
 		commitErr = msg.Keep(syncCommitFailed, err)
 	}
-	out := syncStatus{Enabled: st.Enabled, RepositoryURL: st.RepositoryURL, HostKey: st.HostKey, NodeName: st.NodeName,
+	out := syncStatus{Enabled: st.Enabled, RepositoryURL: st.RepositoryURL, HostKey: st.HostKey, NodeName: st.NodeName, Role: cmp.Or(st.Role, syncRoleActive),
 		Identity: id != nil, IdentityExported: st.IdentityExported, DeployKey: c.publicKey("deploy"), SigningKey: c.publicKey("signing"),
 		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe, Fetch: c.fetch}
 	if key, err := parseHostKey(st.HostKey); err == nil {
@@ -144,6 +146,8 @@ func (a *syncAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.writeStatus(w, r)
 	case "settings":
 		a.settings(w, r, actor)
+	case "role":
+		a.role(w, r, actor)
 	case "probe":
 		if !requireNoBody(w, r) {
 			return
