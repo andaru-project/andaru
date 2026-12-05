@@ -45,11 +45,11 @@ From the 2026-11-19 conversation:
    - A GitHub release asset is limited to 2 GiB. If an ISO exceeds that, it is published as an OCI artifact under `ghcr.io/andaru-project/andaru-iso:<version>`, and the release links to it.
 6. **The installer is a small shell program and writes `andaru setup`'s answer document.** It checks only the form of each answer. Andaru on the installed box turns the answers into a declaration with the same code `andaru setup` uses, so a refused answer reopens setup, prefilled. NICs are recorded by permanent MAC address, which the renderer already matches on.
 7. **The administrator starts with the default password** (#423). The installer asks for no password and no key, and the seed carries no account. On a box with no account, the engine creates `admin` with the password `admin`, marked as requiring a change: until it is changed, that account can only change it, in the web interface or the API, and the change clears the mark. There is no setup code.
-8. **The seed is applied automatically once, with the usual rollback timer and the usual confirmation.**
+8. **The seed is applied automatically once, and counts as confirmed at install time** (#465).
    - **When:** only when no generation, no kept copy and no reset journal exist, and the seed has not been applied before: the seed file records the first apply, written and synced by atomic rename before the apply starts. That is never after a reset, which applies `last-lan/`.
-   - **Confirmation:** as for every apply, from a new session over the management path. The console shows the management address, the web interface's URL and its certificate's fingerprint, and the change to confirm; the administrator signs in there, changes the default password and confirms. The console does not confirm by itself, because that would prove nothing about the management path.
-   - **Timer:** the longest rollback timer Andaru allows, since the operator may be walking from the console to a laptop.
-   - **Rollback:** if it is not confirmed, the box returns to the factory network and filter, as the appliance design's call 6 defines, and the seed stays. It is not applied again automatically. The console's setup step offers it again, prefilled, to correct and re-apply.
+   - **Confirmation:** the engine confirms the seed's apply itself, as root, as soon as it is live. The operator chose these settings on the console, so there is no remote lockout for a confirmation to guard against, and a reboot before anyone signs in keeps them. The console shows the management address, the web interface's URL and its certificate's fingerprint, and that the install settings are live and confirmed. Every later apply needs the usual confirmation.
+   - **Timer:** the apply is made with the longest rollback timer Andaru allows. Should the engine's confirmation fail, the apply waits for the administrator's, as any other: the console names the change and its deadline, since the operator may be walking from the console to a laptop.
+   - **Rollback:** an apply that fails to activate, or is not confirmed in time, returns the box to the factory network and filter, as the appliance design's call 6 defines, and the console says so. The seed is not applied again automatically.
    - **After confirmation:** the confirm writes `first/` as today, and the seed file is deleted in the same step, with an audit record. A seed that fails Andaru's checks applies nothing, and the console shows the refusal.
 9. **Management has a static IPv4 address** (#423). The installer offers nothing else, and the configuration refuses a management interface without one, wherever the configuration comes from. This replaces DHCP management with a warning. The management segment never reaches out: the configuration refuses a gateway, PPPoE, and IPv6 from SLAAC or DHCPv6 on it (#427). It may carry IPv6 beside its static IPv4 address, static or from a delegated prefix, and a factory reset keeps the static IPv4 address only (#450). Named allowed sources include an IPv4 one, since the web interface listens on IPv4 only. Management is never an uplink, so the success signal (an administrator's saved change while the configuration is live, as the [factory reset data design](2026-11-17-factory-reset-data-design.md) defines it) always records the live configuration's management in `last-lan/`; it is never skipped as an uplink.
 10. **SSH: Andaru renders the authorized keys, and sshd reads only Andaru's file.**
@@ -100,7 +100,7 @@ From the 2026-11-19 conversation:
    - The stock boot rebases offline and reboots.
    - Andaru boots:
      - it applies the seed (call 8) and creates `admin` with the default password (call 7);
-     - the console shows the management address, the web interface's URL and its certificate's fingerprint; the administrator signs in there, changes the password and confirms the seed's change;
+     - the console shows the management address, the web interface's URL and its certificate's fingerprint, and that the install settings are live and confirmed; the administrator signs in there and changes the password;
      - once online, it verifies the booted image (call 3).
 
 ## Slices
@@ -108,7 +108,7 @@ From the 2026-11-19 conversation:
 1. **Lab spike, first** (x86_64 deploy proven by the [offline install spike](../../research/offline-install-spike.md); the screen's boot menu, the `/var/tmp` peak, a refused `bootc upgrade` and all of aarch64 are still open): rebuild the ISO with the archive and check that `iso customize` still works on it; write into the installed stateroot before first boot; deploy from the `oci-archive` with `--target-imgref` (or the fallback in call 2); check that the next `bootc upgrade` is signature-checked and that the booted digest can be verified against the release signature. Assert `coreos-installer iso kargs show` on the rebuilt ISO, both `console=tty0` and the serial console in `/proc/cmdline` and the GRUB menu on both consoles on the first Andaru boot, on x86_64 and on aarch64, where GRUB's serial support for the PL011 `ttyAMA0` is unproven, and the SELinux labels of `/var/lib` and `/var/lib/andaru`. Record the ISO size against the 2 GiB asset limit.
 2. **Installer and ISO:** the installer, the archive, the seed, the ISO build, `SHA256SUMS` and its signature, and the GitHub release in the release workflow.
 3. **First boot:**
-   - applying and confirming the seed;
+   - applying the seed, confirmed with no action;
    - `andaru console` with its setup step and its password gate;
    - autologin;
    - SSH keys owned by Andaru, rendered for sshd.

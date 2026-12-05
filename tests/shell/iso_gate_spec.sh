@@ -61,7 +61,7 @@ Describe 'image/iso/gate/gate.sh'
     # comes first, so the last one is what counts.
     printf '\033[H\033[2J%s\r\n%s\r\n' "$(line web --arg urls https://192.168.9.9:8443)" "$(line fingerprint --arg fingerprint "${fp%??}00")" >"$console"
     printf '\033[H\033[2J\033[1m%s\033[0m\r\n%s\r\n' "$(line web --arg urls https://192.168.1.1:8443)" "$(line fingerprint --arg fingerprint "$fp")" >>"$console"
-    printf '%s\r\n\r\nandaru login: ' "$(line seedPending --arg id 1 --arg deadline '10:22 UTC')" >>"$console"
+    printf '%s\r\n\r\nandaru login: ' "$(line seedConfirmed)" >>"$console"
   }
   cleanup() { rm -f "$console"; }
   # from READER: READER fed the console.
@@ -77,9 +77,10 @@ Describe 'image/iso/gate/gate.sh'
     When call from console_fingerprint
     The output should equal "$fp"
   End
-  It 'reads the change the install settings run as'
-    When call from console_change
-    The output should equal 1
+  It 'sees the install settings confirmed'
+    confirmed() { plain <"$console" | grep -Eq "$CONFIRMED"; }
+    When call confirmed
+    The status should be success
   End
   It 'reads no fingerprint from a truncated one'
     line fingerprint --arg fingerprint AB:CD >"$console"

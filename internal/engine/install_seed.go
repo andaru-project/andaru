@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,7 @@ import (
 // Message keys of the first boot's console text and the install seed's apply.
 const (
 	consoleFingerprint   msg.Key = "api.console.fingerprint"
+	consoleSeedConfirmed msg.Key = "api.console.seedConfirmed"
 	consoleSeedPending   msg.Key = "api.console.seedPending"
 	consoleSeedRefused   msg.Key = "api.console.seedRefused"
 	consoleSeedReturned  msg.Key = "api.console.seedRolledBack"
@@ -45,8 +47,8 @@ const (
 	consoleIssue = "/run/issue.d/50-andaru.issue"
 )
 
-// installSeed applies the installer's seed (docs/dev/install-seed.md) once, as the first configuration, and finishes
-// it when that apply is confirmed. Renaming the seed to its record, before anything is saved, is what makes it once.
+// installSeed applies the installer's seed (docs/dev/install-seed.md) once, as the first configuration, confirms that
+// apply itself, and finishes it once the apply is confirmed. Renaming the seed to its record, before anything is saved, is what makes it once.
 type installSeed struct {
 	stateDir string
 	keptRoot string
@@ -56,9 +58,11 @@ type installSeed struct {
 	audits interface {
 		Append(context.Context, audit.Event) (audit.Event, error)
 	}
-	// refused is why the seed was not applied on this start, for the console.
-	mu      sync.Mutex
-	refused *msg.Error
+	// refused is why the seed was not applied on this start, for the console; confirmed says its apply was confirmed
+	// since the engine started.
+	mu        sync.Mutex
+	refused   *msg.Error
+	confirmed bool
 }
 
 func (s *installSeed) path() string   { return filepath.Join(s.stateDir, "install-seed.json") }
@@ -92,6 +96,9 @@ func (s *installSeed) finish(ctx context.Context) {
 			slog.ErrorContext(ctx, "audit the install settings' confirmation", "error", err)
 			return
 		}
+		s.mu.Lock()
+		s.confirmed = true
+		s.mu.Unlock()
 	}
 	if err = errors.Join(os.Remove(s.record()), syncStateDir(s.stateDir)); err != nil {
 		slog.ErrorContext(ctx, "delete the install settings", "error", err)
@@ -112,8 +119,10 @@ func (s *installSeed) fresh() (bool, error) {
 	return !active && err == nil, err
 }
 
-// apply saves the seed and applies it with the longest rollback timer, if the box is fresh and the seed was never
-// applied. A seed that fails the checks applies nothing; why is kept for the console.
+// apply saves the seed, applies it and confirms that apply, if the box is fresh and the seed was never applied: the
+// operator chose these settings on the console, so there is no remote lockout to guard against, and a reboot before
+// anyone signs in keeps them (#465). A seed that fails the checks applies nothing; why is kept for the console. Should
+// the confirmation fail, the apply waits for one with the longest rollback timer, as any other.
 func (s *installSeed) apply(ctx context.Context) {
 	raw, err := os.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -160,7 +169,17 @@ func (s *installSeed) apply(ctx context.Context) {
 		s.refuse(ctx, msg.Wrap(installSeedNotActive, errors.New(reply)))
 		return
 	}
-	slog.InfoContext(ctx, "applied the install settings; confirm the apply", "timeout", seedConfirmSeconds)
+	// An activation that failed was undone; the console says so.
+	g, err := s.first()
+	if err != nil || g == nil || g.State.State != generation.Awaiting {
+		slog.ErrorContext(ctx, "the install settings did not activate", "error", err)
+		return
+	}
+	if code, reply, _ = s.call(ctx, "/api/v1/applies/"+strconv.Itoa(g.ID)+"/confirmation", nil); code != http.StatusOK {
+		slog.ErrorContext(ctx, "confirm the install settings; confirm the apply from the web interface", "error", reply, "timeout", seedConfirmSeconds)
+		return
+	}
+	slog.InfoContext(ctx, "applied and confirmed the install settings")
 }
 
 func (s *installSeed) refuse(ctx context.Context, why *msg.Error) {
@@ -210,9 +229,11 @@ func (s *installSeed) consoleText() string {
 		}
 	}
 	s.mu.Lock()
-	refused := s.refused
+	refused, confirmed := s.refused, s.confirmed
 	s.mu.Unlock()
-	if refused != nil {
+	if confirmed {
+		lines = append(lines, msg.New(consoleSeedConfirmed).Error())
+	} else if refused != nil {
 		lines = append(lines, msg.New(consoleSeedRefused).With(map[string]any{"detail": refused.Error()}).Error())
 	} else if _, err := os.Lstat(s.record()); err == nil {
 		if g, _ := s.first(); g != nil && (g.State.State == generation.Awaiting || g.State.State == generation.Activating) && g.Deadline != nil {
