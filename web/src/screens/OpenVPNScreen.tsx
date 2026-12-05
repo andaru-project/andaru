@@ -925,7 +925,6 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                         <Group key={o.key} className="field-row" align="flex-start" wrap="nowrap">
                           <TextInput
                             label={t('openvpn.clients.commonName')}
-                            labelProps={i > 0 ? { className: 'field-row-repeat-label' } : undefined}
                             aria-label={t('openvpn.overrides.commonNameRow', { row: i + 1 })}
                             style={{ flex: 1 }}
                             value={o.commonName}
@@ -934,7 +933,6 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                           />
                           <TextInput
                             label={t('openvpn.clients.tunnelAddress')}
-                            labelProps={i > 0 ? { className: 'field-row-repeat-label' } : undefined}
                             aria-label={t('openvpn.overrides.tunnelAddressRow', { row: i + 1 })}
                             style={{ flex: 1 }}
                             value={o.staticIp4}
@@ -943,7 +941,6 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                           />
                           <TextInput
                             label={t('openvpn.overrides.networks')}
-                            labelProps={i > 0 ? { className: 'field-row-repeat-label' } : undefined}
                             aria-label={t('openvpn.overrides.networksRow', { row: i + 1 })}
                             style={{ flex: 1 }}
                             value={o.remoteSubnets}

@@ -26,6 +26,7 @@
     "@dnd-kit/utilities": "3.2.2",
     "@mantine/core": "9.8.1",
     "@mantine/hooks": "9.8.1",
+    "get-nonce": "1.0.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router": "7.18.5"

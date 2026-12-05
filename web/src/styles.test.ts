@@ -75,7 +75,7 @@ it('picks table columns by data-column, never by their translated label', () => 
 
 // An invalid field's placeholder stays dimmed: Mantine draws it in the error colour, which reads as a typed value.
 it('keeps an invalid field\'s placeholder dimmed', () => {
-  expect(/:root\[data-mantine-color-scheme\] \[data-error\] \{\s*--input-placeholder-color: var\(--mantine-color-placeholder\)/.test(read('src/styles.css'))).toBe(true);
+  expect(/:root\[data-mantine-color-scheme\] \[data-error\],\s*:root\[data-mantine-color-scheme\] \[data-error\] \.mantine-InputPlaceholder-placeholder \{\s*--input-placeholder-color: var\(--mantine-color-placeholder\)/.test(read('src/styles.css'))).toBe(true);
 });
 
 // A short form's Save and Cancel sit at the side panel's foot, as a long one's do.

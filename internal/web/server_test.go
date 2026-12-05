@@ -116,7 +116,7 @@ func TestPageNonce(t *testing.T) {
 		request.RemoteAddr = "192.0.2.1:1"
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, request)
-		match := regexp.MustCompile(`^<meta property="csp-nonce" nonce="([A-Za-z0-9+/]{22}==)">$`).FindStringSubmatch(response.Body.String())
+		match := regexp.MustCompile(`^<meta property="csp-nonce" nonce="([A-Z2-7]{26})">$`).FindStringSubmatch(response.Body.String())
 		if response.Code != http.StatusOK || match == nil {
 			t.Fatalf("%s status=%d body=%q", target, response.Code, response.Body.String())
 		}

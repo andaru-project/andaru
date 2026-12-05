@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -341,9 +340,7 @@ func serveIndex(w http.ResponseWriter, r *http.Request, assetsDirectory string) 
 		writePublicError(w, http.StatusInternalServerError, "INTERNAL", "The page could not be read.")
 		return
 	}
-	random := make([]byte, 16)
-	_, _ = rand.Read(random) // crypto/rand.Read does not fail
-	nonce := base64.StdEncoding.EncodeToString(random)
+	nonce := rand.Text()
 	w.Header().Set("Content-Security-Policy", strings.Replace(appCSP, "style-src 'self'", "style-src 'self' 'nonce-"+nonce+"'", 1))
 	w.Header().Set("Cache-Control", "no-store")
 	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(bytes.ReplaceAll(page, []byte(cspNoncePlaceholder), []byte(nonce))))

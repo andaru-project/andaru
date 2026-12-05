@@ -56,6 +56,7 @@ it('names events and actors, and filters by those names', async () => {
   expect(screen.getByText('alice')).toBeInTheDocument();
   expect(screen.getByText('System')).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText('Filter events'), 'alice');
+  expect(screen.getByText('Password changed')).toBeInTheDocument();
   expect(screen.queryByText('Setup completed')).not.toBeInTheDocument();
 });
 

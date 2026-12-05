@@ -1119,7 +1119,8 @@ path.traffic-sent {
 
 /* A field that refuses its value keeps its hint dimmed: a red placeholder reads as a value typed in. Mantine colours
    an invalid input's placeholder as its text; this rule comes later and weighs as much. */
-:root[data-mantine-color-scheme] [data-error] {
+:root[data-mantine-color-scheme] [data-error],
+:root[data-mantine-color-scheme] [data-error] .mantine-InputPlaceholder-placeholder {
   --input-placeholder-color: var(--mantine-color-placeholder);
 }
 
@@ -1131,7 +1132,7 @@ path.traffic-sent {
 }
 
 /* A row of several fields (an EAP user, a client override) is one field per line on a phone, each as wide as the
-   panel; the labels only the first row shows on a wider screen are on every row there. */
+   panel, and every row shows its labels; on a wider screen the rows line up under the first row's labels. */
 @media (max-width: 37.4375em) {
   .field-row {
     align-items: stretch;
@@ -1140,7 +1141,7 @@ path.traffic-sent {
 }
 
 @media (min-width: 37.5em) {
-  .field-row-repeat-label {
+  .field-row + .field-row .mantine-InputWrapper-label {
     clip-path: inset(50%);
     height: 1px;
     overflow: hidden;

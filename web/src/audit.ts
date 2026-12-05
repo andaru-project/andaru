@@ -67,6 +67,6 @@ export function auditActorLabel(actor: AuditEvent['actor']): string {
     case 'token':
       return t('audit.actor.token', { id });
     default:
-      return actor.kind || actor.id ? `${actor.kind}:${actor.id}` : '—';
+      return (actor.kind || actor.id) ? `${actor.kind}:${actor.id}` : '—';
   }
 }
