@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -307,7 +308,12 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 				files, _ = render.CertificateFiles(prop.Binding, m.CertPEM, m.ChainPEM, key())
 			case placed("cert-" + consumer.CertificateID + ".crt"):
 				// A certificate a settings list names: realized when the live generation placed its files, its key
-				// only when a reference to it placed it.
+				// only when a reference to it placed it. A row that trusts it reads its cert-ID.crt beside any keyed
+				// one, so while one does, its files are rewritten only with a root, as render checks.
+				if trustedInList(manifest, consumers, consumer.CertificateID) && !render.TrustAnchor(m.CertPEM) {
+					slog.Warn("cert-sync: kept an add-on's trusted certificate, which is no longer its own root, until an apply", "addon", manifest.Slug, "certificate", consumer.CertificateID)
+					continue
+				}
 				needsKey = placed("cert-" + consumer.CertificateID + ".key")
 				files = render.ListCertificateFiles(consumer.CertificateID, m.CertPEM, m.ChainPEM, key(), needsKey)
 			default:
@@ -316,8 +322,9 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			if needsKey && (m.Unresolved || m.Key == "") {
 				continue
 			}
-			if !needsKey && !render.TrustAnchor(m.CertPEM) {
-				continue // a trust file holds a root alone, as render checks
+			if !needsKey && !render.TrustAnchor(m.CertPEM) { // a trust file holds a root alone, as render checks
+				slog.Warn("cert-sync: kept an add-on's trusted certificate, which is no longer its own root, until an apply", "addon", manifest.Slug, "certificate", consumer.CertificateID)
+				continue
 			}
 			if payload.Addons[manifest.Slug] == nil {
 				payload.Addons[manifest.Slug] = map[string]string{}
@@ -356,6 +363,32 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 		}
 	}
 	return g.ID, payload, nil
+}
+
+// trustedInList says whether a row of one of m's settings lists trusts certificate id: a consumer's Path leads, through
+// the list's items, to a certificate-reference of format trust.
+func trustedInList(m *addon.Manifest, consumers []config.CertificateConsumer, id string) bool {
+	return slices.ContainsFunc(consumers, func(c config.CertificateConsumer) bool {
+		if c.Kind != "addon" || c.AddonID != m.ID || c.CertificateID != id || c.Path == "" {
+			return false
+		}
+		i := slices.IndexFunc(m.Properties, func(p addon.Property) bool { return p.Name == c.Setting })
+		if i < 0 {
+			return false
+		}
+		prop := m.Properties[i]
+		for _, step := range strings.Split(c.Path, "/")[1:] {
+			if _, err := strconv.Atoi(step); err == nil {
+				continue // a row
+			}
+			j := slices.IndexFunc(prop.Items, func(p addon.Property) bool { return p.Name == step })
+			if j < 0 {
+				return false
+			}
+			prop = prop.Items[j]
+		}
+		return prop.Type == "certificate-reference" && prop.Format == "trust"
+	})
 }
 
 func joinPEM(certPEM, chainPEM string) string {
@@ -562,7 +595,7 @@ func (a *pkiAPI) issuer(ctx context.Context, path, id string) (pki.Issuer, *apiF
 	}
 	issuer, err := pki.ParseIssuer([]byte(ca.CertPEM), []byte(ca.Key))
 	if err != nil {
-		return pki.Issuer{}, invalidMessage(path, msg.New(pkiCACannotSign).With(map[string]any{"detail": err.Error()}))
+		return pki.Issuer{}, invalidMessage(path, msg.Keep(pkiCACannotSign, err))
 	}
 	return issuer, nil
 }

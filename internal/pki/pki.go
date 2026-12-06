@@ -277,10 +277,9 @@ func Inspect(certPEM []byte) (Info, *x509.Certificate, error) {
 	algorithm, err := keyAlgorithm(c.PublicKey)
 	// A CA's key may be any strong one: Andaru signs with one only it made. A leaf's key is one Andaru serves with.
 	if c.IsCA {
-		if err := checkCA(c); err != nil {
-			return Info{}, nil, err
-		}
-	} else if err != nil {
+		err = checkCA(c)
+	}
+	if err != nil {
 		return Info{}, nil, err
 	}
 	sum := sha256.Sum256(c.Raw)

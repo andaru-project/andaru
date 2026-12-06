@@ -58,11 +58,13 @@ const (
 // CertificateFiles are the files a certificate binding places in an add-on's certs directory, by file name, with
 // their container paths' environment variables: split is NAME.crt (certificate and chain) and NAME.key, bundle is
 // NAME.pem (certificate, chain and key), and a trust binding (no format) is NAME.crt holding the certificate alone,
-// never its chain, which would be trusted with it. cert-sync writes the same files when a certificate is renewed.
+// never its chain, which would be trusted with it. A trust anchor's files never carry its chain: a trust reference in a
+// list reads the cert-ID.crt a keyed one shares, and a root needs no chain. cert-sync writes the same files when a
+// certificate is renewed.
 func CertificateFiles(b *addon.Binding, certPEM, chainPEM, key string) (files map[string]string, env map[string]string) {
 	upper := strings.ToUpper(b.Name)
 	chain := strings.TrimRight(certPEM, "\n") + "\n"
-	if b.Format != "" && strings.TrimSpace(chainPEM) != "" {
+	if b.Format != "" && strings.TrimSpace(chainPEM) != "" && !TrustAnchor(certPEM) {
 		chain += strings.TrimRight(chainPEM, "\n") + "\n"
 	}
 	key = strings.TrimRight(key, "\n") + "\n"
@@ -88,12 +90,8 @@ func CertificateFiles(b *addon.Binding, certPEM, chainPEM, key string) (files ma
 
 // ListCertificateFiles are the files of a certificate a settings list names, by file name: cert-ID.crt and
 // cert-ID.key, as a split binding writes them, and cert-ID.pem, as a bundle binding does. Without key, only trust
-// references name it, and only cert-ID.crt is placed. A trust anchor's files never carry its chain: a trust reference
-// may read its cert-ID.crt beside a keyed one, and a root needs no chain.
+// references name it, and only cert-ID.crt is placed.
 func ListCertificateFiles(id, certPEM, chainPEM, key string, withKey bool) map[string]string {
-	if TrustAnchor(certPEM) {
-		chainPEM = ""
-	}
 	if !withKey {
 		files, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id}, certPEM, chainPEM, "")
 		return files

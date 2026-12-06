@@ -29,7 +29,11 @@ const certSyncManifest = `{
   "permissions": [{ "name": "view", "title": "View" }],
   "runtime": { "image": "ghcr.io/example/proxy@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "imageTag": "v1.0.0", "network": "host", "profile": "unprivileged" },
   "properties": [{ "name": "tls", "type": "certificate-reference", "title": "TLS", "binding": { "type": "certificate", "name": "web", "format": "bundle" } },
-    { "name": "upstream", "type": "certificate-reference", "format": "trust", "title": "Upstream CA", "binding": { "type": "certificate", "name": "upstream" } }]
+    { "name": "upstream", "type": "certificate-reference", "format": "trust", "title": "Upstream CA", "binding": { "type": "certificate", "name": "upstream" } },
+    { "name": "frontends", "type": "object-list", "title": "Frontends", "key": "name", "binding": { "type": "file", "name": "frontends", "format": "json" },
+      "items": [{ "name": "name", "type": "string", "required": true, "title": "Name" },
+        { "name": "ca", "type": "certificate-reference", "format": "trust", "title": "CA" },
+        { "name": "client", "type": "certificate-reference", "title": "Client certificate" }] }]
 }`
 
 const (
@@ -41,7 +45,28 @@ const (
 	listT = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5e"
 	// listN is a certificate a settings list only trusts that is no longer its own root in the head.
 	listN = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
+	// listM is a certificate one row trusts and another names with its key, which is no longer its own root in the
+	// head: its files, which the trusting row reads too, are kept as they are.
+	listM = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e60"
 )
+
+// issuedPEM is a certificate named cn that a CA issued, dated 2026: not its own root.
+func issuedPEM(t *testing.T, cn string) string {
+	t.Helper()
+	caKey, err := pki.GenerateKey("ecdsa-p256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	ca := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "issuer"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: cn}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0)}
+	der, err := x509.CreateCertificate(rand.Reader, leaf, ca, caKey.Public(), caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
 
 // selfSignedPEM is a self-signed certificate named cn, dated 2026, as a trust reference may name.
 func selfSignedPEM(t *testing.T, cn string, ca bool) string {
@@ -82,7 +107,8 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 		certs := "/run/andaru-addons/proxy/certs/"
 		files := []generation.FileEntry{{Path: container, Mode: "0600"}}
 		content := map[string][]byte{container: []byte("[Container]\n")}
-		for _, name := range []string{"cert-" + listB + ".crt", "cert-" + listB + ".key", "cert-" + listB + ".pem", "cert-" + listCA + ".crt", "cert-" + listT + ".crt", "cert-" + listN + ".crt"} {
+		for _, name := range []string{"cert-" + listB + ".crt", "cert-" + listB + ".key", "cert-" + listB + ".pem", "cert-" + listCA + ".crt", "cert-" + listT + ".crt", "cert-" + listN + ".crt",
+			"cert-" + listM + ".crt", "cert-" + listM + ".key", "cert-" + listM + ".pem"} {
 			files = append(files, generation.FileEntry{Path: certs + name, Mode: "0400"})
 			content[certs+name] = []byte("OLD\n")
 		}
@@ -99,6 +125,7 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 	var asked []config.Version
 	key := "KEY_ONE"
 	caPEM, tPEM, trustedPEM := selfSignedPEM(t, "ca", true), selfSignedPEM(t, "t", false), selfSignedPEM(t, "trusted", false)
+	leafPEM := issuedPEM(t, "leaf")
 	bindings := func(_ context.Context, v config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
 		asked = append(asked, v)
 		return []config.CertificateConsumer{
@@ -109,12 +136,15 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "frontends", CertificateID: listC},
 			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "frontends", CertificateID: listCA},
 			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "frontends", CertificateID: listT},
-			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "frontends", CertificateID: listN},
+			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "frontends", Path: "/0/ca", CertificateID: listN},
+			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "frontends", Path: "/1/client", CertificateID: listM},
+			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "frontends", Path: "/2/ca", CertificateID: listM},
 			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "upstream", CertificateID: "crt_trusted"},
 		}, map[string]config.CertificateMaterial{
 			listCA:           {CertPEM: caPEM},
 			listT:            {CertPEM: tPEM, Key: "TKEY\n"},
-			listN:            {CertPEM: "N\n", Key: "NKEY\n"},
+			listN:            {CertPEM: leafPEM, Key: "NKEY\n"},
+			listM:            {CertPEM: leafPEM, ChainPEM: caPEM, Key: "MKEY\n"},
 			"crt_trusted":    {CertPEM: trustedPEM, ChainPEM: "CHAIN\n", Unresolved: true}, // only trusted: its key does not matter
 			"crt_a":          {CertPEM: "CERT\n", ChainPEM: "CHAIN\n", Key: key},
 			listB:            {CertPEM: "B\n", Key: "BKEY\n"},
