@@ -98,6 +98,9 @@ func (c *syncCoordinator) adoptLastPush(ctx context.Context, st *syncSettings) {
 
 // pullDue says the run loop asks for a pull: on request, else every syncPullEvery unless a refusal blocks it.
 func (c *syncCoordinator) pullDue(st syncSettings) (bool, time.Duration) {
+	if c.pull != nil && c.pull.Pending && c.pull.confirm != "" && time.Since(c.pull.At) < syncPullEvery {
+		return false, syncPullEvery // a confirmation's fetch is answered first: another pull would drop its answer
+	}
 	if c.pullNow {
 		return true, 0
 	}
@@ -198,7 +201,13 @@ func (c *syncCoordinator) settle(ctx context.Context, st *syncSettings, p *syncP
 		c.nudge()
 		return nil
 	}
-	switch _, refused := gitsync.Refused(r.Error); {
+	switch refusal, refused := gitsync.Refused(r.Error); {
+	case refused && refusal.Key == gitsync.Diverged && p.since != st.Accepted:
+		// Diverged from a confirmed held head, such as a remote put back on Accepted: pull again from Accepted, which
+		// takes nothing new, clears the hold, or refuses against what the node took.
+		st.Held, c.pullNow = nil, true
+		c.nudge()
+		return c.savePull(*st)
 	case p.confirm != "" && r.Error == nil && r.Head != p.confirm:
 		return msg.New(syncFetchChanged) // not the head the administrator confirmed
 	case refused && syncCommitID.MatchString(r.Head):
@@ -285,7 +294,7 @@ func (c *syncCoordinator) reconcile(ctx context.Context, st *syncSettings, local
 		return err
 	}
 	take := same
-	if !take && !h.Confirmed && local == st.Accepted {
+	if !take && !h.Confirmed && local == st.Accepted && c.ancestor(ctx, local, h.Head) {
 		if take, err = c.othersOnly(ctx, st.Accepted, h.Head, st.NodeName); err != nil {
 			return err
 		}

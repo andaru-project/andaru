@@ -293,6 +293,14 @@ func TestSyncPullHolds(t *testing.T) {
 		t.Fatal("the held notification was not cleared")
 	}
 	f.pushOut(t)
+	// An administrator's change to this node's own folder is held, though its signer may change anything.
+	own := f.admin.commit(map[string]string{"nodes/a/config.json": `{"changed":true}`}, false)
+	f.pull(t, f.remote, false)
+	if st = f.state(t); st.Held == nil || st.Held.Head != own || f.head(t) == own {
+		t.Fatalf("this node's folder: held %+v, head %s", st.Held, f.head(t))
+	}
+	gitIn(t, f.remote, "update-ref", "refs/heads/main", f.head(t))
+	f.pull(t, f.remote, false)
 	// Another node's folder over an unpushed commit is held too: PR 5 replays it.
 	f.saveZone(t, "Lab")
 	f.sync.cycle(t.Context())
@@ -371,6 +379,14 @@ func TestSyncPullRefusalClears(t *testing.T) {
 	if st := f.state(t); st.Refused == nil || st.Refused.Reason.Params["commit"] != unsigned[:12] {
 		t.Fatalf("a newer commit cleared the refusal: %+v", st.Refused)
 	}
+	// The remote put back on Accepted clears it.
+	gitIn(t, f.remote, "update-ref", "refs/heads/main", f.first)
+	f.pull(t, f.remote, false)
+	if st := f.state(t); st.Refused != nil {
+		t.Fatalf("a head equal to Accepted kept the refusal: %+v", st.Refused)
+	}
+	f.b.commit(otherFolders, true)
+	f.pull(t, f.remote, false)
 	rewritten := f.b.commitOn(f.first, otherFolders, false)
 	f.pull(t, f.remote, false)
 	if st := f.state(t); st.Refused != nil || st.Accepted != rewritten {
@@ -465,6 +481,14 @@ func TestSyncPullDiverged(t *testing.T) {
 	if code := confirm(rewritten, confirmCaps...); code != http.StatusAccepted {
 		t.Fatalf("confirm: %d", code)
 	}
+	// Sync now waits for the confirmation's answer rather than dropping it.
+	pulls := f.pulls()
+	if err := f.sync.requestPull(); err != nil {
+		t.Fatal(err)
+	}
+	if f.sync.cycle(t.Context()); f.pulls() != pulls {
+		t.Fatal("Sync now replaced a pending confirmation")
+	}
 	f.job(t, gitsync.FetchTopic, &job)
 	f.deliverFetch(t, outboundPull(t, f.remote, f.sync.inbox, job, false))
 	st = f.state(t)
@@ -476,6 +500,17 @@ func TestSyncPullDiverged(t *testing.T) {
 	f.pull(t, f.remote, false)
 	if st = f.state(t); st.Held == nil || st.Held.Head != next || !st.Held.Confirmed {
 		t.Fatalf("after the confirmed head: held %+v", st.Held)
+	}
+	// The remote put back on Accepted: diverged from the confirmed head, so the node pulls again from Accepted, and
+	// nothing is held or refused.
+	gitIn(t, f.remote, "update-ref", "refs/heads/main", accepted)
+	f.pull(t, f.remote, false)
+	if st = f.state(t); st.Held != nil || !f.sync.pullNow {
+		t.Fatalf("back on Accepted: held %+v, pull asked again %v", st.Held, f.sync.pullNow)
+	}
+	f.pull(t, f.remote, false)
+	if st = f.state(t); st.Held != nil || st.Refused != nil || st.Accepted != accepted {
+		t.Fatalf("pulled from Accepted: held %+v, refused %+v", st.Held, st.Refused)
 	}
 }
 
