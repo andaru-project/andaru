@@ -13,6 +13,7 @@ if $!_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!_PID == "1" and $!UNIT == "kea-d
     streamDriverMode="1"
     streamDriverAuthMode="x509/name"
     streamDriverPermittedPeers="logs.example.com"
+    streamDriver.PrioritizeSAN="on"
     streamDriver.CAFile="/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
     queue.type="LinkedList"
     queue.filename="forward-57ec78e1"
