@@ -46,8 +46,8 @@ var notificationSenders = []string{
 	"internal/outbound.sendTelegram", "internal/outbound.sendEmail",
 }
 
-// acmeSenders are where andaru-outbound's ACME issuer takes an order's credentials into what it sends: the account
-// key it signs with, the EAB key it binds the account with, and the DNS providers' credentials dnsapi does not take.
+// acmeSenders are where andaru-outbound's ACME issuer takes an order's credentials into what it sends: the EAB key it
+// binds the account with, and the DNS providers' credentials dnsapi does not take.
 var acmeSenders = []string{"internal/acme.decodeEAB", "internal/acme.acmeDNS", "internal/acme.webhook"}
 
 // pkiReaders are where internal/pki reads a key's PEM: to parse a private key, to tell a tls-crypt key's kind, to trim
@@ -56,15 +56,15 @@ var pkiReaders = []string{"internal/pki.ParseKey", "internal/pki.TLSCryptKeyKind
 
 // pkiMakers are where internal/pki makes a key's PEM: a private key it generated or imported, a tls-crypt-v2 server or
 // client key, and a pasted tls-crypt key trimmed to its block.
-var pkiMakers = []string{"internal/pki.encodeKey", "internal/pki.TLSCryptV2ServerKey", "internal/pki.TLSCryptV2ClientKey", "internal/pki.TLSCryptKeyBlock"}
+var pkiMakers = []string{"internal/pki.EncodeKey", "internal/pki.TLSCryptV2ServerKey", "internal/pki.TLSCryptV2ClientKey", "internal/pki.TLSCryptKeyBlock"}
 
 // renderWriters are where render puts a secret into the content of a file it writes: certificate and tls-crypt keys,
 // WireGuard keys, IPsec and PPPoE secrets (whose length and characters pppoe checks first), OpenVPN passwords, and the
 // digest of the metrics password.
 var renderWriters = []string{
-	"internal/render.renderer.secret", "internal/render.renderer.secretFile", "internal/render.renderer.renderAddon",
-	"internal/render.renderer.ipsec", "internal/render.renderer.ipsecCertificate", "internal/render.renderer.openvpn",
-	"internal/render.renderer.pppoe", "internal/render.renderer.metrics",
+	"internal/render.renderer.secret", "internal/render.renderer.secretFile", "internal/render.renderer.ipsecCertificate",
+	"internal/render.keyedCertificateFiles", "internal/render.listCertificateFiles", "internal/render.pskLine",
+	"internal/render.authFile", "internal/render.pppoePasswordWord", "internal/render.passwordDigest",
 }
 
 // allowed lists, for each operation, where it may happen: a package (its path below the module), or a function in
@@ -79,15 +79,15 @@ var allowed = map[string][]string{
 		"internal/config.coreValue",          // the secret store, reading a core secret for render and the PKI
 	},
 	opConvert: slices.Concat([]string{
-		"internal/engine.secretsFile.replace",  // writes the secrets file andaru-outbound reads
-		"internal/gitsync.Key.MarshalJSON",     // the deploy key, into a settings repository job
-		"internal/outbound.Service.remoteGit",  // writes the deploy key for ssh, for one run
-		"internal/dnsapi.Bearer",               // a DNS provider's Authorization header
-		"internal/dnsapi.PorkbunKeys",          // Porkbun's keys, in its requests' bodies
-		"internal/redact.forms",                // the forms the outputs scrub
-		"internal/engine.keyWrite",             // a PKI key, into the secret write that stores it
-		"internal/engine.openvpnAPI.render",    // a client's private and tls-crypt keys, into the profile it downloads
-		"internal/engine.acmeCoordinator.save", // an issued certificate's key, into the secret write that stores it
+		"internal/engine.secretsFile.replace",    // writes the secrets file andaru-outbound reads
+		"internal/gitsync.Key.MarshalJSON",       // the deploy key, into a settings repository job
+		"internal/outbound.Service.remoteGit",    // writes the deploy key for ssh, for one run
+		"internal/dnsapi.Bearer",                 // a DNS provider's Authorization header
+		"internal/dnsapi.PorkbunKeys",            // Porkbun's keys, in its requests' bodies
+		"internal/redact.forms",                  // the forms the outputs scrub
+		"internal/engine.keyWrite",               // a PKI key, into the secret write that stores it
+		"internal/config.acmeCertificateChanges", // an issued certificate's key, into the secret write that stores it
+		"internal/engine.inlineKey",              // a client's private and tls-crypt keys, into the profile it downloads
 	}, ddnsSenders, notificationSenders, acmeSenders, pkiReaders, renderWriters),
 	opBuild: slices.Concat([]string{
 		"internal/engine.syncCoordinator.remote",   // the deploy key, read from the sync state directory
@@ -95,7 +95,6 @@ var allowed = map[string][]string{
 		"internal/generation.learn",                // the add-on secrets a script may log back, for the helpers' logs to scrub
 		"internal/engine.requestKey.UnmarshalJSON", // a private or tls-crypt key a PKI request carries
 		"internal/engine.ovpnProfile.readKeys",     // the client's private and tls-crypt keys, out of an imported profile
-		"internal/engine.acmeCoordinator.finish",   // the key an ACME run generated, kept as text while the run waits
 	}, pkiMakers),
 	opKeep: {},
 }

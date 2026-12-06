@@ -103,6 +103,19 @@ func ListCertificateFiles(id, certPEM, chainPEM, key string, withKey bool) map[s
 	return files
 }
 
+// keyedCertificateFiles is CertificateFiles with the certificate's key, which a trust binding leaves out.
+func keyedCertificateFiles(b *addon.Binding, certPEM, chainPEM string, key secret.SecretValue) (files, env map[string]string) {
+	return CertificateFiles(b, certPEM, chainPEM, string(key))
+}
+
+// listCertificateFiles is ListCertificateFiles, with the certificate's key only where the list places it.
+func listCertificateFiles(id, certPEM, chainPEM string, key secret.SecretValue, withKey bool) map[string]string {
+	if !withKey {
+		return ListCertificateFiles(id, certPEM, chainPEM, "", false)
+	}
+	return ListCertificateFiles(id, certPEM, chainPEM, string(key), true)
+}
+
 // TrustAnchor says whether certPEM is one certificate that is its own root, which a trust reference may name: a root
 // CA or a self-signed certificate. The render and cert-sync check it before placing a trust file.
 func TrustAnchor(certPEM string) bool {
@@ -458,7 +471,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 				unsafe = true
 				continue
 			}
-			files, env := CertificateFiles(prop.Binding, certs[id].CertPEM, certs[id].ChainPEM, string(key))
+			files, env := keyedCertificateFiles(prop.Binding, certs[id].CertPEM, certs[id].ChainPEM, key)
 			placeCert(id, files)
 			maps.Copy(envMap, env)
 			continue
@@ -497,7 +510,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 			unsafe = true
 			continue
 		}
-		placeCert(id, ListCertificateFiles(id, certs[id].CertPEM, certs[id].ChainPEM, string(key), c.placesKey))
+		placeCert(id, listCertificateFiles(id, certs[id].CertPEM, certs[id].ChainPEM, key, c.placesKey))
 	}
 
 	// Ports: the descriptor map in the environment and in ports.json, beside the settings.

@@ -219,7 +219,7 @@ func (r *renderer) openvpn() {
 					r.find("error", "SECRET_UNAVAILABLE", path+"/passwordRef", msg.New(secretsUnavailable).With(map[string]any{"secret": o.PasswordRef.Secret}))
 				}
 				r.result.Files = append(r.result.Files, File{Path: dir + "auth.txt", Mode: "0400", Secret: true,
-					Content: o.Username + "\n" + redacted + "\n", real: o.Username + "\n" + string(password) + "\n", Sources: []string{path}})
+					Content: o.Username + "\n" + redacted + "\n", real: authFile(o.Username, password), Sources: []string{path}})
 				// A refused password is retried by OpenVPN's backoff, not by a restart every five seconds.
 				conf = append(conf, "auth-user-pass "+dir+"auth.txt", "auth-nocache", "auth-retry nointeract")
 			}
@@ -349,4 +349,9 @@ func (r *renderer) openvpnListeners() []string {
 		out = append(out, fmt.Sprintf("%s %s dport %d accept", iface, o.Protocol, o.Port))
 	}
 	return out
+}
+
+// authFile is a client's auth-user-pass file: its username and password, a line each.
+func authFile(username string, password secret.SecretValue) string {
+	return username + "\n" + string(password) + "\n"
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of the OpenVPN API.
@@ -265,9 +266,6 @@ func (a *openvpnAPI) profile(w http.ResponseWriter, r *http.Request, id string) 
 
 // render builds a profile, or says why it cannot: an error code and its message.
 func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certID string, withKey bool, host string) (string, *apiFailure) {
-	inline := func(tag, pem string) string {
-		return "<" + tag + ">\n" + strings.TrimRight(pem, "\n") + "\n</" + tag + ">\n"
-	}
 	// Validation keeps the chain of an instance's CA complete.
 	ca, complete, err := a.store.PKICAChain(ctx, o.CAID)
 	if err != nil || !complete {
@@ -306,7 +304,7 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 			if cert.Unresolved || cert.Key == "" {
 				return "", failure(http.StatusConflict, "CERTIFICATE_KEY_UNAVAILABLE", msg.New(openvpnCertificateKeyUnresolved))
 			}
-			b.WriteString(inline("key", string(cert.Key)))
+			b.WriteString(inlineKey("key", cert.Key))
 		} else {
 			b.WriteString("<key>\n# Replace this line with the client's private key (PEM).\n</key>\n")
 		}
@@ -327,9 +325,9 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 			if err != nil {
 				return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnTlsCryptKeyUnreadable))
 			}
-			b.WriteString(inline("tls-crypt-v2", string(client)))
+			b.WriteString(inlineKey("tls-crypt-v2", client))
 		case pki.TLSCryptV1:
-			b.WriteString(inline("tls-crypt", string(key.Key)))
+			b.WriteString(inlineKey("tls-crypt", key.Key))
 		case pki.TLSCryptV2Client:
 			return "", failure(http.StatusConflict, "TLS_CRYPT_KEY_WRONG_ROLE", msg.New(openvpnTlsCryptKeyWrongRole))
 		default:
@@ -372,3 +370,11 @@ func (a *openvpnAPI) runtime(ctx context.Context) (generation.OpenVPNStatus, err
 	}
 	return status, err
 }
+
+// inline is pem as a profile's inline block of tag.
+func inline(tag, pem string) string {
+	return "<" + tag + ">\n" + strings.TrimRight(pem, "\n") + "\n</" + tag + ">\n"
+}
+
+// inlineKey is a private or tls-crypt key as a profile's inline block of tag.
+func inlineKey(tag string, key secret.SecretValue) string { return inline(tag, string(key)) }

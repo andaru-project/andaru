@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of PPPoE findings.
@@ -100,10 +101,11 @@ func (r *renderer) pppoe(i int) {
 	name, parent := r.name[l.ID], r.name[l.Parent]
 	si := r.segment[l.ID]
 	a := r.d.Segments[si].Addressing
-	password := ""
+	var password secret.SecretValue
 	if l.Password != nil {
-		password = string(r.In.Secrets[l.Password.Secret])
+		password = r.In.Secrets[l.Password.Secret]
 	}
+	passwordWord, control := pppoePasswordWord(password)
 	if len(l.Username) > credentialLimit {
 		r.find("error", "CREDENTIAL_TOO_LONG", linkPath(i, "username"), msg.New(pppoeUsernameTooLong))
 	}
@@ -111,7 +113,7 @@ func (r *renderer) pppoe(i int) {
 		r.find("error", "CREDENTIAL_TOO_LONG", linkPath(i, "password"), msg.New(pppoePasswordTooLong))
 	}
 	// pppd reads its options a line and a word at a time: a control character would end the password and start an option.
-	if strings.ContainsFunc(password, unicode.IsControl) {
+	if control {
 		r.find("error", "CREDENTIAL_INVALID", linkPath(i, "password"), msg.New(pppoePasswordControlCharacters))
 	}
 	options := func(passwordWord string) string {
@@ -137,7 +139,7 @@ func (r *renderer) pppoe(i int) {
 	sources := []string{linkPath(i, ""), fmt.Sprintf("/segments/%d", si)}
 	optionsPath := "/run/andaru-ppp/" + name + ".options"
 	r.result.Files = append(r.result.Files, File{Path: optionsPath, Mode: "0600", Secret: true,
-		Content: options(quoteOption(redacted)), real: options(quoteOption(password)), Sources: sources})
+		Content: options(quoteOption(redacted)), real: options(passwordWord), Sources: sources})
 
 	device := deviceUnit(parent)
 	r.file("/run/systemd/system/andaru-pppoe-"+name+".service", "0644", ini(
@@ -168,4 +170,10 @@ func (r *renderer) pppoe(i int) {
 		{"Match", []string{"Name=" + name, "Type=ppp"}},
 		{"Link", []string{"RequiredForOnline=no"}},
 	}, sections...)...), networkSources)
+}
+
+// pppoePasswordWord is the password as the options file holds it, and whether it holds a control character, which
+// would end it and start an option.
+func pppoePasswordWord(password secret.SecretValue) (word string, control bool) {
+	return quoteOption(string(password)), strings.ContainsFunc(string(password), unicode.IsControl)
 }

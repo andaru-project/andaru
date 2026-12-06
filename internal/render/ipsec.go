@@ -12,6 +12,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of IPsec findings.
@@ -239,7 +240,7 @@ func (r *renderer) ipsec() {
 				r.find("error", "SECRET_UNAVAILABLE", path+field, msg.New(secretsUnavailable).With(map[string]any{"secret": ref.Secret}))
 			}
 			// Base64, so no secret can end its value or open a section.
-			lines := append(ids, "secret = 0s"+base64.StdEncoding.EncodeToString([]byte(value)))
+			lines := append(ids, pskLine(value))
 			secrets = append(secrets, block(name, lines...))
 			shown = append(shown, block(name, append(ids, "secret = "+redacted)...))
 		}
@@ -399,3 +400,8 @@ func block(name string, lines ...string) string {
 
 // quote is a swanctl.conf string; validation keeps quotes, braces and backslashes out of what it quotes.
 func quote(s string) string { return `"` + s + `"` }
+
+// pskLine is a secrets block's secret line, base64 so no secret can end its value or open a section.
+func pskLine(value secret.SecretValue) string {
+	return "secret = 0s" + base64.StdEncoding.EncodeToString([]byte(value))
+}

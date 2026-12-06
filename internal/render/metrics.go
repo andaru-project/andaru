@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of the metrics listener.
@@ -129,8 +130,7 @@ func (r *renderer) metrics() {
 		if ref.Unresolved || !ok || value == "" {
 			r.find("error", "SECRET_UNRESOLVED", path, msg.New(metricsSecretUnresolved))
 		}
-		sum := sha256.Sum256([]byte(value))
-		c.Auth.Digest = hex.EncodeToString(sum[:])
+		c.Auth.Digest = passwordDigest(value)
 	}
 	encode := func(v metricsConfig) string {
 		var b strings.Builder
@@ -161,4 +161,10 @@ func (r *renderer) metrics() {
 	if m.NodeExporter {
 		r.file(NodeExporterEnv, "0644", "# Rendered by Andaru from the metrics settings. prometheus-node-exporter.service runs on this file.\nARGS="+nodeExporterArgs+"\n", sources)
 	}
+}
+
+// passwordDigest is the hex SHA-256 of the metrics password or token, which the exporter compares requests against.
+func passwordDigest(value secret.SecretValue) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
 }

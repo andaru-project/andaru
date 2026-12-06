@@ -47,10 +47,10 @@ func (f *fakeACMEStore) ACME(context.Context) (config.ACMESettings, error) {
 	return out, nil
 }
 
-func (f *fakeACMEStore) SaveACMECertificate(_ context.Context, orderID, certID, _, certPEM, _, keyPEM string) (config.SaveResult, error) {
+func (f *fakeACMEStore) SaveACMECertificate(_ context.Context, orderID, certID, _, certPEM, _ string, keyPEM secret.SecretValue) (config.SaveResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.saved = append(f.saved, savedACMECert{orderID, certID, certPEM, keyPEM})
+	f.saved = append(f.saved, savedACMECert{orderID, certID, certPEM, string(keyPEM)})
 	for i := range f.settings.Orders {
 		if f.settings.Orders[i].ID == orderID {
 			f.settings.Orders[i].CertificateID = certID

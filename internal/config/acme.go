@@ -18,6 +18,7 @@ import (
 	"github.com/andaru-project/andaru/internal/acme"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of ACME.
@@ -479,7 +480,7 @@ func acmeSettingsOf(state *savedState) (result ACMESettings) {
 // SaveACMECertificate saves what an order was issued: into the certificate it renews, or, on its first issuance,
 // into a new certificate certID named after the order, which the order is then bound to. It atomically checks
 // under the saved-head guard that the order still matches accountID, keyAlgorithm, and all requested domains.
-func (s *Store) SaveACMECertificate(ctx context.Context, orderID, certID, accountID, certPEM, chainPEM, keyPEM string) (SaveResult, error) {
+func (s *Store) SaveACMECertificate(ctx context.Context, orderID, certID, accountID, certPEM, chainPEM string, keyPEM secret.SecretValue) (SaveResult, error) {
 	var changes Changes
 	err := s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
 		var err error
@@ -493,7 +494,7 @@ func (s *Store) SaveACMECertificate(ctx context.Context, orderID, certID, accoun
 }
 
 // acmeCertificateChanges is the batch SaveACMECertificate saves over state, guarded by its version.
-func acmeCertificateChanges(state *savedState, orderID, certID, accountID, certPEM, chainPEM, keyPEM string) (Changes, error) {
+func acmeCertificateChanges(state *savedState, orderID, certID, accountID, certPEM, chainPEM string, keyPEM secret.SecretValue) (Changes, error) {
 	var changes Changes
 	info, _, err := pki.Inspect([]byte(certPEM))
 	if err != nil {
@@ -544,7 +545,7 @@ func acmeCertificateChanges(state *savedState, orderID, certID, accountID, certP
 			keyVersion = old.Version
 		}
 	}
-	value["keyRef"] = map[string]any{"secret": keyName, "set": keyPEM, "expectedVersion": keyVersion}
+	value["keyRef"] = map[string]any{"secret": keyName, "set": string(keyPEM), "expectedVersion": keyVersion}
 	body, err := json.Marshal(value)
 	if err != nil {
 		return changes, err

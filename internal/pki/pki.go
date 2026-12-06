@@ -220,7 +220,7 @@ func issue(template *x509.Certificate, algorithm string, days int, parent *Issue
 	if err != nil {
 		return Issued{}, err
 	}
-	keyPEM, err := encodeKey(key)
+	keyPEM, err := EncodeKey(key)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -232,8 +232,8 @@ func issue(template *x509.Certificate, algorithm string, days int, parent *Issue
 	return Issued{CertPEM: certPEM, KeyPEM: keyPEM, Info: info}, nil
 }
 
-// encodeKey is key as a PKCS #8 PEM private key.
-func encodeKey(key crypto.Signer) (secret.SecretValue, error) {
+// EncodeKey is key as a PKCS #8 PEM private key.
+func EncodeKey(key crypto.Signer) (secret.SecretValue, error) {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
 		return "", err
@@ -475,11 +475,11 @@ func Import(certPEM, chainPEM []byte, keyPEM secret.SecretValue) (Imported, erro
 			return Imported{}, fmt.Errorf("chain certificate %d did not sign the certificate before it", i)
 		}
 	}
-	keyPEM, err = encodeKey(key)
+	encoded, err := EncodeKey(key)
 	if err != nil {
 		return Imported{}, fmt.Errorf("encode private key: %w", err)
 	}
-	out := Imported{CertPEM: Encode(certs[:1]...), KeyPEM: keyPEM}
+	out := Imported{CertPEM: Encode(certs[:1]...), KeyPEM: encoded}
 	if len(certs) > 1 {
 		out.ChainPEM = Encode(certs[1:]...)
 	}
