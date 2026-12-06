@@ -36,7 +36,7 @@ follow a renamed card:
 The filter loader already rewrites each card's name to what the kernel calls it now, and to `gone:N` when no card has
 its permanent MAC. After that rewrite it decides: when every management card is gone, it fills the filter's
 `recovery` set with the interfaces of the recovery segments that still have a card, in the same transaction as the
-filter. The input chain always holds `iifname @recovery tcp dport { 22, 8443 } accept`, after the management rules;
+filter. The input chain always holds `iifname @recovery tcp dport { 22, 8443 } accept`, before the management rules;
 empty, the set matches nothing. The management segment's allowed sources do not apply to it: they name addresses on
 the lost management network.
 

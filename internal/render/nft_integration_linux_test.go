@@ -428,6 +428,86 @@ func TestAllowedSourcesOutrankRules(t *testing.T) {
 	}
 }
 
+// Linux answers on any of its addresses from any interface, so allowed sources hold on every interface: a rule from
+// another segment to this firewall reaches neither SSH, on any address, nor the web interface's address, in either
+// family (#492). Without allowed sources such a rule still opens them.
+func TestAllowedSourcesHoldOnEveryInterface(t *testing.T) {
+	l := newLab(t)
+	guest := "andaru-guest-" + fmt.Sprint(os.Getpid())
+	if out, err := exec.Command("ip", "netns", "add", guest).CombinedOutput(); err != nil {
+		t.Fatalf("netns add: %v %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("ip", "netns", "del", guest).Run() })
+	l.must(guest, "ip", "link", "set", "lo", "up")
+	l.must(l.fw, "ip", "link", "add", "ens20", "type", "veth", "peer", "name", "g0", "netns", guest)
+	l.must(l.fw, "ip", "link", "set", "ens20", "up")
+	l.must(guest, "ip", "link", "set", "g0", "up")
+	for _, a := range []struct{ ns, dev, addr, via string }{
+		{l.fw, "ens19", "fd00:2::1/64", ""}, {l.fw, "ens20", "10.3.0.1/24", ""}, {l.fw, "ens20", "fd00:3::1/64", ""},
+		{l.lan, "l0", "10.2.0.99/24", ""}, {l.lan, "l0", "fd00:2::99/64", "fd00:2::1"},
+		{guest, "g0", "10.3.0.2/24", "10.3.0.1"}, {guest, "g0", "fd00:3::2/64", "fd00:3::1"},
+	} {
+		args := []string{"ip", "addr", "add", a.addr, "dev", a.dev}
+		if strings.Contains(a.addr, ":") {
+			args = append(args, "nodad")
+		}
+		l.must(a.ns, args...)
+		if a.via != "" {
+			l.must(a.ns, "ip", "route", "add", "default", "via", a.via)
+		}
+	}
+	// One listener per port, on both families, so a refused connection is the filter's doing.
+	for _, port := range []int{22, 8443} {
+		cmd := exec.Command("ip", "netns", "exec", l.fw, "python3", "-c", fmt.Sprintf(`
+import socket
+s = socket.socket(socket.AF_INET6); s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("::", %d)); s.listen()
+while True: s.accept()[0].close()
+`, port))
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	}
+	time.Sleep(300 * time.Millisecond)
+	connects := func(ns, src, addr string, port int) bool {
+		_, err := l.run(ns, "python3", "-c", fmt.Sprintf(`import socket; socket.create_connection((%q, %d), timeout=1, source_address=(%q, 0)).close()`, addr, port, src))
+		return err == nil
+	}
+	type probe struct {
+		ns, src, addr string
+		port          int
+		want          bool
+	}
+	check := func(probes []probe) {
+		t.Helper()
+		for _, p := range probes {
+			if got := connects(p.ns, p.src, p.addr, p.port); got != p.want {
+				t.Errorf("%s from %s to [%s]:%d: connected %v, want %v", p.ns, p.src, p.addr, p.port, got, p.want)
+			}
+		}
+	}
+
+	in := fixture(t, "filter-management-everywhere")
+	l.load(in)
+	check([]probe{
+		// The allowed sources manage from the management segment.
+		{l.lan, "10.2.0.99", "10.2.0.1", 22, true}, {l.lan, "10.2.0.99", "10.2.0.1", 8443, true}, {l.lan, "fd00:2::99", "fd00:2::1", 22, true},
+		{l.lan, "10.2.0.2", "10.2.0.1", 22, false},
+		// The guest rule opens the firewall to the guest segment, but not its management.
+		{guest, "10.3.0.2", "10.2.0.1", 8443, false}, {guest, "10.3.0.2", "10.2.0.1", 22, false}, {guest, "10.3.0.2", "10.3.0.1", 22, false},
+		{guest, "fd00:3::2", "fd00:2::1", 22, false}, {guest, "fd00:3::2", "fd00:3::1", 22, false},
+		// Port 8443 on an address the web interface does not listen on is the rule's to open, as an add-on's.
+		{guest, "10.3.0.2", "10.3.0.1", 8443, true}, {guest, "fd00:3::2", "fd00:2::1", 8443, true},
+	})
+
+	l.load(change(t, in, func(d map[string]any) { delete(d["management"].(map[string]any), "allowedSources") }))
+	check([]probe{
+		{l.lan, "10.2.0.2", "10.2.0.1", 22, true},
+		{guest, "10.3.0.2", "10.2.0.1", 8443, true}, {guest, "fd00:3::2", "fd00:2::1", 22, true},
+	})
+}
+
 // A side's zone and addresses must both match, "not" leaves the named addresses out, and only a rule that names
 // the firewall reaches it: "any" is every network, never the box.
 func TestRuleSidesInNamespace(t *testing.T) {

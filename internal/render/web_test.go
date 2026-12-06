@@ -45,7 +45,7 @@ func TestWebNeedsAStaticManagementAddress(t *testing.T) {
 }
 
 // IPv6 on management: the web interface keeps to the static IPv4 address, and the filter admits management over IPv6
-// as allowed sources say, on the interface as for IPv4.
+// as allowed sources say, as for IPv4.
 func TestManagementWithIPv6(t *testing.T) {
 	v6 := lanAddressing(map[string]any{"mode": "static", "addresses": []any{"192.0.2.1/24"}},
 		map[string]any{"mode": "static", "addresses": []any{"2001:db8:1::1/64"}})
@@ -64,13 +64,17 @@ func TestManagementWithIPv6(t *testing.T) {
 		// An IPv4 source alone keeps every IPv6 host off.
 		"IPv4 only": {[]any{"192.0.2.10"}, []string{
 			`iifname "ens19" ip saddr @mgmt_4 tcp dport { 22, 8443 } accept`,
-			`iifname "ens19" tcp dport { 22, 8443 } drop`,
+			`ip saddr != @mgmt_4 tcp dport 22 drop`,
+			`ip saddr != @mgmt_4 ip daddr { 192.0.2.1 } tcp dport 8443 drop`,
+			`meta nfproto ipv6 tcp dport 22 drop`,
 		}},
 		"both families": {[]any{"192.0.2.10", "2001:db8:1::10"}, []string{
 			"set mgmt_6 { type ipv6_addr; flags interval; auto-merge; elements = { 2001:db8:1::10 }; }",
 			`iifname "ens19" ip saddr @mgmt_4 tcp dport { 22, 8443 } accept`,
 			`iifname "ens19" ip6 saddr @mgmt_6 tcp dport { 22, 8443 } accept`,
-			`iifname "ens19" tcp dport { 22, 8443 } drop`,
+			`ip saddr != @mgmt_4 tcp dport 22 drop`,
+			`ip saddr != @mgmt_4 ip daddr { 192.0.2.1 } tcp dport 8443 drop`,
+			`ip6 saddr != @mgmt_6 tcp dport 22 drop`,
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
