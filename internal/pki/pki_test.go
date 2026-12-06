@@ -357,6 +357,8 @@ func TestAncestors(t *testing.T) {
 		"rootless":       {"inter": {string(inter.CertPEM), ""}},
 		"unparsable":     {"inter": {"x", "root"}, "root": {string(root.CertPEM), ""}},
 		"cycle":          cycle,
+		// Signed by the parent's key, but naming another issuer: a peer cannot build the path through this parent.
+		"another issuer": {"inter": {signed("I", keyA, "Elsewhere", keyB), "b"}, "b": {signed("B", keyB, "B", keyB), ""}},
 	} {
 		if got, ok := Ancestors("inter", lookup(cas)); ok || got != "" {
 			t.Fatalf("%s: accepted %q", name, got)

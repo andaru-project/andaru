@@ -500,6 +500,12 @@ func SelfSigned(c *x509.Certificate) bool {
 	return bytes.Equal(c.RawIssuer, c.RawSubject) && c.CheckSignature(c.SignatureAlgorithm, c.RawTBSCertificate, c.Signature) == nil
 }
 
+// SignedBy says whether parent issued c: c names parent's subject as its issuer and parent's key signed it. A signature
+// alone is not enough: a peer builds the path by issuer name.
+func SignedBy(c, parent *x509.Certificate) bool {
+	return bytes.Equal(c.RawIssuer, parent.RawSubject) && c.CheckSignatureFrom(parent) == nil
+}
+
 // Ancestors is the PEM of each CA above the CA id, nearest first, up to and including its self-signed root, which a
 // peer needs to verify what the CA issued; it is "" for a root. ca gives a CA's PEM and its parent's ID ("" for
 // none). ok is false for a path that reaches no root: a CA missing or unparsable, a parentless one not self-signed, one
@@ -525,7 +531,7 @@ func Ancestors(id string, ca func(id string) (certPEM, parentID string, found bo
 			return "", false
 		}
 		issuer, issuerPEM, next, found := one(parent)
-		if !found || cert.CheckSignatureFrom(issuer) != nil {
+		if !found || !SignedBy(cert, issuer) {
 			return "", false
 		}
 		chain += strings.TrimRight(issuerPEM, "\n") + "\n"

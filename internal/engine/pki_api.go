@@ -264,9 +264,9 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			payload.OpenVPN[consumer.Ifname][name] = content
 		}
 		if consumer.Kind == "openvpn-ca" {
-			// An intermediate's openvpn.conf pins its fingerprint, which only an apply rewrites: a new intermediate
-			// waits for one, while a new root above the applied one does not.
-			if m.ChainPEM == "" || m.CertPEM == consumer.Applied {
+			// An intermediate's openvpn.conf pins its fingerprint, which only an apply rewrites: while the applied CA
+			// is pinned, only a new chain above that same intermediate is staged; a root replacing a root is too.
+			if m.CertPEM == consumer.Applied || (!consumer.Pinned && m.ChainPEM == "") {
 				openvpnFile("ca.crt", render.OpenVPNCertificate(m.CertPEM, m.ChainPEM))
 			}
 			continue
@@ -722,7 +722,7 @@ func (a *pkiAPI) chain(ctx context.Context, issuer *x509.Certificate) ([]byte, e
 		next := current
 		current = nil
 		for _, ca := range cas {
-			if !ca.Equal(next) && next.CheckSignatureFrom(ca) == nil {
+			if !ca.Equal(next) && pki.SignedBy(next, ca) {
 				current = ca
 				break
 			}

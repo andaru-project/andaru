@@ -235,7 +235,7 @@ func validatePKI(d *declaration) []FieldError {
 		p := fmt.Sprintf("/pki/cas/%d/parentCaId", i)
 		if !cas[ca.ParentCAID] || ca.ParentCAID == ca.ID {
 			bad(p, msg.New(pkiParentUnknown))
-		} else if child, parent := caCerts[ca.ID], caCerts[ca.ParentCAID]; child != nil && parent != nil && child.CheckSignatureFrom(parent) != nil {
+		} else if child, parent := caCerts[ca.ID], caCerts[ca.ParentCAID]; child != nil && parent != nil && !pki.SignedBy(child, parent) {
 			bad(p, msg.New(pkiParentNotIssuer))
 		}
 	}
@@ -485,8 +485,10 @@ type CertificateConsumer struct {
 	CertificateID    string
 	// Ifname is an OpenVPN instance's interface.
 	Ifname string
-	// Applied is an "openvpn-ca" CA's certificate in the applied version, which its openvpn.conf pins.
+	// Applied is an "openvpn-ca" CA's certificate in the applied version, and Pinned says its openvpn.conf pins it
+	// (verify-hash): the applied CA had a parent.
 	Applied string
+	Pinned  bool
 }
 
 // CertificateMaterial is a certificate as the saved head holds it now, with its private key.
@@ -535,11 +537,11 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 				if o.CertID != "" {
 					consumers = append(consumers, CertificateConsumer{Kind: "openvpn", CertificateID: o.CertID, Ifname: o.Ifname})
 				}
-				applied := ""
+				applied, pinned := "", false
 				if i := slices.IndexFunc(state.Config.PKI.CAs, func(c pkiCA) bool { return c.ID == o.CAID }); i >= 0 {
-					applied = state.Config.PKI.CAs[i].CertPEM
+					applied, pinned = state.Config.PKI.CAs[i].CertPEM, state.Config.PKI.CAs[i].ParentCAID != ""
 				}
-				consumers = append(consumers, CertificateConsumer{Kind: "openvpn-ca", CertificateID: o.CAID, Ifname: o.Ifname, Applied: applied})
+				consumers = append(consumers, CertificateConsumer{Kind: "openvpn-ca", CertificateID: o.CAID, Ifname: o.Ifname, Applied: applied, Pinned: pinned})
 			}
 			return nil
 		})
