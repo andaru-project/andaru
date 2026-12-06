@@ -317,7 +317,7 @@ func restoreCandidates(currentUsers usersBackupDocument, currentCredentials cred
 	// A token revoked here, or by a row a restore has since dropped, stays revoked; one this store never revoked keeps
 	// the archive's state.
 	for i, token := range candidateCredentials.Tokens {
-		if at, ok := revoked[hex.EncodeToString(token.Selector)]; ok {
+		if at, ok := revoked[hex.EncodeToString(token.Selector)]; ok && (token.RevokedAt == nil || *token.RevokedAt > at) {
 			candidateCredentials.Tokens[i].RevokedAt = &at
 		}
 	}
@@ -506,6 +506,12 @@ func applyRestore(ctx context.Context, tx *sql.Tx, users usersBackupDocument, cr
 	if err != nil {
 		return err
 	}
+	// Remember the revocations of the token rows about to go, here or with their accounts (readRevokedTokens), so no
+	// later restore reactivates them.
+	if _, err = tx.ExecContext(ctx, `INSERT INTO metadata(key,value) SELECT 'revoked_token:'||lower(hex(selector)),revoked_at FROM api_tokens WHERE revoked_at IS NOT NULL
+		ON CONFLICT(key) DO UPDATE SET value=min(value,excluded.value)`); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM sessions"); err != nil {
 		return err
 	}
@@ -544,11 +550,6 @@ func applyRestore(ctx context.Context, tx *sql.Tx, users usersBackupDocument, cr
 		}
 	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM password_credentials"); err != nil {
-		return err
-	}
-	// Remember the revocations of the rows about to go (readRevokedTokens), so no later restore reactivates them.
-	if _, err = tx.ExecContext(ctx, `INSERT INTO metadata(key,value) SELECT 'revoked_token:'||lower(hex(selector)),revoked_at FROM api_tokens WHERE revoked_at IS NOT NULL
-		ON CONFLICT(key) DO UPDATE SET value=min(value,excluded.value)`); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM api_tokens"); err != nil {

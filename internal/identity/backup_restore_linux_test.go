@@ -286,16 +286,16 @@ func TestRestoreKeepsRevokedTokensRevoked(t *testing.T) {
 			t.Fatalf("%s: a revoked token authenticated", step)
 		}
 	}
-	restore(active, false)
-	revoked("restore of the archive holding it active")
-	restore(active, true)
-	revoked("credentials-only restore of that archive")
 	restore(before, false)
 	if _, err = store.GetToken(ctx, issued.Selector); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the restore of an archive without the account kept its token: %v", err)
 	}
 	restore(active, false)
-	revoked("restore of the active archive after one without it")
+	revoked("restore of the archive holding it active, after one without it")
+	restore(active, true)
+	revoked("credentials-only restore of that archive")
+	restore(active, false)
+	revoked("restore of the archive holding it active")
 }
 
 // TestRestoresAnAccountWithRevokedTokensBeyondTheLimit: the limit on an account's tokens is on live ones, as issuing
