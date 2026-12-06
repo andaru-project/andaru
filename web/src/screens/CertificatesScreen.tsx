@@ -423,7 +423,14 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                               </Stack>
                             </Table.Td>
                             <Table.Td data-label={t('certificates.column.subject')}>
-                              <Text size="sm" ff="monospace">{ca.subject}</Text>
+                              <Stack gap={2}>
+                                <Text size="sm" ff="monospace">{ca.subject}</Text>
+                                {ca.parentCaId && (
+                                  <Text size="xs" c="dimmed">
+                                    {t('certificates.ca.issuedBy', { name: casById.get(ca.parentCaId)?.name ?? ca.parentCaId })}
+                                  </Text>
+                                )}
+                              </Stack>
                             </Table.Td>
                             <Table.Td data-label={t('certificates.column.signingKey')}>
                               <Badge size="sm" color={signingBadge.color} variant="light">

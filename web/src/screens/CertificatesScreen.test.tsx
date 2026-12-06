@@ -290,6 +290,7 @@ describe('CertificatesScreen', () => {
     expect(await screen.findByText('Added trusted certificate "Lab receiver CA".')).toBeInTheDocument();
     expect(await screen.findByText('Trust anchor only')).toBeInTheDocument();
     expect(screen.getByText('Intermediate, no key')).toBeInTheDocument();
+    expect(screen.getByText('Issued by Lab receiver CA')).toBeInTheDocument();
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
@@ -309,7 +310,7 @@ describe('CertificatesScreen', () => {
     expect(screen.getByText(/or use Add trusted CA to trust an external CA or a server's self-signed certificate/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add trusted CA' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add trusted CA or self-signed certificate' });
-    expect(within(dialog).getByText(/An intermediate CA is linked to the CA that issued it/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/for an intermediate, add its issuing CA first/)).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Intermediate' } });
     fireEvent.change(within(dialog).getByLabelText(/^CA or self-signed certificate PEM/), { target: { value: issuedPem } });
     await user.click(within(dialog).getByRole('button', { name: 'Add' }));

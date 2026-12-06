@@ -811,6 +811,7 @@ export interface CatalogArgs {
   "certificates.algorithm.recommended": { name: string | number };
   "certificates.ca.commonNamePlaceholder": Record<never, never>;
   "certificates.ca.failed": Record<never, never>;
+  "certificates.ca.issuedBy": { name: string | number };
   "certificates.ca.namePlaceholder": Record<never, never>;
   "certificates.ca.organization": Record<never, never>;
   "certificates.ca.organizationPlaceholder": Record<never, never>;
