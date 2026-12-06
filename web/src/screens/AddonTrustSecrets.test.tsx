@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
-import { issuedPem, selfSignedPem } from '../test/pem';
+import { caPem, issuedPem, selfSignedPem } from '../test/pem';
 import { listDetail } from '../test/addonLists';
 import { render, screen, waitFor, within } from '../test/render';
 import type { AddonProperty } from '../types';
@@ -33,7 +33,7 @@ const saved = {
 
 const pkiItem = <T,>(value: T) => ({ state: 'saved', savedVersion: '1', version: '1', value });
 
-const ca = (id: string, name: string, cn: string) => pkiItem({ id, name, subject: `CN=${cn}`, serial: '01', fingerprintSha256: '00', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: selfSignedPem });
+const ca = (id: string, name: string, cn: string) => pkiItem({ id, name, subject: `CN=${cn}`, serial: '01', fingerprintSha256: '00', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: caPem });
 let cas = [ca('ca_root', 'Root CA', 'Root')];
 
 function show() {
