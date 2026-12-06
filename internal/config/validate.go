@@ -277,9 +277,11 @@ func validateTopology(d *declaration) []FieldError {
 		s := &d.Segments[i]
 		p := fmt.Sprintf("/segments/%d", i)
 		l, ok := links[s.Link]
-		if !ok {
+		switch {
+		case s.Link == "": // unbound: no link to check it against
+		case !ok:
 			bad(p+"/link", msg.New(topologyLinkMissing))
-		} else {
+		default:
 			if usedLinks[s.Link] {
 				bad(p+"/link", msg.New(topologyLinkHasSegment))
 			}

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { ApiError } from './api';
+import { ApiError, readSegment } from './api';
 import { addressLines, draftOf, existingSecretsOf, foldHiddenRaErrors, interfaceErrors, interfaceOperations, memberLinkOptions, newZoneOption, nextPppoeSecretName, raModeFrom, removeOperations, validatePppoePassword, validatePppoeUsername, validatePref64, validateRaDnsServers, vlanParentOptions } from './interfaceEdit';
 import type { LinkStatus, SavedLink, SavedObject, Segment, Snapshot } from './types';
 
@@ -44,6 +44,21 @@ it('takes the network off a port that keeps its link, and removes both when aske
     { op: 'delete', collection: 'segments', id: 'seg_a', expectedVersion: '9' },
     { op: 'delete', collection: 'links', id: 'lnk_a', expectedVersion: '4' },
   ]);
+});
+
+it('keeps a segment not bound on this node, and binds one again', () => {
+  const draft = { ...draftOf(link.value, segment.value, undefined), assigned: false, keepUnbound: true };
+  expect(interfaceOperations(draft, link, segment, undefined)).toEqual([{ op: 'replace', collection: 'segments', id: 'seg_a', expectedVersion: '9',
+    value: { id: 'seg_a', name: 'WAN', zone: 'zon_wan', description: 'uplink' } }]);
+
+  // The screens read it with no link and no addresses; binding gives it this link and the panel's addressing.
+  const unbound = { version: '10', value: readSegment({ id: 'seg_a', name: 'WAN', zone: 'zon_wan' } as unknown as Segment) };
+  const bare = { version: '4', value: link.value };
+  const binding = { ...draftOf(link.value, undefined, undefined), assigned: true, bind: 'seg_a', segmentName: 'WAN', zone: 'zon_wan', ipv4Mode: 'dhcp', ipv6Mode: 'none' };
+  expect(interfaceOperations(binding, bare, unbound, undefined)).toEqual([{ op: 'replace', collection: 'segments', id: 'seg_a', expectedVersion: '10',
+    value: { id: 'seg_a', name: 'WAN', link: 'lnk_a', zone: 'zon_wan', addressing: { ipv4: { mode: 'dhcp' }, ipv6: { mode: 'none' } } } }]);
+  // Chosen, then unassigned again, it is left as it is: never deleted.
+  expect(interfaceOperations({ ...binding, assigned: false }, bare, unbound, undefined)).toEqual([]);
 });
 
 it('puts each refusal beside the field of the object it names', () => {

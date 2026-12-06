@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, List, MultiSelect, NativeSelect, PasswordInput, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Checkbox, Drawer, Fieldset, Group, List, MultiSelect, NativeSelect, PasswordInput, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiError, saveFailure, type ApiClient } from '../api';
 import { t } from '../i18n';
@@ -12,6 +12,8 @@ interface InterfaceEditorProps {
   api?: ApiClient;
   link?: SavedObject<SavedLink>;
   segment?: SavedObject<Segment>;
+  // The segments not bound on this node, which the interface may take when it has none.
+  unbound?: Array<SavedObject<Segment>>;
   live?: LinkStatus;
   newKind?: VirtualLinkKind;
   snapshot: Snapshot;
@@ -154,7 +156,7 @@ function removalBlockers(snapshot: Snapshot, link: SavedLink, segment: Segment |
 
 // The panel edits an interface as the configuration holds it: the link, and the segment that puts a network on it.
 // What it does not show (DHCPv6 client options) is kept as saved.
-export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, onClose, onSessionLost, onAbandoned, onSave }: InterfaceEditorProps) {
+export function InterfaceEditor({ api, link, segment, unbound = [], live, newKind, snapshot, onClose, onSessionLost, onAbandoned, onSave }: InterfaceEditorProps) {
   const [draft, setDraft] = useState<InterfaceDraft>(() => draftOf(link?.value, segment?.value, live, newKind));
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
@@ -339,7 +341,7 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
       setFailure('');
       return;
     }
-    void send(interfaceOperations(draft, link, segment, live, snapshot));
+    void send(interfaceOperations(draft, link, segment ?? unbound.find((item) => item.value.id === draft.bind), live, snapshot));
   }
 
   function remove() {
@@ -477,6 +479,10 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
                 </Alert>
               )}
               {dropsSegment && (
+                <Checkbox label={t('interfaces.editor.keepUnbound')} description={t('interfaces.editor.keepUnbound.description')} checked={draft.keepUnbound}
+                  onChange={(event) => set({ keepUnbound: event.currentTarget.checked })} />
+              )}
+              {dropsSegment && !draft.keepUnbound && (
                 <Alert color="red" role="alert" title={t('interfaces.editor.dropsSegment.title', { name: segment?.value.name ?? '' })}>
                   {t('interfaces.editor.dropsSegment.body')}
                 </Alert>
@@ -485,6 +491,15 @@ export function InterfaceEditor({ api, link, segment, live, newKind, snapshot, o
                 <>
                   <Fieldset legend={t('interfaces.editor.legend.segment')}>
                     <Stack gap="xs">
+                      {!segment && unbound.length > 0 && (
+                        <NativeSelect label={t('interfaces.editor.bind')} description={t('interfaces.editor.bind.description')} value={draft.bind}
+                          data={[{ value: '', label: t('interfaces.editor.bind.new') }, ...unbound.map((item) => ({ value: item.value.id, label: item.value.name }))]}
+                          onChange={(event) => {
+                            const chosen = unbound.find((item) => item.value.id === event.currentTarget.value);
+                            const fresh = draftOf(link?.value, undefined, live, newKind);
+                            set({ bind: event.currentTarget.value, segmentName: chosen?.value.name ?? fresh.segmentName, zone: chosen?.value.zone ?? fresh.zone });
+                          }} />
+                      )}
                       <TextInput label={t('interfaces.editor.segmentName')} maxLength={128} required value={draft.segmentName} error={errors.get('segmentName')} onChange={(event) => set({ segmentName: event.currentTarget.value })} />
                       <Select label={t('interfaces.editor.zone')} description={t('interfaces.editor.zone.description')} required data={zones} value={draft.zone || null} error={errors.get('zone')} allowDeselect={false}
                         renderOption={({ option }) => option.value === newZoneOption ? option.label : <ZonePill name={option.label} color={snapshot.value.zones.find((z) => z.id === option.value)?.color} />}

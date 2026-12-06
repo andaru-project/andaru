@@ -169,6 +169,12 @@ export function reportError(error: unknown, onSessionLost: () => void, setMessag
   else setMessage(apiErrorMessage(error));
 }
 
+// An unbound segment, one settings sync shares that this node has no link for, has neither link nor addressing. The
+// screens read it as one on no link with no addresses; interfaceOperations writes it back without either.
+export function readSegment(segment: Segment): Segment {
+  return segment.link ? segment : { ...segment, link: '', addressing: { ipv4: { mode: 'none' }, ipv6: { mode: 'none' } } };
+}
+
 function operationID() {
   return crypto.randomUUID();
 }
@@ -497,8 +503,9 @@ export class ApiClient {
     return this.request<Preferences>('/api/v1/session/preferences', { method: 'PUT', body: JSON.stringify(preferences) }, true);
   }
 
-  config() {
-    return this.request<Snapshot>('/api/v1/config');
+  async config() {
+    const snapshot = await this.request<Snapshot>('/api/v1/config');
+    return { ...snapshot, value: { ...snapshot.value, segments: snapshot.value.segments.map(readSegment) } };
   }
 
   // One saved object with its version, for a change guarded against someone else's.
@@ -555,8 +562,9 @@ export class ApiClient {
     return this.request<SavedList<Zone>>('/api/v1/config/zones');
   }
 
-  segments() {
-    return this.request<SavedList<Segment>>('/api/v1/config/segments');
+  async segments() {
+    const list = await this.request<SavedList<Segment>>('/api/v1/config/segments');
+    return { ...list, items: list.items.map((item) => ({ ...item, value: readSegment(item.value) })) };
   }
 
   saveZone(zone: Omit<Zone, 'id'>, saved?: SavedObject<Zone>) {

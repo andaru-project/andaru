@@ -119,7 +119,8 @@ func (r *renderer) ipsecs() (out []ipsecConnection, reqids map[string]int) {
 	reqids = map[string]int{}
 	used := map[int]bool{}
 	for _, c := range r.d.VPN.IPsec {
-		if !c.Enabled || c.xfrm() && r.taken(c.Ifname, "xfrm") {
+		// A connection on an unbound local segment is left out with it.
+		if !c.Enabled || c.xfrm() && r.taken(c.Ifname, "xfrm") || r.unbound(c.LocalSegment) {
 			continue
 		}
 		if !c.xfrm() {
@@ -138,7 +139,7 @@ func (r *renderer) ipsec() {
 	credentials := map[string]bool{}
 	usedReqids := map[int]bool{}
 	for i, c := range r.d.VPN.IPsec {
-		if !c.Enabled {
+		if !c.Enabled || r.unbound(c.LocalSegment) {
 			continue
 		}
 		path := fmt.Sprintf("/vpn/ipsec/%d", i)

@@ -123,6 +123,9 @@ func (r *renderer) addonSocketUnits(idx int, a addonEntry, m *addon.Manifest) (u
 					continue
 				}
 				dev, found := devices[place]
+				if !found && r.unbound(place) {
+					continue // a segment not bound on this node: the port listens there where it is bound
+				}
 				if !found || !socketDevice.MatchString(dev) {
 					if n == port.Port {
 						problems = append(problems, finding("error", "ADDON_PORT_UNAVAILABLE", fmt.Sprintf("%s/listen/%d", p, k), msg.New(addonsListenUnavailable).

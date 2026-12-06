@@ -26,7 +26,7 @@ const rules = [
 ];
 const list = (items: unknown[]) => ({ state: 'saved', savedVersion: '9', items: items.map((value) => ({ value, version: '4' })) });
 const config = { state: 'saved', savedVersion: '9', value: {
-  rules, management: { segment: 'seg_lan', allowedSources: ['adr_pool'] },
+  segments: [], rules, management: { segment: 'seg_lan', allowedSources: ['adr_pool'] },
   nat: { portForwards: [{ id: 'pfw_a', name: 'web in', enabled: true, from: ['adr_lab'], to: { address: 'adr_nas' } }], oneToOne: [{ id: 'oto_a', name: 'mail', destination: ['adr_lab'] }] },
 } };
 

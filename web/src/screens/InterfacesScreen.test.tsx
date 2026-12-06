@@ -38,6 +38,8 @@ function routes({ links, findings = [missingFinding], resolved = [{ link: lanPor
       management: { segment: 'seg_lan' },
     } },
     '/api/v1/preview/network?savedVersion=7': { state: 'preview', savedVersion: '7', realizable: false, resolved, files: [], findings },
+    // A panel without a segment reads the segments not bound on this node, which it may bind.
+    '/api/v1/config/segments': { state: 'saved', savedVersion: '7', items: [] },
     ...extra,
   });
 }

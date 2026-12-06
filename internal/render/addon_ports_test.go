@@ -42,7 +42,8 @@ func portsFixture(t *testing.T, ports string, vip ...string) Result {
 			"links": [{"id":"lnk_lan","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"02:00:00:00:00:01"},
 				{"id":"lnk_wan","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"02:00:00:00:00:02"}],
 			"segments": [{"id":"seg_lan","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["10.0.0.1/24"]},"ipv6":{"mode":"none"}}},
-				{"id":"seg_wan","link":"lnk_wan","zone":"zon_wan","addressing":{"ipv4":{"mode":"static","addresses":["203.0.113.5/24"]},"ipv6":{"mode":"static","addresses":["2001:db8::5/64"]}}}],
+				{"id":"seg_wan","link":"lnk_wan","zone":"zon_wan","addressing":{"ipv4":{"mode":"static","addresses":["203.0.113.5/24"]},"ipv6":{"mode":"static","addresses":["2001:db8::5/64"]}}},
+				{"id":"seg_guest","zone":"zon_lan"}],
 			"zones": [{"id":"zon_lan"},{"id":"zon_wan"}],
 			"virtualAddresses": [{"id":"vip_1","kind":"address","address":"` + vipAddress + `","segment":"seg_wan"}],
 			"management": {"segment":"seg_lan"},
@@ -195,5 +196,23 @@ func TestInheritedPortsOutputOnce(t *testing.T) {
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("got:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// A port on a segment not bound on this node listens there only where it is bound: here it is left out, not refused.
+func TestRenderAddonPortOnUnboundSegment(t *testing.T) {
+	res := portsFixture(t, `[{"name":"web","protocol":"tcp","port":8080,"listen":["seg_lan","seg_guest"]}]`)
+	if !res.Realizable {
+		t.Fatalf("findings: %+v", res.Findings)
+	}
+	for _, f := range res.Files {
+		if strings.Contains(f.Path, "andaru-addon-") && strings.HasSuffix(f.Path, ".socket") && !strings.Contains(f.Path, "enp1s0") {
+			t.Errorf("unexpected socket unit %s", f.Path)
+		}
+	}
+	// An unknown place is still refused.
+	res = portsFixture(t, `[{"name":"web","protocol":"tcp","port":8080,"listen":["seg_none"]}]`)
+	if res.Realizable {
+		t.Fatal("an unknown listen place was accepted")
 	}
 }

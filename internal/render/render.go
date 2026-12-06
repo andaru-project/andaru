@@ -15,6 +15,7 @@ const (
 	pppoeDevPppMissing        msg.Key = "render.pppoe.devPppMissing"
 	pppoePppdMissing          msg.Key = "render.pppoe.pppdMissing"
 	segmentsLinkUnavailable   msg.Key = "render.segments.linkUnavailable"
+	segmentsUnbound           msg.Key = "render.segments.unbound"
 )
 
 // Network renders the declaration for this host. It fails only when the
@@ -33,14 +34,19 @@ func Network(in Input) (Result, error) {
 		}
 	}
 	for i, s := range r.d.Segments {
-		r.segment[s.Link] = i
+		if s.Link != "" {
+			r.segment[s.Link] = i
+		}
 	}
 	r.assignNames()
 	for _, l := range r.d.Links {
 		r.visit(l.ID)
 	}
 	for i, s := range r.d.Segments {
-		if !r.usable[s.Link] {
+		// An unbound segment is one settings sync shares that this node has not bound to a link.
+		if s.Link == "" {
+			r.find("warning", "SEGMENT_UNBOUND", fmt.Sprintf("/segments/%d", i), msg.New(segmentsUnbound))
+		} else if !r.usable[s.Link] {
 			r.find("warning", "DEPENDENCY_UNAVAILABLE", fmt.Sprintf("/segments/%d/link", i), msg.New(segmentsLinkUnavailable))
 		}
 	}

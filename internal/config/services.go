@@ -165,7 +165,7 @@ func validateServices(d *declaration) []FieldError {
 		seen[e.ID], seen["name:"+e.Name] = true, true
 		own, ok := servedPrefix(d, e.Segment)
 		switch {
-		case !ok:
+		case !ok && !unbound(d, e.Segment):
 			bad(p+"/segment", msg.New(dhcpSegmentInvalid))
 			continue
 		case served[e.Segment]:
@@ -173,12 +173,17 @@ func validateServices(d *declaration) []FieldError {
 		}
 		served[e.Segment] = true
 		subnet := own.Masked()
+		// An unbound segment has no subnet on this node: what needs one is checked by the node that binds it.
+		inSubnet := func(a netip.Addr) bool { return !ok || subnet.Contains(a) }
 		mine := ownAddresses(d, e.Segment)
 		holdsOwn := func(first, last netip.Addr) bool {
 			return slices.ContainsFunc(mine, func(p netip.Prefix) bool { return !p.Addr().Less(first) && !last.Less(p.Addr()) })
 		}
 		// The subnet's own network and broadcast addresses are never a host's.
 		edge := func(a netip.Addr) bool {
+			if !ok {
+				return false
+			}
 			b, n := a.As4(), subnet.Addr().As4()
 			host := binary.BigEndian.Uint32(b[:]) - binary.BigEndian.Uint32(n[:])
 			return own.Bits() <= 30 && (host == 0 || host == 1<<(32-own.Bits())-1)
@@ -196,7 +201,7 @@ func validateServices(d *declaration) []FieldError {
 				bad(rp, msg.New(dhcpRangeAddresses))
 			case last.Less(first):
 				bad(rp, msg.New(dhcpRangeReversed))
-			case !subnet.Contains(first) || !subnet.Contains(last):
+			case !inSubnet(first) || !inSubnet(last):
 				bad(rp, msg.New(dhcpRangeOutsideSubnet))
 			case holdsOwn(first, last):
 				bad(rp, msg.New(dhcpRangeHoldsOwn))
@@ -216,7 +221,7 @@ func validateServices(d *declaration) []FieldError {
 		if e.Gateway != "" {
 			a, err := netip.ParseAddr(e.Gateway)
 			switch {
-			case err != nil || !a.Is4() || !subnet.Contains(a) || edge(a):
+			case err != nil || !a.Is4() || !inSubnet(a) || edge(a):
 				bad(p+"/gateway", msg.New(dhcpGatewayInvalid))
 			case slices.ContainsFunc(taken, func(t [2]netip.Addr) bool { return !a.Less(t[0]) && !t[1].Less(a) }):
 				bad(p+"/gateway", msg.New(dhcpGatewayInRange))
@@ -257,7 +262,7 @@ func validateServices(d *declaration) []FieldError {
 			}
 			a, err := netip.ParseAddr(l.Address)
 			switch {
-			case err != nil || !a.Is4() || !subnet.Contains(a):
+			case err != nil || !a.Is4() || !inSubnet(a):
 				bad(lp+"/address", msg.New(dhcpLeaseAddressOutside))
 			case holdsOwn(a, a):
 				bad(lp+"/address", msg.New(dhcpLeaseIsOwn))
@@ -329,7 +334,7 @@ func validateServices(d *declaration) []FieldError {
 	for j, id := range s.Segments {
 		if slices.Contains(s.Segments[:j], id) {
 			bad(fmt.Sprintf("/dns/segments/%d", j), msg.New(objectSegmentListedTwice))
-		} else if _, ok := servedPrefix(d, id); !ok {
+		} else if _, ok := servedPrefix(d, id); !ok && !unbound(d, id) {
 			if _, ok := servedV6(d, id); !ok {
 				bad(fmt.Sprintf("/dns/segments/%d", j), msg.New(dnsSegmentInvalid))
 			}
@@ -388,7 +393,13 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 			bad(p+"/name", msg.New(objectNameExists))
 		}
 		seen[e.ID], seen["name:"+e.Name] = true, true
-		if wan, ok := delegatedFrom(d, e.Segment); ok {
+		wan, delegated := delegatedFrom(d, e.Segment)
+		if !delegated && unbound(d, e.Segment) && delegatedForm(e) {
+			// Where it is bound, the segment's prefix is delegated, by a request this node does not know: the entry is
+			// judged under the widest one, by the checks that hold whatever it is.
+			wan, delegated = segment{identity: identity{ID: e.Segment}, Addressing: addressing{IPv6: ipv6{RequestPrefixLength: new(0)}}}, true
+		}
+		if delegated {
 			if served[e.Segment] {
 				bad(p+"/segment", msg.New(dhcp6SegmentServed))
 			}
@@ -398,14 +409,16 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 		}
 		subnet, ok := servedV6Static(d, e.Segment)
 		switch {
-		case !ok:
+		case !ok && !unbound(d, e.Segment):
 			bad(p+"/segment", msg.New(dhcp6SegmentInvalid))
 			continue
 		case served[e.Segment]:
 			bad(p+"/segment", msg.New(dhcp6SegmentServed))
 		}
 		served[e.Segment] = true
-		mine := slices.DeleteFunc(slices.Clone(own), func(o netip.Prefix) bool { return !subnet.Contains(o.Addr()) })
+		// An unbound segment has no subnet on this node: what needs one is checked by the node that binds it.
+		inSubnet := func(a netip.Addr) bool { return !ok || subnet.Contains(a) }
+		mine := slices.DeleteFunc(slices.Clone(own), func(o netip.Prefix) bool { return !ok || !subnet.Contains(o.Addr()) })
 		holdsOwn := func(first, last netip.Addr) bool {
 			return slices.ContainsFunc(mine, func(o netip.Prefix) bool { return !o.Addr().Less(first) && !last.Less(o.Addr()) })
 		}
@@ -422,7 +435,7 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 				bad(rp, msg.New(dhcp6RangeAddresses))
 			case last.Less(first):
 				bad(rp, msg.New(dhcpRangeReversed))
-			case !subnet.Contains(first) || !subnet.Contains(last):
+			case !inSubnet(first) || !inSubnet(last):
 				bad(rp, msg.New(dhcp6RangeOutsideSubnet))
 			case holdsOwn(first, last):
 				bad(rp, msg.New(dhcpRangeHoldsOwn))
@@ -497,7 +510,7 @@ func validateDHCP6(d *declaration, bad func(string, *msg.Error)) {
 			if l.Address != "" {
 				a, err := netip.ParseAddr(l.Address)
 				switch {
-				case err != nil || !a.Is6() || a.Is4In6() || a.Zone() != "" || !subnet.Contains(a):
+				case err != nil || !a.Is6() || a.Is4In6() || a.Zone() != "" || !inSubnet(a):
 					bad(lp+"/address", msg.New(dhcp6LeaseAddressOutside))
 				case holdsOwn(a, a):
 					bad(lp+"/address", msg.New(dhcpLeaseIsOwn))

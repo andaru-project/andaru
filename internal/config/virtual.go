@@ -384,9 +384,10 @@ func validateProxy(d *declaration, v virtualAddress, p string, own []netip.Prefi
 	case !ok || !a.Is4() || !blockShape(x, 24):
 		bad(p+"/address", msg.New(virtualProxyArpAddressInvalid))
 	case seg < 0:
-	case d.Segments[seg].Addressing.IPv4.Mode != "static":
+	// An unbound segment has no subnet on this node: the address checks below still hold.
+	case d.Segments[seg].Link != "" && d.Segments[seg].Addressing.IPv4.Mode != "static":
 		bad(p+"/segment", msg.New(virtualProxyArpSegmentNotStatic))
-	case !slices.ContainsFunc(staticPrefixes(d.Segments[seg]), func(s netip.Prefix) bool { return s.Addr().Is4() && s.Bits() <= x.Bits() && s.Contains(a) }):
+	case d.Segments[seg].Link != "" && !slices.ContainsFunc(staticPrefixes(d.Segments[seg]), func(s netip.Prefix) bool { return s.Addr().Is4() && s.Bits() <= x.Bits() && s.Contains(a) }):
 		bad(p+"/address", msg.New(virtualProxyArpOffSubnet))
 	case slices.ContainsFunc(own, func(s netip.Prefix) bool { return x.Contains(s.Addr()) }):
 		bad(p+"/address", msg.New(virtualProxyArpHoldsOwn))
@@ -416,6 +417,7 @@ func validateProxyNDP(d *declaration, i int, p string, own []netip.Prefix, taken
 	switch {
 	case seg < 0:
 		bad(p+"/segment", msg.New(objectSegmentMissing))
+	case d.Segments[seg].Link == "":
 	case slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == d.Segments[seg].Link && l.Kind == "pppoe" }):
 		// A point-to-point link has no neighbours to answer; the provider routes whatever it gives the firewall there.
 		bad(p+"/segment", msg.New(virtualNdpSegmentLink))
@@ -429,6 +431,7 @@ func validateProxyNDP(d *declaration, i int, p string, own []netip.Prefix, taken
 		bad(p+"/hostSegment", msg.New(objectSegmentMissing))
 	case v.HostSegment == v.Segment:
 		bad(p+"/hostSegment", msg.New(virtualNdpHostSegmentSame))
+	case d.Segments[host].Link == "":
 	case slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == d.Segments[host].Link && l.Kind == "pppoe" }):
 		// PPPoE links are not networkd's, so the host route would not be rendered; and a PPP peer is the provider.
 		bad(p+"/hostSegment", msg.New(virtualNdpHostSegmentLink))

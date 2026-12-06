@@ -143,12 +143,22 @@ type addressing struct {
 	IPv6 ipv6 `json:"ipv6"`
 	DNS  *dns `json:"dns,omitempty"`
 }
+
+// segment is a network on a link. One without a link is unbound: a segment shared through settings sync that this
+// node does not have. It has no addressing, which is the link's side of the split; validators skip it where they
+// would read its addresses, and render leaves it out.
 type segment struct {
 	identity
-	Link       string     `json:"link"`
+	Link       string     `json:"link,omitempty"`
 	Zone       string     `json:"zone"`
-	Addressing addressing `json:"addressing"`
+	Addressing addressing `json:"addressing,omitzero"`
 }
+
+// unbound says whether id names an unbound segment.
+func unbound(d *declaration, id string) bool {
+	return slices.ContainsFunc(d.Segments, func(s segment) bool { return s.ID == id && s.Link == "" })
+}
+
 type zone struct {
 	identity
 	Color string `json:"color,omitempty"`

@@ -1106,10 +1106,16 @@
             }
           },
           "required": [
-            "link",
-            "zone",
-            "addressing"
-          ]
+            "zone"
+          ],
+          "dependentRequired": {
+            "link": [
+              "addressing"
+            ],
+            "addressing": [
+              "link"
+            ]
+          }
         }
       ]
     },

@@ -95,9 +95,9 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
     const current = snapshot.value.segments.find((seg) => seg.id === segmentId);
     segmentOptions.push({ value: segmentId, label: current ? segmentSummaryLabel(current, zonesById, linksById) : t('management.missing', { id: segmentId }) });
   }
-  // A recovery segment is a trusted LAN: not the management segment, and not one that reaches out.
+  // A recovery segment is a trusted LAN bound on this node: not the management segment, and not one that reaches out.
   const recoveryOptions = snapshot.value.segments
-    .filter((seg) => recoverySegments.includes(seg.id) || (seg.id !== segmentId && !isUplink(seg, linksById) && !isIpv6Uplink(seg)))
+    .filter((seg) => recoverySegments.includes(seg.id) || (seg.id !== segmentId && seg.link && !isUplink(seg, linksById) && !isIpv6Uplink(seg)))
     .map((seg) => ({ value: seg.id, label: segmentSummaryLabel(seg, zonesById, linksById) }));
   // A saved recovery segment that no longer exists stays listed, so it can be removed.
   for (const id of recoverySegments) {
