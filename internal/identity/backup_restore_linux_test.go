@@ -223,3 +223,115 @@ func TestRestoresTokenWithoutExpiry(t *testing.T) {
 		t.Fatalf("tokens changed in the round trip:\n%+v\n%+v", want.Tokens, got.Tokens)
 	}
 }
+
+// TestRestoreKeepsRevokedTokensRevoked: a token revoked here stays revoked whatever an archive says, including after
+// a restore of an archive without it, which would otherwise drop its row and forget the revocation.
+func TestRestoreKeepsRevokedTokensRevoked(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	_, _, err := store.BootstrapAdmin(ctx, "storeadmin", "Store administrator", []byte("store-admin-password-2026"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	export := func() BackupDocuments {
+		t.Helper()
+		documents, err := store.ExportBackup(ctx, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return documents
+	}
+	restore := func(documents BackupDocuments, credentialsOnly bool) {
+		t.Helper()
+		input := RestoreDocuments{Users: documents.Users, UserCredentials: documents.UserCredentials}
+		if credentialsOnly {
+			input.Users = nil
+		}
+		prepared, err := store.PrepareRestore(ctx, export().IdentityRevision, input, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = prepared.Publish(ctx)
+		if closeErr := prepared.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := []authz.Capability{authz.ConfigurationRead}
+	before := export()
+	// The token is another account's, which the archive taken before it lacks: restoring that archive drops the
+	// account and the token's row with it.
+	other, _, err := store.CreateAccount(ctx, CreateAccountInput{Login: "automation", Kind: Human, Enabled: true, RoleIDs: []string{authz.AdministratorRoleID}}, export().IdentityRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := store.IssueToken(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, TokenIssue{AccountID: other.ID, Name: "ci", Scope: read, NoExpiry: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := export()
+	if err = store.RevokeToken(ctx, issued.Selector); err != nil {
+		t.Fatal(err)
+	}
+	roles := authz.Snapshot{Capabilities: map[string][]authz.Capability{authz.AdministratorRoleID: authz.Catalog()}}
+	revokedToken, err := store.GetToken(ctx, issued.Selector)
+	if err != nil || revokedToken.RevokedAt == nil {
+		t.Fatalf("revoked token %+v, %v", revokedToken, err)
+	}
+	revoked := func(step string) {
+		t.Helper()
+		token, err := store.GetToken(ctx, issued.Selector)
+		if err != nil || token.RevokedAt == nil || !token.RevokedAt.Equal(*revokedToken.RevokedAt) {
+			t.Fatalf("%s: token %+v, %v; want it revoked at %v", step, token, err, revokedToken.RevokedAt)
+		}
+		if _, err = store.AuthenticateToken(ctx, issued.Selector, issued.Secret, roles); err == nil {
+			t.Fatalf("%s: a revoked token authenticated", step)
+		}
+	}
+	restore(before, false)
+	if _, err = store.GetToken(ctx, issued.Selector); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the restore of an archive without the account kept its token: %v", err)
+	}
+	restore(active, false)
+	revoked("restore of the archive holding it active, after one without it")
+	restore(active, true)
+	revoked("credentials-only restore of that archive")
+	restore(active, false)
+	revoked("restore of the archive holding it active")
+}
+
+// TestRestoresAnAccountWithRevokedTokensBeyondTheLimit: the limit on an account's tokens is on live ones, as issuing
+// counts them, so a store's backup restores however many of its tokens were revoked.
+func TestRestoresAnAccountWithRevokedTokensBeyondTheLimit(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	admin, _, err := store.BootstrapAdmin(ctx, "storeadmin", "Store administrator", []byte("store-admin-password-2026"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := []authz.Capability{authz.ConfigurationRead}
+	for i := range MaxTokensPerAccount + 1 {
+		issued, err := store.IssueToken(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, TokenIssue{AccountID: admin.ID, Name: fmt.Sprintf("ci-%d", i), Scope: read, NoExpiry: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if err = store.RevokeToken(ctx, issued.Selector); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	documents, err := store.ExportBackup(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := store.PrepareRestore(ctx, documents.IdentityRevision, RestoreDocuments{Users: documents.Users, UserCredentials: documents.UserCredentials}, nil)
+	if err != nil {
+		t.Fatalf("restore of the store's own backup: %v", err)
+	}
+	if err = prepared.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

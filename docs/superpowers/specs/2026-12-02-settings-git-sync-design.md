@@ -38,6 +38,12 @@ node folder holds what pfSense rewrites.
   (VRRP/CARP), DHCP failover or single-writer election, and shared objects hold values that make sense on one network
   only (DHCP ranges, route gateways, one-to-one NAT external addresses, VPN tunnel addresses and keys). High
   availability and multi-site sharing are their own future designs.
+- **Managing several instances from one** (amended 2026-12-06): two live nodes that share settings, or one node that
+  manages several sites, is a possible future stage. It needs per-site values in shared objects, imports accepted
+  without an administrator on each node, and more than one active node, none of which this design has.
+- **Automatic failover** (amended 2026-12-06): a standby takes over only when an administrator takes it over (Roles).
+- **Three or more nodes in one repository** (amended 2026-12-06): stage 2 is planned and tested for two. A third
+  node would bring races the two-node flows do not handle, such as two joins claiming one free node name.
 - **Per-object "this node only" flags.** The split below is fixed. A flag that moves any object between the shared
   and node documents is deferred until a supported use needs it.
 - **Merging.** Two nodes that change settings at the same time do not get a merge; one side is chosen (below).
@@ -48,7 +54,8 @@ node folder holds what pfSense rewrites.
 
 1. **Backup:** enabling, the sync identity, commit and push, the shared/node split, add-on `sync` declarations, and
    restoring a node from the repository. No pull.
-2. **Sync:** pull, verification, pending imports, conflicts, roles, joining a second node and identity rotation.
+2. **Sync:** pull, verification, pending imports, conflicts, roles and takeover, joining a second node, and moving to
+   a new repository to rotate the identity (amended 2026-12-06).
 
 Each stage gets its own implementation plan.
 
@@ -171,14 +178,16 @@ node from the repository needs. The identity is kept in the node's local state, 
    rules and work factor. There is no unencrypted export.
 2. **Import on another node.** Joining, or restoring a node, takes the identity file and its passphrase, decrypted
    with the parent spec's work-factor ceiling.
-3. **Rotation.** When a node leaves or its identity may have leaked, the administrator rotates: a new identity is
-   generated, the rotating node re-encrypts `shared/` and its own folder to it, and the new identity file must be
-   downloaded and imported on the remaining node, which then re-encrypts its own folder (a node key may change only
-   `shared/` and its own folder). A departed node's folder is removed with an administrator-signed commit (amended
-   2026-12-05). The old identity can still read history, which rotation cannot change; secrets that
-   may have leaked are changed at their source.
+3. **Rotation is a new repository** (amended 2026-12-06; it replaces the in-place rotation of 2026-12-05). When a
+   node leaves or the identity may have leaked, the administrator creates a new, empty repository, enables sync on
+   one node with a new identity, joins the other nodes to it, and then deletes the old repository. Rotating in place
+   cannot work: the repository's history keeps every old ciphertext, readable with the old identity whatever later
+   commits do, and a node key may rewrite only `shared/` and its own folder, so no node can re-encrypt another
+   node's folder. A new repository starts with no history, so nothing in it is encrypted to the old identity, and a
+   departed node's folder is simply not there. Secrets that may have leaked are still changed at their source: the
+   old repository, and any copy of it, stay readable with the old identity until they are deleted.
 
-Export, import and rotation need fresh password reauthentication and the backup-secret permission, and are audited.
+Export and import need fresh password reauthentication and the backup-secret permission, and are audited.
 The identity file is the only way to read secrets after every node is lost; the enable screen says so.
 
 ## Trust: what a node accepts from the repository
@@ -200,7 +209,9 @@ trust from the repository's contents.
      and `nodes/<name>/`; a change to another path needs an `admin:` signer. An administrator's edit to one node's
      folder followed by another node's shared change is therefore accepted, each commit by its own signer.
   4. A commit that fails step 2 or 3 stops the pull at that commit and raises an alarm. Signing on top does not clear
-     it; an administrator rewrites the history without it, which the node accepts after the confirmation in step 1.
+     it; an administrator rewrites the history without it, which the node accepts after the confirmation in step 1,
+     or with no confirmation when the rewritten head descends from the accepted commit, which step 1 already
+     allows (amended 2026-12-06).
 - The history shows the signer's principal as "who", not the commit's author field, which anyone can write.
 - **First fetch.** A node joining or restoring has no accepted commit. Allowed signers must be entered before the first
   fetch, the head commit must pass steps 2 and 3, and setup shows the head's signer and date for the administrator to
@@ -219,10 +230,16 @@ giving the new node's key that node's principal and removing the old key.
 
 The engine has no network. It commits and signs in a local repository, and its signing key never leaves it.
 `andaru-outbound`, which holds the network for the engine, fetches from that local repository and talks to the
-remote. Both run the system `git` binary, which the appliance image installs, with a fixed argument list, their own
-`GIT_SSH_COMMAND`, `HOME` and configuration, no hooks, `transfer.fsckObjects=true` and no submodules; only
-outbound's fetch from the local repository allows the file protocol. go-git is not added. Fetched remote content is
-parsed and verified by outbound, never by the root engine, which re-validates the documents it receives.
+remote. Both run the system `git` binary, which the appliance image installs, with a fixed argument list and no
+hooks; go-git is not added. Outbound, which talks to the remote, runs it with its own `GIT_SSH_COMMAND`, `HOME` and
+configuration, `transfer.fsckObjects=true` and no submodules; only its fetch from the local repository allows the
+file protocol. The engine runs it on its local repository only, with its own `HOME`, no system configuration and
+no repository search above it (amended 2026-12-06, as `syncCoordinator.git` does). Outbound fetches the remote and
+verifies its head, then hands the engine a Git bundle. The root engine does not take outbound's verification on
+trust (amended 2026-12-06, as the code does): it copies the bundle, a regular file within a size limit, into its own
+directory, fetches it into its local repository with `transfer.fsckObjects`, and verifies the head again with Git and
+`ssh-keygen` against the allowed signers before it reads any document. Trusting outbound's verification instead
+would let a compromised outbound choose what the engine restores.
 
 - **Reading:** documents are read with `git cat-file` from the verified commit, at known paths, as regular blobs,
   within the parent spec's size limits. No working-copy file is read, so a symlink in the repository reads nothing.
@@ -245,9 +262,11 @@ it with the last commit it accepted:
 - **`shared/` or its own folder changed:** the node joins the new `shared/` with its own folder into a **pending
   import**. Nothing is saved yet.
 
-A pending import is never saved automatically. Several settings take effect the moment they are saved (notification
-channels, DDNS, PKI, users and credentials), so saving a pulled change unseen would let one signed commit change
-passwords, redirect DDNS names or send notifications elsewhere on every node. The administrator sees a notification
+A pending import is never saved automatically. Several settings take effect the moment they are saved (amended
+2026-12-06 to the full list: DDNS updates and ACME orders on an active node, notification channels, the
+certificates live services use, dynamic alias feeds, the history's retention, users and credentials), so saving a
+pulled change unseen would let one signed commit change passwords, redirect DDNS names or send notifications
+elsewhere on every node. The administrator sees a notification
 and the import's diff and validation, then accepts it, which saves it through the parent spec's restore path, all
 stores, with the current saved version as its precondition. Applying stays the ordinary preview, apply and confirm
 path.
@@ -269,7 +288,9 @@ node stops pushing and the administrator chooses:
 
 A node refuses an import whose documents have a newer schema version than it reads, as the parent spec does. Nodes
 are upgraded together: the release notes say that settings saved on an upgraded node reach the others only after
-they are upgraded too.
+they are upgraded too. The order is the standby first, then the active node (amended 2026-12-06, the owner's
+decision). An import whose `shared/` is older than the node's own folder waits until the node that wrote it is
+upgraded and saves again; the join does not upgrade one side alone.
 
 ## Roles
 
@@ -278,9 +299,34 @@ Each node has a local role, never synced:
 - **`active`:** runs everything as today, including DDNS updates and ACME orders and renewals. A renewal saves a
   version, which syncs like any other change.
 - **`standby`:** keeps its settings, accepts imports and backs up, but sends no DDNS updates and places no ACME
-  orders, so the two nodes never fight over a DNS name or renew the same certificate twice.
+  orders, so the two nodes never fight over a DNS name or renew the same certificate twice. It also refuses every
+  apply made by an account or an API token, its own management changes included, which wait until it is taken over
+  (amended 2026-12-06, the owner's decision): an applied standby would run a second copy of the shared DHCP servers,
+  router advertisements, virtual addresses and VPN tunnels on the active node's networks. A node cannot become a
+  standby while an apply awaits its confirmation, so no apply finishes on a standby. Root over the local socket is
+  the one exception: it is the operator at the console, and the repair path when the role cannot be read.
 
-Taking over means applying the standby's settings and switching its role to `active`, after the old node is gone.
+**What a standby runs** (amended 2026-12-06, the owner's decision). A standby keeps running the generation it last
+confirmed while it was active, and nothing builds another for it. The administrator therefore prepares it in this
+order: while the node is still active, apply and confirm a state that holds its management path and nothing else,
+then switch it to standby, then join it to the repository. No mechanism enforces the order; the user docs, and the
+lab, follow it.
+
+**Explicit takeover** (amended 2026-12-06). A standby becomes active only when an administrator takes it over: switch
+its role to `active` (the same reauthenticated, audited change as any role change), then preview, apply and confirm
+its saved version as usual. There is no automatic failover. The administrator takes over only once the old node is
+gone, stopped or cut off from the networks: switching the old node to standby stops its DDNS updates and ACME
+orders, but not the generation it runs. Jobs it handed to `andaru-outbound` before that still finish (a DDNS update
+within its expiry, an ACME order until its deadline).
+
+**Takeover addressing.** Addresses are per node, so the standby needs the addresses clients use without holding the
+lost node's folder. Because a standby never applies, its own folder can hold them: on each segment it serves, the
+administrator binds the standby's link with the addresses the active node uses there (the gateways and DNS servers
+clients know), and they go live only when it is taken over and applied. The management segment is the exception,
+since both nodes are reached there at once: each node keeps its own address on it, and an address clients use on
+that segment is a shared virtual address (with DHCP's gateway set to it), which only the applied node holds.
+Restoring the lost node's folder onto the standby was rejected: that folder holds the lost node's links, which name
+its hardware, and taking it over would also need the standby's own folder dropped.
 
 ## Restoring from the repository
 
@@ -288,6 +334,16 @@ Taking over means applying the standby's settings and switching its role to `act
   and takes over the lost node's folder. It imports `shared/` and that folder as one saved version.
 - **An earlier state:** revert the change in Git (`git revert`, signed by an administrator) and let the node pull it.
   The parent spec's archive restore remains for everything else.
+
+**Restore authorization** (amended 2026-12-06, the owner's decision for archive and repository restores alike).
+Every restore writes secrets and users, and a restored configuration can carry custom roles that grant more after
+an apply, and settings that act on save. So, whatever stores a restore touches, and for accepting an import or
+joining a repository too:
+
+- an account session gives its password again and holds `backups.exportSecrets`, besides `backups.restore`;
+- an API token gives no password; it may restore only when its account has the built-in Administrator role and its
+  scope holds every capability;
+- root over the local socket is unchanged and needs neither.
 
 ## Setup screens and API
 
@@ -316,9 +372,11 @@ follows the existing `/api/v1` conventions; each stage's plan settles exact path
 - Refused with nothing saved: a head that does not descend from the accepted commit, an unsigned commit anywhere in the new range, a merge commit, a head signed
   by an unknown key, a node key changing another node's folder, a symlinked or oversized document, a newer schema,
   an unknown add-on property.
-- The identity file round-trips between two engines; a wrong passphrase and an excessive work factor are refused;
-  rotation re-encrypts `shared/` and the rotating node's folder, and each node re-encrypts its own.
-- A standby node sends no DDNS update and places no ACME order.
+- The identity file round-trips between two engines; a wrong passphrase and an excessive work factor are refused.
+- Moving a node to a new repository with a new identity leaves no ciphertext under the old identity in the new
+  repository, and the other node joins it (amended 2026-12-06).
+- A standby node sends no DDNS update, places no ACME order and refuses an account's or token's apply; it cannot
+  become a standby while an apply awaits confirmation; switched to active, it applies.
 - No secret value, passphrase or identity appears in the repository in plain text, in logs or in API responses.
 
 ## Decisions
@@ -326,11 +384,14 @@ follows the existing `/api/v1` conventions; each stage's plan settles exact path
 - Git, not an RPC protocol: the repository is the record of what was synced, when and by whom.
 - Only secret values are encrypted, one by one with age to one X25519 identity shared by the nodes. sops is not used:
   its Go library brings cloud KMS clients, and reimplementing its format would add custom cryptography.
-- The identity is exported only passphrase-encrypted, before sync can be enabled, and can be rotated.
+- The identity is exported only passphrase-encrypted, before sync can be enabled. It is rotated by moving to a new
+  repository, never in place (amended 2026-12-06).
 - One shared folder and one folder per node, with a fixed split; add-on manifests declare their properties' side.
   The split is in the written documents, not in the store.
 - Allowed signers are local to each node; heads must descend from the accepted commit; node keys may write only
   their own folder and `shared/`.
 - Pulled changes wait for the administrator before they are saved, and are never applied automatically.
 - Simultaneous changes are a choice, never a merge.
+- One node is active at a time; a standby refuses to apply until an administrator takes it over (amended
+  2026-12-06).
 - Backup ships first; sync second.

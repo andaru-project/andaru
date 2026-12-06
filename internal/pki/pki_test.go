@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"math/big"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -374,6 +375,67 @@ func TestCAKeyAndUsage(t *testing.T) {
 		// Inspect, which reads every CA a configuration holds, refuses it too.
 		if _, _, err := Inspect(tc.pem); (err == nil) != (tc.want == "") {
 			t.Errorf("%s: Inspect = %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+// Ancestors follows parent links from a CA up to its self-signed root, and refuses any path that does not reach one.
+func TestAncestors(t *testing.T) {
+	root, rootIssuer := mustCA(t, "ecdsa-p256", nil)
+	inter, _ := mustCA(t, "ecdsa-p256", &rootIssuer)
+	other, _ := mustCA(t, "ecdsa-p256", nil)
+	type ca struct{ pem, parent string }
+	lookup := func(cas map[string]ca) func(string) (string, string, bool) {
+		return func(id string) (string, string, bool) { c, ok := cas[id]; return c.pem, c.parent, ok }
+	}
+	good := map[string]ca{"root": {string(root.CertPEM), ""}, "inter": {string(inter.CertPEM), "root"}}
+	for id, want := range map[string]string{"root": "", "inter": string(root.CertPEM)} {
+		if got, ok := Ancestors(id, lookup(good)); !ok || got != want {
+			t.Fatalf("%s: %v %q", id, ok, got)
+		}
+	}
+	// Two CAs that each sign the other: a path that never reaches a root ends at the depth limit.
+	keyA, _ := GenerateKey("ecdsa-p256")
+	keyB, _ := GenerateKey("ecdsa-p256")
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tmpl := func(cn string) *x509.Certificate {
+		return &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0),
+			IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	}
+	signed := func(cn string, key crypto.Signer, by string, byKey crypto.Signer) string {
+		der, err := x509.CreateCertificate(rand.Reader, tmpl(cn), tmpl(by), key.Public(), byKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	}
+	cycle := map[string]ca{"inter": {signed("A", keyA, "B", keyB), "b"}, "b": {signed("B", keyB, "A", keyA), "inter"}}
+	// A path of 10 parents reaches its root; one of 11 is refused.
+	key, _ := GenerateKey("ecdsa-p256")
+	long := map[string]ca{"0": {signed("0", key, "0", key), ""}}
+	for i := 1; i <= 11; i++ {
+		next, _ := GenerateKey("ecdsa-p256")
+		long[strconv.Itoa(i)] = ca{signed(strconv.Itoa(i), next, strconv.Itoa(i-1), key), strconv.Itoa(i - 1)}
+		key = next
+	}
+	if _, ok := Ancestors("10", lookup(long)); !ok {
+		t.Fatal("10 parents refused")
+	}
+	if _, ok := Ancestors("11", lookup(long)); ok {
+		t.Fatal("11 parents accepted")
+	}
+	for name, cas := range map[string]map[string]ca{
+		"parent missing": {"inter": {string(inter.CertPEM), "root"}},
+		"CA missing":     {},
+		"not its parent": {"inter": {string(inter.CertPEM), "other"}, "other": {string(other.CertPEM), ""}},
+		"rootless":       {"inter": {string(inter.CertPEM), ""}},
+		"unparsable":     {"inter": {"x", "root"}, "root": {string(root.CertPEM), ""}},
+		"cycle":          cycle,
+		// Signed by the parent's key, but naming another issuer: a peer cannot build the path through this parent.
+		"another issuer": {"inter": {signed("I", keyA, "Elsewhere", keyB), "b"}, "b": {signed("B", keyB, "B", keyB), ""}},
+	} {
+		if got, ok := Ancestors("inter", lookup(cas)); ok || got != "" {
+			t.Fatalf("%s: accepted %q", name, got)
 		}
 	}
 }

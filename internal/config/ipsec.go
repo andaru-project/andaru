@@ -14,6 +14,7 @@ import (
 // Message keys of IPsec connections.
 const (
 	fieldAddressOrDnsNameExpected  msg.Key = "config.field.addressOrDnsNameExpected"
+	fieldCaNoRoot                  msg.Key = "config.field.caNoRoot"
 	fieldCaUnknown                 msg.Key = "config.field.caUnknown"
 	fieldCertificateUnknown        msg.Key = "config.field.certificateUnknown"
 	fieldIfnameTaken               msg.Key = "config.field.ifnameTaken"
@@ -510,6 +511,8 @@ func validateIPsec(d *declaration) []FieldError {
 				bad(ap+"/caId", msg.New(ipsecRemoteCaRequired))
 			} else if !cas[a.CAID] {
 				bad(ap+"/caId", msg.New(fieldCaUnknown))
+			} else if _, ok := caAncestors(d.PKI.CAs, a.CAID); !ok {
+				bad(ap+"/caId", msg.New(fieldCaNoRoot))
 			}
 		} else if a.CAID != "" {
 			bad(ap+"/caId", msg.New(ipsecRemoteCaOnlyForCert))

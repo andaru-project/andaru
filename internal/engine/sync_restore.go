@@ -451,12 +451,10 @@ type syncRestorePreview struct {
 }
 
 // restore serves a restore from the repository: the fetch of its head, the preview, and the restore. Each needs
-// backups.restore and backups.exportSecrets, as the restore decrypts every secret; root over the socket has both.
-// The restore takes the account's password too.
+// backups.restore and what authorizeRestore asks of an archive restore, as the restore decrypts every secret.
 func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestActor, action string) {
 	// The route asks for backups.restore (syncCapability).
-	if !actor.Root && (actor.Actor.Kind != authz.ActorAccount || !hasCapability(actor, authz.BackupsExportSecrets)) {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
+	if !a.backups.authorizeRestore(w, r, actor, nil, false) {
 		return
 	}
 	if action == "restore/fetch" {
@@ -498,10 +496,6 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 	}
 	password := []byte(in.Password)
 	defer clear(password)
-	if execute && !mayExportSecrets(actor, password) {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
-		return
-	}
 	if execute && in.ExpectedHead == "" {
 		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
 		return
@@ -516,11 +510,8 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		return
 	}
 	defer a.backups.expensive.Unlock()
-	if execute {
-		if err = a.locked(r.Context(), func() error { return verifyExportPassword(r.Context(), a.verify, actor, password) }); err != nil {
-			a.fail(w, r, err)
-			return
-		}
+	if execute && !a.backups.authorizeRestore(w, r, actor, password, true) {
+		return
 	}
 	src, err := a.sync.readRestore(r.Context(), sealed, in.Passphrase)
 	if err != nil {

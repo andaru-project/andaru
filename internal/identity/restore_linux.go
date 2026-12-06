@@ -77,7 +77,11 @@ func (s *store) PreviewRestore(ctx context.Context, input RestoreDocuments) (Res
 	if err != nil {
 		return RestorePreview{}, err
 	}
-	candidateUsers, candidateCredentials, err := restoreCandidates(currentUsers, currentCredentials, users, credentials)
+	revoked, err := readRevokedTokens(ctx, tx)
+	if err != nil {
+		return RestorePreview{}, err
+	}
+	candidateUsers, candidateCredentials, err := restoreCandidates(currentUsers, currentCredentials, revoked, users, credentials)
 	if err != nil {
 		return RestorePreview{}, err
 	}
@@ -112,7 +116,11 @@ func (s *store) PrepareRestore(ctx context.Context, expectedRevision int64, inpu
 	if err != nil {
 		return nil, err
 	}
-	candidateUsers, candidateCredentials, err := restoreCandidates(currentUsers, currentCredentials, users, credentials)
+	revoked, err := readRevokedTokens(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	candidateUsers, candidateCredentials, err := restoreCandidates(currentUsers, currentCredentials, revoked, users, credentials)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +269,9 @@ func validateCredentialsBackup(document credentialsBackupDocument) error {
 				return ErrInvalid
 			}
 		}
-		perAccount[token.AccountID]++
+		if token.RevokedAt == nil { // the limit is on live tokens, as issuing one counts them
+			perAccount[token.AccountID]++
+		}
 		if perAccount[token.AccountID] > MaxTokensPerAccount {
 			return ErrTokenLimit
 		}
@@ -272,7 +282,7 @@ func validateCredentialsBackup(document credentialsBackupDocument) error {
 
 func invalidOptionalTime(value *int64) bool { return value != nil && *value < 0 }
 
-func restoreCandidates(currentUsers usersBackupDocument, currentCredentials credentialsBackupDocument, users *usersBackupDocument, credentials *credentialsBackupDocument) (usersBackupDocument, credentialsBackupDocument, error) {
+func restoreCandidates(currentUsers usersBackupDocument, currentCredentials credentialsBackupDocument, revoked map[string]int64, users *usersBackupDocument, credentials *credentialsBackupDocument) (usersBackupDocument, credentialsBackupDocument, error) {
 	candidateUsers, candidateCredentials := currentUsers, currentCredentials
 	if users != nil {
 		candidateUsers = *users
@@ -303,6 +313,13 @@ func restoreCandidates(currentUsers usersBackupDocument, currentCredentials cred
 		candidateCredentials = *credentials
 		candidateCredentials.Passwords = slices.Clone(credentials.Passwords)
 		candidateCredentials.Tokens = slices.Clone(credentials.Tokens)
+	}
+	// A token revoked here, or by a row a restore has since dropped, stays revoked; one this store never revoked keeps
+	// the archive's state.
+	for i, token := range candidateCredentials.Tokens {
+		if at, ok := revoked[hex.EncodeToString(token.Selector)]; ok && (token.RevokedAt == nil || *token.RevokedAt > at) {
+			candidateCredentials.Tokens[i].RevokedAt = &at
+		}
 	}
 	if err := validateCredentialBindings(candidateUsers, candidateCredentials); err != nil {
 		return usersBackupDocument{}, credentialsBackupDocument{}, err
@@ -489,6 +506,12 @@ func applyRestore(ctx context.Context, tx *sql.Tx, users usersBackupDocument, cr
 	if err != nil {
 		return err
 	}
+	// Remember the revocations of the token rows about to go, here or with their accounts (readRevokedTokens), so no
+	// later restore reactivates them.
+	if _, err = tx.ExecContext(ctx, `INSERT INTO metadata(key,value) SELECT 'revoked_token:'||lower(hex(selector)),revoked_at FROM api_tokens WHERE revoked_at IS NOT NULL
+		ON CONFLICT(key) DO UPDATE SET value=min(value,excluded.value)`); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM sessions"); err != nil {
 		return err
 	}
@@ -557,6 +580,29 @@ func applyRestore(ctx context.Context, tx *sql.Tx, users usersBackupDocument, cr
 		}
 	}
 	return nil
+}
+
+// readRevokedTokens is when each token this store revoked was revoked, by its selector in hex: the rows that hold a
+// revocation, and the revocations of rows a restore dropped.
+func readRevokedTokens(ctx context.Context, tx *sql.Tx) (map[string]int64, error) {
+	revoked := map[string]int64{}
+	rows, err := tx.QueryContext(ctx, `SELECT lower(hex(selector)),revoked_at FROM api_tokens WHERE revoked_at IS NOT NULL
+		UNION ALL SELECT substr(key,15),value FROM metadata WHERE key LIKE 'revoked\_token:%' ESCAPE '\'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var selector string
+		var at int64
+		if err = rows.Scan(&selector, &at); err != nil {
+			return nil, err
+		}
+		if previous, ok := revoked[selector]; !ok || at < previous {
+			revoked[selector] = at
+		}
+	}
+	return revoked, rows.Err()
 }
 
 func boolInteger(value bool) int {
