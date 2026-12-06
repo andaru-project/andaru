@@ -94,7 +94,7 @@ const usageOptions: Array<{ value: 'server' | 'client' | 'both'; label: string }
   { value: 'both', label: t('certificates.usage.both') },
 ];
 
-const pkiFieldPattern = /^\/?(name|commonName|organization|caId|parentCaId|sans|usage|keyAlgorithm|validDays|certPem|chainPem|privateKeyPem)(?:\/|$)/;
+const pkiFieldPattern = /^\/?(name|commonName|organization|caId|parentCaId|sans|usage|keyAlgorithm|validDays|certPem|chainPem|privateKeyPem|key)(?:\/|$)/;
 
 function parseSanInput(raw: string): string[] {
   return Array.from(
@@ -138,7 +138,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
   const [actionError, setActionError] = useState('');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
-  const [activeModal, setActiveModal] = useState<'ca' | 'cert' | 'import' | 'trust-ca' | 'tls-crypt' | null>(null);
+  const [activeModal, setActiveModal] = useState<'ca' | 'cert' | 'import' | 'trust-ca' | 'tls-crypt' | 'tls-crypt-import' | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -254,9 +254,14 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
             </>
           )}
           {canManageCerts && activeTab === 'tls-crypt' && (
-            <Button size="xs" onClick={() => setActiveModal('tls-crypt')}>
-              {t('certificates.generateTlsCrypt')}
-            </Button>
+            <>
+              <Button size="xs" variant="default" onClick={() => setActiveModal('tls-crypt-import')}>
+                {t('certificates.importTlsCrypt')}
+              </Button>
+              <Button size="xs" onClick={() => setActiveModal('tls-crypt')}>
+                {t('certificates.generateTlsCrypt')}
+              </Button>
+            </>
           )}
           <Button size="xs" variant="default" onClick={() => void resource.reload()}>
             {t('certificates.refresh')}
@@ -492,6 +497,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                     <Table.Thead>
                       <Table.Tr>
                         <Table.Th>{t('certificates.column.name')}</Table.Th>
+                        <Table.Th>{t('certificates.column.kind')}</Table.Th>
                         <Table.Th>{t('certificates.column.keyStatus')}</Table.Th>
                         <Table.Th>{t('common.actions')}</Table.Th>
                       </Table.Tr>
@@ -503,6 +509,9 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                           <Table.Tr key={key.id}>
                             <Table.Td data-label={t('certificates.column.name')}>
                               <Text fw={600} size="sm">{key.name}</Text>
+                            </Table.Td>
+                            <Table.Td data-label={t('certificates.column.kind')}>
+                              {key.kind ? <Text size="sm">{t(tlsCryptKindLabel[key.kind])}</Text> : <Text size="sm" c="dimmed">{t('certificates.tlsCrypt.kind.unknown')}</Text>}
                             </Table.Td>
                             <Table.Td data-label={t('certificates.column.keyStatus')}>
                               <Badge size="sm" color={key.keyRef?.unresolved ? 'orange' : 'green'} variant="light">
@@ -594,13 +603,14 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
         />
       )}
 
-      {activeModal === 'tls-crypt' && (
+      {(activeModal === 'tls-crypt' || activeModal === 'tls-crypt-import') && (
         <GenerateTlsCryptModal
           api={api}
+          importing={activeModal === 'tls-crypt-import'}
           onClose={() => setActiveModal(null)}
           onCreated={(created) => {
             setActiveModal(null);
-            handleCreated(t('certificates.created.tlsCrypt', { name: created.value.name }));
+            handleCreated(t(activeModal === 'tls-crypt-import' ? 'certificates.created.tlsCryptImported' : 'certificates.created.tlsCrypt', { name: created.value.name }));
           }}
           onSessionLost={onSessionLost}
         />
@@ -1090,15 +1100,25 @@ function ImportCertModal({ api, ca = false, onClose, onCreated, onSessionLost }:
   );
 }
 
+const tlsCryptKindLabel = {
+  static: 'certificates.tlsCrypt.kind.static',
+  'v2-server': 'certificates.tlsCrypt.kind.v2Server',
+  'v2-client': 'certificates.tlsCrypt.kind.v2Client',
+} as const;
+
 interface GenerateTlsCryptModalProps {
   api: ApiClient;
+  /** Stores a pasted key another server issued instead of generating one. */
+  importing: boolean;
   onClose(): void;
   onCreated(created: SavedObject<TlsCryptKey>): void;
   onSessionLost(): void;
 }
 
-function GenerateTlsCryptModal({ api, onClose, onCreated, onSessionLost }: GenerateTlsCryptModalProps) {
+function GenerateTlsCryptModal({ api, importing, onClose, onCreated, onSessionLost }: GenerateTlsCryptModalProps) {
   const [name, setName] = useState('');
+  // The pasted key lives only here: it goes in the import request and nowhere else.
+  const [key, setKey] = useState('');
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1107,8 +1127,11 @@ function GenerateTlsCryptModal({ api, onClose, onCreated, onSessionLost }: Gener
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (submitting.current) return;
-    if (!name.trim()) {
-      setErrors(new Map([['name', t('certificates.error.name')]]));
+    const missing = new Map<string, string>();
+    if (!name.trim()) missing.set('name', t('certificates.error.name'));
+    if (importing && !key.trim()) missing.set('key', t('certificates.tlsCrypt.error.key'));
+    if (missing.size > 0) {
+      setErrors(missing);
       return;
     }
     submitting.current = true;
@@ -1116,7 +1139,9 @@ function GenerateTlsCryptModal({ api, onClose, onCreated, onSessionLost }: Gener
     setErrors(new Map());
     setFailure('');
     try {
-      const created = await api.generatePkiTlsCryptKey({ name: name.trim() });
+      const created = importing
+        ? await api.importPkiTlsCryptKey({ name: name.trim(), key })
+        : await api.generatePkiTlsCryptKey({ name: name.trim() });
       onCreated(created);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -1136,7 +1161,7 @@ function GenerateTlsCryptModal({ api, onClose, onCreated, onSessionLost }: Gener
     <Modal
       opened
       onClose={() => { if (!busy) onClose(); }}
-      title={t('certificates.tlsCrypt.title')}
+      title={t(importing ? 'certificates.tlsCrypt.importTitle' : 'certificates.tlsCrypt.title')}
       centered
       lockScroll={false}
       closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
@@ -1153,9 +1178,26 @@ function GenerateTlsCryptModal({ api, onClose, onCreated, onSessionLost }: Gener
             error={errors.get('name')}
             onChange={(e) => setName(e.currentTarget.value)}
           />
+          {importing && (
+            <Textarea
+              label={t('certificates.tlsCrypt.field.key')}
+              description={t('certificates.tlsCrypt.field.keyDescription')}
+              required
+              disabled={busy}
+              autosize
+              minRows={6}
+              maxRows={12}
+              spellCheck={false}
+              autoComplete="off"
+              styles={{ input: { fontFamily: 'monospace' } }}
+              value={key}
+              error={errors.get('key')}
+              onChange={(e) => setKey(e.currentTarget.value)}
+            />
+          )}
           <Group justify="flex-end" gap="xs">
             <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
-            <Button type="submit" loading={busy}>{t('certificates.tlsCrypt.submit')}</Button>
+            <Button type="submit" loading={busy}>{t(importing ? 'certificates.tlsCrypt.importSubmit' : 'certificates.tlsCrypt.submit')}</Button>
           </Group>
         </Stack>
       </form>

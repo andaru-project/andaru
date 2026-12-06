@@ -51,6 +51,7 @@ import type {
   GenerateCARequest,
   GenerateCertificateRequest,
   GenerateTlsCryptKeyRequest,
+  ImportTlsCryptKeyRequest,
   History,
   ImportCARequest,
   ImportCertificateRequest,
@@ -1016,6 +1017,13 @@ export class ApiClient {
 
   generatePkiTlsCryptKey(body: GenerateTlsCryptKeyRequest) {
     return this.request<SavedObject<TlsCryptKey>>('/api/v1/pki/tls-crypt-keys/generate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }, true);
+  }
+
+  importPkiTlsCryptKey(body: ImportTlsCryptKeyRequest) {
+    return this.request<SavedObject<TlsCryptKey>>('/api/v1/pki/tls-crypt-keys/import', {
       method: 'POST',
       body: JSON.stringify(body),
     }, true);

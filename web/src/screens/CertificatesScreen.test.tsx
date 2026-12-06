@@ -196,6 +196,50 @@ describe('CertificatesScreen', () => {
     expect(onSaved).toHaveBeenCalledTimes(2);
   });
 
+  it('imports a TLS-Crypt key another server issued and shows each key\'s kind', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    let importBody: unknown;
+    const pasted = '-----BEGIN OpenVPN tls-crypt-v2 client key-----\nAAAA\n-----END OpenVPN tls-crypt-v2 client key-----';
+    fetchRoutes({
+      '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
+      '/api/v1/config/pki/certificates': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
+      '/api/v1/config/pki/tls-crypt-keys': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [{ ...sampleTlsCrypt, value: { ...sampleTlsCrypt.value, kind: 'v2-server' } }] }),
+      'POST /api/v1/pki/tls-crypt-keys/import': (init) => {
+        importBody = JSON.parse(String(init?.body ?? '{}'));
+        if ((importBody as { name: string }).name === 'Bad') {
+          return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [{ path: '/key', message: 'Expected one OpenVPN key.' }] } });
+        }
+        return jsonResponse(201, sampleTlsCrypt);
+      },
+    });
+    render(
+      <CertificatesScreen
+        api={new ApiClient('csrf')}
+        session={session(['configuration.read', 'configuration.write', 'certificates.read', 'certificates.manage'])}
+        onSaved={onSaved}
+        onSessionLost={vi.fn()}
+      />,
+    );
+    await user.click(await screen.findByRole('tab', { name: /TLS-Crypt keys/ }));
+    expect(await screen.findByText('TLS-Crypt v2 server key')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Import TLS-Crypt key' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Import OpenVPN TLS-Crypt key' });
+    await user.click(within(dialog).getByRole('button', { name: 'Import key' }));
+    expect(await within(dialog).findByText('Paste the key.')).toBeInTheDocument();
+    expect(importBody).toBeUndefined();
+    fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Bad' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Key/), { target: { value: 'not a key' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Import key' }));
+    expect(await within(dialog).findByText('Expected one OpenVPN key.')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'HQ' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Key/), { target: { value: pasted } });
+    await user.click(within(dialog).getByRole('button', { name: 'Import key' }));
+    await waitFor(() => expect(importBody).toEqual({ name: 'HQ', key: pasted }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog', { name: 'Import OpenVPN TLS-Crypt key' })).not.toBeInTheDocument();
+  });
+
   it('hides mutating actions for read-only users while keeping PEM download', async () => {
     fetchRoutes({
       '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleCA] }),

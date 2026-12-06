@@ -24,6 +24,11 @@ const (
 	TLSCryptV2Client              // a client's tls-crypt-v2 key: its own key and that key wrapped for its server
 )
 
+// String is the kind's name in the API: static, v2-server or v2-client, or empty.
+func (k TLSCryptKind) String() string {
+	return [...]string{"", "static", "v2-server", "v2-client"}[k]
+}
+
 const (
 	staticKeyBegin = "-----BEGIN OpenVPN Static key V1-----"
 	staticKeyEnd   = "-----END OpenVPN Static key V1-----"

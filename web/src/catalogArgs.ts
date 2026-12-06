@@ -835,6 +835,7 @@ export interface CatalogArgs {
   "certificates.column.algorithm": Record<never, never>;
   "certificates.column.issuer": Record<never, never>;
   "certificates.column.keyStatus": Record<never, never>;
+  "certificates.column.kind": Record<never, never>;
   "certificates.column.name": Record<never, never>;
   "certificates.column.signingKey": Record<never, never>;
   "certificates.column.subject": Record<never, never>;
@@ -845,6 +846,7 @@ export interface CatalogArgs {
   "certificates.created.certificate": { name: string | number };
   "certificates.created.imported": { name: string | number };
   "certificates.created.tlsCrypt": { name: string | number };
+  "certificates.created.tlsCryptImported": { name: string | number };
   "certificates.created.trustedCa": { name: string | number };
   "certificates.delete.after": Record<never, never>;
   "certificates.delete.before": Record<never, never>;
@@ -889,6 +891,7 @@ export interface CatalogArgs {
   "certificates.import.submit": Record<never, never>;
   "certificates.import.title": Record<never, never>;
   "certificates.importPem": Record<never, never>;
+  "certificates.importTlsCrypt": Record<never, never>;
   "certificates.issuer.external": Record<never, never>;
   "certificates.keyStatus.stored": Record<never, never>;
   "certificates.keyStatus.unresolved": Record<never, never>;
@@ -918,7 +921,16 @@ export interface CatalogArgs {
   "certificates.title": Record<never, never>;
   "certificates.tlsCrypt.empty.text": Record<never, never>;
   "certificates.tlsCrypt.empty.title": Record<never, never>;
+  "certificates.tlsCrypt.error.key": Record<never, never>;
   "certificates.tlsCrypt.failed": Record<never, never>;
+  "certificates.tlsCrypt.field.key": Record<never, never>;
+  "certificates.tlsCrypt.field.keyDescription": Record<never, never>;
+  "certificates.tlsCrypt.importSubmit": Record<never, never>;
+  "certificates.tlsCrypt.importTitle": Record<never, never>;
+  "certificates.tlsCrypt.kind.static": Record<never, never>;
+  "certificates.tlsCrypt.kind.unknown": Record<never, never>;
+  "certificates.tlsCrypt.kind.v2Client": Record<never, never>;
+  "certificates.tlsCrypt.kind.v2Server": Record<never, never>;
   "certificates.tlsCrypt.namePlaceholder": Record<never, never>;
   "certificates.tlsCrypt.submit": Record<never, never>;
   "certificates.tlsCrypt.title": Record<never, never>;
@@ -3382,6 +3394,7 @@ export interface CatalogArgs {
   "openvpn.field.serverNameDescription": Record<never, never>;
   "openvpn.field.serverPort": Record<never, never>;
   "openvpn.field.tlsCryptKey": Record<never, never>;
+  "openvpn.field.tlsCryptKeyClientDescription": Record<never, never>;
   "openvpn.field.tlsCryptKeyServerDescription": Record<never, never>;
   "openvpn.field.tunnelNetwork4": Record<never, never>;
   "openvpn.field.tunnelNetwork6": Record<never, never>;
