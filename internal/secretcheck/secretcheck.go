@@ -1,12 +1,15 @@
 // Package secretcheck holds the places a secret's value leaves its type to an allowlist: where a secret is revealed,
 // where its value becomes something else (a string, bytes, another type), and where one is built from a plain string.
 // It also refuses keeping a SecretValue in an unexported struct field or as a map key, where fmt and json read the
-// string past its methods. Every place a secret becomes a plain string is then on one reviewed list, allowed below.
+// string past its methods, handing reflect a value of a type that holds one (reflect.ValueOf(v).String() reads it,
+// SetString builds it), and fmt scanning into one (fmt.Sscan(s, &v) builds it). Every place a secret becomes a plain
+// string is then on one reviewed list, allowed below.
 // TestModule runs it over the module's code (not its tests, which build and read secrets freely).
 //
 // It does not see a value that reaches a plain string or the output without any of these: %p, whose bad-verb text fmt
-// prints past Format; a value boxed in an interface implicitly and kept in an unexported field; reflect and unsafe;
-// a constant given the type implicitly (var v secret.SecretValue = "x"); fmt.Sscan into one; and generic code
+// prints past Format; a value boxed in an interface implicitly and kept in an unexported field, or so handed to
+// reflect or a fmt scan (reflect.ValueOf(x) where x is an any holding one, or fmt.Sscan through a function value);
+// unsafe; a constant given the type implicitly (var v secret.SecretValue = "x"); and generic code
 // written around the type (a Reveal through an interface type parameter, a map or field typed by a type parameter
 // instantiated with SecretValue, a SecretValue built through a ~string type parameter): of generics it sees only a
 // SecretValue passed as a ~string type argument. Those are evasions, which review catches, not the slips it is for.
@@ -19,6 +22,7 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 const (
@@ -32,6 +36,7 @@ const (
 	opConvert = "conversion of a SecretValue"                       // makes the value a plain string, bytes or another type
 	opBuild   = "building a SecretValue from a plain string"        // SecretValue(s)
 	opKeep    = "a SecretValue in an unexported field or a map key" // where fmt and json read the string past its methods
+	opReflect = "reflection on a SecretValue"                       // reflect reads and sets the string past its methods
 )
 
 // ddnsSenders are where the dynamic DNS sender's providers take their credentials into the requests they send, and
@@ -96,13 +101,14 @@ var allowed = map[string][]string{
 		"internal/engine.requestKey.UnmarshalJSON", // a private or tls-crypt key a PKI request carries
 		"internal/engine.ovpnProfile.readKeys",     // the client's private and tls-crypt keys, out of an imported profile
 	}, pkiMakers),
-	opKeep: {},
+	opKeep:    {},
+	opReflect: {},
 }
 
 // Analyzer reports each operation outside its allowlist.
 var Analyzer = &analysis.Analyzer{
 	Name: "secretcheck",
-	Doc:  "holds revealing a secret, converting its value and building one from a plain string to an allowlist, and refuses keeping the value in an unexported field or map key",
+	Doc:  "holds revealing a secret, converting its value and building one from a plain string to an allowlist, and refuses keeping the value in an unexported field or map key and reflection on it",
 	Run:  run,
 }
 
@@ -165,6 +171,9 @@ func operation(info *types.Info, n ast.Node) string {
 			}
 		}
 		for i, t := range slices.Collect(inst.TypeArgs.Types()) {
+			if inPkg(info.Uses[n], "reflect") && keeps(t) { // reflect.TypeFor[secret.SecretValue]
+				return opReflect
+			}
 			if isValue(t) && params != nil && i < params.Len() && types.ConvertibleTo(params.At(i), types.Typ[types.String]) {
 				return opConvert
 			}
@@ -204,6 +213,20 @@ func operation(info *types.Info, n ast.Node) string {
 				}
 			}
 			return ""
+		}
+		if fn, ok := typeutil.Callee(info, n).(*types.Func); ok {
+			switch {
+			case inPkg(fn, "reflect"): // reflect.ValueOf(v), reflect.TypeOf(v), and the like
+				if slices.ContainsFunc(n.Args, func(a ast.Expr) bool { return keeps(info.TypeOf(a)) }) {
+					return opReflect
+				}
+			case inPkg(fn, "fmt") && strings.Contains(strings.ToLower(fn.Name()), "scan"): // Scan, Sscanf, Fscanln, ...
+				for _, a := range n.Args {
+					if p, ok := types.Unalias(info.TypeOf(a)).(*types.Pointer); ok && keeps(p.Elem()) {
+						return opBuild
+					}
+				}
+			}
 		}
 		if len(n.Args) != 1 || !info.Types[n.Fun].IsType() {
 			return ""
@@ -274,7 +297,11 @@ func identOf(e ast.Expr) *ast.Ident {
 	return id
 }
 
-func inSecret(o types.Object) bool { return o.Pkg() != nil && o.Pkg().Path() == secretPkg }
+func inSecret(o types.Object) bool { return inPkg(o, secretPkg) }
+
+func inPkg(o types.Object, path string) bool {
+	return o != nil && o.Pkg() != nil && o.Pkg().Path() == path
+}
 
 // valueOrPointer reports whether t is the value or a pointer to it, which converts to a *string as the value does to
 // a string.

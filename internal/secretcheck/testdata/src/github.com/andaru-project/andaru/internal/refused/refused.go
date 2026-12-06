@@ -3,6 +3,9 @@
 package refused
 
 import (
+	"fmt"
+	"os"
+	"reflect"
 	"slices"
 
 	"github.com/andaru-project/andaru/internal/secret"
@@ -131,4 +134,21 @@ type channel struct { // want `a SecretValue in an unexported field or a map key
 
 type pointer struct { // want `a SecretValue in an unexported field or a map key in internal/refused,`
 	p *secret.SecretValue
+}
+
+// reflects reads and sets the value through reflect, and builds one by fmt scanning.
+func reflects(v secret.SecretValue, h holder, raw string, n int, a any) {
+	_ = reflect.ValueOf(v).String()                        // want `reflection on a SecretValue in internal/refused.reflects`
+	reflect.ValueOf(&v).Elem().SetString(raw)              // want `reflection on a SecretValue in internal/refused.reflects`
+	_ = reflect.Indirect(reflect.ValueOf(&h)).Interface()  // want `reflection on a SecretValue in internal/refused.reflects`
+	_ = reflect.New(reflect.TypeFor[secret.SecretValue]()) // want `reflection on a SecretValue in internal/refused.reflects`
+	_ = reflect.TypeOf([]secret.SecretValue{})             // want `reflection on a SecretValue in internal/refused.reflects`
+	_ = reflect.ValueOf(raw).String()                      // a plain string
+	_ = reflect.ValueOf(a)                                 // what an any holds is not seen
+	_, _ = fmt.Sscan(raw, &v)                              // want `building a SecretValue from a plain string in internal/refused.reflects`
+	_, _ = fmt.Sscanf(raw, "%d %s", &n, &v)                // want `building a SecretValue from a plain string in internal/refused.reflects`
+	_, _ = fmt.Fscanln(os.Stdin, &v)                       // want `building a SecretValue from a plain string in internal/refused.reflects`
+	_, _ = fmt.Scan(&[]secret.SecretValue{})               // want `building a SecretValue from a plain string in internal/refused.reflects`
+	_, _ = fmt.Sscan(raw, &n, &raw)                        // no value
+	_ = fmt.Sprint(v)                                      // prints through its methods
 }
