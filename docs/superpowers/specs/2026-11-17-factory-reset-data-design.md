@@ -4,7 +4,7 @@ Partly superseded on 2026-11-18 by [Andaru as an appliance image](2026-11-18-app
 
 Status: approved by the owner on 2026-11-17, as the playback in that conversation. This amends the approved [LAN-recoverable factory-reset design](https://github.com/andaru-project/andaru/pull/59) ([2026-11-15-factory-reset-design.md](2026-11-15-factory-reset-design.md)). Where the two documents disagree, this one wins.
 
-Amended by #423 (2026-12-04): a factory reset keeps only the management interface's settings, `last-lan/`. The stored post-reset copy `recovery/` no longer exists, and the reset asks for no password: the box comes back with `admin` / `admin`, which must be changed at the first sign-in, in the web interface, before anything else. The sections below say so.
+Amended by #423 (2026-12-04): a factory reset keeps only the management interface's settings, `last-lan/`. The stored post-reset copy `recovery/` no longer exists, and, as amended by #489, the reset asks for the new administrator password: the box comes back with `admin` and that password, with no forced change. The sections below say so.
 
 This document does not implement factory reset. It records where Andaru data lives, what a wipe deletes, and which kept copy boots afterwards. Shipping a reset command still waits for the prerequisites named in the 2026-11-15 design, except where this document changes the recovery contract those prerequisites must satisfy.
 
@@ -24,7 +24,7 @@ From the 2026-11-17 conversation:
 - A reset reverts to the last successful LAN setup, and keeps nothing else: no WAN, no other segment, no stored post-reset settings (#423).
 - Plugin upgrades are add-on data. They are wiped with the rest of that directory. Bundled plugin programs are not stored there.
 - Reset clears everything except the management interface's settings. Old Andaru accounts, the administrator's password and the SSH keys are not restored.
-- The reset asks for no password. The administrator comes back as `admin` / `admin`, marked as requiring a change at the first sign-in, in the web interface, before anything else (#423).
+- The reset asks for the new administrator password, twice, and carries only its hash in the reset journal. The administrator comes back as `admin` with that password (#489, superseding #423's `admin` / `admin`).
 
 Earlier rulings that this conversation did not reopen remain binding. They are listed under "Still binding" below.
 

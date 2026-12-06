@@ -86,6 +86,21 @@ func TestResetAdminPasswordRecoversAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// On an enabled administrator, so only the reset can end its session and token.
+	if _, _, _, err = s.ResetAdminPassword(ctx, adminVerifier(t, "replaced-password-2026")); err != nil {
+		t.Fatal(err)
+	}
+	selector, secret := splitCredential(t, login.SessionCookie)
+	if _, err = s.AuthenticateSession(ctx, selector, secret, 0, false); !errors.Is(err, ErrAuthentication) {
+		t.Fatalf("admin's session: %v", err)
+	}
+	if revoked, err := s.GetToken(ctx, token.Selector); err != nil || revoked.RevokedAt == nil {
+		t.Fatalf("admin's token: %+v %v", revoked, err)
+	}
+	if kept, err := s.GetToken(ctx, otherToken.Selector); err != nil || kept.RevokedAt != nil {
+		t.Fatalf("another account's token: %+v %v", kept, err)
+	}
+	// A disabled admin, stripped of its administrator role, gets both back.
 	revision, err = s.Revision(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -100,16 +115,6 @@ func TestResetAdminPasswordRecoversAdmin(t *testing.T) {
 	}
 	if stored, err := s.GetAccount(ctx, admin.ID); err != nil || !stored.Enabled || !slices.Equal(stored.RoleIDs, reset.RoleIDs) {
 		t.Fatalf("stored=%+v err=%v", stored, err)
-	}
-	selector, secret := splitCredential(t, login.SessionCookie)
-	if _, err = s.AuthenticateSession(ctx, selector, secret, 0, false); !errors.Is(err, ErrAuthentication) {
-		t.Fatalf("admin's session: %v", err)
-	}
-	if revoked, err := s.GetToken(ctx, token.Selector); err != nil || revoked.RevokedAt == nil {
-		t.Fatalf("admin's token: %+v %v", revoked, err)
-	}
-	if kept, err := s.GetToken(ctx, otherToken.Selector); err != nil || kept.RevokedAt != nil {
-		t.Fatalf("another account's token: %+v %v", kept, err)
 	}
 	if _, err = s.AuthenticatePassword(ctx, AdminLogin, adminTestPassword, "192.0.2.10", 0); err != nil {
 		t.Fatal(err)
