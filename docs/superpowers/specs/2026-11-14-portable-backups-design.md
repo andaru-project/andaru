@@ -41,7 +41,9 @@ The writer creates a ZIP containing only:
 
 - `manifest.json`;
 - `config.json` when the configuration scope is included;
-- `configuration-secrets.json` when the configuration-secret scope is included.
+- `configuration-secrets.json` when the configuration-secret scope is included;
+- `users.json` and `user-credentials.json` when the users scope is included (format 2, amended 2026-12-06 to match
+  `internal/backup/archive.go`, which writes five members at most).
 
 Normal creation includes configuration. `--include-secrets` adds configuration secrets and makes the entire ZIP an age-encrypted `.zip.age` file. Creation without that flag produces a secret-free `.zip`; do not add a separate encryption-options framework in this stage. Restore can select either included store or both.
 
@@ -83,16 +85,18 @@ Format reference: [age stable specification](https://c2sp.org/age), including au
 
 Treat every archive, including an administrator-provided file, as hostile. Never call a generic ZIP extraction helper or let an archive name choose a filesystem path.
 
-Author-proposed initial limits, fixed rather than user-configurable:
+Limits, fixed rather than user-configurable, as `internal/backup/archive.go` enforces them. The author's first
+proposal (16 MiB, 12 MiB, 3 members) predates the users and user-credentials documents; with them an archive holds
+the manifest and four 4 MiB documents (amended 2026-12-06 to match the code):
 
 | Resource | Limit |
 | --- | --- |
-| Input archive, encrypted or plain | 16 MiB |
-| Decrypted ZIP bytes | 12 MiB |
-| Archive members | 3 |
+| Input archive, encrypted or plain | 18 MiB |
+| Decrypted ZIP bytes | 17 MiB |
+| Archive members | 5 |
 | Manifest | 64 KiB |
 | Each payload document | 4 MiB |
-| Total expanded payload, including manifest | 12 MiB |
+| Total expanded payload, including manifest | 17 MiB |
 | Expansion ratio for compressed members | 100:1 |
 
 The writer uses stored ZIP members, controlled names, regular-file mode 0600, no ownership metadata, executable bits, comments or arbitrary extra fields. Reader support is limited to stored/deflated regular files under these limits. The ratio does not substitute for streamed expanded-byte counting.
@@ -119,6 +123,15 @@ The CLI reads the bounded archive once and keeps the same immutable bytes throug
 6. Return the new saved version and unresolved/warning summary. Use ordinary preview/apply/confirm/rollback separately when the operator chooses to activate it.
 
 No durable restore sessions, approval tokens, database replacement, automatic network apply or automatic reboot are added. Direct API callers are already verified root and remain responsible for presenting a preview/confirmation; the engine always enforces validation, scope selection and saved-head preconditions.
+
+**Restore authorization** (amended 2026-12-06, the owner's decision, recorded with the settings-sync spec's
+"Restoring from the repository"). The web and token surfaces came after this root-local stage, so "direct API
+callers are already verified root" above no longer holds alone. Every archive
+restore, whatever stores it selects, now needs: for an account session, its password again and
+`backups.exportSecrets` besides `backups.restore`; for an API token, an account with the built-in Administrator role
+and a scope holding every capability (no password); root over the local socket, nothing more. Configuration alone
+carries secrets, custom roles that grant more once applied, and settings that act on save, so no selection is
+exempt.
 
 ### Configuration and secrets restore independently
 

@@ -5,8 +5,9 @@ node commits the settings to a local repository, signs the commit with its own S
 repository over SSH. Secret values are encrypted before they are committed; everything else is plain JSON, so the
 history reads as a log of every change.
 
-This version backs up one node. It never imports anything from the repository except through a restore. The settings
-live on **System › Backups**, in the **Settings repository** panel.
+This version does not pull: a node reads the repository only in a restore, so one repository backs up one node. The
+role and the allowed signers (below) are ready for when nodes pull. The settings live on **System › Backups**, in the
+**Settings repository** panel.
 
 ## What the repository holds
 
@@ -25,11 +26,18 @@ Each secret value is written as `ENC[age:…]` on a line of its own, encrypted t
 one secret changes one line. Each commit's message names what changed and ends with a trailer naming the saved
 version, such as `Andaru-Saved-Version: 41`. The node pushes to the `main` branch, fast-forward only.
 
+A restore (below) fetches the whole history as one Git bundle of at most 256 MiB, and refuses a larger one, naming
+the cause. Unchanged secrets keep their ciphertext, so a history reaches that size only after a very large number of
+saved versions.
+
 ## Before you start
 
 - **An empty, private repository** reachable over SSH, whose server offers an ed25519 host key (GitHub, GitLab and
   current OpenSSH servers do). Empty means it has no `main` branch: create it without a README. To bring an existing
-  repository's settings onto a node, restore from it instead (below).
+  repository's settings onto a node, restore from it instead (below). The panel refuses to enable sync on a
+  repository that is not empty while this node has made no commit yet. For now only the panel checks this, and only
+  then: enabling through the API, or on a node that already has commits, pushes a second history, which the
+  repository refuses.
 - **Deploy keys allowed.** The node pushes with a deploy key that needs write access. GitHub organizations can turn
   deploy keys off (**Organization settings › Member privileges › Deploy keys**); while they are off, GitHub refuses to
   add the key with "Deploy keys are disabled for this repository". Turn them on, or use a repository under a personal
@@ -66,6 +74,25 @@ The panel then shows the last commit and the last push.
   keep the copy current: a restored node has a new one.
 
 The deploy key needs no copy. A restored node generates a new one.
+
+## Role and allowed signers
+
+The panel shows two settings that matter once a second node shares the repository. Each is local to the node: it is
+never committed, exported or restored.
+
+- **Role of this node:** **Active** (the default) or **Standby**. Only an active node sends dynamic DNS updates and
+  places ACME orders, so two nodes never update the same DNS name or order the same certificate. A standby still
+  saves, commits and pushes its settings, and still serves everything its applied configuration runs. To prepare a
+  node as a standby, apply and confirm a configuration that holds only its management access while it is still
+  active, then switch it to standby: a standby keeps running what it last applied. Changing the
+  role takes your account password and the capability `backups.create`, and is audited. It works with sync
+  disabled. Before switching a node to active, switch the active node to standby or stop it: a DDNS update or ACME
+  order the other node already started still finishes.
+- **Allowed signers:** the SSH keys whose commits this node accepts from the repository, each with its principal,
+  `node:<name>` for a node or `admin:<label>` for a person. Enabling sync adds this node's own signing key as
+  `node:<name>`, and it cannot be removed while sync is enabled. Changing the list takes your account password and
+  the capabilities `backups.create` and `backups.exportSecrets`, since a signer can change secrets, and is audited.
+  A restore asks for its own list and keeps it, plus the restored node's new key.
 
 ## Protect the repository
 
@@ -105,9 +132,11 @@ rewrite it without your knowing:
   ```
 
   The file holds one signer per line, such as `node:firewall-1 ssh-ed25519 AAAA…` (the node's signing key). Before
-  a restore, add the new node's signing key, or the hook refuses its pushes. The hook does not check which files a
-  signer changes; a restore does. To repair the repository, an administrator on the server moves `main` with
-  `git update-ref`, which the hook does not see.
+  a restore, add the new node's signing key, or the hook refuses its pushes. The hook checks who signed each commit,
+  not which files the signer changed: a node's key may change only `shared/` and its own folder, and the hook lets
+  it change any file. The node that receives the commits enforces that rule: a restore refuses a head that breaks it
+  and warns about earlier commits that do. To repair the repository, an administrator on the server moves `main`
+  with `git update-ref`, which the hook does not see.
 
 ## When a push fails
 
@@ -124,11 +153,25 @@ failed**.
   stop until the repository is fixed, because this version does not pull.
 
   If a rule or hook refused the push, change the rule, or add the node's signing key to the hook's allowed signers.
-  Otherwise, put `main` back on the newest commit this node pushed. In a clone, list the commits with
-  `git log --format='%H %ae %s'`: the node's commits carry its node name as the author's email. Then run
-  `git push --force origin <commit>:main`. This throws away the commits after it, so keep anything you need from them
-  first. The node does not retry a refused push on its own: its next change, or disabling and enabling sync, pushes
-  every commit it holds.
+  Otherwise, put `main` back on the newest commit this node pushed:
+
+  1. In an up-to-date clone, keep a branch on the current tip so that nothing is lost:
+     `git branch before-repair origin/main`.
+  2. Find the node's newest commit by its signature, never by its author or email, which anyone can write. Put the
+     node's signing key in a file in the clone's top directory, such as `signers`
+     (`node:firewall-1 ssh-ed25519 AAAA…`), then run
+     `git -c gpg.ssh.allowedSignersFile="$PWD/signers" log --format='%H %G? %GS %s' origin/main` there. The node's
+     commits show `G` and its principal. The panel's **Last push**, while it read **Pushed**, named that commit; a
+     later refused push replaces what the panel shows.
+  3. Move `main` back to that commit only if the tip is still the one you kept:
+     `git push --force-with-lease=main:before-repair origin <commit>:main`. This throws away the commits after it,
+     so keep anything you need from them first; the `before-repair` branch still holds them. A repository that
+     blocks force pushes refuses this: on GitHub, an administrator on the rulesets' bypass lists pushes it (see
+     "Protect the repository"); on a server with the `pre-receive` hook above, an administrator on the server runs
+     `git update-ref refs/heads/main <commit> <tip>` instead, where `<tip>` makes it fail if `main` moved.
+
+  The node does not retry a refused push on its own: its next change, or disabling and enabling sync, pushes every
+  commit it holds.
 
 ## Restore from the repository
 
@@ -158,9 +201,22 @@ repository.
    administrator to confirm it before its deadline.
 
 The restore saves the repository's settings as a new saved version but does not apply them: the node keeps running
-its current configuration until you apply it. The users and their passwords are replaced at once, because they have
-no saved versions, and every session ends. The account you restored with is gone unless the repository has it too, so
-sign in with a password the lost node used. Without one, you cannot apply the restored version. Use an administrator:
+its current network configuration (interfaces, addresses, firewall rules, DHCP, DNS, VPNs and add-ons) until you
+apply it. Some settings take effect when they are saved, without an apply, so they change with the restore:
+
+- **Dynamic DNS:** updates for the restored entries go out at once, with their credentials.
+- **ACME:** orders and renewals follow the restored orders from the next check.
+- **Notification channels:** notifications go to the restored channels from then on.
+- **Certificates:** services already running with a certificate get the restored version of that certificate.
+- **Alias feeds:** the restored dynamic aliases' lists are fetched from their URLs.
+- **History retention:** older saved versions are removed down to the restored number to keep.
+- **Users and their passwords:** they are replaced at once, because they have no saved versions, and every session
+  ends.
+
+A standby sends no DDNS update and places no ACME order; everything else in the list changes on a standby too.
+
+The account you restored with is gone unless the repository has it too, so sign in with a password the lost node
+used. Without one, you cannot apply the restored version. Use an administrator:
 custom roles come with the restored settings, so they take effect only once those are applied.
 
 The repository holds no API tokens, so the lost node's tokens are not restored: issue new ones. The new node keeps
