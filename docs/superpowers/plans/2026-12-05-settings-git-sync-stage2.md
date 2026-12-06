@@ -7,8 +7,9 @@ merged and run in the lab (#434).
 **Goal:** two nodes share their common settings through one repository. Each node pulls, verifies every new commit,
 holds a change to `shared/` or its own folder as a pending import until an administrator accepts it, and stops pushing
 when both sides changed until the administrator chooses a side. A node has a local role, `active` or `standby`; a
-standby sends no DDNS update, places no ACME order and accepts no apply until an administrator takes it over. A
-second node joins an existing repository, and the sync identity is rotated by moving to a new repository.
+standby sends no DDNS update, places no ACME order, asks for no alias feed it does not run and accepts no apply until
+an administrator takes it over. A second node joins an existing repository, and the sync identity is rotated by moving
+to a new repository.
 
 **Amended after the review of 2026-12-06** (Decisions). PRs 1, 2 and 3 have landed (#487, #488, #486); the
 amendments are in the state machine, the PR table and calls 2 to 9, each marked "review of 2026-12-06".
@@ -89,8 +90,11 @@ like both sides changing, a false conflict.
 otherwise the next pull is a first fetch (head strict, history warnings only).
 
 **Disabling and moving.** Disabling keeps `Accepted` and the allowed signers, so re-enabling continues where the node
-stopped; a local head is never "occupied". A `configure` that moves the repository or the node clears `Accepted`, the
-pending import and any refused head, as `forgetPush` clears the push state.
+stopped; a local head is never "occupied". A `configure` that moves the repository (its URL or its host key) or the
+node clears the pending import and any refused head, as `forgetPush` clears the push state, and keeps `Accepted`
+(the owner's decision of 2026-12-06): a moved copy of the same repository then continues from it, and a repository
+that holds another history is `unrelated` on the first pull (call 4). Only reset (call 7) clears `Accepted`. A move
+never rotates: on an empty repository the node pushes its whole history, still encrypted to its identity.
 
 ## PRs
 
@@ -177,6 +181,36 @@ status component and a setup component.
        apply and not root's.
      - Not planned: an alarm when another node's commit suggests a second active node; folder changes say nothing
        about the role.
+     - **Save-time effects on a standby** (the owner's decision of 2026-12-06, after a second review),
+       `aliasfeeds.go`, `aliases_api.go`, `sync_role.go`:
+       - Alias feeds: `aliasFeeds.schedule` asks on a standby only for sources the live generation uses (`w.live`),
+         so the running filter's sets stay fresh, and skips sources only the saved head names: they are URLs from
+         settings the standby has not applied. Skipped sources stay wanted, so their kept lists are not removed.
+         `refresh` asks on a standby only for sources with `w.live`, and refuses an alias with none with `409` and
+         `api.aliases.refreshStandby`, after the `404` for an alias the saved head lacks (`aliasesFeedNotFound`).
+         `aliasFeeds.standby` is wired from `syncCoordinator.standby` in `followRole`. A request published before the
+         switch still completes, as a DDNS job does: no recall is added.
+       - Certificate placement is not gated: it writes only files of services the live generation runs, which on a
+         prepared standby is the management certificate. A standby places no ACME order, so placing the active
+         node's renewal on save, and at start, is what keeps its own web interface's certificate from expiring,
+         for a certificate the repository holds. A certificate only this node had is not in the repository's PKI,
+         so the join refuses a management binding that names one, by name (call 6), and the docs prepare a standby
+         with the built-in certificate; the takeover's apply binds a shared certificate.
+       - `followRole` gains the alias feeds (`feeds *aliasFeeds`, wired in `socket_linux.go`), and `roleChanged`
+         nudges them too, so a node switched to active asks at once for its due saved sources, not at the takeover's
+         apply. A source skipped while the node was a standby is due by then, since it was not asked for; one
+         asked for while the node was last active waits out its interval. Dynamic alias sets fill as those answers
+         arrive.
+       - Not gated: notification channels (a standby reports on itself, so both nodes may send alerts), users and
+         credentials (the administrator signs in to take over), the pruner, the secrets file, commits, and releasing
+         the boot hold, which starts the add-ons of the live generation.
+       - Docs: `docs/settings-sync.md`'s role description and its list of what takes effect on save say a standby
+         fetches only the alias feeds its applied configuration uses, and still installs renewed certificates for
+         the services it runs.
+       - Tests: a standby asks for a live source and not for a saved-only one, shown with `synctest.Wait()`; a
+         refresh on a standby of an alias with no live source is refused with the key; switched to active, the
+         saved-only source is asked for; a standby places a certificate renewed in the saved head for its management
+         service.
 
 3. **Allowed signers (PR 3), `internal/engine/sync.go`, `sync_api.go`.**
    - `AllowedSigners` becomes the node's setting for every verification, not only a restore's.
@@ -220,6 +254,13 @@ status component and a setup component.
      (`Accepted` moves, the branch fast-forwards). Every other verified head is **held**: recorded, notified, nothing
      saved, pushing stopped. PR 5 turns held heads into imports, conflicts and replays.
    - **Refusals** raise a notification `sync/refused` that names the commit and the reason, with nothing saved:
+     - `unrelated` (the owner's decision of 2026-12-06): the head has another root commit than the local branch, as
+       after a URL change to a repository that holds another history. Outbound's clone lacks `Accepted` then, so the
+       check is made there, before `diverged`: `gitsync.Fetch` carries the local root commit beside `Since`, and a
+       head whose `rev-list --max-parents=0` does not hold it is `unrelated`. No confirmation adopts it, since its
+       secrets are encrypted to another identity: `POST /api/v1/sync/history` refuses it too, and the key
+       (`config.sync.unrelated`) says to fix the URL, or to start a new history (call 7) and join. A rejected push
+       followed by this pull ends the same way. A rewritten history keeps its root and stays `diverged`;
      - `diverged`: the head does not descend from `Accepted`. The node stops pushing and pulling until an
        administrator confirms the new head on this node (`POST /api/v1/sync/history`, the head, the account password,
        audited). The head is then checked as a first fetch and classified against the local HEAD's tree, never against
@@ -236,14 +277,16 @@ status component and a setup component.
        was rewritten back onto what this node already took, so there is nothing to confirm. A newer schema or an
        unknown add-on property is not a refusal: it is a pending import that cannot be accepted yet (PR 5).
    - Tests (two engines and outbounds on one bare repository): a node's own push, then a pull, takes nothing; another
-     node's folder change is accepted with nothing saved; an administrator's commit with no trailer is accepted, and
-     the next local save still commits; each refusal above with nothing saved; a force-push is `diverged` until
-     confirmed; a fetch and a push at once both complete. Review of 2026-12-06: a push that landed while its result
-     was lost (the result dropped, then a pull) moves `Accepted` and is neither held nor a conflict; a remote head
-     made of the first of two unpushed commits acknowledges that one and leaves the second unpushed; a crash after
-     `update-ref` and before the watermark write is finished at start; two fetches at once run one after the other;
-     after a refused head, a rewritten head on top of `Accepted` clears the refusal without confirmation; a confirmed
-     diverged head is read from a full bundle of that head, and a remote that moved again meanwhile is refused.
+     node's folder change is accepted with nothing saved; an administrator's commit with no trailer is accepted, and the
+     next local save still commits; each refusal above with nothing saved; a force-push is `diverged` until confirmed;
+     after a URL change to another repository's history, the pull is `unrelated` and its confirmation is refused, and
+     after a URL change to a copy of the same repository, the pull continues from `Accepted`; a fetch and a push at once
+     both complete. Review of 2026-12-06: a push that landed while its result was lost (the result dropped, then a pull)
+     moves `Accepted` and is neither held nor a conflict; a remote head made of the first of two unpushed commits
+     acknowledges that one and leaves the second unpushed; a crash after `update-ref` and before the watermark write is
+     finished at start; two fetches at once run one after the other; after a refused head, a rewritten head on top of
+     `Accepted` clears the refusal without confirmation; a confirmed diverged head is read from a full bundle of that
+     head, and a remote that moved again meanwhile is refused.
 
 5. **Pending imports and conflicts (PR 5), new `internal/engine/sync_import.go`.**
    - **Classify** a verified head, once reconciled (state machine), by `git diff --name-only Accepted head`, under
@@ -358,18 +401,18 @@ status component and a setup component.
      resolved.
    - **Field-level review** (review of 2026-12-06). The spec's defence against a signed but unwanted change is the
      administrator reading it, and today's preview shows counts only (`backup_api.go:397-435`,
-     `RestorePreviewSummary.tsx`). `config.Store.PreviewRestore` (`config/restore_linux.go:98`) and the identity
-     preview gain the changed objects: collection, name, change (created, updated, deleted) and the names of the
-     changed fields, with secret values never shown (a changed secret is listed by name). Accounts whose password or
-     roles change are called out. The preview also says what takes effect on save and what waits for an apply. On
-     save: DDNS entries (nudged on save) and ACME orders (at the next check), on an active node only; notification
-     channels; certificates the live services use (cert-sync places them as the saved head holds them); dynamic
-     alias feeds (their URLs are fetched from the saved head); the history's retention; users and their credentials.
-     Everything else waits for an apply. `socket_linux.go:196-210` is the list of what a save nudges. The list is capped
-     (the first 200 objects, then a count), as the history warnings are. The archive restore's preview shows the same
-     (`backup_api.go`), since it is the same function. Tests: an import that changes a rule's action, a DDNS
-     entry's host, a channel's recipient and an account's password lists each with its fields and no secret value;
-     the cap holds.
+     `RestorePreviewSummary.tsx`). `config.Store.PreviewRestore` (`config/restore_linux.go:98`) and the identity preview
+     gain the changed objects: collection, name, change (created, updated, deleted) and the names of the changed fields,
+     with secret values never shown (a changed secret is listed by name). Accounts whose password or roles change are
+     called out. The preview also says what takes effect on save and what waits for an apply. On save: DDNS entries
+     (nudged on save) and ACME orders (at the next check), on an active node only; notification channels; certificates
+     the live services use (cert-sync places them as the saved head holds them); dynamic alias feeds (their URLs are
+     fetched from the saved head, on a standby only those the live generation uses); the history's retention; users and
+     their credentials. Everything else waits for an apply. `socket_linux.go:196-210` is the list of what a save nudges.
+     The list is capped (the first 200 objects, then a count), as the history warnings are. The archive restore's
+     preview shows the same (`backup_api.go`), since it is the same function. Tests: an import that changes a rule's
+     action, a DDNS entry's host, a channel's recipient and an account's password lists each with its fields and no
+     secret value; the cap holds.
    - Tests: the spec's two-engine cases: a change on one node becomes a pending import on the other; accepting saves
      it, and a save of the imported version makes no commit; simultaneous changes are a conflict; a save while an
      import waits makes it a conflict; both choices; a save during Accept is committed after it, on the new branch; a
@@ -409,8 +452,9 @@ status component and a setup component.
      joined declaration resolves them; a name that collides with a shared secret is refused as an import's is
      (call 5). The users and credentials are the repository's, through `identity.FromSyncDocuments` as a restore
      takes them, so the joined node never writes its own users over the other node's. Its management sources must
-     resolve in the joined declaration (aliases the repository lacks are refused, named). The whole declaration is
-     validated as usual.
+     resolve in the joined declaration (aliases the repository lacks are refused, named), and so must its management
+     certificate (a certificate the repository's PKI lacks is refused, named; review of 2026-12-06). The whole
+     declaration is validated as usual.
    - Before the join, the docs tell the administrator to add the new node's signing key to the other nodes' allowed
      signers. Otherwise they refuse its first push as an unknown signer, until the key is added (PR 3).
    - **Accounts** (review of 2026-12-06): a join replaces this node's accounts with the repository's, as a restore
@@ -437,13 +481,13 @@ status component and a setup component.
      other nodes, and a `pre-receive` hook, still allow the old key until the administrator replaces it with the new
      one, which the docs say after every restore (call 9).
    - Tests: a join from a two-segment repository with one mapped and one unbound; a management source naming a missing
-     alias is refused; a name whose folder exists is refused; the new node's first commit leaves `shared/` byte-identical,
-     and the existing node pulls the new node's folder and takes nothing. Review of 2026-12-06: a join whose push is
-     behind because the existing node pushed meanwhile pulls and holds that change as a pending import or conflict;
-     a rejoin keeps the bindings of segments with known IDs; the joining node's
-     PPPoE password resolves after the join; a repository without a recovery administrator is refused; an API enable
-     on an occupied repository is refused; after a restore, the lost node's old key is no longer an allowed signer;
-     the fetch answer carries the head's subject and trailer, and the warnings their paths.
+     alias is refused; a management certificate the repository lacks is refused, named; a name whose folder exists is
+     refused; the new node's first commit leaves `shared/` byte-identical, and the existing node pulls the new node's
+     folder and takes nothing. Review of 2026-12-06: a join whose push is behind because the existing node pushed
+     meanwhile pulls and holds that change as a pending import or conflict; a rejoin keeps the bindings of segments with
+     known IDs; the joining node's PPPoE password resolves after the join; a repository without a recovery administrator
+     is refused; an API enable on an occupied repository is refused; after a restore, the lost node's old key is no
+     longer an allowed signer; the fetch answer carries the head's subject and trailer, and the warnings their paths.
 
 7. **Rotation by a new repository (PR 7)** (review of 2026-12-06; replaces the in-place rotation of the first
    draft, which the owner dropped, for the reasons in the spec, The sync identity, item 3). Mostly docs (call 9);
@@ -454,16 +498,21 @@ status component and a setup component.
    - **`POST /api/v1/sync/reset`** ("Start a new history"), in `sync.go` and `sync_api.go`: sync disabled, no
      interrupted restore, no Accept reservation, the account password and `backups.exportSecrets`, as enabling takes (it
      discards history, so it needs no less than enabling), root over the socket neither, audited. It removes the local
-     repository (`c.repo`) and the sync identity, sets `Processed` to zero and `IdentityExported` to false, and clears
-     `Accepted`, the pending import, any refused head and the push state (`forgetPush`). The identity goes because
-     enabling checks only that an identity exists and was exported (`sync.go:467-470`): kept, an administrator who
-     skipped generating a new one would encrypt the new repository to the retired identity. After a reset, enabling
-     needs a new identity, generated and exported; a node that joins imports one. `Processed` must go too: catch-up
-     starts after it, so a value left from the old history would skip versions or replay those saved while sync was off,
-     instead of one root commit of the saved head (`commitAll`, "a repository without a commit starts at the saved
-     head"). A crash between removing the repository and saving the settings is finished by running reset again. Keys,
-     the allowed signers, the role and the node name stay. Commits it removes were pushed to the old repository, or are
-     versions that stay in the node's settings history. Afterwards a restore and a join are allowed again.
+     repository (`c.repo`) and the sync identity, sets `Processed` to zero, and clears `ExportedRecipient`, `Accepted`,
+     the pending import, any refused head and the push state (`forgetPush`). It is the only way to start over: a URL or
+     host-key change keeps the history and the identity, so a corrected typo or a moved repository loses nothing (the
+     owner's decision of 2026-12-06, replacing the open question of folding reset into `configure`). The identity goes
+     because enabling checks only that an identity exists and was exported (`setEnabled`, `sync.go:507-512`): kept, an
+     administrator who skipped generating a new one would encrypt the new repository to the retired identity. After a
+     reset, enabling needs a new identity, generated and exported; a node that joins imports one. `Processed` must go
+     too: catch-up starts after it, so a value left from the old history would skip versions or replay those saved while
+     sync was off, instead of one root commit of the saved head (`commitAll`, "a repository without a commit starts at
+     the saved head"). It removes the identity first, then saves the settings, then removes the repository (review of
+     2026-12-06): a crash after the identity leaves enabling refused (`errSyncIdentityRequired`) and generating refused
+     while commits remain (`errSyncIdentityInUse`), so the new repository can never be encrypted to the retired
+     identity, and running reset again finishes it. Keys, the allowed signers, the role and the node name stay. Commits
+     it removes were pushed to the old repository, or are versions that stay in the node's settings history. Afterwards
+     a restore and a join are allowed again.
    - **Steps** (docs): make no settings change on any node from the first node's reset until every node has joined:
      a `shared/` change saved on the other node in between is not in the new repository, and the join replaces it.
      Create the new, empty repository and add both nodes' deploy keys. On the first node: disable
@@ -476,9 +525,11 @@ status component and a setup component.
      reachable from the pushed commit, so its clone's old objects never reach the new repository.
    - Tests: reset is refused while sync is enabled, while an Accept is reserved, without the password and without
      `backups.exportSecrets`; after a reset, enabling without generating and exporting a new identity is refused
-     (`errSyncIdentityRequired`); after a reset `Processed` is zero, and the node generates a new identity, enables on
-     an empty repository, and pushes one root commit of the saved head; no `ENC[age:…]` value in the new repository
-     decrypts with the old identity; the second node resets and joins and keeps its bindings.
+     (`errSyncIdentityRequired`); a reset stopped after removing the identity refuses enabling and generating until it
+     runs again; a URL change alone keeps the history, the identity and `Accepted`; after a reset `Processed` is zero,
+     and the node generates a new identity, enables on an empty repository, and pushes one root commit of the saved
+     head; no `ENC[age:…]` value in the new repository decrypts with the old identity; the second node resets and joins
+     and keeps its bindings.
 
 8. **Web (PR 8), `web/src/screens/SyncPanel.tsx`.**
    - Status: the last push, the unpushed commit count, the accepted commit and its signer, the last pull and its
@@ -493,7 +544,9 @@ status component and a setup component.
    - Refused history: the commit and reason, and **Accept this history** behind a confirmation.
    - **Join** with the segment mapping, the accounts it replaces and the head's subject and trailer (PR 6); **Start a
      new history** behind a confirmation, in the disabled state (PR 7); the standby's refusal on the apply screen and
-     a role description that says a standby accepts no apply (PR 2b).
+     a role description that says a standby accepts no apply and fetches only the alias feeds it runs (PR 2b); the
+     repository URL field says that changing it keeps the history and the identity, and that a new identity takes
+     **Start a new history** (PR 7).
    - Every text through `t()`, plural keys for counts, `npm run catalog:types`. Screenshots in the PR.
 
 9. **Docs and lab (PR 9).**
@@ -584,13 +637,15 @@ Five independent reviews of the stage 1 code and this plan, then a pass that che
   file, and root over the socket, which is never gated, fixes or removes `settings.json`. No mechanism is added; call
   9 documents the repair.
 
-### Open questions
-
-Asked of the owner after the review of 2026-12-06; the plan builds what is written above until they are answered.
-
-- **Reset inside `configure`.** Simplification proposed folding `POST /api/v1/sync/reset` into `configure`: a URL
-  change with sync disabled would remove the local history. That removes an endpoint, a button and two steps, but
-  a corrected URL typo would then discard history. The plan keeps reset separate until the owner decides.
+- **Reset stays a separate action** (call 7): a URL or host-key change keeps the history, the identity and
+  `Accepted`, so a typo fix or a moved repository loses nothing; starting over is **Start a new history**. Folding
+  reset into `configure` was rejected. A second review by four models agreed and added three conditions: a
+  repository with another history is `unrelated`, not a confirmable `diverged` (call 4); a move keeps `Accepted`
+  (state machine); and reset removes the identity first (call 7).
+- **A standby skips the alias feeds it does not run** (PR 2b): sources only its saved head names are fetched once it
+  is switched to active. The owner first chose to gate certificate placement as well; all four reviewers objected,
+  since a standby renews its management certificate only by placing the active node's renewal, and the owner
+  agreed to keep placement.
 
 ## Not in this stage
 
