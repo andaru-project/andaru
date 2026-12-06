@@ -720,7 +720,7 @@ func importCA(raw []byte) func(context.Context, string) (map[string]any, *renewa
 		}
 		info, err := pki.ImportCA([]byte(req.CertPEM))
 		if err != nil {
-			return nil, nil, invalidMessage("/certPem", msg.New(pkiImportFailed).With(map[string]any{"detail": err.Error()}))
+			return nil, nil, invalidMessage("/certPem", msg.Keep(pkiImportFailed, err))
 		}
 		return certFields(req.Name, []byte(strings.TrimSpace(req.CertPEM)+"\n"), info), nil, nil
 	}

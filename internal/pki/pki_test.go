@@ -1,17 +1,22 @@
 package pki
 
 import (
+	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 func mustCA(t *testing.T, algorithm string, parent *Issuer) (Issued, Issuer) {
@@ -234,5 +239,61 @@ func TestSelfSignedAndImportCA(t *testing.T) {
 	now = func() time.Time { return issued.Add(-time.Hour) }
 	if _, err := ImportCA(root.CertPEM); err == nil {
 		t.Error("CA not yet valid accepted")
+	}
+}
+
+// A CA enters Andaru with a key of the allowlist (NIST SP 800-57 Part 1: 112 bits of security or more) and, when its
+// certificate states a key usage, keyCertSign (RFC 5280 4.2.1.3).
+func TestCAKeyAndUsage(t *testing.T) {
+	clock := now
+	defer func() { now = clock }()
+	issued := time.Date(2026, 3, 8, 12, 0, 0, 0, time.UTC)
+	now = func() time.Time { return issued }
+	root := func(key crypto.Signer, usage x509.KeyUsage) []byte {
+		t.Helper()
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "root"}, NotBefore: issued.Add(-time.Hour), NotAfter: issued.AddDate(1, 0, 0),
+			IsCA: true, BasicConstraintsValid: true, KeyUsage: usage}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	}
+	ecKey := func(c elliptic.Curve) crypto.Signer {
+		k, err := ecdsa.GenerateKey(c, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	_, ed, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsa1024, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p256 := ecKey(elliptic.P256())
+	for name, tc := range map[string]struct {
+		pem  []byte
+		want msg.Key // "" accepted
+	}{
+		"P-521":                     {root(ecKey(elliptic.P521()), x509.KeyUsageCertSign), ""},
+		"Ed25519":                   {root(ed, x509.KeyUsageCertSign), ""},
+		"no key usage":              {root(p256, 0), ""},
+		"P-224":                     {root(ecKey(elliptic.P224()), x509.KeyUsageCertSign), caKeyUnsupported},
+		"RSA 1024":                  {root(rsa1024, x509.KeyUsageCertSign), caKeyUnsupported},
+		"key usage without signing": {root(p256, x509.KeyUsageDigitalSignature|x509.KeyUsageCRLSign), caCannotSign},
+	} {
+		_, err := ImportCA(tc.pem)
+		m, _ := errors.AsType[*msg.Error](err)
+		if tc.want == "" && err != nil || tc.want != "" && (m == nil || m.Key != tc.want) {
+			t.Errorf("%s: ImportCA = %v, want %q", name, err, tc.want)
+		}
+		// Inspect, which reads every CA a configuration holds, refuses it too.
+		if _, _, err := Inspect(tc.pem); (err == nil) != (tc.want == "") {
+			t.Errorf("%s: Inspect = %v, want %q", name, err, tc.want)
+		}
 	}
 }

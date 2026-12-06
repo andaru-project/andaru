@@ -219,7 +219,7 @@ func validatePKI(d *declaration) []FieldError {
 		info, cert, err := pki.Inspect([]byte(ca.CertPEM))
 		switch {
 		case err != nil:
-			bad(p+"/certPem", msg.New(pkiCertPemInvalid).With(map[string]any{"error": err.Error()}))
+			bad(p+"/certPem", msg.Keep(pkiCertPemInvalid, err))
 		case !info.IsCA:
 			bad(p+"/certPem", msg.New(pkiNotCA))
 		default:
@@ -241,7 +241,7 @@ func validatePKI(d *declaration) []FieldError {
 		}
 		info, cert, err := pki.Inspect([]byte(c.CertPEM))
 		if err != nil {
-			bad(p+"/certPem", msg.New(pkiCertPemInvalid).With(map[string]any{"error": err.Error()}))
+			bad(p+"/certPem", msg.Keep(pkiCertPemInvalid, err))
 			continue
 		}
 		if info.IsCA {

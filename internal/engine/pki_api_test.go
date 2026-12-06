@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -363,5 +365,25 @@ func TestCertSyncStagesMetricsCertificate(t *testing.T) {
 	}
 	if got.Metrics == nil || got.Metrics.Cert != leafPEM || got.Metrics.Key != "KEY\n" || got.Validate() != nil {
 		t.Fatalf("staged %+v", got.Metrics)
+	}
+}
+
+// Add trusted CA answers a CA it refuses with the refusal's own key, which the web UI renders.
+func TestImportCARefusalKeepsItsKey(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "weak"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]string{"name": "weak", "certPem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))})
+	_, _, f := importCA(raw)(context.Background(), "ca_1")
+	if f == nil || len(f.details) != 1 || f.details[0].Key != "pki.caKeyUnsupported" || f.details[0].Path != "/certPem" {
+		t.Fatalf("failure %+v", f)
 	}
 }

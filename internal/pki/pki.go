@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
@@ -23,6 +24,13 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+const (
+	caCannotSign     msg.Key = "pki.caCannotSign"
+	caKeyUnsupported msg.Key = "pki.caKeyUnsupported"
 )
 
 // Algorithms are the key algorithms Andaru generates and accepts.
@@ -267,8 +275,12 @@ func Inspect(certPEM []byte) (Info, *x509.Certificate, error) {
 	}
 	c := certs[0]
 	algorithm, err := keyAlgorithm(c.PublicKey)
-	// A CA's key may be any but a weak one: Andaru signs with one only it made. A leaf's key is one Andaru serves with.
-	if rsaKey, ok := c.PublicKey.(*rsa.PublicKey); err != nil && (!c.IsCA || ok && rsaKey.N.BitLen() < 2048) {
+	// A CA's key may be any strong one: Andaru signs with one only it made. A leaf's key is one Andaru serves with.
+	if c.IsCA {
+		if err := checkCA(c); err != nil {
+			return Info{}, nil, err
+		}
+	} else if err != nil {
 		return Info{}, nil, err
 	}
 	sum := sha256.Sum256(c.Raw)
@@ -289,6 +301,28 @@ func Inspect(certPEM []byte) (Info, *x509.Certificate, error) {
 		KeyAlgorithm:      algorithm,
 		IsCA:              c.IsCA,
 	}, c, nil
+}
+
+// checkCA refuses a CA certificate whose key is weak or of a kind Andaru does not accept (NIST SP 800-57 Part 1: 112
+// bits of security or more), or whose key usage, when it states one, does not allow signing certificates (RFC 5280
+// 4.2.1.3).
+func checkCA(c *x509.Certificate) error {
+	strong := false
+	switch k := c.PublicKey.(type) {
+	case *rsa.PublicKey:
+		strong = k.N.BitLen() >= 2048
+	case *ecdsa.PublicKey:
+		strong = k.Curve == elliptic.P256() || k.Curve == elliptic.P384() || k.Curve == elliptic.P521()
+	case ed25519.PublicKey:
+		strong = true
+	}
+	if !strong {
+		return msg.New(caKeyUnsupported)
+	}
+	if c.KeyUsage != 0 && c.KeyUsage&x509.KeyUsageCertSign == 0 {
+		return msg.New(caCannotSign)
+	}
+	return nil
 }
 
 func keyAlgorithm(public any) (string, error) {
