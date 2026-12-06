@@ -196,10 +196,11 @@ nic_mac() {
 
 # --- The seed -----------------------------------------------------------------------------------------------------
 
-# seed_json prints the seed from the answers, with jq: never by string concatenation.
+# seed_json prints the seed from the answers, with jq: never by string concatenation. The password's hash goes in
+# jq's environment, not its arguments, which every process can read.
 seed_json() {
-	jq -n --arg mac "$M_MAC" --arg address "$M_ADDR" --arg hash "$M_HASH" \
-		'{version: 1, management: {mac: $mac, address: $address}, adminPasswordHash: $hash}'
+	M_HASH="$M_HASH" jq -n --arg mac "$M_MAC" --arg address "$M_ADDR" \
+		'{version: 1, management: {mac: $mac, address: $address}, adminPasswordHash: $ENV.M_HASH}'
 }
 reset_answers() {
 	DISK='' DISK_NAME='' DISK_LINE='' DISK_SEQ='' DISK_FROM_CMDLINE='' M_NIC='' M_MAC='' M_ADDR='' M_HASH=''

@@ -23,7 +23,7 @@ func TestHashPassword(t *testing.T) {
 	} {
 		var stdout, stderr bytes.Buffer
 		code := run(context.Background(), append([]string{"hash-password"}, c.args...), strings.NewReader(c.stdin), &stdout, &stderr)
-		if code != c.code || strings.Contains(stdout.String()+stderr.String(), password) && c.args == nil {
+		if code != c.code || strings.Contains(stdout.String()+stderr.String(), password) {
 			t.Errorf("%s: code %d, stdout %q, stderr %q", c.name, code, stdout.String(), stderr.String())
 		}
 		if (code == 0) != strings.HasPrefix(stdout.String(), "$argon2id$v=19$") {
