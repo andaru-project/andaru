@@ -2114,7 +2114,7 @@ func validateBinding(prop *Property, p string, usedEnv, usedArg, usedSecretFile 
 		upper := strings.ToUpper(b.Name)
 		generated := map[string]string{"split": "CERT KEY", "bundle": "BUNDLE"}[b.Format]
 		if prop.Format == "trust" {
-			// A trust reference places the certificate and its chain only: NAME.crt, as split does, without the key.
+			// A trust reference places the certificate alone, never its chain: NAME.crt, without the key.
 			generated = "CERT"
 			if b.Format != "" {
 				bad(p+"/format", msg.New(manifestBindingCertificateTrustFormat))

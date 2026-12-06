@@ -57,12 +57,14 @@ const (
 
 // CertificateFiles are the files a certificate binding places in an add-on's certs directory, by file name, with
 // their container paths' environment variables: split is NAME.crt (certificate and chain) and NAME.key, bundle is
-// NAME.pem (certificate, chain and key), and a trust binding (no format) is NAME.crt alone. cert-sync writes the same
-// files when a certificate is renewed.
+// NAME.pem (certificate, chain and key), and a trust binding (no format) is NAME.crt holding the certificate alone,
+// never its chain, which would be trusted with it. A trust anchor's files never carry its chain: a trust reference in a
+// list reads the cert-ID.crt a keyed one shares, and a root needs no chain. cert-sync writes the same files when a
+// certificate is renewed.
 func CertificateFiles(b *addon.Binding, certPEM, chainPEM, key string) (files map[string]string, env map[string]string) {
 	upper := strings.ToUpper(b.Name)
 	chain := strings.TrimRight(certPEM, "\n") + "\n"
-	if strings.TrimSpace(chainPEM) != "" {
+	if b.Format != "" && strings.TrimSpace(chainPEM) != "" && !TrustAnchor(certPEM) {
 		chain += strings.TrimRight(chainPEM, "\n") + "\n"
 	}
 	key = strings.TrimRight(key, "\n") + "\n"
@@ -98,6 +100,13 @@ func ListCertificateFiles(id, certPEM, chainPEM, key string, withKey bool) map[s
 	bundle, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: "bundle"}, certPEM, chainPEM, key)
 	maps.Copy(files, bundle)
 	return files
+}
+
+// TrustAnchor says whether certPEM is one certificate that is its own root, which a trust reference may name: a root
+// CA or a self-signed certificate. The render and cert-sync check it before placing a trust file.
+func TrustAnchor(certPEM string) bool {
+	_, cert, err := pki.Inspect([]byte(certPEM))
+	return err == nil && pki.SelfSigned(cert)
 }
 
 // listCert is a certificate the settings lists name: the path of the first setting that names it, and whether any
@@ -309,8 +318,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	// A trust reference may name a root CA or a self-signed certificate, self-signed either way: CA and certificate
 	// IDs never collide.
 	for _, c := range slices.Concat(r.d.PKI.Certificates, r.d.PKI.CAs) {
-		_, cert, err := pki.Inspect([]byte(c.CertPEM))
-		certs[c.ID], valid[c.ID] = c, err == nil && pki.SelfSigned(cert)
+		certs[c.ID], valid[c.ID] = c, TrustAnchor(c.CertPEM)
 	}
 	// An apply renders the saved state's read view, whose secrets also carry isSet, updatedAt and version; drop
 	// only those, so any other unknown field still fails the strict validator.

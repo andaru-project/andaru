@@ -1,7 +1,12 @@
 package render
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -53,5 +58,129 @@ func TestSyslogForwarding(t *testing.T) {
 		if has(r, SyslogCA) != (c.f["caId"] != nil) {
 			t.Fatalf("%s: CA file %v", name, has(r, SyslogCA))
 		}
+	}
+}
+
+// Forwarding sends Andaru's entries, not another program's that names itself as one of Andaru's: told by the fields
+// journald sets (systemd.journal-fields(7)), never by the identifier alone.
+func TestSyslogAndaruByTrustedFields(t *testing.T) {
+	i := slices.IndexFunc(syslogSources, func(s struct{ name, match string }) bool { return s.name == "andaru" })
+	for _, e := range []struct {
+		name   string
+		fields map[string]string
+		want   bool
+	}{
+		{"engine", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "0", "_SYSTEMD_UNIT": "andaru-engine.service"}, true},
+		// journald has neither its executable nor its slice for a helper gone before it took the line.
+		{"helper", map[string]string{"SYSLOG_IDENTIFIER": "andaru", "_UID": "0", "_SYSTEMD_UNIT": "andaru-realize-apply-3.service"}, true},
+		// Nor its unit for a datagram from one that has gone.
+		{"helper's datagram", map[string]string{"SYSLOG_IDENTIFIER": "andaru", "_UID": "0"}, true},
+		{"web", map[string]string{"SYSLOG_IDENTIFIER": "andaru-web", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, true},
+		{"a user's program", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "1000", "_SYSTEMD_UNIT": "session-1.scope"}, false},
+		{"another service", map[string]string{"SYSLOG_IDENTIFIER": "andaru-web", "_UID": "975", "_SYSTEMD_UNIT": "forger.service"}, false},
+		{"web as the engine", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
+		{"another program in web's unit", map[string]string{"SYSLOG_IDENTIFIER": "sh", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
+		{"an add-on's script", map[string]string{"SYSLOG_IDENTIFIER": "andaru-addon-script", "_UID": "0", "_SYSTEMD_UNIT": "andaru-realize-addon-run-1.service"}, false},
+	} {
+		if got := rsyslogMatch(t, syslogSources[i].match, e.fields); got != e.want {
+			t.Errorf("%s: forwarded %v", e.name, got)
+		}
+	}
+}
+
+// rsyslogMatch evaluates the part of rsyslog's script language the Andaru source uses ($!field == "text", and, or,
+// parentheses) over an entry's fields, as imjournal hands them: a field it lacks is empty.
+func rsyslogMatch(t *testing.T, expr string, fields map[string]string) bool {
+	t.Helper()
+	tokens := regexp.MustCompile(`[()]|"(?:[^"\\]|\\.)*"|[^\s()]+`).FindAllString(expr, -1)
+	next := func() string {
+		if len(tokens) == 0 {
+			t.Fatalf("%s ends early", expr)
+		}
+		tok := tokens[0]
+		tokens = tokens[1:]
+		return tok
+	}
+	peek := func(word string) bool {
+		if len(tokens) > 0 && tokens[0] == word {
+			tokens = tokens[1:]
+			return true
+		}
+		return false
+	}
+	var or func() bool
+	operand := func() bool {
+		tok := next()
+		if tok == "(" {
+			v := or()
+			if next() != ")" {
+				t.Fatalf("unbalanced %s", expr)
+			}
+			return v
+		}
+		op, lit := next(), next()
+		want, err := strconv.Unquote(lit)
+		if err != nil || op != "==" || !strings.HasPrefix(tok, "$!") {
+			t.Fatalf("not a field test: %s %s %s", tok, op, lit)
+		}
+		return fields[tok[2:]] == want
+	}
+	and := func() bool {
+		v := operand()
+		for peek("and") {
+			v = operand() && v
+		}
+		return v
+	}
+	or = func() bool {
+		v := and()
+		for peek("or") {
+			v = and() || v
+		}
+		return v
+	}
+	v := or()
+	if len(tokens) != 0 {
+		t.Fatalf("%s: left %q", expr, tokens)
+	}
+	return v
+}
+
+// The Andaru source knows every packaged unit that runs Andaru's programs: a service with a user of its own as one of
+// AndaruServices, logging under its name; one that runs as root under an identifier of AndaruRootIdentifiers.
+func TestAndaruUnitsInSource(t *testing.T) {
+	paths, err := filepath.Glob("../../packaging/systemd/*.service")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("units %v %v", paths, err)
+	}
+	runs := regexp.MustCompile(`(?m)^Exec\w+=[-@:+!]*/usr/bin/andaru(-web)?(\s|$)`)
+	user := regexp.MustCompile(`(?m)^User=(.+)$`)
+	identifier := regexp.MustCompile(`(?m)^SyslogIdentifier=(.+)$`)
+	dynamic := regexp.MustCompile(`(?m)^DynamicUser=yes$`)
+	var services []string
+	for _, p := range paths {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !runs.Match(b) {
+			continue
+		}
+		id := "andaru" // a program's name, when its unit gives none
+		if m := identifier.FindSubmatch(b); m != nil {
+			id = string(m[1])
+		}
+		name := strings.TrimSuffix(filepath.Base(p), ".service")
+		if m := user.FindSubmatch(b); m != nil && string(m[1]) != "root" || dynamic.Match(b) {
+			services = append(services, name)
+			if id != name {
+				t.Errorf("%s logs as %s", name, id)
+			}
+		} else if !slices.Contains(AndaruRootIdentifiers, id) {
+			t.Errorf("%s logs as %s, which the source does not name", name, id)
+		}
+	}
+	if !slices.Equal(services, AndaruServices) {
+		t.Errorf("services with users of their own %q, the source names %q", services, AndaruServices)
 	}
 }

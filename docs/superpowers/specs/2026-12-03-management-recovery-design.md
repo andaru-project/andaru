@@ -62,7 +62,13 @@ ANDARU_WEB_ARGS=--listen 192.168.2.1:8443 --origin https://192.168.2.1:8443
 
 The address is the first static address (IPv4 first) of the first recovery segment that still has a card. A client
 on any other recovery segment reaches it through the box, since the filter matches the interface the packet arrives
-on. With allowed sources set, the filter drops 8443 to that address from any other interface, so no rule opens it ([#492](https://github.com/andaru-project/andaru/issues/492)). When recovery ends the file goes, and the loader restarts `andaru-web` if it runs. A recovery segment without a
+on. With allowed sources set, the filter drops 8443 to that address from any other interface, so no rule opens it ([#492](https://github.com/andaru-project/andaru/issues/492)). When recovery ends the file goes, and the loader restarts `andaru-web` if it runs. Each change is marked pending
+(`/run/andaru-web/recovery.env.pending`) until that restart succeeds: a failed restart is made again at the next
+filter load. The marker holds the recovery file `andaru-web` was last told. Meanwhile the engine reports no recovery
+address, but trusts both origins: the file's, since an `andaru-web` that restarted on its own reads the file too, and
+the marker's, where an `andaru-web` not yet restarted still listens, also after recovery ended. A successful `try-restart` says `andaru-web` was told (restarted on the file,
+or not running, so it reads the file when it starts), not that it bound the address: a unit that then fails is
+systemd's `Restart=` to recover, as outside recovery ([#494](https://github.com/andaru-project/andaru/issues/494)). A recovery segment without a
 static address still gets SSH. Without `/run/andaru-web/web.conf` (a management segment with no static address) the web service is not set up and only SSH answers.
 Port 8443 on a recovery segment's static addresses is reserved for the web interface, as it is on the management
 segment's, so no add-on takes it. The management closure kept for a factory reset holds the management segment only,
@@ -70,7 +76,8 @@ so it drops the recovery segments.
 
 ## What the administrator sees
 
-- The engine reads `/run/andaru-web/recovery.env`: `GET /api/v1/system` reports `recovery.active` and its address, the
+- The engine reads `/run/andaru-web/recovery.env`: `GET /api/v1/system` reports `recovery.active` and its address (once
+  `andaru-web` was restarted for it), the
   shell shows a banner on every page, and a critical notification is raised until the file goes.
 - Each minute, and after each save, the engine matches the live generation's links against the host's adapters with
   the renderer's own binding rules (`render.BindingFindings`). Each missing or ambiguous adapter is a line of one

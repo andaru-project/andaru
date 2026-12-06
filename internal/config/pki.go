@@ -129,13 +129,13 @@ func addonKeyedCertificateRefs(a *addonConfig, catalog *addon.Catalog) []string 
 }
 
 // addonCertificateConsumers are the certificates an add-on's settings name, each under the top-level setting that
-// holds it, a settings list for one a row names.
+// holds it, a settings list for one a row names, with its place in that setting.
 func addonCertificateConsumers(a *addonConfig) []CertificateConsumer {
 	var out []CertificateConsumer
 	for _, k := range slices.Sorted(maps.Keys(a.Settings)) {
-		addonSettingStrings(a.Settings[k], "", func(_, v string) {
+		addonSettingStrings(a.Settings[k], "", func(path, v string) {
 			if addonCertificateRef(v) {
-				out = append(out, CertificateConsumer{Kind: "addon", AddonID: a.ID, Setting: k, CertificateID: v})
+				out = append(out, CertificateConsumer{Kind: "addon", AddonID: a.ID, Setting: k, Path: path, CertificateID: v})
 			}
 		})
 	}
@@ -219,7 +219,7 @@ func validatePKI(d *declaration) []FieldError {
 		info, cert, err := pki.Inspect([]byte(ca.CertPEM))
 		switch {
 		case err != nil:
-			bad(p+"/certPem", msg.New(pkiCertPemInvalid).With(map[string]any{"error": err.Error()}))
+			bad(p+"/certPem", msg.Keep(pkiCertPemInvalid, err))
 		case !info.IsCA:
 			bad(p+"/certPem", msg.New(pkiNotCA))
 		default:
@@ -241,7 +241,7 @@ func validatePKI(d *declaration) []FieldError {
 		}
 		info, cert, err := pki.Inspect([]byte(c.CertPEM))
 		if err != nil {
-			bad(p+"/certPem", msg.New(pkiCertPemInvalid).With(map[string]any{"error": err.Error()}))
+			bad(p+"/certPem", msg.Keep(pkiCertPemInvalid, err))
 			continue
 		}
 		if info.IsCA {
@@ -446,8 +446,9 @@ type CertificateConsumer struct {
 	// Kind is "management", "addon", "ipsec" or "openvpn" (an enabled connection's or instance's certificate), or
 	// "ipsec-ca", "openvpn-ca" or "syslog-ca" (an enabled TLS log forwarding's), whose CertificateID names a CA.
 	Kind string
-	// AddonID is the add-on's catalog ID, and Setting the name of its certificate-reference setting.
-	AddonID, Setting string
+	// AddonID is the add-on's catalog ID, and Setting the name of its certificate-reference setting, or of the settings
+	// list whose row names the certificate at Path, a JSON Pointer under it ("" at the top level).
+	AddonID, Setting, Path string
 	CertificateID    string
 	// Ifname is an OpenVPN instance's interface.
 	Ifname string

@@ -137,8 +137,8 @@ const (
 	shipperList    = "/run/andaru-addons/tailscale/settings/destinations.json"
 )
 
-// A trust reference places the certificate and its chain, never a key: a CA at the top level, and a CA or a
-// certificate in a list's rows, unless another reference to it needs its key.
+// A trust reference places the certificate, never its chain or a key: a CA at the top level, and a CA or a
+// certificate in a list's rows, unless another reference to it needs its key. A root's files never carry its chain.
 func TestRenderAddonTrustCertificates(t *testing.T) {
 	res, files := renderTrust(t, `{"upstream": "`+trustCAID+`", "destinations": [
 		{"name": "a", "ca": "`+trustCAID+`"},
@@ -149,7 +149,8 @@ func TestRenderAddonTrustCertificates(t *testing.T) {
 	for path, want := range map[string]string{
 		shipperCerts + "upstream.crt":                 rootCA,
 		shipperCerts + "cert-" + trustCAID + ".crt":   rootCA,
-		shipperCerts + "cert-" + trustCertID + ".crt": selfSigned + "ROOT\n",
+		shipperCerts + "cert-" + trustCertID + ".crt": selfSigned,
+		shipperCerts + "cert-" + trustCertID + ".pem": selfSigned + "LEAF_KEY\n",
 		shipperCerts + "cert-" + trustCertID + ".key": "LEAF_KEY\n",
 	} {
 		if f, ok := files[path]; !ok || !f.Secret || f.Mode != "0400" || f.Real() != want {
@@ -170,6 +171,11 @@ func TestRenderAddonTrustCertificates(t *testing.T) {
 		`{"ca":{"cert":"` + leaf + `.crt","id":"` + trustCertID + `"},"client":{"bundle":"` + leaf + `.pem","cert":"` + leaf + `.crt","id":"` + trustCertID + `","key":"` + leaf + `.key"},"name":"b"}]` + "\n"
 	if got := files[shipperList].Real(); got != want {
 		t.Fatalf("list\n%s\nwant\n%s", got, want)
+	}
+	// A trust binding places the certificate alone, though its saved chain holds another certificate.
+	res, files = renderTrust(t, `{"upstream": "`+trustCertID+`"}`, nil, nil)
+	if got := files[shipperCerts+"upstream.crt"].Real(); !res.Realizable || got != selfSigned {
+		t.Fatalf("upstream.crt = %q, findings %+v", got, res.Findings)
 	}
 	// A trusted certificate whose key is not restored is placed all the same.
 	res, files = renderTrust(t, `{"destinations": [{"name": "a", "ca": "`+trustCertID+`"}]}`, nil, nil)

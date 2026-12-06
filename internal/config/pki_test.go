@@ -327,3 +327,24 @@ func TestPKIBatch(t *testing.T) {
 		t.Fatalf("batch: %s %+v", faultText(err), p.Created)
 	}
 }
+
+// A configuration's CA (a restore, or a generic object save) is held to the CA rules of Add trusted CA, with their keys.
+func TestValidatePKIRefusesCAWithoutCertSign(t *testing.T) {
+	key, err := pki.GenerateKey("ecdsa-p256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "root"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &declaration{PKI: pkiSettings{CAs: []pkiCA{{identity: identity{ID: "ca_00000001-0000-4000-8000-000000000001", Name: "root"},
+		pkiCertInfo: pkiCertInfo{CertPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))}}}}}
+	errs := validatePKI(d)
+	if len(errs) != 1 || errs[0].Path != "/pki/cas/0/certPem" || errs[0].Key != "pki.caCannotSign" {
+		t.Fatalf("errors %+v", errs)
+	}
+}
