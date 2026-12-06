@@ -276,7 +276,7 @@ func backupCreate(ctx context.Context, socket string, cmd backupCommand, stdout,
 	if sensitive {
 		passphrase, err = readNewBackupPassphrase(ctx)
 		if err != nil {
-			fmt.Fprintln(stderr, "secret or credential backups require a controlling terminal and two matching valid passphrases")
+			fmt.Fprintf(stderr, "secret or credential backups require a controlling terminal and two matching valid passphrases of at least %d characters\n", backup.MinPassphraseChars)
 			return 1
 		}
 	}

@@ -519,14 +519,14 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 			return err
 		}
 	}
-	st.Enabled = enabled
+	st.Enabled, st.RestoredBy = enabled, "" // a restore's retry replays only while the sync it enabled runs
 	c.forgetPush(&st)
+	if err = c.save(st); err != nil {
+		return err
+	}
 	if !enabled {
 		c.commitErr = nil
 		c.tellCommit(false)
-	}
-	if err = c.save(st); err != nil {
-		return err
 	}
 	if enabled {
 		c.dropRestore(ctx) // a restore whose commit exists but whose last save failed

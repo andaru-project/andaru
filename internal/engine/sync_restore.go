@@ -568,7 +568,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 	fingerprint := sha256.Sum256([]byte("sync\x00" + in.ExpectedHead + "\x00" + in.ExpectedSavedVersion + "\x00" + revision))
 	src, err := a.sync.readRestore(r.Context(), sealed, in.Passphrase)
 	if err != nil {
-		if !execute || !a.replayFinished(w, r, in.OperationID, fingerprint[:]) {
+		if !execute || !errors.Is(err, errSyncEnabled) || !a.replayFinished(w, r, in.OperationID, fingerprint[:], sealed, in.Passphrase) {
 			a.restoreFail(w, r, err)
 		}
 		return
@@ -605,7 +605,9 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		a.restoreFail(w, r, err)
 		return
 	}
-	defer a.sync.releaseRestore() // finishRestore releases it first; this covers a restore that saved nothing
+	// finishRestore ends the hold; this ends it for a restore that failed before. One that failed after saving a
+	// store cannot be retried before the next start settles its journal, which drops the fetch anyway.
+	defer a.sync.releaseRestore()
 	// From here the restore runs to its end whether or not the client stays: saved stores without sync enabled would
 	// wait for a retry that may never come.
 	r = r.WithContext(context.WithoutCancel(r.Context()))
@@ -623,10 +625,14 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 }
 
 // replayFinished answers a retry of the restore that enabled sync, which readRestore refuses since, as the restore
-// answered; false when operation is not that restore's.
-func (a *syncAPI) replayFinished(w http.ResponseWriter, r *http.Request, operation string, fingerprint []byte) bool {
+// answered, once the identity file opens with passphrase as it did; false when operation is not that restore's.
+func (a *syncAPI) replayFinished(w http.ResponseWriter, r *http.Request, operation string, fingerprint, sealed []byte, passphrase string) bool {
 	if !a.sync.finishedBy(operation) {
 		return false
+	}
+	if _, err := openSyncIdentity(r.Context(), sealed, passphrase); err != nil {
+		a.restoreFail(w, r, err)
+		return true
 	}
 	result, found, err := a.backups.restores.Replay(r.Context(), operation, fingerprint)
 	switch {
