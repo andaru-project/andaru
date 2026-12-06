@@ -8,6 +8,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"fmt"
+	"maps"
 	"math/big"
 	"strings"
 	"testing"
@@ -196,6 +197,13 @@ func TestOpenVPNIntermediateCA(t *testing.T) {
 	if r := render(t, noKey); !r.Realizable || !hasFinding(r, "warning", "PROFILE_ISSUER_UNPINNED", "/vpn/openvpn/0/tlsCryptKeyId") {
 		t.Fatalf("no tls-crypt key: %+v", r.Findings)
 	}
+	// Every profile carries a static key, so a profile holder has it: the warning stays.
+	shared := pinned
+	shared.Secrets = maps.Clone(pinned.Secrets)
+	shared.Secrets["pki_tck_1"] = staticTLSCryptKey
+	if r := render(t, shared); !r.Realizable || !hasFinding(r, "warning", "PROFILE_ISSUER_UNPINNED", "/vpn/openvpn/0/tlsCryptKeyId") {
+		t.Fatalf("static tls-crypt key: %+v", r.Findings)
+	}
 	noKey = change(t, in, func(d map[string]any) { delete(item(d["vpn"].(map[string]any), "openvpn", 0), "tlsCryptKeyId") })
 	if r := render(t, noKey); hasFinding(r, "warning", "PROFILE_ISSUER_UNPINNED", "/vpn/openvpn/0/tlsCryptKeyId") {
 		t.Fatalf("warned for a root CA: %+v", r.Findings)
@@ -210,6 +218,50 @@ func TestOpenVPNIntermediateCA(t *testing.T) {
 		broken = change(t, broken, func(d map[string]any) { item(d["vpn"].(map[string]any), "openvpn", 0)["caId"] = interCAID })
 		if r := render(t, broken); r.Realizable || !hasFinding(r, "error", "CERTIFICATE_UNAVAILABLE", "/vpn/openvpn/0/caId") {
 			t.Fatalf("parent %q: %+v", parent, r.Findings)
+		}
+	}
+}
+
+var staticTLSCryptKey = "-----BEGIN OpenVPN Static key V1-----\n" + strings.Repeat("0123456789abcdef0123456789abcdef\n", 16) + "-----END OpenVPN Static key V1-----\n"
+
+// A tls-crypt-v2 server key renders tls-crypt-v2 on a server, its client key on a client, and either on the other side
+// is refused; a static key is tls-crypt on both.
+func TestOpenVPNTLSCryptKinds(t *testing.T) {
+	base := fixture(t, "openvpn")
+	server := base.Secrets["pki_tck_1"]
+	client, err := pki.TLSCryptV2ClientKey([]byte(server))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		key       string
+		instance  int
+		directive string
+	}{
+		"server key on a server": {server, 0, "tls-crypt-v2 "},
+		"client key on a client": {string(client), 1, "tls-crypt-v2 "},
+		"static key on a server": {staticTLSCryptKey, 0, "tls-crypt "},
+		"static key on a client": {staticTLSCryptKey, 1, "tls-crypt "},
+		"server key on a client": {server, 1, ""},
+		"client key on a server": {string(client), 0, ""},
+	} {
+		in := change(t, base, func(d map[string]any) {
+			item(d["vpn"].(map[string]any), "openvpn", 1)["tlsCryptKeyId"] = "tck_00000001-0000-4000-8000-000000000001"
+			delete(item(d["vpn"].(map[string]any), "openvpn", 1-c.instance), "tlsCryptKeyId")
+		})
+		in.Secrets = maps.Clone(in.Secrets)
+		in.Secrets["pki_tck_1"] = c.key
+		r := render(t, in)
+		path := fmt.Sprintf("/vpn/openvpn/%d/tlsCryptKeyId", c.instance)
+		if c.directive == "" {
+			if r.Realizable || !hasFinding(r, "error", "TLS_CRYPT_KEY_WRONG_ROLE", path) {
+				t.Errorf("%s: %+v", name, r.Findings)
+			}
+			continue
+		}
+		ifname := fmt.Sprintf("ovpn%d", c.instance)
+		if conf := fileEnding(t, r, "/run/andaru-openvpn/"+ifname+"/openvpn.conf").Content; !r.Realizable || !strings.Contains(conf, "\n"+c.directive+"/run/andaru-openvpn/"+ifname+"/tls-crypt.key\n") {
+			t.Errorf("%s: %+v\n%s", name, r.Findings, conf)
 		}
 	}
 }

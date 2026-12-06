@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pki"
 )
 
 // Message keys of OpenVPN findings.
@@ -17,6 +18,7 @@ const (
 	openvpnProfileIssuerUnpinned  msg.Key = "render.openvpn.profileIssuerUnpinned"
 	openvpnTlsCryptKeyNotFound    msg.Key = "render.openvpn.tlsCryptKeyNotFound"
 	openvpnTlsCryptKeyUnavailable msg.Key = "render.openvpn.tlsCryptKeyUnavailable"
+	openvpnTlsCryptKeyWrongRole   msg.Key = "render.openvpn.tlsCryptKeyWrongRole"
 )
 
 // OpenVPNDir holds each instance's openvpn.conf and credentials in a directory named after its interface, and the
@@ -62,6 +64,14 @@ type openvpnInstance struct {
 type tlsCryptKey struct {
 	ID     string    `json:"id"`
 	KeyRef secretRef `json:"keyRef"`
+}
+
+// tlsCryptKind is what the tls-crypt key id holds, TLSCryptInvalid when there is none or it cannot be read.
+func (r *renderer) tlsCryptKind(id string) pki.TLSCryptKind {
+	if i := slices.IndexFunc(r.d.PKI.TLSCryptKeys, func(k tlsCryptKey) bool { return k.ID == id }); i >= 0 {
+		return pki.TLSCryptKeyKind([]byte(r.in.Secrets[r.d.PKI.TLSCryptKeys[i].KeyRef.Secret]))
+	}
+	return pki.TLSCryptInvalid
 }
 
 // openvpns are the enabled instances whose interface name no other kind of device holds.
@@ -143,8 +153,11 @@ func (r *renderer) openvpn() {
 			if chain != "" {
 				conf = append(conf, OpenVPNVerifyHash(r.d.PKI.CAs[i].CertPEM))
 				// An exported profile cannot carry verify-hash, so it trusts the root and pins the server's common name
-				// alone: a certificate with that name from another CA under the root passes it, short of a tls-crypt key.
-				if server && o.TLSCryptKeyID == "" {
+				// alone: a certificate with that name from another CA under the root passes it. A tls-crypt-v2 key keeps
+				// out such a server, which cannot read the key each profile carries; a tls-crypt key every profile shares
+				// does not keep out a profile holder.
+				// A key that is missing, unreadable or on the wrong side has a finding of its own.
+				if server && (o.TLSCryptKeyID == "" || r.tlsCryptKind(o.TLSCryptKeyID) == pki.TLSCryptV1) {
 					r.find("warning", "PROFILE_ISSUER_UNPINNED", path+"/tlsCryptKeyId", msg.New(openvpnProfileIssuerUnpinned))
 				}
 			}
@@ -176,8 +189,16 @@ func (r *renderer) openvpn() {
 			} else {
 				r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/tlsCryptKeyId", msg.New(openvpnTlsCryptKeyNotFound).With(map[string]any{"id": o.TLSCryptKeyID}))
 			}
+			// A server holds a tls-crypt-v2 server key, a client its own client key; a static key is the same for both.
+			directive := "tls-crypt"
+			switch kind := pki.TLSCryptKeyKind([]byte(value)); {
+			case kind == pki.TLSCryptV2Server && server, kind == pki.TLSCryptV2Client && !server:
+				directive = "tls-crypt-v2"
+			case kind == pki.TLSCryptV2Server, kind == pki.TLSCryptV2Client:
+				r.find("error", "TLS_CRYPT_KEY_WRONG_ROLE", path+"/tlsCryptKeyId", msg.New(openvpnTlsCryptKeyWrongRole).With(map[string]any{"id": o.TLSCryptKeyID}))
+			}
 			r.secret(dir+"tls-crypt.key", value, sources)
-			conf = append(conf, "tls-crypt "+dir+"tls-crypt.key")
+			conf = append(conf, directive+" "+dir+"tls-crypt.key")
 		}
 		if server {
 			conf = append(conf, r.openvpnServer(o, dir, sources)...)

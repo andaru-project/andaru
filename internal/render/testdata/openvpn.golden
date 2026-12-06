@@ -47,7 +47,7 @@ data-ciphers AES-256-GCM:CHACHA20-POLY1305
 ca /run/andaru-openvpn/ovpn0/ca.crt
 cert /run/andaru-openvpn/ovpn0/cert.crt
 key /run/andaru-openvpn/ovpn0/cert.key
-tls-crypt /run/andaru-openvpn/ovpn0/tls-crypt.key
+tls-crypt-v2 /run/andaru-openvpn/ovpn0/tls-crypt.key
 proto udp6
 port 1194
 topology subnet
@@ -65,9 +65,11 @@ client-config-dir /run/andaru-openvpn/ovpn0/ccd
 route 10.50.0.0 255.255.255.0
 
 ### /run/andaru-openvpn/ovpn0/tls-crypt.key 0400 secret=true sources=/pki,/vpn/openvpn/0
------BEGIN OpenVPN Static key V1-----
-VENL
------END OpenVPN Static key V1-----
+-----BEGIN OpenVPN tls-crypt-v2 server key-----
+VENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENL
+VENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENL
+VENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVEM=
+-----END OpenVPN tls-crypt-v2 server key-----
 
 ### /run/andaru-openvpn/ovpn0/tls-crypt.key (as shown)
 <redacted>

@@ -234,7 +234,7 @@ func TestPKIReplaceKeepsKey(t *testing.T) {
 	if _, err := prepareChanges(&s, c, "10", fixedTime); !strings.Contains(faultText(err), "must be set or exist") {
 		t.Fatalf("invented unresolved key: %s", faultText(err))
 	}
-	key, _ := pki.TLSCryptKey()
+	key, _ := pki.TLSCryptV2ServerKey()
 	if _, _, err := pkiCreate(t, &s, "pki.tlsCryptKeys", []byte(`{"name":"bad","keyRef":{"secret":"pki_bad","set":"not a key","expectedVersion":"0"}}`), "10"); !strings.Contains(faultText(err), "static key") {
 		t.Fatalf("bad tls-crypt key: %s", faultText(err))
 	}
@@ -315,7 +315,7 @@ func TestPKINeedsNoApply(t *testing.T) {
 // A batch creates PKI objects like any collection.
 func TestPKIBatch(t *testing.T) {
 	s := seededState(t)
-	key, _ := pki.TLSCryptKey()
+	key, _ := pki.TLSCryptV2ServerKey()
 	op, _ := json.Marshal(map[string]any{"operations": []any{map[string]any{"op": "create", "collection": "pki.tlsCryptKeys", "localId": "tc",
 		"value": map[string]any{"name": "tc", "keyRef": keyWrite("pki_batch", key)}}}})
 	c, err := DecodeChanges(op)

@@ -411,8 +411,25 @@ func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey]
 		}
 	}
 	for i, k := range d.PKI.TLSCryptKeys {
-		if v, ok := value("pki.tlsCryptKeys", k.ID, &k.KeyRef); ok && !pki.ValidTLSCryptKey([]byte(v)) {
+		if v, ok := value("pki.tlsCryptKeys", k.ID, &k.KeyRef); ok && pki.TLSCryptKeyKind([]byte(v)) == pki.TLSCryptInvalid {
 			out = append(out, fieldError(fmt.Sprintf("/pki/tlsCryptKeys/%d/keyRef", i), msg.New(pkiTlsCryptKeyInvalid)))
+		}
+	}
+	// A server needs a tls-crypt-v2 server key, a client a client key; a static key serves either.
+	for i, o := range d.VPN.OpenVPN {
+		j := slices.IndexFunc(d.PKI.TLSCryptKeys, func(k tlsCryptKey) bool { return k.ID == o.TLSCryptKeyID })
+		if j < 0 || d.PKI.TLSCryptKeys[j].KeyRef.Unresolved {
+			continue
+		}
+		switch pki.TLSCryptKeyKind([]byte(secrets.Scopes["core"][d.PKI.TLSCryptKeys[j].KeyRef.Secret].Value)) {
+		case pki.TLSCryptV2Server:
+			if o.Role != "server" {
+				out = append(out, fieldError(fmt.Sprintf("/vpn/openvpn/%d/tlsCryptKeyId", i), msg.New(openvpnTLSCryptKeyServerOnly)))
+			}
+		case pki.TLSCryptV2Client:
+			if o.Role == "server" {
+				out = append(out, fieldError(fmt.Sprintf("/vpn/openvpn/%d/tlsCryptKeyId", i), msg.New(openvpnTLSCryptKeyClientOnly)))
+			}
 		}
 	}
 	return out
