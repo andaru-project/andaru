@@ -96,3 +96,40 @@ func TestRecoveryEndsWithTheFilter(t *testing.T) {
 		}
 	}
 }
+
+// A failed restart of andaru-web is made again at the next load, though the recovery file is already current, and its
+// address is not reported until andaru-web was restarted for it; the same holds when recovery ends.
+func TestRecoveryRetriesAFailedRestart(t *testing.T) {
+	b := newBench(t)
+	if err := os.MkdirAll(filepath.Join(b.net.root, "run/andaru-web"), 0o710); err != nil {
+		t.Fatal(err)
+	}
+	env := []byte(recoveryHeader + "ANDARU_WEB_LISTEN=192.168.2.1:8443\n")
+	restarts := func() int {
+		return strings.Count(strings.Join(b.net.argv, "\n"), "systemctl try-restart andaru-web.service")
+	}
+	for _, want := range [][]byte{env, nil} {
+		b.net.fail = "systemctl try-restart"
+		b.r.setRecovery(t.Context(), want)
+		if s := ReadRecovery(b.net.root); s.Active != (want != nil) || s.Listen != "" {
+			t.Fatalf("%q, restart failed: status %+v", want, s)
+		}
+		// andaru-web still listens where it was last told: nowhere in recovery before it began, there once it ended.
+		if before := RecoveryListenBefore(b.net.root); (want != nil && before != "") || (want == nil && before != "192.168.2.1:8443") {
+			t.Fatalf("%q, restart failed: listens before %q", want, before)
+		}
+		b.net.fail = ""
+		before := restarts()
+		b.r.setRecovery(t.Context(), want)
+		if restarts() != before+1 {
+			t.Fatalf("%q: not restarted again: %q", want, b.net.argv)
+		}
+		if s := ReadRecovery(b.net.root); (want != nil && s.Listen != "192.168.2.1:8443") || (want == nil && s.Active) {
+			t.Fatalf("%q, restarted: status %+v", want, s)
+		}
+		// Told, the next load has nothing to do.
+		if b.r.setRecovery(t.Context(), want); restarts() != before+1 {
+			t.Fatalf("%q: restarted with nothing changed: %q", want, b.net.argv)
+		}
+	}
+}
