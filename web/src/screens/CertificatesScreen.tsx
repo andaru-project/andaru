@@ -511,7 +511,9 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                               <Text fw={600} size="sm">{key.name}</Text>
                             </Table.Td>
                             <Table.Td data-label={t('certificates.column.kind')}>
-                              {key.kind ? <Text size="sm">{t(tlsCryptKindLabel[key.kind])}</Text> : <Text size="sm" c="dimmed">{t('certificates.tlsCrypt.kind.unknown')}</Text>}
+                              {key.kind
+                                ? <Text size="sm">{t(tlsCryptKindLabel[key.kind])}</Text>
+                                : <Text size="sm" c="dimmed">{t(key.keyRef?.unresolved ? 'certificates.tlsCrypt.kind.unset' : 'certificates.tlsCrypt.kind.unknown')}</Text>}
                             </Table.Td>
                             <Table.Td data-label={t('certificates.column.keyStatus')}>
                               <Badge size="sm" color={key.keyRef?.unresolved ? 'orange' : 'green'} variant="light">
@@ -1162,14 +1164,16 @@ function GenerateTlsCryptModal({ api, importing, onClose, onCreated, onSessionLo
       opened
       onClose={() => { if (!busy) onClose(); }}
       title={t(importing ? 'certificates.tlsCrypt.importTitle' : 'certificates.tlsCrypt.title')}
+      size={importing ? 'lg' : undefined}
       centered
       lockScroll={false}
       closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
     >
       <form onSubmit={submit} noValidate>
         <Stack>
-          {failure && <Alert color="red" role="alert" title={t('certificates.tlsCrypt.failed')}>{failure}</Alert>}
+          {failure && <Alert color="red" role="alert" title={t(importing ? 'certificates.tlsCrypt.importFailed' : 'certificates.tlsCrypt.failed')}>{failure}</Alert>}
           <TextInput
+            data-autofocus
             label={t('certificates.field.name')}
             placeholder={t('certificates.tlsCrypt.namePlaceholder')}
             required

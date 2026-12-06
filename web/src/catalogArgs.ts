@@ -925,10 +925,12 @@ export interface CatalogArgs {
   "certificates.tlsCrypt.failed": Record<never, never>;
   "certificates.tlsCrypt.field.key": Record<never, never>;
   "certificates.tlsCrypt.field.keyDescription": Record<never, never>;
+  "certificates.tlsCrypt.importFailed": Record<never, never>;
   "certificates.tlsCrypt.importSubmit": Record<never, never>;
   "certificates.tlsCrypt.importTitle": Record<never, never>;
   "certificates.tlsCrypt.kind.static": Record<never, never>;
   "certificates.tlsCrypt.kind.unknown": Record<never, never>;
+  "certificates.tlsCrypt.kind.unset": Record<never, never>;
   "certificates.tlsCrypt.kind.v2Client": Record<never, never>;
   "certificates.tlsCrypt.kind.v2Server": Record<never, never>;
   "certificates.tlsCrypt.namePlaceholder": Record<never, never>;
@@ -3403,6 +3405,9 @@ export interface CatalogArgs {
   "openvpn.field.zone": Record<never, never>;
   "openvpn.instance": Record<never, never>;
   "openvpn.intro": Record<never, never>;
+  "openvpn.key.manage": Record<never, never>;
+  "openvpn.key.view": Record<never, never>;
+  "openvpn.key.wrongRole": { name: string | number };
   "openvpn.loaded.instances": Record<never, never>;
   "openvpn.loaded.status": Record<never, never>;
   "openvpn.missing.key": { value: string | number };

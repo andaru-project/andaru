@@ -272,7 +272,7 @@ describe('OpenVPNScreen', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit OpenVPN instance HQ' }));
     const hq = await screen.findByRole('dialog', { name: 'Edit OpenVPN instance' });
     // The server key HQ holds stays listed, for the save to refuse; the other choices fit a client.
-    expect(await options(hq)).toEqual(['HQ client key', 'Own server key', 'Shared key', 'Unset key']);
+    expect(await options(hq)).toEqual(['HQ client key', 'Own server key (not for this role)', 'Shared key', 'Unset key']);
   });
 
   it('shows status alone to a status reader', async () => {
