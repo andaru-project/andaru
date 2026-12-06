@@ -283,29 +283,18 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			continue
 		}
 		if consumer.Kind == "ipsec-ca" {
-			// The CA, then each CA above it in a file of its own, as render places them. A chain of another length
-			// than the applied one waits for an apply, which places and removes its files.
-			files := map[string]string{"x509ca/" + consumer.CertificateID + ".pem": strings.TrimRight(m.CertPEM, "\n") + "\n"}
+			// The CA, then each CA above it in a file of its own, as render places them. The realizer removes the
+			// CA's chain files beyond these, so a chain that grew or shrank is complete at once (#507).
+			ca := "x509ca/" + consumer.CertificateID + ".pem"
+			if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.IPsecDir+ca }) {
+				continue // not realized: the live generation does not trust this CA
+			}
+			if payload.IPsec == nil {
+				payload.IPsec = map[string]string{}
+			}
+			payload.IPsec[ca] = strings.TrimRight(m.CertPEM, "\n") + "\n"
 			for n, blk := range render.SplitPEMCertificates(m.ChainPEM) {
-				files[fmt.Sprintf("x509ca/%s-chain-%d.pem", consumer.CertificateID, n)] = blk
-			}
-			applied := 0
-			for _, f := range g.Files {
-				if strings.HasPrefix(f.Path, render.IPsecDir+"x509ca/"+consumer.CertificateID+"-chain-") {
-					applied++
-				}
-			}
-			if applied != len(files)-1 {
-				continue
-			}
-			for name, content := range files {
-				if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.IPsecDir+name }) {
-					continue // not realized: the live generation does not trust this CA
-				}
-				if payload.IPsec == nil {
-					payload.IPsec = map[string]string{}
-				}
-				payload.IPsec[name] = content
+				payload.IPsec[fmt.Sprintf("x509ca/%s-chain-%d.pem", consumer.CertificateID, n)] = blk
 			}
 			continue
 		}
