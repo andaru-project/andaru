@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/msg"
@@ -242,6 +243,8 @@ func TestSyncPullTakesOtherNodesFolders(t *testing.T) {
 	if st := f.state(t); st.Accepted != theirs || st.Held != nil || f.head(t) != theirs {
 		t.Fatalf("another node's folder: accepted %s, head %s, held %+v", st.Accepted, f.head(t), st.Held)
 	}
+	// Committed under node a's name, with no trailer: only a commit of its own after Accepted names its version.
+	gitIn(t, f.admin.work, "config", "user.email", "a")
 	admin := f.admin.commit(map[string]string{"README.md": "settings\n"}, false)
 	f.pull(t, f.remote, false)
 	if st := f.state(t); st.Accepted != admin || f.head(t) != admin || f.saved(t) != saved {
@@ -447,6 +450,16 @@ func TestSyncPullDiverged(t *testing.T) {
 	if st = f.state(t); st.Held != nil || st.Refused == nil || f.sync.pull.Error == nil {
 		t.Fatalf("a bundle of another head: held %+v, pull %+v", st.Held, f.sync.pull)
 	}
+	// An outbound that answers with another head, bundled under its own name, is refused too.
+	if code := confirm(rewritten, confirmCaps...); code != http.StatusAccepted {
+		t.Fatalf("confirm: %d", code)
+	}
+	f.job(t, gitsync.FetchTopic, &job)
+	gitIn(t, f.remote, "update-ref", "refs/heads/main", moved)
+	f.deliverFetch(t, outboundPull(t, f.remote, f.sync.inbox, gitsync.Fetch{ID: job.ID, Root: job.Root, Node: "a", AllowedSigners: job.AllowedSigners}, false))
+	if st = f.state(t); st.Held != nil || st.Refused == nil || st.Refused.Head != rewritten || f.sync.pull.Error == nil {
+		t.Fatalf("another head than the confirmed one: held %+v, refused %+v", st.Held, st.Refused)
+	}
 	// The confirmed head, from a full bundle of it: held, confirmed, as its shared folder changed.
 	gitIn(t, f.remote, "update-ref", "refs/heads/main", rewritten)
 	if code := confirm(rewritten, confirmCaps...); code != http.StatusAccepted {
@@ -576,7 +589,13 @@ func TestSyncPullFinishesAnInterruptedMove(t *testing.T) {
 	if f.state(t).Accepted != f.first {
 		t.Fatal("the crash left Accepted moved")
 	}
-	f.pull(t, f.remote, false)
+	f.sync.cycle(t.Context()) // the first run after the start pulls on its own
+	var job gitsync.Fetch
+	f.job(t, gitsync.FetchTopic, &job)
+	if job.Since != f.first {
+		t.Fatalf("the first run's pull is from %q", job.Since)
+	}
+	f.deliverFetch(t, outboundPull(t, f.remote, f.sync.inbox, job, false))
 	if st := f.state(t); st.Accepted != theirs || st.Held != nil || f.head(t) != theirs {
 		t.Fatalf("accepted %s, head %s, held %+v", st.Accepted, f.head(t), st.Held)
 	}
@@ -626,5 +645,104 @@ func TestSyncPullAdoptsTheLastPush(t *testing.T) {
 	}
 	if st = f.state(t); st.Accepted != theirs || f.head(t) != theirs {
 		t.Fatalf("after a first fetch: accepted %s, head %s", st.Accepted, f.head(t))
+	}
+}
+
+// Moving to an empty repository pushes the node's history there, though the node pushed it all before.
+func TestSyncPullMoveToAnEmptyRepository(t *testing.T) {
+	f := newPullFixture(t)
+	f.move(t, "git@example.com:empty.git")
+	empty := filepath.Join(t.TempDir(), "empty.git")
+	gitIn(t, filepath.Dir(empty), "init", "-q", "--bare", "-b", "main", empty)
+	f.remote = empty
+	if pushed := f.pushOut(t); pushed != f.first {
+		t.Fatalf("pushed %s, want %s", pushed, f.first)
+	}
+}
+
+// A push rejected as behind is asked for again once a pull finds nothing in the way, as when the repository was put
+// back on what the node took.
+func TestSyncPullResumesABehindPush(t *testing.T) {
+	f := newPullFixture(t)
+	f.saveZone(t, "Guests")
+	f.sync.cycle(t.Context())
+	ours := f.head(t)
+	f.b.commit(otherFolders, false)
+	payload, err := bus.NewEvent(gitsync.ResultType, "andaru-outbound", gitsync.Result{ID: f.sync.askID, Commit: ours, State: gitsync.StateRejected, Behind: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.deliver(t, gitsync.ResultTopic, payload)
+	f.pull(t, f.remote, false) // held: another node's folder over an unpushed commit
+	gitIn(t, f.remote, "update-ref", "refs/heads/main", f.first)
+	f.pull(t, f.remote, false)
+	pushes := f.pushes()
+	f.sync.cycle(t.Context())
+	if st := f.state(t); st.Held != nil || st.LastPush != nil || f.pushes() == pushes {
+		t.Fatalf("held %+v, last push %+v, pushes %d (were %d)", st.Held, st.LastPush, f.pushes(), pushes)
+	}
+	if raised, _ := f.noticeOf(t, "sync/rejected"); raised {
+		t.Fatal("the rejection's notification was not cleared")
+	}
+}
+
+// A pull asked for before a push moved Accepted is not settled against the newer Accepted: it is asked for again.
+func TestSyncPullAfterItsBaselineMoved(t *testing.T) {
+	f := newPullFixture(t)
+	f.saveZone(t, "Guests")
+	f.sync.cycle(t.Context())
+	first := f.head(t)
+	f.saveZone(t, "Lab")
+	if err := f.sync.requestPull(); err != nil {
+		t.Fatal(err)
+	}
+	f.sync.cycle(t.Context())
+	var job gitsync.Fetch
+	f.job(t, gitsync.FetchTopic, &job)
+	gitIn(t, f.sync.repo, "push", "-q", f.remote, first+":refs/heads/main")
+	late := outboundPull(t, f.remote, f.sync.inbox, job, false)
+	f.pushOut(t) // the second commit lands, and its result moves Accepted
+	f.deliverFetch(t, late)
+	if st := f.state(t); st.Held != nil || st.Accepted != f.head(t) || !f.sync.pullNow {
+		t.Fatalf("held %+v, accepted %s, pull asked again %v", st.Held, st.Accepted, f.sync.pullNow)
+	}
+}
+
+// A node without Accepted checks every commit after the newest of its own the head holds, not only the head.
+func TestSyncPullFirstFetchChecksTheRange(t *testing.T) {
+	f := newPullFixture(t)
+	st := f.state(t)
+	st.Accepted, st.LastPush = "", nil
+	if err := f.sync.save(st); err != nil {
+		t.Fatal(err)
+	}
+	unsigned := f.b.commit(otherFolders, true)
+	head := f.b.commit(map[string]string{"nodes/b/config.json": `{"b":2}`}, false)
+	f.pull(t, f.remote, false)
+	if st = f.state(t); st.Refused == nil || st.Refused.Head != head || st.Refused.Reason.Params["commit"] != unsigned[:12] || f.head(t) != f.first {
+		t.Fatalf("refused %+v, head %s", st.Refused, f.head(t))
+	}
+}
+
+// A restart between a confirmed head's branch move and its Accepted leaves the branch on the refused head: the next
+// run takes it, though the refusal stops the periodic pull.
+func TestSyncPullFinishesAConfirmedMove(t *testing.T) {
+	f := newPullFixture(t)
+	f.saveZone(t, "Guests")
+	accepted := f.pushOut(t)
+	// The same settings as a rewritten history, which the administrator confirmed and the node took.
+	rewritten := gitIn(t, f.sync.repo, "-c", "gpg.format=ssh", "-c", "user.signingKey="+f.admin.key, "commit-tree", "-S", "-p", f.first, "-m", "squashed", accepted+"^{tree}")
+	gitIn(t, f.sync.repo, "push", "-q", "-f", f.remote, rewritten+":refs/heads/main")
+	f.pull(t, f.remote, false)
+	if st := f.state(t); st.Refused == nil || st.Refused.Reason.Key != gitsync.Diverged {
+		t.Fatalf("refused %+v", st.Refused)
+	}
+	gitIn(t, f.sync.repo, "fetch", "-q", f.remote, "main")
+	if err := f.sync.moveBranch(t.Context(), f.head(t), rewritten); err != nil {
+		t.Fatal(err)
+	}
+	f.sync.cycle(t.Context())
+	if st := f.state(t); st.Refused != nil || st.Accepted != rewritten {
+		t.Fatalf("refused %+v, accepted %s", st.Refused, st.Accepted)
 	}
 }

@@ -196,38 +196,53 @@ func TestSyncPullRefusals(t *testing.T) {
 }
 
 // A pull and a push at once both complete, and two pulls at once run one after the other, as does every job that
-// runs git on the clone, the inbox or the remote.
+// runs git on the clone, the inbox or the remote: the other jobs wait at the lock until the first releases it.
 func TestSyncJobsRunOneAtATime(t *testing.T) {
 	var mu sync.Mutex
-	inside, most, entered := 0, 0, make(chan struct{}, 8)
-	release := make(chan struct{})
-	s := &Service{syncLocked: func(held bool) {
+	inside, most := 0, 0
+	waits, held, release := make(chan struct{}, 8), make(chan struct{}, 8), make(chan struct{})
+	first := true
+	s := &Service{syncLocked: func(phase string) {
 		mu.Lock()
-		if held {
+		blocks := false
+		switch phase {
+		case "wait":
+			waits <- struct{}{}
+		case "held":
 			inside++
 			most = max(most, inside)
-		} else {
+			blocks, first = first, false
+			held <- struct{}{}
+		case "release":
 			inside--
 		}
-		first := held && most == 1 && inside == 1 && len(entered) == 0
 		mu.Unlock()
-		if held {
-			entered <- struct{}{}
-		}
-		if first {
-			<-release // the first job waits until the others were asked for
+		if blocks {
+			<-release // the first job holds the lock until the others wait for it
 		}
 	}}
 	b := newPullBench(t, s)
 	b.send(gitsync.Fetch{ID: "p-1", Node: "a", AllowedSigners: b.signers, Root: b.root, Since: b.root})
-	<-entered
+	<-waits
+	<-held
 	b.send(gitsync.Fetch{ID: "p-2", Node: "a", AllowedSigners: b.signers, Root: b.root, Since: b.root})
 	testGit(t, b.local, "fetch", "-q", b.remote.repo, "main")
 	testGit(t, b.local, "reset", "-q", "--hard", "FETCH_HEAD")
 	testGit(t, b.local, "-c", "gpg.format=ssh", "-c", "user.signingKey="+b.node.key, "commit", "-q", "-S", "--allow-empty", "-m", "local")
 	pushed := testGit(t, b.local, "rev-parse", "HEAD")
 	b.push(b.remote, "push-1", pushed)
-	b.bus.Settle()
+	for range 2 { // p-2 and the push reach the lock
+		select {
+		case <-waits:
+		case <-time.After(30 * time.Second):
+			t.Fatal("a job never reached the lock")
+		}
+	}
+	mu.Lock()
+	if inside != 1 {
+		t.Errorf("%d jobs hold the lock while the first does", inside)
+	}
+	mu.Unlock()
 	close(release)
 	answers := map[string]gitsync.FetchResult{}
 	for range 2 {

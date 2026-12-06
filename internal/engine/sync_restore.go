@@ -402,6 +402,7 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	}
 	st.Enabled, st.RestoredBy, st.Accepted = true, src.operation, src.head
 	c.forgetPush(&st)
+	c.forgetPull(&st)
 	if err = c.save(st); err != nil {
 		return err
 	}

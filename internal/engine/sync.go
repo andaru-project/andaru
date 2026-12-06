@@ -231,7 +231,7 @@ func (c *syncCoordinator) run(ctx context.Context) {
 func (c *syncCoordinator) handle(ctx context.Context, m syncMessage) {
 	switch m.topic {
 	case gitsync.ResultTopic:
-		c.pushResult(m.payload)
+		c.pushResult(ctx, m.payload)
 	case gitsync.ProbeResultTopic:
 		c.probeResult(m.payload)
 	case gitsync.FetchResultTopic:
@@ -255,6 +255,9 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 	}
 	wait := syncIdle
 	c.commitErr = nil
+	if head, err := c.head(ctx); err == nil {
+		c.finishConfirmed(&st, head) // before a commit moves the branch on from it
+	}
 	commitErr := c.commitAll(ctx, &st)
 	head, headErr := c.head(ctx)
 	if ctx.Err() != nil {
@@ -274,17 +277,19 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 		return syncPushEvery
 	}
 	c.adoptLastPush(ctx, &st)
-	if due, next := c.pullDue(st); head != "" && due {
-		if err := c.askPull(ctx, st, head, ""); err != nil {
-			c.log.Warn("ask for a pull of the settings repository", "error", err)
+	if head != "" {
+		due, next := c.pullDue(st)
+		if due {
+			if err := c.askPull(ctx, st, head, ""); err != nil {
+				c.log.Warn("ask for a pull of the settings repository", "error", err)
+			}
+			next = syncPullEvery
 		}
-		wait = min(wait, syncPullEvery)
-	} else if head != "" {
 		wait = min(wait, next)
 	}
 	every := time.Duration(0)
 	switch {
-	case head == "", head == st.Accepted, st.Held != nil, st.Refused != nil:
+	case head == "", st.Held != nil, st.Refused != nil:
 	case st.LastPush == nil || !c.reported(ctx, head, st.LastPush.Commit):
 		every = syncPushEvery
 	case st.LastPush.State == gitsync.StateUnreachable:
@@ -491,8 +496,6 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	}
 	if moved || node != st.NodeName {
 		c.forgetPull(&st) // Accepted stays: a moved copy of the same repository continues from it
-	}
-	if moved || node != st.NodeName {
 		c.fetch = nil // verified for another repository, pin or node
 		if interrupted {
 			if err = c.abandonRestore(ctx); err != nil {
@@ -551,6 +554,7 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 	if !enabled {
 		c.commitErr = nil
 		c.tellCommit(false)
+		c.tellPull(syncSettings{}) // the heads stay for re-enabling, their notifications go with sync
 	}
 	if enabled {
 		c.dropRestore(ctx) // a restore whose commit exists but whose last save failed
@@ -771,20 +775,19 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 	// another node's version in it. HEAD's trailer counts only on this node's own commit (its committer is the node,
 	// as commitVersion writes it), which a crash may have left newer than Processed.
 	last, committed := st.Processed, head != ""
-	own := false
-	if head != "" {
+	// Its own commits are the unpushed ones, after Accepted: one taken from the remote, whoever its committer, is not.
+	if head != "" && head != st.Accepted && (st.Accepted == "" || c.ancestor(ctx, st.Accepted, head)) {
 		committer, err := c.git(ctx, "", "log", "-1", "--format=%ce", head)
 		if err != nil {
 			return err
 		}
-		own = strings.TrimSpace(committer) == st.NodeName
-	}
-	if own {
-		n, _, err := c.headVersion(ctx, head)
-		if err != nil {
-			return err
+		if strings.TrimSpace(committer) == st.NodeName {
+			n, _, err := c.headVersion(ctx, head)
+			if err != nil {
+				return err
+			}
+			last = max(last, n)
 		}
-		last = max(last, n)
 	}
 	// The index starts as HEAD's tree: a lost or stale one would drop other nodes' folders from the commit.
 	tree := []string{"read-tree", "--empty"}
@@ -1024,7 +1027,7 @@ func (c *syncCoordinator) login(ctx context.Context, label string) string {
 // pushResult records the result of the push last asked for, and raises or clears its notifications. A result of an
 // earlier ask, which may name another repository, is dropped, and so is any while sync is disabled: disabling forgets
 // the ask.
-func (c *syncCoordinator) pushResult(payload []byte) {
+func (c *syncCoordinator) pushResult(ctx context.Context, payload []byte) {
 	var r gitsync.Result
 	if e := (bus.Event{Data: &r}); json.Unmarshal(payload, &e) != nil || e.Type != gitsync.ResultType ||
 		!slices.Contains([]string{gitsync.StatePushed, gitsync.StateUnreachable, gitsync.StateRejected}, r.State) {
@@ -1043,7 +1046,7 @@ func (c *syncCoordinator) pushResult(payload []byte) {
 	}
 	st.LastPush = &syncPushState{Result: r, At: time.Now().UTC()}
 	// A pushed commit is taken by the remote; one a pull meanwhile moved the branch away from is not this branch's.
-	if ctx := context.Background(); r.State == gitsync.StatePushed && r.Commit != st.Accepted &&
+	if r.State == gitsync.StatePushed && r.Commit != st.Accepted &&
 		(st.Accepted == "" || c.ancestor(ctx, st.Accepted, r.Commit)) && c.ancestor(ctx, r.Commit, "refs/heads/main") {
 		st.Accepted = r.Commit
 	}

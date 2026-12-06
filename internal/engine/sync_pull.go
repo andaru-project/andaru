@@ -178,7 +178,9 @@ func (c *syncCoordinator) confirmHistory(ctx context.Context, head string) error
 // clears what a pull left, and any other is fetched from its bundle, verified again here, and taken or held.
 func (c *syncCoordinator) pullResult(ctx context.Context, r gitsync.FetchResult) {
 	p := c.pull
-	c.pull = &syncPullState{ID: p.ID, At: time.Now().UTC(), Head: r.Head, Error: r.Error, since: p.since, root: p.root, confirm: p.confirm}
+	done := *p
+	done.Pending, done.At, done.Head, done.Error = false, time.Now().UTC(), r.Head, r.Error
+	c.pull = &done
 	st, err := c.load()
 	if err == nil && st.Enabled {
 		err = c.settle(ctx, &st, p, r)
@@ -190,7 +192,15 @@ func (c *syncCoordinator) pullResult(ctx context.Context, r gitsync.FetchResult)
 }
 
 func (c *syncCoordinator) settle(ctx context.Context, st *syncSettings, p *syncPullState, r gitsync.FetchResult) error {
+	if p.confirm == "" && p.since != st.pullSince() {
+		// A push result or a pull moved the commit pulls verify from since this one was asked for: ask again.
+		c.pullNow = true
+		c.nudge()
+		return nil
+	}
 	switch _, refused := gitsync.Refused(r.Error); {
+	case p.confirm != "" && r.Error == nil && r.Head != p.confirm:
+		return msg.New(syncFetchChanged) // not the head the administrator confirmed
 	case refused && syncCommitID.MatchString(r.Head):
 		return c.refuse(st, r.Head, r.Error)
 	case r.Error != nil:
@@ -233,12 +243,25 @@ func (c *syncCoordinator) settle(ctx context.Context, st *syncSettings, p *syncP
 	if err != nil {
 		return err
 	}
-	if p.since == "" {
+	switch {
+	case p.confirm != "":
+		// Checked as a first fetch: the head strictly, the commits below it as warnings.
 		history, err := gitsync.History(c.gitFunc(ctx), local, r.Head, signers)
 		if err != nil {
 			return err
 		}
 		held.History = history[:min(len(history), syncHistoryShown)]
+	case p.since == "":
+		// A node without Accepted: every commit after the newest one of its own the head holds is checked strictly,
+		// so a head it takes never brings an unchecked commit in.
+		if out, err := c.git(ctx, "", "merge-base", local, r.Head); err == nil && strings.TrimSpace(out) != r.Head {
+			_, err = gitsync.Range(c.gitFunc(ctx), strings.TrimSpace(out), r.Head, st.NodeName, signers)
+			if refusal, ok := gitsync.Refused(err); ok {
+				return c.refuse(st, r.Head, refusal)
+			} else if err != nil {
+				return err
+			}
+		}
 	}
 	return c.reconcile(ctx, st, local, held)
 }
@@ -288,8 +311,12 @@ func (c *syncCoordinator) refuse(st *syncSettings, head string, reason *msg.Erro
 	return c.savePull(*st)
 }
 
-// savePull saves st and raises or clears the notifications of a held and a refused head.
+// savePull saves st and raises or clears the notifications of a held and a refused head. With neither, a push the
+// remote rejected for commits this node lacked is forgotten: the pull settled them, so the push is asked for again.
 func (c *syncCoordinator) savePull(st syncSettings) error {
+	if st.Held == nil && st.Refused == nil && st.LastPush != nil && st.LastPush.State == gitsync.StateRejected && st.LastPush.Behind {
+		c.forgetPush(&st)
+	}
 	if err := c.save(st); err != nil {
 		return err
 	}
@@ -314,6 +341,18 @@ func (c *syncCoordinator) tellPull(st syncSettings) {
 			}
 		}
 		c.notify(n, h != nil)
+	}
+}
+
+// finishConfirmed finishes a confirmed head's move a restart interrupted: the branch is on the refused head, which
+// only a move of the engine's own put it on, but Accepted was not written. c.mu is held.
+func (c *syncCoordinator) finishConfirmed(st *syncSettings, head string) {
+	if st.Refused == nil || head != st.Refused.Head {
+		return
+	}
+	st.Accepted, st.Held, st.Refused = head, nil, nil
+	if err := c.savePull(*st); err != nil {
+		c.log.Warn("record the confirmed head as accepted", "error", err)
 	}
 }
 

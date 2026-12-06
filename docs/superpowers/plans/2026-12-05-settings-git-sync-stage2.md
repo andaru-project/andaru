@@ -48,7 +48,8 @@ Every pull, accept and push reasons over three commits:
   `pushed` result to the pushed commit, an accepted pull to the pulled head.
 - **Local HEAD:** the node's branch. **Unpushed** commits are `Accepted..HEAD`.
 - **`Processed`:** the last saved version written. Catch-up starts after `Processed`; HEAD's trailer is read only
-  when HEAD is the node's own commit, its committer being the node's name as the engine writes it (PR 4: a zero
+  when HEAD is the node's own commit: after `Accepted`, its committer being the node's name as the engine writes it
+  (PR 4: a zero
   `Processed` cannot mean "nothing recorded", since a fresh store's first version is 0, and a crash between a commit
   and the `Processed` write must not commit older versions again on top of it). A commit with no trailer (another
   node's, an administrator's) is never a reason to stop committing, and another node's trailer never moves catch-up.
@@ -282,7 +283,16 @@ status component and a setup component.
      on the fetch result topic and told apart from a restore's fetch by its ID. `gitsync.Pulled` is the one check, run by
      outbound and again by the engine: `Related`, then `Range` with `Since` or `Verify` without. The node keeps two
      records in `settings.json` besides `Accepted`: `Held` (a verified head not taken) and `Refused` (a refused head
-     and its reason); either stops pushing, and a node whose HEAD is `Accepted` asks for no push. A diverged or
+     and its reason); either stops pushing. A push is still decided by the last push result, never by `Accepted`
+     alone: a node moved to an empty repository must push what it took from the old one. A pull that settles with
+     nothing held or refused forgets a push rejected as behind, so the push is asked for again. A pull whose `Since`
+     is no longer the one pulls verify from (a push result moved `Accepted` meanwhile) is dropped and asked for again.
+     A node without `Accepted` (a stage 1 node whose last push did not land) checks the range after the newest commit
+     of its own the head holds, as strictly as from `Accepted`. The engine refuses a confirmation's result that names
+     another head than the confirmed one, whatever outbound says. A restart between a confirmed head's branch move
+     and its `Accepted` leaves the branch on the refused head, which the next run takes. `Range` calls a head
+     diverged only when `Since` is not its ancestor or not in the repository: any other git failure is no refusal.
+     A diverged or
      unrelated refusal stops the periodic pull, but **Sync now** still pulls, so a remote put back onto `Accepted`
      clears it. A confirmed diverged head is held with `Confirmed`, and later pulls verify from it rather than from
      `Accepted`, which the branch does not leave until Accept or Keep (PR 5): from `Accepted` every later pull would be

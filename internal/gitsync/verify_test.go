@@ -3,6 +3,7 @@ package gitsync
 import (
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -94,5 +95,33 @@ func TestHistoryWarnings(t *testing.T) {
 	}
 	if p := warnings[0].Params["path"]; p != "nodes/b/x" {
 		t.Errorf("unauthorized path = %v", p)
+	}
+}
+
+// Range calls a head diverged only when since is not its ancestor, or not in the repository at all: any other
+// failure of git is no rewritten history.
+func TestRangeDivergedOnlyWhenNotAnAncestor(t *testing.T) {
+	exit := func(code string) error { return exec.Command("sh", "-c", "exit "+code).Run() }
+	for _, tc := range []struct {
+		name            string
+		present, before error
+		want            msg.Key
+	}{
+		{"not an ancestor", nil, exit("1"), Diverged},
+		{"not in the repository", exit("128"), nil, Diverged},
+		{"git failed", nil, exit("128"), verifyFailed},
+	} {
+		git := func(args ...string) (string, error) {
+			switch args[0] {
+			case "cat-file":
+				return "", tc.present
+			case "merge-base":
+				return "", tc.before
+			}
+			return "", errors.New("unexpected git " + strings.Join(args, " "))
+		}
+		if _, err := Range(git, "since", "head", "a", "signers"); !isKey(err, tc.want) {
+			t.Errorf("%s: %v, want %s", tc.name, err, tc.want)
+		}
 	}
 }

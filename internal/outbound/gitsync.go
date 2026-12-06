@@ -182,14 +182,15 @@ func sshHost(repository string) (host, port string, err error) {
 // lockSync takes the lock a push, a fetch and a probe run under, one at a time, and returns its release: outbound
 // starts a goroutine per job, and two fetches would otherwise write the inbox's bundle, or the clone, at once.
 func (s *Service) lockSync() func() {
-	s.Sync.git.Lock()
-	if s.syncLocked != nil {
-		s.syncLocked(true)
+	hook := s.syncLocked
+	if hook == nil {
+		hook = func(string) {}
 	}
+	hook("wait")
+	s.Sync.git.Lock()
+	hook("held")
 	return func() {
-		if s.syncLocked != nil {
-			s.syncLocked(false)
-		}
+		hook("release")
 		s.Sync.git.Unlock()
 	}
 }
@@ -408,9 +409,7 @@ func (s *Service) handleSyncFetch(ctx context.Context, c *bus.Client, m bus.Mess
 		s.Log.Error("settings repository fetch unreadable; skipped", "error", err) // never the payload: it holds the deploy key
 		return
 	}
-	unlock := s.lockSync()
 	r := s.fetchSync(ctx, job)
-	unlock()
 	if ctx.Err() != nil {
 		return
 	}
@@ -453,6 +452,7 @@ func validSyncFetch(job gitsync.Fetch) error {
 // fetchSync clones the remote's main branch into a scratch directory, verifies its head, and writes a bundle of its
 // history to the inbox, mode 0640 for the engine's group. A pull is pull's.
 func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.FetchResult {
+	defer s.lockSync()()
 	r := gitsync.FetchResult{ID: job.ID}
 	if err := validSyncFetch(job); err != nil {
 		r.Error = msg.Wrap(syncFetchInvalid, err)
@@ -527,9 +527,11 @@ func (s *Service) pull(ctx context.Context, job gitsync.Fetch) gitsync.FetchResu
 	defer os.RemoveAll(dir)
 	signers := filepath.Join(dir, "allowed_signers")
 	err = os.WriteFile(signers, []byte(strings.Join(job.AllowedSigners, "\n")+"\n"), 0o600)
-	if _, statErr := os.Stat(filepath.Join(clone, "HEAD")); err == nil && statErr != nil {
-		if err = os.RemoveAll(clone); err == nil {
-			_, err = s.git(ctx, nil, false, "init", "-q", "--bare", clone)
+	if err == nil {
+		if _, statErr := os.Stat(filepath.Join(clone, "HEAD")); statErr != nil { // no clone yet: the fetch is a full clone
+			if err = os.RemoveAll(clone); err == nil {
+				_, err = s.git(ctx, nil, false, "init", "-q", "--bare", clone)
+			}
 		}
 	}
 	if err == nil {
