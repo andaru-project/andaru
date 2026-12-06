@@ -167,6 +167,7 @@ func TestOpenVPNValidation(t *testing.T) {
 		"client username nl":    {ovpnClient(map[string]any{"username": "a\nb"}), p + "/username"},
 		"server name control":   {ovpnClient(map[string]any{"serverName": "vpn\x01"}), p + "/serverName"},
 		"server name non-ASCII": {ovpnClient(map[string]any{"serverName": "vpn-ü"}), p + "/serverName"},
+		"server name spaced":    {ovpnClient(map[string]any{"serverName": "vpn.example.com "}), p + "/serverName"},
 		"server name too long":  {ovpnClient(map[string]any{"serverName": strings.Repeat("a", 65)}), p + "/serverName"},
 		"server name on server": {ovpnServer(map[string]any{"serverName": "vpn.example.com"}), p + "/serverName"},
 		"unknown field":         {ovpnServer(map[string]any{"script-security": 2}), p},

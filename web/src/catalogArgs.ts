@@ -3369,7 +3369,7 @@ export interface CatalogArgs {
   "openvpn.field.serverNameDescription": Record<never, never>;
   "openvpn.field.serverPort": Record<never, never>;
   "openvpn.field.tlsCryptKey": Record<never, never>;
-  "openvpn.field.tlsCryptKeyServer": Record<never, never>;
+  "openvpn.field.tlsCryptKeyServerDescription": Record<never, never>;
   "openvpn.field.tunnelNetwork4": Record<never, never>;
   "openvpn.field.tunnelNetwork6": Record<never, never>;
   "openvpn.field.uplinkNat": Record<never, never>;

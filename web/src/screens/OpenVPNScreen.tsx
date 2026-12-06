@@ -694,7 +694,7 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
           }
         : {
             remoteHost: remoteHost.trim(),
-            serverName, // verify-x509-name matches it exactly, spaces included
+            serverName: serverName.trim(),
             ...(uplinkNat ? { uplinkNat } : {}),
             ...(pullRoutes ? { pullRoutes } : {}),
             ...(username.trim() ? { username: username.trim(), passwordRef: buildSecretWrite(password, initial?.passwordRef) } : {}),
@@ -851,7 +851,7 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                 />
                 <Select
                   label={t('openvpn.field.tlsCryptKey')}
-                  description={server ? t('openvpn.field.tlsCryptKeyServer') : undefined}
+                  description={server ? t('openvpn.field.tlsCryptKeyServerDescription') : undefined}
                   clearable
                   data={keyData}
                   value={tlsCryptKeyId || null}

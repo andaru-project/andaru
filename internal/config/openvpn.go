@@ -94,8 +94,9 @@ type openvpnClientOverride struct {
 }
 
 // OpenVPNName is a server certificate's common name that verify-x509-name pins, quoted: printable ASCII, where Go's
-// %q escapes only " and \ as OpenVPN's parser reads them.
-var OpenVPNName = regexp.MustCompile(`^[ -~]{1,64}$`)
+// %q escapes only " and \ as OpenVPN's parser reads them. The match is exact, so a space at either end, which a
+// typed name easily gains or loses, is refused.
+var OpenVPNName = regexp.MustCompile(`^[!-~]([ -~]{0,62}[!-~])?$`)
 
 // defaultOpenVPNCiphers are AEAD ciphers kernel DCO offloads.
 var defaultOpenVPNCiphers = []string{"AES-256-GCM", "CHACHA20-POLY1305"}
