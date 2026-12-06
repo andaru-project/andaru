@@ -208,3 +208,27 @@ func TestAuditV4Migrates(t *testing.T) {
 		t.Fatalf("Append sync.enabled after migration: %v", err)
 	}
 }
+
+// A layout 7 database keeps each coalesced event's latest occurrence through the rebuild to the current layout.
+func TestMigrateLayout7KeepsLatestAt(t *testing.T) {
+	s, dir := openTestStore(t)
+	if _, err := s.db.Exec(`INSERT INTO events(at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,latest_at)
+		VALUES(1000,'system','root','unix',?,'',?,'','general',3,5000)`, string(ActionLoginSuccess), string(ResultSuccess)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("PRAGMA user_version=7"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var latest int64
+	if err := s.db.QueryRow("SELECT latest_at FROM events WHERE coalesced_count=3").Scan(&latest); err != nil || latest != 5000 {
+		t.Fatalf("latest_at = %d, %v; want 5000", latest, err)
+	}
+}

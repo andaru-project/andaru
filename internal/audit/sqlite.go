@@ -218,12 +218,21 @@ func migrateAuditV2(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("migrate audit: read sequence: %w", err)
 	}
 
+	// v7 and later hold latest_at; an older layout's coalesced event starts from its time.
+	latest := "at"
+	var hasLatest int
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('events') WHERE name='latest_at'`).Scan(&hasLatest); err != nil {
+		return fmt.Errorf("migrate audit: read columns: %w", err)
+	}
+	if hasLatest > 0 {
+		latest = "latest_at"
+	}
 	stmts := []string{
-		`CREATE TEMP TABLE events_bak AS SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count FROM events`,
+		`CREATE TEMP TABLE events_bak AS SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,` + latest + ` AS latest_at FROM events`,
 		`DROP TABLE events`,
 		layoutDDL("events"),
 		`INSERT INTO events(id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,latest_at)
-		 SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,at FROM events_bak`,
+		 SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,latest_at FROM events_bak`,
 		`DROP TABLE events_bak`,
 		layoutDDL("events_category_at"),
 		layoutDDL("events_coalesce"),
