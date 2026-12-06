@@ -32,7 +32,7 @@ import (
 const (
 	caCannotSign     msg.Key = "pki.caCannotSign"
 	caKeyUnsupported msg.Key = "pki.caKeyUnsupported"
-	notRoot          msg.Key = "pki.notRoot"
+	issuerNotStored  msg.Key = "pki.issuerNotStored"
 	notSelfSigned    msg.Key = "pki.notSelfSigned"
 )
 
@@ -482,24 +482,29 @@ func Import(certPEM, chainPEM, keyPEM []byte) (Imported, error) {
 }
 
 // ImportCA checks an external trust anchor's certificate, which Andaru trusts but holds no key of: exactly one
-// certificate, current, with a valid serial number, and self-signed: a root CA, or a remote service's own self-signed
-// certificate (#490), which is no CA and so never issues.
-func ImportCA(certPEM []byte) (Info, error) {
+// certificate, current, with a valid serial number, and either self-signed (a root CA, or a remote service's own
+// self-signed certificate (#490), which is no CA and so never issues) or an intermediate CA one of cas issued (#506).
+// parent is that issuer, the first of cas that signed it, and nil for a self-signed certificate.
+func ImportCA(certPEM []byte, cas []*x509.Certificate) (info Info, parent *x509.Certificate, err error) {
 	info, c, err := Inspect(certPEM)
 	if err != nil {
-		return Info{}, err
+		return Info{}, nil, err
 	}
-	// A TLS client stops at a root: given an intermediate alone, OpenSSL refuses every chain through it.
 	if !SelfSigned(c) {
-		if c.IsCA {
-			return Info{}, msg.New(notRoot)
+		if !c.IsCA {
+			return Info{}, nil, msg.New(notSelfSigned)
 		}
-		return Info{}, msg.New(notSelfSigned)
+		// A peer builds an intermediate's path to its root through its stored parents, which must come first.
+		i := slices.IndexFunc(cas, func(ca *x509.Certificate) bool { return SignedBy(c, ca) })
+		if i < 0 {
+			return Info{}, nil, msg.New(issuerNotStored)
+		}
+		parent = cas[i]
 	}
 	if err := current(c); err != nil {
-		return Info{}, err
+		return Info{}, nil, err
 	}
-	return info, nil
+	return info, parent, nil
 }
 
 // SelfSigned says whether c is its own issuer and its signature is its own: a root, and so a trust anchor on its own.

@@ -282,7 +282,7 @@ describe('CertificatesScreen', () => {
     expect(within(dialog).getByText('Enter a name.')).toBeInTheDocument();
     expect(importedCaBody).toBeUndefined();
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: ' Lab receiver CA ' } });
-    fireEvent.change(within(dialog).getByLabelText(/^Root CA or self-signed certificate PEM/), { target: { value: `\n${caPem}\n` } });
+    fireEvent.change(within(dialog).getByLabelText(/^CA or self-signed certificate PEM/), { target: { value: `\n${caPem}\n` } });
     await user.click(within(dialog).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(importedCaBody).toEqual({ name: 'Lab receiver CA', certPem: caPem.trim() }));
     expect(await screen.findByText('Added trusted certificate "Lab receiver CA".')).toBeInTheDocument();
@@ -298,7 +298,7 @@ describe('CertificatesScreen', () => {
       '/api/v1/config/pki/tls-crypt-keys': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
       'POST /api/v1/pki/cas/import': () => jsonResponse(422, { error: {
         code: 'VALIDATION_FAILED', message: 'The request is not valid.', key: 'common.requestInvalid',
-        details: [{ path: '/certPem', key: 'pki.notSelfSigned', message: 'Expected a root CA certificate or a self-signed certificate, not a certificate issued by a CA.' }],
+        details: [{ path: '/certPem', key: 'pki.issuerNotStored', message: 'The engine English.' }],
       } }),
     });
     render(<CertificatesScreen api={new ApiClient('csrf')} session={session(['configuration.read', 'configuration.write', 'certificates.read', 'certificates.manage'])} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
@@ -306,9 +306,10 @@ describe('CertificatesScreen', () => {
     expect(screen.getByText(/or use Add trusted CA to trust an external CA or a server's self-signed certificate/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add trusted CA' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add trusted CA or self-signed certificate' });
-    fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Leaf' } });
-    fireEvent.change(within(dialog).getByLabelText(/^Root CA or self-signed certificate PEM/), { target: { value: issuedPem } });
+    expect(within(dialog).getByText(/An intermediate CA is added below the CA that issued it/)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Intermediate' } });
+    fireEvent.change(within(dialog).getByLabelText(/^CA or self-signed certificate PEM/), { target: { value: issuedPem } });
     await user.click(within(dialog).getByRole('button', { name: 'Add' }));
-    expect(await within(dialog).findByText('Expected a root CA certificate or a self-signed certificate, not a certificate issued by a CA.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Add the certificate authority that issued this intermediate first.')).toBeInTheDocument();
   });
 });

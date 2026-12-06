@@ -113,6 +113,19 @@ func TestPKIRoutes(t *testing.T) {
 	if !strings.HasPrefix(extID, "ca_") || ext["keyRef"] != nil || ext["subject"] != ca.Info.Subject || ext["fingerprintSha256"] != ca.Info.FingerprintSHA256 || ext["notAfter"] != ca.Info.NotAfter {
 		t.Fatalf("external CA %v", ext)
 	}
+	// An intermediate is added with the stored CA that issued it as its parent (#506), and refused before it.
+	inter, _ := pki.NewCA(pki.CARequest{CommonName: "External Intermediate", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, &issuer)
+	body, _ = json.Marshal(map[string]string{"name": "Remote intermediate", "certPem": string(inter.CertPEM)})
+	if _, v := created(call("POST", "/api/v1/pki/cas/import", string(body), "")); v["parentCaId"] != extID || v["keyRef"] != nil {
+		t.Fatalf("intermediate %v", v)
+	}
+	otherRoot, _ := pki.NewCA(pki.CARequest{CommonName: "Unknown", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, nil)
+	otherIssuer, _ := pki.ParseIssuer(otherRoot.CertPEM, otherRoot.KeyPEM)
+	orphan, _ := pki.NewCA(pki.CARequest{CommonName: "Orphan", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, &otherIssuer)
+	body, _ = json.Marshal(map[string]string{"name": "orphan", "certPem": string(orphan.CertPEM)})
+	if w := call("POST", "/api/v1/pki/cas/import", string(body), ""); w.Code != 422 || !strings.Contains(w.Body.String(), `"key":"pki.issuerNotStored"}]`) || !strings.Contains(w.Body.String(), `"path":"/certPem"`) {
+		t.Fatalf("intermediate with no stored issuer: %d %s", w.Code, w.Body)
+	}
 	for _, bad := range []map[string]string{
 		{"name": "leaf", "certPem": string(leaf.CertPEM)},
 		{"name": "keyed", "certPem": string(ca.CertPEM), "privateKeyPem": string(ca.KeyPEM)},

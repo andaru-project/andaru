@@ -509,7 +509,7 @@ func (a *pkiAPI) create(w http.ResponseWriter, r *http.Request, kind, verb strin
 	var build func(ctx context.Context, id string) (map[string]any, *renewal, *apiFailure)
 	switch {
 	case kind == "cas" && verb == "import":
-		build = importCA(raw)
+		build = a.importCA(raw)
 	case kind == "cas":
 		build = a.generateCA(raw)
 	case kind == "certificates" && verb == "generate":
@@ -752,8 +752,9 @@ func (a *pkiAPI) importCertificate(raw []byte) func(context.Context, string) (ma
 	}
 }
 
-// importCA adds an external CA from its certificate alone: a trust anchor, which signs nothing.
-func importCA(raw []byte) func(context.Context, string) (map[string]any, *renewal, *apiFailure) {
+// importCA adds an external CA from its certificate alone: a trust anchor, which signs nothing. An intermediate's
+// parent is the stored CA that issued it (#506).
+func (a *pkiAPI) importCA(raw []byte) func(context.Context, string) (map[string]any, *renewal, *apiFailure) {
 	var req struct {
 		Name    string `json:"name"`
 		CertPEM string `json:"certPem"`
@@ -761,15 +762,30 @@ func importCA(raw []byte) func(context.Context, string) (map[string]any, *renewa
 	if !strictJSON(raw, &req, "name", "certPem") {
 		return nil
 	}
-	return func(context.Context, string) (map[string]any, *renewal, *apiFailure) {
+	return func(ctx context.Context, _ string) (map[string]any, *renewal, *apiFailure) {
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f
 		}
-		info, err := pki.ImportCA([]byte(req.CertPEM))
+		stored, err := a.store.PKICertificateAuthorities(ctx)
+		if err != nil {
+			return nil, nil, failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(pkiStoreUnavailable))
+		}
+		var cas []*x509.Certificate
+		var ids []string
+		for _, ca := range stored {
+			if certs, err := pki.Certificates([]byte(ca.CertPEM)); err == nil && len(certs) == 1 {
+				cas, ids = append(cas, certs[0]), append(ids, ca.ID)
+			}
+		}
+		info, parent, err := pki.ImportCA([]byte(req.CertPEM), cas)
 		if err != nil {
 			return nil, nil, invalidMessage("/certPem", msg.Keep(pkiImportFailed, err))
 		}
-		return certFields(req.Name, []byte(strings.TrimSpace(req.CertPEM)+"\n"), info), nil, nil
+		value := certFields(req.Name, []byte(strings.TrimSpace(req.CertPEM)+"\n"), info)
+		if parent != nil {
+			value["parentCaId"] = ids[slices.Index(cas, parent)]
+		}
+		return value, nil, nil
 	}
 }
 
