@@ -82,14 +82,13 @@ The panel shows two settings that matter once a second node shares the repositor
 never committed, exported or restored.
 
 - **Role of this node:** **Active** (the default) or **Standby**. Only an active node sends dynamic DNS updates and
-  places ACME orders, so two nodes never update the same DNS name or order the same certificate. A standby fetches only
-  the alias feeds its applied configuration uses; the others are fetched once it is switched to active. A standby still
-  saves, commits and pushes its settings, still serves everything its applied configuration runs, and still installs
-  renewed certificates for those services, which keeps its web interface's certificate current. To prepare a node as a
-  standby, apply and confirm a configuration that holds only its management access while it is still active, then switch
-  it to standby: a standby keeps running what it last applied. Changing the role takes your account password and the
-  capability `backups.create`, and is audited. It works with sync disabled. Before switching a node to active, switch
-  the active node to standby or stop it: a DDNS update or ACME order the other node already started still finishes.
+  places ACME orders, so two nodes never update the same DNS name or order the same certificate. A standby still
+  saves, commits and pushes its settings, and still serves everything its applied configuration runs. To prepare a
+  node as a standby, apply and confirm a configuration that holds only its management access while it is still
+  active, then switch it to standby: a standby keeps running what it last applied. Changing the
+  role takes your account password and the capability `backups.create`, and is audited. It works with sync
+  disabled. Before switching a node to active, switch the active node to standby or stop it: a DDNS update or ACME
+  order the other node already started still finishes.
 - **Allowed signers:** the SSH keys whose commits this node accepts from the repository, each with its principal,
   `node:<name>` for a node or `admin:<label>` for a person. Enabling sync adds this node's own signing key as
   `node:<name>`, and it cannot be removed while sync is enabled. Changing the list takes your account password and
@@ -223,8 +222,7 @@ apply it. Some settings take effect when they are saved, without an apply, so th
 - **Users and their passwords:** they are replaced at once, because they have no saved versions, and every session
   ends.
 
-A standby sends no DDNS update, places no ACME order and fetches only the alias feeds its applied configuration uses;
-everything else in the list changes on a standby too.
+A standby sends no DDNS update and places no ACME order; everything else in the list changes on a standby too.
 
 The account you restored with is gone unless the repository has it too, so sign in with a password the lost node
 used. Without one, you cannot apply the restored version. Use an administrator:

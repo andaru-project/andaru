@@ -268,13 +268,12 @@ it with the last commit it accepted:
   import**. Nothing is saved yet.
 
 A pending import is never saved automatically. Several settings take effect the moment they are saved (amended
-2026-12-06 to the full list: DDNS updates and ACME orders on an active node, notification channels, the
-certificates live services use, dynamic alias feeds, the history's retention, users and credentials), so saving a
-pulled change unseen would let one signed commit change passwords, redirect DDNS names or send notifications
-elsewhere on every node. The administrator sees a notification
-and the import's diff and validation, then accepts it, which saves it through the parent spec's restore path, all
-stores, with the current saved version as its precondition. Applying stays the ordinary preview, apply and confirm
-path.
+2026-12-06 to the full list: DDNS updates and ACME orders on an active node, notification channels, the certificates
+live services use, dynamic alias feeds (on a standby, only those its live generation uses), the history's retention,
+users and credentials), so saving a pulled change unseen would let one signed commit change passwords, redirect DDNS
+names or send notifications elsewhere on every node. The administrator sees a notification and the import's diff and
+validation, then accepts it, which saves it through the parent spec's restore path, all stores, with the current saved
+version as its precondition. Applying stays the ordinary preview, apply and confirm path.
 
 A pending import that fails validation (for example a schema or add-on manifest the node does not have) stays pending
 with its errors, and the node stops pushing until the administrator resolves it, by upgrading or editing and then
@@ -384,8 +383,8 @@ follows the existing `/api/v1` conventions; each stage's plan settles exact path
 - Moving a node to a new repository with a new identity leaves no ciphertext under the old identity in the new
   repository, and the other node joins it (amended 2026-12-06).
 - A standby node sends no DDNS update, places no ACME order, fetches no alias feed only its saved settings name, and
-  refuses an account's or token's apply; it cannot
-  become a standby while an apply awaits confirmation; switched to active, it applies.
+  refuses an account's or token's apply; it cannot become a standby while an apply awaits confirmation; switched to
+  active, it applies.
 - No secret value, passphrase or identity appears in the repository in plain text, in logs or in API responses.
 
 ## Decisions
