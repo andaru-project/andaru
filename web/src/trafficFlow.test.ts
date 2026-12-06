@@ -1383,6 +1383,11 @@ describe('simulateTrafficFlow', () => {
     }
     // 8443 on an address the web interface does not listen on is the rules' to open, as an add-on's.
     expect(probe('10.20.0.1', 8443, dmzToFirewall).decidedBy?.label).toBe('Rule #1 (DMZ to firewall)');
+    // Unless it is a recovery segment's: the web interface listens there in recovery, closed to other sources.
+    const recovery = { ...dmzToFirewall, management: { ...dmzToFirewall.management!, recoverySegments: ['seg_dmz'] } };
+    const toRecovery = probe('10.20.0.1', 8443, recovery);
+    expect(toRecovery.verdict).toBe('drop');
+    expect(toRecovery.decidedBy?.label).toBe('Management access (LAN)');
     // An allowed source elsewhere still needs a rule.
     const allowedElsewhere = { ...dmzToFirewall, management: { segment: 'seg_lan', allowedSources: ['10.20.0.5'] } };
     expect(probe('192.168.1.1', 22, allowedElsewhere).decidedBy?.label).toBe('Rule #1 (DMZ to firewall)');
@@ -1401,7 +1406,7 @@ describe('simulateTrafficFlow', () => {
       segments: dmzToFirewall.segments.map((s) => (s.id === 'seg_lan' ? { ...s, addressing: { ...s.addressing, ipv4: { mode: 'dhcp' as const } } } : s)),
     };
     const noWeb = simulateTrafficFlow(
-      { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.10', dstIp: 'fd00:1::1', dstPort: 8443 },
+      { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.10', dstIp: '10.20.0.1', dstPort: 8443 },
       dhcpManagement,
     );
     expect(noWeb.decidedBy?.label).not.toBe('Management access (LAN)');
