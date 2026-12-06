@@ -40,7 +40,6 @@ const (
 	Unrelated msg.Key = "gitsync.unrelated"
 )
 
-
 // MaxSigners bounds the allowed signers a node keeps.
 const MaxSigners = 64
 
