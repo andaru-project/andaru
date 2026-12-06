@@ -184,7 +184,7 @@ func TestOpenVPNValidation(t *testing.T) {
 		if ok {
 			accepted(t, d)
 		} else {
-			refusedWith(t, d, p+"/caId", "leads to a root")
+			refusedWith(t, d, p+"/caId", "reach a root CA")
 		}
 	}
 

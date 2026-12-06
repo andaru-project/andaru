@@ -207,7 +207,7 @@ func TestIPsecValidation(t *testing.T) {
 	d = ipsecPKI(t, ipsecFixture(t, ipsecConn(map[string]any{"auth": authWith(map[string]any{"localType": "cert", "remoteType": "cert", "pskRef": nil,
 		"localCertId": ipsCrt, "caId": interID, "localId": "CN=gw.example.com,O=Example"})})))
 	d["pki"].(map[string]any)["cas"] = append(d["pki"].(map[string]any)["cas"].([]any), stored(t, interID, "intermediate", fixedCA(t, "intermediate", &rootIssuer), nil))
-	refusedWith(t, d, "/vpn/ipsec/0/auth/caId", "leads to a root")
+	refusedWith(t, d, "/vpn/ipsec/0/auth/caId", "reach a root CA")
 }
 
 func ipsecCreate(local, extra string) string {
