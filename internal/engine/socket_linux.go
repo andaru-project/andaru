@@ -188,7 +188,6 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return runner.Realize(ctx, verb, 0, args...)
 	})
 	acmeOrders.secrets = secrets
-	followRole(settingsRepository, dynamicDNS, acmeOrders)
 	writeSecrets := func() {
 		if err := secrets.rewrite(ctx); err != nil {
 			slog.Error("notification deliveries and dynamic DNS updates wait for their secrets", "error", err)
@@ -250,6 +249,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		seed.finish(lifetime)
 	})
 	applies.addonBus = addonBus
+	followRole(settingsRepository, dynamicDNS, acmeOrders, feeds, applies)
 	collector.applies = &applies.mu
 	identityAPI := newIdentityAPI(identities, store, coordinator)
 	auditAPI := newAuditAPI(coordinator)
@@ -403,7 +403,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		aliasesAPI:       aliasesAPI{feeds: feeds},
 		ddnsAPI:          &ddnsAPI{ddns: dynamicDNS, audits: audits},
 		retentionAPI:     pruner,
-		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, verify: identities.VerifyPassword, locked: coordinator.withAuthorizationLock},
+		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, verify: identities.VerifyPassword, locked: coordinator.withAuthorizationLock, unlessAwaiting: applies.unlessAwaiting},
 		addonsAPI:        addonsHandler,
 		addonCatalogAPI:  catalogs,
 		pkiAPI:           pkiHandler,

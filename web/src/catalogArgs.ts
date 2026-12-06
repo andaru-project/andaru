@@ -1019,6 +1019,7 @@ export interface CatalogArgs {
   "changes.stale.live": Record<never, never>;
   "changes.stale.newVersion": { version: string | number };
   "changes.stale.unapplied": { version: string | number };
+  "changes.standby.openRole": Record<never, never>;
   "changes.state.activating": Record<never, never>;
   "changes.state.awaiting_confirmation": Record<never, never>;
   "changes.state.confirmed": Record<never, never>;

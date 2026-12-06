@@ -1,4 +1,5 @@
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { clock, type ChangeState } from '../changes';
@@ -124,6 +125,22 @@ it('reports any other refusal as the server words it, without a reload', async (
   expect(await screen.findByText('Apply 7 is awaiting confirmation; confirm it or roll it back first.')).toBeInTheDocument();
   expect(screen.queryByText(/changed since this review/)).not.toBeInTheDocument();
   expect(versionLists(fetchMock)).toHaveLength(1);
+});
+
+it('links the refusal of a standby to the role on System › Backups, for an account that may change it', async () => {
+  routes({ 'POST /api/v1/applies': failure(409, 'STANDBY', 'This node is a standby.', { key: 'api.apply.standby' }) });
+  const roleAdmin = session(['configuration.read', 'configuration.apply', 'configuration.confirm', 'backups.create']);
+  const { unmount } = render(<MemoryRouter><ChangesScreen api={new ApiClient('csrf')} session={roleAdmin} state={unapplied} stateError="" connected onChanged={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  expect(await screen.findByText(/This node is a standby: it accepts no apply until it is taken over/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Change the role on System › Backups' })).toHaveAttribute('href', '/system/backups');
+  unmount();
+
+  show(unapplied);
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  expect(await screen.findByText(/This node is a standby: it accepts no apply until it is taken over/)).toBeInTheDocument();
+  expect(screen.queryByRole('link')).not.toBeInTheDocument();
 });
 
 it('lists the findings of a refused apply', async () => {

@@ -1,5 +1,6 @@
-import { Alert, Badge, Button, Code, Group, List, Loader, Paper, Radio, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Code, Group, List, Loader, Paper, Radio, ScrollArea, Stack, Table, Text, Title } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
 import { engineText, t } from '../i18n';
 import { clock, describe, differences, fieldChanges, liveApply, newer, referenceNames, resolveReferences, stateLabels, useCountdown, type ChangeState } from '../changes';
@@ -34,6 +35,8 @@ function FindingsList({ findings }: { findings: Finding[] }) {
 export function ChangesScreen({ api, session, state, stateError, connected, onChanged, onSessionLost }: ChangesScreenProps) {
   const timeZone = useTimeZone();
   const canApply = session.capabilities.includes('configuration.apply');
+  // The role is changed on System › Backups, with backups.create.
+  const canChangeRole = session.capabilities.includes('backups.create');
   const canConfirm = session.capabilities.includes('configuration.confirm');
   const live = state ? liveApply(state.applies) : null;
   const latest = state?.applies.items[0];
@@ -41,6 +44,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [refused, setRefused] = useState<Finding[]>([]);
+  // standby says the engine refused the apply because this node is a standby: the message links to its role.
+  const [standby, setStandby] = useState(false);
   const remaining = useCountdown(latest?.state === 'awaiting_confirmation' ? latest.deadline : undefined);
 
   // The review reads its own live and head versions and keeps them until reloaded, so a save made
@@ -95,6 +100,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     setBusy('apply');
     setMessage('');
     setRefused([]);
+    setStandby(false);
     try {
       setMessage(describe(await api.apply(reviewed, Number(confirmWindow))));
       void reloadReview();
@@ -106,7 +112,10 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
         setMessage(t('changes.applyConnectionLost'));
       } else {
         reportError(error, onSessionLost, setMessage);
-        if (error instanceof ApiError) setRefused(error.findings);
+        if (error instanceof ApiError) {
+          setRefused(error.findings);
+          setStandby(error.status === 409 && error.code === 'STANDBY');
+        }
       }
     } finally {
       setBusy('');
@@ -118,6 +127,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     setBusy(action);
     setMessage('');
     setRefused([]);
+    setStandby(false);
     try {
       setMessage(describe(await api.finishApply(id, action)));
     } catch (error) {
@@ -150,7 +160,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       {stateError && connected && <Alert color="red" role="alert" title={t('changes.requestFailed')}>{stateError}</Alert>}
       {review.error && (connected || !detail) && <Alert color="red" role="alert" title={t('changes.reviewFailed')}><Stack gap="xs"><Text size="sm">{review.error}</Text><Group><Button size="xs" variant="default" loading={review.loading} onClick={reload}>{t('changes.reload')}</Button></Group></Stack></Alert>}
       {stale && !review.error && <Alert color="yellow" role="status" title={stale}><Button size="xs" variant="default" loading={review.loading} onClick={reload}>{t('changes.reload')}</Button></Alert>}
-      {message && <Alert color="blue" role="status">{message}</Alert>}
+      {message && <Alert color="blue" role="status">{message}{standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups">{t('changes.standby.openRole')}</Anchor></>}</Alert>}
       {refused.length > 0 && <Alert color="red" title={t('changes.refused')}><FindingsList findings={refused} /></Alert>}
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
 

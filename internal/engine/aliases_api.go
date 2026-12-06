@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -13,8 +14,9 @@ import (
 
 // Message keys of the aliases API.
 const (
-	aliasesFeedNotFound msg.Key = "api.aliases.feedNotFound"
-	aliasesUnavailable  msg.Key = "api.aliases.unavailable"
+	aliasesFeedNotFound   msg.Key = "api.aliases.feedNotFound"
+	aliasesRefreshStandby msg.Key = "api.aliases.refreshStandby"
+	aliasesUnavailable    msg.Key = "api.aliases.unavailable"
 )
 
 const aliasesPath = "/api/v1/aliases/addresses"
@@ -74,6 +76,10 @@ func (h aliasesAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request, found, err := h.feeds.refresh(r.Context(), id)
+	if errors.Is(err, errAliasRefreshStandby) {
+		writeMessage(w, r, http.StatusConflict, "STANDBY", msg.New(aliasesRefreshStandby))
+		return
+	}
 	if err != nil {
 		slog.ErrorContext(r.Context(), "ask for an alias's list", "alias", id, "error", err)
 		writeMessage(w, r, http.StatusServiceUnavailable, "ALIASES_UNAVAILABLE", msg.New(aliasesUnavailable))

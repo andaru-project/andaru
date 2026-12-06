@@ -39,6 +39,7 @@ type applyBench struct {
 	saved       map[config.Version]string // declarations of saved versions other than the head's, for unapplied
 	identities  *applyIdentityState
 	coordinator *securityCoordinator
+	applies     *appliesHandler
 	mu          sync.Mutex
 	calls       []string
 	stored      []int // generations announced on the bus
@@ -47,6 +48,7 @@ type applyBench struct {
 	skip        bool          // Realize fails before the verb runs
 	block       chan struct{} // Realize waits here when set
 	beforeVerb  func()
+	reading     func() // the apply reads the host, before it stores a generation
 	afterArm    func()
 	unbound     bool // networkd never binds the new files
 	factory     bool // the factory network configures eth0, as on a box no apply has run on
@@ -187,6 +189,9 @@ func newApplyBench(t *testing.T) *applyBench {
 		t.Fatal(err)
 	}
 	down := func() error {
+		if b.reading != nil {
+			b.reading()
+		}
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		b.reads++
@@ -232,6 +237,7 @@ func newApplyBench(t *testing.T) *applyBench {
 		return config.RealizationInput{SavedVersion: v, Value: json.RawMessage(value)}, nil
 	}
 	applies := newAppliesHandler(input, realization, func(context.Context, config.Version) ([]authz.Role, error) { return nil, nil }, read, b, b.state, b.identities, b.coordinator, func(id int) { b.stored = append(b.stored, id) })
+	b.applies = applies
 	b.h = newHandler(read.Links, newSavedHandler(nil, read.Links, read.Facts, applies, nil))
 	return b
 }
@@ -867,4 +873,82 @@ func TestApplySeedMayLeaveFactoryLinksOut(t *testing.T) {
 	w := httptest.NewRecorder()
 	b.h.ServeHTTP(w, r)
 	b.decode(w, http.StatusOK)
+}
+
+// A standby refuses an apply by an account or a token before it renders, and one with a role that does not read
+// does too; root over the socket, the console and the repair path, applies. Switched to active, the same apply goes
+// through.
+func TestStandbyRefusesApply(t *testing.T) {
+	b := newApplyBench(t)
+	role := newSyncCoordinator(t.TempDir(), nil, nil, nil)
+	b.applies.standby = role.standby
+	if err := role.setRole(syncRoleStandby); err != nil {
+		t.Fatal(err)
+	}
+	as := func(kind authz.ActorKind, id string) *httptest.ResponseRecorder {
+		principal := identity.Principal{
+			Account: identity.Account{ID: "00000000-0000-4000-8000-000000000001", Kind: identity.Human, Enabled: true},
+			Actor:   authz.Actor{Kind: kind, ID: id}, Capabilities: []authz.Capability{authz.ConfigurationApply},
+		}
+		r := httptest.NewRequest(http.MethodPost, appliesPath, strings.NewReader(applyBody))
+		w := httptest.NewRecorder()
+		b.h.ServeHTTP(w, r.WithContext(withVerifiedPrincipal(r.Context(), principal, "192.0.2.2")))
+		return w
+	}
+	refused := func(w *httptest.ResponseRecorder) {
+		t.Helper()
+		assertAPIError(t, w, http.StatusConflict, "STANDBY")
+		if !strings.Contains(w.Body.String(), string(applyStandby)) || b.reads != 0 || len(b.calls) != 0 || len(b.numbered()) != 0 {
+			t.Fatalf("refusal %s; reads %d, calls %q, generations %q", w.Body, b.reads, b.calls, b.numbered())
+		}
+	}
+	refused(as(authz.ActorAccount, "00000000-0000-4000-8000-000000000001"))
+	refused(as(authz.ActorToken, strings.Repeat("A", 22)))
+	// A role that does not read counts as a standby, for an account and not for root.
+	if err := os.WriteFile(filepath.Join(role.dir, "settings.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refused(as(authz.ActorAccount, "00000000-0000-4000-8000-000000000001"))
+	first := b.apply(applyBody)
+	b.decode(b.call(http.MethodPost, appliesPath+"/"+first.ID+"/confirmation", ""), http.StatusOK)
+	if err := os.Remove(filepath.Join(role.dir, "settings.json")); err != nil || role.standby() {
+		t.Fatalf("not active: %v", err)
+	}
+	if w := as(authz.ActorAccount, "00000000-0000-4000-8000-000000000001"); w.Code != http.StatusOK {
+		t.Fatalf("an active node refused the apply: %s", w.Body)
+	}
+}
+
+// A switch to standby waits for the apply it may race, and is refused while an apply awaits confirmation.
+func TestStandbyWaitsForNoApply(t *testing.T) {
+	b := newApplyBench(t)
+	// An apply reading the host has stored nothing yet: the switch waits for it, then finds it awaiting confirmation.
+	entered, release := make(chan struct{}), make(chan struct{})
+	b.reading = func() { b.reading = nil; close(entered); <-release }
+	applied := make(chan *httptest.ResponseRecorder)
+	go func() { applied <- b.call(http.MethodPost, appliesPath, applyBody) }()
+	<-entered
+	switched, asked := make(chan error), make(chan struct{})
+	go func() {
+		close(asked)
+		switched <- b.applies.unlessAwaiting(func() error { return errors.New("switched while an apply was rendering") })
+	}()
+	<-asked
+	close(release)
+	if w := <-applied; w.Code != http.StatusOK {
+		t.Fatalf("apply: %d %s", w.Code, w.Body)
+	}
+	if err := <-switched; !errors.Is(err, errApplyAwaiting) {
+		t.Fatalf("a switch during an apply: %v", err)
+	}
+	b.decode(b.call(http.MethodPost, appliesPath+"/1/confirmation", ""), http.StatusOK)
+	set := 0
+	run := func() error { set++; return nil }
+	if err := b.applies.unlessAwaiting(run); err != nil || set != 1 {
+		t.Fatalf("with no apply: %v, set %d", err, set)
+	}
+	b.apply(applyBody)
+	if err := b.applies.unlessAwaiting(run); !errors.Is(err, errApplyAwaiting) || set != 1 {
+		t.Fatalf("with an apply awaiting confirmation: %v, set %d", err, set)
+	}
 }

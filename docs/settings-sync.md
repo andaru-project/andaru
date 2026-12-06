@@ -83,12 +83,19 @@ never committed, exported or restored.
 
 - **Role of this node:** **Active** (the default) or **Standby**. Only an active node sends dynamic DNS updates and
   places ACME orders, so two nodes never update the same DNS name or order the same certificate. A standby still
-  saves, commits and pushes its settings, and still serves everything its applied configuration runs. To prepare a
+  saves, commits and pushes its settings, and still serves everything its applied configuration runs, but it accepts
+  no apply by an account or API token, its own management changes included: an apply would run a second copy of the
+  shared DHCP servers, router advertisements, virtual addresses and VPN tunnels. To take over, switch the node to
+  active, then apply. A standby fetches only the alias feeds its applied configuration uses, and still installs
+  renewed certificates for the services it runs, so its own web interface keeps a valid certificate. To prepare a
   node as a standby, apply and confirm a configuration that holds only its management access while it is still
-  active, then switch it to standby: a standby keeps running what it last applied. Changing the
+  active, then switch it to standby: a standby keeps running what it last applied. A node is not switched to standby
+  while an apply awaits confirmation: confirm it or roll it back first. Changing the
   role takes your account password and the capability `backups.create`, and is audited. It works with sync
-  disabled. Before switching a node to active, switch the active node to standby or stop it: a DDNS update or ACME
-  order the other node already started still finishes.
+  disabled. Before switching a node to active, switch the active node to standby or stop it: a DDNS update, ACME
+  order or alias fetch the other node already started still finishes. `andaru apply`, run as root at the console, is
+  not refused on a standby. A node whose role cannot be read acts as a standby and its role cannot be changed from
+  the web interface; root at the console repairs it by fixing or removing `/var/lib/andaru/sync/settings.json`.
 - **Allowed signers:** the SSH keys whose commits this node accepts from the repository, each with its principal,
   `node:<name>` for a node or `admin:<label>` for a person. Enabling sync adds this node's own signing key as
   `node:<name>`, and it cannot be removed while sync is enabled. Changing the list takes your account password and
@@ -222,7 +229,8 @@ apply it. Some settings take effect when they are saved, without an apply, so th
 - **Users and their passwords:** they are replaced at once, because they have no saved versions, and every session
   ends.
 
-A standby sends no DDNS update and places no ACME order; everything else in the list changes on a standby too.
+A standby sends no DDNS update, places no ACME order, and fetches only the alias feeds its applied configuration
+uses; everything else in the list changes on a standby too, renewed certificates for the services it runs included.
 
 The account you restored with is gone unless the repository has it too, so sign in with a password the lost node
 used. Without one, you cannot apply the restored version. Use an administrator:

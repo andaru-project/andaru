@@ -69,6 +69,8 @@ type syncAPI struct {
 	verify  func(ctx context.Context, accountID string, password []byte) (bool, error)
 	// locked runs fn holding the authorization lock, so the capability checked is the one in force.
 	locked func(ctx context.Context, fn func() error) error
+	// unlessAwaiting runs a switch to standby unless an apply awaits confirmation (appliesHandler.unlessAwaiting).
+	unlessAwaiting func(func() error) error
 }
 
 // syncStatus is GET /api/v1/sync's answer. It holds no secret: the keys are the public halves.

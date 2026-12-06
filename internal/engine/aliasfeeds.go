@@ -82,6 +82,9 @@ type aliasFeeds struct {
 	publish func(topic string, payload []byte, durable bool) error
 	// realize runs andaru realize aliases.
 	realize func(context.Context) error
+	// standby reports whether this node is a standby, which asks only for the sources the live generation uses: those
+	// only the saved head names are URLs and names from settings it has not applied.
+	standby func() bool
 	now     func() time.Time
 	log     *slog.Logger
 	poke    chan struct{}
@@ -261,7 +264,11 @@ func (f *aliasFeeds) schedule(ctx context.Context) time.Duration {
 	next := time.Hour
 	// In a stable order, so the requests are too.
 	keys := slices.SortedFunc(maps.Keys(want), func(a, b source) int { return cmp.Or(cmp.Compare(a.alias, b.alias), cmp.Compare(a.hash, b.hash)) })
+	standby := f.standby != nil && f.standby()
 	for _, src := range keys {
+		if standby && !want[src].live {
+			continue // still wanted, so its kept list stays; due once the node is active, as it was not asked for
+		}
 		a := want[src].alias
 		s := f.load(src)
 		fetch, wait := due(a, s, f.now())
@@ -305,8 +312,12 @@ func (f *aliasFeeds) request(src source, a config.DynamicAlias, s aliasfeed.Stat
 	return req.ID, nil
 }
 
+// errAliasRefreshStandby refuses a refresh on a standby of an alias the live generation does not use.
+var errAliasRefreshStandby = errors.New("this node is a standby and does not use the alias")
+
 // refresh asks for an alias's list now, for its saved source and, when it differs, its live one; ok is false when id
-// is not an alias of the saved head fed from a URL or from host names. One alias is asked for at most once in
+// is not an alias of the saved head fed from a URL or from host names. A standby asks only for a source the live
+// generation uses, and refuses with errAliasRefreshStandby when there is none. One alias is asked for at most once in
 // refreshEvery: a refresh sooner returns the request the last one published.
 func (f *aliasFeeds) refresh(ctx context.Context, id string) (request string, ok bool, err error) {
 	f.mu.Lock()
@@ -328,16 +339,23 @@ func (f *aliasFeeds) refresh(ctx context.Context, id string) (request string, ok
 	if len(saved) == 0 {
 		return "", false, nil
 	}
+	asked := append(saved, live...)
+	if f.standby != nil && f.standby() {
+		asked = slices.DeleteFunc(asked, func(src source) bool { return !want[src].live })
+		if len(asked) == 0 {
+			return "", true, errAliasRefreshStandby
+		}
+	}
 	if last, ok := f.refreshed[id]; ok && f.now().Sub(last.at) < refreshEvery {
 		return last.request, true, nil
 	}
-	for i, src := range append(saved, live...) {
+	for i, src := range asked {
 		r, err := f.request(src, want[src].alias, f.load(src))
 		switch {
 		case err != nil && i == 0:
 			return "", true, err
 		case err != nil:
-			// The saved source's request is out: the refresh stands, and the live one is asked for on its interval.
+			// The first source's request is out: the refresh stands, and the live one is asked for on its interval.
 			f.log.Warn("ask for an alias's live list", "alias", id, "error", err)
 		case i == 0:
 			request = r

@@ -166,7 +166,12 @@ status component and a setup component.
        `sync_role.go:47`, and only root can fix or remove it); previews; the boot unit's restore of the confirmed
        generation (a standby keeps running what it runs).
      - `setRole` refuses to switch to standby while an apply awaits confirmation (`api.sync.roleApplyPending`), so no
-       apply is confirmed on a standby: confirm or roll it back first. A standby gets its management-only generation
+       apply is confirmed on a standby: confirm or roll it back first. As built (PR 2b), the check is the role
+       handler's, not `setRole`'s: the switch runs inside `appliesHandler.unlessAwaiting`, which holds the applies
+       lock, so it cannot race an apply that is rendering, and that lock is taken before the authorization lock the
+       handler's password check holds, as an apply takes them (`setRole` runs under the authorization lock, so taking
+       the applies lock there would invert that order); it answers `409 APPLY_IN_PROGRESS`. The apply's and the alias
+       refresh's refusals answer `409` with the code `STANDBY`, which the apply screen matches to link the role. A standby gets its management-only generation
        by a documented order, with no mechanism (spec, Roles): apply it while active, then switch.
        The install seed's apply (`install_seed.go:239`) runs as root (`install_seed.go:304`), so it is not gated
        either; a new installation has no `settings.json` anyway, which reads as active (`sync.go:289`).
@@ -210,7 +215,8 @@ status component and a setup component.
        - Tests: a standby asks for a live source and not for a saved-only one, shown with `synctest.Wait()`; a
          refresh on a standby of an alias with no live source is refused with the key; switched to active, the
          saved-only source is asked for; a standby places a certificate renewed in the saved head for its management
-         service.
+         service. As built (PR 2b), the last is not a test: `certSync` never reads the role, so a test would show
+         nothing a role change could break; the role reaches only what `followRole` wires.
 
 3. **Allowed signers (PR 3), `internal/engine/sync.go`, `sync_api.go`.**
    - `AllowedSigners` becomes the node's setting for every verification, not only a restore's.

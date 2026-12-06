@@ -120,21 +120,23 @@ func testACMENudgeChecksAtOnce(t *testing.T) {
 	}
 }
 
-// followRole hands the coordinators the node's role, which a value this version does not know makes a standby, and
-// a change of it nudges both.
+// followRole hands the coordinators and applies the node's role, which a value this version does not know makes a
+// standby, and a change of it nudges the coordinators.
 func TestFollowRole(t *testing.T) {
 	s := newSyncCoordinator(t.TempDir(), nil, nil, nil)
 	d := newDDNSCoordinator(t.TempDir(), nil, nil)
 	a := newACMECoordinator(nil, t.TempDir(), t.TempDir(), nil, nil, nil, nil)
-	followRole(s, d, a)
-	if d.standby() || a.standby() {
+	f := &aliasFeeds{poke: make(chan struct{}, 1)}
+	h := &appliesHandler{dir: t.TempDir()}
+	followRole(s, d, a, f, h)
+	if d.standby() || a.standby() || f.standby() || h.standby() {
 		t.Fatal("a node without a role is not active")
 	}
 	if err := s.setRole(syncRoleStandby); err != nil {
 		t.Fatal(err)
 	}
-	if !d.standby() || !a.standby() || len(d.poke) != 1 || len(a.poke) != 1 {
-		t.Fatalf("standby %v %v, nudged %d %d", d.standby(), a.standby(), len(d.poke), len(a.poke))
+	if !d.standby() || !a.standby() || !f.standby() || !h.standby() || len(d.poke) != 1 || len(a.poke) != 1 || len(f.poke) != 1 {
+		t.Fatalf("standby %v %v %v %v, nudged %d %d %d", d.standby(), a.standby(), f.standby(), h.standby(), len(d.poke), len(a.poke), len(f.poke))
 	}
 	if err := s.save(syncSettings{Role: "leader"}); err != nil || !s.standby() {
 		t.Fatalf("an unknown role is not a standby: %v", err)

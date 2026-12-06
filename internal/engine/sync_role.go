@@ -10,14 +10,18 @@ import (
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
-// A node's role (syncSettings.Role, active when empty): only an active node sends dynamic DNS updates and places ACME
-// orders. The role is host state, never committed, exported or restored.
+// A node's role (syncSettings.Role, active when empty): only an active node sends dynamic DNS updates, places ACME
+// orders, fetches the alias feeds only its saved settings name, and accepts an apply by an account or token. The role
+// is host state, never committed, exported or restored.
 const (
 	syncRoleActive  = "active"
 	syncRoleStandby = "standby"
 )
 
-const syncRoleInvalid msg.Key = "api.sync.roleInvalid"
+const (
+	syncRoleApplyPending msg.Key = "api.sync.roleApplyPending"
+	syncRoleInvalid      msg.Key = "api.sync.roleInvalid"
+)
 
 // standby reports whether this node is a standby. It reads settings.json without the lock, which a commit run may hold
 // for long: the file is replaced whole. One that cannot be read counts as a standby, so a node whose role is unknown
@@ -58,10 +62,10 @@ func (c *syncCoordinator) setRole(role string) error {
 	return nil
 }
 
-// followRole gates the coordinators by the node's role, and nudges them when it changes.
-func followRole(sync *syncCoordinator, dynamicDNS *ddnsCoordinator, acmeOrders *acmeCoordinator) {
-	dynamicDNS.standby, acmeOrders.standby = sync.standby, sync.standby
-	sync.roleChanged = func() { dynamicDNS.nudge(); acmeOrders.nudge() }
+// followRole gates the coordinators and applies by the node's role, and nudges the coordinators when it changes.
+func followRole(sync *syncCoordinator, dynamicDNS *ddnsCoordinator, acmeOrders *acmeCoordinator, feeds *aliasFeeds, applies *appliesHandler) {
+	dynamicDNS.standby, acmeOrders.standby, feeds.standby, applies.standby = sync.standby, sync.standby, sync.standby, sync.standby
+	sync.roleChanged = func() { dynamicDNS.nudge(); acmeOrders.nudge(); feeds.nudge() }
 }
 
 // role serves PUT /api/v1/sync/role, which takes the role and the account's password; root over the socket needs none.
@@ -89,13 +93,25 @@ func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActo
 		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
 		return
 	}
-	err = a.locked(r.Context(), func() error {
-		if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
-			return err
-		}
-		return a.sync.setRole(in.Role)
-	})
+	set := func() error {
+		return a.locked(r.Context(), func() error {
+			if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
+				return err
+			}
+			return a.sync.setRole(in.Role)
+		})
+	}
+	// The applies lock is taken before the authorization lock, as an apply takes them. A switch asked for while an
+	// apply runs waits for it, at most realizeLimit, and is then refused, as that apply awaits confirmation.
+	if in.Role == syncRoleStandby && a.unlessAwaiting != nil {
+		err = a.unlessAwaiting(set)
+	} else {
+		err = set()
+	}
 	switch {
+	case errors.Is(err, errApplyAwaiting):
+		finish(audit.ResultFailure)
+		writeMessage(w, r, http.StatusConflict, "APPLY_IN_PROGRESS", msg.New(syncRoleApplyPending))
 	case errors.Is(err, identity.ErrAuthentication):
 		finish(audit.ResultFailure)
 		// 403, not 401, which would sign the web session out.

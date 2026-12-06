@@ -963,3 +963,64 @@ func TestAliasNoticeSaysEachNamesReason(t *testing.T) {
 		t.Fatalf("detail %q", r.Body("en"))
 	}
 }
+
+// A standby asks only for the sources the live generation uses: one only the saved head names is a URL or a name
+// from settings it has not applied. Skipped, such a source stays wanted, so its kept list stays, and it is asked for
+// once the node is active. A refresh of an alias with no live source is refused, after the 404 of an unknown one.
+func TestStandbyAsksOnlyForLiveSources(t *testing.T) {
+	b := newFeedBench(t)
+	standby := false
+	b.f.standby = func() bool { return standby }
+	const savedOnly = "adr_00000003-0000-4000-8000-000000000003"
+	b.list = append(b.list, config.DynamicAlias{ID: savedOnly, Name: "new", Kind: "url", URL: "https://lists.example/new", RefreshSeconds: 3600})
+	b.f.schedule(t.Context()) // active: every source, the saved-only one too, so it has a kept list
+	if got := b.requests(); len(got) != 3 {
+		t.Fatalf("requests %+v", got)
+	}
+	kept := aliasfeed.Path(b.f.stateDir, savedOnly, sourceOf(b.list[2]).hash)
+	standby = true
+	b.list[0].URL = "https://lists.example/v4" // saved, not applied
+	b.now = b.now.Add(keepUnwanted + time.Hour)
+	b.f.schedule(t.Context())
+	got := b.requests()
+	hashes := []string{}
+	for _, r := range got {
+		hashes = append(hashes, r.Hash)
+	}
+	if want := []string{sourceOf(b.live[0]).hash, sourceOf(b.live[1]).hash}; !slices.Equal(hashes, want) {
+		t.Fatalf("a standby asked for %q, want the live sources %q", hashes, want)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatalf("a skipped source lost its kept list: %v", err)
+	}
+	if request, ok, err := b.f.refresh(t.Context(), urlAlias); err != nil || !ok {
+		t.Fatalf("refresh of an alias with a live source: %v %v", ok, err)
+	} else if got := b.requests(); len(got) != 1 || got[0].ID != request || got[0].Hash != sourceOf(b.live[0]).hash {
+		t.Fatalf("a standby's refresh asked for %+v", got)
+	}
+	h := newHandlerWithAllServices(nil, http.NotFoundHandler(), nil, nil, nil, nil, nil, nil, aliasesAPI{feeds: b.f})
+	call := func(id string) *httptest.ResponseRecorder {
+		actor := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "00000000-0000-4000-8000-000000000001"},
+			AccountID: "00000000-0000-4000-8000-000000000001", Source: "unix", Capabilities: []authz.Capability{authz.ConfigurationWrite}}
+		r := httptest.NewRequest(http.MethodPost, aliasesPath+"/"+id+"/refresh", nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), authenticatedActorKey{}, actor)))
+		return w
+	}
+	if w := call(savedOnly); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), string(aliasesRefreshStandby)) || len(b.requests()) != 0 {
+		t.Fatalf("refresh of a saved-only alias: %d %s", w.Code, w.Body)
+	}
+	if w := call("adr_none"); w.Code != http.StatusNotFound {
+		t.Fatalf("refresh of an unknown alias: %d %s", w.Code, w.Body)
+	}
+	// Switched to active, the saved-only sources are due: they were not asked for.
+	standby = false
+	b.f.schedule(t.Context())
+	hashes = hashes[:0]
+	for _, r := range b.requests() {
+		hashes = append(hashes, r.Hash)
+	}
+	if want := []string{sourceOf(b.list[0]).hash, sourceOf(b.list[2]).hash}; !slices.Equal(hashes, want) {
+		t.Fatalf("an active node asked for %q, want the saved sources %q", hashes, want)
+	}
+}
