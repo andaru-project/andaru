@@ -64,14 +64,7 @@ func TestSyslogForwarding(t *testing.T) {
 // Forwarding sends Andaru's entries, not another program's that names itself as one of Andaru's: told by the fields
 // journald sets (systemd.journal-fields(7)), never by the identifier alone.
 func TestSyslogAndaruByTrustedFields(t *testing.T) {
-	r := render(t, change(t, fixture(t, "openvpn"), func(d map[string]any) {
-		d["logs"] = map[string]any{"forwarding": map[string]any{"enabled": true, "host": "logs.example.com", "transport": "udp", "sources": []any{"andaru"}}}
-	}))
-	conf := metricsFile(t, r, SyslogConf).Content
-	start, end := strings.Index(conf, "\nif "), strings.Index(conf, " then {")
-	if start < 0 || end < start {
-		t.Fatalf("no filter in %s", conf)
-	}
+	i := slices.IndexFunc(syslogSources, func(s struct{ name, match string }) bool { return s.name == "andaru" })
 	for _, e := range []struct {
 		name   string
 		fields map[string]string
@@ -83,16 +76,18 @@ func TestSyslogAndaruByTrustedFields(t *testing.T) {
 		{"web", map[string]string{"SYSLOG_IDENTIFIER": "andaru-web", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, true},
 		{"a user's program", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "1000", "_SYSTEMD_UNIT": "session-1.scope"}, false},
 		{"another service", map[string]string{"SYSLOG_IDENTIFIER": "andaru-web", "_UID": "975", "_SYSTEMD_UNIT": "forger.service"}, false},
+		{"web as the engine", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
+		{"another program in web's unit", map[string]string{"SYSLOG_IDENTIFIER": "sh", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
 		{"an add-on's script", map[string]string{"SYSLOG_IDENTIFIER": "andaru-addon-script", "_UID": "0", "_SYSTEMD_UNIT": "andaru-realize-addon-run-1.service"}, false},
 	} {
-		if got := rsyslogMatch(t, conf[start+len("\nif "):end], e.fields); got != e.want {
+		if got := rsyslogMatch(t, syslogSources[i].match, e.fields); got != e.want {
 			t.Errorf("%s: forwarded %v", e.name, got)
 		}
 	}
 }
 
-// rsyslogMatch evaluates the part of rsyslog's script language the sources use ($!field == "text", $msg startswith
-// "text", and, or, parentheses) over an entry's fields, as imjournal hands them: a field it lacks is empty.
+// rsyslogMatch evaluates the part of rsyslog's script language the Andaru source uses ($!field == "text", and, or,
+// parentheses) over an entry's fields, as imjournal hands them: a field it lacks is empty.
 func rsyslogMatch(t *testing.T, expr string, fields map[string]string) bool {
 	t.Helper()
 	tokens := regexp.MustCompile(`[()]|"(?:[^"\\]|\\.)*"|[^\s()]+`).FindAllString(expr, -1)
@@ -103,6 +98,13 @@ func rsyslogMatch(t *testing.T, expr string, fields map[string]string) bool {
 		tok := tokens[0]
 		tokens = tokens[1:]
 		return tok
+	}
+	peek := func(word string) bool {
+		if len(tokens) > 0 && tokens[0] == word {
+			tokens = tokens[1:]
+			return true
+		}
+		return false
 	}
 	var or func() bool
 	operand := func() bool {
@@ -116,37 +118,25 @@ func rsyslogMatch(t *testing.T, expr string, fields map[string]string) bool {
 		}
 		op, lit := next(), next()
 		want, err := strconv.Unquote(lit)
-		var have string
-		switch {
-		case err != nil:
-			t.Fatalf("literal %s: %v", lit, err)
-		case tok == "$msg":
-			have = fields["MESSAGE"]
-		case strings.HasPrefix(tok, "$!"):
-			have = fields[tok[2:]]
-		default:
-			t.Fatalf("operand %s", tok)
+		if err != nil || op != "==" || !strings.HasPrefix(tok, "$!") {
+			t.Fatalf("not a field test: %s %s %s", tok, op, lit)
 		}
-		switch op {
-		case "==":
-			return have == want
-		case "startswith":
-			return strings.HasPrefix(have, want)
-		}
-		t.Fatalf("operator %s", op)
-		return false
+		return fields[tok[2:]] == want
 	}
-	binary := func(word string, side func() bool, join func(a, b bool) bool) func() bool {
-		return func() bool {
-			v := side()
-			for len(tokens) > 0 && tokens[0] == word {
-				tokens = tokens[1:]
-				v = join(v, side())
-			}
-			return v
+	and := func() bool {
+		v := operand()
+		for peek("and") {
+			v = operand() && v
 		}
+		return v
 	}
-	or = binary("or", binary("and", operand, func(a, b bool) bool { return a && b }), func(a, b bool) bool { return a || b })
+	or = func() bool {
+		v := and()
+		for peek("or") {
+			v = and() || v
+		}
+		return v
+	}
 	v := or()
 	if len(tokens) != 0 {
 		t.Fatalf("%s: left %q", expr, tokens)
@@ -154,26 +144,41 @@ func rsyslogMatch(t *testing.T, expr string, fields map[string]string) bool {
 	return v
 }
 
-// The Andaru source names every packaged unit that runs Andaru's programs as a user of its own: its entries are not
-// root's.
-func TestAndaruUserUnits(t *testing.T) {
+// The Andaru source knows every packaged unit that runs Andaru's programs: a service with a user of its own as one of
+// AndaruServices, logging under its name; one that runs as root under an identifier of AndaruRootIdentifiers.
+func TestAndaruUnitsInSource(t *testing.T) {
 	paths, err := filepath.Glob("../../packaging/systemd/*.service")
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("units %v %v", paths, err)
 	}
 	runs := regexp.MustCompile(`(?m)^Exec\w+=[-@:+!]*/usr/bin/andaru(-web)?(\s|$)`)
-	user := regexp.MustCompile(`(?m)^(User|DynamicUser)=`)
-	var units []string
+	user := regexp.MustCompile(`(?m)^User=(.+)$`)
+	identifier := regexp.MustCompile(`(?m)^SyslogIdentifier=(.+)$`)
+	dynamic := regexp.MustCompile(`(?m)^DynamicUser=yes$`)
+	var services []string
 	for _, p := range paths {
 		b, err := os.ReadFile(p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if runs.Match(b) && user.Match(b) && !regexp.MustCompile(`(?m)^User=root$`).Match(b) {
-			units = append(units, filepath.Base(p))
+		if !runs.Match(b) {
+			continue
+		}
+		id := "andaru" // a program's name, when its unit gives none
+		if m := identifier.FindSubmatch(b); m != nil {
+			id = string(m[1])
+		}
+		name := strings.TrimSuffix(filepath.Base(p), ".service")
+		if m := user.FindSubmatch(b); m != nil && string(m[1]) != "root" || dynamic.Match(b) {
+			services = append(services, name)
+			if id != name {
+				t.Errorf("%s logs as %s", name, id)
+			}
+		} else if !slices.Contains(AndaruRootIdentifiers, id) {
+			t.Errorf("%s logs as %s, which the source does not name", name, id)
 		}
 	}
-	if !slices.Equal(units, slices.Sorted(slices.Values(AndaruUserUnits))) {
-		t.Fatalf("units with users of their own %q, the source names %q", units, AndaruUserUnits)
+	if !slices.Equal(services, AndaruServices) {
+		t.Errorf("services with users of their own %q, the source names %q", services, AndaruServices)
 	}
 }

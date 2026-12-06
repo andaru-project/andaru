@@ -121,6 +121,8 @@ func TestLogsAndaruByTrustedFields(t *testing.T) {
 		{"web", map[string]string{"SYSLOG_IDENTIFIER": "andaru-web", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, true},
 		{"a user's program", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "1000", "_SYSTEMD_UNIT": "session-1.scope"}, false},
 		{"another service", map[string]string{"SYSLOG_IDENTIFIER": "andaru-web", "_UID": "975", "_SYSTEMD_UNIT": "forger.service"}, false},
+		{"web as the engine", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
+		{"another program in web's unit", map[string]string{"SYSLOG_IDENTIFIER": "sh", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
 		{"an add-on's script", map[string]string{"SYSLOG_IDENTIFIER": "andaru-addon-script", "_UID": "0", "_SYSTEMD_UNIT": "andaru-realize-addon-run-1.service"}, false},
 	} {
 		if got := journalMatch(t, logSources["andaru"], e.fields); got != e.want {
@@ -143,7 +145,8 @@ func journalMatch(t *testing.T, matches []string, fields map[string]string) bool
 		if !ok || strings.HasPrefix(field, "-") {
 			t.Fatalf("not a match: %q", m)
 		}
-		groups[len(groups)-1][field] = append(groups[len(groups)-1][field], value)
+		g := groups[len(groups)-1]
+		g[field] = append(g[field], value)
 	}
 	return slices.ContainsFunc(groups, func(g map[string][]string) bool {
 		for field, values := range g {
