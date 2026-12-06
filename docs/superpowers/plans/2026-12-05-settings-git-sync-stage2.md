@@ -503,7 +503,9 @@ status component and a setup component.
      the addresses it takes over with, and a client-facing address on the management segment is a shared virtual
      address), pending imports and conflicts, refused history and its repair, allowed signers, rotation by a new
      repository (call 7's steps, deleting the old repository), removing a departed node's folder, and replacing a
-     restored node's old signing key with its new one on every other node and in a `pre-receive` hook. The restore
+     restored node's old signing key with its new one on every other node and in a `pre-receive` hook; the upgrade
+     order (the standby first, then the active node); and the repair of a role that cannot be read (root at the
+     console fixes or removes the sync settings file, since an account cannot change the role then). The restore
      limit (review of 2026-12-06): a restore or join needs the whole history in one bundle of at most 256 MiB
      (`gitsync.BundleMax`); a repository whose history outgrows it is moved to a new repository (call 7), which
      starts a short history. Unchanged secrets keep their ciphertext, so that takes a very large number of saved
@@ -573,21 +575,22 @@ Five independent reviews of the stage 1 code and this plan, then a pass that che
 - **What a standby runs comes from a documented order,** with no mechanism: while the node is still active, apply and
   confirm a state with its management path and nothing else, then switch it to standby, then join. The spec's
   Roles section, the user docs and the lab (call 9) follow it.
+- **Schema skew waits, as planned** (call 5): while `shared/` is older than the node reads, the import waits with
+  `config.sync.schemaSkew`, and Keep is offered. Nodes are upgraded in a documented order: the standby first, then
+  the active node. The upgraded standby's own folder is then the older side, unchanged since `Accepted`, which the
+  join takes from its saved version; once the active node is upgraded and saves, `shared/` is current again. Call 9
+  documents the order; the spec's Schema versions section states it.
+- **An unreadable role is repaired by root** (PR 2b): the node counts as a standby, `setRole` fails on the same
+  file, and root over the socket, which is never gated, fixes or removes `settings.json`. No mechanism is added; call
+  9 documents the repair.
 
 ### Open questions
 
 Asked of the owner after the review of 2026-12-06; the plan builds what is written above until they are answered.
 
-- **A standby whose role cannot be read** counts as a standby (PR 2b), and `setRole` fails on the same unreadable
-  `settings.json`, so an account cannot switch it back. Root over the socket still applies, and fixes or removes
-  the file. Options: (a) that, documented; (b) `setRole` rewrites an unreadable `settings.json` with the role alone.
-  Recommended: (a).
 - **Reset inside `configure`.** Simplification proposed folding `POST /api/v1/sync/reset` into `configure`: a URL
   change with sync disabled would remove the local history. That removes an endpoint, a button and two steps, but
   a corrected URL typo would then discard history. The plan keeps reset separate until the owner decides.
-- **Schema skew with the older `shared/`** (call 5). When `shared/` was written by a node not yet upgraded, the import
-  waits with `config.sync.schemaSkew` until that node is upgraded and writes again, with Keep offered meanwhile. Is
-  waiting acceptable, or should the join upgrade the older side?
 
 ## Not in this stage
 

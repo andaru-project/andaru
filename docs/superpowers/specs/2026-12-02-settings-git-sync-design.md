@@ -288,7 +288,9 @@ node stops pushing and the administrator chooses:
 
 A node refuses an import whose documents have a newer schema version than it reads, as the parent spec does. Nodes
 are upgraded together: the release notes say that settings saved on an upgraded node reach the others only after
-they are upgraded too.
+they are upgraded too. The order is the standby first, then the active node (amended 2026-12-06, the owner's
+decision). An import whose `shared/` is older than the node's own folder waits until the node that wrote it is
+upgraded and saves again; the join does not upgrade one side alone.
 
 ## Roles
 
