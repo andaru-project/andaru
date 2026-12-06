@@ -3,6 +3,8 @@ package engine
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -38,6 +40,17 @@ func TestSyncRole(t *testing.T) {
 	if f.sync.standby() || nudged != 0 {
 		t.Fatalf("a refused change took: standby %v, nudged %d", f.sync.standby(), nudged)
 	}
+	// While an apply awaits confirmation, the node is not switched to standby: no apply is confirmed on a standby.
+	pending := t.TempDir()
+	if err := os.WriteFile(filepath.Join(pending, "pointers.json"), []byte(`{"confirmed":null,"lastKnownGood":null,"pending":3,"live":null}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.sync.unlessAwaiting = (&appliesHandler{dir: pending}).unlessAwaiting
+	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"unique-admin-password-41"}`, authz.BackupsCreate), http.StatusConflict, string(syncRoleApplyPending))
+	if f.sync.standby() || nudged != 0 {
+		t.Fatalf("switched with an apply awaiting confirmation: standby %v, nudged %d", f.sync.standby(), nudged)
+	}
+	f.sync.unlessAwaiting = (&appliesHandler{dir: t.TempDir()}).unlessAwaiting
 	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"unique-admin-password-41"}`, authz.BackupsCreate), http.StatusOK, `"role":"standby"`)
 	if !f.sync.standby() || nudged != 1 {
 		t.Fatalf("standby %v, nudged %d", f.sync.standby(), nudged)
@@ -57,7 +70,7 @@ func TestSyncRole(t *testing.T) {
 			got = append(got, string(e.Action)+" "+e.Target+" "+string(e.Result))
 		}
 	}
-	want := []string{"sync.settings_changed standby failure", "sync.settings_changed standby failure",
+	want := []string{"sync.settings_changed standby failure", "sync.settings_changed standby failure", "sync.settings_changed standby failure",
 		"sync.settings_changed standby success", "sync.settings_changed active success"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("audit events = %q, want %q", got, want)

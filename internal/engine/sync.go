@@ -168,8 +168,10 @@ type syncCoordinator struct {
 	askedAt time.Time
 	// told is each notification as this run last published it, by key.
 	told map[string]bool
-	// roleChanged nudges the coordinators the role gates.
-	roleChanged func()
+	// roleChanged nudges the coordinators the role gates; unlessAwaiting runs a switch to standby unless an apply
+	// awaits confirmation (appliesHandler.unlessAwaiting).
+	roleChanged    func()
+	unlessAwaiting func(func() error) error
 	// restoring says a restore from the repository is between its check before saving the stores and finishRestore:
 	// what it checked must not change meanwhile.
 	restoring bool

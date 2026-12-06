@@ -41,6 +41,7 @@ const (
 	applyRealizeUnavailable      msg.Key = "api.apply.realizeUnavailable"
 	applyRefused                 msg.Key = "api.apply.refused"
 	applyRequestInvalid          msg.Key = "api.apply.requestInvalid"
+	applyStandby                 msg.Key = "api.apply.standby"
 	applyStateChanged            msg.Key = "api.apply.stateChanged"
 	configSavedUnavailable       msg.Key = "api.config.savedUnavailable"
 )
@@ -179,6 +180,9 @@ type appliesHandler struct {
 	stored func(id int)
 	// addonBus keeps add-on event bus tokens and grants synchronized before and after realize transitions.
 	addonBus *addonBusSync
+	// standby reports whether this node is a standby, which accepts no apply by an account or token: it would run a
+	// second copy of the shared services. Root over the socket, the console and the repair path, is not refused.
+	standby func() bool
 	// mu keeps two requests from preparing generations against the same host state.
 	mu sync.Mutex
 }
@@ -370,6 +374,11 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 	// The change must not die with the connection that asked for it: that connection is what the change may cut.
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	// Under the lock, which a switch to standby takes too (unlessAwaiting).
+	if actor, _ := actorFromRequest(r); !actor.Root && h.standby != nil && h.standby() {
+		writeMessage(w, r, http.StatusConflict, "STANDBY", msg.New(applyStandby))
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), realizeLimit)
 	defer cancel()
 
@@ -556,6 +565,24 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 // finish confirms or rolls back a pending apply. realize decides; the engine reports what it finds afterwards.
+// errApplyAwaiting refuses a switch to standby while an apply awaits confirmation.
+var errApplyAwaiting = errors.New("an apply awaits confirmation")
+
+// unlessAwaiting runs set holding the applies lock, unless an apply awaits confirmation: a node is switched to standby
+// only with none, so no apply by an account or token is confirmed on a standby.
+func (h *appliesHandler) unlessAwaiting(set func() error) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	p, err := generation.ReadPointers(h.dir)
+	switch {
+	case err != nil:
+		return err
+	case p.Pending != nil:
+		return errApplyAwaiting
+	}
+	return set()
+}
+
 func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, action string) {
 	actor, verified := actorFromRequest(r)
 	if !verified {
