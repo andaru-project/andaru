@@ -190,11 +190,13 @@ func TestAddonTrustReferences(t *testing.T) {
 	if f, _ := err.(*Fault); f == nil || len(f.Details) != 1 || f.Details[0].Path != "/settings/upstream" || f.Details[0].Key != "addon.settings.trustCertificateNotRoot" {
 		t.Fatalf("an intermediate CA was trusted: %s", faultText(err))
 	}
-	// Nor may a trusted root CA be replaced by an intermediate, though the add-on is not written.
+	// Nor may a trusted root CA be replaced by an intermediate, though the add-on is not written; the intermediate,
+	// which reaches no root, is refused as well (#518).
 	cv := s.Versions[objectKey{"pki.cas", caID}].Version
 	swapCA, _ := ObjectChange("replace", "pki.cas", caID, &cv, pkiBody(t, "root", sub, nil))
 	_, err = prepareChangesWithCatalog(&s, swapCA, "11", fixedTime, cat, nil)
-	if f, _ := err.(*Fault); f == nil || len(f.Details) == 0 || slices.ContainsFunc(f.Details, func(d FieldError) bool { return d.Key != string(changesAddonTrustsCertificate) }) {
+	if f, _ := err.(*Fault); f == nil || len(f.Details) == 0 ||
+		slices.ContainsFunc(f.Details, func(d FieldError) bool { return d.Key != string(changesAddonTrustsCertificate) && d.Key != string(fieldCaNoRoot) }) {
 		t.Fatalf("a trusted root CA replaced by an intermediate: %s", faultText(err))
 	}
 	// Nor may a trusted self-signed certificate be replaced by one a CA issued, though the add-on is not written.

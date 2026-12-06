@@ -91,20 +91,22 @@ func TestLogForwarding(t *testing.T) {
 			t.Fatal(err)
 		}
 		sub := fixedCA(t, "Intermediate", &issuer)
-		const subID = "ca_00000001-0000-4000-8000-0000000000aa"
-		var v map[string]any
-		// Without parentCaId too: what makes a root is its certificate.
-		if err := json.Unmarshal(pkiBody(t, "intermediate", sub, nil), &v); err != nil {
+		const subID, rootID = "ca_00000001-0000-4000-8000-0000000000aa", "ca_00000001-0000-4000-8000-0000000000ab"
+		var v, r map[string]any
+		if err := json.Unmarshal(pkiBody(t, "intermediate", sub, map[string]any{"parentCaId": rootID}), &v); err != nil {
 			t.Fatal(err)
 		}
-		v["id"] = subID
+		if err := json.Unmarshal(pkiBody(t, "log root", root, nil), &r); err != nil {
+			t.Fatal(err)
+		}
+		v["id"], r["id"] = subID, rootID
 		d := with(map[string]any{"transport": "tls", "caId": subID})
 		cas := d["pki"].(map[string]any)
-		cas["cas"] = append(cas["cas"].([]any), v)
+		cas["cas"] = append(cas["cas"].([]any), r, v)
 		_, e := decodeMap(t, d)
 		ve, _ := e.(validationError)
 		if !slices.ContainsFunc(ve, func(f FieldError) bool { return f.Path == p+"/caId" && f.Key == string(logsForwardingCaNotRoot) }) || len(ve) != 1 {
-			t.Fatalf("error %v; fields %+v", e, ve)
+			t.Fatalf("error %v; fields %+v", e, []FieldError(ve))
 		}
 	})
 }

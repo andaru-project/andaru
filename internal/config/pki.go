@@ -246,14 +246,17 @@ func validatePKI(d *declaration) []FieldError {
 		}
 	}
 	for i, ca := range d.PKI.CAs {
-		if ca.ParentCAID == "" {
-			continue
-		}
 		p := fmt.Sprintf("/pki/cas/%d/parentCaId", i)
-		if !cas[ca.ParentCAID] || ca.ParentCAID == ca.ID {
+		switch child, parent := caCerts[ca.ID], caCerts[ca.ParentCAID]; {
+		case ca.ParentCAID != "" && (!cas[ca.ParentCAID] || ca.ParentCAID == ca.ID):
 			bad(p, msg.New(pkiParentUnknown))
-		} else if child, parent := caCerts[ca.ID], caCerts[ca.ParentCAID]; child != nil && parent != nil && !pki.SignedBy(child, parent) {
+		case child != nil && parent != nil && !pki.SignedBy(child, parent):
 			bad(p, msg.New(pkiParentNotIssuer))
+		case child != nil:
+			// A CA verifies nothing unless its parents reach a self-signed root (#518).
+			if _, ok := caAncestors(d.PKI.CAs, ca.ID); !ok {
+				bad(p, msg.New(fieldCaNoRoot))
+			}
 		}
 	}
 	seen := map[string]bool{}
