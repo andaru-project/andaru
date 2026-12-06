@@ -125,7 +125,8 @@ The CLI reads the bounded archive once and keeps the same immutable bytes throug
 No durable restore sessions, approval tokens, database replacement, automatic network apply or automatic reboot are added. Direct API callers are already verified root and remain responsible for presenting a preview/confirmation; the engine always enforces validation, scope selection and saved-head preconditions.
 
 **Restore authorization** (amended 2026-12-06, the owner's decision, recorded with the settings-sync spec's
-"Restoring from the repository"). The web and token surfaces came after this root-local stage. Every archive
+"Restoring from the repository"). The web and token surfaces came after this root-local stage, so "direct API
+callers are already verified root" above no longer holds alone. Every archive
 restore, whatever stores it selects, now needs: for an account session, its password again and
 `backups.exportSecrets` besides `backups.restore`; for an API token, an account with the built-in Administrator role
 and a scope holding every capability (no password); root over the local socket, nothing more. Configuration alone

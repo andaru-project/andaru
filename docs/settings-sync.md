@@ -35,8 +35,9 @@ saved versions.
 - **An empty, private repository** reachable over SSH, whose server offers an ed25519 host key (GitHub, GitLab and
   current OpenSSH servers do). Empty means it has no `main` branch: create it without a README. To bring an existing
   repository's settings onto a node, restore from it instead (below). The panel refuses to enable sync on a
-  repository that holds another node's history. For now only the panel checks this: enabling through the API pushes
-  a second history, which the repository refuses.
+  repository that is not empty while this node has made no commit yet. For now only the panel checks this, and only
+  then: enabling through the API, or on a node that already has commits, pushes a second history, which the
+  repository refuses.
 - **Deploy keys allowed.** The node pushes with a deploy key that needs write access. GitHub organizations can turn
   deploy keys off (**Organization settings › Member privileges › Deploy keys**); while they are off, GitHub refuses to
   add the key with "Deploy keys are disabled for this repository". Turn them on, or use a repository under a personal
@@ -81,7 +82,9 @@ never committed, exported or restored.
 
 - **Role of this node:** **Active** (the default) or **Standby**. Only an active node sends dynamic DNS updates and
   places ACME orders, so two nodes never update the same DNS name or order the same certificate. A standby still
-  saves, commits and pushes its settings, and still serves everything its applied configuration runs. Changing the
+  saves, commits and pushes its settings, and still serves everything its applied configuration runs. To prepare a
+  node as a standby, apply and confirm a configuration that holds only its management access while it is still
+  active, then switch it to standby: a standby keeps running what it last applied. Changing the
   role takes your account password and the capability `backups.create`, and is audited. It works with sync
   disabled. Before switching a node to active, switch the active node to standby or stop it: a DDNS update or ACME
   order the other node already started still finishes.

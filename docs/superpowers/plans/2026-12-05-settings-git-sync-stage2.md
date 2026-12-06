@@ -7,7 +7,7 @@ merged and run in the lab (#434).
 **Goal:** two nodes share their common settings through one repository. Each node pulls, verifies every new commit,
 holds a change to `shared/` or its own folder as a pending import until an administrator accepts it, and stops pushing
 when both sides changed until the administrator chooses a side. A node has a local role, `active` or `standby`; a
-standby sends no DDNS update, places no ACME order and applies nothing until an administrator takes it over. A
+standby sends no DDNS update, places no ACME order and accepts no apply until an administrator takes it over. A
 second node joins an existing repository, and the sync identity is rotated by moving to a new repository.
 
 **Amended after the review of 2026-12-06** (Decisions). PRs 1, 2 and 3 have landed (#487, #488, #486); the
@@ -151,33 +151,38 @@ status component and a setup component.
    - **Follow-up, PR 2b: explicit takeover** (review of 2026-12-06), `internal/engine/applies_api.go`,
      `sync_role.go`, `socket_linux.go`. Nothing stops an apply on a standby today, which would run a second copy of
      the shared DHCP servers, router advertisements, virtual addresses and VPN tunnels.
-     - `appliesHandler.create` refuses a new apply on a standby before it renders, for an account or a token:
-       `409 CONFLICT` with the key `api.apply.standby` ("This node is a standby: it applies nothing until it is taken
-       over. Switch it to active first."). The handler gets the role as a `func() bool`, wired from
+     - `appliesHandler.create` refuses an apply on a standby before it renders, for an account or a token, its own
+       management changes included (the owner's decision of 2026-12-06): `409 CONFLICT` with the key
+       `api.apply.standby` ("This node is a standby: it accepts no apply until it is taken over. Switch it to active
+       first."). The handler gets the role as a `func() bool`, wired from
        `syncCoordinator.standby` beside `followRole`; an unreadable role counts as a standby, as it does for DDNS and
        ACME.
      - Not gated: root over the socket (`andaru apply`, `cmd/andaru/ctl.go:323`), which is the operator at the
        console and the repair path when `settings.json` cannot be read (then `setRole` fails on the same file,
-       `sync_role.go:47`, and only root can fix or remove it); previews; confirming or rolling back an apply created
-       before the switch; the boot unit's restore of the confirmed generation (a standby keeps running what it runs).
+       `sync_role.go:47`, and only root can fix or remove it); previews; the boot unit's restore of the confirmed
+       generation (a standby keeps running what it runs).
+     - `setRole` refuses to switch to standby while an apply awaits confirmation (`api.sync.roleApplyPending`), so no
+       apply is confirmed on a standby: confirm or roll it back first. A standby gets its management-only generation
+       by a documented order, with no mechanism (spec, Roles): apply it while active, then switch.
        The install seed's apply (`install_seed.go:239`) runs as root (`install_seed.go:304`), so it is not gated
        either; a new installation has no `settings.json` anyway, which reads as active (`sync.go:289`).
      - Takeover is the existing `PUT /api/v1/sync/role` to `active`, then the ordinary apply. No endpoint is added.
        Takeover addressing needs no code: the standby's own folder holds the addresses it takes over with (spec,
        Roles); call 9 documents it.
-     - Web (`SyncPanel.tsx`, the apply screen): `backups.sync.role.description` says a standby applies nothing; the
+     - Web (`SyncPanel.tsx`, the apply screen): `backups.sync.role.description` says a standby accepts no apply; the
        apply screen shows the refusal with a link to the role on **System › Backups**.
      - Tests: an apply on a standby is refused with the key and renders nothing, for an account and for a token;
-       root over the socket applies on a standby; switched to active, the same apply goes through; an apply awaiting
-       confirmation when the node becomes a standby can still be confirmed and rolled back; an unreadable
-       `settings.json` refuses an account's apply and not root's.
+       root over the socket applies on a standby; switched to active, the same apply goes through; switching to
+       standby is refused while an apply awaits confirmation; an unreadable `settings.json` refuses an account's
+       apply and not root's.
      - Not planned: an alarm when another node's commit suggests a second active node; folder changes say nothing
        about the role.
 
 3. **Allowed signers (PR 3), `internal/engine/sync.go`, `sync_api.go`.**
    - `AllowedSigners` becomes the node's setting for every verification, not only a restore's.
    - Enabling adds the node's own signing key as `node:<name>` when it is missing, so a single node verifies its own
-     history. A restore keeps the list it verified with, plus the new key.
+     history. A restore keeps the list it verified with, plus the new key (PR 6 then drops the lost node's other
+     keys under its principal; the user docs change with it).
    - `PUT /api/v1/sync/signers` replaces the list: `gitsync.ParseSigners`, at most `MaxSigners`, the account password,
      `backups.exportSecrets` (a signer can change secrets), audited with the principals and key fingerprints. The
      node's own key cannot be removed while sync is enabled.
@@ -447,16 +452,18 @@ status component and a setup component.
      (`errSyncIdentityInUse`, `sync.go:343`), and a restore or join refuses one too (`restorable`,
      `errSyncRestoreCommits`). A node that has ever pushed cannot start a new history or join another repository.
    - **`POST /api/v1/sync/reset`** ("Start a new history"), in `sync.go` and `sync_api.go`: sync disabled, no
-     interrupted restore, no Accept reservation, the account password and `backups.exportSecrets`, as enabling
-     takes (it discards history, so it needs no less than enabling), root over the socket neither, audited. It
-     removes the local repository (`c.repo`), sets `Processed` to zero, and clears `Accepted`, the pending import,
-     any refused head and the push state (`forgetPush`). `Processed` must go too: catch-up starts after it, so a
-     value left from the old history would skip versions or replay those saved while sync was off, instead of one
-     root commit of the saved head (`commitAll`, "a repository without a commit starts at the saved head"). A crash
-     between removing the repository and saving the settings is finished by running reset again. Keys, the identity, the
-     allowed signers, the role and the node name stay. Commits it removes were pushed to the old repository, or are
-     versions that stay in the node's settings history. Afterwards `generateIdentity` is allowed again (no head), and so
-     are a restore and a join.
+     interrupted restore, no Accept reservation, the account password and `backups.exportSecrets`, as enabling takes (it
+     discards history, so it needs no less than enabling), root over the socket neither, audited. It removes the local
+     repository (`c.repo`) and the sync identity, sets `Processed` to zero and `IdentityExported` to false, and clears
+     `Accepted`, the pending import, any refused head and the push state (`forgetPush`). The identity goes because
+     enabling checks only that an identity exists and was exported (`sync.go:467-470`): kept, an administrator who
+     skipped generating a new one would encrypt the new repository to the retired identity. After a reset, enabling
+     needs a new identity, generated and exported; a node that joins imports one. `Processed` must go too: catch-up
+     starts after it, so a value left from the old history would skip versions or replay those saved while sync was off,
+     instead of one root commit of the saved head (`commitAll`, "a repository without a commit starts at the saved
+     head"). A crash between removing the repository and saving the settings is finished by running reset again. Keys,
+     the allowed signers, the role and the node name stay. Commits it removes were pushed to the old repository, or are
+     versions that stay in the node's settings history. Afterwards a restore and a join are allowed again.
    - **Steps** (docs): make no settings change on any node from the first node's reset until every node has joined:
      a `shared/` change saved on the other node in between is not in the new repository, and the join replaces it.
      Create the new, empty repository and add both nodes' deploy keys. On the first node: disable
@@ -468,8 +475,9 @@ status component and a setup component.
    - Outbound needs no change: it pushes `<commit>:main` (`outbound/gitsync.go:269`), and Git sends only objects
      reachable from the pushed commit, so its clone's old objects never reach the new repository.
    - Tests: reset is refused while sync is enabled, while an Accept is reserved, without the password and without
-     `backups.exportSecrets`; after a reset `Processed` is zero, and the node generates a new identity, enables on an
-     empty repository, and pushes one root commit of the saved head; no `ENC[age:…]` value in the new repository
+     `backups.exportSecrets`; after a reset, enabling without generating and exporting a new identity is refused
+     (`errSyncIdentityRequired`); after a reset `Processed` is zero, and the node generates a new identity, enables on
+     an empty repository, and pushes one root commit of the saved head; no `ENC[age:…]` value in the new repository
      decrypts with the old identity; the second node resets and joins and keeps its bindings.
 
 8. **Web (PR 8), `web/src/screens/SyncPanel.tsx`.**
@@ -485,11 +493,12 @@ status component and a setup component.
    - Refused history: the commit and reason, and **Accept this history** behind a confirmation.
    - **Join** with the segment mapping, the accounts it replaces and the head's subject and trailer (PR 6); **Start a
      new history** behind a confirmation, in the disabled state (PR 7); the standby's refusal on the apply screen and
-     a role description that says a standby applies nothing (PR 2b).
+     a role description that says a standby accepts no apply (PR 2b).
    - Every text through `t()`, plural keys for counts, `npm run catalog:types`. Screenshots in the PR.
 
 9. **Docs and lab (PR 9).**
-   - `docs/settings-sync.md`: joining (signing keys first, switch the new node to standby first), roles and taking
+   - `docs/settings-sync.md`: joining (signing keys first; while the new node is active, apply its management-only
+     state, then switch it to standby, then join), roles and taking
      over (stop or cut off the old node first; jobs already handed to outbound finish; the standby's own folder holds
      the addresses it takes over with, and a client-facing address on the management segment is a shared virtual
      address), pending imports and conflicts, refused history and its repair, allowed signers, rotation by a new
@@ -500,7 +509,8 @@ status component and a setup component.
      starts a short history. Unchanged secrets keep their ciphertext, so that takes a very large number of saved
      versions, and the refusal at restore time names the cause (`outbound/gitsync.go:494-495`); no warning is built.
    - **Lab** with VM 130 and a second node on the same networks, against `andrebrait/andaru-lab-settings`:
-     1. Join the second node as a standby, mapping its management segment, with one other segment unbound. Then bind
+     1. On the second node, while it is active, apply and confirm a state with its management path only; switch it
+        to standby; join it, mapping its management segment, with one other segment unbound. Then bind
         that segment on the standby with the active node's address on it, its takeover address.
      2. A change on the active node becomes a pending import on the standby; accept it, see it saved, and see the
         standby refuse to apply it.
@@ -556,20 +566,18 @@ Five independent reviews of the stage 1 code and this plan, then a pass that che
 - **Restore authorization** (call 5): Accept, Keep and join follow the owner's decision for every restore, which
   the spec records.
 
+### Owner's answers of 2026-12-06
+
+- **A standby's own management changes wait until takeover.** A standby refuses every apply by an account or token,
+  its management changes included (PR 2b). No management-only apply is added.
+- **What a standby runs comes from a documented order,** with no mechanism: while the node is still active, apply and
+  confirm a state with its management path and nothing else, then switch it to standby, then join. The spec's
+  Roles section, the user docs and the lab (call 9) follow it.
+
 ### Open questions
 
 Asked of the owner after the review of 2026-12-06; the plan builds what is written above until they are answered.
 
-- **A standby's own management changes.** A standby refuses every apply by an account or token (PR 2b), so a
-  change to its own management path (its management address or allowed sources) waits until it is taken over. Is
-  that acceptable, or does a standby need an apply limited to its management path?
-- **What a standby runs.** A standby keeps the generation it confirmed before it became one, and no path builds a
-  management-only generation: a node joined and then switched to standby keeps its pre-join generation, which may
-  be a full router on the same networks. Options: (a) a documented order: while the node is still active and before
-  it joins, apply a state with its management path and nothing else, then join and switch it to standby; (b) an
-  apply on a standby renders only the management and recovery path. Recommended: (a), which needs no code; (b) is
-  the answer if the first question wants a standby to apply its management changes. Root over the socket is never
-  gated, in either option.
 - **A standby whose role cannot be read** counts as a standby (PR 2b), and `setRole` fails on the same unreadable
   `settings.json`, so an account cannot switch it back. Root over the socket still applies, and fixes or removes
   the file. Options: (a) that, documented; (b) `setRole` rewrites an unreadable `settings.json` with the role alone.

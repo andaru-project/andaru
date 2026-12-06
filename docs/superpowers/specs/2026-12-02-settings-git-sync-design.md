@@ -298,12 +298,17 @@ Each node has a local role, never synced:
   version, which syncs like any other change.
 - **`standby`:** keeps its settings, accepts imports and backs up, but sends no DDNS updates and places no ACME
   orders, so the two nodes never fight over a DNS name or renew the same certificate twice. It also refuses every
-  new apply by an account or an API token (amended 2026-12-06): an applied standby would run a second copy of the
-  shared DHCP servers, router advertisements, virtual addresses and VPN tunnels on the active node's networks. An
-  apply created before the switch can still be confirmed or rolled back, and root over the socket is not gated: it
-  is the operator at the console. A standby keeps running the generation it last confirmed before it became one,
-  which should hold its management path and nothing else; how a node gets there is an open question of the stage 2
-  plan.
+  apply made by an account or an API token, its own management changes included, which wait until it is taken over
+  (amended 2026-12-06, the owner's decision): an applied standby would run a second copy of the shared DHCP servers,
+  router advertisements, virtual addresses and VPN tunnels on the active node's networks. A node cannot become a
+  standby while an apply awaits its confirmation, so no apply finishes on a standby. Root over the local socket is
+  the one exception: it is the operator at the console, and the repair path when the role cannot be read.
+
+**What a standby runs** (amended 2026-12-06, the owner's decision). A standby keeps running the generation it last
+confirmed while it was active, and nothing builds another for it. The administrator therefore prepares it in this
+order: while the node is still active, apply and confirm a state that holds its management path and nothing else,
+then switch it to standby, then join it to the repository. No mechanism enforces the order; the user docs, and the
+lab, follow it.
 
 **Explicit takeover** (amended 2026-12-06). A standby becomes active only when an administrator takes it over: switch
 its role to `active` (the same reauthenticated, audited change as any role change), then preview, apply and confirm
@@ -368,7 +373,8 @@ follows the existing `/api/v1` conventions; each stage's plan settles exact path
 - The identity file round-trips between two engines; a wrong passphrase and an excessive work factor are refused.
 - Moving a node to a new repository with a new identity leaves no ciphertext under the old identity in the new
   repository, and the other node joins it (amended 2026-12-06).
-- A standby node sends no DDNS update, places no ACME order and refuses an apply; switched to active, it applies.
+- A standby node sends no DDNS update, places no ACME order and refuses an account's or token's apply; it cannot
+  become a standby while an apply awaits confirmation; switched to active, it applies.
 - No secret value, passphrase or identity appears in the repository in plain text, in logs or in API responses.
 
 ## Decisions
