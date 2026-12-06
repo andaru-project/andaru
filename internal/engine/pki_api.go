@@ -700,7 +700,7 @@ func (a *pkiAPI) generateCertificate(raw []byte) func(context.Context, string) (
 
 // chain is the intermediates from issuer up to, not including, a self-signed root, as far as the stored CAs reach.
 func (a *pkiAPI) chain(ctx context.Context, issuer *x509.Certificate) ([]byte, error) {
-	stored, err := a.store.PKICertificateAuthorities(ctx)
+	stored, _, err := a.store.PKICertificateAuthorities(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -769,7 +769,7 @@ func (a *pkiAPI) importCA(raw []byte) func(context.Context, string) (map[string]
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f
 		}
-		stored, err := a.store.PKICertificateAuthorities(ctx)
+		stored, _, err := a.store.PKICertificateAuthorities(ctx)
 		if err != nil {
 			return nil, nil, failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(pkiStoreUnavailable))
 		}

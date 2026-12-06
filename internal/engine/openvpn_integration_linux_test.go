@@ -292,6 +292,7 @@ func TestOpenVPNImportProfile(t *testing.T) {
 	type box struct {
 		store  *config.Store
 		audits *audit.Store
+		api    *openvpnAPI
 		call   func(method, path, body string) *httptest.ResponseRecorder
 		as     func(actor requestActor, method, path, body string) *httptest.ResponseRecorder
 	}
@@ -319,7 +320,7 @@ func TestOpenVPNImportProfile(t *testing.T) {
 			h.ServeHTTP(w, r)
 			return w
 		}
-		return box{store: store, audits: audits,
+		return box{store: store, audits: audits, api: api,
 			call: func(method, path, body string) *httptest.ResponseRecorder {
 				return send(rootRequest(method, path), body)
 			},
@@ -465,8 +466,16 @@ func TestOpenVPNImportProfile(t *testing.T) {
 	if w.Code != 201 || strings.Contains(w.Body.String(), password) || !strings.Contains(w.Body.String(), `"username":"branch"`) || !strings.Contains(w.Body.String(), `"isSet":true`) || counts(other) != "3 0 0 1" {
 		t.Fatalf("password import %d %s %s", w.Code, w.Body, counts(other))
 	}
-	if cas, err := other.store.PKICertificateAuthorities(ctx); err != nil || len(cas) != 3 || !slices.ContainsFunc(cas, func(c config.PKIObject) bool { return c.Name == "user (3)" }) {
+	if cas, _, err := other.store.PKICertificateAuthorities(ctx); err != nil || len(cas) != 3 || !slices.ContainsFunc(cas, func(c config.PKIObject) bool { return c.Name == "user (3)" }) {
 		t.Fatalf("CA names %+v %v", cas, err)
+	}
+	// A CA stored while the import runs fails its save rather than storing a CA twice.
+	other.api.importPlanned = func() {
+		other.api.importPlanned = nil
+		id(other.call("POST", "/api/v1/pki/cas/generate", `{"name":"meanwhile","commonName":"Meanwhile","keyAlgorithm":"ecdsa-p256","validDays":365}`))
+	}
+	if w := importProfile(other, `{"name":"race","zone":"`+otherZone+`","username":"branch","password":"`+password+`","profile":`+quote(userProfile)+`}`); w.Code != http.StatusPreconditionFailed || counts(other) != "4 0 0 1" {
+		t.Fatalf("concurrent CA %d %s %s", w.Code, w.Body, counts(other))
 	}
 	// configuration.write is needed besides certificates.manage.
 	keeper := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "00000000-0000-4000-8000-000000000001"},

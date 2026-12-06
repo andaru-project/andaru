@@ -62,6 +62,9 @@ type openvpnAPI struct {
 	status func(ctx context.Context, file string) error
 	// disconnect runs andaru realize openvpn-ctl disconnect ifname cid.
 	disconnect func(ctx context.Context, ifname, cid string) error
+	// importPlanned, when set, runs once a profile import has planned its CAs and before it saves: tests change the
+	// stored CAs there.
+	importPlanned func()
 }
 
 func (a *openvpnAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {

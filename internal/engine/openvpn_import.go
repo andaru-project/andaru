@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +27,7 @@ import (
 // store yet, so nothing would scrub them from an error.
 const (
 	ovpnImportAuthMissing            msg.Key = "openvpn.import.authMissing"
+	ovpnImportBlockMissing           msg.Key = "openvpn.import.blockMissing"
 	ovpnImportBlockUnterminated      msg.Key = "openvpn.import.blockUnterminated"
 	ovpnImportCaAmbiguous            msg.Key = "openvpn.import.caAmbiguous"
 	ovpnImportCaInvalid              msg.Key = "openvpn.import.caInvalid"
@@ -37,12 +37,14 @@ const (
 	openvpnImportForbidden           msg.Key = "openvpn.import.forbidden"
 	ovpnImportCertificateInvalid     msg.Key = "openvpn.import.certificateInvalid"
 	ovpnImportCertificateMissing     msg.Key = "openvpn.import.certificateMissing"
+	ovpnImportCertificateNotClient   msg.Key = "openvpn.import.certificateNotClient"
 	ovpnImportCipherUnsupported      msg.Key = "openvpn.import.cipherUnsupported"
 	ovpnImportDirectiveRepeated      msg.Key = "openvpn.import.directiveRepeated"
 	ovpnImportDirectiveUnsupported   msg.Key = "openvpn.import.directiveUnsupported"
 	ovpnImportFileReference          msg.Key = "openvpn.import.fileReference"
 	ovpnImportKeyMissing             msg.Key = "openvpn.import.keyMissing"
 	ovpnImportLineUnreadable         msg.Key = "openvpn.import.lineUnreadable"
+	ovpnImportLineUnsupported        msg.Key = "openvpn.import.lineUnsupported"
 	ovpnImportPasswordFile           msg.Key = "openvpn.import.passwordFile"
 	ovpnImportRemoteMissing          msg.Key = "openvpn.import.remoteMissing"
 	ovpnImportTLSAuthUnsupported     msg.Key = "openvpn.import.tlsAuthUnsupported"
@@ -69,10 +71,6 @@ type ovpnProfile struct {
 	AuthUserPass bool
 }
 
-// ovpnDirectiveName is a word that reads as an OpenVPN directive: it may be named in an error. Any other word, such as
-// a line of a key outside its block, is not repeated. 31 characters keep out a static key's 32-digit lines.
-var ovpnDirectiveName = regexp.MustCompile(`^[a-z]+(-[a-z0-9]+)*$`)
-
 // ovpnBlocks are the inline blocks an imported profile may hold.
 var ovpnBlocks = []string{"ca", "cert", "key", "tls-crypt", "tls-crypt-v2"}
 
@@ -82,12 +80,27 @@ var ovpnIgnored = []string{
 	"auth",                  // the HMAC digest of tls-auth and non-AEAD ciphers; tls-crypt and the data ciphers fix their own
 	"data-ciphers-fallback", // a cipher for servers older than OpenVPN 2.4
 	"ncp-ciphers",           // data-ciphers' old name, a narrower list of the same
-	"tls-version-min",       // an instance requires TLS 1.2 or later
 	"key-direction",         // only for tls-auth, which is refused
 	"allow-compression",     // an instance compresses nothing
 	"explicit-exit-notify", "float", "lport", "setenv", "auth-nocache", "remote-random", "mute-replay-warnings",
 	"reneg-sec", "ignore-unknown-option",
 }
+
+// ovpnHandled are the directives parseOVPN acts on, blocks aside.
+var ovpnHandled = []string{"client", "tls-client", "pull", "nobind", "resolv-retry", "verb", "persist-tun", "persist-key",
+	"persist-local-ip", "persist-remote-ip", "dev", "remote", "port", "proto", "verify-x509-name", "remote-cert-tls",
+	"data-ciphers", "cipher", "auth-user-pass", "tls-auth", "tls-version-min"}
+
+// ovpnRefused are directives refused on purpose: each runs a program, loads a plugin, reads or writes a file on the
+// importing machine, or sets up a connection Andaru does not keep.
+var ovpnRefused = []string{"up", "down", "route-up", "route-pre-down", "ipchange", "tls-verify", "script-security",
+	"plugin", "connection", "config", "cd", "chroot", "daemon", "log", "log-append", "status", "writepid", "management",
+	"http-proxy", "socks-proxy", "auth-user-pass-verify", "client-connect", "client-disconnect", "learn-address",
+	"pkcs12", "secret", "dh", "server", "mode", "push", "ifconfig", "route", "dhcp-option", "redirect-gateway"}
+
+// ovpnKnown are the names a refusal may repeat: every other name is profile text, such as a line of a key outside its
+// block, and is not echoed back.
+var ovpnKnown = slices.Concat(ovpnHandled, ovpnIgnored, ovpnBlocks, ovpnRefused)
 
 // ovpnSupportedCiphers are the data ciphers an instance may name, as the configuration schema lists them.
 var ovpnSupportedCiphers = []string{"AES-256-GCM", "AES-128-GCM", "CHACHA20-POLY1305"}
@@ -98,22 +111,23 @@ var ovpnSupportedCiphers = []string{"AES-256-GCM", "AES-128-GCM", "CHACHA20-POLY
 // rather than weakened.
 func parseOVPN(text string) (*ovpnProfile, *msg.Error) {
 	p := &ovpnProfile{}
-	readable := func(word string) bool { return len(word) <= 31 && ovpnDirectiveName.MatchString(word) }
-	// where is a refusal's line and the directive it names, when word reads as one.
+	// where is a refusal's line and the directive it names, when word is a known one.
 	where := func(line int, word string) map[string]any {
-		if readable(word) {
+		if slices.Contains(ovpnKnown, word) {
 			return map[string]any{"line": line, "directive": word}
 		}
 		return map[string]any{"line": line}
 	}
 	unsupported := func(line int, word string) *msg.Error {
-		if readable(word) {
+		if slices.Contains(ovpnKnown, word) {
 			return msg.New(ovpnImportDirectiveUnsupported).With(where(line, word))
 		}
-		return msg.New(ovpnImportLineUnreadable).With(where(line, ""))
+		return msg.New(ovpnImportLineUnsupported).With(where(line, ""))
 	}
 	blocks := map[string]string{}
 	blockLine := map[string]int{}
+	// inline is the line of each directive that names its inline block.
+	inline := map[string]int{}
 	seen := map[string]bool{}
 	port, proto := "", ""
 	var remote []string
@@ -172,7 +186,7 @@ func parseOVPN(text string) (*ovpnProfile, *msg.Error) {
 			bad = arity(0, 0)
 		case name == "resolv-retry" || name == "verb":
 			bad = arity(1, 1)
-		case strings.HasPrefix(name, "persist-") && readable(name):
+		case strings.HasPrefix(name, "persist-") && slices.Contains(ovpnHandled, name):
 			bad = arity(0, 0)
 		case name == "dev":
 			if bad = arity(1, 1); bad == nil {
@@ -218,6 +232,20 @@ func parseOVPN(text string) (*ovpnProfile, *msg.Error) {
 					bad = msg.New(ovpnImportCipherUnsupported).With(where(n, name))
 				}
 			}
+		case name == "tls-version-min":
+			// Andaru's client requires TLS 1.2 or later; it would not enforce a higher minimum.
+			if bad = arity(1, 2); bad == nil {
+				x, y, ok := strings.Cut(args[0], ".")
+				major, errMajor := strconv.Atoi(x)
+				minor, errMinor := strconv.Atoi(y)
+				switch {
+				case !ok || errMajor != nil || errMinor != nil || strings.Trim(args[0], "0123456789.") != "" || major < 1 ||
+					len(args) == 2 && args[1] != "or-highest":
+					bad = msg.New(ovpnImportValueInvalid).With(where(n, name))
+				case major > 1 || minor > 2:
+					bad = msg.New(ovpnImportTrustUnsupported).With(where(n, name))
+				}
+			}
 		case name == "cipher":
 			// The fallback for a server older than OpenVPN 2.4, which an instance does not negotiate.
 			bad = arity(1, 1)
@@ -227,10 +255,11 @@ func parseOVPN(text string) (*ovpnProfile, *msg.Error) {
 			}
 			p.AuthUserPass = true
 		case slices.Contains(ovpnBlocks, name):
-			// Only "[inline]", which names the block of that name; anything else is a file on the importing machine.
-			if len(args) != 1 || args[0] != "[inline]" {
+			// Nothing or "[inline]", which names the block of that name; anything else is a file on the importing machine.
+			if len(args) > 1 || len(args) == 1 && args[0] != "[inline]" {
 				bad = msg.New(ovpnImportFileReference).With(where(n, name))
 			}
+			inline[name] = n
 		case name == "tls-auth":
 			bad = msg.New(ovpnImportTLSAuthUnsupported).With(where(n, name))
 		default:
@@ -238,6 +267,12 @@ func parseOVPN(text string) (*ovpnProfile, *msg.Error) {
 		}
 		if bad != nil {
 			return nil, bad
+		}
+	}
+	// A directive whose block is missing would import without its key.
+	for _, tag := range ovpnBlocks {
+		if _, ok := blocks[tag]; !ok && inline[tag] != 0 {
+			return nil, msg.New(ovpnImportBlockMissing).With(where(inline[tag], tag))
 		}
 	}
 	if remote == nil {
@@ -311,6 +346,10 @@ func (p *ovpnProfile) readKeys(blocks map[string]string, line map[string]int) *m
 		if err != nil {
 			// pki's errors name what is wrong, never the key's content.
 			return msg.New(ovpnImportCertificateInvalid).With(map[string]any{"line": line["cert"], "detail": err.Error()})
+		}
+		// The server refuses a certificate that does not allow client authentication.
+		if !config.CertificateAllows(string(imported.CertPEM), x509.ExtKeyUsageClientAuth) {
+			return msg.New(ovpnImportCertificateNotClient)
 		}
 		p.Cert = &imported
 	case !p.AuthUserPass:
@@ -436,18 +475,22 @@ type ovpnPlannedCA struct {
 }
 
 // planCAs matches the profile's chain, root first, with the stored CAs: a CA stored already is used as it is, and each
-// other is a trust anchor whose parent, for an intermediate, is the CA above it.
+// other is a trust anchor whose parent, for an intermediate, is the CA above it. A stored intermediate is used only
+// under the profile's CA above it: under another, the instance would trust another chain than the profile's.
 func planCAs(chain []*x509.Certificate, stored []config.PKIObject) ([]ovpnPlannedCA, error) {
 	var known []*x509.Certificate
-	var ids, names []string
+	var ids, names, parents []string
 	for _, ca := range stored {
 		if certs, err := pki.Certificates([]byte(ca.CertPEM)); err == nil && len(certs) == 1 {
-			known, ids, names = append(known, certs[0]), append(ids, ca.ID), append(names, ca.Name)
+			known, ids, names, parents = append(known, certs[0]), append(ids, ca.ID), append(names, ca.Name), append(parents, ca.ParentCAID)
 		}
 	}
 	plan := make([]ovpnPlannedCA, len(chain))
 	for i, c := range slices.Backward(chain) {
 		if j := slices.IndexFunc(known, c.Equal); j >= 0 {
+			if i+1 < len(chain) && parents[j] != plan[i+1].id {
+				return nil, msg.New(ovpnImportCaAmbiguous)
+			}
 			plan[i] = ovpnPlannedCA{id: ids[j], stored: names[j], cert: c}
 			continue
 		}
@@ -463,7 +506,7 @@ func planCAs(chain []*x509.Certificate, stored []config.PKIObject) ([]ovpnPlanne
 		if parent >= 0 {
 			plan[i].parent = ids[parent]
 		}
-		known, ids, names = append(known, c), append(ids, id), append(names, "")
+		known, ids, names, parents = append(known, c), append(ids, id), append(names, ""), append(parents, plan[i].parent)
 	}
 	return plan, nil
 }
@@ -505,7 +548,7 @@ func (a *openvpnAPI) importProfile(w http.ResponseWriter, r *http.Request) {
 		invalidMessage("/profile", m).write(w, r)
 		return
 	}
-	stored, err := a.store.PKICertificateAuthorities(r.Context())
+	stored, head, err := a.store.PKICertificateAuthorities(r.Context())
 	if err != nil {
 		writeConfigurationError(w, r, err)
 		return
@@ -558,6 +601,11 @@ func (a *openvpnAPI) importProfile(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeConfigurationError(w, r, err)
 		return
+	}
+	// The CAs were planned at head: a change to them since fails the save rather than storing a CA twice.
+	changes.ExpectedSavedVersion = &head
+	if a.importPlanned != nil {
+		a.importPlanned()
 	}
 	// Each key stored is audited as an import, before anything is saved; an import audit storage cannot record does
 	// not happen.

@@ -261,14 +261,21 @@ describe('OpenVPNScreen', () => {
     expect(sent).toHaveLength(1);
     await user.click(within(dialog).getByLabelText(/^Firewall zone/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: 'VPN' }));
+    // Editing a field clears its refusal alone.
+    expect(within(dialog).queryByText('Select a firewall zone.')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('Enter the username.')).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText(/^Server certificate name/), { target: { value: 'vpn.example.com' } });
     fireEvent.change(within(dialog).getByLabelText(/^Username/), { target: { value: 'branch' } });
+    expect(within(dialog).queryByText('Enter the username.')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('Enter the password.')).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText(/^Password/), { target: { value: 'secret' } });
+    expect(within(dialog).queryByText('Enter the password.')).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Import' }));
     // A refused name, here a derived object's, shows on the name field.
     expect(await within(dialog).findByText('The name is taken.')).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/^Name/)).toHaveAttribute('aria-invalid', 'true');
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'HQ 2' } });
+    expect(within(dialog).queryByText('The name is taken.')).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Import' }));
     // A refusal of a CA the import adds is not the name's; one under the password's reference is the password's.
     expect(await within(dialog).findByText('A CA has that name.')).toBeInTheDocument();
@@ -325,6 +332,7 @@ describe('OpenVPNScreen', () => {
     expect(sent).toHaveLength(1);
     expect(name).toHaveValue('hq');
     fireEvent.change(within(dialog).getByLabelText(/^Server certificate name/), { target: { value: 'vpn.example.com' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Username/), { target: { value: 'branch' } });
     fireEvent.change(within(dialog).getByLabelText(/^Password/), { target: { value: 'secret' } });
     await user.click(within(dialog).getByRole('button', { name: 'Import' }));
     expect(await within(dialog).findByText('Select a firewall zone.')).toBeInTheDocument();
@@ -336,6 +344,8 @@ describe('OpenVPNScreen', () => {
     pending[1]();
     expect(await within(dialog).findByLabelText(/^Name/)).toHaveValue('branch');
     expect(within(dialog).getByLabelText(/^Server certificate name/)).toHaveValue('vpn.example.com');
+    // The credentials are another server's: Back clears both.
+    expect(within(dialog).getByLabelText(/^Username/)).toHaveValue('');
     expect(within(dialog).getByLabelText(/^Password/)).toHaveValue('');
     expect(within(dialog).queryByText('Select a firewall zone.')).not.toBeInTheDocument();
     // A name the user typed stays.

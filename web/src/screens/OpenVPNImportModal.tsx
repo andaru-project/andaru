@@ -42,6 +42,13 @@ export function OpenVPNImportModal({ api, zones, onClose, onImported, onSessionL
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [errors, setErrors] = useState<Map<string, string>>(new Map());
+  // edited clears a field's refusal once the user changes it.
+  const edited = (field: string) => setErrors((m) => {
+    if (!m.has(field)) return m;
+    const next = new Map(m);
+    next.delete(field);
+    return next;
+  });
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   // nameEdited is whether the user typed the name: until then, each file picked names the instance.
@@ -256,7 +263,7 @@ export function OpenVPNImportModal({ api, zones, onClose, onImported, onSessionL
               disabled={busy}
               value={name}
               error={errors.get('name')}
-              onChange={(e) => { nameEdited.current = true; setName(e.currentTarget.value); }}
+              onChange={(e) => { nameEdited.current = true; setName(e.currentTarget.value); edited('name'); }}
             />
             <Select
               label={t('openvpn.field.zone')}
@@ -266,7 +273,7 @@ export function OpenVPNImportModal({ api, zones, onClose, onImported, onSessionL
               data={zones.map((z) => ({ value: z.id, label: z.name }))}
               value={zone || null}
               error={errors.get('zone')}
-              onChange={(v) => setZone(v ?? '')}
+              onChange={(v) => { setZone(v ?? ''); edited('zone'); }}
             />
             <TextInput
               label={t('openvpn.field.serverName')}
@@ -275,16 +282,16 @@ export function OpenVPNImportModal({ api, zones, onClose, onImported, onSessionL
               disabled={busy}
               value={serverName}
               error={errors.get('serverName')}
-              onChange={(e) => setServerName(e.currentTarget.value)}
+              onChange={(e) => { setServerName(e.currentTarget.value); edited('serverName'); }}
             />
             {preview.credentials && (
               <Group grow align="flex-start">
-                <TextInput label={t('openvpn.field.username')} required disabled={busy} value={username} error={errors.get('username')} onChange={(e) => setUsername(e.currentTarget.value)} />
-                <PasswordInput label={t('common.password')} autoComplete="off" required disabled={busy} value={password} error={errors.get('password')} onChange={(e) => setPassword(e.currentTarget.value)} />
+                <TextInput label={t('openvpn.field.username')} required disabled={busy} value={username} error={errors.get('username')} onChange={(e) => { setUsername(e.currentTarget.value); edited('username'); }} />
+                <PasswordInput label={t('common.password')} autoComplete="off" required disabled={busy} value={password} error={errors.get('password')} onChange={(e) => { setPassword(e.currentTarget.value); edited('password'); }} />
               </Group>
             )}
             <Group justify="flex-end">
-              <Button variant="default" disabled={busy} onClick={() => { setPreview(null); setError(''); setErrors(new Map()); setPassword(''); }}>{t('openvpn.import.back')}</Button>
+              <Button variant="default" disabled={busy} onClick={() => { setPreview(null); setError(''); setErrors(new Map()); setUsername(''); setPassword(''); }}>{t('openvpn.import.back')}</Button>
               <Button type="submit" loading={busy}>{t('openvpn.import.submit')}</Button>
             </Group>
           </Stack>

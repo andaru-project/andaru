@@ -12,14 +12,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
 )
 
-// ovpnTestPKI is a root, an intermediate under it, and a client certificate of the intermediate with its key.
+// ovpnTestPKI is a root, an intermediate under it, and a client and a server certificate of the intermediate with
+// their keys.
 type ovpnTestPKI struct {
-	root, intermediate, server, other, client pki.Issued
-	tlsCrypt, tlsCryptV2              string
+	root, intermediate, server, other, client, serverLeaf pki.Issued
+	tlsCrypt, tlsCryptV2                                  string
 }
 
 func newOVPNTestPKI(t *testing.T) ovpnTestPKI {
@@ -48,6 +50,9 @@ func newOVPNTestPKI(t *testing.T) ovpnTestPKI {
 		t.Fatal(err)
 	}
 	x.client = client
+	if x.serverLeaf, err = pki.NewLeaf(pki.LeafRequest{CommonName: "vpn", Usage: "server", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, *issuer(x.intermediate)); err != nil {
+		t.Fatal(err)
+	}
 	server, err := pki.TLSCryptV2ServerKey()
 	if err != nil {
 		t.Fatal(err)
@@ -160,8 +165,8 @@ func TestParseOVPNRefusals(t *testing.T) {
 		"open block":             {good + "<tls-crypt>\n" + x.tlsCrypt, ovpnImportBlockUnterminated, "tls-crypt", 0},
 		"open quote":             {good + "verify-x509-name \"vpn name\n", ovpnImportLineUnreadable, "", 0},
 		"stray close":            {good + "</ca>\n", ovpnImportLineUnreadable, "", 0},
-		"key outside its block":  {good + keyLine + "\n", ovpnImportLineUnreadable, "", 0},
-		"hex outside its block":  {good + "0123456789abcdef0123456789abcdef\n", ovpnImportLineUnreadable, "", 0},
+		"key outside its block":  {good + keyLine + "\n", ovpnImportLineUnsupported, "", 0},
+		"hex outside its block":  {good + "0123456789abcdef0123456789abcdef\n", ovpnImportLineUnsupported, "", 0},
 		"no remote":              {ca + pair, ovpnImportRemoteMissing, "", 0},
 		"no ca":                  {"remote vpn.example.com\n" + pair, ovpnImportCaMissing, "", 0},
 		"leaf as ca":             {"remote vpn.example.com\n" + block("ca", string(x.client.CertPEM)) + pair, ovpnImportCaInvalid, "ca", 0},
@@ -175,8 +180,22 @@ func TestParseOVPNRefusals(t *testing.T) {
 		"static key as v2":       {good + block("tls-crypt-v2", x.tlsCrypt), ovpnImportTLSCryptInvalid, "tls-crypt-v2", 0},
 		"both tls-crypt":         {good + block("tls-crypt", x.tlsCrypt) + block("tls-crypt-v2", x.tlsCryptV2), ovpnImportDirectiveRepeated, "", 0},
 		"unrelated roots":        {"remote vpn.example.com\nauth-user-pass\n" + block("ca", string(x.root.CertPEM)+string(x.other.CertPEM)), ovpnImportCaAmbiguous, "", 0},
-		"directive with a digit": {good + "a1b2c3\n", ovpnImportLineUnreadable, "", 0},
-		"long persist":           {good + "persist-" + strings.Repeat("a", 30) + "\n", ovpnImportLineUnreadable, "", 0},
+		"directive with a digit": {good + "a1b2c3\n", ovpnImportLineUnsupported, "", 0},
+		"long persist":           {good + "persist-" + strings.Repeat("a", 30) + "\n", ovpnImportLineUnsupported, "", 0},
+		"unknown directive":      {good + "evil-option 1\n", ovpnImportLineUnsupported, "", 0},
+		"unknown block":          {good + block("evil", "x"), ovpnImportLineUnsupported, "", 0},
+		"tls 1.3":                {good + "tls-version-min 1.3\n", ovpnImportTrustUnsupported, "tls-version-min", 0},
+		"tls 1.3 or highest":     {good + "tls-version-min 1.3 or-highest\n", ovpnImportTrustUnsupported, "tls-version-min", 0},
+		"tls 2.0":                {good + "tls-version-min 2.0\n", ovpnImportTrustUnsupported, "tls-version-min", 0},
+		"tls 0.9":                {good + "tls-version-min 0.9\n", ovpnImportValueInvalid, "tls-version-min", 0},
+		"tls word":               {good + "tls-version-min evil\n", ovpnImportValueInvalid, "tls-version-min", 0},
+		"tls three parts":        {good + "tls-version-min 1.2.3\n", ovpnImportValueInvalid, "tls-version-min", 0},
+		"tls signed":             {good + "tls-version-min +1.2\n", ovpnImportValueInvalid, "tls-version-min", 0},
+		"tls fallback":           {good + "tls-version-min 1.2 evil\n", ovpnImportValueInvalid, "tls-version-min", 0},
+		"tls-crypt no block":     {good + "tls-crypt [inline]\n", ovpnImportBlockMissing, "tls-crypt", 0},
+		"tls-crypt-v2 no block":  {"tls-crypt-v2\n" + good, ovpnImportBlockMissing, "tls-crypt-v2", 1},
+		"cert no block":          {"remote vpn.example.com\nauth-user-pass\ncert [inline]\n" + ca, ovpnImportBlockMissing, "cert", 3},
+		"server certificate":     {"remote vpn.example.com\n" + ca + block("cert", string(x.serverLeaf.CertPEM)) + block("key", string(x.serverLeaf.KeyPEM)), ovpnImportCertificateNotClient, "", 0},
 		"self-signed leaf as ca": {"remote vpn.example.com\nauth-user-pass\n" + block("ca", selfSignedLeaf(t)), ovpnImportCaInvalid, "ca", 0},
 		"sibling roots":          {"remote vpn.example.com\n" + block("ca", string(x.root.CertPEM)+string(x.other.CertPEM)+string(x.intermediate.CertPEM)) + pair, ovpnImportCaAmbiguous, "", 0},
 		"two intermediates":      {"remote vpn.example.com\n" + block("ca", string(x.intermediate.CertPEM)+string(x.server.CertPEM)+string(x.root.CertPEM)) + pair, ovpnImportCaAmbiguous, "", 0},
@@ -196,8 +215,14 @@ func TestParseOVPNRefusals(t *testing.T) {
 			if c.line != 0 && m.Params["line"] != c.line {
 				t.Fatalf("line %v, want %d", m.Params, c.line)
 			}
+			// A name Andaru does not know is profile text: it is never named.
+			if c.directive == "" && c.key != ovpnImportDirectiveRepeated {
+				if _, named := m.Params["directive"]; named {
+					t.Fatalf("names %v", m.Params)
+				}
+			}
 			text := m.Error()
-			for _, secret := range []string{keyLine, "0123456789abcdef", "/etc", "/bin", "evil", "CN=vpn", strings.Split(x.tlsCryptV2, "\n")[1]} {
+			for _, secret := range []string{keyLine, "0123456789abcdef", "/etc", "/bin", "evil", "CN=vpn", "a1b2c3", "persist-aaa", strings.Split(x.tlsCryptV2, "\n")[1]} {
 				if strings.Contains(text, secret) || strings.Contains(strings.ReplaceAll(strings.Join(paramsText(m.Params), " "), "\n", ""), secret) {
 					t.Fatalf("the refusal repeats the profile: %s %v", text, m.Params)
 				}
@@ -304,6 +329,44 @@ func TestOVPNCAName(t *testing.T) {
 	}{{"hq", 0, "hq (2)"}, {"hq", 1, "hq (4)"}, {"branch", 0, "branch"}, {"branch", 1, "branch (2)"}, {long, 1, strings.Repeat("é", 124) + " (2)"}} {
 		if got := ovpnCAName(c.name, c.i, &taken); got != c.want {
 			t.Fatalf("%q %d: %q, want %q", c.name, c.i, got, c.want)
+		}
+	}
+}
+
+// tls-version-min up to 1.2 asks no more than Andaru's client does, and a tls-crypt directive with its block is read.
+func TestParseOVPNAccepted(t *testing.T) {
+	x := newOVPNTestPKI(t)
+	good := "client\nremote vpn.example.com\nauth-user-pass\n" + block("ca", string(x.root.CertPEM))
+	for _, extra := range []string{"tls-version-min 1.0\n", "tls-version-min 1.1\n", "tls-version-min 1.2\n", "tls-version-min 1.2 or-highest\n",
+		"tls-crypt\n" + block("tls-crypt", x.tlsCrypt), "tls-crypt-v2 [inline]\n" + block("tls-crypt-v2", x.tlsCryptV2)} {
+		if _, m := parseOVPN(good + extra); m != nil {
+			t.Fatalf("%q: %v", extra, m)
+		}
+	}
+}
+
+// A stored intermediate stands for the profile's only under the profile's CA above it.
+func TestPlanCAsStoredIntermediate(t *testing.T) {
+	x := newOVPNTestPKI(t)
+	chain := []*x509.Certificate{mustCert(t, x.intermediate.CertPEM), mustCert(t, x.root.CertPEM)}
+	root := config.PKIObject{ID: "ca_root", Name: "Root", CertPEM: string(x.root.CertPEM)}
+	staff := func(parent string) config.PKIObject {
+		return config.PKIObject{ID: "ca_staff", Name: "Staff", CertPEM: string(x.intermediate.CertPEM), ParentCAID: parent}
+	}
+	plan, err := planCAs(chain, []config.PKIObject{root, staff("ca_root")})
+	if err != nil || plan[0].id != "ca_staff" || plan[1].id != "ca_root" {
+		t.Fatalf("%+v %v", plan, err)
+	}
+	// The profile names no CA above it: the stored one's parent stands.
+	if plan, err = planCAs(chain[:1], []config.PKIObject{staff("ca_elsewhere")}); err != nil || plan[0].id != "ca_staff" {
+		t.Fatalf("%+v %v", plan, err)
+	}
+	for name, stored := range map[string][]config.PKIObject{
+		"other parent":    {root, staff("ca_elsewhere")},
+		"root not stored": {staff("ca_elsewhere")},
+	} {
+		if _, err := planCAs(chain, stored); err == nil || err.(*msg.Error).Key != ovpnImportCaAmbiguous {
+			t.Fatalf("%s: %v", name, err)
 		}
 	}
 }
