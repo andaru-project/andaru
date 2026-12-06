@@ -91,10 +91,13 @@ func TestInitialAdminComesFromTheInstallSeed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A failed creation fails the start, before the seed's save would drop the hash.
+	// A broken hash leaves the box with no administrator, but starting: the console sets the password.
 	writeSeed("$argon2id$v=19$broken")
-	if err := ensureInitialAdmin(ctx, stateDir, store, audits); err == nil {
-		t.Fatal("a failed creation of the first administrator did not fail the start")
+	if err := ensureInitialAdmin(ctx, stateDir, store, audits); err != nil {
+		t.Fatalf("a broken seed hash stopped the start: %v", err)
+	}
+	if revision, err := store.Revision(ctx); err != nil || revision != 0 {
+		t.Fatalf("an administrator from a broken hash: revision %d, %v", revision, err)
 	}
 	verifier, err := identity.HashAdminPassword(ctx, []byte(password))
 	if err != nil {

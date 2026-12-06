@@ -224,7 +224,7 @@ enp2s0 52:54:00:aa:bb:02'
       answers sda enp1s0 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026
       When call questions
       The status should equal 2
-      The contents of file "$work/said" should equal 'The password could not be hashed.'
+      The contents of file "$work/said" should start with 'The password could not be hashed: see '
     End
     It 'lists every port for management'
       answers sda '<cancel>'

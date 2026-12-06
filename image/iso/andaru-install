@@ -275,7 +275,7 @@ hash_password() {
 	if [ ! -x "$RUN/andaru-hash-password" ]; then
 		install -m 0700 "$ISO/andaru" "$RUN/.andaru-hash-password" && mv "$RUN/.andaru-hash-password" "$RUN/andaru-hash-password" || return 2
 	fi
-	"$RUN/andaru-hash-password" hash-password 2>/dev/null
+	"$RUN/andaru-hash-password" hash-password 2>"$RUN/hash-password.log"
 }
 # admin_password asks for admin's password twice, hidden, and keeps only its hash: the password reaches no file, no
 # command line and not the seed. printf is the shell's own, so it is in no process's arguments either.
@@ -295,7 +295,7 @@ admin_password() {
 		case $status in
 		0) return 0 ;;
 		1) say "That password is refused: it must have 8 to 128 characters, not be a common password, and not contain admin." ;;
-		*) fatal "The password could not be hashed." ; return ;;
+		*) fatal "The password could not be hashed: see $RUN/hash-password.log." ; return ;;
 		esac
 	done
 }

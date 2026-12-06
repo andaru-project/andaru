@@ -600,14 +600,16 @@ func (h *identityAPI) resetAdminPassword(w http.ResponseWriter, r *http.Request)
 	case err != nil:
 		writeIdentityError(w, r, err)
 		return
-	case admin.Kind != identity.Human:
-		writeMessage(w, r, http.StatusConflict, "ADMIN_IS_SERVICE", msg.New(identityAdminIsService))
-		return
 	default:
 		target = admin.ID
 	}
 	operationID, ok := idempotencyKey(w, r)
 	if !ok {
+		return
+	}
+	// A service account holding the login has no password to give; the refusal changes nothing.
+	if target != "" && admin.Kind != identity.Human {
+		writeMessage(w, r, http.StatusConflict, "ADMIN_IS_SERVICE", msg.New(identityAdminIsService))
 		return
 	}
 	execution, ok := h.executeMutation(w, r, actor, operationID, raw, action, audit.CategoryProtected, target, func(ctx context.Context) (string, any, error) {

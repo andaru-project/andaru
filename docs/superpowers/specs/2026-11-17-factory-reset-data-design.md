@@ -46,7 +46,7 @@ These are the author's calls. The owner accepted the playback that contained the
 - This design does not build add-ons, a partition migrator, or a reset command.
 - An uplink is never written into `last-lan/` and never listens after reset. The management segment is never an uplink: the configuration gives it a static IPv4 address and refuses an IPv4 gateway and any IPv6 on it (#423, #427). A reset with no `last-lan/` requires the console.
 - The sole post-reset Andaru account is named `admin`. Reset deletes every previous account and copies no verifier.
-- The `admin` password is `admin`, marked as requiring a change: until it is changed, the account can do nothing but change it, from the web interface or the API (#423).
+- The `admin` password is the one the reset asked for, with no forced change (#489, superseding #423's `admin` / `admin`).
 
 ## What this supersedes
 
