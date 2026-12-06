@@ -1672,6 +1672,8 @@ export interface SyncStatus {
   probe?: { id: string; pending: boolean; hostKey?: string; fingerprint?: string; empty?: boolean; error?: EngineMessage; at: string };
   // The last fetch of the repository's head for a restore, and the head it verified, with its signer and date.
   fetch?: { id: string; pending: boolean; head?: string; principal?: string; date?: string; error?: EngineMessage; at: string };
+  // The allowed signers every verification of the repository takes.
+  allowedSigners: Array<{ principal: string; key: string; fingerprint: string }>;
 }
 
 export interface BackupDownload {

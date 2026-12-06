@@ -787,6 +787,14 @@ export interface CatalogArgs {
   "backups.sync.role.password": Record<never, never>;
   "backups.sync.role.standby": Record<never, never>;
   "backups.sync.save": Record<never, never>;
+  "backups.sync.signers.edit": Record<never, never>;
+  "backups.sync.signers.fingerprint": Record<never, never>;
+  "backups.sync.signers.none": Record<never, never>;
+  "backups.sync.signers.passwordDescription": Record<never, never>;
+  "backups.sync.signers.principal": Record<never, never>;
+  "backups.sync.signers.save": Record<never, never>;
+  "backups.sync.signers.text": Record<never, never>;
+  "backups.sync.signers.title": Record<never, never>;
   "backups.sync.status.commit": Record<never, never>;
   "backups.sync.status.commitFailed": Record<never, never>;
   "backups.sync.status.label": Record<never, never>;

@@ -53,6 +53,14 @@ func TestParseSignersCount(t *testing.T) {
 	}
 }
 
+// A key repeated under any principal is refused at its second line: one key never carries two principals.
+func TestParseSignersRepeatedKey(t *testing.T) {
+	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+	if _, bad := ParseSigners([]string{"node:a " + key, "admin:x " + key + " comment"}); bad != 2 {
+		t.Errorf("a repeated key: line %d, want 2", bad)
+	}
+}
+
 // History warns of each commit below the head that fails a check, once, and passes the others.
 func TestHistoryWarnings(t *testing.T) {
 	rec := func(hash, state, signer, parents string, paths ...string) string {

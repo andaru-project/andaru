@@ -3,10 +3,12 @@ package engine
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +16,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -49,10 +53,17 @@ func testGitEnv() []string {
 	return slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
 }
 
-// testSigningKey is an SSH signing key file and its public half, an authorized_keys line.
+// testKeys counts the signing keys each test made, so each key is fixed by the test's name and its place.
+var testKeys sync.Map
+
+// testSigningKey is an SSH signing key file and its public half, an authorized_keys line: the same for a test's
+// n-th key on every run.
 func testSigningKey(t *testing.T) (string, string) {
 	t.Helper()
-	pub, priv, _ := ed25519.GenerateKey(nil)
+	n, _ := testKeys.LoadOrStore(t, new(atomic.Int64))
+	seed := sha256.Sum256(fmt.Appendf(nil, "%s/%d", t.Name(), n.(*atomic.Int64).Add(1)))
+	priv := ed25519.NewKeyFromSeed(seed[:])
+	pub := priv.Public().(ed25519.PublicKey)
 	block, err := ssh.MarshalPrivateKey(priv, "")
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +203,9 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	src := newRestoreSource(t)
 	b, api, audits := newRestoreTarget(t)
 	job := b.askFetch(t, api, src.signer())
-	if job.Node != "a" || len(job.AllowedSigners) != 1 || !strings.Contains(string(job.DeployKey.SecretValue), "OPENSSH PRIVATE KEY") {
+	// The restore verifies with the signers given and the node's own key, and keeps them.
+	signers := []string{src.signer(), b.ownSigner("a")}
+	if job.Node != "a" || !slices.Equal(job.AllowedSigners, signers) || !strings.Contains(string(job.DeployKey.SecretValue), "OPENSSH PRIVATE KEY") {
 		t.Fatalf("fetch job = %+v", job)
 	}
 	fetched := outboundFetch(t, src.bare, b.sync.inbox, job)
@@ -253,16 +266,16 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	if diff := b.git(t, "diff", "--name-only", "HEAD~", "HEAD"); diff != "" {
 		t.Fatalf("the restore's commit changes %s", diff)
 	}
-	signers := filepath.Join(t.TempDir(), "allowed_signers")
-	if err := os.WriteFile(signers, []byte("node:a "+b.sync.publicKey("signing")+"\n"), 0o600); err != nil {
+	own := filepath.Join(t.TempDir(), "allowed_signers")
+	if err := os.WriteFile(own, []byte(b.ownSigner("a")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b.git(t, "-c", "gpg.ssh.allowedSignersFile="+signers, "verify-commit", "HEAD")
+	b.git(t, "-c", "gpg.ssh.allowedSignersFile="+own, "verify-commit", "HEAD")
 	if out := b.git(t, "status", "--porcelain", "--", "shared", "nodes/a"); out != "" {
 		t.Errorf("the work tree differs from the head:\n%s", out)
 	}
 	st, err := b.sync.load()
-	if err != nil || !st.Enabled || !st.IdentityExported || len(st.AllowedSigners) != 1 || st.AllowedSigners[0] != src.signer() {
+	if err != nil || !st.Enabled || !st.IdentityExported || !slices.Equal(st.AllowedSigners, signers) {
 		t.Fatalf("settings after the restore = %+v, %v", st, err)
 	}
 	if _, err := os.Stat(filepath.Join(b.sync.inbox, gitsync.InboxBundle)); !os.IsNotExist(err) {
@@ -621,6 +634,9 @@ func TestSyncRestoreInterruptedRefusesEnable(t *testing.T) {
 	if err := b.sync.setEnabled(t.Context(), true); err != errSyncRestoreInterrupted {
 		t.Fatalf("enable = %v, want %v", err, errSyncRestoreInterrupted)
 	}
+	if _, _, err := b.sync.setSigners(t.Context(), []string{src.signer()}); err != errSyncRestoreInterrupted {
+		t.Fatalf("signers = %v, want %v", err, errSyncRestoreInterrupted)
+	}
 	if st, _ := b.sync.load(); st.Enabled {
 		t.Fatal("sync was enabled")
 	}
@@ -793,6 +809,31 @@ func TestSyncRestoreFinishRefusesChangedSettings(t *testing.T) {
 			}
 			if st, _ := b.sync.load(); st.Enabled || b.head(t) != "" {
 				t.Fatalf("sync went on: enabled %v, head %q", st.Enabled, b.head(t))
+			}
+		})
+	}
+	// The allowed signers changed meanwhile, with or without a fetch of the same head after the change: the restore
+	// would save the list it verified with over them.
+	for name, refetch := range map[string]bool{"signers": false, "signers and a new fetch": true} {
+		t.Run(name, func(t *testing.T) {
+			b, api, _ := newRestoreTarget(t)
+			b.fetchAndPreview(t, api, src)
+			read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err = b.sync.setSigners(t.Context(), []string{b.ownSigner("a")}); err != nil {
+				t.Fatal(err)
+			}
+			if refetch {
+				b.fetchAndPreview(t, api, src)
+			}
+			var refusal *msg.Error
+			if err = b.sync.finishRestore(t.Context(), read); !errors.As(err, &refusal) || refusal.Key != syncFetchReplaced {
+				t.Fatalf("finishRestore = %v, want %s", err, syncFetchReplaced)
+			}
+			if st, _ := b.sync.load(); st.Enabled || b.head(t) != "" || !slices.Equal(st.AllowedSigners, []string{b.ownSigner("a")}) {
+				t.Fatalf("sync went on: enabled %v, head %q, signers %q", st.Enabled, b.head(t), st.AllowedSigners)
 			}
 		})
 	}

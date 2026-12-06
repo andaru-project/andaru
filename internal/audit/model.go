@@ -380,8 +380,8 @@ func validTarget(action Action, target string) bool {
 		return objectTarget(target, "ddn_")
 	case ActionSecretExported:
 		return target == "sync-identity"
-	case ActionSyncSettingsChanged: // a change of the node's role names the new role
-		return target == "active" || target == "standby"
+	case ActionSyncSettingsChanged: // a role change names the new role; an allowed signer added (+) or removed (-), its principal and key fingerprint
+		return target == "active" || target == "standby" || syncSignerTarget.MatchString(target)
 	default:
 		return false
 	}
@@ -432,6 +432,8 @@ func canonicalPositiveUint(value string) bool {
 
 var (
 	accountIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	// syncSignerTarget is gitsync's principal pattern after the sign, then an SSH key's SHA256 fingerprint.
+	syncSignerTarget = regexp.MustCompile(`^[+-](node:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?|admin:[A-Za-z0-9._@+-]{1,64}) SHA256:[A-Za-z0-9+/]{43}$`)
 	roleIDPattern    = regexp.MustCompile(`^rol_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 )
 
