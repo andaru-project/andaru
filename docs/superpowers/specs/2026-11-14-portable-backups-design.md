@@ -83,16 +83,18 @@ Format reference: [age stable specification](https://c2sp.org/age), including au
 
 Treat every archive, including an administrator-provided file, as hostile. Never call a generic ZIP extraction helper or let an archive name choose a filesystem path.
 
-Author-proposed initial limits, fixed rather than user-configurable:
+Limits, fixed rather than user-configurable, as `internal/backup/archive.go` enforces them. The author's first
+proposal (16 MiB, 12 MiB, 3 members) predates the users and user-credentials documents; with them an archive holds
+the manifest and four 4 MiB documents (amended 2026-12-06 to match the code):
 
 | Resource | Limit |
 | --- | --- |
-| Input archive, encrypted or plain | 16 MiB |
-| Decrypted ZIP bytes | 12 MiB |
-| Archive members | 3 |
+| Input archive, encrypted or plain | 18 MiB |
+| Decrypted ZIP bytes | 17 MiB |
+| Archive members | 5 |
 | Manifest | 64 KiB |
 | Each payload document | 4 MiB |
-| Total expanded payload, including manifest | 12 MiB |
+| Total expanded payload, including manifest | 17 MiB |
 | Expansion ratio for compressed members | 100:1 |
 
 The writer uses stored ZIP members, controlled names, regular-file mode 0600, no ownership metadata, executable bits, comments or arbitrary extra fields. Reader support is limited to stored/deflated regular files under these limits. The ratio does not substitute for streamed expanded-byte counting.
