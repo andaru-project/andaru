@@ -35,6 +35,8 @@ var plainTextFields = map[string]string{
 	"internal/config.AliasSearchItem.Summary":             "an alias's content: addresses, ports, member names",
 	"internal/engine.logEntry.Message":                    "a journal entry's text, as its program logged it",
 	"internal/config.pkiCertInfo.Subject":                 "a certificate's subject name",
+	"internal/engine.ovpnImportCA.Subject":                "a certificate's subject name",
+	"internal/engine.ovpnImportCertificate.Subject":       "a certificate's subject name",
 	"internal/netplane/driver/opnsense.pingJob.LastError": "decoded from OPNsense",
 	"internal/netplane/model.ServiceStatus.Summary":       "a device's service description",
 }
