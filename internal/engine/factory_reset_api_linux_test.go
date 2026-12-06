@@ -82,7 +82,11 @@ func TestFactoryResetAuthorization(t *testing.T) {
 			if started != (tc.want == http.StatusAccepted) {
 				t.Fatalf("started = %v", started)
 			}
-			if tc.want == http.StatusForbidden && !strings.Contains(w.Body.String(), string(factoryResetForbidden)) {
+			refusal := factoryResetForbidden
+			if tc.name == "session with a wrong password" {
+				refusal = backupPasswordIncorrect // allowed, but the password given again is wrong
+			}
+			if tc.want == http.StatusForbidden && !strings.Contains(w.Body.String(), string(refusal)) {
 				t.Fatalf("refused with %s", w.Body)
 			}
 		})

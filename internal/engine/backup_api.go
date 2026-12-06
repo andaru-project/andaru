@@ -55,6 +55,7 @@ const (
 	backupRestoreReconciliationRequired msg.Key = "api.backup.restoreReconciliationRequired"
 	backupRestoreStoresInvalid          msg.Key = "api.backup.restoreStoresInvalid"
 	backupRestoreTooLarge               msg.Key = "api.backup.restoreTooLarge"
+	backupPasswordIncorrect             msg.Key = "api.backup.passwordIncorrect"
 	backupRestoreForbidden              msg.Key = "api.backup.restoreForbidden"
 	backupSecretExportAuditFailed       msg.Key = "api.backup.secretExportAuditFailed"
 	backupSecretExportForbidden         msg.Key = "api.backup.secretExportForbidden"
@@ -681,7 +682,8 @@ func (h *backupHandler) authorizeAdministrator(w http.ResponseWriter, r *http.Re
 	})
 	switch {
 	case errors.Is(err, identity.ErrAuthentication):
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", forbidden)
+		// Allowed, but the password given again is wrong: say so, so the form asks for it again.
+		writeMessage(w, r, http.StatusForbidden, "PASSWORD_INCORRECT", msg.New(backupPasswordIncorrect))
 	case err != nil:
 		writeSecurityError(w, r, err)
 	}

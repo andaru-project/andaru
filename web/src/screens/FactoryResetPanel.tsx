@@ -55,9 +55,13 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
         onStarted();
         return;
       }
-      setPassword('');
+      // A wrong password is asked again; a refused new password is changed; anything else leaves the form as it is.
+      const code = requestError instanceof ApiError ? requestError.code : '';
+      if (code === 'PASSWORD_INCORRECT') setPassword('');
       reportError(requestError, onSessionLost, setError);
       setBusy(false);
+      const focus = code === 'PASSWORD_INCORRECT' ? currentRef : code === 'PASSWORD_POLICY' ? newRef : null;
+      requestAnimationFrame(() => focus?.current?.focus());
     }
   }
 
@@ -81,10 +85,10 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
       >
         <form onSubmit={(event) => void submit(event)} noValidate>
           <Stack>
-            <Alert color="red" role="status" title={t('backups.factoryReset.lost.title')}>{t('backups.factoryReset.lost.text')}</Alert>
+            <Alert color="red" role="note" title={t('backups.factoryReset.lost.title')}>{t('backups.factoryReset.lost.text')}</Alert>
             <Text size="sm">{t('backups.factoryReset.after')}</Text>
             {error && <Alert color="red" role="alert">{error}</Alert>}
-            <PasswordInput ref={currentRef} autoComplete="current-password" label={t('users.password.current')} required disabled={busy}
+            <PasswordInput ref={currentRef} autoComplete="current-password" label={t('users.password.current')} maxLength={512} required disabled={busy}
               error={fieldError?.field === 'current' ? fieldError.message : undefined}
               value={password} onChange={(event) => { setPassword(event.currentTarget.value); setFieldError(null); }} />
             <PasswordInput ref={newRef} autoComplete="new-password" label={t('backups.factoryReset.newPassword')} description={t('users.password.rules')} maxLength={512} required disabled={busy}
@@ -94,7 +98,7 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
               error={fieldError?.field === 'confirm' ? fieldError.message : undefined}
               value={confirmation} onChange={(event) => { setConfirmation(event.currentTarget.value); setFieldError(null); }} />
             <Group justify="flex-end">
-              <Button variant="default" disabled={busy} onClick={close}>{t('common.cancel')}</Button>
+              <Button variant="default" disabled={busy} onClick={close} data-autofocus>{t('common.cancel')}</Button>
               <Button color="red" loading={busy} type="submit">{t('backups.factoryReset.submit')}</Button>
             </Group>
           </Stack>
