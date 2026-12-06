@@ -284,18 +284,29 @@ func (r *renderer) filterChains() {
 	}
 	// Allowed sources narrow management for every rule: no later rule, such as one from the LAN to this firewall, opens
 	// it to another host. Linux answers on any of its addresses from any interface, so this holds on every interface:
-	// SSH listens on every address, the web interface on the management addresses. Without allowed sources, every host
-	// on the management segment may manage, and a rule may open management to others.
+	// SSH listens on every address, the web interface on the management addresses, or in recovery on a recovery
+	// segment's, which only the recovery accept above opens. Without allowed sources, every host on the management
+	// segment may manage, and a rule may open management to others.
 	if len(d.Management.AllowedSources) > 0 {
+		listeners := web
+		if recovery != "" {
+			for _, id := range d.Management.RecoverySegments {
+				if s, ok := r.segmentByID(id); ok && r.usable[s.Link] {
+					if a, err := netip.ParseAddr(staticAddress(s)); err == nil {
+						listeners = append(listeners, a)
+					}
+				}
+			}
+		}
 		for _, fam := range []family{4, 6} {
-			outside := "meta nfproto " + map[family]string{4: "ipv4", 6: "ipv6"}[fam]
+			outside := fmt.Sprintf("meta nfproto ipv%d", fam)
 			if len(allowed[fam]) > 0 {
 				outside = fmt.Sprintf("%s saddr != @mgmt_%d", ipKey(fam), fam)
 			}
 			input = append(input, outside+" tcp dport 22 drop")
 			var daddrs []string
-			for _, a := range web {
-				if (fam == 4) == a.Is4() {
+			for _, a := range listeners {
+				if familyOf(a) == fam {
 					daddrs = append(daddrs, a.String())
 				}
 			}

@@ -62,7 +62,7 @@ ANDARU_WEB_ARGS=--listen 192.168.2.1:8443 --origin https://192.168.2.1:8443
 
 The address is the first static address (IPv4 first) of the first recovery segment that still has a card. A client
 on any other recovery segment reaches it through the box, since the filter matches the interface the packet arrives
-on. When recovery ends the file goes, and the loader restarts `andaru-web` if it runs. A recovery segment without a
+on. With allowed sources set, the filter drops 8443 to that address from any other interface, so no rule opens it ([#492](https://github.com/andaru-project/andaru/issues/492)). When recovery ends the file goes, and the loader restarts `andaru-web` if it runs. A recovery segment without a
 static address still gets SSH. Without `/run/andaru-web/web.conf` (a management segment with no static address) the web service is not set up and only SSH answers.
 Port 8443 on a recovery segment's static addresses is reserved for the web interface, as it is on the management
 segment's, so no add-on takes it. The management closure kept for a factory reset holds the management segment only,

@@ -65,7 +65,7 @@ it('says what Andaru always does before any rule, and counts the port forwards t
 it('names the allowed sources the anti-lockout rule takes, an alias by its name and a literal as written', async () => {
   show({ '/api/v1/config': config({ management: { segment: 'seg_lan', allowedSources: ['adr_printers', '192.0.2.10'] } }) });
   const fixed = await screen.findByRole('region', { name: 'Before any rule' });
-  expect(fixed).toHaveTextContent('accepted from printers and 192.0.2.10 on the management segment, LAN, and from no other host there');
+  expect(fixed).toHaveTextContent('accepted from printers and 192.0.2.10 on the management segment, LAN, and from no other host on any segment');
 });
 
 it('says the filter is off without a management segment, rather than showing rules that look live', async () => {

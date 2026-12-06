@@ -155,6 +155,26 @@
       },
       "ports": [],
       "log": false
+    },
+    {
+      "id": "rul_0000000a-0000-4000-8000-00000000000a",
+      "name": "LAN to this firewall",
+      "enabled": true,
+      "action": "accept",
+      "from": {
+        "zones": [
+          "zon_00000002-0000-4000-8000-000000000002"
+        ],
+        "addresses": []
+      },
+      "to": {
+        "zones": [
+          "zon_firewall"
+        ],
+        "addresses": []
+      },
+      "ports": [],
+      "log": false
     }
   ],
   "nat": {

@@ -83,7 +83,8 @@ func TestManagementWithIPv6(t *testing.T) {
 				d["management"].(map[string]any)["allowedSources"] = tc.sources
 			})))
 			for _, line := range tc.want {
-				if !strings.Contains(f.Content, line) {
+				// Whole lines: a drop on every interface must not pass as one on the management interface alone.
+				if !strings.Contains(f.Content, "\t"+line+"\n") {
 					t.Fatalf("missing %q:\n%s", line, f.Content)
 				}
 			}

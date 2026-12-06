@@ -541,21 +541,30 @@ function evaluateFilter(params: {
         rejectTcpReset: false,
       };
     }
-    if (
-      probe.protocol === 'tcp'
-      && (effectiveDstPort === 22 || effectiveDstPort === webInterfacePort)
-      && snapshot.management?.segment === ingressSegment.id
-    ) {
-      // Allowed sources narrow management for every rule: any other host there is dropped before the rules.
-      const allowed = matchesAddressList(snapshot.management.allowedSources ?? [], false, srcIp, addressesById);
-      return {
-        verdict: allowed ? 'accept' : 'drop',
-        decidedBy: { label: t('traffic.ref.management', { segment: ingressSegment.name }), to: '/network/interfaces' },
-        summary: t(allowed ? 'traffic.filter.management' : 'traffic.filter.managementRefused', { segment: ingressSegment.name, port: effectiveDstPort }),
-        outcome: allowed ? 'accept' : 'drop',
-        logged: false,
-        rejectTcpReset: false,
-      };
+    const management = snapshot.management;
+    const managementSegment = management && snapshot.segments.find((s) => s.id === management.segment);
+    if (management && managementSegment && probe.protocol === 'tcp' && (effectiveDstPort === 22 || effectiveDstPort === webInterfacePort)) {
+      // Allowed sources narrow management for every rule, on every segment: SSH listens on every address, the web
+      // interface on the management segment's static IPv4 addresses. Without them, every host on the management
+      // segment may manage, and a rule may open management to others.
+      const sources = management.allowedSources ?? [];
+      const onManagement = management.segment === ingressSegment.id;
+      const allowed = matchesAddressList(sources, false, srcIp, addressesById);
+      const toListener = effectiveDstPort === 22 || (managementSegment.addressing.ipv4.mode === 'static'
+        && (managementSegment.addressing.ipv4.addresses ?? []).some((raw) => {
+          const p = parsePrefix(raw);
+          return p !== null && p.family === effectiveDstIp.family && p.ip.value === effectiveDstIp.value;
+        }));
+      if (sources.length > 0 ? (onManagement && allowed) || (toListener && !allowed) : onManagement) {
+        return {
+          verdict: allowed ? 'accept' : 'drop',
+          decidedBy: { label: t('traffic.ref.management', { segment: managementSegment.name }), to: '/network/interfaces' },
+          summary: t(allowed ? 'traffic.filter.management' : 'traffic.filter.managementRefused', { segment: managementSegment.name, port: effectiveDstPort }),
+          outcome: allowed ? 'accept' : 'drop',
+          logged: false,
+          rejectTcpReset: false,
+        };
+      }
     }
   }
 
