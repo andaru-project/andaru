@@ -4,14 +4,21 @@ package engine
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/bus"
@@ -132,6 +139,18 @@ func TestPKIRoutes(t *testing.T) {
 	body, _ = json.Marshal(map[string]string{"name": "orphan", "certPem": string(orphan.CertPEM)})
 	if _, v := created(call("POST", "/api/v1/pki/cas/import", string(body), "")); v["parentCaId"] != otherID {
 		t.Fatalf("intermediate of the second root %v", v)
+	}
+	// A refusal keeps its own key, which the web UI renders: a key Andaru does not accept is refused before the dates.
+	weakKey, _ := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	weakTmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "weak"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	weakDER, _ := x509.CreateCertificate(rand.Reader, weakTmpl, weakTmpl, weakKey.Public(), weakKey)
+	weakCert, _ := x509.ParseCertificate(weakDER)
+	weakPEM := string(pki.Encode(weakCert))
+	body, _ = json.Marshal(map[string]string{"name": "weak", "certPem": weakPEM})
+	if w := call("POST", "/api/v1/pki/cas/import", string(body), ""); w.Code != 422 || !strings.Contains(w.Body.String(), `"key":"pki.caKeyUnsupported"`) {
+		t.Fatalf("weak CA: %d %s", w.Code, w.Body)
 	}
 	for _, bad := range []map[string]string{
 		{"name": "leaf", "certPem": string(leaf.CertPEM)},

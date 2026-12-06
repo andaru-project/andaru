@@ -252,6 +252,8 @@ describe('CertificatesScreen', () => {
     const trusted = { ...sampleCA, value: { ...sampleCA.value, id: 'ca_lab', name: 'Lab receiver CA', certPem: caPem, keyRef: undefined as typeof sampleCA.value.keyRef | undefined } };
     // A server's own self-signed certificate, added the same way (#490): no CA, told apart in the list.
     const device = { ...trusted, value: { ...trusted.value, id: 'ca_nas', name: 'NAS', certPem: selfSignedPem } };
+    // An intermediate added under it (#506): no key, linked to its parent.
+    const intermediate = { ...trusted, value: { ...trusted.value, id: 'ca_mid', name: 'Lab intermediate', parentCaId: 'ca_lab' } };
     let cas: Array<typeof trusted> = [sampleCA, device];
     fetchRoutes({
       '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: cas }),
@@ -259,7 +261,7 @@ describe('CertificatesScreen', () => {
       '/api/v1/config/pki/tls-crypt-keys': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
       'POST /api/v1/pki/cas/import': (init) => {
         importedCaBody = JSON.parse(String(init?.body ?? '{}'));
-        cas = [sampleCA, device, trusted];
+        cas = [sampleCA, device, trusted, intermediate];
         return jsonResponse(201, trusted);
       },
     });
@@ -287,6 +289,7 @@ describe('CertificatesScreen', () => {
     await waitFor(() => expect(importedCaBody).toEqual({ name: 'Lab receiver CA', certPem: caPem.trim() }));
     expect(await screen.findByText('Added trusted certificate "Lab receiver CA".')).toBeInTheDocument();
     expect(await screen.findByText('Trust anchor only')).toBeInTheDocument();
+    expect(screen.getByText('Intermediate, no key')).toBeInTheDocument();
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
 

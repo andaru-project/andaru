@@ -356,6 +356,24 @@ func TestImportCAIntermediate(t *testing.T) {
 	if _, _, err := ImportCA(leaf.CertPEM, append(stored, parse(inter.CertPEM))); !errors.As(err, &refusal) || refusal.Key != notSelfSigned {
 		t.Errorf("leaf of a stored CA: %v", err)
 	}
+	// A renewed root keeps its name and key: its current certificate is the parent, wherever the expired one is listed.
+	renewed := func(notBefore time.Time) *x509.Certificate {
+		t.Helper()
+		tmpl := *rootIssuer.Cert
+		tmpl.SerialNumber, tmpl.NotBefore, tmpl.NotAfter = big.NewInt(notBefore.Unix()), notBefore, notBefore.AddDate(1, 0, 0)
+		der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, rootIssuer.Key.Public(), rootIssuer.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parse(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	}
+	generations := []*x509.Certificate{renewed(issued.AddDate(-2, 0, 0)), renewed(issued.AddDate(0, -1, 0))}
+	if _, parent, err := ImportCA(inter.CertPEM, generations); err != nil || parent != 1 {
+		t.Errorf("expired generation listed first: parent %d, %v", parent, err)
+	}
+	if _, parent, err := ImportCA(inter.CertPEM, generations[:1]); err != nil || parent != 0 {
+		t.Errorf("expired generation alone: parent %d, %v", parent, err)
+	}
 	now = func() time.Time { return issued.AddDate(2, 0, 0) }
 	if _, _, err := ImportCA(inter.CertPEM, stored); err == nil {
 		t.Error("expired intermediate accepted")

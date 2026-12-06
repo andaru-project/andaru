@@ -402,12 +402,16 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                       {cas.map((saved) => {
                         const ca = saved.value;
                         const exp = expiryBadge(ca.notAfter);
-                        // A self-signed certificate added as a trust anchor (#490) is no CA: it only serves trust pickers.
+                        // A self-signed certificate added as a trust anchor (#490) is no CA: it only serves trust pickers. An
+                        // intermediate added without its key (#506) is trusted only through its parent.
+                        const keylessLabel = !certificateAuthority(ca.certPem)
+                          ? t('certificates.signing.selfSignedCertificate')
+                          : ca.parentCaId ? t('certificates.signing.intermediateNoKey') : t('certificates.signing.trustAnchor');
                         const signingBadge = ca.keyRef?.unresolved
                           ? { color: 'orange', label: t('certificates.keyUnresolved') }
                           : ca.keyRef
                             ? { color: 'green', label: t('certificates.signing.canSign') }
-                            : { color: 'gray', label: certificateAuthority(ca.certPem) ? t('certificates.signing.trustAnchor') : t('certificates.signing.selfSignedCertificate') };
+                            : { color: 'gray', label: keylessLabel };
                         return (
                           <Table.Tr key={ca.id}>
                             <Table.Td data-label={t('certificates.column.name')}>
