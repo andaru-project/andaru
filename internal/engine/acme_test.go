@@ -28,6 +28,7 @@ import (
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/pki"
 	"github.com/andaru-project/andaru/internal/render"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 type savedACMECert struct{ orderID, certID, certPEM, keyPEM string }
@@ -46,10 +47,10 @@ func (f *fakeACMEStore) ACME(context.Context) (config.ACMESettings, error) {
 	return out, nil
 }
 
-func (f *fakeACMEStore) SaveACMECertificate(_ context.Context, orderID, certID, _, certPEM, _, keyPEM string) (config.SaveResult, error) {
+func (f *fakeACMEStore) SaveACMECertificate(_ context.Context, orderID, certID, _, certPEM, _ string, keyPEM secret.SecretValue) (config.SaveResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.saved = append(f.saved, savedACMECert{orderID, certID, certPEM, keyPEM})
+	f.saved = append(f.saved, savedACMECert{orderID, certID, certPEM, string(keyPEM)})
 	for i := range f.settings.Orders {
 		if f.settings.Orders[i].ID == orderID {
 			f.settings.Orders[i].CertificateID = certID
@@ -192,7 +193,7 @@ func TestACMEInitialIssuanceBindsCertificate(t *testing.T) {
 	if !strings.HasPrefix(saved.certID, "crt_") || saved.orderID != testOrderID {
 		t.Fatalf("saved %+v", saved)
 	}
-	if _, err := pki.Import([]byte(saved.certPEM), nil, []byte(saved.keyPEM)); err != nil {
+	if _, err := pki.Import([]byte(saved.certPEM), nil, secret.SecretValue(saved.keyPEM)); err != nil {
 		t.Fatalf("saved certificate and key: %v", err)
 	}
 	job := b.jobs[0]

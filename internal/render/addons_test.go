@@ -10,6 +10,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 const renderTestTailscaleDigest = "ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -535,7 +536,7 @@ func TestRenderAddonCertificateReference(t *testing.T) {
 	in := Input{
 		Declaration:     decl,
 		AddonSecrets:    map[string]map[string]string{"org.andaru.tailscale": {"auth_key": "tskey"}},
-		CertificateKeys: map[string]string{crt: "KEY_SECRET_MATERIAL\n"},
+		CertificateKeys: map[string]secret.SecretValue{crt: "KEY_SECRET_MATERIAL\n"},
 		Catalog:         cat,
 		Links:           []host.LinkStatus{{IfIndex: 2, Name: "enp1s0", LinkType: "ether", LinkAddress: "02:00:00:00:00:01", PermanentAddress: "02:00:00:00:00:01"}},
 		Facts:           facts,
@@ -574,7 +575,7 @@ func TestRenderAddonCertificateReference(t *testing.T) {
 	if res, _ := Network(in); res.Realizable || !slices.ContainsFunc(res.Findings, func(f Finding) bool { return f.Code == "CERTIFICATE_UNRESOLVED" }) {
 		t.Fatalf("unresolved key rendered: %+v", res.Findings)
 	}
-	in.CertificateKeys = map[string]string{crt: "k"}
+	in.CertificateKeys = map[string]secret.SecretValue{crt: "k"}
 	in.Declaration = json.RawMessage(strings.Replace(string(decl), `"pki": {"certificates": [{"id":"`+crt+`","certPem":"CERT\n","chainPem":"CHAIN\n"}]},`, "", 1))
 	if res, _ := Network(in); res.Realizable {
 		t.Fatal("dangling certificate rendered")

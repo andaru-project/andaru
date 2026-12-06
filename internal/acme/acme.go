@@ -196,7 +196,7 @@ func (is *Issuer) Issue(ctx context.Context, job Job) Result {
 }
 
 func (is *Issuer) issue(ctx context.Context, job Job) (certPEM, chainPEM, accountURI string, err error) {
-	key, err := accountSigner(job.Secrets[AccountKey])
+	key, err := pki.ParseKey(job.Secrets[AccountKey])
 	if err != nil {
 		return "", "", "", msg.New(accountKeyInvalid)
 	}
@@ -409,9 +409,6 @@ func register(ctx context.Context, client *xacme.Client, job Job) error {
 	}
 	return nil
 }
-
-// accountSigner is the account's signer, from its PEM.
-func accountSigner(v secret.SecretValue) (crypto.Signer, error) { return pki.ParseKey([]byte(v)) }
 
 // decodeEAB reads an EAB HMAC key, base64url as CAs hand it out, padded or not.
 func decodeEAB(v secret.SecretValue) ([]byte, error) {

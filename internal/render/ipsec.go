@@ -12,6 +12,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of IPsec findings.
@@ -234,12 +235,12 @@ func (r *renderer) ipsec() {
 
 		add := func(name, field string, ref secretRef, ids ...string) {
 			secret = true
-			value, ok := r.in.Secrets[ref.Secret]
+			value, ok := r.In.Secrets[ref.Secret]
 			if !ok || ref.Unresolved {
 				r.find("error", "SECRET_UNAVAILABLE", path+field, msg.New(secretsUnavailable).With(map[string]any{"secret": ref.Secret}))
 			}
 			// Base64, so no secret can end its value or open a section.
-			lines := append(ids, "secret = 0s"+base64.StdEncoding.EncodeToString([]byte(value)))
+			lines := append(ids, pskLine(value))
 			secrets = append(secrets, block(name, lines...))
 			shown = append(shown, block(name, append(ids, "secret = "+redacted)...))
 		}
@@ -315,12 +316,12 @@ func (r *renderer) ipsecCertificate(id, path string, done map[string]bool) strin
 	for n, blk := range SplitPEMCertificates(c.ChainPEM) {
 		r.file(fmt.Sprintf("%sx509ca/%s-chain-%d.pem", IPsecDir, id, n), "0644", blk, []string{"/pki"})
 	}
-	key, ok := r.in.CertificateKeys[id]
+	key, ok := r.In.CertificateKeys[id]
 	if !ok {
 		r.find("error", "SECRET_UNAVAILABLE", path+"/auth/localCertId", msg.New(certificatesKeyUnavailable).With(map[string]any{"id": id}))
 	}
 	r.result.Files = append(r.result.Files, File{Path: IPsecDir + "private/" + id + ".key", Mode: "0400", Secret: true,
-		Content: redacted + "\n", real: strings.TrimRight(key, "\n") + "\n", Sources: []string{"/pki"}})
+		Content: redacted + "\n", real: strings.TrimRight(string(key), "\n") + "\n", Sources: []string{"/pki"}})
 	return file
 }
 
@@ -399,3 +400,8 @@ func block(name string, lines ...string) string {
 
 // quote is a swanctl.conf string; validation keeps quotes, braces and backslashes out of what it quotes.
 func quote(s string) string { return `"` + s + `"` }
+
+// pskLine is a secrets block's secret line, base64 so no secret can end its value or open a section.
+func pskLine(value secret.SecretValue) string {
+	return "secret = 0s" + base64.StdEncoding.EncodeToString([]byte(value))
+}

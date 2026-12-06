@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 //go:embed testdata
@@ -48,10 +49,10 @@ func fixture(t *testing.T, name string) Input {
 	if err = json.Unmarshal(raw, &rows); err != nil {
 		t.Fatal(err)
 	}
-	return Input{Declaration: declaration, Links: links(rows...), Facts: allFacts, Secrets: map[string]string{"WAN_PASSWORD": "kpn", "WG0_KEY": "ERERERERERERERERERERERERERERERERERERERERERE=", "WG1_KEY": "EhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhI=", "WG2_KEY": "ExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExM=", "WG0_LAPTOP_PSK": "FBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQ=",
+	return Input{Declaration: declaration, Links: links(rows...), Facts: allFacts, Secrets: map[string]secret.SecretValue{"WAN_PASSWORD": "kpn", "WG0_KEY": "ERERERERERERERERERERERERERERERERERERERERERE=", "WG1_KEY": "EhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhI=", "WG2_KEY": "ExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExM=", "WG0_LAPTOP_PSK": "FBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQ=",
 		"IPSEC_SITE_A_PSK": "site-a \"secret\" }", "IPSEC_ALICE": "alice-pw", "IPSEC_BOB": "bob-pw",
 		"OVPN_HQ": "hq-pw", "pki_tck_1": "-----BEGIN OpenVPN tls-crypt-v2 server key-----\nVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENL\nVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENL\nVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVEM=\n-----END OpenVPN tls-crypt-v2 server key-----\n"},
-		CertificateKeys: map[string]string{"crt_00000001-0000-4000-8000-000000000001": "-----BEGIN PRIVATE KEY-----\nS0VZ\n-----END PRIVATE KEY-----\n"}}
+		CertificateKeys: map[string]secret.SecretValue{"crt_00000001-0000-4000-8000-000000000001": "-----BEGIN PRIVATE KEY-----\nS0VZ\n-----END PRIVATE KEY-----\n"}}
 }
 
 func render(t *testing.T, in Input) Result {

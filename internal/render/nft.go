@@ -85,7 +85,7 @@ type family int
 
 // filter renders table inet andaru: fixed rules, the rules in order, and outbound NAT.
 type filter struct {
-	r        *renderer
+	R        *renderer // exported: the renderer holds secret values, which internal/secretcheck keeps out of unexported fields
 	sets     []string
 	families map[string]map[family][]string // address ID -> family -> nft elements; a family it has no set for is absent
 	services map[string]service
@@ -126,13 +126,13 @@ func (r *renderer) filterChains() {
 		}
 		return
 	}
-	if !r.in.Facts.NftTool {
+	if !r.In.Facts.NftTool {
 		r.find("error", "TOOL_MISSING", "", msg.New(filterNftMissing))
 	}
-	for _, unit := range r.in.Facts.FilterUnits {
+	for _, unit := range r.In.Facts.FilterUnits {
 		r.find("error", "FOREIGN_FILTER", unit, msg.New(filterForeignFilter).With(map[string]any{"unit": unit}))
 	}
-	f := &filter{r: r, families: map[string]map[family][]string{}, services: map[string]service{}, slots: ruleSlotsOf(d.Rules)}
+	f := &filter{R: r, families: map[string]map[family][]string{}, services: map[string]service{}, slots: ruleSlotsOf(d.Rules)}
 	for _, s := range d.Aliases.Ports {
 		f.services[s.ID] = s
 	}
@@ -181,10 +181,10 @@ func (r *renderer) filterChains() {
 	}
 	hasAddonZones := false
 	for i, a := range d.Addons {
-		if !a.Enabled || r.in.Catalog == nil {
+		if !a.Enabled || r.In.Catalog == nil {
 			continue
 		}
-		m, ok := r.in.Catalog.ByID(a.ID)
+		m, ok := r.In.Catalog.ByID(a.ID)
 		if !ok {
 			continue
 		}
@@ -564,8 +564,8 @@ func staticAddress(s segment) string {
 // behind a firewall never learn the smaller path MTU, as ICMP is dropped on the way.
 func (f *filter) clampMSS() []string {
 	var lines []string
-	for _, l := range f.r.d.Links {
-		if l.Kind != "pppoe" || !f.r.usable[l.ID] {
+	for _, l := range f.R.d.Links {
+		if l.Kind != "pppoe" || !f.R.usable[l.ID] {
 			continue
 		}
 		for _, side := range []string{"iifname", "oifname"} {
@@ -575,7 +575,7 @@ func (f *filter) clampMSS() []string {
 			}{{"ipv4", 40}, {"ipv6", 60}} {
 				mss := l.MTU - v.overhead
 				lines = append(lines, fmt.Sprintf("%s %q meta nfproto %s tcp flags syn / syn,rst tcp option maxseg size > %d tcp option maxseg size set %d",
-					side, f.r.name[l.ID], v.proto, mss, mss))
+					side, f.R.name[l.ID], v.proto, mss, mss))
 			}
 		}
 	}
@@ -610,7 +610,7 @@ func (f *filter) set(name, typ, flags string, elements []string, comment string)
 // addresses renders each address object as one interval set per family it holds.
 func (f *filter) addresses() {
 	byID := map[string]address{}
-	for _, a := range f.r.d.Aliases.Addresses {
+	for _, a := range f.R.d.Aliases.Addresses {
 		byID[a.ID] = a
 	}
 	single := func(a address) (family, string) {
@@ -627,7 +627,7 @@ func (f *filter) addresses() {
 		}
 		return 0, ""
 	}
-	for _, a := range f.r.d.Aliases.Addresses {
+	for _, a := range f.R.d.Aliases.Addresses {
 		elements := map[family][]string{}
 		if a.Kind == "group" {
 			for _, m := range a.Members {
@@ -1055,10 +1055,10 @@ func (r *renderer) addonOutput() []string {
 	var out []string
 	inherited := map[string][]int{}
 	for i, a := range r.d.Addons {
-		if !a.Enabled || r.in.Catalog == nil {
+		if !a.Enabled || r.In.Catalog == nil {
 			continue
 		}
-		m, ok := r.in.Catalog.ByID(a.ID)
+		m, ok := r.In.Catalog.ByID(a.ID)
 		if !ok || m.SystemAccess != nil {
 			continue
 		}
@@ -1068,7 +1068,7 @@ func (r *renderer) addonOutput() []string {
 				inherited[s.protocol] = append(inherited[s.protocol], s.port)
 			}
 		}
-		u, ok := r.in.Facts.AddonUsers[m.Slug]
+		u, ok := r.In.Facts.AddonUsers[m.Slug]
 		if !ok {
 			continue // not realized: its render reports the missing user
 		}

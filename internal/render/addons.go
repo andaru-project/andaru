@@ -16,6 +16,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of add-on findings.
@@ -100,6 +101,19 @@ func ListCertificateFiles(id, certPEM, chainPEM, key string, withKey bool) map[s
 	bundle, _ := CertificateFiles(&addon.Binding{Name: "cert-" + id, Format: "bundle"}, certPEM, chainPEM, key)
 	maps.Copy(files, bundle)
 	return files
+}
+
+// keyedCertificateFiles is CertificateFiles with the certificate's key, which a trust binding leaves out.
+func keyedCertificateFiles(b *addon.Binding, certPEM, chainPEM string, key secret.SecretValue) (files, env map[string]string) {
+	return CertificateFiles(b, certPEM, chainPEM, string(key))
+}
+
+// listCertificateFiles is ListCertificateFiles, with the certificate's key only where the list places it.
+func listCertificateFiles(id, certPEM, chainPEM string, key secret.SecretValue, withKey bool) map[string]string {
+	if !withKey {
+		return ListCertificateFiles(id, certPEM, chainPEM, "", false)
+	}
+	return ListCertificateFiles(id, certPEM, chainPEM, string(key), true)
 }
 
 // TrustAnchor says whether certPEM is one certificate that is its own root, which a trust reference may name: a root
@@ -242,27 +256,27 @@ func (r *renderer) addons() {
 			continue
 		}
 		basePath := fmt.Sprintf("/addons/%d", i)
-		if r.in.Catalog == nil {
+		if r.In.Catalog == nil {
 			r.find("error", "ADDON_NOT_IN_CATALOG", basePath+"/id", msg.New(addonsCatalogUnavailable).With(map[string]any{"id": a.ID}))
 			continue
 		}
-		if r.in.Catalog.PinUnavailable(a.ID) {
+		if r.In.Catalog.PinUnavailable(a.ID) {
 			r.find("error", "ADDON_PIN_UNAVAILABLE", basePath+"/id", msg.New(addonsPinUnavailable).With(map[string]any{"id": a.ID}))
 			continue
 		}
-		m, ok := r.in.Catalog.ByID(a.ID)
+		m, ok := r.In.Catalog.ByID(a.ID)
 		if !ok {
 			r.find("error", "ADDON_NOT_IN_CATALOG", basePath+"/id", msg.New(addonsNotInCatalog).With(map[string]any{"id": a.ID}))
 			continue
 		}
-		if !r.in.Facts.PodmanTool {
+		if !r.In.Facts.PodmanTool {
 			r.find("error", "TOOL_MISSING", basePath, msg.New(addonsPodmanMissing))
 		}
-		if r.in.Facts.StagedImagesErr != "" {
-			r.find("error", "ADDON_STAGED_STATE_UNREADABLE", basePath, msg.New(addonsStagedIndexUnreadable).With(map[string]any{"error": r.in.Facts.StagedImagesErr}))
-		} else if !slices.Contains(r.in.Facts.StagedImages, addon.StagedKeyOf(m)) {
+		if r.In.Facts.StagedImagesErr != "" {
+			r.find("error", "ADDON_STAGED_STATE_UNREADABLE", basePath, msg.New(addonsStagedIndexUnreadable).With(map[string]any{"error": r.In.Facts.StagedImagesErr}))
+		} else if !slices.Contains(r.In.Facts.StagedImages, addon.StagedKeyOf(m)) {
 			r.find("error", "ADDON_IMAGE_NOT_STAGED", basePath, msg.New(addonsImageNotStaged).With(map[string]any{"name": m.Name, "version": m.Version}))
-		} else if _, ok := r.in.Facts.AddonUsers[m.Slug]; !ok && m.SystemAccess == nil {
+		} else if _, ok := r.In.Facts.AddonUsers[m.Slug]; !ok && m.SystemAccess == nil {
 			// Staging creates the user, so this is a user removed by hand or left without its subordinate IDs.
 			r.find("error", "ADDON_USER_MISSING", basePath, msg.New(addonsUserMissing).With(map[string]any{"name": m.Name}))
 		}
@@ -379,7 +393,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 	listRefs := &addonListRefs{certs: map[string]listCert{}, secret: func(ref map[string]any, path string) (string, bool) {
 		name, _ := ref["secret"].(string)
 		unresolved, _ := ref["unresolved"].(bool)
-		value, ok := r.in.AddonSecrets[a.ID][name]
+		value, ok := r.In.AddonSecrets[a.ID][name]
 		if name == "" || unresolved || !ok {
 			r.find("error", "SECRET_UNRESOLVED", path, msg.New(addonsSecretUnresolved))
 			return "", false
@@ -424,7 +438,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 			}
 			secName, _ := secMap["secret"].(string)
 			unresolved, _ := secMap["unresolved"].(bool)
-			secVal, hasVal := r.in.AddonSecrets[a.ID][secName]
+			secVal, hasVal := r.In.AddonSecrets[a.ID][secName]
 			if secName == "" || unresolved || !hasVal {
 				r.find("error", "SECRET_UNRESOLVED", propPath, msg.New(addonsSecretUnresolved))
 				continue
@@ -447,16 +461,17 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 
 		if prop.Type == "certificate-reference" {
 			id, _ := val.(string)
-			key, hasKey := "", true // only trusted: its key is not placed
+			var key secret.SecretValue
+			hasKey := true // only trusted: its key is not placed
 			if prop.Format != "trust" {
-				key, hasKey = r.in.CertificateKeys[id]
+				key, hasKey = r.In.CertificateKeys[id]
 			}
 			if !hasKey {
 				r.find("error", "CERTIFICATE_UNRESOLVED", propPath, msg.New(addonsCertificateKeyUnresolved))
 				unsafe = true
 				continue
 			}
-			files, env := CertificateFiles(prop.Binding, certs[id].CertPEM, certs[id].ChainPEM, key)
+			files, env := keyedCertificateFiles(prop.Binding, certs[id].CertPEM, certs[id].ChainPEM, key)
 			placeCert(id, files)
 			maps.Copy(envMap, env)
 			continue
@@ -489,13 +504,13 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 
 	for _, id := range slices.Sorted(maps.Keys(listRefs.certs)) {
 		c := listRefs.certs[id]
-		key, hasKey := r.in.CertificateKeys[id]
+		key, hasKey := r.In.CertificateKeys[id]
 		if c.placesKey && !hasKey {
 			r.find("error", "CERTIFICATE_UNRESOLVED", c.path, msg.New(addonsNamedCertificateKeyUnresolved).With(map[string]any{"id": id}))
 			unsafe = true
 			continue
 		}
-		placeCert(id, ListCertificateFiles(id, certs[id].CertPEM, certs[id].ChainPEM, key, c.placesKey))
+		placeCert(id, listCertificateFiles(id, certs[id].CertPEM, certs[id].ChainPEM, key, c.placesKey))
 	}
 
 	// Ports: the descriptor map in the environment and in ports.json, beside the settings.
@@ -601,7 +616,7 @@ func (r *renderer) renderAddon(idx int, a addonEntry, m *addon.Manifest, emitted
 		}
 	}
 
-	stateDir := cmp.Or(r.in.StateDir, "/var/lib/andaru")
+	stateDir := cmp.Or(r.In.StateDir, "/var/lib/andaru")
 	safeModeNext := filepath.Join(stateDir, "safe-mode-next")
 
 	conditions := []string{

@@ -20,7 +20,7 @@ const (
 // them is local delivery.
 func (r *renderer) ownStatic() []netip.Prefix {
 	var out []netip.Prefix
-	for _, l := range r.in.Links {
+	for _, l := range r.In.Links {
 		for _, a := range l.Addresses {
 			if v, e := netip.ParseAddr(a.Address); e == nil && a.Family == "ipv4" {
 				out = append(out, netip.PrefixFrom(v, 32))
@@ -68,8 +68,8 @@ func portMatch(protocol string, first, last int) string {
 // portForwards renders the forwards in order: nat prerouting lines, and each one's associated filter rule for
 // the forward chain (an inside host) or the input chain (the firewall itself).
 func (f *filter) portForwards() (prerouting, forward, input []string) {
-	own := f.r.ownStatic()
-	for i, pf := range f.r.d.NAT.PortForwards {
+	own := f.R.ownStatic()
+	for i, pf := range f.R.d.NAT.PortForwards {
 		if !pf.Enabled {
 			continue
 		}
@@ -292,7 +292,7 @@ func host32(p netip.Prefix) string { return strings.TrimSuffix(p.String(), "/32"
 // zone. An exclusion carves its hosts out of the entries after it, in both directions, so they fall through to the
 // outbound masquerade.
 func (f *filter) oneToOne() (prerouting, postrouting []string) {
-	r := f.r
+	r := f.R
 	join := func(parts ...string) string {
 		return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " ")
 	}
@@ -383,7 +383,7 @@ func prefixOf(s string) netip.Prefix {
 // checkExternal reports a 1:1 external range holding an address the firewall uses now, and one on an uplink
 // subnet the firewall does not hold, which nothing would answer ARP for.
 func (f *filter) checkExternal(external netip.Prefix, path string) {
-	r := f.r
+	r := f.R
 	// Declared static addresses were judged when saved; only one learned since, by DHCP or PPPoE, is new here.
 	declared := map[netip.Addr]bool{}
 	for _, s := range r.d.Segments {
@@ -393,7 +393,7 @@ func (f *filter) checkExternal(external netip.Prefix, path string) {
 			}
 		}
 	}
-	for _, l := range r.in.Links {
+	for _, l := range r.In.Links {
 		for _, a := range l.Addresses {
 			if v, e := netip.ParseAddr(a.Address); e == nil && a.Family == "ipv4" && external.Contains(v) && !declared[v] {
 				r.find("error", "ONE_TO_ONE_OWN_ADDRESS", path, msg.New(natOneToOneOwnAddress).With(map[string]any{"address": v.String()}))
@@ -434,7 +434,7 @@ func (f *filter) checkExternal(external netip.Prefix, path string) {
 // virtual4 are the IPv4 virtual addresses and blocks, which reflection never takes.
 func (f *filter) virtual4() []string {
 	var out []string
-	for _, x := range f.r.held4() {
+	for _, x := range f.R.held4() {
 		if x.IsSingleIP() {
 			out = append(out, x.Addr().String())
 		} else {

@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // TestPPPoESessionInNamespaces dials a real session with the rendered options: rp-pppoe's pppoe-server answers in one
@@ -56,7 +58,7 @@ func TestPPPoESessionInNamespaces(t *testing.T) {
 			start(t, "ip", "netns", "exec", isp, "unshare", "-m", "sh", "-c",
 				`mount --bind "$1" /etc/ppp && exec pppoe-server -F -I isp0 -L 10.64.0.1 -R 10.64.0.10 -N 4 -O /etc/ppp/server`, "sh", etc)
 
-			dial := func(t *testing.T, secret string) (string, *bytes.Buffer) {
+			dial := func(t *testing.T, password string) (string, *bytes.Buffer) {
 				in := change(t, fixture(t, tc.fixture), func(d map[string]any) {
 					for i := range d["links"].([]any) {
 						if item(d, "links", i)["kind"] == "pppoe" {
@@ -64,7 +66,7 @@ func TestPPPoESessionInNamespaces(t *testing.T) {
 						}
 					}
 				})
-				in.Secrets = map[string]string{"WAN_PASSWORD": secret}
+				in.Secrets = map[string]secret.SecretValue{"WAN_PASSWORD": secret.SecretValue(password)}
 				options := fileEnding(t, render(t, in), ".options")
 				path := filepath.Join(workDir(t), "options")
 				write(t, path, options.Real())

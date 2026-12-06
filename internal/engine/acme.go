@@ -4,12 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"log/slog"
 	"maps"
@@ -32,6 +31,7 @@ import (
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/pki"
 	"github.com/andaru-project/andaru/internal/render"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of the ACME coordinator and its API.
@@ -112,7 +112,7 @@ func acmeRunError(err error) *msg.Error {
 // acmeStore is what the coordinator reads and saves of the configuration.
 type acmeStore interface {
 	ACME(ctx context.Context) (config.ACMESettings, error)
-	SaveACMECertificate(ctx context.Context, orderID, certID, accountID, certPEM, chainPEM, keyPEM string) (config.SaveResult, error)
+	SaveACMECertificate(ctx context.Context, orderID, certID, accountID, certPEM, chainPEM string, keyPEM secret.SecretValue) (config.SaveResult, error)
 }
 
 // acmeOrderState and acmeAccountState are what the orders' runs left: kept beside the store, in state.json, so
@@ -138,7 +138,7 @@ type acmeState struct {
 // acmeRun is an order in flight. Its private key stays in the engine's memory; only the CSR goes out.
 type acmeRun struct {
 	jobID   string
-	keyPEM  string
+	key     crypto.Signer // encoded only in finish: secretcheck keeps a SecretValue out of the coordinator's fields
 	order   config.ACMEOrder
 	staging bool
 	binding string
@@ -431,10 +431,6 @@ func (c *acmeCoordinator) prepare(o config.ACMEOrder, staging bool, cached *acme
 	if err != nil {
 		return acme.Job{}, nil, nil, err
 	}
-	der, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return acme.Job{}, nil, nil, err
-	}
 	csr, err := acme.NewCSR(key, o.Domains)
 	if err != nil {
 		return acme.Job{}, nil, nil, err
@@ -453,7 +449,7 @@ func (c *acmeCoordinator) prepare(o config.ACMEOrder, staging bool, cached *acme
 	} else if cached != nil && cached.Binding == binding {
 		job.AccountURI = cached.RegisteredURI
 	}
-	run := &acmeRun{jobID: job.JobID, keyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), order: o, staging: staging,
+	run := &acmeRun{jobID: job.JobID, key: key, order: o, staging: staging,
 		binding: binding, ready: make(chan struct{}, 1), results: make(chan acme.Result, 1)}
 	return job, run, ifaces, nil
 }
@@ -668,8 +664,11 @@ func (c *acmeCoordinator) finish(life context.Context, run *acmeRun, res acme.Re
 	o := run.order
 	var imported pki.Imported
 	if res.OK {
-		var err error
-		if imported, err = pki.Import([]byte(res.CertPEM), []byte(res.ChainPEM), []byte(run.keyPEM)); err != nil {
+		keyPEM, err := pki.EncodeKey(run.key)
+		if err == nil {
+			imported, err = pki.Import([]byte(res.CertPEM), []byte(res.ChainPEM), keyPEM)
+		}
+		if err != nil {
 			res.OK, res.Error = false, msg.Wrap(acmeRunCertificateRefused, err)
 		} else if missing := slices.DeleteFunc(slices.Clone(o.Domains), func(d string) bool { return slices.Contains(imported.Info.SANs, d) }); len(missing) > 0 {
 			res.OK, res.Error = false, msg.New(acmeRunCertificateMissing).With(map[string]any{"domains": strings.Join(missing, ", ")})
@@ -723,7 +722,7 @@ func (c *acmeCoordinator) save(ctx context.Context, o config.ACMEOrder, certID *
 	var saved config.SaveResult
 	var fault *config.Fault
 	for attempt := 0; ; attempt++ {
-		saved, err = c.store.SaveACMECertificate(ctx, o.ID, *certID, o.AccountID, string(imported.CertPEM), string(imported.ChainPEM), string(imported.KeyPEM))
+		saved, err = c.store.SaveACMECertificate(ctx, o.ID, *certID, o.AccountID, string(imported.CertPEM), string(imported.ChainPEM), imported.KeyPEM)
 		// A save that moved the head in between is read again: the batch is guarded by the head it was built on.
 		if err == nil || attempt == 2 || !errors.As(err, &fault) || fault.Code != "PRECONDITION_FAILED" {
 			break

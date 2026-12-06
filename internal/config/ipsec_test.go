@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 const (
@@ -376,15 +377,15 @@ func TestIPsecUnresolvedApply(t *testing.T) {
 			t.Errorf("%s: blocked at %q", c.name, got)
 		}
 	}
-	into, keys := map[string]string{}, map[string]string{}
-	addKey := func(id, key string) { keys[id] = key }
+	into, keys := map[string]secret.SecretValue{}, map[string]secret.SecretValue{}
+	addKey := func(id string, key secret.SecretValue) { keys[id] = key }
 	secrets := secretDocument{Scopes: map[string]map[string]secretEntry{"core": {"P": {Value: "p"}, "E": {Value: "e"}, "K": {Value: "k"}}}}
 	enabledDecl := d(true, false, false, false)
 	realizedIPsecSecrets(enabledDecl, secrets, certificateIndex(enabledDecl), into, addKey)
 	if into["P"] != "p" || into["E"] != "e" || keys[ipsCrt] != "k" {
 		t.Fatalf("realized %v %v", into, keys)
 	}
-	into, keys = map[string]string{}, map[string]string{}
+	into, keys = map[string]secret.SecretValue{}, map[string]secret.SecretValue{}
 	disabledDecl := d(false, false, false, false)
 	realizedIPsecSecrets(disabledDecl, secrets, certificateIndex(disabledDecl), into, addKey)
 	if len(into)+len(keys) != 0 {

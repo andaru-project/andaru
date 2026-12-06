@@ -106,7 +106,7 @@ func (r *renderer) upnp() {
 		}
 		return
 	}
-	if !r.in.Facts.MiniupnpdTool {
+	if !r.In.Facts.MiniupnpdTool {
 		r.find("error", "TOOL_MISSING", "/upnp", msg.New(upnpMiniupnpdMissing))
 	}
 	yes := map[bool]string{true: "yes", false: "no"}

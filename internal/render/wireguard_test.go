@@ -11,7 +11,7 @@ func TestWireGuardKeysRedacted(t *testing.T) {
 	result := render(t, in)
 	for _, f := range result.Files {
 		for _, name := range []string{"WG0_KEY", "WG1_KEY", "WG2_KEY", "WG0_LAPTOP_PSK"} {
-			if strings.Contains(f.Content, in.Secrets[name]) {
+			if strings.Contains(f.Content, string(in.Secrets[name])) {
 				t.Fatalf("%s shows %s:\n%s", f.Path, name, f.Content)
 			}
 		}
@@ -21,7 +21,7 @@ func TestWireGuardKeysRedacted(t *testing.T) {
 			}
 		}
 	}
-	if f := fileEnding(t, result, "50-andaru-wg0.key"); f.Real() != in.Secrets["WG0_KEY"]+"\n" {
+	if f := fileEnding(t, result, "50-andaru-wg0.key"); f.Real() != string(in.Secrets["WG0_KEY"])+"\n" {
 		t.Fatalf("real key: %q", f.Real())
 	}
 	if hasFile(result, "50-andaru-wg3.netdev") || hasFile(result, "50-andaru-wg3.key") {

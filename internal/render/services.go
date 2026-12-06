@@ -102,13 +102,13 @@ func (r *renderer) servedV6(id string) (string, netip.Prefix, string, bool) {
 // services renders the DHCP server, the DNS service and the host's resolver.
 func (r *renderer) services() {
 	d := r.d
-	if len(d.DHCP) > 0 && (!r.in.Facts.KeaTool || r.in.Facts.KeaHooks == "") {
+	if len(d.DHCP) > 0 && (!r.In.Facts.KeaTool || r.In.Facts.KeaHooks == "") {
 		r.find("error", "TOOL_MISSING", "/dhcp", msg.New(servicesKeaMissing))
 	}
-	if d.DNS != nil && !r.in.Facts.UnboundTool {
+	if d.DNS != nil && !r.In.Facts.UnboundTool {
 		r.find("error", "TOOL_MISSING", "/dns", msg.New(servicesUnboundMissing))
 	}
-	if d.DNS != nil && !r.in.Facts.ResolvedInCharge {
+	if d.DNS != nil && !r.In.Facts.ResolvedInCharge {
 		r.find("warning", "DNS_NOT_APPLIED", "/dns", msg.New(servicesDnsNotApplied))
 	}
 	dnsServes := func(segment string) bool { return d.DNS != nil && slices.Contains(d.DNS.Segments, segment) }
@@ -187,8 +187,8 @@ func (r *renderer) services() {
 			"control-socket": map[string]any{"socket-type": "unix", "socket-name": "/var/run/kea/kea4-ctrl-socket"},
 			"lease-database": map[string]any{"type": "memfile", "persist": true, "lfc-interval": 3600},
 			"hooks-libraries": []map[string]any{
-				{"library": r.in.Facts.KeaHooks + "/libdhcp_lease_cmds.so"},
-				{"library": r.in.Facts.KeaHooks + "/libdhcp_run_script.so", "parameters": map[string]any{"name": "/usr/share/kea/scripts/andaru-lease-event", "sync": false}},
+				{"library": r.In.Facts.KeaHooks + "/libdhcp_lease_cmds.so"},
+				{"library": r.In.Facts.KeaHooks + "/libdhcp_run_script.so", "parameters": map[string]any{"name": "/usr/share/kea/scripts/andaru-lease-event", "sync": false}},
 			},
 			"subnet4": subnets,
 		}}
@@ -324,7 +324,7 @@ func (r *renderer) delegated6(id string) (name, uplink, subnetID string, ok bool
 // They are applied, and served once a prefix with room arrives; nothing is judged before a prefix is seen.
 func (r *renderer) delegatedFit() {
 	current := func(uplink string) (netip.Prefix, bool) {
-		w, ok := r.in.Facts.Delegated.WANs[uplink]
+		w, ok := r.In.Facts.Delegated.WANs[uplink]
 		if !ok || w.Current == nil {
 			return netip.Prefix{}, false
 		}
@@ -380,7 +380,7 @@ func (r *renderer) dhcp6(dnsServes func(string) bool, register bool) (names []st
 	if len(d.DHCP6) == 0 {
 		return nil
 	}
-	if !r.in.Facts.Kea6Tool || r.in.Facts.KeaHooks == "" {
+	if !r.In.Facts.Kea6Tool || r.In.Facts.KeaHooks == "" {
 		r.find("error", "TOOL_MISSING", "/dhcp6", msg.New(servicesKea6Missing))
 	}
 	var interfaces []string
@@ -500,8 +500,8 @@ func (r *renderer) dhcp6(dnsServes func(string) bool, register bool) (names []st
 		"control-socket":    map[string]any{"socket-type": "unix", "socket-name": "/var/run/kea/kea6-ctrl-socket"},
 		"lease-database":    map[string]any{"type": "memfile", "persist": true, "lfc-interval": 3600},
 		"hooks-libraries": []map[string]any{
-			{"library": r.in.Facts.KeaHooks + "/libdhcp_lease_cmds.so"},
-			{"library": r.in.Facts.KeaHooks + "/libdhcp_run_script.so", "parameters": map[string]any{"name": "/usr/share/kea/scripts/andaru-lease-event", "sync": false}},
+			{"library": r.In.Facts.KeaHooks + "/libdhcp_lease_cmds.so"},
+			{"library": r.In.Facts.KeaHooks + "/libdhcp_run_script.so", "parameters": map[string]any{"name": "/usr/share/kea/scripts/andaru-lease-event", "sync": false}},
 		},
 		"subnet6": subnets,
 	}}

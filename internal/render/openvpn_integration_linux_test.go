@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // handshakePKI is a root with two intermediates under it, staff and contractor, and leaves they issued.
@@ -193,7 +194,7 @@ func TestOpenVPNHandshakeTLSCryptV2(t *testing.T) {
 	impostor := testCertificate(t, "vpn.example.com", &contractor, x509.ExtKeyUsageServerAuth)
 	impostor.CertPEM = append(impostor.CertPEM, contractor.CertPEM...)
 	client := testCertificate(t, "laptop", &staff, x509.ExtKeyUsageClientAuth)
-	inline := func(tag string, key []byte) string { return "<" + tag + ">\n" + string(key) + "</" + tag + ">" }
+	inline := func(tag string, key secret.SecretValue) string { return "<" + tag + ">\n" + string(key) + "</" + tag + ">" }
 	serverKey, err := pki.TLSCryptV2ServerKey()
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +207,7 @@ func TestOpenVPNHandshakeTLSCryptV2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	static := []byte(staticTLSCryptKey)
+	static := staticTLSCryptKey
 	// What an exported profile holds: the chain up to the root and the server's name.
 	ca, name := string(staff.CertPEM)+string(root.CertPEM), `verify-x509-name "vpn.example.com" name`
 	for label, c := range map[string]struct {

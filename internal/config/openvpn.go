@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of OpenVPN instances.
@@ -534,7 +535,7 @@ func unresolvedOpenVPN(d *declaration) []FieldError {
 }
 
 // realizedOpenVPNSecrets are the passwords, tls-crypt keys and certificate keys enabled instances render.
-func realizedOpenVPNSecrets(d *declaration, secrets secretDocument, certs map[string]*pkiCertificate, into map[string]string, addCertKey func(id, key string)) {
+func realizedOpenVPNSecrets(d *declaration, secrets secretDocument, certs map[string]*pkiCertificate, into map[string]secret.SecretValue, addCertKey func(id string, key secret.SecretValue)) {
 	for i := range d.VPN.OpenVPN {
 		o := &d.VPN.OpenVPN[i]
 		if !o.Enabled {
@@ -542,15 +543,15 @@ func realizedOpenVPNSecrets(d *declaration, secrets secretDocument, certs map[st
 		}
 		for _, s := range o.secrets() {
 			if !s.ref.Unresolved {
-				into[s.ref.Secret] = secrets.Scopes["core"][s.ref.Secret].Value
+				into[s.ref.Secret] = coreValue(secrets, s.ref.Secret)
 			}
 		}
 		if j := slices.IndexFunc(d.PKI.TLSCryptKeys, func(k tlsCryptKey) bool { return k.ID == o.TLSCryptKeyID }); j >= 0 && !d.PKI.TLSCryptKeys[j].KeyRef.Unresolved {
 			ref := d.PKI.TLSCryptKeys[j].KeyRef.Secret
-			into[ref] = secrets.Scopes["core"][ref].Value
+			into[ref] = coreValue(secrets, ref)
 		}
 		if x := certs[o.CertID]; x != nil && !x.KeyRef.Unresolved {
-			addCertKey(x.ID, secrets.Scopes["core"][x.KeyRef.Secret].Value)
+			addCertKey(x.ID, coreValue(secrets, x.KeyRef.Secret))
 		}
 	}
 }

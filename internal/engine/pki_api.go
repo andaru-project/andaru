@@ -27,6 +27,7 @@ import (
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
 	"github.com/andaru-project/andaru/internal/render"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of the PKI API.
@@ -583,8 +584,19 @@ func certFields(name string, certPEM []byte, info pki.Info) map[string]any {
 		"notBefore": info.NotBefore, "notAfter": info.NotAfter, "certPem": string(certPEM)}
 }
 
-func keyWrite(id string, key []byte) map[string]any {
+// keyWrite is the secret write that stores key: where a PKI key leaves its type, for the store.
+func keyWrite(id string, key secret.SecretValue) map[string]any {
 	return map[string]any{"secret": config.PKISecretName(id), "set": string(key), "expectedVersion": "0"}
+}
+
+// requestKey is a private key or tls-crypt key a request carries, typed as it is decoded.
+type requestKey struct{ secret.SecretValue }
+
+func (k *requestKey) UnmarshalJSON(raw []byte) error {
+	var s string
+	err := json.Unmarshal(raw, &s)
+	k.SecretValue = secret.SecretValue(s)
+	return err
 }
 
 func validName(name string) *apiFailure {
@@ -610,7 +622,7 @@ func (a *pkiAPI) issuer(ctx context.Context, path, id string) (pki.Issuer, *apiF
 		f.details = []errorDetail{{Path: path, Key: string(missing.Key), Message: missing.Error()}}
 		return pki.Issuer{}, f
 	}
-	issuer, err := pki.ParseIssuer([]byte(ca.CertPEM), []byte(ca.Key))
+	issuer, err := pki.ParseIssuer([]byte(ca.CertPEM), ca.Key)
 	if err != nil {
 		return pki.Issuer{}, invalidMessage(path, msg.Keep(pkiCACannotSign, err))
 	}
@@ -730,10 +742,10 @@ func (a *pkiAPI) chain(ctx context.Context, issuer *x509.Certificate) ([]byte, e
 
 func (a *pkiAPI) importCertificate(raw []byte) func(context.Context, string) (map[string]any, *renewal, *apiFailure) {
 	var req struct {
-		Name          string `json:"name"`
-		CertPEM       string `json:"certPem"`
-		ChainPEM      string `json:"chainPem"`
-		PrivateKeyPEM string `json:"privateKeyPem"`
+		Name          string     `json:"name"`
+		CertPEM       string     `json:"certPem"`
+		ChainPEM      string     `json:"chainPem"`
+		PrivateKeyPEM requestKey `json:"privateKeyPem"`
 	}
 	if !strictJSON(raw, &req, "name", "certPem", "chainPem", "privateKeyPem") {
 		return nil
@@ -742,7 +754,7 @@ func (a *pkiAPI) importCertificate(raw []byte) func(context.Context, string) (ma
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f
 		}
-		imported, err := pki.Import([]byte(req.CertPEM), []byte(req.ChainPEM), []byte(req.PrivateKeyPEM))
+		imported, err := pki.Import([]byte(req.CertPEM), []byte(req.ChainPEM), req.PrivateKeyPEM.SecretValue)
 		if err != nil {
 			return nil, nil, invalidMessage("", msg.New(pkiImportFailed).With(map[string]any{"detail": err.Error()})) // never the key itself
 		}
@@ -816,8 +828,8 @@ func generateTLSCryptKey(raw []byte) func(context.Context, string) (map[string]a
 // Its refusal names no part of it: the key is not yet in the secret store, so nothing would scrub it from an error.
 func importTLSCryptKey(raw []byte) func(context.Context, string) (map[string]any, *renewal, *apiFailure) {
 	var req struct {
-		Name string `json:"name"`
-		Key  string `json:"key"`
+		Name string     `json:"name"`
+		Key  requestKey `json:"key"`
 	}
 	if !strictJSON(raw, &req, "name", "key") {
 		return nil
@@ -826,11 +838,11 @@ func importTLSCryptKey(raw []byte) func(context.Context, string) (map[string]any
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f
 		}
-		key := pki.TLSCryptKeyBlock(req.Key)
-		if pki.TLSCryptKeyKind([]byte(key)) == pki.TLSCryptInvalid {
+		key := pki.TLSCryptKeyBlock(req.Key.SecretValue)
+		if pki.TLSCryptKeyKind(key) == pki.TLSCryptInvalid {
 			return nil, nil, invalidMessage("/key", msg.New(pkiTLSCryptKeyInvalid))
 		}
-		return map[string]any{"name": req.Name, "keyRef": keyWrite(id, []byte(key))}, nil, nil
+		return map[string]any{"name": req.Name, "keyRef": keyWrite(id, key)}, nil, nil
 	}
 }
 

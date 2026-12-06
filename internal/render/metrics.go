@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of the metrics listener.
@@ -125,12 +126,11 @@ func (r *renderer) metrics() {
 		ref, path = m.Auth.Token, "/metrics/auth/token"
 	}
 	if ref != nil {
-		value, ok := r.in.Secrets[ref.Secret]
+		value, ok := r.In.Secrets[ref.Secret]
 		if ref.Unresolved || !ok || value == "" {
 			r.find("error", "SECRET_UNRESOLVED", path, msg.New(metricsSecretUnresolved))
 		}
-		sum := sha256.Sum256([]byte(value))
-		c.Auth.Digest = hex.EncodeToString(sum[:])
+		c.Auth.Digest = passwordDigest(value)
 	}
 	encode := func(v metricsConfig) string {
 		var b strings.Builder
@@ -152,7 +152,7 @@ func (r *renderer) metrics() {
 		} else {
 			r.find("error", "CERTIFICATE_UNAVAILABLE", "/metrics/certificate", msg.New(certificatesNotFound).With(map[string]any{"id": m.Certificate}))
 		}
-		key, ok := r.in.CertificateKeys[m.Certificate]
+		key, ok := r.In.CertificateKeys[m.Certificate]
 		if !ok {
 			r.find("error", "SECRET_UNAVAILABLE", "/metrics/certificate", msg.New(certificatesKeyUnavailable).With(map[string]any{"id": m.Certificate}))
 		}
@@ -161,4 +161,10 @@ func (r *renderer) metrics() {
 	if m.NodeExporter {
 		r.file(NodeExporterEnv, "0644", "# Rendered by Andaru from the metrics settings. prometheus-node-exporter.service runs on this file.\nARGS="+nodeExporterArgs+"\n", sources)
 	}
+}
+
+// passwordDigest is the hex SHA-256 of the metrics password or token, which the exporter compares requests against.
+func passwordDigest(value secret.SecretValue) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
 }

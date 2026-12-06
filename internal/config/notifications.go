@@ -151,6 +151,12 @@ func outboundSecretsOf(state *savedState) Outbound {
 	return out
 }
 
+// coreValue is the value of the core secret name, as render and the PKI read it; empty when there is none.
+func coreValue(secrets secretDocument, name string) secret.SecretValue {
+	v, _ := secret.Ref(name, true).Reveal(scopeStore(secrets.Scopes["core"]))
+	return v
+}
+
 // scopeStore is a scope of the secret document as a secret.Store.
 type scopeStore map[string]secretEntry
 

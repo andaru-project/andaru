@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func pkiBody(t *testing.T, name string, issued pki.Issued, extra map[string]any) []byte {
@@ -47,7 +48,7 @@ func selfSignedLeaf(t *testing.T) pki.Issued {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := pki.Issued{CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), KeyPEM: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})}
+	out := pki.Issued{CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), KeyPEM: secret.SecretValue(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))}
 	if out.Info, _, err = pki.Inspect(out.CertPEM); err != nil {
 		t.Fatal(err)
 	}
@@ -76,14 +77,14 @@ func fixedCA(t *testing.T, cn string, parent *pki.Issuer) pki.Issued {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := pki.Issued{CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), KeyPEM: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})}
+	out := pki.Issued{CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), KeyPEM: secret.SecretValue(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))}
 	if out.Info, _, err = pki.Inspect(out.CertPEM); err != nil {
 		t.Fatal(err)
 	}
 	return out
 }
 
-func keyWrite(name string, key []byte) map[string]any {
+func keyWrite(name string, key secret.SecretValue) map[string]any {
 	return map[string]any{"secret": name, "set": string(key), "expectedVersion": "0"}
 }
 
@@ -153,7 +154,7 @@ func TestPKILifecycle(t *testing.T) {
 	other, _ := pki.NewLeaf(pki.LeafRequest{CommonName: "other.example.com", Usage: "server", KeyAlgorithm: "rsa-4096", ValidDays: 30}, issuer)
 	// A refused save leaves a secret it set in the state it was given, as a store transaction never would.
 	attempt := 0
-	certExtra := func(key []byte) map[string]any {
+	certExtra := func(key secret.SecretValue) map[string]any {
 		attempt++
 		name := "pki_web"
 		if attempt < 3 {

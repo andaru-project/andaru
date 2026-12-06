@@ -8,6 +8,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 const renderTestListsManifest = `{
@@ -77,7 +78,7 @@ func TestRenderAddonSettingsLists(t *testing.T) {
 	}`)
 	in := Input{
 		Declaration:     decl,
-		CertificateKeys: map[string]string{crt: "KEY_SECRET_MATERIAL\n"},
+		CertificateKeys: map[string]secret.SecretValue{crt: "KEY_SECRET_MATERIAL\n"},
 		Catalog:         cat,
 		Links:           []host.LinkStatus{{IfIndex: 2, Name: "enp1s0", LinkType: "ether", LinkAddress: "02:00:00:00:00:01", PermanentAddress: "02:00:00:00:00:01"}},
 		Facts:           facts,

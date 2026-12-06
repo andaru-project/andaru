@@ -10,6 +10,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/acme"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func acmeCreate(t *testing.T, s *savedState, collection string, value map[string]any, next Version) (string, savedState, error) {
@@ -78,7 +79,7 @@ func TestACMEAccountKeyGeneratedAndKept(t *testing.T) {
 	if entry.Kind != "acme" {
 		t.Fatalf("kind %q", entry.Kind)
 	}
-	if _, err := pki.ParseKey([]byte(entry.Value)); err != nil {
+	if _, err := pki.ParseKey(secret.SecretValue(entry.Value)); err != nil {
 		t.Fatalf("generated key: %v", err)
 	}
 	snap, err := publicSnapshot(s)
@@ -305,7 +306,7 @@ func TestACMECertificateChanges(t *testing.T) {
 	}
 	certID, _ := NewID("pki.certificates")
 	first := issue()
-	c, err := acmeCertificateChanges(&s, orderID, certID, accountID, string(first.CertPEM), "", string(first.KeyPEM))
+	c, err := acmeCertificateChanges(&s, orderID, certID, accountID, string(first.CertPEM), "", first.KeyPEM)
 	if err != nil {
 		t.Fatal(faultText(err))
 	}
@@ -315,7 +316,7 @@ func TestACMECertificateChanges(t *testing.T) {
 		t.Fatalf("first issuance: %+v %+v", s.Config.ACME.Orders[0], s.Config.PKI.Certificates)
 	}
 	second := issue()
-	if c, err = acmeCertificateChanges(&s, orderID, certID, accountID, string(second.CertPEM), "", string(second.KeyPEM)); err != nil {
+	if c, err = acmeCertificateChanges(&s, orderID, certID, accountID, string(second.CertPEM), "", second.KeyPEM); err != nil {
 		t.Fatal(faultText(err))
 	}
 	s = mustSave(t, s, c, "11")
@@ -323,7 +324,7 @@ func TestACMECertificateChanges(t *testing.T) {
 		t.Fatal("renewal not saved in place")
 	}
 	other, _ := NewID("pki.certificates")
-	if _, err := acmeCertificateChanges(&s, orderID, other, accountID, string(second.CertPEM), "", string(second.KeyPEM)); err == nil {
+	if _, err := acmeCertificateChanges(&s, orderID, other, accountID, string(second.CertPEM), "", second.KeyPEM); err == nil {
 		t.Fatal("renewed into another certificate")
 	}
 	// Editing the order's domains mid-issuance rejects saving a stale certificate.
@@ -333,7 +334,7 @@ func TestACMECertificateChanges(t *testing.T) {
 	if s, err = acmeReplace(t, s, "acme.orders", orderID, edited, "12"); err != nil {
 		t.Fatal(faultText(err))
 	}
-	if _, err := acmeCertificateChanges(&s, orderID, certID, accountID, string(second.CertPEM), "", string(second.KeyPEM)); err == nil {
+	if _, err := acmeCertificateChanges(&s, orderID, certID, accountID, string(second.CertPEM), "", second.KeyPEM); err == nil {
 		t.Fatal("accepted stale certificate after order domains changed")
 	}
 	// Removing a domain mid-issuance also rejects a certificate that still carries the removed SAN.
@@ -349,7 +350,7 @@ func TestACMECertificateChanges(t *testing.T) {
 	if s, err = acmeReplace(t, s, "acme.orders", orderID, narrowed, "13"); err != nil {
 		t.Fatal(faultText(err))
 	}
-	if _, err := acmeCertificateChanges(&s, orderID, certID, accountID, string(twoDomain.CertPEM), "", string(twoDomain.KeyPEM)); err == nil {
+	if _, err := acmeCertificateChanges(&s, orderID, certID, accountID, string(twoDomain.CertPEM), "", twoDomain.KeyPEM); err == nil {
 		t.Fatal("accepted certificate with extra SAN after a domain was removed from the order")
 	}
 	// Empty ACME arrays canonicalize to absent so round-trip encoding matches.

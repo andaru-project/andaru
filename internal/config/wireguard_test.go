@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 const (
@@ -337,12 +339,12 @@ func TestWireGuardUnresolvedApply(t *testing.T) {
 		}
 	}
 	secrets := secretDocument{Scopes: map[string]map[string]secretEntry{"core": {"K": {Value: "k"}, "P": {Value: "p"}}}}
-	into := map[string]string{}
+	into := map[string]secret.SecretValue{}
 	realizedWireGuardSecrets(d(true, false, false, false), secrets, into)
 	if len(into) != 1 || into["K"] != "k" {
 		t.Fatalf("a disabled peer's key is realized: %v", into)
 	}
-	into = map[string]string{}
+	into = map[string]secret.SecretValue{}
 	realizedWireGuardSecrets(d(true, true, false, false), secrets, into)
 	if len(into) != 2 || into["K"] != "k" || into["P"] != "p" {
 		t.Fatalf("an enabled peer's key is not realized: %v", into)
@@ -377,7 +379,7 @@ func TestWireGuardSameRealization(t *testing.T) {
 		}
 	}
 	keyed := in(`[` + on + `]`)
-	keyed.Secrets = map[string]string{"K": "new"}
+	keyed.Secrets = map[string]secret.SecretValue{"K": "new"}
 	if SameRealization(in(`[`+on+`]`), keyed) {
 		t.Error("a new key value realizes as the old")
 	}
@@ -474,7 +476,7 @@ func TestWireGuardReviewRegressions(t *testing.T) {
 	}
 
 	// Swapping two enabled peers' PSK secret bindings changes realization even with the same Secrets map.
-	swapSecrets := map[string]string{"K": "k", "P": "p1", "Q": "p2"}
+	swapSecrets := map[string]secret.SecretValue{"K": "k", "P": "p1", "Q": "p2"}
 	beforeSwap := RealizationInput{
 		Value:   json.RawMessage(`{"links":[],"vpn":{"wireguard":[{"id":"w1","ifname":"wg0","enabled":true,"listenPort":51820,"privateKeyRef":{"secret":"K"},"peers":[{"id":"p1","enabled":true,"publicKey":"a","presharedKeyRef":{"secret":"P"}},{"id":"p2","enabled":true,"publicKey":"b","presharedKeyRef":{"secret":"Q"}}]}]}}`),
 		Secrets: swapSecrets,

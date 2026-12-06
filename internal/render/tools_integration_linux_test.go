@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // These tests hand rendered files to the real Debian tools without bringing
@@ -90,7 +92,7 @@ func TestPppdAcceptsRenderedOptions(t *testing.T) {
 				}
 			}
 		})
-		in.Secrets = map[string]string{"WAN_PASSWORD": sentinel + ` "x" \ #`}
+		in.Secrets = map[string]secret.SecretValue{"WAN_PASSWORD": sentinel + ` "x" \ #`}
 		options := fileEnding(t, render(t, in), ".options").Real()
 		out, code := dry(t, options, tc.parent)
 		for _, want := range []string{"pppd options in effect:", "ifname pp", "mtu " + tc.mtu + "\t", "mru " + tc.mtu + "\t", tc.wantUser, "password ??????", "noauth", "persist"} {

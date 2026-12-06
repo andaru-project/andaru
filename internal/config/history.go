@@ -18,6 +18,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of the configuration history.
@@ -530,12 +531,12 @@ func (s *Store) Version(ctx context.Context, id Version) (result VersionView, er
 type RealizationInput struct {
 	SavedVersion Version
 	Value        json.RawMessage
-	Secrets      map[string]string
+	Secrets      map[string]secret.SecretValue
 	AddonSecrets map[string]map[string]string
 	// CertificateKeys are the private keys of the certificates enabled add-ons name, by certificate ID, but for those
 	// only trust references name, whose keys are never placed. They are not
 	// compared by SameRealization: andaru realize cert-sync deploys a renewed certificate without an apply.
-	CertificateKeys map[string]string
+	CertificateKeys map[string]secret.SecretValue
 	Authorization   authz.Snapshot
 	// Catalog is what the version's add-ons render with: their pinned manifests over the live catalog. AddonPins
 	// names the pins, so a version that only updates an add-on is a different realization.
@@ -799,18 +800,18 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 		if e != nil {
 			return e
 		}
-		result = RealizationInput{SavedVersion: state.Version, Value: view.Value, Secrets: map[string]string{}, Authorization: authorization,
+		result = RealizationInput{SavedVersion: state.Version, Value: view.Value, Secrets: map[string]secret.SecretValue{}, Authorization: authorization,
 			Catalog: catalog, AddonPins: state.pins}
 		for _, l := range state.Config.Links {
 			if l.Password != nil {
-				result.Secrets[l.Password.Secret] = state.Secrets.Scopes["core"][l.Password.Secret].Value
+				result.Secrets[l.Password.Secret] = coreValue(state.Secrets, l.Password.Secret)
 			}
 		}
 		realizedWireGuardSecrets(&state.Config, state.Secrets, result.Secrets)
 		certs := certificateIndex(&state.Config)
-		addCertKey := func(id, key string) {
+		addCertKey := func(id string, key secret.SecretValue) {
 			if result.CertificateKeys == nil {
-				result.CertificateKeys = map[string]string{}
+				result.CertificateKeys = map[string]secret.SecretValue{}
 			}
 			result.CertificateKeys[id] = key
 		}
@@ -819,11 +820,11 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 		if m := state.Config.Metrics; m != nil && m.Enabled {
 			for _, x := range m.secrets() {
 				if !x.ref.Unresolved {
-					result.Secrets[x.ref.Secret] = state.Secrets.Scopes["core"][x.ref.Secret].Value
+					result.Secrets[x.ref.Secret] = coreValue(state.Secrets, x.ref.Secret)
 				}
 			}
 			if c, ok := certs[m.Certificate]; ok && !c.KeyRef.Unresolved {
-				addCertKey(m.Certificate, state.Secrets.Scopes["core"][c.KeyRef.Secret].Value)
+				addCertKey(m.Certificate, coreValue(state.Secrets, c.KeyRef.Secret))
 			}
 		}
 		for i := range state.Config.Addons {
@@ -833,7 +834,7 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 			}
 			for _, id := range addonKeyedCertificateRefs(a, catalog) { // a key only trusted stays in the store
 				if c, ok := certs[id]; ok && !c.KeyRef.Unresolved {
-					addCertKey(id, state.Secrets.Scopes["core"][c.KeyRef.Secret].Value)
+					addCertKey(id, coreValue(state.Secrets, c.KeyRef.Secret))
 				}
 			}
 			scoped := state.Secrets.Scopes[addonSecretScope(a.ID)]
