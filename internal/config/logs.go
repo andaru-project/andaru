@@ -52,7 +52,7 @@ func validateLogs(d *declaration) []FieldError {
 	case !validHost(f.Host) || e == nil && (!validUnicast(a) || a.IsLinkLocalUnicast()):
 		bad("/logs/forwarding/host", msg.New(logsForwardingHostInvalid))
 	case e == nil && f.Transport == "tls":
-		// rsyslog checks a certificate's DNS names only, never its common name or its IP addresses.
+		// rsyslog checks a certificate's DNS names, and perhaps its common name, never its IP addresses.
 		bad("/logs/forwarding/host", msg.New(logsForwardingTLSAddress))
 	}
 	for j, s := range f.Sources {
