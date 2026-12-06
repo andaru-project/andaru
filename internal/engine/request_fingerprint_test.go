@@ -36,4 +36,9 @@ func TestRestoreFingerprintLeavesOutSecrets(t *testing.T) {
 	if bytes.Equal(restoreFingerprint(archive, other), restoreFingerprint(archive, bare)) {
 		t.Fatal("the restore fingerprint lost the request's other options")
 	}
+	other = bare
+	other.RootAdministrator = &rootAdministratorOptions{Login: "recovery"}
+	if bytes.Equal(restoreFingerprint(archive, other), restoreFingerprint(archive, bare)) {
+		t.Fatal("the restore fingerprint lost the root administrator's login")
+	}
 }

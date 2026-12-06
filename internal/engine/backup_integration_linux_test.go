@@ -5,6 +5,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -449,6 +450,20 @@ func TestCredentialBackupRequiresHumanReauthenticationAndEncryption(t *testing.T
 			decoded, err := backup.Decode(ctx, raw, "credential-archive-passphrase")
 			if err != nil || decoded.Documents.Users == nil || decoded.Documents.UserCredentials == nil || decoded.Documents.ConfigurationSecrets != nil {
 				t.Fatalf("credential selection=%+v err=%v", decoded.Manifest.Scopes, err)
+			}
+			// The export's audit fingerprint is over the options without the passphrase and password (#511).
+			db, err := sql.Open("sqlite3", "file:"+filepath.Join(stateDir, "audit.db")+"?mode=ro")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			var stored string
+			if err = db.QueryRowContext(ctx, "SELECT request_hash FROM operations WHERE action=?", string(audit.ActionSecretExported)).Scan(&stored); err != nil {
+				t.Fatal(err)
+			}
+			want, err := identities.HashRequest(ctx, []byte(`{"includeCredentials":true,"includeSecrets":false}`))
+			if err != nil || stored != want {
+				t.Fatalf("export request hash %s, want the hash of the options without secrets %s (err=%v)", stored, want, err)
 			}
 		})
 	}

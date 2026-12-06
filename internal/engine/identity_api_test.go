@@ -460,4 +460,32 @@ func TestIdentityRequestHashLeavesOutPasswords(t *testing.T) {
 	if second, err := identities.VerifyPassword(ctx, account.Target, []byte("other-falcon-river-2027")); err != nil || second {
 		t.Fatalf("the retry's password valid=%t err=%v", second, err)
 	}
+
+	// An account changing its own password sends its current one too, which the hash leaves out as well.
+	operator, err := identities.GetAccount(ctx, account.Target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if revision, err = identities.Revision(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rev = strconv.FormatInt(revision, 10)
+	request := httptest.NewRequest(http.MethodPut, path, strings.NewReader(`{"currentPassword":"amber-falcon-river-2026","newPassword":"amber-falcon-river-2028","expectedRevision":`+rev+`}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "hash-own-password")
+	principal := identity.Principal{Account: operator, Actor: authz.Actor{Kind: authz.ActorAccount, ID: operator.ID}}
+	request = request.WithContext(withVerifiedPrincipal(request.Context(), principal, "192.0.2.2"))
+	own := httptest.NewRecorder()
+	handler.ServeHTTP(own, request)
+	if own.Code != http.StatusOK {
+		t.Fatalf("own password change: %d %s", own.Code, own.Body)
+	}
+	record, found, err := identities.LookupOperation(ctx, "hash-own-password")
+	if err != nil || !found {
+		t.Fatalf("own change found=%t err=%v", found, err)
+	}
+	want, err := identities.HashRequest(ctx, []byte(http.MethodPut+"\n"+path+"\n\n"+`{"expectedRevision":`+rev+`}`))
+	if err != nil || record.RequestHash != want {
+		t.Fatalf("own change request hash %s, want the hash of the body without its passwords %s (err=%v)", record.RequestHash, want, err)
+	}
 }
