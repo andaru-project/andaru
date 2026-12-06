@@ -11,8 +11,10 @@ func TestWithoutFieldsDropsSecrets(t *testing.T) {
 	if string(got) != `{"includeSecrets":true}` {
 		t.Fatalf("fingerprint body = %s", got)
 	}
-	if withoutFields(nil, "password") != nil {
-		t.Fatal("a request without a body has none to fingerprint")
+	for _, raw := range []string{"", "null", `"password"`, `{"password":`} {
+		if got := withoutFields([]byte(raw), "password"); got != nil {
+			t.Fatalf("withoutFields(%q) = %s, want nil: a body it cannot read is not hashed", raw, got)
+		}
 	}
 }
 

@@ -871,11 +871,12 @@ func idempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 }
 
 // withoutFields is the JSON object raw without fields, its keys sorted: a request's fingerprint without its secrets.
-// raw is a body decodeIdentityBody or strictJSON accepted, or nil, which it returns as it is.
+// raw is a body decodeIdentityBody or strictJSON accepted, or nil; anything that is not a JSON object gives nil, so
+// a body it cannot read never reaches the hash with its secrets.
 func withoutFields(raw []byte, fields ...string) []byte {
 	var object map[string]json.RawMessage
-	if json.Unmarshal(raw, &object) != nil {
-		return raw
+	if json.Unmarshal(raw, &object) != nil || object == nil {
+		return nil
 	}
 	for _, field := range fields {
 		delete(object, field)

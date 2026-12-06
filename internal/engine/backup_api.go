@@ -448,6 +448,7 @@ func (h *backupHandler) previewRestore(w http.ResponseWriter, r *http.Request, s
 // restoreFingerprint identifies a restore request for its replay, without its passphrase or passwords: a retry with
 // the same operation is the same request whatever secrets it gives, and the fingerprint's keyed hash, stored beside its
 // key, must not be a fast hash of them (#511). The archive bytes already tell one passphrase's archive from another's.
+// It clears the struct rather than using withoutFields, which drops top-level keys only: the root password is nested.
 func restoreFingerprint(archive []byte, options restoreOptions) []byte {
 	options.Passphrase, options.Password = "", ""
 	if options.RootAdministrator != nil {
