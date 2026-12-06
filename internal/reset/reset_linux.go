@@ -50,7 +50,10 @@ func (e Env) at(step string) error {
 var root = authz.Actor{Kind: authz.ActorSystem, ID: "root"}
 
 // Plan checks that a reset may start, then writes the marker and the planned journal. It stops and deletes nothing.
-func Plan(ctx context.Context, e Env, backup, reboot bool) (Operation, error) {
+func Plan(ctx context.Context, e Env, verifier []byte, backup, reboot bool) (Operation, error) {
+	if len(verifier) == 0 {
+		return Operation{}, errors.New("the reset needs the new admin password's verifier")
+	}
 	if err := privateDir(e.Dir); err != nil {
 		return Operation{}, err
 	}
@@ -71,7 +74,7 @@ func Plan(ctx context.Context, e Env, backup, reboot bool) (Operation, error) {
 	if _, err := rand.Read(id); err != nil {
 		return Operation{}, err
 	}
-	op := Operation{ID: hex.EncodeToString(id), Phase: Planned, Backup: backup, Reboot: reboot, Started: time.Now().UTC()}
+	op := Operation{ID: hex.EncodeToString(id), Phase: Planned, Verifier: verifier, Backup: backup, Reboot: reboot, Started: time.Now().UTC()}
 	// The marker goes first: a crash before the journal leaves only a stale marker, which the next plan replaces.
 	if err := writeMarker(e.StateDir, op.ID); err != nil {
 		return Operation{}, err
@@ -270,7 +273,7 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 	if err != nil {
 		return err
 	}
-	_, _, err = ids.BootstrapInitialAdmin(ctx)
+	_, _, _, err = ids.ResetAdminPassword(ctx, op.Verifier)
 	if err = errors.Join(err, ids.Close()); err != nil {
 		return err
 	}

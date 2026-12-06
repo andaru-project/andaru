@@ -143,6 +143,12 @@ func hashPasswordWithPolicy(ctx context.Context, password []byte, login, display
 	return hashPassword(ctx, password)
 }
 
+// HashAdminPassword hashes a new password for admin under the password policy. The installer's seed and a factory
+// reset's journal carry only this verifier, never the password, to ResetAdminPassword.
+func HashAdminPassword(ctx context.Context, password []byte) ([]byte, error) {
+	return hashPasswordWithPolicy(ctx, password, AdminLogin, "")
+}
+
 func hashPassword(ctx context.Context, password []byte) ([]byte, error) {
 	release, err := passwordAdmission.acquire(ctx)
 	if err != nil {

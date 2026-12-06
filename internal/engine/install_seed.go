@@ -72,8 +72,14 @@ type installSeed struct {
 	failAt string
 }
 
-func (s *installSeed) path() string   { return filepath.Join(s.stateDir, "install-seed.json") }
-func (s *installSeed) record() string { return filepath.Join(s.stateDir, "install-seed.applied.json") }
+// The seed in the state directory, and its record once its save began.
+const (
+	seedFile       = "install-seed.json"
+	seedRecordFile = "install-seed.applied.json"
+)
+
+func (s *installSeed) path() string   { return filepath.Join(s.stateDir, seedFile) }
+func (s *installSeed) record() string { return filepath.Join(s.stateDir, seedRecordFile) }
 
 // first is the seed's generation: the first one, since the seed applies only on a box that has none.
 func (s *installSeed) first() (*generation.Generation, error) {

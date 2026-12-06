@@ -5,8 +5,6 @@ export interface Session {
   csrfToken: string;
   expiresAt: string;
   idleTimeoutSeconds: number;
-  // The account must change its password before anything else.
-  passwordChangeRequired: boolean;
 }
 
 export interface WebSessionItem {

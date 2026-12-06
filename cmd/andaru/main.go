@@ -50,6 +50,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if args[0] == "outbound" {
 		return outboundCommand(ctx, args[1:], stdout, stderr)
 	}
+	if args[0] == "hash-password" {
+		return hashPasswordCommand(ctx, args[1:], stdin, stdout, stderr)
+	}
 	if args[0] == "metrics" {
 		return metricsCommand(ctx, args[1:], stdout, stderr)
 	}

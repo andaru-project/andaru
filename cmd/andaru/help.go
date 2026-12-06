@@ -18,6 +18,7 @@ const topUsage = `usage: andaru engine [OPTIONS]
        andaru outbound [--bus-socket PATH] [--cache-dir PATH]
        andaru metrics [--credentials DIR]
        andaru addon-sockets UNIT... -- COMMAND [ARGUMENTS]
+       andaru hash-password < PASSWORD
 `
 
 const topHelp = `Andaru is a Free Software firewall platform. The engine owns the saved
@@ -33,6 +34,8 @@ Commands:
   metrics   The unprivileged listener that serves the box's metrics to scrapers
   addon-sockets
             Put an add-on's passed sockets in order and run its container
+  hash-password
+            Hash a new admin password for the installer's seed
 
 Run 'andaru <command> --help' for the options of a command.
 `
@@ -353,6 +356,7 @@ Example:
                                [--display-name NAME] [--kind KIND]
                                [--roles ID,...] [--enabled true|false]
        andaru ctl users disable|delete|password-reset ID --revision N
+       andaru ctl users admin-password
 `, `
 Commands:
   list             List accounts
@@ -362,6 +366,12 @@ Commands:
   disable          Disable an account
   delete           Delete an account
   password-reset   Set an account's password; asks for it twice
+  admin-password   Give the account admin a new password, asks for it
+                   twice; for a forgotten password, or a box with no
+                   administrator. It creates admin if it does not exist,
+                   otherwise enables it, gives it back the administrator
+                   role, and ends its sessions and API tokens. The
+                   configuration and other accounts stay as they are
 
 Options:
   --login LOGIN        login name, 3-64 characters: letters, digits, '.',
@@ -416,7 +426,8 @@ This command requires root.
 Commands:
   run     Delete every account, setting, saved version, generation and audit
           record, and bring the box back on the last LAN an administrator
-          used, with the account admin, password admin; interactive
+          used, with the account admin and a new password it asks for
+          twice; interactive
   status  Show whether a factory reset is in progress
   abort   Cancel a factory reset that has not begun stopping Andaru
 

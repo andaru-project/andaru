@@ -43,3 +43,16 @@ it('offers the source to whoever reaches the sign-in page', () => {
 
   expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', 'https://github.com/andaru-project/andaru');
 });
+
+it('says console access is required on a box with no administrator yet', async () => {
+  const login = vi.fn().mockRejectedValue(new ApiError(503, 'ADMIN_PASSWORD_UNSET', 'No administrator password is set yet.'));
+  render(<LoginScreen onLogin={login} />);
+  await userEvent.type(screen.getByLabelText(/^Login/), 'admin');
+  await userEvent.type(screen.getByLabelText(/^Password/), 'secret-pass');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Console access required');
+  expect(alert).toHaveTextContent('No administrator password is set yet.');
+  expect(screen.getByLabelText(/^Password/)).not.toHaveAttribute('aria-invalid', 'true');
+});

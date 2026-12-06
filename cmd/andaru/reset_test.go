@@ -12,8 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/reset"
 )
+
+const resetTestPassword = "unique-reset-password-41"
 
 type resetBench struct {
 	mu       sync.Mutex
@@ -53,7 +56,11 @@ func newResetBench(t *testing.T) *resetBench {
 
 func (b *resetBench) plan(t *testing.T, phase reset.Phase, live bool) {
 	t.Helper()
-	if _, err := reset.Plan(context.Background(), b.env, false, false); err != nil {
+	verifier, err := identity.HashAdminPassword(context.Background(), []byte(resetTestPassword))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reset.Plan(context.Background(), b.env, verifier, false, false); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(resetDir, "operation.json")
@@ -137,7 +144,8 @@ func answer(t *testing.T, args []string, lines ...[2]string) (int, string) {
 func TestResetPrompts(t *testing.T) {
 	b := newResetBench(t)
 	code, out := answer(t, []string{"run"},
-		[2]string{"portable backup", ""}, [2]string{"Reboot", "n"}, [2]string{"FACTORY RESET", "FACTORY RESET"})
+		[2]string{"portable backup", ""}, [2]string{"Reboot", "n"}, [2]string{"New password for admin", resetTestPassword},
+		[2]string{"Repeat the new password", resetTestPassword}, [2]string{"FACTORY RESET", "FACTORY RESET"})
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, out)
 	}
@@ -153,11 +161,18 @@ func TestResetPrompts(t *testing.T) {
 	if op.Reboot || op.Backup {
 		t.Fatalf("operation = %+v", op)
 	}
+	// The journal holds the password's hash, never the password.
+	if bytes.Contains(data, []byte(resetTestPassword)) || !strings.HasPrefix(string(op.Verifier), "$argon2id$") {
+		t.Fatalf("journal: %s", data)
+	}
 }
 
 func TestResetCancelled(t *testing.T) {
 	cases := map[string][][2]string{
-		"wrong phrase":       {{"portable backup", ""}, {"Reboot", ""}, {"FACTORY RESET", "factory reset"}},
+		"wrong phrase": {{"portable backup", ""}, {"Reboot", ""}, {"New password for admin", resetTestPassword}, {"Repeat the new password", resetTestPassword},
+			{"FACTORY RESET", "factory reset"}},
+		"passwords differ":   {{"portable backup", ""}, {"Reboot", ""}, {"New password for admin", resetTestPassword}, {"Repeat the new password", "another-password-2026"}},
+		"password refused":   {{"portable backup", ""}, {"Reboot", ""}, {"New password for admin", "admin-2026-box"}, {"Repeat the new password", "admin-2026-box"}},
 		"backup in the tree": {{"portable backup", "/var/lib/andaru-kept/backup.zip"}},
 		"bad answer":         {{"portable backup", ""}, {"Reboot", "maybe"}},
 	}

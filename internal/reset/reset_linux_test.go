@@ -228,9 +228,36 @@ func write(t *testing.T, path, body string) {
 	}
 }
 
+const resetPassword = "unique-reset-password-41"
+
+var resetVerifier = sync.OnceValues(func() ([]byte, error) {
+	return identity.HashAdminPassword(context.Background(), []byte(resetPassword))
+})
+
+// testVerifier is the verifier of resetPassword, the admin password every test reset is given.
+func testVerifier(t testing.TB) []byte {
+	t.Helper()
+	verifier, err := resetVerifier()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return verifier
+}
+
+// A reset with no verifier would leave a box nobody can sign in to: it is refused before anything is written.
+func TestPlanNeedsAVerifier(t *testing.T) {
+	b := newBox(t)
+	if _, err := Plan(context.Background(), b.env, nil, false, false); err == nil {
+		t.Fatal("a plan with no verifier")
+	}
+	if _, err := os.Stat(journalPath(b.env.Dir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("journal: %v", err)
+	}
+}
+
 func (b *box) plan() Operation {
 	b.t.Helper()
-	op, err := Plan(context.Background(), b.env, false, false)
+	op, err := Plan(context.Background(), b.env, testVerifier(b.t), false, false)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -337,8 +364,8 @@ func TestResetOnLastLAN(t *testing.T) {
 	ids, _ := identity.Open(context.Background(), b.env.StateDir)
 	defer ids.Close()
 	page, _ := ids.ListAccounts(context.Background(), "", 10)
-	if ok, err := ids.VerifyPassword(context.Background(), page.Items[0].ID, []byte("admin")); err != nil || !ok {
-		t.Fatalf("admin/admin: %v %v", ok, err)
+	if ok, err := ids.VerifyPassword(context.Background(), page.Items[0].ID, []byte(resetPassword)); err != nil || !ok {
+		t.Fatalf("the password the reset was given: %v %v", ok, err)
 	}
 }
 
@@ -418,7 +445,7 @@ func TestNeverAppliedAppliesNothing(t *testing.T) {
 
 func TestReboot(t *testing.T) {
 	b := newBox(t)
-	if _, err := Plan(context.Background(), b.env, true, true); err != nil {
+	if _, err := Plan(context.Background(), b.env, testVerifier(t), true, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Resume(context.Background(), b.env); err != nil {
@@ -453,7 +480,7 @@ func TestPlanRefuses(t *testing.T) {
 			b := newBox(t)
 			breakIt(b)
 			before, _ := os.ReadFile(journalPath(b.env.Dir))
-			if _, err := Plan(context.Background(), b.env, false, false); err == nil {
+			if _, err := Plan(context.Background(), b.env, testVerifier(t), false, false); err == nil {
 				t.Fatal("planned")
 			}
 			after, _ := os.ReadFile(journalPath(b.env.Dir))
@@ -564,7 +591,7 @@ func TestMarkerOrder(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := Plan(context.Background(), b.env, false, false); err == nil {
+	if _, err := Plan(context.Background(), b.env, testVerifier(t), false, false); err == nil {
 		t.Fatal("no crash")
 	}
 	if active, _, _ := Active(b.env.Dir); active {

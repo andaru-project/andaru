@@ -524,10 +524,6 @@ func (s *store) AuthenticateToken(ctx context.Context, selector, secret string, 
 			return Principal{}, ErrAuthentication
 		}
 	}
-	changeRequired, err := passwordChangeRequired(ctx, tx, account.ID)
-	if err != nil {
-		return Principal{}, err
-	}
 	capabilities := intersectCapabilities(token.Scope, roles.Resolve(account.RoleIDs))
 	now := time.Now().Unix()
 	if token.LastUsedAt == nil || token.LastUsedAt.Unix() <= now-3600 {
@@ -545,7 +541,7 @@ func (s *store) AuthenticateToken(ctx context.Context, selector, secret string, 
 	if err = tx.Commit(); err != nil {
 		return Principal{}, err
 	}
-	return Principal{Account: account, Actor: authz.Actor{Kind: authz.ActorToken, ID: selector}, Capabilities: capabilities, Token: &token, PasswordChangeRequired: changeRequired}, nil
+	return Principal{Account: account, Actor: authz.Actor{Kind: authz.ActorToken, ID: selector}, Capabilities: capabilities, Token: &token}, nil
 }
 
 func intersectCapabilities(scope, current []authz.Capability) []authz.Capability {

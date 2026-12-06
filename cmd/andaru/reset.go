@@ -15,6 +15,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/gitsync"
+	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/outbound"
 	"github.com/andaru-project/andaru/internal/reset"
 )
@@ -80,14 +81,27 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 		fmt.Fprintln(stderr, "factory reset cancelled: answer y or n")
 		return 1
 	}
+	// Only the password's hash goes into the journal: the fresh state creates admin with it.
+	password, err := readNewIdentityPassword(ctx, "New password for admin: ", "Repeat the new password for admin: ")
+	var verifier []byte
+	if err == nil {
+		verifier, err = identity.HashAdminPassword(ctx, []byte(password))
+		if errors.Is(err, identity.ErrPasswordPolicy) {
+			err = errors.New("the password does not meet the password policy: 8 to 128 characters, not a common password, and not containing admin")
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "factory reset cancelled:", err)
+		return 1
+	}
 	fmt.Fprintln(stderr, "Factory reset deletes every Andaru account, setting, generation and audit record in "+resetStateDir+".")
-	fmt.Fprintln(stderr, "The box comes back on the last LAN an administrator used, with the account admin, password admin.")
+	fmt.Fprintln(stderr, "The box comes back on the last LAN an administrator used, with the account admin and the password just given.")
 	phrase, err := readTerminalLine(ctx, "Type FACTORY RESET to continue: ", false)
 	if err != nil || phrase != "FACTORY RESET" {
 		fmt.Fprintln(stderr, "factory reset cancelled; type FACTORY RESET exactly")
 		return 1
 	}
-	if _, err = reset.Plan(ctx, env, path != "", answer == "y" || answer == "Y"); err != nil {
+	if _, err = reset.Plan(ctx, env, verifier, path != "", answer == "y" || answer == "Y"); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}

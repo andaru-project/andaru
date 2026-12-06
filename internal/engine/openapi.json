@@ -34,7 +34,7 @@
           "200": {"description": "Session created; also sets __Host-andaru_session", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WebSession"}}}},
           "401": {"description": "Generic invalid or unusable credentials"},
           "429": {"description": "Generic login backoff or password-hash admission limit"},
-          "503": {"description": "Authorization, identity, or audit is unavailable"}
+          "503": {"description": "Authorization, identity, or audit is unavailable; or ADMIN_PASSWORD_UNSET: the box has no account yet, and its administrator password is set on the console (andaru ctl users admin-password)"}
         }
       },
       "get": {
@@ -9285,14 +9285,13 @@
       "WebSession": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["account", "capabilities", "csrfToken", "expiresAt", "idleTimeoutSeconds", "passwordChangeRequired"],
+        "required": ["account", "capabilities", "csrfToken", "expiresAt", "idleTimeoutSeconds"],
         "properties": {
           "account": {"$ref": "#/components/schemas/WebAccount"},
           "capabilities": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
           "csrfToken": {"type": "string", "minLength": 87, "maxLength": 87},
           "expiresAt": {"type": "string", "format": "date-time"},
-          "idleTimeoutSeconds": {"type": "integer", "const": 1800},
-          "passwordChangeRequired": {"type": "boolean", "description": "The account must change its password before anything else: until then it may only read this session, read its own account, change its password and sign out; any other request answers 403 PASSWORD_CHANGE_REQUIRED"}
+          "idleTimeoutSeconds": {"type": "integer", "const": 1800}
         }
       },
       "WebSessionItem": {

@@ -54,8 +54,7 @@ CREATE TABLE password_credentials (
  memory_kib INTEGER NOT NULL CHECK(memory_kib BETWEEN 8192 AND 262144),
  time_cost INTEGER NOT NULL CHECK(time_cost BETWEEN 1 AND 10),
  parallelism INTEGER NOT NULL CHECK(parallelism BETWEEN 1 AND 8),
- updated_at INTEGER NOT NULL,
- change_required INTEGER NOT NULL DEFAULT 0 CHECK(change_required IN (0,1))
+ updated_at INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE api_tokens (
  selector BLOB PRIMARY KEY CHECK(length(selector)=16),

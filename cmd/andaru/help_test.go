@@ -56,7 +56,7 @@ func TestHelpExitsZeroOnStdout(t *testing.T) {
 		{[]string{"ctl", "backup", "--help"}, "--include-credentials  include user password credentials", "users list"},
 		{[]string{"ctl", "backup", "restore", "--input", "--help"}, "--operation-id ID", ""},
 		{[]string{"ctl", "versions", "list", "--help"}, "--limit N   maximum saved versions, 1-100 (default 50)", ""},
-		{[]string{"ctl", "factory-reset", "--help"}, "bring the box back on the last LAN an administrator\n          used, with the account admin, password admin", ""},
+		{[]string{"ctl", "factory-reset", "--help"}, "bring the box back on the last LAN an administrator\n          used, with the account admin and a new password it asks for", ""},
 		{[]string{"realize", "--help"}, "rollback N REASON", ""},
 		{[]string{"realize", "help"}, "rollback N REASON", ""},
 		{[]string{"realize", "--state-dir", "/srv", "-h"}, "factory-reset", ""},

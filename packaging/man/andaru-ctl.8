@@ -265,6 +265,7 @@ usage: andaru ctl users list [\-\-cursor CURSOR] [\-\-limit N]
                                [\-\-display\-name NAME] [\-\-kind KIND]
                                [\-\-roles ID,...] [\-\-enabled true|false]
        andaru ctl users disable|delete|password\-reset ID \-\-revision N
+       andaru ctl users admin\-password
 
 Commands:
   list             List accounts
@@ -274,6 +275,12 @@ Commands:
   disable          Disable an account
   delete           Delete an account
   password\-reset   Set an account\(aqs password; asks for it twice
+  admin\-password   Give the account admin a new password, asks for it
+                   twice; for a forgotten password, or a box with no
+                   administrator. It creates admin if it does not exist,
+                   otherwise enables it, gives it back the administrator
+                   role, and ends its sessions and API tokens. The
+                   configuration and other accounts stay as they are
 
 Options:
   \-\-login LOGIN        login name, 3\-64 characters: letters, digits, \(aq.\(aq,
@@ -343,7 +350,8 @@ usage: andaru ctl factory\-reset run|abort|status
 Commands:
   run     Delete every account, setting, saved version, generation and audit
           record, and bring the box back on the last LAN an administrator
-          used, with the account admin, password admin; interactive
+          used, with the account admin and a new password it asks for
+          twice; interactive
   status  Show whether a factory reset is in progress
   abort   Cancel a factory reset that has not begun stopping Andaru
 

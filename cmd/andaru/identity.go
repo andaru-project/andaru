@@ -204,6 +204,11 @@ func parseUsersCommand(args []string) (identityRequestSpec, error) {
 		return parseUserUpdate(args[1:])
 	case "disable", "delete", "password-reset":
 		return parseUserCASCommand(args[0], args[1:])
+	case "admin-password":
+		if len(args) != 1 {
+			return identityRequestSpec{}, errors.New("admin-password takes no arguments")
+		}
+		return identityRequestSpec{method: http.MethodPut, path: "/api/v1/admin-password", kind: "password", payload: []byte("{}"), mutation: true}, nil
 	default:
 		return identityRequestSpec{}, errors.New("unknown users command")
 	}

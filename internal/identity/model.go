@@ -124,8 +124,6 @@ type LoginResult struct {
 	SessionCookie string
 	CSRFSecret    string
 	ExpiresAt     time.Time
-	// PasswordChangeRequired: the account's password must be changed before it may do anything else.
-	PasswordChangeRequired bool
 }
 
 type Session struct {
@@ -143,8 +141,6 @@ type Principal struct {
 	SessionSelector    string
 	AuthorizationEpoch uint64
 	SessionExpiresAt   time.Time
-	// PasswordChangeRequired: the account's password must be changed before it may do anything else.
-	PasswordChangeRequired bool
 }
 
 // OperationIntent binds a state-changing transaction to a verified actor and audit intent.
@@ -180,11 +176,12 @@ type Store interface {
 	HashRequest(context.Context, []byte) (string, error)
 	LookupOperation(context.Context, string) (OperationRecord, bool, error)
 	BootstrapAdmin(context.Context, string, string, []byte) (Account, int64, error)
-	BootstrapInitialAdmin(context.Context) (Account, int64, error)
+	ResetAdminPassword(context.Context, []byte) (Account, bool, int64, error)
 	CreateAccount(context.Context, CreateAccountInput, int64) (Account, int64, error)
 	UpdateAccount(context.Context, string, int64, UpdateAccountInput) (Account, int64, error)
 	SetPassword(context.Context, string, int64, []byte) (int64, error)
 	GetAccount(context.Context, string) (Account, error)
+	AccountByLogin(context.Context, string) (Account, error)
 	ListAccounts(context.Context, string, int) (AccountPage, error)
 	DeleteAccount(context.Context, string, int64) error
 	DisableAccount(context.Context, string, int64) error

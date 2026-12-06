@@ -5,8 +5,8 @@
 #   - the web interface answers there on 8443 with that certificate;
 #   - the install settings are the first configuration, live and confirmed with no action (#465);
 #   - a reboot right after first boot, before anyone signs in, keeps the web interface reachable;
-#   - admin/admin signs in and must change its password before anything else;
-#   - after a reboot, the configuration and the web interface come back, with the new password.
+#   - admin signs in with the password typed into the installer, and admin/admin is refused (#489);
+#   - after a reboot, the configuration and the web interface come back, with the same password.
 #   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl and jq)
 # It runs in a network namespace of its own: the box's management port is a tap device there, and the namespace is
 # the LAN client. The box has no other network.
@@ -159,7 +159,7 @@ session() {
 	csrf=''
 	api POST /api/v1/session "$(jq -nc --arg p "$1" '{login: "admin", password: $p}')"
 }
-# sign_in PASSWORD: a new session as admin; sets csrf, account, and required: whether a password change is required.
+# sign_in PASSWORD: a new session as admin; sets csrf and account.
 sign_in() {
 	csrf=''
 	end=$(($(date +%s) + 300))
@@ -170,7 +170,6 @@ sign_in() {
 	done
 	csrf=$(jq -er .csrfToken "$work/body")
 	account=$(jq -er .account.id "$work/body")
-	required=$(jq -r .passwordChangeRequired "$work/body")
 }
 # web: waits for the console's URL and fingerprint, then checks that the web interface answers there with that
 # certificate. Sets url and fingerprint.
@@ -191,12 +190,16 @@ web() {
 	[ "$(api GET /)" = 200 ] || fail "the web interface answers / with $(cat "$work/body")"
 }
 
+# The admin password the installer is given: hex, so it is the same keys on the serial line.
+password=$(openssl rand -hex 16)
 log "installing from $iso"
 boot -cdrom "$iso"
 answer 'Press Enter to install' '\r'
 answer 'will be erased' '\r'
 answer 'manage Andaru from' '\r'
 answer 'Management IPv4 address' '\r'
+answer 'Password for admin' "$password\\r"
+answer 'The same password again' "$password\\r"
 answer 'Install\?' '\r'
 answer "Type $DISK to erase" "$DISK\\r"
 expect 'Press Enter to power off|The install failed' 1200
@@ -218,18 +221,10 @@ halted 300
 boot
 web
 [ "$fingerprint" = "$first" ] || fail "after the reboot before signing in the certificate is $fingerprint, not $first"
-sign_in admin
-[ "$required" = true ] || fail "admin/admin signs in with no password change required"
-check "nothing but the password change before it" 403 '.error.code == "PASSWORD_CHANGE_REQUIRED"' GET /api/v1/applies
-check "admin reads its account" 200 '.revision' GET "/api/v1/users/$account"
-revision=$(jq -er .revision "$work/body")
-password=$(openssl rand -hex 16)
-status=$(api PUT "/api/v1/users/$account/password" \
-	"$(jq -nc --arg p "$password" --argjson r "$revision" '{currentPassword: "admin", newPassword: $p, expectedRevision: $r}')")
-case $status in 2??) ;; *) fail "the password change answers $status: $(cat "$work/body")" ;; esac
-[ "$(session admin)" = 401 ] || fail "admin/admin is not refused after the password change: $(cat "$work/body")"
 sign_in "$password"
-[ "$required" = false ] || fail "the new password still requires a change"
+check "admin reads its account" 200 '.revision' GET "/api/v1/users/$account"
+[ "$(session admin)" = 401 ] || fail "admin/admin is not refused: $(cat "$work/body")"
+sign_in "$password"
 check "the install settings as the only change, confirmed and live" 200 \
 	'[.items[] | .state] == ["confirmed"] and .pointers.confirmed == .items[0].id and .pointers.live == .items[0].id' GET /api/v1/applies
 change=$(jq -er '.items[0].id' "$work/body")
@@ -242,6 +237,5 @@ boot
 web
 [ "$fingerprint" = "$first" ] || fail "after the reboot the certificate is $fingerprint, not $first"
 sign_in "$password"
-[ "$required" = false ] || fail "after the reboot, the new password requires a change"
 check "the install settings confirmed and live after the reboot" 200 '.pointers.confirmed == $id and .pointers.live == $id' GET /api/v1/applies
 log "passed"

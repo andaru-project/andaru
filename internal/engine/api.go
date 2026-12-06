@@ -172,7 +172,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		if _, ok := authorizeRequest(w, r); !ok {
 			return
 		}
-		if (r.URL.Path == "/api/v1/capabilities" || r.URL.Path == "/api/v1/roles" || strings.HasPrefix(r.URL.Path, "/api/v1/users") || strings.HasPrefix(r.URL.Path, "/api/v1/tokens")) && identityAPI != nil {
+		if (r.URL.Path == "/api/v1/capabilities" || r.URL.Path == "/api/v1/roles" || r.URL.Path == "/api/v1/admin-password" || strings.HasPrefix(r.URL.Path, "/api/v1/users") || strings.HasPrefix(r.URL.Path, "/api/v1/tokens")) && identityAPI != nil {
 			identityAPI.ServeHTTP(w, r)
 			return
 		}

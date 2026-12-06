@@ -3,5 +3,6 @@
   "management": {
     "mac": "52:54:00:aa:bb:01",
     "address": "192.168.1.1/24"
-  }
+  },
+  "adminPasswordHash": "$argon2id$v=19$m=65536,t=3,p=1$fgKoxi0znklwPs3MOg7xMQ$ivchNjfh9HjMrBaRY2xhfn48o24Z/6K5PGXp8jZXZa0"
 }

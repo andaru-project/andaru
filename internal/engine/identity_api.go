@@ -21,6 +21,7 @@ import (
 // Message keys of the identity API.
 const (
 	identityAccountIdRequired          msg.Key = "api.identity.accountIdRequired"
+	identityAdminPasswordRootOnly      msg.Key = "api.identity.adminPasswordRootOnly"
 	identityAlreadyExists              msg.Key = "api.identity.alreadyExists"
 	identityAuditUnavailable           msg.Key = "api.identity.auditUnavailable"
 	identityBodyInvalid                msg.Key = "api.identity.bodyInvalid"
@@ -173,6 +174,10 @@ func (h *identityAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/api/v1/tokens" {
 		h.tokens(w, r)
+		return
+	}
+	if r.URL.Path == "/api/v1/admin-password" {
+		h.resetAdminPassword(w, r)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/v1/users") {
@@ -550,6 +555,63 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 	})
 	if ok {
 		writeOperationResult(w, r, execution, http.StatusOK, id)
+	}
+}
+
+// resetAdminPassword is the console's way back in (#452), and the way to the first administrator on a box whose data
+// was lost: as root only, it gives admin a new password without touching the configuration. It creates admin if no
+// account has that login; otherwise it enables admin, gives it back the administrator role, and ends its sessions and
+// every API token of its own.
+func (h *identityAPI) resetAdminPassword(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		methodNotAllowed(w, r, "PUT")
+		return
+	}
+	raw, request, ok := decodeIdentityBody[passwordRequest](w, r, 4096, "newPassword")
+	if !ok || !noQuery(w, r) {
+		return
+	}
+	if request.NewPassword == "" {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(identityPasswordChangeInvalid))
+		return
+	}
+	actor, ok := mutationActor(w, r)
+	if !ok {
+		return
+	}
+	if !actor.Root {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityAdminPasswordRootOnly))
+		return
+	}
+	password := []byte(request.NewPassword)
+	verifier, err := identity.HashAdminPassword(r.Context(), password)
+	clear(password)
+	if err != nil {
+		writeIdentityError(w, r, err)
+		return
+	}
+	// The audit names admin's account, or records its creation.
+	action, target := audit.ActionPasswordChanged, ""
+	admin, err := h.identities.AccountByLogin(r.Context(), identity.AdminLogin)
+	switch {
+	case errors.Is(err, identity.ErrNotFound):
+		action = audit.ActionAccountCreated
+	case err != nil:
+		writeIdentityError(w, r, err)
+		return
+	default:
+		target = admin.ID
+	}
+	operationID, ok := idempotencyKey(w, r)
+	if !ok {
+		return
+	}
+	execution, ok := h.executeMutation(w, r, actor, operationID, raw, action, audit.CategoryProtected, target, func(ctx context.Context) (string, any, error) {
+		account, _, _, err := h.identities.ResetAdminPassword(ctx, verifier)
+		return account.ID, nil, err
+	})
+	if ok {
+		writeOperationResult(w, r, execution, http.StatusOK, target)
 	}
 }
 
