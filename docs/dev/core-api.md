@@ -280,11 +280,11 @@ socket needs nothing more. An account session needs `backups.restore` and
 `backups.exportSecrets`, and gives its password again (`password` in the
 options) to restore. An API token is allowed only when its account has the
 built-in Administrator role and its scope holds every capability; it needs no
-password. Every other token is refused with `403`, before the body is read.
-A restore never reactivates an API token revoked on this appliance: it keeps
-the token revoked, and keeps its row while its account remains, so a later
-restore of an older archive cannot bring it back. A token this appliance never
-held keeps the archive's state. No scheduled backup, passphrase recovery,
+password. Every other caller is refused with `403` before the body is read; a
+wrong password, after it. A restore never reactivates an API token revoked on
+this appliance: it remembers the revocation of every token row it drops, so a
+later restore of an older archive cannot bring the token back either. A token
+this appliance never revoked keeps the archive's state. No scheduled backup, passphrase recovery,
 automatic restore, automatic apply or network change is provided.
 
 An older engine cannot open a schema-2 saved head. Going back to an older

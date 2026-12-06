@@ -237,6 +237,8 @@ describe('BackupScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Preview restore' }));
     await confirmRestore(user);
     expect(await screen.findByText('Temporary busy.')).toBeInTheDocument();
+    // A failed restore does not keep the password.
+    expect(screen.getByLabelText(/^Account password/)).toHaveValue('');
 
     // Retry reuses the exact same operationId and handles replayed: true.
     await confirmRestore(user);

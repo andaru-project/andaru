@@ -388,7 +388,9 @@ func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview 
 	fingerprint := sha256.New()
 	_, _ = fingerprint.Write(archiveBytes)
 	_, _ = fingerprint.Write([]byte{0})
-	_, _ = fingerprint.Write(optionsBytes)
+	options.Password = "" // a retry with the same operation is the same request, whatever password it gives
+	canonical, _ := json.Marshal(options)
+	_, _ = fingerprint.Write(canonical)
 	if result, ok := h.executeRestore(w, r, selected, options, fingerprint.Sum(nil), archive.Manifest.BackupID); ok {
 		writeJSON(w, r, http.StatusOK, restoreSavedResponse{State: "saved", SavedVersion: result.SavedVersion, IdentityRevision: result.IdentityRevision, UnresolvedSecrets: nonNil(result.UnresolvedSecrets), Replayed: result.Replayed})
 	}

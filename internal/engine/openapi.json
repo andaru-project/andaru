@@ -675,7 +675,7 @@
     "/api/v1/restores/preview": {
       "post": {
         "operationId": "previewPortableRestore",
-        "description": "Restoring an archive, whatever stores it selects, needs backups.restore and more, as an archive carries secrets and roles and its uploader picks its passphrase: an account session needs backups.exportSecrets, and its password (options.password) to restore; an API token is allowed only when its account has the built-in Administrator role and its scope holds every capability, and needs no password; root over the socket needs neither. Anything else is refused with 403 before the body is read.",
+        "description": "Restoring an archive, whatever stores it selects, needs backups.restore and more, as an archive carries secrets and roles and its uploader picks its passphrase: an account session needs backups.exportSecrets, and its password (options.password) to restore; an API token is allowed only when its account has the built-in Administrator role and its scope holds every capability, and needs no password; root over the socket needs neither. Any other caller is refused with 403 before the body is read; a wrong password, after it.",
         "summary": "Inspect an archive or preview selected store replacements",
         "requestBody": {
           "required": true,
@@ -710,7 +710,7 @@
     "/api/v1/restores": {
       "post": {
         "operationId": "commitPortableRestore",
-        "description": "Restoring an archive, whatever stores it selects, needs backups.restore and more, as an archive carries secrets and roles and its uploader picks its passphrase: an account session needs backups.exportSecrets, and its password (options.password) to restore; an API token is allowed only when its account has the built-in Administrator role and its scope holds every capability, and needs no password; root over the socket needs neither. Anything else is refused with 403 before the body is read.",
+        "description": "Restoring an archive, whatever stores it selects, needs backups.restore and more, as an archive carries secrets and roles and its uploader picks its passphrase: an account session needs backups.exportSecrets, and its password (options.password) to restore; an API token is allowed only when its account has the built-in Administrator role and its scope holds every capability, and needs no password; root over the socket needs neither. Any other caller is refused with 403 before the body is read; a wrong password, after it.",
         "summary": "Crash-safely replace selected configuration and identity stores without applying networking",
         "requestBody": {
           "required": true,

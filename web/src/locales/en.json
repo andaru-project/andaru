@@ -689,6 +689,7 @@
   "backups.restore.notApplied": "Network changes are saved but not yet applied.",
   "backups.restore.openChanges": "Open Review and apply",
   "backups.restore.openInterfaces": "Open Interfaces",
+  "backups.restore.password.description": "Restoring replaces secrets, users and roles, so it asks for your password again.",
   "backups.restore.preview": "Preview restore",
   "backups.restore.previewFailed": "Could not preview restore",
   "backups.restore.replayed": "Restore already completed (replayed)",

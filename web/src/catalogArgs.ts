@@ -679,6 +679,7 @@ export interface CatalogArgs {
   "backups.restore.notApplied": Record<never, never>;
   "backups.restore.openChanges": Record<never, never>;
   "backups.restore.openInterfaces": Record<never, never>;
+  "backups.restore.password.description": Record<never, never>;
   "backups.restore.preview": Record<never, never>;
   "backups.restore.previewFailed": Record<never, never>;
   "backups.restore.replayed": Record<never, never>;

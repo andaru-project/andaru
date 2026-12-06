@@ -83,6 +83,16 @@ func TestArchiveRestoreAuthorization(t *testing.T) {
 	}
 	session, token := restoreActors(f.admin.ID)
 	administrator := []string{authz.AdministratorRoleID}
+	// A caller the rule refuses is refused before the body is read: root gets the body's error instead.
+	for _, actor := range []*requestActor{nil, token(administrator, restoreCaps)} {
+		want := http.StatusUnsupportedMediaType
+		if actor != nil {
+			want = http.StatusForbidden
+		}
+		if w := serve(httptest.NewRequest(http.MethodPost, restorePath, strings.NewReader("not multipart")), actor); w.Code != want {
+			t.Fatalf("restore of a body that is not multipart: %d %s, want %d", w.Code, w.Body, want)
+		}
+	}
 	const password = "unique-admin-password-41"
 	for _, tc := range []struct {
 		name            string

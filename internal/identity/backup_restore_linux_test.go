@@ -229,7 +229,7 @@ func TestRestoresTokenWithoutExpiry(t *testing.T) {
 func TestRestoreKeepsRevokedTokensRevoked(t *testing.T) {
 	ctx := context.Background()
 	store, _ := openTestStore(t)
-	admin, _, err := store.BootstrapAdmin(ctx, "storeadmin", "Store administrator", []byte("store-admin-password-2026"))
+	_, _, err := store.BootstrapAdmin(ctx, "storeadmin", "Store administrator", []byte("store-admin-password-2026"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,13 @@ func TestRestoreKeepsRevokedTokensRevoked(t *testing.T) {
 	}
 	read := []authz.Capability{authz.ConfigurationRead}
 	before := export()
-	issued, err := store.IssueToken(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, TokenIssue{AccountID: admin.ID, Name: "ci", Scope: read, NoExpiry: true})
+	// The token is another account's, which the archive taken before it lacks: restoring that archive drops the
+	// account and the token's row with it.
+	other, _, err := store.CreateAccount(ctx, CreateAccountInput{Login: "automation", Kind: Human, Enabled: true, RoleIDs: []string{authz.AdministratorRoleID}}, export().IdentityRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued, err := store.IssueToken(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, TokenIssue{AccountID: other.ID, Name: "ci", Scope: read, NoExpiry: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +291,43 @@ func TestRestoreKeepsRevokedTokensRevoked(t *testing.T) {
 	restore(active, true)
 	revoked("credentials-only restore of that archive")
 	restore(before, false)
-	revoked("restore of an archive without it")
+	if _, err = store.GetToken(ctx, issued.Selector); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the restore of an archive without the account kept its token: %v", err)
+	}
 	restore(active, false)
 	revoked("restore of the active archive after one without it")
+}
+
+// TestRestoresAnAccountWithRevokedTokensBeyondTheLimit: the limit on an account's tokens is on live ones, as issuing
+// counts them, so a store's backup restores however many of its tokens were revoked.
+func TestRestoresAnAccountWithRevokedTokensBeyondTheLimit(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	admin, _, err := store.BootstrapAdmin(ctx, "storeadmin", "Store administrator", []byte("store-admin-password-2026"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := []authz.Capability{authz.ConfigurationRead}
+	for i := range MaxTokensPerAccount + 1 {
+		issued, err := store.IssueToken(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, TokenIssue{AccountID: admin.ID, Name: fmt.Sprintf("ci-%d", i), Scope: read, NoExpiry: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if err = store.RevokeToken(ctx, issued.Selector); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	documents, err := store.ExportBackup(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := store.PrepareRestore(ctx, documents.IdentityRevision, RestoreDocuments{Users: documents.Users, UserCredentials: documents.UserCredentials}, nil)
+	if err != nil {
+		t.Fatalf("restore of the store's own backup: %v", err)
+	}
+	if err = prepared.Close(); err != nil {
+		t.Fatal(err)
+	}
 }

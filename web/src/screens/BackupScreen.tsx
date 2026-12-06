@@ -114,6 +114,8 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
 
   function clearPreview() {
     setPreviewState(null);
+    setRestorePassword('');
+    setRestorePasswordError('');
     setPreviewError('');
     setConfirming(false);
     setRestoreError('');
@@ -577,7 +579,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
                       </Text>
                       <PasswordInput
                         label={t('backups.sync.password.label')}
-                        description={t('backups.sync.restore.passwordDescription')}
+                        description={t('backups.restore.password.description')}
                         autoComplete="current-password"
                         disabled={restoreFlowBusy}
                         error={restorePasswordError || undefined}
