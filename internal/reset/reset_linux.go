@@ -115,17 +115,22 @@ const planWait = time.Minute
 
 // waitIdle checks that a planned reset may go on, waiting up to planWait while the check finds work in progress.
 func waitIdle(ctx context.Context, e Env) error {
-	deadline := time.After(planWait)
+	// The checks themselves run under the deadline too, so a slow one cannot carry the wait past it.
+	waitCtx, cancel := context.WithTimeout(ctx, planWait)
+	defer cancel()
 	for {
-		err := check(ctx, e)
+		err := check(waitCtx, e)
+		if waitCtx.Err() != nil {
+			if ctx.Err() != nil {
+				return errors.Join(err, ctx.Err())
+			}
+			return errors.Join(ErrBusy, err)
+		}
 		if !errors.Is(err, ErrBusy) {
 			return err
 		}
 		select {
-		case <-ctx.Done():
-			return errors.Join(err, ctx.Err())
-		case <-deadline:
-			return err
+		case <-waitCtx.Done():
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
@@ -328,7 +333,8 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 		At: op.Started, Actor: op.StartedBy.Actor, Source: op.StartedBy.Source, Action: audit.ActionFactoryResetStarted,
 		Result: audit.ResultSuccess, Category: audit.CategoryProtected,
 	}); err != nil {
-		slog.Error("record who started the factory reset", "error", err)
+		// The journal goes with the reset; the system log keeps who started it.
+		slog.Error("record who started the factory reset", "error", err, "actor_kind", op.StartedBy.Actor.Kind, "actor_id", op.StartedBy.Actor.ID, "source", op.StartedBy.Source)
 	}
 	reason := audit.ReasonFactoryResetBackupSkipped
 	if op.Backup {

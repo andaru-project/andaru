@@ -394,7 +394,7 @@ a plan whose unit does not start is dropped, so the reset can be asked for again
 Neither password reaches a log, a bus event, a notification, the audit store or an
 operation fingerprint; the route keeps none.
 
-The answer is `202` once the unit is started. A reset, an apply, realization work, a
+The answer is `202` once the start of the unit is queued (`systemctl start --no-block`); a unit that fails after that is not reported to the caller. A reset, an apply, realization work, a
 backup or a restore in progress answers `409 FACTORY_RESET_BUSY`. On the `202`, or when
 the connection drops before it (the reset stops the web service), the UI signs out, and
 the sign-in page says to sign in as admin with the new password once the box is back.
