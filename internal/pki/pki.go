@@ -500,6 +500,37 @@ func SelfSigned(c *x509.Certificate) bool {
 	return bytes.Equal(c.RawIssuer, c.RawSubject) && c.CheckSignature(c.SignatureAlgorithm, c.RawTBSCertificate, c.Signature) == nil
 }
 
+// Ancestors is the PEM of each CA above the CA id, nearest first, up to and including its self-signed root, which a
+// peer needs to verify what the CA issued; it is "" for a root. ca gives a CA's PEM and its parent's ID ("" for
+// none). ok is false for a path that reaches no root: a CA missing or unparsable, a parentless one not self-signed, one
+// its parent did not sign, or more than 10 parents.
+func Ancestors(id string, ca func(id string) (certPEM, parentID string, found bool)) (chain string, ok bool) {
+	certPEM, parent, found := ca(id)
+	for range 11 {
+		if !found {
+			return "", false
+		}
+		certs, err := Certificates([]byte(certPEM))
+		if err != nil || len(certs) != 1 {
+			return "", false
+		}
+		if SelfSigned(certs[0]) {
+			return chain, true
+		}
+		if parent == "" {
+			return "", false
+		}
+		var parentPEM string
+		parentPEM, parent, found = ca(parent)
+		issuers, err := Certificates([]byte(parentPEM))
+		if !found || err != nil || len(issuers) != 1 || certs[0].CheckSignatureFrom(issuers[0]) != nil {
+			return "", false
+		}
+		chain, certPEM = chain+strings.TrimRight(parentPEM, "\n")+"\n", parentPEM
+	}
+	return "", false
+}
+
 // current checks that c is valid now, allowing for 5 minutes of clock skew, and has a valid serial number.
 func current(c *x509.Certificate) error {
 	currentTime := now()

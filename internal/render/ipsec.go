@@ -11,16 +11,18 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pki"
 )
 
 // Message keys of IPsec findings.
 const (
-	certificatesCaNotFound       msg.Key = "render.certificates.caNotFound"
-	certificatesKeyUnavailable   msg.Key = "render.certificates.keyUnavailable"
-	certificatesNotFound         msg.Key = "render.certificates.notFound"
-	devicesIfnameTaken           msg.Key = "render.devices.ifnameTaken"
-	ipsecLocalSegmentUnavailable msg.Key = "render.ipsec.localSegmentUnavailable"
-	secretsUnavailable           msg.Key = "render.secrets.unavailable"
+	certificatesCaChainIncomplete msg.Key = "render.certificates.caChainIncomplete"
+	certificatesCaNotFound        msg.Key = "render.certificates.caNotFound"
+	certificatesKeyUnavailable    msg.Key = "render.certificates.keyUnavailable"
+	certificatesNotFound          msg.Key = "render.certificates.notFound"
+	devicesIfnameTaken            msg.Key = "render.devices.ifnameTaken"
+	ipsecLocalSegmentUnavailable  msg.Key = "render.ipsec.localSegmentUnavailable"
+	secretsUnavailable            msg.Key = "render.secrets.unavailable"
 )
 
 // IPsecDir holds strongSwan's swanctl.conf and the credentials beside it, which swanctl --file loads from there.
@@ -335,7 +337,27 @@ func (r *renderer) ipsecCA(id, path string, done map[string]bool) string {
 		return file
 	}
 	r.file(file, "0644", strings.TrimRight(r.d.PKI.CAs[i].CertPEM, "\n")+"\n", []string{"/pki"})
+	// A CA above it is a file of its own, as a certificate's chain is: strongSwan anchors trust only in a root.
+	for n, blk := range SplitPEMCertificates(r.caChain(id, path+"/auth/caId")) {
+		r.file(fmt.Sprintf("%sx509ca/%s-chain-%d.pem", IPsecDir, id, n), "0644", blk, []string{"/pki"})
+	}
 	return file
+}
+
+// caChain is the PEM of the CAs above the CA id up to its root, which a peer needs to verify what the CA issued; a
+// CA that reaches no root is a finding at path.
+func (r *renderer) caChain(id, path string) string {
+	chain, ok := pki.Ancestors(id, func(id string) (string, string, bool) {
+		i := slices.IndexFunc(r.d.PKI.CAs, func(c certificate) bool { return c.ID == id })
+		if i < 0 {
+			return "", "", false
+		}
+		return r.d.PKI.CAs[i].CertPEM, r.d.PKI.CAs[i].ParentCAID, true
+	})
+	if !ok {
+		r.find("error", "CERTIFICATE_UNAVAILABLE", path, msg.New(certificatesCaChainIncomplete).With(map[string]any{"id": id}))
+	}
+	return chain
 }
 
 // ipsecListeners are the input rules that let peers reach IKE, NAT-T and ESP: on the local segment's interface when

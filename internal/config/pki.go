@@ -29,6 +29,7 @@ const (
 	pkiNotCA                     msg.Key = "config.pki.notCA"
 	pkiNotLeaf                   msg.Key = "config.pki.notLeaf"
 	pkiNotSignedByCA             msg.Key = "config.pki.notSignedByCA"
+	pkiParentNotIssuer           msg.Key = "config.pki.parentNotIssuer"
 	pkiParentUnknown             msg.Key = "config.pki.parentUnknown"
 	pkiSansMismatch              msg.Key = "config.pki.sansMismatch"
 	pkiTlsCryptKeyInvalid        msg.Key = "config.pki.tlsCryptKeyInvalid"
@@ -228,8 +229,13 @@ func validatePKI(d *declaration) []FieldError {
 		}
 	}
 	for i, ca := range d.PKI.CAs {
-		if ca.ParentCAID != "" && (!cas[ca.ParentCAID] || ca.ParentCAID == ca.ID) {
-			bad(fmt.Sprintf("/pki/cas/%d/parentCaId", i), msg.New(pkiParentUnknown))
+		p := fmt.Sprintf("/pki/cas/%d/parentCaId", i)
+		switch child, parent := caCerts[ca.ID], caCerts[ca.ParentCAID]; {
+		case ca.ParentCAID == "":
+		case !cas[ca.ParentCAID] || ca.ParentCAID == ca.ID:
+			bad(p, msg.New(pkiParentUnknown))
+		case child != nil && parent != nil && child.CheckSignatureFrom(parent) != nil:
+			bad(p, msg.New(pkiParentNotIssuer))
 		}
 	}
 	seen := map[string]bool{}
@@ -429,6 +435,26 @@ func (s *Store) PKIObject(ctx context.Context, collection, id string) (result PK
 	return
 }
 
+// PKICAAncestors returns the CAs above the CA id of the saved head up to its root, as pki.Ancestors does.
+func (s *Store) PKICAAncestors(ctx context.Context, id string) (chain string, complete bool, err error) {
+	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
+		chain, complete = caAncestors(state.Config.PKI.CAs, id)
+		return nil
+	})
+	return
+}
+
+// caAncestors is pki.Ancestors over cas.
+func caAncestors(cas []pkiCA, id string) (string, bool) {
+	return pki.Ancestors(id, func(id string) (string, string, bool) {
+		i := slices.IndexFunc(cas, func(c pkiCA) bool { return c.ID == id })
+		if i < 0 {
+			return "", "", false
+		}
+		return cas[i].CertPEM, cas[i].ParentCAID, true
+	})
+}
+
 // PKICertificateAuthorities returns every CA certificate of the saved head, keys left out, for building chains.
 func (s *Store) PKICertificateAuthorities(ctx context.Context) (result []PKIObject, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
@@ -521,7 +547,11 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 		for _, c := range consumers {
 			if c.Kind == "ipsec-ca" || c.Kind == "openvpn-ca" || c.Kind == "syslog-ca" || caIDPattern.MatchString(c.CertificateID) {
 				if ca, ok := cas[c.CertificateID]; ok {
-					material[c.CertificateID] = CertificateMaterial{Name: ca.Name, CertPEM: ca.CertPEM}
+					chain, complete := caAncestors(state.Config.PKI.CAs, ca.ID)
+					if !complete && (c.Kind == "ipsec-ca" || c.Kind == "openvpn-ca") {
+						continue // a VPN keeps what it has until an apply, which refuses a CA that reaches no root
+					}
+					material[c.CertificateID] = CertificateMaterial{Name: ca.Name, CertPEM: ca.CertPEM, ChainPEM: chain}
 				}
 				continue
 			}

@@ -264,7 +264,10 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			payload.OpenVPN[consumer.Ifname][name] = content
 		}
 		if consumer.Kind == "openvpn-ca" {
-			openvpnFile("ca.crt", render.OpenVPNPEM(m.CertPEM))
+			// An intermediate's openvpn.conf pins its fingerprint, which only an apply rewrites: its chain waits too.
+			if m.ChainPEM == "" {
+				openvpnFile("ca.crt", render.OpenVPNPEM(m.CertPEM))
+			}
 			continue
 		}
 		if consumer.Kind == "syslog-ca" {
@@ -274,14 +277,20 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			continue
 		}
 		if consumer.Kind == "ipsec-ca" {
-			ca := "x509ca/" + consumer.CertificateID + ".pem"
-			if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.IPsecDir+ca }) {
-				continue // not realized: the live generation does not trust this CA
+			// The CA, then each CA above it in a file of its own, as render places them.
+			files := map[string]string{"x509ca/" + consumer.CertificateID + ".pem": strings.TrimRight(m.CertPEM, "\n") + "\n"}
+			for n, blk := range render.SplitPEMCertificates(m.ChainPEM) {
+				files[fmt.Sprintf("x509ca/%s-chain-%d.pem", consumer.CertificateID, n)] = blk
 			}
-			if payload.IPsec == nil {
-				payload.IPsec = map[string]string{}
+			for name, content := range files {
+				if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.IPsecDir+name }) {
+					continue // not realized: the live generation does not trust this CA
+				}
+				if payload.IPsec == nil {
+					payload.IPsec = map[string]string{}
+				}
+				payload.IPsec[name] = content
 			}
-			payload.IPsec[ca] = strings.TrimRight(m.CertPEM, "\n") + "\n"
 			continue
 		}
 		if consumer.Kind == "addon" {

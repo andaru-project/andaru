@@ -52,8 +52,9 @@ func TestIPsecPaths(t *testing.T) {
 		ipsecConf:  "0600",
 		ipsKey:     "0400",
 		ipsCertPEM: "0644",
-		ipsecDir + "/x509ca/ca_00000001-0000-4000-8000-000000000001.pem": "0644",
-		ipsecDir + "/x509ca/" + ipsCrt + "-chain-0.pem":                  "0644",
+		ipsecDir + "/x509ca/ca_00000001-0000-4000-8000-000000000001.pem":         "0644",
+		ipsecDir + "/x509ca/" + ipsCrt + "-chain-0.pem":                          "0644",
+		ipsecDir + "/x509ca/ca_00000001-0000-4000-8000-000000000001-chain-0.pem": "0644",
 	} {
 		if !allowed(path) || modeFor(path) != mode {
 			t.Errorf("%s: allowed %v mode %s", path, allowed(path), modeFor(path))
@@ -68,6 +69,16 @@ func TestIPsecPaths(t *testing.T) {
 	fps, _ := ipsecConnectionFingerprints([]placed{{path: ipsecConf, data: []byte(swanctlConf(ipsA, ipsB))}})
 	if len(fps) != 2 || fps[ipsA] == "" || fps[ipsB] == "" {
 		t.Fatalf("fingerprints %v", fps)
+	}
+	// A connection's digest covers the root above its CA, which decides the peers it accepts.
+	ca := ipsecDir + "/x509ca/ca_00000001-0000-4000-8000-000000000001"
+	conf := []byte("connections {\n\t" + ipsA + " {\n\t\tremote {\n\t\t\tcacerts = " + ca + ".pem\n\t\t}\n\t}\n}\n")
+	withRoot := func(root string) string {
+		fps, _ := ipsecConnectionFingerprints([]placed{{path: ipsecConf, data: conf}, {path: ca + ".pem", data: []byte("CA\n")}, {path: ca + "-chain-0.pem", data: []byte(root)}})
+		return fps[ipsA]
+	}
+	if withRoot("ROOT1\n") == withRoot("ROOT2\n") {
+		t.Fatal("a new root left the connection's digest as it was")
 	}
 }
 

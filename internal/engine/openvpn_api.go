@@ -21,10 +21,12 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of the OpenVPN API.
 const (
+	openvpnCaChainIncomplete           msg.Key = "openvpn.caChainIncomplete"
 	openvpnCaUnreadable                msg.Key = "openvpn.caUnreadable"
 	openvpnCertificateKeyUnresolved    msg.Key = "openvpn.certificateKeyUnresolved"
 	openvpnCertificateNotClient        msg.Key = "openvpn.certificateNotClient"
@@ -264,10 +266,21 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	if err != nil {
 		return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnCaUnreadable))
 	}
+	chain, complete, err := a.store.PKICAAncestors(ctx, o.CAID)
+	if err != nil {
+		return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnCaUnreadable))
+	}
+	if !complete {
+		return "", failure(http.StatusConflict, "CA_CHAIN_INCOMPLETE", msg.New(openvpnCaChainIncomplete))
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "client\ndev tun\nproto %s\nremote %s %d\nresolv-retry infinite\nnobind\npersist-tun\nremote-cert-tls server\ndata-ciphers %s\nverb 3\n",
 		map[string]string{"udp": "udp", "tcp": "tcp-client"}[o.Protocol], host, o.Port, strings.Join(o.DataCiphers, ":"))
-	b.WriteString(inline("ca", ca.CertPEM))
+	// An intermediate comes with the CAs above it, which OpenVPN needs to verify the server, and is pinned, as render does.
+	b.WriteString(inline("ca", render.OpenVPNCertificate(ca.CertPEM, chain)))
+	if chain != "" {
+		b.WriteString(render.OpenVPNVerifyHash(ca.CertPEM) + "\n")
+	}
 	// Any server certificate of the CA would pass remote-cert-tls alone: the client also checks the name.
 	server, err := a.store.PKIObject(ctx, "pki.certificates", o.CertID)
 	if err != nil {

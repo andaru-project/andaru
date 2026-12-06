@@ -219,6 +219,8 @@ type certificate struct {
 	ID       string `json:"id"`
 	CertPEM  string `json:"certPem"`
 	ChainPEM string `json:"chainPem"`
+	// ParentCAID is a CA's issuer.
+	ParentCAID string `json:"parentCaId"`
 }
 
 type addonInterface struct {
