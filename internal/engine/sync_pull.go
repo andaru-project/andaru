@@ -192,6 +192,9 @@ func (c *syncCoordinator) pullResult(ctx context.Context, r gitsync.FetchResult)
 		c.pull.Error = msg.Keep(syncPullFailed, err)
 		c.log.Warn("settings repository pull not settled", "head", r.Head, "error", err)
 	}
+	if c.pullNow {
+		c.nudge() // a Sync now that waited for a confirmation's answer
+	}
 }
 
 func (c *syncCoordinator) settle(ctx context.Context, st *syncSettings, p *syncPullState, r gitsync.FetchResult) error {
@@ -207,7 +210,11 @@ func (c *syncCoordinator) settle(ctx context.Context, st *syncSettings, p *syncP
 		// takes nothing new, clears the hold, or refuses against what the node took.
 		st.Held, c.pullNow = nil, true
 		c.nudge()
-		return c.savePull(*st)
+		if err := c.save(*st); err != nil { // not savePull: a push rejected as behind waits for that pull
+			return err
+		}
+		c.tellPull(*st)
+		return nil
 	case p.confirm != "" && r.Error == nil && r.Head != p.confirm:
 		return msg.New(syncFetchChanged) // not the head the administrator confirmed
 	case refused && syncCommitID.MatchString(r.Head):
@@ -263,7 +270,11 @@ func (c *syncCoordinator) settle(ctx context.Context, st *syncSettings, p *syncP
 	case p.since == "":
 		// A node without Accepted: every commit after the newest one of its own the head holds is checked strictly,
 		// so a head it takes never brings an unchecked commit in.
-		if out, err := c.git(ctx, "", "merge-base", local, r.Head); err == nil && strings.TrimSpace(out) != r.Head {
+		out, err := c.git(ctx, "", "merge-base", local, r.Head)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(out) != r.Head {
 			_, err = gitsync.Range(c.gitFunc(ctx), strings.TrimSpace(out), r.Head, st.NodeName, signers)
 			if refusal, ok := gitsync.Refused(err); ok {
 				return c.refuse(st, r.Head, refusal)
@@ -356,8 +367,8 @@ func (c *syncCoordinator) tellPull(st syncSettings) {
 // finishConfirmed finishes a confirmed head's move a restart interrupted: the branch is on the refused head, which
 // only a move of the engine's own put it on, but Accepted was not written. c.mu is held.
 func (c *syncCoordinator) finishConfirmed(st *syncSettings, head string) {
-	if st.Refused == nil || head != st.Refused.Head {
-		return
+	if st.Refused == nil || head != st.Refused.Head || st.Refused.Reason == nil || st.Refused.Reason.Key != gitsync.Diverged {
+		return // only a confirmed diverged head is ever moved to while refused
 	}
 	st.Accepted, st.Held, st.Refused = head, nil, nil
 	if err := c.savePull(*st); err != nil {

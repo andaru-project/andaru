@@ -579,6 +579,22 @@ func TestSyncRetriesAFailedCommit(t *testing.T) {
 	}
 }
 
+// A failed commit stops the push: its Processed may be stale, and a pushed head becomes Accepted.
+func TestSyncNoPushAfterAFailedCommit(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	f.sync.cycle(t.Context())
+	f.sync.asked = "" // the head is asked for again, as after a move
+	pushes := f.pushes()
+	if err := os.Remove(filepath.Join(f.sync.dir, "identity")); err != nil {
+		t.Fatal(err)
+	}
+	f.saveZone(t, "Guests")
+	if f.sync.cycle(t.Context()); f.sync.commitErr == nil || f.pushes() != pushes {
+		t.Fatalf("commit error %v, pushes %d (were %d)", f.sync.commitErr, f.pushes(), pushes)
+	}
+}
+
 // A commit without the saved-version trailer is a keyed commit error, not git's text.
 func TestSyncTrailerMissing(t *testing.T) {
 	f := newSyncFixture(t)

@@ -155,14 +155,14 @@ func History(git func(args ...string) (string, error), since, head, signers stri
 // of a commit, the first that fails refusing the range, and head's documents are the node's (Documents). It returns
 // head's signer and date, and its documents.
 func Range(git func(args ...string) (string, error), since, head, node, signers string) (Verified, error) {
-	// A since the repository lacks is not in head's history: outbound's clone holds the remote's whole history. Any
-	// other failure is git's, never a rewritten history.
-	_, err := git("cat-file", "-e", since+"^{commit}")
+	// A since the repository lacks is not in head's history: outbound's clone holds the remote's whole history. Only
+	// exit status 1 says so (a missing commit, then not an ancestor); any other failure is git's, never a rewrite.
+	_, err := git("rev-parse", "-q", "--verify", since+"^{commit}")
 	if err == nil {
 		_, err = git("merge-base", "--is-ancestor", since, head)
-		if exit := (*exec.ExitError)(nil); err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
-			return Verified{}, msg.Wrap(verifyFailed, err)
-		}
+	}
+	if exit := (*exec.ExitError)(nil); err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+		return Verified{}, msg.Wrap(verifyFailed, err)
 	}
 	if err != nil {
 		return Verified{}, msg.New(Diverged).With(map[string]any{"commit": short(head), "accepted": short(since)})

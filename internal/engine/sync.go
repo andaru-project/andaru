@@ -289,7 +289,9 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 	}
 	every := time.Duration(0)
 	switch {
-	case head == "", st.Held != nil, st.Refused != nil:
+	// No push after a failed commit (its Processed may be stale, and a pushed head becomes Accepted, whose trailer
+	// catch-up no longer reads), nor of a head the remote already had: one taken, or pushed and reported.
+	case head == "", st.Held != nil, st.Refused != nil, commitErr != nil, head == st.Accepted && st.LastPush != nil:
 	case st.LastPush == nil || !c.reported(ctx, head, st.LastPush.Commit):
 		every = syncPushEvery
 	case st.LastPush.State == gitsync.StateUnreachable:
@@ -558,6 +560,7 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 	}
 	if enabled {
 		c.dropRestore(ctx) // a restore whose commit exists but whose last save failed
+		c.tellPull(st)
 	}
 	c.nudge()
 	return nil

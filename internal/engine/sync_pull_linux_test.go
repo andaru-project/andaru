@@ -243,6 +243,10 @@ func TestSyncPullTakesOtherNodesFolders(t *testing.T) {
 	if st := f.state(t); st.Accepted != theirs || st.Held != nil || f.head(t) != theirs {
 		t.Fatalf("another node's folder: accepted %s, head %s, held %+v", st.Accepted, f.head(t), st.Held)
 	}
+	pushes := f.pushes()
+	if f.sync.cycle(t.Context()); f.pushes() != pushes {
+		t.Error("a head taken from the remote was pushed back to it")
+	}
 	// Committed under node a's name, with no trailer: only a commit of its own after Accepted names its version.
 	gitIn(t, f.admin.work, "config", "user.email", "a")
 	admin := f.admin.commit(map[string]string{"README.md": "settings\n"}, false)
@@ -276,6 +280,19 @@ func TestSyncPullHolds(t *testing.T) {
 	}
 	if raised, _ := f.noticeOf(t, syncHeldNotice); !raised {
 		t.Fatal("the held head raised no notification")
+	}
+	// Disabling clears the notification, re-enabling raises it again: the head is still held.
+	if err := f.sync.setEnabled(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if raised, _ := f.noticeOf(t, syncHeldNotice); raised {
+		t.Fatal("disabling kept the held notification")
+	}
+	if err := f.sync.setEnabled(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	if raised, _ := f.noticeOf(t, syncHeldNotice); !raised {
+		t.Fatal("re-enabling did not raise the held notification again")
 	}
 	f.saveZone(t, "Guests")
 	pushes := f.pushes()
@@ -768,6 +785,12 @@ func TestSyncPullFinishesAConfirmedMove(t *testing.T) {
 	// The same settings as a rewritten history, which the administrator confirmed and the node took.
 	rewritten := gitIn(t, f.sync.repo, "-c", "gpg.format=ssh", "-c", "user.signingKey="+f.admin.key, "commit-tree", "-S", "-p", f.first, "-m", "squashed", accepted+"^{tree}")
 	gitIn(t, f.sync.repo, "push", "-q", "-f", f.remote, rewritten+":refs/heads/main")
+	// A head refused for another reason, equal to the local head, is no confirmed move.
+	st := f.state(t)
+	st.Refused = &syncHead{Head: accepted, Reason: msg.New(gitsync.Unrelated)}
+	if f.sync.finishConfirmed(&st, accepted); st.Refused == nil {
+		t.Fatal("a head refused as unrelated was taken as a confirmed move")
+	}
 	f.pull(t, f.remote, false)
 	if st := f.state(t); st.Refused == nil || st.Refused.Reason.Key != gitsync.Diverged {
 		t.Fatalf("refused %+v", st.Refused)

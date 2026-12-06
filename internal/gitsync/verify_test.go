@@ -108,12 +108,13 @@ func TestRangeDivergedOnlyWhenNotAnAncestor(t *testing.T) {
 		want            msg.Key
 	}{
 		{"not an ancestor", nil, exit("1"), Diverged},
-		{"not in the repository", exit("128"), nil, Diverged},
+		{"not in the repository", exit("1"), nil, Diverged},
 		{"git failed", nil, exit("128"), verifyFailed},
+		{"git failed checking since", exit("128"), nil, verifyFailed},
 	} {
 		git := func(args ...string) (string, error) {
 			switch args[0] {
-			case "cat-file":
+			case "rev-parse":
 				return "", tc.present
 			case "merge-base":
 				return "", tc.before

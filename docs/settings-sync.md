@@ -143,7 +143,7 @@ rewrite it without your knowing:
 
 If the node cannot commit its saved settings to its local repository, it raises the notification "Settings are not
 being committed to the local repository", and the panel shows why. It tries again every minute, and the notification
-clears once a commit succeeds. Settings keep saving meanwhile; the commits catch up in order.
+clears once a commit succeeds. Settings keep saving meanwhile, and nothing is pushed; the commits catch up in order, and the push follows.
 
 ## When a push fails
 
