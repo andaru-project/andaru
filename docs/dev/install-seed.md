@@ -14,8 +14,9 @@ A start that a power cut or a crash cuts short is finished at the next one
 ([#493](https://github.com/andaru-project/andaru/issues/493)): a record that still holds the seed saves it again, and
 a store whose head already moved from the empty one then holds the seed's interrupted save, its version 1; a record
 with a version applies it if no apply ran yet. A save the store answered never leaves the record holding the seed: a
-refused seed goes, and a store failure puts the seed back, so a save someone makes before the next start is never
-taken for the seed's. The apply API refuses a version that is not the saved head, so the seed is never applied over
+refused seed goes; a store that failed in its commit, which may have saved it, saves nothing more before the next
+start, which finishes the seed; any other failure saved nothing and puts the seed back, so a save someone makes before
+the next start is never taken for the seed's. The apply API refuses a version that is not the saved head, so the seed is never applied over
 settings saved since, and once an apply ran, the seed is never applied again.
 A power cut in the moment between the apply going live and its confirmation still rolls the box back to its factory
 network at the next boot, as for any apply awaiting confirmation.

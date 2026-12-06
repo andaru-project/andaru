@@ -66,8 +66,10 @@ type installSeed struct {
 	// confirming makes one confirmation at a time; lastRefusal is the last one's refusal, logged once.
 	confirming  sync.Mutex
 	lastRefusal string
-	// failAt lets tests stop the seed before a named step, as a power cut would.
-	failAt func(step string) bool
+	// storeFailed says whether the store failed, after which it saves nothing more until the engine restarts.
+	storeFailed func() bool
+	// failAt lets tests stop the seed at the named step, as a power cut would.
+	failAt string
 }
 
 func (s *installSeed) path() string   { return filepath.Join(s.stateDir, "install-seed.json") }
@@ -186,16 +188,19 @@ func (s *installSeed) save(ctx context.Context) {
 		version = "1"
 	default:
 		s.refuse(ctx, msg.Wrap(installSeedNotSaved, errors.New(reply)))
-		// The store answered, so it saved nothing. What it refused is never the seed's to save: the record goes. A
-		// failure of the store itself puts the seed back, for the next start, as if this one never tried: clients
-		// may save before then, so a save of theirs is never taken for the seed's.
-		if code >= 400 && code < 500 {
+		// What the store refused is never the seed's to save: the record goes. A store that failed in its commit may have
+		// saved it, and saves nothing more before the next start, which finishes the seed from its record. Any other
+		// failure saved nothing, and clients may save before the next start: the seed goes back, as if this start
+		// never tried, so a save of theirs is never taken for the seed's.
+		switch {
+		case code >= 400 && code < 500:
 			err = errors.Join(os.Remove(s.record()), syncStateDir(s.stateDir))
-		} else {
+		case s.storeFailed != nil && s.storeFailed():
+		default:
 			err = errors.Join(os.Rename(s.record(), s.path()), syncStateDir(s.stateDir))
 		}
 		if err != nil {
-			slog.ErrorContext(ctx, "delete the install settings", "error", err)
+			slog.ErrorContext(ctx, "keep or drop the install settings", "error", err)
 		}
 		return
 	}
@@ -203,8 +208,8 @@ func (s *installSeed) save(ctx context.Context) {
 		return
 	}
 	// The record now names the version the seed saved: only an apply of it is the seed's to make and confirm.
-	raw, _ = json.Marshal(seedRecord{SavedVersion: version})
-	if err = errors.Join(writeFileAtomic(s.record(), raw, 0o600), syncStateDir(s.stateDir)); err != nil {
+	content, _ := json.Marshal(seedRecord{SavedVersion: version})
+	if err = errors.Join(writeFileAtomic(s.record(), content, 0o600), syncStateDir(s.stateDir)); err != nil {
 		slog.ErrorContext(ctx, "record the install settings' version", "error", err)
 	}
 }
@@ -240,7 +245,7 @@ type seedRecord struct {
 	SavedVersion string `json:"savedVersion"`
 }
 
-func (s *installSeed) stopsAt(step string) bool { return s.failAt != nil && s.failAt(step) }
+func (s *installSeed) stopsAt(step string) bool { return s.failAt == step }
 
 func (s *installSeed) readRecord() (seedRecord, bool, error) {
 	var record seedRecord

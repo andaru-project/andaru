@@ -120,7 +120,7 @@ func TestRecoveryRetriesAFailedRestart(t *testing.T) {
 		if restarts() != before+1 {
 			t.Fatalf("%q: not restarted again: %q", want, b.net.argv)
 		}
-		if s := ReadRecovery(b.net.root); want != nil && s.Listen != "192.168.2.1:8443" || want == nil && s.Active {
+		if s := ReadRecovery(b.net.root); (want != nil && s.Listen != "192.168.2.1:8443") || (want == nil && s.Active) {
 			t.Fatalf("%q, restarted: status %+v", want, s)
 		}
 		// Told, the next load has nothing to do.

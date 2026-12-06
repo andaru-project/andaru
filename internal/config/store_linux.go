@@ -78,6 +78,9 @@ func cancelledFault(ctx context.Context) *Fault {
 }
 func (s *Store) Failure() <-chan error { return s.failure }
 
+// Failed says whether the store failed: it saves nothing more until the engine restarts.
+func (s *Store) Failed() bool { return s.fenced.Load() }
+
 // OnSave calls fn with each version saved as the head, after its commit and while the store is still held, so the
 // calls come in the order of the saves. fn must not block. It is set before the store is shared.
 func (s *Store) OnSave(fn func(Version)) { s.saved = fn }

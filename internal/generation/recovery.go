@@ -93,9 +93,8 @@ const recoveryPending = RecoveryEnv + ".pending"
 func (r Realizer) setRecovery(ctx context.Context, want []byte) {
 	path, pending := r.Root+RecoveryEnv, r.Root+recoveryPending
 	have, err := os.ReadFile(path)
-	_, marked := os.Lstat(pending)
-	unchanged := want == nil && errors.Is(err, fs.ErrNotExist) || want != nil && err == nil && bytes.Equal(have, want)
-	if unchanged && errors.Is(marked, fs.ErrNotExist) {
+	unchanged := (want == nil && errors.Is(err, fs.ErrNotExist)) || (want != nil && err == nil && bytes.Equal(have, want))
+	if _, err = os.Lstat(pending); unchanged && errors.Is(err, fs.ErrNotExist) {
 		return
 	}
 	// Marked before the file changes, so a failure at any step leaves the restart to the next load.
@@ -133,13 +132,15 @@ type RecoveryStatus struct {
 	Listen string `json:"listen,omitempty"`
 }
 
-// ReadRecovery reads the recovery file under root. Its address is reported only once andaru-web was restarted for it.
+// ReadRecovery reads the recovery file under root. Its address is reported only once andaru-web was told: restarted
+// for it, or not running, so that it reads the file when it starts.
 func ReadRecovery(root string) RecoveryStatus {
-	s := RecoveryStatus{Listen: RecoveryListen(root)}
-	_, err := os.Lstat(root + RecoveryEnv)
-	s.Active = err == nil
-	if _, err = os.Lstat(root + recoveryPending); !errors.Is(err, fs.ErrNotExist) {
-		s.Listen = ""
+	if _, err := os.ReadFile(root + RecoveryEnv); err != nil {
+		return RecoveryStatus{}
+	}
+	s := RecoveryStatus{Active: true}
+	if _, err := os.Lstat(root + recoveryPending); errors.Is(err, fs.ErrNotExist) {
+		s.Listen = RecoveryListen(root)
 	}
 	return s
 }

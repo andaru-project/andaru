@@ -65,7 +65,9 @@ on any other recovery segment reaches it through the box, since the filter match
 on. When recovery ends the file goes, and the loader restarts `andaru-web` if it runs. Each change is marked pending
 (`/run/andaru-web/recovery.env.pending`) until that restart succeeds: a failed restart is made again at the next
 filter load, and the engine reports no recovery address meanwhile, though it trusts that origin: an `andaru-web` that
-restarted on its own reads the file too ([#494](https://github.com/andaru-project/andaru/issues/494)). A recovery segment without a
+restarted on its own reads the file too. A successful `try-restart` says `andaru-web` was told (restarted on the file,
+or not running, so it reads the file when it starts), not that it bound the address: a unit that then fails is
+systemd's `Restart=` to recover, as outside recovery ([#494](https://github.com/andaru-project/andaru/issues/494)). A recovery segment without a
 static address still gets SSH. Without `/run/andaru-web/web.conf` (a management segment with no static address) the web service is not set up and only SSH answers.
 Port 8443 on a recovery segment's static addresses is reserved for the web interface, as it is on the management
 segment's, so no add-on takes it. The management closure kept for a factory reset holds the management segment only,

@@ -241,7 +241,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	coordinator := newSecurityCoordinator(identities, audits, stateDir)
 	readFacts := func() (host.RealizerFacts, error) { return host.ReadRealizerFactsFor(stateDir) }
 	read := hostReader{Links: host.ReadLinks, Facts: readFacts, Managed: host.ReadManaged, BootUnit: host.ReadBootUnit, StateDir: stateDir}
-	seed := &installSeed{stateDir: stateDir, keptRoot: kept.Root, resetDir: reset.Dir, audits: audits}
+	seed := &installSeed{stateDir: stateDir, keptRoot: kept.Root, resetDir: reset.Dir, audits: audits, storeFailed: store.Failed}
 	published := publishApply(events, "engine")
 	applies := newAppliesHandler(store.ApplyInput, store.RealizationInput, store.Roles, read, runner, stateDir, identities, coordinator, func(id int) {
 		published(id)

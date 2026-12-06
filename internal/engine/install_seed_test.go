@@ -218,6 +218,18 @@ func TestInstallSeedNotSaved(t *testing.T) {
 	if b.restart(t.Context()); len(b.calls) != 3 || b.head != 1 || len(b.audits.events) != 1 {
 		t.Fatalf("after the store came back: calls %q, head %d", b.calls, b.head)
 	}
+	// A store that failed in its commit may have saved it, and saves nothing more: the next start finishes it.
+	b = newSeedBench(t, "management.json")
+	b.saved = http.StatusServiceUnavailable
+	b.seed.storeFailed = func() bool { return true }
+	b.start(t.Context())
+	if _, err := os.Stat(b.seed.record()); err != nil {
+		t.Fatalf("record lost to a failed store: %v", err)
+	}
+	b.saved, b.head, b.calls = http.StatusOK, 1, nil
+	if b.restart(t.Context()); len(b.calls) != 3 || b.head != 1 || !b.seed.confirmed {
+		t.Fatalf("after the failed store: calls %q, head %d", b.calls, b.head)
+	}
 	// Unless an administrator saved before it.
 	b = newSeedBench(t, "management.json")
 	b.saved = http.StatusServiceUnavailable
@@ -233,9 +245,8 @@ func TestInstallSeedNotSaved(t *testing.T) {
 func TestInstallSeedResumes(t *testing.T) {
 	for _, step := range []string{"save", "record", "apply"} {
 		b := newSeedBench(t, "management.json")
-		// As a power cut: nothing runs from the step on.
-		cut := false
-		b.seed.failAt = func(at string) bool { cut = cut || at == step; return cut }
+		// As a power cut: a stop before the version is recorded leaves nothing to apply.
+		b.seed.failAt = step
 		b.start(t.Context())
 		b.restart(t.Context())
 		applies := 0
@@ -259,7 +270,7 @@ func TestInstallSeedResumes(t *testing.T) {
 	}
 	// The record of the saved version not written, the start applies nothing, and the next one finishes the seed.
 	b := newSeedBench(t, "management.json")
-	b.seed.failAt = func(at string) bool { return at == "record" }
+	b.seed.failAt = "record"
 	if b.start(t.Context()); len(b.calls) != 1 {
 		t.Fatalf("applied with no version recorded: %q", b.calls)
 	}
@@ -271,7 +282,7 @@ func TestInstallSeedResumes(t *testing.T) {
 // A seed saved but not applied before the start was cut short is not applied over a configuration saved since.
 func TestInstallSeedResumesNotOverLaterSaves(t *testing.T) {
 	b := newSeedBench(t, "management.json")
-	b.seed.failAt = func(at string) bool { return at == "apply" }
+	b.seed.failAt = "apply"
 	b.start(t.Context())
 	b.head = 2
 	b.calls = nil
