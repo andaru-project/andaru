@@ -17,6 +17,8 @@ export function LoginScreen({ notice, noticeTone, onLogin }: LoginScreenProps) {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  // A box with no administrator yet signs nobody in: its password is set on the console.
+  const [consoleRequired, setConsoleRequired] = useState(false);
   const [busy, setBusy] = useState(false);
   // The password is marked refused until it is typed again.
   const [invalid, setInvalid] = useState(false);
@@ -31,17 +33,21 @@ export function LoginScreen({ notice, noticeTone, onLogin }: LoginScreenProps) {
       await onLogin(login, password);
     } catch (requestError) {
       setError(apiErrorMessage(requestError));
+      const unset = requestError instanceof ApiError && requestError.code === 'ADMIN_PASSWORD_UNSET';
+      setConsoleRequired(unset);
       // Only a refused credential is the field's fault; a lost connection is not.
       setInvalid(requestError instanceof ApiError && requestError.status === 401);
       setPassword('');
-      requestAnimationFrame(() => passwordRef.current?.focus());
+      // With no administrator, no password typed here helps: the alert sends the admin to the console instead.
+      if (!unset) requestAnimationFrame(() => passwordRef.current?.focus());
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <SignInCard title="Andaru" description={t('login.description')} notice={notice} noticeTone={noticeTone} error={error} busy={busy} onSubmit={submit}
+    <SignInCard title="Andaru" description={t('login.description')} notice={notice} noticeTone={noticeTone} error={error}
+      errorTitle={consoleRequired ? t('login.consoleRequired') : undefined} busy={busy} onSubmit={submit}
       corner={<LanguageSelect compact disabled={busy} onChange={(tag) => chooseLocale(tag)} />}>
       <TextInput
         autoComplete="username"

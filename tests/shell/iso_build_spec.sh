@@ -72,6 +72,9 @@ EOF
     The contents of file "$log" should include "coreos-installer download --image-url https://builds.coreos.fedoraproject.org/prod/streams/stable/builds/44.20261023.3.1/aarch64/fedora-coreos-44.20261023.3.1-live-iso.aarch64.iso --directory /w"
     The contents of file "$log" should include "--live-karg-append console=ttyAMA0,115200n8 --live-karg-append systemd.show_status=false --live-karg-append loglevel=3"
     The contents of file "$log" should include "skopeo inspect --raw docker://ghcr.io/andaru-project/andaru@$index"
+    # The image's own andaru, for the installer's password hash.
+    The contents of file "$log" should include "podman cp ctr1:/usr/bin/andaru "
+    The contents of file "$log" should include "/andaru /andaru -boot_image any replay"
   End
 
   It 'refuses a digest with a second line'

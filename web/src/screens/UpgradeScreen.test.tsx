@@ -8,7 +8,7 @@ import { UpgradeScreen } from './UpgradeScreen';
 
 const session = (capabilities: string[]): Session => ({
   account: { id: '0657cce4-d4f9-4d1e-9cae-53a99855bb10', login: 'admin', displayName: 'Administrator' },
-  capabilities, csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800, passwordChangeRequired: false,
+  capabilities, csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800
 });
 const choices = [{ id: 'keep', label: 'Keep the zones', description: 'As they were.' }, { id: 'mark', label: 'Mark them', description: 'Asks one more question.' }];
 const first: UpgradeQuestion = { id: 'first', question: 'What becomes of the zones?', choices, provisional: 'keep', objects: ['zon_lan'], choice: 'keep', answered: false };

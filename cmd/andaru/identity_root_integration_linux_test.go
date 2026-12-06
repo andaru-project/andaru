@@ -85,6 +85,26 @@ func TestIdentityCLIRootPTYAndActualAPIFlow(t *testing.T) {
 		}
 		return out.Bytes()
 	}
+	// adminPassword sets admin's password at the console prompts, as an operator would.
+	adminPassword := func(password string) {
+		t.Helper()
+		var out, diag bytes.Buffer
+		code := make(chan int, 1)
+		prompts := strings.Count(transcript.String(), "Repeat new password:")
+		go func() { code <- runIdentity(context.Background(), socket, []string{"users", "admin-password"}, &out, &diag) }()
+		awaitIdentityPromptCount(t, master, "New password:", prompts+1, &transcript)
+		_, _ = master.WriteString(password + "\n")
+		awaitIdentityPromptCount(t, master, "Repeat new password:", prompts+1, &transcript)
+		_, _ = master.WriteString(password + "\n")
+		if c := <-code; c != 0 || diag.Len() != 0 || strings.Contains(transcript.String(), password) || strings.Contains(out.String(), password) {
+			t.Fatalf("admin-password code=%d stdout=%q stderr=%q tty=%q", c, out.String(), diag.String(), transcript.String())
+		}
+	}
+	// With no install seed, the engine creates no administrator: the console sets the first one's password.
+	if empty := call("users", "list", "--limit", "10"); !bytes.Contains(empty, []byte(`"items":[]`)) {
+		t.Fatalf("users before the console set a password: %s", empty)
+	}
+	adminPassword("unique-console-password-41")
 	users := call("users", "list", "--limit", "10")
 	var page struct {
 		Items []struct {
@@ -92,7 +112,6 @@ func TestIdentityCLIRootPTYAndActualAPIFlow(t *testing.T) {
 			Revision int64  `json:"revision"`
 		} `json:"items"`
 	}
-	// The engine created the first administrator when it started.
 	if err = json.Unmarshal(users, &page); err != nil || len(page.Items) != 1 {
 		t.Fatalf("users=%s err=%v", users, err)
 	}
@@ -163,6 +182,25 @@ func TestIdentityCLIRootPTYAndActualAPIFlow(t *testing.T) {
 	_, _ = master.WriteString(resetPassword + "\n")
 	if code := <-resetCode; code != 0 || resetErr.Len() != 0 || strings.Contains(transcript.String(), resetPassword) || strings.Contains(resetOut.String(), resetPassword) {
 		t.Fatalf("reset code=%d stdout=%q stderr=%q tty=%q", code, resetOut.String(), resetErr.String(), transcript.String())
+	}
+	// The console's reset of a forgotten admin password changes admin, and the audit says so.
+	adminPassword("unique-console-password-43")
+	audits = call("audit", "list", "--limit", "100")
+	var events struct {
+		Items []struct{ Action, Target, Result string } `json:"items"`
+	}
+	changes := 0
+	if err = json.Unmarshal(audits, &events); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events.Items {
+		if e.Action == "password.changed" && e.Target == adminID && e.Result == "success" {
+			changes++
+		}
+	}
+	// One from password-reset, one from admin-password.
+	if changes != 2 {
+		t.Fatalf("admin's password.changed audit events: %d in %s", changes, audits)
 	}
 }
 

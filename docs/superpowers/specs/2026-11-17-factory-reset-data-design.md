@@ -4,7 +4,7 @@ Partly superseded on 2026-11-18 by [Andaru as an appliance image](2026-11-18-app
 
 Status: approved by the owner on 2026-11-17, as the playback in that conversation. This amends the approved [LAN-recoverable factory-reset design](https://github.com/andaru-project/andaru/pull/59) ([2026-11-15-factory-reset-design.md](2026-11-15-factory-reset-design.md)). Where the two documents disagree, this one wins.
 
-Amended by #423 (2026-12-04): a factory reset keeps only the management interface's settings, `last-lan/`. The stored post-reset copy `recovery/` no longer exists, and the reset asks for no password: the box comes back with `admin` / `admin`, which must be changed at the first sign-in, in the web interface, before anything else. The sections below say so.
+Amended by #423 (2026-12-04): a factory reset keeps only the management interface's settings, `last-lan/`. The stored post-reset copy `recovery/` no longer exists, and, as amended by #489, the reset asks for the new administrator password: the box comes back with `admin` and that password, with no forced change. The sections below say so.
 
 This document does not implement factory reset. It records where Andaru data lives, what a wipe deletes, and which kept copy boots afterwards. Shipping a reset command still waits for the prerequisites named in the 2026-11-15 design, except where this document changes the recovery contract those prerequisites must satisfy.
 
@@ -24,7 +24,7 @@ From the 2026-11-17 conversation:
 - A reset reverts to the last successful LAN setup, and keeps nothing else: no WAN, no other segment, no stored post-reset settings (#423).
 - Plugin upgrades are add-on data. They are wiped with the rest of that directory. Bundled plugin programs are not stored there.
 - Reset clears everything except the management interface's settings. Old Andaru accounts, the administrator's password and the SSH keys are not restored.
-- The reset asks for no password. The administrator comes back as `admin` / `admin`, marked as requiring a change at the first sign-in, in the web interface, before anything else (#423).
+- The reset asks for the new administrator password, twice, and carries only its hash in the reset journal. The administrator comes back as `admin` with that password (#489, superseding #423's `admin` / `admin`).
 
 Earlier rulings that this conversation did not reopen remain binding. They are listed under "Still binding" below.
 
@@ -46,7 +46,7 @@ These are the author's calls. The owner accepted the playback that contained the
 - This design does not build add-ons, a partition migrator, or a reset command.
 - An uplink is never written into `last-lan/` and never listens after reset. The management segment is never an uplink: the configuration gives it a static IPv4 address and refuses an IPv4 gateway and any IPv6 on it (#423, #427). A reset with no `last-lan/` requires the console.
 - The sole post-reset Andaru account is named `admin`. Reset deletes every previous account and copies no verifier.
-- The `admin` password is `admin`, marked as requiring a change: until it is changed, the account can do nothing but change it, from the web interface or the API (#423).
+- The `admin` password is the one the reset asked for, with no forced change (#489, superseding #423's `admin` / `admin`).
 
 ## What this supersedes
 
@@ -66,7 +66,7 @@ From issue #13, issue #14, and the 2026-11-15 design, where they do not conflict
 
 - Reset affects Andaru only. Debian, the installed core package, the keyring, unrelated packages and unrelated host configuration remain.
 - Reset is available from an administrator-only GUI and from root-local `andaru ctl factory-reset`, once those clients exist. GUI initiation still requires the administrator permission, fresh password reauthentication, a typed confirmation, a backup offer and an audit event before destructive work. Console initiation is UID 0 only, requires typed confirmation, and has no `--yes`, password flag or network bypass.
-- The no-default-credential rule does not apply to factory reset, nor to a box whose identity store holds no account: both get `admin` / `admin` with the forced change (#423). Other lockout recovery still has no default password.
+- No default credential, anywhere (#489, replacing #423's `admin` / `admin`). The reset asks for the new `admin` password, and only its hash travels in the reset journal. A box whose identity store holds no account and has no install seed to create one from gets no administrator: the web interface signs nobody in until the password is set on the console (`andaru ctl users admin-password`).
 - WAN and unclassified interfaces never listen for recovery. Do not infer a LAN from an interface name, a zone name, DHCP, the absence of a default route, or "not currently WAN."
 - Default-deny protects every recovery state. Andaru does not install OpenSSH or change Debian SSH accounts or keys.
 - A management path may share an interface with a LAN and may depend on VLAN, bridge, bond or PPPoE. A physical parent alone is not a management path.
@@ -159,7 +159,7 @@ It does not include an Andaru login. On this fallback the administrator uses the
 1. Stop Andaru writers. Delete the contents of `/var/lib/andaru`. Do not delete `/var/lib/andaru-kept/` or `/var/lib/andaru-upgrades/`.
 2. Apply `last-lan/` as the new live network.
 3. If `last-lan/` is absent or cannot be realized, or its apply does not come up, stop and require the local console. Do not invent an address. Do not listen on WAN.
-4. On every path, including console-required, create one Andaru account named `admin` with the password `admin`, marked as requiring a change at the first sign-in. Do not restore any previous account.
+4. On every path, including console-required, create one Andaru account named `admin` with the password whose hash the reset journal holds (#489). Do not restore any previous account.
 
 "Does not come up" means the apply does not produce a reachable management path. It does not mean the operator later failed to log in and change a setting. The success signal is only for recording `last-lan/`. It is not the trigger that starts the fallback.
 
@@ -173,7 +173,7 @@ This is not factory reset. It covers a missing or unreadable `/var/lib/andaru`, 
 2. If `last-lan/` exists and can be realized, apply it.
 3. Otherwise apply `first/` if it can be realized.
 4. If neither can be realized, require the console. Do not invent an address. Do not listen on WAN.
-5. Restore LAN reachability only. Do not wipe accounts that survived, and do not create `admin` / `admin` while any account remains. If the identity store holds no account, the engine creates `admin` / `admin` with the forced change, as on a new box (#423). Debian SSH is unchanged.
+5. Restore LAN reachability only. Do not wipe accounts that survived. If the identity store holds no account, nobody can sign in until the console sets the `admin` password (`andaru ctl users admin-password`, #489); there is no default password. Debian SSH is unchanged.
 
 
 ## Success recording

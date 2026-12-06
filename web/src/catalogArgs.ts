@@ -2148,6 +2148,7 @@ export interface CatalogArgs {
   "ipsec.what.status": Record<never, never>;
   "language.label": Record<never, never>;
   "loaded.loading": { what: string | number };
+  "login.consoleRequired": Record<never, never>;
   "login.description": Record<never, never>;
   "login.login": Record<never, never>;
   "login.password": Record<never, never>;
@@ -3453,11 +3454,6 @@ export interface CatalogArgs {
   "page.vpn.ipsec": Record<never, never>;
   "page.vpn.openvpn": Record<never, never>;
   "page.vpn.wireguard": Record<never, never>;
-  "passwordChange.description": { login: string | number };
-  "passwordChange.done": Record<never, never>;
-  "passwordChange.failed": Record<never, never>;
-  "passwordChange.submit": Record<never, never>;
-  "passwordChange.title": Record<never, never>;
   "pending.activating": { version: string | number };
   "pending.awaiting": { time: string | number };
   "pending.confirm": Record<never, never>;

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/netip"
 	"regexp"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -16,19 +17,22 @@ import (
 // Message keys of the install seed's reader.
 const (
 	installSeedAddress            msg.Key = "config.installSeed.address"
+	installSeedAdminPassword      msg.Key = "config.installSeed.adminPassword"
 	installSeedForm               msg.Key = "config.installSeed.form"
 	installSeedMACInvalid         msg.Key = "config.installSeed.macInvalid"
 	installSeedVersionUnsupported msg.Key = "config.installSeed.versionUnsupported"
 )
 
 // InstallSeed is the first configuration the ISO's installer wrote (docs/dev/install-seed.md, version 1), read and
-// checked by ReadInstallSeed: the management port and its static IPv4 address, nothing else.
+// checked by ReadInstallSeed: the management port and its static IPv4 address, and the hash of the password the
+// operator chose for admin (identity.HashAdminPassword), never the password.
 type InstallSeed struct {
 	Version    int `json:"version"`
 	Management struct {
 		MAC     string `json:"mac"`
 		Address string `json:"address"`
 	} `json:"management"`
+	AdminPasswordHash string `json:"adminPasswordHash"`
 }
 
 var seedMAC = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
@@ -55,6 +59,10 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 	p, err := netip.ParsePrefix(s.Management.Address)
 	if err != nil || !p.Addr().Is4() || p.Bits() < 1 || p.String() != s.Management.Address || !validLocal(p) {
 		return s, msg.New(installSeedAddress).With(map[string]any{"address": s.Management.Address})
+	}
+	// Its form only: the identity store checks the hash itself when it creates admin.
+	if len(s.AdminPasswordHash) > 256 || !strings.HasPrefix(s.AdminPasswordHash, "$argon2id$") {
+		return s, msg.New(installSeedAdminPassword)
 	}
 	return s, nil
 }

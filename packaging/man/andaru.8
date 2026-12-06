@@ -11,6 +11,7 @@ andaru realize [\-\-state\-dir PATH] VERB [ARGUMENTS]
 andaru outbound [\-\-bus\-socket PATH] [\-\-cache\-dir PATH]
 andaru metrics [\-\-credentials DIR]
 andaru addon\-sockets UNIT... \-\- COMMAND [ARGUMENTS]
+andaru hash\-password < PASSWORD
 .fi
 .SH DESCRIPTION
 Andaru is a Free Software firewall platform. The engine owns the saved configuration and serves a root\-only local API; ctl drives that API; realize makes saved networking live on the host.
@@ -24,6 +25,8 @@ Andaru is a Free Software firewall platform. The engine owns the saved configura
   metrics   The unprivileged listener that serves the box\(aqs metrics to scrapers
   addon\-sockets
             Put an add\-on\(aqs passed sockets in order and run its container
+  hash\-password
+            Hash a new admin password for the installer\(aqs seed
 .fi
 .in
 .PP

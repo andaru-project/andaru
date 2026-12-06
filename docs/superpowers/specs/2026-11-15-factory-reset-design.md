@@ -6,7 +6,7 @@ Status: approved by the owner on 2026-11-15. Implementation is blocked on the pr
 
 > **Amended.** [`2026-11-17-factory-reset-data-design.md`](2026-11-17-factory-reset-data-design.md) amends this design, and where the two disagree the 2026-11-17 document wins. Its "What this supersedes" section lists the rules that no longer hold here, among them the rollback to the pre-reset tree, the recovery-LAN allowlist and the deletion of `/var/lib/andaru-upgrades`. The root-local reset shipped under that design in #66. This document stays as the record of the rules the 2026-11-17 design keeps binding.
 
-> **Amended by #423.** A factory reset keeps only the management interface's settings (`last-lan/`) and asks for no password. Everything else goes, the administrator's password, every other account and the SSH keys included. The box comes back with the account `admin`, password `admin`, which must be changed at the first sign-in, in the web interface, before anything else. Where this document says that no default credential exists or that reset asks for a new administrator password, #423 wins.
+> **Amended by #423 and #489.** A factory reset keeps only the management interface's settings (`last-lan/`). Everything else goes, the administrator's password, every other account and the SSH keys included. The reset asks for a new password for `admin`; only its hash travels in the reset journal, and the box comes back with `admin` and that password. There is no default password and no forced change (#489).
 
 ## Intent
 
@@ -24,7 +24,7 @@ Owner decisions from [issue #13](https://github.com/andaru-project/andaru/issues
 - Reset is available from an administrator-only GUI and from root-local `andaru ctl factory-reset`.
 - GUI initiation requires the administrator permission, fresh password reauthentication, a typed confirmation, a backup offer and an audit event before destructive work.
 - Console initiation is UID-0 only and requires typed confirmation. It has no network password bypass.
-- Reset returns the sole administrator `admin` with the default password `admin`, marked as requiring a change at the first sign-in, before anything else (#423). A box whose identity store holds no account gets the same; a box that has accounts never gets a default credential.
+- Reset returns the sole administrator `admin`, with the new password the reset asked for (#489). No box ever gets a default credential: one whose identity store holds no account, and that has no install seed to create one from, waits for its administrator password to be set on the console.
 - Recovery first tries the prior management configuration. The owner’s current clarification supersedes “every interface”: fallback access is trusted-LAN only, never WAN or an unclassified interface.
 - SSH is available only when `openssh-server` exists and setup/reset enables it. Andaru does not install, enable or change Debian SSH account credentials during reset.
 - Management may share a logical interface with LAN and may depend on VLAN/bridge/bond/PPPoE topology. A physical parent alone is not a management path.
@@ -76,7 +76,7 @@ Implement setup, web auth, user stores, audit, extension ownership and reset tog
 - **Management path:** elected management segment plus all required link ancestors, addressing, source policy, authentication listener and required runtime secrets.
 - **Recovery LAN path:** an administrator-approved trusted LAN segment eligible only when the management path cannot be realized. It is explicit setup state, not inferred from interface names, zone names, DHCP, a default route or “not obviously WAN.”
 - **Recovery profile:** purpose-bound root-only rendered network/firewall/listener state used while setup is incomplete. It is not normal saved configuration and cannot be exported as one.
-- **Reset administrator:** the sole Andaru administrator recreated for post-reset setup, `admin`, with the default password `admin`, which must be changed at the first sign-in before anything else (#423).
+- **Reset administrator:** the sole Andaru administrator recreated for post-reset setup, `admin`, with the password the reset asked for (#489).
 - **Reset checkpoint:** complete old Andaru state retained locally only until the recovery profile is accepted. It is not a portable backup or long-term rollback deployment.
 - **Reset receipt:** minimal durable, non-secret operation/audit record outside the state tree being swapped.
 

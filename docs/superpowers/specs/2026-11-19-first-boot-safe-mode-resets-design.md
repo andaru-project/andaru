@@ -1,6 +1,6 @@
 # First boot, safe mode and resets
 
-Status: owner decisions from 2026-11-19 below, revised by [#423](https://github.com/andaru-project/andaru/issues/423) on 2026-12-04; the author calls await review. Not implemented behaviour. Contracts remain provisional until Andaru 1.0.
+Status: owner decisions from 2026-11-19 below, revised by [#423](https://github.com/andaru-project/andaru/issues/423) on 2026-12-04 and by [#489](https://github.com/andaru-project/andaru/issues/489) on 2026-12-06; the author calls await review. Not implemented behaviour. Contracts remain provisional until Andaru 1.0.
 
 ## Intent
 
@@ -17,10 +17,10 @@ From the 2026-11-19 conversation:
 
 - **One ISO per release.** The release workflow builds an x86_64 and an aarch64 install ISO for each release. Each installs exactly its own release.
 - **Offline install media.** The ISO carries the release's Andaru image, so installing needs no network.
-- **The installer asks for the management interface only, and it carries over** (#423). The management NIC and its static IPv4 address with its prefix become the installed box's first configuration: no WAN, no other segments, no DHCP pool, no dynamic addressing, no IPv6, no administrator password and no SSH key. The rest of the setup happens in the web interface.
+- **The installer asks for the management interface and the administrator password, and they carry over** (#423, #489). The management NIC and its static IPv4 address with its prefix become the installed box's first configuration: no WAN, no other segments, no DHCP pool, no dynamic addressing, no IPv6 and no SSH key. The password of `admin` is asked twice and only its hash goes into the seed. The rest of the setup happens in the web interface.
 - **Management has a static IPv4 address** (#423). The configuration refuses a management interface without one, wherever it comes from.
 - **Disk choice:** the installer prompts for the disk, unless a kernel argument presets it.
-- **First access is the local console and the web interface** (#423). The administrator is `admin` with the default password `admin`, which must be changed at the first sign-in before anything else.
+- **First access is the local console and the web interface** (#423). The administrator is `admin`, with the password given to the installer. There is no default password and no forced change (#489).
 - **Console:** tty1 and the serial console log in automatically to Andaru's console. Once setup is complete, its root shell and both resets ask for an administrator's password.
 - **Andaru owns SSH keys.** The keys an administrator logs in with belong to that Andaru account, not to the operating system.
 - **Safe mode:** a boot that enables no add-ons at all, to recover from an add-on that broke the box.
@@ -29,7 +29,7 @@ From the 2026-11-19 conversation:
   - Every link stays with its own settings: physical links, VLANs, bonds, bridges and PPPoE links. On fibre the WAN is often a VLAN, and an uplink may be a bond. (This revises the first ruling that VLANs go.)
   - It keeps only the administrator performing the reset, with their password and SSH keys.
   - It keeps DHCP and DNS on the management LAN, and the audit log.
-- **Full factory reset:** the existing one ([2026-11-17 design](2026-11-17-factory-reset-data-design.md)). It keeps only the management interface's settings and wipes everything else, the audit log, accounts, passwords and SSH keys included. The box comes back with `admin`/`admin` and the same forced change (#423).
+- **Full factory reset:** the existing one ([2026-11-17 design](2026-11-17-factory-reset-data-design.md)). It keeps only the management interface's settings and wipes everything else, the audit log, accounts, passwords and SSH keys included. It asks for the new password of `admin`; its hash travels in the reset journal, and the box comes back with `admin` and that password (#489).
 - **Release rebuilds on a newer Fedora CoreOS wait for slice 5** (updates).
 
 ## Author calls
@@ -44,7 +44,7 @@ From the 2026-11-19 conversation:
 5. **The ISO is signed.** The release workflow publishes `SHA256SUMS` for both ISOs and one `cosign sign-blob` bundle over it, made with the release key. That requires the release workflow to create the GitHub release, with `contents: write` for that job.
    - A GitHub release asset is limited to 2 GiB. If an ISO exceeds that, it is published as an OCI artifact under `ghcr.io/andaru-project/andaru-iso:<version>`, and the release links to it.
 6. **The installer is a small shell program and writes `andaru setup`'s answer document.** It checks only the form of each answer. Andaru on the installed box turns the answers into a declaration with the same code `andaru setup` uses, so a refused answer reopens setup, prefilled. NICs are recorded by permanent MAC address, which the renderer already matches on.
-7. **The administrator starts with the default password** (#423). The installer asks for no password and no key, and the seed carries no account. On a box with no account, the engine creates `admin` with the password `admin`, marked as requiring a change: until it is changed, that account can only change it, in the web interface or the API, and the change clears the mark. There is no setup code.
+7. **The administrator starts with the password given to the installer** (#489, replacing #423's default password). The installer asks for the password of `admin` twice, hashes it with the image's own `andaru hash-password` (which the ISO carries at `/andaru`, so the box's password policy applies), and the seed carries only that hash. On a box with no account, the engine creates `admin` from the seed's hash; no change is forced. A box with no account and no seed (its data partition was lost) creates none: the web interface accepts no sign-in and says console access is required, until `andaru ctl users admin-password`, as root on the console, sets the password. There is no setup code.
 8. **The seed is applied automatically once, and counts as confirmed at install time** (#465).
    - **When:** only when no generation, no kept copy and no reset journal exist, and the seed has not been applied before: the seed file records the first apply, written and synced by atomic rename before the apply starts. That is never after a reset, which applies `last-lan/`.
    - **Confirmation:** the engine confirms the seed's apply itself, as root, as soon as it is live. The operator chose these settings on the console, so there is no remote lockout for a confirmation to guard against, and a reboot before anyone signs in keeps them. The console shows the management address, the web interface's URL and its certificate's fingerprint, and, on that boot, that the install settings are live and confirmed. Every later apply needs the usual confirmation.
@@ -62,7 +62,7 @@ From the 2026-11-19 conversation:
    - **No per-login program:** no program runs per login, and the engine's root-only socket is not involved.
    - **SELinux:** a file context labels `/var/lib/andaru/ssh(/.*)?` as `ssh_home_t`. The engine restores the label each time it creates the directory, including after a full reset's wipe, because a file context applies only on relabel.
    - **When sshd runs:** Andaru enables sshd when the first key exists and disables it when none is left.
-11. **Console.** `andaru console` is a menu on tty1 and the serial console. It is open until an administrator account with a password exists, and opens on the setup step while setup is incomplete. Once an administrator has a password, the root shell and both resets ask for an administrator's password, while safe mode and status stay open. A full reset recreates `admin` with the default password, marked as requiring a change, so the gate stays meaningful after it once the password is changed. A forgotten password is recovered with the kernel argument `andaru.recovery=1`, typed at the boot menu by someone with physical or hypervisor console access: that boot's console offers the full factory reset without the password, as the 2026-11-17 design's console reset did. Its entries are:
+11. **Console.** `andaru console` is a menu on tty1 and the serial console. It is open until an administrator account with a password exists, and opens on the setup step while setup is incomplete. Once an administrator has a password, the root shell and both resets ask for an administrator's password, while safe mode and status stay open. A full reset recreates `admin` with the new password it asked for (#489). A forgotten password is reset without touching the configuration with `andaru ctl users admin-password` from a root shell on the console (#452): it sets `admin`'s password (creating `admin` if no account has that login, otherwise enabling it and giving it back the administrator role), ends its sessions, revokes its API tokens and writes an audit event. The kernel argument `andaru.recovery=1`, typed at the boot menu by someone with physical or hypervisor console access, makes that boot's console offer the password reset and the full factory reset without the password. Until the console menu exists, both are the root commands `andaru ctl users admin-password` and `andaru ctl factory-reset run`. Its entries are:
     - setup;
     - status;
     - reboot into safe mode;
@@ -86,21 +86,22 @@ From the 2026-11-19 conversation:
     - **Management:** management, with its allowed sources and the address objects they name, and its DHCP and DNS service settings (and its DHCPv6 service when management carries IPv6, #450). The DNS service keeps only the management segment and no virtual addresses, since the objects those name go.
     - **Secrets:** exactly the secrets kept links reference, such as a PPPoE password.
     - **Everything else goes:** rules, NAT, other objects, DHCP and DNS on segments other than management's, and zones no segment belongs to.
-15. **The full reset keeps only the management interface's settings** (#423): it comes back on `last-lan/`, and the stored recovery copy (`recovery/`) no longer exists. It removes the install staging directory, and a soft reset never stops it. It asks for no password: it creates `admin` with the default password `admin`, marked as requiring a change, as on a new box. SSH keys now live in the wipeable tree, so it wipes them and disables sshd, and SSH comes back when an administrator adds a key from the console or the web UI. Until then, the console and the web UI on the management LAN are the way in.
+15. **The full reset keeps only the management interface's settings** (#423): it comes back on `last-lan/`, and the stored recovery copy (`recovery/`) no longer exists. It removes the install staging directory, and a soft reset never stops it. It asks for the new password of `admin` and creates `admin` with it; only the password's hash is written, to the reset journal, which survives the wipe (#489). SSH keys now live in the wipeable tree, so it wipes them and disables sshd, and SSH comes back when an administrator adds a key from the console or the web UI. Until then, the console and the web UI on the management LAN are the way in.
 
 ## Installer
 
 1. **Start:** the ISO boots into the installer on tty1 and the serial console.
 2. **Disk:** the installer lists the disks with size, model and serial, and asks which to erase. A typed confirmation follows. `andaru.disk=/dev/…` on the kernel command line skips both. Not `coreos.inst.install_dev`, which would start Fedora CoreOS's own automatic install.
-3. **Management:** the operator picks the NIC from a list showing name, MAC address, driver and link state, then its static IPv4 address with its prefix (default `192.168.1.1/24`). Nothing else is asked: no WAN, no DHCP pool, no dynamic addressing, no IPv6, no password and no SSH key (#423). The rest of the setup happens in the web interface.
-4. **Review:** the installer shows the answers and the warnings, and asks for confirmation. Then it:
+3. **Management:** the operator picks the NIC from a list showing name, MAC address, driver and link state, then its static IPv4 address with its prefix (default `192.168.1.1/24`). Nothing else is asked about the network: no WAN, no DHCP pool, no dynamic addressing, no IPv6 and no SSH key (#423). The rest of the setup happens in the web interface.
+4. **Administrator password:** the password of `admin`, twice, hidden. The installer refuses one the password policy refuses and asks again; only the hash goes into the seed (#489).
+5. **Review:** the installer shows the answers and the warnings, and asks for confirmation. Then it:
    - writes Fedora CoreOS with the Ignition config of call 4;
    - grows the root and writes the archive and the seed into it (call 2).
-5. **First boots:**
+6. **First boots:**
    - The stock boot rebases offline and reboots.
    - Andaru boots:
-     - it applies the seed (call 8) and creates `admin` with the default password (call 7);
-     - the console shows the management address, the web interface's URL and its certificate's fingerprint, and that the install settings are live and confirmed; the administrator signs in there and changes the password;
+     - it applies the seed (call 8) and creates `admin` with the password given to the installer (call 7);
+     - the console shows the management address, the web interface's URL and its certificate's fingerprint, and that the install settings are live and confirmed; the administrator signs in there;
      - once online, it verifies the booted image (call 3).
 
 ## Slices
@@ -122,8 +123,8 @@ From the 2026-11-19 conversation:
   - Its call 10 (first install route) is replaced by calls 1 to 4 here. Its slice 2 becomes slices 1 and 2 here, and its slice 4 (setup) loses the console setup step, the first administrator and SSH to slice 3 here.
   - The rebase target is the release's own version, not `:stable`.
   - The scheduled rebuild moves to slice 5.
-- **[First setup design](2026-11-18-andaru-setup-design.md):** its workflow starts from the seed, not a takeover. Its management election is the installer's, its first administrator is the default `admin` (call 7), and the rest of it happens in the web interface.
-- **Factory reset designs:** the full reset keeps only the management interface's settings and gives the default password (call 15). A soft reset now exists beside the full reset. The full reset rolls back a soft reset's pending apply before it plans, instead of refusing, and removes `/var/andaru-install`. The full reset also wipes SSH keys and add-ons. With SSH keys wiped, its "SSH from the management LAN" way back in becomes the console and the web UI until a key is added.
+- **[First setup design](2026-11-18-andaru-setup-design.md):** its workflow starts from the seed, not a takeover. Its management election is the installer's, its first administrator is `admin` with the installer's password (call 7), and the rest of it happens in the web interface.
+- **Factory reset designs:** the full reset keeps only the management interface's settings and asks for the new admin password (call 15). A soft reset now exists beside the full reset. The full reset rolls back a soft reset's pending apply before it plans, instead of refusing, and removes `/var/andaru-install`. The full reset also wipes SSH keys and add-ons. With SSH keys wiped, its "SSH from the management LAN" way back in becomes the console and the web UI until a key is added.
 - **`docs/dev/core-api.md`:** installing is from the ISO, and the lab route stays for development.
 
 ## Non-goals

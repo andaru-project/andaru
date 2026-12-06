@@ -17,7 +17,7 @@ const adminSession: Session = {
   capabilities: ['configuration.read', 'configuration.write', 'vpn.read', 'vpn.control', 'certificates.manage'],
   csrfToken: 'csrf',
   expiresAt: '2026-11-29T00:00:00Z',
-  idleTimeoutSeconds: 900, passwordChangeRequired: false,
+  idleTimeoutSeconds: 900
 };
 
 const list = (items: unknown[]) => () => jsonResponse(200, { state: 'saved', savedVersion: '5', items });

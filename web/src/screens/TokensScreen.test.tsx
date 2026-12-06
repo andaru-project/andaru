@@ -8,7 +8,7 @@ import { TokensScreen } from './TokensScreen';
 
 const session: Session = {
   account: { id: '0657cce4-d4f9-4d1e-9cae-53a99855bb10', login: 'admin', displayName: 'Administrator' },
-  capabilities: ['tokens.manageSelf', 'status.read'], csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800, passwordChangeRequired: false,
+  capabilities: ['tokens.manageSelf', 'status.read'], csrfToken: 'csrf', expiresAt: '2026-11-16T12:00:00Z', idleTimeoutSeconds: 1800
 };
 
 it('requires an explicit no-expiry choice and gives a persistent warning', async () => {

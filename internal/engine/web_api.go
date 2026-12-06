@@ -32,6 +32,7 @@ import (
 // Message keys of the web session API.
 const (
 	identityAuthenticationUnavailable msg.Key = "api.identity.authenticationUnavailable"
+	webAdminPasswordUnset             msg.Key = "api.web.adminPasswordUnset"
 	webAmbiguousCredentials           msg.Key = "api.web.ambiguousCredentials"
 	webAuthorizationUnavailable       msg.Key = "api.web.authorizationUnavailable"
 	webBodyUnreadable                 msg.Key = "api.web.bodyUnreadable"
@@ -45,7 +46,6 @@ const (
 	webLoginUnavailable               msg.Key = "api.web.loginUnavailable"
 	webLogoutUnavailable              msg.Key = "api.web.logoutUnavailable"
 	webOriginUntrusted                msg.Key = "api.web.originUntrusted"
-	webPasswordChangeRequired         msg.Key = "api.web.passwordChangeRequired"
 	webPeerUnverified                 msg.Key = "api.web.peerUnverified"
 	webPreferencesContentType         msg.Key = "api.web.preferencesContentType"
 	webPreferencesNotObject           msg.Key = "api.web.preferencesNotObject"
@@ -99,8 +99,6 @@ type webSessionResponse struct {
 	CSRFToken          string             `json:"csrfToken"`
 	ExpiresAt          time.Time          `json:"expiresAt"`
 	IdleTimeoutSeconds int                `json:"idleTimeoutSeconds"`
-	// PasswordChangeRequired: the account must change its password before it may do anything else.
-	PasswordChangeRequired bool `json:"passwordChangeRequired"`
 }
 
 type webSessionView struct {
@@ -345,6 +343,16 @@ func (h *webAPI) login(w http.ResponseWriter, r *http.Request, source string) {
 }
 
 func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Request, source, loginName, password string) {
+	// A box with no account has no administrator password yet (its data was lost): only the console can set one.
+	revision, err := h.identities.Revision(r.Context())
+	if err != nil {
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(webLoginUnavailable))
+		return
+	}
+	if revision == 0 {
+		writeMessage(w, r, http.StatusServiceUnavailable, "ADMIN_PASSWORD_UNSET", msg.New(webAdminPasswordUnset))
+		return
+	}
 	snapshot, epoch, err := h.readLiveAuthorization(r.Context())
 	if err != nil {
 		h.loginError(w, r, source, err)
@@ -378,7 +386,7 @@ func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Requ
 	snapshot = confirmed
 	capabilities := snapshot.Resolve(result.Account.RoleIDs)
 	setSessionCookie(w, result.SessionCookie, result.ExpiresAt)
-	writeJSON(w, r, http.StatusOK, sessionResponse(result.Account, capabilities, result.CSRFSecret, result.ExpiresAt, result.PasswordChangeRequired))
+	writeJSON(w, r, http.StatusOK, sessionResponse(result.Account, capabilities, result.CSRFSecret, result.ExpiresAt))
 }
 
 func (h *webAPI) loginError(w http.ResponseWriter, r *http.Request, source string, loginErr error) {
@@ -421,7 +429,7 @@ func (h *webAPI) currentSession(w http.ResponseWriter, r *http.Request, source s
 		}
 		return
 	}
-	writeJSON(w, r, http.StatusOK, sessionResponse(principal.Account, snapshot.Resolve(principal.Account.RoleIDs), csrf, principal.SessionExpiresAt, principal.PasswordChangeRequired))
+	writeJSON(w, r, http.StatusOK, sessionResponse(principal.Account, snapshot.Resolve(principal.Account.RoleIDs), csrf, principal.SessionExpiresAt))
 }
 
 // preferences serves what the web UI keeps for the signed-in account, such as its dashboard layout. The engine
@@ -644,9 +652,6 @@ func (h *webAPI) protected(w http.ResponseWriter, r *http.Request, source string
 			return
 		}
 	}
-	if h.refusePasswordChangeRequired(w, r, principal) {
-		return
-	}
 	actor := requestActor{Actor: principal.Actor, Source: source, AccountID: principal.Account.ID, Capabilities: slices.Clone(principal.Capabilities)}
 	if !hasCapability(actor, route.Capability) && !ownPasswordChange(actor, r.Method, r.URL.Path) {
 		h.deny(w, r, actor)
@@ -667,21 +672,6 @@ func (h *webAPI) deny(w http.ResponseWriter, r *http.Request, actor requestActor
 	writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(webCapabilityMissing))
 }
 
-// refusePasswordChangeRequired answers a request from an account that must change its password before anything else.
-// It may read its own account, which the change needs, and change the password; reading the session and signing out
-// are served before this.
-func (h *webAPI) refusePasswordChangeRequired(w http.ResponseWriter, r *http.Request, principal identity.Principal) bool {
-	if !principal.PasswordChangeRequired {
-		return false
-	}
-	own := "/api/v1/users/" + principal.Account.ID
-	if principal.Actor.Kind == authz.ActorAccount && (r.Method == http.MethodGet && r.URL.Path == own || r.Method == http.MethodPut && r.URL.Path == own+"/password") {
-		return false
-	}
-	writeMessage(w, r, http.StatusForbidden, "PASSWORD_CHANGE_REQUIRED", msg.New(webPasswordChangeRequired))
-	return true
-}
-
 func (h *webAPI) cookiePrincipal(w http.ResponseWriter, r *http.Request, _ string) (identity.Principal, string, string, authz.Snapshot, uint64, bool) {
 	principal, selector, secret, snapshot, epoch, err := h.readCookiePrincipal(r, userActivity(r))
 	if errors.Is(err, errAmbiguousCredentials) {
@@ -694,9 +684,6 @@ func (h *webAPI) cookiePrincipal(w http.ResponseWriter, r *http.Request, _ strin
 	}
 	if err != nil {
 		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(identityAuthenticationUnavailable))
-		return identity.Principal{}, "", "", authz.Snapshot{}, 0, false
-	}
-	if r.URL.Path != "/api/v1/session" && h.refusePasswordChangeRequired(w, r, principal) {
 		return identity.Principal{}, "", "", authz.Snapshot{}, 0, false
 	}
 	return principal, selector, secret, snapshot, epoch, true
@@ -873,14 +860,13 @@ func splitCredential(value string) (string, string, bool) {
 	return selector, secret, ok && selector != "" && secret != "" && !strings.Contains(secret, ".")
 }
 
-func sessionResponse(account identity.Account, capabilities []authz.Capability, csrf string, expires time.Time, changeRequired bool) webSessionResponse {
+func sessionResponse(account identity.Account, capabilities []authz.Capability, csrf string, expires time.Time) webSessionResponse {
 	if capabilities == nil {
 		capabilities = []authz.Capability{}
 	}
 	return webSessionResponse{
 		Account:      webAccountView{ID: account.ID, Login: account.Login, DisplayName: account.DisplayName},
 		Capabilities: capabilities, CSRFToken: csrf, ExpiresAt: expires.UTC(), IdleTimeoutSeconds: webSessionIdleSeconds,
-		PasswordChangeRequired: changeRequired,
 	}
 }
 

@@ -6,6 +6,8 @@ Describe 'andaru-install'
   root="${SHELLSPEC_PROJECT_ROOT:-$PWD}"
   data="$root/tests/shell/installer"
   seeds="$root/image/iso/testdata"
+  # The fixture's hash, of install-seed-fixture-2026; the specs never run andaru itself.
+  fixture_hash=$(jq -r .adminPasswordHash "$seeds/management.json")
   Include "$root/image/iso/andaru-install"
   # Never the real one, anywhere in these specs: they run as root on the test host.
   systemctl() { echo "systemctl $*"; }
@@ -152,7 +154,7 @@ enp2s0 52:54:00:aa:bb:02'
 
   Describe 'the seed'
     It 'matches management.json'
-      reset_answers; M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24
+      reset_answers; M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24 M_HASH=$fixture_hash
       When call eval 'seed_json | cmp - "$seeds/management.json"'
       The status should be success
     End
@@ -191,13 +193,38 @@ enp2s0 52:54:00:aa:bb:02'
     ip() { :; }
     sleep() { :; }
     answers() { printf '%s\n' "$@" >"$work/answers"; }
+    # The password policy, as andaru hash-password applies it, for the passwords these specs type; what it read is
+    # logged, to show the password went in on standard input.
+    hash_password() {
+      read -r typed
+      printf '%s\n' "$typed" >>"$work/hashed"
+      case $typed in admin*) return 1 ;; esac
+      echo "$fixture_hash"
+    }
 
     It 'collects management.json, asking again after a refused address'
-      answers sda enp1s0 192.168.1.0/24 192.168.1.1/24 yes sda
+      answers sda enp1s0 192.168.1.0/24 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
       When call eval 'questions && seed_json | cmp - "$seeds/management.json"'
       The status should be success
       The contents of file "$work/said" should equal 'That is not a usable IPv4 host address with its prefix length.'
       The contents of file "$work/ui.log" should include 'Management: enp1s0 (52:54:00:aa:bb:01), 192.168.1.1/24'
+      The contents of file "$work/hashed" should equal 'install-seed-fixture-2026'
+    End
+    It 'asks for the password again when the two differ or the policy refuses it'
+      answers sda enp1s0 192.168.1.1/24 violet-lemur-2026 violet-lemur-2027 admin-box-2026 admin-box-2026 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      When call eval 'questions && seed_json | cmp - "$seeds/management.json"'
+      The status should be success
+      The line 1 of contents of file "$work/said" should equal 'The two passwords differ.'
+      The line 2 of contents of file "$work/said" should start with 'That password is refused'
+      The contents of file "$work/ui.log" should include '--passwordbox|Password for admin'
+      The contents of file "$work/ui.log" should not include 'violet-lemur'
+    End
+    It 'stops when the password cannot be hashed'
+      hash_password() { cat >/dev/null; return 2; }
+      answers sda enp1s0 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026
+      When call questions
+      The status should equal 2
+      The contents of file "$work/said" should start with 'The password could not be hashed: see '
     End
     It 'lists every port for management'
       answers sda '<cancel>'
@@ -228,13 +255,13 @@ enp2s0 52:54:00:aa:bb:02'
       The status should equal 1
     End
     It 'does not offer an answer starting with "-" back to whiptail'
-      answers sda enp1s0 --bad 192.168.1.1/24 yes sda
+      answers sda enp1s0 --bad 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
       When call questions
       The status should equal 0
       The contents of file "$work/ui.log" should include '--inputbox|Management IPv4 address and prefix length. The rest of the network is set up in the web interface.|12|76||'
     End
     It 'starts over when the typed disk name is wrong'
-      answers sda enp1s0 192.168.1.1/24 yes sdb
+      answers sda enp1s0 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026 yes sdb
       When call questions
       The status should equal 1
       The contents of file "$work/said" should equal 'That was not sda; nothing was written.'
@@ -260,7 +287,7 @@ enp2s0 52:54:00:aa:bb:02'
     End
     It 'skips the typed confirmation with andaru.disk='
       echo 'console=tty0 andaru.disk=/dev/sda' >"$CMDLINE"
-      answers enp1s0 192.168.1.1/24 yes
+      answers enp1s0 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026 yes
       When call questions
       The status should equal 0
       The variable DISK should equal /dev/sda
@@ -370,8 +397,29 @@ umount"
     End
   End
 
+  Describe 'the password hash'
+    setup() {
+      work=$(mktemp -d)
+      mkdir -p "$work/iso"
+      # The medium's andaru, standing in for andaru hash-password: it says how it was called and what it read.
+      printf '#!/bin/sh\necho "$0 $*: $(cat)"\n' >"$work/iso/andaru"
+      chmod 0444 "$work/iso/andaru"
+      ISO=$work/iso RUN=$work/run
+      mkdir -p "$RUN"
+    }
+    cleanup() { rm -rf "$work"; }
+    BeforeEach 'setup'
+    AfterEach 'cleanup'
+    It 'runs the andaru on the medium from /run, the password on standard input'
+      When call eval 'printf "%s\n" violet-lemur-2026 | hash_password'
+      The status should be success
+      The output should equal "$work/run/andaru-hash-password hash-password: violet-lemur-2026"
+      The path "$work/run/andaru-hash-password" should be executable
+    End
+  End
+
   Describe 'the console lock'
-    setup() { work=$(mktemp -d); mkdir -p "$work/iso"; : >"$work/iso/andaru.oci"; ISO=$work/iso RUN=$work; }
+    setup() { work=$(mktemp -d); mkdir -p "$work/iso"; : >"$work/iso/andaru.oci"; : >"$work/iso/andaru"; ISO=$work/iso RUN=$work; }
     cleanup() { rm -rf "$work"; }
     BeforeEach 'setup'
     AfterEach 'cleanup'
@@ -383,6 +431,12 @@ umount"
       When run main
       The status should equal 1
       The error should include 'andaru.oci is missing'
+    End
+    It 'refuses to start without andaru, which hashes the admin password'
+      rm "$work/iso/andaru"
+      When run main
+      The status should equal 1
+      The error should include 'andaru is missing'
     End
     It 'starts a session once Enter is pressed'
       Data
@@ -410,7 +464,8 @@ umount"
       DISK=/dev/sda M_NIC=enp1s0 M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24
       When call summary
       The output should equal 'Disk: /dev/sda (everything on it will be erased)
-Management: enp1s0 (52:54:00:aa:bb:01), 192.168.1.1/24'
+Management: enp1s0 (52:54:00:aa:bb:01), 192.168.1.1/24
+Administrator: admin, with the password given'
     End
   End
 

@@ -556,7 +556,7 @@ func applyRestore(ctx context.Context, tx *sql.Tx, users usersBackupDocument, cr
 		return err
 	}
 	for _, password := range credentials.Passwords {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO password_credentials(account_id,salt,hash,algorithm_version,memory_kib,time_cost,parallelism,updated_at,change_required) VALUES(?,?,?,?,?,?,?,?,?)`, password.AccountID, password.Salt, password.Hash, password.AlgorithmVersion, password.MemoryKiB, password.TimeCost, password.Parallelism, password.UpdatedAt, boolInteger(password.ChangeRequired)); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO password_credentials(account_id,salt,hash,algorithm_version,memory_kib,time_cost,parallelism,updated_at) VALUES(?,?,?,?,?,?,?,?)`, password.AccountID, password.Salt, password.Hash, password.AlgorithmVersion, password.MemoryKiB, password.TimeCost, password.Parallelism, password.UpdatedAt); err != nil {
 			return err
 		}
 	}

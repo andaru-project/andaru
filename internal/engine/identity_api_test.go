@@ -338,3 +338,74 @@ func TestDeletingAnAccountRemovesItsPreferencesButAReplayDoesNot(t *testing.T) {
 		t.Fatalf("a replayed delete removed preferences: status=%d body=%s stored=%s", response.Code, response.Body, stored())
 	}
 }
+
+// The console's admin password reset (#452) answers root only, refuses a password the policy refuses, creates admin
+// on a box with none and resets it after, and its audit records the account, never the password.
+func TestAdminPasswordResetIsRootOnly(t *testing.T) {
+	identities, audits, _, handler := identityTestServices(t)
+	const password = "violet-lemur-console-2026"
+	body := `{"newPassword":"` + password + `"}`
+	if refused := identityRequest(handler, http.MethodPut, "/api/v1/admin-password", `{"newPassword":"admin-box-2026"}`, "admin-password-policy"); refused.Code != http.StatusBadRequest || !strings.Contains(refused.Body.String(), "PASSWORD_POLICY") {
+		t.Fatalf("a password the policy refuses: %d %s", refused.Code, refused.Body)
+	}
+	created := identityRequest(handler, http.MethodPut, "/api/v1/admin-password", body, "admin-password-1")
+	var result operationResponse
+	if created.Code != http.StatusOK || json.Unmarshal(created.Body.Bytes(), &result) != nil || result.Target == "" {
+		t.Fatalf("create admin: %d %s", created.Code, created.Body)
+	}
+	admin, err := identities.GetAccount(context.Background(), result.Target)
+	if err != nil || admin.Login != identity.AdminLogin {
+		t.Fatalf("admin=%+v err=%v", admin, err)
+	}
+	// A retry of the creation, its answer lost, replays it, though admin now exists.
+	if replay := identityRequest(handler, http.MethodPut, "/api/v1/admin-password", body, "admin-password-1"); replay.Code != http.StatusOK || !strings.Contains(replay.Body.String(), admin.ID) {
+		t.Fatalf("replay the creation: %d %s", replay.Code, replay.Body)
+	}
+	if reset := identityRequest(handler, http.MethodPut, "/api/v1/admin-password", `{"newPassword":"violet-lemur-console-2027"}`, "admin-password-2"); reset.Code != http.StatusOK || !strings.Contains(reset.Body.String(), admin.ID) {
+		t.Fatalf("reset admin: %d %s", reset.Code, reset.Body)
+	}
+	request := httptest.NewRequest(http.MethodPut, "/api/v1/admin-password", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "admin-password-3")
+	principal := identity.Principal{Account: admin, Actor: authz.Actor{Kind: authz.ActorAccount, ID: admin.ID}, Capabilities: authz.Catalog()}
+	request = request.WithContext(withVerifiedPrincipal(request.Context(), principal, "192.0.2.2"))
+	refused := httptest.NewRecorder()
+	handler.ServeHTTP(refused, request)
+	// The route table serves the path to no account; the handler's own check is behind it.
+	if refused.Code != http.StatusNotFound && refused.Code != http.StatusForbidden {
+		t.Fatalf("an account, even an administrator: %d %s", refused.Code, refused.Body)
+	}
+	events, err := audits.ListEvents(context.Background(), 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	for _, e := range events {
+		if e.Result == audit.ResultSuccess {
+			actions = append(actions, string(e.Action)+" "+e.Target)
+		}
+		if raw, _ := json.Marshal(e); strings.Contains(string(raw), "violet-lemur") {
+			t.Fatalf("the audit holds the password: %s", raw)
+		}
+	}
+	if want := []string{"account.created " + admin.ID, "password.changed " + admin.ID}; strings.Join(actions, ",") != strings.Join(want, ",") {
+		t.Fatalf("audit %q, want %q", actions, want)
+	}
+
+	// A service account that took the login admin has no password to give: the console says so.
+	ctx := context.Background()
+	revision, err := identities.Revision(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := "alice"
+	if _, revision, err = identities.UpdateAccount(ctx, admin.ID, revision, identity.UpdateAccountInput{Login: &alice}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = identities.CreateAccount(ctx, identity.CreateAccountInput{Login: identity.AdminLogin, Kind: identity.Service, Enabled: true}, revision); err != nil {
+		t.Fatal(err)
+	}
+	if service := identityRequest(handler, http.MethodPut, "/api/v1/admin-password", body, "admin-password-4"); service.Code != http.StatusConflict || !strings.Contains(service.Body.String(), "ADMIN_IS_SERVICE") || !strings.Contains(service.Body.String(), string(identityAdminIsService)) {
+		t.Fatalf("a service account named admin: %d %s", service.Code, service.Body)
+	}
+}

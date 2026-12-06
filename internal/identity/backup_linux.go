@@ -90,7 +90,6 @@ type backupPassword struct {
 	TimeCost         int    `json:"timeCost"`
 	Parallelism      int    `json:"parallelism"`
 	UpdatedAt        int64  `json:"updatedAt"`
-	ChangeRequired   bool   `json:"changeRequired,omitempty"`
 }
 
 type backupToken struct {
@@ -214,13 +213,13 @@ func readUsersBackup(ctx context.Context, q accountQueryer, revision int64) (use
 
 func readCredentialsBackup(ctx context.Context, q accountQueryer, revision int64) (credentialsBackupDocument, error) {
 	document := credentialsBackupDocument{SchemaVersion: 1, IdentityRevision: revision, Passwords: []backupPassword{}, Tokens: []backupToken{}}
-	rows, err := q.QueryContext(ctx, `SELECT account_id,salt,hash,algorithm_version,memory_kib,time_cost,parallelism,updated_at,change_required FROM password_credentials ORDER BY account_id`)
+	rows, err := q.QueryContext(ctx, `SELECT account_id,salt,hash,algorithm_version,memory_kib,time_cost,parallelism,updated_at FROM password_credentials ORDER BY account_id`)
 	if err != nil {
 		return document, err
 	}
 	for rows.Next() {
 		var password backupPassword
-		if err = rows.Scan(&password.AccountID, &password.Salt, &password.Hash, &password.AlgorithmVersion, &password.MemoryKiB, &password.TimeCost, &password.Parallelism, &password.UpdatedAt, &password.ChangeRequired); err != nil {
+		if err = rows.Scan(&password.AccountID, &password.Salt, &password.Hash, &password.AlgorithmVersion, &password.MemoryKiB, &password.TimeCost, &password.Parallelism, &password.UpdatedAt); err != nil {
 			rows.Close()
 			return document, err
 		}

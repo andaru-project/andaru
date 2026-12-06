@@ -54,7 +54,7 @@ sudo "$BUILD_DIR/andaru" ctl links
 sudo "$BUILD_DIR/andaru" ctl openapi
 ```
 
-The engine creates the first administrator when it starts with an empty identity store: login `admin`, password `admin`, which must be changed at the first sign-in before anything else is allowed. The administrator then configures everything else in the web interface's usual pages; there is no setup assistant.
+There is no default password ([#489](https://github.com/andaru-project/andaru/issues/489)). On an installed box, the engine creates the first administrator, `admin`, from the hash of the password the installer asked for, which the install seed carries. A development engine started on an empty state directory has no seed and so no administrator: the web interface signs nobody in until the password is set as root with `sudo "$BUILD_DIR/andaru" ctl users admin-password`. The administrator then configures everything else in the web interface's usual pages; there is no setup assistant.
 
 The default endpoint is `/run/andaru/engine.sock`. An explicitly selected endpoint is supported on both commands; flags precede the CLI operation:
 
@@ -355,8 +355,8 @@ of `/var/lib/andaru`, keeping the directory and its marker `.andaru-reset`. It
 refuses to start when a mount sits inside the tree, and stops when the tree it
 finds lacks the marker, as after a boot without the data partition. It writes a
 fresh tree: the record that Andaru ran the host's network, empty configuration, the
-`admin` account with the password `admin`, which must be changed at the first sign-in
-before anything else, and a `recovery.completed` audit event with reason
+`admin` account with the new password the command asked for (the journal holds only its
+hash, which survives the wipe with it), and a `recovery.completed` audit event with reason
 `factory_reset_backup_written` or `factory_reset_backup_skipped`. The engine then
 applies and confirms `/var/lib/andaru-kept/last-lan/`, the management LAN's settings.
 

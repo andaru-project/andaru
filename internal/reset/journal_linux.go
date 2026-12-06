@@ -38,15 +38,17 @@ const (
 // order ranks the phases; a resume never moves backwards.
 var order = map[Phase]int{Planned: 0, Stopped: 1, TornDown: 2, Wiped: 3, Fresh: 4, ApplyingLastLAN: 5, Up: 6, ConsoleRequired: 6}
 
-// Operation is the journal.
+// Operation is the journal. The verifier is the new admin password's hash (identity.HashAdminPassword), never the
+// password: it survives the wipe here, and the fresh state creates admin with it.
 type Operation struct {
 	ID        string               `json:"id"`
 	Phase     Phase                `json:"phase"`
 	Ownership generation.Ownership `json:"ownership"`
 	// OwnershipKnown records that Ownership was read from the old tree; until then it says nothing.
-	OwnershipKnown bool `json:"ownershipKnown,omitempty"`
-	Backup         bool `json:"backup"`
-	Reboot         bool `json:"reboot"`
+	OwnershipKnown bool   `json:"ownershipKnown,omitempty"`
+	Verifier       []byte `json:"verifier"`
+	Backup         bool   `json:"backup"`
+	Reboot         bool   `json:"reboot"`
 	// Units are Andaru's units that were active before the reset; only they start again. Stopping records that
 	// they were sampled and a stop may have begun: from then on the sample is reused and the reset cannot be aborted.
 	Units    []string `json:"units"`

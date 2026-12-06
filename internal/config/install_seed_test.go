@@ -58,18 +58,20 @@ func TestReadInstallSeedFixtures(t *testing.T) {
 
 // The reader refuses what the installer would not write, and takes what it would at its bounds.
 func TestReadInstallSeedRefuses(t *testing.T) {
+	const mac, hash = "52:54:00:aa:bb:01", `"adminPasswordHash":"$argon2id$v=19$m=65536,t=3,p=1$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"`
 	seed := func(mac, address string) []byte {
-		return []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"` + address + `"}}`)
+		return []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"` + address + `"},` + hash + `}`)
 	}
-	const mac = "52:54:00:aa:bb:01"
 	for _, c := range []struct {
 		name string
 		raw  []byte
 		want msg.Key
 	}{
-		{"unknown field", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"wan":{}}`), installSeedForm},
+		{"unknown field", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},` + hash + `,"wan":{}}`), installSeedForm},
+		{"no admin password", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"}}`), installSeedAdminPassword},
+		{"a password, not its hash", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"adminPasswordHash":"violet-lemur-2026"}`), installSeedAdminPassword},
 		{"trailing", append(seed(mac, "192.168.1.1/24"), "{}"...), installSeedForm},
-		{"version", []byte(`{"version":2,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"}}`), installSeedVersionUnsupported},
+		{"version", []byte(`{"version":2,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},` + hash + `}`), installSeedVersionUnsupported},
 		{"mac", seed("52:54:00:AA:BB:01", "192.168.1.1/24"), installSeedMACInvalid},
 		{"no address", seed(mac, ""), installSeedAddress},
 		{"no prefix", seed(mac, "192.168.1.1"), installSeedAddress},
