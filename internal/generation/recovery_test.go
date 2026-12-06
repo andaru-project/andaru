@@ -105,7 +105,9 @@ func TestRecoveryRetriesAFailedRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := []byte(recoveryHeader + "ANDARU_WEB_LISTEN=192.168.2.1:8443\n")
-	restarts := func() int { return strings.Count(strings.Join(b.net.argv, "\n"), "systemctl try-restart andaru-web.service") }
+	restarts := func() int {
+		return strings.Count(strings.Join(b.net.argv, "\n"), "systemctl try-restart andaru-web.service")
+	}
 	for _, want := range [][]byte{env, nil} {
 		b.net.fail = "systemctl try-restart"
 		b.r.setRecovery(t.Context(), want)
