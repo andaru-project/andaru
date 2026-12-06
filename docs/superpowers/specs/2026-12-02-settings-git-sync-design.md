@@ -42,6 +42,8 @@ node folder holds what pfSense rewrites.
   manages several sites, is a possible future stage. It needs per-site values in shared objects, imports accepted
   without an administrator on each node, and more than one active node, none of which this design has.
 - **Automatic failover** (amended 2026-12-06): a standby takes over only when an administrator takes it over (Roles).
+- **Three or more nodes in one repository** (amended 2026-12-06): stage 2 is planned and tested for two. A third
+  node would bring races the two-node flows do not handle, such as two joins claiming one free node name.
 - **Per-object "this node only" flags.** The split below is fixed. A flag that moves any object between the shared
   and node documents is deferred until a supported use needs it.
 - **Merging.** Two nodes that change settings at the same time do not get a merge; one side is chosen (below).
@@ -207,7 +209,9 @@ trust from the repository's contents.
      and `nodes/<name>/`; a change to another path needs an `admin:` signer. An administrator's edit to one node's
      folder followed by another node's shared change is therefore accepted, each commit by its own signer.
   4. A commit that fails step 2 or 3 stops the pull at that commit and raises an alarm. Signing on top does not clear
-     it; an administrator rewrites the history without it, which the node accepts after the confirmation in step 1.
+     it; an administrator rewrites the history without it, which the node accepts after the confirmation in step 1,
+     or with no confirmation when the rewritten head descends from the accepted commit, which step 1 already
+     allows (amended 2026-12-06).
 - The history shows the signer's principal as "who", not the commit's author field, which anyone can write.
 - **First fetch.** A node joining or restoring has no accepted commit. Allowed signers must be entered before the first
   fetch, the head commit must pass steps 2 and 3, and setup shows the head's signer and date for the administrator to
@@ -226,15 +230,16 @@ giving the new node's key that node's principal and removing the old key.
 
 The engine has no network. It commits and signs in a local repository, and its signing key never leaves it.
 `andaru-outbound`, which holds the network for the engine, fetches from that local repository and talks to the
-remote. Both run the system `git` binary, which the appliance image installs, with a fixed argument list, their own
-`GIT_SSH_COMMAND`, `HOME` and configuration, no hooks, `transfer.fsckObjects=true` and no submodules; only
-outbound's fetch from the local repository allows the file protocol. go-git is not added. Outbound fetches the remote
-and verifies its head, then hands the engine a Git bundle. The root engine does not take outbound's verification on
+remote. Both run the system `git` binary, which the appliance image installs, with a fixed argument list and no
+hooks; go-git is not added. Outbound, which talks to the remote, runs it with its own `GIT_SSH_COMMAND`, `HOME` and
+configuration, `transfer.fsckObjects=true` and no submodules; only its fetch from the local repository allows the
+file protocol. The engine runs it on its local repository only, with its own `HOME`, no system configuration and
+no repository search above it (amended 2026-12-06, as `syncCoordinator.git` does). Outbound fetches the remote and
+verifies its head, then hands the engine a Git bundle. The root engine does not take outbound's verification on
 trust (amended 2026-12-06, as the code does): it copies the bundle, a regular file within a size limit, into its own
-directory, fetches it into its local repository with `transfer.fsckObjects`, and verifies the head again with Git
-and `ssh-keygen` against the allowed signers before it reads any document. The root engine's Git therefore parses
-remote content, bounded and object-checked; the alternative, trusting a verification made by the unprivileged
-process that talks to the network, would let a compromised outbound choose what the engine restores.
+directory, fetches it into its local repository with `transfer.fsckObjects`, and verifies the head again with Git and
+`ssh-keygen` against the allowed signers before it reads any document. Trusting outbound's verification instead
+would let a compromised outbound choose what the engine restores.
 
 - **Reading:** documents are read with `git cat-file` from the verified commit, at known paths, as regular blobs,
   within the parent spec's size limits. No working-copy file is read, so a symlink in the repository reads nothing.
@@ -257,9 +262,11 @@ it with the last commit it accepted:
 - **`shared/` or its own folder changed:** the node joins the new `shared/` with its own folder into a **pending
   import**. Nothing is saved yet.
 
-A pending import is never saved automatically. Several settings take effect the moment they are saved (notification
-channels, DDNS, PKI, users and credentials), so saving a pulled change unseen would let one signed commit change
-passwords, redirect DDNS names or send notifications elsewhere on every node. The administrator sees a notification
+A pending import is never saved automatically. Several settings take effect the moment they are saved (amended
+2026-12-06 to the full list: DDNS updates and ACME orders on an active node, notification channels, the
+certificates live services use, dynamic alias feeds, the history's retention, users and credentials), so saving a
+pulled change unseen would let one signed commit change passwords, redirect DDNS names or send notifications
+elsewhere on every node. The administrator sees a notification
 and the import's diff and validation, then accepts it, which saves it through the parent spec's restore path, all
 stores, with the current saved version as its precondition. Applying stays the ordinary preview, apply and confirm
 path.
@@ -291,9 +298,12 @@ Each node has a local role, never synced:
   version, which syncs like any other change.
 - **`standby`:** keeps its settings, accepts imports and backs up, but sends no DDNS updates and places no ACME
   orders, so the two nodes never fight over a DNS name or renew the same certificate twice. It also refuses every
-  apply (amended 2026-12-06): an applied standby would run a second copy of the shared DHCP servers, router
-  advertisements, virtual addresses and VPN tunnels on the active node's networks. It keeps running the generation
-  it last confirmed before it became a standby, which should hold its management path and nothing else.
+  new apply by an account or an API token (amended 2026-12-06): an applied standby would run a second copy of the
+  shared DHCP servers, router advertisements, virtual addresses and VPN tunnels on the active node's networks. An
+  apply created before the switch can still be confirmed or rolled back, and root over the socket is not gated: it
+  is the operator at the console. A standby keeps running the generation it last confirmed before it became one,
+  which should hold its management path and nothing else; how a node gets there is an open question of the stage 2
+  plan.
 
 **Explicit takeover** (amended 2026-12-06). A standby becomes active only when an administrator takes it over: switch
 its role to `active` (the same reauthenticated, audited change as any role change), then preview, apply and confirm
@@ -317,6 +327,16 @@ its hardware, and taking it over would also need the standby's own folder droppe
   and takes over the lost node's folder. It imports `shared/` and that folder as one saved version.
 - **An earlier state:** revert the change in Git (`git revert`, signed by an administrator) and let the node pull it.
   The parent spec's archive restore remains for everything else.
+
+**Restore authorization** (amended 2026-12-06, the owner's decision for archive and repository restores alike).
+Every restore writes secrets and users, and a restored configuration can carry custom roles that grant more after
+an apply, and settings that act on save. So, whatever stores a restore touches, and for accepting an import or
+joining a repository too:
+
+- an account session gives its password again and holds `backups.exportSecrets`, besides `backups.restore`;
+- an API token gives no password; it may restore only when its account has the built-in Administrator role and its
+  scope holds every capability;
+- root over the local socket is unchanged and needs neither.
 
 ## Setup screens and API
 

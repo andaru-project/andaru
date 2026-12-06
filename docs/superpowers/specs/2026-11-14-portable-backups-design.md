@@ -41,7 +41,9 @@ The writer creates a ZIP containing only:
 
 - `manifest.json`;
 - `config.json` when the configuration scope is included;
-- `configuration-secrets.json` when the configuration-secret scope is included.
+- `configuration-secrets.json` when the configuration-secret scope is included;
+- `users.json` and `user-credentials.json` when the users scope is included (format 2, amended 2026-12-06 to match
+  `internal/backup/archive.go`, which writes five members at most).
 
 Normal creation includes configuration. `--include-secrets` adds configuration secrets and makes the entire ZIP an age-encrypted `.zip.age` file. Creation without that flag produces a secret-free `.zip`; do not add a separate encryption-options framework in this stage. Restore can select either included store or both.
 
@@ -121,6 +123,14 @@ The CLI reads the bounded archive once and keeps the same immutable bytes throug
 6. Return the new saved version and unresolved/warning summary. Use ordinary preview/apply/confirm/rollback separately when the operator chooses to activate it.
 
 No durable restore sessions, approval tokens, database replacement, automatic network apply or automatic reboot are added. Direct API callers are already verified root and remain responsible for presenting a preview/confirmation; the engine always enforces validation, scope selection and saved-head preconditions.
+
+**Restore authorization** (amended 2026-12-06, the owner's decision, recorded with the settings-sync spec's
+"Restoring from the repository"). The web and token surfaces came after this root-local stage. Every archive
+restore, whatever stores it selects, now needs: for an account session, its password again and
+`backups.exportSecrets` besides `backups.restore`; for an API token, an account with the built-in Administrator role
+and a scope holding every capability (no password); root over the local socket, nothing more. Configuration alone
+carries secrets, custom roles that grant more once applied, and settings that act on save, so no selection is
+exempt.
 
 ### Configuration and secrets restore independently
 
