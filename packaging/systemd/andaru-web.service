@@ -8,8 +8,6 @@ ConditionPathExists=/run/andaru-web/web.conf
 ConditionPathExists=/run/andaru-web/engine-web.conf
 
 [Service]
-# Andaru's log sources select its programs' entries by this slice (internal/render/syslog.go).
-Slice=andaru.slice
 Type=exec
 User=andaru-web
 Group=andaru-web

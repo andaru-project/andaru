@@ -41,22 +41,26 @@ var logSources = map[string][]string{
 	"firewall": {"--case-sensitive=true", "--grep=^andaru ", "_TRANSPORT=kernel"},
 	"dhcp":     {"--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"},
 	"dns":      {"--unit=unbound.service"},
-	// By its slice and programs, which journald sets, not by a unit glob: the helpers run in a transient unit each
-	// (andaru-realize-<verb>-<n>), which it would expand to thousands of matches. Matches of different fields must all
-	// hold (journalctl(1)).
+	// By its programs' identifiers from root or Andaru's own users' services (render.AndaruIdentifiers), not by a unit
+	// glob: the helpers run in a transient unit each (andaru-realize-<verb>-<n>), which it would expand to thousands of
+	// matches. A field's values are alternatives, different fields must all match, and "+" joins two such sets
+	// (journalctl(1)).
 	"andaru": andaruMatches(),
 }
 
-// andaruMatches select Andaru's entries as render.AndaruSlice says.
+// andaruMatches are journalctl's matches for Andaru's entries: its identifiers from root, or from its services that run
+// as their own users.
 func andaruMatches() []string {
-	matches := []string{"_SYSTEMD_SLICE=" + render.AndaruSlice}
-	for _, exe := range render.AndaruExecutables {
-		matches = append(matches, "_EXE="+exe)
-	}
+	var ids []string
 	for _, id := range render.AndaruIdentifiers {
-		matches = append(matches, "SYSLOG_IDENTIFIER="+id)
+		ids = append(ids, "SYSLOG_IDENTIFIER="+id)
 	}
-	return matches
+	matches := append([]string{"_UID=0"}, ids...)
+	matches = append(matches, "+")
+	for _, unit := range render.AndaruUserUnits {
+		matches = append(matches, "_SYSTEMD_UNIT="+unit)
+	}
+	return append(matches, ids...)
 }
 
 type logEntry struct {

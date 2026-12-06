@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	"github.com/andaru-project/andaru/internal/msg"
-	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of the hostname API.
@@ -41,7 +40,7 @@ func ValidateHostname(name string) (string, *msg.Error) {
 
 func runSetHostnameUnit(ctx context.Context, hostname string) error {
 	return runHelper(ctx, "/usr/bin/systemd-run",
-		"--quiet", "--collect", "--wait", "--slice="+render.AndaruSlice,
+		"--quiet", "--collect", "--wait",
 		"--unit=andaru-realize-set-hostname", "-p", "RuntimeMaxSec=30",
 		andaruBinary, "realize", "set-hostname", hostname,
 	)

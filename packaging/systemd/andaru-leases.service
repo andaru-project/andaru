@@ -3,7 +3,5 @@ Description=Andaru DHCP lease names in DNS
 After=kea-dhcp4.service kea-dhcp6.service unbound.service
 
 [Service]
-# Andaru's log sources select its programs' entries by this slice (internal/render/syslog.go).
-Slice=andaru.slice
 Type=oneshot
 ExecStart=/usr/bin/andaru realize leases

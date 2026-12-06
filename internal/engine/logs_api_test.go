@@ -115,13 +115,13 @@ func TestLogsAndaruByTrustedFields(t *testing.T) {
 		fields map[string]string
 		want   bool
 	}{
-		{"engine", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_SYSTEMD_SLICE": "andaru.slice", "_EXE": "/usr/bin/andaru"}, true},
-		{"web", map[string]string{"SYSLOG_IDENTIFIER": "andaru-web", "_SYSTEMD_SLICE": "andaru.slice", "_EXE": "/usr/bin/andaru-web"}, true},
-		{"helper", map[string]string{"SYSLOG_IDENTIFIER": "andaru", "_SYSTEMD_SLICE": "andaru.slice", "_EXE": "/usr/bin/andaru"}, true},
-		{"another unit", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_SYSTEMD_SLICE": "system.slice", "_EXE": "/usr/bin/python3"}, false},
-		{"a container's /usr/bin/andaru", map[string]string{"SYSLOG_IDENTIFIER": "andaru", "_SYSTEMD_SLICE": "system.slice", "_EXE": "/usr/bin/andaru"}, false},
-		{"miniupnpd in the slice", map[string]string{"SYSLOG_IDENTIFIER": "andaru", "_SYSTEMD_SLICE": "andaru.slice", "_EXE": "/usr/sbin/miniupnpd"}, false},
-		{"an add-on's script", map[string]string{"SYSLOG_IDENTIFIER": "andaru-addon-script", "_SYSTEMD_SLICE": "andaru.slice", "_EXE": "/usr/bin/andaru"}, false},
+		{"engine", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "0", "_SYSTEMD_UNIT": "andaru-engine.service"}, true},
+		// journald has neither its executable nor its slice for a helper gone before it took the line.
+		{"helper", map[string]string{"SYSLOG_IDENTIFIER": "andaru", "_UID": "0", "_SYSTEMD_UNIT": "andaru-realize-apply-3.service"}, true},
+		{"web", map[string]string{"SYSLOG_IDENTIFIER": "andaru-web", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, true},
+		{"a user's program", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "1000", "_SYSTEMD_UNIT": "session-1.scope"}, false},
+		{"another service", map[string]string{"SYSLOG_IDENTIFIER": "andaru-web", "_UID": "975", "_SYSTEMD_UNIT": "forger.service"}, false},
+		{"an add-on's script", map[string]string{"SYSLOG_IDENTIFIER": "andaru-addon-script", "_UID": "0", "_SYSTEMD_UNIT": "andaru-realize-addon-run-1.service"}, false},
 	} {
 		if got := journalMatch(t, logSources["andaru"], e.fields); got != e.want {
 			t.Errorf("%s: shown %v", e.name, got)

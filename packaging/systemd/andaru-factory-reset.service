@@ -8,8 +8,6 @@ After=systemd-networkd.service andaru-network-boot.service
 WantsMountsFor=/var/lib/andaru
 
 [Service]
-# Andaru's log sources select its programs' entries by this slice (internal/render/syslog.go).
-Slice=andaru.slice
 Type=oneshot
 ExecStart=/usr/bin/andaru realize factory-reset
 # The stores refuse database files other than 0600; the SQLite driver gives -wal and -shm the umask's mode.

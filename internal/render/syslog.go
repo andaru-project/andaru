@@ -29,18 +29,17 @@ func syslogUnit(units ...string) string {
 	return strings.Join(out, "\n  or ")
 }
 
-// Andaru's journal entries are told from others' by fields journald sets itself, never the program that logs
-// (systemd.journal-fields(7): a field whose name starts with "_" is trusted): the slice its units run in, packaged and
-// transient (systemd-run --slice), and its programs' executables, as some of its units run others' (andaru-upnp.service
-// runs miniupnpd). The identifier, which any program sets, only narrows them to Andaru's own messages.
-const AndaruSlice = "andaru.slice"
-
+// Andaru's journal entries are its programs' identifiers, which any program can claim, from a writer journald itself
+// names (systemd.journal-fields(7): a field whose name starts with "_" is trusted): root, as the engine and its
+// helpers run, or one of the services that run as their own users. Not the executable or the slice: journald reads
+// those from /proc when it takes a line, and a helper that has exited by then has neither. The writer's user comes
+// with its socket, and journald keeps a stream's unit for a writer that is gone.
 var (
-	// AndaruExecutables are the programs whose entries are Andaru's.
-	AndaruExecutables = []string{"/usr/bin/andaru", "/usr/bin/andaru-web"}
-	// AndaruIdentifiers are those programs' identifiers: not andaru-addon-script, the add-ons' script messages that the
-	// helpers log for them and addons.read guards.
+	// AndaruIdentifiers are Andaru's programs' identifiers: not andaru-addon-script, the add-ons' script messages that
+	// the helpers log for them and addons.read guards.
 	AndaruIdentifiers = []string{"andaru", "andaru-engine", "andaru-web", "andaru-outbound", "andaru-metrics", "andaru-update-check"}
+	// AndaruUserUnits are Andaru's services that run as their own users.
+	AndaruUserUnits = []string{"andaru-web.service", "andaru-outbound.service", "andaru-metrics.service"}
 )
 
 // syslogAny is rsyslog's test that field holds one of values.
@@ -58,8 +57,8 @@ var syslogSources = []struct{ name, match string }{
 	{"firewall", `($!_TRANSPORT == "kernel" and $msg startswith "andaru ")`},
 	{"dhcp", syslogUnit("kea-dhcp4.service", "kea-dhcp6.service")},
 	{"dns", syslogUnit("unbound.service")},
-	{"andaru", fmt.Sprintf("($!_SYSTEMD_SLICE == %q and %s and %s)", AndaruSlice, syslogAny("_EXE", AndaruExecutables),
-		syslogAny("SYSLOG_IDENTIFIER", AndaruIdentifiers))},
+	{"andaru", fmt.Sprintf(`(%s and ($!_UID == "0" or %s))`, syslogAny("SYSLOG_IDENTIFIER", AndaruIdentifiers),
+		syslogAny("_SYSTEMD_UNIT", AndaruUserUnits))},
 }
 
 // syslogDefaultPorts are the syslog ports of each transport: RFC 5426 and 6587 for UDP and TCP, RFC 5425 for TLS.

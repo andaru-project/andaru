@@ -48,11 +48,6 @@ func TestSystemdUpdateRunnerArgsAvoidUnitClash(t *testing.T) {
 		t.Fatalf("RunVerb reboot: %v", err)
 	}
 
-	for _, call := range calls {
-		if !slices.Contains(call, "--slice=andaru.slice") {
-			t.Fatalf("outside Andaru's slice, which its logs are read by: %v", call)
-		}
-	}
 	if !slices.Contains(calls[0], "--unit=andaru-update-run-check") || !slices.Contains(calls[0], "--wait") {
 		t.Fatalf("check must use non-clashing transient unit with --wait, got %v", calls[0])
 	}

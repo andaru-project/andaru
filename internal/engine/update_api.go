@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
-	"github.com/andaru-project/andaru/internal/render"
 	"github.com/andaru-project/andaru/internal/reset"
 	"github.com/andaru-project/andaru/internal/update"
 )
@@ -68,7 +67,7 @@ func (s systemdUpdateRunner) RunVerb(ctx context.Context, verb string) error {
 	}
 	suffix := strings.TrimPrefix(verb, "update-")
 	args := []string{
-		"--quiet", "--collect", "--wait", "--slice=" + render.AndaruSlice,
+		"--quiet", "--collect", "--wait",
 		"--unit=andaru-update-run-" + suffix, "-p", runtimeLimit,
 		andaruBinary, "realize", "--state-dir", s.stateDir, verb,
 	}
