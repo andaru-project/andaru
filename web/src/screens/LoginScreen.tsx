@@ -33,11 +33,13 @@ export function LoginScreen({ notice, noticeTone, onLogin }: LoginScreenProps) {
       await onLogin(login, password);
     } catch (requestError) {
       setError(apiErrorMessage(requestError));
-      setConsoleRequired(requestError instanceof ApiError && requestError.code === 'ADMIN_PASSWORD_UNSET');
+      const unset = requestError instanceof ApiError && requestError.code === 'ADMIN_PASSWORD_UNSET';
+      setConsoleRequired(unset);
       // Only a refused credential is the field's fault; a lost connection is not.
       setInvalid(requestError instanceof ApiError && requestError.status === 401);
       setPassword('');
-      requestAnimationFrame(() => passwordRef.current?.focus());
+      // With no administrator, no password typed here helps: the alert sends the admin to the console instead.
+      if (!unset) requestAnimationFrame(() => passwordRef.current?.focus());
     } finally {
       setBusy(false);
     }

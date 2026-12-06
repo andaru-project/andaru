@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
-import { render, screen, waitFor } from '../test/render';
+import { act, render, screen, waitFor } from '../test/render';
 import { LoginScreen } from './LoginScreen';
 
 it('keeps login failures generic, associated and focused for another attempt', async () => {
@@ -55,4 +55,7 @@ it('says console access is required on a box with no administrator yet', async (
   expect(alert).toHaveTextContent('Console access required');
   expect(alert).toHaveTextContent('No administrator password is set yet.');
   expect(screen.getByLabelText(/^Password/)).not.toHaveAttribute('aria-invalid', 'true');
+  // A frame later, any focus the error queued has run: the field is left alone, the alert points to the console.
+  await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  expect(screen.getByLabelText(/^Password/)).not.toHaveFocus();
 });
