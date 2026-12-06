@@ -11,6 +11,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of OpenVPN findings.
@@ -69,7 +70,7 @@ type tlsCryptKey struct {
 // tlsCryptKind is what the tls-crypt key id holds, TLSCryptInvalid when there is none or it cannot be read.
 func (r *renderer) tlsCryptKind(id string) pki.TLSCryptKind {
 	if i := slices.IndexFunc(r.d.PKI.TLSCryptKeys, func(k tlsCryptKey) bool { return k.ID == id }); i >= 0 {
-		return pki.TLSCryptKeyKind([]byte(r.in.Secrets[r.d.PKI.TLSCryptKeys[i].KeyRef.Secret]))
+		return pki.TLSCryptKeyKind(r.In.Secrets[r.d.PKI.TLSCryptKeys[i].KeyRef.Secret])
 	}
 	return pki.TLSCryptInvalid
 }
@@ -171,7 +172,7 @@ func (r *renderer) openvpn() {
 			} else {
 				r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/certId", msg.New(certificatesNotFound).With(map[string]any{"id": o.CertID}))
 			}
-			key, ok := r.in.CertificateKeys[o.CertID]
+			key, ok := r.In.CertificateKeys[o.CertID]
 			if !ok {
 				r.find("error", "SECRET_UNAVAILABLE", path+"/certId", msg.New(certificatesKeyUnavailable).With(map[string]any{"id": o.CertID}))
 			}
@@ -179,9 +180,9 @@ func (r *renderer) openvpn() {
 			conf = append(conf, "cert "+dir+"cert.crt", "key "+dir+"cert.key")
 		}
 		if o.TLSCryptKeyID != "" {
-			value := ""
+			var value secret.SecretValue
 			if i := slices.IndexFunc(r.d.PKI.TLSCryptKeys, func(k tlsCryptKey) bool { return k.ID == o.TLSCryptKeyID }); i >= 0 {
-				v, ok := r.in.Secrets[r.d.PKI.TLSCryptKeys[i].KeyRef.Secret]
+				v, ok := r.In.Secrets[r.d.PKI.TLSCryptKeys[i].KeyRef.Secret]
 				if !ok {
 					r.find("error", "SECRET_UNAVAILABLE", path+"/tlsCryptKeyId", msg.New(openvpnTlsCryptKeyUnavailable).With(map[string]any{"id": o.TLSCryptKeyID}))
 				}
@@ -191,7 +192,7 @@ func (r *renderer) openvpn() {
 			}
 			// A server holds a tls-crypt-v2 server key, a client its own client key; a static key is the same for both.
 			directive := "tls-crypt"
-			switch kind := pki.TLSCryptKeyKind([]byte(value)); {
+			switch kind := pki.TLSCryptKeyKind(value); {
 			case kind == pki.TLSCryptV2Server && server, kind == pki.TLSCryptV2Client && !server:
 				directive = "tls-crypt-v2"
 			case kind == pki.TLSCryptV2Server, kind == pki.TLSCryptV2Client:
@@ -213,12 +214,12 @@ func (r *renderer) openvpn() {
 				conf = append(conf, "route-nopull")
 			}
 			if o.PasswordRef != nil {
-				password, ok := r.in.Secrets[o.PasswordRef.Secret]
+				password, ok := r.In.Secrets[o.PasswordRef.Secret]
 				if !ok || o.PasswordRef.Unresolved {
 					r.find("error", "SECRET_UNAVAILABLE", path+"/passwordRef", msg.New(secretsUnavailable).With(map[string]any{"secret": o.PasswordRef.Secret}))
 				}
 				r.result.Files = append(r.result.Files, File{Path: dir + "auth.txt", Mode: "0400", Secret: true,
-					Content: o.Username + "\n" + redacted + "\n", real: o.Username + "\n" + password + "\n", Sources: []string{path}})
+					Content: o.Username + "\n" + redacted + "\n", real: o.Username + "\n" + string(password) + "\n", Sources: []string{path}})
 				// A refused password is retried by OpenVPN's backoff, not by a restart every five seconds.
 				conf = append(conf, "auth-user-pass "+dir+"auth.txt", "auth-nocache", "auth-retry nointeract")
 			}
@@ -317,10 +318,10 @@ func (r *renderer) openvpnServer(o openvpnInstance, dir string, sources []string
 }
 
 // secret renders a credential readable by root alone, shown redacted.
-func (r *renderer) secret(path, value string, sources []string) {
+func (r *renderer) secret(path string, value secret.SecretValue, sources []string) {
 	slices.Sort(sources)
 	r.result.Files = append(r.result.Files, File{Path: path, Mode: "0400", Secret: true,
-		Content: redacted + "\n", real: OpenVPNPEM(value), Sources: sources})
+		Content: redacted + "\n", real: OpenVPNPEM(string(value)), Sources: sources})
 }
 
 // openvpnListeners are the input rules that let clients reach each server's port: from the segments it names, or

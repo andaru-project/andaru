@@ -74,10 +74,10 @@ func (r *renderer) addonScripts(basePath string, m *addon.Manifest, a addonEntry
 		return failed(err)
 	}
 	if m.Scripts.Render != "" {
-		if r.in.Script == nil {
+		if r.In.Script == nil {
 			return failed(errors.New("add-on scripts cannot run here"))
 		}
-		answer, err := r.in.Script(m.Slug, addonscript.Request{Job: addonscript.JobRender, Entry: m.Scripts.Render, Files: m.ScriptFiles(), Context: ctx})
+		answer, err := r.In.Script(m.Slug, addonscript.Request{Job: addonscript.JobRender, Entry: m.Scripts.Render, Files: m.ScriptFiles(), Context: ctx})
 		if err != nil {
 			return failed(err)
 		}

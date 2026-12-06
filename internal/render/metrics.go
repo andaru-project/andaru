@@ -125,7 +125,7 @@ func (r *renderer) metrics() {
 		ref, path = m.Auth.Token, "/metrics/auth/token"
 	}
 	if ref != nil {
-		value, ok := r.in.Secrets[ref.Secret]
+		value, ok := r.In.Secrets[ref.Secret]
 		if ref.Unresolved || !ok || value == "" {
 			r.find("error", "SECRET_UNRESOLVED", path, msg.New(metricsSecretUnresolved))
 		}
@@ -152,7 +152,7 @@ func (r *renderer) metrics() {
 		} else {
 			r.find("error", "CERTIFICATE_UNAVAILABLE", "/metrics/certificate", msg.New(certificatesNotFound).With(map[string]any{"id": m.Certificate}))
 		}
-		key, ok := r.in.CertificateKeys[m.Certificate]
+		key, ok := r.In.CertificateKeys[m.Certificate]
 		if !ok {
 			r.find("error", "SECRET_UNAVAILABLE", "/metrics/certificate", msg.New(certificatesKeyUnavailable).With(map[string]any{"id": m.Certificate}))
 		}

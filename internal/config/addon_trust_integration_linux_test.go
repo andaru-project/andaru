@@ -9,6 +9,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // cert-sync rewrites what an add-on trusts: a CA a trust reference names is a consumer, with the CA's certificate.
@@ -58,7 +59,7 @@ func TestApplyInputLeavesTrustedKeys(t *testing.T) {
 	}
 	crt := res.Created["crt"]
 	var written *Version
-	keys := func(row string) map[string]string {
+	keys := func(row string) map[string]secret.SecretValue {
 		t.Helper()
 		op := Operation{Op: "create", Collection: "addons"}
 		if written != nil {
@@ -79,7 +80,7 @@ func TestApplyInputLeavesTrustedKeys(t *testing.T) {
 	if got := keys(`{"name":"a","ca":"` + crt + `"}`); got[crt] != "" {
 		t.Fatal("a key only trusted reached the apply")
 	}
-	if got := keys(`{"name":"a","ca":"` + crt + `","client":"` + crt + `"}`); got[crt] != string(leaf.KeyPEM) {
+	if got := keys(`{"name":"a","ca":"` + crt + `","client":"` + crt + `"}`); got[crt] != leaf.KeyPEM {
 		t.Fatalf("a keyed certificate's key missing: %v", got)
 	}
 }

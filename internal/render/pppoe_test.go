@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func fileEnding(t *testing.T, r Result, suffix string) File {
@@ -34,7 +35,7 @@ func TestRedactionByConstruction(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	defer slog.SetDefault(previous)
 	in := fixture(t, "owner")
-	in.Secrets = map[string]string{"WAN_PASSWORD": "TEST_ONLY_PPP_SECRET"}
+	in.Secrets = map[string]secret.SecretValue{"WAN_PASSWORD": "TEST_ONLY_PPP_SECRET"}
 	result := render(t, in)
 	body, _ := json.Marshal(result)
 	if strings.Contains(string(body)+logs.String(), "TEST_ONLY_PPP_SECRET") {
@@ -79,12 +80,12 @@ func TestPPPoEFindings(t *testing.T) {
 		}},
 		{"300-byte password", "error", "CREDENTIAL_TOO_LONG", "/links/2/password", true, func() Input {
 			in := fixture(t, "owner")
-			in.Secrets = map[string]string{"WAN_PASSWORD": long}
+			in.Secrets = map[string]secret.SecretValue{"WAN_PASSWORD": secret.SecretValue(long)}
 			return in
 		}},
 		{"password with a newline", "error", "CREDENTIAL_INVALID", "/links/2/password", true, func() Input {
 			in := fixture(t, "owner")
-			in.Secrets = map[string]string{"WAN_PASSWORD": "x\nplugin /tmp/evil.so"}
+			in.Secrets = map[string]secret.SecretValue{"WAN_PASSWORD": "x\nplugin /tmp/evil.so"}
 			return in
 		}},
 		{"static IPv6 on PPP", "error", "UNSUPPORTED_COMBINATION", "/segments/0/addressing/ipv6/mode", false, func() Input {
@@ -151,7 +152,7 @@ func TestPPPoEFindings(t *testing.T) {
 		})
 	}
 	exact := change(t, fixture(t, "owner"), func(d map[string]any) { item(d, "links", 2)["username"] = strings.Repeat("u", 255) })
-	exact.Secrets = map[string]string{"WAN_PASSWORD": strings.Repeat("p", 255)}
+	exact.Secrets = map[string]secret.SecretValue{"WAN_PASSWORD": secret.SecretValue(strings.Repeat("p", 255))}
 	if result := render(t, exact); len(result.Findings) != 0 {
 		t.Fatalf("255 bytes fits pppd's buffer: %+v", result.Findings)
 	}
@@ -204,7 +205,7 @@ func TestUnresolvedPPPoEDoesNotUseAvailableSecret(t *testing.T) {
 		}
 	}
 	in.Declaration, _ = json.Marshal(declaration)
-	in.Secrets = map[string]string{"WAN_PASSWORD": "TEST_ONLY_REFUSE"}
+	in.Secrets = map[string]secret.SecretValue{"WAN_PASSWORD": "TEST_ONLY_REFUSE"}
 	result := render(t, in)
 	if result.Realizable {
 		t.Fatal("unresolved reference was realized using a local value")

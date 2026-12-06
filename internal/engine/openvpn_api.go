@@ -306,7 +306,7 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 			if cert.Unresolved || cert.Key == "" {
 				return "", failure(http.StatusConflict, "CERTIFICATE_KEY_UNAVAILABLE", msg.New(openvpnCertificateKeyUnresolved))
 			}
-			b.WriteString(inline("key", cert.Key))
+			b.WriteString(inline("key", string(cert.Key)))
 		} else {
 			b.WriteString("<key>\n# Replace this line with the client's private key (PEM).\n</key>\n")
 		}
@@ -321,15 +321,15 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 		}
 		// A tls-crypt-v2 server key gives each profile a key of its own, which only this server can read: a server that
 		// stands in for it with another CA's certificate cannot answer, even one who holds another profile.
-		switch pki.TLSCryptKeyKind([]byte(key.Key)) {
+		switch pki.TLSCryptKeyKind(key.Key) {
 		case pki.TLSCryptV2Server:
-			client, err := pki.TLSCryptV2ClientKey([]byte(key.Key))
+			client, err := pki.TLSCryptV2ClientKey(key.Key)
 			if err != nil {
 				return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnTlsCryptKeyUnreadable))
 			}
 			b.WriteString(inline("tls-crypt-v2", string(client)))
 		case pki.TLSCryptV1:
-			b.WriteString(inline("tls-crypt", key.Key))
+			b.WriteString(inline("tls-crypt", string(key.Key)))
 		case pki.TLSCryptV2Client:
 			return "", failure(http.StatusConflict, "TLS_CRYPT_KEY_WRONG_ROLE", msg.New(openvpnTlsCryptKeyWrongRole))
 		default:

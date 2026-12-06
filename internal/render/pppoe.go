@@ -102,7 +102,7 @@ func (r *renderer) pppoe(i int) {
 	a := r.d.Segments[si].Addressing
 	password := ""
 	if l.Password != nil {
-		password = r.in.Secrets[l.Password.Secret]
+		password = string(r.In.Secrets[l.Password.Secret])
 	}
 	if len(l.Username) > credentialLimit {
 		r.find("error", "CREDENTIAL_TOO_LONG", linkPath(i, "username"), msg.New(pppoeUsernameTooLong))

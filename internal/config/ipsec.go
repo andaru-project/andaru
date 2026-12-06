@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of IPsec connections.
@@ -631,7 +632,7 @@ func unresolvedIPsec(d *declaration) []FieldError {
 }
 
 // realizedIPsecSecrets are the pre-shared keys and EAP passwords, and the certificate keys, enabled connections render.
-func realizedIPsecSecrets(d *declaration, secrets secretDocument, certs map[string]*pkiCertificate, into map[string]string, addCertKey func(id, key string)) {
+func realizedIPsecSecrets(d *declaration, secrets secretDocument, certs map[string]*pkiCertificate, into map[string]secret.SecretValue, addCertKey func(id string, key secret.SecretValue)) {
 	for i := range d.VPN.IPsec {
 		c := &d.VPN.IPsec[i]
 		if !c.Enabled {
@@ -639,11 +640,11 @@ func realizedIPsecSecrets(d *declaration, secrets secretDocument, certs map[stri
 		}
 		for _, s := range c.secrets() {
 			if !s.ref.Unresolved {
-				into[s.ref.Secret] = secrets.Scopes["core"][s.ref.Secret].Value
+				into[s.ref.Secret] = coreValue(secrets, s.ref.Secret)
 			}
 		}
 		if x := certs[c.Auth.LocalCertID]; x != nil && !x.KeyRef.Unresolved {
-			addCertKey(x.ID, secrets.Scopes["core"][x.KeyRef.Secret].Value)
+			addCertKey(x.ID, coreValue(secrets, x.KeyRef.Secret))
 		}
 	}
 }

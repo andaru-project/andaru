@@ -10,6 +10,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/acme"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func acmeCreate(t *testing.T, s *savedState, collection string, value map[string]any, next Version) (string, savedState, error) {
@@ -78,7 +79,7 @@ func TestACMEAccountKeyGeneratedAndKept(t *testing.T) {
 	if entry.Kind != "acme" {
 		t.Fatalf("kind %q", entry.Kind)
 	}
-	if _, err := pki.ParseKey([]byte(entry.Value)); err != nil {
+	if _, err := pki.ParseKey(secret.SecretValue(entry.Value)); err != nil {
 		t.Fatalf("generated key: %v", err)
 	}
 	snap, err := publicSnapshot(s)

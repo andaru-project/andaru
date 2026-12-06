@@ -8,6 +8,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // The structs below decode the public snapshot JSON; the served JSON Schema is the contract.
@@ -311,11 +312,11 @@ func (d declaration) filtered() bool { return d.Management != nil && d.Managemen
 // Input is everything a render depends on. Secrets holds real values.
 type Input struct {
 	Declaration  json.RawMessage
-	Secrets      map[string]string
+	Secrets      map[string]secret.SecretValue
 	AddonSecrets map[string]map[string]string
 	// CertificateKeys are the private keys of the certificates enabled add-ons, IPsec connections and OpenVPN instances name, by
 	// certificate ID: not of one an add-on only trusts.
-	CertificateKeys map[string]string
+	CertificateKeys map[string]secret.SecretValue
 	Catalog         *addon.Catalog
 	StateDir        string
 	Links           []host.LinkStatus

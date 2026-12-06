@@ -50,7 +50,7 @@ func (r *renderer) wireguards() []wireguardInterface {
 
 // taken says a device of another kind than those Andaru makes for a tunnel already has the name.
 func (r *renderer) taken(name string, kinds ...string) bool {
-	for _, l := range r.in.Links {
+	for _, l := range r.In.Links {
 		if l.Name == name && !slices.Contains(kinds, l.Kind) {
 			return true
 		}
@@ -129,13 +129,13 @@ func (r *renderer) wireguard() {
 // secretFile renders a WireGuard key file, shown redacted. A key the input does not hold is an error: the interface
 // would come up without it.
 func (r *renderer) secretFile(path, field string, ref secretRef, sources []string) {
-	value, ok := r.in.Secrets[ref.Secret]
+	value, ok := r.In.Secrets[ref.Secret]
 	if !ok || ref.Unresolved {
 		r.find("error", "SECRET_UNAVAILABLE", field, msg.New(secretsUnavailable).With(map[string]any{"secret": ref.Secret}))
 	}
 	slices.Sort(sources)
 	r.result.Files = append(r.result.Files, File{Path: path, Mode: "0640", Owner: keyOwner, Secret: true,
-		Content: redacted + "\n", real: value + "\n", Sources: sources})
+		Content: redacted + "\n", real: string(value) + "\n", Sources: sources})
 }
 
 // wireguardListeners are the input rules that let peers reach each interface's port: from the segments it names,

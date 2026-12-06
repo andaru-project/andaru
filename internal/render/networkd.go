@@ -110,7 +110,7 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 	}
 	useDNS := yesNo(r.d.DNS == nil)
 	if dns := s.Addressing.DNS; dns != nil {
-		if !r.in.Facts.ResolvedInCharge {
+		if !r.In.Facts.ResolvedInCharge {
 			r.find("warning", "DNS_NOT_APPLIED", fmt.Sprintf("/segments/%d/addressing/dns", si), msg.New(segmentsDnsNotApplied))
 		}
 		// Declared order is the order servers are tried in.
@@ -474,7 +474,7 @@ func (r *renderer) virtualAddresses() {
 func (r *renderer) heldOnLearned() {
 	var learned []netip.Prefix
 	links := 0 // learned[:links] are the interfaces' subnets, the rest delegated prefixes
-	for _, l := range r.in.Links {
+	for _, l := range r.In.Links {
 		for _, a := range l.Addresses {
 			if v, e := netip.ParseAddr(a.Address); e == nil && l.Name != vipDevice && a.Scope == "global" {
 				learned = append(learned, netip.PrefixFrom(v, a.PrefixLength).Masked())
@@ -482,8 +482,8 @@ func (r *renderer) heldOnLearned() {
 		}
 	}
 	links = len(learned)
-	for _, name := range slices.Sorted(maps.Keys(r.in.Facts.Delegated.WANs)) { // in a stable order, as the finding names the first
-		w := r.in.Facts.Delegated.WANs[name]
+	for _, name := range slices.Sorted(maps.Keys(r.In.Facts.Delegated.WANs)) { // in a stable order, as the finding names the first
+		w := r.In.Facts.Delegated.WANs[name]
 		if w.Current != nil {
 			learned = append(learned, w.Current.Prefix)
 		}
@@ -528,7 +528,7 @@ func (r *renderer) proxyNDPOnLink() {
 			}
 		}
 		known := len(subnets) > 0 // a DHCPv6 address alone is a /128: the on-link prefix comes as a route, unseen here
-		for _, l := range r.in.Links {
+		for _, l := range r.In.Links {
 			if l.Name != r.name[s.Link] {
 				continue
 			}

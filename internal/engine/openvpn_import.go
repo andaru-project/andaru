@@ -21,6 +21,7 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of an imported OpenVPN profile. None names a value from the profile: its keys are not in the secret
@@ -64,7 +65,7 @@ type ovpnProfile struct {
 	CAs []*x509.Certificate
 	// Cert is the client's certificate and key, nil for a profile that authenticates with a password alone.
 	Cert         *pki.Imported
-	TLSCrypt     string
+	TLSCrypt     secret.SecretValue
 	TLSCryptKind pki.TLSCryptKind
 	// ServerName is the server certificate's common name verify-x509-name pins, "" when the profile pins none.
 	ServerName   string
@@ -343,7 +344,7 @@ func (p *ovpnProfile) readKeys(blocks map[string]string, line map[string]int) *m
 	case !hasCert && key != "":
 		return msg.New(ovpnImportCertificateMissing)
 	case hasCert:
-		imported, err := pki.Import([]byte(cert), nil, []byte(key))
+		imported, err := pki.Import([]byte(cert), nil, secret.SecretValue(key))
 		if err != nil {
 			// pki's errors name what is wrong, never the key's content.
 			return msg.New(ovpnImportCertificateInvalid).With(map[string]any{"line": line["cert"], "detail": err.Error()})
@@ -365,8 +366,8 @@ func (p *ovpnProfile) readKeys(blocks map[string]string, line map[string]int) *m
 		if p.TLSCrypt != "" {
 			return msg.New(ovpnImportDirectiveRepeated).With(at(tag))
 		}
-		p.TLSCrypt = pki.TLSCryptKeyBlock(block)
-		if p.TLSCryptKind = pki.TLSCryptKeyKind([]byte(p.TLSCrypt)); p.TLSCryptKind != want {
+		p.TLSCrypt = pki.TLSCryptKeyBlock(secret.SecretValue(block))
+		if p.TLSCryptKind = pki.TLSCryptKeyKind(p.TLSCrypt); p.TLSCryptKind != want {
 			return msg.New(ovpnImportTLSCryptInvalid).With(at(tag))
 		}
 	}
@@ -707,7 +708,7 @@ func buildProfileImport(p *ovpnProfile, cas []ovpnPlannedCA, instances []config.
 		if err != nil {
 			return config.Changes{}, nil, err
 		}
-		add("pki.tlsCryptKeys", id, map[string]any{"name": name, "keyRef": keyWrite(id, []byte(p.TLSCrypt))})
+		add("pki.tlsCryptKeys", id, map[string]any{"name": name, "keyRef": keyWrite(id, p.TLSCrypt)})
 		instance["tlsCryptKeyId"] = id
 	}
 	// Left out when empty, for validation to say which the user must give.

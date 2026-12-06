@@ -27,6 +27,7 @@ import (
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/render"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of the applies API.
@@ -77,7 +78,7 @@ func isAppliesPath(path string) bool {
 }
 
 // gatherGate collects everything the apply gates judge: the host, the rendered files and what is live now.
-func gatherGate(ctx context.Context, read hostReader, dir string, pointers generation.Pointers, value json.RawMessage, secrets map[string]string, addonSecrets map[string]map[string]string, certificateKeys map[string]string, catalog *addon.Catalog) (gateInput, error) {
+func gatherGate(ctx context.Context, read hostReader, dir string, pointers generation.Pointers, value json.RawMessage, secrets map[string]secret.SecretValue, addonSecrets map[string]map[string]string, certificateKeys map[string]secret.SecretValue, catalog *addon.Catalog) (gateInput, error) {
 	gate := gateInput{Declaration: value}
 	var facts host.RealizerFacts
 	var err error

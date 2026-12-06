@@ -19,7 +19,7 @@ const (
 )
 
 type renderer struct {
-	in       Input
+	In       Input // exported: it holds secret values, which internal/secretcheck keeps out of unexported fields
 	d        declaration
 	index    map[string]int    // link ID -> position in d.Links
 	segment  map[string]int    // link ID -> position in d.Segments
@@ -51,7 +51,7 @@ func linkPath(i int, field string) string {
 // BindingFindings applies the renderer's existing link-identity policy without rendering files.
 func BindingFindings(declaration json.RawMessage, links []host.LinkStatus) ([]Finding, error) {
 	r := renderer{
-		in:     Input{Links: links},
+		In:     Input{Links: links},
 		name:   map[string]string{},
 		result: Result{Resolved: []Resolution{}, Findings: []Finding{}},
 	}
@@ -102,7 +102,7 @@ func (r *renderer) assignNames() {
 			continue
 		}
 		var matches []string
-		for _, observed := range r.in.Links {
+		for _, observed := range r.In.Links {
 			// A VLAN or bridge on a NIC reports the NIC's own MAC; only kindless Ethernet devices are hardware.
 			if observed.LinkType == "ether" && observed.Kind == "" && strings.EqualFold(observed.PermanentAddress, l.PermanentMac) {
 				matches = append(matches, observed.Name)
@@ -121,7 +121,7 @@ func (r *renderer) assignNames() {
 	}
 	for name, owners := range derived {
 		collision := len(owners) > 1
-		for _, observed := range r.in.Links {
+		for _, observed := range r.In.Links {
 			// An observed link of the same kind is Andaru's own from an earlier apply.
 			if observed.Name == name && observed.Kind != kernelKind[r.d.Links[owners[0]].Kind] {
 				collision = true

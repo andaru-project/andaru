@@ -400,7 +400,7 @@ func writePair(t *testing.T, dir, name, cn string) (certPath, keyPath string) {
 		t.Fatal(err)
 	}
 	certPath, keyPath = filepath.Join(dir, name+".crt"), filepath.Join(dir, name+".key")
-	if os.WriteFile(certPath, ca.CertPEM, 0o600) != nil || os.WriteFile(keyPath, ca.KeyPEM, 0o600) != nil {
+	if os.WriteFile(certPath, ca.CertPEM, 0o600) != nil || os.WriteFile(keyPath, []byte(ca.KeyPEM), 0o600) != nil {
 		t.Fatal("write pair")
 	}
 	return certPath, keyPath

@@ -32,6 +32,7 @@ import (
 	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/pki"
 	"github.com/andaru-project/andaru/internal/render"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of the ACME coordinator and its API.
@@ -669,7 +670,7 @@ func (c *acmeCoordinator) finish(life context.Context, run *acmeRun, res acme.Re
 	var imported pki.Imported
 	if res.OK {
 		var err error
-		if imported, err = pki.Import([]byte(res.CertPEM), []byte(res.ChainPEM), []byte(run.keyPEM)); err != nil {
+		if imported, err = pki.Import([]byte(res.CertPEM), []byte(res.ChainPEM), secret.SecretValue(run.keyPEM)); err != nil {
 			res.OK, res.Error = false, msg.Wrap(acmeRunCertificateRefused, err)
 		} else if missing := slices.DeleteFunc(slices.Clone(o.Domains), func(d string) bool { return slices.Contains(imported.Info.SANs, d) }); len(missing) > 0 {
 			res.OK, res.Error = false, msg.New(acmeRunCertificateMissing).With(map[string]any{"domains": strings.Join(missing, ", ")})

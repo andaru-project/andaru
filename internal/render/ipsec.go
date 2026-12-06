@@ -234,7 +234,7 @@ func (r *renderer) ipsec() {
 
 		add := func(name, field string, ref secretRef, ids ...string) {
 			secret = true
-			value, ok := r.in.Secrets[ref.Secret]
+			value, ok := r.In.Secrets[ref.Secret]
 			if !ok || ref.Unresolved {
 				r.find("error", "SECRET_UNAVAILABLE", path+field, msg.New(secretsUnavailable).With(map[string]any{"secret": ref.Secret}))
 			}
@@ -315,12 +315,12 @@ func (r *renderer) ipsecCertificate(id, path string, done map[string]bool) strin
 	for n, blk := range SplitPEMCertificates(c.ChainPEM) {
 		r.file(fmt.Sprintf("%sx509ca/%s-chain-%d.pem", IPsecDir, id, n), "0644", blk, []string{"/pki"})
 	}
-	key, ok := r.in.CertificateKeys[id]
+	key, ok := r.In.CertificateKeys[id]
 	if !ok {
 		r.find("error", "SECRET_UNAVAILABLE", path+"/auth/localCertId", msg.New(certificatesKeyUnavailable).With(map[string]any{"id": id}))
 	}
 	r.result.Files = append(r.result.Files, File{Path: IPsecDir + "private/" + id + ".key", Mode: "0400", Secret: true,
-		Content: redacted + "\n", real: strings.TrimRight(key, "\n") + "\n", Sources: []string{"/pki"}})
+		Content: redacted + "\n", real: strings.TrimRight(string(key), "\n") + "\n", Sources: []string{"/pki"}})
 	return file
 }
 

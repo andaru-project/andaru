@@ -13,6 +13,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // TLSCryptKind is what an OpenVPN tls-crypt key is, which says the directive that uses it and the role that may.
@@ -44,30 +46,30 @@ const (
 )
 
 // TLSCryptV2ServerKey generates an OpenVPN tls-crypt-v2 server key, as openvpn --genkey tls-crypt-v2-server writes it.
-func TLSCryptV2ServerKey() ([]byte, error) {
+func TLSCryptV2ServerKey() (secret.SecretValue, error) {
 	key := make([]byte, v2ServerKeyLen)
 	if _, err := rand.Read(key); err != nil {
-		return nil, err
+		return "", err
 	}
-	return pem.EncodeToMemory(&pem.Block{Type: v2ServerPEM, Bytes: key}), nil
+	return secret.SecretValue(pem.EncodeToMemory(&pem.Block{Type: v2ServerPEM, Bytes: key})), nil
 }
 
 // TLSCryptV2ClientKey generates a client key for server, a tls-crypt-v2 server key, as openvpn --genkey
 // tls-crypt-v2-client does: a random key, and that key wrapped with the server's so that only the server can read it.
 // Its metadata is empty user data rather than OpenVPN's default creation time, which nothing here checks.
-func TLSCryptV2ClientKey(server []byte) ([]byte, error) {
-	b, ok := pemBody(server, v2ServerPEM)
+func TLSCryptV2ClientKey(server secret.SecretValue) (secret.SecretValue, error) {
+	b, ok := pemBody([]byte(server), v2ServerPEM)
 	if !ok || len(b) != v2ServerKeyLen {
-		return nil, errors.New("not a tls-crypt-v2 server key")
+		return "", errors.New("not a tls-crypt-v2 server key")
 	}
 	// AES-256-CTR takes the first 32 bytes of the cipher key, HMAC-SHA256 the first 32 of the HMAC key.
 	block, err := aes.NewCipher(b[:32])
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	plain := make([]byte, v2ClientKeyLen, v2ClientKeyLen+1)
 	if _, err := rand.Read(plain); err != nil {
-		return nil, err
+		return "", err
 	}
 	plain = append(plain, 0x00) // metadata: user data, none
 	var length [2]byte
@@ -78,12 +80,13 @@ func TLSCryptV2ClientKey(server []byte) ([]byte, error) {
 	tag := mac.Sum(nil)
 	encrypted := make([]byte, len(plain))
 	cipher.NewCTR(block, tag[:aes.BlockSize]).XORKeyStream(encrypted, plain)
-	return pem.EncodeToMemory(&pem.Block{Type: v2ClientPEM, Bytes: slices.Concat(plain[:v2ClientKeyLen], tag, encrypted, length[:])}), nil
+	return secret.SecretValue(pem.EncodeToMemory(&pem.Block{Type: v2ClientPEM, Bytes: slices.Concat(plain[:v2ClientKeyLen], tag, encrypted, length[:])})), nil
 }
 
 // TLSCryptKeyKind says what key is: an OpenVPN 2048-bit static key (16 lines of 32 hex digits between its markers), a
 // tls-crypt-v2 server key or a tls-crypt-v2 client key, or none.
-func TLSCryptKeyKind(key []byte) TLSCryptKind {
+func TLSCryptKeyKind(value secret.SecretValue) TLSCryptKind {
+	key := []byte(value)
 	if b, ok := pemBody(key, v2ServerPEM); ok {
 		if len(b) == v2ServerKeyLen {
 			return TLSCryptV2Server
@@ -114,13 +117,13 @@ func TLSCryptKeyKind(key []byte) TLSCryptKind {
 // TLSCryptKeyBlock is a pasted key without what may come before it: blank lines and the # comments openvpn --genkey
 // writes above a static key. Anything else before the key, such as the rest of a profile, is left for
 // TLSCryptKeyKind to refuse.
-func TLSCryptKeyBlock(paste string) string {
-	lines := strings.Split(strings.ReplaceAll(paste, "\r\n", "\n"), "\n")
+func TLSCryptKeyBlock(paste secret.SecretValue) secret.SecretValue {
+	lines := strings.Split(strings.ReplaceAll(string(paste), "\r\n", "\n"), "\n")
 	i := 0
 	for i < len(lines) && (strings.TrimSpace(lines[i]) == "" || strings.HasPrefix(strings.TrimSpace(lines[i]), "#")) {
 		i++
 	}
-	return strings.TrimSpace(strings.Join(lines[i:], "\n")) + "\n"
+	return secret.SecretValue(strings.TrimSpace(strings.Join(lines[i:], "\n")) + "\n")
 }
 
 // pemBody is the bytes of key when it is one PEM block of type kind and nothing else.

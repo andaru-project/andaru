@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 func mustCA(t *testing.T, algorithm string, parent *Issuer) (Issued, Issuer) {
@@ -139,7 +140,7 @@ func TestImportRejections(t *testing.T) {
 	if _, err := Import(append([]byte("junk\n"), leaf.CertPEM...), nil, leaf.KeyPEM); err == nil {
 		t.Error("text before the PEM accepted")
 	}
-	if _, err := Import(leaf.CertPEM, nil, leaf.CertPEM); err == nil {
+	if _, err := Import(leaf.CertPEM, nil, secret.SecretValue(leaf.CertPEM)); err == nil {
 		t.Error("certificate as key accepted")
 	}
 	// A full chain pasted as the certificate splits into leaf and chain.
@@ -186,10 +187,10 @@ vXNPWL6PPyvc24rjYPI7I467lzKKADG9z0Jz2fn8wJV6chzz4XdiBeIZhcb/IFvq
 
 // unwrapV2 is what an OpenVPN server does with a client key: it checks the wrapped copy with the server key, and
 // returns the client key it holds, which must be the one beside it.
-func unwrapV2(t *testing.T, server, client []byte) {
+func unwrapV2(t *testing.T, server, client secret.SecretValue) {
 	t.Helper()
-	s, _ := pem.Decode(server)
-	c, _ := pem.Decode(client)
+	s, _ := pem.Decode([]byte(server))
+	c, _ := pem.Decode([]byte(client))
 	kc, wrapped := c.Bytes[:256], c.Bytes[256:]
 	length, tag, encrypted := wrapped[len(wrapped)-2:], wrapped[:32], wrapped[32:len(wrapped)-2]
 	if int(binary.BigEndian.Uint16(length)) != len(wrapped) {
@@ -207,30 +208,30 @@ func unwrapV2(t *testing.T, server, client []byte) {
 }
 
 func TestTLSCryptV2(t *testing.T) {
-	unwrapV2(t, []byte(openvpnV2Server), []byte(openvpnV2Client)) // the check above reads OpenVPN's own keys
+	unwrapV2(t, openvpnV2Server, openvpnV2Client) // the check above reads OpenVPN's own keys
 	server, err := TLSCryptV2ServerKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if TLSCryptKeyKind(server) != TLSCryptV2Server || TLSCryptKeyKind([]byte(openvpnV2Server)) != TLSCryptV2Server {
+	if TLSCryptKeyKind(server) != TLSCryptV2Server || TLSCryptKeyKind(openvpnV2Server) != TLSCryptV2Server {
 		t.Fatalf("server key kind: %s", server)
 	}
 	client, err := TLSCryptV2ClientKey(server)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if TLSCryptKeyKind(client) != TLSCryptV2Client || TLSCryptKeyKind([]byte(openvpnV2Client)) != TLSCryptV2Client {
+	if TLSCryptKeyKind(client) != TLSCryptV2Client || TLSCryptKeyKind(openvpnV2Client) != TLSCryptV2Client {
 		t.Fatalf("client key kind: %s", client)
 	}
 	unwrapV2(t, server, client)
-	if other, _ := TLSCryptV2ClientKey(server); bytes.Equal(other, client) {
+	if other, _ := TLSCryptV2ClientKey(server); other == client {
 		t.Fatal("two client keys are the same")
 	}
 	if _, err := TLSCryptV2ClientKey(client); err == nil {
 		t.Fatal("a client key wrapped a client key")
 	}
 	static := "-----BEGIN OpenVPN Static key V1-----\n" + strings.Repeat("0123456789abcdef0123456789abcdef\n", 16) + "-----END OpenVPN Static key V1-----\n"
-	if got := TLSCryptKeyBlock("#\r\n# 2048 bit OpenVPN static key\r\n#\r\n" + static + "\r\n"); got != static {
+	if got := TLSCryptKeyBlock(secret.SecretValue("#\r\n# 2048 bit OpenVPN static key\r\n#\r\n" + static + "\r\n")); string(got) != static {
 		t.Fatalf("block %q", got)
 	}
 	for key, want := range map[string]TLSCryptKind{
@@ -243,7 +244,7 @@ func TestTLSCryptV2(t *testing.T) {
 		string(pem.EncodeToMemory(&pem.Block{Type: "OpenVPN tls-crypt-v2 client key", Bytes: append(make([]byte, 256+33), 0, 35)})): TLSCryptInvalid, // too short to wrap a key
 		"": TLSCryptInvalid,
 	} {
-		if got := TLSCryptKeyKind([]byte(key)); got != want {
+		if got := TLSCryptKeyKind(secret.SecretValue(key)); got != want {
 			t.Errorf("%q: kind %d, want %d", key, got, want)
 		}
 	}
@@ -301,7 +302,7 @@ func TestSelfSignedAndImportCA(t *testing.T) {
 		"intermediate": inter.CertPEM,
 		"leaf":         leaf.CertPEM,
 		"bundle":       append(append([]byte{}, inter.CertPEM...), root.CertPEM...),
-		"key":          root.KeyPEM,
+		"key":          []byte(root.KeyPEM),
 		"junk":         append([]byte("junk\n"), root.CertPEM...),
 	} {
 		if _, _, err := ImportCA(pem, nil); err == nil {
@@ -357,12 +358,12 @@ func TestImportCASelfSignedCertificate(t *testing.T) {
 			t.Errorf("%s self-signed certificate: %+v, %v", name, info, err)
 		}
 	}
-	keyPEM := func(key crypto.Signer) []byte {
+	keyPEM := func(key crypto.Signer) secret.SecretValue {
 		der, err := x509.MarshalPKCS8PrivateKey(key)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+		return secret.SecretValue(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 	}
 	if _, err := Import(selfSigned(rsa3072), nil, keyPEM(rsa3072)); err == nil {
 		t.Error("served a self-signed certificate with an RSA 3072 key")

@@ -14,6 +14,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // scriptManifest is the rootless add-on with a render script, a reload handler, an event handler and an admin socket.
@@ -68,7 +69,7 @@ func scriptFixtureWith(t *testing.T, settings string, script func(string, addons
 				"ports":[{"name":"web","protocol":"tcp","port":8080,"listen":["10.0.0.1"]}]}]
 		}`),
 		AddonSecrets:    map[string]map[string]string{"org.andaru.proxy": {"token": "s3cret"}},
-		CertificateKeys: map[string]string{scriptCert: "KEY\n"},
+		CertificateKeys: map[string]secret.SecretValue{scriptCert: "KEY\n"},
 		Catalog:         cat,
 		Links:           []host.LinkStatus{{IfIndex: 2, Name: "enp1s0", LinkType: "ether", LinkAddress: "02:00:00:00:00:01", PermanentAddress: "02:00:00:00:00:01"}},
 		Facts:           facts,

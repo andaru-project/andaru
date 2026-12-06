@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 const (
@@ -59,8 +60,9 @@ type Info struct {
 
 // Issued is a newly signed certificate and its new private key, both PEM.
 type Issued struct {
-	CertPEM, KeyPEM []byte
-	Info            Info
+	CertPEM []byte
+	KeyPEM  secret.SecretValue
+	Info    Info
 }
 
 // CARequest describes a root or intermediate CA.
@@ -218,7 +220,7 @@ func issue(template *x509.Certificate, algorithm string, days int, parent *Issue
 	if err != nil {
 		return Issued{}, err
 	}
-	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	keyPEM, err := encodeKey(key)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -227,7 +229,16 @@ func issue(template *x509.Certificate, algorithm string, days int, parent *Issue
 	if err != nil {
 		return Issued{}, err
 	}
-	return Issued{CertPEM: certPEM, KeyPEM: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), Info: info}, nil
+	return Issued{CertPEM: certPEM, KeyPEM: keyPEM, Info: info}, nil
+}
+
+// encodeKey is key as a PKCS #8 PEM private key.
+func encodeKey(key crypto.Signer) (secret.SecretValue, error) {
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return "", err
+	}
+	return secret.SecretValue(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), nil
 }
 
 func checkName(cn string) error {
@@ -354,8 +365,8 @@ func keyAlgorithm(public any) (string, error) {
 }
 
 // ParseKey decodes one unencrypted PEM private key: PKCS #8, SEC 1 or PKCS #1.
-func ParseKey(keyPEM []byte) (crypto.Signer, error) {
-	trimmed := bytes.TrimSpace(keyPEM)
+func ParseKey(keyPEM secret.SecretValue) (crypto.Signer, error) {
+	trimmed := bytes.TrimSpace([]byte(keyPEM))
 	block, rest := pem.Decode(trimmed)
 	if block == nil || !bytes.HasPrefix(trimmed, []byte("-----BEGIN ")) || len(bytes.TrimSpace(rest)) != 0 || len(block.Headers) != 0 {
 		return nil, errors.New("expected exactly one unencrypted PEM private key")
@@ -392,7 +403,7 @@ func Matches(cert *x509.Certificate, key crypto.Signer) bool {
 }
 
 // ParseIssuer reads a CA certificate and its private key.
-func ParseIssuer(certPEM, keyPEM []byte) (Issuer, error) {
+func ParseIssuer(certPEM []byte, keyPEM secret.SecretValue) (Issuer, error) {
 	_, cert, err := Inspect(certPEM)
 	if err != nil {
 		return Issuer{}, err
@@ -410,14 +421,14 @@ func ParseIssuer(certPEM, keyPEM []byte) (Issuer, error) {
 // Imported is an external certificate checked and split into its leaf and chain.
 type Imported struct {
 	CertPEM, ChainPEM []byte
-	KeyPEM            []byte
+	KeyPEM            secret.SecretValue
 	Info              Info
 }
 
 // Import checks an external leaf certificate, its optional chain and its private key: every block parses, the key is
 // the leaf's, the leaf is not a CA and is current, and each chain certificate is a current CA that signed the previous
 // certificate. Certificates after the first in certPEM are taken as the start of the chain.
-func Import(certPEM, chainPEM, keyPEM []byte) (Imported, error) {
+func Import(certPEM, chainPEM []byte, keyPEM secret.SecretValue) (Imported, error) {
 	certs, err := Certificates(certPEM)
 	if err != nil {
 		return Imported{}, err
@@ -464,14 +475,11 @@ func Import(certPEM, chainPEM, keyPEM []byte) (Imported, error) {
 			return Imported{}, fmt.Errorf("chain certificate %d did not sign the certificate before it", i)
 		}
 	}
-	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	keyPEM, err = encodeKey(key)
 	if err != nil {
 		return Imported{}, fmt.Errorf("encode private key: %w", err)
 	}
-	out := Imported{
-		CertPEM: Encode(certs[:1]...),
-		KeyPEM:  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}),
-	}
+	out := Imported{CertPEM: Encode(certs[:1]...), KeyPEM: keyPEM}
 	if len(certs) > 1 {
 		out.ChainPEM = Encode(certs[1:]...)
 	}

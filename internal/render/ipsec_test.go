@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
 )
 
 // Secrets are only in Real: swanctl.conf and keys are redacted in the preview, and no value reaches any other file.
@@ -12,7 +13,7 @@ func TestIPsecSecretsRedacted(t *testing.T) {
 	result := render(t, in)
 	for _, f := range result.Files {
 		for _, name := range []string{"IPSEC_SITE_A_PSK", "IPSEC_ALICE", "IPSEC_BOB"} {
-			if strings.Contains(f.Content, in.Secrets[name]) {
+			if strings.Contains(f.Content, string(in.Secrets[name])) {
 				t.Fatalf("%s shows %s:\n%s", f.Path, name, f.Content)
 			}
 		}

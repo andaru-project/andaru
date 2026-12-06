@@ -21,7 +21,7 @@ const (
 // Network renders the declaration for this host. It fails only when the
 // declaration cannot be decoded; everything else is reported as a finding.
 func Network(in Input) (Result, error) {
-	r := &renderer{in: in, index: map[string]int{}, segment: map[string]int{}, master: map[string]string{},
+	r := &renderer{In: in, index: map[string]int{}, segment: map[string]int{}, master: map[string]string{},
 		name: map[string]string{}, rendered: map[string]bool{}, usable: map[string]bool{}, visited: map[string]bool{},
 		result: Result{Resolved: []Resolution{}, Files: []File{}, Findings: []Finding{}}}
 	if err := json.Unmarshal(in.Declaration, &r.d); err != nil {

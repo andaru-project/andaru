@@ -12,6 +12,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of the PKI.
@@ -377,7 +378,7 @@ func checkAllPKIKeys(d *declaration, secrets secretDocument) []FieldError {
 // checkPKIKeys checks each PKI key a batch writes or sets: a CA's or certificate's key is the private key of its
 // certificate, and a tls-crypt key is an OpenVPN static key. Unresolved keys, left by a restore, are not known.
 func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey][]byte, changed map[string]bool) []FieldError {
-	value := func(collection, id string, ref *secretReference) (string, bool) {
+	value := func(collection, id string, ref *secretReference) (secret.SecretValue, bool) {
 		if ref == nil || ref.Unresolved {
 			return "", false
 		}
@@ -385,15 +386,15 @@ func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey]
 		if !w && !changed["core\x00"+ref.Secret] {
 			return "", false
 		}
-		return secrets.Scopes["core"][ref.Secret].Value, true
+		return coreValue(secrets, ref.Secret), true
 	}
 	var out []FieldError
-	pair := func(p, certPEM, keyPEM string) {
+	pair := func(p, certPEM string, keyPEM secret.SecretValue) {
 		_, cert, err := pki.Inspect([]byte(certPEM))
 		if err != nil {
 			return // validatePKI reports it
 		}
-		key, err := pki.ParseKey([]byte(keyPEM))
+		key, err := pki.ParseKey(keyPEM)
 		if err != nil {
 			out = append(out, fieldError(p+"/keyRef", msg.New(pkiKeyInvalid).With(map[string]any{"error": err.Error()})))
 		} else if !pki.Matches(cert, key) {
@@ -411,7 +412,7 @@ func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey]
 		}
 	}
 	for i, k := range d.PKI.TLSCryptKeys {
-		if v, ok := value("pki.tlsCryptKeys", k.ID, &k.KeyRef); ok && pki.TLSCryptKeyKind([]byte(v)) == pki.TLSCryptInvalid {
+		if v, ok := value("pki.tlsCryptKeys", k.ID, &k.KeyRef); ok && pki.TLSCryptKeyKind(v) == pki.TLSCryptInvalid {
 			out = append(out, fieldError(fmt.Sprintf("/pki/tlsCryptKeys/%d/keyRef", i), msg.New(pkiTlsCryptKeyInvalid)))
 		}
 	}
@@ -421,7 +422,7 @@ func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey]
 		if j < 0 || d.PKI.TLSCryptKeys[j].KeyRef.Unresolved {
 			continue
 		}
-		switch pki.TLSCryptKeyKind([]byte(secrets.Scopes["core"][d.PKI.TLSCryptKeys[j].KeyRef.Secret].Value)) {
+		switch pki.TLSCryptKeyKind(coreValue(secrets, d.PKI.TLSCryptKeys[j].KeyRef.Secret)) {
 		case pki.TLSCryptV2Server:
 			if o.Role != "server" {
 				out = append(out, fieldError(fmt.Sprintf("/vpn/openvpn/%d/tlsCryptKeyId", i), msg.New(openvpnTLSCryptKeyServerOnly)))
@@ -441,7 +442,7 @@ type PKIObject struct {
 	// ParentCAID is a CA's parent, "" for a root.
 	ID, Name, CAID, ParentCAID string
 	CertPEM, ChainPEM          string
-	Key                        string
+	Key                        secret.SecretValue
 	Unresolved                 bool
 }
 
@@ -466,7 +467,7 @@ func (s *Store) PKIObject(ctx context.Context, collection, id string) (result PK
 		if ref := keyRefOf(v); ref != nil {
 			result.Unresolved = ref.Unresolved
 			if !ref.Unresolved {
-				result.Key = state.Secrets.Scopes["core"][ref.Secret].Value
+				result.Key = coreValue(state.Secrets, ref.Secret)
 			}
 		}
 		return nil

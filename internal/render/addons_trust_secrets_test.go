@@ -15,6 +15,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 const renderTrustManifest = `{
@@ -91,10 +92,10 @@ var selfSigned = func() string {
 const notRootID = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e50"
 
 // leafKey is the certificate's key, as an apply reads it.
-var leafKey = map[string]string{trustCertID: "LEAF_KEY\n"}
+var leafKey = map[string]secret.SecretValue{trustCertID: "LEAF_KEY\n"}
 
 // renderTrust renders the shipper with settings, its secrets' values by stored name and the certificates' keys.
-func renderTrust(t *testing.T, settings string, secrets, keys map[string]string) (Result, map[string]File) {
+func renderTrust(t *testing.T, settings string, secrets map[string]string, keys map[string]secret.SecretValue) (Result, map[string]File) {
 	t.Helper()
 	cat := testAddonCatalog(t, renderTrustManifest)
 	selfSignedJSON, _ := json.Marshal(selfSigned)

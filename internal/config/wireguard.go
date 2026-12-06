@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of WireGuard.
@@ -555,19 +556,19 @@ func unresolvedWireGuard(d *declaration) []FieldError {
 }
 
 // realizedWireGuardSecrets are the keys the enabled interfaces and their enabled peers render.
-func realizedWireGuardSecrets(d *declaration, secrets secretDocument, into map[string]string) {
+func realizedWireGuardSecrets(d *declaration, secrets secretDocument, into map[string]secret.SecretValue) {
 	for i := range d.VPN.WireGuard {
 		w := &d.VPN.WireGuard[i]
 		if !w.Enabled {
 			continue
 		}
 		if !w.PrivateKeyRef.Unresolved {
-			into[w.PrivateKeyRef.Secret] = secrets.Scopes["core"][w.PrivateKeyRef.Secret].Value
+			into[w.PrivateKeyRef.Secret] = coreValue(secrets, w.PrivateKeyRef.Secret)
 		}
 		for j := range w.Peers {
 			p := &w.Peers[j]
 			if p.Enabled && p.PresharedKeyRef != nil && !p.PresharedKeyRef.Unresolved {
-				into[p.PresharedKeyRef.Secret] = secrets.Scopes["core"][p.PresharedKeyRef.Secret].Value
+				into[p.PresharedKeyRef.Secret] = coreValue(secrets, p.PresharedKeyRef.Secret)
 			}
 		}
 	}

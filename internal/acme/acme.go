@@ -411,7 +411,7 @@ func register(ctx context.Context, client *xacme.Client, job Job) error {
 }
 
 // accountSigner is the account's signer, from its PEM.
-func accountSigner(v secret.SecretValue) (crypto.Signer, error) { return pki.ParseKey([]byte(v)) }
+func accountSigner(v secret.SecretValue) (crypto.Signer, error) { return pki.ParseKey(v) }
 
 // decodeEAB reads an EAB HMAC key, base64url as CAs hand it out, padded or not.
 func decodeEAB(v secret.SecretValue) ([]byte, error) {

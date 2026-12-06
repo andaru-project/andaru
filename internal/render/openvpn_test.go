@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Secrets are only in Real: keys, tls-crypt keys and passwords are redacted in the preview and reach no other file.
@@ -22,7 +23,7 @@ func TestOpenVPNSecretsRedacted(t *testing.T) {
 	in := fixture(t, "openvpn")
 	result := render(t, in)
 	for _, f := range result.Files {
-		if strings.Contains(f.Content, in.Secrets["OVPN_HQ"]) || strings.Contains(f.Content, "PRIVATE KEY") || strings.Contains(f.Content, "Static key") {
+		if strings.Contains(f.Content, string(in.Secrets["OVPN_HQ"])) || strings.Contains(f.Content, "PRIVATE KEY") || strings.Contains(f.Content, "Static key") {
 			t.Fatalf("%s shows a secret:\n%s", f.Path, f.Content)
 		}
 	}
@@ -140,7 +141,7 @@ func testCertificate(t *testing.T, cn string, parent *pki.Issued, usage x509.Ext
 	if err != nil {
 		t.Fatal(err)
 	}
-	return pki.Issued{CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), KeyPEM: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})}
+	return pki.Issued{CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), KeyPEM: secret.SecretValue(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))}
 }
 
 const (
@@ -222,28 +223,28 @@ func TestOpenVPNIntermediateCA(t *testing.T) {
 	}
 }
 
-var staticTLSCryptKey = "-----BEGIN OpenVPN Static key V1-----\n" + strings.Repeat("0123456789abcdef0123456789abcdef\n", 16) + "-----END OpenVPN Static key V1-----\n"
+var staticTLSCryptKey = secret.SecretValue("-----BEGIN OpenVPN Static key V1-----\n" + strings.Repeat("0123456789abcdef0123456789abcdef\n", 16) + "-----END OpenVPN Static key V1-----\n")
 
 // A tls-crypt-v2 server key renders tls-crypt-v2 on a server, its client key on a client, and either on the other side
 // is refused; a static key is tls-crypt on both.
 func TestOpenVPNTLSCryptKinds(t *testing.T) {
 	base := fixture(t, "openvpn")
 	server := base.Secrets["pki_tck_1"]
-	client, err := pki.TLSCryptV2ClientKey([]byte(server))
+	client, err := pki.TLSCryptV2ClientKey(server)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, c := range map[string]struct {
-		key       string
+		key       secret.SecretValue
 		instance  int
 		directive string
 	}{
 		"server key on a server": {server, 0, "tls-crypt-v2 "},
-		"client key on a client": {string(client), 1, "tls-crypt-v2 "},
+		"client key on a client": {client, 1, "tls-crypt-v2 "},
 		"static key on a server": {staticTLSCryptKey, 0, "tls-crypt "},
 		"static key on a client": {staticTLSCryptKey, 1, "tls-crypt "},
 		"server key on a client": {server, 1, ""},
-		"client key on a server": {string(client), 0, ""},
+		"client key on a server": {client, 0, ""},
 	} {
 		in := change(t, base, func(d map[string]any) {
 			item(d["vpn"].(map[string]any), "openvpn", 1)["tlsCryptKeyId"] = "tck_00000001-0000-4000-8000-000000000001"

@@ -24,6 +24,7 @@ import (
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -215,7 +216,7 @@ func TestOpenVPNRoutes(t *testing.T) {
 		return key
 	}
 	again := profile(road, `{"remoteHost":"vpn.example.com","certId":"`+laptop+`"}`).Body.String()
-	if key := clientKey(body); pki.TLSCryptKeyKind([]byte(key)) != pki.TLSCryptV2Client || clientKey(again) == key {
+	if key := clientKey(body); pki.TLSCryptKeyKind(secret.SecretValue(key)) != pki.TLSCryptV2Client || clientKey(again) == key {
 		t.Fatalf("profile tls-crypt-v2 keys:\n%s\n%s", body, again)
 	}
 	// An intermediate CA comes with its root (#485).
@@ -423,7 +424,7 @@ func TestOpenVPNImportProfile(t *testing.T) {
 	if crt, err := client.store.PKIObject(ctx, "pki.certificates", saved["certId"].(string)); err != nil || crt.Key == "" || crt.Unresolved {
 		t.Fatalf("certificate %+v %v", crt, err)
 	}
-	if key, err := client.store.PKIObject(ctx, "pki.tlsCryptKeys", saved["tlsCryptKeyId"].(string)); err != nil || pki.TLSCryptKeyKind([]byte(key.Key)) != pki.TLSCryptV2Client {
+	if key, err := client.store.PKIObject(ctx, "pki.tlsCryptKeys", saved["tlsCryptKeyId"].(string)); err != nil || pki.TLSCryptKeyKind(key.Key) != pki.TLSCryptV2Client {
 		t.Fatalf("tls-crypt key %v", err)
 	}
 	// A second profile from the same server uses the CAs already held.

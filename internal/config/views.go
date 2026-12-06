@@ -208,7 +208,7 @@ func viewObject(v any, version Version, secrets secretDocument) (ObjectView, err
 			return ObjectView{}, e
 		}
 		if !x.KeyRef.Unresolved {
-			view.Kind = pki.TLSCryptKeyKind([]byte(secrets.Scopes["core"][x.KeyRef.Secret].Value)).String()
+			view.Kind = pki.TLSCryptKeyKind(coreValue(secrets, x.KeyRef.Secret)).String()
 		}
 		v = view
 	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection, *openvpnInstance, *ddnsEntry, *metricsService:
