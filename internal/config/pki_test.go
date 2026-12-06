@@ -402,7 +402,8 @@ func TestValidatePKISelfSignedTrustAnchor(t *testing.T) {
 	}
 }
 
-// A CA's parentCaId names the CA that signed it (#485): VPN instances write the chain it makes for their peers.
+// A CA's parentCaId names the CA that signed it (#485), and a CA that is no root has one (#518): VPN instances
+// write the chain it makes for their peers.
 func TestValidatePKIParentSignedTheCA(t *testing.T) {
 	root, other := fixedCA(t, "root", nil), fixedCA(t, "other", nil)
 	rootIssuer, err := pki.ParseIssuer(root.CertPEM, root.KeyPEM)
@@ -416,7 +417,7 @@ func TestValidatePKIParentSignedTheCA(t *testing.T) {
 			FingerprintSHA256: i.FingerprintSHA256, NotBefore: i.NotBefore, NotAfter: i.NotAfter, CertPEM: string(issued.CertPEM)}}
 	}
 	const r, o, c = "ca_00000001-0000-4000-8000-000000000001", "ca_00000002-0000-4000-8000-000000000002", "ca_00000003-0000-4000-8000-000000000003"
-	for parent, want := range map[string]string{r: "", o: "config.pki.parentNotIssuer"} {
+	for parent, want := range map[string]string{r: "", o: "config.pki.parentNotIssuer", "": "config.field.caNoRoot"} {
 		d := &declaration{PKI: pkiSettings{CAs: []pkiCA{ca(r, root, ""), ca(o, other, ""), ca(c, inter, parent)}}}
 		errs := validatePKI(d)
 		if want == "" {
