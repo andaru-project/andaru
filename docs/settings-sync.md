@@ -57,8 +57,9 @@ saved versions.
    added yet, add it and choose **Probe again**.
 4. Enter your account password and choose **Generate identity**. This creates the sync identity that encrypts the
    secret values.
-5. Enter a passphrase twice and your account password, and choose **Download identity file**. Sync cannot be enabled
-   until the identity file has been downloaded.
+5. Enter a passphrase of at least 12 characters twice and your account password, and choose **Download identity
+   file**. Sync cannot be enabled until the identity file has been downloaded. Generating a new identity means
+   downloading its file again.
 6. Enter your account password and choose **Enable settings sync**. The node commits and pushes the current settings
    at once, and every change after that.
 
@@ -137,6 +138,12 @@ rewrite it without your knowing:
   it change any file. The node that receives the commits enforces that rule: a restore refuses a head that breaks it
   and warns about earlier commits that do. To repair the repository, an administrator on the server moves `main`
   with `git update-ref`, which the hook does not see.
+
+## When a commit fails
+
+If the node cannot commit its saved settings to its local repository, it raises the notification "Settings are not
+being committed to the local repository", and the panel shows why. It tries again every minute, and the notification
+clears once a commit succeeds. Settings keep saving meanwhile; the commits catch up in order.
 
 ## When a push fails
 
