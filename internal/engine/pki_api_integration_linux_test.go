@@ -141,12 +141,21 @@ func TestPKIRoutes(t *testing.T) {
 		t.Fatalf("intermediate of the second root %v", v)
 	}
 	// A refusal keeps its own key, which the web UI renders: a key Andaru does not accept is refused before the dates.
-	weakKey, _ := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
+	weakKey, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	weakTmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "weak"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
-	weakDER, _ := x509.CreateCertificate(rand.Reader, weakTmpl, weakTmpl, weakKey.Public(), weakKey)
-	weakCert, _ := x509.ParseCertificate(weakDER)
+	weakDER, err := x509.CreateCertificate(rand.Reader, weakTmpl, weakTmpl, weakKey.Public(), weakKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	weakCert, err := x509.ParseCertificate(weakDER)
+	if err != nil {
+		t.Fatal(err)
+	}
 	weakPEM := string(pki.Encode(weakCert))
 	body, _ = json.Marshal(map[string]string{"name": "weak", "certPem": weakPEM})
 	if w := call("POST", "/api/v1/pki/cas/import", string(body), ""); w.Code != 422 || !strings.Contains(w.Body.String(), `"key":"pki.caKeyUnsupported"`) {
