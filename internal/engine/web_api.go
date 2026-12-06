@@ -344,12 +344,13 @@ func (h *webAPI) login(w http.ResponseWriter, r *http.Request, source string) {
 
 func (h *webAPI) authenticateAndStartSession(w http.ResponseWriter, r *http.Request, source, loginName, password string) {
 	// A box with no account has no administrator password yet (its data was lost): only the console can set one.
-	if revision, err := h.identities.Revision(r.Context()); err != nil || revision == 0 {
-		if err == nil {
-			writeMessage(w, r, http.StatusServiceUnavailable, "ADMIN_PASSWORD_UNSET", msg.New(webAdminPasswordUnset))
-		} else {
-			writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(webLoginUnavailable))
-		}
+	revision, err := h.identities.Revision(r.Context())
+	if err != nil {
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUTHENTICATION_UNAVAILABLE", msg.New(webLoginUnavailable))
+		return
+	}
+	if revision == 0 {
+		writeMessage(w, r, http.StatusServiceUnavailable, "ADMIN_PASSWORD_UNSET", msg.New(webAdminPasswordUnset))
 		return
 	}
 	snapshot, epoch, err := h.readLiveAuthorization(r.Context())

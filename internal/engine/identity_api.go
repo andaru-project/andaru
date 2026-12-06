@@ -22,6 +22,7 @@ import (
 const (
 	identityAccountIdRequired          msg.Key = "api.identity.accountIdRequired"
 	identityAdminPasswordRootOnly      msg.Key = "api.identity.adminPasswordRootOnly"
+	identityAdminIsService             msg.Key = "api.identity.adminIsService"
 	identityAlreadyExists              msg.Key = "api.identity.alreadyExists"
 	identityAuditUnavailable           msg.Key = "api.identity.auditUnavailable"
 	identityBodyInvalid                msg.Key = "api.identity.bodyInvalid"
@@ -598,6 +599,9 @@ func (h *identityAPI) resetAdminPassword(w http.ResponseWriter, r *http.Request)
 		action = audit.ActionAccountCreated
 	case err != nil:
 		writeIdentityError(w, r, err)
+		return
+	case admin.Kind != identity.Human:
+		writeMessage(w, r, http.StatusConflict, "ADMIN_IS_SERVICE", msg.New(identityAdminIsService))
 		return
 	default:
 		target = admin.ID

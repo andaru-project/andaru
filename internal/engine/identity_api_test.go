@@ -387,4 +387,21 @@ func TestAdminPasswordResetIsRootOnly(t *testing.T) {
 	if want := []string{"account.created " + admin.ID, "password.changed " + admin.ID}; strings.Join(actions, ",") != strings.Join(want, ",") {
 		t.Fatalf("audit %q, want %q", actions, want)
 	}
+
+	// A service account that took the login admin has no password to give: the console says so.
+	ctx := context.Background()
+	revision, err := identities.Revision(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := "alice"
+	if _, revision, err = identities.UpdateAccount(ctx, admin.ID, revision, identity.UpdateAccountInput{Login: &alice}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = identities.CreateAccount(ctx, identity.CreateAccountInput{Login: identity.AdminLogin, Kind: identity.Service, Enabled: true}, revision); err != nil {
+		t.Fatal(err)
+	}
+	if service := identityRequest(handler, http.MethodPut, "/api/v1/admin-password", body, "admin-password-4"); service.Code != http.StatusConflict || !strings.Contains(service.Body.String(), "ADMIN_IS_SERVICE") || !strings.Contains(service.Body.String(), string(identityAdminIsService)) {
+		t.Fatalf("a service account named admin: %d %s", service.Code, service.Body)
+	}
 }

@@ -2138,6 +2138,7 @@
   "engine.api.fleet.unixSocketForbidden": "Unix socket endpoints are not permitted for engine-hosted fleet targets.",
   "engine.api.fleet.unknownDriver": "Unknown driver \"{driver}\".",
   "engine.api.identity.accountIdRequired": "A valid accountId is required.",
+  "engine.api.identity.adminIsService": "The login admin belongs to a service account, which has no password. Rename that account first.",
   "engine.api.identity.adminPasswordRootOnly": "The admin password can only be reset as root on the console.",
   "engine.api.identity.alreadyExists": "The requested identity already exists.",
   "engine.api.identity.auditUnavailable": "The audit store cannot safely admit this operation.",

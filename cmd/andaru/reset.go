@@ -61,6 +61,19 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 		fmt.Fprintln(stdout, "factory reset aborted")
 		return 0
 	}
+	// Only the password's hash goes into the journal: the fresh state creates admin with it.
+	password, err := readNewIdentityPassword(ctx, "New password for admin: ", "Repeat the new password for admin: ")
+	var verifier []byte
+	if err == nil {
+		verifier, err = identity.HashAdminPassword(ctx, []byte(password))
+		if errors.Is(err, identity.ErrPasswordPolicy) {
+			err = errors.New(adminPasswordPolicy)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "factory reset cancelled:", err)
+		return 1
+	}
 	path, err := readTerminalLine(ctx, "Write a portable backup first? Path for it, empty to skip: ", false)
 	if err != nil {
 		fmt.Fprintln(stderr, "factory reset cancelled:", err)
@@ -79,19 +92,6 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 	answer, err := readTerminalLine(ctx, "Reboot when the reset is done? [y/N]: ", false)
 	if err != nil || !map[string]bool{"": true, "n": true, "N": true, "y": true, "Y": true}[answer] {
 		fmt.Fprintln(stderr, "factory reset cancelled: answer y or n")
-		return 1
-	}
-	// Only the password's hash goes into the journal: the fresh state creates admin with it.
-	password, err := readNewIdentityPassword(ctx, "New password for admin: ", "Repeat the new password for admin: ")
-	var verifier []byte
-	if err == nil {
-		verifier, err = identity.HashAdminPassword(ctx, []byte(password))
-		if errors.Is(err, identity.ErrPasswordPolicy) {
-			err = errors.New("the password does not meet the password policy: 8 to 128 characters, not a common password, and not containing admin")
-		}
-	}
-	if err != nil {
-		fmt.Fprintln(stderr, "factory reset cancelled:", err)
 		return 1
 	}
 	fmt.Fprintln(stderr, "Factory reset deletes every Andaru account, setting, generation and audit record in "+resetStateDir+".")

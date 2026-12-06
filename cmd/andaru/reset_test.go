@@ -144,8 +144,8 @@ func answer(t *testing.T, args []string, lines ...[2]string) (int, string) {
 func TestResetPrompts(t *testing.T) {
 	b := newResetBench(t)
 	code, out := answer(t, []string{"run"},
-		[2]string{"portable backup", ""}, [2]string{"Reboot", "n"}, [2]string{"New password for admin", resetTestPassword},
-		[2]string{"Repeat the new password", resetTestPassword}, [2]string{"FACTORY RESET", "FACTORY RESET"})
+		[2]string{"New password for admin", resetTestPassword}, [2]string{"Repeat the new password", resetTestPassword},
+		[2]string{"portable backup", ""}, [2]string{"Reboot", "n"}, [2]string{"FACTORY RESET", "FACTORY RESET"})
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, out)
 	}
@@ -168,13 +168,14 @@ func TestResetPrompts(t *testing.T) {
 }
 
 func TestResetCancelled(t *testing.T) {
+	password := [][2]string{{"New password for admin", resetTestPassword}, {"Repeat the new password", resetTestPassword}}
 	cases := map[string][][2]string{
-		"wrong phrase": {{"portable backup", ""}, {"Reboot", ""}, {"New password for admin", resetTestPassword}, {"Repeat the new password", resetTestPassword},
-			{"FACTORY RESET", "factory reset"}},
-		"passwords differ":   {{"portable backup", ""}, {"Reboot", ""}, {"New password for admin", resetTestPassword}, {"Repeat the new password", "another-password-2026"}},
-		"password refused":   {{"portable backup", ""}, {"Reboot", ""}, {"New password for admin", "admin-2026-box"}, {"Repeat the new password", "admin-2026-box"}},
-		"backup in the tree": {{"portable backup", "/var/lib/andaru-kept/backup.zip"}},
-		"bad answer":         {{"portable backup", ""}, {"Reboot", "maybe"}},
+		"wrong phrase": append(password, [][2]string{{"portable backup", ""}, {"Reboot", ""}, {"FACTORY RESET", "factory reset"}}...),
+		// A refused password cancels the reset before its backup is written.
+		"passwords differ":   {{"New password for admin", resetTestPassword}, {"Repeat the new password", "another-password-2026"}},
+		"password refused":   {{"New password for admin", "admin-2026-box"}, {"Repeat the new password", "admin-2026-box"}},
+		"backup in the tree": append(password, [2]string{"portable backup", "/var/lib/andaru-kept/backup.zip"}),
+		"bad answer":         append(password, [][2]string{{"portable backup", ""}, {"Reboot", "maybe"}}...),
 	}
 	for name, lines := range cases {
 		t.Run(name, func(t *testing.T) {

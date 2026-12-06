@@ -119,7 +119,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 			result = err
 		}
 	}()
-	ensureInitialAdmin(ctx, stateDir, identities, audits)
+	if err := ensureInitialAdmin(ctx, stateDir, identities, audits); err != nil {
+		return err
+	}
 	busSocket := filepath.Join(filepath.Dir(socketPath), "bus.sock")
 	events, closeEvents, err := openBus(stateDir, busSocket, ServicesSocket, AddonsBusSocket)
 	if err != nil {

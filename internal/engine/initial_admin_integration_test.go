@@ -74,7 +74,9 @@ func TestInitialAdminComesFromTheInstallSeed(t *testing.T) {
 		return call(http.MethodPost, "/api/v1/session", `{"login":"admin","password":"`+password+`"}`, nil, "")
 	}
 
-	ensureInitialAdmin(ctx, stateDir, store, audits)
+	if err := ensureInitialAdmin(ctx, stateDir, store, audits); err != nil {
+		t.Fatal(err)
+	}
 	if revision, err := store.Revision(ctx); err != nil || revision != 0 {
 		t.Fatalf("an administrator with no seed: revision %d, %v", revision, err)
 	}
@@ -82,16 +84,28 @@ func TestInitialAdminComesFromTheInstallSeed(t *testing.T) {
 		t.Fatalf("sign-in with no administrator: %d %s", response.Code, response.Body)
 	}
 
+	writeSeed := func(hash string) {
+		t.Helper()
+		seed, _ := json.Marshal(map[string]any{"version": 1, "management": map[string]string{"mac": "52:54:00:aa:bb:01", "address": "192.168.1.1/24"}, "adminPasswordHash": hash})
+		if err := os.WriteFile(filepath.Join(stateDir, seedFile), seed, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A failed creation fails the start, before the seed's save would drop the hash.
+	writeSeed("$argon2id$v=19$broken")
+	if err := ensureInitialAdmin(ctx, stateDir, store, audits); err == nil {
+		t.Fatal("a failed creation of the first administrator did not fail the start")
+	}
 	verifier, err := identity.HashAdminPassword(ctx, []byte(password))
 	if err != nil {
 		t.Fatal(err)
 	}
-	seed, _ := json.Marshal(map[string]any{"version": 1, "management": map[string]string{"mac": "52:54:00:aa:bb:01", "address": "192.168.1.1/24"}, "adminPasswordHash": string(verifier)})
-	if err = os.WriteFile(filepath.Join(stateDir, seedFile), seed, 0o600); err != nil {
-		t.Fatal(err)
+	writeSeed(string(verifier))
+	for range 2 {
+		if err := ensureInitialAdmin(ctx, stateDir, store, audits); err != nil {
+			t.Fatal(err)
+		}
 	}
-	ensureInitialAdmin(ctx, stateDir, store, audits)
-	ensureInitialAdmin(ctx, stateDir, store, audits)
 	if revision, err := store.Revision(ctx); err != nil || revision != 1 {
 		t.Fatalf("the first administrator was not created once: revision %d, %v", revision, err)
 	}
