@@ -94,7 +94,8 @@ never committed, exported or restored.
   role takes your account password and the capability `backups.create`, and is audited. It works with sync
   disabled. Before switching a node to active, switch the active node to standby or stop it: a DDNS update, ACME
   order or alias fetch the other node already started still finishes. `andaru apply`, run as root at the console, is
-  not refused on a standby; it is also how a node whose role cannot be read, which acts as a standby, is repaired.
+  not refused on a standby. A node whose role cannot be read acts as a standby and its role cannot be changed from
+  the web interface; root at the console repairs it by fixing or removing `/var/lib/andaru/sync/settings.json`.
 - **Allowed signers:** the SSH keys whose commits this node accepts from the repository, each with its principal,
   `node:<name>` for a node or `admin:<label>` for a person. Enabling sync adds this node's own signing key as
   `node:<name>`, and it cannot be removed while sync is enabled. Changing the list takes your account password and

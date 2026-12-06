@@ -170,8 +170,8 @@ status component and a setup component.
        handler's, not `setRole`'s: the switch runs inside `appliesHandler.unlessAwaiting`, which holds the applies
        lock, so it cannot race an apply that is rendering, and that lock is taken before the authorization lock the
        handler's password check holds, as an apply takes them (`setRole` runs under the authorization lock, so taking
-       the applies lock there would invert that order). Both refusals answer `409` with the code `STANDBY`, which the
-       apply screen matches to link the role. A standby gets its management-only generation
+       the applies lock there would invert that order); it answers `409 APPLY_IN_PROGRESS`. The apply's and the alias
+       refresh's refusals answer `409` with the code `STANDBY`, which the apply screen matches to link the role. A standby gets its management-only generation
        by a documented order, with no mechanism (spec, Roles): apply it while active, then switch.
        The install seed's apply (`install_seed.go:239`) runs as root (`install_seed.go:304`), so it is not gated
        either; a new installation has no `settings.json` anyway, which reads as active (`sync.go:289`).

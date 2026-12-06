@@ -35,6 +35,8 @@ function FindingsList({ findings }: { findings: Finding[] }) {
 export function ChangesScreen({ api, session, state, stateError, connected, onChanged, onSessionLost }: ChangesScreenProps) {
   const timeZone = useTimeZone();
   const canApply = session.capabilities.includes('configuration.apply');
+  // The role is changed on System › Backups, with backups.create.
+  const canChangeRole = session.capabilities.includes('backups.create');
   const canConfirm = session.capabilities.includes('configuration.confirm');
   const live = state ? liveApply(state.applies) : null;
   const latest = state?.applies.items[0];
@@ -110,8 +112,10 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
         setMessage(t('changes.applyConnectionLost'));
       } else {
         reportError(error, onSessionLost, setMessage);
-        if (error instanceof ApiError) setRefused(error.findings);
-        setStandby(error instanceof ApiError && error.status === 409 && error.code === 'STANDBY');
+        if (error instanceof ApiError) {
+          setRefused(error.findings);
+          setStandby(error.status === 409 && error.code === 'STANDBY');
+        }
       }
     } finally {
       setBusy('');
@@ -156,7 +160,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       {stateError && connected && <Alert color="red" role="alert" title={t('changes.requestFailed')}>{stateError}</Alert>}
       {review.error && (connected || !detail) && <Alert color="red" role="alert" title={t('changes.reviewFailed')}><Stack gap="xs"><Text size="sm">{review.error}</Text><Group><Button size="xs" variant="default" loading={review.loading} onClick={reload}>{t('changes.reload')}</Button></Group></Stack></Alert>}
       {stale && !review.error && <Alert color="yellow" role="status" title={stale}><Button size="xs" variant="default" loading={review.loading} onClick={reload}>{t('changes.reload')}</Button></Alert>}
-      {message && <Alert color="blue" role="status">{message}{standby && <>{' '}<Anchor component={Link} to="/system/backups">{t('changes.standby.openRole')}</Anchor></>}</Alert>}
+      {message && <Alert color="blue" role="status">{message}{standby && canChangeRole && <>{' '}<Anchor component={Link} to="/system/backups">{t('changes.standby.openRole')}</Anchor></>}</Alert>}
       {refused.length > 0 && <Alert color="red" title={t('changes.refused')}><FindingsList findings={refused} /></Alert>}
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
 

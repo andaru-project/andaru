@@ -48,6 +48,7 @@ type applyBench struct {
 	skip        bool          // Realize fails before the verb runs
 	block       chan struct{} // Realize waits here when set
 	beforeVerb  func()
+	reading     func() // the apply reads the host, before it stores a generation
 	afterArm    func()
 	unbound     bool // networkd never binds the new files
 	factory     bool // the factory network configures eth0, as on a box no apply has run on
@@ -188,6 +189,9 @@ func newApplyBench(t *testing.T) *applyBench {
 		t.Fatal(err)
 	}
 	down := func() error {
+		if b.reading != nil {
+			b.reading()
+		}
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		b.reads++
@@ -918,6 +922,26 @@ func TestStandbyRefusesApply(t *testing.T) {
 // A switch to standby waits for the apply it may race, and is refused while an apply awaits confirmation.
 func TestStandbyWaitsForNoApply(t *testing.T) {
 	b := newApplyBench(t)
+	// An apply reading the host has stored nothing yet: the switch waits for it, then finds it awaiting confirmation.
+	entered, release := make(chan struct{}), make(chan struct{})
+	b.reading = func() { b.reading = nil; close(entered); <-release }
+	applied := make(chan *httptest.ResponseRecorder)
+	go func() { applied <- b.call(http.MethodPost, appliesPath, applyBody) }()
+	<-entered
+	switched, asked := make(chan error), make(chan struct{})
+	go func() {
+		close(asked)
+		switched <- b.applies.unlessAwaiting(func() error { return errors.New("switched while an apply was rendering") })
+	}()
+	<-asked
+	close(release)
+	if w := <-applied; w.Code != http.StatusOK {
+		t.Fatalf("apply: %d %s", w.Code, w.Body)
+	}
+	if err := <-switched; !errors.Is(err, errApplyAwaiting) {
+		t.Fatalf("a switch during an apply: %v", err)
+	}
+	b.decode(b.call(http.MethodPost, appliesPath+"/1/confirmation", ""), http.StatusOK)
 	set := 0
 	run := func() error { set++; return nil }
 	if err := b.applies.unlessAwaiting(run); err != nil || set != 1 {

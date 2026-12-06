@@ -564,7 +564,6 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, viewApply(g))
 }
 
-// finish confirms or rolls back a pending apply. realize decides; the engine reports what it finds afterwards.
 // errApplyAwaiting refuses a switch to standby while an apply awaits confirmation.
 var errApplyAwaiting = errors.New("an apply awaits confirmation")
 
@@ -583,6 +582,7 @@ func (h *appliesHandler) unlessAwaiting(set func() error) error {
 	return set()
 }
 
+// finish confirms or rolls back a pending apply. realize decides; the engine reports what it finds afterwards.
 func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, action string) {
 	actor, verified := actorFromRequest(r)
 	if !verified {

@@ -341,7 +341,8 @@ func (f *aliasFeeds) refresh(ctx context.Context, id string) (request string, ok
 	}
 	asked := append(saved, live...)
 	if f.standby != nil && f.standby() {
-		if asked = slices.DeleteFunc(asked, func(src source) bool { return !want[src].live }); len(asked) == 0 {
+		asked = slices.DeleteFunc(asked, func(src source) bool { return !want[src].live })
+		if len(asked) == 0 {
 			return "", true, errAliasRefreshStandby
 		}
 	}

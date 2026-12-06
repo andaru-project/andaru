@@ -10713,6 +10713,7 @@
                   "APPLY_REFUSED",
                   "APPLY_IN_PROGRESS",
                   "APPLY_NOT_AWAITING",
+                  "STANDBY",
                   "REALIZE_UNAVAILABLE",
                   "UNSUPPORTED_CONTENT",
                   "BACKUP_BUSY",
