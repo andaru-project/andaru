@@ -218,17 +218,20 @@ func TestInstallSeedNotSaved(t *testing.T) {
 	if b.restart(t.Context()); len(b.calls) != 3 || b.head != 1 || len(b.audits.events) != 1 {
 		t.Fatalf("after the store came back: calls %q, head %d", b.calls, b.head)
 	}
-	// A store that failed in its commit may have saved it, and saves nothing more: the next start finishes it.
-	b = newSeedBench(t, "management.json")
-	b.saved = http.StatusServiceUnavailable
-	b.seed.storeFailed = func() bool { return true }
-	b.start(t.Context())
-	if _, err := os.Stat(b.seed.record()); err != nil {
-		t.Fatalf("record lost to a failed store: %v", err)
-	}
-	b.saved, b.head, b.calls = http.StatusOK, 1, nil
-	if b.restart(t.Context()); len(b.calls) != 3 || b.head != 1 || !b.seed.confirmed {
-		t.Fatalf("after the failed store: calls %q, head %d", b.calls, b.head)
+	// A store that failed in its commit may have saved it, and saves nothing more: the next start finishes it, whether
+	// the commit landed or not.
+	for _, committed := range []int{0, 1} {
+		b = newSeedBench(t, "management.json")
+		b.saved = http.StatusServiceUnavailable
+		b.seed.storeFailed = func() bool { return true }
+		b.start(t.Context())
+		if _, err := os.Stat(b.seed.record()); err != nil {
+			t.Fatalf("record lost to a failed store: %v", err)
+		}
+		b.saved, b.head, b.calls = http.StatusOK, committed, nil
+		if b.restart(t.Context()); len(b.calls) != 3 || b.head != 1 || !b.seed.confirmed {
+			t.Fatalf("after the failed store, committed %d: calls %q, head %d", committed, b.calls, b.head)
+		}
 	}
 	// Unless an administrator saved before it.
 	b = newSeedBench(t, "management.json")
