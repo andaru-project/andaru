@@ -3195,7 +3195,7 @@
   "engine.render.segments.raDnsUnavailable": "Add a static unique local address so clients can reach the DNS service over IPv6.",
   "engine.render.segments.raOnUpstream": "Router advertisements are not sent on an upstream-facing segment.",
   "engine.render.segments.raPrefixNot64": "Only /64 subnets can be announced for address autoconfiguration.",
-  "engine.render.segments.unbound": "Not rendered: the segment is not bound to a link on this node, nor is what uses it (DHCP, DNS, UPnP, virtual addresses, rules whose zones have nothing else here).",
+  "engine.render.segments.unbound": "Not rendered: the segment is not bound to a link on this node, nor is what uses it (DHCP, DNS, UPnP, virtual addresses, IPsec, add-on ports, rules whose zones have nothing else here).",
   "engine.render.segments.upstreamUnavailable": "IPv6 left out: the upstream segment is unavailable.",
   "engine.render.services.delegatedPoolSegmentTooShort": "The prefix the WAN currently receives, {prefix}, has no room for its segment's subnet ID, so this delegation pool is not served either until a prefix with room is delegated.",
   "engine.render.services.delegatedPoolTooShort": "The prefix the WAN currently receives, {prefix}, has no room for this delegation pool; it is not served until a prefix with room is delegated.",
