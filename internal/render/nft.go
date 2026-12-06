@@ -262,9 +262,17 @@ func (r *renderer) filterChains() {
 			input = append(input, fmt.Sprintf("iifname %q ip6 saddr fe80::/10 udp sport 546 udp dport 547 accept", name))
 		}
 	}
+	// Empty, the set matches nothing: the filter's loader fills it while every card of the management path is missing.
+	// It comes first, as the management segment's allowed sources do not apply to it.
+	recovery := r.recoveryLine()
+	if recovery != "" {
+		f.set("recovery", "ifname", "", nil, "")
+		input = append(input, "iifname @recovery tcp dport { 22, 8443 } accept")
+	}
 	// The web interface listens on management, as SSH does, whenever it renders.
+	web := r.webAddresses()
 	ports := "22"
-	if len(r.webAddresses()) > 0 {
+	if len(web) > 0 {
 		ports = "{ 22, 8443 }"
 	}
 	for _, fam := range []family{4, 6} {
@@ -275,17 +283,39 @@ func (r *renderer) filterChains() {
 		}
 	}
 	// Allowed sources narrow management for every rule: no later rule, such as one from the LAN to this firewall, opens
-	// it to another host there. Without them, every host there may manage.
-	verdict := "accept"
+	// it to another host. Linux answers on any of its addresses from any interface, so this holds on every interface:
+	// SSH listens on every address, the web interface on the management addresses, or in recovery on a recovery
+	// segment's, which only the recovery accept above opens. Without allowed sources, every host on the management
+	// segment may manage, and a rule may open management to others.
 	if len(d.Management.AllowedSources) > 0 {
-		verdict = "drop"
-	}
-	input = append(input, fmt.Sprintf("iifname %q tcp dport %s %s", mgmt, ports, verdict))
-	// Empty, the set matches nothing: the filter's loader fills it while every card of the management path is missing.
-	recovery := r.recoveryLine()
-	if recovery != "" {
-		f.set("recovery", "ifname", "", nil, "")
-		input = append(input, "iifname @recovery tcp dport { 22, 8443 } accept")
+		listeners := slices.Clone(web)
+		if recovery != "" {
+			for _, id := range d.Management.RecoverySegments {
+				if s, ok := r.segmentByID(id); ok && r.usable[s.Link] {
+					if a, err := netip.ParseAddr(staticAddress(s)); err == nil {
+						listeners = append(listeners, a)
+					}
+				}
+			}
+		}
+		for _, fam := range []family{4, 6} {
+			outside := fmt.Sprintf("meta nfproto ipv%d", fam)
+			if len(allowed[fam]) > 0 {
+				outside = fmt.Sprintf("%s saddr != @mgmt_%d", ipKey(fam), fam)
+			}
+			input = append(input, outside+" tcp dport 22 drop")
+			var daddrs []string
+			for _, a := range listeners {
+				if familyOf(a) == fam {
+					daddrs = append(daddrs, a.String())
+				}
+			}
+			if len(daddrs) > 0 {
+				input = append(input, fmt.Sprintf("%s %s daddr { %s } tcp dport 8443 drop", outside, ipKey(fam), strings.Join(daddrs, ", ")))
+			}
+		}
+	} else {
+		input = append(input, fmt.Sprintf("iifname %q tcp dport %s accept", mgmt, ports))
 	}
 	input = append(input, r.wireguardListeners()...)
 	input = append(input, r.ipsecListeners()...)

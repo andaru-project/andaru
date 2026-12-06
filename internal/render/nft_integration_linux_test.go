@@ -3,11 +3,13 @@
 package render
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -103,6 +105,50 @@ func (l *lab) connects(ns, addr string, port int) bool { return l.connectsWithin
 func (l *lab) connectsWithin(ns, addr string, port int, seconds float64) bool {
 	_, err := l.run(ns, "python3", "-c", fmt.Sprintf(`import socket; socket.create_connection((%q, %d), timeout=%g).close()`, addr, port, seconds))
 	return err == nil
+}
+
+var (
+	managementDrop    = regexp.MustCompile(`(?m)^\s*(.* tcp dport (?:22|8443)) drop # handle (\d+)$`)
+	managementCounter = regexp.MustCompile(`tcp dport (?:22|8443) counter packets (\d+)`)
+)
+
+// droppedByManagement sends one SYN from src to addr:port and reports whether a management drop rule dropped it:
+// it waits for the rules' counters to rise, an event, rather than for a connection to time out (#492).
+func (l *lab) droppedByManagement(ns, src, addr string, port int) bool {
+	l.t.Helper()
+	chain := func() string {
+		out, err := l.run(l.fw, "nft", "-a", "list", "chain", "inet", "andaru", "input")
+		if err != nil {
+			l.t.Fatalf("list the input chain: %v %s", err, out)
+		}
+		return out
+	}
+	// Count the management drops: the rendered rules carry no counter.
+	for _, m := range managementDrop.FindAllStringSubmatch(chain(), -1) {
+		l.must(l.fw, "nft", "replace", "rule", "inet", "andaru", "input", "handle", m[2], m[1]+" counter drop")
+	}
+	dropped := func() int {
+		n := 0
+		for _, m := range managementCounter.FindAllStringSubmatch(chain(), -1) {
+			v, _ := strconv.Atoi(m[1])
+			n += v
+		}
+		return n
+	}
+	before := dropped()
+	family := "AF_INET"
+	if strings.Contains(addr, ":") {
+		family = "AF_INET6"
+	}
+	// A non-blocking connect sends one SYN and returns; closing the socket sends nothing more.
+	l.must(ns, "python3", "-c", fmt.Sprintf(`import socket; s = socket.socket(socket.%s); s.bind((%q, 0)); s.setblocking(False); s.connect_ex((%q, %d))`, family, src, addr, port))
+	// The deadline only fails a SYN that never reached the rule.
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if dropped() > before {
+			return true
+		}
+	}
+	return false
 }
 
 func (l *lab) pings(ns, addr string) bool {
@@ -280,6 +326,19 @@ func TestPortForwardsInNamespace(t *testing.T) {
 	if l.connects(l.wan, "10.1.0.1", 1000) {
 		t.Error("an excluded source was translated")
 	}
+	// Allowed sources hold for a forward to the firewall's SSH as for a rule (#492).
+	for _, c := range []struct {
+		source string
+		want   bool
+	}{{"10.1.0.2", true}, {"10.2.0.99", false}} {
+		l.load(change(t, in, func(d map[string]any) { d["management"].(map[string]any)["allowedSources"] = []any{c.source} }))
+		if c.want && !l.connectsWithin(l.wan, "10.1.0.1", 2222, 10) {
+			t.Errorf("allowed sources %s: the forward 2222 to the firewall's SSH did not connect", c.source)
+		}
+		if !c.want && !l.droppedByManagement(l.wan, "10.1.0.2", "10.1.0.1", 2222) {
+			t.Errorf("allowed sources %s: no management rule dropped the forward 2222 to the firewall's SSH", c.source)
+		}
+	}
 }
 
 // 1:1 in a real kernel: the WAN reaches the inside host on its own external address, the host leaves through it,
@@ -426,6 +485,110 @@ func TestAllowedSourcesOutrankRules(t *testing.T) {
 	if l.connects(l.lan, "10.2.0.1", 22) {
 		t.Error("the rule to the firewall opened SSH to a host the allowed sources leave out")
 	}
+}
+
+// Linux answers on any of its addresses from any interface, so allowed sources hold on every interface: a rule from
+// another segment to this firewall reaches neither SSH, on any address, nor the web interface's address, in either
+// family (#492). Without allowed sources such a rule still opens them.
+func TestAllowedSourcesHoldOnEveryInterface(t *testing.T) {
+	l := newLab(t)
+	guest := "andaru-guest-" + fmt.Sprint(os.Getpid())
+	if out, err := exec.Command("ip", "netns", "add", guest).CombinedOutput(); err != nil {
+		t.Fatalf("netns add: %v %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("ip", "netns", "del", guest).Run() })
+	l.must(guest, "ip", "link", "set", "lo", "up")
+	l.must(l.fw, "ip", "link", "add", "ens20", "type", "veth", "peer", "name", "g0", "netns", guest)
+	l.must(l.fw, "ip", "link", "set", "ens20", "up")
+	l.must(guest, "ip", "link", "set", "g0", "up")
+	for _, a := range []struct{ ns, dev, addr, via string }{
+		{l.fw, "ens19", "fd00:2::1/64", ""}, {l.fw, "ens20", "10.3.0.1/24", ""}, {l.fw, "ens20", "fd00:3::1/64", ""},
+		{l.lan, "l0", "10.2.0.99/24", ""}, {l.lan, "l0", "fd00:2::99/64", "fd00:2::1"},
+		{guest, "g0", "10.3.0.2/24", "10.3.0.1"}, {guest, "g0", "fd00:3::2/64", "fd00:3::1"},
+	} {
+		args := []string{"ip", "addr", "add", a.addr, "dev", a.dev}
+		if strings.Contains(a.addr, ":") {
+			args = append(args, "nodad")
+		}
+		l.must(a.ns, args...)
+		if a.via != "" {
+			l.must(a.ns, "ip", "route", "add", "default", "via", a.via)
+		}
+	}
+	// One listener per port, on both families, so a refused connection is the filter's doing.
+	cmd := exec.Command("ip", "netns", "exec", l.fw, "python3", "-c", `
+import socket, sys, threading
+def bound(port):
+    s = socket.socket(socket.AF_INET6); s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("::", port)); s.listen(); return s
+def serve(s):
+    while True: s.accept()[0].close()
+for s in [bound(22), bound(8443)]: threading.Thread(target=serve, args=(s,), daemon=True).start()
+print("ready", flush=True); threading.Event().wait()
+`)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	if line, err := bufio.NewReader(out).ReadString('\n'); line != "ready\n" {
+		t.Fatalf("the listeners did not start: %q %v", line, err)
+	}
+	type probe struct {
+		ns, src, addr string
+		port          int
+		want          bool
+	}
+	check := func(probes []probe) {
+		t.Helper()
+		for _, p := range probes {
+			if !p.want {
+				if !l.droppedByManagement(p.ns, p.src, p.addr, p.port) {
+					t.Errorf("%s from %s to [%s]:%d: no management rule dropped it", p.ns, p.src, p.addr, p.port)
+				}
+				continue
+			}
+			// The timeout only fails a connection that never opens.
+			_, err := l.run(p.ns, "python3", "-c", fmt.Sprintf(`import socket; socket.create_connection((%q, %d), timeout=10, source_address=(%q, 0)).close()`, p.addr, p.port, p.src))
+			if err != nil {
+				t.Errorf("%s from %s to [%s]:%d: did not connect: %v", p.ns, p.src, p.addr, p.port, err)
+			}
+		}
+	}
+
+	in := fixture(t, "filter-management-everywhere")
+	l.load(in)
+	check([]probe{
+		// The allowed sources manage from the management segment; a rule from there opens the firewall, but not its
+		// management, to another host.
+		{l.lan, "10.2.0.99", "10.2.0.1", 22, true}, {l.lan, "10.2.0.99", "10.2.0.1", 8443, true}, {l.lan, "fd00:2::99", "fd00:2::1", 22, true},
+		{l.lan, "10.2.0.2", "10.2.0.1", 22, false}, {l.lan, "10.2.0.2", "10.2.0.1", 8443, false},
+		// Nor does the guest rule from the guest segment.
+		{guest, "10.3.0.2", "10.2.0.1", 8443, false}, {guest, "10.3.0.2", "10.2.0.1", 22, false}, {guest, "10.3.0.2", "10.3.0.1", 22, false},
+		{guest, "fd00:3::2", "fd00:2::1", 22, false}, {guest, "fd00:3::2", "fd00:3::1", 22, false},
+		// Port 8443 on an address the web interface does not listen on is the rules' to open, as an add-on's.
+		{guest, "10.3.0.2", "10.3.0.1", 8443, true}, {guest, "fd00:3::2", "fd00:2::1", 8443, true}, {l.lan, "10.2.0.2", "10.3.0.1", 8443, true},
+	})
+
+	// In recovery the web interface moves to the guest segment's address, which only the recovery accept opens.
+	l.load(change(t, in, func(d map[string]any) {
+		d["management"].(map[string]any)["recoverySegments"] = []any{"seg_00000003-0000-4000-8000-000000000003"}
+	}))
+	check([]probe{{l.lan, "10.2.0.2", "10.3.0.1", 8443, false}, {guest, "10.3.0.2", "10.3.0.1", 8443, false}})
+	l.must(l.fw, "nft", "add", "element", "inet", "andaru", "recovery", "{ ens20 }")
+	check([]probe{
+		{guest, "10.3.0.2", "10.3.0.1", 8443, true}, {guest, "10.3.0.2", "10.3.0.1", 22, true},
+		{l.lan, "10.2.0.2", "10.3.0.1", 8443, false},
+	})
+
+	l.load(change(t, in, func(d map[string]any) { delete(d["management"].(map[string]any), "allowedSources") }))
+	check([]probe{
+		{l.lan, "10.2.0.2", "10.2.0.1", 22, true},
+		{guest, "10.3.0.2", "10.2.0.1", 8443, true}, {guest, "fd00:3::2", "fd00:2::1", 22, true},
+	})
 }
 
 // A side's zone and addresses must both match, "not" leaves the named addresses out, and only a rule that names

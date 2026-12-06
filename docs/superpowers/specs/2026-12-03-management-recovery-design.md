@@ -36,7 +36,7 @@ follow a renamed card:
 The filter loader already rewrites each card's name to what the kernel calls it now, and to `gone:N` when no card has
 its permanent MAC. After that rewrite it decides: when every management card is gone, it fills the filter's
 `recovery` set with the interfaces of the recovery segments that still have a card, in the same transaction as the
-filter. The input chain always holds `iifname @recovery tcp dport { 22, 8443 } accept`, after the management rules;
+filter. The input chain always holds `iifname @recovery tcp dport { 22, 8443 } accept`, before the management rules;
 empty, the set matches nothing. The management segment's allowed sources do not apply to it: they name addresses on
 the lost management network.
 
@@ -62,7 +62,7 @@ ANDARU_WEB_ARGS=--listen 192.168.2.1:8443 --origin https://192.168.2.1:8443
 
 The address is the first static address (IPv4 first) of the first recovery segment that still has a card. A client
 on any other recovery segment reaches it through the box, since the filter matches the interface the packet arrives
-on. When recovery ends the file goes, and the loader restarts `andaru-web` if it runs. Each change is marked pending
+on. With allowed sources set, the filter drops 8443 to that address from any other interface, so no rule opens it ([#492](https://github.com/andaru-project/andaru/issues/492)). When recovery ends the file goes, and the loader restarts `andaru-web` if it runs. Each change is marked pending
 (`/run/andaru-web/recovery.env.pending`) until that restart succeeds: a failed restart is made again at the next
 filter load. The marker holds the recovery file `andaru-web` was last told. Meanwhile the engine reports no recovery
 address, but trusts both origins: the file's, since an `andaru-web` that restarted on its own reads the file too, and
