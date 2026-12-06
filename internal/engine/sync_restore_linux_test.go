@@ -892,3 +892,101 @@ func TestSyncRestoreRefusesTheBundle(t *testing.T) {
 		})
 	}
 }
+
+// Once the stores are restored, sync is enabled even when the client left: the restore no longer runs on the
+// request's context.
+func TestSyncRestoreFinishesAfterTheClientLeft(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	preview := b.fetchAndPreview(t, api, src)
+	ctx, cancel := context.WithCancel(t.Context())
+	api.backups.restores.crash = func(point string) error {
+		if point == "after-config-publication" {
+			cancel()
+		}
+		return nil
+	}
+	body := restoreBody(src.sealed, syncTestPassphrase, map[string]any{"password": "unique-admin-password-41", "operationId": "sync-restore-left",
+		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision, "expectedHead": preview.Head})
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/sync/restore", strings.NewReader(body)).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/json")
+	actor := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: b.admin.ID}, AccountID: b.admin.ID, Source: "127.0.0.1", Capabilities: restoreCaps}
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, r.WithContext(context.WithValue(ctx, authenticatedActorKey{}, actor)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	if st, _ := b.sync.load(); !st.Enabled || b.head(t) == "" {
+		t.Fatalf("stores restored but sync not enabled: enabled %v, head %q", st.Enabled, b.head(t))
+	}
+}
+
+// Between saving the stores and enabling sync, the settings, the allowed signers and the fetch cannot change; a retry
+// of the finished restore answers as the restore did.
+func TestSyncRestoreHoldsOffChangesUntilItFinishes(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	preview := b.fetchAndPreview(t, api, src)
+	var refusals []error
+	api.backups.restores.crash = func(point string) error {
+		if point == "after-config-publication" {
+			refusals = append(refusals, b.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "b"))
+			_, _, err := b.sync.setSigners(t.Context(), []string{b.ownSigner("a")})
+			refusals = append(refusals, err)
+			_, err = b.sync.askFetch(t.Context(), []string{src.signer()})
+			refusals = append(refusals, err)
+			refusals = append(refusals, b.sync.setEnabled(t.Context(), true))
+		}
+		return nil
+	}
+	w := b.restore(api, src, preview, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	if len(refusals) != 4 {
+		t.Fatalf("refusals = %v", refusals)
+	}
+	for i, err := range refusals {
+		if err != errSyncRestoreRunning {
+			t.Errorf("change %d during the restore = %v, want %v", i, err, errSyncRestoreRunning)
+		}
+	}
+	if st, _ := b.sync.load(); !st.Enabled || st.NodeName != "a" {
+		t.Fatalf("sync after the restore: enabled %v, node %q", st.Enabled, st.NodeName)
+	}
+	var first, again restoreSavedResponse
+	_ = json.Unmarshal(w.Body.Bytes(), &first)
+	b.admin = src.admin // the restored accounts are the source's
+	retry := b.restore(api, src, preview, nil)
+	if retry.Code != http.StatusOK || json.Unmarshal(retry.Body.Bytes(), &again) != nil || !again.Replayed || again.SavedVersion != first.SavedVersion {
+		t.Fatalf("retry of the finished restore: %d %s", retry.Code, retry.Body)
+	}
+	if other := b.restore(api, src, preview, map[string]any{"operationId": "another-operation"}); other.Code != http.StatusConflict {
+		t.Fatalf("another restore once sync is enabled: %d %s", other.Code, other.Body)
+	}
+	// Once it finished, the changes are allowed again.
+	if err := b.sync.setEnabled(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A restore whose settings or fetch changed after it read the head is refused before it saves anything.
+func TestSyncRestoreRechecksBeforeSaving(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	b.fetchAndPreview(t, api, src)
+	read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, "a"); err != nil {
+		t.Fatal(err)
+	}
+	var refusal *msg.Error
+	if err = b.sync.reserveRestore(t.Context(), read); !errors.As(err, &refusal) || refusal.Key != syncFetchChanged {
+		t.Fatalf("reserveRestore = %v, want %s", err, syncFetchChanged)
+	}
+	if b.sync.restoring {
+		t.Fatal("a refused restore holds off changes")
+	}
+}

@@ -2244,6 +2244,7 @@
   "engine.api.sync.repositoryInvalid": "The repository must be an SSH URL, such as ssh://git@example.com/settings.git or git@example.com:settings.git.",
   "engine.api.sync.restoreCommits": "This node's local repository already holds commits: restoring from the repository is for a new node only.",
   "engine.api.sync.restoreInterrupted": "Finish the restore from the repository first, or change the repository or the node name to abandon it.",
+  "engine.api.sync.restoreRunning": "A restore from the repository is finishing; try again once it has.",
   "engine.api.sync.roleInvalid": "The role must be active or standby.",
   "engine.api.sync.settingsRequired": "Set the repository and the node name first.",
   "engine.api.sync.signersFull": "With this node's own signing key, there would be more than 64 allowed signers; remove one.",

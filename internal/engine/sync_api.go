@@ -32,6 +32,7 @@ const (
 	syncPassphraseInvalid   msg.Key = "api.sync.passphraseInvalid"
 	syncRepositoryInvalid   msg.Key = "api.sync.repositoryInvalid"
 	syncRestoreInterrupted  msg.Key = "api.sync.restoreInterrupted"
+	syncRestoreRunning      msg.Key = "api.sync.restoreRunning"
 	syncSettingsRequired    msg.Key = "api.sync.settingsRequired"
 	syncUnavailable         msg.Key = "api.sync.unavailable"
 )
@@ -327,6 +328,7 @@ var syncRefusals = map[error]*msg.Error{
 	errSyncIdentityInUse:       msg.New(syncIdentityInUse),
 	errSyncNodeInUse:           msg.New(syncNodeInUse),
 	errSyncRestoreInterrupted:  msg.New(syncRestoreInterrupted),
+	errSyncRestoreRunning:      msg.New(syncRestoreRunning),
 	errSyncRestoreCommits:      msg.New(syncRestoreCommits),
 	errSyncFetchRequired:       msg.New(syncFetchRequired),
 	errSyncOwnSignerRequired:   msg.New(syncOwnSignerRequired),
