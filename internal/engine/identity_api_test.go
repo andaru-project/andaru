@@ -409,3 +409,47 @@ func TestAdminPasswordResetIsRootOnly(t *testing.T) {
 		t.Fatalf("a service account named admin: %d %s", service.Code, service.Body)
 	}
 }
+
+// An identity operation's stored request hash is keyed by limiter_key, which identity.db also holds: over a password it
+// would let anyone who reads the file test candidates at SHA-256 speed (#511). The hash is over the body without its
+// passwords, so a retry with the same key and another password gets the same hash and replays the first result.
+func TestIdentityRequestHashLeavesOutPasswords(t *testing.T) {
+	identities, _, _, handler := identityTestServices(t)
+	ctx := context.Background()
+	if _, _, err := identities.BootstrapAdmin(ctx, "rootadmin", "Root", []byte("unique-admin-password-41")); err != nil {
+		t.Fatal(err)
+	}
+	created := identityRequest(handler, http.MethodPost, "/api/v1/users", `{"login":"operator","displayName":"Operator","kind":"human","enabled":true,"roleIds":["read-only"],"expectedRevision":1}`, "hash-user")
+	var account operationResponse
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &account) != nil {
+		t.Fatalf("create user: %d %s", created.Code, created.Body)
+	}
+	revision, err := identities.Revision(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := strconv.FormatInt(revision, 10)
+	path := "/api/v1/users/" + account.Target + "/password"
+	for _, c := range []struct{ path, key, first, second, rest string }{
+		{path, "hash-password", `{"newPassword":"amber-falcon-river-2026","expectedRevision":` + rev + `}`, `{"expectedRevision":` + rev + `,"newPassword":"other-falcon-river-2027"}`, `{"expectedRevision":` + rev + `}`},
+		{"/api/v1/admin-password", "hash-admin-password", `{"newPassword":"violet-lemur-console-2026"}`, `{"newPassword":"violet-lemur-console-2027"}`, `{}`},
+	} {
+		if first := identityRequest(handler, http.MethodPut, c.path, c.first, c.key); first.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", c.path, first.Code, first.Body)
+		}
+		if retry := identityRequest(handler, http.MethodPut, c.path, c.second, c.key); retry.Code != http.StatusOK {
+			t.Fatalf("%s retry with another password: %d %s", c.path, retry.Code, retry.Body)
+		}
+		record, found, err := identities.LookupOperation(ctx, c.key)
+		if err != nil || !found {
+			t.Fatalf("%s: found=%t err=%v", c.path, found, err)
+		}
+		want, err := identities.HashRequest(ctx, []byte(http.MethodPut+"\n"+c.path+"\n\n"+c.rest))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if record.RequestHash != want {
+			t.Fatalf("%s: request hash %s, want the hash of the body without its password %s", c.path, record.RequestHash, want)
+		}
+	}
+}

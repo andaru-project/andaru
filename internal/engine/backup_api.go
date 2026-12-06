@@ -226,7 +226,7 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 			writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(backupSecretExportAuditFailed))
 			return
 		}
-		requestHash, hashErr := h.identities.HashRequest(r.Context(), raw)
+		requestHash, hashErr := h.identities.HashRequest(r.Context(), withoutFields(raw, "passphrase", "password")) // #511
 		if hashErr != nil {
 			writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(backupSecretExportAuditFailed))
 			return
@@ -385,13 +385,7 @@ func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview 
 		}
 		return
 	}
-	fingerprint := sha256.New()
-	_, _ = fingerprint.Write(archiveBytes)
-	_, _ = fingerprint.Write([]byte{0})
-	options.Password = "" // a retry with the same operation is the same request, whatever password it gives
-	canonical, _ := json.Marshal(options)
-	_, _ = fingerprint.Write(canonical)
-	if result, ok := h.executeRestore(w, r, selected, options, fingerprint.Sum(nil), archive.Manifest.BackupID); ok {
+	if result, ok := h.executeRestore(w, r, selected, options, restoreFingerprint(archiveBytes, options), archive.Manifest.BackupID); ok {
 		writeJSON(w, r, http.StatusOK, restoreSavedResponse{State: "saved", SavedVersion: result.SavedVersion, IdentityRevision: result.IdentityRevision, UnresolvedSecrets: nonNil(result.UnresolvedSecrets), Replayed: result.Replayed})
 	}
 }
@@ -449,6 +443,24 @@ func (h *backupHandler) previewRestore(w http.ResponseWriter, r *http.Request, s
 		response.RecoveryAdministrators = plan.RecoveryAdministrators
 	}
 	return response, true
+}
+
+// restoreFingerprint identifies a restore request for its replay, without its passphrase or passwords: a retry with
+// the same operation is the same request whatever secrets it gives, and the fingerprint's keyed hash, stored beside its
+// key, must not be a fast hash of them (#511). The archive bytes already tell one passphrase's archive from another's.
+func restoreFingerprint(archive []byte, options restoreOptions) []byte {
+	options.Passphrase, options.Password = "", ""
+	if options.RootAdministrator != nil {
+		root := *options.RootAdministrator
+		root.Password = ""
+		options.RootAdministrator = &root
+	}
+	canonical, _ := json.Marshal(options)
+	fingerprint := sha256.New()
+	_, _ = fingerprint.Write(archive)
+	_, _ = fingerprint.Write([]byte{0})
+	_, _ = fingerprint.Write(canonical)
+	return fingerprint.Sum(nil)
 }
 
 // executeRestore restores selected, the documents of the stores chosen, through the restore coordinator, audited
