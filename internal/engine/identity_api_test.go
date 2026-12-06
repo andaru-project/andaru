@@ -357,6 +357,10 @@ func TestAdminPasswordResetIsRootOnly(t *testing.T) {
 	if err != nil || admin.Login != identity.AdminLogin {
 		t.Fatalf("admin=%+v err=%v", admin, err)
 	}
+	// A retry of the creation, its answer lost, replays it, though admin now exists.
+	if replay := identityRequest(handler, http.MethodPut, "/api/v1/admin-password", body, "admin-password-1"); replay.Code != http.StatusOK || !strings.Contains(replay.Body.String(), admin.ID) {
+		t.Fatalf("replay the creation: %d %s", replay.Code, replay.Body)
+	}
 	if reset := identityRequest(handler, http.MethodPut, "/api/v1/admin-password", `{"newPassword":"violet-lemur-console-2027"}`, "admin-password-2"); reset.Code != http.StatusOK || !strings.Contains(reset.Body.String(), admin.ID) {
 		t.Fatalf("reset admin: %d %s", reset.Code, reset.Body)
 	}

@@ -591,24 +591,29 @@ func (h *identityAPI) resetAdminPassword(w http.ResponseWriter, r *http.Request)
 		writeIdentityError(w, r, err)
 		return
 	}
-	// The audit names admin's account, or records its creation.
-	action, target := audit.ActionPasswordChanged, ""
-	admin, err := h.identities.AccountByLogin(r.Context(), identity.AdminLogin)
-	switch {
-	case errors.Is(err, identity.ErrNotFound):
-		action = audit.ActionAccountCreated
-	case err != nil:
-		writeIdentityError(w, r, err)
-		return
-	default:
-		target = admin.ID
-	}
 	operationID, ok := idempotencyKey(w, r)
 	if !ok {
 		return
 	}
+	// The audit names admin's account, or records its creation. A retry keeps the intent its first request recorded:
+	// the admin that request created now exists, but the replay is still that creation.
+	action, target := audit.ActionPasswordChanged, ""
+	var admin identity.Account
+	if record, found, err := h.coordinator.LookupOperation(r.Context(), operationID); err != nil {
+		writeIdentityError(w, r, err)
+		return
+	} else if found {
+		action, target = record.Action, record.Target
+	} else if admin, err = h.identities.AccountByLogin(r.Context(), identity.AdminLogin); errors.Is(err, identity.ErrNotFound) {
+		action = audit.ActionAccountCreated
+	} else if err != nil {
+		writeIdentityError(w, r, err)
+		return
+	} else {
+		target = admin.ID
+	}
 	// A service account holding the login has no password to give; the refusal changes nothing.
-	if target != "" && admin.Kind != identity.Human {
+	if target != "" && admin.ID != "" && admin.Kind != identity.Human {
 		writeMessage(w, r, http.StatusConflict, "ADMIN_IS_SERVICE", msg.New(identityAdminIsService))
 		return
 	}
