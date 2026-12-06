@@ -896,6 +896,7 @@ export interface CatalogArgs {
   "certificates.select.view": Record<never, never>;
   "certificates.select.viewCas": Record<never, never>;
   "certificates.signing.canSign": Record<never, never>;
+  "certificates.signing.selfSignedCertificate": Record<never, never>;
   "certificates.signing.trustAnchor": Record<never, never>;
   "certificates.tab.acme": Record<never, never>;
   "certificates.tab.cas": { count: string | number };

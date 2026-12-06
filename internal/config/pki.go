@@ -178,6 +178,19 @@ func trustableCertificates(d *declaration) map[string]bool {
 	return out
 }
 
+// certificateAuthorities are the IDs of d's CAs that are CAs, which may issue or verify as one: not a self-signed
+// certificate added as a trust anchor (#490), which only a trust reference names.
+func certificateAuthorities(d *declaration) map[string]bool {
+	out := make(map[string]bool, len(d.PKI.CAs))
+	for _, ca := range d.PKI.CAs {
+		info, _, err := pki.Inspect([]byte(ca.CertPEM))
+		if err != nil || info.IsCA { // validatePKI reports a PEM that does not parse
+			out[ca.ID] = true
+		}
+	}
+	return out
+}
+
 func certificateIndex(d *declaration) map[string]*pkiCertificate {
 	out := make(map[string]*pkiCertificate, len(d.PKI.Certificates))
 	for i := range d.PKI.Certificates {
@@ -212,20 +225,24 @@ func validatePKI(d *declaration) []FieldError {
 			bad(p+"/certPem", msg.New(pkiCertInfoMismatch))
 		}
 	}
-	cas := map[string]bool{}
+	seenCAs := map[string]bool{}
+	cas := certificateAuthorities(d)
 	caCerts := map[string]*x509.Certificate{}
 	for i, ca := range d.PKI.CAs {
 		p := fmt.Sprintf("/pki/cas/%d", i)
-		unique(p, ca.ID, ca.Name, cas)
+		unique(p, ca.ID, ca.Name, seenCAs)
 		info, cert, err := pki.Inspect([]byte(ca.CertPEM))
 		switch {
 		case err != nil:
 			bad(p+"/certPem", msg.Keep(pkiCertPemInvalid, err))
-		case !info.IsCA:
+		// A self-signed certificate that is no CA is a trust anchor only (#490): no key, no parent.
+		case !info.IsCA && (ca.KeyRef != nil || ca.ParentCAID != "" || !pki.SelfSigned(cert)):
 			bad(p+"/certPem", msg.New(pkiNotCA))
 		default:
 			matches(p, info, ca.pkiCertInfo)
-			caCerts[ca.ID] = cert
+			if info.IsCA {
+				caCerts[ca.ID] = cert
+			}
 		}
 	}
 	for i, ca := range d.PKI.CAs {

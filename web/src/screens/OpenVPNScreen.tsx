@@ -46,6 +46,7 @@ import type {
 } from '../types';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { useResource, useVisiblePoll } from '../useResource';
+import { certificateAuthority } from '../x509';
 import { CertificateSelect } from './CertificateSelect';
 import { Loaded } from './Loaded';
 
@@ -557,7 +558,8 @@ interface OpenVPNEditorProps {
 function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, onSaved, onConflict, onSessionLost }: OpenVPNEditorProps) {
   const initial = existing?.value;
   const zones = byName(config.zones);
-  const cas = byName(config.cas);
+  // A self-signed certificate added as a trust anchor is no CA: OpenVPN never verifies against one.
+  const cas = byName(config.cas).filter((c) => certificateAuthority(c.certPem));
 
   const [name, setName] = useState(initial?.name ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');

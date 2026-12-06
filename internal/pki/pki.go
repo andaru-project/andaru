@@ -32,6 +32,8 @@ import (
 const (
 	caCannotSign     msg.Key = "pki.caCannotSign"
 	caKeyUnsupported msg.Key = "pki.caKeyUnsupported"
+	notRoot          msg.Key = "pki.notRoot"
+	notSelfSigned    msg.Key = "pki.notSelfSigned"
 )
 
 // Algorithms are the key algorithms Andaru generates and accepts.
@@ -276,8 +278,10 @@ func Inspect(certPEM []byte) (Info, *x509.Certificate, error) {
 	}
 	c := certs[0]
 	algorithm, err := keyAlgorithm(c.PublicKey)
-	// A CA's key may be any strong one: Andaru signs with one only it made. A leaf's key is one Andaru serves with.
-	if c.IsCA {
+	// A CA's key may be any strong one: Andaru signs with one only it made. So may a self-signed certificate's, which a
+	// trust reference names (#490); Import holds one Andaru serves to its algorithms, as validatePKI does by keyAlgorithm.
+	// Any other leaf's key is one Andaru serves with.
+	if c.IsCA || SelfSigned(c) {
 		err = checkCA(c)
 	}
 	if err != nil {
@@ -303,9 +307,9 @@ func Inspect(certPEM []byte) (Info, *x509.Certificate, error) {
 	}, c, nil
 }
 
-// checkCA refuses a CA certificate whose key is weak or of a kind Andaru does not accept (NIST SP 800-57 Part 1: 112
-// bits of security or more), or whose key usage, when it states one, does not allow signing certificates (RFC 5280
-// 4.2.1.3).
+// checkCA refuses a CA or self-signed certificate whose key is weak or of a kind Andaru does not accept (NIST SP 800-57
+// Part 1: 112 bits of security or more), or a CA whose key usage, when it states one, does not allow signing
+// certificates (RFC 5280 4.2.1.3).
 func checkCA(c *x509.Certificate) error {
 	strong := false
 	switch k := c.PublicKey.(type) {
@@ -321,7 +325,7 @@ func checkCA(c *x509.Certificate) error {
 	}
 	// Go reads a key usage extension with no bit it knows as 0, as it reads no extension.
 	stated := slices.ContainsFunc(c.Extensions, func(e pkix.Extension) bool { return e.Id.Equal(oidKeyUsage) })
-	if stated && c.KeyUsage&x509.KeyUsageCertSign == 0 {
+	if c.IsCA && stated && c.KeyUsage&x509.KeyUsageCertSign == 0 {
 		return msg.New(caCannotSign)
 	}
 	return nil
@@ -436,6 +440,9 @@ func Import(certPEM, chainPEM, keyPEM []byte) (Imported, error) {
 	if leaf.IsCA {
 		return Imported{}, errors.New("expected a leaf certificate, not a CA")
 	}
+	if _, err := keyAlgorithm(leaf.PublicKey); err != nil {
+		return Imported{}, err // Inspect lets a self-signed certificate's other strong keys through: Andaru serves this one
+	}
 	if !Matches(leaf, key) {
 		return Imported{}, errors.New("the private key does not match the certificate")
 	}
@@ -474,19 +481,20 @@ func Import(certPEM, chainPEM, keyPEM []byte) (Imported, error) {
 	return out, nil
 }
 
-// ImportCA checks an external CA's certificate, which Andaru trusts but holds no key of: exactly one certificate, a
-// current root CA with a valid serial number.
+// ImportCA checks an external trust anchor's certificate, which Andaru trusts but holds no key of: exactly one
+// certificate, current, with a valid serial number, and self-signed: a root CA, or a remote service's own self-signed
+// certificate (#490), which is no CA and so never issues.
 func ImportCA(certPEM []byte) (Info, error) {
 	info, c, err := Inspect(certPEM)
 	if err != nil {
 		return Info{}, err
 	}
-	if !c.IsCA {
-		return Info{}, errors.New("expected a CA certificate, not a leaf")
-	}
 	// A TLS client stops at a root: given an intermediate alone, OpenSSL refuses every chain through it.
 	if !SelfSigned(c) {
-		return Info{}, errors.New("expected a root CA certificate, which is self-signed, not an intermediate")
+		if c.IsCA {
+			return Info{}, msg.New(notRoot)
+		}
+		return Info{}, msg.New(notSelfSigned)
 	}
 	if err := current(c); err != nil {
 		return Info{}, err

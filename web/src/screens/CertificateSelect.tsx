@@ -2,7 +2,7 @@ import { Alert, Anchor, Select, Stack, Text, type ComboboxItem, type ComboboxIte
 import { useState } from 'react';
 import { t } from '../i18n';
 import type { SecretView } from '../types';
-import { trustableCertificates } from '../x509';
+import { certificateAuthority, trustableCertificates } from '../x509';
 
 // A certificate or a CA as the pickers list it.
 export interface CertificateChoice {
@@ -47,10 +47,12 @@ export function CertificateSelect({ certificates, cas, value, onChange, needsKey
     const name = c.name || c.id;
     return { value: c.id, label: c.subject ? `${name} (${c.subject})` : name };
   };
+  // A server's self-signed certificate added as a trusted CA (#490) is no CA: it lists with the self-signed certificates.
+  const anchor = (c: CertificateChoice) => c.certPem !== undefined && !certificateAuthority(c.certPem);
   const data: Array<ComboboxItem | ComboboxItemGroup<ComboboxItem>> = cas
     ? [
-        { group: t('certificates.select.group.cas'), items: cas.map(option) },
-        { group: t('certificates.select.group.certificates'), items: offered.map(option) },
+        { group: t('certificates.select.group.cas'), items: cas.filter((c) => !anchor(c)).map(option) },
+        { group: t('certificates.select.group.certificates'), items: [...cas.filter(anchor), ...offered].map(option) },
       ].filter((g) => g.items.length > 0)
     : list.map(option);
   const chosen = list.find((c) => c.id === value);

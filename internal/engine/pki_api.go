@@ -263,6 +263,11 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			}
 			payload.OpenVPN[consumer.Ifname][name] = content
 		}
+		// A VPN's CA replaced by a trust anchor that is no CA keeps the live one until an apply, which validation refuses.
+		if (consumer.Kind == "openvpn-ca" || consumer.Kind == "ipsec-ca") && !render.CertificateAuthority(m.CertPEM) {
+			slog.Warn("cert-sync: kept a VPN's CA, which is no longer a CA, until an apply", "consumer", consumer.Kind, "certificate", consumer.CertificateID)
+			continue
+		}
 		if consumer.Kind == "openvpn-ca" {
 			// An intermediate's openvpn.conf pins its fingerprint, which only an apply rewrites: while the applied CA
 			// is pinned, only a new chain above that same intermediate is staged; a root replacing a root is too.

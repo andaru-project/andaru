@@ -44,6 +44,7 @@ import type {
   Zone,
 } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
+import { certificateAuthority } from '../x509';
 import { CertificateSelect } from './CertificateSelect';
 import { Loaded } from './Loaded';
 
@@ -779,7 +780,8 @@ function IPsecEditor({
   const initial = existing?.value;
   const sortedZones = [...zones].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const sortedSegments = [...segments].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-  const sortedCAs = [...cas].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  // A self-signed certificate added as a trust anchor is no CA: strongSwan never verifies against one.
+  const sortedCAs = cas.filter((c) => certificateAuthority(c.certPem)).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   const sortedCerts = [...certificates].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 
   const [name, setName] = useState(initial?.name ?? '');

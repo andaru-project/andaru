@@ -137,10 +137,7 @@ func validateOpenVPN(d *declaration) []FieldError {
 	for _, s := range d.Segments {
 		segments[s.ID] = true
 	}
-	cas := map[string]bool{}
-	for _, c := range d.PKI.CAs {
-		cas[c.ID] = true
-	}
+	cas := certificateAuthorities(d)
 	keys := map[string]bool{}
 	for _, k := range d.PKI.TLSCryptKeys {
 		keys[k.ID] = true

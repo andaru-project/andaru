@@ -337,10 +337,7 @@ func validateIPsec(d *declaration) []FieldError {
 	for _, s := range d.Segments {
 		segments[s.ID] = true
 	}
-	cas := map[string]bool{}
-	for _, c := range d.PKI.CAs {
-		cas[c.ID] = true
-	}
+	cas := certificateAuthorities(d)
 	certs := certificateIndex(d)
 	seen := map[string]bool{}
 	seenEAP := map[string]bool{}
