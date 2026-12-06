@@ -186,6 +186,11 @@ node from the repository needs. The identity is kept in the node's local state, 
    node's folder. A new repository starts with no history, so nothing in it is encrypted to the old identity, and a
    departed node's folder is simply not there. Secrets that may have leaked are still changed at their source: the
    old repository, and any copy of it, stay readable with the old identity until they are deleted.
+   Starting over is a separate action, **Start a new history**, which removes the node's local history and identity
+   (amended 2026-12-06, the owner's decision). Changing the repository URL keeps both, so a typo fix or a moved
+   repository loses nothing, and it never rotates: pointed at an empty repository, the node pushes its existing
+   history, still encrypted to the old identity. Pointed at a repository with another history, the node refuses it
+   until the URL is fixed or the node starts a new history and joins.
 
 Export and import need fresh password reauthentication and the backup-secret permission, and are audited.
 The identity file is the only way to read secrets after every node is lost; the enable screen says so.
@@ -299,7 +304,10 @@ Each node has a local role, never synced:
 - **`active`:** runs everything as today, including DDNS updates and ACME orders and renewals. A renewal saves a
   version, which syncs like any other change.
 - **`standby`:** keeps its settings, accepts imports and backs up, but sends no DDNS updates and places no ACME
-  orders, so the two nodes never fight over a DNS name or renew the same certificate twice. It also refuses every
+  orders, so the two nodes never fight over a DNS name or renew the same certificate twice. It fetches only the
+  alias feeds its running generation uses, not those only its saved settings name (amended 2026-12-06, the owner's
+  decision); switched to active, it fetches them at once. It still places renewed certificates for the services it
+  runs: that is how its own web interface's certificate stays current, since it orders none. It also refuses every
   apply made by an account or an API token, its own management changes included, which wait until it is taken over
   (amended 2026-12-06, the owner's decision): an applied standby would run a second copy of the shared DHCP servers,
   router advertisements, virtual addresses and VPN tunnels on the active node's networks. A node cannot become a
@@ -375,7 +383,8 @@ follows the existing `/api/v1` conventions; each stage's plan settles exact path
 - The identity file round-trips between two engines; a wrong passphrase and an excessive work factor are refused.
 - Moving a node to a new repository with a new identity leaves no ciphertext under the old identity in the new
   repository, and the other node joins it (amended 2026-12-06).
-- A standby node sends no DDNS update, places no ACME order and refuses an account's or token's apply; it cannot
+- A standby node sends no DDNS update, places no ACME order, fetches no alias feed only its saved settings name, and
+  refuses an account's or token's apply; it cannot
   become a standby while an apply awaits confirmation; switched to active, it applies.
 - No secret value, passphrase or identity appears in the repository in plain text, in logs or in API responses.
 
