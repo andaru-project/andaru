@@ -24,7 +24,7 @@ var layoutObjects = []layoutObject{
 	actor_kind TEXT NOT NULL CHECK(actor_kind IN ('system','account','token')),
 	actor_id TEXT NOT NULL CHECK(length(actor_id) BETWEEN 1 AND 128),
 	source TEXT NOT NULL CHECK(length(source) BETWEEN 1 AND 128),
-	action TEXT NOT NULL CHECK(action IN ('login.success','login.failure','login.backoff','session.logout','session.revoked','permission.denied','account.created','account.updated','account.disabled','account.deleted','role.changed','password.changed','token.created','token.revoked','secret.exported','configuration.saved','configuration.applied','configuration.confirmed','configuration.rollback','backup.restored','setup.completed','recovery.completed','audit.queried','audit.health','audit.retention_pruned','addon.staged','addon.unstaged','addon.started','addon.stopped','addon.restarted','certificate.created','certificate.imported','certificate.deleted','certificate.renewed','acme.order.triggered','vpn.wireguard.psk_exported','vpn.ipsec.initiated','vpn.ipsec.terminated','vpn.openvpn.client_disconnected','vpn.openvpn.profile_exported','upnp.mappings_cleared','ddns.update','sync.settings_changed','sync.identity_generated','sync.enabled','sync.disabled')),
+	action TEXT NOT NULL CHECK(action IN ('login.success','login.failure','login.backoff','session.logout','session.revoked','permission.denied','account.created','account.updated','account.disabled','account.deleted','role.changed','password.changed','token.created','token.revoked','secret.exported','configuration.saved','configuration.applied','configuration.confirmed','configuration.rollback','backup.restored','setup.completed','recovery.completed','audit.queried','audit.health','audit.retention_pruned','addon.staged','addon.unstaged','addon.started','addon.stopped','addon.restarted','certificate.created','certificate.imported','certificate.deleted','certificate.renewed','acme.order.triggered','vpn.wireguard.psk_exported','vpn.ipsec.initiated','vpn.ipsec.terminated','vpn.openvpn.client_disconnected','vpn.openvpn.profile_exported','upnp.mappings_cleared','ddns.update','sync.settings_changed','sync.identity_generated','sync.enabled','sync.disabled','factory_reset.started')),
 	target TEXT NOT NULL CHECK(length(target)<=128),
 	result TEXT NOT NULL CHECK(result IN ('pending','success','failure','denied','committed','not_committed','unavailable','recovered','rolled_back')),
 	operation_id TEXT NOT NULL CHECK(length(operation_id)<=128),
@@ -190,10 +190,10 @@ func layoutDDL(name string) string {
 	panic("audit: missing layout DDL for " + name)
 }
 
-// migrateAuditV2 upgrades a v1 to v6 audit database to LayoutVersion by rebuilding events with the current
+// migrateAuditV2 upgrades a v1 to v7 audit database to LayoutVersion by rebuilding events with the current
 // action CHECK constraint (v2 added add-on lifecycle actions, v3 the certificate, ACME and VPN actions, v4 the UPnP
-// mappings clear, v5 dynamic DNS's Update now, v6 the settings repository's actions) and columns (v7 added latest_at,
-// a coalesced event's latest occurrence, which starts as its time) while
+// mappings clear, v5 dynamic DNS's Update now, v6 the settings repository's actions, v8 the factory reset's start)
+// and columns (v7 added latest_at, a coalesced event's latest occurrence, which starts as its time) while
 // preserving all existing events, metadata rows and the event sequence.
 func migrateAuditV2(ctx context.Context, db *sql.DB) error {
 	conn, err := db.Conn(ctx)
@@ -218,12 +218,21 @@ func migrateAuditV2(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("migrate audit: read sequence: %w", err)
 	}
 
+	// v7 and later hold latest_at; an older layout's coalesced event starts from its time.
+	latest := "at"
+	var hasLatest int
+	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('events') WHERE name='latest_at'`).Scan(&hasLatest); err != nil {
+		return fmt.Errorf("migrate audit: read columns: %w", err)
+	}
+	if hasLatest > 0 {
+		latest = "latest_at"
+	}
 	stmts := []string{
-		`CREATE TEMP TABLE events_bak AS SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count FROM events`,
+		`CREATE TEMP TABLE events_bak AS SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,` + latest + ` AS latest_at FROM events`,
 		`DROP TABLE events`,
 		layoutDDL("events"),
 		`INSERT INTO events(id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,latest_at)
-		 SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,at FROM events_bak`,
+		 SELECT id,at,actor_kind,actor_id,source,action,target,result,operation_id,category,coalesced_count,latest_at FROM events_bak`,
 		`DROP TABLE events_bak`,
 		layoutDDL("events_category_at"),
 		layoutDDL("events_coalesce"),

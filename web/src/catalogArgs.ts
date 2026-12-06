@@ -526,6 +526,7 @@ export interface CatalogArgs {
   "app.disconnected.retry": Record<never, never>;
   "app.disconnected.text": Record<never, never>;
   "app.disconnected.title": Record<never, never>;
+  "app.factoryReset": Record<never, never>;
   "app.rootMissing": Record<never, never>;
   "app.sessionLost": Record<never, never>;
   "app.signedOut": Record<never, never>;
@@ -552,6 +553,7 @@ export interface CatalogArgs {
   "audit.action.configuration.rollback": Record<never, never>;
   "audit.action.configuration.saved": Record<never, never>;
   "audit.action.ddns.update": Record<never, never>;
+  "audit.action.factory_reset.started": Record<never, never>;
   "audit.action.login.backoff": Record<never, never>;
   "audit.action.login.failure": Record<never, never>;
   "audit.action.login.success": Record<never, never>;
@@ -643,6 +645,15 @@ export interface CatalogArgs {
   "backups.create.standard.after": Record<never, never>;
   "backups.create.standard.before": Record<never, never>;
   "backups.create.title": Record<never, never>;
+  "backups.factoryReset.after": Record<never, never>;
+  "backups.factoryReset.confirmPassword": Record<never, never>;
+  "backups.factoryReset.intro": Record<never, never>;
+  "backups.factoryReset.lost.text": Record<never, never>;
+  "backups.factoryReset.lost.title": Record<never, never>;
+  "backups.factoryReset.newPassword": Record<never, never>;
+  "backups.factoryReset.open": Record<never, never>;
+  "backups.factoryReset.submit": Record<never, never>;
+  "backups.factoryReset.title": Record<never, never>;
   "backups.intro": Record<never, never>;
   "backups.manifest.andaruVersion": Record<never, never>;
   "backups.manifest.backupId": Record<never, never>;

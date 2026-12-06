@@ -67,6 +67,7 @@ Options:
 const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm N
        andaru realize [OPTIONS] rollback N deadline|requested|factory-reset
        andaru realize [OPTIONS] boot|leases|prefixes|aliases|factory-reset
+       andaru realize [OPTIONS] factory-reset-plan
        andaru realize [OPTIONS] addons-release-hold
        andaru realize [OPTIONS] addon-stage SLUG DIGEST
        andaru realize [OPTIONS] addon-unstage SLUG STORAGE IMAGE
@@ -139,6 +140,8 @@ Verbs:
   acme-http01-open I.. Redirect port 80 on interfaces I to the HTTP-01 responder
   acme-http01-close    Stop redirecting port 80 to the HTTP-01 responder
   factory-reset        Run or resume the factory reset ctl factory-reset planned
+  factory-reset-plan   Plan and start the factory reset the engine was asked
+                       for in the web UI, taking its request from the state tree
   update-check         Check for signed appliance image updates and cache status
   update-stage         Download and stage the next signed appliance image
   update-rollback      Queue rollback to the previous appliance image
@@ -431,7 +434,8 @@ Commands:
   status  Show whether a factory reset is in progress
   abort   Cancel a factory reset that has not begun stopping Andaru
 
-These commands require root.
+These commands require root. An administrator can start the same reset in the
+web UI, under System, Backups; status and abort follow it too.
 `},
 }
 

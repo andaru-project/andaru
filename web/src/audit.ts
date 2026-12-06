@@ -49,6 +49,7 @@ const actionKeys = {
   'sync.identity_generated': 'audit.action.sync.identity_generated',
   'sync.enabled': 'audit.action.sync.enabled',
   'sync.disabled': 'audit.action.sync.disabled',
+  'factory_reset.started': 'audit.action.factory_reset.started',
 } as const;
 
 export function auditActionLabel(action: string): string {

@@ -157,7 +157,7 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/fleet/diagnostics": {"get", "head", "post"}, "/api/v1/fleet/events/stream": {"get"},
 		"/api/v1/system/update": {"get", "head"}, "/api/v1/system/update/check": {"post"},
 		"/api/v1/system/update/stage": {"post"}, "/api/v1/system/update/rollback": {"post"},
-		"/api/v1/system/update/reboot": {"post"}, "/api/v1/system/hostname": {"post"},
+		"/api/v1/system/update/reboot": {"post"}, "/api/v1/system/hostname": {"post"}, "/api/v1/system/factory-reset": {"post"},
 		"/api/v1/addons": {"get", "head"}, "/api/v1/addons/{slug}": {"get", "head"},
 		"/api/v1/addons/catalog": {"get", "head"}, "/api/v1/addons/catalog/refresh": {"post"},
 		"/api/v1/addons/{slug}/stage": {"post", "delete"}, "/api/v1/addons/{slug}/start": {"post"},

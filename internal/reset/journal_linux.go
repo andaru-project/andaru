@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/generation"
 )
 
@@ -21,6 +22,10 @@ const Dir = "/var/lib/andaru-reset"
 
 // MarkerName is the file inside the state tree that names the operation; the wipe keeps it until done.
 const MarkerName = ".andaru-reset"
+
+// RequestName is the file inside the state tree where the engine leaves a reset asked for from the web UI, for
+// andaru realize factory-reset-plan to take: the engine writes only its own state tree.
+const RequestName = ".andaru-reset-request"
 
 type Phase string
 
@@ -56,6 +61,49 @@ type Operation struct {
 	// Released records a reset given up after its stop: the fence is down, and a retry only restarts the units.
 	Released bool      `json:"released,omitempty"`
 	Started  time.Time `json:"started"`
+	// StartedBy survives the wipe with the journal: the fresh audit store's first event names it.
+	StartedBy Starter `json:"startedBy"`
+}
+
+// Starter is who started a reset, and from where.
+type Starter struct {
+	Actor  authz.Actor `json:"actor"`
+	Source string      `json:"source"`
+}
+
+// Console is a reset root started on the console or over SSH.
+var Console = Starter{Actor: root, Source: "local"}
+
+// Request is a reset the engine was asked for: the new admin password's verifier, never the password, and who asked.
+type Request struct {
+	Verifier  []byte  `json:"verifier"`
+	StartedBy Starter `json:"startedBy"`
+}
+
+// WriteRequest leaves r in stateDir for andaru realize factory-reset-plan.
+func WriteRequest(stateDir string, r Request) error {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return writeSynced(filepath.Join(stateDir, RequestName), data)
+}
+
+// TakeRequest reads and removes the request the engine left in stateDir; os.ErrNotExist when there is none.
+func TakeRequest(stateDir string) (Request, error) {
+	var r Request
+	path := filepath.Join(stateDir, RequestName)
+	data, err := readPrivate(path)
+	if err != nil {
+		return r, err
+	}
+	if err = os.Remove(path); err != nil {
+		return r, err
+	}
+	if err = json.Unmarshal(data, &r); err != nil {
+		return r, fmt.Errorf("read the reset request: %w", err)
+	}
+	return r, nil
 }
 
 func journalPath(dir string) string { return filepath.Join(dir, "operation.json") }

@@ -12,8 +12,11 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/identity"
@@ -47,6 +50,8 @@ type box struct {
 	fail string
 	// applyErr makes apply n report an error after it did its work, as when the confirm's answer is lost.
 	applyErr func(n int) bool
+	// onList runs, under mu, after each systemctl list-units has answered.
+	onList func()
 }
 
 func newBox(t *testing.T) *box {
@@ -108,7 +113,11 @@ func (b *box) run(_ context.Context, name string, args ...string) ([]byte, error
 	if strings.HasPrefix(command, "systemctl list-units") {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		return []byte(b.realizing), nil
+		out := []byte(b.realizing)
+		if b.onList != nil {
+			b.onList()
+		}
+		return out, nil
 	}
 	if strings.HasPrefix(command, "systemctl list-jobs") {
 		b.mu.Lock()
@@ -247,7 +256,7 @@ func testVerifier(t testing.TB) []byte {
 // A reset with no verifier would leave a box nobody can sign in to: it is refused before anything is written.
 func TestPlanNeedsAVerifier(t *testing.T) {
 	b := newBox(t)
-	if _, err := Plan(context.Background(), b.env, nil, false, false); err == nil {
+	if _, err := Plan(context.Background(), b.env, nil, false, false, Console); err == nil {
 		t.Fatal("a plan with no verifier")
 	}
 	if _, err := os.Stat(journalPath(b.env.Dir)); !errors.Is(err, os.ErrNotExist) {
@@ -257,7 +266,7 @@ func TestPlanNeedsAVerifier(t *testing.T) {
 
 func (b *box) plan() Operation {
 	b.t.Helper()
-	op, err := Plan(context.Background(), b.env, testVerifier(b.t), false, false)
+	op, err := Plan(context.Background(), b.env, testVerifier(b.t), false, false, Console)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -443,9 +452,58 @@ func TestNeverAppliedAppliesNothing(t *testing.T) {
 	}
 }
 
+// The fresh audit store's first events name who started the reset, when, and from where, and that it completed.
+func TestFreshAuditNamesStarter(t *testing.T) {
+	b := newBox(t)
+	by := Starter{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"}, Source: "192.0.2.10"}
+	op, err := Plan(context.Background(), b.env, testVerifier(t), false, false, by)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Resume(context.Background(), b.env); err != nil {
+		t.Fatal(err)
+	}
+	audits, err := audit.Open(context.Background(), b.env.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer audits.Close()
+	events, err := audits.ListEvents(context.Background(), 0, 10)
+	if err != nil || len(events) < 2 {
+		t.Fatalf("events %v: %v", events, err)
+	}
+	started, completed := events[0], events[1]
+	if started.Action != audit.ActionFactoryResetStarted || started.Actor != by.Actor || started.Source != by.Source ||
+		!started.At.Equal(time.UnixMilli(op.Started.UnixMilli())) {
+		t.Fatalf("first event %+v, want the start by %+v at %v", started, by, op.Started)
+	}
+	if completed.Action != audit.ActionRecoveryCompleted {
+		t.Fatalf("second event %+v", completed)
+	}
+}
+
+// The engine leaves a web reset's request in the state tree; the helper takes it once.
+func TestRequestTakenOnce(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root-owned files")
+	}
+	dir := t.TempDir()
+	want := Request{Verifier: []byte("$argon2id$v=19$x"), StartedBy: Starter{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"}, Source: "192.0.2.10"}}
+	if err := WriteRequest(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := TakeRequest(dir)
+	if err != nil || string(got.Verifier) != string(want.Verifier) || got.StartedBy != want.StartedBy {
+		t.Fatalf("request %+v: %v", got, err)
+	}
+	if _, err = TakeRequest(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a request taken twice: %v", err)
+	}
+}
+
 func TestReboot(t *testing.T) {
 	b := newBox(t)
-	if _, err := Plan(context.Background(), b.env, testVerifier(t), true, true); err != nil {
+	if _, err := Plan(context.Background(), b.env, testVerifier(t), true, true, Console); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Resume(context.Background(), b.env); err != nil {
@@ -480,8 +538,13 @@ func TestPlanRefuses(t *testing.T) {
 			b := newBox(t)
 			breakIt(b)
 			before, _ := os.ReadFile(journalPath(b.env.Dir))
-			if _, err := Plan(context.Background(), b.env, testVerifier(t), false, false); err == nil {
+			_, err := Plan(context.Background(), b.env, testVerifier(t), false, false, Console)
+			if err == nil {
 				t.Fatal("planned")
+			}
+			// Only a tree with no state is not a reason to retry later.
+			if errors.Is(err, ErrBusy) == (name == "unusable tree") {
+				t.Fatalf("busy = %v: %v", errors.Is(err, ErrBusy), err)
 			}
 			after, _ := os.ReadFile(journalPath(b.env.Dir))
 			if string(before) != string(after) || b.ran("systemctl stop") {
@@ -517,13 +580,17 @@ func TestStopDrainsRealizer(t *testing.T) {
 	}
 }
 
+// A planned reset that still finds an apply pending once it has waited for it gives up and touches nothing.
 func TestResumeRechecksAtPlanned(t *testing.T) {
 	b := newBox(t)
 	b.plan()
 	write(t, filepath.Join(generation.Dir(b.env.StateDir), "pointers.json"), `{"confirmed":null,"lastKnownGood":null,"pending":1,"live":null,"takeover":true}`)
-	if _, err := Resume(context.Background(), b.env); err == nil {
-		t.Fatal("resumed over a pending apply")
-	}
+	// The bubble's clock passes the wait at once: the apply stays pending whatever the wait.
+	synctest.Test(t, func(t *testing.T) {
+		if _, err := Resume(context.Background(), b.env); err == nil {
+			t.Fatal("resumed over a pending apply")
+		}
+	})
 	if b.ran("systemctl stop") {
 		t.Fatalf("stopped units: %q", b.commands)
 	}
@@ -532,6 +599,18 @@ func TestResumeRechecksAtPlanned(t *testing.T) {
 	}
 	if !kept.LiveTreeUsable(b.env.StateDir) {
 		t.Fatal("the refused reset touched the tree")
+	}
+}
+
+// Work that started after the plan, such as a status job the engine ran, is waited for, not a reason to give up.
+func TestResumeWaitsForWorkAfterPlan(t *testing.T) {
+	b := newBox(t)
+	b.plan()
+	b.realizing = "andaru-realize-wg-status-1.service loaded active running WireGuard status\n"
+	b.onList = func() { b.realizing = "" } // runs under b.mu: the job ends once the reset has seen it
+	op, err := Resume(context.Background(), b.env)
+	if err != nil || op.Phase != Up {
+		t.Fatalf("phase %s: %v", op.Phase, err)
 	}
 }
 
@@ -591,7 +670,7 @@ func TestMarkerOrder(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := Plan(context.Background(), b.env, testVerifier(t), false, false); err == nil {
+	if _, err := Plan(context.Background(), b.env, testVerifier(t), false, false, Console); err == nil {
 		t.Fatal("no crash")
 	}
 	if active, _, _ := Active(b.env.Dir); active {

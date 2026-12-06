@@ -335,7 +335,7 @@ A restore journal whose configuration must still be published but cannot be here
 `andaru ctl factory-reset run` deletes every Andaru account, setting, saved version,
 generation and audit record under `/var/lib/andaru`, and brings the box back on the
 management LAN an administrator last used. It is root-only and interactive, with no
-flags. A WebUI control for the same reset comes with the WebUI.
+flags. The web UI starts the same reset (below).
 
 ```sh
 sudo andaru ctl factory-reset run
@@ -357,7 +357,9 @@ finds lacks the marker, as after a boot without the data partition. It writes a
 fresh tree: the record that Andaru ran the host's network, empty configuration, the
 `admin` account with the new password the command asked for (the journal holds only its
 hash, which survives the wipe with it), and a `recovery.completed` audit event with reason
-`factory_reset_backup_written` or `factory_reset_backup_skipped`. The engine then
+`factory_reset_backup_written` or `factory_reset_backup_skipped`, after a
+`factory_reset.started` event naming who started the reset, from where and when (the journal
+carries it past the wipe; a console reset names root). The engine then
 applies and confirms `/var/lib/andaru-kept/last-lan/`, the management LAN's settings.
 
 When it is missing or does not come up, the box stays console-required behind deny-all: log in at the console
@@ -373,6 +375,32 @@ ran), and the engine and every realize job wait; a planned reset fences nothing 
 A copy whose apply a crash cut, or whose apply stayed unconfirmed, counts as not up:
 the reset rolls it back and requires the console. A management copy left without
 an address of its own is refused.
+
+### From the web UI
+
+System, Backups has a **Factory reset** action. Its dialog says what is lost and asks for
+the caller's password and for admin's new password, twice. It sends
+`POST /api/v1/system/factory-reset` with `{"password", "newPassword"}`. The caller is
+authorized as for a restore: an account session needs `backups.restore`,
+`backups.exportSecrets` and its password; an API token, an Administrator's token scoped to
+every capability; root over the socket needs neither. The engine checks the new password
+against the policy, as `andaru ctl users admin-password` does, and hashes it at once. It
+records the `factory_reset.started` intent in the audit store. It then leaves only the
+verifier and who asked in `/var/lib/andaru/.andaru-reset-request`, and has PID 1 run
+`andaru realize factory-reset-plan` in the transient unit `andaru-factory-reset-plan`: the
+engine's sandbox cannot write the journal. That verb takes the request, plans the reset
+as `run` does, with no backup and no reboot, and starts `andaru-factory-reset.service`;
+a plan whose unit does not start is dropped, so the reset can be asked for again.
+Neither password reaches a log, a bus event, a notification, the audit store or an
+operation fingerprint; the route keeps none.
+
+The answer is `202` once the start of the unit is queued (`systemctl start --no-block`); a unit that fails after that is not reported to the caller. A reset, an apply, realization work, a
+backup or a restore in progress answers `409 FACTORY_RESET_BUSY`. On the `202`, or when
+the connection drops before it (the reset stops the web service), the UI signs out, and
+the sign-in page says to sign in as admin with the new password once the box is back.
+A planned reset waits up to a minute for work that started after its plan, such as a
+status job the engine ran, before it gives up. `andaru ctl factory-reset status` and `abort` follow a
+reset started this way too.
 
 ### Qualification evidence (2026-11-18)
 

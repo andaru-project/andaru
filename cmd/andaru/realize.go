@@ -99,7 +99,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	parseErr := flags.Parse(slices.DeleteFunc(slices.Clone(args), isHelp))
 	verb := flags.Arg(0)
 	want := map[string]int{
-		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "addons-release-hold": 0, "factory-reset": 0,
+		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "addons-release-hold": 0, "factory-reset": 0, "factory-reset-plan": 0,
 		"addon-stage": 2, "addon-unstage": 3, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-event": 1, "addon-log": 5, "addon-catalog-fetch": 3, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "rule-counters": 1, "rule-counters-save": 0, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
 		"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "set-hostname": 1,
 	}
@@ -167,8 +167,11 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 			return usageError(stderr, realizeUsage, "andaru realize")
 		}
 	}
-	if verb == "factory-reset" {
+	switch verb {
+	case "factory-reset":
 		return factoryResetVerb(ctx, stderr)
+	case "factory-reset-plan":
+		return factoryResetPlanVerb(ctx, *stateDir, stderr)
 	}
 	// While a reset stops, tears down or wipes the tree, nothing else touches it; boot only shuts the host.
 	blocked, denyAll := resetBlocks()

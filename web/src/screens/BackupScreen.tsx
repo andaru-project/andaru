@@ -35,6 +35,7 @@ import {
 import { bytes } from '../format';
 import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
+import { FactoryResetPanel } from './FactoryResetPanel';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
 import { SyncPanel } from './SyncPanel';
 import type {
@@ -50,6 +51,7 @@ interface BackupScreenProps {
   session: Session;
   hostname?: string;
   onRestored(): void;
+  onFactoryReset(): void;
   onSessionLost(): void;
 }
 
@@ -63,7 +65,7 @@ function archiveFileError(file: File | null): string | undefined {
   return undefined;
 }
 
-export function BackupScreen({ api, session, hostname, onRestored, onSessionLost }: BackupScreenProps) {
+export function BackupScreen({ api, session, hostname, onRestored, onFactoryReset, onSessionLost }: BackupScreenProps) {
   const timeZone = useTimeZone();
   const canCreate = session.capabilities.includes('backups.create');
   const canExportSecrets = session.capabilities.includes('backups.exportSecrets');
@@ -606,6 +608,9 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
           </Stack>
         </Paper>
       )}
+
+      {/* A factory reset follows the restore's rule: an account needs permission to restore and to export secrets. */}
+      {canRestore && canExportSecrets && <FactoryResetPanel api={api} onStarted={onFactoryReset} onSessionLost={onSessionLost} />}
 
       <Modal
         opened={confirming && preview !== null}

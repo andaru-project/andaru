@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/reset"
 )
@@ -60,7 +62,7 @@ func (b *resetBench) plan(t *testing.T, phase reset.Phase, live bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reset.Plan(context.Background(), b.env, verifier, false, false); err != nil {
+	if _, err := reset.Plan(context.Background(), b.env, verifier, false, false, reset.Console); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(resetDir, "operation.json")
@@ -81,6 +83,73 @@ func TestResetUsage(t *testing.T) {
 		var stderr bytes.Buffer
 		if code := runFactoryReset(context.Background(), "/run/x.sock", args, &bytes.Buffer{}, &stderr); code != 2 {
 			t.Fatalf("%q: code %d %s", args, code, stderr.String())
+		}
+	}
+}
+
+// A reset asked for in the web UI is planned from the engine's request, with who asked, and its unit started; a
+// second one is refused as busy, and a missing request starts nothing.
+func TestFactoryResetPlanVerb(t *testing.T) {
+	b := newResetBench(t)
+	verifier, err := identity.HashAdminPassword(context.Background(), []byte(resetTestPassword))
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := reset.Starter{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"}, Source: "192.0.2.10"}
+	plan := func() (int, string) {
+		var stderr bytes.Buffer
+		code := realizeCommand(context.Background(), []string{"--state-dir", resetStateDir, "factory-reset-plan"}, nil, &stderr, nil)
+		return code, stderr.String()
+	}
+	if code, stderr := plan(); code != 1 || b.ran("systemctl start") {
+		t.Fatalf("no request: code %d %s", code, stderr)
+	}
+	if err = reset.WriteRequest(resetStateDir, reset.Request{Verifier: verifier, StartedBy: by}); err != nil {
+		t.Fatal(err)
+	}
+	if code, stderr := plan(); code != 0 || !b.ran("systemctl start --no-block andaru-factory-reset.service") {
+		t.Fatalf("code %d %s, commands %q", code, stderr, b.commands)
+	}
+	op, err := reset.Journal(resetDir)
+	if err != nil || op.StartedBy != by || string(op.Verifier) != string(verifier) || op.Backup || op.Reboot {
+		t.Fatalf("journal %+v: %v", op, err)
+	}
+	if _, err = os.Stat(filepath.Join(resetStateDir, reset.RequestName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("request left: %v", err)
+	}
+	if err = reset.WriteRequest(resetStateDir, reset.Request{Verifier: verifier, StartedBy: by}); err != nil {
+		t.Fatal(err)
+	}
+	if code, stderr := plan(); code != reset.ExitBusy {
+		t.Fatalf("a second reset: code %d %s", code, stderr)
+	}
+}
+
+// A plan whose unit does not start is dropped, so the web UI can ask again; a request for another state tree than
+// the one the reset wipes is refused.
+func TestFactoryResetPlanVerbDropsWhatDidNotStart(t *testing.T) {
+	b := newResetBench(t)
+	verifier, err := identity.HashAdminPassword(context.Background(), []byte(resetTestPassword))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := b.env.Run
+	b.env.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name == "systemctl" && len(args) > 0 && args[0] == "start" {
+			return nil, errors.New("injected: start failed")
+		}
+		return run(ctx, name, args...)
+	}
+	for _, dir := range []string{resetStateDir, t.TempDir()} {
+		if err = reset.WriteRequest(dir, reset.Request{Verifier: verifier, StartedBy: reset.Console}); err != nil {
+			t.Fatal(err)
+		}
+		var stderr bytes.Buffer
+		if code := realizeCommand(context.Background(), []string{"--state-dir", dir, "factory-reset-plan"}, nil, &stderr, nil); code != 1 {
+			t.Fatalf("%s: code %d %s", dir, code, stderr.String())
+		}
+		if active, _, err := reset.Active(resetDir); active || err != nil {
+			t.Fatalf("%s: a reset that did not start stayed planned: %v", dir, err)
 		}
 	}
 }

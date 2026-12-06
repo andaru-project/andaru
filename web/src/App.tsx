@@ -52,11 +52,14 @@ export function App() {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount, not derived state
   useEffect(() => { void connect(); }, [connect]);
 
-  const sessionLost = useCallback(() => {
+  const endSession = useCallback((text: string, tone: 'info' | 'warning') => {
     api.clearSession();
     setSession(null);
-    setNotice({ text: t('app.sessionLost'), tone: 'warning' });
+    setNotice({ text, tone });
   }, [api]);
+  const sessionLost = useCallback(() => endSession(t('app.sessionLost'), 'warning'), [endSession]);
+  // A box that started a factory reset loses every session: the sign-in page says how to come back.
+  const factoryReset = useCallback(() => endSession(t('app.factoryReset'), 'info'), [endSession]);
 
   async function login(loginName: string, password: string) {
     const current = await api.login(loginName, password);
@@ -80,5 +83,5 @@ export function App() {
   if (loading) return <Container py="xl"><Loader aria-label={t('app.connecting')} /></Container>;
   if (disconnected) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={t('app.disconnected.title')}><Stack><Text>{t('app.disconnected.text')}</Text><Button onClick={() => void connect()}>{t('app.disconnected.retry')}</Button></Stack></Alert></Container>;
   if (!session) return <LoginScreen notice={notice?.text} noticeTone={notice?.tone} onLogin={login} />;
-  return <BrowserRouter><Shell api={api} session={session} connected={connected} onLogout={() => void logout()} onSessionLost={sessionLost} /></BrowserRouter>;
+  return <BrowserRouter><Shell api={api} session={session} connected={connected} onLogout={() => void logout()} onSessionLost={sessionLost} onFactoryReset={factoryReset} /></BrowserRouter>;
 }

@@ -121,7 +121,11 @@ func TestArchiveRestoreAuthorization(t *testing.T) {
 				if w.Code != want {
 					t.Fatalf("POST %s: %d %s, want %d", path, w.Code, w.Body, want)
 				}
-				if want == http.StatusForbidden && !strings.Contains(w.Body.String(), string(backupRestoreForbidden)) {
+				refusal := backupRestoreForbidden
+				if tc.name == "session with a wrong password" && path == restorePath {
+					refusal = backupPasswordIncorrect // allowed, but the password given again is wrong
+				}
+				if want == http.StatusForbidden && !strings.Contains(w.Body.String(), string(refusal)) {
 					t.Fatalf("POST %s refused with %s", path, w.Body)
 				}
 			}
