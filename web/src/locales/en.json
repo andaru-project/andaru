@@ -3175,6 +3175,7 @@
   "engine.openvpn.import.caAmbiguous": "The profile's <ca> block holds CAs of more than one chain, so Andaru cannot tell which one verifies the server.",
   "engine.openvpn.import.caInvalid": "Line {line}: the <{directive}> block must hold CA certificates only.",
   "engine.openvpn.import.caMissing": "The profile has no <ca> block, so Andaru cannot verify the server.",
+  "engine.openvpn.import.caStoredParent": "The profile's CA is stored as {ca} under another parent CA than the profile's, so Andaru cannot reuse it.",
   "engine.openvpn.import.certificateInvalid": "The profile's client certificate cannot be used: {detail}.",
   "engine.openvpn.import.certificateMissing": "The profile has a private key but no client certificate.",
   "engine.openvpn.import.certificateNotClient": "The profile's client certificate does not allow client authentication, so the server would refuse it.",

@@ -54,15 +54,20 @@ export function OpenVPNImportModal({ api, zones, onClose, onImported, onSessionL
   // nameEdited is whether the user typed the name: until then, each file picked names the instance.
   const nameEdited = useRef(false);
   const nameRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLButtonElement>(null);
+  const reviewed = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const [errorFocusTick, setErrorFocusTick] = useState(0);
-  // The review's first field is focused when it appears.
-  useEffect(() => { if (preview) nameRef.current?.focus(); }, [preview]);
+  // The review's first field is focused when it appears, and the file's on Back.
+  useEffect(() => {
+    if (preview) nameRef.current?.focus();
+    else if (reviewed.current) fileRef.current?.focus();
+    reviewed.current = preview !== null;
+  }, [preview]);
   // A refused field is focused, once per refusal.
   useEffect(() => {
     if (errorFocusTick === 0) return;
-    // PasswordInput marks its input data-invalid alone.
-    const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled), input[data-invalid="true"]:not(:disabled)');
+    const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
     invalid?.scrollIntoView?.({ block: 'nearest' });
     invalid?.focus?.();
   }, [errorFocusTick]);
@@ -96,7 +101,7 @@ export function OpenVPNImportModal({ api, zones, onClose, onImported, onSessionL
       setPreview(result);
       // A server name the user typed stays unless the profile pins one.
       if (result.serverName) setServerName(result.serverName);
-      if (!nameEdited.current && file) setName(file.name.replace(/\.(ovpn|conf)$/i, ''));
+      if (!nameEdited.current) setName(file ? file.name.replace(/\.(ovpn|conf)$/i, '') : '');
       setErrors(new Map());
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onSessionLost();
@@ -123,12 +128,6 @@ export function OpenVPNImportModal({ api, zones, onClose, onImported, onSessionL
       setErrorFocusTick((n) => n + 1);
       return;
     }
-    // The CAs the import adds come first in its change; a refusal of one is not about the instance's fields.
-    const newCAs = preview.cas.filter((c) => !c.storedName).length;
-    const field = (path: string) => {
-      const op = /^\/operations\/(\d+)\//.exec(path);
-      return op && Number(op[1]) < newCAs ? '' : importFields.exec(path)?.[1] ?? '';
-    };
     submitting.current = true;
     setBusy(true);
     try {
@@ -145,7 +144,7 @@ export function OpenVPNImportModal({ api, zones, onClose, onImported, onSessionL
         onSessionLost();
         return;
       }
-      const fields = fieldErrors(err, field);
+      const fields = fieldErrors(err, (path) => importFields.exec(path)?.[1] ?? '');
       setErrors(fields);
       setError(saveFailure(err, fields, t('openvpn.instance')));
       if (fields.size > 0) setErrorFocusTick((n) => n + 1);
@@ -174,6 +173,7 @@ export function OpenVPNImportModal({ api, zones, onClose, onImported, onSessionL
             <Text size="sm">{t('openvpn.import.intro')}</Text>
             {error && <Alert color="red" role="alert" title={t('openvpn.import.refused')}>{error}</Alert>}
             <FileInput
+              ref={fileRef}
               data-autofocus
               label={t('openvpn.import.file')}
               placeholder={t('openvpn.import.filePlaceholder')}
@@ -286,12 +286,12 @@ export function OpenVPNImportModal({ api, zones, onClose, onImported, onSessionL
             />
             {preview.credentials && (
               <Group grow align="flex-start">
-                <TextInput label={t('openvpn.field.username')} required disabled={busy} value={username} error={errors.get('username')} onChange={(e) => { setUsername(e.currentTarget.value); edited('username'); }} />
-                <PasswordInput label={t('common.password')} autoComplete="off" required disabled={busy} value={password} error={errors.get('password')} onChange={(e) => { setPassword(e.currentTarget.value); edited('password'); }} />
+                <TextInput label={t('openvpn.field.username')} autoComplete="off" required disabled={busy} value={username} error={errors.get('username')} onChange={(e) => { setUsername(e.currentTarget.value); edited('username'); }} />
+                <PasswordInput label={t('common.password')} autoComplete="new-password" required disabled={busy} value={password} error={errors.get('password')} aria-invalid={errors.has('password') || undefined} onChange={(e) => { setPassword(e.currentTarget.value); edited('password'); }} />
               </Group>
             )}
             <Group justify="flex-end">
-              <Button variant="default" disabled={busy} onClick={() => { setPreview(null); setError(''); setErrors(new Map()); setUsername(''); setPassword(''); }}>{t('openvpn.import.back')}</Button>
+              <Button variant="default" disabled={busy} onClick={() => { if (preview.serverName) setServerName(''); setPreview(null); setError(''); setErrors(new Map()); setUsername(''); setPassword(''); }}>{t('openvpn.import.back')}</Button>
               <Button type="submit" loading={busy}>{t('openvpn.import.submit')}</Button>
             </Group>
           </Stack>

@@ -32,6 +32,7 @@ const (
 	ovpnImportCaAmbiguous            msg.Key = "openvpn.import.caAmbiguous"
 	ovpnImportCaInvalid              msg.Key = "openvpn.import.caInvalid"
 	ovpnImportCaMissing              msg.Key = "openvpn.import.caMissing"
+	ovpnImportCaStoredParent         msg.Key = "openvpn.import.caStoredParent"
 	openvpnImportCredentialsRequired msg.Key = "openvpn.import.credentialsRequired"
 	openvpnImportCredentialsUnused   msg.Key = "openvpn.import.credentialsUnused"
 	openvpnImportForbidden           msg.Key = "openvpn.import.forbidden"
@@ -386,8 +387,21 @@ func (p *ovpnProfile) chain(cas []*x509.Certificate) *msg.Error {
 	if len(bottoms) != 1 {
 		return msg.New(ovpnImportCaAmbiguous)
 	}
+	// issuedBy is the CA in the block that issued c, a self-signed one first: a cross-signed copy of a root, whose
+	// issuer the block may not hold, would end the chain short of it.
 	issuedBy := func(c *x509.Certificate) int {
-		return slices.IndexFunc(cas, func(ca *x509.Certificate) bool { return !ca.Equal(c) && pki.SignedBy(c, ca) })
+		found := -1
+		for j, ca := range cas {
+			if !ca.Equal(c) && pki.SignedBy(c, ca) {
+				if pki.SelfSigned(ca) {
+					return j
+				}
+				if found < 0 {
+					found = j
+				}
+			}
+		}
+		return found
 	}
 	for i := bottoms[0]; i >= 0 && len(p.CAs) < len(cas); i = issuedBy(cas[i]) {
 		p.CAs = append(p.CAs, cas[i])
@@ -489,12 +503,17 @@ func planCAs(chain []*x509.Certificate, stored []config.PKIObject) ([]ovpnPlanne
 	for i, c := range slices.Backward(chain) {
 		if j := slices.IndexFunc(known, c.Equal); j >= 0 {
 			if i+1 < len(chain) && parents[j] != plan[i+1].id {
-				return nil, msg.New(ovpnImportCaAmbiguous)
+				return nil, msg.New(ovpnImportCaStoredParent).With(map[string]any{"ca": names[j]})
 			}
 			plan[i] = ovpnPlannedCA{id: ids[j], stored: names[j], cert: c}
 			continue
 		}
-		info, parent, err := pki.ImportCA(pki.Encode(c), known)
+		// A CA under the profile's next one is stored under that one, not under a stored CA that also verifies it.
+		issuers := known
+		if i+1 < len(chain) {
+			issuers = []*x509.Certificate{plan[i+1].cert}
+		}
+		info, parent, err := pki.ImportCA(pki.Encode(c), issuers)
 		if err != nil {
 			return nil, msg.Keep(pkiImportFailed, err)
 		}
@@ -503,7 +522,10 @@ func planCAs(chain []*x509.Certificate, stored []config.PKIObject) ([]ovpnPlanne
 			return nil, err
 		}
 		plan[i] = ovpnPlannedCA{id: id, cert: c, info: info}
-		if parent >= 0 {
+		switch {
+		case i+1 < len(chain):
+			plan[i].parent = plan[i+1].id
+		case parent >= 0:
 			plan[i].parent = ids[parent]
 		}
 		known, ids, names, parents = append(known, c), append(ids, id), append(names, ""), append(parents, plan[i].parent)

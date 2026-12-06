@@ -230,7 +230,7 @@ describe('OpenVPNScreen', () => {
         }
         if (sent.length === 3) {
           return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [
-            { path: '/operations/0/value/name', message: 'A CA has that name.' },
+            { path: '/operations/0/value/name', message: 'The name is too long.' },
             { path: '/operations/3/value/passwordRef/set', message: 'The password is refused.' },
           ] } });
         }
@@ -277,11 +277,12 @@ describe('OpenVPNScreen', () => {
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'HQ 2' } });
     expect(within(dialog).queryByText('The name is taken.')).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Import' }));
-    // A refusal of a CA the import adds is not the name's; one under the password's reference is the password's.
-    expect(await within(dialog).findByText('A CA has that name.')).toBeInTheDocument();
-    expect(within(dialog).getByLabelText(/^Name/)).not.toHaveAttribute('aria-invalid', 'true');
+    // A CA the import adds is named after the instance: its name's refusal is the name's. One under the password's
+    // reference is the password's.
+    expect(await within(dialog).findByText('The name is too long.')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^Name/)).toHaveAttribute('aria-invalid', 'true');
     expect(within(dialog).getByText('The password is refused.')).toBeInTheDocument();
-    await waitFor(() => expect(within(dialog).getByLabelText(/^Password/)).toHaveFocus());
+    await waitFor(() => expect(within(dialog).getByLabelText(/^Name/)).toHaveFocus());
     await user.click(within(dialog).getByRole('button', { name: 'Import' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Import OpenVPN client profile' })).not.toBeInTheDocument());
     expect(sent[3]).toEqual({ profile: 'client\nremote vpn.example.com 443 tcp\n', name: 'HQ 2', zone: 'zon_vpn', serverName: 'vpn.example.com', username: 'branch', password: 'secret' });
@@ -309,7 +310,7 @@ describe('OpenVPNScreen', () => {
     const user = userEvent.setup();
     const sent: Array<Record<string, unknown>> = [];
     const pending: Array<() => void> = [];
-    const preview = {
+    const preview: { serverName: string } & Record<string, unknown> = {
       remoteHost: 'vpn.example.com', port: 1194, protocol: 'udp', serverName: '', credentials: true, tlsCryptKey: '',
       cas: [{ subject: 'CN=HQ', notAfter: '2027-01-01T00:00:00Z' }], certificate: null,
     };
@@ -354,8 +355,18 @@ describe('OpenVPNScreen', () => {
     await user.upload(dialog.querySelector('input[type="file"]') as HTMLInputElement, new File(['client\n'], 'other.ovpn', { type: 'text/plain' }));
     await user.click(within(dialog).getByRole('button', { name: 'Review' }));
     await waitFor(() => expect(pending).toHaveLength(3));
+    preview.serverName = 'pinned.example.com';
     pending[2]();
     expect(await within(dialog).findByLabelText(/^Name/)).toHaveValue('Mine');
+    expect(within(dialog).getByLabelText(/^Server certificate name/)).toHaveValue('pinned.example.com');
+    // Back returns to the file; the name the last profile pinned is not the next one's.
+    await user.click(within(dialog).getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /^Profile file/ })).toHaveFocus());
+    preview.serverName = '';
+    await user.click(within(dialog).getByRole('button', { name: 'Review' }));
+    await waitFor(() => expect(pending).toHaveLength(4));
+    pending[3]();
+    expect(await within(dialog).findByLabelText(/^Server certificate name/)).toHaveValue('');
   });
 
   it('maps override errors to their row and leaves listen segments out with the port closed', async () => {

@@ -365,8 +365,41 @@ func TestPlanCAsStoredIntermediate(t *testing.T) {
 		"other parent":    {root, staff("ca_elsewhere")},
 		"root not stored": {staff("ca_elsewhere")},
 	} {
-		if _, err := planCAs(chain, stored); err == nil || err.(*msg.Error).Key != ovpnImportCaAmbiguous {
+		if _, err := planCAs(chain, stored); err == nil || err.(*msg.Error).Key != ovpnImportCaStoredParent {
 			t.Fatalf("%s: %v", name, err)
 		}
+	}
+}
+
+// crossSigned is a copy of the root, its subject and key, that the other root issued.
+func crossSigned(t *testing.T, x ovpnTestPKI) []byte {
+	t.Helper()
+	root, other := mustCert(t, x.root.CertPEM), mustCert(t, x.other.CertPEM)
+	key, err := pki.ParseKey(x.other.KeyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := *root
+	template.SerialNumber = big.NewInt(7)
+	der, err := x509.CreateCertificate(rand.Reader, &template, other, root.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+func TestOVPNCrossSignedRoot(t *testing.T) {
+	x := newOVPNTestPKI(t)
+	cross := crossSigned(t, x)
+	pair := block("cert", string(x.client.CertPEM)) + block("key", string(x.client.KeyPEM))
+	// The block's cross-signed copy comes first: the chain still ends at the root.
+	p, m := parseOVPN("remote vpn.example.com\n" + block("ca", string(cross)+string(x.root.CertPEM)+string(x.intermediate.CertPEM)) + pair)
+	if m != nil || len(p.CAs) != 2 || !p.CAs[1].Equal(mustCert(t, x.root.CertPEM)) {
+		t.Fatalf("%+v %v", p, m)
+	}
+	// A stored cross-signed copy also verifies the intermediate, which is stored under the profile's root all the same.
+	plan, err := planCAs(p.CAs, []config.PKIObject{{ID: "ca_cross", Name: "Cross", CertPEM: string(cross), ParentCAID: "ca_other"}})
+	if err != nil || plan[0].parent != plan[1].id {
+		t.Fatalf("%+v %v", plan, err)
 	}
 }
