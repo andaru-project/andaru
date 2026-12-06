@@ -323,8 +323,10 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 			b.WriteString(inline("tls-crypt-v2", string(client)))
 		case pki.TLSCryptV1:
 			b.WriteString(inline("tls-crypt", key.Key))
-		default:
+		case pki.TLSCryptV2Client:
 			return "", failure(http.StatusConflict, "TLS_CRYPT_KEY_WRONG_ROLE", msg.New(openvpnTlsCryptKeyWrongRole))
+		default:
+			return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnTlsCryptKeyUnreadable))
 		}
 	}
 	return b.String(), nil

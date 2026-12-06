@@ -419,3 +419,36 @@ func serverLeaf(t *testing.T, issuer pki.Issuer, cn string) pki.Issued {
 	}
 	return out
 }
+
+// A tls-crypt-v2 server key is refused on a client and a client key on a server; a static key serves either.
+func TestOpenVPNTLSCryptKeyRole(t *testing.T) {
+	server, err := pki.TLSCryptV2ServerKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := pki.TLSCryptV2ClientKey(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	static := "-----BEGIN OpenVPN Static key V1-----\n" + strings.Repeat("0123456789abcdef0123456789abcdef\n", 16) + "-----END OpenVPN Static key V1-----\n"
+	for name, c := range map[string]struct {
+		key, role string
+		refused   bool
+	}{
+		"server key, server": {string(server), "server", false},
+		"server key, client": {string(server), "client", true},
+		"client key, client": {string(client), "client", false},
+		"client key, server": {string(client), "server", true},
+		"static key, server": {static, "server", false},
+		"static key, client": {static, "client", false},
+	} {
+		d := &declaration{
+			PKI: pkiSettings{TLSCryptKeys: []tlsCryptKey{{identity: identity{ID: ovpTCK, Name: "tc"}, KeyRef: secretReference{Secret: "T"}}}},
+			VPN: vpnSettings{OpenVPN: []openvpnInstance{{identity: identity{ID: ovpA}, Role: c.role, TLSCryptKeyID: ovpTCK}}},
+		}
+		got := checkPKIKeys(d, secretDocument{Scopes: map[string]map[string]secretEntry{"core": {"T": {Value: c.key}}}}, nil, nil)
+		if refused := len(got) == 1 && got[0].Path == "/vpn/openvpn/0/tlsCryptKeyId"; refused != c.refused || (!c.refused && len(got) != 0) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}

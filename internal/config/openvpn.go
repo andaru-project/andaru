@@ -44,6 +44,8 @@ const (
 	openvpnStaticIp4Taken              msg.Key = "config.openvpn.staticIp4Taken"
 	openvpnTLSCryptKeyUnknown          msg.Key = "config.openvpn.tlsCryptKeyUnknown"
 	openvpnTLSCryptKeyUnresolved       msg.Key = "config.openvpn.tlsCryptKeyUnresolved"
+	openvpnTLSCryptKeyServerOnly       msg.Key = "config.openvpn.tlsCryptKeyServerOnly"
+	openvpnTLSCryptKeyClientOnly       msg.Key = "config.openvpn.tlsCryptKeyClientOnly"
 	openvpnTunnel4Expected             msg.Key = "config.openvpn.tunnel4Expected"
 	openvpnTunnel6Expected             msg.Key = "config.openvpn.tunnel6Expected"
 	openvpnTunnelOverlapsClientNetwork msg.Key = "config.openvpn.tunnelOverlapsClientNetwork"

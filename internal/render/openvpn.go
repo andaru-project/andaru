@@ -156,7 +156,8 @@ func (r *renderer) openvpn() {
 				// alone: a certificate with that name from another CA under the root passes it. A tls-crypt-v2 key keeps
 				// out such a server, which cannot read the key each profile carries; a tls-crypt key every profile shares
 				// does not keep out a profile holder.
-				if server && r.tlsCryptKind(o.TLSCryptKeyID) != pki.TLSCryptV2Server {
+				// A key that is missing, unreadable or on the wrong side has a finding of its own.
+				if server && (o.TLSCryptKeyID == "" || r.tlsCryptKind(o.TLSCryptKeyID) == pki.TLSCryptV1) {
 					r.find("warning", "PROFILE_ISSUER_UNPINNED", path+"/tlsCryptKeyId", msg.New(openvpnProfileIssuerUnpinned))
 				}
 			}
