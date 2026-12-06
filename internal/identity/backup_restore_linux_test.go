@@ -276,11 +276,15 @@ func TestRestoreKeepsRevokedTokensRevoked(t *testing.T) {
 		t.Fatal(err)
 	}
 	roles := authz.Snapshot{Capabilities: map[string][]authz.Capability{authz.AdministratorRoleID: authz.Catalog()}}
+	revokedToken, err := store.GetToken(ctx, issued.Selector)
+	if err != nil || revokedToken.RevokedAt == nil {
+		t.Fatalf("revoked token %+v, %v", revokedToken, err)
+	}
 	revoked := func(step string) {
 		t.Helper()
 		token, err := store.GetToken(ctx, issued.Selector)
-		if err != nil || token.RevokedAt == nil {
-			t.Fatalf("%s: token %+v, %v; want it revoked", step, token, err)
+		if err != nil || token.RevokedAt == nil || !token.RevokedAt.Equal(*revokedToken.RevokedAt) {
+			t.Fatalf("%s: token %+v, %v; want it revoked at %v", step, token, err, revokedToken.RevokedAt)
 		}
 		if _, err = store.AuthenticateToken(ctx, issued.Selector, issued.Secret, roles); err == nil {
 			t.Fatalf("%s: a revoked token authenticated", step)
