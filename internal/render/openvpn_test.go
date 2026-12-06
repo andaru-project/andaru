@@ -40,11 +40,14 @@ func TestOpenVPNSecretsRedacted(t *testing.T) {
 
 // A client accepts only the server whose certificate has the common name it expects (#505), quoted as OpenVPN reads it.
 func TestOpenVPNClientPinsServerName(t *testing.T) {
-	in := change(t, fixture(t, "openvpn"), func(d map[string]any) { item(d["vpn"].(map[string]any), "openvpn", 1)["serverName"] = `hq "main" \ vpn` })
-	if conf := fileEnding(t, render(t, in), "/run/andaru-openvpn/ovpn1/openvpn.conf").Content; !strings.Contains(conf, "\nverify-x509-name \"hq \\\"main\\\" \\\\ vpn\" name\n") {
+	in := change(t, fixture(t, "openvpn"), func(d map[string]any) {
+		item(d["vpn"].(map[string]any), "openvpn", 1)["serverName"] = `hq "main" \ vpn`
+	})
+	r := render(t, in)
+	if conf := fileEnding(t, r, "/run/andaru-openvpn/ovpn1/openvpn.conf").Content; !strings.Contains(conf, "\nverify-x509-name \"hq \\\"main\\\" \\\\ vpn\" name\n") {
 		t.Fatalf("no name pin:\n%s", conf)
 	}
-	if conf := fileEnding(t, render(t, in), "/run/andaru-openvpn/ovpn0/openvpn.conf").Content; strings.Contains(conf, "verify-x509-name") {
+	if conf := fileEnding(t, r, "/run/andaru-openvpn/ovpn0/openvpn.conf").Content; strings.Contains(conf, "verify-x509-name") {
 		t.Fatalf("a server pins a name:\n%s", conf)
 	}
 }

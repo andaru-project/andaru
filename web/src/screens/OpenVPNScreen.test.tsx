@@ -240,6 +240,19 @@ describe('OpenVPNScreen', () => {
     expect(within(edit).getByLabelText('Tunnel address 1')).toHaveAttribute('aria-invalid', 'true');
   });
 
+  it('shows a refused server name on its field', async () => {
+    const user = userEvent.setup();
+    routes({
+      'PUT /api/v1/config/vpn/openvpn/ovp_hq': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [{ path: '/serverName', message: 'Expected the common name.' }] } }),
+    });
+    render(<OpenVPNScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit OpenVPN instance HQ' }));
+    const edit = await screen.findByRole('dialog', { name: 'Edit OpenVPN instance' });
+    await user.click(within(edit).getByRole('button', { name: 'Save' }));
+    expect(await within(edit).findByText('Expected the common name.')).toBeInTheDocument();
+    expect(within(edit).getByLabelText(/^Server certificate name/)).toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('shows status alone to a status reader', async () => {
     routes({});
     render(<OpenVPNScreen api={new ApiClient('csrf')} session={{ ...adminSession, capabilities: ['vpn.read'] }} onSaved={vi.fn()} onSessionLost={vi.fn()} />);

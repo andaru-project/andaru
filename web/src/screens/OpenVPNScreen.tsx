@@ -694,7 +694,7 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
           }
         : {
             remoteHost: remoteHost.trim(),
-            serverName: serverName.trim(),
+            serverName, // verify-x509-name matches it exactly, spaces included
             ...(uplinkNat ? { uplinkNat } : {}),
             ...(pullRoutes ? { pullRoutes } : {}),
             ...(username.trim() ? { username: username.trim(), passwordRef: buildSecretWrite(password, initial?.passwordRef) } : {}),
@@ -801,24 +801,24 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                 />
               </Group>
               {!server && (
-                <TextInput
-                  label={t('openvpn.field.serverAddress')}
-                  description={t('openvpn.field.serverAddressDescription')}
-                  required
-                  value={remoteHost}
-                  error={errors.get('remoteHost')}
-                  onChange={(e) => setRemoteHost(e.currentTarget.value)}
-                />
-              )}
-              {!server && (
-                <TextInput
-                  label={t('openvpn.field.serverName')}
-                  description={t('openvpn.field.serverNameDescription')}
-                  required
-                  value={serverName}
-                  error={errors.get('serverName')}
-                  onChange={(e) => setServerName(e.currentTarget.value)}
-                />
+                <>
+                  <TextInput
+                    label={t('openvpn.field.serverAddress')}
+                    description={t('openvpn.field.serverAddressDescription')}
+                    required
+                    value={remoteHost}
+                    error={errors.get('remoteHost')}
+                    onChange={(e) => setRemoteHost(e.currentTarget.value)}
+                  />
+                  <TextInput
+                    label={t('openvpn.field.serverName')}
+                    description={t('openvpn.field.serverNameDescription')}
+                    required
+                    value={serverName}
+                    error={errors.get('serverName')}
+                    onChange={(e) => setServerName(e.currentTarget.value)}
+                  />
+                </>
               )}
               <CertificateSelect
                 label={t('openvpn.field.ca')}

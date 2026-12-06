@@ -391,25 +391,29 @@ func validateOpenVPN(d *declaration) []FieldError {
 // CertificateAllows says a PEM certificate passes OpenVPN's remote-cert-tls for usage: it has a key usage and names
 // usage among its extended key usages.
 func CertificateAllows(certPEM string, usage x509.ExtKeyUsage) bool {
-	block, _ := pem.Decode([]byte(certPEM))
-	if block == nil {
-		return false
-	}
-	c, err := x509.ParseCertificate(block.Bytes)
-	return err == nil && c.KeyUsage != 0 && slices.Contains(c.ExtKeyUsage, usage)
+	c := parseCertificatePEM(certPEM)
+	return c != nil && c.KeyUsage != 0 && slices.Contains(c.ExtKeyUsage, usage)
 }
 
 // CertificateCN is a PEM certificate's subject common name, "" when it has none or does not parse.
 func CertificateCN(certPEM string) string {
+	if c := parseCertificatePEM(certPEM); c != nil {
+		return c.Subject.CommonName
+	}
+	return ""
+}
+
+// parseCertificatePEM is the first certificate of a PEM text, nil when it does not parse.
+func parseCertificatePEM(certPEM string) *x509.Certificate {
 	block, _ := pem.Decode([]byte(certPEM))
 	if block == nil {
-		return ""
+		return nil
 	}
 	c, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
-		return ""
+		return nil
 	}
-	return c.Subject.CommonName
+	return c
 }
 
 // highestStatic is the highest fixed client address of a server, invalid when it has none.

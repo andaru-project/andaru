@@ -274,7 +274,8 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	if err != nil {
 		return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnServerCertificateUnreadable))
 	}
-	// Validation refuses a server certificate whose common name a profile cannot pin; a renewal could still change it.
+	// Validation refuses a server certificate whose common name a profile cannot pin; this refuses rather than export a
+	// profile without the pin should one ever get through.
 	cn := config.CertificateCN(server.CertPEM)
 	if !config.OpenVPNName.MatchString(cn) {
 		return "", failure(http.StatusConflict, "SERVER_NAME_UNSUPPORTED", msg.New(openvpnServerNameUnsupported))

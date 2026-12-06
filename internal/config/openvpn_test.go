@@ -165,10 +165,9 @@ func TestOpenVPNValidation(t *testing.T) {
 		"dns twice":             {ovpnServer(map[string]any{"pushDns": []any{"2001:DB8::53", "2001:db8::53"}}), p + "/pushDns/1"},
 		"ssh port":              {ovpnServer(map[string]any{"protocol": "tcp", "port": 22}), p + "/port"},
 		"client username nl":    {ovpnClient(map[string]any{"username": "a\nb"}), p + "/username"},
-		"client no server name": {ovpnClient(map[string]any{"serverName": nil}), p + "/serverName"},
 		"server name control":   {ovpnClient(map[string]any{"serverName": "vpn\x01"}), p + "/serverName"},
 		"server name non-ASCII": {ovpnClient(map[string]any{"serverName": "vpn-ü"}), p + "/serverName"},
-		"server name too long":  {ovpnClient(map[string]any{"serverName": strings.Repeat("a", 65)}), p},
+		"server name too long":  {ovpnClient(map[string]any{"serverName": strings.Repeat("a", 65)}), p + "/serverName"},
 		"server name on server": {ovpnServer(map[string]any{"serverName": "vpn.example.com"}), p + "/serverName"},
 		"unknown field":         {ovpnServer(map[string]any{"script-security": 2}), p},
 	} {
@@ -182,10 +181,12 @@ func TestOpenVPNValidation(t *testing.T) {
 	d["vpn"].(map[string]any)["openvpn"].([]any)[0].(map[string]any)["caId"] = "ca_00000002-0000-4000-8000-000000000002"
 	refusedWith(t, d, p+"/certId", "not signed by the instance's CA")
 
+	refusedWith(t, openvpnFixture(t, ovpnClient(map[string]any{"serverName": nil})), p+"/serverName", "A client needs the common name")
+
 	// Exported profiles pin the server by its certificate's common name (#505): it needs one they can quote.
 	ca := testCA(t)
 	issuer, _ := pki.ParseIssuer(ca.CertPEM, ca.KeyPEM)
-	for cn, ok := range map[string]bool{"vpn.example.com": true, "": false, "vpn-ü.example.com": false} {
+	for cn, ok := range map[string]bool{"vpn.example.com": true, strings.Repeat("a", 64): true, strings.Repeat("a", 65): false, "": false, "vpn-ü.example.com": false} {
 		d = openvpnFixture(t, ovpnServer(nil))
 		leaf := serverLeaf(t, issuer, cn)
 		d["pki"].(map[string]any)["cas"].([]any)[0] = stored(t, ipsCA, "root", ca, nil)
