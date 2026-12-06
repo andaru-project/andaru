@@ -236,7 +236,8 @@ func TestTLSCryptV2(t *testing.T) {
 		strings.Replace(openvpnV2Server, "eolt", "", 1):                                   TLSCryptInvalid,
 		strings.Replace(openvpnV2Client, "2bB96wu2WXFzAtHstCY+P+EwR7MIvAduXAEr\n", "", 1): TLSCryptInvalid, // cut short
 		openvpnV2Server + openvpnV2Client:                                                 TLSCryptInvalid,
-		"":                                                                                TLSCryptInvalid,
+		string(pem.EncodeToMemory(&pem.Block{Type: "OpenVPN tls-crypt-v2 client key", Bytes: append(make([]byte, 256+33), 0, 35)})): TLSCryptInvalid, // too short to wrap a key
+		"": TLSCryptInvalid,
 	} {
 		if got := TLSCryptKeyKind([]byte(key)); got != want {
 			t.Errorf("%q: kind %d, want %d", key, got, want)

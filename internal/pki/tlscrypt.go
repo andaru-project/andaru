@@ -85,8 +85,9 @@ func TLSCryptKeyKind(key []byte) TLSCryptKind {
 		return TLSCryptInvalid
 	}
 	if b, ok := pemBody(key, v2ClientPEM); ok {
+		// The wrapped part is a tag, the client key and its metadata encrypted, and its own length.
 		wrapped := b[min(len(b), v2ClientKeyLen):]
-		if n := len(wrapped); n > v2TagLen+2 && n <= v2MaxWrapped && int(binary.BigEndian.Uint16(wrapped[n-2:])) == n {
+		if n := len(wrapped); n >= v2TagLen+v2ClientKeyLen+2 && n <= v2MaxWrapped && int(binary.BigEndian.Uint16(wrapped[n-2:])) == n {
 			return TLSCryptV2Client
 		}
 		return TLSCryptInvalid
