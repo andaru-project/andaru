@@ -485,6 +485,8 @@ type CertificateConsumer struct {
 	CertificateID    string
 	// Ifname is an OpenVPN instance's interface.
 	Ifname string
+	// Applied is an "openvpn-ca" CA's certificate in the applied version, which its openvpn.conf pins.
+	Applied string
 }
 
 // CertificateMaterial is a certificate as the saved head holds it now, with its private key.
@@ -533,7 +535,11 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 				if o.CertID != "" {
 					consumers = append(consumers, CertificateConsumer{Kind: "openvpn", CertificateID: o.CertID, Ifname: o.Ifname})
 				}
-				consumers = append(consumers, CertificateConsumer{Kind: "openvpn-ca", CertificateID: o.CAID, Ifname: o.Ifname})
+				applied := ""
+				if i := slices.IndexFunc(state.Config.PKI.CAs, func(c pkiCA) bool { return c.ID == o.CAID }); i >= 0 {
+					applied = state.Config.PKI.CAs[i].CertPEM
+				}
+				consumers = append(consumers, CertificateConsumer{Kind: "openvpn-ca", CertificateID: o.CAID, Ifname: o.Ifname, Applied: applied})
 			}
 			return nil
 		})

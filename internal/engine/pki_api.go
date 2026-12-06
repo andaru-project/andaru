@@ -264,9 +264,10 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			payload.OpenVPN[consumer.Ifname][name] = content
 		}
 		if consumer.Kind == "openvpn-ca" {
-			// An intermediate's openvpn.conf pins its fingerprint, which only an apply rewrites: its chain waits too.
-			if m.ChainPEM == "" {
-				openvpnFile("ca.crt", render.OpenVPNPEM(m.CertPEM))
+			// An intermediate's openvpn.conf pins its fingerprint, which only an apply rewrites: a new intermediate
+			// waits for one, while a new root above the applied one does not.
+			if m.ChainPEM == "" || m.CertPEM == consumer.Applied {
+				openvpnFile("ca.crt", render.OpenVPNCertificate(m.CertPEM, m.ChainPEM))
 			}
 			continue
 		}
@@ -277,10 +278,20 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			continue
 		}
 		if consumer.Kind == "ipsec-ca" {
-			// The CA, then each CA above it in a file of its own, as render places them.
+			// The CA, then each CA above it in a file of its own, as render places them. A chain of another length
+			// than the applied one waits for an apply, which places and removes its files.
 			files := map[string]string{"x509ca/" + consumer.CertificateID + ".pem": strings.TrimRight(m.CertPEM, "\n") + "\n"}
 			for n, blk := range render.SplitPEMCertificates(m.ChainPEM) {
 				files[fmt.Sprintf("x509ca/%s-chain-%d.pem", consumer.CertificateID, n)] = blk
+			}
+			applied := 0
+			for _, f := range g.Files {
+				if strings.HasPrefix(f.Path, render.IPsecDir+"x509ca/"+consumer.CertificateID+"-chain-") {
+					applied++
+				}
+			}
+			if applied != len(files)-1 {
+				continue
 			}
 			for name, content := range files {
 				if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.IPsecDir+name }) {

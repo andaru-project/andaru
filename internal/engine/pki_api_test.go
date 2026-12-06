@@ -305,6 +305,19 @@ func TestCertSyncStagesIPsecCertificates(t *testing.T) {
 		got.Validate() != nil {
 		t.Fatalf("staged %+v", got.IPsec)
 	}
+	// A chain of another length than the live generation's waits for an apply: a file would be missing, or left over.
+	for _, applied := range []map[string][]byte{
+		{caPath: []byte("OLDCA\n")},
+		{caPath: []byte("OLDCA\n"), "/run/andaru-ipsec/x509ca/" + ca + "-chain-0.pem": []byte("OLDMID\n"), "/run/andaru-ipsec/x509ca/" + ca + "-chain-1.pem": []byte("OLDROOT\n")},
+	} {
+		live(applied)
+		if err := c.sync(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.IPsec) != 0 {
+			t.Fatalf("staged a chain of another length than %d files: %+v", len(applied), got.IPsec)
+		}
+	}
 }
 
 // An enabled OpenVPN instance's CA, certificate and key are staged for its interface only while the live generation
@@ -343,7 +356,8 @@ func TestCertSyncStagesOpenVPNCertificates(t *testing.T) {
 		return []config.CertificateConsumer{
 			{Kind: "openvpn", CertificateID: crt, Ifname: "ovpn0"},
 			{Kind: "openvpn-ca", CertificateID: ca, Ifname: "ovpn0"},
-			{Kind: "openvpn-ca", CertificateID: inter, Ifname: "ovpn1"},
+			{Kind: "openvpn-ca", CertificateID: inter, Ifname: "ovpn1", Applied: interPEM},
+			{Kind: "openvpn-ca", CertificateID: inter, Ifname: "ovpn2", Applied: "OLD"},
 		}, map[string]config.CertificateMaterial{
 			crt:   {CertPEM: leafPEM, ChainPEM: chainPEM, Key: "KEY"},
 			ca:    {CertPEM: caPEM},
@@ -360,13 +374,15 @@ func TestCertSyncStagesOpenVPNCertificates(t *testing.T) {
 	if err := c.sync(context.Background()); err != nil || got.OpenVPN != nil {
 		t.Fatalf("staged for a generation without it: %+v %v", got, err)
 	}
-	live("/run/andaru-openvpn/ovpn0/ca.crt", "/run/andaru-openvpn/ovpn0/cert.crt", "/run/andaru-openvpn/ovpn0/cert.key", "/run/andaru-openvpn/ovpn1/ca.crt")
+	live("/run/andaru-openvpn/ovpn0/ca.crt", "/run/andaru-openvpn/ovpn0/cert.crt", "/run/andaru-openvpn/ovpn0/cert.key", "/run/andaru-openvpn/ovpn1/ca.crt", "/run/andaru-openvpn/ovpn2/ca.crt")
 	if err := c.sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	files := got.OpenVPN["ovpn0"]
-	// An intermediate's chain waits for an apply: openvpn.conf pins its fingerprint, which only an apply rewrites.
-	if files["cert.crt"] != leafPEM+chainPEM || files["cert.key"] != "KEY\n" || files["ca.crt"] != caPEM || got.OpenVPN["ovpn1"] != nil || got.Validate() != nil {
+	// openvpn.conf pins an intermediate's fingerprint, which only an apply rewrites: its chain is staged while the
+	// intermediate is the one applied, as when its root is renewed, and otherwise waits for an apply.
+	if files["cert.crt"] != leafPEM+chainPEM || files["cert.key"] != "KEY\n" || files["ca.crt"] != caPEM || got.OpenVPN["ovpn1"]["ca.crt"] != interPEM+caPEM ||
+		got.OpenVPN["ovpn2"] != nil || got.Validate() != nil {
 		t.Fatalf("staged %+v", got.OpenVPN)
 	}
 }
