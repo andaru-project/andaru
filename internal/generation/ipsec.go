@@ -156,6 +156,25 @@ func ipsecBlockOwner(section, name string) string {
 	return ""
 }
 
+// removeStrayIPsecCredentials removes the credentials to does not hold, which swanctl --load-all would load: a chain
+// file cert-sync placed beyond the live generation's (#507) is in no generation, so no apply removes it otherwise.
+func (r Realizer) removeStrayIPsecCredentials(to []placed) error {
+	for _, dir := range []string{"/x509/", "/x509ca/", "/private/"} {
+		entries, err := os.ReadDir(r.Root + ipsecDir + dir)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		for _, entry := range entries {
+			if p := ipsecDir + dir + entry.Name(); ipsecCredential.MatchString(p) && !has(to, p) {
+				if err := os.Remove(r.Root + p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // ipsecCredentialDirs makes the directories swanctl --file scans beside swanctl.conf, enforces 0700 permissions,
 // and labels them for strongSwan where SELinux is installed.
 func (r Realizer) ipsecCredentialDirs(ctx context.Context) error {
@@ -257,6 +276,9 @@ func (r Realizer) ipsec(ctx context.Context, from, to []placed) error {
 		return r.removeIPsecRuntimeFiles()
 	}
 	if err := r.ipsecCredentialDirs(ctx); err != nil {
+		return err
+	}
+	if err := r.removeStrayIPsecCredentials(to); err != nil {
 		return err
 	}
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", "is-active", "--quiet", strongswanUnit); err != nil {

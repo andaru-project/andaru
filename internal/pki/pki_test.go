@@ -343,10 +343,10 @@ func TestImportCAIntermediate(t *testing.T) {
 	}
 	stored := []*x509.Certificate{parse(sibling.CertPEM), parse(root.CertPEM)}
 	info, parent, err := ImportCA(inter.CertPEM, stored)
-	if err != nil || !info.IsCA || parent != stored[1] {
+	if err != nil || !info.IsCA || parent != 1 {
 		t.Fatalf("intermediate: %+v parent %v, %v", info, parent, err)
 	}
-	if _, parent, err := ImportCA(root.CertPEM, stored); err != nil || parent != nil {
+	if _, parent, err := ImportCA(root.CertPEM, stored); err != nil || parent != -1 {
 		t.Fatalf("a root has no parent: %v, %v", parent, err)
 	}
 	var refusal *msg.Error

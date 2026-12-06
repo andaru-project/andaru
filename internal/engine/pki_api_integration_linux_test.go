@@ -126,6 +126,13 @@ func TestPKIRoutes(t *testing.T) {
 	if w := call("POST", "/api/v1/pki/cas/import", string(body), ""); w.Code != 422 || !strings.Contains(w.Body.String(), `"key":"pki.issuerNotStored"}]`) || !strings.Contains(w.Body.String(), `"path":"/certPem"`) {
 		t.Fatalf("intermediate with no stored issuer: %d %s", w.Code, w.Body)
 	}
+	// Its issuer added first, it is added under it: with two issuers stored, each intermediate finds its own.
+	body, _ = json.Marshal(map[string]string{"name": "Unknown root", "certPem": string(otherRoot.CertPEM)})
+	otherID, _ := created(call("POST", "/api/v1/pki/cas/import", string(body), ""))
+	body, _ = json.Marshal(map[string]string{"name": "orphan", "certPem": string(orphan.CertPEM)})
+	if _, v := created(call("POST", "/api/v1/pki/cas/import", string(body), "")); v["parentCaId"] != otherID {
+		t.Fatalf("intermediate of the second root %v", v)
+	}
 	for _, bad := range []map[string]string{
 		{"name": "leaf", "certPem": string(leaf.CertPEM)},
 		{"name": "keyed", "certPem": string(ca.CertPEM), "privateKeyPem": string(ca.KeyPEM)},

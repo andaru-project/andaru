@@ -108,6 +108,11 @@ func TestIPsecLifecycle(t *testing.T) {
 	if err := b.r.Confirm(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
+	// A chain file cert-sync placed beyond the live generation's (#507) goes with the next apply; a file that is no
+	// credential stays.
+	stray, other := ipsecDir+"/x509ca/"+ipsCrt+"-chain-5.pem", ipsecDir+"/x509ca/notes.txt"
+	writeFile(t, b.net.root+stray, "STRAY\n")
+	writeFile(t, b.net.root+other, "NOTES\n")
 	// Running, it reloads, and the SAs of a connection no longer declared end; the XFRM device whose .netdev changed
 	// is recreated before networkd reloads.
 	b.net.sas = sasOf(ipsA, ipsB)
@@ -120,6 +125,9 @@ func TestIPsecLifecycle(t *testing.T) {
 	}
 	if b.net.ran("swanctl --load-all --clear --file "+ipsecConf+" --noprompt") != 1 || b.net.ran("swanctl --terminate --ike "+ipsB) != 1 || b.net.ran("swanctl --terminate --ike "+ipsA) != 0 {
 		t.Fatalf("reload: %q", b.net.argv)
+	}
+	if b.exists(stray[1:]) || !b.exists(other[1:]) {
+		t.Fatalf("stray chain file kept, or another file removed")
 	}
 	if del, reload := b.index("networkctl delete ipsec0"), b.index("networkctl reload"); del < 0 || del > reload {
 		t.Fatalf("ipsec0 not recreated before the reload: %q", b.net.argv)

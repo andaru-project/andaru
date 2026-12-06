@@ -484,25 +484,24 @@ func Import(certPEM, chainPEM, keyPEM []byte) (Imported, error) {
 // ImportCA checks an external trust anchor's certificate, which Andaru trusts but holds no key of: exactly one
 // certificate, current, with a valid serial number, and either self-signed (a root CA, or a remote service's own
 // self-signed certificate (#490), which is no CA and so never issues) or an intermediate CA one of cas issued (#506).
-// parent is that issuer, the first of cas that signed it, and nil for a self-signed certificate.
-func ImportCA(certPEM []byte, cas []*x509.Certificate) (info Info, parent *x509.Certificate, err error) {
+// parent is the index in cas of that issuer, the first that signed it, and -1 for a self-signed certificate.
+func ImportCA(certPEM []byte, cas []*x509.Certificate) (info Info, parent int, err error) {
 	info, c, err := Inspect(certPEM)
 	if err != nil {
-		return Info{}, nil, err
+		return Info{}, -1, err
 	}
+	parent = -1
 	if !SelfSigned(c) {
 		if !c.IsCA {
-			return Info{}, nil, msg.New(notSelfSigned)
+			return Info{}, -1, msg.New(notSelfSigned)
 		}
 		// A peer builds an intermediate's path to its root through its stored parents, which must come first.
-		i := slices.IndexFunc(cas, func(ca *x509.Certificate) bool { return SignedBy(c, ca) })
-		if i < 0 {
-			return Info{}, nil, msg.New(issuerNotStored)
+		if parent = slices.IndexFunc(cas, func(ca *x509.Certificate) bool { return SignedBy(c, ca) }); parent < 0 {
+			return Info{}, -1, msg.New(issuerNotStored)
 		}
-		parent = cas[i]
 	}
 	if err := current(c); err != nil {
-		return Info{}, nil, err
+		return Info{}, -1, err
 	}
 	return info, parent, nil
 }

@@ -306,7 +306,7 @@ describe('CertificatesScreen', () => {
     expect(screen.getByText(/or use Add trusted CA to trust an external CA or a server's self-signed certificate/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add trusted CA' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add trusted CA or self-signed certificate' });
-    expect(within(dialog).getByText(/An intermediate CA is added below the CA that issued it/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/An intermediate CA is linked to the CA that issued it/)).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Intermediate' } });
     fireEvent.change(within(dialog).getByLabelText(/^CA or self-signed certificate PEM/), { target: { value: issuedPem } });
     await user.click(within(dialog).getByRole('button', { name: 'Add' }));

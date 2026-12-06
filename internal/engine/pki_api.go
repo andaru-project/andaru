@@ -782,8 +782,8 @@ func (a *pkiAPI) importCA(raw []byte) func(context.Context, string) (map[string]
 			return nil, nil, invalidMessage("/certPem", msg.Keep(pkiImportFailed, err))
 		}
 		value := certFields(req.Name, []byte(strings.TrimSpace(req.CertPEM)+"\n"), info)
-		if parent != nil {
-			value["parentCaId"] = ids[slices.Index(cas, parent)]
+		if parent >= 0 {
+			value["parentCaId"] = ids[parent]
 		}
 		return value, nil, nil
 	}
