@@ -73,6 +73,19 @@ var ovpnDirectiveName = regexp.MustCompile(`^[a-z]+(-[a-z0-9]+)*$`)
 // ovpnBlocks are the inline blocks an imported profile may hold.
 var ovpnBlocks = []string{"ca", "cert", "key", "tls-crypt", "tls-crypt-v2"}
 
+// ovpnIgnored are directives that pfSense, OPNsense and Access Server write into client profiles which change nothing
+// an instance keeps, or only weaken what it does not do: they are skipped, whatever they say.
+var ovpnIgnored = []string{
+	"auth",                  // the HMAC digest of tls-auth and non-AEAD ciphers; tls-crypt and the data ciphers fix their own
+	"data-ciphers-fallback", // a cipher for servers older than OpenVPN 2.4
+	"ncp-ciphers",           // data-ciphers' old name, a narrower list of the same
+	"tls-version-min",       // an instance requires TLS 1.2 or later
+	"key-direction",         // only for tls-auth, which is refused
+	"allow-compression",     // an instance compresses nothing
+	"explicit-exit-notify", "float", "lport", "setenv", "auth-nocache", "remote-random", "mute-replay-warnings",
+	"reneg-sec", "ignore-unknown-option",
+}
+
 // ovpnSupportedCiphers are the data ciphers an instance may name, as the configuration schema lists them.
 var ovpnSupportedCiphers = []string{"AES-256-GCM", "AES-128-GCM", "CHACHA20-POLY1305"}
 
@@ -141,6 +154,9 @@ func parseOVPN(text string) (*ovpnProfile, *msg.Error) {
 				return msg.New(ovpnImportValueInvalid).With(where(n, name))
 			}
 			return nil
+		}
+		if slices.Contains(ovpnIgnored, name) {
+			continue
 		}
 		// Each directive whose value is used is given once, but remote: OpenVPN would try the others in turn.
 		if seen[name] && name != "remote" {

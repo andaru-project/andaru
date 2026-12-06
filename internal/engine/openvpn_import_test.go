@@ -95,6 +95,23 @@ func TestParseOVPNDefaultsAndPassword(t *testing.T) {
 	}
 }
 
+// A profile as pfSense's client export writes one: the directives that change nothing an instance keeps are skipped.
+func TestParseOVPNPfSenseProfile(t *testing.T) {
+	x := newOVPNTestPKI(t)
+	profile := "dev tun\npersist-tun\npersist-key\ndata-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305\ndata-ciphers-fallback AES-256-CBC\n" +
+		"auth SHA256\ntls-client\nclient\nresolv-retry infinite\nremote vpn.example.com 1194 udp4\nnobind\nverify-x509-name \"vpn.example.com\" name\n" +
+		"auth-user-pass\nremote-cert-tls server\nexplicit-exit-notify\nsetenv opt block-outside-dns\nlport 0\nfloat\n" +
+		block("ca", string(x.root.CertPEM)) + block("cert", string(x.client.CertPEM)) + block("key", string(x.client.KeyPEM)) +
+		block("tls-crypt", "#\n# 2048 bit OpenVPN static key\n#\n"+x.tlsCrypt)
+	p, m := parseOVPN(profile)
+	if m != nil {
+		t.Fatal(m)
+	}
+	if p.RemoteHost != "vpn.example.com" || p.Protocol != "udp" || !p.AuthUserPass || p.TLSCryptKind != pki.TLSCryptV1 || len(p.DataCiphers) != 3 {
+		t.Fatalf("%+v", p)
+	}
+}
+
 // Every refusal names its directive and line, never a value: a key in the wrong place is not repeated.
 func TestParseOVPNRefusals(t *testing.T) {
 	x := newOVPNTestPKI(t)
