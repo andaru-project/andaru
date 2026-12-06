@@ -84,20 +84,28 @@ func recoveryFill(script []byte) (fill, env []byte) {
 	return fill, env
 }
 
-// setRecovery writes or removes the recovery file, and restarts a running andaru-web when it changed. A failure is
-// logged: the filter is already loaded, and the next load tries again.
+// recoveryPending marks a change to the recovery file that andaru-web has not been restarted for (#494): andaru-web may
+// listen elsewhere than the file says, so the engine reports no recovery address, and the next load restarts it again.
+const recoveryPending = RecoveryEnv + ".pending"
+
+// setRecovery writes or removes the recovery file, and restarts a running andaru-web when it changed or an earlier
+// restart failed. A failure is logged: the filter is already loaded, and the next load tries again.
 func (r Realizer) setRecovery(ctx context.Context, want []byte) {
-	path := r.Root + RecoveryEnv
+	path, pending := r.Root+RecoveryEnv, r.Root+recoveryPending
 	have, err := os.ReadFile(path)
-	switch {
-	case want == nil && errors.Is(err, fs.ErrNotExist):
+	_, marked := os.Lstat(pending)
+	if errors.Is(marked, fs.ErrNotExist) && (want == nil && errors.Is(err, fs.ErrNotExist) || want != nil && err == nil && bytes.Equal(have, want)) {
 		return
-	case want != nil && err == nil && bytes.Equal(have, want):
-		return
-	case want == nil:
-		err = os.Remove(path)
-	default:
-		err = writeAtomic(path, want, 0o644)
+	}
+	// Marked before the file changes, so a failure at any step leaves the restart to the next load.
+	if err = os.WriteFile(pending, nil, 0o600); err == nil {
+		if want == nil {
+			if err = os.Remove(path); errors.Is(err, fs.ErrNotExist) {
+				err = nil
+			}
+		} else {
+			err = writeAtomic(path, want, 0o644)
+		}
 	}
 	if err != nil {
 		slog.Error("write the management recovery listener", "error", err)
@@ -111,6 +119,10 @@ func (r Realizer) setRecovery(ctx context.Context, want []byte) {
 	// Only a running andaru-web is told; one that starts later reads the file itself.
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", webUnit); err != nil {
 		slog.Error("restart "+webUnit+" for management recovery", "error", err)
+		return
+	}
+	if err := os.Remove(pending); err != nil {
+		slog.Error("record the management recovery listener", "error", err)
 	}
 }
 
@@ -120,13 +132,16 @@ type RecoveryStatus struct {
 	Listen string `json:"listen,omitempty"`
 }
 
-// ReadRecovery reads the recovery file under root.
+// ReadRecovery reads the recovery file under root. Its address is reported only once andaru-web was restarted for it.
 func ReadRecovery(root string) RecoveryStatus {
 	raw, err := os.ReadFile(root + RecoveryEnv)
 	if err != nil {
 		return RecoveryStatus{}
 	}
 	s := RecoveryStatus{Active: true}
+	if _, err = os.Lstat(root + recoveryPending); !errors.Is(err, fs.ErrNotExist) {
+		return s
+	}
 	for _, line := range strings.Split(string(raw), "\n") {
 		if v, ok := strings.CutPrefix(line, "ANDARU_WEB_LISTEN="); ok {
 			s.Listen = v

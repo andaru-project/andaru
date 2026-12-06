@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,9 @@ type seedBench struct {
 	seed  *installSeed
 	calls []string
 	saved int
+	// head is the store's saved head; a save or an apply naming another version is refused, as the store's and the
+	// apply API's are.
+	head int
 	// applied is the state the apply leaves generation 1 in; none when empty. confirmed is the confirmation's status.
 	applied   string
 	confirmed int
@@ -51,9 +55,19 @@ func newSeedBench(t *testing.T, fixture string) *seedBench {
 		}
 		body, _ := io.ReadAll(r.Body)
 		b.calls = append(b.calls, r.URL.Path+" "+string(body))
+		var versions struct{ ExpectedSavedVersion, SavedVersion string }
+		_ = json.Unmarshal(body, &versions)
 		switch {
 		case r.URL.Path == "/api/v1/config/changes" && b.saved != http.StatusOK:
 			writeJSON(w, r, b.saved, errorResponse{Error: errorBody{Message: "refused"}})
+			return
+		case r.URL.Path == "/api/v1/config/changes" && versions.ExpectedSavedVersion != strconv.Itoa(b.head):
+			writeJSON(w, r, http.StatusPreconditionFailed, errorResponse{Error: errorBody{Message: "head moved"}})
+			return
+		case r.URL.Path == "/api/v1/config/changes":
+			b.head++
+		case r.URL.Path == "/api/v1/applies" && versions.SavedVersion != strconv.Itoa(b.head):
+			writeJSON(w, r, http.StatusPreconditionFailed, errorResponse{Error: errorBody{Message: "not the head"}})
 			return
 		case r.URL.Path == "/api/v1/applies" && b.applied != "":
 			seedGeneration(t, dir, b.applied)
@@ -69,7 +83,7 @@ func newSeedBench(t *testing.T, fixture string) *seedBench {
 			writeGenerationState(t, dir, generation.Confirmed)
 			b.seed.finish(r.Context())
 		}
-		w.Header().Set("Andaru-Saved-Version", "1")
+		w.Header().Set("Andaru-Saved-Version", strconv.Itoa(b.head))
 		writeJSON(w, r, http.StatusOK, map[string]any{})
 	})
 	if fixture != "" {
@@ -84,11 +98,23 @@ func newSeedBench(t *testing.T, fixture string) *seedBench {
 	return b
 }
 
+// start is the engine's start: the seed's save, then its apply.
+func (b *seedBench) start(ctx context.Context) {
+	b.seed.save(ctx)
+	b.seed.apply(ctx)
+}
+
+// restart is a new engine on the same disk.
+func (b *seedBench) restart(ctx context.Context) {
+	b.seed = &installSeed{stateDir: b.seed.stateDir, keptRoot: b.seed.keptRoot, resetDir: b.seed.resetDir, root: b.seed.root, audits: b.audits}
+	b.start(ctx)
+}
+
 // A fresh box saves its seed, applies it with the longest timer and confirms it, once; the record replaces the seed
 // first, and goes once the apply is confirmed.
 func TestInstallSeedAppliesOnce(t *testing.T) {
 	b := newSeedBench(t, "management.json")
-	b.seed.apply(t.Context())
+	b.start(t.Context())
 	if len(b.calls) != 3 || !strings.HasPrefix(b.calls[0], `/api/v1/config/changes {"expectedSavedVersion":"0","operations":[`) ||
 		b.calls[1] != `/api/v1/applies {"confirmTimeoutSeconds":600,"savedVersion":"1"}` || b.calls[2] != `/api/v1/applies/1/confirmation ` {
 		t.Fatalf("calls %q", b.calls)
@@ -103,7 +129,7 @@ func TestInstallSeedAppliesOnce(t *testing.T) {
 		t.Fatalf("console %q", text)
 	}
 	b.calls = nil
-	b.seed.apply(t.Context())
+	b.start(t.Context())
 	if len(b.calls) != 0 {
 		t.Fatalf("applied again: %q", b.calls)
 	}
@@ -115,7 +141,7 @@ func TestInstallSeedNotConfirmed(t *testing.T) {
 	for _, state := range []string{generation.Failed, generation.Activating} {
 		b := newSeedBench(t, "management.json")
 		b.applied = state
-		if b.seed.apply(t.Context()); len(b.calls) != 2 {
+		if b.start(t.Context()); len(b.calls) != 2 {
 			t.Fatalf("%s: calls %q", state, b.calls)
 		}
 		if _, err := os.Stat(b.seed.record()); err != nil || len(b.audits.events) != 0 || b.seed.confirmed {
@@ -124,12 +150,12 @@ func TestInstallSeedNotConfirmed(t *testing.T) {
 	}
 	b := newSeedBench(t, "management.json")
 	b.applied = generation.Failed
-	if b.seed.apply(t.Context()); !strings.Contains(b.seed.consoleText(), "are not live: the firewall returned to its factory network") {
+	if b.start(t.Context()); !strings.Contains(b.seed.consoleText(), "are not live: the firewall returned to its factory network") {
 		t.Fatalf("failed: console %q", b.seed.consoleText())
 	}
 	b = newSeedBench(t, "management.json")
 	b.confirmed = http.StatusServiceUnavailable
-	if b.seed.apply(t.Context()); len(b.calls) != 3 {
+	if b.start(t.Context()); len(b.calls) != 3 {
 		t.Fatalf("unconfirmed: calls %q", b.calls)
 	}
 	if _, err := os.Stat(b.seed.record()); err != nil {
@@ -146,7 +172,7 @@ func TestInstallSeedRefused(t *testing.T) {
 	if err := os.WriteFile(b.seed.path(), []byte(`{"version":2}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b.seed.apply(t.Context())
+	b.start(t.Context())
 	if len(b.calls) != 0 {
 		t.Fatalf("calls %q", b.calls)
 	}
@@ -162,7 +188,7 @@ func TestInstallSeedRefused(t *testing.T) {
 func TestInstallSeedNotSaved(t *testing.T) {
 	b := newSeedBench(t, "management.json")
 	b.saved = http.StatusUnprocessableEntity
-	b.seed.apply(t.Context())
+	b.start(t.Context())
 	if len(b.calls) != 1 || !strings.Contains(b.seed.consoleText(), "was not saved: refused") {
 		t.Fatalf("calls %q console %q", b.calls, b.seed.consoleText())
 	}
@@ -171,11 +197,66 @@ func TestInstallSeedNotSaved(t *testing.T) {
 	}
 	b = newSeedBench(t, "management.json")
 	b.saved = http.StatusServiceUnavailable
-	if b.seed.apply(t.Context()); len(b.calls) != 1 {
+	if b.start(t.Context()); len(b.calls) != 1 {
 		t.Fatalf("calls %q", b.calls)
 	}
 	if _, err := os.Stat(b.seed.record()); err != nil {
 		t.Fatalf("record lost to an unavailable store: %v", err)
+	}
+	// The next start saves it.
+	b.saved = http.StatusOK
+	b.calls = nil
+	if b.restart(t.Context()); len(b.calls) != 3 || b.head != 1 || len(b.audits.events) != 1 {
+		t.Fatalf("after the store came back: calls %q, head %d", b.calls, b.head)
+	}
+}
+
+// A start cut short at any step of the seed's save and apply is finished by the next one, which saves and applies the
+// seed once.
+func TestInstallSeedResumes(t *testing.T) {
+	for _, step := range []string{"save", "record", "remove", "apply"} {
+		b := newSeedBench(t, "management.json")
+		// As a power cut: nothing runs from the step on.
+		cut := false
+		b.seed.failAt = func(at string) bool { cut = cut || at == step; return cut }
+		b.start(t.Context())
+		b.restart(t.Context())
+		applies := 0
+		for _, c := range b.calls {
+			if strings.HasPrefix(c, "/api/v1/applies ") {
+				applies++
+			}
+		}
+		if b.head != 1 || applies != 1 || len(b.audits.events) != 1 || !b.seed.confirmed {
+			t.Fatalf("%s: head %d, calls %q, audits %v", step, b.head, b.calls, b.audits.events)
+		}
+		for _, path := range []string{b.seed.path(), b.seed.record()} {
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("%s: %s kept: %v", step, path, err)
+			}
+		}
+		b.calls = nil
+		if b.restart(t.Context()); len(b.calls) != 0 {
+			t.Fatalf("%s: applied again: %q", step, b.calls)
+		}
+	}
+}
+
+// A seed saved but not applied before the start was cut short is not applied over a configuration saved since.
+func TestInstallSeedResumesNotOverLaterSaves(t *testing.T) {
+	b := newSeedBench(t, "management.json")
+	b.seed.failAt = func(at string) bool { return at == "apply" }
+	b.start(t.Context())
+	b.head = 2
+	b.calls = nil
+	if b.restart(t.Context()); len(b.calls) != 1 || !strings.HasPrefix(b.calls[0], "/api/v1/applies ") {
+		t.Fatalf("calls %q", b.calls)
+	}
+	if g, err := b.seed.first(); err != nil || g != nil {
+		t.Fatalf("applied: %v %v", g, err)
+	}
+	if text := b.seed.consoleText(); !strings.Contains(text, "was not applied: not the head") {
+		t.Fatalf("console %q", text)
 	}
 }
 
@@ -186,20 +267,20 @@ func TestInstallSeedOnlyOnAFreshBox(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(b.seed.keptRoot, kept), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if b.seed.apply(t.Context()); len(b.calls) != 0 {
+		if b.start(t.Context()); len(b.calls) != 0 {
 			t.Fatalf("kept %s: calls %q", kept, b.calls)
 		}
 	}
 	b := newSeedBench(t, "management.json")
 	seedGeneration(t, b.seed.stateDir, generation.RolledBack)
-	if b.seed.apply(t.Context()); len(b.calls) != 0 {
+	if b.start(t.Context()); len(b.calls) != 0 {
 		t.Fatalf("generation: calls %q", b.calls)
 	}
 	b = newSeedBench(t, "management.json")
 	if err := os.WriteFile(filepath.Join(b.seed.resetDir, "operation.json"), []byte(`{"phase":"planned"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if b.seed.apply(t.Context()); len(b.calls) != 0 {
+	if b.start(t.Context()); len(b.calls) != 0 {
 		t.Fatalf("reset: calls %q", b.calls)
 	}
 }
@@ -209,7 +290,7 @@ func TestInstallSeedOnlyOnAFreshBox(t *testing.T) {
 func TestInstallSeedFinish(t *testing.T) {
 	b := newSeedBench(t, "management.json")
 	b.applied = ""
-	b.seed.apply(t.Context())
+	b.start(t.Context())
 	seedGeneration(t, b.seed.stateDir, generation.Awaiting)
 	b.seed.finish(t.Context())
 	if _, err := os.Stat(b.seed.record()); err != nil || len(b.audits.events) != 0 {
@@ -234,7 +315,7 @@ func TestInstallSeedFinish(t *testing.T) {
 func TestInstallSeedConfirmsLater(t *testing.T) {
 	b := newSeedBench(t, "management.json")
 	b.applied = generation.Activating
-	b.seed.apply(t.Context())
+	b.start(t.Context())
 	writeGenerationState(t, b.seed.stateDir, generation.Awaiting)
 	b.calls = nil
 	b.seed.confirm(t.Context())
@@ -247,7 +328,7 @@ func TestInstallSeedConfirmsLater(t *testing.T) {
 	}
 	b = newSeedBench(t, "management.json")
 	b.applied = generation.RolledBack
-	b.seed.apply(t.Context())
+	b.start(t.Context())
 	b.calls = nil
 	if b.seed.confirm(t.Context()); len(b.calls) != 0 {
 		t.Fatalf("rolled back: %q", b.calls)
@@ -272,7 +353,7 @@ func TestInstallSeedConfirmsLater(t *testing.T) {
 func TestInstallSeedConfirmsOnlyItsOwn(t *testing.T) {
 	b := newSeedBench(t, "management.json")
 	b.applied = ""
-	b.seed.apply(t.Context())
+	b.start(t.Context())
 	if _, err := generation.Create(generation.Dir(b.seed.stateDir), generation.Manifest{SavedVersion: "2", CreatedAt: created, ConfirmTimeoutSeconds: 120}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +377,7 @@ func TestInstallSeedConfirmsOnlyItsOwn(t *testing.T) {
 func TestInstallSeedFinishAfterRollback(t *testing.T) {
 	b := newSeedBench(t, "management.json")
 	b.applied = ""
-	b.seed.apply(t.Context())
+	b.start(t.Context())
 	seedGeneration(t, b.seed.stateDir, generation.RolledBack)
 	b.seed.finish(t.Context())
 	if _, err := os.Stat(b.seed.record()); err != nil {

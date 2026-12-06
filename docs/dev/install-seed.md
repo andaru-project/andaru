@@ -3,12 +3,18 @@
 The ISO's installer asks for the management port and its static IPv4 address, and writes them to the installed disk
 as a seed: `/var/andaru-install/install-seed.json`, mode 0600, in the root filesystem's `/var`. On the first Andaru
 boot, `andaru realize boot` moves it to `/var/lib/andaru/install-seed.json`, and the engine applies it once as the
-first configuration ([first boot plan](../superpowers/plans/2026-12-03-first-boot-seed-and-web.md)): it renames the
-seed to `install-seed.applied.json` before it saves anything, replaces that record's content with the version it saved
-(`{"savedVersion": "1"}`), and confirms the apply of that version itself once it is live, trying again every few
+first configuration ([first boot plan](../superpowers/plans/2026-12-03-first-boot-seed-and-web.md)): at its start,
+before the API serves anyone, it writes the record `install-seed.applied.json` (`{"savedVersion": ""}`) and saves the
+seed, then names the version it saved in the record (`{"savedVersion": "1"}`) and only then deletes the seed. It
+applies that version while no apply ran yet, and confirms the apply itself once it is live, trying again every few
 seconds, also after an engine restart, until it is confirmed (the
 operator chose these settings on the console, so a reboot before anyone signs in keeps them,
 [#465](https://github.com/andaru-project/andaru/issues/465)), and deletes that record once the apply is confirmed.
+A start that a power cut or a crash cuts short is finished at the next one
+([#493](https://github.com/andaru-project/andaru/issues/493)): a record with no version saves the seed again, and a
+store whose head already moved from the empty one holds the seed's save, its version 1; a record with a version
+applies it if no apply ran yet. The apply API refuses a version that is not the saved head, so the seed is never applied
+over settings saved since, and once an apply ran, the seed is never applied again.
 A power cut in the moment between the apply going live and its confirmation still rolls the box back to its factory
 network at the next boot, as for any apply awaiting confirmation.
 No answer is written to `/boot` or passes through Ignition.

@@ -425,9 +425,11 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 			}},
 		stateDir: stateDir,
 	})
-	// The installer's seed: finished if its apply was confirmed while the engine was down, else applied on a fresh box.
+	// The installer's seed: finished if its apply was confirmed while the engine was down, else saved and applied on a
+	// fresh box. Its save comes before the API serves anyone, so none of their saves precedes it.
 	seed.root = rootAPI
 	seed.finish(lifetime)
+	seed.save(lifetime)
 	go seed.apply(lifetime)
 	go seed.showOnConsole(lifetime)
 	// The metrics listener's lookups: an engine without the listener's user (run outside its image) serves none.

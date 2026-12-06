@@ -47,9 +47,8 @@ const (
 	consoleIssue = "/run/issue.d/50-andaru.issue"
 )
 
-// installSeed applies the installer's seed (docs/dev/install-seed.md) once, as the first configuration, confirms that
-// apply itself, and finishes it once the apply is confirmed. Renaming the seed to its record, before anything is
-// saved, is what makes it once.
+// installSeed saves and applies the installer's seed (docs/dev/install-seed.md) once, as the first configuration,
+// confirms that apply itself, and finishes it once the apply is confirmed. Its record says how far it went.
 type installSeed struct {
 	stateDir string
 	keptRoot string
@@ -69,6 +68,8 @@ type installSeed struct {
 	confirming  sync.Mutex
 	lastRefusal string
 	saved       string
+	// failAt lets tests stop the seed before a named step, as a power cut would.
+	failAt func(step string) bool
 }
 
 func (s *installSeed) path() string   { return filepath.Join(s.stateDir, "install-seed.json") }
@@ -106,7 +107,11 @@ func (s *installSeed) finish(ctx context.Context) {
 			return
 		}
 	}
-	if err = errors.Join(os.Remove(s.record()), syncStateDir(s.stateDir)); err != nil {
+	// A seed left beside a record that never named its version goes too.
+	if err = os.Remove(s.path()); errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	if err = errors.Join(err, os.Remove(s.record()), syncStateDir(s.stateDir)); err != nil {
 		slog.ErrorContext(ctx, "delete the install settings", "error", err)
 	}
 }
@@ -125,13 +130,24 @@ func (s *installSeed) fresh() (bool, error) {
 	return !active && err == nil, err
 }
 
-// apply saves the seed, applies it and confirms that apply, if the box is fresh and the seed was never applied: the
-// operator chose these settings on the console, so there is no remote lockout to guard against, and a reboot before
-// anyone signs in keeps them (#465). A seed that fails the checks applies nothing; why is kept for the console. Until
-// the confirmation succeeds, the apply has the longest rollback timer, as any other.
-func (s *installSeed) apply(ctx context.Context) {
+// save saves the seed as the first configuration, if the box is fresh and the seed was never saved: the operator chose
+// these settings on the console, so there is no remote lockout to guard against, and a reboot before anyone signs in
+// keeps them (#465). A seed that fails the checks saves nothing; why is kept for the console. It runs at start before
+// the API serves any client, so the seed's save is the store's first on every start.
+//
+// The record says how far the seed went, and the seed stays until the record names the version it saved, so a start
+// that a crash or a power cut cut short finishes the seed at the next one (#493): a record with no version is a save
+// that may have committed, which the next start makes again.
+func (s *installSeed) save(ctx context.Context) {
+	record, recorded, err := s.readRecord()
+	if err != nil || (recorded && record.SavedVersion != "") {
+		if err != nil {
+			slog.ErrorContext(ctx, "read the install settings' record", "error", err)
+		}
+		return
+	}
 	raw, err := os.ReadFile(s.path())
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) && !recorded {
 		return
 	}
 	if fresh, ferr := s.fresh(); err != nil || ferr != nil || !fresh {
@@ -152,43 +168,105 @@ func (s *installSeed) apply(ctx context.Context) {
 		s.refuse(ctx, refused)
 		return
 	}
-	// The record first: from here on the seed is never applied again by itself.
-	if err = errors.Join(os.Rename(s.path(), s.record()), syncStateDir(s.stateDir)); err != nil {
-		slog.ErrorContext(ctx, "record the install settings' apply", "error", err)
+	if !recorded {
+		if err = s.writeRecord(seedRecord{}); err != nil {
+			slog.ErrorContext(ctx, "record the install settings' save", "error", err)
+			return
+		}
+	}
+	if s.stopsAt("save") {
 		return
 	}
 	code, reply, version := s.call(ctx, "/api/v1/config/changes", body)
 	clear(body)
-	if code != http.StatusOK {
+	switch {
+	case code == http.StatusOK:
+	case code == http.StatusPreconditionFailed && recorded:
+		// The head moved from the empty store: the seed's save before the interruption made its first version. The
+		// apply refuses it if anyone saved since.
+		version = "1"
+	default:
 		s.refuse(ctx, msg.Wrap(installSeedNotSaved, errors.New(reply)))
-		// The store refused what the seed holds, so nothing later is the seed's: its record goes. A failure of the
-		// store itself keeps the record, for the operator.
+		// The store refused what the seed holds, so nothing later is the seed's: it goes with its record. A failure of
+		// the store itself keeps both, and the next start saves again.
 		if code >= 400 && code < 500 {
-			if err = errors.Join(os.Remove(s.record()), syncStateDir(s.stateDir)); err != nil {
+			if err = errors.Join(os.Remove(s.path()), os.Remove(s.record()), syncStateDir(s.stateDir)); err != nil {
 				slog.ErrorContext(ctx, "delete the install settings", "error", err)
 			}
 		}
 		return
 	}
-	// The record now names the version the seed saved: only an apply of it is the seed's to confirm.
+	// The record now names the version the seed saved: only an apply of it is the seed's to make and confirm.
 	s.confirming.Lock()
 	s.saved = version
 	s.confirming.Unlock()
-	recorded, _ := json.Marshal(seedRecord{SavedVersion: version})
-	if err = errors.Join(writeFileAtomic(s.record(), recorded, 0o600), syncStateDir(s.stateDir)); err != nil {
+	if s.stopsAt("record") {
+		return
+	}
+	if err = s.writeRecord(seedRecord{SavedVersion: version}); err != nil {
 		slog.ErrorContext(ctx, "record the install settings' version", "error", err)
+		return
+	}
+	if s.stopsAt("remove") {
+		return
+	}
+	if err = errors.Join(os.Remove(s.path()), syncStateDir(s.stateDir)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.ErrorContext(ctx, "delete the install settings", "error", err)
+	}
+}
+
+// apply applies the version the seed saved, with the longest rollback timer, and confirms that apply, once: only while
+// no apply ran yet, so an apply a start cut short is made at the next one, and never one over another. The apply API
+// refuses the version if anyone saved since.
+func (s *installSeed) apply(ctx context.Context) {
+	s.confirming.Lock()
+	version := s.saved
+	s.confirming.Unlock()
+	if record, _, err := s.readRecord(); err == nil && record.SavedVersion != "" {
+		version = record.SavedVersion
+	}
+	if version == "" {
+		return
+	}
+	if fresh, err := s.fresh(); err != nil || !fresh {
+		if err != nil {
+			slog.ErrorContext(ctx, "the install settings are not applied", "error", err)
+		}
+		return
+	}
+	if s.stopsAt("apply") {
+		return
 	}
 	request, _ := json.Marshal(map[string]any{"savedVersion": version, "confirmTimeoutSeconds": seedConfirmSeconds})
-	if code, reply, _ = s.call(ctx, "/api/v1/applies", request); code != http.StatusOK {
+	if code, reply, _ := s.call(ctx, "/api/v1/applies", request); code != http.StatusOK {
 		s.refuse(ctx, msg.Wrap(installSeedNotActive, errors.New(reply)))
 		return
 	}
 	s.confirm(ctx)
 }
 
-// seedRecord is the record's content once the seed is saved; until then the record holds the seed itself.
+// seedRecord is the record's content: no version while the seed's save may not have committed.
 type seedRecord struct {
 	SavedVersion string `json:"savedVersion"`
+}
+
+func (s *installSeed) stopsAt(step string) bool { return s.failAt != nil && s.failAt(step) }
+
+func (s *installSeed) readRecord() (seedRecord, bool, error) {
+	var record seedRecord
+	raw, err := os.ReadFile(s.record())
+	if errors.Is(err, fs.ErrNotExist) {
+		return record, false, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(raw, &record)
+	}
+	return record, err == nil, err
+}
+
+func (s *installSeed) writeRecord(r seedRecord) error {
+	raw, _ := json.Marshal(r)
+	return errors.Join(writeFileAtomic(s.record(), raw, 0o600), syncStateDir(s.stateDir))
 }
 
 // confirm confirms the seed's apply while it awaits confirmation. It runs after the apply and on each of the console's
