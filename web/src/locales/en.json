@@ -642,7 +642,7 @@
   "backups.create.includeSecrets.description": "Includes secret values such as PPPoE passwords. Encrypts the archive with a passphrase.",
   "backups.create.includeSecrets.label": "Include configuration secrets",
   "backups.create.noExportSecrets": "Your account does not have permission to export secrets; configuration secrets and user credentials will not be included.",
-  "backups.create.passphrase.description": "Used to encrypt and later decrypt this backup (up to {max} bytes).",
+  "backups.create.passphrase.description": "Used to encrypt and later decrypt this backup (at least {min} characters, up to {max} bytes).",
   "backups.create.passphrase.label": "Archive passphrase",
   "backups.create.passphraseConfirm": "Confirm passphrase",
   "backups.create.password.description": "Re-authentication is required to export secrets or user credentials.",

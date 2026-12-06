@@ -239,6 +239,10 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	if err != nil || !strings.Contains(string(raw), `"schemaVersion":2`) {
 		t.Fatalf("restore journal: %v\n%s", err, raw)
 	}
+	// Committed, it keeps its record alone: no documents, no secrets.
+	if strings.Contains(string(raw), `"configuration"`) || strings.Contains(string(raw), `"identity"`) || strings.Contains(string(raw), "argon2") {
+		t.Fatalf("committed journal keeps its payload:\n%s", raw)
+	}
 	exported, err := b.store.Export(t.Context(), "", false)
 	if err != nil || !strings.Contains(string(exported.Configuration), `"Guests"`) {
 		t.Fatalf("restored configuration lacks the source's zone: %v\n%s", err, exported.Configuration)
@@ -936,6 +940,8 @@ func TestSyncRestoreHoldsOffChangesUntilItFinishes(t *testing.T) {
 			_, err = b.sync.askFetch(t.Context(), []string{src.signer()})
 			refusals = append(refusals, err)
 			refusals = append(refusals, b.sync.setEnabled(t.Context(), true))
+			_, err = b.sync.generateIdentity(t.Context())
+			refusals = append(refusals, err)
 		}
 		return nil
 	}
@@ -943,7 +949,7 @@ func TestSyncRestoreHoldsOffChangesUntilItFinishes(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("restore: %d %s", w.Code, w.Body)
 	}
-	if len(refusals) != 4 {
+	if len(refusals) != 5 {
 		t.Fatalf("refusals = %v", refusals)
 	}
 	for i, err := range refusals {
@@ -964,8 +970,28 @@ func TestSyncRestoreHoldsOffChangesUntilItFinishes(t *testing.T) {
 	if other := b.restore(api, src, preview, map[string]any{"operationId": "another-operation"}); other.Code != http.StatusConflict {
 		t.Fatalf("another restore once sync is enabled: %d %s", other.Code, other.Body)
 	}
-	// Once it finished, the changes are allowed again.
+	// Once sync is disabled, a retry no longer answers that the restore enabled it.
 	if err := b.sync.setEnabled(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if retry := b.restore(api, src, preview, nil); retry.Code == http.StatusOK {
+		t.Fatalf("retry after disabling: %d %s", retry.Code, retry.Body)
+	}
+}
+
+// A restore the stores refuse releases its hold: the settings can change again.
+func TestSyncRestoreRefusedReleasesItsHold(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	preview := b.fetchAndPreview(t, api, src)
+	b.saveZone(t, "Moved on")
+	if w := b.restore(api, src, preview, nil); w.Code == http.StatusOK {
+		t.Fatalf("restore against a stale saved version: %d %s", w.Code, w.Body)
+	}
+	if b.sync.restoring {
+		t.Fatal("a refused restore holds off changes")
+	}
+	if err := b.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "a"); err != nil {
 		t.Fatal(err)
 	}
 }
