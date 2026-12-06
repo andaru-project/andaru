@@ -9,6 +9,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/pem"
 	"errors"
 	"math/big"
@@ -249,10 +250,10 @@ func TestCAKeyAndUsage(t *testing.T) {
 	defer func() { now = clock }()
 	issued := time.Date(2026, 3, 8, 12, 0, 0, 0, time.UTC)
 	now = func() time.Time { return issued }
-	root := func(key crypto.Signer, usage x509.KeyUsage) []byte {
+	root := func(key crypto.Signer, usage x509.KeyUsage, extra ...pkix.Extension) []byte {
 		t.Helper()
 		tmpl := &x509.Certificate{SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "root"}, NotBefore: issued.Add(-time.Hour), NotAfter: issued.AddDate(1, 0, 0),
-			IsCA: true, BasicConstraintsValid: true, KeyUsage: usage}
+			IsCA: true, BasicConstraintsValid: true, KeyUsage: usage, ExtraExtensions: extra}
 		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
 		if err != nil {
 			t.Fatal(err)
@@ -275,6 +276,10 @@ func TestCAKeyAndUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	p256 := ecKey(elliptic.P256())
+	emptyBits, err := asn1.Marshal(asn1.BitString{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, tc := range map[string]struct {
 		pem  []byte
 		want msg.Key // "" accepted
@@ -285,6 +290,7 @@ func TestCAKeyAndUsage(t *testing.T) {
 		"P-224":                     {root(ecKey(elliptic.P224()), x509.KeyUsageCertSign), caKeyUnsupported},
 		"RSA 1024":                  {root(rsa1024, x509.KeyUsageCertSign), caKeyUnsupported},
 		"key usage without signing": {root(p256, x509.KeyUsageDigitalSignature|x509.KeyUsageCRLSign), caCannotSign},
+		"empty key usage":           {root(p256, 0, pkix.Extension{Id: asn1.ObjectIdentifier{2, 5, 29, 15}, Critical: true, Value: emptyBits}), caCannotSign},
 	} {
 		_, err := ImportCA(tc.pem)
 		m, _ := errors.AsType[*msg.Error](err)

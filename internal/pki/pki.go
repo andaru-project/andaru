@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
@@ -318,11 +319,15 @@ func checkCA(c *x509.Certificate) error {
 	if !strong {
 		return msg.New(caKeyUnsupported)
 	}
-	if c.KeyUsage != 0 && c.KeyUsage&x509.KeyUsageCertSign == 0 {
+	// Go reads a key usage extension with no bit it knows as 0, as it reads no extension.
+	stated := slices.ContainsFunc(c.Extensions, func(e pkix.Extension) bool { return e.Id.Equal(oidKeyUsage) })
+	if stated && c.KeyUsage&x509.KeyUsageCertSign == 0 {
 		return msg.New(caCannotSign)
 	}
 	return nil
 }
+
+var oidKeyUsage = asn1.ObjectIdentifier{2, 5, 29, 15}
 
 func keyAlgorithm(public any) (string, error) {
 	switch k := public.(type) {
