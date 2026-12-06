@@ -7958,6 +7958,11 @@
               "minLength": 1,
               "maxLength": 253
             },
+            "serverName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
             "uplinkNat": {
               "type": "boolean"
             },

@@ -3336,6 +3336,7 @@ export interface CatalogArgs {
   "openvpn.error.port": Record<never, never>;
   "openvpn.error.remoteHost": Record<never, never>;
   "openvpn.error.serverCert": Record<never, never>;
+  "openvpn.error.serverName": Record<never, never>;
   "openvpn.error.tunnelNetwork4": Record<never, never>;
   "openvpn.error.username": Record<never, never>;
   "openvpn.error.zone": Record<never, never>;
@@ -3364,8 +3365,11 @@ export interface CatalogArgs {
   "openvpn.field.serverAddress": Record<never, never>;
   "openvpn.field.serverAddressDescription": Record<never, never>;
   "openvpn.field.serverCert": Record<never, never>;
+  "openvpn.field.serverName": Record<never, never>;
+  "openvpn.field.serverNameDescription": Record<never, never>;
   "openvpn.field.serverPort": Record<never, never>;
   "openvpn.field.tlsCryptKey": Record<never, never>;
+  "openvpn.field.tlsCryptKeyServer": Record<never, never>;
   "openvpn.field.tunnelNetwork4": Record<never, never>;
   "openvpn.field.tunnelNetwork6": Record<never, never>;
   "openvpn.field.uplinkNat": Record<never, never>;

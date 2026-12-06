@@ -69,7 +69,7 @@ interface LoadedOpenVPNConfig {
 const STATUS_POLL_MS = 15_000;
 const ifnamePattern = /^ovpn([0-9]|[1-9][0-9])$/;
 const fieldPattern =
-  /^\/?(name|description|role|ifname|zone|protocol|port|dco|caId|certId|tlsCryptKeyId|dataCiphers|allowListenPort|allowListenSegments|tunnelNetwork4|tunnelNetwork6|pushRoutes|pushDns|redirectGateway|clientOverrides\/\d+\/(?:commonName|staticIp4|remoteSubnets)|clientOverrides|remoteHost|uplinkNat|pullRoutes|username|passwordRef)(?:\/|$)/;
+  /^\/?(name|description|role|ifname|zone|protocol|port|dco|caId|certId|tlsCryptKeyId|dataCiphers|allowListenPort|allowListenSegments|tunnelNetwork4|tunnelNetwork6|pushRoutes|pushDns|redirectGateway|clientOverrides\/\d+\/(?:commonName|staticIp4|remoteSubnets)|clientOverrides|remoteHost|serverName|uplinkNat|pullRoutes|username|passwordRef)(?:\/|$)/;
 const ciphers: OpenVPNCipher[] = ['AES-256-GCM', 'AES-128-GCM', 'CHACHA20-POLY1305'];
 const defaultCiphers: OpenVPNCipher[] = ['AES-256-GCM', 'CHACHA20-POLY1305'];
 const protocols: OpenVPNProtocol[] = ['udp', 'tcp'];
@@ -590,6 +590,7 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
     })),
   );
   const [remoteHost, setRemoteHost] = useState(initial?.remoteHost ?? '');
+  const [serverName, setServerName] = useState(initial?.serverName ?? '');
   const [uplinkNat, setUplinkNat] = useState(initial?.uplinkNat ?? false);
   const [pullRoutes, setPullRoutes] = useState(initial?.pullRoutes ?? false);
   const [username, setUsername] = useState(initial?.username ?? '');
@@ -645,6 +646,7 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
       overrides.forEach((o, i) => { if (!o.commonName.trim()) next.set(`clientOverrides/${i}/commonName`, t('openvpn.error.overrideCommonName')); });
     } else {
       if (!remoteHost.trim()) next.set('remoteHost', t('openvpn.error.remoteHost'));
+      if (!serverName.trim()) next.set('serverName', t('openvpn.error.serverName'));
       if (username.trim() && password === '' && !canKeepPassword) next.set('passwordRef', t('openvpn.error.password'));
       if (!username.trim() && password !== '') next.set('username', t('openvpn.error.username'));
       if (!certId && !username.trim()) next.set('certId', t('openvpn.error.clientCredentials'));
@@ -692,6 +694,7 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
           }
         : {
             remoteHost: remoteHost.trim(),
+            serverName: serverName.trim(),
             ...(uplinkNat ? { uplinkNat } : {}),
             ...(pullRoutes ? { pullRoutes } : {}),
             ...(username.trim() ? { username: username.trim(), passwordRef: buildSecretWrite(password, initial?.passwordRef) } : {}),
@@ -807,6 +810,16 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                   onChange={(e) => setRemoteHost(e.currentTarget.value)}
                 />
               )}
+              {!server && (
+                <TextInput
+                  label={t('openvpn.field.serverName')}
+                  description={t('openvpn.field.serverNameDescription')}
+                  required
+                  value={serverName}
+                  error={errors.get('serverName')}
+                  onChange={(e) => setServerName(e.currentTarget.value)}
+                />
+              )}
               <CertificateSelect
                 label={t('openvpn.field.ca')}
                 description={server ? t('openvpn.field.caServer') : t('openvpn.field.caClient')}
@@ -838,6 +851,7 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                 />
                 <Select
                   label={t('openvpn.field.tlsCryptKey')}
+                  description={server ? t('openvpn.field.tlsCryptKeyServer') : undefined}
                   clearable
                   data={keyData}
                   value={tlsCryptKeyId || null}

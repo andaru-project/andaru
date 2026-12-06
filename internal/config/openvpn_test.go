@@ -2,9 +2,15 @@ package config
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/pki"
 )
@@ -79,7 +85,7 @@ func ovpnServer(fields map[string]any) map[string]any {
 
 func ovpnClient(fields map[string]any) map[string]any {
 	return without(merge(map[string]any{"id": ovpB, "name": "hq", "enabled": true, "role": "client", "ifname": "ovpn1", "zone": lanZone,
-		"protocol": "udp", "port": 1194, "caId": ipsCA, "remoteHost": "vpn.example.com", "username": "branch", "passwordRef": map[string]any{"secret": "OVPN_B"}}, fields))
+		"protocol": "udp", "port": 1194, "caId": ipsCA, "remoteHost": "vpn.example.com", "serverName": "vpn.example.com", "username": "branch", "passwordRef": map[string]any{"secret": "OVPN_B"}}, fields))
 }
 
 func TestOpenVPNCanonicalForm(t *testing.T) {
@@ -159,6 +165,11 @@ func TestOpenVPNValidation(t *testing.T) {
 		"dns twice":             {ovpnServer(map[string]any{"pushDns": []any{"2001:DB8::53", "2001:db8::53"}}), p + "/pushDns/1"},
 		"ssh port":              {ovpnServer(map[string]any{"protocol": "tcp", "port": 22}), p + "/port"},
 		"client username nl":    {ovpnClient(map[string]any{"username": "a\nb"}), p + "/username"},
+		"client no server name": {ovpnClient(map[string]any{"serverName": nil}), p + "/serverName"},
+		"server name control":   {ovpnClient(map[string]any{"serverName": "vpn\x01"}), p + "/serverName"},
+		"server name non-ASCII": {ovpnClient(map[string]any{"serverName": "vpn-ü"}), p + "/serverName"},
+		"server name too long":  {ovpnClient(map[string]any{"serverName": strings.Repeat("a", 65)}), p},
+		"server name on server": {ovpnServer(map[string]any{"serverName": "vpn.example.com"}), p + "/serverName"},
 		"unknown field":         {ovpnServer(map[string]any{"script-security": 2}), p},
 	} {
 		t.Run(name, func(t *testing.T) { refusedAt(t, openvpnFixture(t, c.instance), c.path) })
@@ -170,6 +181,22 @@ func TestOpenVPNValidation(t *testing.T) {
 	d["pki"].(map[string]any)["cas"] = append(cas, other)
 	d["vpn"].(map[string]any)["openvpn"].([]any)[0].(map[string]any)["caId"] = "ca_00000002-0000-4000-8000-000000000002"
 	refusedWith(t, d, p+"/certId", "not signed by the instance's CA")
+
+	// Exported profiles pin the server by its certificate's common name (#505): it needs one they can quote.
+	ca := testCA(t)
+	issuer, _ := pki.ParseIssuer(ca.CertPEM, ca.KeyPEM)
+	for cn, ok := range map[string]bool{"vpn.example.com": true, "": false, "vpn-ü.example.com": false} {
+		d = openvpnFixture(t, ovpnServer(nil))
+		leaf := serverLeaf(t, issuer, cn)
+		d["pki"].(map[string]any)["cas"].([]any)[0] = stored(t, ipsCA, "root", ca, nil)
+		d["pki"].(map[string]any)["certificates"] = []any{stored(t, ipsCrt, "server", leaf,
+			map[string]any{"caId": ipsCA, "sans": leaf.Info.SANs, "keyAlgorithm": "ecdsa-p256", "keyRef": map[string]any{"secret": "pki_srv"}})}
+		if ok {
+			accepted(t, d)
+		} else {
+			refusedWith(t, d, p+"/certId", "exported profiles pin the server by it")
+		}
+	}
 
 	// An intermediate CA needs the CAs above it up to a root, which peers verify it with (#485).
 	root := fixedCA(t, "root", nil)
@@ -231,7 +258,7 @@ func TestOpenVPNValidation(t *testing.T) {
 
 func ovpnCreate(local, extra string) string {
 	return `{"op":"create","collection":"vpn.openvpn","localId":"` + local + `","value":{"name":"hq","enabled":true,"role":"client","ifname":"ovpn1","zone":"` + lanZone +
-		`","protocol":"udp","port":1194,"caId":"@ca","remoteHost":"vpn.example.com"` + extra + `}}`
+		`","protocol":"udp","port":1194,"caId":"@ca","remoteHost":"vpn.example.com","serverName":"vpn.example.com"` + extra + `}}`
 }
 
 func ovpnReplace(s savedState, id, value string) string {
@@ -255,7 +282,7 @@ func TestOpenVPNSecrets(t *testing.T) {
 		t.Fatalf("snapshot %s %v", snap.Value, err)
 	}
 	value := func(extra string) string {
-		return `{"name":"hq","enabled":true,"role":"client","ifname":"ovpn1","zone":"` + lanZone + `","protocol":"udp","port":1194,"caId":"` + caID + `","remoteHost":"vpn.example.com"` + extra + `}`
+		return `{"name":"hq","enabled":true,"role":"client","ifname":"ovpn1","zone":"` + lanZone + `","protocol":"udp","port":1194,"caId":"` + caID + `","remoteHost":"vpn.example.com","serverName":"vpn.example.com"` + extra + `}`
 	}
 	// {} keeps the password.
 	mustRun(t, &s, ovpnReplace(s, id, value(`,"username":"other","passwordRef":{}`)))
@@ -313,7 +340,7 @@ func TestOpenVPNSameRealization(t *testing.T) {
 	in := func(vpn string) RealizationInput {
 		return RealizationInput{Value: json.RawMessage(`{"links":[],"vpn":{"openvpn":` + vpn + `}}`)}
 	}
-	const on = `{"id":"o1","name":"a","enabled":true,"role":"client","ifname":"ovpn0","protocol":"udp","port":1194,"caId":"c","remoteHost":"h","username":"u","passwordRef":{"secret":"P","isSet":true,"version":"3","updatedAt":"x"}}`
+	const on = `{"id":"o1","name":"a","enabled":true,"role":"client","ifname":"ovpn0","protocol":"udp","port":1194,"caId":"c","remoteHost":"h","serverName":"h","username":"u","passwordRef":{"secret":"P","isSet":true,"version":"3","updatedAt":"x"}}`
 	const off = `{"id":"o2","name":"b","enabled":false,"role":"server","ifname":"ovpn1","protocol":"udp","port":1195,"caId":"c"}`
 	base := in(`[` + on + `,` + off + `]`)
 	for _, c := range []struct {
@@ -340,7 +367,7 @@ func TestOpenVPNRebasedCollisions(t *testing.T) {
 	caID := s.Config.VPN.OpenVPN[0].CAID
 	// The second instance's ID may sort before the first's; the refusal still names the submitted operation.
 	_, e := run(t, &s, `{"operations":[{"op":"create","collection":"vpn.openvpn","value":{"name":"two","enabled":true,"role":"client","ifname":"ovpn1","zone":"`+lanZone+
-		`","protocol":"udp","port":1194,"caId":"`+caID+`","remoteHost":"vpn.example.com","username":"u","passwordRef":{"secret":"OVPN_B","set":"pw","expectedVersion":"0"}}}]}`)
+		`","protocol":"udp","port":1194,"caId":"`+caID+`","remoteHost":"vpn.example.com","serverName":"vpn.example.com","username":"u","passwordRef":{"secret":"OVPN_B","set":"pw","expectedVersion":"0"}}}]}`)
 	if f := requireFault(t, e, "VALIDATION_FAILED"); f.Details[0].Path != "/operations/0/value/ifname" {
 		t.Fatalf("%+v", f.Details)
 	}
@@ -368,4 +395,25 @@ func TestOpenVPNPortTakenByWireGuard(t *testing.T) {
 	if f := requireFault(t, e, "VALIDATION_FAILED"); f.Details[0].Path != "/operations/0/value/listenPort" {
 		t.Fatalf("%+v", f.Details)
 	}
+}
+
+// serverLeaf is a server certificate issuer signed for vpn.example.com, with cn as its common name ("" for none).
+func serverLeaf(t *testing.T, issuer pki.Issuer, cn string) pki.Issued {
+	t.Helper()
+	key, err := pki.GenerateKey("ecdsa-p256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: cn}, DNSNames: []string{"vpn.example.com"},
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, issuer.Cert, key.Public(), issuer.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := pki.Issued{CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})}
+	if out.Info, _, err = pki.Inspect(out.CertPEM); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

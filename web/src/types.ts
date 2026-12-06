@@ -1232,6 +1232,7 @@ interface OpenVPNFields {
   redirectGateway?: boolean;
   clientOverrides?: OpenVPNClientOverride[];
   remoteHost?: string;
+  serverName?: string;
   uplinkNat?: boolean;
   pullRoutes?: boolean;
   username?: string;

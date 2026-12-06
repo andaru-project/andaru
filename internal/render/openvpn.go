@@ -14,6 +14,7 @@ import (
 
 // Message keys of OpenVPN findings.
 const (
+	openvpnProfileIssuerUnpinned  msg.Key = "render.openvpn.profileIssuerUnpinned"
 	openvpnTlsCryptKeyNotFound    msg.Key = "render.openvpn.tlsCryptKeyNotFound"
 	openvpnTlsCryptKeyUnavailable msg.Key = "render.openvpn.tlsCryptKeyUnavailable"
 )
@@ -46,6 +47,7 @@ type openvpnInstance struct {
 	PushDNS             []string   `json:"pushDns"`
 	RedirectGateway     bool       `json:"redirectGateway"`
 	RemoteHost          string     `json:"remoteHost"`
+	ServerName          string     `json:"serverName"`
 	UplinkNAT           bool       `json:"uplinkNat"`
 	PullRoutes          bool       `json:"pullRoutes"`
 	Username            string     `json:"username"`
@@ -140,6 +142,11 @@ func (r *renderer) openvpn() {
 			r.file(dir+"ca.crt", "0644", OpenVPNCertificate(r.d.PKI.CAs[i].CertPEM, chain), sources)
 			if chain != "" {
 				conf = append(conf, OpenVPNVerifyHash(r.d.PKI.CAs[i].CertPEM))
+				// An exported profile cannot carry verify-hash, so it trusts the root and pins the server's common name
+				// alone: a certificate with that name from another CA under the root passes it, short of a tls-crypt key.
+				if server && o.TLSCryptKeyID == "" {
+					r.find("warning", "PROFILE_ISSUER_UNPINNED", path+"/tlsCryptKeyId", msg.New(openvpnProfileIssuerUnpinned))
+				}
 			}
 		} else {
 			r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/caId", msg.New(certificatesCaNotFound).With(map[string]any{"id": o.CAID}))
@@ -177,7 +184,9 @@ func (r *renderer) openvpn() {
 		} else {
 			// A client resolves its server again on every reconnect, and leaves the routes pushed to it alone unless asked.
 			// keepalive notices a dead link when the server pushes none; values it pushes still win.
-			conf = append(conf, "client", "nobind", "resolv-retry infinite", "remote-cert-tls server", "keepalive 10 60",
+			// remote-cert-tls accepts any server certificate the CA issued; the name says which server. Validation keeps
+			// it printable ASCII, which %q quotes as OpenVPN reads it.
+			conf = append(conf, "client", "nobind", "resolv-retry infinite", "remote-cert-tls server", fmt.Sprintf("verify-x509-name %q name", o.ServerName), "keepalive 10 60",
 				fmt.Sprintf("remote %s %d %s", o.RemoteHost, o.Port, map[string]string{"udp": "udp", "tcp": "tcp-client"}[o.Protocol]))
 			if !o.PullRoutes {
 				conf = append(conf, "route-nopull")
