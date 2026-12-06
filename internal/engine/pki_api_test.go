@@ -2,15 +2,22 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/pki"
 )
 
 const certSyncManifest = `{
@@ -30,7 +37,29 @@ const (
 	listCA = "ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5d"
 	// listT is a certificate a settings list only trusts: render placed its certificate alone, though it has a key.
 	listT = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5e"
+	// listN is a certificate a settings list only trusts that is no longer its own root in the head.
+	listN = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
 )
+
+// selfSignedPEM is a self-signed certificate named cn, dated 2026, as a trust reference may name.
+func selfSignedPEM(t *testing.T, cn string, ca bool) string {
+	t.Helper()
+	key, err := pki.GenerateKey("ecdsa-p256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0),
+		IsCA: ca, BasicConstraintsValid: true}
+	if ca {
+		tmpl.KeyUsage = x509.KeyUsageCertSign
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
 
 // cert-sync stages what the live generation's version binds, with the head's current certificates, and spawns
 // realize again only when that or the live generation changes.
@@ -51,7 +80,7 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 		certs := "/run/andaru-addons/proxy/certs/"
 		files := []generation.FileEntry{{Path: container, Mode: "0600"}}
 		content := map[string][]byte{container: []byte("[Container]\n")}
-		for _, name := range []string{"cert-" + listB + ".crt", "cert-" + listB + ".key", "cert-" + listB + ".pem", "cert-" + listCA + ".crt", "cert-" + listT + ".crt"} {
+		for _, name := range []string{"cert-" + listB + ".crt", "cert-" + listB + ".key", "cert-" + listB + ".pem", "cert-" + listCA + ".crt", "cert-" + listT + ".crt", "cert-" + listN + ".crt"} {
 			files = append(files, generation.FileEntry{Path: certs + name, Mode: "0400"})
 			content[certs+name] = []byte("OLD\n")
 		}
@@ -67,6 +96,7 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 	live("5")
 	var asked []config.Version
 	key := "KEY_ONE"
+	caPEM, tPEM, trustedPEM := selfSignedPEM(t, "ca", true), selfSignedPEM(t, "t", false), selfSignedPEM(t, "trusted", false)
 	bindings := func(_ context.Context, v config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
 		asked = append(asked, v)
 		return []config.CertificateConsumer{
@@ -77,11 +107,13 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "frontends", CertificateID: listC},
 			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "frontends", CertificateID: listCA},
 			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "frontends", CertificateID: listT},
+			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "frontends", CertificateID: listN},
 			{Kind: "addon", AddonID: "org.andaru.proxy", Setting: "upstream", CertificateID: "crt_trusted"},
 		}, map[string]config.CertificateMaterial{
-			listCA:           {CertPEM: "CA\n"},
-			listT:            {CertPEM: "T2\n", Key: "TKEY\n"},
-			"crt_trusted":    {CertPEM: "T\n", Unresolved: true}, // only trusted: its key does not matter
+			listCA:           {CertPEM: caPEM},
+			listT:            {CertPEM: tPEM, Key: "TKEY\n"},
+			listN:            {CertPEM: "N\n", Key: "NKEY\n"},
+			"crt_trusted":    {CertPEM: trustedPEM, ChainPEM: "CHAIN\n", Unresolved: true}, // only trusted: its key does not matter
 			"crt_a":          {CertPEM: "CERT\n", ChainPEM: "CHAIN\n", Key: key},
 			listB:            {CertPEM: "B\n", Key: "BKEY\n"},
 			listC:            {CertPEM: "C\n", Key: "CKEY\n"},
@@ -113,8 +145,8 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 		t.Fatalf("placed %+v", placed)
 	}
 	if got := placed[0].Addons["proxy"]; got["cert-"+listB+".crt"] != "B\n" || got["cert-"+listB+".key"] != "BKEY\n" || got["cert-"+listB+".pem"] != "B\nBKEY\n" ||
-		got["cert-"+listCA+".crt"] != "CA\n" || got["upstream.crt"] != "T\n" ||
-		got["cert-"+listT+".crt"] != "T2\n" || len(got) != 7 {
+		got["cert-"+listCA+".crt"] != caPEM || got["upstream.crt"] != trustedPEM ||
+		got["cert-"+listT+".crt"] != tPEM || len(got) != 7 {
 		t.Fatalf("list certificate files %+v", got)
 	}
 	if matches, _ := filepath.Glob(filepath.Join(runtimeDir, "cert-sync-*.json")); len(matches) != 0 {

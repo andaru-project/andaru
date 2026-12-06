@@ -316,6 +316,9 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			if needsKey && (m.Unresolved || m.Key == "") {
 				continue
 			}
+			if !needsKey && !render.TrustAnchor(m.CertPEM) {
+				continue // a trust file holds a root alone, as render checks
+			}
 			if payload.Addons[manifest.Slug] == nil {
 				payload.Addons[manifest.Slug] = map[string]string{}
 			}
