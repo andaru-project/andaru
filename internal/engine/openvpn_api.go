@@ -81,6 +81,10 @@ func (a *openvpnAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, openvpnAPIPrefix), "/")
 	switch {
+	case len(parts) == 1 && parts[0] == "import-profile":
+		if only(http.MethodPost) {
+			a.importProfile(w, r)
+		}
 	case len(parts) == 2 && parts[0] != "" && parts[1] == "client-profile":
 		if only(http.MethodPost) {
 			a.profile(w, r, parts[0])

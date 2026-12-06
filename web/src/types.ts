@@ -828,6 +828,30 @@ export interface GenerateTlsCryptKeyRequest {
   name: string;
 }
 
+// OpenVPNImportPreview is what importing a client profile would create; it holds no key.
+export interface OpenVPNImportPreview {
+  remoteHost: string;
+  port: number;
+  protocol: OpenVPNProtocol;
+  // The name the profile pins with verify-x509-name; empty when it pins none.
+  serverName: string;
+  // The chain that verifies the server, the instance's CA first. storedName names a CA this host already holds.
+  cas: Array<{ subject: string; notAfter: string; storedName?: string }>;
+  certificate: { subject: string; notAfter: string; keyAlgorithm: string } | null;
+  tlsCryptKey: '' | 'static' | 'v2-client';
+  // The server asks for a username and password.
+  credentials: boolean;
+}
+
+export interface OpenVPNImportRequest {
+  profile: string;
+  name: string;
+  zone: string;
+  serverName: string;
+  username?: string;
+  password?: string;
+}
+
 export interface ImportTlsCryptKeyRequest {
   name: string;
   key: string;

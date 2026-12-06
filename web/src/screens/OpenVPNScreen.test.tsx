@@ -211,6 +211,75 @@ describe('OpenVPNScreen', () => {
     expect(within(dialog).queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
   });
 
+  it('imports a client profile after a review, asking for what the profile leaves out', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    const sent: Array<Record<string, unknown>> = [];
+    const preview = {
+      remoteHost: 'vpn.example.com', port: 443, protocol: 'tcp', serverName: '', credentials: true, tlsCryptKey: 'v2-client',
+      cas: [{ subject: 'CN=HQ Staff', notAfter: '2027-01-01T00:00:00Z' }, { subject: 'CN=HQ Root', notAfter: '2036-01-01T00:00:00Z', storedName: 'HQ Root' }],
+      certificate: { subject: 'CN=branch', notAfter: '2027-01-01T00:00:00Z', keyAlgorithm: 'ecdsa-p256' },
+    };
+    routes({
+      'POST /api/v1/vpn/openvpn/import-profile': (init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        sent.push(body);
+        if (body.preview) return jsonResponse(200, preview);
+        if (sent.length === 2) {
+          return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [{ path: '/operations/3/value/name', message: 'The name is taken.' }] } });
+        }
+        return jsonResponse(201, { ...client, value: { ...client.value, id: 'ovp_new', name: body.name } });
+      },
+    });
+    render(<OpenVPNScreen api={new ApiClient('csrf')} session={adminSession} onSaved={onSaved} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Import profile' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Import OpenVPN client profile' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review' }));
+    expect(await within(dialog).findByText('Choose a profile file or paste the profile.')).toBeInTheDocument();
+    const file = new File(['client\nremote vpn.example.com 443 tcp\n'], 'hq.ovpn', { type: 'text/plain' });
+    await user.upload(dialog.querySelector('input[type="file"]') as HTMLInputElement, file);
+    await user.click(within(dialog).getByRole('button', { name: 'Review' }));
+    expect(await within(dialog).findByText('vpn.example.com port 443 (TCP)')).toBeInTheDocument();
+    expect(sent[0]).toEqual({ profile: 'client\nremote vpn.example.com 443 tcp\n', preview: true });
+    expect(within(dialog).getByText('Client certificate CN=branch, with a username and password')).toBeInTheDocument();
+    expect(within(dialog).getByText('TLS-Crypt v2 client key')).toBeInTheDocument();
+    // The name comes from the file; the zone, the server name the profile does not pin, and the credentials are asked for.
+    expect(within(dialog).getByLabelText(/^Name/)).toHaveValue('hq');
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }));
+    expect(await within(dialog).findByText('Select a firewall zone.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Enter the password.')).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+    await user.click(within(dialog).getByLabelText(/^Firewall zone/, { selector: 'input' }));
+    await user.click(await screen.findByRole('option', { name: 'VPN' }));
+    fireEvent.change(within(dialog).getByLabelText(/^Server certificate name/), { target: { value: 'vpn.example.com' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Username/), { target: { value: 'branch' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Password/), { target: { value: 'secret' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }));
+    // A refused name, here a derived object's, shows on the name field.
+    expect(await within(dialog).findByText('The name is taken.')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^Name/)).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'HQ 2' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Import' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Import OpenVPN client profile' })).not.toBeInTheDocument());
+    expect(sent[2]).toEqual({ profile: 'client\nremote vpn.example.com 443 tcp\n', name: 'HQ 2', zone: 'zon_vpn', serverName: 'vpn.example.com', username: 'branch', password: 'secret' });
+    expect(await screen.findByText('Imported OpenVPN instance "HQ 2".')).toBeInTheDocument();
+    expect(onSaved).toHaveBeenCalled();
+  });
+
+  it('shows why a profile cannot be imported', async () => {
+    const user = userEvent.setup();
+    routes({
+      'POST /api/v1/vpn/openvpn/import-profile': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', key: 'common.requestInvalid',
+        details: [{ path: '/profile', key: 'openvpn.import.directiveUnsupported', message: 'x', params: { line: 4, directive: 'up' } }] } }),
+    });
+    render(<OpenVPNScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Import profile' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Import OpenVPN client profile' });
+    fireEvent.change(within(dialog).getByLabelText('Or paste the profile'), { target: { value: 'client\nup /bin/sh\n' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Review' }));
+    expect(await within(dialog).findByText(/Line 4: Andaru does not import up\./)).toBeInTheDocument();
+  });
+
   it('maps override errors to their row and leaves listen segments out with the port closed', async () => {
     const user = userEvent.setup();
     let sent: Record<string, unknown> | undefined;

@@ -49,6 +49,7 @@ import { formatTimestamp, useTimeZone } from '../timezone';
 import { useResource, useVisiblePoll } from '../useResource';
 import { certificateAuthority } from '../x509';
 import { CertificateSelect } from './CertificateSelect';
+import { OpenVPNImportModal } from './OpenVPNImportModal';
 import { Loaded } from './Loaded';
 
 interface OpenVPNScreenProps {
@@ -192,6 +193,7 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
   const disconnecting = useRef(false);
   const [editor, setEditor] = useState<SavedObject<OpenVPNInstance> | 'new' | undefined>(undefined);
   const [profileFor, setProfileFor] = useState<ProfileTarget | null>(null);
+  const [importing, setImporting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SavedObject<OpenVPNInstance> | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -301,6 +303,11 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
           >
             {t('common.refresh')}
           </Button>
+          {canWrite && canReadConfig && canExportKeys && (
+            <Button size="sm" variant="default" disabled={loaded === undefined || configResource.loading} onClick={() => setImporting(true)}>
+              {t('openvpn.import.open')}
+            </Button>
+          )}
           {canWrite && canReadConfig && (
             <Button size="sm" disabled={loaded === undefined || configResource.loading} onClick={() => setEditor('new')}>
               {t('openvpn.add')}
@@ -496,6 +503,19 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
             handleSaved(t('openvpn.notice.saved', { name: saved.value.name }));
           }}
           onConflict={() => void configResource.reload()}
+          onSessionLost={onSessionLost}
+        />
+      )}
+
+      {importing && loaded && (
+        <OpenVPNImportModal
+          api={api}
+          zones={loaded.zones}
+          onClose={() => setImporting(false)}
+          onImported={(saved) => {
+            setImporting(false);
+            handleSaved(t('openvpn.notice.imported', { name: saved.value.name }));
+          }}
           onSessionLost={onSessionLost}
         />
       )}
