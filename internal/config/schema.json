@@ -6547,9 +6547,9 @@
             "keyRef": {
               "$ref": "#/$defs/secretView"
             },
-          "kind": {
-            "enum": ["static", "v2-server", "v2-client"]
-          }
+            "kind": {
+              "enum": ["static", "v2-server", "v2-client"]
+            }
           },
           "required": [
             "id",

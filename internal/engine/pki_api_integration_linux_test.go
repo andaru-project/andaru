@@ -182,7 +182,7 @@ func TestPKIRoutes(t *testing.T) {
 	}
 	serverKey, _ := pki.TLSCryptV2ServerKey()
 	clientKey, _ := pki.TLSCryptV2ClientKey(serverKey)
-	static := "-----BEGIN OpenVPN Static key V1-----\r\n" + strings.Repeat("0123456789abcdef0123456789abcdef\r\n", 16) + "-----END OpenVPN Static key V1-----"
+	static := "#\r\n# 2048 bit OpenVPN static key\r\n#\r\n-----BEGIN OpenVPN Static key V1-----\r\n" + strings.Repeat("0123456789abcdef0123456789abcdef\r\n", 16) + "-----END OpenVPN Static key V1-----"
 	for _, c := range []struct{ key, kind string }{{static, "static"}, {string(clientKey), "v2-client"}} {
 		body, _ := json.Marshal(map[string]string{"name": c.kind, "key": c.key})
 		w := call("POST", "/api/v1/pki/tls-crypt-keys/import", string(body), "")
@@ -194,9 +194,11 @@ func TestPKIRoutes(t *testing.T) {
 		t.Fatalf("generated key kind %q", got)
 	}
 	profile := "client\nremote vpn.example.com 1194\n<tls-crypt-v2>\n" + string(clientKey) + "</tls-crypt-v2>\n"
-	for _, key := range []string{profile, "0123456789abcdef", ""} {
+	// The probe is a line of the key's base64, which a body that echoed the key would hold as it is.
+	probe := strings.Split(string(clientKey), "\n")[1]
+	for _, key := range []string{profile, probe, ""} {
 		body, _ := json.Marshal(map[string]string{"name": "bad", "key": key})
-		if w := call("POST", "/api/v1/pki/tls-crypt-keys/import", string(body), ""); w.Code != 422 || (key != "" && strings.Contains(w.Body.String(), key[:16])) {
+		if w := call("POST", "/api/v1/pki/tls-crypt-keys/import", string(body), ""); w.Code != 422 || strings.Contains(w.Body.String(), probe) {
 			t.Fatalf("import %q: %d %s", key, w.Code, w.Body)
 		}
 	}

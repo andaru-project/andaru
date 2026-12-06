@@ -826,7 +826,7 @@ func importTLSCryptKey(raw []byte) func(context.Context, string) (map[string]any
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f
 		}
-		key := strings.TrimSpace(strings.ReplaceAll(req.Key, "\r\n", "\n")) + "\n"
+		key := pki.TLSCryptKeyBlock(req.Key)
 		if pki.TLSCryptKeyKind([]byte(key)) == pki.TLSCryptInvalid {
 			return nil, nil, invalidMessage("/key", msg.New(pkiTLSCryptKeyInvalid))
 		}

@@ -1,6 +1,7 @@
 package pki
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hmac"
@@ -110,10 +111,23 @@ func TLSCryptKeyKind(key []byte) TLSCryptKind {
 	return TLSCryptV1
 }
 
+// TLSCryptKeyBlock is a pasted key without what may come before it: blank lines and the # comments openvpn --genkey
+// writes above a static key. Anything else before the key, such as the rest of a profile, is left for
+// TLSCryptKeyKind to refuse.
+func TLSCryptKeyBlock(paste string) string {
+	lines := strings.Split(strings.ReplaceAll(paste, "\r\n", "\n"), "\n")
+	i := 0
+	for i < len(lines) && (strings.TrimSpace(lines[i]) == "" || strings.HasPrefix(strings.TrimSpace(lines[i]), "#")) {
+		i++
+	}
+	return strings.TrimSpace(strings.Join(lines[i:], "\n")) + "\n"
+}
+
 // pemBody is the bytes of key when it is one PEM block of type kind and nothing else.
 func pemBody(key []byte, kind string) ([]byte, bool) {
 	block, rest := pem.Decode(key)
-	if block == nil || block.Type != kind || len(block.Headers) != 0 || strings.TrimSpace(string(rest)) != "" {
+	// pem.Decode skips any text before the block; a key is the block alone.
+	if block == nil || !bytes.HasPrefix(bytes.TrimSpace(key), []byte("-----BEGIN ")) || block.Type != kind || len(block.Headers) != 0 || strings.TrimSpace(string(rest)) != "" {
 		return nil, false
 	}
 	return block.Bytes, true
