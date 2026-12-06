@@ -184,7 +184,8 @@ func TestInstallSeedRefused(t *testing.T) {
 	}
 }
 
-// A seed whose configuration the store refuses is not applied, and the console says why.
+// A seed whose configuration the store refuses is not applied, goes, and the console says why. One the store fails to
+// save stays for the next start, which never takes a save made since for the seed's.
 func TestInstallSeedNotSaved(t *testing.T) {
 	b := newSeedBench(t, "management.json")
 	b.saved = http.StatusUnprocessableEntity
@@ -192,16 +193,24 @@ func TestInstallSeedNotSaved(t *testing.T) {
 	if len(b.calls) != 1 || !strings.Contains(b.seed.consoleText(), "was not saved: refused") {
 		t.Fatalf("calls %q console %q", b.calls, b.seed.consoleText())
 	}
-	if _, err := os.Stat(b.seed.record()); !os.IsNotExist(err) {
-		t.Fatalf("record kept: %v", err)
+	for _, path := range []string{b.seed.path(), b.seed.record()} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("%s kept: %v", path, err)
+		}
+	}
+	// Someone saved first: the seed is not saved over it, nor takes it for its own.
+	b = newSeedBench(t, "management.json")
+	b.head = 1
+	if b.start(t.Context()); len(b.calls) != 1 || !strings.Contains(b.seed.consoleText(), "was not saved: head moved") {
+		t.Fatalf("saved before: calls %q", b.calls)
 	}
 	b = newSeedBench(t, "management.json")
 	b.saved = http.StatusServiceUnavailable
 	if b.start(t.Context()); len(b.calls) != 1 {
 		t.Fatalf("calls %q", b.calls)
 	}
-	if _, err := os.Stat(b.seed.record()); err != nil {
-		t.Fatalf("record lost to an unavailable store: %v", err)
+	if _, err := os.Stat(b.seed.path()); err != nil {
+		t.Fatalf("seed lost to an unavailable store: %v", err)
 	}
 	// The next start saves it.
 	b.saved = http.StatusOK
@@ -209,12 +218,20 @@ func TestInstallSeedNotSaved(t *testing.T) {
 	if b.restart(t.Context()); len(b.calls) != 3 || b.head != 1 || len(b.audits.events) != 1 {
 		t.Fatalf("after the store came back: calls %q, head %d", b.calls, b.head)
 	}
+	// Unless an administrator saved before it.
+	b = newSeedBench(t, "management.json")
+	b.saved = http.StatusServiceUnavailable
+	b.start(t.Context())
+	b.saved, b.head, b.calls = http.StatusOK, 1, nil
+	if b.restart(t.Context()); len(b.calls) != 1 || !strings.Contains(b.seed.consoleText(), "was not saved: head moved") {
+		t.Fatalf("saved since: calls %q", b.calls)
+	}
 }
 
 // A start cut short at any step of the seed's save and apply is finished by the next one, which saves and applies the
 // seed once.
 func TestInstallSeedResumes(t *testing.T) {
-	for _, step := range []string{"save", "record", "remove", "apply"} {
+	for _, step := range []string{"save", "record", "apply"} {
 		b := newSeedBench(t, "management.json")
 		// As a power cut: nothing runs from the step on.
 		cut := false
@@ -239,6 +256,15 @@ func TestInstallSeedResumes(t *testing.T) {
 		if b.restart(t.Context()); len(b.calls) != 0 {
 			t.Fatalf("%s: applied again: %q", step, b.calls)
 		}
+	}
+	// The record of the saved version not written, the start applies nothing, and the next one finishes the seed.
+	b := newSeedBench(t, "management.json")
+	b.seed.failAt = func(at string) bool { return at == "record" }
+	if b.start(t.Context()); len(b.calls) != 1 {
+		t.Fatalf("applied with no version recorded: %q", b.calls)
+	}
+	if b.restart(t.Context()); b.head != 1 || len(b.calls) != 4 || !b.seed.confirmed {
+		t.Fatalf("not finished: head %d, calls %q", b.head, b.calls)
 	}
 }
 

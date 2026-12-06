@@ -94,7 +94,8 @@ func (r Realizer) setRecovery(ctx context.Context, want []byte) {
 	path, pending := r.Root+RecoveryEnv, r.Root+recoveryPending
 	have, err := os.ReadFile(path)
 	_, marked := os.Lstat(pending)
-	if errors.Is(marked, fs.ErrNotExist) && (want == nil && errors.Is(err, fs.ErrNotExist) || want != nil && err == nil && bytes.Equal(have, want)) {
+	unchanged := want == nil && errors.Is(err, fs.ErrNotExist) || want != nil && err == nil && bytes.Equal(have, want)
+	if unchanged && errors.Is(marked, fs.ErrNotExist) {
 		return
 	}
 	// Marked before the file changes, so a failure at any step leaves the restart to the next load.
@@ -134,18 +135,23 @@ type RecoveryStatus struct {
 
 // ReadRecovery reads the recovery file under root. Its address is reported only once andaru-web was restarted for it.
 func ReadRecovery(root string) RecoveryStatus {
-	raw, err := os.ReadFile(root + RecoveryEnv)
-	if err != nil {
-		return RecoveryStatus{}
-	}
-	s := RecoveryStatus{Active: true}
+	s := RecoveryStatus{Listen: RecoveryListen(root)}
+	_, err := os.Lstat(root + RecoveryEnv)
+	s.Active = err == nil
 	if _, err = os.Lstat(root + recoveryPending); !errors.Is(err, fs.ErrNotExist) {
-		return s
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if v, ok := strings.CutPrefix(line, "ANDARU_WEB_LISTEN="); ok {
-			s.Listen = v
-		}
+		s.Listen = ""
 	}
 	return s
+}
+
+// RecoveryListen is the address the recovery file gives andaru-web, whether or not it was restarted for it yet: an
+// andaru-web that started on its own reads it too, and is trusted there.
+func RecoveryListen(root string) string {
+	raw, _ := os.ReadFile(root + RecoveryEnv)
+	for _, line := range strings.Split(string(raw), "\n") {
+		if v, ok := strings.CutPrefix(line, "ANDARU_WEB_LISTEN="); ok {
+			return v
+		}
+	}
+	return ""
 }

@@ -40,6 +40,13 @@ func TestRecoveryOriginTrustedOnlyInRecovery(t *testing.T) {
 	if misdirected(h, "192.168.2.1:8443") || !misdirected(h, "192.168.3.1:8443") || !misdirected(h, "") {
 		t.Fatal("recovery host not trusted in recovery")
 	}
+	// An andaru-web whose restart for recovery failed may still have started on the file: it is trusted there.
+	if err := os.WriteFile(path+".pending", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !trusted("https://192.168.2.1:8443") || misdirected(h, "192.168.2.1:8443") {
+		t.Fatal("recovery origin not trusted while its restart is pending")
+	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
