@@ -49,7 +49,7 @@ const client = {
   version: '2',
   value: {
     id: 'ovp_hq', name: 'HQ', enabled: true, role: 'client', ifname: 'ovpn1', zone: 'zon_vpn', protocol: 'tcp', port: 443, dco: true, caId: 'ca_vpn',
-    dataCiphers: ['AES-256-GCM'], remoteHost: 'hq.example.com', username: 'branch', passwordRef: { secret: 'openvpn_hq', isSet: true, version: '3' },
+    dataCiphers: ['AES-256-GCM'], remoteHost: 'hq.example.com', serverName: 'hq.example.com', username: 'branch', passwordRef: { secret: 'openvpn_hq', isSet: true, version: '3' },
   },
 };
 const status = {
@@ -147,7 +147,7 @@ describe('OpenVPNScreen', () => {
     fireEvent.change(within(edit).getByLabelText(/^Server address/), { target: { value: 'vpn2.example.com' } });
     await user.click(within(edit).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updatedIfMatch).toBe('"ovp_hq.2"'));
-    expect(updated).toMatchObject({ role: 'client', remoteHost: 'vpn2.example.com', username: 'branch', passwordRef: {} });
+    expect(updated).toMatchObject({ role: 'client', remoteHost: 'vpn2.example.com', serverName: 'hq.example.com', username: 'branch', passwordRef: {} });
     expect(updated).not.toHaveProperty('tunnelNetwork4');
 
     await user.click(screen.getByRole('button', { name: 'Delete OpenVPN instance HQ' }));
@@ -168,6 +168,11 @@ describe('OpenVPNScreen', () => {
     await user.click(within(add).getByLabelText(/^Role/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: 'Client' }));
     fireEvent.change(within(add).getByLabelText(/^Server address/), { target: { value: 'vpn.example.com' } });
+    await user.click(within(add).getByRole('button', { name: 'Save' }));
+    // A client names the server it accepts (#505).
+    expect(await within(add).findByText("Enter the common name of the server's certificate.")).toBeInTheDocument();
+    expect(within(add).getByLabelText(/^Server certificate name/)).toHaveFocus();
+    fireEvent.change(within(add).getByLabelText(/^Server certificate name/), { target: { value: 'vpn.example.com' } });
     await user.click(within(add).getByRole('button', { name: 'Save' }));
     expect(await within(add).findByText('Select a certificate, or enter a username and password.')).toBeInTheDocument();
     // The first refused field takes the focus.
@@ -233,6 +238,19 @@ describe('OpenVPNScreen', () => {
     expect(sent).not.toHaveProperty('allowListenSegments');
     expect(await within(edit).findByText('Expected a client address in the tunnel network.')).toBeInTheDocument();
     expect(within(edit).getByLabelText('Tunnel address 1')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('shows a refused server name on its field', async () => {
+    const user = userEvent.setup();
+    routes({
+      'PUT /api/v1/config/vpn/openvpn/ovp_hq': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Invalid.', details: [{ path: '/serverName', message: 'Expected the common name.' }] } }),
+    });
+    render(<OpenVPNScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit OpenVPN instance HQ' }));
+    const edit = await screen.findByRole('dialog', { name: 'Edit OpenVPN instance' });
+    await user.click(within(edit).getByRole('button', { name: 'Save' }));
+    expect(await within(edit).findByText('Expected the common name.')).toBeInTheDocument();
+    expect(within(edit).getByLabelText(/^Server certificate name/)).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('shows status alone to a status reader', async () => {

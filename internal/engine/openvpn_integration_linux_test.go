@@ -93,7 +93,7 @@ func TestOpenVPNRoutes(t *testing.T) {
 		`{"op":"create","collection":"vpn.openvpn","localId":"road","value":{"name":"road","enabled":true,"role":"server","ifname":"ovpn0","zone":"@z","protocol":"udp","port":1194,`+
 		`"caId":"`+caID+`","certId":"`+serverCrt+`","tlsCryptKeyId":"`+tck+`","tunnelNetwork4":"10.8.0.0/24"}},`+
 		`{"op":"create","collection":"vpn.openvpn","localId":"hq","value":{"name":"hq","enabled":true,"role":"client","ifname":"ovpn1","zone":"@z","protocol":"tcp","port":443,`+
-		`"caId":"`+caID+`","remoteHost":"hq.example.com","username":"branch","passwordRef":{"secret":"OVPN_HQ","set":"`+password+`","expectedVersion":"0"}}},`+
+		`"caId":"`+caID+`","remoteHost":"hq.example.com","serverName":"hq.example.com","username":"branch","passwordRef":{"secret":"OVPN_HQ","set":"`+password+`","expectedVersion":"0"}}},`+
 		`{"op":"create","collection":"routes","value":{"name":"hq","destination":"10.70.0.0/16","target":{"kind":"openvpn","id":"@hq"},"enabled":true}}]}`, "")
 	var result config.SaveResult
 	if batch.Code != 200 || json.Unmarshal(batch.Body.Bytes(), &result) != nil {

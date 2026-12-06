@@ -25,8 +25,9 @@ type handshakePKI struct {
 }
 
 // handshake runs an OpenVPN server and client on the loopback, without a tunnel device, and reports whether the
-// server accepted the client, or either refused the other, with what both logged. Both trust ca and check pin.
-func handshake(t *testing.T, ca, pin string, server, client pki.Issued) (bool, string) {
+// server accepted the client, or either refused the other, with what both logged. Both trust ca and check pin; the
+// client also has the lines of clientConf.
+func handshake(t *testing.T, ca, pin string, server, client pki.Issued, clientConf ...string) (bool, string) {
 	t.Helper()
 	dir := t.TempDir()
 	write := func(name, content string) string {
@@ -49,7 +50,7 @@ func handshake(t *testing.T, ca, pin string, server, client pki.Issued) (bool, s
 	}
 	serverConf := slices.Concat(common, []string{"tls-server", "dh none", "remote-cert-tls client", fmt.Sprintf("local 127.0.0.1\nlport %d", port),
 		"cert " + write("server.crt", string(server.CertPEM)), "key " + write("server.key", string(server.KeyPEM))})
-	clientConf := slices.Concat(common, []string{"tls-client", "nobind", "remote-cert-tls server", fmt.Sprintf("remote 127.0.0.1 %d", port),
+	clientConf = slices.Concat(common, clientConf, []string{"tls-client", "nobind", "remote-cert-tls server", fmt.Sprintf("remote 127.0.0.1 %d", port),
 		"cert " + write("client.crt", string(client.CertPEM)), "key " + write("client.key", string(client.KeyPEM))})
 	// Both logs in one stream, in the order each wrote them; buffered, so a reader is never left blocked.
 	lines := make(chan string, 4096)
@@ -83,7 +84,7 @@ func handshake(t *testing.T, ca, pin string, server, client pki.Issued) (bool, s
 				run("client", clientConf) // once the server listens
 			case strings.HasPrefix(line, "server: ") && strings.Contains(line, "Initialization Sequence Completed"):
 				return true, log.String()
-			case strings.Contains(line, "VERIFY ERROR") || strings.Contains(line, "verification failed"):
+			case strings.Contains(line, "VERIFY ERROR") || strings.Contains(line, "VERIFY X509NAME ERROR") || strings.Contains(line, "verification failed"):
 				return false, log.String()
 			}
 		case <-timeout:
@@ -135,6 +136,42 @@ func TestOpenVPNHandshakeIntermediateCA(t *testing.T) {
 		"staff client, CA alone":    {string(p.staff.CertPEM), "", p.staffClient, false},
 	} {
 		if accepted, log := handshake(t, c.ca, c.pin, p.server, c.client); accepted != c.accepted {
+			t.Errorf("%s: accepted %v, want %v:\n%s", name, accepted, c.accepted, log)
+		}
+	}
+}
+
+// A real OpenVPN client instance accepts the server whose certificate has the name it pins, and refuses another server
+// certificate of the same CA (#505).
+func TestOpenVPNHandshakeServerName(t *testing.T) {
+	if _, err := exec.LookPath("openvpn"); err != nil {
+		skipMissingTool(t, "openvpn not installed")
+	}
+	root := testCertificate(t, "root", nil, 0)
+	server := testCertificate(t, "vpn.example.com", &root, x509.ExtKeyUsageServerAuth)
+	other := testCertificate(t, "other.example.com", &root, x509.ExtKeyUsageServerAuth)
+	client := testCertificate(t, "branch", &root, x509.ExtKeyUsageClientAuth)
+	r := render(t, change(t, fixture(t, "openvpn"), func(d map[string]any) {
+		d["pki"].(map[string]any)["cas"] = []any{map[string]any{"id": rootCAID, "name": "root", "certPem": string(root.CertPEM)}}
+		item(d["vpn"].(map[string]any), "openvpn", 1)["caId"] = rootCAID
+	}))
+	pin := ""
+	for line := range strings.SplitSeq(fileEnding(t, r, "/run/andaru-openvpn/ovpn1/openvpn.conf").Content, "\n") {
+		if strings.HasPrefix(line, "verify-x509-name ") {
+			pin = line
+		}
+	}
+	if pin == "" {
+		t.Fatal("the client instance pins no name")
+	}
+	for name, c := range map[string]struct {
+		server   pki.Issued
+		accepted bool
+	}{
+		"the named server": {server, true},
+		"another server":   {other, false},
+	} {
+		if accepted, log := handshake(t, string(root.CertPEM), "", c.server, client, pin); accepted != c.accepted {
 			t.Errorf("%s: accepted %v, want %v:\n%s", name, accepted, c.accepted, log)
 		}
 	}
