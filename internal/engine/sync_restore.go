@@ -380,11 +380,10 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if _, err = c.git(ctx, "start\nupdate refs/heads/main "+src.head+"\nupdate "+syncRestoreRef+" "+src.head+"\ncommit\n", "update-ref", "--stdin"); err != nil {
 		return err
 	}
-	file := fmt.Sprintf("# public key: %s\n%s\n", src.identity.Recipient(), src.identity)
-	if err = writeFileAtomic(filepath.Join(c.dir, "identity"), []byte(file), 0o600); err != nil {
+	if err = writeFileAtomic(filepath.Join(c.dir, "identity"), identityFile(src.identity), 0o600); err != nil {
 		return err
 	}
-	st.AllowedSigners, st.IdentityExported = src.signers, true
+	st.AllowedSigners, st.ExportedRecipient, st.IdentityExported = src.signers, src.identity.Recipient().String(), false
 	if err = c.save(st); err != nil {
 		return err
 	}

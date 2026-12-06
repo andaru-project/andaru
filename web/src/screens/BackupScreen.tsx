@@ -29,6 +29,7 @@ import {
   maxPassphraseBytes,
   restoreBlockers,
   validateBackupPassphrase,
+  validateNewBackupPassphrase,
 } from '../backup';
 import { bytes } from '../format';
 import { t } from '../i18n';
@@ -107,7 +108,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
 
   const restoreFlowBusy = restoreBusy !== null;
   const sensitiveExport = canExportSecrets && (includeSecrets || includeCredentials);
-  const exportPassphraseErr = sensitiveExport && exportPassphrase ? validateBackupPassphrase(exportPassphrase) : undefined;
+  const exportPassphraseErr = sensitiveExport && exportPassphrase ? validateNewBackupPassphrase(exportPassphrase) : undefined;
   const exportConfirmErr = sensitiveExport && exportPassphraseConfirm && exportPassphraseConfirm !== exportPassphrase
     ? t('backups.passphrase.mismatch')
     : undefined;
@@ -149,7 +150,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
     setCreateSuccess(null);
 
     if (sensitiveExport) {
-      const passErr = validateBackupPassphrase(exportPassphrase);
+      const passErr = validateNewBackupPassphrase(exportPassphrase);
       if (passErr) {
         setCreateError(passErr);
         return;

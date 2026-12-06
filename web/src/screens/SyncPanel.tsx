@@ -1,7 +1,7 @@
 import { AccordionChevron, Alert, Badge, Button, Collapse, CopyButton, FileInput, Group, List, Modal, Paper, PasswordInput, Radio, Stack, Table, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiClient, reportError } from '../api';
-import { backupStoreOrder, maxPassphraseBytes, restoreBlockers, validateBackupPassphrase } from '../backup';
+import { backupStoreOrder, maxPassphraseBytes, restoreBlockers, validateNewBackupPassphrase } from '../backup';
 import { triggerDownload } from '../download';
 import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -170,7 +170,7 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
   }
 
   function exportIdentity() {
-    const invalid = validateBackupPassphrase(passphrase);
+    const invalid = validateNewBackupPassphrase(passphrase);
     if (invalid) return refuse('passphrase', invalid);
     // A mismatch already shows on the confirmation as it is typed; an empty one is said here.
     if (passphrase !== passphraseConfirm) return refuse('passphraseConfirm', t('backups.passphrase.mismatch'));
@@ -262,7 +262,7 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
           const ready = Boolean(status.hostKey) && status.identityExported && probed && !occupied;
           const edited = (repositoryUrl ?? status.repositoryUrl) !== status.repositoryUrl || (nodeName ?? status.nodeName) !== status.nodeName;
           const keyFor = { repositoryUrl: status.repositoryUrl, nodeName: status.nodeName, hostKey: offered };
-          const passphraseErr = passphrase ? validateBackupPassphrase(passphrase) : undefined;
+          const passphraseErr = passphrase ? validateNewBackupPassphrase(passphrase) : undefined;
           // A verified head to restore from; a preview holds only while it is the head fetched.
           const fetched = Boolean(status.fetch && !status.fetch.pending && !status.fetch.error && status.fetch.head);
           const shown = fetched && preview?.data.head === status.fetch?.head ? preview?.data : undefined;
