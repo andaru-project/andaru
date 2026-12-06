@@ -168,20 +168,29 @@ func TestRestoreCoordinatorCrashRecoveryAndReplay(t *testing.T) {
 			defer audits.Close()
 			security := newSecurityCoordinator(identities, audits, stateDir)
 			coordinator := newRestoreCoordinator(configuration, identities, security, stateDir)
+			// The crash left the journal prepared, with the documents recovery publishes.
+			prepared, found, err := coordinator.readJournal("restore-crash-operation")
+			if err != nil || !found || prepared.State != "prepared" || prepared.Configuration.Configuration == nil || prepared.Identity.Users == nil {
+				t.Fatalf("journal after the crash=%+v found=%v err=%v", prepared, found, err)
+			}
 			if err = coordinator.Reconcile(ctx); err != nil {
 				t.Fatal(err)
 			}
 			journal, found, err := coordinator.readJournal("restore-crash-operation")
+			// Settled, it keeps its record alone: no documents, no secrets.
+			if raw, readErr := os.ReadFile(coordinator.journalPath("restore-crash-operation")); readErr != nil || strings.Contains(string(raw), `"configuration"`) || strings.Contains(string(raw), `"identity"`) {
+				t.Fatalf("settled journal: %v\n%s", readErr, raw)
+			}
 			if rollback && crashPoint != "after-journal" {
 				// The configuration was published, then set aside with every newer version: that half is done, and the
 				// identities are still restored.
 				if err != nil || !found || journal.State != "committed" {
 					t.Fatalf("journal=%+v found=%v err=%v", journal, found, err)
 				}
-				if newer, err := configuration.Newer(ctx, journal.TargetSavedVersion); err != nil || !newer {
+				if newer, err := configuration.Newer(ctx, prepared.TargetSavedVersion); err != nil || !newer {
 					t.Fatalf("restored version not set aside: %v %v", newer, err)
 				}
-				if matches, err := identities.RestoreMatches(ctx, identity.BackupDocuments{IdentityRevision: journal.TargetIdentityRevision, Users: journal.Identity.Users, UserCredentials: journal.Identity.UserCredentials}); err != nil || !matches {
+				if matches, err := identities.RestoreMatches(ctx, identity.BackupDocuments{IdentityRevision: prepared.TargetIdentityRevision, Users: prepared.Identity.Users, UserCredentials: prepared.Identity.UserCredentials}); err != nil || !matches {
 					t.Fatalf("identity target=%v err=%v", matches, err)
 				}
 				return
@@ -192,7 +201,7 @@ func TestRestoreCoordinatorCrashRecoveryAndReplay(t *testing.T) {
 				if err != nil || !found || journal.State != "abandoned" {
 					t.Fatalf("journal=%+v found=%v err=%v", journal, found, err)
 				}
-				_, err = coordinator.Execute(ctx, coordinatedRestoreRequest{OperationID: journal.OperationID, Fingerprint: []byte("fixed-restore-request"), Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "unix:uid:0", Target: "0123456789abcdef0123456789abcdef", Configuration: journal.Configuration, Identity: journal.Identity})
+				_, err = coordinator.Execute(ctx, coordinatedRestoreRequest{OperationID: journal.OperationID, Fingerprint: []byte("fixed-restore-request"), Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "unix:uid:0", Target: "0123456789abcdef0123456789abcdef", Configuration: prepared.Configuration, Identity: prepared.Identity})
 				if !errors.Is(err, errRestoreAbandoned) {
 					t.Fatalf("replay of an abandoned restore: %v", err)
 				}
@@ -205,21 +214,21 @@ func TestRestoreCoordinatorCrashRecoveryAndReplay(t *testing.T) {
 			if err != nil || !found || journal.State != "committed" {
 				t.Fatalf("journal=%+v found=%v err=%v", journal, found, err)
 			}
-			if matches, err := configuration.RestoreMatches(ctx, journal.TargetSavedVersion, journal.Configuration); err != nil || !matches {
+			if matches, err := configuration.RestoreMatches(ctx, prepared.TargetSavedVersion, prepared.Configuration); err != nil || !matches {
 				t.Fatalf("config target=%v err=%v", matches, err)
 			}
-			if matches, err := identities.RestoreMatches(ctx, identity.BackupDocuments{IdentityRevision: journal.TargetIdentityRevision, Users: journal.Identity.Users, UserCredentials: journal.Identity.UserCredentials}); err != nil || !matches {
+			if matches, err := identities.RestoreMatches(ctx, identity.BackupDocuments{IdentityRevision: prepared.TargetIdentityRevision, Users: prepared.Identity.Users, UserCredentials: prepared.Identity.UserCredentials}); err != nil || !matches {
 				t.Fatalf("identity target=%v err=%v", matches, err)
 			}
 			if _, err := os.Stat(filepath.Join(generation.Dir(stateDir), "pointers.json")); !os.IsNotExist(err) {
 				t.Fatalf("restore activated networking: %v", err)
 			}
 
-			result, err := coordinator.Execute(ctx, coordinatedRestoreRequest{OperationID: journal.OperationID, Fingerprint: []byte("fixed-restore-request"), Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "unix:uid:0", Target: "0123456789abcdef0123456789abcdef", Configuration: journal.Configuration, Identity: journal.Identity})
+			result, err := coordinator.Execute(ctx, coordinatedRestoreRequest{OperationID: journal.OperationID, Fingerprint: []byte("fixed-restore-request"), Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "unix:uid:0", Target: "0123456789abcdef0123456789abcdef", Configuration: prepared.Configuration, Identity: prepared.Identity})
 			if err != nil || !result.Replayed {
 				t.Fatalf("replay=%+v err=%v", result, err)
 			}
-			if _, err = coordinator.Execute(ctx, coordinatedRestoreRequest{OperationID: journal.OperationID, Fingerprint: []byte("changed-restore-request"), Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "unix:uid:0", Target: "0123456789abcdef0123456789abcdef", Configuration: journal.Configuration}); !errors.Is(err, errRestoreOperationConflict) && !errors.Is(err, audit.ErrOperationConflict) {
+			if _, err = coordinator.Execute(ctx, coordinatedRestoreRequest{OperationID: journal.OperationID, Fingerprint: []byte("changed-restore-request"), Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "unix:uid:0", Target: "0123456789abcdef0123456789abcdef", Configuration: prepared.Configuration}); !errors.Is(err, errRestoreOperationConflict) && !errors.Is(err, audit.ErrOperationConflict) {
 				t.Fatalf("changed replay: %v", err)
 			}
 		})
@@ -273,5 +282,55 @@ func TestNewerRestoreJournalIsLeftAlone(t *testing.T) {
 	}
 	if kept, err := os.ReadFile(newer); err != nil || string(kept) != string(body) {
 		t.Fatalf("the newer journal changed: %s %v", kept, err)
+	}
+}
+
+// A settled journal an earlier Andaru wrote with the stores' documents and secrets keeps its record alone after a
+// start, which reads past the payload without decoding it.
+func TestSettledRestoreJournalDropsItsPayload(t *testing.T) {
+	requireRoot(t)
+	ctx := context.Background()
+	stateDir := filepath.Join(privateTestDir(t), "state")
+	configuration, err := config.Open(ctx, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer configuration.Close()
+	identities, err := identity.Open(ctx, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer identities.Close()
+	audits, err := audit.Open(ctx, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer audits.Close()
+	coordinator := newRestoreCoordinator(configuration, identities, newSecurityCoordinator(identities, audits, stateDir), stateDir)
+	if err = coordinator.ensureJournalDir(); err != nil {
+		t.Fatal(err)
+	}
+	record := `"schemaVersion":1,"requestHash":"` + strings.Repeat("a", 64) + `","state":"committed","actor":{"kind":"system","id":"root"},"source":"unix:uid:0","target":"0123456789abcdef0123456789abcdef","result":{"savedVersion":"7","identityRevision":3,"unresolvedSecrets":[],"replayed":false}`
+	journals := map[string]string{
+		"restore-old-operation":       `{"operationId":"restore-old-operation",` + record + `,"expectedSavedVersion":"6","targetSavedVersion":"7","configuration":{"Configuration":{},"ConfigurationSecrets":{"TEST_ONLY_SECRET":"TEST_ONLY_SECRET_VALUE"}},"expectedIdentityRevision":2,"targetIdentityRevision":3,"identity":{"Users":[],"UserCredentials":[{"hash":"TEST_ONLY_SECRET_VALUE"}]}}`,
+		"restore-undecoded-operation": `{"operationId":"restore-undecoded-operation",` + record + `,"configuration":5,"identity":"not documents"}`,
+	}
+	for id, body := range journals {
+		if err = os.WriteFile(coordinator.journalPath(id), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = coordinator.readJournals(); err != nil {
+		t.Fatal(err)
+	}
+	for id := range journals {
+		raw, err := os.ReadFile(coordinator.journalPath(id))
+		if err != nil || strings.Contains(string(raw), "TEST_ONLY_SECRET") || strings.Contains(string(raw), `"configuration"`) || strings.Contains(string(raw), `"identity"`) {
+			t.Fatalf("%s after a start: %v\n%s", id, err, raw)
+		}
+		journal, found, err := coordinator.readJournal(id)
+		if err != nil || !found || journal.State != "committed" || journal.Result.SavedVersion != "7" || journal.Result.IdentityRevision != 3 || journal.RequestHash != strings.Repeat("a", 64) {
+			t.Fatalf("%s record = %+v %v %v", id, journal, found, err)
+		}
 	}
 }
