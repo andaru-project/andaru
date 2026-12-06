@@ -7,7 +7,7 @@ merged and run in the lab (#434).
 **Goal:** two nodes share their common settings through one repository. Each node pulls, verifies every new commit,
 holds a change to `shared/` or its own folder as a pending import until an administrator accepts it, and stops pushing
 when both sides changed until the administrator chooses a side. A node has a local role, `active` or `standby`; a
-standby sends no DDNS update, places no ACME order, fetches no alias feed it does not run and accepts no apply until
+standby sends no DDNS update, places no ACME order, asks for no alias feed it does not run and accepts no apply until
 an administrator takes it over. A second node joins an existing repository, and the sync identity is rotated by moving
 to a new repository.
 
@@ -188,13 +188,19 @@ status component and a setup component.
          settings the standby has not applied. Skipped sources stay wanted, so their kept lists are not removed.
          `refresh` asks on a standby only for sources with `w.live`, and refuses an alias with none with `409` and
          `api.aliases.refreshStandby`, after the `404` for an alias the saved head lacks (`aliasesFeedNotFound`).
-         `aliasFeeds.standby` is wired from `syncCoordinator.standby` in `followRole`.
+         `aliasFeeds.standby` is wired from `syncCoordinator.standby` in `followRole`. A request published before the
+         switch still completes, as a DDNS job does: no recall is added.
        - Certificate placement is not gated: it writes only files of services the live generation runs, which on a
          prepared standby is the management certificate. A standby places no ACME order, so placing the active
-         node's renewal on save, and at start, is what keeps its own web interface's certificate from expiring.
+         node's renewal on save, and at start, is what keeps its own web interface's certificate from expiring,
+         for a certificate the repository holds. A certificate only this node had is not in the repository's PKI,
+         so the join refuses a management binding that names one, by name (call 6), and the docs prepare a standby
+         with the built-in certificate; the takeover's apply binds a shared certificate.
        - `followRole` gains the alias feeds (`feeds *aliasFeeds`, wired in `socket_linux.go`), and `roleChanged`
-         nudges them too, so a node switched to active fetches its saved sources at once, not at the takeover's
-         apply. Dynamic alias sets fill as those answers arrive.
+         nudges them too, so a node switched to active asks at once for its due saved sources, not at the takeover's
+         apply. A source skipped while the node was a standby is due by then, since it was not asked for; one
+         asked for while the node was last active waits out its interval. Dynamic alias sets fill as those answers
+         arrive.
        - Not gated: notification channels (a standby reports on itself, so both nodes may send alerts), users and
          credentials (the administrator signs in to take over), the pruner, the secrets file, commits, and releasing
          the boot hold, which starts the add-ons of the live generation.
@@ -446,8 +452,9 @@ status component and a setup component.
      joined declaration resolves them; a name that collides with a shared secret is refused as an import's is
      (call 5). The users and credentials are the repository's, through `identity.FromSyncDocuments` as a restore
      takes them, so the joined node never writes its own users over the other node's. Its management sources must
-     resolve in the joined declaration (aliases the repository lacks are refused, named). The whole declaration is
-     validated as usual.
+     resolve in the joined declaration (aliases the repository lacks are refused, named), and so must its management
+     certificate (a certificate the repository's PKI lacks is refused, named; review of 2026-12-06). The whole
+     declaration is validated as usual.
    - Before the join, the docs tell the administrator to add the new node's signing key to the other nodes' allowed
      signers. Otherwise they refuse its first push as an unknown signer, until the key is added (PR 3).
    - **Accounts** (review of 2026-12-06): a join replaces this node's accounts with the repository's, as a restore
@@ -474,7 +481,7 @@ status component and a setup component.
      other nodes, and a `pre-receive` hook, still allow the old key until the administrator replaces it with the new
      one, which the docs say after every restore (call 9).
    - Tests: a join from a two-segment repository with one mapped and one unbound; a management source naming a missing
-     alias is refused; a name whose folder exists is refused; the new node's first commit leaves `shared/` byte-identical,
+     alias is refused; a management certificate the repository lacks is refused, named; a name whose folder exists is refused; the new node's first commit leaves `shared/` byte-identical,
      and the existing node pulls the new node's folder and takes nothing. Review of 2026-12-06: a join whose push is
      behind because the existing node pushed meanwhile pulls and holds that change as a pending import or conflict;
      a rejoin keeps the bindings of segments with known IDs; the joining node's
