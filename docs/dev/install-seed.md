@@ -31,7 +31,9 @@ carries no WAN, no other segment, no service, no other account and no key: the r
 interface, where the administrator signs in as `admin` with the password given to the installer
 ([#489](https://github.com/andaru-project/andaru/issues/489)): there is no default password. On its first start, the
 engine creates `admin` from the seed's hash, before it saves the seed; a failure to create it stops that start, so the
-next one tries again with the seed still there. There is no setup assistant: the administrator then configures everything else in the web interface's usual pages.
+next one tries again with the seed still there. A hash the store refuses leaves the box with no administrator until
+`andaru ctl users admin-password` sets one on the console. There is no setup assistant: the administrator then
+configures everything else in the web interface's usual pages.
 
 The installer hashes the password with the image's own `andaru hash-password`, which the ISO carries at `/andaru`
 beside the archive: the password goes to it on standard input, never on a command line or into a file, and it applies

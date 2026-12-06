@@ -272,10 +272,12 @@ management_address() {
 # carries beside the archive: the same password policy the box applies. It exits 1 when the policy refuses it. The
 # binary is copied to /run, a tmpfs, first: the medium's mount may not allow running programs.
 hash_password() {
-	if [ ! -x "$RUN/andaru-hash-password" ]; then
-		install -m 0700 "$ISO/andaru" "$RUN/.andaru-hash-password" && mv "$RUN/.andaru-hash-password" "$RUN/andaru-hash-password" || return 2
-	fi
-	"$RUN/andaru-hash-password" hash-password 2>"$RUN/hash-password.log"
+	{
+		if [ ! -x "$RUN/andaru-hash-password" ]; then
+			install -m 0700 "$ISO/andaru" "$RUN/.andaru-hash-password" && mv "$RUN/.andaru-hash-password" "$RUN/andaru-hash-password" || return 2
+		fi
+		"$RUN/andaru-hash-password" hash-password
+	} 2>"$RUN/hash-password.log"
 }
 # admin_password asks for admin's password twice, hidden, and keeps only its hash: the password reaches no file, no
 # command line and not the seed. printf is the shell's own, so it is in no process's arguments either.

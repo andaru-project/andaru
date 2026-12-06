@@ -19,7 +19,7 @@ import (
 // in the installer: the install seed carries its hash. A box with no account and no seed (its data was lost) gets
 // none: nobody can sign in until an administrator password is set on the console (andaru ctl users admin-password).
 // It fails the engine's start when the store cannot create admin, before the seed's save drops the hash, so the next
-// start tries again; a hash the store refuses only stops admin's creation.
+// start tries again; a hash the store refuses leaves the box with no administrator, for the console to set one.
 func ensureInitialAdmin(ctx context.Context, stateDir string, identities identity.Store, audits interface {
 	Append(context.Context, audit.Event) (audit.Event, error)
 }) error {
@@ -29,7 +29,7 @@ func ensureInitialAdmin(ctx context.Context, stateDir string, identities identit
 	}
 	verifier, err := seedAdminVerifier(stateDir)
 	if err != nil {
-		slog.ErrorContext(ctx, "read the install seed's admin password", "error", err)
+		return fmt.Errorf("read the install seed's admin password: %w", err)
 	}
 	if verifier == nil {
 		slog.WarnContext(ctx, "no administrator and no admin password in an install seed to create one from: set its password on the console with andaru ctl users admin-password")

@@ -91,6 +91,16 @@ func TestInitialAdminComesFromTheInstallSeed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A seed that cannot be read stops the start, before its save could drop the hash.
+	if err := os.Mkdir(filepath.Join(stateDir, seedFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureInitialAdmin(ctx, stateDir, store, audits); err == nil {
+		t.Fatal("an unreadable seed did not stop the start")
+	}
+	if err := os.Remove(filepath.Join(stateDir, seedFile)); err != nil {
+		t.Fatal(err)
+	}
 	// A broken hash leaves the box with no administrator, but starting: the console sets the password.
 	writeSeed("$argon2id$v=19$broken")
 	if err := ensureInitialAdmin(ctx, stateDir, store, audits); err != nil {
