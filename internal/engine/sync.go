@@ -95,7 +95,7 @@ type syncSettings struct {
 	Enabled       bool   `json:"enabled"`
 	RepositoryURL string `json:"repositoryUrl,omitempty"`
 	// HostKey is the remote's pinned ed25519 host key, an authorized_keys line.
-	HostKey          string         `json:"hostKey,omitempty"`
+	HostKey  string `json:"hostKey,omitempty"`
 	NodeName string `json:"nodeName,omitempty"`
 	// ExportedRecipient is the recipient of the identity whose file was last exported or restored from: a regenerated
 	// identity, with another recipient, is not exported.

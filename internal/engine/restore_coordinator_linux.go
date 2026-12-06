@@ -67,21 +67,59 @@ type coordinatedRestoreResult struct {
 	Replayed          bool           `json:"replayed"`
 }
 
+// restoreJournalRecord is what a settled journal keeps: what a replay and the audit's reconciliation read.
+type restoreJournalRecord struct {
+	SchemaVersion int                      `json:"schemaVersion"`
+	OperationID   string                   `json:"operationId"`
+	RequestHash   string                   `json:"requestHash"`
+	State         string                   `json:"state"`
+	Actor         authz.Actor              `json:"actor"`
+	Source        string                   `json:"source"`
+	Target        string                   `json:"target"`
+	Result        coordinatedRestoreResult `json:"result"`
+}
+
+// restoreJournal is a restore's journal: its record and, while it is prepared, what crash recovery publishes, the
+// stores' target documents with their secrets. A settled journal drops them (settled).
 type restoreJournal struct {
-	SchemaVersion            int                       `json:"schemaVersion"`
-	OperationID              string                    `json:"operationId"`
-	RequestHash              string                    `json:"requestHash"`
-	State                    string                    `json:"state"`
-	Actor                    authz.Actor               `json:"actor"`
-	Source                   string                    `json:"source"`
-	Target                   string                    `json:"target"`
+	restoreJournalRecord
 	ExpectedSavedVersion     config.Version            `json:"expectedSavedVersion,omitempty"`
 	TargetSavedVersion       config.Version            `json:"targetSavedVersion,omitempty"`
-	Configuration            config.RestoreDocuments   `json:"configuration,omitempty"`
+	Configuration            config.RestoreDocuments   `json:"configuration,omitzero"`
 	ExpectedIdentityRevision int64                     `json:"expectedIdentityRevision,omitempty"`
 	TargetIdentityRevision   int64                     `json:"targetIdentityRevision,omitempty"`
-	Identity                 identity.RestoreDocuments `json:"identity,omitempty"`
-	Result                   coordinatedRestoreResult  `json:"result"`
+	Identity                 identity.RestoreDocuments `json:"identity,omitzero"`
+}
+
+// settled is the journal in state, committed or abandoned: its record alone.
+func (j restoreJournal) settled(state string) restoreJournal {
+	j.State = state
+	return restoreJournal{restoreJournalRecord: j.restoreJournalRecord}
+}
+
+// settledJournal reads a settled journal's record, past the payload an Andaru before this one kept in it, which it
+// never decodes.
+type settledJournal struct {
+	restoreJournalRecord
+	ExpectedSavedVersion     unread `json:"expectedSavedVersion"`
+	TargetSavedVersion       unread `json:"targetSavedVersion"`
+	Configuration            unread `json:"configuration"`
+	ExpectedIdentityRevision unread `json:"expectedIdentityRevision"`
+	TargetIdentityRevision   unread `json:"targetIdentityRevision"`
+	Identity                 unread `json:"identity"`
+}
+
+// unread is a journal field read past; it says whether the journal had it.
+type unread bool
+
+func (u *unread) UnmarshalJSON([]byte) error {
+	*u = true
+	return nil
+}
+
+// kept says the settled journal still holds payload.
+func (j settledJournal) kept() bool {
+	return bool(j.ExpectedSavedVersion || j.TargetSavedVersion || j.Configuration || j.ExpectedIdentityRevision || j.TargetIdentityRevision || j.Identity)
 }
 
 type restoreCoordinator struct {
@@ -186,7 +224,7 @@ func (c *restoreCoordinator) executeLocked(ctx context.Context, request coordina
 		defer func() { err = errors.Join(err, preparedIdentity.Close()) }()
 	}
 
-	journal := restoreJournal{SchemaVersion: journalSchema(request.Target), OperationID: request.OperationID, RequestHash: requestHash, State: "prepared", Actor: request.Actor, Source: request.Source, Target: request.Target, ExpectedSavedVersion: request.ExpectedSavedVersion, ExpectedIdentityRevision: request.ExpectedIdentityRevision}
+	journal := restoreJournal{restoreJournalRecord: restoreJournalRecord{SchemaVersion: journalSchema(request.Target), OperationID: request.OperationID, RequestHash: requestHash, State: "prepared", Actor: request.Actor, Source: request.Source, Target: request.Target}, ExpectedSavedVersion: request.ExpectedSavedVersion, ExpectedIdentityRevision: request.ExpectedIdentityRevision}
 	if preparedConfig != nil {
 		journal.Configuration = preparedConfig.TargetDocuments()
 		journal.TargetSavedVersion = preparedConfig.TargetVersion()
@@ -238,8 +276,7 @@ func (c *restoreCoordinator) executeLocked(ctx context.Context, request coordina
 			return result, err
 		}
 	}
-	journal.State = "committed"
-	if err = c.writeJournal(journal); err != nil {
+	if err = c.writeJournal(journal.settled("committed")); err != nil {
 		return result, err
 	}
 	return journal.Result, nil
@@ -380,14 +417,14 @@ func (c *restoreCoordinator) reconcileLocked(ctx context.Context, journal *resto
 			}
 		}
 	}
-	journal.State = "committed"
+	*journal = journal.settled("committed")
 	return c.writeJournal(*journal)
 }
 
 // abandon records that a prepared restore can no longer settle, and says so to the caller.
 func (c *restoreCoordinator) abandon(journal *restoreJournal) error {
 	slog.Warn("restore abandoned: it never settled and can no longer", "operation", journal.OperationID)
-	journal.State = "abandoned"
+	*journal = journal.settled("abandoned")
 	if err := c.writeJournal(*journal); err != nil {
 		return err
 	}
@@ -466,27 +503,34 @@ func (c *restoreCoordinator) writeJournal(journal restoreJournal) error {
 	return errors.Join(dir.Sync(), dir.Close())
 }
 
+// readJournal is operationID's journal, a settled one's record alone; false when there is none.
 func (c *restoreCoordinator) readJournal(operationID string) (restoreJournal, bool, error) {
+	journal, _, found, err := c.loadJournal(operationID)
+	return journal, found, err
+}
+
+// loadJournal is readJournal, and whether the journal is settled yet still holds payload.
+func (c *restoreCoordinator) loadJournal(operationID string) (restoreJournal, bool, bool, error) {
 	if !restoreOperationPattern.MatchString(operationID) {
-		return restoreJournal{}, false, identity.ErrInvalid
+		return restoreJournal{}, false, false, identity.ErrInvalid
 	}
 	path := c.journalPath(operationID)
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return restoreJournal{}, false, nil
+		return restoreJournal{}, false, false, nil
 	}
 	if err != nil {
-		return restoreJournal{}, false, err
+		return restoreJournal{}, false, false, err
 	}
 	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || !securefs.RootOwned(info) {
-		return restoreJournal{}, false, errRestoreStateConflict
+		return restoreJournal{}, false, false, errRestoreStateConflict
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return restoreJournal{}, false, err
+		return restoreJournal{}, false, false, err
 	}
-	journal, err := decodeRestoreJournal(raw)
-	return journal, err == nil, err
+	journal, kept, err := decodeRestoreJournal(raw)
+	return journal, kept, err == nil, err
 }
 
 func (c *restoreCoordinator) readJournals() ([]restoreJournal, error) {
@@ -515,13 +559,19 @@ func (c *restoreCoordinator) readJournals() ([]restoreJournal, error) {
 			return nil, errors.New("unexpected restore journal entry")
 		}
 		operationID := strings.TrimSuffix(entry.Name(), ".json")
-		journal, found, err := c.readJournal(operationID)
+		journal, kept, found, err := c.loadJournal(operationID)
 		if errors.Is(err, errJournalNewer) {
 			slog.Warn("restore journal of a newer Andaru left alone", "operation", operationID)
 			continue
 		}
 		if err != nil || !found {
 			return nil, errors.Join(err, errRestoreStateConflict)
+		}
+		// An earlier Andaru kept a settled restore's documents and secrets: only the record stays.
+		if kept {
+			if err = c.writeJournal(journal); err != nil {
+				return nil, err
+			}
 		}
 		journals = append(journals, journal)
 	}
@@ -547,24 +597,34 @@ func journalSchema(target string) int {
 	return 1
 }
 
-func decodeRestoreJournal(raw []byte) (restoreJournal, error) {
+// decodeRestoreJournal reads a journal, a settled one's record alone, and says whether a settled one holds payload.
+func decodeRestoreJournal(raw []byte) (restoreJournal, bool, error) {
 	if !jsonprofile.Valid(raw, true) {
-		return restoreJournal{}, errRestoreStateConflict
+		return restoreJournal{}, false, errRestoreStateConflict
 	}
-	var journal restoreJournal
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	var head struct {
-		SchemaVersion int `json:"schemaVersion"`
+		SchemaVersion int    `json:"schemaVersion"`
+		State         string `json:"state"`
 	}
 	if json.Unmarshal(raw, &head) == nil && head.SchemaVersion > restoreJournalNewest {
-		return restoreJournal{}, errJournalNewer
+		return restoreJournal{}, false, errJournalNewer
 	}
-	if decoder.Decode(&journal) != nil || decoder.Decode(&struct{}{}) != io.EOF {
-		return restoreJournal{}, errRestoreStateConflict
+	var journal restoreJournal
+	var settled settledJournal
+	into := any(&journal)
+	if head.State == "committed" || head.State == "abandoned" {
+		into = &settled
+	}
+	if decoder.Decode(into) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		return restoreJournal{}, false, errRestoreStateConflict
+	}
+	if into == &settled {
+		journal = restoreJournal{restoreJournalRecord: settled.restoreJournalRecord}
 	}
 	if journal.SchemaVersion != journalSchema(journal.Target) || !restoreOperationPattern.MatchString(journal.OperationID) || !validRestoreActor(journal.Actor) || !validSource(journal.Source) || !restoreBackupIDPattern.MatchString(journal.Target) || !slices.Contains(restoreJournalStates, journal.State) || journal.RequestHash == "" {
-		return restoreJournal{}, errRestoreStateConflict
+		return restoreJournal{}, false, errRestoreStateConflict
 	}
-	return journal, nil
+	return journal, settled.kept(), nil
 }
