@@ -1,6 +1,6 @@
 import { Alert, Button, Group, Modal, Paper, PasswordInput, Stack, Text, Title } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
-import { reportError, type ApiClient } from '../api';
+import { ApiError, reportError, type ApiClient } from '../api';
 import { t } from '../i18n';
 import { newPasswordRefusal } from '../password';
 
@@ -50,6 +50,11 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
       await api.factoryReset(password, newPassword);
       onStarted();
     } catch (requestError) {
+      // The reset stops the web service; when that cuts the answer short, the reset most likely started.
+      if (requestError instanceof ApiError && requestError.status === 0) {
+        onStarted();
+        return;
+      }
       setPassword('');
       reportError(requestError, onSessionLost, setError);
       setBusy(false);

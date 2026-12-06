@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -37,11 +38,16 @@ type factoryResetRequest struct {
 // runFactoryResetPlan has PID 1 run andaru realize factory-reset-plan, which takes the request the engine left in its
 // state tree, plans the reset and starts its unit: the engine cannot write the reset journal outside its tree. The unit
 // is not an andaru-realize-* one, which the reset's idle check would wait for.
-func runFactoryResetPlan(ctx context.Context, _ string) error {
+func runFactoryResetPlan(ctx context.Context, stateDir string) error {
 	err := runHelper(ctx, "/usr/bin/systemd-run", "--quiet", "--collect", "--wait", "--unit=andaru-factory-reset-plan",
-		"-p", "RuntimeMaxSec=180", andaruBinary, "realize", "factory-reset-plan")
+		"-p", "RuntimeMaxSec=180", andaruBinary, "realize", "--state-dir", stateDir, "factory-reset-plan")
+	return factoryResetPlanError(err)
+}
+
+// factoryResetPlanError is the helper's failure err, reset.ErrBusy when it exited reset.ExitBusy.
+func factoryResetPlanError(err error) error {
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == reset.ExitBusy {
-		return errors.Join(reset.ErrBusy, err)
+		return fmt.Errorf("%w: %w", reset.ErrBusy, err)
 	}
 	return err
 }
@@ -54,7 +60,7 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
 		return
 	}
-	if !h.authorizeAdministrator(w, r, actor, nil, false, factoryResetForbidden) {
+	if !h.authorizeAdministrator(w, r, actor, nil, false, msg.New(factoryResetForbidden)) {
 		return
 	}
 	_, request, ok := decodeIdentityBody[factoryResetRequest](w, r, factoryResetBodyMax, "password", "newPassword")
@@ -65,11 +71,11 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 	defer clear(password)
 	defer clear(newPassword)
 	if !h.expensive.TryLock() {
-		writeMessage(w, r, http.StatusConflict, "BACKUP_BUSY", msg.New(backupBusy))
+		writeMessage(w, r, http.StatusConflict, "FACTORY_RESET_BUSY", msg.New(factoryResetBusy))
 		return
 	}
 	defer h.expensive.Unlock()
-	if !h.authorizeAdministrator(w, r, actor, password, true, factoryResetForbidden) {
+	if !h.authorizeAdministrator(w, r, actor, password, true, msg.New(factoryResetForbidden)) {
 		return
 	}
 	verifier, err := identity.HashAdminPassword(r.Context(), newPassword)
@@ -83,17 +89,14 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 		writeSecurityError(w, r, err)
 		return
 	}
-	plan := h.planReset
-	if plan == nil {
-		plan = runFactoryResetPlan
-	}
 	err = reset.WriteRequest(h.stateDir, reset.Request{Verifier: verifier, StartedBy: reset.Starter{Actor: actor.Actor, Source: actor.Source}})
 	if err == nil {
-		err = plan(r.Context(), h.stateDir)
+		// A client that goes away must not cut the helper short: its unit runs on, and the answer would say otherwise.
+		err = h.planReset(context.WithoutCancel(r.Context()), h.stateDir)
 	}
 	// The helper took the request; one it never read goes here.
 	if rmErr := os.Remove(filepath.Join(h.stateDir, reset.RequestName)); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-		err = errors.Join(err, rmErr)
+		slog.WarnContext(r.Context(), "remove the factory reset request", "error", rmErr)
 	}
 	if err != nil {
 		finish(audit.ResultFailure)

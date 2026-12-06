@@ -52,18 +52,14 @@ export function App() {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount, not derived state
   useEffect(() => { void connect(); }, [connect]);
 
-  const sessionLost = useCallback(() => {
+  const endSession = useCallback((text: string, tone: 'info' | 'warning') => {
     api.clearSession();
     setSession(null);
-    setNotice({ text: t('app.sessionLost'), tone: 'warning' });
+    setNotice({ text, tone });
   }, [api]);
-
+  const sessionLost = useCallback(() => endSession(t('app.sessionLost'), 'warning'), [endSession]);
   // A box that started a factory reset loses every session: the sign-in page says how to come back.
-  const factoryReset = useCallback(() => {
-    api.clearSession();
-    setSession(null);
-    setNotice({ text: t('app.factoryReset'), tone: 'info' });
-  }, [api]);
+  const factoryReset = useCallback(() => endSession(t('app.factoryReset'), 'info'), [endSession]);
 
   async function login(loginName: string, password: string) {
     const current = await api.login(loginName, password);

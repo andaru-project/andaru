@@ -171,7 +171,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	case "factory-reset":
 		return factoryResetVerb(ctx, stderr)
 	case "factory-reset-plan":
-		return factoryResetPlanVerb(ctx, stderr)
+		return factoryResetPlanVerb(ctx, *stateDir, stderr)
 	}
 	// While a reset stops, tears down or wipes the tree, nothing else touches it; boot only shuts the host.
 	blocked, denyAll := resetBlocks()

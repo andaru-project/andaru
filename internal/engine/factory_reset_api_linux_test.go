@@ -147,6 +147,14 @@ func TestFactoryResetRefusals(t *testing.T) {
 		}
 		wantAudit(t, audits, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, audit.ResultFailure)
 	}
+	// A helper that never ran leaves the request behind; the engine removes it.
+	handler.planReset = func(context.Context, string) error { return errors.New("systemd-run failed") }
+	if w := factoryResetCall(handler, nil, factoryResetBody("", factoryResetNewPassword)); w.Code != http.StatusInternalServerError {
+		t.Fatalf("a helper that never ran: %d %s", w.Code, w.Body)
+	}
+	if _, err := os.Stat(filepath.Join(f.stateDir, reset.RequestName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("request left: %v", err)
+	}
 }
 
 // wantAudit checks that the newest audit event is a factory reset's start by actor, with result.
@@ -158,5 +166,15 @@ func wantAudit(t *testing.T, audits *audit.Store, actor authz.Actor, result audi
 	}
 	if got := events[0]; got.Action != audit.ActionFactoryResetStarted || got.Actor != actor || got.Result != result {
 		t.Fatalf("newest audit event %+v, want the reset's start by %+v, %s", got, actor, result)
+	}
+}
+
+// The helper's exit status reset.ExitBusy is a refusal that passes; any other failure is not.
+func TestFactoryResetPlanErrorMapsBusy(t *testing.T) {
+	for code, busy := range map[string]bool{"75": true, "1": false} {
+		err := factoryResetPlanError(runHelper(t.Context(), "/bin/sh", "-c", "exit "+code))
+		if err == nil || errors.Is(err, reset.ErrBusy) != busy {
+			t.Fatalf("exit %s: %v", code, err)
+		}
 	}
 }

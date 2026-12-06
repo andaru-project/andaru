@@ -534,7 +534,7 @@
   "app.disconnected.retry": "Retry connection",
   "app.disconnected.text": "The management service is disconnected. No change was sent.",
   "app.disconnected.title": "Cannot reach the Andaru service",
-  "app.factoryReset": "The box is being reset. It comes back on the same management address in a few minutes: sign in then as admin, with the new password you gave.",
+  "app.factoryReset": "The box is being reset. It comes back on the same management address in a few minutes: sign in then as admin, with the new password you gave. If the reset could not start, your accounts and passwords are unchanged.",
   "app.rootMissing": "Application root is missing.",
   "app.sessionLost": "Your session expired or was revoked. Sign in again to continue.",
   "app.signedOut": "You signed out.",

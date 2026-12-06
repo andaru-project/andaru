@@ -62,7 +62,7 @@ func (busyError) Is(target error) bool { return target == ErrBusy }
 func busy(err error) error { return busyError{err} }
 
 // Plan checks that a reset may start, then writes the marker and the planned journal. It stops and deletes nothing.
-// A refusal that a later retry may not meet is ErrBusy.
+// A refusal that a later retry may pass is ErrBusy.
 func Plan(ctx context.Context, e Env, verifier []byte, backup, reboot bool, by Starter) (Operation, error) {
 	if len(verifier) == 0 {
 		return Operation{}, errors.New("the reset needs the new admin password's verifier")
@@ -72,7 +72,11 @@ func Plan(ctx context.Context, e Env, verifier []byte, backup, reboot bool, by S
 	}
 	fence, err := lockFile(filepath.Join(e.Dir, "lock"))
 	if err != nil {
-		return Operation{}, busy(fmt.Errorf("a factory reset is running: %w", err))
+		err = fmt.Errorf("a factory reset is running: %w", err)
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			err = busy(err)
+		}
+		return Operation{}, err
 	}
 	defer fence.Close()
 	if _, err := readJournal(e.Dir); err == nil {
@@ -103,6 +107,28 @@ func check(ctx context.Context, e Env) error {
 		return fmt.Errorf("%s holds no Andaru state; is its mount missing?", e.StateDir)
 	}
 	return checkIdle(ctx, e.Run, e.StateDir)
+}
+
+// planWait bounds how long a planned reset waits for work that started after its plan, such as a status job the
+// engine ran or an apply, before it gives up.
+const planWait = time.Minute
+
+// waitIdle checks that a planned reset may go on, waiting up to planWait while the check finds work in progress.
+func waitIdle(ctx context.Context, e Env) error {
+	deadline := time.After(planWait)
+	for {
+		err := check(ctx, e)
+		if !errors.Is(err, ErrBusy) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return errors.Join(err, ctx.Err())
+		case <-deadline:
+			return err
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
 }
 
 // Abort drops a reset that has not stopped anything yet.
@@ -172,7 +198,7 @@ func Resume(ctx context.Context, e Env) (Operation, error) {
 				return op, e.release(ctx, op, errors.New("the factory reset was given up; its units are being restarted"))
 			}
 			if !op.Stopping {
-				if err := check(ctx, e); err != nil {
+				if err := waitIdle(ctx, e); err != nil {
 					return op, errors.Join(err, drop(e))
 				}
 				// Sampled and journaled before the first stop, so a retry restarts what ran before, not what is left.

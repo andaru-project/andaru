@@ -12,6 +12,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/audit"
@@ -49,6 +50,8 @@ type box struct {
 	fail string
 	// applyErr makes apply n report an error after it did its work, as when the confirm's answer is lost.
 	applyErr func(n int) bool
+	// onList runs, under mu, after each systemctl list-units has answered.
+	onList func()
 }
 
 func newBox(t *testing.T) *box {
@@ -110,7 +113,11 @@ func (b *box) run(_ context.Context, name string, args ...string) ([]byte, error
 	if strings.HasPrefix(command, "systemctl list-units") {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		return []byte(b.realizing), nil
+		out := []byte(b.realizing)
+		if b.onList != nil {
+			b.onList()
+		}
+		return out, nil
 	}
 	if strings.HasPrefix(command, "systemctl list-jobs") {
 		b.mu.Lock()
@@ -573,13 +580,17 @@ func TestStopDrainsRealizer(t *testing.T) {
 	}
 }
 
+// A planned reset that still finds an apply pending once it has waited for it gives up and touches nothing.
 func TestResumeRechecksAtPlanned(t *testing.T) {
 	b := newBox(t)
 	b.plan()
 	write(t, filepath.Join(generation.Dir(b.env.StateDir), "pointers.json"), `{"confirmed":null,"lastKnownGood":null,"pending":1,"live":null,"takeover":true}`)
-	if _, err := Resume(context.Background(), b.env); err == nil {
-		t.Fatal("resumed over a pending apply")
-	}
+	// The bubble's clock passes the wait at once: the apply stays pending whatever the wait.
+	synctest.Test(t, func(t *testing.T) {
+		if _, err := Resume(context.Background(), b.env); err == nil {
+			t.Fatal("resumed over a pending apply")
+		}
+	})
 	if b.ran("systemctl stop") {
 		t.Fatalf("stopped units: %q", b.commands)
 	}
@@ -588,6 +599,18 @@ func TestResumeRechecksAtPlanned(t *testing.T) {
 	}
 	if !kept.LiveTreeUsable(b.env.StateDir) {
 		t.Fatal("the refused reset touched the tree")
+	}
+}
+
+// Work that started after the plan, such as a status job the engine ran, is waited for, not a reason to give up.
+func TestResumeWaitsForWorkAfterPlan(t *testing.T) {
+	b := newBox(t)
+	b.plan()
+	b.realizing = "andaru-realize-wg-status-1.service loaded active running WireGuard status\n"
+	b.onList = func() { b.realizing = "" } // runs under b.mu: the job ends once the reset has seen it
+	op, err := Resume(context.Background(), b.env)
+	if err != nil || op.Phase != Up {
+		t.Fatalf("phase %s: %v", op.Phase, err)
 	}
 }
 

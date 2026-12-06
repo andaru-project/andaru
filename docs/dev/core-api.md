@@ -389,14 +389,17 @@ records the `factory_reset.started` intent in the audit store. It then leaves on
 verifier and who asked in `/var/lib/andaru/.andaru-reset-request`, and has PID 1 run
 `andaru realize factory-reset-plan` in the transient unit `andaru-factory-reset-plan`: the
 engine's sandbox cannot write the journal. That verb takes the request, plans the reset
-as `run` does, with no backup and no reboot, and starts `andaru-factory-reset.service`.
+as `run` does, with no backup and no reboot, and starts `andaru-factory-reset.service`;
+a plan whose unit does not start is dropped, so the reset can be asked for again.
 Neither password reaches a log, a bus event, a notification, the audit store or an
 operation fingerprint; the route keeps none.
 
-The answer is `202` once the unit is started. A reset, an apply or realization work in
-progress answers `409 FACTORY_RESET_BUSY`; a running backup or restore `409 BACKUP_BUSY`.
-On the `202`, the UI signs out, and the sign-in page says to sign in as admin with the new
-password once the box is back. `andaru ctl factory-reset status` and `abort` follow a
+The answer is `202` once the unit is started. A reset, an apply, realization work, a
+backup or a restore in progress answers `409 FACTORY_RESET_BUSY`. On the `202`, or when
+the connection drops before it (the reset stops the web service), the UI signs out, and
+the sign-in page says to sign in as admin with the new password once the box is back.
+A planned reset waits up to a minute for work that started after its plan, such as a
+status job the engine ran, before it gives up. `andaru ctl factory-reset status` and `abort` follow a
 reset started this way too.
 
 ### Qualification evidence (2026-11-18)

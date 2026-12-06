@@ -151,12 +151,12 @@ type backupHandler struct {
 	stateDir   string
 	readLinks  func(context.Context) ([]host.LinkStatus, error)
 	expensive  sync.Mutex
-	// planReset starts a factory reset from the request in the state tree; nil is runFactoryResetPlan.
+	// planReset starts a factory reset from the request in the state tree: runFactoryResetPlan, or a test's.
 	planReset func(ctx context.Context, stateDir string) error
 }
 
 func newBackupHandler(store *config.Store, identities coordinatedIdentityStore, security *securityCoordinator, stateDir string, readLinks func(context.Context) ([]host.LinkStatus, error)) *backupHandler {
-	return &backupHandler{store: store, identities: identities, security: security, restores: newRestoreCoordinator(store, identities, security, stateDir), stateDir: stateDir, readLinks: readLinks}
+	return &backupHandler{store: store, identities: identities, security: security, restores: newRestoreCoordinator(store, identities, security, stateDir), stateDir: stateDir, readLinks: readLinks, planReset: runFactoryResetPlan}
 }
 
 func isBackupPath(path string) bool {
@@ -657,20 +657,20 @@ func nonNil(values []string) []string {
 // restore replaces secrets, users and roles, whatever stores it touches, so it is an administrator's
 // (authorizeAdministrator).
 func (h *backupHandler) authorizeRestore(w http.ResponseWriter, r *http.Request, actor requestActor, password []byte, execute bool) bool {
-	return h.authorizeAdministrator(w, r, actor, password, execute, backupRestoreForbidden)
+	return h.authorizeAdministrator(w, r, actor, password, execute, msg.New(backupRestoreForbidden))
 }
 
 // authorizeAdministrator answers whether actor may do what only an administrator may, refusing with forbidden: root
 // over the socket; an API token of an Administrator account scoped to every capability; or an account session with
 // backups.exportSecrets, which gives its password again to execute. Every other token is refused. Call it before
 // reading the body with execute false, then with the password before executing.
-func (h *backupHandler) authorizeAdministrator(w http.ResponseWriter, r *http.Request, actor requestActor, password []byte, execute bool, forbidden msg.Key) bool {
+func (h *backupHandler) authorizeAdministrator(w http.ResponseWriter, r *http.Request, actor requestActor, password []byte, execute bool, forbidden *msg.Error) bool {
 	token := actor.Actor.Kind == authz.ActorToken
 	allowed := actor.Root ||
 		token && slices.Contains(actor.RoleIDs, authz.AdministratorRoleID) && !slices.ContainsFunc(authz.Catalog(), func(c authz.Capability) bool { return !slices.Contains(actor.TokenScope, c) }) ||
 		actor.Actor.Kind == authz.ActorAccount && hasCapability(actor, authz.BackupsExportSecrets) && (!execute || len(password) > 0)
 	if !allowed {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(forbidden))
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", forbidden)
 		return false
 	}
 	if !execute || actor.Root || token {
@@ -681,7 +681,7 @@ func (h *backupHandler) authorizeAdministrator(w http.ResponseWriter, r *http.Re
 	})
 	switch {
 	case errors.Is(err, identity.ErrAuthentication):
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(forbidden))
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", forbidden)
 	case err != nil:
 		writeSecurityError(w, r, err)
 	}

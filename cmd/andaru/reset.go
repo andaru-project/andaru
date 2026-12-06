@@ -114,16 +114,22 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 }
 
 // factoryResetPlanVerb is andaru realize factory-reset-plan, a reset asked for in the web UI: it takes the request
-// the engine left in the state tree, plans the reset as factory-reset run does, without a backup or a reboot, and
-// starts its unit. A refusal that passes exits reset.ExitBusy.
-func factoryResetPlanVerb(ctx context.Context, stderr io.Writer) int {
+// the engine left in stateDir, plans the reset as factory-reset run does, without a backup or a reboot, and starts its
+// unit. A plan whose unit does not start is dropped, so the web UI can ask again. A refusal that passes exits
+// reset.ExitBusy.
+func factoryResetPlanVerb(ctx context.Context, stateDir string, stderr io.Writer) int {
 	env := resetEnv(defaultSocket)
-	request, err := reset.TakeRequest(env.StateDir)
-	if err == nil {
-		_, err = reset.Plan(ctx, env, request.Verifier, false, false, request.StartedBy)
+	request, err := reset.TakeRequest(stateDir)
+	if err == nil && stateDir != env.StateDir {
+		err = fmt.Errorf("the reset wipes %s, not the engine's %s", env.StateDir, stateDir)
 	}
 	if err == nil {
-		_, err = env.Run(ctx, "systemctl", "start", "--no-block", "andaru-factory-reset.service")
+		_, err = reset.Plan(ctx, env, request.Verifier, false, false, request.StartedBy)
+		if err == nil {
+			if _, err = env.Run(ctx, "systemctl", "start", "--no-block", "andaru-factory-reset.service"); err != nil {
+				err = errors.Join(err, reset.Abort(env))
+			}
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "factory reset not started:", err)

@@ -946,7 +946,7 @@ func beginAudit(ctx context.Context, audits *audit.Store, actor requestActor, ac
 	if _, err := rand.Read(rnd[:]); err != nil {
 		return nil, err
 	}
-	opID := "pki-" + hex.EncodeToString(rnd[:])
+	opID := "op-" + hex.EncodeToString(rnd[:])
 	sum := sha256.Sum256([]byte(string(action) + "\x00" + target))
 	if _, err := audits.Begin(ctx, audit.Intent{OperationID: opID, Actor: actor.Actor, Source: actor.Source,
 		Action: action, Target: target, RequestHash: hex.EncodeToString(sum[:]), Category: audit.CategoryOf(action)}); err != nil {

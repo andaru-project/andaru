@@ -55,3 +55,12 @@ it('shows the engine refusal, clears the current password, and keeps the session
   expect(within(dialog).getByLabelText(/^Your current password/, { selector: 'input' })).toHaveValue('');
   expect(onStarted).not.toHaveBeenCalled();
 });
+
+it('takes a connection the reset cut short for a started reset', async () => {
+  const api = new ApiClient('csrf');
+  vi.spyOn(api, 'factoryReset').mockRejectedValue(new ApiError(0, 'DISCONNECTED', 'The engine is unreachable.', []));
+  const onStarted = vi.fn();
+  render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
+  await fill('my-password', 'violet-lemur-session-key-2026');
+  expect(onStarted).toHaveBeenCalledOnce();
+});
