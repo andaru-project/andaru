@@ -20,11 +20,13 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"filippo.io/age"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/unix"
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/backup"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/host"
@@ -1030,5 +1032,19 @@ func TestSyncRestoreReplayNeedsTheIdentityFile(t *testing.T) {
 		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision, "expectedHead": preview.Head}
 	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, "a wrong passphrase", body), restoreCaps...); w.Code == http.StatusOK {
 		t.Fatalf("replay with a wrong passphrase: %d %s", w.Code, w.Body)
+	}
+	other, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := backup.Encrypt(t.Context(), identityFile(other), syncTestPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(sealed, syncTestPassphrase, body), restoreCaps...); w.Code == http.StatusOK {
+		t.Fatalf("replay with another identity file: %d %s", w.Code, w.Body)
+	}
+	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, syncTestPassphrase, body), restoreCaps...); w.Code != http.StatusOK {
+		t.Fatalf("replay with the restored identity file: %d %s", w.Code, w.Body)
 	}
 }

@@ -443,12 +443,12 @@ func (c *syncCoordinator) releaseRestore() {
 	c.restoring = false
 }
 
-// finishedBy says the restore with operation ID enabled sync, which is still enabled.
-func (c *syncCoordinator) finishedBy(operation string) bool {
+// finishedBy says the restore with operation ID enabled sync, which is still enabled, with the identity of recipient.
+func (c *syncCoordinator) finishedBy(operation, recipient string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
-	return err == nil && st.Enabled && operation != "" && st.RestoredBy == operation
+	return err == nil && st.Enabled && operation != "" && st.RestoredBy == operation && st.ExportedRecipient == recipient
 }
 
 // syncHistoryShown bounds the commits a preview and the notification name; the count says how many there are.
@@ -616,14 +616,12 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 }
 
 // replayFinished answers a retry of the restore that enabled sync, which readRestore refuses since, as the restore
-// answered, once the identity file opens with passphrase as it did; false when operation is not that restore's.
+// answered, once the identity file opens with passphrase and is the one restored; false otherwise, when it did not
+// answer.
 func (a *syncAPI) replayFinished(w http.ResponseWriter, r *http.Request, operation string, fingerprint, sealed []byte, passphrase string) bool {
-	if !a.sync.finishedBy(operation) {
+	id, err := openSyncIdentity(r.Context(), sealed, passphrase)
+	if err != nil || !a.sync.finishedBy(operation, id.Recipient().String()) {
 		return false
-	}
-	if _, err := openSyncIdentity(r.Context(), sealed, passphrase); err != nil {
-		a.restoreFail(w, r, err)
-		return true
 	}
 	result, found, err := a.backups.restores.Replay(r.Context(), operation, fingerprint)
 	switch {
