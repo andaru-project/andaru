@@ -197,8 +197,8 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 	}
 	includeCredentials := options.IncludeCredentials != nil && *options.IncludeCredentials
 	sensitive := *options.IncludeSecrets || includeCredentials
-	if sensitive && backup.ValidatePassphrase(options.Passphrase) != nil || !sensitive && (options.Passphrase != "" || options.Password != "") {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupPassphraseMismatch))
+	if sensitive && backup.ValidateNewPassphrase(options.Passphrase) != nil || !sensitive && (options.Passphrase != "" || options.Password != "") {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupPassphraseMismatch).With(map[string]any{"min": backup.MinPassphraseChars}))
 		return
 	}
 	if !h.expensive.TryLock() {

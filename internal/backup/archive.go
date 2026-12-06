@@ -136,7 +136,7 @@ func Encode(ctx context.Context, source Source, docs Documents, passphrase strin
 	}
 	secret := docs.ConfigurationSecrets != nil || docs.UserCredentials != nil
 	if secret {
-		if err := ValidatePassphrase(passphrase); err != nil {
+		if err := ValidateNewPassphrase(passphrase); err != nil {
 			return nil, err
 		}
 	} else if passphrase != "" {

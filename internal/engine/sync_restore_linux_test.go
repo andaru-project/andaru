@@ -90,11 +90,7 @@ func newRestoreSource(t *testing.T) *restoreSource {
 	a.enable(t)
 	a.saveZone(t, "Guests")
 	a.sync.cycle(t.Context())
-	sealed, err := a.sync.exportIdentity(t.Context(), syncTestPassphrase)
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := &restoreSource{syncFixture: a, bare: filepath.Join(t.TempDir(), "remote.git"), sealed: sealed}
+	src := &restoreSource{syncFixture: a, bare: filepath.Join(t.TempDir(), "remote.git"), sealed: a.exportIdentity(t)}
 	gitIn(t, filepath.Dir(src.bare), "init", "-q", "--bare", "-b", "main", src.bare)
 	gitIn(t, a.sync.repo, "push", "-q", src.bare, "main:main")
 	return src
@@ -275,7 +271,8 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 		t.Errorf("the work tree differs from the head:\n%s", out)
 	}
 	st, err := b.sync.load()
-	if err != nil || !st.Enabled || !st.IdentityExported || !slices.Equal(st.AllowedSigners, signers) {
+	sourceID, _ := src.sync.identity()
+	if err != nil || !st.Enabled || st.ExportedRecipient != sourceID.Recipient().String() || !slices.Equal(st.AllowedSigners, signers) {
 		t.Fatalf("settings after the restore = %+v, %v", st, err)
 	}
 	if _, err := os.Stat(filepath.Join(b.sync.inbox, gitsync.InboxBundle)); !os.IsNotExist(err) {
@@ -628,9 +625,7 @@ func TestSyncRestoreInterruptedRefusesEnable(t *testing.T) {
 	if _, err := b.sync.generateIdentity(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.sync.exportIdentity(t.Context(), syncTestPassphrase); err != nil {
-		t.Fatal(err)
-	}
+	b.exportIdentity(t)
 	if err := b.sync.setEnabled(t.Context(), true); err != errSyncRestoreInterrupted {
 		t.Fatalf("enable = %v, want %v", err, errSyncRestoreInterrupted)
 	}
@@ -661,9 +656,7 @@ func TestSyncRestoreInterruptedIsAbandoned(t *testing.T) {
 	if _, err := b.sync.generateIdentity(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.sync.exportIdentity(t.Context(), syncTestPassphrase); err != nil {
-		t.Fatal(err)
-	}
+	b.exportIdentity(t)
 	if err := b.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
