@@ -14,6 +14,8 @@ Before=nftables.service
 Conflicts=shutdown.target
 
 [Service]
+# Andaru's log sources select its programs' entries by this slice (internal/render/syslog.go).
+Slice=andaru.slice
 Type=oneshot
 TimeoutStartSec=30
 ExecStart=/usr/bin/andaru realize boot

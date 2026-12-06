@@ -4,6 +4,8 @@ After=andaru-engine.service
 Wants=andaru-engine.service
 
 [Service]
+# Andaru's log sources select its programs' entries by this slice (internal/render/syslog.go).
+Slice=andaru.slice
 Type=exec
 # A static user from sysusers.d, not DynamicUser=: the engine names the bus's peers from /etc/passwd.
 User=andaru-outbound

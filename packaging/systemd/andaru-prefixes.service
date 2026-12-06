@@ -5,5 +5,7 @@ After=systemd-networkd.service kea-dhcp6.service
 StartLimitIntervalSec=0
 
 [Service]
+# Andaru's log sources select its programs' entries by this slice (internal/render/syslog.go).
+Slice=andaru.slice
 Type=oneshot
 ExecStart=/usr/bin/andaru realize prefixes

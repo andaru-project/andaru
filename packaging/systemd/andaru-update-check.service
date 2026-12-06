@@ -4,6 +4,8 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+# Andaru's log sources select its programs' entries by this slice (internal/render/syslog.go).
+Slice=andaru.slice
 Type=oneshot
 ExecStart=/usr/bin/andaru realize update-check
 TimeoutStartSec=5min

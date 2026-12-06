@@ -3,5 +3,7 @@ Description=Andaru firewall rule counters, saved
 After=andaru-network-boot.service
 
 [Service]
+# Andaru's log sources select its programs' entries by this slice (internal/render/syslog.go).
+Slice=andaru.slice
 Type=oneshot
 ExecStart=/usr/bin/andaru realize rule-counters-save

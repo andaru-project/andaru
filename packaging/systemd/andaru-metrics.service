@@ -6,6 +6,8 @@ After=andaru-network-boot.service systemd-networkd.service
 ConditionPathExists=/run/andaru-metrics/listener/metrics.json
 
 [Service]
+# Andaru's log sources select its programs' entries by this slice (internal/render/syslog.go).
+Slice=andaru.slice
 Type=exec
 # A static user from sysusers.d: the engine knows the listener by it.
 User=andaru-metrics

@@ -29,14 +29,37 @@ func syslogUnit(units ...string) string {
 	return strings.Join(out, "\n  or ")
 }
 
+// Andaru's journal entries are told from others' by fields journald sets itself, never the program that logs
+// (systemd.journal-fields(7): a field whose name starts with "_" is trusted): the slice its units run in, packaged and
+// transient (systemd-run --slice), and its programs' executables, as some of its units run others' (andaru-upnp.service
+// runs miniupnpd). The identifier, which any program sets, only narrows them to Andaru's own messages.
+const AndaruSlice = "andaru.slice"
+
+var (
+	// AndaruExecutables are the programs whose entries are Andaru's.
+	AndaruExecutables = []string{"/usr/bin/andaru", "/usr/bin/andaru-web"}
+	// AndaruIdentifiers are those programs' identifiers: not andaru-addon-script, the add-ons' script messages that the
+	// helpers log for them and addons.read guards.
+	AndaruIdentifiers = []string{"andaru", "andaru-engine", "andaru-web", "andaru-outbound", "andaru-metrics", "andaru-update-check"}
+)
+
+// syslogAny is rsyslog's test that field holds one of values.
+func syslogAny(field string, values []string) string {
+	var out []string
+	for _, v := range values {
+		out = append(out, fmt.Sprintf("$!%s == %q", field, v))
+	}
+	return "(" + strings.Join(out, " or ") + ")"
+}
+
 // syslogSources select a log source's journal entries as the Logs screen's sources do (logSources in
 // internal/engine/logs_api.go), in rsyslog's script over imjournal's fields, in the screen's order.
 var syslogSources = []struct{ name, match string }{
 	{"firewall", `($!_TRANSPORT == "kernel" and $msg startswith "andaru ")`},
 	{"dhcp", syslogUnit("kea-dhcp4.service", "kea-dhcp6.service")},
 	{"dns", syslogUnit("unbound.service")},
-	{"andaru", `$!SYSLOG_IDENTIFIER == "andaru" or $!SYSLOG_IDENTIFIER == "andaru-engine" or $!SYSLOG_IDENTIFIER == "andaru-web"` +
-		` or $!SYSLOG_IDENTIFIER == "andaru-outbound" or $!SYSLOG_IDENTIFIER == "andaru-metrics" or $!SYSLOG_IDENTIFIER == "andaru-update-check"`},
+	{"andaru", fmt.Sprintf("($!_SYSTEMD_SLICE == %q and %s and %s)", AndaruSlice, syslogAny("_EXE", AndaruExecutables),
+		syslogAny("SYSLOG_IDENTIFIER", AndaruIdentifiers))},
 }
 
 // syslogDefaultPorts are the syslog ports of each transport: RFC 5426 and 6587 for UDP and TCP, RFC 5425 for TLS.

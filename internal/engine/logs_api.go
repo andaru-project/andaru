@@ -18,6 +18,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of the log viewer.
@@ -40,11 +41,22 @@ var logSources = map[string][]string{
 	"firewall": {"--case-sensitive=true", "--grep=^andaru ", "_TRANSPORT=kernel"},
 	"dhcp":     {"--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"},
 	"dns":      {"--unit=unbound.service"},
-	// By the programs' names, not their units: the helpers run in a transient unit each (andaru-realize-<verb>-<n>),
-	// whose names a unit glob would expand to thousands of matches, and the add-ons' scripts log from those units as
-	// andaru-addon-script, which addons.read guards.
-	"andaru": {"SYSLOG_IDENTIFIER=andaru", "SYSLOG_IDENTIFIER=andaru-engine", "SYSLOG_IDENTIFIER=andaru-web",
-		"SYSLOG_IDENTIFIER=andaru-outbound", "SYSLOG_IDENTIFIER=andaru-metrics", "SYSLOG_IDENTIFIER=andaru-update-check"},
+	// By its slice and programs, which journald sets, not by a unit glob: the helpers run in a transient unit each
+	// (andaru-realize-<verb>-<n>), which it would expand to thousands of matches. Matches of different fields must all
+	// hold (journalctl(1)).
+	"andaru": andaruMatches(),
+}
+
+// andaruMatches select Andaru's entries as render.AndaruSlice says.
+func andaruMatches() []string {
+	matches := []string{"_SYSTEMD_SLICE=" + render.AndaruSlice}
+	for _, exe := range render.AndaruExecutables {
+		matches = append(matches, "_EXE="+exe)
+	}
+	for _, id := range render.AndaruIdentifiers {
+		matches = append(matches, "SYSLOG_IDENTIFIER="+id)
+	}
+	return matches
 }
 
 type logEntry struct {

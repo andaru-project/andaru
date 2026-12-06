@@ -4,6 +4,8 @@ Description=Andaru local control-plane engine
 After=local-fs.target andaru-network-boot.service
 
 [Service]
+# Andaru's log sources select its programs' entries by this slice (internal/render/syslog.go).
+Slice=andaru.slice
 Type=exec
 User=root
 Group=root

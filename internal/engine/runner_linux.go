@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 const (
@@ -97,7 +99,7 @@ func (s systemdRunner) command(verb string, id int, extra ...string) []string {
 func (s systemdRunner) Arm(ctx context.Context, id, seconds int) error {
 	// AccuracySec defaults to a minute, which would let the rollback fire that much late.
 	// A rollback that fails once (lock held, /run full) is tried again: nothing else undoes an unconfirmed change.
-	args := []string{"--quiet", "--collect", "--unit=andaru-rollback-" + strconv.Itoa(id), "--on-active=" + strconv.Itoa(seconds), "--timer-property=AccuracySec=1s", "-p", realizeRuntime, "-p", "Restart=on-failure", "-p", "RestartSec=10"}
+	args := []string{"--quiet", "--collect", "--slice=" + render.AndaruSlice, "--unit=andaru-rollback-" + strconv.Itoa(id), "--on-active=" + strconv.Itoa(seconds), "--timer-property=AccuracySec=1s", "-p", realizeRuntime, "-p", "Restart=on-failure", "-p", "RestartSec=10"}
 	return s.exec(ctx, "/usr/bin/systemd-run", append(args, s.command("rollback", id, "deadline")...)...)
 }
 
@@ -121,6 +123,6 @@ func (s systemdRunner) Realize(ctx context.Context, verb string, id int, extra .
 	if verb == "addon-stage" || verb == "addon-catalog-fetch" {
 		runtime = "RuntimeMaxSec=600"
 	}
-	args := []string{"--quiet", "--wait", "--collect", "--unit=" + unit, "-p", runtime}
+	args := []string{"--quiet", "--wait", "--collect", "--slice=" + render.AndaruSlice, "--unit=" + unit, "-p", runtime}
 	return s.exec(ctx, "/usr/bin/systemd-run", append(args, s.command(verb, id, extra...)...)...)
 }
