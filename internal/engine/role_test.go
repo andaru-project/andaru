@@ -129,7 +129,7 @@ func TestFollowRole(t *testing.T) {
 	f := &aliasFeeds{poke: make(chan struct{}, 1)}
 	h := &appliesHandler{dir: t.TempDir()}
 	followRole(s, d, a, f, h)
-	if d.standby() || a.standby() || f.standby() || h.standby() || s.unlessAwaiting == nil {
+	if d.standby() || a.standby() || f.standby() || h.standby() {
 		t.Fatal("a node without a role is not active")
 	}
 	if err := s.setRole(syncRoleStandby); err != nil {

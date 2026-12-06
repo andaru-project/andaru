@@ -66,7 +66,6 @@ func (c *syncCoordinator) setRole(role string) error {
 func followRole(sync *syncCoordinator, dynamicDNS *ddnsCoordinator, acmeOrders *acmeCoordinator, feeds *aliasFeeds, applies *appliesHandler) {
 	dynamicDNS.standby, acmeOrders.standby, feeds.standby, applies.standby = sync.standby, sync.standby, sync.standby, sync.standby
 	sync.roleChanged = func() { dynamicDNS.nudge(); acmeOrders.nudge(); feeds.nudge() }
-	sync.unlessAwaiting = applies.unlessAwaiting
 }
 
 // role serves PUT /api/v1/sync/role, which takes the role and the account's password; root over the socket needs none.
@@ -102,9 +101,10 @@ func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActo
 			return a.sync.setRole(in.Role)
 		})
 	}
-	// The applies lock is taken before the authorization lock, as an apply takes them.
-	if in.Role == syncRoleStandby && a.sync.unlessAwaiting != nil {
-		err = a.sync.unlessAwaiting(set)
+	// The applies lock is taken before the authorization lock, as an apply takes them. A switch asked for while an
+	// apply runs waits for it, at most realizeLimit, and is then refused, as that apply awaits confirmation.
+	if in.Role == syncRoleStandby && a.unlessAwaiting != nil {
+		err = a.unlessAwaiting(set)
 	} else {
 		err = set()
 	}

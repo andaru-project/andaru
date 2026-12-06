@@ -45,12 +45,12 @@ func TestSyncRole(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pending, "pointers.json"), []byte(`{"confirmed":null,"lastKnownGood":null,"pending":3,"live":null}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f.sync.unlessAwaiting = (&appliesHandler{dir: pending}).unlessAwaiting
+	api.unlessAwaiting = (&appliesHandler{dir: pending}).unlessAwaiting
 	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"unique-admin-password-41"}`, authz.BackupsCreate), http.StatusConflict, string(syncRoleApplyPending))
 	if f.sync.standby() || nudged != 0 {
 		t.Fatalf("switched with an apply awaiting confirmation: standby %v, nudged %d", f.sync.standby(), nudged)
 	}
-	f.sync.unlessAwaiting = (&appliesHandler{dir: t.TempDir()}).unlessAwaiting
+	api.unlessAwaiting = (&appliesHandler{dir: t.TempDir()}).unlessAwaiting
 	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"unique-admin-password-41"}`, authz.BackupsCreate), http.StatusOK, `"role":"standby"`)
 	if !f.sync.standby() || nudged != 1 {
 		t.Fatalf("standby %v, nudged %d", f.sync.standby(), nudged)
