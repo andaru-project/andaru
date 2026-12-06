@@ -26,10 +26,10 @@ func TestAddonListReferences(t *testing.T) {
 		t.Fatalf("refs = %v", got)
 	}
 
-	// cert-sync renews each certificate a row names, under the setting that holds it.
+	// cert-sync renews each certificate a row names, under the setting that holds it and at its place there.
 	want := []CertificateConsumer{
-		{Kind: "addon", AddonID: a.ID, Setting: "frontends", CertificateID: crtB},
-		{Kind: "addon", AddonID: a.ID, Setting: "frontends", CertificateID: crtA},
+		{Kind: "addon", AddonID: a.ID, Setting: "frontends", Path: "/0/certificate", CertificateID: crtB},
+		{Kind: "addon", AddonID: a.ID, Setting: "frontends", Path: "/0/servers/0/ca", CertificateID: crtA},
 		{Kind: "addon", AddonID: a.ID, Setting: "tls", CertificateID: crtA},
 	}
 	if got := addonCertificateConsumers(&a); !reflect.DeepEqual(got, want) {

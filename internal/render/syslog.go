@@ -105,9 +105,10 @@ func (r *renderer) syslog() {
 				r.find("error", "CERTIFICATE_UNAVAILABLE", "/logs/forwarding/caId", msg.New(certificatesCaNotFound).With(map[string]any{"id": f.CAID}))
 			}
 		}
-		// x509/name checks the certificate's chain and that it names the host.
+		// x509/name checks the certificate's chain and that it names the host; with PrioritizeSAN only by its subject
+		// alternative names (RFC 9525): rsyslog 8.2604 accepts no certificate naming the host in its common name alone.
 		action = append(action, `streamDriver="ossl"`, `streamDriverMode="1"`, `streamDriverAuthMode="x509/name"`,
-			fmt.Sprintf("streamDriverPermittedPeers=%q", f.Host), fmt.Sprintf("streamDriver.CAFile=%q", ca))
+			fmt.Sprintf("streamDriverPermittedPeers=%q", f.Host), `streamDriver.PrioritizeSAN="on"`, fmt.Sprintf("streamDriver.CAFile=%q", ca))
 	}
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s %s %d", f.Transport, f.Host, port)))
 	action = append(action, `queue.type="LinkedList"`, fmt.Sprintf(`queue.filename="forward-%s"`, hex.EncodeToString(sum[:4])),

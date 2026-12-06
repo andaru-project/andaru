@@ -12,6 +12,7 @@ if ($!_TRANSPORT == "kernel" and $msg startswith "andaru ") then {
     streamDriverMode="1"
     streamDriverAuthMode="x509/name"
     streamDriverPermittedPeers="logs.example.com"
+    streamDriver.PrioritizeSAN="on"
     streamDriver.CAFile="/run/andaru-syslog/ca.crt"
     queue.type="LinkedList"
     queue.filename="forward-57ec78e1"
