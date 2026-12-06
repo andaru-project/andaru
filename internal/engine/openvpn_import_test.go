@@ -1,9 +1,16 @@
 package engine
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
@@ -11,7 +18,7 @@ import (
 
 // ovpnTestPKI is a root, an intermediate under it, and a client certificate of the intermediate with its key.
 type ovpnTestPKI struct {
-	root, intermediate, other, client pki.Issued
+	root, intermediate, server, other, client pki.Issued
 	tlsCrypt, tlsCryptV2              string
 }
 
@@ -34,6 +41,7 @@ func newOVPNTestPKI(t *testing.T) ovpnTestPKI {
 	var x ovpnTestPKI
 	x.root = ca("Root", nil)
 	x.intermediate = ca("Staff", issuer(x.root))
+	x.server = ca("Servers", issuer(x.root))
 	x.other = ca("Other", nil)
 	client, err := pki.NewLeaf(pki.LeafRequest{CommonName: "laptop", Usage: "client", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, *issuer(x.intermediate))
 	if err != nil {
@@ -131,8 +139,8 @@ func TestParseOVPNRefusals(t *testing.T) {
 		"script-security":        {"script-security 2\n" + good, ovpnImportDirectiveUnsupported, "script-security", 1},
 		"plugin":                 {good + "plugin /lib/x.so\n", ovpnImportDirectiveUnsupported, "plugin", 0},
 		"tls-verify":             {good + "tls-verify /bin/true\n", ovpnImportDirectiveUnsupported, "tls-verify", 0},
-		"tls-auth":               {good + "tls-auth [inline] 1\n", ovpnImportTrustUnsupported, "tls-auth", 0},
-		"tls-auth block":         {good + block("tls-auth", x.tlsCrypt), ovpnImportTrustUnsupported, "tls-auth", 0},
+		"tls-auth":               {good + "tls-auth [inline] 1\n", ovpnImportTLSAuthUnsupported, "tls-auth", 0},
+		"tls-auth block":         {good + block("tls-auth", x.tlsCrypt), ovpnImportTLSAuthUnsupported, "tls-auth", 0},
 		"connection block":       {good + block("connection", "remote evil.example.com"), ovpnImportDirectiveUnsupported, "connection", 0},
 		"subject match":          {good + "verify-x509-name 'CN=vpn'\n", ovpnImportTrustUnsupported, "verify-x509-name", 0},
 		"prefix match":           {good + "verify-x509-name vpn name-prefix\n", ovpnImportTrustUnsupported, "verify-x509-name", 0},
@@ -140,7 +148,7 @@ func TestParseOVPNRefusals(t *testing.T) {
 		"client cert tls":        {good + "remote-cert-tls client\n", ovpnImportTrustUnsupported, "remote-cert-tls", 0},
 		"ca file":                {"client\nremote vpn.example.com\nca /etc/ca.crt\n" + pair, ovpnImportFileReference, "ca", 3},
 		"key file":               {good + "key /etc/client.key\n", ovpnImportFileReference, "key", 0},
-		"password file":          {good + "auth-user-pass /etc/pass\n", ovpnImportFileReference, "auth-user-pass", 0},
+		"password file":          {good + "auth-user-pass /etc/pass\n", ovpnImportPasswordFile, "auth-user-pass", 0},
 		"tap":                    {good + "dev tap\n", ovpnImportValueInvalid, "dev", 0},
 		"server proto":           {good + "proto tcp-server\n", ovpnImportValueInvalid, "proto", 0},
 		"port":                   {good + "port 70000\n", ovpnImportValueInvalid, "port", 0},
@@ -168,11 +176,19 @@ func TestParseOVPNRefusals(t *testing.T) {
 		"both tls-crypt":         {good + block("tls-crypt", x.tlsCrypt) + block("tls-crypt-v2", x.tlsCryptV2), ovpnImportDirectiveRepeated, "", 0},
 		"unrelated roots":        {"remote vpn.example.com\nauth-user-pass\n" + block("ca", string(x.root.CertPEM)+string(x.other.CertPEM)), ovpnImportCaAmbiguous, "", 0},
 		"directive with a digit": {good + "a1b2c3\n", ovpnImportLineUnreadable, "", 0},
+		"long persist":           {good + "persist-" + strings.Repeat("a", 30) + "\n", ovpnImportLineUnreadable, "", 0},
+		"self-signed leaf as ca": {"remote vpn.example.com\nauth-user-pass\n" + block("ca", selfSignedLeaf(t)), ovpnImportCaInvalid, "ca", 0},
+		"sibling roots":          {"remote vpn.example.com\n" + block("ca", string(x.root.CertPEM)+string(x.other.CertPEM)+string(x.intermediate.CertPEM)) + pair, ovpnImportCaAmbiguous, "", 0},
+		"two intermediates":      {"remote vpn.example.com\n" + block("ca", string(x.intermediate.CertPEM)+string(x.server.CertPEM)+string(x.root.CertPEM)) + pair, ovpnImportCaAmbiguous, "", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, m := parseOVPN(c.profile)
 			if m == nil || m.Key != c.key {
 				t.Fatalf("got %+v %v, want %s", p, m, c.key)
+			}
+			// Every placeholder of the message's text has its value.
+			if strings.Contains(m.Error(), "{") {
+				t.Fatalf("unfilled placeholder: %s", m.Error())
 			}
 			if c.directive != "" && m.Params["directive"] != c.directive {
 				t.Fatalf("directive %v, want %s", m.Params, c.directive)
@@ -200,12 +216,11 @@ func paramsText(params map[string]any) []string {
 	return out
 }
 
-// The instance's CA is the one that issued the client's certificate: a bundle in any order, with a sibling CA
-// beside it, gives that CA's path to its root and leaves the sibling out.
+// The instance's CA is the bottom of the <ca> block's one chain, in any order.
 func TestParseOVPNChainOrder(t *testing.T) {
 	x := newOVPNTestPKI(t)
 	pair := block("cert", string(x.client.CertPEM)) + block("key", string(x.client.KeyPEM))
-	p, m := parseOVPN("remote vpn.example.com\n" + block("ca", string(x.root.CertPEM)+string(x.other.CertPEM)+string(x.intermediate.CertPEM)) + pair)
+	p, m := parseOVPN("remote vpn.example.com\n" + block("ca", string(x.root.CertPEM)+string(x.intermediate.CertPEM)) + pair)
 	if m != nil {
 		t.Fatal(m)
 	}
@@ -248,6 +263,47 @@ func TestOVPNWords(t *testing.T) {
 	for _, line := range []string{`x "a`, `x 'a`, `x a\`} {
 		if _, ok := ovpnWords(line); ok {
 			t.Fatalf("%q read", line)
+		}
+	}
+}
+
+// selfSignedLeaf is a self-signed certificate that is no CA.
+func selfSignedLeaf(t *testing.T) string {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "leaf"}, NotBefore: at, NotAfter: at.AddDate(10, 0, 0)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
+
+// Two tls-crypt blocks, each with the other's kind of key, are refused for the same one on every run.
+func TestParseOVPNTLSCryptOrder(t *testing.T) {
+	x := newOVPNTestPKI(t)
+	profile := "remote vpn.example.com\nauth-user-pass\n" + block("ca", string(x.root.CertPEM)) + block("tls-crypt-v2", x.tlsCrypt) + block("tls-crypt", x.tlsCryptV2)
+	for range 20 {
+		if _, m := parseOVPN(profile); m == nil || m.Key != ovpnImportTLSCryptInvalid || m.Params["directive"] != "tls-crypt" {
+			t.Fatalf("%v", m)
+		}
+	}
+}
+
+func TestOVPNCAName(t *testing.T) {
+	taken := []string{"hq", "hq (3)"}
+	long := strings.Repeat("é", 128)
+	for _, c := range []struct {
+		name string
+		i    int
+		want string
+	}{{"hq", 0, "hq (2)"}, {"hq", 1, "hq (4)"}, {"branch", 0, "branch"}, {"branch", 1, "branch (2)"}, {long, 1, strings.Repeat("é", 124) + " (2)"}} {
+		if got := ovpnCAName(c.name, c.i, &taken); got != c.want {
+			t.Fatalf("%q %d: %q, want %q", c.name, c.i, got, c.want)
 		}
 	}
 }

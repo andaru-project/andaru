@@ -510,7 +510,7 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
       {importing && loaded && (
         <OpenVPNImportModal
           api={api}
-          zones={loaded.zones}
+          zones={byName(loaded.zones)}
           onClose={() => setImporting(false)}
           onImported={(saved) => {
             setImporting(false);

@@ -427,7 +427,7 @@ func TestOpenVPNImportProfile(t *testing.T) {
 	}
 	// A second profile from the same server uses the CAs already held.
 	w = importProfile(client, `{"preview":true,"profile":`+quote(profile)+`}`)
-	if json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.CAs[0].StoredName != "hq" || preview.CAs[1].StoredName != "HQ Root" {
+	if json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.CAs[0].StoredName != "hq" || preview.CAs[1].StoredName != "hq (2)" {
 		t.Fatalf("held CAs %s", w.Body)
 	}
 	if w := importProfile(client, `{"name":"hq2","zone":"`+branchZone+`","serverName":"other.example.com","profile":`+quote(profile)+`}`); w.Code != 201 || counts(client) != "2 2 2 2" ||
@@ -452,12 +452,21 @@ func TestOpenVPNImportProfile(t *testing.T) {
 	userProfile := "client\nremote 192.0.2.10 1194 udp\nauth-user-pass\nverify-x509-name vpn.example.com name\n<ca>\n" + ca1 + "</ca>\n"
 	other := newBox()
 	otherZone := id(other.call("POST", "/api/v1/config/zones", `{"name":"hq"}`))
+	// Credentials for a profile that asks for none are refused.
+	if w := importProfile(other, `{"name":"user","zone":"`+otherZone+`","username":"branch","profile":`+quote(profile)+`}`); w.Code != 422 || !strings.Contains(w.Body.String(), "openvpn.import.credentialsUnused") {
+		t.Fatalf("unused credentials %d %s", w.Code, w.Body)
+	}
+	// A CA above the instance's is named after the instance, by a name no stored CA holds.
+	id(other.call("POST", "/api/v1/pki/cas/generate", `{"name":"user (2)","commonName":"HQ Root","keyAlgorithm":"ecdsa-p256","validDays":365}`))
 	if w := importProfile(other, `{"name":"user","zone":"`+otherZone+`","username":"branch","profile":`+quote(userProfile)+`}`); w.Code != 422 || !strings.Contains(w.Body.String(), "/password") {
 		t.Fatalf("no password %d %s", w.Code, w.Body)
 	}
 	w = importProfile(other, `{"name":"user","zone":"`+otherZone+`","username":"branch","password":"`+password+`","profile":`+quote(userProfile)+`}`)
-	if w.Code != 201 || strings.Contains(w.Body.String(), password) || !strings.Contains(w.Body.String(), `"username":"branch"`) || !strings.Contains(w.Body.String(), `"isSet":true`) || counts(other) != "2 0 0 1" {
+	if w.Code != 201 || strings.Contains(w.Body.String(), password) || !strings.Contains(w.Body.String(), `"username":"branch"`) || !strings.Contains(w.Body.String(), `"isSet":true`) || counts(other) != "3 0 0 1" {
 		t.Fatalf("password import %d %s %s", w.Code, w.Body, counts(other))
+	}
+	if cas, err := other.store.PKICertificateAuthorities(ctx); err != nil || len(cas) != 3 || !slices.ContainsFunc(cas, func(c config.PKIObject) bool { return c.Name == "user (3)" }) {
+		t.Fatalf("CA names %+v %v", cas, err)
 	}
 	// configuration.write is needed besides certificates.manage.
 	keeper := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "00000000-0000-4000-8000-000000000001"},

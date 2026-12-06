@@ -33,6 +33,7 @@ const (
 	ovpnImportCaInvalid              msg.Key = "openvpn.import.caInvalid"
 	ovpnImportCaMissing              msg.Key = "openvpn.import.caMissing"
 	openvpnImportCredentialsRequired msg.Key = "openvpn.import.credentialsRequired"
+	openvpnImportCredentialsUnused   msg.Key = "openvpn.import.credentialsUnused"
 	openvpnImportForbidden           msg.Key = "openvpn.import.forbidden"
 	ovpnImportCertificateInvalid     msg.Key = "openvpn.import.certificateInvalid"
 	ovpnImportCertificateMissing     msg.Key = "openvpn.import.certificateMissing"
@@ -42,7 +43,9 @@ const (
 	ovpnImportFileReference          msg.Key = "openvpn.import.fileReference"
 	ovpnImportKeyMissing             msg.Key = "openvpn.import.keyMissing"
 	ovpnImportLineUnreadable         msg.Key = "openvpn.import.lineUnreadable"
+	ovpnImportPasswordFile           msg.Key = "openvpn.import.passwordFile"
 	ovpnImportRemoteMissing          msg.Key = "openvpn.import.remoteMissing"
+	ovpnImportTLSAuthUnsupported     msg.Key = "openvpn.import.tlsAuthUnsupported"
 	ovpnImportTLSCryptInvalid        msg.Key = "openvpn.import.tlsCryptInvalid"
 	ovpnImportTrustUnsupported       msg.Key = "openvpn.import.trustUnsupported"
 	ovpnImportValueInvalid           msg.Key = "openvpn.import.valueInvalid"
@@ -128,7 +131,7 @@ func parseOVPN(text string) (*ovpnProfile, *msg.Error) {
 				return nil, msg.New(ovpnImportLineUnreadable).With(where(n, ""))
 			}
 			if tag == "tls-auth" {
-				return nil, msg.New(ovpnImportTrustUnsupported).With(where(n, tag))
+				return nil, msg.New(ovpnImportTLSAuthUnsupported).With(where(n, tag))
 			}
 			if !slices.Contains(ovpnBlocks, tag) {
 				return nil, unsupported(n, tag)
@@ -169,7 +172,7 @@ func parseOVPN(text string) (*ovpnProfile, *msg.Error) {
 			bad = arity(0, 0)
 		case name == "resolv-retry" || name == "verb":
 			bad = arity(1, 1)
-		case strings.HasPrefix(name, "persist-") && ovpnDirectiveName.MatchString(name):
+		case strings.HasPrefix(name, "persist-") && readable(name):
 			bad = arity(0, 0)
 		case name == "dev":
 			if bad = arity(1, 1); bad == nil {
@@ -220,7 +223,7 @@ func parseOVPN(text string) (*ovpnProfile, *msg.Error) {
 			bad = arity(1, 1)
 		case name == "auth-user-pass":
 			if len(args) > 0 {
-				bad = msg.New(ovpnImportFileReference).With(where(n, name))
+				bad = msg.New(ovpnImportPasswordFile).With(where(n, name))
 			}
 			p.AuthUserPass = true
 		case slices.Contains(ovpnBlocks, name):
@@ -229,7 +232,7 @@ func parseOVPN(text string) (*ovpnProfile, *msg.Error) {
 				bad = msg.New(ovpnImportFileReference).With(where(n, name))
 			}
 		case name == "tls-auth":
-			bad = msg.New(ovpnImportTrustUnsupported).With(where(n, name))
+			bad = msg.New(ovpnImportTLSAuthUnsupported).With(where(n, name))
 		default:
 			bad = unsupported(n, name)
 		}
@@ -269,6 +272,13 @@ func parseOVPN(text string) (*ovpnProfile, *msg.Error) {
 	return p, nil
 }
 
+// ovpnTLSCryptBlocks are the tls-crypt blocks and the kind of key each holds, in the order they are checked: a
+// refusal is the same on every run.
+var ovpnTLSCryptBlocks = []struct {
+	tag  string
+	kind pki.TLSCryptKind
+}{{"tls-crypt", pki.TLSCryptV1}, {"tls-crypt-v2", pki.TLSCryptV2Client}}
+
 // readKeys checks the profile's inline blocks: the CA chain, the client's certificate and key, and its tls-crypt key.
 func (p *ovpnProfile) readKeys(blocks map[string]string, line map[string]int) *msg.Error {
 	at := func(tag string) map[string]any { return map[string]any{"line": line[tag], "directive": tag} }
@@ -280,8 +290,9 @@ func (p *ovpnProfile) readKeys(blocks map[string]string, line map[string]int) *m
 	if err != nil {
 		return msg.New(ovpnImportCaInvalid).With(at("ca"))
 	}
+	// A self-signed certificate that is no CA cannot be stored as one.
 	for _, c := range cas {
-		if !c.IsCA && !pki.SelfSigned(c) {
+		if !c.IsCA {
 			return msg.New(ovpnImportCaInvalid).With(at("ca"))
 		}
 	}
@@ -305,7 +316,8 @@ func (p *ovpnProfile) readKeys(blocks map[string]string, line map[string]int) *m
 	case !p.AuthUserPass:
 		return msg.New(ovpnImportAuthMissing)
 	}
-	for tag, want := range map[string]pki.TLSCryptKind{"tls-crypt": pki.TLSCryptV1, "tls-crypt-v2": pki.TLSCryptV2Client} {
+	for _, b := range ovpnTLSCryptBlocks {
+		tag, want := b.tag, b.kind
 		block, ok := blocks[tag]
 		if !ok {
 			continue
@@ -321,36 +333,24 @@ func (p *ovpnProfile) readKeys(blocks map[string]string, line map[string]int) *m
 	return p.chain(cas)
 }
 
-// chain orders the <ca> block's certificates from the CA that verifies the server up to its root: the CA that issued
-// the client's certificate when the block holds it, else the one CA no other in the block was issued by. CAs off
-// that path are left out, which trusts less, never more.
+// chain orders the <ca> block's certificates from the CA that verifies the server up to its root: the one CA no other
+// in the block was issued by. A block of more than one chain is refused rather than guessed from the client's
+// certificate: the instance pins its CA, and a server issued by another one would fail only once it connects. CAs off
+// that path, such as a cross-signature, are left out, which trusts less, never more.
 func (p *ovpnProfile) chain(cas []*x509.Certificate) *msg.Error {
+	var bottoms []int
+	for i, c := range cas {
+		if !slices.ContainsFunc(cas, func(o *x509.Certificate) bool { return !o.Equal(c) && pki.SignedBy(o, c) }) {
+			bottoms = append(bottoms, i)
+		}
+	}
+	if len(bottoms) != 1 {
+		return msg.New(ovpnImportCaAmbiguous)
+	}
 	issuedBy := func(c *x509.Certificate) int {
 		return slices.IndexFunc(cas, func(ca *x509.Certificate) bool { return !ca.Equal(c) && pki.SignedBy(c, ca) })
 	}
-	start := -1
-	if p.Cert != nil {
-		certs, _ := pki.Certificates(append(append([]byte{}, p.Cert.CertPEM...), p.Cert.ChainPEM...))
-		// The nearest: the leaf's issuer, else that of the first chain certificate the bundle holds the issuer of.
-		for _, c := range certs {
-			if start = issuedBy(c); start >= 0 {
-				break
-			}
-		}
-	}
-	if start < 0 {
-		var bottoms []int
-		for i, c := range cas {
-			if !slices.ContainsFunc(cas, func(o *x509.Certificate) bool { return !o.Equal(c) && pki.SignedBy(o, c) }) {
-				bottoms = append(bottoms, i)
-			}
-		}
-		if len(bottoms) != 1 {
-			return msg.New(ovpnImportCaAmbiguous)
-		}
-		start = bottoms[0]
-	}
-	for i := start; i >= 0 && len(p.CAs) < len(cas); i = issuedBy(cas[i]) {
+	for i := bottoms[0]; i >= 0 && len(p.CAs) < len(cas); i = issuedBy(cas[i]) {
 		p.CAs = append(p.CAs, cas[i])
 		if pki.SelfSigned(cas[i]) {
 			break
@@ -541,12 +541,20 @@ func (a *openvpnAPI) importProfile(w http.ResponseWriter, r *http.Request) {
 		invalidMessage("/password", msg.New(openvpnImportCredentialsRequired)).write(w, r)
 		return
 	}
+	if !p.AuthUserPass && (req.Username != "" || req.Password != "") {
+		invalidMessage("/username", msg.New(openvpnImportCredentialsUnused)).write(w, r)
+		return
+	}
 	instances, err := a.store.OpenVPNInstances(r.Context())
 	if err != nil {
 		writeConfigurationError(w, r, err)
 		return
 	}
-	changes, ids, err := buildProfileImport(p, cas, instances, req.Name, req.Zone, cmp.Or(req.ServerName, p.ServerName), req.Username, req.Password)
+	var taken []string
+	for _, ca := range stored {
+		taken = append(taken, ca.Name)
+	}
+	changes, ids, err := buildProfileImport(p, cas, instances, taken, req.Name, req.Zone, cmp.Or(req.ServerName, p.ServerName), req.Username, req.Password)
 	if err != nil {
 		writeConfigurationError(w, r, err)
 		return
@@ -591,8 +599,9 @@ func (a *openvpnAPI) importProfile(w http.ResponseWriter, r *http.Request) {
 }
 
 // buildProfileImport is the change an import saves, and the IDs it creates, the instance's last. The keys are named
-// after the instance, as is its CA; a CA above that one is named by its common name.
-func buildProfileImport(p *ovpnProfile, cas []ovpnPlannedCA, instances []config.OpenVPNInstance, name, zone, serverName, username, password string) (config.Changes, []string, error) {
+// after the instance, as is each CA it adds: its own by the instance's name, unless a stored CA (taken) holds that
+// name, and one above it by that name and a number, which no stored CA holds.
+func buildProfileImport(p *ovpnProfile, cas []ovpnPlannedCA, instances []config.OpenVPNInstance, taken []string, name, zone, serverName, username, password string) (config.Changes, []string, error) {
 	var ops []map[string]any
 	var ids []string
 	add := func(collection, id string, value map[string]any) {
@@ -602,10 +611,7 @@ func buildProfileImport(p *ovpnProfile, cas []ovpnPlannedCA, instances []config.
 		if ca.stored != "" {
 			continue
 		}
-		value := certFields(cmp.Or(ca.cert.Subject.CommonName, ca.info.Subject), pki.Encode(ca.cert), ca.info)
-		if i == 0 {
-			value["name"] = name
-		}
+		value := certFields(ovpnCAName(name, i, &taken), pki.Encode(ca.cert), ca.info)
 		if ca.parent != "" {
 			value["parentCaId"] = ca.parent
 		}
@@ -667,6 +673,22 @@ func buildProfileImport(p *ovpnProfile, cas []ovpnPlannedCA, instances []config.
 		}
 	}
 	return changes, ids, err
+}
+
+// ovpnCAName is a name for the i-th CA of an imported chain that no name in taken holds, which it adds there: the
+// instance's name for its own CA, else that name and a number, cut to the 128 characters a name may have.
+func ovpnCAName(name string, i int, taken *[]string) string {
+	for n := i + 1; ; n++ {
+		candidate := name
+		if n > 1 {
+			suffix := fmt.Sprintf(" (%d)", n)
+			candidate = string([]rune(name)[:min(len([]rune(name)), 128-len(suffix))]) + suffix
+		}
+		if !slices.Contains(*taken, candidate) {
+			*taken = append(*taken, candidate)
+			return candidate
+		}
+	}
 }
 
 // freeOpenVPNIfname is the first OpenVPN interface name no instance holds.

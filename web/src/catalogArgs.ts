@@ -3404,6 +3404,7 @@ export interface CatalogArgs {
   "openvpn.field.username": Record<never, never>;
   "openvpn.field.zone": Record<never, never>;
   "openvpn.import.back": Record<never, never>;
+  "openvpn.import.error.username": Record<never, never>;
   "openvpn.import.error.zone": Record<never, never>;
   "openvpn.import.failed": Record<never, never>;
   "openvpn.import.file": Record<never, never>;
@@ -3428,6 +3429,7 @@ export interface CatalogArgs {
   "openvpn.import.review.remote": { host: string | number; port: string | number; protocol: string | number };
   "openvpn.import.review.server": Record<never, never>;
   "openvpn.import.review.signIn": Record<never, never>;
+  "openvpn.import.review.tlsCrypt": Record<never, never>;
   "openvpn.import.review.tlsCryptNone": Record<never, never>;
   "openvpn.import.serverNameFromProfile": Record<never, never>;
   "openvpn.import.submit": Record<never, never>;
