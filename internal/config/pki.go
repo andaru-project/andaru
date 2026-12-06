@@ -562,7 +562,8 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 				if ca, ok := cas[c.CertificateID]; ok {
 					chain, complete := caAncestors(state.Config.PKI.CAs, ca.ID)
 					if !complete {
-						// Only a VPN the head no longer names can hold one: it keeps its files until an apply.
+						// Validation holds every VPN's CA to a root, and log forwarding and add-ons trust roots only:
+						// only a VPN the head no longer names can hold one, and it keeps its files until an apply.
 						continue
 					}
 					material[c.CertificateID] = CertificateMaterial{Name: ca.Name, CertPEM: ca.CertPEM, ChainPEM: chain}
