@@ -1397,6 +1397,7 @@ export class ApiClient {
       operationId: string;
       expectedSavedVersion?: string;
       expectedIdentityRevision?: number;
+      password: string;
     },
   ) {
     return this.postRestoreForm<RestoreSavedResponse>('/api/v1/restores', archive, options);

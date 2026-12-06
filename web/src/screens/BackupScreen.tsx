@@ -96,6 +96,9 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
   const [previewError, setPreviewError] = useState('');
   const [previewState, setPreviewState] = useState<{ data: RestorePreviewResponse; operationId: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // Restoring decrypts and replaces secrets and accounts, so it asks for the account password again.
+  const [restorePassword, setRestorePassword] = useState('');
+  const [restorePasswordError, setRestorePasswordError] = useState('');
   const [restoreError, setRestoreError] = useState('');
   const [restoreResult, setRestoreResult] = useState<{
     response: RestoreSavedResponse;
@@ -111,6 +114,8 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
 
   function clearPreview() {
     setPreviewState(null);
+    setRestorePassword('');
+    setRestorePasswordError('');
     setPreviewError('');
     setConfirming(false);
     setRestoreError('');
@@ -283,7 +288,8 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
           ? { expectedSavedVersion }
           : {}),
         ...(includesIdentity ? { expectedIdentityRevision: previewState.data.expectedIdentityRevision } : {}),
-      });
+        password: restorePassword,
+      }).finally(() => setRestorePassword(''));
       const restoredStores = [...selectedStores];
       setRestorePassphrase('');
       setArchiveFile(null);
@@ -422,7 +428,16 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
         </Paper>
       )}
 
-      {canRestore && (
+      {canRestore && !canExportSecrets && (
+        <Paper withBorder p="lg">
+          <Stack gap="xs">
+            <Title order={3} size="h4">{t('backups.restore.title')}</Title>
+            <Text size="sm" c="dimmed">{t('backups.restore.needsExport')}</Text>
+          </Stack>
+        </Paper>
+      )}
+
+      {canRestore && canExportSecrets && (
         <Paper withBorder p="lg">
           <Stack gap="md">
             <div>
@@ -562,8 +577,22 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
                         {t('backups.preview.writes')}
                         {includesIdentity ? ` ${t('backups.signOutWarning')}` : ''}
                       </Text>
+                      <PasswordInput
+                        label={t('backups.sync.password.label')}
+                        description={t('backups.restore.password.description')}
+                        autoComplete="current-password"
+                        disabled={restoreFlowBusy}
+                        error={restorePasswordError || undefined}
+                        value={restorePassword}
+                        onChange={(event) => { setRestorePassword(event.currentTarget.value); setRestorePasswordError(''); }}
+                      />
                       <Group>
-                        <Button color="red" variant="light" disabled={restoreFlowBusy} onClick={() => setConfirming(true)}>
+                        <Button
+                          color="red"
+                          variant="light"
+                          disabled={restoreFlowBusy}
+                          onClick={() => (restorePassword ? setConfirming(true) : setRestorePasswordError(t('backups.sync.passwordRequired')))}
+                        >
                           {t('backups.preview.restore')}
                         </Button>
                       </Group>

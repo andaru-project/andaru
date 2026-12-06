@@ -1,0 +1,155 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/authz"
+)
+
+const restoreTestTokenID = "AAAAAAAAAAAAAAAAAAAAAA"
+
+// asActor is r as actor would send it; nil is root over the socket.
+func asActor(r *http.Request, actor *requestActor) *http.Request {
+	if actor == nil {
+		return r.WithContext(context.WithValue(r.Context(), peerKey{}, peerIdentity{uid: 0, verified: true}))
+	}
+	return r.WithContext(context.WithValue(r.Context(), authenticatedActorKey{}, *actor))
+}
+
+func restoreActors(accountID string) (session func(...authz.Capability) *requestActor, token func([]string, []authz.Capability) *requestActor) {
+	session = func(caps ...authz.Capability) *requestActor {
+		return &requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: accountID}, AccountID: accountID, Source: "127.0.0.1", Capabilities: caps}
+	}
+	token = func(roles []string, scope []authz.Capability) *requestActor {
+		return &requestActor{Actor: authz.Actor{Kind: authz.ActorToken, ID: restoreTestTokenID}, AccountID: accountID, Source: "127.0.0.1",
+			RoleIDs: roles, TokenScope: scope, Capabilities: scope}
+	}
+	return session, token
+}
+
+// TestArchiveRestoreAuthorization: restoring an archive, even of the configuration alone, is an administrator's. An
+// account session needs backups.exportSecrets, and its password to restore; an API token only an Administrator's
+// token scoped to every capability, which needs no password; root over the socket needs neither.
+func TestArchiveRestoreAuthorization(t *testing.T) {
+	f := newSyncFixture(t)
+	api, _ := f.restoreAPI(t)
+	handler := api.backups
+	serve := func(r *http.Request, actor *requestActor) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, asActor(r, actor))
+		return w
+	}
+	request := httptest.NewRequest(http.MethodPost, backupPath, strings.NewReader(`{"includeSecrets":false}`))
+	request.Header.Set("Content-Type", "application/json")
+	created := serve(request, nil)
+	if created.Code != http.StatusOK {
+		t.Fatalf("backup: %d %s", created.Code, created.Body)
+	}
+	archive := created.Body.Bytes()
+	restore := func(path string, options map[string]any, actor *requestActor) *httptest.ResponseRecorder {
+		var body bytes.Buffer
+		writer := multipart.NewWriter(&body)
+		part, _ := writer.CreateFormFile("archive", "backup.zip")
+		_, _ = part.Write(archive)
+		raw, _ := json.Marshal(options)
+		_ = writer.WriteField("options", string(raw))
+		_ = writer.Close()
+		r := httptest.NewRequest(http.MethodPost, path, &body)
+		r.Header.Set("Content-Type", writer.FormDataContentType())
+		return serve(r, actor)
+	}
+	stores := []string{"configuration"}
+	operations := 0
+	execute := func(password string, actor *requestActor) *httptest.ResponseRecorder {
+		w := restore(restorePreviewPath, map[string]any{"stores": stores}, nil)
+		var preview restorePreviewResponse
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &preview) != nil {
+			t.Fatalf("root preview: %d %s", w.Code, w.Body)
+		}
+		operations++
+		options := map[string]any{"stores": stores, "operationId": fmt.Sprintf("restore-authorization-%d", operations), "expectedSavedVersion": preview.ExpectedSavedVersion}
+		if password != "" {
+			options["password"] = password
+		}
+		return restore(restorePath, options, actor)
+	}
+	session, token := restoreActors(f.admin.ID)
+	administrator := []string{authz.AdministratorRoleID}
+	// A caller the rule refuses is refused before the body is read: root gets the body's error instead.
+	for _, actor := range []*requestActor{nil, token(administrator, restoreCaps)} {
+		want := http.StatusUnsupportedMediaType
+		if actor != nil {
+			want = http.StatusForbidden
+		}
+		if w := serve(httptest.NewRequest(http.MethodPost, restorePath, strings.NewReader("not multipart")), actor); w.Code != want {
+			t.Fatalf("restore of a body that is not multipart: %d %s, want %d", w.Code, w.Body, want)
+		}
+	}
+	const password = "unique-admin-password-41"
+	for _, tc := range []struct {
+		name            string
+		actor           *requestActor
+		password        string
+		preview, commit int
+	}{
+		{"root over the socket", nil, "", http.StatusOK, http.StatusOK},
+		{"administrator token with every capability", token(administrator, authz.Catalog()), "", http.StatusOK, http.StatusOK},
+		{"administrator token with a narrow scope", token(administrator, restoreCaps), password, http.StatusForbidden, http.StatusForbidden},
+		{"token of a non-administrator with every capability", token([]string{authz.ReadOnlyRoleID}, authz.Catalog()), "", http.StatusForbidden, http.StatusForbidden},
+		{"session without backups.exportSecrets", session(authz.BackupsCreate, authz.BackupsRestore), password, http.StatusForbidden, http.StatusForbidden},
+		{"session without its password", session(restoreCaps...), "", http.StatusOK, http.StatusForbidden},
+		{"session with a wrong password", session(restoreCaps...), "not the password", http.StatusOK, http.StatusForbidden},
+		{"session with its password", session(restoreCaps...), password, http.StatusOK, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, path := range []string{restorePreviewPath, restorePath} {
+				var w *httptest.ResponseRecorder
+				want := tc.preview
+				if path == restorePreviewPath {
+					w = restore(path, map[string]any{"stores": stores}, tc.actor)
+				} else {
+					w, want = execute(tc.password, tc.actor), tc.commit
+				}
+				if w.Code != want {
+					t.Fatalf("POST %s: %d %s, want %d", path, w.Code, w.Body, want)
+				}
+				if want == http.StatusForbidden && !strings.Contains(w.Body.String(), string(backupRestoreForbidden)) {
+					t.Fatalf("POST %s refused with %s", path, w.Body)
+				}
+			}
+		})
+	}
+}
+
+// TestSyncRestoreAuthorization: a restore from the repository follows the archive restore's rule for API tokens.
+func TestSyncRestoreAuthorization(t *testing.T) {
+	b, api, _ := newRestoreTarget(t)
+	_, signer := testSigningKey(t)
+	body, _ := json.Marshal(map[string]any{"allowedSigners": []string{"node:a " + signer}})
+	_, token := restoreActors(b.admin.ID)
+	administrator := []string{authz.AdministratorRoleID}
+	for _, tc := range []struct {
+		name  string
+		actor *requestActor
+		want  int
+	}{
+		{"administrator token with a narrow scope", token(administrator, restoreCaps), http.StatusForbidden},
+		{"administrator token with every capability", token(administrator, authz.Catalog()), http.StatusAccepted},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/sync/restore/fetch", bytes.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		api.ServeHTTP(w, asActor(r, tc.actor))
+		if w.Code != tc.want {
+			t.Fatalf("%s: %d %s", tc.name, w.Code, w.Body)
+		}
+	}
+}

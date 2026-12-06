@@ -180,7 +180,9 @@ then enables sync on it. Use it to rebuild a lost node, such as after reinstalli
 
 It needs an account with the capabilities `backups.create`, `backups.restore` and `backups.exportSecrets`, the
 identity file and its passphrase, the lost node's signing key, and the password of an administrator account in the
-repository.
+repository. The restore asks for your account password again. Through the API, an API token may restore only when its
+account has the built-in Administrator role and its scope holds every capability; it needs no password, and every other
+token is refused. A restore from a backup archive follows the same rule, whatever stores it restores.
 
 1. On the new node, enter the **Repository URL** and the **Node name** of the folder to restore, and choose **Save and
    probe**. Add the new node's **Deploy key** to the repository, then confirm the host key as in setup. If the server

@@ -273,11 +273,19 @@ import is already schema 2, or the destination declaration is already schema 2.
 Supported older archive documents are validated and converted only when their
 configuration store is selected.
 
-These endpoints are an explicit root-console exception to the future
-application-user authorization model: only a kernel-verified UID 0 peer on the
-root-local Unix socket can use them. No web/IP backup endpoint, scheduled
-backup, passphrase recovery, automatic restore, automatic apply or network
-change is provided.
+A restore, and its preview, is an administrator's whatever stores it selects:
+even a configuration-only archive carries custom roles and settings that take
+effect when saved, and its uploader chooses its passphrase. Root over the local
+socket needs nothing more. An account session needs `backups.restore` and
+`backups.exportSecrets`, and gives its password again (`password` in the
+options) to restore. An API token is allowed only when its account has the
+built-in Administrator role and its scope holds every capability; it needs no
+password. Every other caller is refused with `403` before the body is read; a
+wrong password, after it. A restore never reactivates an API token revoked on
+this appliance: it remembers the revocation of every token row it drops, so a
+later restore of an older archive cannot bring the token back either. A token
+this appliance never revoked keeps the archive's state. No scheduled backup, passphrase recovery,
+automatic restore, automatic apply or network change is provided.
 
 An older engine cannot open a schema-2 saved head. Going back to an older
 image does not revert state.
