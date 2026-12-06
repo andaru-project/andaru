@@ -55,6 +55,7 @@ const (
 	backupRestoreReconciliationRequired msg.Key = "api.backup.restoreReconciliationRequired"
 	backupRestoreStoresInvalid          msg.Key = "api.backup.restoreStoresInvalid"
 	backupRestoreTooLarge               msg.Key = "api.backup.restoreTooLarge"
+	backupRestoreForbidden              msg.Key = "api.backup.restoreForbidden"
 	backupSecretExportAuditFailed       msg.Key = "api.backup.secretExportAuditFailed"
 	backupSecretExportForbidden         msg.Key = "api.backup.secretExportForbidden"
 	backupSessionRequired               msg.Key = "api.backup.sessionRequired"
@@ -95,6 +96,7 @@ type restoreOptions struct {
 	ExpectedSavedVersion     string                    `json:"expectedSavedVersion,omitempty"`
 	ExpectedIdentityRevision *int64                    `json:"expectedIdentityRevision,omitempty"`
 	RootAdministrator        *rootAdministratorOptions `json:"rootAdministrator,omitempty"`
+	Password                 string                    `json:"password,omitempty"` // the account's, to restore
 }
 
 type restoreCounts struct {
@@ -312,6 +314,14 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview bool) {
+	actor, ok := actorFromRequest(r)
+	if !ok {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
+		return
+	}
+	if !h.authorizeRestore(w, r, actor, nil, false) {
+		return
+	}
 	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
 		writeMessage(w, r, http.StatusUnsupportedMediaType, "UNSUPPORTED_CONTENT", msg.New(backupContentTypeMultipart))
@@ -333,7 +343,7 @@ func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview 
 		return
 	}
 	var options restoreOptions
-	if !strictJSON(optionsBytes, &options, "passphrase", "stores", "operationId", "expectedSavedVersion", "expectedIdentityRevision", "rootAdministrator") {
+	if !strictJSON(optionsBytes, &options, "passphrase", "stores", "operationId", "expectedSavedVersion", "expectedIdentityRevision", "rootAdministrator", "password") {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupRestoreOptionsInvalid))
 		return
 	}
@@ -346,6 +356,11 @@ func (h *backupHandler) restore(w http.ResponseWriter, r *http.Request, preview 
 		return
 	}
 	defer h.expensive.Unlock()
+	password := []byte(options.Password)
+	defer clear(password)
+	if !preview && !h.authorizeRestore(w, r, actor, password, true) {
+		return
+	}
 
 	archive, err := backup.Decode(r.Context(), archiveBytes, options.Passphrase)
 	if err != nil {
@@ -628,6 +643,35 @@ func nonNil(values []string) []string {
 		return []string{}
 	}
 	return values
+}
+
+// authorizeRestore answers whether actor may restore, from an archive or the repository; false when it refused. A
+// restore replaces secrets, users and roles, whatever stores it touches, so it is an administrator's: root over the
+// socket; an API token of an Administrator account scoped to every capability; or an account session with
+// backups.exportSecrets, which gives its password again to execute. Every other token is refused. Call it before
+// reading the body with execute false, then with the password before executing.
+func (h *backupHandler) authorizeRestore(w http.ResponseWriter, r *http.Request, actor requestActor, password []byte, execute bool) bool {
+	token := actor.Actor.Kind == authz.ActorToken
+	allowed := actor.Root ||
+		token && slices.Contains(actor.RoleIDs, authz.AdministratorRoleID) && !slices.ContainsFunc(authz.Catalog(), func(c authz.Capability) bool { return !slices.Contains(actor.TokenScope, c) }) ||
+		actor.Actor.Kind == authz.ActorAccount && hasCapability(actor, authz.BackupsExportSecrets) && (!execute || len(password) > 0)
+	if !allowed {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupRestoreForbidden))
+		return false
+	}
+	if !execute || actor.Root || token {
+		return true
+	}
+	err := h.security.withAuthorizationLock(r.Context(), func() error {
+		return verifyExportPassword(r.Context(), h.identities.VerifyPassword, actor, password)
+	})
+	switch {
+	case errors.Is(err, identity.ErrAuthentication):
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupRestoreForbidden))
+	case err != nil:
+		writeSecurityError(w, r, err)
+	}
+	return err == nil
 }
 
 // mayExportSecrets reports whether actor may export secrets: root over the socket, or an account with

@@ -43,6 +43,13 @@ function renderScreen(caps: string[], onRestored = vi.fn(), onSessionLost = vi.f
   );
 }
 
+// confirmRestore gives the account password the restore asks for and confirms it.
+async function confirmRestore(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(await screen.findByLabelText(/^Account password/), 'account-password');
+  await user.click(screen.getByRole('button', { name: 'Restore selected data…' }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirm restore' }));
+}
+
 describe('BackupScreen', () => {
   it('tells an operator who may restore but not create backups what the settings repository needs', async () => {
     const fetchMock = fetchRoutes({});
@@ -54,6 +61,9 @@ describe('BackupScreen', () => {
     // Lacking the secret export too, it names both.
     renderScreen(['backups.restore']);
     expect(await screen.findByText(/needs permission to create backups and permission to export secrets\.$/)).toBeInTheDocument();
+    // Restoring a backup needs the secret export as well: the screen says so instead of offering it.
+    expect(screen.getByText(/^Restoring a backup needs permission to export secrets/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Inspect archive' })).not.toBeInTheDocument();
   });
 
   it('downloads plain and encrypted backups (including credentials-only), validates passphrase, and clears secrets', async () => {
@@ -181,7 +191,7 @@ describe('BackupScreen', () => {
       },
     });
 
-    renderScreen(['backups.restore', 'configuration.read', 'status.read'], onRestored);
+    renderScreen(['backups.restore', 'backups.exportSecrets', 'configuration.read', 'status.read'], onRestored);
     expect(screen.queryByRole('heading', { name: 'Create backup' })).not.toBeInTheDocument();
 
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -212,12 +222,11 @@ describe('BackupScreen', () => {
     expect(screen.getByText(/Secrets will be marked unresolved/)).toBeInTheDocument();
 
     // First execute returns 412 -> clears stale preview (button gone) while keeping error visible.
-    await user.click(screen.getByRole('button', { name: 'Restore selected data…' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Confirm restore' }));
+    await confirmRestore(user);
     expect(await screen.findByText(/The firewall changed after this restore was previewed/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Restore selected data…' })).not.toBeInTheDocument();
     expect(restoreOptions[0]).toMatchObject({
+      password: 'account-password',
       passphrase: 'restore-pass-2',
       stores: ['configuration', 'users'],
       expectedSavedVersion: '0',
@@ -226,13 +235,11 @@ describe('BackupScreen', () => {
 
     // Re-preview gets a fresh operationId; transient 503 preserves operationId for idempotent retry.
     await user.click(screen.getByRole('button', { name: 'Preview restore' }));
-    await user.click(await screen.findByRole('button', { name: 'Restore selected data…' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirm restore' }));
+    await confirmRestore(user);
     expect(await screen.findByText('Temporary busy.')).toBeInTheDocument();
 
     // Retry reuses the exact same operationId and handles replayed: true.
-    await user.click(screen.getByRole('button', { name: 'Restore selected data…' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirm restore' }));
+    await confirmRestore(user);
     expect(await screen.findByText('Restore already completed (replayed)')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open Review and apply' })).toHaveAttribute('href', '/changes');
     expect(screen.getByRole('link', { name: 'Open Interfaces' })).toHaveAttribute('href', '/network/interfaces');
@@ -276,13 +283,16 @@ describe('BackupScreen', () => {
         replayed: false,
       }),
     });
-    renderScreen(['backups.restore']);
+    renderScreen(['backups.restore', 'backups.exportSecrets']);
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
     await user.upload(fileInput, new File(['zip'], 'backup.zip', { type: 'application/zip' }));
     await user.click(screen.getByRole('button', { name: 'Inspect archive' }));
     await user.click(await screen.findByRole('button', { name: 'Preview restore' }));
+    // Without the account password, nothing is asked of the engine.
     await user.click(await screen.findByRole('button', { name: 'Restore selected data…' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirm restore' }));
+    expect(screen.getByText('Enter your current account password.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await confirmRestore(user);
 
     expect(await screen.findByText('Backup restored')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open Review and apply' })).not.toBeInTheDocument();
@@ -351,7 +361,7 @@ describe('BackupScreen', () => {
       })(),
     });
 
-    renderScreen(['backups.restore'], vi.fn(), onSessionLost);
+    renderScreen(['backups.restore', 'backups.exportSecrets'], vi.fn(), onSessionLost);
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
     await user.upload(fileInput, new File(['zip'], 'backup.zip', { type: 'application/zip' }));
     await user.click(screen.getByRole('button', { name: 'Inspect archive' }));
@@ -371,22 +381,20 @@ describe('BackupScreen', () => {
 
     // RESTORE_ABANDONED clears stale preview and dead operationId.
     await user.click(screen.getByRole('button', { name: 'Preview restore' }));
-    await user.click(await screen.findByRole('button', { name: 'Restore selected data…' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirm restore' }));
+    await confirmRestore(user);
     expect(await screen.findByText(/Restore abandoned\. Run Preview restore/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Restore selected data…' })).not.toBeInTheDocument();
 
     // 401 invokes onSessionLost.
     await user.click(screen.getByRole('button', { name: 'Preview restore' }));
-    await user.click(await screen.findByRole('button', { name: 'Restore selected data…' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirm restore' }));
+    await confirmRestore(user);
     await vi.waitFor(() => expect(onSessionLost).toHaveBeenCalledTimes(1));
   });
 
   it('rejects empty and oversized backup files before uploading', async () => {
     const user = userEvent.setup();
     const fetchMock = fetchRoutes({});
-    renderScreen(['backups.restore']);
+    renderScreen(['backups.restore', 'backups.exportSecrets']);
 
     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
     const emptyFile = new File([], 'empty.zip', { type: 'application/zip' });

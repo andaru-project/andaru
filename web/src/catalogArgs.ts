@@ -674,6 +674,7 @@ export interface CatalogArgs {
   "backups.restore.failed": Record<never, never>;
   "backups.restore.identityRevision": { revision: string | number };
   "backups.restore.intro": Record<never, never>;
+  "backups.restore.needsExport": Record<never, never>;
   "backups.restore.needsOperator": Record<never, never>;
   "backups.restore.notApplied": Record<never, never>;
   "backups.restore.openChanges": Record<never, never>;

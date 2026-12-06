@@ -304,6 +304,24 @@ func restoreCandidates(currentUsers usersBackupDocument, currentCredentials cred
 		candidateCredentials.Passwords = slices.Clone(credentials.Passwords)
 		candidateCredentials.Tokens = slices.Clone(credentials.Tokens)
 	}
+	// A token revoked here stays revoked. Its row stays too while its account does, so a later restore of an older
+	// archive cannot reactivate it; a token this store never held keeps the archive's state.
+	accounts := make(map[string]bool, len(candidateUsers.Accounts))
+	for _, account := range candidateUsers.Accounts {
+		accounts[account.ID] = true
+	}
+	for _, token := range currentCredentials.Tokens {
+		if token.RevokedAt == nil {
+			continue
+		}
+		i := slices.IndexFunc(candidateCredentials.Tokens, func(candidate backupToken) bool { return bytes.Equal(candidate.Selector, token.Selector) })
+		switch {
+		case i < 0 && accounts[token.AccountID]:
+			candidateCredentials.Tokens = append(candidateCredentials.Tokens, token)
+		case i >= 0 && (candidateCredentials.Tokens[i].RevokedAt == nil || *candidateCredentials.Tokens[i].RevokedAt > *token.RevokedAt):
+			candidateCredentials.Tokens[i].RevokedAt = token.RevokedAt
+		}
+	}
 	if err := validateCredentialBindings(candidateUsers, candidateCredentials); err != nil {
 		return usersBackupDocument{}, credentialsBackupDocument{}, err
 	}

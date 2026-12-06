@@ -20,6 +20,12 @@ import (
 
 func backupErrorSchema(t *testing.T) *jsonschema.Schema {
 	t.Helper()
+	return openAPISchema(t, "ErrorEnvelope")
+}
+
+// openAPISchema is the OpenAPI document's component schema name.
+func openAPISchema(t *testing.T, name string) *jsonschema.Schema {
+	t.Helper()
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(jsonschema.SchemeURLLoader{})
 	for uri, raw := range map[string][]byte{
@@ -34,7 +40,7 @@ func backupErrorSchema(t *testing.T) *jsonschema.Schema {
 			t.Fatal(err)
 		}
 	}
-	schema, err := compiler.Compile("https://andaru.invalid/api/v1/openapi.json#/components/schemas/ErrorEnvelope")
+	schema, err := compiler.Compile("https://andaru.invalid/api/v1/openapi.json#/components/schemas/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +123,7 @@ func TestBackupRequestErrorContract(t *testing.T) {
 	for _, path := range []string{backupPath, restorePreviewPath, restorePath} {
 		t.Run(path+"/content-type", func(t *testing.T) {
 			response := httptest.NewRecorder()
-			(&backupHandler{}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}")))
+			(&backupHandler{}).ServeHTTP(response, asActor(httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}")), nil))
 			assertBackupErrorContract(t, schema, response, http.StatusUnsupportedMediaType, "UNSUPPORTED_CONTENT")
 		})
 	}
@@ -173,11 +179,29 @@ func TestBackupRequestErrorContract(t *testing.T) {
 			request := httptest.NewRequest(http.MethodPost, tc.path, body)
 			request.Header.Set("Content-Type", contentType)
 			response := httptest.NewRecorder()
-			handler.ServeHTTP(response, request)
+			handler.ServeHTTP(response, asActor(request, nil))
 			assertBackupErrorContract(t, schema, response, tc.status, tc.code)
 			if strings.Contains(response.Body.String(), "private passphrase") {
 				t.Fatal("passphrase was exposed in the error response")
 			}
 		})
+	}
+}
+
+// TestRestoreOptionsContract: the archive restore's options take the account's password, which
+// TestArchiveRestoreAuthorization sends the handler.
+func TestRestoreOptionsContract(t *testing.T) {
+	schema := openAPISchema(t, "RestoreOptions")
+	for raw, valid := range map[string]bool{
+		`{"stores":["configuration"],"operationId":"op-1","expectedSavedVersion":"1","password":"account password"}`: true,
+		`{"stores":["configuration"],"password":""}`:                                                                 false,
+	} {
+		value, err := jsonschema.UnmarshalJSON(strings.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = schema.Validate(value); (err == nil) != valid {
+			t.Fatalf("%s: %v", raw, err)
+		}
 	}
 }
