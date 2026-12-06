@@ -481,13 +481,13 @@ status component and a setup component.
      other nodes, and a `pre-receive` hook, still allow the old key until the administrator replaces it with the new
      one, which the docs say after every restore (call 9).
    - Tests: a join from a two-segment repository with one mapped and one unbound; a management source naming a missing
-     alias is refused; a management certificate the repository lacks is refused, named; a name whose folder exists is refused; the new node's first commit leaves `shared/` byte-identical,
-     and the existing node pulls the new node's folder and takes nothing. Review of 2026-12-06: a join whose push is
-     behind because the existing node pushed meanwhile pulls and holds that change as a pending import or conflict;
-     a rejoin keeps the bindings of segments with known IDs; the joining node's
-     PPPoE password resolves after the join; a repository without a recovery administrator is refused; an API enable
-     on an occupied repository is refused; after a restore, the lost node's old key is no longer an allowed signer;
-     the fetch answer carries the head's subject and trailer, and the warnings their paths.
+     alias is refused; a management certificate the repository lacks is refused, named; a name whose folder exists is
+     refused; the new node's first commit leaves `shared/` byte-identical, and the existing node pulls the new node's
+     folder and takes nothing. Review of 2026-12-06: a join whose push is behind because the existing node pushed
+     meanwhile pulls and holds that change as a pending import or conflict; a rejoin keeps the bindings of segments with
+     known IDs; the joining node's PPPoE password resolves after the join; a repository without a recovery administrator
+     is refused; an API enable on an occupied repository is refused; after a restore, the lost node's old key is no
+     longer an allowed signer; the fetch answer carries the head's subject and trailer, and the warnings their paths.
 
 7. **Rotation by a new repository (PR 7)** (review of 2026-12-06; replaces the in-place rotation of the first
    draft, which the owner dropped, for the reasons in the spec, The sync identity, item 3). Mostly docs (call 9);
