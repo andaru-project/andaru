@@ -47,6 +47,8 @@ const (
 	syncIdentityMissing          msg.Key = "sync.identityMissing"
 	syncIdentityUnreadable       msg.Key = "sync.identityUnreadable"
 	syncTrailerMissing           msg.Key = "sync.trailerMissing"
+	noticeSyncCommitDetail       msg.Key = "notify.sync.commit.detail"
+	noticeSyncCommitSubject      msg.Key = "notify.sync.commit.subject"
 	noticeSyncHistoryDetail      msg.Key = "notify.sync.history.detail"
 	noticeSyncHistorySubject     msg.Key = "notify.sync.history.subject"
 	noticeSyncRefusedDetail      msg.Key = "notify.sync.refused.detail"
@@ -61,6 +63,7 @@ const (
 	syncPage   = "/system/backups"
 
 	syncHistoryNotice = "sync/history"
+	syncCommitNotice  = "sync/commit"
 	// syncPushEvery is how often a push without its result, or a failed commit, is tried again.
 	syncPushEvery = time.Minute
 	// syncUnreachableEvery is how often a push outbound reported unreachable is asked for again: outbound keeps it in
@@ -84,6 +87,7 @@ var (
 	errSyncIdentityInUse       = errors.New("the local repository holds commits encrypted to the sync identity")
 	errSyncNodeInUse           = errors.New("the local repository holds commits of the node's folder")
 	errSyncRestoreInterrupted  = errors.New("the local branch is an interrupted restore's fetched head")
+	errSyncRestoreRunning      = errors.New("a restore from the repository is finishing")
 )
 
 // syncSettings are <stateDir>/sync/settings.json.
@@ -91,10 +95,12 @@ type syncSettings struct {
 	Enabled       bool   `json:"enabled"`
 	RepositoryURL string `json:"repositoryUrl,omitempty"`
 	// HostKey is the remote's pinned ed25519 host key, an authorized_keys line.
-	HostKey          string         `json:"hostKey,omitempty"`
-	NodeName         string         `json:"nodeName,omitempty"`
-	IdentityExported bool           `json:"identityExported"`
-	LastPush         *syncPushState `json:"lastPush,omitempty"`
+	HostKey  string `json:"hostKey,omitempty"`
+	NodeName string `json:"nodeName,omitempty"`
+	// ExportedRecipient is the recipient of the identity whose file was last exported or restored from: a regenerated
+	// identity, with another recipient, is not exported.
+	ExportedRecipient string         `json:"exportedRecipient,omitempty"`
+	LastPush          *syncPushState `json:"lastPush,omitempty"`
 	// AllowedSigners are the allowed_signers lines (as gitsync.ParseSigner writes them) every verification takes: a
 	// restore's, or PUT /api/v1/sync/signers's, with the node's own signing key as node:<name> once sync is enabled.
 	AllowedSigners []string `json:"allowedSigners,omitempty"`
@@ -102,6 +108,13 @@ type syncSettings struct {
 	Processed int64 `json:"processed,omitempty"`
 	// Role is this node's role (sync_role.go): host state, never committed.
 	Role string `json:"role,omitempty"`
+	// RestoredBy is the operation ID of the restore from the repository that enabled sync, so its retry replays.
+	RestoredBy string `json:"restoredBy,omitempty"`
+}
+
+// exported says id's file was exported, or restored from.
+func (st syncSettings) exported(id *age.X25519Identity) bool {
+	return id != nil && st.ExportedRecipient == id.Recipient().String()
 }
 
 // syncPushState is the last push result outbound reported.
@@ -157,6 +170,9 @@ type syncCoordinator struct {
 	told map[string]bool
 	// roleChanged nudges the coordinators the role gates.
 	roleChanged func()
+	// restoring says a restore from the repository is between its check before saving the stores and finishRestore:
+	// what it checked must not change meanwhile.
+	restoring bool
 }
 
 func newSyncCoordinator(stateDir string, store *config.Store, identities syncIdentities, publish func(string, []byte, bool) error) *syncCoordinator {
@@ -227,15 +243,22 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 	}
 	wait := syncIdle
 	c.commitErr = nil
-	if err = c.commitAll(ctx, &st); err != nil {
-		c.commitErr = msg.Keep(syncCommitFailed, err)
-		c.log.Warn("settings not committed to the local repository", "error", err)
+	commitErr := c.commitAll(ctx, &st)
+	head, headErr := c.head(ctx)
+	if ctx.Err() != nil {
+		return syncIdle // the engine stops: its git was killed, which is no commit failure
+	}
+	if commitErr != nil {
+		c.commitErr = msg.Keep(syncCommitFailed, commitErr)
+		c.log.Warn("settings not committed to the local repository", "error", commitErr)
 		wait = syncPushEvery
 	}
-	head, err := c.head(ctx)
-	if err != nil {
-		c.commitErr = msg.Keep(syncCommitFailed, err)
-		c.log.Warn("read the local repository's head", "error", err)
+	if headErr != nil {
+		c.commitErr = msg.Keep(syncCommitFailed, headErr)
+		c.log.Warn("read the local repository's head", "error", headErr)
+	}
+	c.tellCommit(c.commitErr != nil)
+	if headErr != nil {
 		return syncPushEvery
 	}
 	every := time.Duration(0)
@@ -351,11 +374,14 @@ func (c *syncCoordinator) generateIdentity(ctx context.Context) (string, error) 
 	switch {
 	case err != nil:
 		return "", err
+	case c.restoring:
+		return "", errSyncRestoreRunning
 	case st.Enabled:
 		return "", errSyncEnabled
 	case head != "":
 		return "", errSyncIdentityInUse
 	}
+	// The new identity is not exported: its recipient was never recorded.
 	id, err := age.GenerateX25519Identity()
 	if err == nil {
 		err = c.ensureDir()
@@ -363,36 +389,48 @@ func (c *syncCoordinator) generateIdentity(ctx context.Context) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	file := fmt.Sprintf("# public key: %s\n%s\n", id.Recipient(), id)
-	if err = writeFileAtomic(filepath.Join(c.dir, "identity"), []byte(file), 0o600); err != nil {
+	if err = writeFileAtomic(filepath.Join(c.dir, "identity"), identityFile(id), 0o600); err != nil {
 		return "", err
 	}
-	st.IdentityExported = false
-	return id.Recipient().String(), c.save(st)
+	return id.Recipient().String(), nil
 }
 
-// exportIdentity is the identity file encrypted to passphrase, as an archive is; it counts as exported.
-func (c *syncCoordinator) exportIdentity(ctx context.Context, passphrase string) ([]byte, error) {
+// identityFile is id as its file holds it.
+func identityFile(id *age.X25519Identity) []byte {
+	return fmt.Appendf(nil, "# public key: %s\n%s\n", id.Recipient(), id)
+}
+
+// exportIdentity is the identity file encrypted to passphrase, as an archive is, and its recipient, for markExported
+// once the file was sent. Only reading the identity holds c.mu: the encryption takes seconds.
+func (c *syncCoordinator) exportIdentity(ctx context.Context, passphrase string) ([]byte, string, error) {
+	c.mu.Lock()
+	id, err := c.identity()
+	c.mu.Unlock()
+	if err == nil && id == nil {
+		err = errSyncIdentityRequired
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	raw := identityFile(id)
+	defer clear(raw)
+	sealed, err := backup.Encrypt(ctx, raw, passphrase)
+	if err != nil {
+		return nil, "", err
+	}
+	return sealed, id.Recipient().String(), nil
+}
+
+// markExported records the identity with recipient as exported.
+func (c *syncCoordinator) markExported(recipient string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	raw, err := os.ReadFile(filepath.Join(c.dir, "identity"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, errSyncIdentityRequired
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer clear(raw)
-	sealed, err := backup.Encrypt(ctx, raw, passphrase)
-	if err != nil {
-		return nil, err
-	}
-	st.IdentityExported = true
-	return sealed, c.save(st)
+	st.ExportedRecipient = recipient
+	return c.save(st)
 }
 
 // configure sets the repository, its pinned host key and the node name, and creates the deploy and signing keys the
@@ -410,6 +448,8 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	switch {
 	case err != nil:
 		return err
+	case c.restoring:
+		return errSyncRestoreRunning
 	case st.Enabled:
 		return errSyncEnabled
 	case st.NodeName != "" && node != st.NodeName && head != "" && !interrupted:
@@ -460,13 +500,15 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 		switch {
 		case err != nil:
 			return err
+		case c.restoring:
+			return errSyncRestoreRunning
 		case st.RepositoryURL == "" || st.NodeName == "":
 			return errSyncSettingsRequired
 		case st.HostKey == "":
 			return errSyncHostKeyRequired
 		case id == nil:
 			return errSyncIdentityRequired
-		case !st.IdentityExported:
+		case !st.exported(id):
 			return errSyncIdentityNotExported
 		}
 		// commitAll would continue the fetched head's history, another node's, and push it whole.
@@ -477,13 +519,14 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 			return err
 		}
 	}
-	st.Enabled = enabled
+	st.Enabled, st.RestoredBy = enabled, "" // a restore's retry replays only while the sync it enabled runs
 	c.forgetPush(&st)
-	if !enabled {
-		c.commitErr = nil
-	}
 	if err = c.save(st); err != nil {
 		return err
+	}
+	if !enabled {
+		c.commitErr = nil
+		c.tellCommit(false)
 	}
 	if enabled {
 		c.dropRestore(ctx) // a restore whose commit exists but whose last save failed
@@ -540,9 +583,10 @@ func (c *syncCoordinator) remote(st syncSettings) (gitsync.Remote, error) {
 }
 
 // git runs the system git on the local repository, with its HOME in the sync state directory, no system
-// configuration and no hooks. It never looks for a repository above the local one, and never reaches the network.
+// configuration and no hooks, and every write synced to disk. It never looks for a repository above the local one,
+// and never reaches the network.
 func (c *syncCoordinator) git(ctx context.Context, stdin string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=/dev/null", "-C", c.repo}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsync=all", "-C", c.repo}, args...)...)
 	path := os.Getenv("PATH")
 	if path == "" {
 		path = "/usr/bin:/bin"
@@ -555,6 +599,27 @@ func (c *syncCoordinator) git(ctx context.Context, stdin string, args ...string)
 		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.String(), nil
+}
+
+// removeStaleLocks removes the lock files a git process killed with the engine left, which would fail every commit.
+// The engine's start calls it before the run loop and the API: no git process of the engine's runs yet, and the
+// service's control group took any left from before with it.
+func (c *syncCoordinator) removeStaleLocks() {
+	git := filepath.Join(c.repo, ".git")
+	locks, _ := filepath.Glob(filepath.Join(git, "*.lock"))
+	_ = filepath.WalkDir(filepath.Join(git, "refs"), func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".lock") {
+			locks = append(locks, p)
+		}
+		return nil
+	})
+	for _, lock := range locks {
+		if err := os.Remove(lock); err != nil {
+			c.log.Warn("remove a stale lock of the local repository", "file", lock, "error", err)
+		} else {
+			c.log.Info("removed a stale lock of the local repository", "file", lock)
+		}
+	}
 }
 
 // head is the local repository's HEAD commit, "" before the first. An error says git could not tell: a damaged
@@ -680,6 +745,14 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 	}
 	last, committed, err := c.headVersion(ctx, head)
 	if err != nil {
+		return err
+	}
+	// The index starts as HEAD's tree: a lost or stale one would drop other nodes' folders from the commit.
+	tree := []string{"read-tree", "--empty"}
+	if head != "" {
+		tree = []string{"read-tree", head}
+	}
+	if _, err = c.git(ctx, "", tree...); err != nil {
 		return err
 	}
 	last = max(last, st.Processed)
@@ -960,16 +1033,35 @@ func (c *syncCoordinator) tell(state string, raise bool, r gitsync.Result) {
 			n.Lines = []*msg.Error{notify.Clip(r.Error)}
 		}
 	}
+	c.notify(n, raise)
+}
+
+// tellCommit raises the notification of a failed commit, or clears it, when this run did not already. It carries no
+// error text, which may come from anywhere: the status shows the commit error to who may read it.
+func (c *syncCoordinator) tellCommit(failed bool) {
+	if was, ok := c.told[syncCommitNotice]; ok && was == failed {
+		return
+	}
+	n := notify.Raise{Key: syncCommitNotice}
+	if failed {
+		n.Severity, n.Link, n.Requires = notify.Warning, syncPage, string(authz.BackupsCreate)
+		n.Subject, n.Detail = msg.New(noticeSyncCommitSubject), msg.New(noticeSyncCommitDetail)
+	}
+	c.notify(n, failed)
+}
+
+// notify publishes a notification of the settings repository, raised or cleared, and records it as told.
+func (c *syncCoordinator) notify(n notify.Raise, raised bool) {
 	topic, payload, err := notify.Event(syncSource, n)
 	if err == nil {
 		err = c.publish(topic, payload, true)
 	}
 	if err != nil {
-		c.log.Warn("settings repository notification not published", "notification", key, "error", err)
-		delete(c.told, key)
+		c.log.Warn("settings repository notification not published", "notification", n.Key, "error", err)
+		delete(c.told, n.Key)
 		return
 	}
-	c.told[key] = raise
+	c.told[n.Key] = raised
 }
 
 // askProbe asks outbound for the remote's host key and whether the repository is empty.

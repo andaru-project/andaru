@@ -32,6 +32,7 @@ const (
 	syncPassphraseInvalid   msg.Key = "api.sync.passphraseInvalid"
 	syncRepositoryInvalid   msg.Key = "api.sync.repositoryInvalid"
 	syncRestoreInterrupted  msg.Key = "api.sync.restoreInterrupted"
+	syncRestoreRunning      msg.Key = "api.sync.restoreRunning"
 	syncSettingsRequired    msg.Key = "api.sync.settingsRequired"
 	syncUnavailable         msg.Key = "api.sync.unavailable"
 )
@@ -108,7 +109,7 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 		commitErr = msg.Keep(syncCommitFailed, err)
 	}
 	out := syncStatus{Enabled: st.Enabled, RepositoryURL: st.RepositoryURL, HostKey: st.HostKey, NodeName: st.NodeName, Role: st.role(),
-		Identity: id != nil, IdentityExported: st.IdentityExported, DeployKey: c.publicKey("deploy"), SigningKey: c.publicKey("signing"),
+		Identity: id != nil, IdentityExported: st.exported(id), DeployKey: c.publicKey("deploy"), SigningKey: c.publicKey("signing"),
 		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe, Fetch: c.fetch, AllowedSigners: signersOf(st.AllowedSigners)}
 	if key, err := parseHostKey(st.HostKey); err == nil {
 		out.HostKeyFingerprint = ssh.FingerprintSHA256(key)
@@ -229,40 +230,33 @@ func (a *syncAPI) secret(w http.ResponseWriter, r *http.Request, actor requestAc
 	}
 	password := []byte(in.Password)
 	defer clear(password)
-	if export && backup.ValidatePassphrase(in.Passphrase) != nil {
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncPassphraseInvalid))
+	if export && backup.ValidateNewPassphrase(in.Passphrase) != nil {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncPassphraseInvalid).With(map[string]any{"min": backup.MinPassphraseChars}))
 		return
 	}
 	if !mayExportSecrets(actor, password) {
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
 		return
 	}
+	if export {
+		a.exportIdentity(w, r, actor, password, in.Passphrase)
+		return
+	}
 	var run func() error
 	var respond func()
 	var auditAction audit.Action
-	target := ""
 	switch action {
 	case "identity":
 		var recipient string
 		auditAction = audit.ActionSyncIdentityGenerated
 		run = func() (err error) { recipient, err = a.sync.generateIdentity(r.Context()); return err }
 		respond = func() { writeJSON(w, r, http.StatusOK, map[string]string{"recipient": recipient}) }
-	case "identity/export":
-		var sealed []byte
-		auditAction, target = audit.ActionSecretExported, syncIdentityTarget
-		run = func() (err error) { sealed, err = a.sync.exportIdentity(r.Context(), in.Passphrase); return err }
-		respond = func() {
-			w.Header().Set("Content-Type", "application/octet-stream")
-			w.Header().Set("Content-Disposition", `attachment; filename="andaru-sync-identity.age"`)
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write(sealed)
-		}
 	default:
 		auditAction = audit.ActionSyncEnabled
 		run = func() error { return a.sync.setEnabled(r.Context(), true) }
 		respond = func() { a.writeStatus(w, r) }
 	}
-	if a.audited(w, r, actor, auditAction, target, func() error {
+	if a.audited(w, r, actor, auditAction, "", func() error {
 		return a.locked(r.Context(), func() error {
 			if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
 				return err
@@ -271,6 +265,41 @@ func (a *syncAPI) secret(w http.ResponseWriter, r *http.Request, actor requestAc
 		})
 	}) {
 		respond()
+	}
+}
+
+// exportIdentity serves the identity's export: the identity file encrypted to passphrase. The password is checked
+// under the authorization lock, and the encryption, which takes seconds, runs after it, as one expensive backup
+// operation at a time. The identity counts as exported once its file was sent.
+func (a *syncAPI) exportIdentity(w http.ResponseWriter, r *http.Request, actor requestActor, password []byte, passphrase string) {
+	if !a.backups.expensive.TryLock() {
+		writeMessage(w, r, http.StatusConflict, "BACKUP_BUSY", msg.New(backupBusy))
+		return
+	}
+	defer a.backups.expensive.Unlock()
+	var sealed []byte
+	var recipient string
+	if !a.audited(w, r, actor, audit.ActionSecretExported, syncIdentityTarget, func() error {
+		err := a.locked(r.Context(), func() error { return verifyExportPassword(r.Context(), a.verify, actor, password) })
+		if err == nil {
+			sealed, recipient, err = a.sync.exportIdentity(r.Context(), passphrase)
+		}
+		return err
+	}) {
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="andaru-sync-identity.age"`)
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(sealed); err != nil {
+		return
+	}
+	// Sent means handed to the connection: HTTP says no more of whether the client kept the file.
+	if err := http.NewResponseController(w).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return
+	}
+	if err := a.sync.markExported(recipient); err != nil {
+		slog.ErrorContext(r.Context(), "record the sync identity as exported", "error", err)
 	}
 }
 
@@ -300,6 +329,7 @@ var syncRefusals = map[error]*msg.Error{
 	errSyncIdentityInUse:       msg.New(syncIdentityInUse),
 	errSyncNodeInUse:           msg.New(syncNodeInUse),
 	errSyncRestoreInterrupted:  msg.New(syncRestoreInterrupted),
+	errSyncRestoreRunning:      msg.New(syncRestoreRunning),
 	errSyncRestoreCommits:      msg.New(syncRestoreCommits),
 	errSyncFetchRequired:       msg.New(syncFetchRequired),
 	errSyncOwnSignerRequired:   msg.New(syncOwnSignerRequired),

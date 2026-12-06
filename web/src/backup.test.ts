@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { backupFilename, restoreBlockers, validateBackupPassphrase } from './backup';
+import { backupFilename, restoreBlockers, validateBackupPassphrase, validateNewBackupPassphrase } from './backup';
 import type { RestorePreviewResponse } from './types';
 
 it('validates backup passphrases against empty, null byte, and 1024-byte UTF-8 limits', () => {
@@ -9,6 +9,15 @@ it('validates backup passphrases against empty, null byte, and 1024-byte UTF-8 l
   expect(validateBackupPassphrase('a'.repeat(1025))).toBe('Passphrase must be 1024 bytes or fewer.');
   expect(validateBackupPassphrase('é'.repeat(513))).toBe('Passphrase must be 1024 bytes or fewer.');
   expect(validateBackupPassphrase('correct horse battery staple')).toBeUndefined();
+});
+
+it('requires twelve characters of a new passphrase, counted as code points', () => {
+  expect(validateBackupPassphrase('short')).toBeUndefined();
+  expect(validateNewBackupPassphrase('')).toBe('Enter an encryption passphrase.');
+  expect(validateNewBackupPassphrase('elevenchars')).toBe('Passphrase must have at least 12 characters.');
+  expect(validateNewBackupPassphrase('twelve chars')).toBeUndefined();
+  expect(validateNewBackupPassphrase('😀'.repeat(11))).toBe('Passphrase must have at least 12 characters.');
+  expect(validateNewBackupPassphrase('😀'.repeat(12))).toBeUndefined();
 });
 
 it('builds sanitized backup filenames with .zip or .age extensions', () => {

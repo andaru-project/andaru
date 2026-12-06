@@ -174,9 +174,7 @@ func TestSyncSignersRefusals(t *testing.T) {
 	if _, err := f.sync.generateIdentity(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.sync.exportIdentity(t.Context(), syncTestPassphrase); err != nil {
-		t.Fatal(err)
-	}
+	f.exportIdentity(t)
 	if err := f.sync.setEnabled(t.Context(), true); err != errSyncSignersFull {
 		t.Fatalf("enable with %d signers: %v", len(full), err)
 	}

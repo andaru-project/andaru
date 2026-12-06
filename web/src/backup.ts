@@ -6,6 +6,8 @@ export const maxBackupUploadBytes = 17 * 1024 * 1024 - 80 * 1024;
 // Floored display label so the stated limit never exceeds the enforced byte cap.
 export const maxBackupUploadLabel = `${(Math.floor((maxBackupUploadBytes / (1024 * 1024)) * 10) / 10).toFixed(1)} MiB`;
 export const maxPassphraseBytes = 1024;
+// The fewest characters a new archive's or identity file's passphrase has, as the engine checks it.
+export const minPassphraseChars = 12;
 
 export interface BackupStoreInfo {
   label: string;
@@ -46,6 +48,16 @@ export function validateBackupPassphrase(passphrase: string): string | undefined
   if (utf8Encoder.encode(passphrase).length > maxPassphraseBytes) {
     return t('backups.passphrase.tooLong', { max: maxPassphraseBytes });
   }
+  return undefined;
+}
+
+// validateNewBackupPassphrase checks a passphrase a new archive or sync identity file is encrypted to; one that opens
+// an existing file may be shorter.
+export function validateNewBackupPassphrase(passphrase: string): string | undefined {
+  const invalid = validateBackupPassphrase(passphrase);
+  if (invalid) return invalid;
+  // Characters as the engine counts them: code points, not UTF-16 units.
+  if (Array.from(passphrase).length < minPassphraseChars) return t('backups.passphrase.tooShort', { min: minPassphraseChars });
   return undefined;
 }
 

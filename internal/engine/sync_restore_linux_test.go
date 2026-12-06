@@ -20,11 +20,13 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"filippo.io/age"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/unix"
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/backup"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/host"
@@ -90,11 +92,7 @@ func newRestoreSource(t *testing.T) *restoreSource {
 	a.enable(t)
 	a.saveZone(t, "Guests")
 	a.sync.cycle(t.Context())
-	sealed, err := a.sync.exportIdentity(t.Context(), syncTestPassphrase)
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := &restoreSource{syncFixture: a, bare: filepath.Join(t.TempDir(), "remote.git"), sealed: sealed}
+	src := &restoreSource{syncFixture: a, bare: filepath.Join(t.TempDir(), "remote.git"), sealed: a.exportIdentity(t)}
 	gitIn(t, filepath.Dir(src.bare), "init", "-q", "--bare", "-b", "main", src.bare)
 	gitIn(t, a.sync.repo, "push", "-q", src.bare, "main:main")
 	return src
@@ -243,6 +241,10 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	if err != nil || !strings.Contains(string(raw), `"schemaVersion":2`) {
 		t.Fatalf("restore journal: %v\n%s", err, raw)
 	}
+	// Committed, it keeps its record alone: no documents, no secrets.
+	if strings.Contains(string(raw), `"configuration"`) || strings.Contains(string(raw), `"identity"`) || strings.Contains(string(raw), "argon2") {
+		t.Fatalf("committed journal keeps its payload:\n%s", raw)
+	}
 	exported, err := b.store.Export(t.Context(), "", false)
 	if err != nil || !strings.Contains(string(exported.Configuration), `"Guests"`) {
 		t.Fatalf("restored configuration lacks the source's zone: %v\n%s", err, exported.Configuration)
@@ -275,7 +277,8 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 		t.Errorf("the work tree differs from the head:\n%s", out)
 	}
 	st, err := b.sync.load()
-	if err != nil || !st.Enabled || !st.IdentityExported || !slices.Equal(st.AllowedSigners, signers) {
+	sourceID, _ := src.sync.identity()
+	if err != nil || !st.Enabled || st.ExportedRecipient != sourceID.Recipient().String() || !slices.Equal(st.AllowedSigners, signers) {
 		t.Fatalf("settings after the restore = %+v, %v", st, err)
 	}
 	if _, err := os.Stat(filepath.Join(b.sync.inbox, gitsync.InboxBundle)); !os.IsNotExist(err) {
@@ -628,9 +631,7 @@ func TestSyncRestoreInterruptedRefusesEnable(t *testing.T) {
 	if _, err := b.sync.generateIdentity(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.sync.exportIdentity(t.Context(), syncTestPassphrase); err != nil {
-		t.Fatal(err)
-	}
+	b.exportIdentity(t)
 	if err := b.sync.setEnabled(t.Context(), true); err != errSyncRestoreInterrupted {
 		t.Fatalf("enable = %v, want %v", err, errSyncRestoreInterrupted)
 	}
@@ -661,9 +662,7 @@ func TestSyncRestoreInterruptedIsAbandoned(t *testing.T) {
 	if _, err := b.sync.generateIdentity(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.sync.exportIdentity(t.Context(), syncTestPassphrase); err != nil {
-		t.Fatal(err)
-	}
+	b.exportIdentity(t)
 	if err := b.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
@@ -897,5 +896,155 @@ func TestSyncRestoreRefusesTheBundle(t *testing.T) {
 				t.Fatalf("preview: %d %s, want %s", w.Code, w.Body, tc.want)
 			}
 		})
+	}
+}
+
+// Once the stores are restored, sync is enabled even when the client left: the restore no longer runs on the
+// request's context.
+func TestSyncRestoreFinishesAfterTheClientLeft(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	preview := b.fetchAndPreview(t, api, src)
+	ctx, cancel := context.WithCancel(t.Context())
+	api.backups.restores.crash = func(point string) error {
+		if point == "after-config-publication" {
+			cancel()
+		}
+		return nil
+	}
+	body := restoreBody(src.sealed, syncTestPassphrase, map[string]any{"password": "unique-admin-password-41", "operationId": "sync-restore-left",
+		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision, "expectedHead": preview.Head})
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/sync/restore", strings.NewReader(body)).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/json")
+	actor := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: b.admin.ID}, AccountID: b.admin.ID, Source: "127.0.0.1", Capabilities: restoreCaps}
+	w := httptest.NewRecorder()
+	api.ServeHTTP(w, r.WithContext(context.WithValue(ctx, authenticatedActorKey{}, actor)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	if st, _ := b.sync.load(); !st.Enabled || b.head(t) == "" {
+		t.Fatalf("stores restored but sync not enabled: enabled %v, head %q", st.Enabled, b.head(t))
+	}
+}
+
+// Between saving the stores and enabling sync, the settings, the allowed signers and the fetch cannot change; a retry
+// of the finished restore answers as the restore did.
+func TestSyncRestoreHoldsOffChangesUntilItFinishes(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	preview := b.fetchAndPreview(t, api, src)
+	var refusals []error
+	api.backups.restores.crash = func(point string) error {
+		if point == "after-config-publication" {
+			refusals = append(refusals, b.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "b"))
+			_, _, err := b.sync.setSigners(t.Context(), []string{b.ownSigner("a")})
+			refusals = append(refusals, err)
+			_, err = b.sync.askFetch(t.Context(), []string{src.signer()})
+			refusals = append(refusals, err)
+			refusals = append(refusals, b.sync.setEnabled(t.Context(), true))
+			_, err = b.sync.generateIdentity(t.Context())
+			refusals = append(refusals, err)
+		}
+		return nil
+	}
+	w := b.restore(api, src, preview, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	if len(refusals) != 5 {
+		t.Fatalf("refusals = %v", refusals)
+	}
+	for i, err := range refusals {
+		if err != errSyncRestoreRunning {
+			t.Errorf("change %d during the restore = %v, want %v", i, err, errSyncRestoreRunning)
+		}
+	}
+	if st, _ := b.sync.load(); !st.Enabled || st.NodeName != "a" {
+		t.Fatalf("sync after the restore: enabled %v, node %q", st.Enabled, st.NodeName)
+	}
+	var first, again restoreSavedResponse
+	_ = json.Unmarshal(w.Body.Bytes(), &first)
+	b.admin = src.admin // the restored accounts are the source's
+	retry := b.restore(api, src, preview, nil)
+	if retry.Code != http.StatusOK || json.Unmarshal(retry.Body.Bytes(), &again) != nil || !again.Replayed || again.SavedVersion != first.SavedVersion {
+		t.Fatalf("retry of the finished restore: %d %s", retry.Code, retry.Body)
+	}
+	if other := b.restore(api, src, preview, map[string]any{"operationId": "another-operation"}); other.Code != http.StatusConflict {
+		t.Fatalf("another restore once sync is enabled: %d %s", other.Code, other.Body)
+	}
+	// Once sync is disabled, a retry no longer answers that the restore enabled it.
+	if err := b.sync.setEnabled(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if retry := b.restore(api, src, preview, nil); retry.Code == http.StatusOK {
+		t.Fatalf("retry after disabling: %d %s", retry.Code, retry.Body)
+	}
+}
+
+// A restore the stores refuse releases its hold: the settings can change again.
+func TestSyncRestoreRefusedReleasesItsHold(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	preview := b.fetchAndPreview(t, api, src)
+	b.saveZone(t, "Moved on")
+	if w := b.restore(api, src, preview, nil); w.Code == http.StatusOK {
+		t.Fatalf("restore against a stale saved version: %d %s", w.Code, w.Body)
+	}
+	if b.sync.restoring {
+		t.Fatal("a refused restore holds off changes")
+	}
+	if err := b.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "a"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A restore whose settings or fetch changed after it read the head is refused before it saves anything.
+func TestSyncRestoreRechecksBeforeSaving(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	b.fetchAndPreview(t, api, src)
+	read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = b.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, "a"); err != nil {
+		t.Fatal(err)
+	}
+	var refusal *msg.Error
+	if err = b.sync.reserveRestore(t.Context(), read); !errors.As(err, &refusal) || refusal.Key != syncFetchChanged {
+		t.Fatalf("reserveRestore = %v, want %s", err, syncFetchChanged)
+	}
+	if b.sync.restoring {
+		t.Fatal("a refused restore holds off changes")
+	}
+}
+
+// A retry of a finished restore replays only for the identity file it restored with.
+func TestSyncRestoreReplayNeedsTheIdentityFile(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	preview := b.fetchAndPreview(t, api, src)
+	if w := b.restore(api, src, preview, nil); w.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	b.admin = src.admin
+	body := map[string]any{"password": "unique-admin-password-41", "operationId": "sync-restore-" + preview.Head[:8],
+		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision, "expectedHead": preview.Head}
+	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, "a wrong passphrase", body), restoreCaps...); w.Code == http.StatusOK {
+		t.Fatalf("replay with a wrong passphrase: %d %s", w.Code, w.Body)
+	}
+	other, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := backup.Encrypt(t.Context(), identityFile(other), syncTestPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(sealed, syncTestPassphrase, body), restoreCaps...); w.Code == http.StatusOK {
+		t.Fatalf("replay with another identity file: %d %s", w.Code, w.Body)
+	}
+	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, syncTestPassphrase, body), restoreCaps...); w.Code != http.StatusOK {
+		t.Fatalf("replay with the restored identity file: %d %s", w.Code, w.Body)
 	}
 }

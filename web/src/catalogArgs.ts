@@ -632,7 +632,7 @@ export interface CatalogArgs {
   "backups.create.includeSecrets.description": Record<never, never>;
   "backups.create.includeSecrets.label": Record<never, never>;
   "backups.create.noExportSecrets": Record<never, never>;
-  "backups.create.passphrase.description": { max: string | number };
+  "backups.create.passphrase.description": { max: string | number; min: string | number };
   "backups.create.passphrase.label": Record<never, never>;
   "backups.create.passphraseConfirm": Record<never, never>;
   "backups.create.password.description": Record<never, never>;
@@ -657,6 +657,7 @@ export interface CatalogArgs {
   "backups.passphrase.mismatch": Record<never, never>;
   "backups.passphrase.nullBytes": Record<never, never>;
   "backups.passphrase.tooLong": { max: string | number };
+  "backups.passphrase.tooShort": { min: string | number };
   "backups.preview.blocked": Record<never, never>;
   "backups.preview.created": Record<never, never>;
   "backups.preview.deleted": Record<never, never>;

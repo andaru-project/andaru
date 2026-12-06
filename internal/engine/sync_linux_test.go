@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -100,12 +101,23 @@ func (f *syncFixture) enable(t *testing.T) {
 	if _, err := f.sync.generateIdentity(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.sync.exportIdentity(t.Context(), "correct horse battery staple"); err != nil {
-		t.Fatal(err)
-	}
+	f.exportIdentity(t)
 	if err := f.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// exportIdentity exports the identity file, as the API does once it sent it.
+func (f *syncFixture) exportIdentity(t *testing.T) []byte {
+	t.Helper()
+	sealed, recipient, err := f.sync.exportIdentity(t.Context(), syncTestPassphrase)
+	if err == nil {
+		err = f.sync.markExported(recipient)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sealed
 }
 
 func (f *syncFixture) saveZone(t *testing.T, name string) config.Version {
@@ -257,7 +269,7 @@ func (f *syncFixture) call(api *syncAPI, method, path, body string, caps ...auth
 
 // api is the settings repository's API over the fixture, auditing to audits when it is not nil.
 func (f *syncFixture) api(audits *audit.Store) *syncAPI {
-	return &syncAPI{sync: f.sync, audits: audits, verify: f.identities.VerifyPassword, locked: func(_ context.Context, fn func() error) error { return fn() }}
+	return &syncAPI{sync: f.sync, audits: audits, backups: &backupHandler{}, verify: f.identities.VerifyPassword, locked: func(_ context.Context, fn func() error) error { return fn() }}
 }
 
 // pushes counts the pushes asked for.
@@ -888,5 +900,196 @@ func TestObjectNames(t *testing.T) {
 	objectNames(json.RawMessage(`{"zones":[{"id":"z1","name":"LAN"},{"id":"z2","name":5},{"id":"z3"}],"aliases":{"addresses":[{"id":"a1","name":"Home"}]},"addons":[{"id":"org.x"}]}`), "", names)
 	if want := map[string]string{"zones/z1": "LAN", "aliases.addresses/a1": "Home"}; !maps.Equal(names, want) {
 		t.Fatalf("names = %v, want %v", names, want)
+	}
+}
+
+// A lost index does not drop another node's folder: each commit run starts from HEAD's tree.
+func TestSyncKeepsOtherFoldersWithoutAnIndex(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	f.sync.cycle(t.Context())
+	other := filepath.Join(f.sync.repo, "nodes", "other", "config.json")
+	if err := os.MkdirAll(filepath.Dir(other), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte("{}\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	f.git(t, "add", "nodes/other")
+	if _, err := f.sync.git(t.Context(), "Other node\n\n"+syncTrailer+": "+f.commits(t)[0]+"\n", "-c", "user.name=t", "-c", "user.email=t",
+		"commit", "-q", "--no-verify", "-F", "-"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(f.sync.repo, ".git", "index")); err != nil {
+		t.Fatal(err)
+	}
+	f.saveZone(t, "Guests")
+	f.sync.cycle(t.Context())
+	if f.sync.commitErr != nil {
+		t.Fatal(f.sync.commitErr)
+	}
+	if subject := strings.TrimSpace(f.git(t, "log", "-1", "--format=%s")); subject != `Change zones "Guests"` {
+		t.Fatalf("subject = %q, want the save's commit", subject)
+	}
+	if out := f.git(t, "ls-tree", "-r", "--name-only", "HEAD", "nodes/other"); strings.TrimSpace(out) != "nodes/other/config.json" {
+		t.Fatalf("another node's folder after a commit without an index: %q", out)
+	}
+}
+
+// Git writes the local repository durably.
+func TestSyncGitIsDurable(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	f.sync.cycle(t.Context())
+	if got := strings.TrimSpace(f.git(t, "config", "core.fsync")); got != "all" {
+		t.Errorf("core.fsync = %q, want all", got)
+	}
+}
+
+// A start removes the lock files a git process killed with the engine left.
+func TestSyncStartRemovesStaleLocks(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	f.sync.cycle(t.Context())
+	git := filepath.Join(f.sync.repo, ".git")
+	locks := []string{"index.lock", "refs/heads/main.lock", "packed-refs.lock", "HEAD.lock", "refs/andaru/restore.lock"}
+	for _, lock := range locks {
+		p := filepath.Join(git, filepath.FromSlash(lock))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.sync.removeStaleLocks()
+	for _, lock := range locks {
+		if _, err := os.Stat(filepath.Join(git, filepath.FromSlash(lock))); !os.IsNotExist(err) {
+			t.Errorf("%s is left: %v", lock, err)
+		}
+	}
+	f.saveZone(t, "Guests")
+	f.sync.cycle(t.Context())
+	if f.sync.commitErr != nil {
+		t.Fatal(f.sync.commitErr)
+	}
+}
+
+// A failed commit raises a notification once, without the error's text; the next commit clears it.
+func TestSyncCommitFailureNotifies(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	identityFile := filepath.Join(f.sync.dir, "identity")
+	saved, err := os.ReadFile(identityFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(identityFile); err != nil {
+		t.Fatal(err)
+	}
+	f.sync.cycle(t.Context())
+	n := f.lastNotice(t)
+	if n.Key != syncCommitNotice || n.Severity != notify.Warning || n.Subject == nil || n.Subject.Key != noticeSyncCommitSubject || n.Detail == nil || n.Detail.Key != noticeSyncCommitDetail || len(n.Lines) != 0 {
+		t.Fatalf("notice = %+v", n)
+	}
+	count := len(f.notices(t))
+	f.sync.cycle(t.Context())
+	if len(f.notices(t)) != count {
+		t.Error("a failure already told was told again")
+	}
+	if err = os.WriteFile(identityFile, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.sync.cycle(t.Context())
+	if n = f.lastNotice(t); n.Key != syncCommitNotice || n.Severity != "" {
+		t.Fatalf("notice after a commit = %+v, want it cleared", n)
+	}
+	// Disabling clears a raised one.
+	if err = os.Remove(identityFile); err != nil {
+		t.Fatal(err)
+	}
+	f.sync.cycle(t.Context())
+	if n = f.lastNotice(t); n.Severity != notify.Warning {
+		t.Fatalf("notice = %+v, want it raised", n)
+	}
+	if err = f.sync.setEnabled(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if n = f.lastNotice(t); n.Key != syncCommitNotice || n.Severity != "" {
+		t.Fatalf("notice after disabling = %+v, want it cleared", n)
+	}
+}
+
+// A run the engine's stop cuts short raises no commit failure.
+func TestSyncStopIsNoCommitFailure(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	f.sync.cycle(ctx)
+	for _, n := range f.notices(t) {
+		if n.Key == syncCommitNotice && n.Severity != "" {
+			t.Fatalf("a stopped run raised %+v", n)
+		}
+	}
+	if f.sync.commitErr != nil {
+		t.Fatalf("commit error of a stopped run: %v", f.sync.commitErr)
+	}
+}
+
+// failingWriter is a client gone before the body reached it.
+type failingWriter struct{ *httptest.ResponseRecorder }
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("connection reset") }
+
+// The identity counts as exported once its file was sent, as one expensive backup operation at a time, and only for
+// the identity whose file it was.
+func TestSyncIdentityExport(t *testing.T) {
+	f := newSyncFixture(t)
+	api := f.api(nil)
+	recipient, err := f.sync.generateIdentity(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported := func() bool {
+		t.Helper()
+		status, err := f.sync.status(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return status.IdentityExported
+	}
+	body := `{"password":"unique-admin-password-41","passphrase":"` + syncTestPassphrase + `"}`
+	all := []authz.Capability{authz.BackupsCreate, authz.BackupsExportSecrets}
+	short := `{"password":"unique-admin-password-41","passphrase":"elevenchars"}`
+	if w := f.call(api, http.MethodPost, "/api/v1/sync/identity/export", short, all...); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), string(syncPassphraseInvalid)) {
+		t.Fatalf("export with a short passphrase: %d %s", w.Code, w.Body)
+	}
+	api.backups.expensive.Lock()
+	if w := f.call(api, http.MethodPost, "/api/v1/sync/identity/export", body, all...); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), string(backupBusy)) {
+		t.Fatalf("export while another backup operation runs: %d %s", w.Code, w.Body)
+	}
+	api.backups.expensive.Unlock()
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/sync/identity/export", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	gone := httptest.NewRecorder()
+	api.ServeHTTP(failingWriter{gone}, r.WithContext(context.WithValue(r.Context(), peerKey{}, peerIdentity{verified: true})))
+	if gone.Code != http.StatusOK {
+		t.Fatalf("export to a client that left: %d", gone.Code)
+	}
+	if exported() {
+		t.Fatal("an export whose file was not sent counts")
+	}
+	if w := f.call(api, http.MethodPost, "/api/v1/sync/identity/export", body, all...); w.Code != http.StatusOK {
+		t.Fatalf("export: %d %s", w.Code, w.Body)
+	}
+	if st, _ := f.sync.load(); !exported() || st.ExportedRecipient != recipient {
+		t.Fatalf("exported %v, recipient %q, want %q", exported(), st.ExportedRecipient, recipient)
+	}
+	if _, err = f.sync.generateIdentity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if exported() {
+		t.Fatal("a regenerated identity counts as exported")
 	}
 }

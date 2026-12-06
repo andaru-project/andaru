@@ -14,8 +14,21 @@ import (
 const MaxPassphraseBytes = 1024
 const scryptWorkFactor = 18
 
+// MinPassphraseChars is the fewest characters a new passphrase has: the file it protects may be guessed at offline.
+const MinPassphraseChars = 12
+
+// ValidatePassphrase checks a passphrase an existing archive or identity file is opened with.
 func ValidatePassphrase(passphrase string) error {
 	if len(passphrase) == 0 || len(passphrase) > MaxPassphraseBytes || !utf8.ValidString(passphrase) || strings.IndexByte(passphrase, 0) >= 0 {
+		return &Error{Code: "PASSPHRASE_INVALID"}
+	}
+	return nil
+}
+
+// ValidateNewPassphrase checks a passphrase a new archive or settings sync identity file is encrypted to: it has at
+// least MinPassphraseChars characters, besides what ValidatePassphrase checks.
+func ValidateNewPassphrase(passphrase string) error {
+	if err := ValidatePassphrase(passphrase); err != nil || utf8.RuneCountInString(passphrase) < MinPassphraseChars {
 		return &Error{Code: "PASSPHRASE_INVALID"}
 	}
 	return nil

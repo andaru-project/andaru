@@ -17,7 +17,7 @@ import (
 
 func TestSecretArchiveRequiresEncryption(t *testing.T) {
 	docs := Documents{Configuration: json.RawMessage(configJSON), ConfigurationSecrets: json.RawMessage(secretsJSON)}
-	for _, password := range []string{"", "bad\x00password", string([]byte{0xff}), strings.Repeat("x", 1025)} {
+	for _, password := range []string{"", "bad\x00password", string([]byte{0xff}), strings.Repeat("x", 1025), "elevenchars"} {
 		if raw, err := Encode(context.Background(), sourceFixture(), docs, password); err == nil || raw != nil {
 			t.Fatal("invalid passphrase produced a secret-bearing artifact")
 		}
@@ -33,6 +33,23 @@ func TestSecretArchiveRequiresEncryption(t *testing.T) {
 	plain := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: rawManifest}, {name: "config.json", body: []byte(configJSON)}, {name: "configuration-secrets.json", body: []byte(secretsJSON)}})
 	if decoded, err := Decode(context.Background(), plain, ""); err == nil || decoded.Documents.ConfigurationSecrets != nil {
 		t.Fatal("unencrypted secret scope was accepted")
+	}
+}
+
+// A new passphrase has at least MinPassphraseChars characters, counted as such rather than as bytes; an existing
+// archive still opens with a shorter one.
+func TestNewPassphraseLength(t *testing.T) {
+	for passphrase, ok := range map[string]bool{"elevenchars": false, "twelve chars": true, "ééééééééééé": false, "éééééééééééé": true} {
+		if err := ValidateNewPassphrase(passphrase); (err == nil) != ok {
+			t.Errorf("ValidateNewPassphrase(%q) = %v", passphrase, err)
+		}
+	}
+	sealed, err := Encrypt(context.Background(), []byte("raw"), "short")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := Decrypt(context.Background(), sealed, "short"); err != nil || string(raw) != "raw" {
+		t.Fatalf("a file sealed with a short passphrase does not open: %v", err)
 	}
 }
 

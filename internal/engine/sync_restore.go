@@ -75,6 +75,7 @@ type syncRestore struct {
 	signers   []string
 	fetch     string       // the ID of the fetch it was read from
 	history   []*msg.Error // the commits below the head that gitsync.History warns of
+	operation string       // the restore's operation ID, which finishRestore records
 }
 
 // restorable refuses a restore from the repository while sync is enabled, once the local repository holds a commit
@@ -160,6 +161,9 @@ func (c *syncCoordinator) dropRestore(ctx context.Context) {
 func (c *syncCoordinator) askFetch(ctx context.Context, signers []string) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.restoring {
+		return "", errSyncRestoreRunning
+	}
 	st, err := c.load()
 	if err == nil {
 		err = c.restorable(ctx, st)
@@ -360,17 +364,10 @@ func (c *syncCoordinator) fetchBundle(ctx context.Context) error {
 func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.restoring = false
 	st, err := c.load()
 	if err == nil {
-		err = c.restorable(ctx, st)
-	}
-	if err == nil && restoreSettings(st) != src.settings {
-		err = msg.New(syncFetchChanged) // sync would continue for another node, repository or pin than verified
-	}
-	if err == nil && (c.fetched() != src.head || c.fetch.ID != src.fetch) {
-		// A signer change dropped the fetch src was read from, or another fetch replaced it: src.signers would be saved
-		// over the newer list.
-		err = msg.New(syncFetchReplaced)
+		err = c.restoreReady(ctx, st, src)
 	}
 	if err != nil {
 		return err
@@ -380,11 +377,10 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if _, err = c.git(ctx, "start\nupdate refs/heads/main "+src.head+"\nupdate "+syncRestoreRef+" "+src.head+"\ncommit\n", "update-ref", "--stdin"); err != nil {
 		return err
 	}
-	file := fmt.Sprintf("# public key: %s\n%s\n", src.identity.Recipient(), src.identity)
-	if err = writeFileAtomic(filepath.Join(c.dir, "identity"), []byte(file), 0o600); err != nil {
+	if err = writeFileAtomic(filepath.Join(c.dir, "identity"), identityFile(src.identity), 0o600); err != nil {
 		return err
 	}
-	st.AllowedSigners, st.IdentityExported = src.signers, true
+	st.AllowedSigners, st.ExportedRecipient = src.signers, src.identity.Recipient().String()
 	if err = c.save(st); err != nil {
 		return err
 	}
@@ -401,7 +397,7 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if st.Processed, err = strconv.ParseInt(string(docs.SavedVersion), 10, 64); err != nil {
 		return err
 	}
-	st.Enabled = true
+	st.Enabled, st.RestoredBy = true, src.operation
 	c.forgetPush(&st)
 	if err = c.save(st); err != nil {
 		return err
@@ -410,6 +406,49 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	c.warnHistory(src.history)
 	c.nudge()
 	return nil
+}
+
+// restoreReady refuses to go on with a restore of src unless it can still finish as it was read: restorable, for the
+// same node, repository and pin, from the same verified fetch.
+func (c *syncCoordinator) restoreReady(ctx context.Context, st syncSettings, src *syncRestore) error {
+	err := c.restorable(ctx, st)
+	if err == nil && restoreSettings(st) != src.settings {
+		err = msg.New(syncFetchChanged) // sync would continue for another node, repository or pin than verified
+	}
+	if err == nil && (c.fetched() != src.head || c.fetch.ID != src.fetch) {
+		// A signer change dropped the fetch src was read from, or another fetch replaced it: src.signers would be saved
+		// over the newer list.
+		err = msg.New(syncFetchReplaced)
+	}
+	return err
+}
+
+// reserveRestore checks, before the restore saves the stores, that src can still finish, and holds off the changes
+// that would stop it (settings, allowed signers, fetch, enable) until finishRestore or releaseRestore.
+func (c *syncCoordinator) reserveRestore(ctx context.Context, src *syncRestore) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, err := c.load()
+	if err == nil {
+		err = c.restoreReady(ctx, st, src)
+	}
+	c.restoring = err == nil
+	return err
+}
+
+// releaseRestore drops a reservation whose restore saved nothing.
+func (c *syncCoordinator) releaseRestore() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.restoring = false
+}
+
+// finishedBy says the restore with operation ID enabled sync, which is still enabled, with the identity of recipient.
+func (c *syncCoordinator) finishedBy(operation, recipient string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, err := c.load()
+	return err == nil && st.Enabled && operation != "" && st.RestoredBy == operation && st.ExportedRecipient == recipient
 }
 
 // syncHistoryShown bounds the commits a preview and the notification name; the count says how many there are.
@@ -513,9 +552,16 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 	if execute && !a.backups.authorizeRestore(w, r, actor, password, true) {
 		return
 	}
+	revision := ""
+	if in.ExpectedIdentityRevision != nil {
+		revision = strconv.FormatInt(*in.ExpectedIdentityRevision, 10)
+	}
+	fingerprint := sha256.Sum256([]byte("sync\x00" + in.ExpectedHead + "\x00" + in.ExpectedSavedVersion + "\x00" + revision))
 	src, err := a.sync.readRestore(r.Context(), sealed, in.Passphrase)
 	if err != nil {
-		a.restoreFail(w, r, err)
+		if !execute || !errors.Is(err, errSyncEnabled) || !a.replayFinished(w, r, in.OperationID, fingerprint[:], sealed, in.Passphrase) {
+			a.restoreFail(w, r, err)
+		}
 		return
 	}
 	if execute && in.ExpectedHead != src.head {
@@ -546,11 +592,17 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		return
 	}
 	options := restoreOptions{OperationID: in.OperationID, ExpectedSavedVersion: in.ExpectedSavedVersion, ExpectedIdentityRevision: in.ExpectedIdentityRevision}
-	revision := ""
-	if in.ExpectedIdentityRevision != nil {
-		revision = strconv.FormatInt(*in.ExpectedIdentityRevision, 10)
+	if err = a.sync.reserveRestore(r.Context(), src); err != nil {
+		a.restoreFail(w, r, err)
+		return
 	}
-	fingerprint := sha256.Sum256([]byte("sync\x00" + src.head + "\x00" + in.ExpectedSavedVersion + "\x00" + revision))
+	// finishRestore ends the hold; this ends it for a restore that failed before. One that failed after saving a
+	// store cannot be retried before the next start settles its journal, which drops the fetch anyway.
+	defer a.sync.releaseRestore()
+	// From here the restore runs to its end whether or not the client stays: saved stores without sync enabled would
+	// wait for a retry that may never come.
+	r = r.WithContext(context.WithoutCancel(r.Context()))
+	src.operation = in.OperationID
 	result, ok := a.backups.executeRestore(w, r, src.documents, options, fingerprint[:], "sync:"+src.head)
 	if !ok {
 		return
@@ -561,6 +613,27 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 	}
 	writeJSON(w, r, http.StatusOK, restoreSavedResponse{State: "saved", SavedVersion: result.SavedVersion, IdentityRevision: result.IdentityRevision,
 		UnresolvedSecrets: nonNil(result.UnresolvedSecrets), Replayed: result.Replayed})
+}
+
+// replayFinished answers a retry of the restore that enabled sync, which readRestore refuses since, as the restore
+// answered, once the identity file opens with passphrase and is the one restored; false otherwise, when it did not
+// answer.
+func (a *syncAPI) replayFinished(w http.ResponseWriter, r *http.Request, operation string, fingerprint, sealed []byte, passphrase string) bool {
+	id, err := openSyncIdentity(r.Context(), sealed, passphrase)
+	if err != nil || !a.sync.finishedBy(operation, id.Recipient().String()) {
+		return false
+	}
+	result, found, err := a.backups.restores.Replay(r.Context(), operation, fingerprint)
+	switch {
+	case err != nil:
+		writeRestoreError(w, r, err)
+	case !found:
+		return false
+	default:
+		writeJSON(w, r, http.StatusOK, restoreSavedResponse{State: "saved", SavedVersion: result.SavedVersion, IdentityRevision: result.IdentityRevision,
+			UnresolvedSecrets: nonNil(result.UnresolvedSecrets), Replayed: true})
+	}
+	return true
 }
 
 // restoreFail answers a restore from the repository that could not read or verify what it fetched.

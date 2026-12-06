@@ -307,6 +307,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return fmt.Errorf("follow settings repository results: %w", err)
 	}
 	defer stopRepository()
+	settingsRepository.removeStaleLocks()
 	committed := make(chan struct{})
 	go func() { defer close(committed); settingsRepository.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-committed }()
