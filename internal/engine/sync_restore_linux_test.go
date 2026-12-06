@@ -1016,3 +1016,19 @@ func TestSyncRestoreRechecksBeforeSaving(t *testing.T) {
 		t.Fatal("a refused restore holds off changes")
 	}
 }
+
+// A retry of a finished restore replays only for the identity file it restored with.
+func TestSyncRestoreReplayNeedsTheIdentityFile(t *testing.T) {
+	src := newRestoreSource(t)
+	b, api, _ := newRestoreTarget(t)
+	preview := b.fetchAndPreview(t, api, src)
+	if w := b.restore(api, src, preview, nil); w.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	b.admin = src.admin
+	body := map[string]any{"password": "unique-admin-password-41", "operationId": "sync-restore-" + preview.Head[:8],
+		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision, "expectedHead": preview.Head}
+	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, "a wrong passphrase", body), restoreCaps...); w.Code == http.StatusOK {
+		t.Fatalf("replay with a wrong passphrase: %d %s", w.Code, w.Body)
+	}
+}
