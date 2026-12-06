@@ -496,7 +496,7 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	}
 	if moved || node != st.NodeName {
 		c.forgetPull(&st) // Accepted stays: a moved copy of the same repository continues from it
-		c.fetch = nil // verified for another repository, pin or node
+		c.fetch = nil     // verified for another repository, pin or node
 		if interrupted {
 			if err = c.abandonRestore(ctx); err != nil {
 				return err
