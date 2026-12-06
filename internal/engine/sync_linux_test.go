@@ -946,7 +946,7 @@ func TestSyncGitIsDurable(t *testing.T) {
 	}
 }
 
-// A start removes the lock files a git process killed with the engine left, before its first commit run.
+// A start removes the lock files a git process killed with the engine left.
 func TestSyncStartRemovesStaleLocks(t *testing.T) {
 	f := newSyncFixture(t)
 	f.enable(t)
@@ -962,9 +962,7 @@ func TestSyncStartRemovesStaleLocks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	f.sync.run(ctx)
+	f.sync.removeStaleLocks()
 	for _, lock := range locks {
 		if _, err := os.Stat(filepath.Join(git, filepath.FromSlash(lock))); !os.IsNotExist(err) {
 			t.Errorf("%s is left: %v", lock, err)
@@ -1005,6 +1003,37 @@ func TestSyncCommitFailureNotifies(t *testing.T) {
 	f.sync.cycle(t.Context())
 	if n = f.lastNotice(t); n.Key != syncCommitNotice || n.Severity != "" {
 		t.Fatalf("notice after a commit = %+v, want it cleared", n)
+	}
+	// Disabling clears a raised one.
+	if err = os.Remove(identityFile); err != nil {
+		t.Fatal(err)
+	}
+	f.sync.cycle(t.Context())
+	if n = f.lastNotice(t); n.Severity != notify.Warning {
+		t.Fatalf("notice = %+v, want it raised", n)
+	}
+	if err = f.sync.setEnabled(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if n = f.lastNotice(t); n.Key != syncCommitNotice || n.Severity != "" {
+		t.Fatalf("notice after disabling = %+v, want it cleared", n)
+	}
+}
+
+// A run the engine's stop cuts short raises no commit failure.
+func TestSyncStopIsNoCommitFailure(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	f.sync.cycle(ctx)
+	for _, n := range f.notices(t) {
+		if n.Key == syncCommitNotice && n.Severity != "" {
+			t.Fatalf("a stopped run raised %+v", n)
+		}
+	}
+	if f.sync.commitErr != nil {
+		t.Fatalf("commit error of a stopped run: %v", f.sync.commitErr)
 	}
 }
 
@@ -1062,20 +1091,5 @@ func TestSyncIdentityExport(t *testing.T) {
 	}
 	if exported() {
 		t.Fatal("a regenerated identity counts as exported")
-	}
-	// An earlier Andaru's mark counts for the identity it finds, and never for one generated after it.
-	st, _ := f.sync.load()
-	st.ExportedRecipient, st.IdentityExported = "", true
-	if err = f.sync.save(st); err != nil {
-		t.Fatal(err)
-	}
-	if !exported() {
-		t.Fatal("an earlier Andaru's mark does not count")
-	}
-	if _, err = f.sync.generateIdentity(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if exported() {
-		t.Fatal("an identity generated after an earlier Andaru's mark counts as exported")
 	}
 }

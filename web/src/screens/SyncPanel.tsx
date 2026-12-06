@@ -1,7 +1,7 @@
 import { AccordionChevron, Alert, Badge, Button, Collapse, CopyButton, FileInput, Group, List, Modal, Paper, PasswordInput, Radio, Stack, Table, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiClient, reportError } from '../api';
-import { backupStoreOrder, maxPassphraseBytes, restoreBlockers, validateNewBackupPassphrase } from '../backup';
+import { backupStoreOrder, maxPassphraseBytes, minPassphraseChars, restoreBlockers, validateNewBackupPassphrase } from '../backup';
 import { triggerDownload } from '../download';
 import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -610,7 +610,7 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                       <PasswordInput
                         classNames={mono}
                         label={t('backups.sync.identity.passphrase')}
-                        description={t('backups.create.passphrase.description', { max: maxPassphraseBytes })}
+                        description={t('backups.create.passphrase.description', { min: minPassphraseChars, max: maxPassphraseBytes })}
                         autoComplete="new-password"
                         disabled={locked}
                         ref={passphraseRef}

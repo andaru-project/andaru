@@ -380,7 +380,7 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if err = writeFileAtomic(filepath.Join(c.dir, "identity"), identityFile(src.identity), 0o600); err != nil {
 		return err
 	}
-	st.AllowedSigners, st.ExportedRecipient, st.IdentityExported = src.signers, src.identity.Recipient().String(), false
+	st.AllowedSigners, st.ExportedRecipient = src.signers, src.identity.Recipient().String()
 	if err = c.save(st); err != nil {
 		return err
 	}
@@ -443,12 +443,12 @@ func (c *syncCoordinator) releaseRestore() {
 	c.restoring = false
 }
 
-// finishedBy says the restore with operation ID enabled sync.
+// finishedBy says the restore with operation ID enabled sync, which is still enabled.
 func (c *syncCoordinator) finishedBy(operation string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
-	return err == nil && operation != "" && st.RestoredBy == operation
+	return err == nil && st.Enabled && operation != "" && st.RestoredBy == operation
 }
 
 // syncHistoryShown bounds the commits a preview and the notification name; the count says how many there are.
@@ -605,13 +605,13 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		a.restoreFail(w, r, err)
 		return
 	}
+	defer a.sync.releaseRestore() // finishRestore releases it first; this covers a restore that saved nothing
 	// From here the restore runs to its end whether or not the client stays: saved stores without sync enabled would
 	// wait for a retry that may never come.
 	r = r.WithContext(context.WithoutCancel(r.Context()))
 	src.operation = in.OperationID
 	result, ok := a.backups.executeRestore(w, r, src.documents, options, fingerprint[:], "sync:"+src.head)
 	if !ok {
-		a.sync.releaseRestore()
 		return
 	}
 	if err = a.sync.finishRestore(r.Context(), src); err != nil {

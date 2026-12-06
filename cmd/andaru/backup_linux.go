@@ -168,7 +168,14 @@ func readBoundedTerminalLine(ctx context.Context, fd int) ([]byte, error) {
 }
 
 func readNewBackupPassphrase(ctx context.Context) (string, error) {
-	return readRepeatedBackupSecret(ctx, "New backup passphrase: ", "Repeat backup passphrase: ")
+	passphrase, err := readRepeatedBackupSecret(ctx, "New backup passphrase: ", "Repeat backup passphrase: ")
+	if err == nil {
+		err = backup.ValidateNewPassphrase(passphrase)
+	}
+	if err != nil {
+		return "", err
+	}
+	return passphrase, nil
 }
 
 func readNewRecoveryPassword(ctx context.Context) (string, error) {

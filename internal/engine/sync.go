@@ -99,10 +99,8 @@ type syncSettings struct {
 	NodeName string `json:"nodeName,omitempty"`
 	// ExportedRecipient is the recipient of the identity whose file was last exported or restored from: a regenerated
 	// identity, with another recipient, is not exported.
-	ExportedRecipient string `json:"exportedRecipient,omitempty"`
-	// IdentityExported is an earlier Andaru's mark for whatever identity it had; generating one clears it first.
-	IdentityExported bool           `json:"identityExported,omitempty"`
-	LastPush         *syncPushState `json:"lastPush,omitempty"`
+	ExportedRecipient string         `json:"exportedRecipient,omitempty"`
+	LastPush          *syncPushState `json:"lastPush,omitempty"`
 	// AllowedSigners are the allowed_signers lines (as gitsync.ParseSigner writes them) every verification takes: a
 	// restore's, or PUT /api/v1/sync/signers's, with the node's own signing key as node:<name> once sync is enabled.
 	AllowedSigners []string `json:"allowedSigners,omitempty"`
@@ -116,7 +114,7 @@ type syncSettings struct {
 
 // exported says id's file was exported, or restored from.
 func (st syncSettings) exported(id *age.X25519Identity) bool {
-	return id != nil && (st.ExportedRecipient == id.Recipient().String() || st.ExportedRecipient == "" && st.IdentityExported)
+	return id != nil && st.ExportedRecipient == id.Recipient().String()
 }
 
 // syncPushState is the last push result outbound reported.
@@ -203,9 +201,6 @@ func (c *syncCoordinator) receive(topic string, payload []byte) {
 
 // run commits at start, at each nudge and result, and asks for a push again while one waits for its result.
 func (c *syncCoordinator) run(ctx context.Context) {
-	c.mu.Lock()
-	c.removeStaleLocks()
-	c.mu.Unlock()
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -248,18 +243,22 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 	}
 	wait := syncIdle
 	c.commitErr = nil
-	if err = c.commitAll(ctx, &st); err != nil {
-		c.commitErr = msg.Keep(syncCommitFailed, err)
-		c.log.Warn("settings not committed to the local repository", "error", err)
+	commitErr := c.commitAll(ctx, &st)
+	head, headErr := c.head(ctx)
+	if ctx.Err() != nil {
+		return syncIdle // the engine stops: its git was killed, which is no commit failure
+	}
+	if commitErr != nil {
+		c.commitErr = msg.Keep(syncCommitFailed, commitErr)
+		c.log.Warn("settings not committed to the local repository", "error", commitErr)
 		wait = syncPushEvery
 	}
-	head, err := c.head(ctx)
-	if err != nil {
-		c.commitErr = msg.Keep(syncCommitFailed, err)
-		c.log.Warn("read the local repository's head", "error", err)
+	if headErr != nil {
+		c.commitErr = msg.Keep(syncCommitFailed, headErr)
+		c.log.Warn("read the local repository's head", "error", headErr)
 	}
 	c.tellCommit(c.commitErr != nil)
-	if err != nil {
+	if headErr != nil {
 		return syncPushEvery
 	}
 	every := time.Duration(0)
@@ -375,27 +374,22 @@ func (c *syncCoordinator) generateIdentity(ctx context.Context) (string, error) 
 	switch {
 	case err != nil:
 		return "", err
+	case c.restoring:
+		return "", errSyncRestoreRunning
 	case st.Enabled:
 		return "", errSyncEnabled
 	case head != "":
 		return "", errSyncIdentityInUse
 	}
-	// An earlier Andaru's mark would count the new identity as exported: it goes first, so a crash after it leaves
-	// the old identity merely unexported. The new one is not exported, as its recipient was never recorded.
-	if st.IdentityExported {
-		st.IdentityExported = false
-		if err = c.save(st); err != nil {
-			return "", err
-		}
-	}
+	// The new identity is not exported: its recipient was never recorded.
 	id, err := age.GenerateX25519Identity()
 	if err == nil {
 		err = c.ensureDir()
 	}
-	if err == nil {
-		err = writeFileAtomic(filepath.Join(c.dir, "identity"), identityFile(id), 0o600)
-	}
 	if err != nil {
+		return "", err
+	}
+	if err = writeFileAtomic(filepath.Join(c.dir, "identity"), identityFile(id), 0o600); err != nil {
 		return "", err
 	}
 	return id.Recipient().String(), nil
@@ -435,7 +429,7 @@ func (c *syncCoordinator) markExported(recipient string) error {
 	if err != nil {
 		return err
 	}
-	st.ExportedRecipient, st.IdentityExported = recipient, false
+	st.ExportedRecipient = recipient
 	return c.save(st)
 }
 
@@ -608,7 +602,8 @@ func (c *syncCoordinator) git(ctx context.Context, stdin string, args ...string)
 }
 
 // removeStaleLocks removes the lock files a git process killed with the engine left, which would fail every commit.
-// It runs at start, before the first commit run, with c.mu held: every git process of the engine's runs under it.
+// The engine's start calls it before the run loop and the API: no git process of the engine's runs yet, and the
+// service's control group took any left from before with it.
 func (c *syncCoordinator) removeStaleLocks() {
 	git := filepath.Join(c.repo, ".git")
 	locks, _ := filepath.Glob(filepath.Join(git, "*.lock"))

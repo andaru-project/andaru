@@ -608,7 +608,8 @@ func decodeRestoreJournal(raw []byte) (restoreJournal, bool, error) {
 		SchemaVersion int    `json:"schemaVersion"`
 		State         string `json:"state"`
 	}
-	if json.Unmarshal(raw, &head) == nil && head.SchemaVersion > restoreJournalNewest {
+	// A type error in another field still fills SchemaVersion: a newer format is left alone whatever its fields hold.
+	if _ = json.Unmarshal(raw, &head); head.SchemaVersion > restoreJournalNewest {
 		return restoreJournal{}, false, errJournalNewer
 	}
 	var journal restoreJournal

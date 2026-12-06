@@ -27,6 +27,7 @@ import {
   maxBackupUploadBytes,
   maxBackupUploadLabel,
   maxPassphraseBytes,
+  minPassphraseChars,
   restoreBlockers,
   validateBackupPassphrase,
   validateNewBackupPassphrase,
@@ -371,7 +372,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onSessionLost
                   <PasswordInput
                     classNames={mono}
                     label={t('backups.create.passphrase.label')}
-                    description={t('backups.create.passphrase.description', { max: maxPassphraseBytes })}
+                    description={t('backups.create.passphrase.description', { min: minPassphraseChars, max: maxPassphraseBytes })}
                     autoComplete="new-password"
                     required
                     disabled={createBusy}

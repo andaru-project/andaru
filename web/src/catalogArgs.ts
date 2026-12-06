@@ -632,7 +632,7 @@ export interface CatalogArgs {
   "backups.create.includeSecrets.description": Record<never, never>;
   "backups.create.includeSecrets.label": Record<never, never>;
   "backups.create.noExportSecrets": Record<never, never>;
-  "backups.create.passphrase.description": { max: string | number };
+  "backups.create.passphrase.description": { max: string | number; min: string | number };
   "backups.create.passphrase.label": Record<never, never>;
   "backups.create.passphraseConfirm": Record<never, never>;
   "backups.create.password.description": Record<never, never>;

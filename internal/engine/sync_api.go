@@ -294,6 +294,7 @@ func (a *syncAPI) exportIdentity(w http.ResponseWriter, r *http.Request, actor r
 	if _, err := w.Write(sealed); err != nil {
 		return
 	}
+	// Sent means handed to the connection: HTTP says no more of whether the client kept the file.
 	if err := http.NewResponseController(w).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return
 	}
