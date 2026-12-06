@@ -284,9 +284,8 @@ status component and a setup component.
      outbound and again by the engine: `Related`, then `Range` with `Since` or `Verify` without. The node keeps two
      records in `settings.json` besides `Accepted`: `Held` (a verified head not taken) and `Refused` (a refused head
      and its reason); either stops pushing, and so does a failed commit (its `Processed` may be stale, and a pushed
-     head becomes `Accepted`, whose trailer catch-up no longer reads). A head equal to `Accepted` is pushed only when
-     no push result is kept: a node moved to an empty repository must push what it took from the old one, and a head
-     taken from the remote is not pushed back. A pull that settles with
+     head becomes `Accepted`, whose trailer catch-up no longer reads). A push is otherwise decided by the last push
+     result, never by `Accepted` alone: a node moved to an empty repository must push what it took from the old one. A pull that settles with
      nothing held or refused forgets a push rejected as behind, so the push is asked for again. A pull whose `Since`
      is no longer the one pulls verify from (a push result moved `Accepted` meanwhile) is dropped and asked for again.
      A node without `Accepted` (a stage 1 node whose last push did not land) checks the range after the newest commit

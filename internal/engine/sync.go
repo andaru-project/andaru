@@ -289,9 +289,9 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 	}
 	every := time.Duration(0)
 	switch {
-	// No push after a failed commit (its Processed may be stale, and a pushed head becomes Accepted, whose trailer
-	// catch-up no longer reads), nor of a head the remote already had: one taken, or pushed and reported.
-	case head == "", st.Held != nil, st.Refused != nil, commitErr != nil, head == st.Accepted && st.LastPush != nil:
+	// No push after a failed commit: its Processed may be stale, and a pushed head becomes Accepted, whose trailer
+	// catch-up no longer reads. A head taken from the remote is pushed back, a no-op unless the remote moved on.
+	case head == "", st.Held != nil, st.Refused != nil, commitErr != nil:
 	case st.LastPush == nil || !c.reported(ctx, head, st.LastPush.Commit):
 		every = syncPushEvery
 	case st.LastPush.State == gitsync.StateUnreachable:

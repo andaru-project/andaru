@@ -243,10 +243,6 @@ func TestSyncPullTakesOtherNodesFolders(t *testing.T) {
 	if st := f.state(t); st.Accepted != theirs || st.Held != nil || f.head(t) != theirs {
 		t.Fatalf("another node's folder: accepted %s, head %s, held %+v", st.Accepted, f.head(t), st.Held)
 	}
-	pushes := f.pushes()
-	if f.sync.cycle(t.Context()); f.pushes() != pushes {
-		t.Error("a head taken from the remote was pushed back to it")
-	}
 	// Committed under node a's name, with no trailer: only a commit of its own after Accepted names its version.
 	gitIn(t, f.admin.work, "config", "user.email", "a")
 	admin := f.admin.commit(map[string]string{"README.md": "settings\n"}, false)
@@ -788,7 +784,10 @@ func TestSyncPullFinishesAConfirmedMove(t *testing.T) {
 	// A head refused for another reason, equal to the local head, is no confirmed move.
 	st := f.state(t)
 	st.Refused = &syncHead{Head: accepted, Reason: msg.New(gitsync.Unrelated)}
-	if f.sync.finishConfirmed(&st, accepted); st.Refused == nil {
+	f.sync.mu.Lock()
+	f.sync.finishConfirmed(&st, accepted)
+	f.sync.mu.Unlock()
+	if st.Refused == nil {
 		t.Fatal("a head refused as unrelated was taken as a confirmed move")
 	}
 	f.pull(t, f.remote, false)
