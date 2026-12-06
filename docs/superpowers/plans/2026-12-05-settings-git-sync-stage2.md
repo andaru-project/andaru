@@ -425,7 +425,8 @@ status component and a setup component.
      (`errSyncIdentityInUse`, `sync.go:343`), and a restore or join refuses one too (`restorable`,
      `errSyncRestoreCommits`). A node that has ever pushed cannot start a new history or join another repository.
    - **`POST /api/v1/sync/reset`** ("Start a new history"), in `sync.go` and `sync_api.go`: sync disabled, no
-     interrupted restore, the account password, `backups.create` (as configuring is), audited. It removes the local
+     interrupted restore, the account password and `backups.exportSecrets`, as enabling takes (it discards history, so
+     it needs no less than enabling), root over the socket neither, audited. It removes the local
      repository (`c.repo`), and clears `Accepted`, `Moving`, the pending import, any refused head and the push state
      (`forgetPush`). Keys, the identity, the allowed signers, the role and the node name stay. Commits it removes
      were pushed to the old repository, or are versions that stay in the node's settings history. Afterwards
@@ -438,7 +439,7 @@ status component and a setup component.
      change any secret that may have leaked at its source.
    - Outbound's push clone (`<cache>/sync/repo`) is checked to follow the new remote: a clone made for the old one is
      replaced when the remote URL changes, so a push never sends old objects to the new repository.
-   - Tests: reset is refused while sync is enabled and without the password; after a reset the node generates a new
+   - Tests: reset is refused while sync is enabled, without the password and without `backups.exportSecrets`; after a reset the node generates a new
      identity, enables on an empty repository, and pushes a root commit whose history holds no other commit; no
      `ENC[age:…]` value in the new repository decrypts with the old identity; the second node resets and joins and
      keeps its bindings; outbound's push to the new remote carries no object of the old history.
@@ -517,6 +518,17 @@ Five independent reviews of the stage 1 code and this plan, then a pass that che
 - **Restore authorization** (call 5): Accept follows the owner's decision for every restore: an account session
   gives its password and holds `backups.exportSecrets`; an API token needs its account to have the built-in
   Administrator role and a scope with every capability; root over the socket needs neither.
+
+### Open questions
+
+Asked of the owner after the review of 2026-12-06; the plan builds what is written above until they are answered.
+
+- **A standby's own management changes.** A standby refuses every apply (PR 2b), so a change to its own management
+  path (its management address or allowed sources) waits until it is taken over. Is that acceptable, or does a
+  standby need an apply limited to its management path?
+- **Schema skew with the older `shared/`** (call 5). When `shared/` was written by a node not yet upgraded, the import
+  waits with `config.sync.schemaSkew` until that node is upgraded and writes again, with Keep offered meanwhile. Is
+  waiting acceptable, or should the join upgrade the older side?
 
 ## Not in this stage
 
