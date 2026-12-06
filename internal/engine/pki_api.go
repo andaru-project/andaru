@@ -265,6 +265,7 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 		}
 		// A VPN's CA replaced by a trust anchor that is no CA keeps the live one until an apply, which validation refuses.
 		if (consumer.Kind == "openvpn-ca" || consumer.Kind == "ipsec-ca") && !render.CertificateAuthority(m.CertPEM) {
+			slog.Warn("cert-sync: kept a VPN's CA, which is no longer a CA, until an apply", "consumer", consumer.Kind, "certificate", consumer.CertificateID)
 			continue
 		}
 		if consumer.Kind == "openvpn-ca" {

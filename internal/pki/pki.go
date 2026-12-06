@@ -32,6 +32,7 @@ import (
 const (
 	caCannotSign     msg.Key = "pki.caCannotSign"
 	caKeyUnsupported msg.Key = "pki.caKeyUnsupported"
+	notRoot          msg.Key = "pki.notRoot"
 	notSelfSigned    msg.Key = "pki.notSelfSigned"
 )
 
@@ -491,7 +492,7 @@ func ImportCA(certPEM []byte) (Info, error) {
 	// A TLS client stops at a root: given an intermediate alone, OpenSSL refuses every chain through it.
 	if !SelfSigned(c) {
 		if c.IsCA {
-			return Info{}, errors.New("expected a root CA certificate, which is self-signed, not an intermediate")
+			return Info{}, msg.New(notRoot)
 		}
 		return Info{}, msg.New(notSelfSigned)
 	}

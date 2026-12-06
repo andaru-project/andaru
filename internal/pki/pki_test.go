@@ -311,6 +311,10 @@ func TestImportCASelfSignedCertificate(t *testing.T) {
 	if _, err := ImportCA(leaf.CertPEM); !errors.As(err, &refusal) || refusal.Key != notSelfSigned {
 		t.Errorf("issued leaf: %v", err)
 	}
+	inter, _ := mustCA(t, "ecdsa-p256", &issuer)
+	if _, err := ImportCA(inter.CertPEM); !errors.As(err, &refusal) || refusal.Key != notRoot {
+		t.Errorf("intermediate: %v", err)
+	}
 }
 
 // A CA enters Andaru with a key of the allowlist (NIST SP 800-57 Part 1: 112 bits of security or more) and, when its
