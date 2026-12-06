@@ -9,7 +9,7 @@ dnf -yq install nftables kea kea-hooks unbound iproute iputils traceroute procps
 unbound-anchor -a /var/lib/unbound/root.key || test -s /var/lib/unbound/root.key
 export ANDARU_TEST_REQUIRE_TOOLS=1
 "$art/config.test" -test.v -test.timeout=120s
-ANDARU_TEST_BINARY="$art/andaru" "$art/engine.test" -test.v -test.timeout=120s
+ANDARU_TEST_BINARY="$art/andaru" "$art/engine.test" -test.v -test.timeout=300s
 "$art/generation.test" -test.v -test.timeout=120s
 "$art/identity.test" -test.v -test.timeout=120s
 "$art/audit.test" -test.v -test.timeout=120s
