@@ -474,19 +474,20 @@ func Import(certPEM, chainPEM, keyPEM []byte) (Imported, error) {
 	return out, nil
 }
 
-// ImportCA checks an external CA's certificate, which Andaru trusts but holds no key of: exactly one certificate, a
-// current root CA with a valid serial number.
+// ImportCA checks an external trust anchor's certificate, which Andaru trusts but holds no key of: exactly one
+// certificate, current, with a valid serial number, and self-signed: a root CA, or a remote service's own self-signed
+// certificate (#490), which is no CA and so never issues.
 func ImportCA(certPEM []byte) (Info, error) {
 	info, c, err := Inspect(certPEM)
 	if err != nil {
 		return Info{}, err
 	}
-	if !c.IsCA {
-		return Info{}, errors.New("expected a CA certificate, not a leaf")
-	}
 	// A TLS client stops at a root: given an intermediate alone, OpenSSL refuses every chain through it.
-	if !SelfSigned(c) {
+	if !SelfSigned(c) && c.IsCA {
 		return Info{}, errors.New("expected a root CA certificate, which is self-signed, not an intermediate")
+	}
+	if !SelfSigned(c) {
+		return Info{}, errors.New("expected a root CA certificate or a self-signed certificate, not a certificate a CA issued")
 	}
 	if err := current(c); err != nil {
 		return Info{}, err

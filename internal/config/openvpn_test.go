@@ -38,7 +38,7 @@ func openvpnFixture(t *testing.T, instances ...map[string]any) map[string]any {
 		return stored(id, name, l, map[string]any{"caId": ipsCA, "sans": l.Info.SANs, "keyAlgorithm": "ecdsa-p256", "keyRef": map[string]any{"secret": "pki_" + id[4:12]}})
 	}
 	d["pki"] = map[string]any{
-		"cas":          []any{stored(ipsCA, "root", ca, nil)},
+		"cas":          []any{stored(ipsCA, "root", ca, nil), stored(ipsAnchor, "nas", selfSignedLeaf(t), nil)},
 		"certificates": []any{leaf(ipsCrt, "vpn.example.com", "server"), leaf(ovpCli, "branch", "client")},
 		"tlsCryptKeys": []any{map[string]any{"id": ovpTCK, "name": "tc", "keyRef": map[string]any{"secret": "pki_tc"}}},
 	}
@@ -108,6 +108,7 @@ func TestOpenVPNValidation(t *testing.T) {
 		"cipher":                {ovpnServer(map[string]any{"dataCiphers": []any{"BF-CBC"}}), p + "/dataCiphers/0"},
 		"no zone":               {ovpnServer(map[string]any{"zone": nil}), p + "/zone"},
 		"unknown ca":            {ovpnServer(map[string]any{"caId": "ca_00000000-0000-4000-8000-0000000000ff"}), p + "/caId"},
+		"trust anchor ca":       {ovpnServer(map[string]any{"caId": ipsAnchor}), p + "/caId"},
 		"no ca":                 {ovpnServer(map[string]any{"caId": nil}), p},
 		"no cert":               {ovpnServer(map[string]any{"certId": nil}), p + "/certId"},
 		"unknown cert":          {ovpnServer(map[string]any{"certId": "crt_00000000-0000-4000-8000-0000000000ff"}), p + "/certId"},

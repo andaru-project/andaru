@@ -243,6 +243,40 @@ func TestSelfSignedAndImportCA(t *testing.T) {
 	}
 }
 
+// A remote service's own self-signed certificate (CA:FALSE, a key usage without keyCertSign, as a NAS generates one)
+// is a trust anchor too (#490); its key must still be one Andaru accepts.
+func TestImportCASelfSignedCertificate(t *testing.T) {
+	clock := now
+	defer func() { now = clock }()
+	issued := time.Date(2026, 3, 8, 12, 0, 0, 0, time.UTC)
+	now = func() time.Time { return issued }
+	selfSigned := func(key crypto.Signer) []byte {
+		t.Helper()
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(9), Subject: pkix.Name{CommonName: "nas.example"}, DNSNames: []string{"nas.example"},
+			NotBefore: issued.Add(-time.Hour), NotAfter: issued.AddDate(1, 0, 0), BasicConstraintsValid: true,
+			KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	}
+	p256, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := ImportCA(selfSigned(p256)); err != nil || info.IsCA || info.Subject != "CN=nas.example" {
+		t.Fatalf("self-signed certificate: %+v, %v", info, err)
+	}
+	p224, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ImportCA(selfSigned(p224)); err == nil {
+		t.Error("self-signed certificate with a P-224 key accepted")
+	}
+}
+
 // A CA enters Andaru with a key of the allowlist (NIST SP 800-57 Part 1: 112 bits of security or more) and, when its
 // certificate states a key usage, keyCertSign (RFC 5280 4.2.1.3).
 func TestCAKeyAndUsage(t *testing.T) {

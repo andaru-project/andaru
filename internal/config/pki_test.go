@@ -348,3 +348,56 @@ func TestValidatePKIRefusesCAWithoutCertSign(t *testing.T) {
 		t.Fatalf("errors %+v", errs)
 	}
 }
+
+// A self-signed certificate that is no CA is a trust anchor only (#490): kept without a key or a parent, and never
+// named as a CA that issues, whether a certificate's or a CA's issuer.
+func TestValidatePKISelfSignedTrustAnchor(t *testing.T) {
+	root := fixedCA(t, "root", nil)
+	issuer, err := pki.ParseIssuer(root.CertPEM, root.KeyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(3), Subject: pkix.Name{CommonName: "a.example"}, DNSNames: []string{"a.example"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, issuer.Cert, issuer.Key.Public(), issuer.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issued := pki.Issued{CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})}
+	if issued.Info, _, err = pki.Inspect(issued.CertPEM); err != nil {
+		t.Fatal(err)
+	}
+	anchor := selfSignedLeaf(t)
+	info := func(i pki.Issued) pkiCertInfo {
+		return pkiCertInfo{Subject: i.Info.Subject, Serial: i.Info.Serial, FingerprintSHA256: i.Info.FingerprintSHA256, NotBefore: i.Info.NotBefore, NotAfter: i.Info.NotAfter, CertPEM: string(i.CertPEM)}
+	}
+	const rootID, anchorID = "ca_00000001-0000-4000-8000-000000000001", "ca_00000001-0000-4000-8000-000000000002"
+	declare := func(anchorCA pkiCA) *declaration {
+		anchorCA.identity, anchorCA.pkiCertInfo = identity{ID: anchorID, Name: "nas"}, info(anchor)
+		return &declaration{PKI: pkiSettings{CAs: []pkiCA{{identity: identity{ID: rootID, Name: "root"}, pkiCertInfo: info(root)}, anchorCA}}}
+	}
+	if errs := validatePKI(declare(pkiCA{})); len(errs) != 0 {
+		t.Fatalf("trust anchor: %+v", errs)
+	}
+	if errs := validatePKI(declare(pkiCA{KeyRef: &secretReference{Secret: "pki_anchor"}})); len(errs) != 1 || errs[0].Path != "/pki/cas/1/certPem" || errs[0].Key != string(pkiNotCA) {
+		t.Fatalf("trust anchor with a key: %+v", errs)
+	}
+	if errs := validatePKI(declare(pkiCA{ParentCAID: rootID})); len(errs) != 1 || errs[0].Path != "/pki/cas/1/certPem" || errs[0].Key != string(pkiNotCA) {
+		t.Fatalf("trust anchor with a parent: %+v", errs)
+	}
+	d := declare(pkiCA{})
+	d.PKI.CAs[1].pkiCertInfo = info(issued)
+	if errs := validatePKI(d); len(errs) != 1 || errs[0].Path != "/pki/cas/1/certPem" || errs[0].Key != string(pkiNotCA) {
+		t.Fatalf("certificate a CA issued: %+v", errs)
+	}
+	d = declare(pkiCA{})
+	d.PKI.CAs[0].ParentCAID = anchorID
+	if errs := validatePKI(d); len(errs) != 1 || errs[0].Path != "/pki/cas/0/parentCaId" || errs[0].Key != string(pkiParentUnknown) {
+		t.Fatalf("trust anchor as a parent: %+v", errs)
+	}
+	d = declare(pkiCA{})
+	d.PKI.Certificates = []pkiCertificate{{identity: identity{ID: "crt_00000001-0000-4000-8000-000000000003", Name: "leaf"}, CAID: anchorID, pkiCertInfo: info(issued), SANs: issued.Info.SANs, KeyAlgorithm: issued.Info.KeyAlgorithm}}
+	if errs := validatePKI(d); len(errs) != 1 || errs[0].Path != "/pki/certificates/0/caId" || errs[0].Key != string(pkiCaUnknown) {
+		t.Fatalf("trust anchor as an issuer: %+v", errs)
+	}
+}

@@ -30,6 +30,7 @@ import type {
   TlsCryptKey,
 } from '../types';
 import { useResource } from '../useResource';
+import { certificateAuthority } from '../x509';
 import { AcmePanel } from './AcmePanel';
 import { Loaded } from './Loaded';
 
@@ -401,11 +402,14 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                       {cas.map((saved) => {
                         const ca = saved.value;
                         const exp = expiryBadge(ca.notAfter);
-                        const signingBadge = !ca.keyRef
-                          ? { color: 'gray', label: t('certificates.signing.trustAnchor') }
-                          : ca.keyRef.unresolved
-                            ? { color: 'orange', label: t('certificates.keyUnresolved') }
-                            : { color: 'green', label: t('certificates.signing.canSign') };
+                        // A self-signed certificate added as a trust anchor (#490) is no CA: it only serves trust pickers.
+                        const signingBadge = ca.keyRef?.unresolved
+                          ? { color: 'orange', label: t('certificates.keyUnresolved') }
+                          : ca.keyRef
+                            ? { color: 'green', label: t('certificates.signing.canSign') }
+                            : certificateAuthority(ca.certPem)
+                              ? { color: 'gray', label: t('certificates.signing.trustAnchor') }
+                              : { color: 'gray', label: t('certificates.signing.selfSignedCertificate') };
                         return (
                           <Table.Tr key={ca.id}>
                             <Table.Td data-label={t('certificates.column.name')}>

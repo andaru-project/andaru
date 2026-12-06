@@ -61,6 +61,7 @@ All collection endpoints follow Andaru's uniform contract: `GET` → `SavedList<
 
 - `pki`:
   - `cas[]`: `{ id, name, subject, serial, fingerprintSha256, notBefore, notAfter, certPem, keyRef? (secretReference; absent for trust-anchor-only CAs) }`
+    *(A trust-anchor-only entry may also be a remote service's own self-signed certificate that is no CA (`CA:FALSE`, [#490](https://github.com/andaru-project/andaru/issues/490)): it has no key and no parent, and only trust references and log forwarding name it; it never issues, and OpenVPN and IPsec refuse it as their CA.)*
   - `certificates[]`: `{ id, name, caId?, subject, sans[], serial, fingerprintSha256, notBefore, notAfter, certPem, chainPem?, keyRef (secretReference), keyAlgorithm ("ecdsa-p256"|"ecdsa-p384"|"rsa-2048"|"rsa-4096") }`  
     *(Single source of truth for ACME linkage: `acme.orders[].certificateId` points here; `pki.certificates[]` does NOT store a duplicate `acmeOrderId`.)*
   - `tlsCryptKeys[]`: `{ id, name, keyRef (secretReference) }`
@@ -116,6 +117,7 @@ When restoring a secrets-excluded backup (`unresolved: true`):
   - **Imperative PKI endpoints:**
     - `POST /api/v1/pki/cas/generate` (`{ name, commonName, organization?, keyAlgorithm, validDays, parentCaId? }` → `201 SavedObject<PKICA>`)
     - `POST /api/v1/pki/certificates/generate` (`{ name, caId, commonName, sans[], usage: "server"|"client"|"both", keyAlgorithm, validDays }` → `201 SavedObject<PKICertificate>`)
+    - `POST /api/v1/pki/cas/import` (`{ name, certPem }` → `201 SavedObject<PKICA>`; a trust anchor without a key: a root CA, or a self-signed certificate that is no CA, [#490](https://github.com/andaru-project/andaru/issues/490); an intermediate or a certificate a CA issued is refused)
     - `POST /api/v1/pki/certificates/import` (`{ name, certPem, chainPem?, privateKeyPem }` → `201 SavedObject<PKICertificate>`; never echoes `privateKeyPem`)
     - `POST /api/v1/pki/tls-crypt-keys/generate` (`{ name }` → `201 SavedObject<TlsCryptKey>`)
     - `GET /api/v1/pki/cas/{id}/pem` and `GET /api/v1/pki/certificates/{id}/pem` (`application/x-pem-file`, public cert/chain ONLY — never private keys).

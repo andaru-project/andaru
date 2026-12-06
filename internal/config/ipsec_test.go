@@ -16,6 +16,8 @@ const (
 	ipsB   = "ips_00000002-0000-4000-8000-000000000002"
 	ipsCA  = "ca_00000001-0000-4000-8000-000000000001"
 	ipsCrt = "crt_00000001-0000-4000-8000-000000000001"
+	// ipsAnchor is a self-signed certificate added as a trust anchor (#490): no CA, so never a VPN's CA.
+	ipsAnchor = "ca_00000003-0000-4000-8000-000000000003"
 )
 
 func ipsecFixture(t *testing.T, conns ...map[string]any) map[string]any {
@@ -50,7 +52,7 @@ func ipsecPKI(t *testing.T, d map[string]any) map[string]any {
 		return v
 	}
 	d["pki"] = map[string]any{
-		"cas":          []any{stored(ipsCA, "root", ca, nil)},
+		"cas":          []any{stored(ipsCA, "root", ca, nil), stored(ipsAnchor, "nas", selfSignedLeaf(t), nil)},
 		"certificates": []any{stored(ipsCrt, "gw", leaf, map[string]any{"caId": ipsCA, "sans": leaf.Info.SANs, "keyAlgorithm": "ecdsa-p256", "keyRef": map[string]any{"secret": "pki_gw"}})},
 	}
 	return d
@@ -177,6 +179,7 @@ func TestIPsecValidation(t *testing.T) {
 		"stray cert":               {ipsecConn(map[string]any{"auth": authWith(map[string]any{"localCertId": ipsCrt})}), p + "/auth/localCertId"},
 		"no ca":                    {ipsecConn(map[string]any{"auth": authWith(map[string]any{"remoteType": "cert"})}), p + "/auth/caId"},
 		"unknown ca":               {ipsecConn(map[string]any{"auth": authWith(map[string]any{"remoteType": "cert", "caId": "ca_00000000-0000-4000-8000-0000000000ff"})}), p + "/auth/caId"},
+		"trust anchor ca":          {ipsecConn(map[string]any{"auth": authWith(map[string]any{"remoteType": "cert", "caId": ipsAnchor})}), p + "/auth/caId"},
 		"stray ca":                 {ipsecConn(map[string]any{"auth": authWith(map[string]any{"caId": ipsCA})}), p + "/auth/caId"},
 		"no eap users":             {ipsecConn(map[string]any{"auth": authWith(map[string]any{"remoteType": "eap-mschapv2"})}), p + "/auth/eapUsers"},
 		"stray eap users":          {ipsecConn(map[string]any{"auth": authWith(map[string]any{"eapUsers": []any{map[string]any{"username": "a", "passwordRef": map[string]any{"secret": "P"}}}})}), p + "/auth/eapUsers"},

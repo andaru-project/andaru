@@ -2,6 +2,7 @@ import { fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
+import { caPem, selfSignedPem } from '../test/pem';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { render, screen, waitFor, within } from '../test/render';
 import type { Session } from '../types';
@@ -45,6 +46,15 @@ const sampleSegment = {
   },
 };
 
+// A self-signed certificate added as a trust anchor (#490): no CA, never offered as the remote's CA.
+const anchorCA = {
+  version: '1',
+  value: {
+    id: 'ca_nas', name: 'Alpha NAS', subject: 'CN=self.example', serial: '03', fingerprintSha256: 'cc',
+    notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: selfSignedPem,
+  },
+};
+
 const sampleCA = {
   version: '1',
   value: {
@@ -55,7 +65,7 @@ const sampleCA = {
     fingerprintSha256: 'aa',
     notBefore: '2026-01-01T00:00:00Z',
     notAfter: '2036-01-01T00:00:00Z',
-    certPem: '-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----',
+    certPem: caPem,
   },
 };
 
@@ -263,7 +273,7 @@ describe('IPsecScreen', () => {
       '/api/v1/config/vpn/ipsec': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
       '/api/v1/config/zones': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleZone] }),
       '/api/v1/config/segments': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleSegment] }),
-      '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleCA] }),
+      '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [anchorCA, sampleCA] }),
       '/api/v1/config/pki/certificates': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleCert] }),
       '/api/v1/status/vpn/ipsec': () => jsonResponse(200, { serviceActive: false, items: [] }),
       'POST /api/v1/config/vpn/ipsec': (init) => {
@@ -309,6 +319,11 @@ describe('IPsecScreen', () => {
 
     await user.click(within(dialog).getByLabelText(/^Local authentication/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: 'Certificate' }));
+    await user.click(within(dialog).getByLabelText(/^Remote authentication/, { selector: 'input' }));
+    await user.click(await screen.findByRole('option', { name: 'Certificate (CA verified)' }));
+    await user.click(within(dialog).getByLabelText(/^Trusted CA/, { selector: 'input' }));
+    expect(await screen.findByRole('option', { name: 'Corp Root CA (CN=Corp Root CA)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^Alpha NAS/ })).not.toBeInTheDocument();
     await user.click(within(dialog).getByLabelText(/^Remote authentication/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: 'EAP-MSCHAPv2 (username & password)' }));
 

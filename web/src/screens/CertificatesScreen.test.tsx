@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
-import { caPem } from '../test/pem';
+import { caPem, selfSignedPem } from '../test/pem';
 import { render, screen, waitFor, within } from '../test/render';
 import { CertificatesScreen } from './CertificatesScreen';
 
@@ -249,15 +249,17 @@ describe('CertificatesScreen', () => {
     const onSaved = vi.fn();
     let importedCaBody: unknown;
     // A trust anchor: no key.
-    const trusted = { ...sampleCA, value: { ...sampleCA.value, id: 'ca_lab', name: 'Lab receiver CA', keyRef: undefined as typeof sampleCA.value.keyRef | undefined } };
-    let cas: Array<typeof trusted> = [sampleCA];
+    const trusted = { ...sampleCA, value: { ...sampleCA.value, id: 'ca_lab', name: 'Lab receiver CA', certPem: caPem, keyRef: undefined as typeof sampleCA.value.keyRef | undefined } };
+    // A server's own self-signed certificate, added the same way (#490): no CA, told apart in the list.
+    const device = { ...trusted, value: { ...trusted.value, id: 'ca_nas', name: 'NAS', certPem: selfSignedPem } };
+    let cas: Array<typeof trusted> = [sampleCA, device];
     fetchRoutes({
       '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: cas }),
       '/api/v1/config/pki/certificates': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
       '/api/v1/config/pki/tls-crypt-keys': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
       'POST /api/v1/pki/cas/import': (init) => {
         importedCaBody = JSON.parse(String(init?.body ?? '{}'));
-        cas = [sampleCA, trusted];
+        cas = [sampleCA, device, trusted];
         return jsonResponse(201, trusted);
       },
     });
@@ -266,6 +268,8 @@ describe('CertificatesScreen', () => {
     try {
       render(<CertificatesScreen api={new ApiClient('csrf')} session={session(['configuration.read', 'configuration.write', 'certificates.read', 'certificates.manage'])} onSaved={onSaved} onSessionLost={vi.fn()} />);
       expect(await screen.findByText('Can sign')).toBeInTheDocument();
+      expect(screen.getByText('Self-signed certificate')).toBeInTheDocument();
+      expect(screen.queryByText('Trust anchor only')).not.toBeInTheDocument();
     } finally {
       window.history.pushState({}, '', '/');
     }
@@ -278,7 +282,7 @@ describe('CertificatesScreen', () => {
     expect(within(dialog).getByText('Enter a name.')).toBeInTheDocument();
     expect(importedCaBody).toBeUndefined();
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: ' Lab receiver CA ' } });
-    fireEvent.change(within(dialog).getByLabelText(/^CA certificate PEM/), { target: { value: `\n${caPem}\n` } });
+    fireEvent.change(within(dialog).getByLabelText(/^Root CA or self-signed certificate PEM/), { target: { value: `\n${caPem}\n` } });
     await user.click(within(dialog).getByRole('button', { name: 'Add CA' }));
     await waitFor(() => expect(importedCaBody).toEqual({ name: 'Lab receiver CA', certPem: caPem.trim() }));
     expect(await screen.findByText('Added trusted certificate authority "Lab receiver CA".')).toBeInTheDocument();
@@ -299,11 +303,11 @@ describe('CertificatesScreen', () => {
     });
     render(<CertificatesScreen api={new ApiClient('csrf')} session={session(['configuration.read', 'configuration.write', 'certificates.read', 'certificates.manage'])} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
     await user.click(await screen.findByRole('tab', { name: /Certificate authorities/ }));
-    expect(screen.getByText(/or use Add trusted CA to trust an external CA/)).toBeInTheDocument();
+    expect(screen.getByText(/or use Add trusted CA to trust an external CA, or a server's self-signed certificate/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add trusted CA' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add trusted certificate authority' });
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Leaf' } });
-    fireEvent.change(within(dialog).getByLabelText(/^CA certificate PEM/), { target: { value: caPem } });
+    fireEvent.change(within(dialog).getByLabelText(/^Root CA or self-signed certificate PEM/), { target: { value: caPem } });
     await user.click(within(dialog).getByRole('button', { name: 'Add CA' }));
     expect(await within(dialog).findByText('The certificate could not be imported: expected a CA certificate, not a leaf.')).toBeInTheDocument();
   });

@@ -2,6 +2,7 @@ import { fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
+import { caPem, selfSignedPem } from '../test/pem';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { render, screen, waitFor, within } from '../test/render';
 import type { Session } from '../types';
@@ -23,7 +24,12 @@ const list = (items: unknown[]) => () => jsonResponse(200, { state: 'saved', sav
 const zone = { version: '1', value: { id: 'zon_vpn', name: 'VPN', color: 'blue' } };
 const ca = {
   version: '1',
-  value: { id: 'ca_vpn', name: 'VPN CA', subject: 'CN=VPN CA', serial: '01', fingerprintSha256: 'aa', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: 'PEM' },
+  value: { id: 'ca_vpn', name: 'VPN CA', subject: 'CN=VPN CA', serial: '01', fingerprintSha256: 'aa', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: caPem },
+};
+// A self-signed certificate added as a trust anchor (#490): no CA, never offered as an instance's CA.
+const anchor = {
+  version: '1',
+  value: { id: 'ca_nas', name: 'NAS', subject: 'CN=self.example', serial: '03', fingerprintSha256: 'cc', notBefore: '2026-01-01T00:00:00Z', notAfter: '2036-01-01T00:00:00Z', certPem: selfSignedPem },
 };
 const cert = (id: string, name: string) => ({
   version: '1',
@@ -61,7 +67,7 @@ function routes(extra: Record<string, (init?: RequestInit) => Response>) {
     '/api/v1/config/vpn/openvpn': list([server, client]),
     '/api/v1/config/zones': list([zone]),
     '/api/v1/config/segments': list([]),
-    '/api/v1/config/pki/cas': list([ca]),
+    '/api/v1/config/pki/cas': list([anchor, ca]),
     '/api/v1/config/pki/certificates': list([cert('crt_vpn', 'vpn'), cert('crt_laptop', 'laptop')]),
     '/api/v1/config/pki/tls-crypt-keys': list([]),
     '/api/v1/status/vpn/openvpn': () => jsonResponse(200, status),
@@ -111,6 +117,9 @@ describe('OpenVPNScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Add instance' }));
     const add = await screen.findByRole('dialog', { name: 'Add OpenVPN instance' });
     fireEvent.change(within(add).getByLabelText(/^Name/), { target: { value: 'Sites' } });
+    await user.click(within(add).getByLabelText(/^Certificate authority/, { selector: 'input' }));
+    expect(await screen.findByRole('option', { name: 'VPN CA (CN=VPN CA)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^NAS/ })).not.toBeInTheDocument();
     await user.click(within(add).getByLabelText(/^Server certificate/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: 'vpn (CN=vpn)' }));
     await user.click(within(add).getByRole('button', { name: 'Add override' }));
