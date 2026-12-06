@@ -47,6 +47,7 @@ const (
 	pkiRequestTooLarge          msg.Key = "api.pki.requestTooLarge"
 	pkiSavedResponseUnavailable msg.Key = "api.pki.savedResponseUnavailable"
 	pkiStoreUnavailable         msg.Key = "api.pki.storeUnavailable"
+	pkiTLSCryptKeyInvalid       msg.Key = "api.pki.tlsCryptKeyInvalid"
 )
 
 const (
@@ -453,7 +454,7 @@ func (a *pkiAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, pkiAPIPrefix+"/"), "/")
 	switch {
 	case len(parts) == 2 && parts[1] == "generate" && (parts[0] == "cas" || parts[0] == "certificates" || parts[0] == "tls-crypt-keys"),
-		len(parts) == 2 && (parts[0] == "certificates" || parts[0] == "cas") && parts[1] == "import":
+		len(parts) == 2 && (parts[0] == "certificates" || parts[0] == "cas" || parts[0] == "tls-crypt-keys") && parts[1] == "import":
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
 			writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed))
@@ -516,6 +517,8 @@ func (a *pkiAPI) create(w http.ResponseWriter, r *http.Request, kind, verb strin
 		build = a.generateCertificate(raw)
 	case kind == "certificates":
 		build = a.importCertificate(raw)
+	case verb == "import":
+		build = importTLSCryptKey(raw)
 	default:
 		build = generateTLSCryptKey(raw)
 	}
@@ -805,6 +808,29 @@ func generateTLSCryptKey(raw []byte) func(context.Context, string) (map[string]a
 			return nil, nil, failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(pkiKeyGenerationFailed))
 		}
 		return map[string]any{"name": req.Name, "keyRef": keyWrite(id, key)}, nil, nil
+	}
+}
+
+// importTLSCryptKey stores a tls-crypt key another server issued: a static key, or a tls-crypt-v2 client key from a
+// profile it exported (or a server key, for a server moved here). It is the key block alone, never a whole profile.
+// Its refusal names no part of it: the key is not yet in the secret store, so nothing would scrub it from an error.
+func importTLSCryptKey(raw []byte) func(context.Context, string) (map[string]any, *renewal, *apiFailure) {
+	var req struct {
+		Name string `json:"name"`
+		Key  string `json:"key"`
+	}
+	if !strictJSON(raw, &req, "name", "key") {
+		return nil
+	}
+	return func(_ context.Context, id string) (map[string]any, *renewal, *apiFailure) {
+		if f := validName(req.Name); f != nil {
+			return nil, nil, f
+		}
+		key := pki.TLSCryptKeyBlock(req.Key)
+		if pki.TLSCryptKeyKind([]byte(key)) == pki.TLSCryptInvalid {
+			return nil, nil, invalidMessage("/key", msg.New(pkiTLSCryptKeyInvalid))
+		}
+		return map[string]any{"name": req.Name, "keyRef": keyWrite(id, []byte(key))}, nil, nil
 	}
 }
 

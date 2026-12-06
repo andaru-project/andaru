@@ -788,6 +788,8 @@ export interface TlsCryptKey {
   id: string;
   name: string;
   keyRef: SecretView;
+  /** What the stored key is; absent while it is unresolved. */
+  kind?: 'static' | 'v2-server' | 'v2-client';
 }
 
 export interface GenerateCARequest {
@@ -824,6 +826,11 @@ export interface ImportCertificateRequest {
 
 export interface GenerateTlsCryptKeyRequest {
   name: string;
+}
+
+export interface ImportTlsCryptKeyRequest {
+  name: string;
+  key: string;
 }
 
 export interface PemDownload {

@@ -172,6 +172,36 @@ func TestPKIRoutes(t *testing.T) {
 		}
 	}
 	tckID, _ := created(call("POST", "/api/v1/pki/tls-crypt-keys/generate", `{"name":"tc"}`, ""))
+	// A key another server issued is imported alone, and its kind is listed; never the key itself, nor a refused one.
+	kind := func(id string) string {
+		var v struct {
+			Value struct{ Kind string } `json:"value"`
+		}
+		_ = json.Unmarshal(call("GET", "/api/v1/config/pki/tls-crypt-keys/"+id, "", "").Body.Bytes(), &v)
+		return v.Value.Kind
+	}
+	serverKey, _ := pki.TLSCryptV2ServerKey()
+	clientKey, _ := pki.TLSCryptV2ClientKey(serverKey)
+	static := "#\r\n# 2048 bit OpenVPN static key\r\n#\r\n-----BEGIN OpenVPN Static key V1-----\r\n" + strings.Repeat("0123456789abcdef0123456789abcdef\r\n", 16) + "-----END OpenVPN Static key V1-----"
+	for _, c := range []struct{ key, kind string }{{static, "static"}, {string(clientKey), "v2-client"}} {
+		body, _ := json.Marshal(map[string]string{"name": c.kind, "key": c.key})
+		w := call("POST", "/api/v1/pki/tls-crypt-keys/import", string(body), "")
+		if id, _ := created(w); kind(id) != c.kind || strings.Contains(w.Body.String(), "BEGIN") {
+			t.Fatalf("import %s: kind %q, %s", c.kind, kind(id), w.Body)
+		}
+	}
+	if got := kind(tckID); got != "v2-server" {
+		t.Fatalf("generated key kind %q", got)
+	}
+	profile := "client\nremote vpn.example.com 1194\n<tls-crypt-v2>\n" + string(clientKey) + "</tls-crypt-v2>\n"
+	// The probe is a line of the key's base64, which a body that echoed the key would hold as it is.
+	probe := strings.Split(string(clientKey), "\n")[1]
+	for _, key := range []string{profile, probe, ""} {
+		body, _ := json.Marshal(map[string]string{"name": "bad", "key": key})
+		if w := call("POST", "/api/v1/pki/tls-crypt-keys/import", string(body), ""); w.Code != 422 || strings.Contains(w.Body.String(), probe) {
+			t.Fatalf("import %q: %d %s", key, w.Code, w.Body)
+		}
+	}
 	for _, bad := range []struct{ path, body string }{
 		{"/api/v1/pki/certificates/generate", `{"name":"x","caId":"ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f","commonName":"x","usage":"server","keyAlgorithm":"ecdsa-p256","validDays":1}`},
 		{"/api/v1/pki/cas/generate", `{"name":"x","commonName":"x","keyAlgorithm":"ed25519","validDays":1}`},

@@ -230,12 +230,16 @@ func TestTLSCryptV2(t *testing.T) {
 		t.Fatal("a client key wrapped a client key")
 	}
 	static := "-----BEGIN OpenVPN Static key V1-----\n" + strings.Repeat("0123456789abcdef0123456789abcdef\n", 16) + "-----END OpenVPN Static key V1-----\n"
+	if got := TLSCryptKeyBlock("#\r\n# 2048 bit OpenVPN static key\r\n#\r\n" + static + "\r\n"); got != static {
+		t.Fatalf("block %q", got)
+	}
 	for key, want := range map[string]TLSCryptKind{
 		static: TLSCryptV1,
 		strings.Replace(static, "0123", "zz23", 1):                                        TLSCryptInvalid,
 		strings.Replace(openvpnV2Server, "eolt", "", 1):                                   TLSCryptInvalid,
 		strings.Replace(openvpnV2Client, "2bB96wu2WXFzAtHstCY+P+EwR7MIvAduXAEr\n", "", 1): TLSCryptInvalid, // cut short
 		openvpnV2Server + openvpnV2Client:                                                 TLSCryptInvalid,
+		"client\n<tls-crypt-v2>\n" + openvpnV2Client:                                      TLSCryptInvalid,
 		string(pem.EncodeToMemory(&pem.Block{Type: "OpenVPN tls-crypt-v2 client key", Bytes: append(make([]byte, 256+33), 0, 35)})): TLSCryptInvalid, // too short to wrap a key
 		"": TLSCryptInvalid,
 	} {

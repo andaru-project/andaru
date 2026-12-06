@@ -9,6 +9,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pki"
 )
 
 // Message keys of object views.
@@ -99,6 +100,7 @@ type pkiCertificateView struct {
 type tlsCryptKeyView struct {
 	tlsCryptKey
 	KeyRef *secretView `json:"keyRef"`
+	Kind   string      `json:"kind,omitempty"` // what the stored key is, never the key; none while unresolved
 }
 type webhookView struct {
 	URL           *secretView `json:"url"`
@@ -204,6 +206,9 @@ func viewObject(v any, version Version, secrets secretDocument) (ObjectView, err
 		view := tlsCryptKeyView{tlsCryptKey: *x}
 		if view.KeyRef, e = viewSecret(&x.KeyRef, secrets); e != nil {
 			return ObjectView{}, e
+		}
+		if !x.KeyRef.Unresolved {
+			view.Kind = pki.TLSCryptKeyKind([]byte(secrets.Scopes["core"][x.KeyRef.Secret].Value)).String()
 		}
 		v = view
 	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection, *openvpnInstance, *ddnsEntry, *metricsService:

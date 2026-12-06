@@ -253,6 +253,28 @@ describe('OpenVPNScreen', () => {
     expect(within(edit).getByLabelText(/^Server certificate name/)).toHaveAttribute('aria-invalid', 'true');
   });
 
+  it('offers each role the tls-crypt keys it can use, and keeps a chosen key that does not fit', async () => {
+    const user = userEvent.setup();
+    const key = (id: string, name: string, kind?: string) => ({ version: '1', value: { id, name, keyRef: { secret: `pki_${id}`, isSet: true, version: '1' }, ...(kind ? { kind } : {}) } });
+    routes({
+      '/api/v1/config/vpn/openvpn': list([server, { ...client, value: { ...client.value, tlsCryptKeyId: 'tck_srv' } }]),
+      '/api/v1/config/pki/tls-crypt-keys': list([key('tck_srv', 'Own server key', 'v2-server'), key('tck_cli', 'HQ client key', 'v2-client'), key('tck_static', 'Shared key', 'static'), key('tck_unset', 'Unset key')]),
+    });
+    render(<OpenVPNScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    const options = async (dialog: HTMLElement) => {
+      await user.click(within(dialog).getByLabelText(/^tls-crypt key/, { selector: 'input' }));
+      return (await screen.findAllByRole('option')).map((o) => o.textContent);
+    };
+    await user.click(await screen.findByRole('button', { name: 'Edit OpenVPN instance Road' }));
+    const road = await screen.findByRole('dialog', { name: 'Edit OpenVPN instance' });
+    expect(await options(road)).toEqual(['Own server key', 'Shared key', 'Unset key']);
+    await user.click(within(road).getByRole('button', { name: 'Cancel' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit OpenVPN instance HQ' }));
+    const hq = await screen.findByRole('dialog', { name: 'Edit OpenVPN instance' });
+    // The server key HQ holds stays listed, for the save to refuse; the other choices fit a client.
+    expect(await options(hq)).toEqual(['HQ client key', 'Own server key (not for this role)', 'Shared key', 'Unset key']);
+  });
+
   it('shows status alone to a status reader', async () => {
     routes({});
     render(<OpenVPNScreen api={new ApiClient('csrf')} session={{ ...adminSession, capabilities: ['vpn.read'] }} onSaved={vi.fn()} onSessionLost={vi.fn()} />);

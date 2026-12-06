@@ -1,5 +1,6 @@
 import {
   Alert,
+  Anchor,
   Badge,
   Button,
   Card,
@@ -621,7 +622,11 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
     value && !data.some((d) => d.value === value) ? [{ value, label: t(missing, { value }) }, ...data] : data;
   const zoneData = withMissing(zones.map((z) => ({ value: z.id, label: z.name })), zone, 'openvpn.missing.zone');
   const certificates = byName(config.certificates.filter((c) => !caId || !c.caId || c.caId === caId));
-  const keyData = withMissing(byName(config.tlsCryptKeys).map((k) => ({ value: k.id, label: k.name })), tlsCryptKeyId, 'openvpn.missing.key');
+  // A server takes a tls-crypt-v2 server key, a client a client key, either a static key. The chosen key stays listed
+  // even when it does not fit, so a role change shows the save's refusal rather than dropping it.
+  const fitsRole = (k: TlsCryptKey) => !k.kind || k.kind === 'static' || k.kind === (server ? 'v2-server' : 'v2-client');
+  const keyData = withMissing(byName(config.tlsCryptKeys.filter((k) => k.id === tlsCryptKeyId || fitsRole(k)))
+    .map((k) => ({ value: k.id, label: fitsRole(k) ? k.name : t('openvpn.key.wrongRole', { name: k.name }) })), tlsCryptKeyId, 'openvpn.missing.key');
   const segmentData = byName(config.segments).map((s) => ({ value: s.id, label: s.name }));
 
   function updateOverride(key: number, change: Partial<OverrideDraft>) {
@@ -849,15 +854,22 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
                   error={errors.get('certId')}
                   onChange={setCertId}
                 />
-                <Select
-                  label={t('openvpn.field.tlsCryptKey')}
-                  description={server ? t('openvpn.field.tlsCryptKeyServerDescription') : undefined}
-                  clearable
-                  data={keyData}
-                  value={tlsCryptKeyId || null}
-                  error={errors.get('tlsCryptKeyId')}
-                  onChange={(v) => setTlsCryptKeyId(v ?? '')}
-                />
+                <Stack gap={4}>
+                  <Select
+                    label={t('openvpn.field.tlsCryptKey')}
+                    description={t(server ? 'openvpn.field.tlsCryptKeyServerDescription' : 'openvpn.field.tlsCryptKeyClientDescription')}
+                    clearable
+                    data={keyData}
+                    value={tlsCryptKeyId || null}
+                    error={errors.get('tlsCryptKeyId')}
+                    onChange={(v) => setTlsCryptKeyId(v ?? '')}
+                  />
+                  <Text size="xs">
+                    <Anchor href="/system/certificates?tab=tls-crypt" target="_blank" rel="noopener noreferrer" size="xs">
+                      {t(canManageCertificates ? 'openvpn.key.manage' : 'openvpn.key.view')}
+                    </Anchor>
+                  </Text>
+                </Stack>
               </Group>
               {!server && (
                 <Group grow align="flex-start">
