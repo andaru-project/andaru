@@ -109,6 +109,7 @@ client
 nobind
 resolv-retry infinite
 remote-cert-tls server
+verify-x509-name "vpn.example.com" name
 keepalive 10 60
 remote vpn.example.com 443 tcp-client
 route-nopull

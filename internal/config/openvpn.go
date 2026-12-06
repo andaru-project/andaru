@@ -35,6 +35,9 @@ const (
 	openvpnSecretInvalid               msg.Key = "config.openvpn.secretInvalid"
 	openvpnSegmentDuplicate            msg.Key = "config.openvpn.segmentDuplicate"
 	openvpnServerCertificateRequired   msg.Key = "config.openvpn.serverCertificateRequired"
+	openvpnServerCommonNameRequired    msg.Key = "config.openvpn.serverCommonNameRequired"
+	openvpnServerNameInvalid           msg.Key = "config.openvpn.serverNameInvalid"
+	openvpnServerNameRequired          msg.Key = "config.openvpn.serverNameRequired"
 	openvpnServerOnly                  msg.Key = "config.openvpn.serverOnly"
 	openvpnStaticIp4Expected           msg.Key = "config.openvpn.staticIp4Expected"
 	openvpnStaticIp4OutsideTunnel      msg.Key = "config.openvpn.staticIp4OutsideTunnel"
@@ -76,6 +79,7 @@ type openvpnInstance struct {
 	ClientOverrides     []openvpnClientOverride `json:"clientOverrides,omitempty"`
 	// A client's.
 	RemoteHost  string           `json:"remoteHost,omitempty"`
+	ServerName  string           `json:"serverName,omitempty"`
 	UplinkNAT   bool             `json:"uplinkNat,omitempty"`
 	PullRoutes  bool             `json:"pullRoutes,omitempty"`
 	Username    string           `json:"username,omitempty"`
@@ -88,6 +92,11 @@ type openvpnClientOverride struct {
 	StaticIP4     string   `json:"staticIp4,omitempty"`
 	RemoteSubnets []string `json:"remoteSubnets,omitempty"`
 }
+
+// OpenVPNName is a server certificate's common name that verify-x509-name pins, quoted: printable ASCII, where Go's
+// %q escapes only " and \ as OpenVPN's parser reads them. The match is exact, so a space at either end, which a
+// typed name easily gains or loses, is refused.
+var OpenVPNName = regexp.MustCompile(`^[!-~]([ -~]{0,62}[!-~])?$`)
 
 // defaultOpenVPNCiphers are AEAD ciphers kernel DCO offloads.
 var defaultOpenVPNCiphers = []string{"AES-256-GCM", "CHACHA20-POLY1305"}
@@ -207,6 +216,9 @@ func validateOpenVPN(d *declaration) []FieldError {
 				bad(p+"/certId", msg.New(openvpnCertificateOtherCa))
 			} else if want := map[bool]x509.ExtKeyUsage{true: x509.ExtKeyUsageServerAuth, false: x509.ExtKeyUsageClientAuth}[server]; !CertificateAllows(c.CertPEM, want) {
 				bad(p+"/certId", msg.New(openvpnCertificateWrongRole))
+			} else if server && !OpenVPNName.MatchString(CertificateCN(c.CertPEM)) {
+				// Exported profiles pin the server with verify-x509-name on it (#505).
+				bad(p+"/certId", msg.New(openvpnServerCommonNameRequired))
 			}
 		} else if server {
 			bad(p+"/certId", msg.New(openvpnServerCertificateRequired))
@@ -222,7 +234,7 @@ func validateOpenVPN(d *declaration) []FieldError {
 			{"/tunnelNetwork4", o.TunnelNetwork4 != ""}, {"/tunnelNetwork6", o.TunnelNetwork6 != ""}, {"/pushRoutes", len(o.PushRoutes) > 0},
 			{"/pushDns", len(o.PushDNS) > 0}, {"/redirectGateway", o.RedirectGateway}, {"/clientOverrides", len(o.ClientOverrides) > 0}}
 		if server {
-			misplaced = []setting{{"/remoteHost", o.RemoteHost != ""}, {"/uplinkNat", o.UplinkNAT}, {"/pullRoutes", o.PullRoutes},
+			misplaced = []setting{{"/remoteHost", o.RemoteHost != ""}, {"/serverName", o.ServerName != ""}, {"/uplinkNat", o.UplinkNAT}, {"/pullRoutes", o.PullRoutes},
 				{"/username", o.Username != ""}, {"/passwordRef", o.PasswordRef != nil}}
 		}
 		for _, m := range misplaced {
@@ -291,6 +303,12 @@ func validateOpenVPN(d *declaration) []FieldError {
 			}
 			if invalidText(o.Username, true) || strings.ContainsAny(o.Username, "\n\r") {
 				bad(p+"/username", msg.New(fieldControlCharacters))
+			}
+			// remote-cert-tls accepts any server certificate of the CA: the client also checks which server (#505).
+			if o.ServerName == "" {
+				bad(p+"/serverName", msg.New(openvpnServerNameRequired))
+			} else if !OpenVPNName.MatchString(o.ServerName) {
+				bad(p+"/serverName", msg.New(openvpnServerNameInvalid))
 			}
 		}
 		prefixes := func(field string, list []string, behind bool) {
@@ -374,12 +392,29 @@ func validateOpenVPN(d *declaration) []FieldError {
 // CertificateAllows says a PEM certificate passes OpenVPN's remote-cert-tls for usage: it has a key usage and names
 // usage among its extended key usages.
 func CertificateAllows(certPEM string, usage x509.ExtKeyUsage) bool {
+	c := parseCertificatePEM(certPEM)
+	return c != nil && c.KeyUsage != 0 && slices.Contains(c.ExtKeyUsage, usage)
+}
+
+// CertificateCN is a PEM certificate's subject common name, "" when it has none or does not parse.
+func CertificateCN(certPEM string) string {
+	if c := parseCertificatePEM(certPEM); c != nil {
+		return c.Subject.CommonName
+	}
+	return ""
+}
+
+// parseCertificatePEM is the first certificate of a PEM text, nil when it does not parse.
+func parseCertificatePEM(certPEM string) *x509.Certificate {
 	block, _ := pem.Decode([]byte(certPEM))
 	if block == nil {
-		return false
+		return nil
 	}
 	c, err := x509.ParseCertificate(block.Bytes)
-	return err == nil && c.KeyUsage != 0 && slices.Contains(c.ExtKeyUsage, usage)
+	if err != nil {
+		return nil
+	}
+	return c
 }
 
 // highestStatic is the highest fixed client address of a server, invalid when it has none.

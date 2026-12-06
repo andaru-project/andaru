@@ -38,6 +38,20 @@ func TestOpenVPNSecretsRedacted(t *testing.T) {
 	}
 }
 
+// A client accepts only the server whose certificate has the common name it expects (#505), quoted as OpenVPN reads it.
+func TestOpenVPNClientPinsServerName(t *testing.T) {
+	in := change(t, fixture(t, "openvpn"), func(d map[string]any) {
+		item(d["vpn"].(map[string]any), "openvpn", 1)["serverName"] = `hq "main" \ vpn`
+	})
+	r := render(t, in)
+	if conf := fileEnding(t, r, "/run/andaru-openvpn/ovpn1/openvpn.conf").Content; !strings.Contains(conf, "\nverify-x509-name \"hq \\\"main\\\" \\\\ vpn\" name\n") {
+		t.Fatalf("no name pin:\n%s", conf)
+	}
+	if conf := fileEnding(t, r, "/run/andaru-openvpn/ovpn0/openvpn.conf").Content; strings.Contains(conf, "verify-x509-name") {
+		t.Fatalf("a server pins a name:\n%s", conf)
+	}
+}
+
 func TestOpenVPNFindings(t *testing.T) {
 	missing := fixture(t, "openvpn")
 	delete(missing.Secrets, "OVPN_HQ")
@@ -172,6 +186,19 @@ func TestOpenVPNIntermediateCA(t *testing.T) {
 		if conf := fileEnding(t, r, dir+"openvpn.conf").Content; !strings.Contains(conf, "\nca "+dir+"ca.crt\n"+pin+"\n") {
 			t.Fatalf("%s is not pinned to its CA (%s):\n%s", ifname, pin, conf)
 		}
+	}
+	// An exported profile cannot carry the pin (OpenVPN 3 refuses verify-hash), so it trusts the root; a server without
+	// a tls-crypt key is warned that another CA under the root could stand in for it (#505). A client is pinned.
+	if hasFinding(r, "warning", "PROFILE_ISSUER_UNPINNED", "/vpn/openvpn/0/tlsCryptKeyId") || hasFinding(r, "warning", "PROFILE_ISSUER_UNPINNED", "/vpn/openvpn/1/tlsCryptKeyId") {
+		t.Fatalf("warned with a tls-crypt key or on a client: %+v", r.Findings)
+	}
+	noKey := change(t, pinned, func(d map[string]any) { delete(item(d["vpn"].(map[string]any), "openvpn", 0), "tlsCryptKeyId") })
+	if r := render(t, noKey); !r.Realizable || !hasFinding(r, "warning", "PROFILE_ISSUER_UNPINNED", "/vpn/openvpn/0/tlsCryptKeyId") {
+		t.Fatalf("no tls-crypt key: %+v", r.Findings)
+	}
+	noKey = change(t, in, func(d map[string]any) { delete(item(d["vpn"].(map[string]any), "openvpn", 0), "tlsCryptKeyId") })
+	if r := render(t, noKey); hasFinding(r, "warning", "PROFILE_ISSUER_UNPINNED", "/vpn/openvpn/0/tlsCryptKeyId") {
+		t.Fatalf("warned for a root CA: %+v", r.Findings)
 	}
 	r = render(t, in)
 	if got := fileEnding(t, r, "/run/andaru-openvpn/ovpn0/ca.crt").Content; got != string(root.CertPEM) || strings.Contains(fileEnding(t, r, "/run/andaru-openvpn/ovpn0/openvpn.conf").Content, "verify-hash") {

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -799,6 +800,9 @@ func (h *identityAPI) revokeToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *identityAPI) executeMutation(w http.ResponseWriter, r *http.Request, actor requestActor, operationID string, body []byte, action audit.Action, category audit.Category, target string, mutate func(context.Context) (string, any, error)) (operationExecution, bool) {
+	// A retry with the same Idempotency-Key and another password then replays the first result: the key is the
+	// caller's own, and a fingerprint over the password would be a fast hash of it beside its key in identity.db (#511).
+	body = withoutFields(body, "currentPassword", "newPassword", "password")
 	fingerprint := make([]byte, 0, len(r.Method)+len(r.URL.Path)+len(r.Header.Get("If-Match"))+len(body)+3)
 	fingerprint = append(fingerprint, r.Method...)
 	fingerprint = append(fingerprint, '\n')
@@ -864,6 +868,21 @@ func idempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 		return "", false
 	}
 	return values[0], true
+}
+
+// withoutFields is the JSON object raw without fields, its keys sorted: a request's fingerprint without its secrets.
+// raw is a body decodeIdentityBody or strictJSON accepted, or nil; anything that is not a JSON object gives nil, so
+// a body it cannot read never reaches the hash with its secrets.
+func withoutFields(raw []byte, fields ...string) []byte {
+	var object map[string]json.RawMessage
+	if json.Unmarshal(raw, &object) != nil || object == nil {
+		return nil
+	}
+	for _, field := range fields {
+		delete(object, field)
+	}
+	canonical, _ := json.Marshal(object)
+	return canonical
 }
 
 func decodeIdentityBody[T any](w http.ResponseWriter, r *http.Request, limit int, fields ...string) ([]byte, T, bool) {

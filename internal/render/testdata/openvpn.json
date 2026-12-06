@@ -245,6 +245,7 @@
           "AES-256-GCM"
         ],
         "remoteHost": "vpn.example.com",
+        "serverName": "vpn.example.com",
         "uplinkNat": true,
         "username": "branch",
         "passwordRef": {

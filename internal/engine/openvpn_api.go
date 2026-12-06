@@ -4,14 +4,12 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/netip"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -276,13 +274,13 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	if err != nil {
 		return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnServerCertificateUnreadable))
 	}
-	// A certificate without a common name (SAN only) cannot be pinned by name; remote-cert-tls still applies.
-	switch cn := certificateCN(server.CertPEM); {
-	case profileCN.MatchString(cn):
-		fmt.Fprintf(&b, "verify-x509-name %q name\n", cn)
-	case cn != "":
+	// Validation refuses a server certificate whose common name a profile cannot pin; this refuses rather than export a
+	// profile without the pin should one ever get through.
+	cn := config.CertificateCN(server.CertPEM)
+	if !config.OpenVPNName.MatchString(cn) {
 		return "", failure(http.StatusConflict, "SERVER_NAME_UNSUPPORTED", msg.New(openvpnServerNameUnsupported))
 	}
+	fmt.Fprintf(&b, "verify-x509-name %q name\n", cn)
 	if certID != "" {
 		cert, err := a.store.PKIObject(ctx, "pki.certificates", certID)
 		switch {
@@ -314,23 +312,6 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 		b.WriteString(inline("tls-crypt", key.Key))
 	}
 	return b.String(), nil
-}
-
-// profileCN is a common name verify-x509-name takes quoted: printable ASCII, where %q escapes only " and \ as
-// OpenVPN's parser reads them.
-var profileCN = regexp.MustCompile(`^[ -~]{1,64}$`)
-
-// certificateCN is a PEM certificate's subject common name, "" when it has none or does not parse.
-func certificateCN(certPEM string) string {
-	block, _ := pem.Decode([]byte(certPEM))
-	if block == nil {
-		return ""
-	}
-	c, err := x509.ParseCertificate(block.Bytes)
-	if err != nil {
-		return ""
-	}
-	return c.Subject.CommonName
 }
 
 // validProfileHost is an address or DNS name, one word in a remote directive.
