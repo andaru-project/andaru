@@ -581,38 +581,3 @@ func Encode(certs ...*x509.Certificate) []byte {
 	}
 	return b.Bytes()
 }
-
-const (
-	staticKeyBegin = "-----BEGIN OpenVPN Static key V1-----"
-	staticKeyEnd   = "-----END OpenVPN Static key V1-----"
-)
-
-// TLSCryptKey generates an OpenVPN 2048-bit static key, as openvpn --genkey writes it but without its comments.
-func TLSCryptKey() ([]byte, error) {
-	var raw [256]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return nil, err
-	}
-	var b strings.Builder
-	b.WriteString(staticKeyBegin + "\n")
-	for i := 0; i < len(raw); i += 16 {
-		b.WriteString(hex.EncodeToString(raw[i:i+16]) + "\n")
-	}
-	b.WriteString(staticKeyEnd + "\n")
-	return []byte(b.String()), nil
-}
-
-// ValidTLSCryptKey reports whether key is an OpenVPN 2048-bit static key: 16 lines of 32 hex digits between its markers.
-func ValidTLSCryptKey(key []byte) bool {
-	normalized := strings.ReplaceAll(string(key), "\r\n", "\n")
-	lines := strings.Split(strings.TrimSpace(normalized), "\n")
-	if len(lines) != 18 || lines[0] != staticKeyBegin || lines[17] != staticKeyEnd {
-		return false
-	}
-	for _, line := range lines[1:17] {
-		if _, err := hex.DecodeString(line); err != nil || len(line) != 32 {
-			return false
-		}
-	}
-	return true
-}

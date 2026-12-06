@@ -21,6 +21,7 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/pki"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -201,9 +202,19 @@ func TestOpenVPNRoutes(t *testing.T) {
 	w := profile(road, `{"remoteHost":"vpn.example.com","certId":"`+laptop+`"}`)
 	body := w.Body.String()
 	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(body, "remote vpn.example.com 1194\n") || !strings.Contains(body, "proto udp\n") ||
-		!strings.Contains(body, "<ca>\n-----BEGIN CERTIFICATE-----") || !strings.Contains(body, "<cert>\n") || !strings.Contains(body, "<tls-crypt>\n-----BEGIN OpenVPN Static key V1-----") ||
+		!strings.Contains(body, "<ca>\n-----BEGIN CERTIFICATE-----") || !strings.Contains(body, "<cert>\n") || strings.Contains(body, "<tls-crypt>") ||
 		strings.Contains(body, "PRIVATE KEY") || !strings.Contains(body, "verify-x509-name \"vpn.example.com\" name\n") || !strings.Contains(body, "<key>\n# Replace this line") {
 		t.Fatalf("profile %d %v %s", w.Code, w.Header(), body)
+	}
+	// Each profile gets a tls-crypt-v2 client key of its own.
+	clientKey := func(body string) string {
+		_, after, _ := strings.Cut(body, "<tls-crypt-v2>\n")
+		key, _, _ := strings.Cut(after, "</tls-crypt-v2>")
+		return key
+	}
+	again := profile(road, `{"remoteHost":"vpn.example.com","certId":"`+laptop+`"}`).Body.String()
+	if key := clientKey(body); pki.TLSCryptKeyKind([]byte(key)) != pki.TLSCryptV2Client || clientKey(again) == key {
+		t.Fatalf("profile tls-crypt-v2 keys:\n%s\n%s", body, again)
 	}
 	// An intermediate CA comes with its root (#485).
 	staffCA := id(call("POST", "/api/v1/pki/cas/generate", `{"name":"Staff CA","commonName":"Staff CA","keyAlgorithm":"ecdsa-p256","validDays":365,"parentCaId":"`+caID+`"}`, ""))
@@ -261,7 +272,7 @@ func TestOpenVPNRoutes(t *testing.T) {
 		}
 	}
 	if err != nil || count["vpn.openvpn.client_disconnected "+road+" success"] != 1 || count["vpn.openvpn.client_disconnected "+road+" failure"] != 1 ||
-		count["vpn.openvpn.profile_exported "+road+" success"] != 2 || count["vpn.openvpn.profile_exported "+staff+" success"] != 1 || count["vpn.openvpn.profile_exported "+road+" failure"] != 2 {
+		count["vpn.openvpn.profile_exported "+road+" success"] != 3 || count["vpn.openvpn.profile_exported "+staff+" success"] != 1 || count["vpn.openvpn.profile_exported "+road+" failure"] != 2 {
 		t.Fatalf("audit %v %v", err, count)
 	}
 	api.status = func(context.Context, string) error { return io.ErrUnexpectedEOF }

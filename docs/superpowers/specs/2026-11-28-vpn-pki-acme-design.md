@@ -119,7 +119,7 @@ When restoring a secrets-excluded backup (`unresolved: true`):
     - `POST /api/v1/pki/certificates/generate` (`{ name, caId, commonName, sans[], usage: "server"|"client"|"both", keyAlgorithm, validDays }` → `201 SavedObject<PKICertificate>`)
     - `POST /api/v1/pki/cas/import` (`{ name, certPem }` → `201 SavedObject<PKICA>`; a trust anchor without a key: a root CA, or a self-signed certificate that is no CA, [#490](https://github.com/andaru-project/andaru/issues/490); or an intermediate CA a stored CA issued, which becomes its `parentCaId`, [#506](https://github.com/andaru-project/andaru/issues/506); an intermediate whose issuer is not stored, or a certificate a CA issued that is no CA, is refused)
     - `POST /api/v1/pki/certificates/import` (`{ name, certPem, chainPem?, privateKeyPem }` → `201 SavedObject<PKICertificate>`; never echoes `privateKeyPem`)
-    - `POST /api/v1/pki/tls-crypt-keys/generate` (`{ name }` → `201 SavedObject<TlsCryptKey>`)
+    - `POST /api/v1/pki/tls-crypt-keys/generate` (`{ name }` → `201 SavedObject<TlsCryptKey>`): a tls-crypt-v2 server key; each exported profile gets a client key of its own
     - `GET /api/v1/pki/cas/{id}/pem` and `GET /api/v1/pki/certificates/{id}/pem` (`application/x-pem-file`, public cert/chain ONLY — never private keys).
     - Standard `/api/v1/config/pki/*` supports listing, fetching metadata, renaming/updating non-key metadata, and `DELETE` with `If-Match`.
 - **`andaru-web` TLS hot-reload:**

@@ -800,7 +800,7 @@ func generateTLSCryptKey(raw []byte) func(context.Context, string) (map[string]a
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f
 		}
-		key, err := pki.TLSCryptKey()
+		key, err := pki.TLSCryptV2ServerKey()
 		if err != nil {
 			return nil, nil, failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(pkiKeyGenerationFailed))
 		}

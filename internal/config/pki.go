@@ -411,7 +411,7 @@ func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey]
 		}
 	}
 	for i, k := range d.PKI.TLSCryptKeys {
-		if v, ok := value("pki.tlsCryptKeys", k.ID, &k.KeyRef); ok && !pki.ValidTLSCryptKey([]byte(v)) {
+		if v, ok := value("pki.tlsCryptKeys", k.ID, &k.KeyRef); ok && pki.TLSCryptKeyKind([]byte(v)) == pki.TLSCryptInvalid {
 			out = append(out, fieldError(fmt.Sprintf("/pki/tlsCryptKeys/%d/keyRef", i), msg.New(pkiTlsCryptKeyInvalid)))
 		}
 	}

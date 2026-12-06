@@ -26,8 +26,8 @@ type handshakePKI struct {
 
 // handshake runs an OpenVPN server and client on the loopback, without a tunnel device, and reports whether the
 // server accepted the client, or either refused the other, with what both logged. Both trust ca and check pin; the
-// client also has the lines of clientConf.
-func handshake(t *testing.T, ca, pin string, server, client pki.Issued, clientConf ...string) (bool, string) {
+// server also has the lines of serverConf, the client those of clientConf.
+func handshake(t *testing.T, ca, pin string, server, client pki.Issued, serverConf []string, clientConf ...string) (bool, string) {
 	t.Helper()
 	dir := t.TempDir()
 	write := func(name, content string) string {
@@ -48,7 +48,7 @@ func handshake(t *testing.T, ca, pin string, server, client pki.Issued, clientCo
 	if pin != "" {
 		common = append(common, pin)
 	}
-	serverConf := slices.Concat(common, []string{"tls-server", "dh none", "remote-cert-tls client", fmt.Sprintf("local 127.0.0.1\nlport %d", port),
+	serverConf = slices.Concat(common, serverConf, []string{"tls-server", "dh none", "remote-cert-tls client", fmt.Sprintf("local 127.0.0.1\nlport %d", port),
 		"cert " + write("server.crt", string(server.CertPEM)), "key " + write("server.key", string(server.KeyPEM))})
 	clientConf = slices.Concat(common, clientConf, []string{"tls-client", "nobind", "remote-cert-tls server", fmt.Sprintf("remote 127.0.0.1 %d", port),
 		"cert " + write("client.crt", string(client.CertPEM)), "key " + write("client.key", string(client.KeyPEM))})
@@ -84,7 +84,8 @@ func handshake(t *testing.T, ca, pin string, server, client pki.Issued, clientCo
 				run("client", clientConf) // once the server listens
 			case strings.HasPrefix(line, "server: ") && strings.Contains(line, "Initialization Sequence Completed"):
 				return true, log.String()
-			case strings.Contains(line, "VERIFY ERROR") || strings.Contains(line, "VERIFY X509NAME ERROR") || strings.Contains(line, "verification failed"):
+			case strings.Contains(line, "VERIFY ERROR") || strings.Contains(line, "VERIFY X509NAME ERROR") || strings.Contains(line, "verification failed") ||
+				strings.Contains(line, "Can not unwrap tls-crypt-v2 client key"):
 				return false, log.String()
 			}
 		case <-timeout:
@@ -135,7 +136,7 @@ func TestOpenVPNHandshakeIntermediateCA(t *testing.T) {
 		"contractor client, no pin": {ca, "", p.contractorClient, true},
 		"staff client, CA alone":    {string(p.staff.CertPEM), "", p.staffClient, false},
 	} {
-		if accepted, log := handshake(t, c.ca, c.pin, p.server, c.client); accepted != c.accepted {
+		if accepted, log := handshake(t, c.ca, c.pin, p.server, c.client, nil); accepted != c.accepted {
 			t.Errorf("%s: accepted %v, want %v:\n%s", name, accepted, c.accepted, log)
 		}
 	}
@@ -171,8 +172,63 @@ func TestOpenVPNHandshakeServerName(t *testing.T) {
 		"the named server": {server, true},
 		"another server":   {other, false},
 	} {
-		if accepted, log := handshake(t, string(root.CertPEM), "", c.server, client, pin); accepted != c.accepted {
+		if accepted, log := handshake(t, string(root.CertPEM), "", c.server, client, nil, pin); accepted != c.accepted {
 			t.Errorf("%s: accepted %v, want %v:\n%s", name, accepted, c.accepted, log)
+		}
+	}
+}
+
+// A profile of a server with an intermediate CA trusts the root, so a server with the same name from another CA under
+// it passes the certificate checks (#505). With a tls-crypt-v2 key, as an exported profile carries one, that server
+// cannot answer the client, whatever key it has of its own; a static key every profile holds does not keep it out.
+func TestOpenVPNHandshakeTLSCryptV2(t *testing.T) {
+	if _, err := exec.LookPath("openvpn"); err != nil {
+		skipMissingTool(t, "openvpn not installed")
+	}
+	root := testCertificate(t, "root", nil, 0)
+	staff := testCertificate(t, "staff", &root, 0)
+	contractor := testCertificate(t, "contractor", &root, 0)
+	server := testCertificate(t, "vpn.example.com", &staff, x509.ExtKeyUsageServerAuth)
+	server.CertPEM = append(server.CertPEM, staff.CertPEM...)
+	impostor := testCertificate(t, "vpn.example.com", &contractor, x509.ExtKeyUsageServerAuth)
+	impostor.CertPEM = append(impostor.CertPEM, contractor.CertPEM...)
+	client := testCertificate(t, "laptop", &staff, x509.ExtKeyUsageClientAuth)
+	inline := func(tag string, key []byte) string { return "<" + tag + ">\n" + string(key) + "</" + tag + ">" }
+	serverKey, err := pki.TLSCryptV2ServerKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	impostorKey, err := pki.TLSCryptV2ServerKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientKey, err := pki.TLSCryptV2ClientKey(serverKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	static := []byte(staticTLSCryptKey)
+	// What an exported profile holds: the chain up to the root and the server's name.
+	ca, name := string(staff.CertPEM)+string(root.CertPEM), `verify-x509-name "vpn.example.com" name`
+	for label, c := range map[string]struct {
+		server               pki.Issued
+		serverConf, clientTC string
+		accepted             bool
+	}{
+		"the server":                      {server, inline("tls-crypt-v2", serverKey), inline("tls-crypt-v2", clientKey), true},
+		"impostor, no tls-crypt":          {impostor, "", "", true},
+		"impostor, its own tls-crypt-v2":  {impostor, inline("tls-crypt-v2", impostorKey), inline("tls-crypt-v2", clientKey), false},
+		"impostor, the shared static key": {impostor, inline("tls-crypt", static), inline("tls-crypt", static), true},
+	} {
+		clientConf := []string{name}
+		if c.clientTC != "" {
+			clientConf = append(clientConf, c.clientTC)
+		}
+		var serverConf []string
+		if c.serverConf != "" {
+			serverConf = []string{c.serverConf}
+		}
+		if accepted, log := handshake(t, ca, "", c.server, client, serverConf, clientConf...); accepted != c.accepted {
+			t.Errorf("%s: accepted %v, want %v:\n%s", label, accepted, c.accepted, log)
 		}
 	}
 }

@@ -1,15 +1,21 @@
 package pki
 
 import (
+	"bytes"
 	"crypto"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"encoding/binary"
 	"encoding/pem"
 	"errors"
 	"math/big"
@@ -153,25 +159,88 @@ func TestImportRejections(t *testing.T) {
 	}
 }
 
-func TestTLSCryptKey(t *testing.T) {
-	key, err := TLSCryptKey()
+// A server key and a client key for it that openvpn --genkey wrote.
+const (
+	openvpnV2Server = `-----BEGIN OpenVPN tls-crypt-v2 server key-----
+eoltdH2ZftQkQ+RM66aUgE7da/cOX8qvyojAUR9Z75URi2QBHSxj4tSDmhLOvbfb
+wAWHV8XVaKGmvZUgLBkjojocfbaweGQsqIFAKOXjuDZgMQrrfZyd4eZ+NbdDzmVl
+tm3ddRAik6sZqpSrJ2yndcj5RteRKWyxZ3D5NVCPdBs=
+-----END OpenVPN tls-crypt-v2 server key-----
+`
+	openvpnV2Client = `-----BEGIN OpenVPN tls-crypt-v2 client key-----
+W3kj0zrL/KGq2cbwJwTvQTtfn90cGbLTanU+PkxzVvpnJ1aHcgGNdjFX7456YN8Z
+EUK+0Fqivcu6EmepYNY7OvmStRikS30Tsm3dviqGURaBiP0bXUG5yhcFHkqrjtKg
+S2wdJPW6gp8J1xhMtwGp5tJZxALhRlQ6tJmYnBTmJHmzEJOP6b1NMmj5pPvQBi9x
+k4tPKXH+/ft1BHJknYzIK+0xr3PFxf29Hou/PAz9oI8Fqhh8jtb8vFVzDF5LAjkq
+QWeSGU9Kz8TF4Ouhvi38LW/m0OCNh1YDYc0TU/5oPaAx37SJKBCEdImWcZWKoX8g
+t+Bc8BvU3jrLrndLrO0RaJWJH8a4Dr9tntjJ8a0gIgScRHNaBrYL8y6KZkSKpV5l
+DYTZ8CXpQEzHX1mcuaQgLnraIQGgedV9RPcKihF02+A2k8f0x3K3aNMau0McawbB
+WmosUTlDedMM9+bUPcTwqyo8hBrKSIVBf+Fg2ux8c4sMkCywaRteRz3IwNvmILXp
+srGIYoxHkUkG/+KM8GRSxsLpAC4pwEnzdDxoXhaIkty3rXO6CuZHff66pG43admE
+Lj0Yphy3tBzWBje+g+LTB7+XMfIRhQXz6T1k0fbixfDjw04rgR6JhhKQWsy6S62Z
+vXNPWL6PPyvc24rjYPI7I467lzKKADG9z0Jz2fn8wJV6chzz4XdiBeIZhcb/IFvq
+2bB96wu2WXFzAtHstCY+P+EwR7MIvAduXAEr
+-----END OpenVPN tls-crypt-v2 client key-----
+`
+)
+
+// unwrapV2 is what an OpenVPN server does with a client key: it checks the wrapped copy with the server key, and
+// returns the client key it holds, which must be the one beside it.
+func unwrapV2(t *testing.T, server, client []byte) {
+	t.Helper()
+	s, _ := pem.Decode(server)
+	c, _ := pem.Decode(client)
+	kc, wrapped := c.Bytes[:256], c.Bytes[256:]
+	length, tag, encrypted := wrapped[len(wrapped)-2:], wrapped[:32], wrapped[32:len(wrapped)-2]
+	if int(binary.BigEndian.Uint16(length)) != len(wrapped) {
+		t.Fatalf("wrapped length %x for %d bytes", length, len(wrapped))
+	}
+	block, _ := aes.NewCipher(s.Bytes[:32])
+	plain := make([]byte, len(encrypted))
+	cipher.NewCTR(block, tag[:16]).XORKeyStream(plain, encrypted)
+	mac := hmac.New(sha256.New, s.Bytes[64:96])
+	mac.Write(length)
+	mac.Write(plain)
+	if !hmac.Equal(mac.Sum(nil), tag) || !bytes.Equal(plain[:256], kc) {
+		t.Fatal("the server key does not unwrap the client key")
+	}
+}
+
+func TestTLSCryptV2(t *testing.T) {
+	unwrapV2(t, []byte(openvpnV2Server), []byte(openvpnV2Client)) // the check above reads OpenVPN's own keys
+	server, err := TLSCryptV2ServerKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(strings.TrimSuffix(string(key), "\n"), "\n")
-	if len(lines) != 18 || lines[0] != "-----BEGIN OpenVPN Static key V1-----" || lines[17] != "-----END OpenVPN Static key V1-----" {
-		t.Fatalf("key = %q", key)
+	if TLSCryptKeyKind(server) != TLSCryptV2Server || TLSCryptKeyKind([]byte(openvpnV2Server)) != TLSCryptV2Server {
+		t.Fatalf("server key kind: %s", server)
 	}
-	for _, line := range lines[1:17] {
-		if len(line) != 32 || strings.ToLower(line) != line {
-			t.Fatalf("line %q", line)
+	client, err := TLSCryptV2ClientKey(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if TLSCryptKeyKind(client) != TLSCryptV2Client || TLSCryptKeyKind([]byte(openvpnV2Client)) != TLSCryptV2Client {
+		t.Fatalf("client key kind: %s", client)
+	}
+	unwrapV2(t, server, client)
+	if other, _ := TLSCryptV2ClientKey(server); bytes.Equal(other, client) {
+		t.Fatal("two client keys are the same")
+	}
+	if _, err := TLSCryptV2ClientKey(client); err == nil {
+		t.Fatal("a client key wrapped a client key")
+	}
+	static := "-----BEGIN OpenVPN Static key V1-----\n" + strings.Repeat("0123456789abcdef0123456789abcdef\n", 16) + "-----END OpenVPN Static key V1-----\n"
+	for key, want := range map[string]TLSCryptKind{
+		static: TLSCryptV1,
+		strings.Replace(static, "0123", "zz23", 1):                                        TLSCryptInvalid,
+		strings.Replace(openvpnV2Server, "eolt", "", 1):                                   TLSCryptInvalid,
+		strings.Replace(openvpnV2Client, "2bB96wu2WXFzAtHstCY+P+EwR7MIvAduXAEr\n", "", 1): TLSCryptInvalid, // cut short
+		openvpnV2Server + openvpnV2Client:                                                 TLSCryptInvalid,
+		"":                                                                                TLSCryptInvalid,
+	} {
+		if got := TLSCryptKeyKind([]byte(key)); got != want {
+			t.Errorf("%q: kind %d, want %d", key, got, want)
 		}
-	}
-	if !ValidTLSCryptKey(key) {
-		t.Fatal("generated key not valid")
-	}
-	if ValidTLSCryptKey([]byte(strings.Replace(string(key), lines[3], "zz"+lines[3][2:], 1))) {
-		t.Fatal("non-hex line accepted")
 	}
 }
 

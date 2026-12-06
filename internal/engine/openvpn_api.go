@@ -19,6 +19,7 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pki"
 )
 
 // Message keys of the OpenVPN API.
@@ -43,6 +44,7 @@ const (
 	openvpnStatusUnavailable           msg.Key = "openvpn.statusUnavailable"
 	openvpnTlsCryptKeyUnreadable       msg.Key = "openvpn.tlsCryptKeyUnreadable"
 	openvpnTlsCryptKeyUnresolved       msg.Key = "openvpn.tlsCryptKeyUnresolved"
+	openvpnTlsCryptKeyWrongRole        msg.Key = "openvpn.tlsCryptKeyWrongRole"
 )
 
 const (
@@ -190,8 +192,9 @@ func (a *openvpnAPI) kick(w http.ResponseWriter, r *http.Request, id, cid string
 	writeJSON(w, r, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// profile is a client's .ovpn for a server: the server's CA and tls-crypt key inline, and the client's certificate
-// and, for an actor who manages certificates and asks, its private key. It is audited: the tls-crypt key is secret.
+// profile is a client's .ovpn for a server: the server's CA and tls-crypt key (a client key of its own for a
+// tls-crypt-v2 server key) inline, and the client's certificate and, for an actor who manages certificates and asks,
+// its private key. It is audited: the tls-crypt key is secret.
 func (a *openvpnAPI) profile(w http.ResponseWriter, r *http.Request, id string) {
 	var req struct {
 		CertID            string `json:"certId"`
@@ -309,7 +312,20 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 		if key.Unresolved || key.Key == "" {
 			return "", failure(http.StatusConflict, "CERTIFICATE_KEY_UNAVAILABLE", msg.New(openvpnTlsCryptKeyUnresolved))
 		}
-		b.WriteString(inline("tls-crypt", key.Key))
+		// A tls-crypt-v2 server key gives each profile a key of its own, which only this server can read: a server that
+		// stands in for it with another CA's certificate cannot answer, even one who holds another profile.
+		switch pki.TLSCryptKeyKind([]byte(key.Key)) {
+		case pki.TLSCryptV2Server:
+			client, err := pki.TLSCryptV2ClientKey([]byte(key.Key))
+			if err != nil {
+				return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnTlsCryptKeyUnreadable))
+			}
+			b.WriteString(inline("tls-crypt-v2", string(client)))
+		case pki.TLSCryptV1:
+			b.WriteString(inline("tls-crypt", key.Key))
+		default:
+			return "", failure(http.StatusConflict, "TLS_CRYPT_KEY_WRONG_ROLE", msg.New(openvpnTlsCryptKeyWrongRole))
+		}
 	}
 	return b.String(), nil
 }

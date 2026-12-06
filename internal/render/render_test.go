@@ -50,7 +50,7 @@ func fixture(t *testing.T, name string) Input {
 	}
 	return Input{Declaration: declaration, Links: links(rows...), Facts: allFacts, Secrets: map[string]string{"WAN_PASSWORD": "kpn", "WG0_KEY": "ERERERERERERERERERERERERERERERERERERERERERE=", "WG1_KEY": "EhISEhISEhISEhISEhISEhISEhISEhISEhISEhISEhI=", "WG2_KEY": "ExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExM=", "WG0_LAPTOP_PSK": "FBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQ=",
 		"IPSEC_SITE_A_PSK": "site-a \"secret\" }", "IPSEC_ALICE": "alice-pw", "IPSEC_BOB": "bob-pw",
-		"OVPN_HQ": "hq-pw", "pki_tck_1": "-----BEGIN OpenVPN Static key V1-----\nVENL\n-----END OpenVPN Static key V1-----\n"},
+		"OVPN_HQ": "hq-pw", "pki_tck_1": "-----BEGIN OpenVPN tls-crypt-v2 server key-----\nVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENL\nVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVENL\nVENLVENLVENLVENLVENLVENLVENLVENLVENLVENLVEM=\n-----END OpenVPN tls-crypt-v2 server key-----\n"},
 		CertificateKeys: map[string]string{"crt_00000001-0000-4000-8000-000000000001": "-----BEGIN PRIVATE KEY-----\nS0VZ\n-----END PRIVATE KEY-----\n"}}
 }
 
