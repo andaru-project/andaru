@@ -18,6 +18,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of the log viewer.
@@ -40,11 +41,24 @@ var logSources = map[string][]string{
 	"firewall": {"--case-sensitive=true", "--grep=^andaru ", "_TRANSPORT=kernel"},
 	"dhcp":     {"--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"},
 	"dns":      {"--unit=unbound.service"},
-	// By the programs' names, not their units: the helpers run in a transient unit each (andaru-realize-<verb>-<n>),
-	// whose names a unit glob would expand to thousands of matches, and the add-ons' scripts log from those units as
-	// andaru-addon-script, which addons.read guards.
-	"andaru": {"SYSLOG_IDENTIFIER=andaru", "SYSLOG_IDENTIFIER=andaru-engine", "SYSLOG_IDENTIFIER=andaru-web",
-		"SYSLOG_IDENTIFIER=andaru-outbound", "SYSLOG_IDENTIFIER=andaru-metrics", "SYSLOG_IDENTIFIER=andaru-update-check"},
+	// By its programs' identifiers from root or from their services' units (render.AndaruRootIdentifiers), not by a
+	// unit glob: the helpers run in a transient unit each (andaru-realize-<verb>-<n>), which it would expand to thousands
+	// of matches. A field's values are alternatives, different fields must all match, and "+" joins such sets
+	// (journalctl(1)).
+	"andaru": andaruMatches(),
+}
+
+// andaruMatches are journalctl's matches for Andaru's entries: its root programs' identifiers from root, and each of
+// its services' from that service's unit.
+func andaruMatches() []string {
+	matches := []string{"_UID=0"}
+	for _, id := range render.AndaruRootIdentifiers {
+		matches = append(matches, "SYSLOG_IDENTIFIER="+id)
+	}
+	for _, s := range render.AndaruServices {
+		matches = append(matches, "+", "_SYSTEMD_UNIT="+s+".service", "SYSLOG_IDENTIFIER="+s)
+	}
+	return matches
 }
 
 type logEntry struct {

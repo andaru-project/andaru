@@ -62,9 +62,8 @@ func TestLogsAPI(t *testing.T) {
 		}
 	}
 
-	// Andaru's own programs, by name: not the add-ons' scripts, which log as andaru-addon-script.
 	get("?source=andaru")
-	if !slices.Contains(args, "SYSLOG_IDENTIFIER=andaru-engine") || slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "addon") || strings.HasPrefix(a, "--unit") }) {
+	if !slices.Equal(args[len(args)-len(logSources["andaru"]):], logSources["andaru"]) {
 		t.Errorf("andaru args %q", args)
 	}
 
@@ -106,4 +105,57 @@ func TestParseJournalJSON(t *testing.T) {
 	if _, _, err := parseJournalJSON(strings.NewReader("{\"__REALTIME_TIMESTAMP\":\"x\"}\n"), 10); err == nil {
 		t.Error("a bad time passed")
 	}
+}
+
+// The Andaru source is its programs' entries, told by the fields journald sets: not another program's that names itself
+// as one of Andaru's, nor the add-ons' scripts, which log as andaru-addon-script.
+func TestLogsAndaruByTrustedFields(t *testing.T) {
+	for _, e := range []struct {
+		name   string
+		fields map[string]string
+		want   bool
+	}{
+		{"engine", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "0", "_SYSTEMD_UNIT": "andaru-engine.service"}, true},
+		// journald has neither its executable nor its slice for a helper gone before it took the line.
+		{"helper", map[string]string{"SYSLOG_IDENTIFIER": "andaru", "_UID": "0", "_SYSTEMD_UNIT": "andaru-realize-apply-3.service"}, true},
+		// Nor its unit for a datagram from one that has gone.
+		{"helper's datagram", map[string]string{"SYSLOG_IDENTIFIER": "andaru", "_UID": "0"}, true},
+		{"web", map[string]string{"SYSLOG_IDENTIFIER": "andaru-web", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, true},
+		{"a user's program", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "1000", "_SYSTEMD_UNIT": "session-1.scope"}, false},
+		{"another service", map[string]string{"SYSLOG_IDENTIFIER": "andaru-web", "_UID": "975", "_SYSTEMD_UNIT": "forger.service"}, false},
+		{"web as the engine", map[string]string{"SYSLOG_IDENTIFIER": "andaru-engine", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
+		{"another program in web's unit", map[string]string{"SYSLOG_IDENTIFIER": "sh", "_UID": "981", "_SYSTEMD_UNIT": "andaru-web.service"}, false},
+		{"an add-on's script", map[string]string{"SYSLOG_IDENTIFIER": "andaru-addon-script", "_UID": "0", "_SYSTEMD_UNIT": "andaru-realize-addon-run-1.service"}, false},
+	} {
+		if got := journalMatch(t, logSources["andaru"], e.fields); got != e.want {
+			t.Errorf("%s: shown %v", e.name, got)
+		}
+	}
+}
+
+// journalMatch is journalctl(1)'s reading of matches: a field's values are alternatives, an entry matches every field
+// named, and "+" separates alternatives.
+func journalMatch(t *testing.T, matches []string, fields map[string]string) bool {
+	t.Helper()
+	groups := []map[string][]string{{}}
+	for _, m := range matches {
+		if m == "+" {
+			groups = append(groups, map[string][]string{})
+			continue
+		}
+		field, value, ok := strings.Cut(m, "=")
+		if !ok || strings.HasPrefix(field, "-") {
+			t.Fatalf("not a match: %q", m)
+		}
+		g := groups[len(groups)-1]
+		g[field] = append(g[field], value)
+	}
+	return slices.ContainsFunc(groups, func(g map[string][]string) bool {
+		for field, values := range g {
+			if !slices.Contains(values, fields[field]) {
+				return false
+			}
+		}
+		return true
+	})
 }

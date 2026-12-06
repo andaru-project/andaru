@@ -29,14 +29,39 @@ func syslogUnit(units ...string) string {
 	return strings.Join(out, "\n  or ")
 }
 
+// Andaru's journal entries are its programs' identifiers, which any program can claim, from a writer journald itself
+// names (systemd.journal-fields(7): a field whose name starts with "_" is trusted): root, as the engine and its
+// helpers run, or the unit of the service that runs as a user of its own under that identifier. Not the executable or
+// the slice: journald reads those from /proc when it takes a line, and a helper that has exited by then has neither.
+// The writer's user comes with its socket, and journald keeps a stream's unit for a writer that is gone.
+var (
+	// AndaruRootIdentifiers are the identifiers of Andaru's programs that run as root: not andaru-addon-script, the
+	// add-ons' script messages that the helpers log for them and addons.read guards.
+	AndaruRootIdentifiers = []string{"andaru", "andaru-engine", "andaru-update-check"}
+	// AndaruServices are Andaru's services that run as users of their own, each under its name from <name>.service.
+	AndaruServices = []string{"andaru-metrics", "andaru-outbound", "andaru-web"}
+)
+
+// syslogAndaru selects Andaru's entries, as AndaruRootIdentifiers and AndaruServices say.
+func syslogAndaru() string {
+	var ids []string
+	for _, id := range AndaruRootIdentifiers {
+		ids = append(ids, fmt.Sprintf("$!SYSLOG_IDENTIFIER == %q", id))
+	}
+	out := []string{`($!_UID == "0" and (` + strings.Join(ids, " or ") + "))"}
+	for _, s := range AndaruServices {
+		out = append(out, fmt.Sprintf("($!_SYSTEMD_UNIT == %q and $!SYSLOG_IDENTIFIER == %q)", s+".service", s))
+	}
+	return "(" + strings.Join(out, " or ") + ")"
+}
+
 // syslogSources select a log source's journal entries as the Logs screen's sources do (logSources in
 // internal/engine/logs_api.go), in rsyslog's script over imjournal's fields, in the screen's order.
 var syslogSources = []struct{ name, match string }{
 	{"firewall", `($!_TRANSPORT == "kernel" and $msg startswith "andaru ")`},
 	{"dhcp", syslogUnit("kea-dhcp4.service", "kea-dhcp6.service")},
 	{"dns", syslogUnit("unbound.service")},
-	{"andaru", `$!SYSLOG_IDENTIFIER == "andaru" or $!SYSLOG_IDENTIFIER == "andaru-engine" or $!SYSLOG_IDENTIFIER == "andaru-web"` +
-		` or $!SYSLOG_IDENTIFIER == "andaru-outbound" or $!SYSLOG_IDENTIFIER == "andaru-metrics" or $!SYSLOG_IDENTIFIER == "andaru-update-check"`},
+	{"andaru", syslogAndaru()},
 }
 
 // syslogDefaultPorts are the syslog ports of each transport: RFC 5426 and 6587 for UDP and TCP, RFC 5425 for TLS.
