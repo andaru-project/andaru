@@ -87,6 +87,7 @@ var (
 	errSyncIdentityInUse       = errors.New("the local repository holds commits encrypted to the sync identity")
 	errSyncNodeInUse           = errors.New("the local repository holds commits of the node's folder")
 	errSyncRestoreInterrupted  = errors.New("the local branch is an interrupted restore's fetched head")
+	errSyncRestoreRunning      = errors.New("a restore from the repository is finishing")
 )
 
 // syncSettings are <stateDir>/sync/settings.json.
@@ -109,6 +110,8 @@ type syncSettings struct {
 	Processed int64 `json:"processed,omitempty"`
 	// Role is this node's role (sync_role.go): host state, never committed.
 	Role string `json:"role,omitempty"`
+	// RestoredBy is the operation ID of the restore from the repository that enabled sync, so its retry replays.
+	RestoredBy string `json:"restoredBy,omitempty"`
 }
 
 // exported says id's file was exported, or restored from.
@@ -169,6 +172,9 @@ type syncCoordinator struct {
 	told map[string]bool
 	// roleChanged nudges the coordinators the role gates.
 	roleChanged func()
+	// restoring says a restore from the repository is between its check before saving the stores and finishRestore:
+	// what it checked must not change meanwhile.
+	restoring bool
 }
 
 func newSyncCoordinator(stateDir string, store *config.Store, identities syncIdentities, publish func(string, []byte, bool) error) *syncCoordinator {
@@ -448,6 +454,8 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	switch {
 	case err != nil:
 		return err
+	case c.restoring:
+		return errSyncRestoreRunning
 	case st.Enabled:
 		return errSyncEnabled
 	case st.NodeName != "" && node != st.NodeName && head != "" && !interrupted:
@@ -498,6 +506,8 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 		switch {
 		case err != nil:
 			return err
+		case c.restoring:
+			return errSyncRestoreRunning
 		case st.RepositoryURL == "" || st.NodeName == "":
 			return errSyncSettingsRequired
 		case st.HostKey == "":

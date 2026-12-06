@@ -96,6 +96,8 @@ func (c *syncCoordinator) setSigners(ctx context.Context, signers []string) ([]s
 	switch {
 	case err != nil:
 		return nil, nil, err
+	case c.restoring:
+		return nil, nil, errSyncRestoreRunning
 	case interrupted:
 		return nil, nil, errSyncRestoreInterrupted
 	}

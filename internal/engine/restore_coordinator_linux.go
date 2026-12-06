@@ -128,6 +128,24 @@ func (c *restoreCoordinator) Execute(ctx context.Context, request coordinatedRes
 	return result, nil
 }
 
+// Replay is the result of the committed restore operationID, for a retry of the request fingerprint names that finds
+// nothing left to do; false when no committed restore has operationID.
+func (c *restoreCoordinator) Replay(ctx context.Context, operationID string, fingerprint []byte) (coordinatedRestoreResult, bool, error) {
+	journal, found, err := c.readJournal(operationID)
+	if err != nil || !found || journal.State != "committed" {
+		return coordinatedRestoreResult{}, false, err
+	}
+	requestHash, err := c.identities.HashRequest(ctx, fingerprint)
+	if err != nil {
+		return coordinatedRestoreResult{}, false, err
+	}
+	if journal.RequestHash != requestHash {
+		return coordinatedRestoreResult{}, false, errRestoreOperationConflict
+	}
+	journal.Result.Replayed = true
+	return journal.Result, true, nil
+}
+
 func (c *restoreCoordinator) executeLocked(ctx context.Context, request coordinatedRestoreRequest, requestHash string) (result coordinatedRestoreResult, err error) {
 	existing, found, err := c.readJournal(request.OperationID)
 	if err != nil {
