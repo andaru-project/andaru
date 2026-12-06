@@ -1,8 +1,19 @@
 package render
 
 import (
+	"crypto"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"fmt"
+	"math/big"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/andaru-project/andaru/internal/pki"
 )
 
 // Secrets are only in Real: keys, tls-crypt keys and passwords are redacted in the preview and reach no other file.
@@ -80,5 +91,98 @@ func TestOpenVPNListeners(t *testing.T) {
 	}))
 	if strings.Contains(fileEnding(t, closed, nftPath).Content, "dport 1194") {
 		t.Fatal("allowListenPort false opens the port")
+	}
+}
+
+// testCertificate is a CA certificate, or with usage a leaf, that parent issued or that is self-signed. Its dates are
+// fixed, and wide enough for a real OpenVPN to accept it whenever a test runs.
+func testCertificate(t *testing.T, cn string, parent *pki.Issued, usage x509.ExtKeyUsage) pki.Issued {
+	t.Helper()
+	key, err := pki.GenerateKey("ecdsa-p256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn}, BasicConstraintsValid: true,
+		NotBefore: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)}
+	if usage == 0 {
+		tmpl.IsCA, tmpl.KeyUsage = true, x509.KeyUsageCertSign
+	} else {
+		tmpl.KeyUsage, tmpl.ExtKeyUsage = x509.KeyUsageDigitalSignature, []x509.ExtKeyUsage{usage}
+	}
+	issuer, signer := tmpl, crypto.Signer(key)
+	if parent != nil {
+		p, err := pki.ParseIssuer(parent.CertPEM, parent.KeyPEM)
+		if err != nil {
+			t.Fatal(err)
+		}
+		issuer, signer = p.Cert, p.Key
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, issuer, key.Public(), signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pki.Issued{CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), KeyPEM: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})}
+}
+
+const (
+	rootCAID  = "ca_00000001-0000-4000-8000-000000000001"
+	interCAID = "ca_00000002-0000-4000-8000-000000000002"
+)
+
+// twoLevelPKI makes the fixture's CAs a root and an intermediate under it, whose parentCaId is parent.
+func twoLevelPKI(t *testing.T, in Input, parent string) (Input, pki.Issued, pki.Issued) {
+	root := testCertificate(t, "root", nil, 0)
+	inter := testCertificate(t, "intermediate", &root, 0)
+	return change(t, in, func(d map[string]any) {
+		d["pki"].(map[string]any)["cas"] = []any{
+			map[string]any{"id": rootCAID, "name": "root", "certPem": string(root.CertPEM)},
+			map[string]any{"id": interCAID, "name": "intermediate", "parentCaId": parent, "certPem": string(inter.CertPEM)},
+		}
+	}), root, inter
+}
+
+// An instance whose CA is an intermediate gives OpenVPN the chain up to the root, which OpenSSL needs to verify a peer,
+// and pins the intermediate: the root alone would accept a peer of any CA under it (#485). One whose CA is the root
+// is as before.
+func TestOpenVPNIntermediateCA(t *testing.T) {
+	in, root, inter := twoLevelPKI(t, fixture(t, "openvpn"), rootCAID)
+	pinned := change(t, in, func(d map[string]any) {
+		item(d["vpn"].(map[string]any), "openvpn", 0)["caId"] = interCAID
+		item(d["vpn"].(map[string]any), "openvpn", 1)["caId"] = interCAID
+	})
+	r := render(t, pinned)
+	if !r.Realizable {
+		t.Fatalf("findings %+v", r.Findings)
+	}
+	block, _ := pem.Decode(inter.CertPEM)
+	var hexes []string
+	for _, b := range sha256.Sum256(block.Bytes) {
+		hexes = append(hexes, fmt.Sprintf("%02X", b))
+	}
+	pin := "verify-hash " + strings.Join(hexes, ":") + " SHA256"
+	for _, ifname := range []string{"ovpn0", "ovpn1"} {
+		if got := fileEnding(t, r, "/run/andaru-openvpn/"+ifname+"/ca.crt").Content; got != string(inter.CertPEM)+string(root.CertPEM) {
+			t.Fatalf("%s ca.crt:\n%s", ifname, got)
+		}
+		dir := "/run/andaru-openvpn/" + ifname + "/"
+		if conf := fileEnding(t, r, dir+"openvpn.conf").Content; !strings.Contains(conf, "\nca "+dir+"ca.crt\n"+pin+"\n") {
+			t.Fatalf("%s is not pinned to its CA (%s):\n%s", ifname, pin, conf)
+		}
+	}
+	r = render(t, in)
+	if got := fileEnding(t, r, "/run/andaru-openvpn/ovpn0/ca.crt").Content; got != string(root.CertPEM) || strings.Contains(fileEnding(t, r, "/run/andaru-openvpn/ovpn0/openvpn.conf").Content, "verify-hash") {
+		t.Fatalf("a root CA changed: %s", got)
+	}
+	// A CA that reaches no root is refused, not written alone.
+	for _, parent := range []string{"", "ca_00000009-0000-4000-8000-000000000009"} {
+		broken, _, _ := twoLevelPKI(t, fixture(t, "openvpn"), parent)
+		broken = change(t, broken, func(d map[string]any) { item(d["vpn"].(map[string]any), "openvpn", 0)["caId"] = interCAID })
+		if r := render(t, broken); r.Realizable || !hasFinding(r, "error", "CERTIFICATE_UNAVAILABLE", "/vpn/openvpn/0/caId") {
+			t.Fatalf("parent %q: %+v", parent, r.Findings)
+		}
 	}
 }

@@ -200,6 +200,8 @@ func validateOpenVPN(d *declaration) []FieldError {
 		}
 		if !cas[o.CAID] {
 			bad(p+"/caId", msg.New(fieldCaUnknown))
+		} else if _, ok := caAncestors(d.PKI.CAs, o.CAID); !ok {
+			bad(p+"/caId", msg.New(fieldCaNoRoot))
 		}
 		if o.CertID != "" {
 			if c := certs[o.CertID]; c == nil {

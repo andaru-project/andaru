@@ -1,6 +1,8 @@
 package render
 
 import (
+	"crypto/sha256"
+	"encoding/pem"
 	"fmt"
 	"net"
 	"net/netip"
@@ -80,6 +82,18 @@ func OpenVPNCertificate(certPEM, chainPEM string) string {
 	return strings.TrimRight(certPEM, "\n") + "\n" + chainPEM
 }
 
+// OpenVPNVerifyHash is the openvpn.conf line that accepts only peers whose certificate the CA certPEM issued. A
+// ca.crt holding an intermediate's chain trusts its root, and through it every CA under that root. OpenVPN 2.6 and
+// 2.7 call verify-hash deprecated but have no other check of the issuer short of a --tls-verify script; OpenVPN 3
+// refuses it, so exported profiles leave it out.
+func OpenVPNVerifyHash(certPEM string) string {
+	block, _ := pem.Decode([]byte(certPEM))
+	if block == nil {
+		return "" // a CA with a chain has parsed
+	}
+	return "verify-hash " + strings.ReplaceAll(fmt.Sprintf("% X", sha256.Sum256(block.Bytes)), " ", ":") + " SHA256"
+}
+
 // OpenVPNPEM is an instance's ca.crt or cert.key, with one trailing newline.
 func OpenVPNPEM(pem string) string { return strings.TrimRight(pem, "\n") + "\n" }
 
@@ -120,12 +134,16 @@ func (r *renderer) openvpn() {
 		if o.DCO != nil && !*o.DCO {
 			conf = append(conf, "disable-dco")
 		}
+		conf = append(conf, "ca "+dir+"ca.crt")
 		if i := slices.IndexFunc(r.d.PKI.CAs, func(c certificate) bool { return c.ID == o.CAID }); i >= 0 {
-			r.file(dir+"ca.crt", "0644", OpenVPNPEM(r.d.PKI.CAs[i].CertPEM), sources)
+			chain := r.caChain(o.CAID, path+"/caId")
+			r.file(dir+"ca.crt", "0644", OpenVPNCertificate(r.d.PKI.CAs[i].CertPEM, chain), sources)
+			if chain != "" {
+				conf = append(conf, OpenVPNVerifyHash(r.d.PKI.CAs[i].CertPEM))
+			}
 		} else {
 			r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/caId", msg.New(certificatesCaNotFound).With(map[string]any{"id": o.CAID}))
 		}
-		conf = append(conf, "ca "+dir+"ca.crt")
 		if o.CertID != "" {
 			if i := slices.IndexFunc(r.d.PKI.Certificates, func(c certificate) bool { return c.ID == o.CertID }); i >= 0 {
 				c := r.d.PKI.Certificates[i]

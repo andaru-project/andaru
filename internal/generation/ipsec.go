@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -29,7 +30,7 @@ const (
 
 // ipsecCredential is a CA, intermediate chain certificate, leaf certificate or certificate key in the directories
 // swanctl --file loads beside swanctl.conf.
-var ipsecCredential = regexp.MustCompile(`^` + ipsecDir + `/(x509/crt_` + uuidPattern + `\.pem|x509ca/(ca_` + uuidPattern + `|crt_` + uuidPattern + `-chain-[0-9]+)\.pem|private/crt_` + uuidPattern + `\.key)$`)
+var ipsecCredential = regexp.MustCompile(`^` + ipsecDir + `/(x509/crt_` + uuidPattern + `\.pem|x509ca/(ca_` + uuidPattern + `|(ca|crt)_` + uuidPattern + `-chain-[0-9]+)\.pem|private/crt_` + uuidPattern + `\.key)$`)
 
 const uuidPattern = `[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`
 
@@ -108,11 +109,11 @@ func ipsecConnectionFingerprints(files []placed) (digests map[string]string, sta
 					if digest, exists := bySHA[refPath]; exists {
 						h.Write([]byte(refPath + "=" + digest + "\n"))
 					}
-					if certID, ok := strings.CutPrefix(refPath, ipsecDir+"/x509/"); ok {
-						certID = strings.TrimSuffix(certID, ".pem")
-						keyPath := ipsecDir + "/private/" + certID + ".key"
-						if digest, exists := bySHA[keyPath]; exists {
-							h.Write([]byte(keyPath + "=" + digest + "\n"))
+					// A certificate's key and chain, or a CA's chain up to its root.
+					dir, file := path.Split(refPath)
+					if certID := strings.TrimSuffix(file, ".pem"); dir == ipsecDir+"/x509/" || dir == ipsecDir+"/x509ca/" {
+						if keyPath := ipsecDir + "/private/" + certID + ".key"; dir == ipsecDir+"/x509/" && bySHA[keyPath] != "" {
+							h.Write([]byte(keyPath + "=" + bySHA[keyPath] + "\n"))
 						}
 						for n := 0; ; n++ {
 							chainPath := fmt.Sprintf("%s/x509ca/%s-chain-%d.pem", ipsecDir, certID, n)

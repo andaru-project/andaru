@@ -213,3 +213,33 @@ func TestIPsecPolicyOneToOne(t *testing.T) {
 		t.Fatalf("1:1 not limited to interface traffic:\n%s", script)
 	}
 }
+
+// A connection whose CA is an intermediate gives strongSwan the root above it, each certificate in a file of its own,
+// and keeps its peers pinned to the intermediate (#485).
+func TestIPsecIntermediateCA(t *testing.T) {
+	in, root, inter := twoLevelPKI(t, fixture(t, "ipsec"), rootCAID)
+	pinned := change(t, in, func(d map[string]any) {
+		item(d["vpn"].(map[string]any), "ipsec", 1)["auth"].(map[string]any)["caId"] = interCAID
+	})
+	r := render(t, pinned)
+	if !r.Realizable {
+		t.Fatalf("findings %+v", r.Findings)
+	}
+	dir := "/run/andaru-ipsec/x509ca/"
+	if fileEnding(t, r, dir+interCAID+".pem").Content != string(inter.CertPEM) || fileEnding(t, r, dir+interCAID+"-chain-0.pem").Content != string(root.CertPEM) {
+		t.Fatal("the intermediate and its root are not each in a file")
+	}
+	if conf := fileEnding(t, r, IPsecConfig).Content; !strings.Contains(conf, "cacerts = "+dir+interCAID+".pem\n") {
+		t.Fatalf("not pinned to the intermediate:\n%s", conf)
+	}
+	if hasFile(render(t, in), dir+rootCAID+"-chain-0.pem") {
+		t.Fatal("a root CA has a chain")
+	}
+	broken, _, _ := twoLevelPKI(t, fixture(t, "ipsec"), "")
+	broken = change(t, broken, func(d map[string]any) {
+		item(d["vpn"].(map[string]any), "ipsec", 1)["auth"].(map[string]any)["caId"] = interCAID
+	})
+	if r := render(t, broken); r.Realizable || !hasFinding(r, "error", "CERTIFICATE_UNAVAILABLE", "/vpn/ipsec/1/auth/caId") {
+		t.Fatalf("a CA that reaches no root: %+v", r.Findings)
+	}
+}

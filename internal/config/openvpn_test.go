@@ -22,23 +22,15 @@ func openvpnFixture(t *testing.T, instances ...map[string]any) map[string]any {
 	d := fixtureMap(t)
 	ca := testCA(t)
 	issuer, _ := pki.ParseIssuer(ca.CertPEM, ca.KeyPEM)
-	stored := func(id, name string, issued pki.Issued, extra map[string]any) map[string]any {
-		var v map[string]any
-		if err := json.Unmarshal(pkiBody(t, name, issued, extra), &v); err != nil {
-			t.Fatal(err)
-		}
-		v["id"] = id
-		return v
-	}
 	leaf := func(id, name, usage string) map[string]any {
 		l, err := pki.NewLeaf(pki.LeafRequest{CommonName: name, Usage: usage, KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, issuer)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return stored(id, name, l, map[string]any{"caId": ipsCA, "sans": l.Info.SANs, "keyAlgorithm": "ecdsa-p256", "keyRef": map[string]any{"secret": "pki_" + id[4:12]}})
+		return stored(t, id, name, l, map[string]any{"caId": ipsCA, "sans": l.Info.SANs, "keyAlgorithm": "ecdsa-p256", "keyRef": map[string]any{"secret": "pki_" + id[4:12]}})
 	}
 	d["pki"] = map[string]any{
-		"cas":          []any{stored(ipsCA, "root", ca, nil)},
+		"cas":          []any{stored(t, ipsCA, "root", ca, nil)},
 		"certificates": []any{leaf(ipsCrt, "vpn.example.com", "server"), leaf(ovpCli, "branch", "client")},
 		"tlsCryptKeys": []any{map[string]any{"id": ovpTCK, "name": "tc", "keyRef": map[string]any{"secret": "pki_tc"}}},
 	}
@@ -48,6 +40,17 @@ func openvpnFixture(t *testing.T, instances ...map[string]any) map[string]any {
 	}
 	d["vpn"] = map[string]any{"openvpn": list}
 	return d
+}
+
+// stored is a PKI object as the configuration holds it, under id.
+func stored(t *testing.T, id, name string, issued pki.Issued, extra map[string]any) map[string]any {
+	t.Helper()
+	var v map[string]any
+	if err := json.Unmarshal(pkiBody(t, name, issued, extra), &v); err != nil {
+		t.Fatal(err)
+	}
+	v["id"] = id
+	return v
 }
 
 func testCA(t *testing.T) pki.Issued {
@@ -166,6 +169,24 @@ func TestOpenVPNValidation(t *testing.T) {
 	d["pki"].(map[string]any)["cas"] = append(cas, other)
 	d["vpn"].(map[string]any)["openvpn"].([]any)[0].(map[string]any)["caId"] = "ca_00000002-0000-4000-8000-000000000002"
 	refusedWith(t, d, p+"/certId", "not signed by the instance's CA")
+
+	// An intermediate CA needs the CAs above it up to a root, which peers verify it with (#485).
+	root := fixedCA(t, "root", nil)
+	rootIssuer, _ := pki.ParseIssuer(root.CertPEM, root.KeyPEM)
+	inter := fixedCA(t, "intermediate", &rootIssuer)
+	const interID = "ca_00000003-0000-4000-8000-000000000003"
+	for parent, ok := range map[string]bool{"": false, ipsCA: true} {
+		d = openvpnFixture(t, ovpnClient(map[string]any{"caId": interID}))
+		d["pki"] = map[string]any{"cas": []any{stored(t, ipsCA, "root", root, nil), stored(t, interID, "intermediate", inter, nil)}}
+		if parent != "" {
+			d["pki"].(map[string]any)["cas"].([]any)[1].(map[string]any)["parentCaId"] = parent
+		}
+		if ok {
+			accepted(t, d)
+		} else {
+			refusedWith(t, d, p+"/caId", "reach a root CA")
+		}
+	}
 
 	second := ovpnServer(map[string]any{"id": ovpB, "name": "road2", "ifname": "ovpn1", "port": 1195, "tunnelNetwork4": "10.9.0.0/24"})
 	accepted(t, openvpnFixture(t, ovpnServer(nil), second))

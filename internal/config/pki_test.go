@@ -348,3 +348,30 @@ func TestValidatePKIRefusesCAWithoutCertSign(t *testing.T) {
 		t.Fatalf("errors %+v", errs)
 	}
 }
+
+// A CA's parentCaId names the CA that signed it (#485): VPN instances write the chain it makes for their peers.
+func TestValidatePKIParentSignedTheCA(t *testing.T) {
+	root, other := fixedCA(t, "root", nil), fixedCA(t, "other", nil)
+	rootIssuer, err := pki.ParseIssuer(root.CertPEM, root.KeyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inter := fixedCA(t, "intermediate", &rootIssuer)
+	ca := func(id string, issued pki.Issued, parent string) pkiCA {
+		i := issued.Info
+		return pkiCA{identity: identity{ID: id, Name: id}, ParentCAID: parent, pkiCertInfo: pkiCertInfo{Subject: i.Subject, Serial: i.Serial,
+			FingerprintSHA256: i.FingerprintSHA256, NotBefore: i.NotBefore, NotAfter: i.NotAfter, CertPEM: string(issued.CertPEM)}}
+	}
+	const r, o, c = "ca_00000001-0000-4000-8000-000000000001", "ca_00000002-0000-4000-8000-000000000002", "ca_00000003-0000-4000-8000-000000000003"
+	for parent, want := range map[string]string{r: "", o: "config.pki.parentNotIssuer"} {
+		d := &declaration{PKI: pkiSettings{CAs: []pkiCA{ca(r, root, ""), ca(o, other, ""), ca(c, inter, parent)}}}
+		errs := validatePKI(d)
+		if want == "" {
+			if len(errs) != 0 {
+				t.Fatalf("its issuer refused: %+v", errs)
+			}
+		} else if len(errs) != 1 || errs[0].Path != "/pki/cas/2/parentCaId" || errs[0].Key != want {
+			t.Fatalf("another root accepted: %+v", errs)
+		}
+	}
+}

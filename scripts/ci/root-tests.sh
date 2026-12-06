@@ -4,7 +4,7 @@
 set -eu
 
 art=${1:?directory of test binaries}
-dnf -yq install nftables kea kea-hooks unbound iproute iputils traceroute procps-ng python3 ppp rp-pppoe systemd git-core openssh >/dev/null
+dnf -yq install openvpn nftables kea kea-hooks unbound iproute iputils traceroute procps-ng python3 ppp rp-pppoe systemd git-core openssh >/dev/null
 # Fedora's Unbound configuration names a trust anchor that unbound-checkconf requires.
 unbound-anchor -a /var/lib/unbound/root.key || test -s /var/lib/unbound/root.key
 export ANDARU_TEST_REQUIRE_TOOLS=1
@@ -20,5 +20,6 @@ ANDARU_TEST_BINARY="$art/andaru" "$art/engine.test" -test.v -test.timeout=120s
 # which needs the host's ppp_generic and pppoe modules. The proxy ARP probe applies the image's sysctl.d file, which
 # the workflow puts beside the binaries. The routed block probe applies the rendered local routes, and the proxy NDP
 # probe the rendered proxy entries and routes. The UPnP probe loads miniupnpd's table from the image's file.
+# The OpenVPN handshake runs a server and a client on the loopback, without a tunnel device.
 ANDARU_TEST_PROXY_ARP_SYSCTL="$art/50-andaru-proxy-arp.conf" ANDARU_TEST_UPNP_NFT="$art/upnp.nft" "$art/render.test" -test.v -test.timeout=180s \
-  -test.run "InNamespace|FilterLoads|LeftOutCapLoads|InlineLiteralsLoad|ForwardRuleAdmitsOnlyItsOwnTranslations|NftScriptIsValid|ServiceGoldensPassTheirTools|DHCPv6GoldensPassKea"
+  -test.run "InNamespace|FilterLoads|LeftOutCapLoads|InlineLiteralsLoad|ForwardRuleAdmitsOnlyItsOwnTranslations|NftScriptIsValid|ServiceGoldensPassTheirTools|DHCPv6GoldensPassKea|OpenVPNHandshake"

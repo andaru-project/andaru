@@ -260,14 +260,17 @@ func (a *openvpnAPI) render(ctx context.Context, o config.OpenVPNInstance, certI
 	inline := func(tag, pem string) string {
 		return "<" + tag + ">\n" + strings.TrimRight(pem, "\n") + "\n</" + tag + ">\n"
 	}
-	ca, err := a.store.PKIObject(ctx, "pki.cas", o.CAID)
-	if err != nil {
+	// Validation keeps the chain of an instance's CA complete.
+	ca, complete, err := a.store.PKICAChain(ctx, o.CAID)
+	if err != nil || !complete {
 		return "", failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(openvpnCaUnreadable))
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "client\ndev tun\nproto %s\nremote %s %d\nresolv-retry infinite\nnobind\npersist-tun\nremote-cert-tls server\ndata-ciphers %s\nverb 3\n",
 		map[string]string{"udp": "udp", "tcp": "tcp-client"}[o.Protocol], host, o.Port, strings.Join(o.DataCiphers, ":"))
-	b.WriteString(inline("ca", ca.CertPEM))
+	// An intermediate comes with the CAs above it, which OpenVPN needs to verify the server. It is not pinned with
+	// verify-hash as an instance is: OpenVPN 3 (OpenVPN Connect) refuses a profile that holds it.
+	b.WriteString(inline("ca", ca))
 	// Any server certificate of the CA would pass remote-cert-tls alone: the client also checks the name.
 	server, err := a.store.PKIObject(ctx, "pki.certificates", o.CertID)
 	if err != nil {
