@@ -38,7 +38,7 @@ afterEach(() => {
 function renderScreen(caps: string[], onRestored = vi.fn(), onSessionLost = vi.fn()) {
   return render(
     <MemoryRouter>
-      <BackupScreen api={new ApiClient('csrf-tok')} session={session(caps)} hostname="andaru-gw" onRestored={onRestored} onSessionLost={onSessionLost} />
+      <BackupScreen api={new ApiClient('csrf-tok')} session={session(caps)} hostname="andaru-gw" onRestored={onRestored} onFactoryReset={vi.fn()} onSessionLost={onSessionLost} />
     </MemoryRouter>,
   );
 }
@@ -64,6 +64,14 @@ describe('BackupScreen', () => {
     // Restoring a backup needs the secret export as well: the screen says so instead of offering it.
     expect(screen.getByText(/^Restoring a backup needs permission to export secrets/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Inspect archive' })).not.toBeInTheDocument();
+    // A factory reset follows the restore's rule, so it is not offered either.
+    expect(screen.queryByRole('button', { name: 'Factory reset…' })).not.toBeInTheDocument();
+  });
+
+  it('offers a factory reset to an account that may restore and export secrets', async () => {
+    fetchRoutes({});
+    renderScreen(['backups.restore', 'backups.exportSecrets']);
+    expect(await screen.findByRole('button', { name: 'Factory reset…' })).toBeInTheDocument();
   });
 
   it('downloads plain and encrypted backups (including credentials-only), validates passphrase, and clears secrets', async () => {

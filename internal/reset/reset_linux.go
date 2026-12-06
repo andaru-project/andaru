@@ -49,8 +49,21 @@ func (e Env) at(step string) error {
 
 var root = authz.Actor{Kind: authz.ActorSystem, ID: "root"}
 
+// ErrBusy marks a refusal that passes: a reset, an apply or realization work is in progress.
+var ErrBusy = errors.New("busy")
+
+// ExitBusy is andaru realize factory-reset-plan's exit status for ErrBusy (EX_TEMPFAIL).
+const ExitBusy = 75
+
+type busyError struct{ error }
+
+func (busyError) Is(target error) bool { return target == ErrBusy }
+
+func busy(err error) error { return busyError{err} }
+
 // Plan checks that a reset may start, then writes the marker and the planned journal. It stops and deletes nothing.
-func Plan(ctx context.Context, e Env, verifier []byte, backup, reboot bool) (Operation, error) {
+// A refusal that a later retry may not meet is ErrBusy.
+func Plan(ctx context.Context, e Env, verifier []byte, backup, reboot bool, by Starter) (Operation, error) {
 	if len(verifier) == 0 {
 		return Operation{}, errors.New("the reset needs the new admin password's verifier")
 	}
@@ -59,11 +72,11 @@ func Plan(ctx context.Context, e Env, verifier []byte, backup, reboot bool) (Ope
 	}
 	fence, err := lockFile(filepath.Join(e.Dir, "lock"))
 	if err != nil {
-		return Operation{}, fmt.Errorf("a factory reset is running: %w", err)
+		return Operation{}, busy(fmt.Errorf("a factory reset is running: %w", err))
 	}
 	defer fence.Close()
 	if _, err := readJournal(e.Dir); err == nil {
-		return Operation{}, errors.New("a factory reset is already in progress; see andaru ctl factory-reset status")
+		return Operation{}, busy(errors.New("a factory reset is already in progress; see andaru ctl factory-reset status"))
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Operation{}, err
 	}
@@ -74,7 +87,7 @@ func Plan(ctx context.Context, e Env, verifier []byte, backup, reboot bool) (Ope
 	if _, err := rand.Read(id); err != nil {
 		return Operation{}, err
 	}
-	op := Operation{ID: hex.EncodeToString(id), Phase: Planned, Verifier: verifier, Backup: backup, Reboot: reboot, Started: time.Now().UTC()}
+	op := Operation{ID: hex.EncodeToString(id), Phase: Planned, Verifier: verifier, Backup: backup, Reboot: reboot, Started: time.Now().UTC(), StartedBy: by}
 	// The marker goes first: a crash before the journal leaves only a stale marker, which the next plan replaces.
 	if err := writeMarker(e.StateDir, op.ID); err != nil {
 		return Operation{}, err
@@ -283,6 +296,13 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 	audits, err := audit.Open(ctx, e.StateDir)
 	if err != nil {
 		return err
+	}
+	// Recorded at the reset's start, so the store's first event is the one the old store lost with the wipe.
+	if _, err := audits.Append(ctx, audit.Event{
+		At: op.Started, Actor: op.StartedBy.Actor, Source: op.StartedBy.Source, Action: audit.ActionFactoryResetStarted,
+		Result: audit.ResultSuccess, Category: audit.CategoryProtected,
+	}); err != nil {
+		slog.Error("record who started the factory reset", "error", err)
 	}
 	reason := audit.ReasonFactoryResetBackupSkipped
 	if op.Backup {

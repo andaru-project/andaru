@@ -13,8 +13,8 @@ import (
 )
 
 // A LayoutVersion 2 audit database migrates to LayoutVersion, keeping its events and accepting the Slice 7
-// certificate, ACME and VPN actions, the UPnP mappings clear, dynamic DNS's Update now and the settings repository's
-// actions.
+// certificate, ACME and VPN actions, the UPnP mappings clear, dynamic DNS's Update now, the settings repository's
+// actions and the factory reset's start.
 func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("audit store requires root")
@@ -34,7 +34,7 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	}
 	v2Events := layoutDDL("events")
 	cut := strings.Index(v2Events, ",'certificate.created'")
-	end := strings.Index(v2Events, "'sync.disabled'") + len("'sync.disabled'")
+	end := strings.Index(v2Events, "'factory_reset.started'") + len("'factory_reset.started'")
 	if cut < 0 || end < cut {
 		t.Fatal("events DDL lacks the v3 actions")
 	}
@@ -85,6 +85,9 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if _, err := s.Append(ctx, Event{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: ActionSyncEnabled, Result: ResultSuccess, Category: CategoryProtected}); err != nil {
 		t.Fatalf("Append sync.enabled after migration: %v", err)
 	}
+	if _, err := s.Append(ctx, Event{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: ActionFactoryResetStarted, Result: ResultSuccess, Category: CategoryProtected}); err != nil {
+		t.Fatalf("Append factory_reset.started after migration: %v", err)
+	}
 	appended, err := s.Append(ctx, Event{
 		Actor:    authz.Actor{Kind: authz.ActorSystem, ID: "root"},
 		Source:   "local",
@@ -96,12 +99,12 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Append certificate.created after migration: %v", err)
 	}
-	if appended.ID != 11 {
-		t.Fatalf("next event id = %d, want 11", appended.ID)
+	if appended.ID != 12 {
+		t.Fatalf("next event id = %d, want 12", appended.ID)
 	}
 	items, err := s.ListEvents(ctx, 0, 10)
-	if err != nil || len(items) != 5 {
-		t.Fatalf("events after migration = %d, %v; want 5", len(items), err)
+	if err != nil || len(items) != 6 {
+		t.Fatalf("events after migration = %d, %v; want 6", len(items), err)
 	}
 	// An event kept from before v7 last occurred at its time.
 	var at, lastAt int64

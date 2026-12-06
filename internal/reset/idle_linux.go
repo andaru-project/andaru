@@ -119,7 +119,7 @@ func idleUnits(ctx context.Context, run commandRunner, patterns ...string) error
 			return err
 		}
 		if len(strings.TrimSpace(string(raw))) != 0 {
-			return errors.New("independent realization work is queued or running; retry after it completes")
+			return busy(errors.New("independent realization work is queued or running; retry after it completes"))
 		}
 	}
 	return nil
@@ -144,7 +144,7 @@ func idleApplications(stateDir string) error {
 				return errors.New("invalid generation pointer")
 			}
 			if key == "pending" && id != nil {
-				return errors.New("a connectivity apply is pending; confirm or roll it back first")
+				return busy(errors.New("a connectivity apply is pending; confirm or roll it back first"))
 			}
 		}
 	}
@@ -174,7 +174,7 @@ func idleApplications(stateDir string) error {
 			return err
 		}
 		if state.State == generation.Activating || state.State == generation.Awaiting || state.State == "rolling_back" {
-			return errors.New("a connectivity apply is active; retry after it completes")
+			return busy(errors.New("a connectivity apply is active; retry after it completes"))
 		}
 	}
 	return nil

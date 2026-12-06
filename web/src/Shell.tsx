@@ -53,6 +53,8 @@ interface ShellProps {
   connected: boolean;
   onLogout(): void;
   onSessionLost(): void;
+  // onFactoryReset ends the session of a box that started resetting.
+  onFactoryReset(): void;
 }
 
 const systemPollMilliseconds = 60_000;
@@ -146,7 +148,7 @@ export function Shell(props: ShellProps) {
   );
 }
 
-function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellProps) {
+function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactoryReset }: ShellProps) {
   const capabilities = useMemo(() => new Set(session.capabilities), [session.capabilities]);
   const { pathname } = useLocation();
   const onChangesPage = useMatch('/changes') !== null;
@@ -335,7 +337,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost }: ShellPr
     ['/system/certificates', <CertificatesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/system/addons', <AddonsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/system/updates', <UpdatesScreen api={api} session={session} update={update} onSessionLost={onSessionLost} />],
-    ['/system/backups', <BackupScreen api={api} session={session} hostname={hostname} onRestored={() => { void reloadChanges(); void reloadNotifications(); void system.reload(); }} onSessionLost={onSessionLost} />],
+    ['/system/backups', <BackupScreen api={api} session={session} hostname={hostname} onRestored={() => { void reloadChanges(); void reloadNotifications(); void system.reload(); }} onFactoryReset={onFactoryReset} onSessionLost={onSessionLost} />],
     ['/system/metrics', <MetricsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/system/notifications', <NotificationsScreen api={api} session={session} notifications={notifications} hostname={hostname} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/system/users', <UsersScreen api={api} session={session} onSessionLost={onSessionLost} />],

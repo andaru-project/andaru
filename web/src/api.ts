@@ -347,6 +347,14 @@ export class ApiClient {
     }, true);
   }
 
+  // factoryReset starts erasing the box; admin then signs in with newPassword. password is the caller's own.
+  factoryReset(password: string, newPassword: string) {
+    return this.request<{ state: 'resetting' }>('/api/v1/system/factory-reset', {
+      method: 'POST',
+      body: JSON.stringify({ password, newPassword }),
+    }, true);
+  }
+
   applyConfigChanges(operations: ConfigBatchOperation[]) {
     return this.request<ConfigChangesResult>('/api/v1/config/changes', {
       method: 'POST',

@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	LayoutVersion        = 7
+	LayoutVersion        = 8
 	generalBudget        = 80_000
 	protectedBudget      = 20_000
 	maxEvents            = generalBudget + protectedBudget
@@ -106,6 +106,9 @@ const (
 	ActionSyncIdentityGenerated  Action = "sync.identity_generated"
 	ActionSyncEnabled            Action = "sync.enabled"
 	ActionSyncDisabled           Action = "sync.disabled"
+	// ActionFactoryResetStarted names who started a factory reset. The reset's fresh audit store records it again
+	// from the reset journal, as the old store is wiped.
+	ActionFactoryResetStarted Action = "factory_reset.started"
 )
 
 const (
@@ -295,6 +298,7 @@ var actionRules = map[Action]actionRule{
 	ActionSyncIdentityGenerated:  {category: CategoryProtected},
 	ActionSyncEnabled:            {category: CategoryProtected},
 	ActionSyncDisabled:           {category: CategoryProtected},
+	ActionFactoryResetStarted:    {category: CategoryProtected},
 }
 
 // CategoryOf is the category an action is recorded in.
@@ -341,7 +345,7 @@ func validTarget(action Action, target string) bool {
 		switch action {
 		case ActionLoginFailure, ActionLoginBackoff, ActionPermissionDenied, ActionSecretExported,
 			ActionSetupCompleted, ActionRecoveryCompleted, ActionAuditQueried, ActionAuditHealth, ActionAuditRetentionPruned, ActionUPnPMappingsCleared,
-			ActionSyncSettingsChanged, ActionSyncIdentityGenerated, ActionSyncEnabled, ActionSyncDisabled:
+			ActionSyncSettingsChanged, ActionSyncIdentityGenerated, ActionSyncEnabled, ActionSyncDisabled, ActionFactoryResetStarted:
 			return true
 		default:
 			return false

@@ -8903,6 +8903,41 @@
         }
       }
     },
+    "/api/v1/system/factory-reset": {
+      "post": {
+        "operationId": "startFactoryReset",
+        "x-required-capability": "backups.restore",
+        "summary": "Start a factory reset, with the password admin signs in with afterwards",
+        "description": "Wipes every account, setting, generation and audit record, keeping only the management interface's last LAN, and creates the account admin with newPassword, which must meet the password policy. The caller is authorized as for a restore: an account session needs backups.exportSecrets and its password; an API token only when its account has the built-in Administrator role and its scope holds every capability; root over the socket needs neither. Any other caller is refused with 403 before the body is read; a wrong password, after it. The engine keeps only the new password's verifier, which the reset journal carries past the wipe with who started the reset; the reset then runs as andaru ctl factory-reset run does, without a backup or a reboot.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["newPassword"],
+                "properties": {
+                  "password": { "type": "string", "description": "The caller's password; an account session needs it" },
+                  "newPassword": { "type": "string", "description": "admin's password on the fresh state" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": { "description": "The reset started; the engine and the web service stop shortly" },
+          "400": { "description": "Invalid request, or a new password the policy refuses (PASSWORD_POLICY)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "405": { "description": "Method not allowed" },
+          "409": { "description": "A backup or restore is running, or a reset, an apply or realization work is in progress (FACTORY_RESET_BUSY)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "413": { "description": "Body limit exceeded" },
+          "415": { "description": "Unsupported request media type" },
+          "500": { "description": "The reset could not be planned or started (FACTORY_RESET_FAILED)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "503": { "description": "Audit or identity storage unavailable", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
     "/api/v1/addons": {
       "get": {
         "operationId": "listAddons",

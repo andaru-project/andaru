@@ -28,7 +28,7 @@ function mount(path: string) {
   const api = new ApiClient('csrf');
   const onLogout = vi.fn();
   const onSessionLost = vi.fn();
-  const shell = (connected: boolean) => <MemoryRouter initialEntries={[path]}><Shell api={api} session={reader} connected={connected} onLogout={onLogout} onSessionLost={onSessionLost} /></MemoryRouter>;
+  const shell = (connected: boolean) => <MemoryRouter initialEntries={[path]}><Shell api={api} session={reader} connected={connected} onLogout={onLogout} onSessionLost={onSessionLost} onFactoryReset={vi.fn()} /></MemoryRouter>;
   const result = render(shell(true));
   return (connected: boolean) => result.rerender(shell(connected));
 }
@@ -150,7 +150,7 @@ it('reads the change state every 15 seconds while an apply is under way, and not
 
 it('closes its event stream when it goes away', () => {
   routes();
-  const { unmount } = render(<MemoryRouter initialEntries={['/system/session']}><Shell api={new ApiClient('csrf')} session={reader} connected onLogout={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  const { unmount } = render(<MemoryRouter initialEntries={['/system/session']}><Shell api={new ApiClient('csrf')} session={reader} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
   expect(openStreams()).toHaveLength(1);
   unmount();
   expect(openStreams()).toHaveLength(0);
@@ -158,7 +158,7 @@ it('closes its event stream when it goes away', () => {
 
 it('opens no event stream for an account that may not read the configuration', () => {
   fetchRoutes({});
-  render(<MemoryRouter initialEntries={['/system/session']}><Shell api={new ApiClient('csrf')} session={session([])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/system/session']}><Shell api={new ApiClient('csrf')} session={session([])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
   expect(openStreams()).toHaveLength(0);
 });
 
@@ -222,7 +222,7 @@ it('suppresses duplicate connection-lost banners and stale Loaded errors when di
   const onSessionLost = vi.fn();
   const shell = (connected: boolean) => (
     <MemoryRouter initialEntries={['/system/updates']}>
-      <Shell api={api} session={full} connected={connected} onLogout={onLogout} onSessionLost={onSessionLost} />
+      <Shell api={api} session={full} connected={connected} onLogout={onLogout} onSessionLost={onSessionLost} onFactoryReset={vi.fn()} />
     </MemoryRouter>
   );
   const view = render(shell(true));
@@ -282,7 +282,7 @@ it('names the box in the header, for an account that may read status: its versio
     '/api/v1/versions?': { state: 'saved', items: [] },
   });
   const api = new ApiClient('csrf');
-  render(<MemoryRouter initialEntries={['/system/session']}><Shell api={api} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/system/session']}><Shell api={api} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
   expect((await screen.findByText('edge')).textContent).toBe('edge');
   expect(screen.queryByText(/0\.5\.0-a\.4/)).not.toBeInTheDocument();
 });
@@ -294,7 +294,7 @@ it('has the firewall rules as a page, for an account that may read the configura
     '/api/v1/applies': unapplied,
     '/api/v1/versions?': { state: 'saved', items: [] },
   });
-  render(<MemoryRouter initialEntries={['/firewall/rules']}><Shell api={new ApiClient('csrf')} session={session(['configuration.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/firewall/rules']}><Shell api={new ApiClient('csrf')} session={session(['configuration.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
   expect(await screen.findByRole('heading', { name: 'Rules' })).toBeInTheDocument();
   expect(await screen.findByText('No rules')).toBeInTheDocument();
 });
@@ -307,7 +307,7 @@ it('has the aliases as a page beside the rules', async () => {
     '/api/v1/applies': unapplied,
     '/api/v1/versions?': { state: 'saved', items: [] },
   });
-  render(<MemoryRouter initialEntries={['/firewall/aliases']}><Shell api={new ApiClient('csrf')} session={session(['configuration.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/firewall/aliases']}><Shell api={new ApiClient('csrf')} session={session(['configuration.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
   expect(await screen.findByRole('heading', { name: 'Aliases' })).toBeInTheDocument();
   expect(await screen.findByText('No aliases')).toBeInTheDocument();
 });
@@ -325,14 +325,14 @@ it('has a page for what the box is made of, under System', async () => {
     '/api/v1/applies': unapplied,
     '/api/v1/versions?': { state: 'saved', items: [] },
   });
-  const { unmount } = render(<MemoryRouter initialEntries={['/system/details']}><Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  const { unmount } = render(<MemoryRouter initialEntries={['/system/details']}><Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
   expect(await screen.findByRole('heading', { name: 'System details' })).toBeInTheDocument();
   expect(await screen.findByRole('region', { name: 'Processor' })).toHaveTextContent('Test CPU, 2 cores');
   expect(screen.queryByRole('button', { name: 'Change hostname' })).not.toBeInTheDocument();
   unmount();
 
   const user = userEvent.setup();
-  render(<MemoryRouter initialEntries={['/system/details']}><Shell api={new ApiClient('csrf')} session={session(['status.read', 'configuration.apply'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/system/details']}><Shell api={new ApiClient('csrf')} session={session(['status.read', 'configuration.apply'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
   await user.click(await screen.findByRole('button', { name: 'Change hostname' }));
   const input = await screen.findByLabelText(/Hostname/i, { selector: 'input' });
   await user.clear(input);
@@ -352,7 +352,7 @@ it('reads the box again each minute, so an upgrade behind an open tab shows', as
     '/api/v1/applies': unapplied,
     '/api/v1/versions?': { state: 'saved', items: [] },
   });
-  render(<MemoryRouter initialEntries={['/system/details']}><Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/system/details']}><Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
   expect(await screen.findByText('0.5.0-a.4')).toBeInTheDocument();
   version = '0.5.0-a.5';
   act(() => { vi.advanceTimersByTime(60_000); });
@@ -435,7 +435,7 @@ it('sets the document title with the page and hostname, and marks pending change
     '/api/v1/applies': unapplied,
     '/api/v1/versions?': { state: 'saved', items: [{ id: '5', createdAt: '2026-11-21T11:00:00Z', actor: 'admin', changedObjectCount: 1 }] },
   });
-  const { unmount } = render(<MemoryRouter initialEntries={['/system/session']}><Shell api={new ApiClient('csrf')} session={session(['status.read', 'configuration.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  const { unmount } = render(<MemoryRouter initialEntries={['/system/session']}><Shell api={new ApiClient('csrf')} session={session(['status.read', 'configuration.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} /></MemoryRouter>);
   await screen.findByText('edge');
   expect(document.title).toBe('Current session — edge — Andaru');
   // The page is in no branch, so Changes is closed and carries the badge itself.
@@ -468,7 +468,7 @@ it('mounts the fleet screens under /network/* for status.read without requesting
   });
   render(
     <MemoryRouter initialEntries={['/network/topology']}>
-      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(await screen.findByRole('heading', { name: 'Topology' })).toBeInTheDocument();
@@ -516,7 +516,7 @@ it('keeps Devices active and loads /api/v1/fleet/devices/:id on device detail ro
   });
   render(
     <MemoryRouter initialEntries={['/network/devices/sw-core']}>
-      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(await screen.findByRole('heading', { name: 'Core Switch' })).toBeInTheDocument();
@@ -555,7 +555,7 @@ it('wires session CSRF token, onSessionLost on 401, and background header on per
   const onSessionLost = vi.fn();
   render(
     <MemoryRouter initialEntries={['/network/topology']}>
-      <Shell api={new ApiClient(fleetSession.csrfToken)} session={fleetSession} connected onLogout={vi.fn()} onSessionLost={onSessionLost} />
+      <Shell api={new ApiClient(fleetSession.csrfToken)} session={fleetSession} connected onLogout={vi.fn()} onSessionLost={onSessionLost} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
 
@@ -596,7 +596,7 @@ it('shows Update and Reboot badges on the System -> Updates navigation link', as
   });
   const first = render(
     <MemoryRouter initialEntries={['/system/session']}>
-      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(await screen.findByRole('button', { name: /System.*Update/i })).toBeInTheDocument();
@@ -608,7 +608,7 @@ it('shows Update and Reboot badges on the System -> Updates navigation link', as
   });
   render(
     <MemoryRouter initialEntries={['/system/session']}>
-      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(await screen.findByRole('button', { name: /System.*Reboot/i })).toBeInTheDocument();
@@ -639,7 +639,7 @@ it('does not repeat the login in the account menu when displayName matches login
   const sameName = { ...reader, account: { ...reader.account, login: 'admin', displayName: ' admin ' } };
   render(
     <MemoryRouter initialEntries={['/system/session']}>
-      <Shell api={new ApiClient('csrf')} session={sameName} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={sameName} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   await user.click(screen.getByRole('button', { name: 'Account (admin)' }));
@@ -668,7 +668,7 @@ it('dispatches stream events by type so notifications.changed refreshes only not
 
   render(
     <MemoryRouter initialEntries={['/system/session']}>
-      <Shell api={new ApiClient('csrf')} session={session(['configuration.read', 'notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['configuration.read', 'notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   await answered();
@@ -721,7 +721,7 @@ it('reads the notifications again when the connection comes back, and every 15 s
     const [onLogout, onSessionLost] = [vi.fn(), vi.fn()];
     const view = (connected: boolean) => (
       <MemoryRouter initialEntries={['/system/session']}>
-        <Shell api={api} session={readNotifications} connected={connected} onLogout={onLogout} onSessionLost={onSessionLost} />
+        <Shell api={api} session={readNotifications} connected={connected} onLogout={onLogout} onSessionLost={onSessionLost} onFactoryReset={vi.fn()} />
       </MemoryRouter>
     );
     const { rerender } = render(view(true));
@@ -754,7 +754,7 @@ it('does not show an out-of-date count as current once a read fails', async () =
   });
   render(
     <MemoryRouter initialEntries={['/system/session']}>
-      <Shell api={new ApiClient('csrf')} session={session(['configuration.read', 'notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['configuration.read', 'notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(await screen.findByRole('link', { name: '0 notifications' })).toBeInTheDocument();
@@ -770,7 +770,7 @@ it('opens the event stream with only notifications.read without requesting chang
   });
   render(
     <MemoryRouter initialEntries={['/system/session']}>
-      <Shell api={new ApiClient('csrf')} session={session(['notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(openStreams()).toHaveLength(1);
@@ -787,7 +787,7 @@ it.each([
   fetchRoutes({ '/api/v1/notifications': { items } });
   render(
     <MemoryRouter initialEntries={['/system/session']}>
-      <Shell api={new ApiClient('csrf')} session={session(['notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   const link = await screen.findByRole('link', { name: /^\d+ notification/ });
@@ -799,7 +799,7 @@ it('hides header notifications and nav link without notifications.read, and shar
   const withoutCap = fetchRoutes({});
   const first = render(
     <MemoryRouter initialEntries={['/system/session']}>
-      <Shell api={new ApiClient('csrf')} session={session([])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session([])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(screen.queryByRole('link', { name: /notification/i })).not.toBeInTheDocument();
@@ -812,7 +812,7 @@ it('hides header notifications and nav link without notifications.read, and shar
   });
   render(
     <MemoryRouter initialEntries={['/']}>
-      <Shell api={new ApiClient('csrf')} session={session(['notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   const bell = await screen.findByRole('link', { name: '1 notification, highest severity warning' });
@@ -831,7 +831,7 @@ it('shows the 503 state in the header and on the Notifications page', async () =
   });
   render(
     <MemoryRouter initialEntries={['/system/notifications']}>
-      <Shell api={new ApiClient('csrf')} session={session(['notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(await screen.findByRole('link', { name: 'Notifications unavailable' })).toHaveAttribute('data-severity', 'unavailable');
@@ -848,7 +848,7 @@ it('lets a configuration.read-only account open /system/notifications to view ch
   });
   render(
     <MemoryRouter initialEntries={['/system/notifications']}>
-      <Shell api={new ApiClient('csrf')} session={session(['configuration.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['configuration.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeInTheDocument();
@@ -861,7 +861,7 @@ it('shows System -> Backups only when the session has backup capabilities', asyn
   fetchRoutes({});
   const first = render(
     <MemoryRouter initialEntries={['/system/session']}>
-      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(screen.queryByRole('link', { name: 'Backups' })).not.toBeInTheDocument();
@@ -869,7 +869,7 @@ it('shows System -> Backups only when the session has backup capabilities', asyn
 
   render(
     <MemoryRouter initialEntries={['/system/backups']}>
-      <Shell api={new ApiClient('csrf')} session={session(['backups.create'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['backups.create'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(await screen.findByRole('heading', { name: 'Backup & restore' })).toBeInTheDocument();
@@ -887,7 +887,7 @@ it('shows Network -> Virtual IPs when the session can read configuration', async
   });
   render(
     <MemoryRouter initialEntries={['/network/virtual-ips']}>
-      <Shell api={new ApiClient('csrf')} session={session(['configuration.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['configuration.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(await screen.findByRole('heading', { name: 'Virtual IPs' })).toBeInTheDocument();
@@ -904,7 +904,7 @@ it('shows Diagnostics -> Traffic simulator when the session can read configurati
   });
   render(
     <MemoryRouter initialEntries={['/diagnostics/traffic-flow']}>
-      <Shell api={new ApiClient('csrf')} session={session(['configuration.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['configuration.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(await screen.findByRole('heading', { name: 'Traffic simulator' })).toBeInTheDocument();
@@ -933,7 +933,7 @@ it('keeps the event stream open while hidden when browser notifications are enab
 
   render(
     <MemoryRouter initialEntries={['/system/session']}>
-      <Shell api={new ApiClient('csrf')} session={session(['notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   await answered();
@@ -980,7 +980,7 @@ it('retries failed notification reads while hidden when browser notifications ar
 
   render(
     <MemoryRouter initialEntries={['/system/session']}>
-      <Shell api={new ApiClient('csrf')} session={session(['notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['notifications.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   await answered();
@@ -1030,7 +1030,7 @@ it('shows the safe mode banner and system details row when safeMode is active', 
 
   render(
     <MemoryRouter initialEntries={['/system/details']}>
-      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
 
@@ -1059,7 +1059,7 @@ it('shows the recovery banner while management recovery is active', async () => 
   });
   render(
     <MemoryRouter initialEntries={['/system/details']}>
-      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} />
+      <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
   expect(await screen.findByText('Management recovery')).toBeInTheDocument();
