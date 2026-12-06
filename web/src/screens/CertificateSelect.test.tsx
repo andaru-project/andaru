@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { render, screen } from '../test/render';
-import { issuedPem, selfSignedPem } from '../test/pem';
+import { caPem, issuedPem, selfSignedPem } from '../test/pem';
 import { CertificateSelect, type CertificateChoice } from './CertificateSelect';
 
 afterEach(() => vi.useRealTimers());
@@ -73,4 +73,16 @@ it('trusts CAs and self-signed certificates only', async () => {
   expect(screen.queryByRole('option', { name: 'Issued' })).not.toBeInTheDocument();
   expect(screen.queryByRole('option', { name: 'No PEM' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Manage certificate authorities' })).toHaveAttribute('href', '/system/certificates?tab=cas');
+});
+
+it('lists a server certificate added as a trusted CA with the self-signed certificates', async () => {
+  const cas: CertificateChoice[] = [
+    { id: 'ca_lab', name: 'Lab CA', certPem: caPem },
+    { id: 'ca_nas', name: 'NAS', certPem: selfSignedPem },
+  ];
+  render(<CertificateSelect canManage label="Certificate" certificates={[]} cas={cas} needsKey={false} value="" onChange={vi.fn()} />);
+  await userEvent.click(select());
+  const group = (name: string) => screen.getByRole('option', { name }).closest('[class*="-group"]')?.textContent ?? '';
+  expect(group('Lab CA')).toContain('Certificate authorities');
+  expect(group('NAS')).toContain('Self-signed certificates');
 });

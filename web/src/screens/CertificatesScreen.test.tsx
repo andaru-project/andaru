@@ -298,17 +298,17 @@ describe('CertificatesScreen', () => {
       '/api/v1/config/pki/tls-crypt-keys': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
       'POST /api/v1/pki/cas/import': () => jsonResponse(422, { error: {
         code: 'VALIDATION_FAILED', message: 'The request is not valid.', key: 'common.requestInvalid',
-        details: [{ path: '/certPem', key: 'pki.notSelfSigned', message: 'Expected a root CA certificate or a self-signed certificate, not a certificate a CA issued.' }],
+        details: [{ path: '/certPem', key: 'pki.notSelfSigned', message: 'Expected a root CA certificate or a self-signed certificate, not a certificate issued by a CA.' }],
       } }),
     });
     render(<CertificatesScreen api={new ApiClient('csrf')} session={session(['configuration.read', 'configuration.write', 'certificates.read', 'certificates.manage'])} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
     await user.click(await screen.findByRole('tab', { name: /Certificate authorities/ }));
-    expect(screen.getByText(/or use Add trusted CA to trust an external CA, or a server's self-signed certificate/)).toBeInTheDocument();
+    expect(screen.getByText(/or use Add trusted CA to trust an external CA or a server's self-signed certificate/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add trusted CA' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add trusted CA or self-signed certificate' });
     fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Leaf' } });
     fireEvent.change(within(dialog).getByLabelText(/^Root CA or self-signed certificate PEM/), { target: { value: issuedPem } });
     await user.click(within(dialog).getByRole('button', { name: 'Add' }));
-    expect(await within(dialog).findByText('Expected a root CA certificate or a self-signed certificate, not a certificate a CA issued.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Expected a root CA certificate or a self-signed certificate, not a certificate issued by a CA.')).toBeInTheDocument();
   });
 });
