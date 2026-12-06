@@ -1395,6 +1395,16 @@ describe('simulateTrafficFlow', () => {
       dmzToFirewall,
     );
     expect(lanTo.decidedBy?.label).not.toBe('Management access (LAN)');
+    // Without a static IPv4 address the web interface listens nowhere, so the fixed rule leaves 8443 alone.
+    const dhcpManagement = {
+      ...dmzToFirewall,
+      segments: dmzToFirewall.segments.map((s) => (s.id === 'seg_lan' ? { ...s, addressing: { ...s.addressing, ipv4: { mode: 'dhcp' as const } } } : s)),
+    };
+    const noWeb = simulateTrafficFlow(
+      { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.10', dstIp: 'fd00:1::1', dstPort: 8443 },
+      dhcpManagement,
+    );
+    expect(noWeb.decidedBy?.label).not.toBe('Management access (LAN)');
   });
 
   it('matches inline literal addresses and ports in management SSH sources and firewall rules', () => {

@@ -287,7 +287,12 @@ func TestPortForwardsInNamespace(t *testing.T) {
 		want   bool
 	}{{"10.1.0.2", true}, {"10.2.0.99", false}} {
 		l.load(change(t, in, func(d map[string]any) { d["management"].(map[string]any)["allowedSources"] = []any{c.source} }))
-		if got := l.connects(l.wan, "10.1.0.1", 2222); got != c.want {
+		// A connection that should open gets long enough not to fail on a slow runner; a dropped one never answers.
+		timeout := 1.0
+		if c.want {
+			timeout = 10
+		}
+		if got := l.connectsWithin(l.wan, "10.1.0.1", 2222, timeout); got != c.want {
 			t.Errorf("allowed sources %s: the forward 2222 to the firewall's SSH connected %v, want %v", c.source, got, c.want)
 		}
 	}

@@ -543,18 +543,18 @@ function evaluateFilter(params: {
     }
     const management = snapshot.management;
     const managementSegment = management && snapshot.segments.find((s) => s.id === management.segment);
-    if (management && managementSegment && probe.protocol === 'tcp' && (effectiveDstPort === 22 || effectiveDstPort === webInterfacePort)) {
+    const webAddresses = managementSegment?.addressing.ipv4.mode === 'static' ? (managementSegment.addressing.ipv4.addresses ?? []) : [];
+    if (management && managementSegment && probe.protocol === 'tcp' && (effectiveDstPort === 22 || (effectiveDstPort === webInterfacePort && webAddresses.length > 0))) {
       // Allowed sources narrow management for every rule, on every segment: SSH listens on every address, the web
       // interface on the management segment's static IPv4 addresses. Without them, every host on the management
       // segment may manage, and a rule may open management to others.
       const sources = management.allowedSources ?? [];
       const onManagement = management.segment === ingressSegment.id;
       const allowed = matchesAddressList(sources, false, srcIp, addressesById);
-      const toListener = effectiveDstPort === 22 || (managementSegment.addressing.ipv4.mode === 'static'
-        && (managementSegment.addressing.ipv4.addresses ?? []).some((raw) => {
-          const p = parsePrefix(raw);
-          return p !== null && p.family === effectiveDstIp.family && p.ip.value === effectiveDstIp.value;
-        }));
+      const toListener = effectiveDstPort === 22 || webAddresses.some((raw) => {
+        const p = parsePrefix(raw);
+        return p !== null && p.family === effectiveDstIp.family && p.ip.value === effectiveDstIp.value;
+      });
       if (sources.length > 0 ? (onManagement && allowed) || (toListener && !allowed) : onManagement) {
         return {
           verdict: allowed ? 'accept' : 'drop',

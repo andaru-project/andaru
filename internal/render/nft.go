@@ -288,7 +288,7 @@ func (r *renderer) filterChains() {
 	// segment's, which only the recovery accept above opens. Without allowed sources, every host on the management
 	// segment may manage, and a rule may open management to others.
 	if len(d.Management.AllowedSources) > 0 {
-		listeners := web
+		listeners := slices.Clone(web)
 		if recovery != "" {
 			for _, id := range d.Management.RecoverySegments {
 				if s, ok := r.segmentByID(id); ok && r.usable[s.Link] {
