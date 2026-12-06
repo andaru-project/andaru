@@ -252,7 +252,7 @@ func TestCertSyncStagesIPsecCertificates(t *testing.T) {
 	const ca = "ca_00000001-0000-4000-8000-000000000001"
 	const leafPEM = "-----BEGIN CERTIFICATE-----\nTEVBRg==\n-----END CERTIFICATE-----\n"
 	const chainPEM = "-----BEGIN CERTIFICATE-----\nQ0hBSU4=\n-----END CERTIFICATE-----\n"
-	const caPEM = "-----BEGIN CERTIFICATE-----\nQ0E=\n-----END CERTIFICATE-----\n"
+	caPEM := selfSignedPEM(t, "ca", true)
 	pem := "/run/andaru-ipsec/x509/" + crt + ".pem"
 	caPath := "/run/andaru-ipsec/x509ca/" + ca + ".pem"
 	live := func(files map[string][]byte) {
@@ -269,6 +269,7 @@ func TestCertSyncStagesIPsecCertificates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	caMaterial := caPEM
 	bindings := func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
 		return []config.CertificateConsumer{
 			{Kind: "ipsec", CertificateID: crt},
@@ -276,7 +277,7 @@ func TestCertSyncStagesIPsecCertificates(t *testing.T) {
 			{Kind: "syslog-ca", CertificateID: ca},
 		}, map[string]config.CertificateMaterial{
 			crt: {CertPEM: leafPEM, ChainPEM: chainPEM, Key: "KEY"},
-			ca:  {CertPEM: caPEM},
+			ca:  {CertPEM: caMaterial},
 		}, nil
 	}
 	var got generation.CertSync
@@ -301,6 +302,12 @@ func TestCertSyncStagesIPsecCertificates(t *testing.T) {
 		got.Validate() != nil {
 		t.Fatalf("staged %+v", got.IPsec)
 	}
+	// A saved CA replaced by a self-signed certificate that is no CA (#490) never reaches the live VPN's CAs before an
+	// apply, which validation would refuse while the VPN names it; log forwarding may still trust it.
+	caMaterial = selfSignedPEM(t, "nas", false)
+	if err := c.sync(context.Background()); err != nil || got.IPsec["x509ca/"+ca+".pem"] != "" || got.SyslogCA != caMaterial {
+		t.Fatalf("staged a trust anchor as an IPsec CA: %+v %v", got, err)
+	}
 }
 
 // An enabled OpenVPN instance's CA, certificate and key are staged for its interface only while the live generation
@@ -312,7 +319,7 @@ func TestCertSyncStagesOpenVPNCertificates(t *testing.T) {
 	const ca = "ca_00000001-0000-4000-8000-000000000001"
 	const leafPEM = "-----BEGIN CERTIFICATE-----\nTEVBRg==\n-----END CERTIFICATE-----\n"
 	const chainPEM = "-----BEGIN CERTIFICATE-----\nQ0hBSU4=\n-----END CERTIFICATE-----\n"
-	const caPEM = "-----BEGIN CERTIFICATE-----\nQ0E=\n-----END CERTIFICATE-----\n"
+	caPEM := selfSignedPEM(t, "ca", true)
 	live := func(paths ...string) {
 		files := map[string][]byte{}
 		var entries []generation.FileEntry
@@ -333,13 +340,14 @@ func TestCertSyncStagesOpenVPNCertificates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	caMaterial := caPEM
 	bindings := func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
 		return []config.CertificateConsumer{
 			{Kind: "openvpn", CertificateID: crt, Ifname: "ovpn0"},
 			{Kind: "openvpn-ca", CertificateID: ca, Ifname: "ovpn0"},
 		}, map[string]config.CertificateMaterial{
 			crt: {CertPEM: leafPEM, ChainPEM: chainPEM, Key: "KEY"},
-			ca:  {CertPEM: caPEM},
+			ca:  {CertPEM: caMaterial},
 		}, nil
 	}
 	var got generation.CertSync
@@ -359,6 +367,10 @@ func TestCertSyncStagesOpenVPNCertificates(t *testing.T) {
 	files := got.OpenVPN["ovpn0"]
 	if files["cert.crt"] != leafPEM+chainPEM || files["cert.key"] != "KEY\n" || files["ca.crt"] != caPEM || got.Validate() != nil {
 		t.Fatalf("staged %+v", got.OpenVPN)
+	}
+	caMaterial = selfSignedPEM(t, "nas", false)
+	if err := c.sync(context.Background()); err != nil || got.OpenVPN["ovpn0"]["ca.crt"] != "" {
+		t.Fatalf("staged a trust anchor as an OpenVPN CA: %+v %v", got.OpenVPN, err)
 	}
 }
 

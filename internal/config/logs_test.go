@@ -46,7 +46,9 @@ func TestLogForwarding(t *testing.T) {
 		"tcp by address":  {"host": "192.0.2.10", "transport": "tcp", "port": 1514},
 		"udp by IPv6":     {"host": "2001:db8::1"},
 		"tls with its CA": {"transport": "tls", "caId": ipsCA},
-		"disabled":        {"enabled": false},
+		// A server's own self-signed certificate, added as a trust anchor (#490).
+		"tls with the server's self-signed certificate": {"transport": "tls", "caId": ipsAnchor},
+		"disabled": {"enabled": false},
 	} {
 		got := accepted(t, with(f))
 		if got.Logs == nil || got.Logs.Forwarding == nil || got.Logs.RetentionDays != 0 {

@@ -67,8 +67,9 @@ const basicConstraints = '85,29,19';
  */
 export function certificateAuthority(pem: string): boolean {
   const tbs = tbsFields(pem);
-  const extensions = tbs?.fields.find((f) => f.tag === 0xa3);
-  if (!tbs || !extensions) return false;
+  if (!tbs) return false;
+  const extensions = tbs.fields.find((f) => f.tag === 0xa3);
+  if (!extensions) return false;
   const { der } = tbs;
   const list = element(der, extensions.start, extensions.end);
   if (list?.tag !== 0x30) return false;

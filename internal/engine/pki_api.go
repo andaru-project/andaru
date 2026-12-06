@@ -263,6 +263,10 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			}
 			payload.OpenVPN[consumer.Ifname][name] = content
 		}
+		// A VPN's CA replaced by a trust anchor that is no CA keeps the live one until an apply, which validation refuses.
+		if (consumer.Kind == "openvpn-ca" || consumer.Kind == "ipsec-ca") && !render.CertificateAuthority(m.CertPEM) {
+			continue
+		}
 		if consumer.Kind == "openvpn-ca" {
 			openvpnFile("ca.crt", render.OpenVPNPEM(m.CertPEM))
 			continue

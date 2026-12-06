@@ -109,6 +109,13 @@ func TrustAnchor(certPEM string) bool {
 	return err == nil && pki.SelfSigned(cert)
 }
 
+// CertificateAuthority says whether certPEM is one CA certificate, which OpenVPN and IPsec verify peers against: not a
+// self-signed certificate added as a trust anchor (#490). cert-sync checks it before placing a VPN's CA.
+func CertificateAuthority(certPEM string) bool {
+	info, _, err := pki.Inspect([]byte(certPEM))
+	return err == nil && info.IsCA
+}
+
 // listCert is a certificate the settings lists name: the path of the first setting that names it, and whether any
 // reference to it places its key.
 type listCert struct {

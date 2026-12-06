@@ -407,9 +407,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                           ? { color: 'orange', label: t('certificates.keyUnresolved') }
                           : ca.keyRef
                             ? { color: 'green', label: t('certificates.signing.canSign') }
-                            : certificateAuthority(ca.certPem)
-                              ? { color: 'gray', label: t('certificates.signing.trustAnchor') }
-                              : { color: 'gray', label: t('certificates.signing.selfSignedCertificate') };
+                            : { color: 'gray', label: certificateAuthority(ca.certPem) ? t('certificates.signing.trustAnchor') : t('certificates.signing.selfSignedCertificate') };
                         return (
                           <Table.Tr key={ca.id}>
                             <Table.Td data-label={t('certificates.column.name')}>

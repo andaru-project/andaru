@@ -264,6 +264,26 @@ describe('IPsecScreen', () => {
     expect(onSaved).toHaveBeenCalledTimes(3);
   });
 
+  it('offers only CA certificates as the remote CA', async () => {
+    const user = userEvent.setup();
+    fetchRoutes({
+      '/api/v1/config/vpn/ipsec': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
+      '/api/v1/config/zones': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleZone] }),
+      '/api/v1/config/segments': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleSegment] }),
+      '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [anchorCA, sampleCA] }),
+      '/api/v1/config/pki/certificates': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleCert] }),
+      '/api/v1/status/vpn/ipsec': () => jsonResponse(200, { serviceActive: false, items: [] }),
+    });
+    render(<IPsecScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Add connection' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add IPsec connection' });
+    await user.click(within(dialog).getByLabelText(/^Remote authentication/, { selector: 'input' }));
+    await user.click(await screen.findByRole('option', { name: 'Certificate (CA verified)' }));
+    await user.click(within(dialog).getByLabelText(/^Trusted CA/, { selector: 'input' }));
+    expect(await screen.findByRole('option', { name: 'Corp Root CA (CN=Corp Root CA)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^Alpha NAS/ })).not.toBeInTheDocument();
+  });
+
   it('creates a road-warrior cert + EAP-MSCHAPv2 connection with dynamic EAP users', async () => {
     const user = userEvent.setup();
     let createdBody: unknown;
@@ -273,7 +293,7 @@ describe('IPsecScreen', () => {
       '/api/v1/config/vpn/ipsec': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
       '/api/v1/config/zones': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleZone] }),
       '/api/v1/config/segments': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleSegment] }),
-      '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [anchorCA, sampleCA] }),
+      '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleCA] }),
       '/api/v1/config/pki/certificates': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleCert] }),
       '/api/v1/status/vpn/ipsec': () => jsonResponse(200, { serviceActive: false, items: [] }),
       'POST /api/v1/config/vpn/ipsec': (init) => {
@@ -319,11 +339,6 @@ describe('IPsecScreen', () => {
 
     await user.click(within(dialog).getByLabelText(/^Local authentication/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: 'Certificate' }));
-    await user.click(within(dialog).getByLabelText(/^Remote authentication/, { selector: 'input' }));
-    await user.click(await screen.findByRole('option', { name: 'Certificate (CA verified)' }));
-    await user.click(within(dialog).getByLabelText(/^Trusted CA/, { selector: 'input' }));
-    expect(await screen.findByRole('option', { name: 'Corp Root CA (CN=Corp Root CA)' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: /^Alpha NAS/ })).not.toBeInTheDocument();
     await user.click(within(dialog).getByLabelText(/^Remote authentication/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: 'EAP-MSCHAPv2 (username & password)' }));
 

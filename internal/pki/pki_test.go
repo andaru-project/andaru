@@ -268,12 +268,48 @@ func TestImportCASelfSignedCertificate(t *testing.T) {
 	if info, err := ImportCA(selfSigned(p256)); err != nil || info.IsCA || info.Subject != "CN=nas.example" {
 		t.Fatalf("self-signed certificate: %+v, %v", info, err)
 	}
+	// Any strong key, as a CA's: Andaru only verifies against it. It serves none of them.
+	p521, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsa3072, err := rsa.GenerateKey(rand.Reader, 3072)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, key := range map[string]crypto.Signer{"P-521": p521, "RSA 3072": rsa3072} {
+		if info, err := ImportCA(selfSigned(key)); err != nil || info.KeyAlgorithm != "" {
+			t.Errorf("%s self-signed certificate: %+v, %v", name, info, err)
+		}
+	}
+	keyPEM := func(key crypto.Signer) []byte {
+		der, err := x509.MarshalPKCS8PrivateKey(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+	}
+	if _, err := Import(selfSigned(rsa3072), nil, keyPEM(rsa3072)); err == nil {
+		t.Error("served a self-signed certificate with an RSA 3072 key")
+	}
+	if _, err := Import(selfSigned(p256), nil, keyPEM(p256)); err != nil {
+		t.Errorf("self-signed P-256 certificate import: %v", err)
+	}
 	p224, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ImportCA(selfSigned(p224)); err == nil {
 		t.Error("self-signed certificate with a P-224 key accepted")
+	}
+	_, issuer := mustCA(t, "ecdsa-p256", nil)
+	leaf, err := NewLeaf(LeafRequest{CommonName: "a.example", Usage: "server", KeyAlgorithm: "ecdsa-p256", ValidDays: 10}, issuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refusal *msg.Error
+	if _, err := ImportCA(leaf.CertPEM); !errors.As(err, &refusal) || refusal.Key != notSelfSigned {
+		t.Errorf("issued leaf: %v", err)
 	}
 }
 
