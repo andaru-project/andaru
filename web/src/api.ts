@@ -58,6 +58,8 @@ import type {
   IPsecConnection,
   IPsecConnectionWrite,
   IPsecStatusResponse,
+  OpenVPNImportPreview,
+  OpenVPNImportRequest,
   OpenVPNInstance,
   OpenVPNInstanceWrite,
   OpenVPNProfileRequest,
@@ -1244,6 +1246,20 @@ export class ApiClient {
       { method: 'POST' },
       true,
     );
+  }
+
+  previewOpenvpnProfile(profile: string) {
+    return this.request<OpenVPNImportPreview>('/api/v1/vpn/openvpn/import-profile', {
+      method: 'POST',
+      body: JSON.stringify({ profile, preview: true }),
+    }, true);
+  }
+
+  importOpenvpnProfile(body: OpenVPNImportRequest) {
+    return this.request<SavedObject<OpenVPNInstance>>('/api/v1/vpn/openvpn/import-profile', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }, true);
   }
 
   async openvpnClientProfile(id: string, body: OpenVPNProfileRequest): Promise<{ text: string; filename: string }> {

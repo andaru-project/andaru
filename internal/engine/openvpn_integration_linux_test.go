@@ -7,12 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -278,5 +280,210 @@ func TestOpenVPNRoutes(t *testing.T) {
 	api.status = func(context.Context, string) error { return io.ErrUnexpectedEOF }
 	if w := call("GET", "/api/v1/status/vpn/openvpn", "", ""); w.Code != 503 {
 		t.Fatalf("status without realize %d %s", w.Code, w.Body)
+	}
+}
+
+// A profile one Andaru exports imports into another as a client instance, in one change: its CA chain as trust
+// anchors (a CA already held is used as it is), the client's certificate and key, and its tls-crypt-v2 client key.
+// A refused import leaves nothing behind and never repeats a key of the profile.
+func TestOpenVPNImportProfile(t *testing.T) {
+	requireRoot(t)
+	ctx := context.Background()
+	type box struct {
+		store  *config.Store
+		audits *audit.Store
+		api    *openvpnAPI
+		call   func(method, path, body string) *httptest.ResponseRecorder
+		as     func(actor requestActor, method, path, body string) *httptest.ResponseRecorder
+	}
+	newBox := func() box {
+		stateDir := filepath.Join(privateTestDir(t), "state")
+		store, err := config.Open(ctx, stateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { store.Close() })
+		audits, err := audit.Open(ctx, stateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { audits.Close() })
+		api := &openvpnAPI{store: store, audits: audits, stateDir: stateDir}
+		pkiH := &pkiAPI{store: store, coordinator: newSecurityCoordinator(nil, audits, stateDir)}
+		configuration := newSavedHandlerWithPKI(store, host.ReadLinks, host.ReadRealizerFacts, http.NotFoundHandler(), nil, pkiH)
+		h := newHandlerWithDeps(handlerDeps{readLinks: host.ReadLinks, configuration: configuration, pkiAPI: pkiH, openvpnAPI: api})
+		send := func(r *http.Request, body string) *httptest.ResponseRecorder {
+			r.Body = io.NopCloser(strings.NewReader(body))
+			r.ContentLength = int64(len(body))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			return w
+		}
+		return box{store: store, audits: audits, api: api,
+			call: func(method, path, body string) *httptest.ResponseRecorder {
+				return send(rootRequest(method, path), body)
+			},
+			as: func(actor requestActor, method, path, body string) *httptest.ResponseRecorder {
+				r := httptest.NewRequest(method, path, nil)
+				return send(r.WithContext(context.WithValue(r.Context(), authenticatedActorKey{}, actor)), body)
+			}}
+	}
+	id := func(w *httptest.ResponseRecorder) string {
+		t.Helper()
+		var v struct {
+			Value map[string]any `json:"value"`
+		}
+		if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &v) != nil {
+			t.Fatalf("create: %d %s", w.Code, w.Body)
+		}
+		return v.Value["id"].(string)
+	}
+
+	// The server: an intermediate CA under a root, and a tls-crypt-v2 server key.
+	server := newBox()
+	root := id(server.call("POST", "/api/v1/pki/cas/generate", `{"name":"Root","commonName":"HQ Root","keyAlgorithm":"ecdsa-p256","validDays":365}`))
+	staff := id(server.call("POST", "/api/v1/pki/cas/generate", `{"name":"Staff","commonName":"HQ Staff","keyAlgorithm":"ecdsa-p256","validDays":365,"parentCaId":"`+root+`"}`))
+	serverCrt := id(server.call("POST", "/api/v1/pki/certificates/generate", `{"name":"vpn","caId":"`+staff+`","commonName":"vpn.example.com","usage":"server","keyAlgorithm":"ecdsa-p256","validDays":90}`))
+	branch := id(server.call("POST", "/api/v1/pki/certificates/generate", `{"name":"branch","caId":"`+staff+`","commonName":"branch","usage":"client","keyAlgorithm":"ecdsa-p256","validDays":90}`))
+	tck := id(server.call("POST", "/api/v1/pki/tls-crypt-keys/generate", `{"name":"tc"}`))
+	zone := id(server.call("POST", "/api/v1/config/zones", `{"name":"vpn"}`))
+	hq := id(server.call("POST", "/api/v1/config/vpn/openvpn", `{"name":"hq","enabled":true,"role":"server","ifname":"ovpn0","zone":"`+zone+`","protocol":"tcp","port":443,`+
+		`"caId":"`+staff+`","certId":"`+serverCrt+`","tlsCryptKeyId":"`+tck+`","dataCiphers":["AES-256-GCM"],"tunnelNetwork4":"10.8.0.0/24"}`))
+	exported := server.call("POST", "/api/v1/vpn/openvpn/"+hq+"/client-profile", `{"remoteHost":"vpn.example.com","certId":"`+branch+`","includePrivateKey":true}`)
+	if exported.Code != 200 {
+		t.Fatalf("export %d %s", exported.Code, exported.Body)
+	}
+	profile := exported.Body.String()
+	keyLine := strings.Split(strings.SplitN(profile, "<key>\n", 2)[1], "\n")[1]
+	quote := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+	client := newBox()
+	importProfile := func(b box, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		w := b.call("POST", "/api/v1/vpn/openvpn/import-profile", body)
+		if strings.Contains(w.Body.String(), keyLine) || strings.Contains(w.Body.String(), "PRIVATE KEY") {
+			t.Fatalf("the answer repeats the profile's key: %s", w.Body)
+		}
+		return w
+	}
+	counts := func(b box) string {
+		t.Helper()
+		var n []string
+		for _, path := range []string{"pki/cas", "pki/certificates", "pki/tls-crypt-keys", "vpn/openvpn"} {
+			w := b.call("GET", "/api/v1/config/"+path, "")
+			var list struct {
+				Items []json.RawMessage `json:"items"`
+			}
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &list) != nil {
+				t.Fatalf("list %s: %d %s", path, w.Code, w.Body)
+			}
+			n = append(n, strconv.Itoa(len(list.Items)))
+		}
+		return strings.Join(n, " ")
+	}
+
+	// The review: what would be created, and no key.
+	w := importProfile(client, `{"preview":true,"profile":`+quote(profile)+`}`)
+	var preview ovpnImportPreview
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.RemoteHost != "vpn.example.com" || preview.Port != 443 || preview.Protocol != "tcp" ||
+		preview.ServerName != "vpn.example.com" || len(preview.CAs) != 2 || !strings.Contains(preview.CAs[0].Subject, "HQ Staff") || preview.CAs[0].StoredName != "" ||
+		preview.Certificate == nil || !strings.Contains(preview.Certificate.Subject, "branch") || preview.TLSCryptKey != "v2-client" || preview.Credentials {
+		t.Fatalf("preview %d %s", w.Code, w.Body)
+	}
+	// A refused save, here for want of a zone, saves nothing.
+	if w := importProfile(client, `{"name":"hq","profile":`+quote(profile)+`}`); w.Code != 422 || !strings.Contains(w.Body.String(), "/zone") || counts(client) != "0 0 0 0" {
+		t.Fatalf("no zone %d %s, %s", w.Code, w.Body, counts(client))
+	}
+	// So does a profile with a directive Andaru does not import, naming it and nothing of the profile's.
+	if w := importProfile(client, `{"preview":true,"profile":`+quote(profile+"up /bin/sh\n")+`}`); w.Code != 422 || !strings.Contains(w.Body.String(), `"directive":"up"`) || strings.Contains(w.Body.String(), "/bin/sh") {
+		t.Fatalf("up %d %s", w.Code, w.Body)
+	}
+	branchZone := id(client.call("POST", "/api/v1/config/zones", `{"name":"hq"}`))
+	w = importProfile(client, `{"name":"hq","zone":"`+branchZone+`","profile":`+quote(profile)+`}`)
+	instance := id(w)
+	if counts(client) != "2 1 1 1" {
+		t.Fatalf("created %s", counts(client))
+	}
+	var saved map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &struct {
+		Value *map[string]any `json:"value"`
+	}{&saved})
+	if saved["role"] != "client" || saved["remoteHost"] != "vpn.example.com" || saved["port"] != float64(443) || saved["protocol"] != "tcp" || saved["serverName"] != "vpn.example.com" ||
+		saved["ifname"] != "ovpn0" || saved["zone"] != branchZone || saved["enabled"] != true || saved["certId"] == nil || saved["tlsCryptKeyId"] == nil || fmt.Sprint(saved["dataCiphers"]) != "[AES-256-GCM]" {
+		t.Fatalf("instance %v", saved)
+	}
+	ca, err := client.store.PKIObject(ctx, "pki.cas", saved["caId"].(string))
+	if err != nil || !strings.Contains(ca.CertPEM, strings.TrimSpace(server.call("GET", "/api/v1/pki/cas/"+staff+"/pem", "").Body.String())) || ca.Key != "" {
+		t.Fatalf("CA %+v %v", ca, err)
+	}
+	if chain, complete, err := client.store.PKICAChain(ctx, ca.ID); err != nil || !complete || !strings.Contains(chain, strings.TrimSpace(server.call("GET", "/api/v1/pki/cas/"+root+"/pem", "").Body.String())) {
+		t.Fatalf("chain %v %v", complete, err)
+	}
+	if crt, err := client.store.PKIObject(ctx, "pki.certificates", saved["certId"].(string)); err != nil || crt.Key == "" || crt.Unresolved {
+		t.Fatalf("certificate %+v %v", crt, err)
+	}
+	if key, err := client.store.PKIObject(ctx, "pki.tlsCryptKeys", saved["tlsCryptKeyId"].(string)); err != nil || pki.TLSCryptKeyKind([]byte(key.Key)) != pki.TLSCryptV2Client {
+		t.Fatalf("tls-crypt key %v", err)
+	}
+	// A second profile from the same server uses the CAs already held.
+	w = importProfile(client, `{"preview":true,"profile":`+quote(profile)+`}`)
+	if json.Unmarshal(w.Body.Bytes(), &preview) != nil || preview.CAs[0].StoredName != "hq" || preview.CAs[1].StoredName != "hq (2)" {
+		t.Fatalf("held CAs %s", w.Body)
+	}
+	if w := importProfile(client, `{"name":"hq2","zone":"`+branchZone+`","serverName":"other.example.com","profile":`+quote(profile)+`}`); w.Code != 201 || counts(client) != "2 2 2 2" ||
+		!strings.Contains(w.Body.String(), `"serverName":"other.example.com"`) || !strings.Contains(w.Body.String(), `"ifname":"ovpn1"`) {
+		t.Fatalf("second import %d %s %s", w.Code, w.Body, counts(client))
+	}
+	events, err := client.audits.ListEvents(ctx, 0, 100)
+	imported := 0
+	for _, e := range events {
+		if e.Action == audit.ActionCertificateImported && e.Result == audit.ResultSuccess {
+			imported++
+		}
+	}
+	if err != nil || imported != 6 {
+		t.Fatalf("audit %v %d", err, imported)
+	}
+	_ = instance
+
+	// A password profile asks for the credentials; the instance keeps the password in the secret store.
+	ca1 := strings.SplitN(strings.SplitN(profile, "<ca>\n", 2)[1], "</ca>", 2)[0]
+	password := "TEST_ONLY_IMPORT_PASSWORD"
+	userProfile := "client\nremote 192.0.2.10 1194 udp\nauth-user-pass\nverify-x509-name vpn.example.com name\n<ca>\n" + ca1 + "</ca>\n"
+	other := newBox()
+	otherZone := id(other.call("POST", "/api/v1/config/zones", `{"name":"hq"}`))
+	// Credentials for a profile that asks for none are refused.
+	if w := importProfile(other, `{"name":"user","zone":"`+otherZone+`","username":"branch","profile":`+quote(profile)+`}`); w.Code != 422 || !strings.Contains(w.Body.String(), "openvpn.import.credentialsUnused") {
+		t.Fatalf("unused credentials %d %s", w.Code, w.Body)
+	}
+	// A CA above the instance's is named after the instance, by a name no stored CA holds.
+	id(other.call("POST", "/api/v1/pki/cas/generate", `{"name":"user (2)","commonName":"HQ Root","keyAlgorithm":"ecdsa-p256","validDays":365}`))
+	if w := importProfile(other, `{"name":"user","zone":"`+otherZone+`","username":"branch","profile":`+quote(userProfile)+`}`); w.Code != 422 || !strings.Contains(w.Body.String(), "/password") {
+		t.Fatalf("no password %d %s", w.Code, w.Body)
+	}
+	w = importProfile(other, `{"name":"user","zone":"`+otherZone+`","username":"branch","password":"`+password+`","profile":`+quote(userProfile)+`}`)
+	if w.Code != 201 || strings.Contains(w.Body.String(), password) || !strings.Contains(w.Body.String(), `"username":"branch"`) || !strings.Contains(w.Body.String(), `"isSet":true`) || counts(other) != "3 0 0 1" {
+		t.Fatalf("password import %d %s %s", w.Code, w.Body, counts(other))
+	}
+	if cas, _, err := other.store.PKICertificateAuthorities(ctx); err != nil || len(cas) != 3 || !slices.ContainsFunc(cas, func(c config.PKIObject) bool { return c.Name == "user (3)" }) {
+		t.Fatalf("CA names %+v %v", cas, err)
+	}
+	// A CA stored while the import runs fails its save rather than storing a CA twice.
+	other.api.importPlanned = func() {
+		other.api.importPlanned = nil
+		id(other.call("POST", "/api/v1/pki/cas/generate", `{"name":"meanwhile","commonName":"Meanwhile","keyAlgorithm":"ecdsa-p256","validDays":365}`))
+	}
+	if w := importProfile(other, `{"name":"race","zone":"`+otherZone+`","username":"branch","password":"`+password+`","profile":`+quote(userProfile)+`}`); w.Code != http.StatusPreconditionFailed || counts(other) != "4 0 0 1" {
+		t.Fatalf("concurrent CA %d %s %s", w.Code, w.Body, counts(other))
+	}
+	// configuration.write is needed besides certificates.manage.
+	keeper := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "00000000-0000-4000-8000-000000000001"},
+		AccountID: "00000000-0000-4000-8000-000000000001", Source: "unix", Capabilities: []authz.Capability{authz.CertificatesManage}}
+	if w := other.as(keeper, "POST", "/api/v1/vpn/openvpn/import-profile", `{"preview":true,"profile":`+quote(profile)+`}`); w.Code != 403 {
+		t.Fatalf("without configuration.write %d %s", w.Code, w.Body)
+	}
+	if w := other.call("POST", "/api/v1/vpn/openvpn/import-profile", `{"profile":"`+strings.Repeat("x", 1<<20)+`"}`); w.Code != 413 {
+		t.Fatalf("too large %d", w.Code)
 	}
 }

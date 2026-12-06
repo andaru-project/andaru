@@ -438,10 +438,11 @@ func checkPKIKeys(d *declaration, secrets secretDocument, written map[objectKey]
 // PKIObject is one saved CA, certificate or tls-crypt key with its PEM and private key, for signing, download and
 // deployment. Key is empty when the object has none or it is unresolved; it must never be logged or sent.
 type PKIObject struct {
-	ID, Name, CAID    string
-	CertPEM, ChainPEM string
-	Key               string
-	Unresolved        bool
+	// ParentCAID is a CA's parent, "" for a root.
+	ID, Name, CAID, ParentCAID string
+	CertPEM, ChainPEM          string
+	Key                        string
+	Unresolved                 bool
 }
 
 // PKIObject returns one object of a PKI collection of the saved head.
@@ -499,11 +500,13 @@ func caAncestors(cas []pkiCA, id string) (string, bool) {
 	})
 }
 
-// PKICertificateAuthorities returns every CA certificate of the saved head, keys left out, for building chains.
-func (s *Store) PKICertificateAuthorities(ctx context.Context) (result []PKIObject, err error) {
+// PKICertificateAuthorities returns every CA certificate of the saved head, keys left out, for building chains, and
+// that head's version, for a change built from them to expect.
+func (s *Store) PKICertificateAuthorities(ctx context.Context) (result []PKIObject, head Version, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
+		head = state.Version
 		for _, ca := range state.Config.PKI.CAs {
-			result = append(result, PKIObject{ID: ca.ID, Name: ca.Name, CertPEM: ca.CertPEM})
+			result = append(result, PKIObject{ID: ca.ID, Name: ca.Name, CertPEM: ca.CertPEM, ParentCAID: ca.ParentCAID})
 		}
 		return nil
 	})

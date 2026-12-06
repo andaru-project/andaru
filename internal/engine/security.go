@@ -159,6 +159,8 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.ConfigurationWrite, "/api/v1/config/vpn/openvpn/{id}", http.MethodPut, http.MethodDelete)
 	add(authz.VPNRead, "/api/v1/status/vpn/openvpn", read...)
 	add(authz.VPNControl, "/api/v1/vpn/openvpn/{id}/client-profile", http.MethodPost)
+	// It stores keys; the handler also requires configuration.write for the instance.
+	add(authz.CertificatesManage, "/api/v1/vpn/openvpn/import-profile", http.MethodPost)
 	add(authz.VPNControl, "/api/v1/vpn/openvpn/{id}/clients/{cid}/disconnect", http.MethodPost)
 	add(authz.CertificatesRead, "/api/v1/status/acme", read...)
 	add(authz.CertificatesManage, "/api/v1/acme/orders/{id}/renew", http.MethodPost)
