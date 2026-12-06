@@ -197,7 +197,11 @@ func (s *installSeed) save(ctx context.Context) {
 			err = errors.Join(os.Remove(s.record()), syncStateDir(s.stateDir))
 		case s.storeFailed != nil && s.storeFailed():
 		default:
-			err = errors.Join(os.Rename(s.record(), s.path()), syncStateDir(s.stateDir))
+			// A record left holding the seed would take a later save for the seed's: it goes if the seed cannot go back.
+			if err = os.Rename(s.record(), s.path()); err != nil {
+				err = errors.Join(err, os.Remove(s.record()))
+			}
+			err = errors.Join(err, syncStateDir(s.stateDir))
 		}
 		if err != nil {
 			slog.ErrorContext(ctx, "keep or drop the install settings", "error", err)

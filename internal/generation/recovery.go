@@ -84,8 +84,9 @@ func recoveryFill(script []byte) (fill, env []byte) {
 	return fill, env
 }
 
-// recoveryPending marks a change to the recovery file that andaru-web has not been restarted for (#494): andaru-web may
-// listen elsewhere than the file says, so the engine reports no recovery address, and the next load restarts it again.
+// recoveryPending marks a change to the recovery file that andaru-web has not been restarted for (#494): it holds the
+// recovery file andaru-web was last told, whose address it may still listen on. The engine reports no recovery address
+// meanwhile, and the next load restarts it again.
 const recoveryPending = RecoveryEnv + ".pending"
 
 // setRecovery writes or removes the recovery file, and restarts a running andaru-web when it changed or an earlier
@@ -94,11 +95,16 @@ func (r Realizer) setRecovery(ctx context.Context, want []byte) {
 	path, pending := r.Root+RecoveryEnv, r.Root+recoveryPending
 	have, err := os.ReadFile(path)
 	unchanged := (want == nil && errors.Is(err, fs.ErrNotExist)) || (want != nil && err == nil && bytes.Equal(have, want))
-	if _, err = os.Lstat(pending); unchanged && errors.Is(err, fs.ErrNotExist) {
+	_, err = os.Lstat(pending)
+	told := errors.Is(err, fs.ErrNotExist)
+	if unchanged && told {
 		return
 	}
 	// Marked before the file changes, so a failure at any step leaves the restart to the next load.
-	if err = os.WriteFile(pending, nil, 0o600); err == nil {
+	if err = nil; told {
+		err = os.WriteFile(pending, have, 0o600)
+	}
+	if err == nil {
 		if want == nil {
 			if err = os.Remove(path); errors.Is(err, fs.ErrNotExist) {
 				err = nil
@@ -147,8 +153,14 @@ func ReadRecovery(root string) RecoveryStatus {
 
 // RecoveryListen is the address the recovery file gives andaru-web, whether or not it was restarted for it yet: an
 // andaru-web that started on its own reads it too, and is trusted there.
-func RecoveryListen(root string) string {
-	raw, _ := os.ReadFile(root + RecoveryEnv)
+func RecoveryListen(root string) string { return listenOf(root + RecoveryEnv) }
+
+// RecoveryListenBefore is the recovery address andaru-web was last told while a restart for a change is pending: it
+// may listen there until the restart succeeds.
+func RecoveryListenBefore(root string) string { return listenOf(root + recoveryPending) }
+
+func listenOf(path string) string {
+	raw, _ := os.ReadFile(path)
 	for _, line := range strings.Split(string(raw), "\n") {
 		if v, ok := strings.CutPrefix(line, "ANDARU_WEB_LISTEN="); ok {
 			return v

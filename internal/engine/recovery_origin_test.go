@@ -47,7 +47,15 @@ func TestRecoveryOriginTrustedOnlyInRecovery(t *testing.T) {
 	if !trusted("https://192.168.2.1:8443") || misdirected(h, "192.168.2.1:8443") {
 		t.Fatal("recovery origin not trusted while its restart is pending")
 	}
-	if err := os.Remove(path); err != nil {
+	// Recovery ended, and andaru-web's restart for it failed: it still listens on the recovery address, trusted until
+	// it was restarted.
+	if err := os.Rename(path, path+".pending"); err != nil {
+		t.Fatal(err)
+	}
+	if !trusted("https://192.168.2.1:8443") || misdirected(h, "192.168.2.1:8443") {
+		t.Fatal("recovery origin not trusted while andaru-web still listens there")
+	}
+	if err := os.Remove(path + ".pending"); err != nil {
 		t.Fatal(err)
 	}
 	if !misdirected(h, "192.168.2.1:8443") || !misdirected(h, "") {

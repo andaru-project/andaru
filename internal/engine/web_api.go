@@ -811,8 +811,7 @@ func (h *webAPI) requireOrigin(w http.ResponseWriter, r *http.Request) bool {
 // isRecoveryHost says whether host is where andaru-web listens in management recovery: its origin is trusted then, as
 // andaru-web trusts it. Outside recovery nothing is, not even an empty host.
 func isRecoveryHost(host string) bool {
-	listen := generation.RecoveryListen(systemRoot)
-	return listen != "" && host == listen
+	return host != "" && (host == generation.RecoveryListen(systemRoot) || host == generation.RecoveryListenBefore(systemRoot))
 }
 
 func sessionCredential(r *http.Request) (string, string, bool) {

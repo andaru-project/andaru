@@ -279,6 +279,17 @@ func TestInstallSeedResumes(t *testing.T) {
 	}
 }
 
+// A seed whose apply ran is never applied again, though it rolled back.
+func TestInstallSeedAppliedOnceThoughRolledBack(t *testing.T) {
+	b := newSeedBench(t, "management.json")
+	b.applied = generation.RolledBack
+	b.start(t.Context())
+	b.calls = nil
+	if b.restart(t.Context()); len(b.calls) != 0 {
+		t.Fatalf("applied again: %q", b.calls)
+	}
+}
+
 // A seed saved but not applied before the start was cut short is not applied over a configuration saved since.
 func TestInstallSeedResumesNotOverLaterSaves(t *testing.T) {
 	b := newSeedBench(t, "management.json")

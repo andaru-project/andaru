@@ -114,6 +114,10 @@ func TestRecoveryRetriesAFailedRestart(t *testing.T) {
 		if s := ReadRecovery(b.net.root); s.Active != (want != nil) || s.Listen != "" {
 			t.Fatalf("%q, restart failed: status %+v", want, s)
 		}
+		// andaru-web still listens where it was last told: nowhere in recovery before it began, there once it ended.
+		if before := RecoveryListenBefore(b.net.root); (want != nil && before != "") || (want == nil && before != "192.168.2.1:8443") {
+			t.Fatalf("%q, restart failed: listens before %q", want, before)
+		}
 		b.net.fail = ""
 		before := restarts()
 		b.r.setRecovery(t.Context(), want)

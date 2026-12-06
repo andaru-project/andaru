@@ -64,8 +64,9 @@ The address is the first static address (IPv4 first) of the first recovery segme
 on any other recovery segment reaches it through the box, since the filter matches the interface the packet arrives
 on. When recovery ends the file goes, and the loader restarts `andaru-web` if it runs. Each change is marked pending
 (`/run/andaru-web/recovery.env.pending`) until that restart succeeds: a failed restart is made again at the next
-filter load, and the engine reports no recovery address meanwhile, though it trusts that origin: an `andaru-web` that
-restarted on its own reads the file too. A successful `try-restart` says `andaru-web` was told (restarted on the file,
+filter load. The marker holds the recovery file `andaru-web` was last told. Meanwhile the engine reports no recovery
+address, but trusts both origins: the file's, since an `andaru-web` that restarted on its own reads the file too, and
+the marker's, where an `andaru-web` not yet restarted still listens, also after recovery ended. A successful `try-restart` says `andaru-web` was told (restarted on the file,
 or not running, so it reads the file when it starts), not that it bound the address: a unit that then fails is
 systemd's `Restart=` to recover, as outside recovery ([#494](https://github.com/andaru-project/andaru/issues/494)). A recovery segment without a
 static address still gets SSH. Without `/run/andaru-web/web.conf` (a management segment with no static address) the web service is not set up and only SSH answers.
