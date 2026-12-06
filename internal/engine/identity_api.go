@@ -874,7 +874,7 @@ func idempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 // raw is a body decodeIdentityBody or strictJSON accepted, or nil, which it returns as it is.
 func withoutFields(raw []byte, fields ...string) []byte {
 	var object map[string]json.RawMessage
-	if raw == nil || json.Unmarshal(raw, &object) != nil {
+	if json.Unmarshal(raw, &object) != nil {
 		return raw
 	}
 	for _, field := range fields {

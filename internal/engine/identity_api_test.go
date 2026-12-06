@@ -452,4 +452,12 @@ func TestIdentityRequestHashLeavesOutPasswords(t *testing.T) {
 			t.Fatalf("%s: request hash %s, want the hash of the body without its password %s", c.path, record.RequestHash, want)
 		}
 	}
+	// The retry replayed the change: the first password holds, not the retry's.
+	first, err := identities.VerifyPassword(ctx, account.Target, []byte("amber-falcon-river-2026"))
+	if err != nil || !first {
+		t.Fatalf("first password valid=%t err=%v", first, err)
+	}
+	if second, err := identities.VerifyPassword(ctx, account.Target, []byte("other-falcon-river-2027")); err != nil || second {
+		t.Fatalf("the retry's password valid=%t err=%v", second, err)
+	}
 }
