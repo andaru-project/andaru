@@ -196,9 +196,9 @@ func TestSelfSignedAndImportCA(t *testing.T) {
 		}
 	}
 
-	// An external CA is a root's certificate alone, whatever its key; an intermediate (which gives a TLS client no root
-	// to stop at), a leaf, a bundle or a key is refused.
-	if info, err := ImportCA(root.CertPEM); err != nil || !info.IsCA || info.Subject != "CN=Andaru Test CA,O=Andaru" {
+	// An external CA is a root's certificate alone, whatever its key; an intermediate whose issuer is not stored (which
+	// gives a TLS client no root to stop at), a leaf, a bundle or a key is refused.
+	if info, _, err := ImportCA(root.CertPEM, nil); err != nil || !info.IsCA || info.Subject != "CN=Andaru Test CA,O=Andaru" {
 		t.Fatalf("ImportCA = %+v, %v", info, err)
 	}
 	p521, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
@@ -211,7 +211,7 @@ func TestSelfSignedAndImportCA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info, err := ImportCA(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})); err != nil || info.KeyAlgorithm != "" {
+	if info, _, err := ImportCA(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), nil); err != nil || info.KeyAlgorithm != "" {
 		t.Fatalf("P-521 root: %+v, %v", info, err)
 	}
 	rsa1024, err := rsa.GenerateKey(rand.Reader, 1024)
@@ -230,16 +230,16 @@ func TestSelfSignedAndImportCA(t *testing.T) {
 		"key":          root.KeyPEM,
 		"junk":         append([]byte("junk\n"), root.CertPEM...),
 	} {
-		if _, err := ImportCA(pem); err == nil {
+		if _, _, err := ImportCA(pem, nil); err == nil {
 			t.Errorf("%s accepted", name)
 		}
 	}
 	now = func() time.Time { return issued.AddDate(2, 0, 0) }
-	if _, err := ImportCA(root.CertPEM); err == nil {
+	if _, _, err := ImportCA(root.CertPEM, nil); err == nil {
 		t.Error("expired CA accepted")
 	}
 	now = func() time.Time { return issued.Add(-time.Hour) }
-	if _, err := ImportCA(root.CertPEM); err == nil {
+	if _, _, err := ImportCA(root.CertPEM, nil); err == nil {
 		t.Error("CA not yet valid accepted")
 	}
 }
@@ -266,7 +266,7 @@ func TestImportCASelfSignedCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info, err := ImportCA(selfSigned(p256)); err != nil || info.IsCA || info.Subject != "CN=nas.example" {
+	if info, _, err := ImportCA(selfSigned(p256), nil); err != nil || info.IsCA || info.Subject != "CN=nas.example" {
 		t.Fatalf("self-signed certificate: %+v, %v", info, err)
 	}
 	// Any strong key, as a CA's: Andaru only verifies against it. It serves none of them.
@@ -279,7 +279,7 @@ func TestImportCASelfSignedCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, key := range map[string]crypto.Signer{"P-521": p521, "RSA 3072": rsa3072} {
-		if info, err := ImportCA(selfSigned(key)); err != nil || info.KeyAlgorithm != "" {
+		if info, _, err := ImportCA(selfSigned(key), nil); err != nil || info.KeyAlgorithm != "" {
 			t.Errorf("%s self-signed certificate: %+v, %v", name, info, err)
 		}
 	}
@@ -300,7 +300,7 @@ func TestImportCASelfSignedCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ImportCA(selfSigned(p224)); err == nil {
+	if _, _, err := ImportCA(selfSigned(p224), nil); err == nil {
 		t.Error("self-signed certificate with a P-224 key accepted")
 	}
 	_, issuer := mustCA(t, "ecdsa-p256", nil)
@@ -309,12 +309,74 @@ func TestImportCASelfSignedCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	var refusal *msg.Error
-	if _, err := ImportCA(leaf.CertPEM); !errors.As(err, &refusal) || refusal.Key != notSelfSigned {
+	if _, _, err := ImportCA(leaf.CertPEM, nil); !errors.As(err, &refusal) || refusal.Key != notSelfSigned {
 		t.Errorf("issued leaf: %v", err)
 	}
 	inter, _ := mustCA(t, "ecdsa-p256", &issuer)
-	if _, err := ImportCA(inter.CertPEM); !errors.As(err, &refusal) || refusal.Key != notRoot {
+	if _, _, err := ImportCA(inter.CertPEM, nil); !errors.As(err, &refusal) || refusal.Key != issuerNotStored {
 		t.Errorf("intermediate: %v", err)
+	}
+}
+
+// An intermediate CA's certificate is imported when a stored CA issued it, which becomes its parent (#506): the one
+// whose key signed it, of those with its issuer's name; a CA issued by none is refused, and so is a leaf.
+func TestImportCAIntermediate(t *testing.T) {
+	clock := now
+	defer func() { now = clock }()
+	issued := time.Date(2026, 3, 8, 12, 0, 0, 0, time.UTC)
+	now = func() time.Time { return issued }
+	parse := func(p []byte) *x509.Certificate {
+		t.Helper()
+		_, c, err := Inspect(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	// Two roots of the same name: only the second signed the intermediate.
+	sibling, _ := mustCA(t, "ecdsa-p256", nil)
+	root, rootIssuer := mustCA(t, "ecdsa-p256", nil)
+	inter, interIssuer := mustCA(t, "ecdsa-p256", &rootIssuer)
+	leaf, err := NewLeaf(LeafRequest{CommonName: "a.example", Usage: "server", KeyAlgorithm: "ecdsa-p256", ValidDays: 10}, interIssuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := []*x509.Certificate{parse(sibling.CertPEM), parse(root.CertPEM)}
+	info, parent, err := ImportCA(inter.CertPEM, stored)
+	if err != nil || !info.IsCA || parent != 1 {
+		t.Fatalf("intermediate: %+v parent %v, %v", info, parent, err)
+	}
+	if _, parent, err := ImportCA(root.CertPEM, stored); err != nil || parent != -1 {
+		t.Fatalf("a root has no parent: %v, %v", parent, err)
+	}
+	var refusal *msg.Error
+	if _, _, err := ImportCA(inter.CertPEM, stored[:1]); !errors.As(err, &refusal) || refusal.Key != issuerNotStored {
+		t.Errorf("issued by a root of the same name only: %v", err)
+	}
+	if _, _, err := ImportCA(leaf.CertPEM, append(stored, parse(inter.CertPEM))); !errors.As(err, &refusal) || refusal.Key != notSelfSigned {
+		t.Errorf("leaf of a stored CA: %v", err)
+	}
+	// A renewed root keeps its name and key: its current certificate is the parent, wherever the expired one is listed.
+	renewed := func(notBefore time.Time) *x509.Certificate {
+		t.Helper()
+		tmpl := *rootIssuer.Cert
+		tmpl.SerialNumber, tmpl.NotBefore, tmpl.NotAfter = big.NewInt(notBefore.Unix()), notBefore, notBefore.AddDate(1, 0, 0)
+		der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, rootIssuer.Key.Public(), rootIssuer.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parse(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	}
+	generations := []*x509.Certificate{renewed(issued.AddDate(-2, 0, 0)), renewed(issued.AddDate(0, -1, 0))}
+	if _, parent, err := ImportCA(inter.CertPEM, generations); err != nil || parent != 1 {
+		t.Errorf("expired generation listed first: parent %d, %v", parent, err)
+	}
+	if _, parent, err := ImportCA(inter.CertPEM, generations[:1]); err != nil || parent != 0 {
+		t.Errorf("expired generation alone: parent %d, %v", parent, err)
+	}
+	now = func() time.Time { return issued.AddDate(2, 0, 0) }
+	if _, _, err := ImportCA(inter.CertPEM, stored); err == nil {
+		t.Error("expired intermediate accepted")
 	}
 }
 
@@ -367,7 +429,7 @@ func TestCAKeyAndUsage(t *testing.T) {
 		"key usage without signing": {root(p256, x509.KeyUsageDigitalSignature|x509.KeyUsageCRLSign), caCannotSign},
 		"empty key usage":           {root(p256, 0, pkix.Extension{Id: asn1.ObjectIdentifier{2, 5, 29, 15}, Critical: true, Value: emptyBits}), caCannotSign},
 	} {
-		_, err := ImportCA(tc.pem)
+		_, _, err := ImportCA(tc.pem, nil)
 		m, _ := errors.AsType[*msg.Error](err)
 		if tc.want == "" && err != nil || tc.want != "" && (m == nil || m.Key != tc.want) {
 			t.Errorf("%s: ImportCA = %v, want %q", name, err, tc.want)

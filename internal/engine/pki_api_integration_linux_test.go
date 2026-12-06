@@ -4,14 +4,21 @@ package engine
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/bus"
@@ -112,6 +119,47 @@ func TestPKIRoutes(t *testing.T) {
 	extID, ext := created(call("POST", "/api/v1/pki/cas/import", string(body), ""))
 	if !strings.HasPrefix(extID, "ca_") || ext["keyRef"] != nil || ext["subject"] != ca.Info.Subject || ext["fingerprintSha256"] != ca.Info.FingerprintSHA256 || ext["notAfter"] != ca.Info.NotAfter {
 		t.Fatalf("external CA %v", ext)
+	}
+	// An intermediate is added with the stored CA that issued it as its parent (#506), and refused before it.
+	inter, _ := pki.NewCA(pki.CARequest{CommonName: "External Intermediate", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, &issuer)
+	body, _ = json.Marshal(map[string]string{"name": "Remote intermediate", "certPem": string(inter.CertPEM)})
+	if _, v := created(call("POST", "/api/v1/pki/cas/import", string(body), "")); v["parentCaId"] != extID || v["keyRef"] != nil {
+		t.Fatalf("intermediate %v", v)
+	}
+	otherRoot, _ := pki.NewCA(pki.CARequest{CommonName: "Unknown", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, nil)
+	otherIssuer, _ := pki.ParseIssuer(otherRoot.CertPEM, otherRoot.KeyPEM)
+	orphan, _ := pki.NewCA(pki.CARequest{CommonName: "Orphan", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, &otherIssuer)
+	body, _ = json.Marshal(map[string]string{"name": "orphan", "certPem": string(orphan.CertPEM)})
+	if w := call("POST", "/api/v1/pki/cas/import", string(body), ""); w.Code != 422 || !strings.Contains(w.Body.String(), `"key":"pki.issuerNotStored"}]`) || !strings.Contains(w.Body.String(), `"path":"/certPem"`) {
+		t.Fatalf("intermediate with no stored issuer: %d %s", w.Code, w.Body)
+	}
+	// Its issuer added first, it is added under it: with two issuers stored, each intermediate finds its own.
+	body, _ = json.Marshal(map[string]string{"name": "Unknown root", "certPem": string(otherRoot.CertPEM)})
+	otherID, _ := created(call("POST", "/api/v1/pki/cas/import", string(body), ""))
+	body, _ = json.Marshal(map[string]string{"name": "orphan", "certPem": string(orphan.CertPEM)})
+	if _, v := created(call("POST", "/api/v1/pki/cas/import", string(body), "")); v["parentCaId"] != otherID {
+		t.Fatalf("intermediate of the second root %v", v)
+	}
+	// A refusal keeps its own key, which the web UI renders: a key Andaru does not accept is refused before the dates.
+	weakKey, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	weakTmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "weak"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	weakDER, err := x509.CreateCertificate(rand.Reader, weakTmpl, weakTmpl, weakKey.Public(), weakKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	weakCert, err := x509.ParseCertificate(weakDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	weakPEM := string(pki.Encode(weakCert))
+	body, _ = json.Marshal(map[string]string{"name": "weak", "certPem": weakPEM})
+	if w := call("POST", "/api/v1/pki/cas/import", string(body), ""); w.Code != 422 || !strings.Contains(w.Body.String(), `"key":"pki.caKeyUnsupported"`) {
+		t.Fatalf("weak CA: %d %s", w.Code, w.Body)
 	}
 	for _, bad := range []map[string]string{
 		{"name": "leaf", "certPem": string(leaf.CertPEM)},

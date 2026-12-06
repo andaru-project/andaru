@@ -32,7 +32,7 @@ import (
 const (
 	caCannotSign     msg.Key = "pki.caCannotSign"
 	caKeyUnsupported msg.Key = "pki.caKeyUnsupported"
-	notRoot          msg.Key = "pki.notRoot"
+	issuerNotStored  msg.Key = "pki.issuerNotStored"
 	notSelfSigned    msg.Key = "pki.notSelfSigned"
 )
 
@@ -482,24 +482,34 @@ func Import(certPEM, chainPEM, keyPEM []byte) (Imported, error) {
 }
 
 // ImportCA checks an external trust anchor's certificate, which Andaru trusts but holds no key of: exactly one
-// certificate, current, with a valid serial number, and self-signed: a root CA, or a remote service's own self-signed
-// certificate (#490), which is no CA and so never issues.
-func ImportCA(certPEM []byte) (Info, error) {
+// certificate, current, with a valid serial number, and either self-signed (a root CA, or a remote service's own
+// self-signed certificate (#490), which is no CA and so never issues) or an intermediate CA one of cas issued (#506).
+// parent is the index in cas of that issuer, the first current CA that signed it, else the first that did (a renewed
+// root keeps its key), and -1 for a self-signed certificate.
+func ImportCA(certPEM []byte, cas []*x509.Certificate) (info Info, parent int, err error) {
 	info, c, err := Inspect(certPEM)
 	if err != nil {
-		return Info{}, err
+		return Info{}, -1, err
 	}
-	// A TLS client stops at a root: given an intermediate alone, OpenSSL refuses every chain through it.
+	parent = -1
 	if !SelfSigned(c) {
-		if c.IsCA {
-			return Info{}, msg.New(notRoot)
+		if !c.IsCA {
+			return Info{}, -1, msg.New(notSelfSigned)
 		}
-		return Info{}, msg.New(notSelfSigned)
+		// A peer builds an intermediate's path to its root through its stored parents, which must come first.
+		// IsCA: Go takes a version 1 certificate as an issuer, though Andaru stores one only as an anchor (#490).
+		issued := func(ca *x509.Certificate) bool { return ca.IsCA && SignedBy(c, ca) }
+		if parent = slices.IndexFunc(cas, func(ca *x509.Certificate) bool { return issued(ca) && current(ca) == nil }); parent < 0 {
+			parent = slices.IndexFunc(cas, issued)
+		}
+		if parent < 0 {
+			return Info{}, -1, msg.New(issuerNotStored)
+		}
 	}
 	if err := current(c); err != nil {
-		return Info{}, err
+		return Info{}, -1, err
 	}
-	return info, nil
+	return info, parent, nil
 }
 
 // SelfSigned says whether c is its own issuer and its signature is its own: a root, and so a trust anchor on its own.

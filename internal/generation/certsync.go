@@ -337,8 +337,9 @@ func (r Realizer) syncIPsecCertificates(ctx context.Context, files map[string]st
 	syncedCertIDs := map[string]bool{}
 	var toWrite []string
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if rest, ok := strings.CutPrefix(name, "x509/"); ok && strings.HasSuffix(rest, ".pem") {
-			syncedCertIDs[strings.TrimSuffix(rest, ".pem")] = true
+		// A leaf's certificate or a CA's: its staged chain files are its whole chain (#507).
+		if dir, file := filepath.Split(name); (dir == "x509/" || dir == "x509ca/") && !strings.Contains(file, "-chain-") {
+			syncedCertIDs[strings.TrimSuffix(file, ".pem")] = true
 		}
 		path, mode := r.Root+ipsecDir+"/"+name, fs.FileMode(0o644)
 		if strings.HasPrefix(name, "private/") {
@@ -359,7 +360,7 @@ func (r Realizer) syncIPsecCertificates(ctx context.Context, files map[string]st
 			if idx := strings.Index(name, "-chain-"); idx > 0 {
 				certID := name[:idx]
 				rel := "x509ca/" + name
-				if syncedCertIDs[certID] && files[rel] == "" {
+				if syncedCertIDs[certID] && files[rel] == "" && ipsecCredential.MatchString(ipsecDir+"/"+rel) {
 					toRemove = append(toRemove, rel)
 				}
 			}

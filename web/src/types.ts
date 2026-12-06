@@ -764,6 +764,8 @@ export interface PKICA {
   notAfter: string;
   certPem: string;
   keyRef?: SecretView;
+  // The CA that issued this one; absent for a root.
+  parentCaId?: string;
 }
 
 export interface PKICertificate {

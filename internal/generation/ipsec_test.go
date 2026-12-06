@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -107,6 +108,11 @@ func TestIPsecLifecycle(t *testing.T) {
 	if err := b.r.Confirm(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
+	// A chain file cert-sync placed beyond the live generation's (#507) goes with the next apply; a file that is no
+	// credential stays.
+	stray, other := ipsecDir+"/x509ca/"+ipsCrt+"-chain-5.pem", ipsecDir+"/x509ca/notes.txt"
+	writeFile(t, b.net.root+stray, "STRAY\n")
+	writeFile(t, b.net.root+other, "NOTES\n")
 	// Running, it reloads, and the SAs of a connection no longer declared end; the XFRM device whose .netdev changed
 	// is recreated before networkd reloads.
 	b.net.sas = sasOf(ipsA, ipsB)
@@ -119,6 +125,9 @@ func TestIPsecLifecycle(t *testing.T) {
 	}
 	if b.net.ran("swanctl --load-all --clear --file "+ipsecConf+" --noprompt") != 1 || b.net.ran("swanctl --terminate --ike "+ipsB) != 1 || b.net.ran("swanctl --terminate --ike "+ipsA) != 0 {
 		t.Fatalf("reload: %q", b.net.argv)
+	}
+	if b.exists(stray[1:]) || !b.exists(other[1:]) {
+		t.Fatalf("stray chain file kept, or another file removed")
 	}
 	if del, reload := b.index("networkctl delete ipsec0"), b.index("networkctl reload"); del < 0 || del > reload {
 		t.Fatalf("ipsec0 not recreated before the reload: %q", b.net.argv)
@@ -426,6 +435,49 @@ func TestSyncIPsecCertificates(t *testing.T) {
 	for _, bad := range []string{"swanctl.conf", "../x509/" + ipsCrt + ".pem", "private/x.key"} {
 		if err := (CertSync{IPsec: map[string]string{bad: "X"}}).Validate(); err == nil {
 			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+// A leaf's or a CA's chain that grows or shrinks between applies is complete at once: each file of the staged set is
+// placed, and the chain files of that certificate beyond it are removed (#507), but no other file.
+func TestSyncIPsecCertificateChainLength(t *testing.T) {
+	root := t.TempDir()
+	r := Realizer{Root: root, Run: func(context.Context, string, ...string) ([]byte, error) { return []byte("active\n"), nil }}
+	writeFile(t, root+ipsecConf, "connections {\n}\n")
+	const ca = "ca_00000001-0000-4000-8000-000000000001"
+	const other = "crt_00000002-0000-4000-8000-000000000002"
+	x509ca := root + ipsecDir + "/x509ca/"
+	sync := func(leafChain, caChain int) {
+		t.Helper()
+		files := map[string]string{"x509/" + ipsCrt + ".pem": "CERT\n", "private/" + ipsCrt + ".key": "KEY\n", "x509ca/" + ca + ".pem": "CA\n"}
+		for n := range leafChain {
+			files[fmt.Sprintf("x509ca/%s-chain-%d.pem", ipsCrt, n)] = fmt.Sprintf("LEAF%d\n", n)
+		}
+		for n := range caChain {
+			files[fmt.Sprintf("x509ca/%s-chain-%d.pem", ca, n)] = fmt.Sprintf("CA%d\n", n)
+		}
+		if err := r.SyncCertificates(t.Context(), CertSync{IPsec: files}); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{ipsCrt, ca} {
+			want := map[string]int{ipsCrt: leafChain, ca: caChain}[id]
+			for n := range 3 {
+				_, err := os.Stat(fmt.Sprintf("%s%s-chain-%d.pem", x509ca, id, n))
+				if (err == nil) != (n < want) {
+					t.Fatalf("%s chain of %d: chain-%d: %v", id, want, n, err)
+				}
+			}
+		}
+	}
+	sync(1, 1)
+	writeFile(t, x509ca+other+"-chain-0.pem", "OTHER\n")
+	writeFile(t, x509ca+ipsCrt+"-chain-0.pem.tmp", "TMP\n")
+	sync(2, 2) // grows
+	sync(0, 1) // shrinks
+	for _, kept := range []string{other + "-chain-0.pem", ipsCrt + "-chain-0.pem.tmp"} {
+		if _, err := os.Stat(x509ca + kept); err != nil {
+			t.Fatalf("removed %s, which is not a chain file of a staged certificate: %v", kept, err)
 		}
 	}
 }

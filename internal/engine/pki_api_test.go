@@ -2,8 +2,6 @@ package engine
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -313,18 +311,34 @@ func TestCertSyncStagesIPsecCertificates(t *testing.T) {
 		t.Fatalf("staged a trust anchor as an IPsec CA: %+v %v", got, err)
 	}
 	caMaterial = caPEM
-	// A chain of another length than the live generation's waits for an apply: a file would be missing, or left over.
+	// A leaf's or a CA's chain of another length than the live generation's is staged whole, and the realizer removes
+	// the chain files beyond it (#507): it grows from none, and shrinks from two.
+	const midPEM = "-----BEGIN CERTIFICATE-----\nTUlE\n-----END CERTIFICATE-----\n"
 	for _, applied := range []map[string][]byte{
-		{caPath: []byte("OLDCA\n")},
-		{caPath: []byte("OLDCA\n"), "/run/andaru-ipsec/x509ca/" + ca + "-chain-0.pem": []byte("OLDMID\n"), "/run/andaru-ipsec/x509ca/" + ca + "-chain-1.pem": []byte("OLDROOT\n")},
+		{pem: []byte("OLD\n"), caPath: []byte("OLDCA\n")},
+		{pem: []byte("OLD\n"), "/run/andaru-ipsec/x509ca/" + crt + "-chain-0.pem": []byte("OLD0\n"), "/run/andaru-ipsec/x509ca/" + crt + "-chain-1.pem": []byte("OLD1\n"),
+			caPath: []byte("OLDCA\n"), "/run/andaru-ipsec/x509ca/" + ca + "-chain-0.pem": []byte("OLDMID\n"), "/run/andaru-ipsec/x509ca/" + ca + "-chain-1.pem": []byte("OLDROOT\n")},
 	} {
 		live(applied)
 		if err := c.sync(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		if len(got.IPsec) != 0 {
-			t.Fatalf("staged a chain of another length than %d files: %+v", len(applied), got.IPsec)
+		if len(got.IPsec) != 5 || got.IPsec["x509ca/"+crt+"-chain-0.pem"] != chainPEM || got.IPsec["x509ca/"+ca+"-chain-0.pem"] != rootPEM {
+			t.Fatalf("staged %+v for a generation of %d files", got.IPsec, len(applied))
 		}
+	}
+	chain := chainPEM + midPEM
+	c.bindings = func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
+		return []config.CertificateConsumer{{Kind: "ipsec", CertificateID: crt}, {Kind: "ipsec-ca", CertificateID: ca}},
+			map[string]config.CertificateMaterial{crt: {CertPEM: leafPEM, ChainPEM: chain, Key: "KEY"}, ca: {CertPEM: caPEM, ChainPEM: midPEM + rootPEM}}, nil
+	}
+	live(map[string][]byte{pem: []byte("OLD\n"), caPath: []byte("OLDCA\n")})
+	if err := c.sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.IPsec) != 7 || got.IPsec["x509ca/"+crt+"-chain-1.pem"] != midPEM || got.IPsec["x509ca/"+ca+"-chain-0.pem"] != midPEM ||
+		got.IPsec["x509ca/"+ca+"-chain-1.pem"] != rootPEM || got.Validate() != nil {
+		t.Fatalf("staged %+v for a chain that grew to two", got.IPsec)
 	}
 }
 
@@ -444,25 +458,5 @@ func TestCertSyncStagesMetricsCertificate(t *testing.T) {
 	}
 	if got.Metrics == nil || got.Metrics.Cert != leafPEM || got.Metrics.Key != "KEY\n" || got.Validate() != nil {
 		t.Fatalf("staged %+v", got.Metrics)
-	}
-}
-
-// Add trusted CA answers a CA it refuses with the refusal's own key, which the web UI renders.
-func TestImportCARefusalKeepsItsKey(t *testing.T) {
-	key, err := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "weak"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0),
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := json.Marshal(map[string]string{"name": "weak", "certPem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))})
-	_, _, f := importCA(raw)(context.Background(), "ca_1")
-	if f == nil || len(f.details) != 1 || f.details[0].Key != "pki.caKeyUnsupported" || f.details[0].Path != "/certPem" {
-		t.Fatalf("failure %+v", f)
 	}
 }

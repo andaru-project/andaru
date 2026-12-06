@@ -811,6 +811,7 @@ export interface CatalogArgs {
   "certificates.algorithm.recommended": { name: string | number };
   "certificates.ca.commonNamePlaceholder": Record<never, never>;
   "certificates.ca.failed": Record<never, never>;
+  "certificates.ca.issuedBy": { name: string | number };
   "certificates.ca.namePlaceholder": Record<never, never>;
   "certificates.ca.organization": Record<never, never>;
   "certificates.ca.organizationPlaceholder": Record<never, never>;
@@ -896,6 +897,7 @@ export interface CatalogArgs {
   "certificates.select.view": Record<never, never>;
   "certificates.select.viewCas": Record<never, never>;
   "certificates.signing.canSign": Record<never, never>;
+  "certificates.signing.intermediateNoKey": Record<never, never>;
   "certificates.signing.selfSignedCertificate": Record<never, never>;
   "certificates.signing.trustAnchor": Record<never, never>;
   "certificates.tab.acme": Record<never, never>;

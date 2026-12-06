@@ -283,29 +283,18 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			continue
 		}
 		if consumer.Kind == "ipsec-ca" {
-			// The CA, then each CA above it in a file of its own, as render places them. A chain of another length
-			// than the applied one waits for an apply, which places and removes its files.
-			files := map[string]string{"x509ca/" + consumer.CertificateID + ".pem": strings.TrimRight(m.CertPEM, "\n") + "\n"}
+			// The CA, then each CA above it in a file of its own, as render places them. The realizer removes the
+			// CA's chain files beyond these, so a chain that grew or shrank is complete at once (#507).
+			ca := "x509ca/" + consumer.CertificateID + ".pem"
+			if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.IPsecDir+ca }) {
+				continue // not realized: the live generation does not trust this CA
+			}
+			if payload.IPsec == nil {
+				payload.IPsec = map[string]string{}
+			}
+			payload.IPsec[ca] = strings.TrimRight(m.CertPEM, "\n") + "\n"
 			for n, blk := range render.SplitPEMCertificates(m.ChainPEM) {
-				files[fmt.Sprintf("x509ca/%s-chain-%d.pem", consumer.CertificateID, n)] = blk
-			}
-			applied := 0
-			for _, f := range g.Files {
-				if strings.HasPrefix(f.Path, render.IPsecDir+"x509ca/"+consumer.CertificateID+"-chain-") {
-					applied++
-				}
-			}
-			if applied != len(files)-1 {
-				continue
-			}
-			for name, content := range files {
-				if !slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.IPsecDir+name }) {
-					continue // not realized: the live generation does not trust this CA
-				}
-				if payload.IPsec == nil {
-					payload.IPsec = map[string]string{}
-				}
-				payload.IPsec[name] = content
+				payload.IPsec[fmt.Sprintf("x509ca/%s-chain-%d.pem", consumer.CertificateID, n)] = blk
 			}
 			continue
 		}
@@ -520,7 +509,7 @@ func (a *pkiAPI) create(w http.ResponseWriter, r *http.Request, kind, verb strin
 	var build func(ctx context.Context, id string) (map[string]any, *renewal, *apiFailure)
 	switch {
 	case kind == "cas" && verb == "import":
-		build = importCA(raw)
+		build = a.importCA(raw)
 	case kind == "cas":
 		build = a.generateCA(raw)
 	case kind == "certificates" && verb == "generate":
@@ -763,8 +752,9 @@ func (a *pkiAPI) importCertificate(raw []byte) func(context.Context, string) (ma
 	}
 }
 
-// importCA adds an external CA from its certificate alone: a trust anchor, which signs nothing.
-func importCA(raw []byte) func(context.Context, string) (map[string]any, *renewal, *apiFailure) {
+// importCA adds an external CA from its certificate alone: a trust anchor, which signs nothing. An intermediate's
+// parent is the stored CA that issued it (#506).
+func (a *pkiAPI) importCA(raw []byte) func(context.Context, string) (map[string]any, *renewal, *apiFailure) {
 	var req struct {
 		Name    string `json:"name"`
 		CertPEM string `json:"certPem"`
@@ -772,15 +762,30 @@ func importCA(raw []byte) func(context.Context, string) (map[string]any, *renewa
 	if !strictJSON(raw, &req, "name", "certPem") {
 		return nil
 	}
-	return func(context.Context, string) (map[string]any, *renewal, *apiFailure) {
+	return func(ctx context.Context, _ string) (map[string]any, *renewal, *apiFailure) {
 		if f := validName(req.Name); f != nil {
 			return nil, nil, f
 		}
-		info, err := pki.ImportCA([]byte(req.CertPEM))
+		stored, err := a.store.PKICertificateAuthorities(ctx)
+		if err != nil {
+			return nil, nil, failure(http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(pkiStoreUnavailable))
+		}
+		var cas []*x509.Certificate
+		var ids []string
+		for _, ca := range stored {
+			if certs, err := pki.Certificates([]byte(ca.CertPEM)); err == nil && len(certs) == 1 {
+				cas, ids = append(cas, certs[0]), append(ids, ca.ID)
+			}
+		}
+		info, parent, err := pki.ImportCA([]byte(req.CertPEM), cas)
 		if err != nil {
 			return nil, nil, invalidMessage("/certPem", msg.Keep(pkiImportFailed, err))
 		}
-		return certFields(req.Name, []byte(strings.TrimSpace(req.CertPEM)+"\n"), info), nil, nil
+		value := certFields(req.Name, []byte(strings.TrimSpace(req.CertPEM)+"\n"), info)
+		if parent >= 0 {
+			value["parentCaId"] = ids[parent]
+		}
+		return value, nil, nil
 	}
 }
 

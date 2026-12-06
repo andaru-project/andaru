@@ -402,12 +402,16 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                       {cas.map((saved) => {
                         const ca = saved.value;
                         const exp = expiryBadge(ca.notAfter);
-                        // A self-signed certificate added as a trust anchor (#490) is no CA: it only serves trust pickers.
+                        // A self-signed certificate added as a trust anchor (#490) is no CA: it only serves trust pickers. An
+                        // intermediate added without its key (#506) is trusted only through its parent.
+                        const keylessLabel = !certificateAuthority(ca.certPem)
+                          ? t('certificates.signing.selfSignedCertificate')
+                          : ca.parentCaId ? t('certificates.signing.intermediateNoKey') : t('certificates.signing.trustAnchor');
                         const signingBadge = ca.keyRef?.unresolved
                           ? { color: 'orange', label: t('certificates.keyUnresolved') }
                           : ca.keyRef
                             ? { color: 'green', label: t('certificates.signing.canSign') }
-                            : { color: 'gray', label: certificateAuthority(ca.certPem) ? t('certificates.signing.trustAnchor') : t('certificates.signing.selfSignedCertificate') };
+                            : { color: 'gray', label: keylessLabel };
                         return (
                           <Table.Tr key={ca.id}>
                             <Table.Td data-label={t('certificates.column.name')}>
@@ -419,7 +423,14 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
                               </Stack>
                             </Table.Td>
                             <Table.Td data-label={t('certificates.column.subject')}>
-                              <Text size="sm" ff="monospace">{ca.subject}</Text>
+                              <Stack gap={2}>
+                                <Text size="sm" ff="monospace">{ca.subject}</Text>
+                                {ca.parentCaId && (
+                                  <Text size="xs" c="dimmed">
+                                    {t('certificates.ca.issuedBy', { name: casById.get(ca.parentCaId)?.name ?? ca.parentCaId })}
+                                  </Text>
+                                )}
+                              </Stack>
                             </Table.Td>
                             <Table.Td data-label={t('certificates.column.signingKey')}>
                               <Badge size="sm" color={signingBadge.color} variant="light">
