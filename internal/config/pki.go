@@ -229,12 +229,13 @@ func validatePKI(d *declaration) []FieldError {
 		}
 	}
 	for i, ca := range d.PKI.CAs {
+		if ca.ParentCAID == "" {
+			continue
+		}
 		p := fmt.Sprintf("/pki/cas/%d/parentCaId", i)
-		switch child, parent := caCerts[ca.ID], caCerts[ca.ParentCAID]; {
-		case ca.ParentCAID == "":
-		case !cas[ca.ParentCAID] || ca.ParentCAID == ca.ID:
+		if !cas[ca.ParentCAID] || ca.ParentCAID == ca.ID {
 			bad(p, msg.New(pkiParentUnknown))
-		case child != nil && parent != nil && child.CheckSignatureFrom(parent) != nil:
+		} else if child, parent := caCerts[ca.ID], caCerts[ca.ParentCAID]; child != nil && parent != nil && child.CheckSignatureFrom(parent) != nil {
 			bad(p, msg.New(pkiParentNotIssuer))
 		}
 	}
@@ -435,10 +436,16 @@ func (s *Store) PKIObject(ctx context.Context, collection, id string) (result PK
 	return
 }
 
-// PKICAAncestors returns the CAs above the CA id of the saved head up to its root, as pki.Ancestors does.
-func (s *Store) PKICAAncestors(ctx context.Context, id string) (chain string, complete bool, err error) {
+// PKICAChain returns the CA id of the saved head followed by each CA above it up to its root, one PEM block each;
+// complete is false when its parents reach no root, as pki.Ancestors says.
+func (s *Store) PKICAChain(ctx context.Context, id string) (chain string, complete bool, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
-		chain, complete = caAncestors(state.Config.PKI.CAs, id)
+		i := slices.IndexFunc(state.Config.PKI.CAs, func(c pkiCA) bool { return c.ID == id })
+		if i < 0 {
+			return nil
+		}
+		ancestors, ok := caAncestors(state.Config.PKI.CAs, id)
+		chain, complete = strings.TrimRight(state.Config.PKI.CAs[i].CertPEM, "\n")+"\n"+ancestors, ok
 		return nil
 	})
 	return
@@ -547,10 +554,7 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 		for _, c := range consumers {
 			if c.Kind == "ipsec-ca" || c.Kind == "openvpn-ca" || c.Kind == "syslog-ca" || caIDPattern.MatchString(c.CertificateID) {
 				if ca, ok := cas[c.CertificateID]; ok {
-					chain, complete := caAncestors(state.Config.PKI.CAs, ca.ID)
-					if !complete && (c.Kind == "ipsec-ca" || c.Kind == "openvpn-ca") {
-						continue // a VPN keeps what it has until an apply, which refuses a CA that reaches no root
-					}
+					chain, _ := caAncestors(state.Config.PKI.CAs, ca.ID) // validation keeps a VPN's complete
 					material[c.CertificateID] = CertificateMaterial{Name: ca.Name, CertPEM: ca.CertPEM, ChainPEM: chain}
 				}
 				continue

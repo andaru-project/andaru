@@ -505,28 +505,31 @@ func SelfSigned(c *x509.Certificate) bool {
 // none). ok is false for a path that reaches no root: a CA missing or unparsable, a parentless one not self-signed, one
 // its parent did not sign, or more than 10 parents.
 func Ancestors(id string, ca func(id string) (certPEM, parentID string, found bool)) (chain string, ok bool) {
-	certPEM, parent, found := ca(id)
-	for range 11 {
-		if !found {
-			return "", false
-		}
+	one := func(id string) (cert *x509.Certificate, certPEM, parent string, ok bool) {
+		certPEM, parent, found := ca(id)
 		certs, err := Certificates([]byte(certPEM))
-		if err != nil || len(certs) != 1 {
+		if !found || err != nil || len(certs) != 1 {
+			return nil, "", "", false
+		}
+		return certs[0], certPEM, parent, true
+	}
+	cert, _, parent, ok := one(id)
+	for range 11 {
+		if !ok {
 			return "", false
 		}
-		if SelfSigned(certs[0]) {
+		if SelfSigned(cert) {
 			return chain, true
 		}
 		if parent == "" {
 			return "", false
 		}
-		var parentPEM string
-		parentPEM, parent, found = ca(parent)
-		issuers, err := Certificates([]byte(parentPEM))
-		if !found || err != nil || len(issuers) != 1 || certs[0].CheckSignatureFrom(issuers[0]) != nil {
+		issuer, issuerPEM, next, found := one(parent)
+		if !found || cert.CheckSignatureFrom(issuer) != nil {
 			return "", false
 		}
-		chain, certPEM = chain+strings.TrimRight(parentPEM, "\n")+"\n", parentPEM
+		chain += strings.TrimRight(issuerPEM, "\n") + "\n"
+		cert, parent = issuer, next
 	}
 	return "", false
 }

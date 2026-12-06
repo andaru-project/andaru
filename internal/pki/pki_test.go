@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"math/big"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -335,9 +336,23 @@ func TestAncestors(t *testing.T) {
 		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 	}
 	cycle := map[string]ca{"inter": {signed("A", keyA, "B", keyB), "b"}, "b": {signed("B", keyB, "A", keyA), "inter"}}
+	// A path of 10 parents reaches its root; one of 11 is refused.
+	key, _ := GenerateKey("ecdsa-p256")
+	long := map[string]ca{"0": {signed("0", key, "0", key), ""}}
+	for i := 1; i <= 11; i++ {
+		next, _ := GenerateKey("ecdsa-p256")
+		long[strconv.Itoa(i)] = ca{signed(strconv.Itoa(i), next, strconv.Itoa(i-1), key), strconv.Itoa(i - 1)}
+		key = next
+	}
+	if _, ok := Ancestors("10", lookup(long)); !ok {
+		t.Fatal("10 parents refused")
+	}
+	if _, ok := Ancestors("11", lookup(long)); ok {
+		t.Fatal("11 parents accepted")
+	}
 	for name, cas := range map[string]map[string]ca{
-		"missing":        {"inter": {string(inter.CertPEM), "root"}},
-		"unknown":        {},
+		"parent missing": {"inter": {string(inter.CertPEM), "root"}},
+		"CA missing":     {},
 		"not its parent": {"inter": {string(inter.CertPEM), "other"}, "other": {string(other.CertPEM), ""}},
 		"rootless":       {"inter": {string(inter.CertPEM), ""}},
 		"unparsable":     {"inter": {"x", "root"}, "root": {string(root.CertPEM), ""}},

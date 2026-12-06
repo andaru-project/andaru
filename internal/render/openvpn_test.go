@@ -94,16 +94,21 @@ func TestOpenVPNListeners(t *testing.T) {
 	}
 }
 
-// testCA is a CA certificate valid from a fixed date, issued by parent or self-signed.
-func testCA(t *testing.T, cn string, parent *pki.Issued) pki.Issued {
+// testCertificate is a CA certificate, or with usage a leaf, that parent issued or that is self-signed. Its dates are
+// fixed, and wide enough for a real OpenVPN to accept it whenever a test runs.
+func testCertificate(t *testing.T, cn string, parent *pki.Issued, usage x509.ExtKeyUsage) pki.Issued {
 	t.Helper()
 	key, err := pki.GenerateKey("ecdsa-p256")
 	if err != nil {
 		t.Fatal(err)
 	}
-	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: cn}, NotBefore: at, NotAfter: at.AddDate(2, 0, 0),
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn}, BasicConstraintsValid: true,
+		NotBefore: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)}
+	if usage == 0 {
+		tmpl.IsCA, tmpl.KeyUsage = true, x509.KeyUsageCertSign
+	} else {
+		tmpl.KeyUsage, tmpl.ExtKeyUsage = x509.KeyUsageDigitalSignature, []x509.ExtKeyUsage{usage}
+	}
 	issuer, signer := tmpl, crypto.Signer(key)
 	if parent != nil {
 		p, err := pki.ParseIssuer(parent.CertPEM, parent.KeyPEM)
@@ -130,8 +135,8 @@ const (
 
 // twoLevelPKI makes the fixture's CAs a root and an intermediate under it, whose parentCaId is parent.
 func twoLevelPKI(t *testing.T, in Input, parent string) (Input, pki.Issued, pki.Issued) {
-	root := testCA(t, "root", nil)
-	inter := testCA(t, "intermediate", &root)
+	root := testCertificate(t, "root", nil, 0)
+	inter := testCertificate(t, "intermediate", &root, 0)
 	return change(t, in, func(d map[string]any) {
 		d["pki"].(map[string]any)["cas"] = []any{
 			map[string]any{"id": rootCAID, "name": "root", "certPem": string(root.CertPEM)},

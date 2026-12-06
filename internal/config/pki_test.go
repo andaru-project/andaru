@@ -366,8 +366,12 @@ func TestValidatePKIParentSignedTheCA(t *testing.T) {
 	for parent, want := range map[string]string{r: "", o: "config.pki.parentNotIssuer"} {
 		d := &declaration{PKI: pkiSettings{CAs: []pkiCA{ca(r, root, ""), ca(o, other, ""), ca(c, inter, parent)}}}
 		errs := validatePKI(d)
-		if want == "" && len(errs) != 0 || want != "" && (len(errs) != 1 || errs[0].Path != "/pki/cas/2/parentCaId" || errs[0].Key != want) {
-			t.Fatalf("parent %s: %+v", parent, errs)
+		if want == "" {
+			if len(errs) != 0 {
+				t.Fatalf("its issuer refused: %+v", errs)
+			}
+		} else if len(errs) != 1 || errs[0].Path != "/pki/cas/2/parentCaId" || errs[0].Key != want {
+			t.Fatalf("another root accepted: %+v", errs)
 		}
 	}
 }

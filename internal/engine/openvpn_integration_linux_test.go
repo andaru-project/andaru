@@ -5,10 +5,7 @@ package engine
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
@@ -208,20 +205,16 @@ func TestOpenVPNRoutes(t *testing.T) {
 		strings.Contains(body, "PRIVATE KEY") || !strings.Contains(body, "verify-x509-name \"vpn.example.com\" name\n") || !strings.Contains(body, "<key>\n# Replace this line") {
 		t.Fatalf("profile %d %v %s", w.Code, w.Header(), body)
 	}
-	if strings.Contains(body, "verify-hash") {
-		t.Fatalf("a root CA pinned: %s", body)
-	}
-	// An intermediate CA comes with its root, and is pinned (#485).
+	// An intermediate CA comes with its root (#485).
 	staffCA := id(call("POST", "/api/v1/pki/cas/generate", `{"name":"Staff CA","commonName":"Staff CA","keyAlgorithm":"ecdsa-p256","validDays":365,"parentCaId":"`+caID+`"}`, ""))
 	staffCrt := id(call("POST", "/api/v1/pki/certificates/generate", `{"name":"staff vpn","caId":"`+staffCA+`","commonName":"staff.example.com","usage":"server","keyAlgorithm":"ecdsa-p256","validDays":90}`, ""))
 	staff := id(call("POST", "/api/v1/config/vpn/openvpn", `{"name":"staff","enabled":true,"role":"server","ifname":"ovpn2","zone":"`+result.Created["z"]+`","protocol":"udp","port":1195,`+
 		`"caId":"`+staffCA+`","certId":"`+staffCrt+`","tunnelNetwork4":"10.9.0.0/24"}`, ""))
 	staffPEM, rootPEM := call("GET", "/api/v1/pki/cas/"+staffCA+"/pem", "", "").Body.String(), call("GET", "/api/v1/pki/cas/"+caID+"/pem", "", "").Body.String()
-	block, _ := pem.Decode([]byte(staffPEM))
-	sum := sha256.Sum256(block.Bytes)
 	w = profile(staff, `{"remoteHost":"vpn.example.com"}`)
+	// No verify-hash: OpenVPN 3 clients refuse a profile that holds it.
 	if body := w.Body.String(); w.Code != 200 || !strings.Contains(body, "<ca>\n"+strings.TrimRight(staffPEM, "\n")+"\n"+strings.TrimRight(rootPEM, "\n")+"\n</ca>\n") ||
-		!strings.Contains(strings.ReplaceAll(body, ":", ""), "verify-hash "+strings.ToUpper(hex.EncodeToString(sum[:]))+" SHA256\n") {
+		strings.Contains(body, "verify-hash") || !strings.Contains(body, "verify-x509-name \"staff.example.com\" name\n") {
 		t.Fatalf("intermediate profile %d %s", w.Code, body)
 	}
 	// A private key needs certificates.manage besides vpn.control.

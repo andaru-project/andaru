@@ -315,6 +315,7 @@ func TestCertSyncStagesOpenVPNCertificates(t *testing.T) {
 	const crt = "crt_00000001-0000-4000-8000-000000000001"
 	const ca = "ca_00000001-0000-4000-8000-000000000001"
 	const inter = "ca_00000002-0000-4000-8000-000000000002"
+	const interPEM = "-----BEGIN CERTIFICATE-----\nSU5URVI=\n-----END CERTIFICATE-----\n"
 	const leafPEM = "-----BEGIN CERTIFICATE-----\nTEVBRg==\n-----END CERTIFICATE-----\n"
 	const chainPEM = "-----BEGIN CERTIFICATE-----\nQ0hBSU4=\n-----END CERTIFICATE-----\n"
 	const caPEM = "-----BEGIN CERTIFICATE-----\nQ0E=\n-----END CERTIFICATE-----\n"
@@ -346,7 +347,7 @@ func TestCertSyncStagesOpenVPNCertificates(t *testing.T) {
 		}, map[string]config.CertificateMaterial{
 			crt:   {CertPEM: leafPEM, ChainPEM: chainPEM, Key: "KEY"},
 			ca:    {CertPEM: caPEM},
-			inter: {CertPEM: chainPEM, ChainPEM: caPEM},
+			inter: {CertPEM: interPEM, ChainPEM: caPEM},
 		}, nil
 	}
 	var got generation.CertSync

@@ -112,9 +112,8 @@ func ipsecConnectionFingerprints(files []placed) (digests map[string]string, sta
 					// A certificate's key and chain, or a CA's chain up to its root.
 					dir, file := path.Split(refPath)
 					if certID := strings.TrimSuffix(file, ".pem"); dir == ipsecDir+"/x509/" || dir == ipsecDir+"/x509ca/" {
-						keyPath := ipsecDir + "/private/" + certID + ".key"
-						if digest, exists := bySHA[keyPath]; dir == ipsecDir+"/x509/" && exists {
-							h.Write([]byte(keyPath + "=" + digest + "\n"))
+						if keyPath := ipsecDir + "/private/" + certID + ".key"; dir == ipsecDir+"/x509/" && bySHA[keyPath] != "" {
+							h.Write([]byte(keyPath + "=" + bySHA[keyPath] + "\n"))
 						}
 						for n := 0; ; n++ {
 							chainPath := fmt.Sprintf("%s/x509ca/%s-chain-%d.pem", ipsecDir, certID, n)

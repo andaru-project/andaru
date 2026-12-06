@@ -200,6 +200,14 @@ func TestIPsecValidation(t *testing.T) {
 	refusedAt(t, d, "/routes/0/target/id")
 	d["routes"] = []any{routeTo(map[string]any{"target": map[string]any{"kind": "ipsec", "id": ipsA}})}
 	refusedAt(t, d, "/routes/0/gateway")
+	// An intermediate CA whose parents reach no root gives peers nothing to verify it with (#485).
+	root := fixedCA(t, "root", nil)
+	rootIssuer, _ := pki.ParseIssuer(root.CertPEM, root.KeyPEM)
+	const interID = "ca_00000003-0000-4000-8000-000000000003"
+	d = ipsecPKI(t, ipsecFixture(t, ipsecConn(map[string]any{"auth": authWith(map[string]any{"localType": "cert", "remoteType": "cert", "pskRef": nil,
+		"localCertId": ipsCrt, "caId": interID, "localId": "CN=gw.example.com,O=Example"})})))
+	d["pki"].(map[string]any)["cas"] = append(d["pki"].(map[string]any)["cas"].([]any), stored(t, interID, "intermediate", fixedCA(t, "intermediate", &rootIssuer), nil))
+	refusedWith(t, d, "/vpn/ipsec/0/auth/caId", "leads to a root")
 }
 
 func ipsecCreate(local, extra string) string {
