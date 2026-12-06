@@ -126,6 +126,7 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 	key := "KEY_ONE"
 	caPEM, tPEM, trustedPEM := selfSignedPEM(t, "ca", true), selfSignedPEM(t, "t", false), selfSignedPEM(t, "trusted", false)
 	leafPEM := issuedPEM(t, "leaf")
+	upstreamPEM := trustedPEM
 	bindings := func(_ context.Context, v config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
 		asked = append(asked, v)
 		return []config.CertificateConsumer{
@@ -145,7 +146,7 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 			listT:            {CertPEM: tPEM, Key: "TKEY\n"},
 			listN:            {CertPEM: leafPEM, Key: "NKEY\n"},
 			listM:            {CertPEM: leafPEM, ChainPEM: caPEM, Key: "MKEY\n"},
-			"crt_trusted":    {CertPEM: trustedPEM, ChainPEM: "CHAIN\n", Unresolved: true}, // only trusted: its key does not matter
+			"crt_trusted":    {CertPEM: upstreamPEM, ChainPEM: "CHAIN\n", Unresolved: true}, // only trusted: its key does not matter
 			"crt_a":          {CertPEM: "CERT\n", ChainPEM: "CHAIN\n", Key: key},
 			listB:            {CertPEM: "B\n", Key: "BKEY\n"},
 			listC:            {CertPEM: "C\n", Key: "CKEY\n"},
@@ -197,6 +198,14 @@ func TestCertSyncStagesLiveBindings(t *testing.T) {
 	}
 	if placed[2].ExpectedLive == nil || *placed[2].ExpectedLive == 0 {
 		t.Fatalf("expected ExpectedLive set on payload, got %+v", placed[2])
+	}
+	// A top-level trust setting whose certificate is replaced by one that is not its own root keeps the old file.
+	upstreamPEM, key = leafPEM, "KEY_THREE"
+	if err := c.sync(context.Background()); err != nil || len(placed) != 4 {
+		t.Fatalf("renewal not placed: %v %d", err, len(placed))
+	}
+	if got, ok := placed[3].Addons["proxy"]["upstream.crt"]; ok {
+		t.Fatalf("upstream.crt rewritten with a certificate that is not its own root: %q", got)
 	}
 }
 
