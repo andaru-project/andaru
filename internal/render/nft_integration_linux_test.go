@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -104,6 +105,50 @@ func (l *lab) connects(ns, addr string, port int) bool { return l.connectsWithin
 func (l *lab) connectsWithin(ns, addr string, port int, seconds float64) bool {
 	_, err := l.run(ns, "python3", "-c", fmt.Sprintf(`import socket; socket.create_connection((%q, %d), timeout=%g).close()`, addr, port, seconds))
 	return err == nil
+}
+
+var (
+	managementDrop    = regexp.MustCompile(`(?m)^\s*(.* tcp dport (?:22|8443)) drop # handle (\d+)$`)
+	managementCounter = regexp.MustCompile(`tcp dport (?:22|8443) counter packets (\d+)`)
+)
+
+// droppedByManagement sends one SYN from src to addr:port and reports whether a management drop rule dropped it:
+// it waits for the rules' counters to rise, an event, rather than for a connection to time out (#492).
+func (l *lab) droppedByManagement(ns, src, addr string, port int) bool {
+	l.t.Helper()
+	chain := func() string {
+		out, err := l.run(l.fw, "nft", "-a", "list", "chain", "inet", "andaru", "input")
+		if err != nil {
+			l.t.Fatalf("list the input chain: %v %s", err, out)
+		}
+		return out
+	}
+	// Count the management drops: the rendered rules carry no counter.
+	for _, m := range managementDrop.FindAllStringSubmatch(chain(), -1) {
+		l.must(l.fw, "nft", "replace", "rule", "inet", "andaru", "input", "handle", m[2], m[1]+" counter drop")
+	}
+	dropped := func() int {
+		n := 0
+		for _, m := range managementCounter.FindAllStringSubmatch(chain(), -1) {
+			v, _ := strconv.Atoi(m[1])
+			n += v
+		}
+		return n
+	}
+	before := dropped()
+	family := "AF_INET"
+	if strings.Contains(addr, ":") {
+		family = "AF_INET6"
+	}
+	// A non-blocking connect sends one SYN and returns; closing the socket sends nothing more.
+	l.must(ns, "python3", "-c", fmt.Sprintf(`import socket; s = socket.socket(socket.%s); s.bind((%q, 0)); s.setblocking(False); s.connect_ex((%q, %d))`, family, src, addr, port))
+	// The deadline only fails a SYN that never reached the rule.
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if dropped() > before {
+			return true
+		}
+	}
+	return false
 }
 
 func (l *lab) pings(ns, addr string) bool {
@@ -287,13 +332,11 @@ func TestPortForwardsInNamespace(t *testing.T) {
 		want   bool
 	}{{"10.1.0.2", true}, {"10.2.0.99", false}} {
 		l.load(change(t, in, func(d map[string]any) { d["management"].(map[string]any)["allowedSources"] = []any{c.source} }))
-		// A connection that should open gets long enough not to fail on a slow runner; a dropped one never answers.
-		timeout := 1.0
-		if c.want {
-			timeout = 10
+		if c.want && !l.connectsWithin(l.wan, "10.1.0.1", 2222, 10) {
+			t.Errorf("allowed sources %s: the forward 2222 to the firewall's SSH did not connect", c.source)
 		}
-		if got := l.connectsWithin(l.wan, "10.1.0.1", 2222, timeout); got != c.want {
-			t.Errorf("allowed sources %s: the forward 2222 to the firewall's SSH connected %v, want %v", c.source, got, c.want)
+		if !c.want && !l.droppedByManagement(l.wan, "10.1.0.2", "10.1.0.1", 2222) {
+			t.Errorf("allowed sources %s: no management rule dropped the forward 2222 to the firewall's SSH", c.source)
 		}
 	}
 }
@@ -502,14 +545,16 @@ print("ready", flush=True); threading.Event().wait()
 	check := func(probes []probe) {
 		t.Helper()
 		for _, p := range probes {
-			// A connection that should open gets long enough not to fail on a slow runner; a dropped one never answers.
-			timeout := 1
-			if p.want {
-				timeout = 10
+			if !p.want {
+				if !l.droppedByManagement(p.ns, p.src, p.addr, p.port) {
+					t.Errorf("%s from %s to [%s]:%d: no management rule dropped it", p.ns, p.src, p.addr, p.port)
+				}
+				continue
 			}
-			_, err := l.run(p.ns, "python3", "-c", fmt.Sprintf(`import socket; socket.create_connection((%q, %d), timeout=%d, source_address=(%q, 0)).close()`, p.addr, p.port, timeout, p.src))
-			if got := err == nil; got != p.want {
-				t.Errorf("%s from %s to [%s]:%d: connected %v, want %v", p.ns, p.src, p.addr, p.port, got, p.want)
+			// The timeout only fails a connection that never opens.
+			_, err := l.run(p.ns, "python3", "-c", fmt.Sprintf(`import socket; socket.create_connection((%q, %d), timeout=10, source_address=(%q, 0)).close()`, p.addr, p.port, p.src))
+			if err != nil {
+				t.Errorf("%s from %s to [%s]:%d: did not connect: %v", p.ns, p.src, p.addr, p.port, err)
 			}
 		}
 	}
