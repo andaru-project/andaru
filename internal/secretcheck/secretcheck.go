@@ -217,12 +217,12 @@ func operation(info *types.Info, n ast.Node) string {
 		if fn, ok := typeutil.Callee(info, n).(*types.Func); ok {
 			switch {
 			case inPkg(fn, "reflect"): // reflect.ValueOf(v), reflect.TypeOf(v), and the like
-				if slices.ContainsFunc(n.Args, func(a ast.Expr) bool { return keeps(info.TypeOf(a)) }) {
+				if slices.ContainsFunc(argTypes(info, n.Args), keeps) {
 					return opReflect
 				}
 			case inPkg(fn, "fmt") && strings.Contains(strings.ToLower(fn.Name()), "scan"): // Scan, Sscanf, Fscanln, ...
-				for _, a := range n.Args {
-					if p, ok := types.Unalias(info.TypeOf(a)).(*types.Pointer); ok && keeps(p.Elem()) {
+				for _, t := range argTypes(info, n.Args) {
+					if p, ok := types.Unalias(t).(*types.Pointer); ok && keeps(p.Elem()) {
 						return opBuild
 					}
 				}
@@ -295,6 +295,21 @@ func keeps(t types.Type) bool {
 func identOf(e ast.Expr) *ast.Ident {
 	id, _ := ast.Unparen(e).(*ast.Ident)
 	return id
+}
+
+// argTypes are the types of a call's arguments, a multi-value call's results one by one (f(g()) passes each).
+func argTypes(info *types.Info, args []ast.Expr) []types.Type {
+	var ts []types.Type
+	for _, a := range args {
+		if tuple, ok := info.TypeOf(a).(*types.Tuple); ok {
+			for v := range tuple.Variables() {
+				ts = append(ts, v.Type())
+			}
+			continue
+		}
+		ts = append(ts, info.TypeOf(a))
+	}
+	return ts
 }
 
 func inSecret(o types.Object) bool { return inPkg(o, secretPkg) }

@@ -151,4 +151,7 @@ func reflects(v secret.SecretValue, h holder, raw string, n int, a any) {
 	_, _ = fmt.Scan(&[]secret.SecretValue{})               // want `building a SecretValue from a plain string in internal/refused.reflects`
 	_, _ = fmt.Sscan(raw, &n, &raw)                        // no value
 	_ = fmt.Sprint(v)                                      // prints through its methods
+	_, _ = fmt.Sscan(scanPair(&v))                         // want `building a SecretValue from a plain string in internal/refused.reflects`
 }
+
+func scanPair(v *secret.SecretValue) (string, *secret.SecretValue) { return "", v }
