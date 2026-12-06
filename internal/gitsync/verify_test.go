@@ -64,7 +64,7 @@ func TestParseSignersRepeatedKey(t *testing.T) {
 // History warns of each commit below the head that fails a check, once, and passes the others.
 func TestHistoryWarnings(t *testing.T) {
 	rec := func(hash, state, signer, parents string, paths ...string) string {
-		out := "\x01" + hash + "\x00" + state + "\x00" + signer + "\x00" + parents + "\x00\n"
+		out := "\x01" + hash + "\x00" + state + "\x00" + signer + "\x00" + "2026-12-06T00:00:00Z" + "\x00" + parents + "\x00\n"
 		for _, p := range paths {
 			out += p + "\x00"
 		}

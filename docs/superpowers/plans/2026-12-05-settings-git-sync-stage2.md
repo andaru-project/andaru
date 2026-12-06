@@ -47,9 +47,11 @@ Every pull, accept and push reasons over three commits:
   included. Enabling on an empty repository sets it to the first pushed commit, a restore to the restored head, a
   `pushed` result to the pushed commit, an accepted pull to the pulled head.
 - **Local HEAD:** the node's branch. **Unpushed** commits are `Accepted..HEAD`.
-- **`Processed`:** the last saved version written. Catch-up starts after `Processed` alone; HEAD's trailer is read
-  only when `Processed` is zero (no commit recorded yet, such as a restore interrupted before its save). A commit with
-  no trailer (another node's, an administrator's) is never a reason to stop committing.
+- **`Processed`:** the last saved version written. Catch-up starts after `Processed`; HEAD's trailer is read only
+  when HEAD is the node's own commit, its committer being the node's name as the engine writes it (PR 4: a zero
+  `Processed` cannot mean "nothing recorded", since a fresh store's first version is 0, and a crash between a commit
+  and the `Processed` write must not commit older versions again on top of it). A commit with no trailer (another
+  node's, an administrator's) is never a reason to stop committing, and another node's trailer never moves catch-up.
 
 **Branch moves.** Every step that moves `main`, `Accepted` or `Processed` runs under the coordinator's lock, as
 `finishRestore` does, so a save arriving meanwhile is committed after it, on the new branch. No step takes the
@@ -259,7 +261,7 @@ status component and a setup component.
        check is made there, before `diverged`: `gitsync.Fetch` carries the local root commit beside `Since`, and a
        head whose `rev-list --max-parents=0` does not hold it is `unrelated`. No confirmation adopts it, since its
        secrets are encrypted to another identity: `POST /api/v1/sync/history` refuses it too, and the key
-       (`config.sync.unrelated`) says to fix the URL, or to start a new history (call 7) and join. A rejected push
+       (`gitsync.unrelated`, PR 4: the check is gitsync's, run by outbound and the engine alike) says to fix the URL, or to start a new history (call 7) and join. A rejected push
        followed by this pull ends the same way. A rewritten history keeps its root and stays `diverged`;
      - `diverged`: the head does not descend from `Accepted`. The node stops pushing and pulling until an
        administrator confirms the new head on this node (`POST /api/v1/sync/history`, the head, the account password,
@@ -276,6 +278,17 @@ status component and a setup component.
        it with its whole range verified, clears the refusal without a confirmation (review of 2026-12-06): history
        was rewritten back onto what this node already took, so there is nothing to confirm. A newer schema or an
        unknown add-on property is not a refusal: it is a pending import that cannot be accepted yet (PR 5).
+   - **As built (PR 4).** A pull is a `gitsync.Fetch` with `Root` (and `Since`, or `Head` for a confirmation), answered
+     on the fetch result topic and told apart from a restore's fetch by its ID. `gitsync.Pulled` is the one check, run by
+     outbound and again by the engine: `Related`, then `Range` with `Since` or `Verify` without. The node keeps two
+     records in `settings.json` besides `Accepted`: `Held` (a verified head not taken) and `Refused` (a refused head
+     and its reason); either stops pushing, and a node whose HEAD is `Accepted` asks for no push. A diverged or
+     unrelated refusal stops the periodic pull, but **Sync now** still pulls, so a remote put back onto `Accepted`
+     clears it. A confirmed diverged head is held with `Confirmed`, and later pulls verify from it rather than from
+     `Accepted`, which the branch does not leave until Accept or Keep (PR 5): from `Accepted` every later pull would be
+     `diverged` again. A head equal to the commit pulls verify from clears `Refused`, and an unconfirmed `Held`. Outbound
+     fetches into the clone pushes use, so the fall-back is a missing clone made again (a full clone); a clone that
+     lacks `Since` after the fetch has a remote that lacks it, which is `diverged`.
    - Tests (two engines and outbounds on one bare repository): a node's own push, then a pull, takes nothing; another
      node's folder change is accepted with nothing saved; an administrator's commit with no trailer is accepted, and the
      next local save still commits; each refusal above with nothing saved; a force-push is `diverged` until confirmed;

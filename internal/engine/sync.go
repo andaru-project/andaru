@@ -106,6 +106,12 @@ type syncSettings struct {
 	AllowedSigners []string `json:"allowedSigners,omitempty"`
 	// Processed is the last saved version a run wrote, committed or equal to HEAD: catch-up starts after it.
 	Processed int64 `json:"processed,omitempty"`
+	// Accepted is the newest remote commit this node took, its own pushed commits included: the local commits after
+	// it are unpushed, and pulls verify from it. Moving the repository keeps it.
+	Accepted string `json:"accepted,omitempty"`
+	// Held is a verified head this node did not take, Refused one a pull refused: either stops pushing.
+	Held    *syncHead `json:"held,omitempty"`
+	Refused *syncHead `json:"refused,omitempty"`
 	// Role is this node's role (sync_role.go): host state, never committed.
 	Role string `json:"role,omitempty"`
 	// RestoredBy is the operation ID of the restore from the repository that enabled sync, so its retry replays.
@@ -173,6 +179,11 @@ type syncCoordinator struct {
 	// restoring says a restore from the repository is between its check before saving the stores and finishRestore:
 	// what it checked must not change meanwhile.
 	restoring bool
+	// pull is the last pull asked for, and its outcome; pulledAt when it was asked for; pullNow asks for one at the
+	// next run.
+	pull     *syncPullState
+	pulledAt time.Time
+	pullNow  bool
 }
 
 func newSyncCoordinator(stateDir string, store *config.Store, identities syncIdentities, publish func(string, []byte, bool) error) *syncCoordinator {
@@ -208,7 +219,7 @@ func (c *syncCoordinator) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case m := <-c.results:
-			c.handle(m)
+			c.handle(ctx, m)
 		case <-c.poke:
 		case <-timer.C:
 		}
@@ -217,19 +228,20 @@ func (c *syncCoordinator) run(ctx context.Context) {
 }
 
 // handle records a result from outbound.
-func (c *syncCoordinator) handle(m syncMessage) {
+func (c *syncCoordinator) handle(ctx context.Context, m syncMessage) {
 	switch m.topic {
 	case gitsync.ResultTopic:
 		c.pushResult(m.payload)
 	case gitsync.ProbeResultTopic:
 		c.probeResult(m.payload)
 	case gitsync.FetchResultTopic:
-		c.fetchResult(m.payload)
+		c.fetchResult(ctx, m.payload)
 	}
 }
 
-// cycle commits what is missing and asks for the push of a head no result has reported, or of one outbound reported
-// unreachable; it returns when to run again.
+// cycle commits what is missing, asks for a pull when one is due, and asks for the push of a head no result has
+// reported, or of one outbound reported unreachable, unless a held or refused head stops pushing; it returns when to
+// run again.
 func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -261,9 +273,18 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 	if headErr != nil {
 		return syncPushEvery
 	}
+	c.adoptLastPush(ctx, &st)
+	if due, next := c.pullDue(st); head != "" && due {
+		if err := c.askPull(ctx, st, head, ""); err != nil {
+			c.log.Warn("ask for a pull of the settings repository", "error", err)
+		}
+		wait = min(wait, syncPullEvery)
+	} else if head != "" {
+		wait = min(wait, next)
+	}
 	every := time.Duration(0)
 	switch {
-	case head == "":
+	case head == "", head == st.Accepted, st.Held != nil, st.Refused != nil:
 	case st.LastPush == nil || !c.reported(ctx, head, st.LastPush.Commit):
 		every = syncPushEvery
 	case st.LastPush.State == gitsync.StateUnreachable:
@@ -467,6 +488,9 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	if moved {
 		c.probe = nil // its answer is another repository's, or was learned under another pin
 		c.forgetPush(&st)
+	}
+	if moved || node != st.NodeName {
+		c.forgetPull(&st) // Accepted stays: a moved copy of the same repository continues from it
 	}
 	if moved || node != st.NodeName {
 		c.fetch = nil // verified for another repository, pin or node
@@ -743,9 +767,24 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 	if err != nil {
 		return err
 	}
-	last, committed, err := c.headVersion(ctx, head)
-	if err != nil {
-		return err
+	// Catch-up starts after Processed: HEAD may be another node's or an administrator's, with no trailer, or with
+	// another node's version in it. HEAD's trailer counts only on this node's own commit (its committer is the node,
+	// as commitVersion writes it), which a crash may have left newer than Processed.
+	last, committed := st.Processed, head != ""
+	own := false
+	if head != "" {
+		committer, err := c.git(ctx, "", "log", "-1", "--format=%ce", head)
+		if err != nil {
+			return err
+		}
+		own = strings.TrimSpace(committer) == st.NodeName
+	}
+	if own {
+		n, _, err := c.headVersion(ctx, head)
+		if err != nil {
+			return err
+		}
+		last = max(last, n)
 	}
 	// The index starts as HEAD's tree: a lost or stale one would drop other nodes' folders from the commit.
 	tree := []string{"read-tree", "--empty"}
@@ -755,7 +794,6 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 	if _, err = c.git(ctx, "", tree...); err != nil {
 		return err
 	}
-	last = max(last, st.Processed)
 	savedNumber, err := strconv.ParseInt(string(saved.SavedVersion), 10, 64)
 	if err != nil {
 		return err
@@ -1004,6 +1042,14 @@ func (c *syncCoordinator) pushResult(payload []byte) {
 		return
 	}
 	st.LastPush = &syncPushState{Result: r, At: time.Now().UTC()}
+	// A pushed commit is taken by the remote; one a pull meanwhile moved the branch away from is not this branch's.
+	if ctx := context.Background(); r.State == gitsync.StatePushed && r.Commit != st.Accepted &&
+		(st.Accepted == "" || c.ancestor(ctx, st.Accepted, r.Commit)) && c.ancestor(ctx, r.Commit, "refs/heads/main") {
+		st.Accepted = r.Commit
+	}
+	if r.State == gitsync.StateRejected && r.Behind {
+		c.pullNow = true // the remote holds commits this node lacks: pull them now
+	}
 	if err = c.save(st); err != nil {
 		c.log.Warn("record the settings repository push result", "error", err)
 	}

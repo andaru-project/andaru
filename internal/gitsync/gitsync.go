@@ -28,6 +28,8 @@ const (
 	// Inbox is where outbound leaves a fetch's bundle, InboxBundle, for the engine, which treats it as hostile.
 	Inbox       = "/var/lib/andaru-sync/in"
 	InboxBundle = "restore.bundle"
+	// PullBundle is where a pull's bundle goes, beside a restore's, so a pull never overwrites it.
+	PullBundle = "pull.bundle"
 	// BundleRef is the ref a fetch's bundle holds its verified head under.
 	BundleRef = "refs/andaru/fetched"
 	// BundleMax bounds a fetch's bundle: the repository's whole history, which Git stores as small deltas.
@@ -99,16 +101,25 @@ type ProbeResult struct {
 }
 
 // Fetch asks outbound to fetch the remote's main branch for a restore, verify its head for Node against
-// AllowedSigners (allowed_signers lines, as ParseSigner writes them), and write a bundle of it to the inbox.
+// AllowedSigners (allowed_signers lines, as ParseSigner writes them), and write a bundle of it to the inbox. A pull
+// (Root set) verifies the head as Pulled does and writes its bundle to PullBundle instead: since..head with Since,
+// the head's whole history without.
 type Fetch struct {
 	Remote
 	ID             string   `json:"id"`
 	Node           string   `json:"node"`
 	AllowedSigners []string `json:"allowedSigners"`
+	// Root is the local branch's root commit, which a pulled head's history must hold.
+	Root string `json:"root,omitempty"`
+	// Since is the commit a pull verifies from, the last the node took: the head must descend from it.
+	Since string `json:"since,omitempty"`
+	// Head is the head an administrator confirmed: a remote that moved on from it is refused.
+	Head string `json:"head,omitempty"`
 }
 
 // FetchResult is a fetch's answer: the verified head, its signer's principal and its committer date (RFC 3339), with
-// the bundle in the inbox; Error when there is none.
+// the bundle in the inbox; Error when there is none. A pull's head equal to its Since has no bundle; a pull's head
+// refused by its verification (an error of this package's) is the remote's head, with no bundle either.
 type FetchResult struct {
 	ID        string     `json:"id"`
 	Head      string     `json:"head,omitempty"`

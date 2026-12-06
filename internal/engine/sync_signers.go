@@ -118,6 +118,10 @@ func (c *syncCoordinator) setSigners(ctx context.Context, signers []string) ([]s
 	if c.fetch != nil && !slices.Equal(c.fetch.signers, signers) {
 		c.fetch = nil
 	}
+	if st.Refused != nil {
+		c.pullNow = true // verified again: a signer added may clear the refusal
+		c.nudge()
+	}
 	return old, signers, nil
 }
 

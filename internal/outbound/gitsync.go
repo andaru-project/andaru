@@ -35,6 +35,7 @@ const (
 	syncFetchFailed  msg.Key = "outbound.sync.fetchFailed"
 	syncFetchEmpty   msg.Key = "outbound.sync.fetchEmpty"
 	syncFetchInvalid msg.Key = "outbound.sync.fetchInvalid"
+	syncFetchMoved   msg.Key = "outbound.sync.fetchMoved"
 )
 
 const (
@@ -61,6 +62,8 @@ type syncPush struct {
 // syncQueue holds the one push waiting or running. A push with another ID replaces it; the engine asking again for
 // the same one renews its lease and changes nothing else.
 type syncQueue struct {
+	// git serializes what runs git on the clone, the inbox or the remote: a push, each fetch and each probe.
+	git     sync.Mutex
 	mu      sync.Mutex
 	dir     string // <cache>/sync
 	lease   time.Duration
@@ -176,6 +179,21 @@ func sshHost(repository string) (host, port string, err error) {
 	return host, port, nil
 }
 
+// lockSync takes the lock a push, a fetch and a probe run under, one at a time, and returns its release: outbound
+// starts a goroutine per job, and two fetches would otherwise write the inbox's bundle, or the clone, at once.
+func (s *Service) lockSync() func() {
+	s.Sync.git.Lock()
+	if s.syncLocked != nil {
+		s.syncLocked(true)
+	}
+	return func() {
+		if s.syncLocked != nil {
+			s.syncLocked(false)
+		}
+		s.Sync.git.Unlock()
+	}
+}
+
 // handleSyncPush queues a push from the bus; the push loop runs it. A push it reads but cannot take comes back as its
 // rejected result, for the engine to record rather than ask again.
 func (s *Service) handleSyncPush(m bus.Message) *gitsync.Result {
@@ -261,6 +279,7 @@ func (s *Service) publishSync(ctx context.Context, c *bus.Client, topic, typ str
 // push fetches the commit from the local repository into the cache clone, then pushes it to the remote's branch,
 // fast-forward only.
 func (s *Service) push(ctx context.Context, job gitsync.Push) gitsync.Result {
+	defer s.lockSync()()
 	r := gitsync.Result{ID: job.ID, Commit: job.Commit, State: gitsync.StatePushed}
 	clone := filepath.Join(s.Sync.dir, "repo")
 	var out string
@@ -343,6 +362,7 @@ func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Mess
 		return
 	}
 	r := gitsync.ProbeResult{ID: job.ID}
+	unlock := s.lockSync()
 	r.HostKey, err = s.hostKey(ctx, host, port)
 	if err == nil && job.HostKey != "" {
 		var out string
@@ -356,6 +376,7 @@ func (s *Service) handleSyncProbe(ctx context.Context, c *bus.Client, m bus.Mess
 			r.Empty = &empty
 		}
 	}
+	unlock()
 	if err != nil {
 		r.Error = msg.Keep(syncProbeFailed, err)
 		s.Log.Warn("settings repository probe failed", "error", err)
@@ -374,8 +395,8 @@ func probeArgs(repository string) []string {
 	return []string{"ls-remote", "--heads", "--", repository, syncBranch}
 }
 
-// handleSyncFetch answers a fetch for a restore: it clones the remote's main branch, verifies its head for the
-// node, and leaves a bundle of it in the inbox.
+// handleSyncFetch answers a fetch, a restore's or a pull: it fetches the remote's main branch, verifies its head for
+// the node, and leaves a bundle of it in the inbox.
 func (s *Service) handleSyncFetch(ctx context.Context, c *bus.Client, m bus.Message) {
 	var job gitsync.Fetch
 	e := bus.Event{Data: &job}
@@ -387,14 +408,16 @@ func (s *Service) handleSyncFetch(ctx context.Context, c *bus.Client, m bus.Mess
 		s.Log.Error("settings repository fetch unreadable; skipped", "error", err) // never the payload: it holds the deploy key
 		return
 	}
+	unlock := s.lockSync()
 	r := s.fetchSync(ctx, job)
+	unlock()
 	if ctx.Err() != nil {
 		return
 	}
 	if r.Error != nil {
-		s.Log.Warn("settings repository fetch failed", "error", r.Error)
+		s.Log.Warn("settings repository fetch failed", "head", r.Head, "error", r.Error)
 	} else {
-		s.Log.Info("settings repository fetched for a restore", "head", r.Head, "principal", r.Principal)
+		s.Log.Info("settings repository fetched", "pull", job.Root != "", "head", r.Head, "principal", r.Principal)
 	}
 	if err := s.publishSync(ctx, c, gitsync.FetchResultTopic, gitsync.FetchResultType, r); err != nil {
 		s.Log.Warn("settings repository fetch result not published", "error", err)
@@ -416,16 +439,27 @@ func validSyncFetch(job gitsync.Fetch) error {
 	if parsed, bad := gitsync.ParseSigners(job.AllowedSigners); bad > 0 || !slices.Equal(parsed, job.AllowedSigners) {
 		return errors.New("allowed signers")
 	}
+	for _, commit := range []string{job.Root, job.Since, job.Head} {
+		if commit != "" && !syncCommit.MatchString(commit) {
+			return fmt.Errorf("commit %q", cut(commit, 100))
+		}
+	}
+	if job.Root == "" && job.Since+job.Head != "" {
+		return errors.New("a pull without the local root commit")
+	}
 	return nil
 }
 
 // fetchSync clones the remote's main branch into a scratch directory, verifies its head, and writes a bundle of its
-// history to the inbox, mode 0640 for the engine's group.
+// history to the inbox, mode 0640 for the engine's group. A pull is pull's.
 func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.FetchResult {
 	r := gitsync.FetchResult{ID: job.ID}
 	if err := validSyncFetch(job); err != nil {
 		r.Error = msg.Wrap(syncFetchInvalid, err)
 		return r
+	}
+	if job.Root != "" {
+		return s.pull(ctx, job)
 	}
 	dir, err := os.MkdirTemp(s.Sync.dir, "fetch-")
 	if err != nil {
@@ -464,7 +498,7 @@ func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.Fetc
 		_, err = git("update-ref", gitsync.BundleRef, head)
 	}
 	if err == nil {
-		err = s.writeBundle(git)
+		err = s.writeBundle(git, gitsync.InboxBundle, "")
 	}
 	if err != nil {
 		r.Error = msg.Keep(syncFetchFailed, err)
@@ -474,17 +508,91 @@ func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.Fetc
 	return r
 }
 
-// writeBundle writes the bundle of gitsync.BundleRef to the inbox, replacing the last one whole.
-func (s *Service) writeBundle(git func(args ...string) (string, error)) error {
+// pull fetches the remote's main branch into the clone pushes use, under refs/remotes/origin/main and never into
+// the main that pushes take from the local repository, then verifies its head as gitsync.Pulled does and writes its
+// bundle to the inbox as gitsync.PullBundle: since..head with job.Since, the head's whole history without. A missing
+// clone is made first, so its fetch is a full clone. A head equal to job.Since has no bundle: git refuses an empty
+// one. A head the verification refuses comes back with its refusal, for the engine to record.
+func (s *Service) pull(ctx context.Context, job gitsync.Fetch) gitsync.FetchResult {
+	r := gitsync.FetchResult{ID: job.ID}
+	clone, tracking := filepath.Join(s.Sync.dir, "repo"), "refs/remotes/origin/main"
+	git := func(args ...string) (string, error) {
+		return s.git(ctx, nil, false, append([]string{"-C", clone}, args...)...)
+	}
+	dir, err := os.MkdirTemp(s.Sync.dir, "fetch-")
+	if err != nil {
+		r.Error = msg.Wrap(syncFetchFailed, err)
+		return r
+	}
+	defer os.RemoveAll(dir)
+	signers := filepath.Join(dir, "allowed_signers")
+	err = os.WriteFile(signers, []byte(strings.Join(job.AllowedSigners, "\n")+"\n"), 0o600)
+	if _, statErr := os.Stat(filepath.Join(clone, "HEAD")); err == nil && statErr != nil {
+		if err = os.RemoveAll(clone); err == nil {
+			_, err = s.git(ctx, nil, false, "init", "-q", "--bare", clone)
+		}
+	}
+	if err == nil {
+		_, err = s.remoteGit(ctx, job.Remote, "-C", clone, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--", job.Repository, "+"+syncBranch+":"+tracking)
+	}
+	switch {
+	// git's message under LC_ALL=C: "fatal: couldn't find remote ref refs/heads/main".
+	case err != nil && strings.Contains(err.Error(), "couldn't find remote ref "+syncBranch):
+		r.Error = msg.New(syncFetchEmpty)
+		return r
+	case err != nil:
+		r.Error = msg.Wrap(syncFetchFailed, err)
+		return r
+	}
+	head, err := git("rev-parse", "-q", "--verify", tracking+"^{commit}")
+	if err != nil {
+		r.Error = msg.Wrap(syncFetchFailed, err)
+		return r
+	}
+	head = strings.TrimSpace(head)
+	switch {
+	case job.Head != "" && head != job.Head:
+		r.Error = msg.New(syncFetchMoved).With(map[string]any{"commit": head[:12]})
+		return r
+	case head == job.Since:
+		r.Head = head
+		return r
+	}
+	v, err := gitsync.Pulled(git, job.Root, job.Since, head, job.Node, signers)
+	if refusal, ok := gitsync.Refused(err); ok {
+		r.Head, r.Error = head, refusal
+		return r
+	}
+	if err == nil {
+		_, err = git("update-ref", gitsync.BundleRef, head)
+	}
+	if err == nil {
+		err = s.writeBundle(git, gitsync.PullBundle, job.Since)
+	}
+	if err != nil {
+		r.Error = msg.Keep(syncFetchFailed, err)
+		return r
+	}
+	r.Head, r.Principal, r.Date = head, v.Principal, v.Date
+	return r
+}
+
+// writeBundle writes the bundle of gitsync.BundleRef to the inbox as name, replacing the last one whole: the commits
+// after since, or with since "" the whole history.
+func (s *Service) writeBundle(git func(args ...string) (string, error), name, since string) error {
 	inbox := cmp.Or(s.syncInbox, gitsync.Inbox)
-	f, err := os.CreateTemp(inbox, ".restore-*.bundle")
+	f, err := os.CreateTemp(inbox, ".fetch-*.bundle")
 	if err != nil {
 		return err
 	}
 	tmp := f.Name()
 	f.Close()
 	defer os.Remove(tmp)
-	if _, err = git("bundle", "create", "-q", tmp, gitsync.BundleRef); err != nil {
+	args := []string{"bundle", "create", "-q", tmp, gitsync.BundleRef}
+	if since != "" {
+		args = append(args, "^"+since)
+	}
+	if _, err = git(args...); err != nil {
 		return err
 	}
 	info, err := os.Stat(tmp)
@@ -497,7 +605,7 @@ func (s *Service) writeBundle(git func(args ...string) (string, error)) error {
 	if err = os.Chmod(tmp, 0o640); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(inbox, gitsync.InboxBundle))
+	return os.Rename(tmp, filepath.Join(inbox, name))
 }
 
 // hostKey is the remote's ed25519 host key, an authorized_keys line. ssh-keyscan fails the same way when the remote

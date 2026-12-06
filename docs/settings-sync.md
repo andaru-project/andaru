@@ -5,9 +5,9 @@ node commits the settings to a local repository, signs the commit with its own S
 repository over SSH. Secret values are encrypted before they are committed; everything else is plain JSON, so the
 history reads as a log of every change.
 
-This version does not pull: a node reads the repository only in a restore, so one repository backs up one node. The
-role and the allowed signers (below) are ready for when nodes pull. The settings live on **System › Backups**, in the
-**Settings repository** panel.
+A node also pulls the repository every 5 minutes and verifies what it finds (see "Pulling"). This version takes only
+changes to other nodes' folders; any other change waits, and reviewing it comes with a later version, so one
+repository still backs up one node. The settings live on **System › Backups**, in the **Settings repository** panel.
 
 ## What the repository holds
 
@@ -156,8 +156,9 @@ failed**.
   check the key if the reason says the server refused the connection or the permission.
 - **The repository refused the push.** The node raises the notification "The settings repository refused a push" and
   keeps its commits. Either the repository holds commits this node does not have, such as one pushed from a clone, or
-  a rule or hook refused the node's commit; the notification says which, and its reason quotes the server. Backups
-  stop until the repository is fixed, because this version does not pull.
+  a rule or hook refused the node's commit; the notification says which, and its reason quotes the server. When the
+  repository holds commits the node lacks, the node pulls them at once (see "Pulling"); backups stop until the
+  repository is fixed.
 
   If a rule or hook refused the push, change the rule, or add the node's signing key to the hook's allowed signers.
   Otherwise, put `main` back on the newest commit this node pushed:
@@ -179,6 +180,34 @@ failed**.
 
   The node does not retry a refused push on its own: its next change, or disabling and enabling sync, pushes every
   commit it holds.
+
+## Pulling
+
+Every 5 minutes, and at once after a push refused for commits the node lacks, the node fetches the repository's head
+and checks every commit after the last one it took: each is signed by an allowed signer, none is a merge, each
+changes only what its signer may change (a node the shared folder and its own, an administrator anything), and the
+head's documents are regular files within their limits. The node checks the head again itself, on its own copy,
+before it takes anything. Through the API, `POST /api/v1/sync/pull` asks for a pull now.
+
+- **Nothing new, or the node's own pushes:** nothing changes. A push whose answer was lost is recognized here.
+- **Only other nodes' folders changed, and the node has nothing unpushed:** the node takes the head. Nothing is
+  saved: other nodes' folders are not this node's settings.
+- **Anything else** (the shared folder or this node's folder changed, or the node has unpushed commits): the head
+  waits, with the notification "The settings repository's head … is waiting". Nothing is saved, and the node stops
+  pushing until a later pull no longer finds it, such as after the repository went back to what the node took.
+- **A commit fails its checks:** the head is refused with the notification "The settings repository's head … was
+  refused", which names the commit and why. Nothing is taken, and the node stops pushing. Signing a newer commit on
+  top does not clear it; rewriting the history without the commit, on top of what the node took, does, and so does
+  adding a missing signer to the allowed signers.
+- **The history was rewritten** (a force push): the refusal says the head does not descend from the last commit the
+  node took. The node stops pushing and pulling until an administrator checks the new history and confirms its head
+  on the node, through the API: `POST /api/v1/sync/history` with `{"head": "<commit>", "password": "…"}`, which
+  needs `backups.create` and `backups.exportSecrets`, and is audited. The node then fetches that head in full, checks
+  it as a restore checks one, and takes it when its settings are the node's, or keeps it waiting. If the repository
+  moved again meanwhile, sync again and confirm the newer head.
+- **Another history** (such as a repository URL pointing at another repository): the head is refused and cannot be
+  confirmed, as its secrets are encrypted to another identity. Fix the repository URL. Changing the URL or the host
+  key keeps the last commit the node took, so a moved copy of the same repository continues where it was.
 
 ## Restore from the repository
 
