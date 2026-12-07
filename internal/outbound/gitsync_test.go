@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -684,24 +683,14 @@ func TestSyncSilentRemoteDoesNotHang(t *testing.T) {
 	needSyncTools(t)
 	bin := t.TempDir()
 	started, release := filepath.Join(bin, "started"), filepath.Join(bin, "release")
-	if err := syscall.Mkfifo(release, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	fake := "#!/bin/sh\n: > " + shellQuote(started) + "\nread _ < " + shellQuote(release) + "\n"
+	// It also leaves once its directory is gone, so the test's cleanup, which removes the file with it, never strands it.
+	fake := "#!/bin/sh\n: > " + shellQuote(started) + "\nwhile [ ! -e " + shellQuote(release) + " ] && [ -d " + shellQuote(bin) + " ]; do sleep 0.05; done\n"
 	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(fake), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	released := false
-	letGo := func() {
-		if !released {
-			released = true
-			// Non-blocking: with no reader (ssh never started, or left) there is nothing to release, and this must not wait.
-			if f, err := os.OpenFile(release, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
-				f.Close()
-			}
-		}
-	}
+	// The ssh leaves once the release file exists, whenever it looks: creating it never waits on the ssh.
+	letGo := func() { _ = os.WriteFile(release, nil, 0o600) }
 	defer letGo()
 	s := &Service{CacheDir: t.TempDir(), Sync: &syncQueue{dir: t.TempDir()}, syncWaitDelay: time.Second}
 	ctx, cancel := context.WithCancel(t.Context())
