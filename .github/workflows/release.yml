@@ -530,7 +530,9 @@ jobs:
           if-no-files-found: ignore
 
   publish:
-    needs: [version, iso, tag, netplane-sign]
+    # After the mirror: boxes resolve stable and next at Quay first, so until it moves them a box installed from the new
+    # ISO would be offered the previous image as its update.
+    needs: [version, iso, tag, mirror, netplane-sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # The cosign key is a secret of this environment, which admits only v* tags.
