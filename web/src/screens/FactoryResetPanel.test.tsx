@@ -1,12 +1,27 @@
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
-import { ApiClient, ApiError } from '../api';
+import { ApiClient, ApiError, type ManagementDhcp } from '../api';
 import { render, screen, waitFor, within } from '../test/render';
 import { FactoryResetPanel } from './FactoryResetPanel';
 
-async function fill(current: string, confirmation: string) {
+const offered = { enabled: true, first: '192.168.1.100', last: '192.168.1.199' };
+
+// newApi is a client whose engine offers the derived range, or offer when given.
+function newApi(offer: ManagementDhcp | null = offered) {
+  const api = new ApiClient('csrf');
+  vi.spyOn(api, 'factoryResetOffer').mockResolvedValue({ dhcp: offer });
+  return api;
+}
+
+async function openDialog() {
   await userEvent.click(screen.getByRole('button', { name: 'Factory reset…' }));
-  const dialog = await screen.findByRole('dialog');
+  return screen.findByRole('dialog');
+}
+
+async function fill(current: string, confirmation: string, before?: (dialog: HTMLElement) => Promise<void>) {
+  const dialog = await openDialog();
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Erase and reset' })).toBeEnabled());
+  if (before) await before(dialog);
   if (current) await userEvent.type(within(dialog).getByLabelText(/^Your current password/, { selector: 'input' }), current);
   await userEvent.type(within(dialog).getByLabelText(/^New password for admin/, { selector: 'input' }), 'violet-lemur-session-key-2026');
   await userEvent.type(within(dialog).getByLabelText(/^Confirm the new password for admin/, { selector: 'input' }), confirmation);
@@ -15,18 +30,18 @@ async function fill(current: string, confirmation: string) {
 }
 
 it('says what is lost and sends both passwords, then ends the session', async () => {
-  const api = new ApiClient('csrf');
+  const api = newApi();
   const factoryReset = vi.spyOn(api, 'factoryReset').mockResolvedValue({ state: 'resetting' });
   const onStarted = vi.fn();
   render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
   const dialog = await fill('my-password', 'violet-lemur-session-key-2026');
   expect(within(dialog).getByText(/Only the management interface's static IPv4 settings are kept/)).toBeInTheDocument();
-  expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026');
+  expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', offered);
   expect(onStarted).toHaveBeenCalledOnce();
 });
 
 it('refuses a mismatched new password on its field, focused, without sending it', async () => {
-  const api = new ApiClient('csrf');
+  const api = newApi();
   const factoryReset = vi.spyOn(api, 'factoryReset');
   render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
   const dialog = await fill('my-password', 'violet-lemur-session-key-2025');
@@ -37,7 +52,7 @@ it('refuses a mismatched new password on its field, focused, without sending it'
 });
 
 it('asks for the current password before sending', async () => {
-  const api = new ApiClient('csrf');
+  const api = newApi();
   const factoryReset = vi.spyOn(api, 'factoryReset');
   render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
   const dialog = await fill('', 'violet-lemur-session-key-2026');
@@ -46,7 +61,7 @@ it('asks for the current password before sending', async () => {
 });
 
 it('shows the engine refusal, keeps the form, and keeps the session', async () => {
-  const api = new ApiClient('csrf');
+  const api = newApi();
   vi.spyOn(api, 'factoryReset').mockRejectedValue(new ApiError(409, 'FACTORY_RESET_BUSY', 'A connectivity apply is in progress.', []));
   const onStarted = vi.fn();
   render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
@@ -57,7 +72,7 @@ it('shows the engine refusal, keeps the form, and keeps the session', async () =
 });
 
 it('asks for a wrong current password again, focused', async () => {
-  const api = new ApiClient('csrf');
+  const api = newApi();
   vi.spyOn(api, 'factoryReset').mockRejectedValue(new ApiError(403, 'PASSWORD_INCORRECT', 'Your password is not correct.', []));
   render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
   const dialog = await fill('my-password', 'violet-lemur-session-key-2026');
@@ -68,10 +83,108 @@ it('asks for a wrong current password again, focused', async () => {
 });
 
 it('takes a connection the reset cut short for a started reset', async () => {
-  const api = new ApiClient('csrf');
+  const api = newApi();
   vi.spyOn(api, 'factoryReset').mockRejectedValue(new ApiError(0, 'DISCONNECTED', 'The engine is unreachable.', []));
   const onStarted = vi.fn();
   render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
   await fill('my-password', 'violet-lemur-session-key-2026');
   expect(onStarted).toHaveBeenCalledOnce();
+});
+
+it('offers the DHCP range the engine derives, and sends the one chosen', async () => {
+  const api = newApi();
+  const factoryReset = vi.spyOn(api, 'factoryReset').mockResolvedValue({ state: 'resetting' });
+  render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  await fill('my-password', 'violet-lemur-session-key-2026', async (dialog) => {
+    expect(within(dialog).getByRole('switch', { name: /DHCP server on the management LAN/ })).toBeChecked();
+    const last = within(dialog).getByLabelText(/^DHCP range end/, { selector: 'input' });
+    expect(within(dialog).getByLabelText(/^DHCP range start/, { selector: 'input' })).toHaveValue('192.168.1.100');
+    await userEvent.clear(last);
+    await userEvent.type(last, ' 192.168.1.150 ');
+  });
+  expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', { ...offered, last: '192.168.1.150' });
+});
+
+it('sends the DHCP server off when it is turned off', async () => {
+  const api = newApi();
+  const factoryReset = vi.spyOn(api, 'factoryReset').mockResolvedValue({ state: 'resetting' });
+  render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  await fill('my-password', 'violet-lemur-session-key-2026', async (dialog) => {
+    await userEvent.click(within(dialog).getByRole('switch', { name: /DHCP server on the management LAN/ }));
+    expect(within(dialog).queryByLabelText(/^DHCP range start/, { selector: 'input' })).not.toBeInTheDocument();
+  });
+  expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', { enabled: false });
+});
+
+it('says a range the kept LAN does not take beside it, focused', async () => {
+  const api = newApi();
+  vi.spyOn(api, 'factoryReset').mockRejectedValue(new ApiError(422, 'VALIDATION_FAILED', 'The request is not valid.', [
+    { path: '/dhcp/0/ranges/0', message: "The range must lie inside the segment's subnet." },
+  ]));
+  const onStarted = vi.fn();
+  render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
+  const dialog = await fill('my-password', 'violet-lemur-session-key-2026');
+  const first = within(dialog).getByLabelText(/^DHCP range start/, { selector: 'input' });
+  await waitFor(() => expect(first).toHaveFocus());
+  for (const field of [first, within(dialog).getByLabelText(/^DHCP range end/, { selector: 'input' })]) {
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleErrorMessage("The range must lie inside the segment's subnet.");
+  }
+  expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+  expect(onStarted).not.toHaveBeenCalled();
+});
+
+it('asks nothing about DHCP when the reset brings no LAN back', async () => {
+  const api = newApi(null);
+  const factoryReset = vi.spyOn(api, 'factoryReset').mockResolvedValue({ state: 'resetting' });
+  render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  const dialog = await fill('my-password', 'violet-lemur-session-key-2026');
+  expect(within(dialog).queryByRole('switch')).not.toBeInTheDocument();
+  expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', { enabled: false });
+});
+
+it('cannot erase before the offer arrives, says why it did not, and asks again', async () => {
+  const api = new ApiClient('csrf');
+  const offer = vi.spyOn(api, 'factoryResetOffer')
+    .mockRejectedValueOnce(new ApiError(503, 'STORE_UNAVAILABLE', 'The engine is busy.', []))
+    .mockResolvedValueOnce({ dhcp: offered });
+  render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  const dialog = await openDialog();
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('The engine is busy.');
+  expect(within(dialog).getByRole('button', { name: 'Erase and reset' })).toBeDisabled();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Erase and reset' })).toBeEnabled());
+  expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+  expect(offer).toHaveBeenCalledTimes(2);
+});
+
+it('drops the answer to an offer asked for before the dialog was closed', async () => {
+  const api = new ApiClient('csrf');
+  let fail: (error: unknown) => void = () => {};
+  vi.spyOn(api, 'factoryResetOffer')
+    .mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }))
+    .mockResolvedValueOnce({ dhcp: offered });
+  render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  await userEvent.click(within(await openDialog()).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  const dialog = await openDialog();
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Erase and reset' })).toBeEnabled());
+  fail(new ApiError(503, 'STORE_UNAVAILABLE', 'The engine is busy.', []));
+  await Promise.resolve();
+  expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('asks for both ends of a range before sending', async () => {
+  const api = newApi({ enabled: false });
+  const factoryReset = vi.spyOn(api, 'factoryReset');
+  render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  const dialog = await fill('my-password', 'violet-lemur-session-key-2026', async (dialog) => {
+    const on = within(dialog).getByRole('switch', { name: /DHCP server on the management LAN/ });
+    expect(on).not.toBeChecked();
+    await userEvent.click(on);
+    await userEvent.type(within(dialog).getByLabelText(/^DHCP range start/, { selector: 'input' }), '10.0.0.2');
+  });
+  expect(within(dialog).getByLabelText(/^DHCP range start/, { selector: 'input' })).toHaveFocus();
+  expect(within(dialog).getByText(/Enter where the range starts and ends/)).toBeInTheDocument();
+  expect(factoryReset).not.toHaveBeenCalled();
 });

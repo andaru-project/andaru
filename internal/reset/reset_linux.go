@@ -64,8 +64,8 @@ func (busyError) Is(target error) bool { return target == ErrBusy }
 func busy(err error) error { return busyError{err} }
 
 // Plan checks that a reset may start, then writes the marker and the planned journal. It stops and deletes nothing.
-// A refusal that a later retry may pass is ErrBusy.
-func Plan(ctx context.Context, e Env, admin identity.AdminHashes, backup, reboot bool, by Starter) (Operation, error) {
+// A refusal that a later retry may pass is ErrBusy. The caller checked dhcp against the kept copy (config.CheckKeptDHCP).
+func Plan(ctx context.Context, e Env, admin identity.AdminHashes, dhcp config.ManagementDHCP, backup, reboot bool, by Starter) (Operation, error) {
 	if len(admin.Verifier) == 0 || !identity.ValidConsoleHash(admin.Console) {
 		return Operation{}, errors.New("the reset needs the new admin password's hashes")
 	}
@@ -93,7 +93,7 @@ func Plan(ctx context.Context, e Env, admin identity.AdminHashes, backup, reboot
 	if _, err := rand.Read(id); err != nil {
 		return Operation{}, err
 	}
-	op := Operation{ID: hex.EncodeToString(id), Phase: Planned, Admin: admin, Backup: backup, Reboot: reboot, Started: time.Now().UTC(), StartedBy: by}
+	op := Operation{ID: hex.EncodeToString(id), Phase: Planned, Admin: admin, DHCP: dhcp, Backup: backup, Reboot: reboot, Started: time.Now().UTC(), StartedBy: by}
 	// The marker goes first: a crash before the journal leaves only a stale marker, which the next plan replaces.
 	if err := writeMarker(e.StateDir, op.ID); err != nil {
 		return Operation{}, err
@@ -282,7 +282,7 @@ func Resume(ctx context.Context, e Env) (Operation, error) {
 			switch {
 			case e.confirmedLive():
 				err = advance(Up)
-			case entered == op.Phase && e.applyLastLAN(ctx):
+			case entered == op.Phase && e.applyLastLAN(ctx, op.DHCP):
 				err = advance(Up)
 			default:
 				// A copy that did not come up, or whose attempt a crash interrupted, is not tried again. An apply it
@@ -375,25 +375,36 @@ func (e Env) wipeSync() error {
 	return nil
 }
 
-// applyLastLAN saves the kept management settings (last-lan/) as the next saved version and has the engine apply
-// and confirm them.
-func (e Env) applyLastLAN(ctx context.Context) bool {
+// LastLAN reads the kept management settings a reset brings the box back on (last-lan/).
+func (e Env) LastLAN() ([]byte, error) {
+	var store *kept.Store
+	var err error
+	if e.KeptRoot == "" {
+		store, err = kept.Open(e.StateDir)
+	} else {
+		store, err = kept.OpenIn(e.KeptRoot, e.StateDir)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return store.Read("last-lan")
+}
+
+// applyLastLAN saves the kept management settings (last-lan/), with the DHCP server dhcp chooses, as the next saved
+// version and has the engine apply and confirm them.
+func (e Env) applyLastLAN(ctx context.Context, dhcp config.ManagementDHCP) bool {
 	err := func() error {
-		var store *kept.Store
-		var err error
-		if e.KeptRoot == "" {
-			store, err = kept.Open(e.StateDir)
-		} else {
-			store, err = kept.OpenIn(e.KeptRoot, e.StateDir)
-		}
+		body, err := e.LastLAN()
 		if err != nil {
 			return err
 		}
-		body, err := store.Read("last-lan")
-		if err != nil {
-			return err
+		// A range checked against a copy that changed since (an apply confirmed while the console asked) no longer
+		// fits: the LAN comes back without a DHCP server rather than not at all.
+		if err = config.CheckKeptDHCP(body, dhcp); err != nil {
+			slog.Error("factory reset: the DHCP range chosen does not fit the kept LAN; it comes back without DHCP", "error", err)
+			dhcp = config.ManagementDHCP{}
 		}
-		docs, err := config.KeptDeclaration(body)
+		docs, err := config.KeptDeclaration(body, dhcp)
 		if err != nil {
 			return err
 		}

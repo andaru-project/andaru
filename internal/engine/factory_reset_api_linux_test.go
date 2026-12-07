@@ -13,6 +13,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/reset"
 )
@@ -34,6 +35,8 @@ func factoryResetFixture(t *testing.T) (f *syncFixture, handler *backupHandler, 
 		*taken = append(*taken, request)
 		return *planErr
 	}
+	// Never the host's kept copy: a box with none unless a test gives one.
+	handler.lastLAN = func() ([]byte, error) { return nil, os.ErrNotExist }
 	return f, handler, audits, taken, planErr
 }
 
@@ -181,5 +184,71 @@ func TestFactoryResetPlanErrorMapsBusy(t *testing.T) {
 		if err == nil || errors.Is(err, reset.ErrBusy) != busy {
 			t.Fatalf("exit %s: %v", code, err)
 		}
+	}
+}
+
+// TestFactoryResetDHCP: the dialog is offered the kept LAN's DHCP range, or none with no kept LAN; the range chosen
+// reaches the helper once it fits the kept LAN, and one that does not is refused before anything starts (#541).
+func TestFactoryResetDHCP(t *testing.T) {
+	f, handler, _, taken, _ := factoryResetFixture(t)
+	offer := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, asActor(httptest.NewRequest(http.MethodGet, factoryResetPath, nil), nil))
+		return w
+	}
+	if w := offer(); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"dhcp":null}` {
+		t.Fatalf("no kept LAN: %d %s", w.Code, w.Body)
+	}
+	// The offer is read as the reset is authorized, without the password: a token scoped narrower is refused.
+	session, token := restoreActors(f.admin.ID)
+	for actor, want := range map[*requestActor]int{token([]string{authz.AdministratorRoleID}, restoreCaps): http.StatusForbidden, session(authz.BackupsRestore): http.StatusForbidden, session(restoreCaps...): http.StatusOK} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, asActor(httptest.NewRequest(http.MethodGet, factoryResetPath, nil), actor))
+		if w.Code != want {
+			t.Fatalf("offer to %+v: %d %s", actor, w.Code, w.Body)
+		}
+	}
+	const lnk, seg, zon = "lnk_00000001-0000-4000-8000-000000000001", "seg_00000001-0000-4000-8000-000000000001", "zon_00000001-0000-4000-8000-000000000001"
+	closure, err := config.LANClosure([]byte(`{"schemaVersion":4,"management":{"segment":"` + seg + `"},
+		"links":[{"id":"` + lnk + `","name":"lan0","kind":"ethernet","permanentMac":"52:54:00:aa:bb:01","mtu":1500,"enabled":true}],
+		"segments":[{"id":"` + seg + `","name":"Management LAN","link":"` + lnk + `","zone":"` + zon + `","addressing":{"ipv4":{"mode":"static","addresses":["192.168.1.1/24"]},"ipv6":{"mode":"none"}}}],
+		"zones":[{"id":"` + zon + `","name":"LAN"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler.lastLAN = func() ([]byte, error) { return closure, nil }
+	if w := offer(); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"dhcp":{"enabled":true,"first":"192.168.1.100","last":"192.168.1.199"}}` {
+		t.Fatalf("a kept LAN: %d %s", w.Code, w.Body)
+	}
+	call := func(dhcp string) *httptest.ResponseRecorder {
+		return factoryResetCall(handler, nil, `{"newPassword":"`+factoryResetNewPassword+`","dhcp":`+dhcp+`}`)
+	}
+	if w := call(`{"enabled":true,"first":"10.0.0.100","last":"10.0.0.199"}`); w.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(w.Body.String(), `"path":"/dhcp/0/ranges/0"`) || len(*taken) != 0 {
+		t.Fatalf("a range outside the LAN: %d %s, %d started", w.Code, w.Body, len(*taken))
+	}
+	want := config.ManagementDHCP{Enabled: true, First: "192.168.1.20", Last: "192.168.1.30"}
+	if w := call(`{"enabled":true,"first":"192.168.1.20","last":"192.168.1.30"}`); w.Code != http.StatusAccepted || len(*taken) != 1 || (*taken)[0].DHCP != want {
+		t.Fatalf("a range in the LAN: %d %s, %+v", w.Code, w.Body, *taken)
+	}
+	if w := call(`{"enabled":false}`); w.Code != http.StatusAccepted || len(*taken) != 2 || (*taken)[1].DHCP != (config.ManagementDHCP{}) {
+		t.Fatalf("off: %d %s, %+v", w.Code, w.Body, *taken)
+	}
+	if w := call(`{"enabled":false,"first":"192.168.1.20","last":"192.168.1.30"}`); w.Code != http.StatusBadRequest || len(*taken) != 2 {
+		t.Fatalf("off with a range: %d %s", w.Code, w.Body)
+	}
+	// A typo in a range on is refused beside the range, as any range the LAN does not take.
+	for _, typo := range []string{`{"enabled":true,"first":"192.168.1.20","last":"192.168.1.300"}`, `{"enabled":true}`} {
+		if w := call(typo); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"path":"/dhcp/0/ranges/0"`) || len(*taken) != 2 {
+			t.Fatalf("%s: %d %s", typo, w.Code, w.Body)
+		}
+	}
+	// A copy that cannot be read brings no LAN back: nothing to offer, and a range chosen goes nowhere.
+	handler.lastLAN = func() ([]byte, error) { return nil, errors.New("injected: unreadable") }
+	if w := offer(); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"dhcp":null}` {
+		t.Fatalf("an unreadable kept LAN: %d %s", w.Code, w.Body)
+	}
+	if w := call(`{"enabled":true,"first":"10.0.0.100","last":"10.0.0.199"}`); w.Code != http.StatusAccepted || (*taken)[2].DHCP != (config.ManagementDHCP{}) {
+		t.Fatalf("a range with an unreadable kept LAN: %d %s, %+v", w.Code, w.Body, *taken)
 	}
 }

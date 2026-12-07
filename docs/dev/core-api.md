@@ -31,7 +31,7 @@ To check an image by hand: `cosign verify --key image/cosign.pub ghcr.io/andaru-
 
 **From source:** `podman build -f image/Containerfile --build-arg VERSION=0.0.0-dev -t andaru:dev .` builds the image for this machine's architecture, `sh scripts/ci/rechunk.sh andaru:dev` rebuilds its layers as releases are, and `sh scripts/ci/image-smoke.sh andaru:dev 0.0.0-dev` checks it.
 
-**Releasing** (maintainers): push a tag on `main`. `v1.2.3` is a release, `v1.2.3-a.N` (alpha), `v1.2.3-b.N` (beta) and `v1.2.3-rc.N` (release candidate) are prereleases; with the dot, `rc.10` sorts after `rc.9`. Tags must be signed: `git tag -s v1.2.3`. The release workflow builds both architectures, pushes them unsigned as `1.2.3-amd64` and `1.2.3-arm64`, signs the multi-architecture index in the `image-release` environment and builds the ISOs from it. When anything on the first-boot path ([`image/iso/gate/paths`](../../image/iso/gate/paths)) changed since the last published release, or the Fedora CoreOS base or the image's package set (its `rpm -qa`, versions included) did, the install gate ([`image/iso/gate/gate.sh`](../../image/iso/gate/gate.sh)) then installs the x86_64 ISO in QEMU by answering the installer on the serial console. It boots the result, checks the web interface against the URL and fingerprint the console shows and that the console shows the install settings confirmed, reboots before signing in and checks the web interface again, signs in as `admin` with the password given to the installer and checks that `admin`/`admin` is refused, checks that the install settings are the only change, confirmed and live, reboots and checks again, then logs in on the serial console as `admin` with the same password and checks that it is in `wheel`. Only after the gate does the workflow tag the index `1.2.3` and `next`, and `stable` for a release, tag Netplane, and, once the Quay mirror (below) has moved the tags too, publish the GitHub release: a failed gate publishes nothing, and a failed mirror job holds the release until it is rerun. A box installed from an ISO tracks its channel's moving tag, never its version tag, which never moves: a release's ISO tracks `stable`, a prerelease's `next`, which every prerelease and release moves, so a prerelease box moves on to the next prerelease or the release. An ISO built for nightlies (`image/iso/build.sh ghcr.io/andaru-project/andaru-nightly nightly …`) tracks `nightly`.
+**Releasing** (maintainers): push a tag on `main`. `v1.2.3` is a release, `v1.2.3-a.N` (alpha), `v1.2.3-b.N` (beta) and `v1.2.3-rc.N` (release candidate) are prereleases; with the dot, `rc.10` sorts after `rc.9`. Tags must be signed: `git tag -s v1.2.3`. The release workflow builds both architectures, pushes them unsigned as `1.2.3-amd64` and `1.2.3-arm64`, signs the multi-architecture index in the `image-release` environment and builds the ISOs from it. When anything on the first-boot path ([`image/iso/gate/paths`](../../image/iso/gate/paths)) changed since the last published release, or the Fedora CoreOS base or the image's package set (its `rpm -qa`, versions included) did, the install gate ([`image/iso/gate/gate.sh`](../../image/iso/gate/gate.sh)) then installs the x86_64 ISO in QEMU by answering the installer on the serial console, taking the DHCP server it offers on the management LAN. It boots the result, checks the web interface against the URL and fingerprint the console shows and that the console shows the install settings confirmed, reboots before signing in and checks the web interface again, signs in as `admin` with the password given to the installer and checks that `admin`/`admin` is refused, checks that the install settings are the only change, confirmed and live, and that they hold the management LAN's DHCP server with the range offered, reboots and checks again, then logs in on the serial console as `admin` with the same password and checks that it is in `wheel`. Only after the gate does the workflow tag the index `1.2.3` and `next`, and `stable` for a release, tag Netplane, and, once the Quay mirror (below) has moved the tags too, publish the GitHub release: a failed gate publishes nothing, and a failed mirror job holds the release until it is rerun. A box installed from an ISO tracks its channel's moving tag, never its version tag, which never moves: a release's ISO tracks `stable`, a prerelease's `next`, which every prerelease and release moves, so a prerelease box moves on to the next prerelease or the release. An ISO built for nightlies (`image/iso/build.sh ghcr.io/andaru-project/andaru-nightly nightly …`) tracks `nightly`.
 
 **Standalone Netplane.** The same workflow publishes `ghcr.io/andaru-project/netplane`, signed with the same key and tagged `1.2.3`, and `latest` for a release, and attaches a static `netplane` binary per architecture to the release. Running and building it: [packaging/netplane/README.md](../../packaging/netplane/README.md). The first release that publishes it creates the GHCR package, private as GitHub makes every new package: make it public once, in the organisation's package settings, before announcing the release.
 
@@ -344,7 +344,11 @@ sudo andaru ctl factory-reset status
 sudo andaru ctl factory-reset abort
 ```
 
-`run` offers a portable backup with secrets, asks whether to
+`run` asks for the DHCP server the management LAN comes back with
+([#541](https://github.com/andaru-project/andaru/issues/541)): its range as `first-last`, or `off`, offering the range
+`last-lan/` recorded for the management segment's DHCP entry, or else the one derived from its address as the installer
+derives it ([the install seed](install-seed.md)), off when that copy does not take the derived one, and asks again
+until the copy takes the answer as the validator takes a DHCP range. With no readable `last-lan/` it asks nothing. It then offers a portable backup with secrets, asks whether to
 reboot when done (default no), and requires the phrase `FACTORY RESET`. It then
 writes the journal in `/var/lib/andaru-reset/` and starts
 `andaru-factory-reset.service`, so the reset continues when the SSH session drops.
@@ -360,7 +364,12 @@ hashes, which survive the wipe with it; the console account `admin` gets the sam
 `factory_reset_backup_written` or `factory_reset_backup_skipped`, after a
 `factory_reset.started` event naming who started the reset, from where and when (the journal
 carries it past the wipe; a console reset names root). The engine then
-applies and confirms `/var/lib/andaru-kept/last-lan/`, the management LAN's settings.
+applies and confirms `/var/lib/andaru-kept/last-lan/`, the management LAN's settings, with the DHCP server chosen: a
+DHCP entry for the management segment, named after it, with the range chosen and every other setting at its default,
+or none. The journal carries the choice past the wipe. A range that no longer fits `last-lan/` then (an apply
+confirmed after the choice was checked changed it) brings the LAN back without a DHCP server, logged, rather than not
+at all. `last-lan/` records the first range of the management segment's
+DHCP entry, when it has one, so the next reset offers it.
 
 When it is missing or does not come up, the box stays console-required behind deny-all: log in at the console
 as `admin`, with the new password, and use the root CLI through `sudo`. Old accounts never come back, `first/` is never read, and
@@ -379,14 +388,21 @@ an address of its own is refused.
 ### From the web UI
 
 System, Backups has a **Factory reset** action. Its dialog says what is lost and asks for
-the caller's password and for admin's new password, twice. It sends
-`POST /api/v1/system/factory-reset` with `{"password", "newPassword"}`. The caller is
+the caller's password, for admin's new password, twice, and for the DHCP server on the management LAN, on or off and
+its range. It reads the offer from `GET /api/v1/system/factory-reset`, authorized as the reset is but without the
+password: `{"dhcp": {"enabled", "first", "last"}}`, the range `run` offers, or `{"dhcp": null}` with no readable `last-lan/`,
+when the dialog asks nothing about DHCP. It sends
+`POST /api/v1/system/factory-reset` with `{"password", "newPassword", "dhcp"}`; a `dhcp` absent or off brings the LAN
+back with no DHCP server, as does any choice with no readable `last-lan/`. A `dhcp` off that carries addresses is
+refused with `400`; a range on that `last-lan/` does not take, a mistyped address included, with
+`422 VALIDATION_FAILED`, its details naming `/dhcp/0/ranges/0`, before anything starts, and the dialog says it beside
+the range. Only the DHCP entry is checked: a copy refused for anything else meets the reset as before. The caller is
 authorized as for a restore: an account session needs `backups.restore`,
 `backups.exportSecrets` and its password; an API token, an Administrator's token scoped to
 every capability; root over the socket needs neither. The engine checks the new password
 against the policy, as `andaru ctl users admin-password` does, and hashes it at once. It
 records the `factory_reset.started` intent in the audit store. It then leaves only the
-hashes and who asked in `/var/lib/andaru/.andaru-reset-request`, and has PID 1 run
+hashes, the DHCP server chosen and who asked in `/var/lib/andaru/.andaru-reset-request`, and has PID 1 run
 `andaru realize factory-reset-plan` in the transient unit `andaru-factory-reset-plan`: the
 engine's sandbox cannot write the journal. That verb takes the request, plans the reset
 as `run` does, with no backup and no reboot, and starts `andaru-factory-reset.service`;

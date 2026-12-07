@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/gitsync"
 	"github.com/andaru-project/andaru/internal/identity"
@@ -74,6 +75,11 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 		fmt.Fprintln(stderr, "factory reset cancelled:", err)
 		return 1
 	}
+	dhcp, err := readResetDHCP(ctx, env, stderr)
+	if err != nil {
+		fmt.Fprintln(stderr, "factory reset cancelled:", err)
+		return 1
+	}
 	path, err := readTerminalLine(ctx, "Write a portable backup first? Path for it, empty to skip: ", false)
 	if err != nil {
 		fmt.Fprintln(stderr, "factory reset cancelled:", err)
@@ -101,7 +107,7 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 		fmt.Fprintln(stderr, "factory reset cancelled; type FACTORY RESET exactly")
 		return 1
 	}
-	if _, err = reset.Plan(ctx, env, hashes, path != "", answer == "y" || answer == "Y", reset.Console); err != nil {
+	if _, err = reset.Plan(ctx, env, hashes, dhcp, path != "", answer == "y" || answer == "Y", reset.Console); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
@@ -111,6 +117,55 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 	}
 	fmt.Fprintln(stdout, "factory reset started; this session may drop when the network changes. Follow it with: andaru ctl factory-reset status")
 	return 0
+}
+
+// readResetDHCP asks for the DHCP server the management LAN comes back with (#541), offering the kept copy's range
+// (config.KeptDHCP), until the answer is one that copy takes. A box with no readable kept copy brings no LAN back: it
+// asks nothing.
+func readResetDHCP(ctx context.Context, env reset.Env, stderr io.Writer) (config.ManagementDHCP, error) {
+	body, err := env.LastLAN()
+	if err != nil {
+		return config.ManagementDHCP{}, nil
+	}
+	offered, err := config.KeptDHCP(body)
+	if err != nil {
+		return config.ManagementDHCP{}, nil
+	}
+	shown := "off"
+	if offered.Enabled {
+		shown = offered.First + "-" + offered.Last
+	}
+	for {
+		answer, err := readTerminalLine(ctx, "DHCP server on the management LAN: its range as first-last, or off ["+shown+"]: ", false)
+		if err != nil {
+			return config.ManagementDHCP{}, err
+		}
+		chosen, err := chooseResetDHCP(body, offered, answer)
+		if err == nil {
+			return chosen, nil
+		}
+		fmt.Fprintln(stderr, err)
+	}
+}
+
+// chooseResetDHCP reads an answer to readResetDHCP's question: empty takes offered, off turns the server off, and
+// first-last is a range, which the kept copy body must take.
+func chooseResetDHCP(body []byte, offered config.ManagementDHCP, answer string) (config.ManagementDHCP, error) {
+	chosen := offered
+	if answer = strings.TrimSpace(answer); strings.EqualFold(answer, "off") {
+		chosen = config.ManagementDHCP{}
+	} else if answer != "" {
+		first, last, ok := strings.Cut(answer, "-")
+		if !ok {
+			return config.ManagementDHCP{}, errors.New("answer a range as first-last, or off")
+		}
+		chosen = config.ManagementDHCP{Enabled: true, First: strings.TrimSpace(first), Last: strings.TrimSpace(last)}
+	}
+	var fault *config.Fault
+	if errors.As(config.CheckKeptDHCP(body, chosen), &fault) {
+		return config.ManagementDHCP{}, errors.New(fault.Details[0].Message)
+	}
+	return chosen, nil
 }
 
 // factoryResetPlanVerb is andaru realize factory-reset-plan, a reset asked for in the web UI: it takes the request
@@ -124,7 +179,7 @@ func factoryResetPlanVerb(ctx context.Context, stateDir string, stderr io.Writer
 		err = fmt.Errorf("the reset wipes %s, not the engine's %s", env.StateDir, stateDir)
 	}
 	if err == nil {
-		_, err = reset.Plan(ctx, env, request.Admin, false, false, request.StartedBy)
+		_, err = reset.Plan(ctx, env, request.Admin, request.DHCP, false, false, request.StartedBy)
 		if err == nil {
 			if _, err = env.Run(ctx, "systemctl", "start", "--no-block", "andaru-factory-reset.service"); err != nil {
 				err = errors.Join(err, reset.Abort(env))

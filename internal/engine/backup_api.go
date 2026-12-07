@@ -28,6 +28,7 @@ import (
 	"github.com/andaru-project/andaru/internal/jsonprofile"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/render"
+	"github.com/andaru-project/andaru/internal/reset"
 )
 
 // Message keys of the backup API.
@@ -154,10 +155,12 @@ type backupHandler struct {
 	expensive  sync.Mutex
 	// planReset starts a factory reset from the request in the state tree: runFactoryResetPlan, or a test's.
 	planReset func(ctx context.Context, stateDir string) error
+	// lastLAN reads the kept management LAN a factory reset brings back: reset.Env.LastLAN, or a test's.
+	lastLAN func() ([]byte, error)
 }
 
 func newBackupHandler(store *config.Store, identities coordinatedIdentityStore, security *securityCoordinator, stateDir string, readLinks func(context.Context) ([]host.LinkStatus, error)) *backupHandler {
-	return &backupHandler{store: store, identities: identities, security: security, restores: newRestoreCoordinator(store, identities, security, stateDir), stateDir: stateDir, readLinks: readLinks, planReset: runFactoryResetPlan}
+	return &backupHandler{store: store, identities: identities, security: security, restores: newRestoreCoordinator(store, identities, security, stateDir), stateDir: stateDir, readLinks: readLinks, planReset: runFactoryResetPlan, lastLAN: reset.Env{StateDir: stateDir}.LastLAN}
 }
 
 func isBackupPath(path string) bool {
@@ -169,13 +172,23 @@ func (h *backupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
+	// The factory reset's offer is read with GET (factoryResetOffer); everything else is a POST.
+	offer := r.URL.Path == factoryResetPath && r.Method == http.MethodGet
+	if r.Method != http.MethodPost && !offer {
+		allow := http.MethodPost
+		if r.URL.Path == factoryResetPath {
+			allow = "GET, POST"
+		}
+		w.Header().Set("Allow", allow)
 		writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed))
 		return
 	}
 	if r.URL.RawQuery != "" {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(backupQueryNotSupported))
+		return
+	}
+	if offer {
+		h.factoryResetOffer(w, r)
 		return
 	}
 	switch r.URL.Path {

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Andaru's installer. It runs in the install ISO's live system, on the screen and on the serial console, one session
-# at a time. It asks for the target disk, the management address and the admin password, installs Fedora CoreOS from
+# at a time. It asks for the target disk, the management address, the DHCP server on the management LAN and the admin
+# password, installs Fedora CoreOS from
 # the ISO with Andaru's
 # destination config, and leaves Andaru's image archive and the seed (docs/dev/install-seed.md) in the installed
 # /var/andaru-install. The installed box rebases onto the archive offline on its first boot.
@@ -92,6 +93,41 @@ ip4_local() (
 	host=$(((1 << (32 - len)) - 1))
 	n=$(($(ip4_int "$addr") & host))
 	[ "$n" -ne 0 ] && [ "$n" -ne "$host" ]
+)
+ip4_dotted() {
+	echo "$(($1 >> 24 & 255)).$(($1 >> 16 & 255)).$(($1 >> 8 & 255)).$(($1 & 255))"
+}
+# dhcp_default ADDRESS/LEN prints the DHCP range offered for a management LAN on ADDRESS/LEN, as FIRST-LAST, or nothing
+# when its subnet has no room for one: config.DefaultDHCP's rule. In a block of the subnet's size, at most 256
+# addresses, around the address, it is the offsets from 100/256 to 200/256 of it; an address inside keeps the larger
+# side.
+dhcp_default() (
+	len=${1##*/}
+	[ "$len" -le 29 ] || exit 0
+	bits=$((32 - len))
+	[ "$bits" -le 8 ] || bits=8
+	size=$((1 << bits))
+	own=$(ip4_int "${1%/*}") || exit 1
+	base=$((own - own % size))
+	first=$((base + size * 100 / 256)) last=$((base + size * 200 / 256 - 1))
+	if [ "$own" -ge "$first" ] && [ "$own" -le "$last" ]; then
+		if [ $((own - first)) -ge $((last - own)) ]; then last=$((own - 1)); else first=$((own + 1)); fi
+	fi
+	[ "$first" -le "$last" ] || exit 0
+	echo "$(ip4_dotted "$first")-$(ip4_dotted "$last")"
+)
+# dhcp_range FIRST-LAST: a range the validator takes for the management LAN M_ADDR: two IPv4 addresses in its subnet,
+# in order, neither its network nor its broadcast address up to /30, and not holding the management address.
+dhcp_range() (
+	first=${1%%-*} last=${1#*-}
+	[ "$first" != "$1" ] || exit 1
+	f=$(ip4_int "$first") && l=$(ip4_int "$last") && own=$(ip4_int "${M_ADDR%/*}") || exit 1
+	len=${M_ADDR##*/}
+	size=$((1 << (32 - len)))
+	net=$((own - own % size))
+	[ "$f" -ge "$net" ] && [ "$l" -lt $((net + size)) ] && [ "$f" -le "$l" ] || exit 1
+	[ "$own" -lt "$f" ] || [ "$own" -gt "$l" ] || exit 1
+	[ "$len" -gt 30 ] || { [ "$f" -ne "$net" ] && [ "$l" -ne $((net + size - 1)) ]; }
 )
 
 # --- Disks --------------------------------------------------------------------------------------------------------
@@ -197,13 +233,16 @@ nic_mac() {
 # --- The seed -----------------------------------------------------------------------------------------------------
 
 # seed_json prints the seed from the answers, with jq: never by string concatenation. The password's hashes go in
-# jq's environment, not its arguments, which every process can read.
+# jq's environment, not its arguments, which every process can read. M_DHCP is the DHCP range, FIRST-LAST, or empty
+# for none.
 seed_json() {
-	M_HASH="$M_HASH" M_CONSOLE_HASH="$M_CONSOLE_HASH" jq -n --arg mac "$M_MAC" --arg address "$M_ADDR" \
-		'{version: 1, management: {mac: $mac, address: $address}, adminPasswordHash: $ENV.M_HASH, adminConsoleHash: $ENV.M_CONSOLE_HASH}'
+	M_HASH="$M_HASH" M_CONSOLE_HASH="$M_CONSOLE_HASH" jq -n --arg mac "$M_MAC" --arg address "$M_ADDR" --arg dhcp "$M_DHCP" \
+		'{version: 1, management: {mac: $mac, address: $address},
+		dhcp: (if $dhcp == "" then {enabled: false} else ($dhcp | split("-") | {enabled: true, first: .[0], last: .[1]}) end),
+		adminPasswordHash: $ENV.M_HASH, adminConsoleHash: $ENV.M_CONSOLE_HASH}'
 }
 reset_answers() {
-	DISK='' DISK_NAME='' DISK_LINE='' DISK_SEQ='' DISK_FROM_CMDLINE='' M_NIC='' M_MAC='' M_ADDR='' M_HASH='' M_CONSOLE_HASH=''
+	DISK='' DISK_NAME='' DISK_LINE='' DISK_SEQ='' DISK_FROM_CMDLINE='' M_NIC='' M_MAC='' M_ADDR='' M_DHCP='' M_HASH='' M_CONSOLE_HASH=''
 }
 
 # --- The questions ------------------------------------------------------------------------------------------------
@@ -268,6 +307,23 @@ unique_mac() {
 management_address() {
 	M_ADDR=$(ask "Management IPv4 address and prefix length. The rest of the network is set up in the web interface." 192.168.1.1/24 ip4_local "That is not a usable IPv4 host address with its prefix length.")
 }
+# dhcp_answer RANGE: a range dhcp_range takes, or empty for no DHCP server, the way out on a subnet with no room for one.
+dhcp_answer() {
+	[ -z "$1" ] || dhcp_range "$1"
+}
+# dhcp_server asks whether the management LAN gets a DHCP server, yes by default when its subnet has room for the
+# range offered, and for its range. No leaves M_DHCP empty; Escape starts over.
+dhcp_server() {
+	offered=$(dhcp_default "$M_ADDR")
+	if [ -n "$offered" ]; then set -- --yesno; else set -- --defaultno --yesno; fi
+	ui "$@" "Run a DHCP server on the management LAN? It gives the computers there an address, the gateway and DNS." 12 76 >/dev/null
+	case $? in
+	0) ;;
+	1) return 0 ;;
+	*) return 1 ;;
+	esac
+	M_DHCP=$(ask "DHCP range on the management LAN, as first-last, or empty for none." "$offered" dhcp_answer "That is not a range in the management subnet, as first-last, leaving out the management address.")
+}
 # hash_password reads a password on standard input and prints its two hashes, a line each, the web interface's and the
 # console's, with the image's own andaru, which the ISO carries beside the archive: the same password policy the box
 # applies. It exits 1 when the policy refuses it. The
@@ -309,13 +365,14 @@ admin_password() {
 summary() {
 	echo "Disk: $DISK (everything on it will be erased)"
 	echo "Management: $M_NIC ($M_MAC), $M_ADDR"
+	if [ -n "$M_DHCP" ]; then echo "DHCP server: ${M_DHCP%%-*} to ${M_DHCP#*-}"; else echo "DHCP server: off"; fi
 	echo "Administrator: admin, on the web interface and the console, with the password given"
 }
 review() {
 	text="$(summary)
 
 Install?"
-	ui --yesno "$text" 12 76 >/dev/null || return 1
+	ui --yesno "$text" 13 76 >/dev/null || return 1
 	[ -z "$DISK_FROM_CMDLINE" ] || return 0
 	typed=$(ui --inputbox "Type $DISK_NAME to erase $DISK and install Andaru" 10 76 "") || return 1
 	[ "$typed" = "$DISK_NAME" ] || { say "That was not $DISK_NAME; nothing was written."; return 1; }
@@ -323,7 +380,7 @@ Install?"
 # questions asks everything. It returns 1 to start over and 2 to stop.
 questions() {
 	reset_answers
-	choose_disk && choose_ports && management_address && admin_password && review
+	choose_disk && choose_ports && management_address && dhcp_server && admin_password && review
 }
 
 # --- The write ----------------------------------------------------------------------------------------------------
