@@ -94,16 +94,23 @@ func schemaErrors(err error) error {
 		return errors.New("embedded schema unavailable")
 	}
 	var leaves []*jsonschema.ValidationError
-	var walk func(*jsonschema.ValidationError)
-	walk = func(v *jsonschema.ValidationError) {
+	// Leaves under a oneOf or anyOf: each names what its own alternative lacks, which the others may forbid.
+	alternative := map[*jsonschema.ValidationError]bool{}
+	var walk func(*jsonschema.ValidationError, bool)
+	walk = func(v *jsonschema.ValidationError, under bool) {
+		switch v.ErrorKind.(type) {
+		case *kind.OneOf, *kind.AnyOf:
+			under = true
+		}
 		if len(v.Causes) == 0 {
 			leaves = append(leaves, v)
+			alternative[v] = under
 		}
 		for _, c := range v.Causes {
-			walk(c)
+			walk(c, under)
 		}
 	}
-	walk(ve)
+	walk(ve, false)
 	// A field unevaluatedProperties refuses (a false schema) is often refused only because the branch that declares
 	// it failed: reported beside that failure, it names fields that are fine. Alone, it is an unknown field.
 	known := slices.ContainsFunc(leaves, func(v *jsonschema.ValidationError) bool {
@@ -124,6 +131,10 @@ func schemaErrors(err error) error {
 				add(v.InstanceLocation, msg.New(schemaValueInvalid))
 			}
 		case *kind.Required:
+			if alternative[v] {
+				add(v.InstanceLocation, msg.New(schemaValueInvalid))
+				continue
+			}
 			// At the object's path, where callers look for it; the names say what to add. Branches of one object each
 			// report their own: they join in one message.
 			p := safePointer(v.InstanceLocation)

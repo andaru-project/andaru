@@ -65,3 +65,24 @@ func TestSchemaErrorsJoinMissingFields(t *testing.T) {
 		}
 	}
 }
+
+// Fields one alternative of a oneOf requires are not named: the other alternatives may forbid them.
+func TestSchemaErrorsNameNoAlternativesFields(t *testing.T) {
+	s, err := schemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := jsonschema.UnmarshalJSON(bytes.NewReader([]byte(`{"name":"Alerts","kind":"webhook"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ve, ok := schemaErrors(s.objects["notifications.channels"].Validate(v)).(validationError)
+	if !ok || len(ve) == 0 {
+		t.Fatalf("details = %+v, want the channel refused", ve)
+	}
+	for _, d := range ve {
+		if fields, _ := d.Params["fields"].(string); strings.Contains(fields, "ntfy") {
+			t.Fatalf("details = %+v name another alternative's field", ve)
+		}
+	}
+}
