@@ -283,8 +283,26 @@ func (r Realizer) fillKea6(prefixes map[string]delegation.Held) ([]byte, bool, e
 // the engine shows. It runs on networkd's link changes, on a timer, and after the apply. It also reconciles the
 // delegated-prefix routes, so a route whose install failed is retried within a minute, not at the router's renewal.
 func (r Realizer) SyncPrefixes(ctx context.Context) error {
-	// The same link changes move the management zones' addresses.
-	return errors.Join(r.FollowManagementZones(ctx), r.syncDelegated(ctx))
+	// The same link changes move the management zones' addresses. andaru-web is started first: a unit at its start
+	// limit refuses the zones' restart too.
+	return errors.Join(r.startFailedWeb(ctx), r.FollowManagementZones(ctx), r.syncDelegated(ctx))
+}
+
+// startFailedWeb starts andaru-web again when its unit failed while web.conf exists, as after a bind that failed until
+// systemd's start limit: nothing else would start it, and the box would stay without its web interface.
+func (r Realizer) startFailedWeb(ctx context.Context) error {
+	if _, err := os.Stat(r.Root + webConf); err != nil {
+		return nil
+	}
+	if _, err := r.Run(ctx, "/usr/bin/systemctl", "is-failed", "--quiet", webUnit); err != nil {
+		return nil // not failed, or systemd does not say: nothing to do
+	}
+	for _, action := range []string{"reset-failed", "start"} {
+		if _, err := r.Run(ctx, "/usr/bin/systemctl", action, webUnit); err != nil {
+			return fmt.Errorf("%s %s: %w", action, webUnit, err)
+		}
+	}
+	return nil
 }
 
 func (r Realizer) syncDelegated(ctx context.Context) error {

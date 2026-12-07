@@ -16,6 +16,8 @@ Describe 'andaru web packaging'
   It 'runs the TLS web service only on the configuration Andaru renders'
     unit="$root/packaging/systemd/andaru-web.service"
     When call sh -c '
+      grep -qx "Type=notify" "$1" &&
+      grep -qx "NotifyAccess=main" "$1" &&
       grep -qx "User=andaru-web" "$1" &&
       grep -qx "Group=andaru-web" "$1" &&
       grep -qx "EnvironmentFile=/run/andaru-web/web.conf" "$1" &&

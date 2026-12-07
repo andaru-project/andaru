@@ -8,7 +8,9 @@ ConditionPathExists=/run/andaru-web/web.conf
 ConditionPathExists=/run/andaru-web/engine-web.conf
 
 [Service]
-Type=exec
+# Ready once every listener is bound: a failed bind fails the start, and with it a blocking systemctl restart.
+Type=notify
+NotifyAccess=main
 User=andaru-web
 Group=andaru-web
 EnvironmentFile=/run/andaru-web/web.conf

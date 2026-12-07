@@ -141,19 +141,15 @@ func Serve(ctx context.Context, config Config) error {
 			}
 		}
 	}()
-	var listeners []net.Listener
+	listeners, err := listenAll(ctx, config.ListenAddresses)
+	if err != nil {
+		return err
+	}
 	defer func() {
 		for _, l := range listeners {
 			_ = l.Close()
 		}
 	}()
-	for _, address := range config.ListenAddresses {
-		listener, err := (&net.ListenConfig{Control: freeBind}).Listen(ctx, "tcp", address)
-		if err != nil {
-			return err
-		}
-		listeners = append(listeners, listener)
-	}
 	server := newServer(handler, served.get)
 	server.RegisterOnShutdown(endStreams)
 	done := make(chan error, len(listeners))
