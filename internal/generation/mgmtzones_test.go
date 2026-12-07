@@ -262,6 +262,22 @@ func TestManagementZonesStopListeningBeforeTheirFilterGoes(t *testing.T) {
 	}
 }
 
+// A zone interface may hold an address andaru-web already listens on, as a WireGuard interface given the management
+// address: the zone file leaves it out, so andaru-web never binds it twice.
+func TestManagementZonesLeaveOutTheManagementAddress(t *testing.T) {
+	b := zoneBench(t, "192.0.2.1", "100.64.0.1")
+	if got := b.zoneFile(); strings.Contains(got, "192.0.2.1") || !strings.Contains(got, "--listen 100.64.0.1:8443 --origin https://100.64.0.1:8443\n") {
+		t.Fatalf("zone file %q", got)
+	}
+	b.net.held["tailscale0"] = []string{"192.0.2.1"}
+	if err := b.r.SyncPrefixes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.zoneFile(); got != "" {
+		t.Fatalf("zone file %q", got)
+	}
+}
+
 // An apply that removes every management zone while a restart is owed leaves it to the sync, which tries it again.
 func TestManagementZonesRetryARestartOnceAllAreGone(t *testing.T) {
 	b := zoneBench(t, "100.64.0.1")

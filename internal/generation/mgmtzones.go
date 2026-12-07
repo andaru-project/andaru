@@ -105,6 +105,15 @@ func zoneFile(names []string, addrs []netip.Addr) []byte {
 		"\nANDARU_WEB_ZONE_ARGS=" + strings.Join(args, " ") + "\n")
 }
 
+// zoneFileBeside is the zone file for the addresses addrs of the interfaces names, but those andaru-web already listens
+// on by conf (web.conf's content) or recovery.env, as a tunnel may hold the management address: andaru-web would fail
+// to bind one twice, and stop.
+func (r Realizer) zoneFileBeside(names []string, addrs []netip.Addr, conf []byte) []byte {
+	recovery, _ := os.ReadFile(r.Root + RecoveryEnv)
+	taken := append(webListenAddresses(conf), webListenAddresses(recovery)...)
+	return zoneFile(names, slices.DeleteFunc(slices.Clone(addrs), func(a netip.Addr) bool { return slices.Contains(taken, a) }))
+}
+
 // zoneTarget returns the zone file andaru-web should have for a renamed filter's management zones; ok is false without
 // them. When their addresses cannot be read, the zone file stays as it is if it was written for the same interfaces,
 // and goes if not: only a read changes the listeners, and an apply that changed the zones drops the old ones.
@@ -120,7 +129,8 @@ func (r Realizer) zoneTarget(ctx context.Context, script []byte) (env []byte, ok
 	}
 	addrs, err := r.zoneAddresses(ctx, names)
 	if err == nil {
-		return zoneFile(names, addrs), true
+		conf, _ := os.ReadFile(r.Root + webConf)
+		return r.zoneFileBeside(names, addrs, conf), true
 	}
 	current, _ := os.ReadFile(r.Root + ZoneEnv)
 	had := zonesComment.FindSubmatch(current)

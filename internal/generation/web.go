@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/ecdsa"
@@ -9,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -40,8 +42,18 @@ func (r Realizer) web(ctx context.Context, from, to []placed) error {
 	renewed := false
 	if conf, ok := find(to, webConf); ok {
 		var err error
-		// The management zones' addresses too, which the address sync has andaru-web listen on.
+		// The management zones' addresses too, which the address sync has andaru-web listen on. The filter loaded them
+		// before this web.conf was written: one it names now is left out of the zone file.
 		zones, _ := os.ReadFile(r.Root + ZoneEnv)
+		var names []string
+		if m := zonesComment.FindSubmatch(zones); m != nil && json.Unmarshal(m[1], &names) == nil {
+			if beside := r.zoneFileBeside(names, webListenAddresses(zones), conf.data); !bytes.Equal(beside, zones) {
+				if err := r.writeZoneFile(beside); err != nil {
+					return fmt.Errorf("the management zones' listeners: %w", err)
+				}
+				zones = beside
+			}
+		}
 		if renewed, err = r.webCertificate(append(webListenAddresses(conf.data), webListenAddresses(zones)...)); err != nil {
 			return fmt.Errorf("the web interface's certificate: %w", err)
 		}
