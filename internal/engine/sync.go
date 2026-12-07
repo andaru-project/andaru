@@ -187,7 +187,7 @@ type syncCoordinator struct {
 	pull     *syncPullState
 	pulledAt time.Time
 	pullNow  bool
-	// crash, in tests, fails finishRestore at the named point, as a crash there would stop it.
+	// crash, in tests, fails finishRestore or configure at the named point, as a crash there would stop it.
 	crash func(point string) error
 }
 
@@ -513,6 +513,20 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 		hostKey = st.HostKey
 	}
 	moved := repository != st.RepositoryURL || hostKey != st.HostKey
+	if interrupted && (moved || node != st.NodeName) {
+		// A restore starts only on a node without commits, so whatever head was accepted is a restore's. It is
+		// forgotten before the branch goes: a failure in between leaves the restore interrupted, to abandon again.
+		st.Accepted = ""
+		if err = c.save(st); err != nil {
+			return err
+		}
+		if err = c.abandonRestore(ctx); err != nil {
+			return err
+		}
+		if err = c.crashAt("sync-abandoned"); err != nil {
+			return err
+		}
+	}
 	if moved {
 		c.probe = nil // its answer is another repository's, or was learned under another pin
 		c.forgetPush(&st)
@@ -520,14 +534,6 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	if moved || node != st.NodeName {
 		c.forgetPull(&st) // Accepted stays: a moved copy of the same repository continues from it
 		c.fetch = nil     // verified for another repository, pin or node
-		if interrupted {
-			if err = c.abandonRestore(ctx); err != nil {
-				return err
-			}
-			if st.Accepted == head {
-				st.Accepted = "" // finishRestore's, with the branch it moved: the abandoned head is no commit taken
-			}
-		}
 	}
 	// The allowed signers stay; a new node name becomes the own key's principal.
 	if st.AllowedSigners, _, err = c.withOwnSigner(st.AllowedSigners, node, false); err != nil {

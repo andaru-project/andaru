@@ -410,6 +410,9 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if _, err = c.git(ctx, "start\nupdate refs/heads/main "+src.head+"\nupdate "+syncRestoreRef+" "+src.head+"\ncommit\n", "update-ref", "--stdin"); err != nil {
 		return err
 	}
+	if err = c.crashAt("restore-moved"); err != nil {
+		return err
+	}
 	if err = writeFileAtomic(filepath.Join(c.dir, "identity"), identityFile(src.identity), 0o600); err != nil {
 		return err
 	}

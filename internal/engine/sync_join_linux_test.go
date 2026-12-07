@@ -633,3 +633,64 @@ func TestSyncJoinAbandonedForgetsItsHead(t *testing.T) {
 		t.Fatalf("after the pull: refused %+v, accepted %q, want %s", st.Refused, st.Accepted, pushed)
 	}
 }
+
+// A retried join that moved the branch and stopped before its save leaves Accepted at the first join's head: the
+// abandon forgets it all the same.
+func TestSyncJoinAbandonedForgetsAnEarlierAttemptsHead(t *testing.T) {
+	f := newJoinFixture(t)
+	first := f.fetch(t)
+	crashAt := func(at string) {
+		f.b.sync.crash = func(point string) error {
+			if point == at {
+				return errors.New("crash")
+			}
+			return nil
+		}
+	}
+	crashAt("restore-accepted")
+	if code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan}); code == http.StatusOK {
+		t.Fatalf("the failed join succeeded: %s", body)
+	}
+	f.b.sync.crash, f.b.sync.fetch = nil, nil // the restart
+	f.b.admin = f.a.syncFixture.admin         // node b's accounts are node a's now
+	f.a.saveZone(t, "Meanwhile")
+	f.a.pushOut(t)
+	second := f.fetch(t)
+	crashAt("restore-moved")
+	if code, body := f.join(t, "join-2", map[string]string{f.mgmt: f.lan}); code == http.StatusOK {
+		t.Fatalf("the retried join succeeded: %s", body)
+	}
+	f.b.sync.crash, f.b.sync.fetch = nil, nil
+	if st := f.b.state(t); st.Accepted != first.Head || f.b.head(t) != second.Head || first.Head == second.Head {
+		t.Fatalf("before abandoning: accepted %q, head %q, want %s and %s", st.Accepted, f.b.head(t), first.Head, second.Head)
+	}
+	if err := f.b.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" {
+		t.Fatalf("after abandoning: accepted %q, head %q", st.Accepted, f.b.head(t))
+	}
+}
+
+// An abandon stopped after the branch went and before configure's save has forgotten the accepted head already.
+func TestSyncJoinAbandonInterruptedForgetsItsHead(t *testing.T) {
+	f := newJoinFixture(t)
+	f.fetch(t)
+	f.b.sync.crash = func(point string) error {
+		if point == "restore-accepted" || point == "sync-abandoned" {
+			return errors.New("crash")
+		}
+		return nil
+	}
+	if code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan}); code == http.StatusOK {
+		t.Fatalf("the failed join succeeded: %s", body)
+	}
+	f.b.sync.fetch = nil // the restart
+	if err := f.b.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, "b"); err == nil {
+		t.Fatal("the crashed configure succeeded")
+	}
+	f.b.sync.crash = nil
+	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" {
+		t.Fatalf("after the stopped abandon: accepted %q, head %q", st.Accepted, f.b.head(t))
+	}
+}
