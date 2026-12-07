@@ -126,5 +126,13 @@ systemd-analyze verify --man=no --recursive-errors=no unbound.service kea-dhcp4.
 	fail "the Unbound or Kea units do not load cleanly"
 scores=$(systemd-analyze security --offline=yes --threshold=30 --no-pager unbound.service kea-dhcp4.service kea-dhcp6.service 2>&1) ||
 	fail "Unbound or Kea is not sandboxed: $(echo "$scores" | grep Overall)"
+# The score leaves room to lose a setting or two; these each unit must keep.
+hardened="[\"NoNewPrivileges\", \"ProtectSystem\", \"ProtectHome\", \"PrivateTmp\", \"PrivateDevices\", \"MemoryDenyWriteExecute\",
+	\"LockPersonality\", \"RestrictNamespaces_user\"]"
+for u in unbound kea-dhcp4 kea-dhcp6; do
+	missing=$(systemd-analyze security --offline=yes --json=short "$u.service" |
+		jq -c --argjson want "$hardened" "\$want - [.[] | select(.set) | .json_field]")
+	[ "$missing" = "[]" ] || fail "$u.service lacks $missing"
+done
 echo "image-smoke: $VERSION ok"
 '
