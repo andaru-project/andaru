@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -169,6 +170,9 @@ func TestSyncImportAccept(t *testing.T) {
 	}
 	if raised, _ := f.noticeOf(t, syncImportNotice); !raised {
 		t.Fatal("no import notification")
+	}
+	if raised, _ := f.noticeOf(t, syncHeldNotice); raised {
+		t.Fatal("an earlier build's held notice was not cleared")
 	}
 	p := f.preview(t)
 	if len(p.Errors) != 0 || p.Kind != syncKindImport || p.SignsOut || p.ConfigurationChanges.Created == 0 {
@@ -648,5 +652,82 @@ func TestSyncImportLockOrder(t *testing.T) {
 	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An accept's operation ID names one restore: a retry after a later pull held another head is answered from its
+// journal, and the ID reused for another head is refused without a reservation that the start would finish with the
+// first restore's journal. An ID the journals cannot hold is refused before anything is reserved.
+func TestSyncImportOperationOfAnotherAccept(t *testing.T) {
+	f := newImportFixture(t)
+	theirs := f.otherSave(t, addZone("Remote"))
+	f.pull(t, f.remote, false)
+	p := f.preview(t)
+	if code, body := f.accept(t, p, "bad id", nil); code != http.StatusBadRequest {
+		t.Fatalf("an invalid operation ID: %d %s", code, body)
+	}
+	if st := f.state(t); st.reserved() {
+		t.Fatalf("an invalid operation ID was reserved: %+v", st.Held)
+	}
+	if code, body := f.accept(t, p, "accept-11", nil); code != http.StatusOK {
+		t.Fatalf("accept: %d %s", code, body)
+	}
+	newer := f.otherSave(t, addZone("Newer"))
+	f.pull(t, f.remote, false)
+	if code, body := f.accept(t, p, "accept-11", nil); code != http.StatusOK || !strings.Contains(body, `"replayed":true`) {
+		t.Fatalf("a retry after a newer head was held: %d %s", code, body)
+	}
+	if code, _ := f.accept(t, f.preview(t), "accept-11", nil); code == http.StatusOK {
+		t.Fatal("the operation ID of another accept accepted the newer head")
+	}
+	if st := f.state(t); st.reserved() || st.Held == nil || st.Held.Head != newer {
+		t.Fatalf("after the reused operation ID: held %+v", st.Held)
+	}
+	if err := f.sync.settleReservation(t.Context(), f.api.backups.restores); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.state(t); st.Held == nil || st.Accepted != theirs || slices.Contains(f.zoneNames(t), "Newer") {
+		t.Fatalf("the start finished the newer head with another restore: held %+v, accepted %s", st.Held, st.Accepted)
+	}
+}
+
+// Keep refuses a head whose users' document is of a newer schema, which writing this node's would drop; a malformed
+// head is refused, not an audit outage; and a keep whose commit fails leaves the processed version and the branch
+// as they were.
+func TestSyncImportKeepGuards(t *testing.T) {
+	f := newImportFixture(t)
+	if code, body := f.keep(t, "ABC123"); code != http.StatusBadRequest {
+		t.Fatalf("keep of a malformed head: %d %s", code, body)
+	}
+	newer := f.otherSaveTree(t, addZone("Remote"), func(tree config.SyncTree) {
+		tree[syncUsersPath] = regexp.MustCompile(`"schemaVersion":\s*1`).ReplaceAll(tree[syncUsersPath], []byte(`"schemaVersion": 2`))
+	})
+	f.pull(t, f.remote, false)
+	if st := f.state(t); st.Held == nil || st.Held.Head != newer {
+		t.Fatalf("held %+v", st.Held)
+	}
+	if code, body := f.keep(t, newer); code != http.StatusUnprocessableEntity || !strings.Contains(body, "schemaNewer") {
+		t.Fatalf("keep over newer users: %d %s", code, body)
+	}
+	theirs := f.otherSave(t, addZone("Other"))
+	f.pull(t, f.remote, false)
+	f.saveZone(t, "Local")
+	before, head := f.state(t), f.head(t)
+	signing := filepath.Join(f.sync.dir, "signing")
+	key, err := os.ReadFile(signing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(signing, []byte("not a key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := f.keep(t, theirs); code == http.StatusOK {
+		t.Fatal("keep succeeded without a signing key")
+	}
+	if err = os.WriteFile(signing, key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.state(t); st.Processed != before.Processed || f.head(t) != head || st.Held == nil {
+		t.Fatalf("after a failed keep: processed %d (was %d), head %s (was %s)", st.Processed, before.Processed, f.head(t), head)
 	}
 }

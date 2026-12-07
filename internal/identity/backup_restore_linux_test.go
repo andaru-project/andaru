@@ -363,3 +363,13 @@ func TestIdentityRestorePreviewListsAccountChanges(t *testing.T) {
 		t.Fatalf("accounts %+v", preview.Accounts)
 	}
 }
+
+// An account counted as updated is listed, even when only its timestamps differ.
+func TestIdentityAccountChangesListTimestamps(t *testing.T) {
+	before := []backupAccount{{ID: "a", Login: "operator", CreatedAt: 1, UpdatedAt: 2}}
+	after := []backupAccount{{ID: "a", Login: "operator", CreatedAt: 1, UpdatedAt: 3}}
+	changes := accountChanges(before, after, nil, nil)
+	if counts := accountCounts(before, after); counts.Updated != 1 || len(changes) != 1 || !slices.Equal(changes[0].Fields, []string{"updatedAt"}) {
+		t.Fatalf("counts %+v, changes %+v", counts, changes)
+	}
+}

@@ -9493,7 +9493,7 @@
           "id": {"type": "string"},
           "login": {"type": "string"},
           "change": {"type": "string", "enum": ["created", "updated", "deleted"]},
-          "fields": {"type": "array", "items": {"type": "string", "enum": ["displayName", "enabled", "kind", "login", "password", "roleIds"]}}
+          "fields": {"type": "array", "items": {"type": "string", "enum": ["createdAt", "displayName", "enabled", "kind", "login", "password", "roleIds", "updatedAt"]}}
         }
       },
       "RestoreSaved": {

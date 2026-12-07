@@ -443,8 +443,16 @@ status component and a setup component.
      - The management refusal covers any management or recovery segment the shared folder no longer holds, not only
        one whose own fragment the join drops.
      - `sync/held` is replaced by `sync/import` and `sync/conflict`; the kind follows the branch (a conflict once
-       `Accepted..HEAD` is not empty) at each run.
+       `Accepted..HEAD` is not empty) at each run. A `sync/held` notice an earlier build raised is cleared.
      - Keep refuses with `config.sync.schemaNewer` and `config.sync.addonPropertyNodeSide` (`config.KeepRefusal`).
+       The schema check covers every document Keep writes: the shared and node folders and the users' documents. A
+       Keep whose commit fails puts `Processed` and the branch back.
+     - An Accept's operation ID names one restore journal. The start finishes a reservation only from a committed
+       journal whose target is its head, and a refused Accept releases the reservation when the ID names another
+       restore's journal or an abandoned one. An operation ID the journals cannot hold is refused before anything is
+       reserved. A retry of a finished Accept is answered from its journal even after a later pull held another head.
+     - An add-on secret on both sides is dropped from this node's folder only when one of the add-on's properties
+       moved to the shared folder; otherwise it is refused as two writers' value, as a core secret is.
    - **Notifications:** `sync/import` (an import waits), `sync/conflict` (a choice is needed); both clear when it is
      resolved.
    - **Field-level review** (review of 2026-12-06). The spec's defence against a signed but unwanted change is the

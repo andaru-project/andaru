@@ -361,12 +361,6 @@ type SyncImport struct {
 	Upgraded bool `json:"upgraded"`
 }
 
-// changed says the join gave this node's folder other content than the tree held: committing the joined version
-// writes it.
-func (s SyncImport) changed() bool {
-	return s.Upgraded || len(s.Dropped)+len(s.Moved)+len(s.Kept) > 0
-}
-
 // importSides is what an import's join reads besides the pulled tree.
 type importSides struct {
 	current  SyncTree // the node's saved version, as SplitForSync writes it
@@ -491,10 +485,10 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 // KeepRefusal says why this node may not write its own settings over a pulled head's shared folder (Keep this
 // node's settings): a document of the head of a newer schema than current's, or an add-on property in the head's
 // shared folder that catalog does not know or places on the node, either of which writing would drop. current is
-// the node's saved version as SplitForSync writes it; tree is the head's, encrypted or not.
+// every document Keep writes, as it writes them (the node's saved version as SplitForSync writes it, and the users'
+// documents); tree is the head's, encrypted or not.
 func KeepRefusal(tree SyncTree, catalog *addon.Catalog, current SyncTree) error {
-	for _, file := range []string{syncConfig, syncSecrets} {
-		p := syncShared + "/" + file
+	for _, p := range slices.Sorted(maps.Keys(current)) {
 		head, err := strconv.Atoi(syncSchema(tree, p))
 		if err != nil {
 			continue
@@ -579,11 +573,8 @@ func (imp *importSides) resolve(read *[4]map[string]any, paths [4]string, catalo
 	ownVPN, _ := own["vpn"].(map[string]any)
 	report.Dropped = append(report.Dropped, pruneOrphans(own, "segments", shared["segments"])...)
 	if ownVPN != nil {
-		report.Dropped = append(report.Dropped, pruneOrphans(ownVPN, "ipsec", sharedVPN["ipsec"])...)
-		for i, d := range report.Dropped {
-			if strings.HasPrefix(d, "ipsec/") {
-				report.Dropped[i] = "vpn." + d
-			}
+		for _, d := range pruneOrphans(ownVPN, "ipsec", sharedVPN["ipsec"]) {
+			report.Dropped = append(report.Dropped, "vpn."+d)
 		}
 		if len(ownVPN) == 0 {
 			delete(own, "vpn")
@@ -608,7 +599,7 @@ func (imp *importSides) resolve(read *[4]map[string]any, paths [4]string, catalo
 	}
 	// Add-on properties on both sides: moved to the shared folder by an add-on upgrade.
 	sharedNames := addonSettingNames(shared)
-	movedSecrets := map[string]bool{} // by store
+	movedSecrets := map[string]bool{} // by store: an add-on's, one of whose properties moved
 	for _, entry := range listItems(own["addons"]) {
 		id, _ := entry["id"].(string)
 		settings, _ := entry["settings"].(map[string]any)
@@ -628,7 +619,10 @@ func (imp *importSides) resolve(read *[4]map[string]any, paths [4]string, catalo
 			delete(entry, "settings")
 		}
 	}
-	own["addons"] = slices.DeleteFunc(listItemsAny(own["addons"]), func(item any) bool { return len(item.(map[string]any)) == 1 })
+	own["addons"] = slices.DeleteFunc(listItemsAny(own["addons"]), func(item any) bool {
+		entry, ok := item.(map[string]any)
+		return ok && len(entry) == 1
+	})
 	if len(own["addons"].([]any)) == 0 {
 		delete(own, "addons")
 	}
@@ -646,10 +640,10 @@ func (imp *importSides) resolve(read *[4]map[string]any, paths [4]string, catalo
 				if _, both := sharedNamed[name]; !both {
 					continue
 				}
-				if !strings.HasPrefix(store, "addon:") {
+				if !movedSecrets[store] {
 					return fault("VALIDATION_FAILED", "", msg.New(syncSecretOnBothSides).With(map[string]any{"secret": name, "shared": paths[2], "own": paths[3]}))
 				}
-				// An add-on secret's name is the add-on's: one on both sides went with its moved property.
+				// An add-on's secret on both sides went with its moved property.
 				delete(ownNamed, name)
 			}
 			if len(ownNamed) == 0 && store != "core" {

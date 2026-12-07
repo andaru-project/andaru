@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 
@@ -84,7 +85,7 @@ func TestSyncImportDropsOrphans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"segments/" + syncWAN, "vpn.ipsec/ips_1", "upnp"}; !slices.Equal(report.Dropped, want) || !report.changed() {
+	if want := []string{"segments/" + syncWAN, "vpn.ipsec/ips_1", "upnp"}; !slices.Equal(report.Dropped, want) {
 		t.Errorf("dropped %v, want %v", report.Dropped, want)
 	}
 	pruned := editDoc(t, accepted, "nodes/fw1/config.json", func(d map[string]any) {
@@ -134,7 +135,7 @@ func TestSyncImportSchemaSkew(t *testing.T) {
 	// The node's folder is older, as this node wrote it before its upgrade, and unchanged since accepted: it is taken
 	// from the saved version.
 	joined, report, err := JoinImport(older, nil, "fw1", current, older)
-	if err != nil || !report.Upgraded || !report.changed() {
+	if err != nil || !report.Upgraded {
 		t.Fatalf("upgraded %v: %v", report.Upgraded, err)
 	}
 	checkRejoined(t, joined, nil, older, current)
@@ -218,6 +219,26 @@ func TestSyncImportMovedAddonProperties(t *testing.T) {
 	if _, _, err = JoinImport(both, cat, "fw1", accepted, accepted); faultKey(err) != string(syncAddonPropertyNodeSide) {
 		t.Errorf("node property on both sides: %v", err)
 	}
+	// An add-on's secret on both sides, none of whose properties moved, is two writers' value: refused.
+	var shared map[string]any
+	if err = json.Unmarshal(other["shared/secrets.json"], &shared); err != nil {
+		t.Fatal(err)
+	}
+	store := shared["secrets"].(map[string]any)["addon:org.example.proxy"]
+	if store == nil {
+		t.Fatal("the fixture's shared folder holds no proxy secret")
+	}
+	twice := editDoc(t, other, "nodes/fw1/secrets.json", func(d map[string]any) {
+		stores, _ := d["secrets"].(map[string]any)
+		if stores == nil {
+			stores = map[string]any{}
+			d["secrets"] = stores
+		}
+		stores["addon:org.example.proxy"] = store
+	})
+	if _, _, err = JoinImport(twice, cat, "fw1", other, other); faultKey(err) != string(syncSecretOnBothSides) {
+		t.Errorf("add-on secret on both sides without a moved property: %v", err)
+	}
 }
 
 func TestSyncImportKeepsAPropertyMovedToTheNode(t *testing.T) {
@@ -251,7 +272,7 @@ func TestSyncImportOfOneWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined, report, err := JoinImport(tree, nil, "fw1", tree, tree)
-	if err != nil || report.changed() || !bytes.Equal(joined.Configuration, strict.Configuration) || !bytes.Equal(joined.ConfigurationSecrets, strict.ConfigurationSecrets) {
+	if err != nil || report.Upgraded || len(report.Dropped)+len(report.Moved)+len(report.Kept) > 0 || !bytes.Equal(joined.Configuration, strict.Configuration) || !bytes.Equal(joined.ConfigurationSecrets, strict.ConfigurationSecrets) {
 		t.Errorf("report %+v: %v", report, err)
 	}
 }
@@ -263,13 +284,39 @@ func TestSyncKeepRefusal(t *testing.T) {
 	if err := KeepRefusal(current, cat, current); err != nil {
 		t.Fatal(err)
 	}
-	if err := KeepRefusal(setSchema(t, current, "shared/config.json", schemaVersion+1), cat, current); faultKey(err) != string(syncSchemaNewer) {
-		t.Errorf("newer schema: %v", err)
+	// Every document Keep writes is checked: the node's folder and the users' documents too.
+	users := []byte(`{"schemaVersion":1,"accounts":[]}`)
+	current["shared/users.json"] = users
+	head := maps.Clone(current)
+	head["shared/users.json"] = []byte(`{"schemaVersion":2,"accounts":[]}`)
+	for name, head := range map[string]SyncTree{
+		"shared config": setSchema(t, current, "shared/config.json", schemaVersion+1),
+		"node config":   setSchema(t, current, "nodes/fw1/config.json", schemaVersion+1),
+		"users":         head,
+	} {
+		if err := KeepRefusal(head, cat, current); faultKey(err) != string(syncSchemaNewer) {
+			t.Errorf("newer schema of %s: %v", name, err)
+		}
 	}
 	for name, catalog := range map[string]*addon.Catalog{"node property": cat, "unknown add-on": addon.EmptyCatalog()} {
 		head := editDoc(t, current, "shared/config.json", func(d map[string]any) { proxyOf(d)["region"] = "us" })
 		if err := KeepRefusal(head, catalog, current); faultKey(err) != string(syncAddonPropertyNodeSide) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A malformed add-on list in this node's folder is refused, not a panic.
+func TestSyncImportRefusesAMalformedAddonList(t *testing.T) {
+	cat := syncCatalog(t)
+	tree := splitTree(t, proxyBackup(t), cat)
+	for _, list := range [][]any{{"x"}, {"x", map[string]any{"id": ""}}} {
+		bad := editDoc(t, tree, "nodes/fw1/config.json", func(d map[string]any) { d["addons"] = list })
+		bad = editDoc(t, bad, "shared/config.json", func(d map[string]any) {
+			d["addons"] = append(listItemsAny(d["addons"]), map[string]any{"id": ""})
+		})
+		if _, _, err := JoinImport(bad, cat, "fw1", tree, tree); err == nil {
+			t.Errorf("joined a malformed add-on list %v", list)
 		}
 	}
 }

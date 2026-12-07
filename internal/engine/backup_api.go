@@ -443,9 +443,7 @@ func (h *backupHandler) previewRestore(w http.ResponseWriter, r *http.Request, s
 		response.ExpectedSavedVersion = plan.ExpectedSavedVersion
 		response.ConfigurationChanges, response.SecretChanges = counts(plan.ConfigurationChanges), counts(plan.SecretChanges)
 		response.UnresolvedSecrets, response.BlockingSecrets = nonNil(plan.UnresolvedSecrets), nonNil(plan.BlockingSecrets)
-		if plan.Changes != nil {
-			response.Changes, response.ChangeCount = plan.Changes, plan.ChangeCount
-		}
+		response.Changes, response.ChangeCount = nonNil(plan.Changes), plan.ChangeCount
 		var err error
 		response.HardwareFindings, err = h.hardware(r.Context(), plan.Configuration)
 		if err != nil {
@@ -469,9 +467,7 @@ func (h *backupHandler) previewRestore(w http.ResponseWriter, r *http.Request, s
 		response.MissingRoleIDs = missingSelectedRoles(plan.MissingRoleIDs, knownRoles)
 		response.RequiresRootAdministrator = plan.RequiresRootAdministrator
 		response.RecoveryAdministrators = plan.RecoveryAdministrators
-		if plan.Accounts != nil {
-			response.Accounts = plan.Accounts
-		}
+		response.Accounts = nonNil(plan.Accounts)
 	}
 	return response, true
 }
@@ -684,9 +680,9 @@ func identityCounts(value identity.RestoreCounts) restoreCounts {
 	return restoreCounts{Created: value.Created, Updated: value.Updated, Deleted: value.Deleted}
 }
 
-func nonNil(values []string) []string {
+func nonNil[T any](values []T) []T {
 	if values == nil {
-		return []string{}
+		return []T{}
 	}
 	return values
 }

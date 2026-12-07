@@ -393,12 +393,14 @@ func accountChanges(before, after []backupAccount, beforePasswords, afterPasswor
 			name    string
 			changed bool
 		}{
+			{"createdAt", previous.CreatedAt != account.CreatedAt},
 			{"displayName", previous.DisplayName != account.DisplayName},
 			{"enabled", previous.Enabled != account.Enabled},
 			{"kind", previous.Kind != account.Kind},
 			{"login", previous.Login != account.Login},
 			{"password", oldPasswords[account.ID] != newPasswords[account.ID]},
 			{"roleIds", !slices.Equal(previous.RoleIDs, account.RoleIDs)},
+			{"updatedAt", previous.UpdatedAt != account.UpdatedAt}, // what accountCounts counts, so no update goes unlisted
 		} {
 			if f.changed {
 				fields = append(fields, f.name)

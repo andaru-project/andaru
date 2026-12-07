@@ -29,6 +29,7 @@ const (
 	noticeSyncConflictDetail  msg.Key = "notify.sync.conflict.detail"
 	syncImportNotice                  = "sync/import"
 	syncConflictNotice                = "sync/conflict"
+	syncHeldNotice                    = "sync/held" // an earlier build's notice of a held head: cleared, never raised
 	// The kinds of a held head: an import waits for Accept or Keep; a conflict too, with unpushed local commits.
 	syncKindImport   = "import"
 	syncKindConflict = "conflict"
@@ -313,10 +314,10 @@ func (c *syncCoordinator) settleReservation(ctx context.Context, restores *resto
 	}
 	operation := st.Held.Reservation.OperationID
 	journal, found, err := restores.readJournal(operation)
-	if err != nil {
+	if err != nil && !errors.Is(err, identity.ErrInvalid) {
 		return err
 	}
-	if found && journal.State == "committed" {
+	if found && journal.State == "committed" && journal.Target == "sync:"+st.Held.Head {
 		return c.finishImport(ctx, operation, journal.Result.SavedVersion)
 	}
 	c.releaseImport(operation)
@@ -361,6 +362,15 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 	if err != nil {
 		return err
 	}
+	exported, err := c.identities.ExportBackup(ctx, true)
+	if err != nil {
+		return err
+	}
+	users, err := identity.SyncDocuments(exported)
+	if err != nil {
+		return err
+	}
+	current[syncUsersPath], current[syncCredentialsPath] = users.Users, users.UserCredentials
 	tree, err := c.headTree(ctx, head, st.NodeName)
 	if err != nil {
 		return err
@@ -372,18 +382,28 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 	if err != nil {
 		return err
 	}
-	st.Processed = n
-	if err = c.save(st); err != nil {
-		return err
-	}
 	local, err := c.head(ctx)
 	if err != nil {
 		return err
 	}
-	if err = c.moveBranch(ctx, local, head); err != nil {
+	processed := st.Processed
+	st.Processed = n
+	if err = c.save(st); err != nil {
 		return err
 	}
-	if _, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, false, ""); err != nil {
+	if err = c.moveBranch(ctx, local, head); err == nil {
+		if _, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, false, ""); err != nil {
+			if back := c.moveBranch(ctx, head, local); back != nil {
+				c.log.Warn("restore the branch after a failed keep", "error", back)
+			}
+		}
+	}
+	if err != nil {
+		// Nothing was written: the versions after processed are still to commit.
+		st.Processed = processed
+		if back := c.save(st); back != nil {
+			c.log.Warn("restore the processed version after a failed keep", "error", back)
+		}
 		return err
 	}
 	st.Accepted, st.Held, st.Refused = head, nil, nil
@@ -397,8 +417,8 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 // tellHeld raises the notification of a held head's kind, and clears the other kind's, unless this run already
 // cleared it.
 func (c *syncCoordinator) tellHeld(h *syncHead) {
-	for _, key := range []string{syncImportNotice, syncConflictNotice} {
-		raise := h != nil && (h.Kind == syncKindConflict) == (key == syncConflictNotice)
+	for _, key := range []string{syncImportNotice, syncConflictNotice, syncHeldNotice} {
+		raise := h != nil && key != syncHeldNotice && (h.Kind == syncKindConflict) == (key == syncConflictNotice)
 		if was, ok := c.told[key]; ok && !was && !raise {
 			continue
 		}
@@ -510,6 +530,10 @@ func (a *syncAPI) accept(w http.ResponseWriter, r *http.Request, actor requestAc
 		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
 		return
 	}
+	if !restoreOperationPattern.MatchString(in.OperationID) || !syncCommitID.MatchString(in.ExpectedHead) {
+		writeIdentityError(w, r, identity.ErrInvalid) // a reservation must name a journal the engine can read back
+		return
+	}
 	if !a.backups.expensive.TryLock() {
 		writeMessage(w, r, http.StatusConflict, "BACKUP_BUSY", msg.New(backupBusy))
 		return
@@ -520,8 +544,9 @@ func (a *syncAPI) accept(w http.ResponseWriter, r *http.Request, actor requestAc
 	}
 	src, err := a.sync.readImport(r.Context(), in.ExpectedHead)
 	if err != nil {
-		// A retry of an accept the engine's start finished: its journal answers it.
-		if journal, found, journalErr := a.backups.restores.readJournal(in.OperationID); errors.Is(err, errSyncNoImport) && journalErr == nil && found &&
+		// A retry of an accept already finished (by the engine's start, or before a later pull held another head):
+		// its journal answers it.
+		if journal, found, journalErr := a.backups.restores.readJournal(in.OperationID); journalErr == nil && found &&
 			journal.State == "committed" && journal.Target == "sync:"+in.ExpectedHead {
 			result := journal.Result
 			writeJSON(w, r, http.StatusOK, restoreSavedResponse{State: "saved", SavedVersion: result.SavedVersion, IdentityRevision: result.IdentityRevision,
@@ -575,8 +600,10 @@ func (a *syncAPI) accept(w http.ResponseWriter, r *http.Request, actor requestAc
 		ExpectedIdentityRevision: &reservation.ExpectedIdentityRevision, checkIdentity: !reservation.Identity}
 	result, ok := a.backups.executeRestore(w, r, documents, options, fingerprint[:], "sync:"+src.head)
 	if !ok {
-		// A refusal before the journal was prepared changed nothing; after it, the retry completes the journal.
-		if _, found, err := a.backups.restores.readJournal(reservation.OperationID); err == nil && !found {
+		// A refusal before this accept's journal was prepared changed nothing, nor did one whose operation ID names
+		// another restore's journal, nor an abandoned one; after a prepared journal, the retry completes it.
+		if journal, found, err := a.backups.restores.readJournal(reservation.OperationID); err == nil &&
+			(!found || journal.Target != "sync:"+src.head || journal.State == "abandoned") {
 			a.sync.releaseImport(reservation.OperationID)
 		}
 		return
@@ -606,6 +633,10 @@ func (a *syncAPI) keep(w http.ResponseWriter, r *http.Request, actor requestActo
 	defer clear(password)
 	if in.ExpectedHead == "" {
 		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
+		return
+	}
+	if !syncCommitID.MatchString(in.ExpectedHead) {
+		writeIdentityError(w, r, identity.ErrInvalid)
 		return
 	}
 	if !a.backups.authorizeRestore(w, r, actor, password, true) {
