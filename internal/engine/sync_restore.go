@@ -271,7 +271,7 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	}
 	defer os.Remove(signers)
 	// The root engine trusts outbound's verification no more than the repository: it checks the head again.
-	v, err := gitsync.Verify(c.gitFunc(ctx), head, st.NodeName, signers)
+	v, err := gitsync.Verify(c.gitFunc(ctx), head, st.NodeName, signers, false)
 	if err != nil {
 		return nil, err
 	}

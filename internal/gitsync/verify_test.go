@@ -30,11 +30,11 @@ func TestDocumentsTotalLimit(t *testing.T) {
 	for i := range DocumentsMax/DocumentMax + 1 {
 		entries[fmt.Sprintf("shared/d%d.json", i)] = DocumentMax
 	}
-	if _, err := Documents(lsTree(entries), "c", "a"); err == nil || !isKey(err, verifyDocumentsTooLarge) {
+	if _, err := Documents(lsTree(entries), "c", "a", false); err == nil || !isKey(err, verifyDocumentsTooLarge) {
 		t.Fatalf("Documents over the total = %v, want %s", err, verifyDocumentsTooLarge)
 	}
 	delete(entries, "shared/d0.json")
-	if paths, err := Documents(lsTree(entries), "c", "a"); err != nil || len(paths) != len(entries) {
+	if paths, err := Documents(lsTree(entries), "c", "a", false); err != nil || len(paths) != len(entries) {
 		t.Fatalf("Documents within the total = %d paths, %v", len(paths), err)
 	}
 }
@@ -95,6 +95,38 @@ func TestHistoryWarnings(t *testing.T) {
 	}
 	if p := warnings[0].Params["path"]; p != "nodes/b/x" {
 		t.Errorf("unauthorized path = %v", p)
+	}
+	// Each warning names the paths its commit changed, but a merge, whose changes git lists none of.
+	for i, paths := range []any{"nodes/b/x, nodes/c/x", nil, "shared/x", "shared/x"} {
+		if got := warnings[i].Params["paths"]; got != paths {
+			t.Errorf("warning %d paths = %v, want %v", i, got, paths)
+		}
+	}
+	many := make([]string, historyPaths+2)
+	for i := range many {
+		many[i] = fmt.Sprintf("shared/d%d", i)
+	}
+	warnings, err = History(func(...string) (string, error) { return rec(h("1"), "N", "", "", many...), nil }, "", h("0"), "signers")
+	if err != nil || len(warnings) != 1 || warnings[0].Params["paths"] != strings.Join(many[:historyPaths], ", ")+", …" {
+		t.Fatalf("a commit of many paths: %v %v", warnings, err)
+	}
+}
+
+// A join takes the shared folder alone, and refuses a node name whose folder the repository holds.
+func TestDocumentsJoin(t *testing.T) {
+	shared := map[string]int64{"shared/manifest.json": 2, "shared/config.json": 2}
+	if paths, err := Documents(lsTree(shared), "c", "a", true); err != nil || len(paths) != 2 {
+		t.Fatalf("join of the shared folder = %v, %v", paths, err)
+	}
+	if _, err := Documents(lsTree(shared), "c", "a", false); !isKey(err, verifyManifestMissing) {
+		t.Fatalf("a node's own folder missing = %v, want %s", err, verifyManifestMissing)
+	}
+	taken := map[string]int64{"shared/manifest.json": 2, "nodes/a/manifest.json": 2}
+	if _, err := Documents(lsTree(taken), "c", "a", true); !isKey(err, verifyNodeExists) {
+		t.Fatalf("join under a taken name = %v, want %s", err, verifyNodeExists)
+	}
+	if _, err := Documents(lsTree(map[string]int64{"nodes/a/manifest.json": 2}), "c", "a", true); !isKey(err, verifyNodeExists) {
+		t.Fatalf("join under a taken name, no shared folder = %v", err)
 	}
 }
 

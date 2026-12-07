@@ -172,6 +172,45 @@ func TestSyncFetchBundlesAVerifiedHead(t *testing.T) {
 	b.noCredentials()
 }
 
+// The answer carries the head's subject and the saved version its trailer names: what the administrator confirms.
+func TestSyncFetchDescribesTheHead(t *testing.T) {
+	b := newFetchBench(t)
+	node := newSigner(t)
+	b.commit(&node, folders)
+	testGit(t, b.work, "-c", "gpg.format=ssh", "-c", "user.signingKey="+node.key, "commit", "-q", "-S", "--allow-empty",
+		"-m", "Change zone \"Guests\"\n\n"+gitsync.Trailer+": 42")
+	testGit(t, b.work, "push", "-q", b.remote.repo, "HEAD:main")
+	r := b.fetch("a", node.line("node:a"))
+	if r.Error != nil || r.Subject != `Change zone "Guests"` || r.Version != "42" {
+		t.Fatalf("fetch = %+v", r)
+	}
+	// Another writer's commit names no version; a long subject is cut.
+	b.commit(&node, map[string]string{"shared/config.json": `{"a":2}`})
+	testGit(t, b.work, "-c", "gpg.format=ssh", "-c", "user.signingKey="+node.key, "commit", "-q", "-S", "--allow-empty", "-m", strings.Repeat("x", 300))
+	testGit(t, b.work, "push", "-q", b.remote.repo, "HEAD:main")
+	if r = b.fetch("a", node.line("node:a")); r.Error != nil || r.Subject != strings.Repeat("x", gitsync.SubjectMax) || r.Version != "" {
+		t.Fatalf("fetch = %+v", r)
+	}
+}
+
+// A join's fetch takes the shared folder alone, and refuses a name whose folder the repository holds.
+func TestSyncFetchJoin(t *testing.T) {
+	b := newFetchBench(t)
+	node := newSigner(t)
+	head := b.commit(&node, folders)
+	if r := b.exchange(gitsync.Fetch{ID: "j-1", Node: "b", AllowedSigners: []string{node.line("node:a")}, Join: true}); r.Error != nil || r.Head != head {
+		t.Fatalf("join fetch = %+v", r)
+	}
+	if r := b.exchange(gitsync.Fetch{ID: "j-2", Node: "a", AllowedSigners: []string{node.line("node:a")}, Join: true}); r.Error == nil || r.Error.Key != "gitsync.nodeExists" {
+		t.Fatalf("join under a taken name = %+v", r)
+	}
+	// A restore of a name the repository lacks is refused as before.
+	if err := os.Remove(filepath.Join(b.inbox, gitsync.InboxBundle)); err != nil {
+		t.Fatal(err)
+	}
+	b.refused("gitsync.manifestMissing", "b", node.line("node:a"))
+}
+
 // The fetch takes the branch sync pushes to, main, whatever branch the remote's HEAD names.
 func TestSyncFetchTakesMainNotTheRemoteHead(t *testing.T) {
 	b := newFetchBench(t)

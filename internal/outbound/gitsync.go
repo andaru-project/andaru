@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -446,6 +447,9 @@ func validSyncFetch(job gitsync.Fetch) error {
 	if job.Root == "" && job.Since+job.Head != "" {
 		return errors.New("a pull without the local root commit")
 	}
+	if job.Root != "" && job.Join {
+		return errors.New("a pull is no join")
+	}
 	return nil
 }
 
@@ -493,7 +497,11 @@ func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.Fetc
 		return r
 	}
 	head = strings.TrimSpace(head)
-	v, err := gitsync.Verify(git, head, job.Node, signers)
+	v, err := gitsync.Verify(git, head, job.Node, signers, job.Join)
+	var described string
+	if err == nil {
+		described, err = git("log", "-1", "--format=%s%x00%(trailers:key="+gitsync.Trailer+",valueonly=true)", head)
+	}
 	if err == nil {
 		_, err = git("update-ref", gitsync.BundleRef, head)
 	}
@@ -504,7 +512,11 @@ func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.Fetc
 		r.Error = msg.Keep(syncFetchFailed, err)
 		return r
 	}
-	r.Head, r.Principal, r.Date = head, v.Principal, v.Date
+	subject, version, _ := strings.Cut(described, "\x00")
+	r.Head, r.Principal, r.Date, r.Subject = head, v.Principal, v.Date, cut(subject, gitsync.SubjectMax)
+	if _, err := strconv.ParseInt(strings.TrimSpace(version), 10, 64); err == nil {
+		r.Version = strings.TrimSpace(version) // another node's, an administrator's commit names none
+	}
 	return r
 }
 

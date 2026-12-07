@@ -161,7 +161,7 @@ func outboundFetch(t *testing.T, remote, inbox string, job gitsync.Fetch) gitsyn
 		cmd.Env = testGitEnv()
 		out, err := cmd.Output()
 		return string(out), err
-	}, head, job.Node, signers)
+	}, head, job.Node, signers, job.Join)
 	if err != nil {
 		return gitsync.FetchResult{ID: job.ID, Error: msg.Keep(msg.Detail, err)}
 	}

@@ -71,7 +71,7 @@ const (
 	syncUnreachableEvery = 10 * time.Minute
 	// syncIdle is how long the loop sleeps with nothing to push; saves and identity changes nudge it.
 	syncIdle    = time.Hour
-	syncTrailer = "Andaru-Saved-Version"
+	syncTrailer = gitsync.Trailer
 	// The users documents of the shared folder (config.SplitForSync leaves them to its caller).
 	syncUsersPath       = "shared/users.json"
 	syncCredentialsPath = "shared/user-credentials.json"
@@ -730,7 +730,7 @@ func (c *syncCoordinator) headTree(ctx context.Context, head, node string) (conf
 	if head == "" {
 		return config.SyncTree{}, nil
 	}
-	paths, err := gitsync.Documents(c.gitFunc(ctx), head, node)
+	paths, err := gitsync.Documents(c.gitFunc(ctx), head, node, false)
 	if err != nil {
 		return nil, err
 	}
