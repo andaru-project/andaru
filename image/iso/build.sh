@@ -6,13 +6,14 @@
 #   - the image's own andaru binary at /andaru, with which the installer hashes the admin password;
 #   - the live Ignition config (render.sh), which runs the installer.
 # Nothing runs code of the target architecture, so both ISOs build on an amd64 host.
-#   build.sh REPO VERSION DIGEST ARCH AMD64_DIGEST INDEX OUT   (ENGINE=docker to use docker instead of podman)
-# DIGEST is ARCH's image manifest in REPO, ARCH x86_64 or aarch64; REPO@INDEX, the image index the release tags as
-# VERSION once the install gate passes, must list it, since the installed box tracks that tag. coreos-installer runs from REPO@AMD64_DIGEST, the release's own amd64 image, so its Fedora keys are
+#   build.sh REPO TAG DIGEST ARCH AMD64_DIGEST INDEX OUT   (ENGINE=docker to use docker instead of podman)
+# TAG is the moving tag of the box's channel (render.sh): the installed box tracks REPO:TAG. DIGEST is ARCH's image
+# manifest in REPO, ARCH x86_64 or aarch64; REPO@INDEX, the image index the release tags as TAG once the install gate
+# passes, must list it. coreos-installer runs from REPO@AMD64_DIGEST, the release's own amd64 image, so its Fedora keys are
 # as new as the release. Needs skopeo, xorriso and jq.
 set -eu
 
-repo=${1:?repo} version=${2:?version} digest=${3:?digest} arch=${4:?arch} amd64=${5:?amd64 digest} index=${6:?index} out=${7:?out}
+repo=${1:?repo} tag=${2:?tag} digest=${3:?digest} arch=${4:?arch} amd64=${5:?amd64 digest} index=${6:?index} out=${7:?out}
 engine=${ENGINE:-podman}
 dir=$(dirname "$0")
 max=2147483648 # GitHub refuses a release asset of 2 GiB or more
@@ -38,8 +39,8 @@ ctr=''
 trap 'rm -rf "$work"; [ -z "$ctr" ] || "$engine" rm "$ctr" >/dev/null 2>&1 || :' EXIT
 trap 'exit 1' INT TERM
 
-# First, as it checks REPO and VERSION: a malformed one stops the build before any image or ISO is fetched.
-sh "$dir/render.sh" "$repo" "$version" "$console" "$work/live.ign"
+# First, as it checks REPO and TAG: a malformed one stops the build before any image or ISO is fetched.
+sh "$dir/render.sh" "$repo" "$tag" "$console" "$work/live.ign"
 [ -s "$work/live.ign" ] || fail "render.sh wrote no config"
 
 # Both digests must be their architecture's image and listed by the index the installed box's tag will name:
@@ -92,7 +93,7 @@ coreos_installer download --image-url "$url" --directory /w
 volume=$(xorriso -indev "$work/$iso" -pvd_info 2>/dev/null | sed -n 's/^Volume Id *: //p')
 [ "$volume" = "fedora-coreos-$build" ] || fail "$iso's volume ID is '$volume', not fedora-coreos-$build"
 
-# The archive holds exactly the published manifest: the installed box deploys it and tracks REPO:VERSION.
+# The archive holds exactly the published manifest: the installed box deploys it and tracks REPO:TAG.
 skopeo copy --quiet --preserve-digests "docker://$repo@$digest" "oci-archive:$work/andaru.oci"
 tar -xOf "$work/andaru.oci" index.json | jq -e --arg d "$digest" '[.manifests[].digest] == [$d]' >/dev/null ||
 	fail "the archive does not hold exactly $digest"

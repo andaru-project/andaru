@@ -1,7 +1,9 @@
 name: Release
 
 # A pushed tag builds Andaru's image for both architectures, signs it with the image-release environment's cosign key,
-# builds the ISOs from it, and only once the install gate passes gives it its version tag (and stable, for a release). Tags: v1.2.3, v1.2.3-a.N, -b.N or -rc.N (a prerelease).
+# builds the ISOs from it, and only once the install gate passes gives it its version tag, next, and stable for a release.
+# An installed box tracks its channel's moving tag: stable for a release's ISO, next for a prerelease's, which every
+# prerelease and release moves. Tags: v1.2.3, v1.2.3-a.N, -b.N or -rc.N (a prerelease).
 # Standalone Netplane's image and its Home Assistant add-on's go the same way, tagged with the version (and latest, for
 # a release); Netplane's binaries go into the release beside the ISOs. Nothing is tagged or published before the gate.
 on:
@@ -11,7 +13,7 @@ on:
 permissions:
   contents: read
 
-# Two tags pushed close together must not race for stable, nor for GitHub's latest release: whole runs queue in push
+# Two tags pushed close together must not race for stable or next, nor for GitHub's latest release: whole runs queue in push
 # order. A job-level group would order sign jobs by when their builds finish instead. GitHub keeps one pending run per
 # group, so a third tag pushed while a run holds it cancels the pending one, which must then be rerun.
 concurrency:
@@ -224,7 +226,7 @@ jobs:
         run: |
           set -eu
           printf '%s\n' "$TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          tags=$VERSION
+          tags="$VERSION next"
           [ "$PRERELEASE" = true ] || tags="$tags stable"
           for tag in $tags; do
             skopeo copy --all --preserve-digests "docker://$IMAGE@$DIGEST" "docker://$IMAGE:$tag"
@@ -232,7 +234,7 @@ jobs:
           echo "$IMAGE@$DIGEST: $tags" >>"$GITHUB_STEP_SUMMARY"
 
   # Quay mirrors the signed image, which pulls faster from there (image/signing/andaru-mirror.conf). Boxes resolve
-  # stable at Quay: until this job succeeds, they see the previous release there. A failure is a release to rerun.
+  # stable and next at Quay: until this job succeeds, they see the previous release there. A failure is a release to rerun.
   mirror:
     needs: [version, sign, tag]
     runs-on: ubuntu-24.04
@@ -256,7 +258,7 @@ jobs:
         run: |
           set -eu
           printf '%s\n' "$QUAY_TOKEN" | skopeo login quay.io -u "$QUAY_USERNAME" --password-stdin
-          tags=$VERSION
+          tags="$VERSION next"
           [ "$PRERELEASE" = true ] || tags="$tags stable"
           # shellcheck disable=SC2086 # one argument per tag
           sh scripts/ci/mirror-image.sh "$IMAGE" quay.io/andaru-project/andaru "$DIGEST" $tags
@@ -435,13 +437,15 @@ jobs:
           ARCH: ${{ matrix.arch }}
           ISO_ARCH: ${{ matrix.iso }}
           INDEX: ${{ needs.sign.outputs.digest }}
+          # The moving tag the installed box tracks, so that it finds the next image of its channel.
+          TAG: ${{ needs.version.outputs.prerelease == 'true' && 'next' || 'stable' }}
           TOKEN: ${{ github.token }}
         run: |
           set -eu
           # podman and skopeo share this login.
           printf '%s\n' "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # Fails for an ISO of 2 GiB or more, which a release cannot hold.
-          sh image/iso/build.sh "$IMAGE" "$VERSION" "$(cat "digest-$ARCH")" "$ISO_ARCH" "$(cat digest-amd64)" "$INDEX" \
+          sh image/iso/build.sh "$IMAGE" "$TAG" "$(cat "digest-$ARCH")" "$ISO_ARCH" "$(cat digest-amd64)" "$INDEX" \
             "$RUNNER_TEMP/andaru-$VERSION-$ISO_ARCH.iso"
 
       - name: Keep the ISO

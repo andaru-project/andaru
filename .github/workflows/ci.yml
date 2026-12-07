@@ -95,8 +95,8 @@ jobs:
         run: |
           set -eu
           for console in ttyS0 ttyAMA0; do
-            sh image/iso/render.sh ghcr.io/andaru-project/andaru 0.0.0-ci "$console" "$RUNNER_TEMP/live-$console.ign"
-            sh image/iso/check-ign.sh "$RUNNER_TEMP/live-$console.ign" ghcr.io/andaru-project/andaru 0.0.0-ci "$console"
+            sh image/iso/render.sh ghcr.io/andaru-project/andaru stable "$console" "$RUNNER_TEMP/live-$console.ign"
+            sh image/iso/check-ign.sh "$RUNNER_TEMP/live-$console.ign" ghcr.io/andaru-project/andaru stable "$console"
           done
 
   frontend:

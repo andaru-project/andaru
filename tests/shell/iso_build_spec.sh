@@ -61,7 +61,7 @@ EOF
   cleanup() { rm -rf "$work"; }
   BeforeEach 'setup'
   AfterEach 'cleanup'
-  build() { sh "$root/image/iso/build.sh" ghcr.io/andaru-project/andaru 1.2.3 "${DIGEST:-$arm64}" "${ARCH:-aarch64}" "$amd64" "$index" "$work/out/a.iso"; }
+  build() { sh "$root/image/iso/build.sh" ghcr.io/andaru-project/andaru stable "${DIGEST:-$arm64}" "${ARCH:-aarch64}" "$amd64" "$index" "$work/out/a.iso"; }
 
   It 'builds an ISO from the signed live ISO, the archive and the live config'
     When call build
@@ -91,12 +91,12 @@ x"
     The error should equal 'build.sh: bad arch riscv64'
   End
   It 'refuses an output that is a directory'
-    When run sh "$root/image/iso/build.sh" ghcr.io/andaru-project/andaru 1.2.3 "$arm64" aarch64 "$amd64" "$index" "$work/out"
+    When run sh "$root/image/iso/build.sh" ghcr.io/andaru-project/andaru stable "$arm64" aarch64 "$amd64" "$index" "$work/out"
     The status should be failure
     The error should equal "build.sh: $work/out must be a file in an existing directory"
   End
   It 'checks the repository before it downloads anything'
-    When run sh "$root/image/iso/build.sh" -x/andaru 1.2.3 "$arm64" aarch64 "$amd64" "$index" "$work/out/a.iso"
+    When run sh "$root/image/iso/build.sh" -x/andaru stable "$arm64" aarch64 "$amd64" "$index" "$work/out/a.iso"
     The status should be failure
     The error should equal 'render.sh: bad image: -x/andaru'
     The contents of file "$log" should not include skopeo
