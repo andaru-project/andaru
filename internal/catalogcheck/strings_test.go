@@ -37,6 +37,7 @@ var plainTextFields = map[string]string{
 	"internal/config.pkiCertInfo.Subject":                 "a certificate's subject name",
 	"internal/engine.ovpnImportCA.Subject":                "a certificate's subject name",
 	"internal/engine.ovpnImportCertificate.Subject":       "a certificate's subject name",
+	"internal/gitsync.FetchResult.Subject":                "a fetched commit's subject, as its writer wrote it",
 	"internal/netplane/driver/opnsense.pingJob.LastError": "decoded from OPNsense",
 	"internal/netplane/model.ServiceStatus.Summary":       "a device's service description",
 }
