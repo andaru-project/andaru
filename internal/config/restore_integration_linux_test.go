@@ -432,7 +432,13 @@ func TestRestorePreviewListsChangedFields(t *testing.T) {
 	if err = json.Unmarshal(before.Configuration, &d); err != nil {
 		t.Fatal(err)
 	}
-	link := d["links"].([]any)[0].(map[string]any)
+	// The PPP link holds a secret reference, which a restore without secrets leaves unresolved: not a changed field.
+	links := d["links"].([]any)
+	ppp := slices.IndexFunc(links, func(l any) bool { return l.(map[string]any)["password"] != nil })
+	if ppp < 0 {
+		t.Fatal("no link holds a password")
+	}
+	link := links[ppp].(map[string]any)
 	link["description"] = "changed"
 	describedOnly, err := canonical(d)
 	if err != nil {

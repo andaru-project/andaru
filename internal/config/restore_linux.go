@@ -488,8 +488,8 @@ func restoreReview(current *savedState, candidate *declaration, secrets secretDo
 		maps.Copy(names, now)
 		var fields []string
 		for _, f := range slices.Sorted(maps.Keys(names)) {
-			a, errA := canonical(was[f])
-			b, errB := canonical(now[f])
+			a, errA := canonical(withoutUnresolved(was[f]))
+			b, errB := canonical(withoutUnresolved(now[f]))
 			if errA != nil || errB != nil {
 				return nil, boundaryFault(errors.Join(errA, errB))
 			}
@@ -547,6 +547,25 @@ func restoreReview(current *savedState, candidate *declaration, secrets secretDo
 		return compareKeys(objectKey{a.Collection, a.ID}, objectKey{b.Collection, b.ID})
 	})
 	return out, nil
+}
+
+// withoutUnresolved is value with every secret reference's unresolved flag dropped: a restore without its secret
+// leaves a reference unresolved, which UnresolvedSecrets lists; the field holding it is unchanged.
+func withoutUnresolved(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		if _, ok := v["secret"]; ok {
+			delete(v, "unresolved")
+		}
+		for k, e := range v {
+			v[k] = withoutUnresolved(e)
+		}
+	case []any:
+		for i, e := range v {
+			v[i] = withoutUnresolved(e)
+		}
+	}
+	return value
 }
 
 // fieldsOf is an object's fields as JSON writes them; nil when it does not marshal to an object.
