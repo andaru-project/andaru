@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	identities "github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
@@ -64,7 +65,7 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 	}
 	// Its form only: the identity store checks the hash itself when it creates admin.
 	if len(s.AdminPasswordHash) > 256 || !strings.HasPrefix(s.AdminPasswordHash, "$argon2id$") ||
-		len(s.AdminConsoleHash) > 256 || !strings.HasPrefix(s.AdminConsoleHash, "$6$") {
+		!identities.ValidConsoleHash([]byte(s.AdminConsoleHash)) {
 		return s, msg.New(installSeedAdminPassword)
 	}
 	return s, nil

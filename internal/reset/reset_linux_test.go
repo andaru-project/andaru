@@ -247,8 +247,8 @@ var resetHashes = sync.OnceValues(func() (identity.AdminHashes, error) {
 	return identity.HashAdminPassword(context.Background(), []byte(resetPassword))
 })
 
-// testVerifier is the hashes of resetPassword, the admin password every test reset is given.
-func testVerifier(t testing.TB) identity.AdminHashes {
+// testHashes are the hashes of resetPassword, the admin password every test reset is given.
+func testHashes(t testing.TB) identity.AdminHashes {
 	t.Helper()
 	hashes, err := resetHashes()
 	if err != nil {
@@ -261,7 +261,7 @@ func testVerifier(t testing.TB) identity.AdminHashes {
 // log in to: both are refused before anything is written.
 func TestPlanNeedsAVerifier(t *testing.T) {
 	b := newBox(t)
-	full := testVerifier(t)
+	full := testHashes(t)
 	for _, hashes := range []identity.AdminHashes{{}, {Verifier: full.Verifier}, {Console: full.Console}} {
 		if _, err := Plan(context.Background(), b.env, hashes, false, false, Console); err == nil {
 			t.Fatalf("a plan with %+v", hashes)
@@ -274,7 +274,7 @@ func TestPlanNeedsAVerifier(t *testing.T) {
 
 func (b *box) plan() Operation {
 	b.t.Helper()
-	op, err := Plan(context.Background(), b.env, testVerifier(b.t), false, false, Console)
+	op, err := Plan(context.Background(), b.env, testHashes(b.t), false, false, Console)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -385,7 +385,8 @@ func TestResetOnLastLAN(t *testing.T) {
 		t.Fatalf("the password the reset was given: %v %v", ok, err)
 	}
 	// The console's admin gets it too (#535).
-	if !slices.Contains(b.commands, "console-password "+string(testVerifier(t).Console)) {
+	console := testHashes(t).Console
+	if !slices.Contains(b.commands, "console-password "+string(console)) || !identity.MatchConsoleHash(console, []byte(resetPassword)) {
 		t.Fatalf("the console's password was not given: %v", b.commands)
 	}
 }
@@ -468,7 +469,7 @@ func TestNeverAppliedAppliesNothing(t *testing.T) {
 func TestFreshAuditNamesStarter(t *testing.T) {
 	b := newBox(t)
 	by := Starter{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"}, Source: "192.0.2.10"}
-	op, err := Plan(context.Background(), b.env, testVerifier(t), false, false, by)
+	op, err := Plan(context.Background(), b.env, testHashes(t), false, false, by)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +516,7 @@ func TestRequestTakenOnce(t *testing.T) {
 
 func TestReboot(t *testing.T) {
 	b := newBox(t)
-	if _, err := Plan(context.Background(), b.env, testVerifier(t), true, true, Console); err != nil {
+	if _, err := Plan(context.Background(), b.env, testHashes(t), true, true, Console); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Resume(context.Background(), b.env); err != nil {
@@ -550,7 +551,7 @@ func TestPlanRefuses(t *testing.T) {
 			b := newBox(t)
 			breakIt(b)
 			before, _ := os.ReadFile(journalPath(b.env.Dir))
-			_, err := Plan(context.Background(), b.env, testVerifier(t), false, false, Console)
+			_, err := Plan(context.Background(), b.env, testHashes(t), false, false, Console)
 			if err == nil {
 				t.Fatal("planned")
 			}
@@ -682,7 +683,7 @@ func TestMarkerOrder(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := Plan(context.Background(), b.env, testVerifier(t), false, false, Console); err == nil {
+	if _, err := Plan(context.Background(), b.env, testHashes(t), false, false, Console); err == nil {
 		t.Fatal("no crash")
 	}
 	if active, _, _ := Active(b.env.Dir); active {

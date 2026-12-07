@@ -29,7 +29,9 @@ func TestHashPassword(t *testing.T) {
 			t.Errorf("%s: code %d, stdout %q, stderr %q", c.name, code, stdout.String(), stderr.String())
 		}
 		lines := strings.Split(stdout.String(), "\n")
-		if (code == 0) != (len(lines) == 3 && strings.HasPrefix(lines[0], "$argon2id$v=19$") && identity.ValidConsoleHash([]byte(lines[1])) && lines[2] == "") {
+		printed := len(lines) == 3 && strings.HasPrefix(lines[0], "$argon2id$v=19$") &&
+			identity.MatchConsoleHash([]byte(lines[1]), []byte(password)) && lines[2] == ""
+		if (code == 0) != printed {
 			t.Errorf("%s: stdout %q", c.name, stdout.String())
 		}
 	}
