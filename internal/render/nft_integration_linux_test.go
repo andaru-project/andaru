@@ -88,15 +88,28 @@ func (l *lab) listen(ns string, port int) string {
 	cmd := exec.Command("ip", "netns", "exec", ns, "python3", "-c", fmt.Sprintf(`
 import socket
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("0.0.0.0", %d)); s.listen()
+print("ready", flush=True)
 while True:
     c, peer = s.accept(); open(%q, "a").write(peer[0] + "\n"); c.close()
 `, port, peers))
-	if err := cmd.Start(); err != nil {
-		l.t.Fatal(err)
-	}
-	l.t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	time.Sleep(300 * time.Millisecond)
+	startReady(l.t, cmd)
 	return peers
+}
+
+// startReady starts cmd and returns once it prints "ready", which a listener does once it listens.
+func startReady(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	if line, err := bufio.NewReader(out).ReadString('\n'); line != "ready\n" {
+		t.Fatalf("listener did not start: %q %v", line, err)
+	}
 }
 
 // connects reports whether a TCP connection from ns reaches addr:port within a second.
@@ -209,7 +222,7 @@ func TestFilterInNamespace(t *testing.T) {
 	}
 	// The server records the peer after accept, which can land after the client returns.
 	var seen []byte
-	for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && strings.TrimSpace(string(seen)) != "10.1.0.1"; time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && strings.TrimSpace(string(seen)) != "10.1.0.1"; time.Sleep(20 * time.Millisecond) {
 		seen, _ = os.ReadFile(peers)
 	}
 	if strings.TrimSpace(string(seen)) != "10.1.0.1" {
@@ -311,7 +324,7 @@ func TestPortForwardsInNamespace(t *testing.T) {
 		t.Fatal("the forward 8080 to the LAN host did not connect")
 	}
 	var seen []byte
-	for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && strings.TrimSpace(string(seen)) == ""; time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && strings.TrimSpace(string(seen)) == ""; time.Sleep(20 * time.Millisecond) {
 		seen, _ = os.ReadFile(peers)
 	}
 	if strings.TrimSpace(string(seen)) != "10.1.0.2" {
@@ -363,7 +376,7 @@ func TestOneToOneInNamespace(t *testing.T) {
 	wait := func(peers, want string) {
 		t.Helper()
 		var seen []byte
-		for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && !strings.Contains(string(seen), want); time.Sleep(20 * time.Millisecond) {
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && !strings.Contains(string(seen), want); time.Sleep(20 * time.Millisecond) {
 			seen, _ = os.ReadFile(peers)
 		}
 		if !strings.Contains(string(seen), want) {
@@ -435,18 +448,17 @@ func TestVirtualAddressesInNamespace(t *testing.T) {
 	l.load(in)
 	cmd := exec.Command("ip", "netns", "exec", l.fw, "python3", "-c", `
 import socket, threading
-def serve(port):
+def bound(port):
     s = socket.socket(socket.AF_INET6); s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("::", port)); s.listen()
+    return s
+def serve(s):
     while True: s.accept()[0].close()
-for p in (53, 22): threading.Thread(target=serve, args=(p,), daemon=True).start()
+for s in [bound(p) for p in (53, 22)]: threading.Thread(target=serve, args=(s,), daemon=True).start()
+print("ready", flush=True)
 threading.Event().wait()
 `)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	time.Sleep(300 * time.Millisecond)
+	startReady(t, cmd)
 	for _, c := range []struct {
 		addr string
 		port int

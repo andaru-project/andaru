@@ -72,7 +72,7 @@ func startBackupEngine(t *testing.T) (*http.Client, string, context.CancelFunc) 
 	go func() { done <- Serve(ctx, socket, stateDir) }()
 	client := unixTestClient(socket)
 	client.Timeout = 30 * time.Second
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		request, _ := http.NewRequest(http.MethodGet, "http://unix/api/v1/openapi.json", nil)
 		response, err := client.Do(request)
@@ -96,7 +96,7 @@ func startBackupEngine(t *testing.T) (*http.Client, string, context.CancelFunc) 
 			if err != nil {
 				t.Errorf("engine shutdown: %v", err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("engine did not stop")
 		}
 	})

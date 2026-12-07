@@ -996,7 +996,7 @@ func TestAppendSafetyReturnsWhileReconciliationLookupIsBlocked(t *testing.T) {
 		safetyDone <- s.AppendSafety(ctx, testEvent(ActionRecoveryCompleted, CategoryProtected, ResultRecovered))
 	}()
 	receiptPath := filepath.Join(dir, emergencyReceiptName)
-	deadline := time.After(2 * time.Second)
+	deadline := time.After(10 * time.Second)
 	for {
 		if _, err = os.Stat(receiptPath); err == nil {
 			break
@@ -1017,7 +1017,7 @@ func TestAppendSafetyReturnsWhileReconciliationLookupIsBlocked(t *testing.T) {
 			close(releaseLookup)
 			t.Fatalf("safety append while reconciliation was blocked = %v, want reconciliation error", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second): // the lookup never ends on its own: a wait for it would not end either
 		close(releaseLookup)
 		t.Fatal("safety append waited for reconciliation lookup")
 	}

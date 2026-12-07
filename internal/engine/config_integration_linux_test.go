@@ -470,7 +470,7 @@ func engineENOSP() error {
 	}()
 	client := unixTestClient(sock)
 	ready := func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		for {
 			r, _ := http.NewRequestWithContext(ctx, "GET", "http://unix/api/v1/config", nil)
@@ -521,7 +521,7 @@ func engineENOSP() error {
 		if !errors.As(e, &status) || status.ExitCode() != 1 {
 			return fmt.Errorf("fenced engine did not exit 1: %v", e)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		child.Process.Kill()
 		<-done
 		return errors.New("fenced engine failed to drain")

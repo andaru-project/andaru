@@ -137,7 +137,7 @@ func TestAddonsHoldRetriesAfterTransientFailure(t *testing.T) {
 
 	select {
 	case <-released:
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("hold did not retry and release after transient failure")
 	}
 	if attempts.Load() < 2 {

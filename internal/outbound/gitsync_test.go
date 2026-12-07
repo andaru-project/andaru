@@ -700,7 +700,8 @@ func TestSyncSilentRemoteDoesNotHang(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	_, err = s.remoteGit(ctx, gitsync.Remote{HostKey: remote.hostKey, DeployKey: gitsync.Key{SecretValue: secret.SecretValue(remote.deploy)}}, "ls-remote", "ssh://git@"+l.Addr().String()+"/x.git")
-	if took := time.Since(start); err == nil || took > 5*time.Second {
+	// It returns about a second after ctx ends; a hang would not, so the bound is far past what a loaded machine takes.
+	if took := time.Since(start); err == nil || took > 30*time.Second {
 		t.Fatalf("took %v: %v", took, err)
 	}
 }

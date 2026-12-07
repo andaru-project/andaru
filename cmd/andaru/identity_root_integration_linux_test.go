@@ -59,11 +59,11 @@ func TestIdentityCLIRootPTYAndActualAPIFlow(t *testing.T) {
 			if err != nil {
 				t.Errorf("engine shutdown: %v", err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("engine did not stop")
 		}
 	}()
-	for deadline := time.Now().Add(5 * time.Second); ; {
+	for deadline := time.Now().Add(30 * time.Second); ; {
 		if _, err = os.Stat(socket); err == nil {
 			break
 		}

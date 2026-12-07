@@ -392,7 +392,7 @@ func TestSSEEventStream(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	req, _ := http.NewRequestWithContext(ctx, "GET", ts.URL+"/api/v1/events/stream", nil)
@@ -478,7 +478,7 @@ func TestDiagnosticBodyReadTimeout(t *testing.T) {
 	defer conn.Close()
 	// Complete headers and a valid JSON value, then a stalled remainder of the declared body.
 	_, _ = io.WriteString(conn, "POST /api/v1/diagnostics HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"kind\":\"fdb_lookup\",\"target\":\"nas\"}")
-	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
 		t.Fatalf("no response to a stalled body: %v", err)

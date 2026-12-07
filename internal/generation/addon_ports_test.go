@@ -239,7 +239,8 @@ func TestVerifyAddonReportsTheSocketThatCouldNotBind(t *testing.T) {
 		{path: portsSocket, data: []byte("[Socket]\nListenStream=192.168.1.1:443\n")},
 	}
 	r := Realizer{
-		StateDir: t.TempDir(), Root: t.TempDir(), VerifyWait: 5 * time.Second, Poll: 10 * time.Millisecond,
+		// Waiting out the budget would not end: that it returns at all shows it did not.
+		StateDir: t.TempDir(), Root: t.TempDir(), VerifyWait: time.Hour, Poll: 10 * time.Millisecond,
 		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
 			switch {
 			case filepath.Base(name) == "journalctl":
@@ -252,9 +253,8 @@ func TestVerifyAddonReportsTheSocketThatCouldNotBind(t *testing.T) {
 			return []byte("inactive\n"), nil
 		},
 	}
-	start := time.Now()
 	reason := r.verifyAddons(t.Context(), next)
-	if reason == nil || !strings.Contains(reason.Error(), "andaru-addon-proxy.socket: Failed to create listening socket (192.168.1.1:443): Address already in use") || time.Since(start) > 2*time.Second {
-		t.Fatalf("reason %q after %s", reason, time.Since(start))
+	if reason == nil || !strings.Contains(reason.Error(), "andaru-addon-proxy.socket: Failed to create listening socket (192.168.1.1:443): Address already in use") {
+		t.Fatalf("reason %q", reason)
 	}
 }

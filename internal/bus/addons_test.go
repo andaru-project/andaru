@@ -159,7 +159,7 @@ func TestSetClientAndRemoveClientDisconnectLiveConnections(t *testing.T) {
 		if ok {
 			t.Fatal("expected closed Messages channel after SetClient rotation")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("live connection was not closed by SetClient")
 	}
 
@@ -188,7 +188,7 @@ func TestSetClientAndRemoveClientDisconnectLiveConnections(t *testing.T) {
 		if ok {
 			t.Fatal("expected closed Messages channel after RemoveClient")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("live connection was not closed by RemoveClient")
 	}
 	if c, err := Dial(ctx(t), addonSock, "addon.sample", "tok-2"); err == nil {

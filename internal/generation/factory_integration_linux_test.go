@@ -3,6 +3,7 @@
 package generation
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"os"
@@ -53,21 +54,28 @@ func TestFactoryFilterInNamespace(t *testing.T) {
 	must(peer, "ip", "addr", "add", "fe80::2/64", "dev", "pv", "nodad")
 	must(fw, "ip", "link", "set", "fv", "up")
 	must(peer, "ip", "link", "set", "pv", "up")
-	// listen runs a server in the firewall namespace that exits 0 once it receives anything.
+	// listen runs a server in the firewall namespace and returns once its code prints "ready".
 	listen := func(code string) *exec.Cmd {
 		t.Helper()
 		cmd := in(fw, "python3", "-c", "import socket\n"+code)
-		if err := cmd.Start(); err != nil {
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-		time.Sleep(300 * time.Millisecond)
+		if line, err := bufio.NewReader(out).ReadString('\n'); line != "ready\n" {
+			t.Fatalf("listener did not start: %q %v", line, err)
+		}
 		return cmd
 	}
 	connects := func() bool {
 		return in(peer, "python3", "-c", `import socket; socket.create_connection(("10.9.0.1", 8080), timeout=1).close()`).Run() == nil
 	}
 	listen(`s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("0.0.0.0", 8080)); s.listen()
+print("ready", flush=True)
 while True: s.accept()[0].close()`)
 	if !connects() {
 		t.Fatal("no connection before the filter: the check proves nothing")
@@ -92,7 +100,7 @@ while True: s.accept()[0].close()`)
 		{"DHCPv6", "AF_INET6", `("2001:db8:9::2", 547)`, `("2001:db8:9::1", 546)`},
 	} {
 		wildcard := map[string]string{"AF_INET": `""`, "AF_INET6": `"::"`}[reply.family]
-		got := listen(fmt.Sprintf(`s = socket.socket(socket.%s, socket.SOCK_DGRAM); s.bind((%s, %s[1])); s.settimeout(3); s.recv(64)`, reply.family, wildcard, reply.client))
+		got := listen(fmt.Sprintf(`s = socket.socket(socket.%s, socket.SOCK_DGRAM); s.bind((%s, %s[1])); print("ready", flush=True); s.settimeout(10); s.recv(64)`, reply.family, wildcard, reply.client))
 		must(peer, "python3", "-c", fmt.Sprintf(`import socket
 s = socket.socket(socket.%s, socket.SOCK_DGRAM); s.bind(%s); s.sendto(b"reply", %s)`, reply.family, reply.server, reply.client))
 		if err := got.Wait(); err != nil {

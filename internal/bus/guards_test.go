@@ -18,8 +18,13 @@ import (
 // rawClient says hello and subscribes to config/#, then reads nothing: a client that stopped reading.
 func rawClient(t *testing.T, h *harness) net.Conn {
 	t.Helper()
-	nc, err := net.Dial("unix", h.socket)
-	if err != nil {
+	var nc net.Conn
+	var err error
+	if h.inMem {
+		var server net.Conn
+		nc, server = net.Pipe()
+		h.mem.conns <- server
+	} else if nc, err = net.Dial("unix", h.socket); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { nc.Close() })
@@ -65,16 +70,19 @@ func shortWrites(t *testing.T) {
 }
 
 // A client too far behind is disconnected, and the publisher is never held up by it.
-func TestSlowClientIsDisconnected(t *testing.T) {
-	h := newHarness(t, Options{})
+func TestSlowClientIsDisconnected(t *testing.T) { synctest.Test(t, testSlowClientIsDisconnected) }
+
+func testSlowClientIsDisconnected(t *testing.T) {
+	h := newMemHarness(t, Options{})
 	nc := rawClient(t, h)
-	// The socket's buffer takes a few frames and the writer blocks on the next: then the queue fills. Held up, a
-	// publish would wait for the writer, which waits writeTimeout.
+	// The pipe takes no frame and the writer blocks on the first: then the queue fills. Held up, a publish would wait
+	// for the writer, which waits writeTimeout. The bubble's clock moves only while every goroutine waits, so it has
+	// not moved across a publish that was not held up, however long the machine took.
 	for range queued + 64 {
 		start := time.Now()
 		h.publish("config/head", payload(64<<10), false)
-		if took := time.Since(start); took > writeTimeout/4 {
-			t.Fatalf("a publish took %v: the slow client held up the publisher", took)
+		if took := time.Since(start); took != 0 {
+			t.Fatalf("a publish waited %v: the slow client held up the publisher", took)
 		}
 	}
 	if !disconnected(t, nc) {

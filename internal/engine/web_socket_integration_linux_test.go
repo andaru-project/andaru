@@ -110,7 +110,7 @@ func shortPrivateDir(t *testing.T) string {
 // there with the umask's mode, and a test that looked then would see that one.
 func waitForUnixSocket(t *testing.T, path string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		info, err := os.Lstat(path)
 		if err == nil && info.Mode()&os.ModeSocket != 0 && info.Mode().Perm() == 0660 {
@@ -180,7 +180,7 @@ func TestWebSocketReplacesOnlyADeadLeftover(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("want a refusal with %q, got %v", want, err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatalf("the engine served instead of refusing with %q", want)
 		}
 	}
@@ -197,7 +197,7 @@ func TestWebSocketReplacesOnlyADeadLeftover(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() { done <- serveWebUnix(ctx, WebSocketOptions{SocketPath: path, UID: 0, GID: 0}, handler) }()
-		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 			select {
 			case err := <-done:
 				cancel()

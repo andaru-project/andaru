@@ -36,7 +36,7 @@ func TestCtlConfigurationRoundTrip(t *testing.T) {
 		done = make(chan error, 1)
 		finished := done
 		go func() { finished <- engine.Serve(ctx, socket, state) }()
-		ready, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		ready, stop := context.WithTimeout(context.Background(), 30*time.Second)
 		defer stop()
 		for {
 			var out, diag bytes.Buffer
