@@ -434,7 +434,7 @@ describe('OpenVPNScreen', () => {
     expect(await options(hq)).toEqual(['HQ client key', 'Own server key (not for this role)', 'Shared key', 'Unset key']);
   });
 
-  it('offers a client with uplink NAT no management zone', async () => {
+  it('offers an enabled client with uplink NAT no management zone', async () => {
     const user = userEvent.setup();
     routes({
       '/api/v1/config/zones': list([zone, { version: '1', value: { id: 'zon_tailnet', name: 'Tailnet', color: 'teal' } }]),
@@ -452,6 +452,9 @@ describe('OpenVPNScreen', () => {
     expect(await options()).toEqual(['Tailnet', 'VPN']);
     await user.click(within(hq).getByLabelText(/uplink/i));
     expect(await options()).toEqual(['VPN']);
+    // A disabled client may sit in one: it puts nothing there.
+    await user.click(within(hq).getByLabelText('Enabled'));
+    expect(await options()).toEqual(['Tailnet', 'VPN']);
   });
 
   it('shows status alone to a status reader', async () => {

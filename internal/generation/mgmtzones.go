@@ -167,8 +167,8 @@ func (r Realizer) followZones(ctx context.Context, env []byte, pre []netip.Addr)
 }
 
 // setZoneListeners writes or removes the zone file. When it changed, or an earlier restart failed, it makes sure the
-// web interface's certificate names its addresses, and restarts a running andaru-web. A failure is logged: the next
-// sync, a minute later at most, tries again.
+// web interface's certificate names its addresses, and restarts andaru-web. A failure is logged: the next sync, a
+// minute later at most, tries again.
 func (r Realizer) setZoneListeners(ctx context.Context, want []byte) {
 	path, pending := r.Root+ZoneEnv, r.Root+zonePending
 	have, err := os.ReadFile(path)
@@ -177,16 +177,19 @@ func (r Realizer) setZoneListeners(ctx context.Context, want []byte) {
 	if unchanged && told {
 		return
 	}
-	// Marked before the file changes, so a failure at any later step leaves the restart to the next sync.
-	if err = nil; told {
-		err = os.WriteFile(pending, have, 0o600)
+	// Marked before the file changes, so a failure at any later step leaves the restart to the next sync. The marker
+	// keeps every file andaru-web may have read since its last restart: an apply may have restarted it on one in between.
+	if err = nil; !unchanged {
+		owed, _ := os.ReadFile(pending)
+		err = os.WriteFile(pending, zoneFile(nil, union(webListenAddresses(owed), webListenAddresses(have))), 0o600)
 	}
 	if err == nil {
 		err = r.writeZoneFile(want)
 	}
 	if err == nil {
-		// Only a running andaru-web is told; one that starts later reads the file itself.
-		_, err = r.Run(ctx, "/usr/bin/systemctl", "try-restart", webUnit)
+		// restart, not try-restart, which succeeds on a failed unit: then nothing would listen as the file says. Without
+		// web.conf the unit's condition keeps it from starting.
+		_, err = r.Run(ctx, "/usr/bin/systemctl", "restart", webUnit)
 	}
 	if err == nil {
 		err = os.Remove(pending)

@@ -80,6 +80,9 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	if zones {
 		zonePre = union(webListenAddresses(zoneEnv), r.listening())
 		renamed = append(renamed, zoneSets(zonePre)...)
+	} else {
+		// A table without management zones drops nothing there: andaru-web stops listening there before it loads.
+		r.setZoneListeners(ctx, nil)
 	}
 	if bytes.Equal(renamed, data) {
 		_, err = r.Run(ctx, "/usr/sbin/nft", "-f", path)
@@ -108,8 +111,6 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 		r.setRecovery(ctx, recovery)
 		if zones {
 			r.followZones(ctx, zoneEnv, zonePre)
-		} else {
-			r.setZoneListeners(ctx, nil)
 		}
 		return nil
 	}

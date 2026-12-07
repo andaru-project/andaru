@@ -37,7 +37,7 @@ func zoneBench(t *testing.T, held ...string) *bench {
 
 func (b *bench) zoneFile() string { data, _ := os.ReadFile(b.r.Root + ZoneEnv); return string(data) }
 
-func (b *bench) webRestarts() int { return b.net.ran("systemctl try-restart " + webUnit) }
+func (b *bench) webRestarts() int { return b.net.ran("systemctl restart " + webUnit) }
 
 // The management zone's interface, tailscale0, is given its addresses at runtime: the filter is loaded with them in
 // mgmt_zone_4/6 and andaru-web listens there, under a certificate that names them. The sync follows a new address,
@@ -78,7 +78,14 @@ func TestManagementZonesFollowTheirAddresses(t *testing.T) {
 		t.Fatalf("andaru-web not restarted: %q", b.net.argv)
 	}
 
-	// Nothing changed: nothing is loaded or restarted.
+	// Nothing changed: nothing is loaded or restarted. The syncs restart andaru-web, never try-restart it, which
+	// succeeds on a failed unit.
+	tries := b.net.ran("systemctl try-restart " + webUnit)
+	t.Cleanup(func() {
+		if b.net.ran("systemctl try-restart "+webUnit) != tries {
+			t.Error("a sync try-restarted andaru-web")
+		}
+	})
 	loads := b.net.ran("nft -f")
 	if err := b.r.SyncPrefixes(t.Context()); err != nil || b.webRestarts() != before || b.net.ran("nft -f") != loads {
 		t.Fatalf("unchanged sync: %v, %d restarts, %d loads", err, b.webRestarts()-before, b.net.ran("nft -f")-loads)
@@ -114,7 +121,7 @@ func TestManagementZonesFollowTheirAddresses(t *testing.T) {
 func TestManagementZonesRetryAFailedRestart(t *testing.T) {
 	b := zoneBench(t, "100.64.0.1")
 	b.net.held["tailscale0"] = []string{"100.64.0.2"}
-	b.net.fail = "systemctl try-restart " + webUnit
+	b.net.fail = "systemctl restart " + webUnit
 	if err := b.r.SyncPrefixes(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +180,7 @@ func TestManagementZonesChangedWhileAddressesCannotBeRead(t *testing.T) {
 func TestManagementZonesCoverAPendingRestart(t *testing.T) {
 	b := zoneBench(t, "100.64.0.1")
 	b.net.held["tailscale0"] = []string{"100.64.0.2"}
-	b.net.fail = "systemctl try-restart " + webUnit
+	b.net.fail = "systemctl restart " + webUnit
 	if err := b.r.SyncPrefixes(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +210,7 @@ func TestManagementZonesCoverAPendingRestart(t *testing.T) {
 func TestManagementZonesApplyRestartKeepsThePendingOne(t *testing.T) {
 	b := zoneBench(t, "100.64.0.1")
 	b.net.held["tailscale0"] = []string{"100.64.0.2"}
-	b.net.fail = "systemctl try-restart " + webUnit
+	b.net.fail = "systemctl restart " + webUnit
 	if err := b.r.SyncPrefixes(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -219,10 +226,46 @@ func TestManagementZonesApplyRestartKeepsThePendingOne(t *testing.T) {
 	}
 }
 
+// andaru-web may have read any zone file written since its last zone restart, an apply's restart among them: the
+// sets and the trusted origins keep each of them until a zone restart succeeds.
+func TestManagementZonesCoverEveryFileSinceTheLastRestart(t *testing.T) {
+	b := zoneBench(t, "100.64.0.1")
+	b.net.fail = "systemctl restart " + webUnit
+	for _, addr := range []string{"100.64.0.2", "100.64.0.3"} {
+		b.net.held["tailscale0"] = []string{addr}
+		if err := b.r.SyncPrefixes(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := []string{"100.64.0.1:8443", "100.64.0.2:8443", "100.64.0.3:8443"}
+	if got := ZoneListens(b.r.Root); !slices.Equal(got, all) {
+		t.Fatalf("listens %v", got)
+	}
+	if got := b.net.zoneSets["mgmt_zone_4"]; !slices.Equal(slices.Sorted(slices.Values(got)), []string{"100.64.0.1", "100.64.0.2", "100.64.0.3"}) {
+		t.Fatalf("sets hold %v", got)
+	}
+}
+
+// An apply that removes every management zone stops andaru-web listening there before the table without their drop
+// loads.
+func TestManagementZonesStopListeningBeforeTheirFilterGoes(t *testing.T) {
+	b := zoneBench(t, "100.64.0.1")
+	b.net.argv = nil
+	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, filterEntry: script("bb"),
+		webConf: "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443\n"})
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	restart, load := b.index("systemctl restart "+webUnit), b.index("nft -f")
+	if restart < 0 || load < 0 || restart > load || b.zoneFile() != "" {
+		t.Fatalf("restart at %d, load at %d, zone file %q: %q", restart, load, b.zoneFile(), b.net.argv)
+	}
+}
+
 // An apply that removes every management zone while a restart is owed leaves it to the sync, which tries it again.
 func TestManagementZonesRetryARestartOnceAllAreGone(t *testing.T) {
 	b := zoneBench(t, "100.64.0.1")
-	b.net.fail = "systemctl try-restart " + webUnit
+	b.net.fail = "systemctl restart " + webUnit
 	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, filterEntry: script("bb"),
 		webConf: "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443\n"})
 	if err := b.r.Activate(t.Context(), id); err != nil {

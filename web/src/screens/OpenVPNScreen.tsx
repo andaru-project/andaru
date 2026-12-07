@@ -643,8 +643,9 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
   // missing is the key of the label a saved value shows when what it names is gone.
   const withMissing = (data: Array<{ value: string; label: string }>, value: string, missing: `openvpn.missing.${'key' | 'zone'}`) =>
     value && !data.some((d) => d.value === value) ? [{ value, label: t(missing, { value }) }, ...data] : data;
-  // A client with uplink NAT is not offered a management zone, unless it is the one chosen, which the save then refuses.
-  const offered = zones.filter((z) => server || !uplinkNat || !config.managementZones.includes(z.id) || z.id === zone);
+  // An enabled client with uplink NAT is not offered a management zone, unless it is the one chosen, which the save
+  // then refuses.
+  const offered = zones.filter((z) => server || !enabled || !uplinkNat || !config.managementZones.includes(z.id) || z.id === zone);
   const zoneData = withMissing(offered.map((z) => ({ value: z.id, label: z.name })), zone, 'openvpn.missing.zone');
   const certificates = byName(config.certificates.filter((c) => !caId || !c.caId || c.caId === caId));
   // A server takes a tls-crypt-v2 server key, a client a client key, either a static key. The chosen key stays listed
