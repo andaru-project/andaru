@@ -1,6 +1,7 @@
 # The installed disk's Ignition config: Fedora CoreOS's own first boot, which only rebases onto Andaru from the archive
 # the installer left in /var/andaru-install, then reboots. It has no network and no SSH. render.sh fills in @IMAGE@
-# and @VERSION@: the registry reference the deployment will track and verify its updates against.
+# and @TAG@: the registry reference the deployment will track and verify its updates against. TAG is the channel's
+# moving tag (stable, next or nightly), so bootc upgrade finds the channel's next image.
 variant: fcos
 version: 1.6.0
 systemd:
@@ -30,7 +31,7 @@ systemd:
         [Service]
         Type=oneshot
         # /sysroot is read-only on Fedora CoreOS; the remount stays in this unit's mount namespace.
-        ExecStart=/usr/bin/unshare -m -- /bin/sh -c 'mount -o remount,rw /sysroot && exec ostree container image deploy --sysroot / --imgref ostree-unverified-image:oci-archive:/var/andaru-install/andaru.oci --target-imgref ostree-image-signed:docker://@IMAGE@:@VERSION@'
+        ExecStart=/usr/bin/unshare -m -- /bin/sh -c 'mount -o remount,rw /sysroot && exec ostree container image deploy --sysroot / --imgref ostree-unverified-image:oci-archive:/var/andaru-install/andaru.oci --target-imgref ostree-image-signed:docker://@IMAGE@:@TAG@'
         ExecStart=/usr/bin/systemctl reboot
 
         [Install]

@@ -1,10 +1,10 @@
 #!/bin/sh
 # Checks a rendered live Ignition config for what matters on the ISO and on the installed box: butane --strict
 # renders a config without reading its units, so a disabled installer or an unsigned origin would pass it.
-#   check-ign.sh LIVE.IGN IMAGE VERSION CONSOLE
+#   check-ign.sh LIVE.IGN IMAGE TAG CONSOLE   (TAG: the channel's moving tag the installed box tracks)
 set -eu
 
-ign=${1:?ign} image=${2:?image} version=${3:?version} console=${4:?console}
+ign=${1:?ign} image=${2:?image} tag=${3:?tag} console=${4:?console}
 fail() {
 	echo "check-ign: $*" >&2
 	exit 1
@@ -24,6 +24,8 @@ unit() {
 has() {
 	jq -e --arg n "$2" ".systemd.units[] | select(.name == \$n) | $3" "$1" >/dev/null || fail "$2 is not $4"
 }
+# A version tag never moves: a box tracking one never sees an update (#534).
+case $tag in stable | next | nightly) ;; *) fail "$tag is not a moving tag (stable, next or nightly)" ;; esac
 
 for u in NetworkManager.service NetworkManager-wait-online.service sshd.service sshd.socket zincati.service kmsconvt@tty1.service autovt@tty1.service \
 	getty@tty1.service "serial-getty@$console.service"; do
@@ -48,8 +50,8 @@ for u in NetworkManager.service NetworkManager-wait-online.service zincati.servi
 for u in sshd.service sshd.socket; do has "$dest" "$u" '.enabled == false' disabled; done
 has "$dest" andaru-install-rebase.service '.enabled == true' enabled
 rebase=$(unit "$dest" andaru-install-rebase.service)
-printf '%s\n' "$rebase" | grep -qF -- "--target-imgref ostree-image-signed:docker://$image:$version'" ||
-	fail "the rebase does not target ostree-image-signed:docker://$image:$version"
+printf '%s\n' "$rebase" | grep -qF -- "--target-imgref ostree-image-signed:docker://$image:$tag'" ||
+	fail "the rebase does not target ostree-image-signed:docker://$image:$tag"
 printf '%s\n' "$rebase" | grep -qx 'OnFailure=andaru-install-failed.service' || fail "a failed rebase says nothing"
 failed=$(unit "$dest" andaru-install-failed.service)
 # In /run, so the message never outlives a boot whose rebase failed; and agetty on tty1, since kmscon shows no issue.
