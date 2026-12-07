@@ -434,22 +434,30 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 			return RestoreDocuments{}, report, syncInvalid(p)
 		}
 	}
-	sharedSecrets := read[2] != nil
-	if !sharedSecrets && read[3] != nil {
-		// A joined node's folder holds its secrets before the shared folder holds any: they pair with an empty half.
-		read[2] = map[string]any{"schemaVersion": read[3]["schemaVersion"], "secrets": map[string]any{"core": map[string]any{}}}
-	}
-	if (read[2] == nil) != (read[3] == nil) {
-		return RestoreDocuments{}, report, syncInvalid(paths[2])
+	// Secrets pair with an empty half where a side holds none: a node without secrets wrote it, or a joined node's
+	// folder holds its own before the shared folder holds any.
+	sharedSecrets, ownSecrets := read[2] != nil, read[3] != nil
+	if sharedSecrets != ownSecrets {
+		present := read[2]
+		if present == nil {
+			present = read[3]
+		}
+		empty := map[string]any{"schemaVersion": present["schemaVersion"], "secrets": map[string]any{"core": map[string]any{}}}
+		if sharedSecrets {
+			read[3] = empty
+		} else {
+			read[2] = empty
+		}
 	}
 	if imp != nil {
 		if err := imp.resolve(&read, paths, catalog, &report); err != nil {
 			return RestoreDocuments{}, report, err
 		}
 	}
+	orderOwn(read[0], read[1])
 	var written [4][]byte // as read, or as resolved, before merging changes it
 	for i, p := range paths {
-		if read[i] == nil || i == 2 && !sharedSecrets {
+		if read[i] == nil || i == 2 && !sharedSecrets || i == 3 && !ownSecrets {
 			continue
 		}
 		var err error
@@ -543,7 +551,8 @@ func (imp *importSides) resolveSkew(tree SyncTree, paths [4]string) (SyncTree, b
 	skewed := func(t SyncTree) (string, string, bool) {
 		for i := 0; i < 4; i += 2 {
 			shared, own := syncSchema(t, paths[i]), syncSchema(t, paths[i+1])
-			if shared != own && (i == 0 || t[paths[i]] != nil) {
+			// A secrets document either side lacks has no schema to differ.
+			if shared != own && (i == 0 || t[paths[i]] != nil && t[paths[i+1]] != nil) {
 				return shared, own, true
 			}
 		}
@@ -767,39 +776,61 @@ func ownAddon(own map[string]any, id string) map[string]any {
 }
 
 // pruneOrphans drops from parent[key] the items whose id the shared list does not hold, deleting the key when none
-// is left, and puts the others in the shared list's order, which another node may have changed since this one wrote
-// them; it returns the dropped as "<key>/<id>".
+// is left; it returns them as "<key>/<id>".
 func pruneOrphans(parent map[string]any, key string, sharedList any) []string {
 	items, ok := parent[key].([]any)
 	if !ok {
 		return nil
 	}
-	at := map[string]int{}
-	for i, obj := range listItems(sharedList) {
-		if id, ok := obj["id"].(string); ok {
-			at[id] = i
-		}
-	}
-	idOf := func(item any) string {
-		obj, _ := item.(map[string]any)
-		id, _ := obj["id"].(string)
-		return id
-	}
+	ids := listIDs(sharedList)
 	var dropped []string
 	items = slices.DeleteFunc(items, func(item any) bool {
-		if _, ok := at[idOf(item)]; ok {
+		obj, _ := item.(map[string]any)
+		id, _ := obj["id"].(string)
+		if ids[id] {
 			return false
 		}
-		dropped = append(dropped, key+"/"+idOf(item))
+		dropped = append(dropped, key+"/"+id)
 		return true
 	})
-	slices.SortStableFunc(items, func(a, b any) int { return at[idOf(a)] - at[idOf(b)] })
 	if len(items) == 0 {
 		delete(parent, key)
 	} else {
 		parent[key] = items
 	}
 	return dropped
+}
+
+// orderOwn puts own's fragments in the order of shared's lists, which another node may have changed since this node
+// wrote them; a fragment of an object shared lacks goes last.
+func orderOwn(shared, own map[string]any) {
+	order := func(parent map[string]any, key string, sharedList any) {
+		items, ok := parent[key].([]any)
+		if !ok {
+			return
+		}
+		at := map[string]int{}
+		for i, obj := range listItems(sharedList) {
+			if id, ok := obj["id"].(string); ok {
+				at[id] = i
+			}
+		}
+		index := func(item any) int {
+			obj, _ := item.(map[string]any)
+			id, _ := obj["id"].(string)
+			if i, ok := at[id]; ok {
+				return i
+			}
+			return len(at)
+		}
+		slices.SortStableFunc(items, func(a, b any) int { return index(a) - index(b) })
+	}
+	order(own, "segments", shared["segments"])
+	if ownVPN, ok := own["vpn"].(map[string]any); ok {
+		sharedVPN, _ := shared["vpn"].(map[string]any)
+		order(ownVPN, "ipsec", sharedVPN["ipsec"])
+	}
+	order(own, "addons", shared["addons"])
 }
 
 // listIDs are the ids of a list's objects.

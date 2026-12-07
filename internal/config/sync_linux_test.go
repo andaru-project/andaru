@@ -232,15 +232,6 @@ func TestSyncJoinRefusesMisplacedContent(t *testing.T) {
 			}
 			return e
 		}(),
-		// One of the two secrets documents, with manifests that agree.
-		"one secrets document": func() SyncTree {
-			e := maps.Clone(tree)
-			delete(e, "nodes/fw1/secrets.json")
-			if err := e.writeManifests(); err != nil {
-				t.Fatal(err)
-			}
-			return e
-		}(),
 		// users.json without user-credentials.json, with manifests that agree.
 		"users alone": func() SyncTree {
 			e := maps.Clone(tree)

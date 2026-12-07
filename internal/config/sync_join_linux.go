@@ -222,12 +222,6 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 			}
 		}
 		joined[paths[3]] = mine[paths[3]]
-	} else if joined[paths[2]] != nil {
-		// A node without secrets joining a repository that has them gets the empty node half a split writes.
-		empty := map[string]any{"schemaVersion": json.Number(syncSchema(tree, paths[2])), "secrets": map[string]any{"core": map[string]any{}}}
-		if joined[paths[3]], err = syncFormat(empty); err != nil {
-			return RestoreDocuments{}, j, err
-		}
 	}
 	// The node's manifest is the join's to write; the repository's stays as it was written.
 	written, err := joined.manifests()
