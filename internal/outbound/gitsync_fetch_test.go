@@ -212,6 +212,18 @@ func TestSyncFetchJoin(t *testing.T) {
 }
 
 // The fetch takes the branch sync pushes to, main, whatever branch the remote's HEAD names.
+// A pull, which carries the local root commit, is never a join: a joining node has no history of its own yet.
+func TestValidSyncFetchRefusesAJoiningPull(t *testing.T) {
+	job := gitsync.Fetch{Remote: gitsync.Remote{Repository: "git@example.com:settings.git", HostKey: "ssh-ed25519 AAAA"}, Node: "a",
+		AllowedSigners: []string{newSigner(t).line("node:a")}, Root: strings.Repeat("a", 40)}
+	if err := validSyncFetch(job); err != nil {
+		t.Fatalf("a pull = %v", err)
+	}
+	if job.Join = true; validSyncFetch(job) == nil {
+		t.Fatal("a joining pull was taken")
+	}
+}
+
 func TestSyncFetchTakesMainNotTheRemoteHead(t *testing.T) {
 	b := newFetchBench(t)
 	testGit(t, b.remote.repo, "symbolic-ref", "HEAD", "refs/heads/master")

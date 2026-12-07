@@ -31,6 +31,11 @@ const (
 	historyMerge         msg.Key = "gitsync.history.merge"
 	historyUnauthorized  msg.Key = "gitsync.history.unauthorized"
 
+	// A history warning that names the paths its commit changed.
+	historyUnsignedPaths      msg.Key = "gitsync.history.unsignedPaths"
+	historyUnknownSignerPaths msg.Key = "gitsync.history.unknownSignerPaths"
+	historyUnauthorizedPaths  msg.Key = "gitsync.history.unauthorizedPaths"
+
 	rangeUnsigned      msg.Key = "gitsync.range.unsigned"
 	rangeUnknownSigner msg.Key = "gitsync.range.unknownSigner"
 	rangeMerge         msg.Key = "gitsync.range.merge"
@@ -179,16 +184,46 @@ func Range(git func(args ...string) (string, error), since, head, node, signers 
 		return Verified{}, msg.Wrap(verifyFailed, errors.New("no commit after the one the node took"))
 	}
 	// A node that joined takes heads without its folder until its first push lands, as its join took since.
-	join := true
-	for _, commit := range []string{since, head} {
-		out, err := git("ls-tree", "--name-only", commit, "--", "nodes/"+node)
-		if err != nil {
-			return Verified{}, msg.Wrap(verifyFailed, err)
-		}
-		join = join && strings.TrimSpace(out) == ""
+	join, err := NodeFolderAbsent(git, node, since, head)
+	if err != nil {
+		return Verified{}, err
 	}
 	v.Documents, err = Documents(git, head, node, join)
 	return v, err
+}
+
+// NodeFolderAbsent says none of commits holds node's folder, as the commits a joined node takes before its first push
+// lands do not.
+func NodeFolderAbsent(git func(args ...string) (string, error), node string, commits ...string) (bool, error) {
+	for _, commit := range commits {
+		out, err := git("ls-tree", "--name-only", commit, "--", "nodes/"+node)
+		if err != nil {
+			return false, msg.Wrap(verifyFailed, err)
+		}
+		if strings.TrimSpace(out) != "" {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// Describe is commit's subject, within SubjectMax bytes, and the saved version its Trailer names, "" without one that
+// is a number: another node's or an administrator's commit names none.
+func Describe(git func(args ...string) (string, error), commit string) (subject, version string, err error) {
+	out, err := git("log", "-1", "--format=%s%x00%(trailers:key="+Trailer+",valueonly=true)", commit)
+	if err != nil {
+		return "", "", msg.Wrap(verifyFailed, err)
+	}
+	subject, version, _ = strings.Cut(out, "\x00")
+	if len(subject) > SubjectMax {
+		subject = strings.ToValidUTF8(subject[:SubjectMax], "")
+	}
+	if version = strings.TrimSpace(version); version != "" {
+		if _, err := strconv.ParseInt(version, 10, 64); err != nil {
+			version = ""
+		}
+	}
+	return subject, version, nil
 }
 
 // Related refuses a head whose history does not hold root, the local branch's root commit, as Unrelated.
@@ -204,7 +239,8 @@ func Related(git func(args ...string) (string, error), root, head string) error 
 }
 
 // Pulled verifies a pulled head for node: of the local branch's history (Related, against root), then with since
-// the range after it (Range), without it the head alone, as a first fetch (Verify).
+// the range after it (Range), without it the head alone, as a first fetch (Verify): the shared folder's documents
+// alone when neither root nor head holds node's folder, as for a joined node whose first push has not landed.
 func Pulled(git func(args ...string) (string, error), root, since, head, node, signers string) (Verified, error) {
 	if err := Related(git, root, head); err != nil {
 		return Verified{}, err
@@ -212,7 +248,11 @@ func Pulled(git func(args ...string) (string, error), root, since, head, node, s
 	if since != "" {
 		return Range(git, since, head, node, signers)
 	}
-	return Verify(git, head, node, signers, false)
+	join, err := NodeFolderAbsent(git, node, root, head)
+	if err != nil {
+		return Verified{}, err
+	}
+	return Verify(git, head, node, signers, join)
 }
 
 // walk checks the commits git log lists for args as Verify checks a commit, in the order it lists them, and returns
@@ -251,8 +291,17 @@ func walk(git func(args ...string) (string, error), signers string, strict bool,
 				break
 			}
 		}
-		if bad != nil && !strict && bad.Key != historyMerge {
-			bad.Params["paths"] = changedPaths(names) // what the commit changed: a merge lists nothing
+		// A warning names what its commit changed, when git lists anything: never for a merge.
+		if paths := changedPaths(names); bad != nil && !strict && paths != "" {
+			switch bad.Key {
+			case historyUnsigned:
+				bad = msg.New(historyUnsignedPaths).With(bad.Params)
+			case historyUnknownSigner:
+				bad = msg.New(historyUnknownSignerPaths).With(bad.Params)
+			case historyUnauthorized:
+				bad = msg.New(historyUnauthorizedPaths).With(bad.Params)
+			}
+			bad.Params["paths"] = paths
 		}
 		if bad != nil {
 			failed = append(failed, bad)

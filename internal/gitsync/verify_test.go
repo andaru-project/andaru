@@ -76,7 +76,8 @@ func TestHistoryWarnings(t *testing.T) {
 		rec(h("2"), "G", "node:a", h("3"), "nodes/b/x", "nodes/c/x") + // another node's folder, warned of once
 		rec(h("3"), "G", "admin:ops", h("4")+" "+h("5")) + // a merge
 		rec(h("4"), "U", "", h("5"), "shared/x") + // not an allowed signer
-		rec(h("5"), "N", "", "", "shared/x") // unsigned root
+		rec(h("5"), "N", "", h("6")) + // unsigned and empty: it names no paths
+		rec(h("6"), "N", "", "", "shared/x") // unsigned root
 	warnings, err := History(func(...string) (string, error) { return out, nil }, "", h("0"), "signers")
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +85,8 @@ func TestHistoryWarnings(t *testing.T) {
 	want := []struct {
 		key    msg.Key
 		commit string
-	}{{historyUnauthorized, h("2")[:12]}, {historyMerge, h("3")[:12]}, {historyUnknownSigner, h("4")[:12]}, {historyUnsigned, h("5")[:12]}}
+	}{{historyUnauthorizedPaths, h("2")[:12]}, {historyMerge, h("3")[:12]}, {historyUnknownSignerPaths, h("4")[:12]}, {historyUnsigned, h("5")[:12]},
+		{historyUnsignedPaths, h("6")[:12]}}
 	if len(warnings) != len(want) {
 		t.Fatalf("warnings = %v", warnings)
 	}
@@ -96,8 +98,9 @@ func TestHistoryWarnings(t *testing.T) {
 	if p := warnings[0].Params["path"]; p != "nodes/b/x" {
 		t.Errorf("unauthorized path = %v", p)
 	}
-	// Each warning names the paths its commit changed, but a merge, whose changes git lists none of.
-	for i, paths := range []any{"nodes/b/x, nodes/c/x", nil, "shared/x", "shared/x"} {
+	// Each warning names the paths its commit changed, under a key of its own, but a merge, whose changes git lists
+	// none of, and a commit that changes nothing: their keys' texts name no paths.
+	for i, paths := range []any{"nodes/b/x, nodes/c/x", nil, "shared/x", nil, "shared/x"} {
 		if got := warnings[i].Params["paths"]; got != paths {
 			t.Errorf("warning %d paths = %v, want %v", i, got, paths)
 		}

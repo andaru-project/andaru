@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -498,9 +497,8 @@ func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.Fetc
 	}
 	head = strings.TrimSpace(head)
 	v, err := gitsync.Verify(git, head, job.Node, signers, job.Join)
-	var described string
 	if err == nil {
-		described, err = git("log", "-1", "--format=%s%x00%(trailers:key="+gitsync.Trailer+",valueonly=true)", head)
+		r.Subject, r.Version, err = gitsync.Describe(git, head)
 	}
 	if err == nil {
 		_, err = git("update-ref", gitsync.BundleRef, head)
@@ -512,11 +510,7 @@ func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.Fetc
 		r.Error = msg.Keep(syncFetchFailed, err)
 		return r
 	}
-	subject, version, _ := strings.Cut(described, "\x00")
-	r.Head, r.Principal, r.Date, r.Subject = head, v.Principal, v.Date, cut(subject, gitsync.SubjectMax)
-	if _, err := strconv.ParseInt(strings.TrimSpace(version), 10, 64); err == nil {
-		r.Version = strings.TrimSpace(version) // another node's, an administrator's commit names none
-	}
+	r.Head, r.Principal, r.Date = head, v.Principal, v.Date
 	return r
 }
 
