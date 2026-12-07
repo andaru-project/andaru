@@ -676,32 +676,52 @@ func TestSyncValidPush(t *testing.T) {
 	}
 }
 
-// A remote that takes the connection and never answers does not hold a run past its time: ssh, which outlives git's
-// kill, is not waited for.
+// A remote that never answers does not hold a run past its time: ssh, which outlives git's kill and keeps its output
+// open, is not waited for. The ssh here stands for one stuck on a silent server: it stays until the test lets it go,
+// which is only once the run has returned.
 func TestSyncSilentRemoteDoesNotHang(t *testing.T) {
 	needSyncTools(t)
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
+	bin := t.TempDir()
+	started, release := filepath.Join(bin, "started"), filepath.Join(bin, "release")
+	// It also leaves once its directory is gone, so the test's cleanup, which removes the file with it, never strands it.
+	fake := "#!/bin/sh\n: > " + shellQuote(started) + "\nwhile [ ! -e " + shellQuote(release) + " ] && [ -d " + shellQuote(bin) + " ]; do sleep 0.05; done\n"
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(fake), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
-	go func() {
-		for {
-			conn, err := l.Accept()
-			if err != nil {
-				return
-			}
-			defer conn.Close() // held open, silent
-		}
-	}()
-	remote := newSSHRemote(t)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// The ssh leaves once the release file exists, whenever it looks: creating it never waits on the ssh.
+	letGo := func() { _ = os.WriteFile(release, nil, 0o600) }
+	defer letGo()
 	s := &Service{CacheDir: t.TempDir(), Sync: &syncQueue{dir: t.TempDir()}, syncWaitDelay: time.Second}
-	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	start := time.Now()
-	_, err = s.remoteGit(ctx, gitsync.Remote{HostKey: remote.hostKey, DeployKey: gitsync.Key{SecretValue: secret.SecretValue(remote.deploy)}}, "ls-remote", "ssh://git@"+l.Addr().String()+"/x.git")
-	if took := time.Since(start); err == nil || took > 5*time.Second {
-		t.Fatalf("took %v: %v", took, err)
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.remoteGit(ctx, gitsync.Remote{HostKey: "ssh-ed25519 AAAA", DeployKey: gitsync.Key{SecretValue: secret.SecretValue("key")}}, "ls-remote", "ssh://git@192.0.2.1/x.git")
+		done <- err
+	}()
+	// The run's time ends once ssh is up and stuck, however long the machine took to get there.
+	for guard := time.After(30 * time.Second); ; {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("the run ended before ssh started: %v", err)
+		case <-guard: // a hang guard: git starts ssh at once
+			t.Fatal("git never ran ssh")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a cancelled run against a silent remote succeeded")
+		}
+	case <-time.After(30 * time.Second): // a hang guard: the ssh never leaves before the run returns
+		letGo()
+		t.Fatalf("the run waited for ssh: %v", <-done)
 	}
 }
 

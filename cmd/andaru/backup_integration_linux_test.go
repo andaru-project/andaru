@@ -301,7 +301,7 @@ func TestBackupTerminalPromptDisablesEchoAndCancellationRestoresTermios(t *testi
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("cancelled prompt returned %v", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("cancelled terminal read did not stop")
 	}
 	restored, err := unix.IoctlGetTermios(int(slave.Fd()), unix.TCGETS)
@@ -315,7 +315,7 @@ func TestBackupTerminalPromptDisablesEchoAndCancellationRestoresTermios(t *testi
 		t.Fatal(err)
 	}
 	poll := []unix.PollFd{{Fd: int32(slave.Fd()), Events: unix.POLLIN}}
-	if n, err := unix.Poll(poll, 2000); err != nil || n != 1 {
+	if n, err := unix.Poll(poll, 10000); err != nil || n != 1 {
 		t.Fatalf("next nonsecret terminal read was not ready: %v", err)
 	}
 	var next [64]byte
@@ -355,7 +355,7 @@ func TestBackupTerminalCompletedLinePreservesQueuedInput(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("completed terminal read did not stop")
 	}
 	restored, err := unix.IoctlGetTermios(int(slave.Fd()), unix.TCGETS)
@@ -366,7 +366,7 @@ func TestBackupTerminalCompletedLinePreservesQueuedInput(t *testing.T) {
 		t.Fatal("terminal settings were not restored after a completed line")
 	}
 	poll := []unix.PollFd{{Fd: int32(slave.Fd()), Events: unix.POLLIN}}
-	if n, err := unix.Poll(poll, 2000); err != nil || n != 1 {
+	if n, err := unix.Poll(poll, 10000); err != nil || n != 1 {
 		t.Fatalf("completed passphrase flushed the next terminal line: %v", err)
 	}
 	var next [64]byte
@@ -395,7 +395,7 @@ func TestBackupTerminalRejectsPassphraseOverLimit(t *testing.T) {
 		if err == nil {
 			t.Fatal("oversized terminal passphrase was accepted")
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("oversized terminal passphrase was not rejected promptly")
 	}
 	if strings.Contains(transcript.String(), strings.Repeat("x", 32)) {

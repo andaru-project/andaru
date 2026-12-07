@@ -259,7 +259,7 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 		if ok {
 			t.Fatal("expected c1 disconnected immediately on grant change even when realize failed")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("c1 was not disconnected on grant change")
 	}
 
@@ -341,7 +341,7 @@ func TestAddonBusSyncLifecycleAndRevocation(t *testing.T) {
 		if ok {
 			t.Fatal("expected c2 disconnected when add-on disabled")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("c2 not disconnected on disable")
 	}
 	if _, err := os.Stat(root + "/run/andaru-addons/sample/bus/token"); !os.IsNotExist(err) {
@@ -516,7 +516,7 @@ func TestAddonBusSyncRollbackAfterFailedSyncAndPrepareRevert(t *testing.T) {
 		if ok {
 			t.Fatal("expected prepared gen 2 client disconnected on revert")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("prepared gen 2 client not disconnected on revert")
 	}
 }

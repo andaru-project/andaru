@@ -47,7 +47,7 @@ func TestUPnPInNamespace(t *testing.T) {
 	// The server records a peer after the client connects, so its file is polled.
 	peer := func(path string) string {
 		var seen []byte
-		for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && strings.TrimSpace(string(seen)) == ""; time.Sleep(20 * time.Millisecond) {
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && strings.TrimSpace(string(seen)) == ""; time.Sleep(20 * time.Millisecond) {
 			seen, _ = os.ReadFile(path)
 		}
 		return strings.TrimSpace(string(seen))

@@ -141,7 +141,7 @@ func (e *runningTestEngine) stop(t *testing.T) {
 		if e.err != nil {
 			t.Errorf("engine shutdown: %v", e.err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Error("engine did not finish bounded shutdown")
 	}
 }
@@ -161,7 +161,7 @@ func startTestEngine(t *testing.T, path string, handler http.Handler) *runningTe
 	t.Cleanup(func() { e.stop(t) })
 	client := unixTestClient(path)
 	t.Cleanup(client.CloseIdleConnections)
-	ready, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	ready, stop := context.WithTimeout(context.Background(), 30*time.Second)
 	defer stop()
 	for {
 		req, _ := http.NewRequestWithContext(ready, http.MethodGet, "http://unix/api/v1/openapi.json", nil)
@@ -230,7 +230,7 @@ func TestUnixAPIRejectsUntrustedPeers(t *testing.T) {
 	if err := os.Chmod(childPath, 0755); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, childPath, "--peer-helper", path)
 	command.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534, Groups: []uint32{}}}

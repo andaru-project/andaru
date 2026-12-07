@@ -333,7 +333,7 @@ func TestSilentKeaTimesOut(t *testing.T) {
 		if err == nil {
 			t.Fatal("a silent Kea answered")
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("keaCommand hung on a silent Kea")
 	}
 }

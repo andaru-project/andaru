@@ -478,6 +478,50 @@ func TestSessionEpochsTimeoutEvictionCSRFAndRestart(t *testing.T) {
 	}
 }
 
+// A login with no usable credential still hashes, the dummy hash, so it takes as long as one with a wrong password.
+func TestLoginWithoutCredentialHashesDummy(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTestStore(t)
+	_, revision, err := s.BootstrapAdmin(ctx, "rootadmin", "Administrator", []byte("unique-admin-password-41"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	passwordless, revision, err := s.CreateAccount(ctx, CreateAccountInput{Login: "passwordless", DisplayName: "", Kind: Human, Enabled: true}, revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabled, revision, err := s.CreateAccount(ctx, CreateAccountInput{Login: "disabled01", DisplayName: "", Kind: Human, Enabled: true}, revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.DisableAccount(ctx, disabled.ID, revision); err != nil {
+		t.Fatal(err)
+	}
+	if revision, err = s.Revision(ctx); err != nil {
+		t.Fatal(err)
+	}
+	service, _, err := s.CreateAccount(ctx, CreateAccountInput{Login: "service01", DisplayName: "", Kind: Service, Enabled: true}, revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := verifyKey
+	t.Cleanup(func() { verifyKey = saved })
+	hashes := 0
+	verifyKey = func(password, salt []byte, passes, memory uint32, threads uint8, keyLen uint32) []byte {
+		hashes++
+		return saved(password, salt, passes, memory, threads, keyLen)
+	}
+	for i, login := range []string{"ROOTADMIN", "missing01", passwordless.Login, disabled.Login, service.Login} {
+		before := hashes
+		if _, err = s.AuthenticatePassword(ctx, login, "incorrect-password-2026", fmt.Sprintf("198.51.100.%d", i+1), 1); !errors.Is(err, ErrAuthentication) {
+			t.Fatalf("non-generic login result for %q: %v", login, err)
+		}
+		if hashes != before+1 {
+			t.Fatalf("login %q hashed %d times, want 1", login, hashes-before)
+		}
+	}
+}
+
 func TestPasswordLoginBucketsIPv6AndCancellation(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTestStore(t)
@@ -504,18 +548,9 @@ func TestPasswordLoginBucketsIPv6AndCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	started := time.Now()
-	if _, err = verifyPasswordHash(ctx, dummyPasswordHash, []byte("incorrect-password-2026")); err != nil {
-		t.Fatal(err)
-	}
-	dummyDuration := time.Since(started)
 	for _, login := range []string{"ROOTADMIN", "missing01", passwordless.Login, disabled.Login, service.Login} {
-		started = time.Now()
 		if _, err = s.AuthenticatePassword(ctx, login, "incorrect-password-2026", "192.0.2.20", 1); !errors.Is(err, ErrAuthentication) {
 			t.Fatalf("non-generic login result for %q: %v", login, err)
-		}
-		if elapsed := time.Since(started); elapsed < dummyDuration/10 {
-			t.Fatalf("login %q skipped dummy Argon timing class: %s, dummy=%s", login, elapsed, dummyDuration)
 		}
 	}
 	var sessions int

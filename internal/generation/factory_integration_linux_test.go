@@ -3,8 +3,10 @@
 package generation
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,21 +55,28 @@ func TestFactoryFilterInNamespace(t *testing.T) {
 	must(peer, "ip", "addr", "add", "fe80::2/64", "dev", "pv", "nodad")
 	must(fw, "ip", "link", "set", "fv", "up")
 	must(peer, "ip", "link", "set", "pv", "up")
-	// listen runs a server in the firewall namespace that exits 0 once it receives anything.
+	// listen runs a server in the firewall namespace and returns once its code prints "ready".
 	listen := func(code string) *exec.Cmd {
 		t.Helper()
 		cmd := in(fw, "python3", "-c", "import socket\n"+code)
-		if err := cmd.Start(); err != nil {
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-		time.Sleep(300 * time.Millisecond)
+		if line := readyLine(out); line != "ready\n" {
+			t.Fatalf("listener did not start: %q", line)
+		}
 		return cmd
 	}
 	connects := func() bool {
 		return in(peer, "python3", "-c", `import socket; socket.create_connection(("10.9.0.1", 8080), timeout=1).close()`).Run() == nil
 	}
 	listen(`s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("0.0.0.0", 8080)); s.listen()
+print("ready", flush=True)
 while True: s.accept()[0].close()`)
 	if !connects() {
 		t.Fatal("no connection before the filter: the check proves nothing")
@@ -92,7 +101,7 @@ while True: s.accept()[0].close()`)
 		{"DHCPv6", "AF_INET6", `("2001:db8:9::2", 547)`, `("2001:db8:9::1", 546)`},
 	} {
 		wildcard := map[string]string{"AF_INET": `""`, "AF_INET6": `"::"`}[reply.family]
-		got := listen(fmt.Sprintf(`s = socket.socket(socket.%s, socket.SOCK_DGRAM); s.bind((%s, %s[1])); s.settimeout(3); s.recv(64)`, reply.family, wildcard, reply.client))
+		got := listen(fmt.Sprintf(`s = socket.socket(socket.%s, socket.SOCK_DGRAM); s.bind((%s, %s[1])); print("ready", flush=True); s.settimeout(10); s.recv(64)`, reply.family, wildcard, reply.client))
 		must(peer, "python3", "-c", fmt.Sprintf(`import socket
 s = socket.socket(socket.%s, socket.SOCK_DGRAM); s.bind(%s); s.sendto(b"reply", %s)`, reply.family, reply.server, reply.client))
 		if err := got.Wait(); err != nil {
@@ -106,7 +115,7 @@ s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_HOPS, 255)
 ra = struct.pack("!BBHBBHII", 134, 0, 0, 64, 0, 1800, 0, 0)
 pio = struct.pack("!BBBBIII", 3, 4, 64, 0xc0, 86400, 14400, 0) + socket.inet_pton(socket.AF_INET6, "2001:db8:77::")
 s.sendto(ra + pio, ("ff02::1", 0, 0, socket.if_nametoindex("pv")))`)
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for {
 		out, _ := in(fw, "ip", "-6", "addr", "show", "dev", "fv").CombinedOutput()
 		if strings.Contains(string(out), "2001:db8:77:") {
@@ -116,5 +125,18 @@ s.sendto(ra + pio, ("ff02::1", 0, 0, socket.if_nametoindex("pv")))`)
 			t.Fatalf("the router advertisement did not pass:\n%s", out)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// readyLine is the first line r gives, or what it gave before it ended or before 10 s passed: a hang guard, as a
+// listener that starts prints its line at once.
+func readyLine(r io.Reader) string {
+	got := make(chan string, 1)
+	go func() { line, _ := bufio.NewReader(r).ReadString('\n'); got <- line }()
+	select {
+	case line := <-got:
+		return line
+	case <-time.After(10 * time.Second):
+		return "(nothing after 10 s)"
 	}
 }

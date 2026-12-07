@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -234,6 +235,10 @@ func TestVerifyAddonWaitingForItsInterface(t *testing.T) {
 // A port another add-on already holds fails the socket unit (the kernel refuses the bind) and leaves the service
 // inactive: verification says which socket unit and why, without waiting out its budget.
 func TestVerifyAddonReportsTheSocketThatCouldNotBind(t *testing.T) {
+	synctest.Test(t, testVerifyAddonReportsTheSocketThatCouldNotBind)
+}
+
+func testVerifyAddonReportsTheSocketThatCouldNotBind(t *testing.T) {
 	next := []placed{
 		{path: "/run/systemd/system/andaru-addon-proxy.service", data: []byte("[Service]\n")},
 		{path: portsSocket, data: []byte("[Socket]\nListenStream=192.168.1.1:443\n")},
@@ -252,9 +257,13 @@ func TestVerifyAddonReportsTheSocketThatCouldNotBind(t *testing.T) {
 			return []byte("inactive\n"), nil
 		},
 	}
+	// The bubble's clock moves only by the waits verification makes, however slow the machine.
 	start := time.Now()
 	reason := r.verifyAddons(t.Context(), next)
-	if reason == nil || !strings.Contains(reason.Error(), "andaru-addon-proxy.socket: Failed to create listening socket (192.168.1.1:443): Address already in use") || time.Since(start) > 2*time.Second {
-		t.Fatalf("reason %q after %s", reason, time.Since(start))
+	if reason == nil || !strings.Contains(reason.Error(), "andaru-addon-proxy.socket: Failed to create listening socket (192.168.1.1:443): Address already in use") {
+		t.Fatalf("reason %q", reason)
+	}
+	if waited := time.Since(start); waited >= r.VerifyWait {
+		t.Fatalf("verification waited out its budget (%v)", waited)
 	}
 }

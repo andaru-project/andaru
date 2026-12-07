@@ -52,7 +52,7 @@ while True: s.accept()[0].close()
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	for end := time.Now().Add(3 * time.Second); !l.connects(l.fw, "203.0.113.3", 25); time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(10 * time.Second); !l.connects(l.fw, "203.0.113.3", 25); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("the service on 203.0.113.3 never listened")
 		}

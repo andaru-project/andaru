@@ -1071,7 +1071,9 @@ func TestOversizedFrameSaysWhy(t *testing.T) {
 
 // A subscriber that does not keep up holds up neither the publisher nor another subscriber; it gets its events in
 // order, loses those beyond its queue, and its queue goes with it when it ends.
-func TestSubscribersNeverBlock(t *testing.T) {
+func TestSubscribersNeverBlock(t *testing.T) { synctest.Test(t, testSubscribersNeverBlock) }
+
+func testSubscribersNeverBlock(t *testing.T) {
 	b, err := Open(Options{Path: filepath.Join(t.TempDir(), "bus.db")})
 	if err != nil {
 		t.Fatal(err)
@@ -1103,18 +1105,20 @@ func TestSubscribersNeverBlock(t *testing.T) {
 			}
 		}
 	}()
+	// Once every goroutine of the bubble waits, the slow handler still holds its first event: the publisher has
+	// finished, however long its writes took, and the fast subscriber has its first event.
+	synctest.Wait()
 	select {
 	case <-published:
-	case <-time.After(5 * time.Second):
+	default:
 		t.Fatal("a slow subscriber held up the publisher")
 	}
-	// The fast subscriber has its first event while the slow one still holds its first.
 	select {
 	case topic := <-fast:
 		if topic != "t/0" {
 			t.Fatalf("fast subscriber's first event is %s", topic)
 		}
-	case <-time.After(5 * time.Second):
+	default:
 		t.Fatal("a slow subscriber held up another")
 	}
 	released.Do(func() { close(release) })
