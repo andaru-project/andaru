@@ -333,9 +333,11 @@ func TestSyncEnableOnAnOccupiedRepository(t *testing.T) {
 	if err := f.sync.setEnabled(t.Context(), true); !errors.Is(err, errSyncProbePending) || len(f.published[gitsync.ProbeTopic]) != probes+1 {
 		t.Fatalf("enable with no probe: %v, %d probes", err, len(f.published[gitsync.ProbeTopic]))
 	}
-	// One pending is not asked again.
-	if err := f.sync.setEnabled(t.Context(), true); !errors.Is(err, errSyncProbePending) || len(f.published[gitsync.ProbeTopic]) != probes+1 {
-		t.Fatalf("enable with a probe pending: %v", err)
+	// One pending may never be answered: it is asked again, under another ID.
+	first := f.sync.probe.ID
+	if err := f.sync.setEnabled(t.Context(), true); !errors.Is(err, errSyncProbePending) || len(f.published[gitsync.ProbeTopic]) != probes+2 ||
+		f.sync.probe.ID == first {
+		t.Fatalf("enable with a probe pending: %v, %d probes, ID %s", err, len(f.published[gitsync.ProbeTopic]), f.sync.probe.ID)
 	}
 	f.probed(false)
 	api := f.api(nil)

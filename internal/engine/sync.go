@@ -584,9 +584,9 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 		// restored from. Only a probe made under the pinned key says which.
 		if head == "" {
 			switch p := c.probe; {
-			case p != nil && p.Pending:
-				return errSyncProbePending
-			case p == nil || p.Error != nil || p.Empty == nil:
+			case p == nil || p.Pending || p.Error != nil || p.Empty == nil:
+				// A pending probe may never be answered (the bus keeps nothing, outbound may restart): it is asked
+				// again, under a new ID, so a late answer to the earlier one is dropped.
 				if _, err = c.askProbeLocked(st); err != nil {
 					return err
 				}
