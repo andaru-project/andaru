@@ -427,6 +427,24 @@ status component and a setup component.
      to the remote head Keep built on (the head is taken: its changes stay in history); it moves to the Keep commit
      itself only on its `pushed` result, as any push moves it. A failed push therefore leaves the Keep commit
      unpushed, not a conflict with the head it was built on.
+   - **As built (PR 5).** The code changed the plan in these places:
+     - The pending import is PR 4's held head in `settings.json` (`Held`), which gains its `kind` and the Accept's
+       `reservation`, not a separate `pending.json`: one file keeps `Processed`, `Accepted` and the reservation in one
+       atomic write. Its validation errors are not stored; the preview computes them on each request.
+     - The API is `GET /api/v1/sync/import/preview` (the preview, with `join`, `errors`, `signsOut` and the
+       reserved `operationId`), `POST /api/v1/sync/import` (Accept) and `POST /api/v1/sync/keep` (Keep, audited as
+       `sync.settings_changed` with the target `keep <head>`). All three need `backups.restore` and the restore rule.
+     - A failure after the journal is prepared keeps the reservation, but its audit intent stays in flight until the
+       next start, as an archive restore's does, so an in-process retry is refused with `OPERATION_IN_FLIGHT`. The
+       start reconciles the journal and finishes the reservation from it; a retry with the same operation ID is then
+       answered from the committed journal (`replayed`).
+     - A pull under a reservation leaves the held head as it is and records nothing; the next pull after the accept
+       takes a newer head.
+     - The management refusal covers any management or recovery segment the shared folder no longer holds, not only
+       one whose own fragment the join drops.
+     - `sync/held` is replaced by `sync/import` and `sync/conflict`; the kind follows the branch (a conflict once
+       `Accepted..HEAD` is not empty) at each run.
+     - Keep refuses with `config.sync.schemaNewer` and `config.sync.addonPropertyNodeSide` (`config.KeepRefusal`).
    - **Notifications:** `sync/import` (an import waits), `sync/conflict` (a choice is needed); both clear when it is
      resolved.
    - **Field-level review** (review of 2026-12-06). The spec's defence against a signed but unwanted change is the
