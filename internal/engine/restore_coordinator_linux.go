@@ -58,6 +58,9 @@ type coordinatedRestoreRequest struct {
 	Configuration            config.RestoreDocuments
 	Identity                 identity.RestoreDocuments
 	RootAdministrator        *identity.RootAdministrator
+	// CheckIdentityRevision refuses, under the authorization lock, a restore that leaves the users half out when the
+	// identity store moved past ExpectedIdentityRevision: an accepted import whose users the node already holds.
+	CheckIdentityRevision bool
 }
 
 type coordinatedRestoreResult struct {
@@ -207,6 +210,15 @@ func (c *restoreCoordinator) executeLocked(ctx context.Context, request coordina
 		return existing.Result, nil
 	}
 
+	if request.CheckIdentityRevision && request.Identity.Users == nil && request.Identity.UserCredentials == nil {
+		revision, err := c.identities.Revision(ctx)
+		if err != nil {
+			return result, err
+		}
+		if revision != request.ExpectedIdentityRevision {
+			return result, identity.ErrConflict
+		}
+	}
 	var preparedConfig *config.PreparedRestore
 	if request.Configuration.Configuration != nil || request.Configuration.ConfigurationSecrets != nil {
 		preparedConfig, err = c.configuration.PrepareRestore(ctx, request.Actor, request.ExpectedSavedVersion, request.Configuration)

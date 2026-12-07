@@ -30,6 +30,7 @@ const (
 	syncSchemaSkew            msg.Key = "config.sync.schemaSkew"
 	syncSecretOnBothSides     msg.Key = "config.sync.secretOnBothSides"
 	syncAddonPropertyNodeSide msg.Key = "config.sync.addonPropertyNodeSide"
+	syncSchemaNewer           msg.Key = "config.sync.schemaNewer"
 )
 
 // SyncTree is a node's settings in the settings repository's form: each document by its path in the repository,
@@ -485,6 +486,35 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 		}
 	}
 	return RestoreDocuments{Configuration: configuration, ConfigurationSecrets: secrets}, report, nil
+}
+
+// KeepRefusal says why this node may not write its own settings over a pulled head's shared folder (Keep this
+// node's settings): a document of the head of a newer schema than current's, or an add-on property in the head's
+// shared folder that catalog does not know or places on the node, either of which writing would drop. current is
+// the node's saved version as SplitForSync writes it; tree is the head's, encrypted or not.
+func KeepRefusal(tree SyncTree, catalog *addon.Catalog, current SyncTree) error {
+	for _, file := range []string{syncConfig, syncSecrets} {
+		p := syncShared + "/" + file
+		head, err := strconv.Atoi(syncSchema(tree, p))
+		if err != nil {
+			continue
+		}
+		if node, err := strconv.Atoi(syncSchema(current, p)); err == nil && head > node {
+			return fault("VALIDATION_FAILED", "", msg.New(syncSchemaNewer).With(map[string]any{"document": p, "version": head}))
+		}
+	}
+	instance, _ := decodeStrictLimit(tree[syncShared+"/"+syncConfig], syncReadLimit)
+	shared, _ := instance.(map[string]any)
+	names := addonSettingNames(shared)
+	for _, id := range slices.Sorted(maps.Keys(names)) {
+		manifest, known := catalog.ByID(id)
+		for _, name := range slices.Sorted(maps.Keys(names[id])) {
+			if !known || !addonPropertyShared(manifest, name) {
+				return fault("VALIDATION_FAILED", "", msg.New(syncAddonPropertyNodeSide).With(map[string]any{"addon": id, "property": name}))
+			}
+		}
+	}
+	return nil
 }
 
 // syncSchema is the schema version of the document at p of tree, "" when it has none or tree lacks it.

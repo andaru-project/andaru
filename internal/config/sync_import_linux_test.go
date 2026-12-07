@@ -255,3 +255,21 @@ func TestSyncImportOfOneWriter(t *testing.T) {
 		t.Errorf("report %+v: %v", report, err)
 	}
 }
+
+// Keep is refused for a head of a newer schema, and for a shared add-on property this node does not place there.
+func TestSyncKeepRefusal(t *testing.T) {
+	cat := syncCatalog(t)
+	current := splitTree(t, proxyBackup(t), cat)
+	if err := KeepRefusal(current, cat, current); err != nil {
+		t.Fatal(err)
+	}
+	if err := KeepRefusal(setSchema(t, current, "shared/config.json", schemaVersion+1), cat, current); faultKey(err) != string(syncSchemaNewer) {
+		t.Errorf("newer schema: %v", err)
+	}
+	for name, catalog := range map[string]*addon.Catalog{"node property": cat, "unknown add-on": addon.EmptyCatalog()} {
+		head := editDoc(t, current, "shared/config.json", func(d map[string]any) { proxyOf(d)["region"] = "us" })
+		if err := KeepRefusal(head, catalog, current); faultKey(err) != string(syncAddonPropertyNodeSide) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

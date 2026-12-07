@@ -258,7 +258,10 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 	if head, err := c.head(ctx); err == nil {
 		c.finishConfirmed(&st, head) // before a commit moves the branch on from it
 	}
-	commitErr := c.commitAll(ctx, &st)
+	var commitErr error
+	if !st.reserved() { // an Accept is saving the held head: a version committed now would land on the old branch
+		commitErr = c.commitAll(ctx, &st)
+	}
 	head, headErr := c.head(ctx)
 	if ctx.Err() != nil {
 		return syncIdle // the engine stops: its git was killed, which is no commit failure
@@ -277,6 +280,9 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 		return syncPushEvery
 	}
 	c.adoptLastPush(ctx, &st)
+	if commitErr == nil {
+		c.reclassify(&st, head)
+	}
 	if head != "" {
 		due, next := c.pullDue(st)
 		if due {
@@ -478,6 +484,8 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 		return err
 	case c.restoring:
 		return errSyncRestoreRunning
+	case st.reserved():
+		return errSyncAcceptInProgress
 	case st.Enabled:
 		return errSyncEnabled
 	case st.NodeName != "" && node != st.NodeName && head != "" && !interrupted:
@@ -523,6 +531,9 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 	st, err := c.load()
 	if err != nil {
 		return err
+	}
+	if !enabled && st.reserved() {
+		return errSyncAcceptInProgress
 	}
 	if enabled {
 		id, err := c.identity()

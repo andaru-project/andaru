@@ -257,6 +257,10 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	if err = backups.restores.Reconcile(ctx); err != nil {
 		return fmt.Errorf("reconcile portable restores: %w", err)
 	}
+	// An accepted import whose client went away is finished or cleared from its restore's journal.
+	if err = settingsRepository.settleReservation(ctx, backups.restores); err != nil {
+		slog.Error("settle the accepted import of the settings repository", "error", err)
+	}
 	if err = audits.Reconcile(ctx, coordinator); err != nil && !errors.Is(err, audit.ErrReconciliationComplete) {
 		return fmt.Errorf("reconcile identity audit operations: %w", err)
 	}

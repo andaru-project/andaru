@@ -48,12 +48,12 @@ const (
 var syncActions = map[string]string{"": http.MethodGet, "settings": http.MethodPut, "probe": http.MethodPost, "identity": http.MethodPost,
 	"identity/export": http.MethodPost, "enable": http.MethodPost, "disable": http.MethodPost, "role": http.MethodPut,
 	"signers": http.MethodPut, "restore/fetch": http.MethodPost, "restore/preview": http.MethodPost, "restore": http.MethodPost,
-	"pull": http.MethodPost, "history": http.MethodPost}
+	"pull": http.MethodPost, "history": http.MethodPost, "import/preview": http.MethodGet, "import": http.MethodPost, "keep": http.MethodPost}
 
 // syncCapability is the capability an action under syncAPIPath needs: backups.restore to restore from the
 // repository, which also takes backups.exportSecrets, and backups.create for the rest.
 func syncCapability(action string) authz.Capability {
-	if action == "restore" || strings.HasPrefix(action, "restore/") {
+	if action == "restore" || strings.HasPrefix(action, "restore/") || action == "import" || strings.HasPrefix(action, "import/") || action == "keep" {
 		return authz.BackupsRestore
 	}
 	return authz.BackupsCreate
@@ -184,6 +184,12 @@ func (a *syncAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, r, http.StatusAccepted, struct{}{})
 	case "history":
 		a.confirmHistory(w, r, actor)
+	case "import/preview":
+		a.importPreview(w, r, actor)
+	case "import":
+		a.accept(w, r, actor)
+	case "keep":
+		a.keep(w, r, actor)
 	case "restore/fetch", "restore/preview", "restore":
 		a.restore(w, r, actor, action)
 	default:
@@ -390,6 +396,8 @@ var syncRefusals = map[error]*msg.Error{
 	errSyncDisabled:            msg.New(syncDisabled),
 	errSyncHistoryNotDiverged:  msg.New(syncHistoryNotDiverged),
 	errSyncHistoryUnrelated:    msg.New(syncHistoryUnrelated),
+	errSyncAcceptInProgress:    msg.New(syncAcceptInProgress),
+	errSyncNoImport:            msg.New(syncNoImport),
 }
 
 // fail answers a refused or failed change.

@@ -274,20 +274,20 @@ func TestSyncPullHolds(t *testing.T) {
 	if st.Held == nil || st.Held.Head != shared || st.Held.Principal != "node:b" || st.Accepted != f.first || f.head(t) != f.first || f.saved(t) != saved {
 		t.Fatalf("held %+v, accepted %s, head %s", st.Held, st.Accepted, f.head(t))
 	}
-	if raised, _ := f.noticeOf(t, syncHeldNotice); !raised {
+	if raised, _ := f.noticeOf(t, syncImportNotice); !raised {
 		t.Fatal("the held head raised no notification")
 	}
 	// Disabling clears the notification, re-enabling raises it again: the head is still held.
 	if err := f.sync.setEnabled(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
-	if raised, _ := f.noticeOf(t, syncHeldNotice); raised {
+	if raised, _ := f.noticeOf(t, syncImportNotice); raised {
 		t.Fatal("disabling kept the held notification")
 	}
 	if err := f.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
-	if raised, _ := f.noticeOf(t, syncHeldNotice); !raised {
+	if raised, _ := f.noticeOf(t, syncImportNotice); !raised {
 		t.Fatal("re-enabling did not raise the held notification again")
 	}
 	f.saveZone(t, "Guests")
@@ -302,7 +302,7 @@ func TestSyncPullHolds(t *testing.T) {
 	if st = f.state(t); st.Held != nil {
 		t.Fatalf("held %+v after the remote went back", st.Held)
 	}
-	if raised, _ := f.noticeOf(t, syncHeldNotice); raised {
+	if raised, _ := f.noticeOf(t, syncImportNotice); raised {
 		t.Fatal("the held notification was not cleared")
 	}
 	f.pushOut(t)
@@ -314,13 +314,13 @@ func TestSyncPullHolds(t *testing.T) {
 	}
 	gitIn(t, f.remote, "update-ref", "refs/heads/main", f.head(t))
 	f.pull(t, f.remote, false)
-	// Another node's folder over an unpushed commit is held too: PR 5 replays it.
+	// Another node's folder over an unpushed commit is not held: the commit is replayed on it (TestSyncImportReplays).
 	f.saveZone(t, "Lab")
 	f.sync.cycle(t.Context())
 	theirs := f.b.commit(otherFolders, false)
 	f.pull(t, f.remote, false)
-	if st = f.state(t); st.Held == nil || st.Held.Head != theirs {
-		t.Fatalf("over an unpushed commit: held %+v", st.Held)
+	if st = f.state(t); st.Held != nil || st.Accepted != theirs {
+		t.Fatalf("over an unpushed commit: held %+v, accepted %s", st.Held, st.Accepted)
 	}
 }
 
@@ -715,13 +715,13 @@ func TestSyncPullResumesABehindPush(t *testing.T) {
 	f.saveZone(t, "Guests")
 	f.sync.cycle(t.Context())
 	ours := f.head(t)
-	f.b.commit(otherFolders, false)
+	f.b.commit(map[string]string{"shared/config.json": `{"changed":true}`}, false)
 	payload, err := bus.NewEvent(gitsync.ResultType, "andaru-outbound", gitsync.Result{ID: f.sync.askID, Commit: ours, State: gitsync.StateRejected, Behind: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.deliver(t, gitsync.ResultTopic, payload)
-	f.pull(t, f.remote, false) // held: another node's folder over an unpushed commit
+	f.pull(t, f.remote, false) // held: a shared change over an unpushed commit, a conflict
 	gitIn(t, f.remote, "update-ref", "refs/heads/main", f.first)
 	f.pull(t, f.remote, false)
 	pushes := f.pushes()
