@@ -80,6 +80,8 @@ type fakeNetworkd struct {
 	upnp bool
 	// metrics says which of andaru-metrics.service and prometheus-node-exporter.service run.
 	metrics map[string]bool
+	// failed are the units systemd left failed at their start limit: they start only after reset-failed.
+	failed map[string]bool
 }
 
 func (f *fakeNetworkd) netFiles() map[string]string {
@@ -239,7 +241,16 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			if !f.metrics[unit] {
 				return nil, errors.New("inactive")
 			}
+		case "is-failed":
+			if !f.failed[unit] {
+				return nil, errors.New("active")
+			}
+		case "reset-failed":
+			delete(f.failed, unit)
 		case "start", "restart":
+			if f.failed[unit] {
+				return nil, errors.New("start-limit-hit")
+			}
 			f.metrics[unit] = true
 		case "stop":
 			f.metrics[unit] = false

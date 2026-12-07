@@ -611,12 +611,18 @@ func TestPlanRefuses(t *testing.T) {
 	}
 }
 
-// A realizer that runs when the units stop finishes its work: the reset waits for it and never stops it.
+// A realizer that runs when the units stop finishes its work: the reset waits for it and never stops it. The path and
+// timer units stop before it is waited for, and andaru-web only after it finished: a prefix sync starts a failed one.
 func TestStopDrainsRealizer(t *testing.T) {
 	b := newBox(t)
 	b.active = map[string]bool{"andaru-prefixes.service": true}
 	probes := 0
 	b.show = func(unit string) {
+		if unit == "andaru-prefixes.service" && probes == 0 {
+			if !b.ran("systemctl stop andaru-prefixes.path") || !b.ran("systemctl stop andaru-prefixes.timer") || b.ran("systemctl stop andaru-web.service") {
+				t.Errorf("waited for the prefix sync after %q", b.commands)
+			}
+		}
 		if unit == "andaru-prefixes.service" {
 			if probes++; probes >= 3 {
 				b.mu.Lock()

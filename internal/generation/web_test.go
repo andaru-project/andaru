@@ -104,3 +104,35 @@ func TestWebPaths(t *testing.T) {
 		t.Fatal("only the rendered configuration")
 	}
 }
+
+// An andaru-web unit left failed at its start limit while web.conf exists is reset and started at the next sync;
+// without web.conf it is left alone.
+func TestSyncStartsAFailedWeb(t *testing.T) {
+	b := zoneBench(t, "100.64.0.1")
+	b.net.failed = map[string]bool{webUnit: true}
+	b.net.metrics[webUnit] = false
+	b.net.argv = nil
+	if err := b.r.SyncPrefixes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	reset, start := b.index("systemctl reset-failed "+webUnit), b.index("systemctl start "+webUnit)
+	if reset < 0 || start < reset || b.net.failed[webUnit] || !b.net.metrics[webUnit] {
+		t.Fatalf("not started: %q", b.net.argv)
+	}
+	b.net.argv = nil
+	if err := b.r.SyncPrefixes(t.Context()); err != nil || b.net.ran("systemctl reset-failed") != 0 || b.net.ran("systemctl start") != 0 {
+		t.Fatalf("a running andaru-web started again: %v %q", err, b.net.argv)
+	}
+
+	if err := os.Remove(b.r.Root + webConf); err != nil {
+		t.Fatal(err)
+	}
+	b.net.failed = map[string]bool{webUnit: true}
+	b.net.argv = nil
+	if err := b.r.SyncPrefixes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("systemctl is-failed") != 0 || b.net.ran("systemctl reset-failed") != 0 || b.net.ran("systemctl start") != 0 {
+		t.Fatalf("started without web.conf: %q", b.net.argv)
+	}
+}
