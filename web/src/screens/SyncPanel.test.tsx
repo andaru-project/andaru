@@ -324,6 +324,49 @@ describe('SyncPanel', () => {
     expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedHead: head, fetch: 'f1', mapping: { s9: 'r1', s8: 'r2' } });
   });
 
+  it('forgets a join mapping once the repository is fetched again', async () => {
+    const user = userEvent.setup();
+    const head = 'fedcba9876543210fedcba9876543210fedcba98';
+    const status = (fetchId: string) => jsonResponse(200, syncStatus({
+      repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw2', hostKey, hostKeyFingerprint: fingerprint,
+      probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+      fetch: { id: fetchId, pending: false, join: true, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' },
+    }));
+    const plan = { segments: [{ id: 'r1', name: 'lan' }], mapping: [{ segment: 's9', name: 'mgmt', recovery: false, target: '' }], kept: [] };
+    const bodies: Array<Record<string, unknown>> = [];
+    let refetched: Promise<void> | null = null;
+    let release: () => void = () => {};
+    fetchRoutes({
+      '/api/v1/sync': () => (refetched ? refetched.then(() => status('f2')) : status('f1')),
+      'POST /api/v1/sync/restore/preview': (init) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        bodies.push(body);
+        if (!(body.mapping as Record<string, string> | undefined)?.s9) {
+          return jsonResponse(200, { state: 'join-mapping', head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', fetch: body.fetch, join: plan });
+        }
+        // Another session fetches the same head again: the status read after this preview waits for the test.
+        refetched = new Promise<void>((resolve) => { release = resolve; });
+        return jsonResponse(200, { state: 'join-mapping', head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', fetch: 'f1', join: plan });
+      },
+    });
+    renderPanel([...allCaps, 'backups.restore']);
+    await user.click(await screen.findByRole('radio', { name: 'Join as a new node' }));
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File([new Uint8Array([1])], 'andaru-sync-identity.age'));
+    await user.type(screen.getByLabelText(/^Identity file passphrase/), 'correct horse');
+    await user.click(screen.getByRole('button', { name: 'Preview join' }));
+    await user.selectOptions(await screen.findByLabelText(/^Segment mgmt/), 'r1');
+    await user.click(screen.getByRole('button', { name: 'Preview join' }));
+    const segment = await screen.findByLabelText(/^Segment mgmt/);
+    await vi.waitFor(() => expect(bodies).toHaveLength(2));
+    release();
+    // The plan was f1's: with it goes the mapping, which the next preview, of f2, does not send.
+    await waitForElementToBeRemoved(segment);
+    await user.click(screen.getByRole('button', { name: 'Preview join' }));
+    await vi.waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]).toMatchObject({ fetch: 'f2', mapping: {} });
+    expect(await screen.findByLabelText(/^Segment mgmt/)).toHaveValue('');
+  });
+
   it('needs the restore and secret export permissions to restore from the repository', async () => {
     fetchRoutes({
       '/api/v1/sync': syncStatus({

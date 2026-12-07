@@ -148,6 +148,11 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
   const st = resource.data;
   const previewShown = Boolean(preview && st?.fetch && !st.fetch.pending && !st.fetch.error && st.fetch.join === join && st.fetch.id === preview.data.fetch);
   if (confirmRestore && !previewShown) setConfirmRestore(false);
+  // A mapping is for the fetch its plan was read from: kept for another, it would be sent with no control showing it.
+  if (joinPlan && st && st.fetch?.id !== joinPlan.fetch) {
+    setJoinPlan(null);
+    setMapping({});
+  }
 
   // A password check that failed clears the password: anything else keeps it for the next step of the setup.
   async function run(kind: Busy, action: () => Promise<unknown>, clearPassword = false) {
@@ -214,6 +219,7 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
     if (lines.length === 0) return refuse('signers', t('backups.sync.restore.signersRequired'));
     setPreview(null);
     setJoinPlan(null);
+    setMapping({});
     void run('fetch', () => api.fetchSyncRestore(lines, join));
   }
 
