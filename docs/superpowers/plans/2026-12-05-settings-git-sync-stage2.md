@@ -453,6 +453,9 @@ status component and a setup component.
        reserved. A retry of a finished Accept is answered from its journal even after a later pull held another head.
      - An add-on secret on both sides is dropped from this node's folder only when one of the add-on's properties
        moved to the shared folder; otherwise it is refused as two writers' value, as a core secret is.
+     - The start removes a crash's stale locks on the local repository before it settles a reservation. A commit of
+       a version already processed (an accept whose join changed this node's folder) is labelled by that version's
+       changes, not as a users-only change. A created account in the preview names its password and roles.
    - **Notifications:** `sync/import` (an import waits), `sync/conflict` (a choice is needed); both clear when it is
      resolved.
    - **Field-level review** (review of 2026-12-06). The spec's defence against a signed but unwanted change is the

@@ -10,6 +10,7 @@ func TestRestoreChangeOnSave(t *testing.T) {
 		want       bool
 	}{
 		{"notifications.channels", nil, true},
+		{"ddns", nil, true},
 		{"system", nil, true},
 		{"aliases.addresses", &address{Kind: "url"}, true},
 		{"aliases.addresses", &address{Kind: "host"}, false},

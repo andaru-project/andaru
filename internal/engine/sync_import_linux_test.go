@@ -181,8 +181,12 @@ func TestSyncImportAccept(t *testing.T) {
 	if i := slices.IndexFunc(p.Changes, func(c config.RestoreChange) bool { return c.Collection == "zones" && c.Name == "Remote" }); i < 0 || p.Changes[i].Change != "created" {
 		t.Fatalf("changes %+v", p.Changes)
 	}
+	f.signIn(t)
 	if code, body := f.accept(t, p, "accept-1", nil); code != http.StatusOK {
 		t.Fatalf("accept: %d %s", code, body)
+	}
+	if n := f.sessions(t); n != 1 {
+		t.Fatalf("an accept that changes no user left %d sessions, want 1", n)
 	}
 	if !slices.Contains(f.zoneNames(t), "Remote") {
 		t.Fatalf("zones %v", f.zoneNames(t))
@@ -198,10 +202,50 @@ func TestSyncImportAccept(t *testing.T) {
 	if f.head(t) != theirs {
 		t.Fatalf("the imported version was committed again: %s", f.git(t, "show", "--stat", "HEAD"))
 	}
-	// The users were unchanged: no session ended, and the users half was not restored.
 	if w := f.call(f.api, http.MethodGet, "/api/v1/sync/import/preview", ""); w.Code != http.StatusConflict {
 		t.Fatalf("preview after accept: %d %s", w.Code, w.Body)
 	}
+}
+
+// saveChanges saves the configuration test data, which changes the shared folder and the node's.
+func (f *importFixture) saveChanges(t *testing.T) {
+	t.Helper()
+	raw, err := os.ReadFile("../config/testdata/changes.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes, err := config.DecodeChanges(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.store.Save(t.Context(), authz.Actor{Kind: authz.ActorSystem, ID: "root"}, changes); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// signIn opens a session for the administrator, with whichever of the fixture's two passwords is current.
+func (f *importFixture) signIn(t *testing.T) {
+	t.Helper()
+	for _, password := range []string{"unique-admin-password-41", "another-unique-password-42"} {
+		if _, err := f.identities.(interface {
+			AuthenticatePassword(context.Context, string, string, string, uint64) (identity.LoginResult, error)
+		}).AuthenticatePassword(t.Context(), f.syncFixture.admin.Login, password, "127.0.0.1", 0); err == nil {
+			return
+		}
+	}
+	t.Fatal("no password signs the administrator in")
+}
+
+// sessions counts the administrator's sessions.
+func (f *importFixture) sessions(t *testing.T) int {
+	t.Helper()
+	list, err := f.identities.(interface {
+		ListSessions(context.Context, string, uint64) ([]identity.Session, error)
+	}).ListSessions(t.Context(), f.syncFixture.admin.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(list)
 }
 
 func mustInt(t *testing.T, v config.Version) int64 {
@@ -292,9 +336,12 @@ func TestSyncImportKeep(t *testing.T) {
 // leaves node b's folder as it is.
 func TestSyncImportReplays(t *testing.T) {
 	f := newImportFixture(t)
-	f.saveZone(t, "Guests")
+	f.saveChanges(t) // writes both folders, so the replay must carry node a's as well as the shared one
 	f.sync.cycle(t.Context())
 	unpushed := f.head(t)
+	if got := f.git(t, "diff", "--name-only", f.first, unpushed); !strings.Contains(got, "nodes/a/config.json") {
+		t.Fatalf("the unpushed commit changed %q", got)
+	}
 	message := f.git(t, "log", "-1", "--format=%B", unpushed)
 	theirs := f.b.commit(otherFolders, false)
 	f.pull(t, f.remote, false)
@@ -496,8 +543,12 @@ func TestSyncImportUsers(t *testing.T) {
 	if !p.SignsOut || len(p.Accounts) != 1 || !slices.Contains(p.Accounts[0].Fields, "password") {
 		t.Fatalf("preview accounts %+v, signs out %v", p.Accounts, p.SignsOut)
 	}
+	f.signIn(t)
 	if code, body := f.accept(t, p, "accept-8", map[string]any{"password": "another-unique-password-42"}); code != http.StatusOK {
 		t.Fatalf("accept: %d %s", code, body)
+	}
+	if n := f.sessions(t); n != 0 {
+		t.Fatalf("an accept that changes a password left %d sessions", n)
 	}
 	if ok, err := f.identities.VerifyPassword(t.Context(), f.syncFixture.admin.ID, []byte("unique-admin-password-41")); err != nil || !ok {
 		t.Fatalf("the repository's password was not restored: %v %v", ok, err)
@@ -594,17 +645,7 @@ func (f *syncFixture) callAs(api *syncAPI, actor requestActor, method, path, bod
 // after the accept commits and pushes this node's folder alone.
 func TestSyncImportOrphanPushesTheOwnFolder(t *testing.T) {
 	f := newImportFixture(t)
-	raw, err := os.ReadFile("../config/testdata/changes.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	changes, err := config.DecodeChanges(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = f.store.Save(t.Context(), authz.Actor{Kind: authz.ActorSystem, ID: "root"}, changes); err != nil {
-		t.Fatal(err)
-	}
+	f.saveChanges(t)
 	f.pushOut(t)
 	theirs := f.otherSave(t, func(d map[string]any) {
 		d["segments"] = slices.DeleteFunc(d["segments"].([]any), func(s any) bool { return s.(map[string]any)["name"] == "lan" })
@@ -623,6 +664,9 @@ func TestSyncImportOrphanPushesTheOwnFolder(t *testing.T) {
 	}
 	if got := strings.TrimSpace(f.git(t, "diff", "--name-only", theirs, pushed)); got != "nodes/a/config.json" {
 		t.Errorf("the commit after the accept changed %q", got)
+	}
+	if subject := f.git(t, "log", "-1", "--format=%s", pushed); strings.HasPrefix(subject, "Change users") {
+		t.Errorf("the commit of the node's folder is labelled %q", subject)
 	}
 }
 
@@ -729,5 +773,48 @@ func TestSyncImportKeepGuards(t *testing.T) {
 	}
 	if st := f.state(t); st.Processed != before.Processed || f.head(t) != head || st.Held == nil {
 		t.Fatalf("after a failed keep: processed %d (was %d), head %s (was %s)", st.Processed, before.Processed, f.head(t), head)
+	}
+}
+
+// An accept that restores no user still checks the identity revision the preview showed: an account changed after
+// it (here a token issued, which the repository's users do not hold) refuses the accept.
+func TestSyncImportChecksTheIdentityRevision(t *testing.T) {
+	f := newImportFixture(t)
+	f.otherSave(t, addZone("Remote"))
+	f.pull(t, f.remote, false)
+	p := f.preview(t)
+	read := []authz.Capability{authz.Catalog()[0]}
+	if _, err := f.identities.(interface {
+		IssueToken(context.Context, authz.Actor, []authz.Capability, []authz.Capability, identity.TokenIssue) (identity.IssuedToken, error)
+	}).IssueToken(t.Context(), authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, identity.TokenIssue{AccountID: f.syncFixture.admin.ID, Name: "t", Scope: read, NoExpiry: true}); err != nil {
+		t.Fatal(err)
+	}
+	if again := f.preview(t); again.SignsOut || again.ExpectedIdentityRevision == p.ExpectedIdentityRevision {
+		t.Fatalf("the token changed the import's users (signs out %v) or not the revision", again.SignsOut)
+	}
+	if code, body := f.accept(t, p, "accept-12", nil); code != http.StatusPreconditionFailed {
+		t.Fatalf("an accept after the identity revision moved: %d %s", code, body)
+	}
+	if st := f.state(t); st.reserved() || slices.Contains(f.zoneNames(t), "Remote") {
+		t.Fatalf("a refused accept left %+v", st.Held)
+	}
+}
+
+// A client that reloaded during an accept resumes it with the same operation ID, which restores what the first
+// attempt reserved.
+func TestSyncImportResumesAReservedAccept(t *testing.T) {
+	f := newImportFixture(t)
+	theirs := f.otherSave(t, addZone("Remote"))
+	f.pull(t, f.remote, false)
+	p := f.preview(t)
+	if _, err := f.sync.reserveImport(theirs, syncReservation{OperationID: "accept-13", ExpectedSavedVersion: string(p.ExpectedSavedVersion),
+		ExpectedIdentityRevision: p.ExpectedIdentityRevision}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := f.accept(t, p, "accept-13", nil); code != http.StatusOK {
+		t.Fatalf("resume: %d %s", code, body)
+	}
+	if st := f.state(t); st.Held != nil || st.Accepted != theirs || !slices.Contains(f.zoneNames(t), "Remote") {
+		t.Fatalf("after the resumed accept: held %+v, accepted %s", st.Held, st.Accepted)
 	}
 }

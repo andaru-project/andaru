@@ -927,6 +927,12 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 	if err != nil || status == "" && restoredFrom == "" {
 		return head, err
 	}
+	for _, line := range strings.Split(strings.TrimSpace(status), "\n") {
+		// A version already processed still writes the node's folder when an import's join changed it.
+		if p := strings.TrimSpace(line[min(len(line), 3):]); p != syncUsersPath && p != syncCredentialsPath {
+			usersOnly = false
+		}
+	}
 	signing, err := c.key("signing")
 	if err != nil {
 		return "", err

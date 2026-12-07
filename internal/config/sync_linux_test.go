@@ -478,6 +478,12 @@ func editDoc(t *testing.T, tree SyncTree, p string, fn func(d map[string]any)) S
 // and an undeclared one.
 func syncCatalog(t *testing.T) *addon.Catalog {
 	t.Helper()
+	return syncCatalogWith(t, func(m string) string { return m })
+}
+
+// syncCatalogWith is syncCatalog with edit applied to its manifest.
+func syncCatalogWith(t *testing.T, edit func(string) string) *addon.Catalog {
+	t.Helper()
 	manifest := strings.Replace(portsTestManifest, `"ports": PORTS`, `"pages": [{ "name": "main", "title": "Main", "properties": ["mode", "token", "region", "extra"] }],
   "properties": [
     { "name": "mode", "type": "string", "title": "Mode", "sync": "shared" },
@@ -485,6 +491,7 @@ func syncCatalog(t *testing.T) *addon.Catalog {
     { "name": "region", "type": "string", "title": "Region", "sync": "node" },
     { "name": "extra", "type": "string", "title": "Extra" }
   ]`, 1)
+	manifest = edit(manifest)
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "proxy"), 0o755); err != nil {
 		t.Fatal(err)

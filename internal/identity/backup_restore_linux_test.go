@@ -372,4 +372,9 @@ func TestIdentityAccountChangesListTimestamps(t *testing.T) {
 	if counts := accountCounts(before, after); counts.Updated != 1 || len(changes) != 1 || !slices.Equal(changes[0].Fields, []string{"updatedAt"}) {
 		t.Fatalf("counts %+v, changes %+v", counts, changes)
 	}
+	created := []backupAccount{before[0], {ID: "b", Login: "second", RoleIDs: []string{"administrator"}}}
+	changes = accountChanges(before, created, nil, []backupPassword{{AccountID: "b"}})
+	if len(changes) != 1 || changes[0].Change != "created" || !slices.Equal(changes[0].Fields, []string{"password", "roleIds"}) {
+		t.Fatalf("created %+v", changes)
+	}
 }

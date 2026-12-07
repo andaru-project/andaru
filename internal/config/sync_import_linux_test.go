@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -318,5 +319,27 @@ func TestSyncImportRefusesAMalformedAddonList(t *testing.T) {
 		if _, _, err := JoinImport(bad, cat, "fw1", tree, tree); err == nil {
 			t.Errorf("joined a malformed add-on list %v", list)
 		}
+	}
+}
+
+// A secret property another node moved out of the shared folder keeps this node's secret with it.
+func TestSyncImportKeepsASecretMovedToTheNode(t *testing.T) {
+	cat := syncCatalog(t)
+	nodeCat := syncCatalogWith(t, func(m string) string {
+		return strings.Replace(m, `"type": "secret-reference", "title": "Token", "sync": "shared"`, `"type": "secret-reference", "title": "Token", "sync": "node"`, 1)
+	})
+	backup := proxyBackup(t)
+	current := splitTree(t, backup, nodeCat) // token and its secret are the node's
+	accepted := splitTree(t, backup, cat)    // at accepted, both were shared
+	tree := editDoc(t, accepted, "shared/config.json", func(d map[string]any) { delete(proxyOf(d), "token") })
+	tree = editDoc(t, tree, "shared/secrets.json", func(d map[string]any) {
+		delete(d["secrets"].(map[string]any), "addon:org.example.proxy")
+	})
+	joined, report, err := JoinImport(tree, nodeCat, "fw1", current, accepted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(report.Kept, "org.example.proxy/token") || !bytes.Contains(joined.ConfigurationSecrets, []byte("PROXY_TOKEN")) {
+		t.Fatalf("kept %v, secrets %s", report.Kept, joined.ConfigurationSecrets)
 	}
 }

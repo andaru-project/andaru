@@ -385,7 +385,15 @@ func accountChanges(before, after []backupAccount, beforePasswords, afterPasswor
 		previous, exists := old[account.ID]
 		delete(old, account.ID)
 		if !exists {
-			out = append(out, AccountChange{ID: account.ID, Login: account.Login, Change: "created", Fields: []string{}})
+			// A created account names what it is given that a review calls out: its password and roles.
+			fields := []string{}
+			if _, ok := newPasswords[account.ID]; ok {
+				fields = append(fields, "password")
+			}
+			if len(account.RoleIDs) > 0 {
+				fields = append(fields, "roleIds")
+			}
+			out = append(out, AccountChange{ID: account.ID, Login: account.Login, Change: "created", Fields: fields})
 			continue
 		}
 		var fields []string
