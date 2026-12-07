@@ -351,8 +351,8 @@ func TestChooseResetDHCP(t *testing.T) {
 	for answer, want := range map[string]string{
 		"192.168.1.20":              "first-last",
 		"10.0.0.20-10.0.0.50":       "subnet",
-		"192.168.1.1-192.168.1.50":  "",
-		"192.168.1.50-192.168.1.20": "",
+		"192.168.1.1-192.168.1.50":  "own addresses",
+		"192.168.1.50-192.168.1.20": "comes after",
 	} {
 		if _, err := chooseResetDHCP(closure, offered, answer); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v", answer, err)
