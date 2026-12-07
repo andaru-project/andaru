@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -40,5 +41,27 @@ func TestSchemaErrorsReportAnUnknownField(t *testing.T) {
 	ve, ok := schemaErrors(s.objects["dhcp"].Validate(v)).(validationError)
 	if !ok || len(ve) == 0 {
 		t.Fatalf("details = %+v, want the unknown field refused", ve)
+	}
+}
+
+// An empty object misses fields of more than one branch: one message names them all.
+func TestSchemaErrorsJoinMissingFields(t *testing.T) {
+	s, err := schemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := jsonschema.UnmarshalJSON(bytes.NewReader([]byte(`{}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ve, ok := schemaErrors(s.objects["dhcp"].Validate(v)).(validationError)
+	if !ok || len(ve) != 1 {
+		t.Fatalf("details = %+v, want one", ve)
+	}
+	fields, _ := ve[0].Params["fields"].(string)
+	for _, name := range []string{"name", "segment", "ranges"} {
+		if !strings.Contains(fields, name) {
+			t.Errorf("fields = %q, missing %s", fields, name)
+		}
 	}
 }

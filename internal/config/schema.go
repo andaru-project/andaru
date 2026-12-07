@@ -124,7 +124,13 @@ func schemaErrors(err error) error {
 				add(v.InstanceLocation, msg.New(schemaValueInvalid))
 			}
 		case *kind.Required:
-			// At the object's path, where callers look for it; the names say what to add.
+			// At the object's path, where callers look for it; the names say what to add. Branches of one object each
+			// report their own: they join in one message.
+			p := safePointer(v.InstanceLocation)
+			if i := slices.IndexFunc(details, func(d FieldError) bool { return d.Path == p && d.Key == string(schemaFieldsRequired) }); i >= 0 {
+				details[i] = fieldError(p, msg.New(schemaFieldsRequired).With(map[string]any{"fields": details[i].Params["fields"].(string) + ", " + strings.Join(k.Missing, ", ")}))
+				continue
+			}
 			add(v.InstanceLocation, msg.New(schemaFieldsRequired).With(map[string]any{"fields": strings.Join(k.Missing, ", ")}))
 		default:
 			add(v.InstanceLocation, msg.New(schemaValueInvalid))
