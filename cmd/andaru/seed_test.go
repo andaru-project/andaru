@@ -47,10 +47,10 @@ func consolePasswords(t *testing.T) *[]string {
 
 // The seed's console hash goes to the console's admin before the move, and only on a move (#535).
 func TestBootGivesTheConsoleItsPassword(t *testing.T) {
-	fixture, err := os.ReadFile("../../image/iso/testdata/management.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The installer's fixture (image/iso/testdata/management.json), here: the integration binaries run without the tree.
+	fixture := []byte(`{"version":1,"management":{"mac":"52:54:00:aa:bb:01","address":"192.168.1.1/24"},` +
+		`"adminPasswordHash":"$argon2id$v=19$m=65536,t=3,p=1$fgKoxi0znklwPs3MOg7xMQ$ivchNjfh9HjMrBaRY2xhfn48o24Z/6K5PGXp8jZXZa0",` +
+		`"adminConsoleHash":"$6$rounds=500000$qTzkW4jn36Xn2mkG$xI3oXgqsi0A6Culc2zf/DhK4pxs9KqSfuedg/V2fTxxp0W0gjkyvr843kLHTA1guzbLmx97aUkXSBH9sZreb2/"}`)
 	seed, refused := config.ReadInstallSeed(fixture)
 	if refused != nil {
 		t.Fatal(refused)
