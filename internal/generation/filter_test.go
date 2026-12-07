@@ -494,6 +494,11 @@ func TestFilterLoadFillsAliases(t *testing.T) {
 	if want := "flush set inet andaru adr_0001_aa_4\nflush set inet andaru adr_0001_aa_6\nadd element inet andaru adr_0001_aa_6 { 2001:db8::1 }\nflush set inet andaru adr_0002_bb_4\n"; b.net.script != want {
 		t.Fatalf("filled %q", b.net.script)
 	}
+	// Nor while a deny-all filter stands in for the live one: it has no such sets.
+	b.net.table, b.net.script = denyAllComment, ""
+	if err := b.r.FillAliases(t.Context()); err != nil || b.net.script != "" {
+		t.Fatalf("filled the deny-all filter %q: %v", b.net.script, err)
+	}
 	// Without the table there is nothing to fill.
 	b.net.table, b.net.script = "", ""
 	if err := b.r.FillAliases(t.Context()); err != nil || b.net.script != "" {

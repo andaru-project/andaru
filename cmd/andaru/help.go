@@ -101,7 +101,7 @@ Verbs:
   confirm N            Keep generation N as the confirmed one boot uses
   boot                 Copy the confirmed generation into /run at boot
   leases               Publish DHCP lease names and route delegated prefixes
-  prefixes             Follow the delegated IPv6 prefix into the DHCPv6 server
+  prefixes             Follow delegated prefixes and management zone addresses
   aliases              Load the fetched URL and host-name alias lists into nft
   addons-release-hold  Release the boot add-on hold once settings are ready
   addon-stage S D      Pull and verify the container image of add-on S's

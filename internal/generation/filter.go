@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -73,6 +74,16 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	// So is the recovery set, while every card of the management path is missing.
 	fill, recovery := recoveryFill(renamed)
 	renamed = append(renamed, fill...)
+	// And the management zones' address sets, with the addresses their interfaces hold now.
+	zoneEnv, zones := r.zoneTarget(ctx, renamed)
+	var zonePre []netip.Addr
+	if zones {
+		zonePre = union(webListenAddresses(zoneEnv), r.listening())
+		renamed = append(renamed, zoneSets(zonePre)...)
+	} else {
+		// A table without management zones drops nothing there: andaru-web stops listening there before it loads.
+		r.setZoneListeners(ctx, nil)
+	}
 	if bytes.Equal(renamed, data) {
 		_, err = r.Run(ctx, "/usr/sbin/nft", "-f", path)
 	} else {
@@ -81,36 +92,76 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	if err != nil {
 		return fmt.Errorf("load the packet filter: %w", err)
 	}
-	out, err := r.Run(ctx, "/usr/sbin/nft", "-j", "list", "table", "inet", "andaru")
+	loaded, err := r.loadedComment(ctx)
 	if err != nil {
 		return fmt.Errorf("read back the packet filter: %w", err)
+	}
+	if loaded == comment {
+		prevV4, _ := os.ReadFile(filepath.Join(r.Root, ipv4Forwarding))
+		wasOn := bytes.Equal(bytes.TrimSpace(prevV4), []byte("1"))
+		if err := r.sysctl(ipv4Forwarding, "1\n"); err != nil {
+			return err
+		}
+		if err := r.sysctl(ipv6Forwarding, "1\n"); err != nil {
+			if !wasOn {
+				_ = r.sysctl(ipv4Forwarding, "0\n")
+			}
+			return err
+		}
+		r.setRecovery(ctx, recovery)
+		if zones {
+			r.followZones(ctx, zoneEnv, zonePre)
+		}
+		return nil
+	}
+	return fmt.Errorf("the loaded packet filter is not this generation's")
+}
+
+// loadedComment is the comment of the loaded table inet andaru, "" when none is loaded.
+func (r Realizer) loadedComment(ctx context.Context) (string, error) {
+	comment, _, err := r.loadedTable(ctx)
+	return comment, err
+}
+
+// loadedTable returns the comment of the loaded table inet andaru, "" when none is loaded, and what its sets
+// mgmt_zone_4 and mgmt_zone_6 hold, sorted; an element that is not a plain address stands as the zero address, which
+// matches no list of addresses.
+func (r Realizer) loadedTable(ctx context.Context) (string, []netip.Addr, error) {
+	out, err := r.Run(ctx, "/usr/sbin/nft", "-j", "list", "table", "inet", "andaru")
+	if noTable(err) {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
 	}
 	var listing struct {
 		Nftables []struct {
 			Table *struct{ Comment string } `json:"table"`
+			Set   *struct {
+				Name string
+				Elem []json.RawMessage
+			} `json:"set"`
 		} `json:"nftables"`
 	}
 	if err := json.Unmarshal(out, &listing); err != nil {
-		return fmt.Errorf("read back the packet filter: %w", err)
+		return "", nil, err
 	}
+	var comment string
+	var zones []netip.Addr
 	for _, item := range listing.Nftables {
-		if item.Table != nil && item.Table.Comment == comment {
-			prevV4, _ := os.ReadFile(filepath.Join(r.Root, ipv4Forwarding))
-			wasOn := bytes.Equal(bytes.TrimSpace(prevV4), []byte("1"))
-			if err := r.sysctl(ipv4Forwarding, "1\n"); err != nil {
-				return err
+		switch {
+		case item.Table != nil:
+			comment = item.Table.Comment
+		case item.Set != nil && (item.Set.Name == "mgmt_zone_4" || item.Set.Name == "mgmt_zone_6"):
+			for _, e := range item.Set.Elem {
+				var text string
+				_ = json.Unmarshal(e, &text)
+				a, _ := netip.ParseAddr(text)
+				zones = append(zones, a)
 			}
-			if err := r.sysctl(ipv6Forwarding, "1\n"); err != nil {
-				if !wasOn {
-					_ = r.sysctl(ipv4Forwarding, "0\n")
-				}
-				return err
-			}
-			r.setRecovery(ctx, recovery)
-			return nil
 		}
 	}
-	return fmt.Errorf("the loaded packet filter is not this generation's")
+	return comment, union(zones), nil
 }
 
 // currentNames rewrites the interface names in a filter to what the kernel calls each card now, found by its
@@ -168,6 +219,7 @@ func (r Realizer) dropFilter(ctx context.Context) error {
 	if !loaded {
 		// No filter opens the recovery segments, so their record goes even when there was none to drop.
 		r.setRecovery(ctx, nil)
+		r.setZoneListeners(ctx, nil)
 		return nil
 	}
 	return r.deleteTable(ctx)
@@ -199,8 +251,9 @@ func (r Realizer) deleteTable(ctx context.Context) error {
 	r.keepCounters(ctx)
 	_, err := r.Run(ctx, "/usr/sbin/nft", "delete", "table", "inet", "andaru")
 	if err == nil {
-		// Without Andaru's filter nothing opens the recovery segments.
+		// Without Andaru's filter nothing opens the recovery segments, nor the management zones.
 		r.setRecovery(ctx, nil)
+		r.setZoneListeners(ctx, nil)
 	}
 	return err
 }

@@ -70,6 +70,7 @@ function routes(extra: Record<string, (init?: RequestInit) => Response | Promise
     '/api/v1/config/pki/cas': list([anchor, ca]),
     '/api/v1/config/pki/certificates': list([cert('crt_vpn', 'vpn'), cert('crt_laptop', 'laptop')]),
     '/api/v1/config/pki/tls-crypt-keys': list([]),
+    '/api/v1/config/management': () => jsonResponse(200, { version: '1', value: { segment: 'seg_lan' } }),
     '/api/v1/status/vpn/openvpn': () => jsonResponse(200, status),
     ...extra,
   });
@@ -431,6 +432,29 @@ describe('OpenVPNScreen', () => {
     const hq = await screen.findByRole('dialog', { name: 'Edit OpenVPN instance' });
     // The server key HQ holds stays listed, for the save to refuse; the other choices fit a client.
     expect(await options(hq)).toEqual(['HQ client key', 'Own server key (not for this role)', 'Shared key', 'Unset key']);
+  });
+
+  it('offers an enabled client with uplink NAT no management zone', async () => {
+    const user = userEvent.setup();
+    routes({
+      '/api/v1/config/zones': list([zone, { version: '1', value: { id: 'zon_tailnet', name: 'Tailnet', color: 'teal' } }]),
+      '/api/v1/config/management': () => jsonResponse(200, { version: '1', value: { segment: 'seg_lan', zones: ['zon_tailnet'] } }),
+    });
+    render(<OpenVPNScreen api={new ApiClient('csrf')} session={adminSession} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit OpenVPN instance HQ' }));
+    const hq = await screen.findByRole('dialog', { name: 'Edit OpenVPN instance' });
+    const options = async () => {
+      await user.click(within(hq).getByLabelText(/^Firewall zone/, { selector: 'input' }));
+      const names = (await screen.findAllByRole('option')).map((o) => o.textContent);
+      await user.keyboard('{Escape}');
+      return names;
+    };
+    expect(await options()).toEqual(['Tailnet', 'VPN']);
+    await user.click(within(hq).getByLabelText(/uplink/i));
+    expect(await options()).toEqual(['VPN']);
+    // A disabled client may sit in one: it puts nothing there.
+    await user.click(within(hq).getByLabelText('Enabled'));
+    expect(await options()).toEqual(['Tailnet', 'VPN']);
   });
 
   it('shows status alone to a status reader', async () => {

@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -20,7 +21,7 @@ const RecoveryEnv = "/run/andaru-web/recovery.env"
 
 const (
 	recoveryHeader = "# Andaru management recovery: every card of the management path is missing.\n"
-	webPort        = "8443"
+	webPort        = 8443 // andaru-web's port, as render gives it
 )
 
 // recoveryComment is the renderer's recovery line: the cards of the management path and the recovery segments.
@@ -78,7 +79,7 @@ func recoveryFill(script []byte) (fill, env []byte) {
 	}
 	env = []byte(recoveryHeader)
 	if listen != "" {
-		hostPort := net.JoinHostPort(listen, webPort)
+		hostPort := net.JoinHostPort(listen, strconv.Itoa(webPort))
 		env = append(env, "ANDARU_WEB_LISTEN="+hostPort+"\nANDARU_WEB_ARGS=--listen "+hostPort+" --origin https://"+hostPort+"\n"...)
 	}
 	return fill, env

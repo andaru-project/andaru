@@ -396,7 +396,7 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:332d80e424693d4bf83fc114e008a48d5038d0b8aceaf9a9a7454441ef460fdf"
+	comment "sha256:f0a60648f7b52a38235cd3c35a6e351be0675ac1f7c5e7647c24ce22b87083f7"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
 	set zon_00000003_0000_4000_8000_000000000003 { type ifname; elements = { "ipsec0", "ipsec1" }; }
@@ -438,14 +438,14 @@ table inet andaru {
 		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert } accept
 		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
-		iifname "ens19" tcp dport { 22, 8443 } accept
+		meta ipsec exists ipsec in reqid 1084142763 meta mark set meta mark | 0x10000000
+		meta mark & 0x10000000 == 0 iifname "ens19" tcp dport { 22, 8443 } accept
 		iifname "ens18" ip protocol esp accept
 		iifname "ens18" ip6 nexthdr esp accept
 		iifname "ens18" udp dport 500 accept
 		iifname @uplinks ip protocol esp accept
 		iifname @uplinks ip6 nexthdr esp accept
 		iifname @uplinks udp dport { 500, 4500 } accept
-		meta ipsec exists ipsec in reqid 1084142763 meta mark set meta mark | 0x10000000
 		meta mark & 0x10000000 == 0 iifname @zon_00000004_0000_4000_8000_000000000004 icmp type { echo-request } counter ct mark set ct mark & 0xf800ffff | 0x02ee0000 accept comment "rul_00000003-0000-4000-8000-000000000003"
 		meta ipsec exists ipsec in reqid 1084142763 icmp type { echo-request } counter ct mark set ct mark & 0xf800ffff | 0x02ee0000 accept comment "rul_00000003-0000-4000-8000-000000000003"
 		counter meta mark set meta mark & 0xf800ffff | 0x07ff0000 goto block_drop comment "policy:input"

@@ -1394,6 +1394,9 @@ describe('simulateTrafficFlow', () => {
     // Without allowed sources a rule may open management elsewhere.
     const open = { ...dmzToFirewall, management: { segment: 'seg_lan', allowedSources: [] } };
     expect(probe('192.168.1.1', 22, open).decidedBy?.label).toBe('Rule #1 (DMZ to firewall)');
+    // Management zones hold no segment, so no simulated ingress is in one: they change nothing here.
+    const zones = { ...dmzToFirewall, management: { segment: 'seg_lan', allowedSources: [], zones: ['zon_tailnet'] } };
+    expect(probe('192.168.1.1', 22, zones).decidedBy?.label).toBe('Rule #1 (DMZ to firewall)');
     // On the management segment, 8443 to another address is not the web interface's either.
     const lanTo = simulateTrafficFlow(
       { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.100', dstIp: '10.20.0.1', dstPort: 8443 },

@@ -553,6 +553,23 @@ it('creates a VLAN with a segment from the Add virtual interface menu', async ()
   });
 });
 
+it('does not offer a management zone for a segment', async () => {
+  const user = userEvent.setup();
+  routes({ config: { state: 'saved', savedVersion: '7', unusedSecrets: [], value: {
+    links: [ethernet(lanPort, 'LAN port', '52:54:00:aa:bb:01')],
+    segments: [{ id: 'seg_lan', name: 'LAN', link: lanPort, zone: 'zon_lan', addressing: { ipv4: { mode: 'static', addresses: ['192.168.1.1/24'] }, ipv6: { mode: 'none' } } }],
+    zones: [{ id: 'zon_lan', name: 'Trusted' }, { id: 'zon_guest', name: 'Guests' }, { id: 'zon_tailnet', name: 'Tailnet' }],
+    management: { segment: 'seg_lan', zones: ['zon_tailnet'] },
+  } } });
+  render(<InterfacesScreen api={new ApiClient()} session={writer} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
+  await user.click(await screen.findByRole('button', { name: 'Add virtual interface' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'VLAN' }));
+  const panel = await screen.findByRole('dialog');
+  await user.click(within(panel).getByLabelText(/^Zone/, { selector: 'input' }));
+  expect(await screen.findByRole('option', { name: 'Guests' })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'Tailnet' })).toBeNull();
+});
+
 it('creates a bond and shows bridge/bond details in the table', async () => {
   const user = userEvent.setup();
   const free1 = 'lnk_77777777-7777-4777-8777-777777777777';

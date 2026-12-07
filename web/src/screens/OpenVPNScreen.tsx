@@ -66,6 +66,7 @@ interface LoadedOpenVPNConfig {
   cas: PKICA[];
   certificates: PKICertificate[];
   tlsCryptKeys: TlsCryptKey[];
+  managementZones: string[];
 }
 
 const STATUS_POLL_MS = 15_000;
@@ -201,13 +202,14 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
 
   const loadConfig = useCallback(async (): Promise<LoadedOpenVPNConfig | undefined> => {
     if (!canReadConfig) return undefined;
-    const [instances, zones, segments, cas, certificates, tlsCryptKeys] = await Promise.all([
+    const [instances, zones, segments, cas, certificates, tlsCryptKeys, management] = await Promise.all([
       api.openvpnInstances(),
       api.zones(),
       api.segments(),
       api.pkiCAs(),
       api.pkiCertificates(),
       api.pkiTlsCryptKeys(),
+      api.management(),
     ]);
     return {
       instances: instances.items,
@@ -216,6 +218,7 @@ export function OpenVPNScreen({ api, session, onSaved, onSessionLost }: OpenVPNS
       cas: cas.items.map((item) => item.value),
       certificates: certificates.items.map((item) => item.value),
       tlsCryptKeys: tlsCryptKeys.items.map((item) => item.value),
+      managementZones: management?.value.zones ?? [],
     };
   }, [api, canReadConfig]);
   const loadStatus = useCallback(async () => (canReadStatus ? api.openvpnStatus() : undefined), [api, canReadStatus]);
@@ -640,7 +643,10 @@ function OpenVPNEditor({ api, existing, config, canManageCertificates, onClose, 
   // missing is the key of the label a saved value shows when what it names is gone.
   const withMissing = (data: Array<{ value: string; label: string }>, value: string, missing: `openvpn.missing.${'key' | 'zone'}`) =>
     value && !data.some((d) => d.value === value) ? [{ value, label: t(missing, { value }) }, ...data] : data;
-  const zoneData = withMissing(zones.map((z) => ({ value: z.id, label: z.name })), zone, 'openvpn.missing.zone');
+  // An enabled client with uplink NAT is not offered a management zone, unless it is the one chosen, which the save
+  // then refuses.
+  const offered = zones.filter((z) => server || !enabled || !uplinkNat || !config.managementZones.includes(z.id) || z.id === zone);
+  const zoneData = withMissing(offered.map((z) => ({ value: z.id, label: z.name })), zone, 'openvpn.missing.zone');
   const certificates = byName(config.certificates.filter((c) => !caId || !c.caId || c.caId === caId));
   // A server takes a tls-crypt-v2 server key, a client a client key, either a static key. The chosen key stays listed
   // even when it does not fit, so a role change shows the save's refusal rather than dropping it.

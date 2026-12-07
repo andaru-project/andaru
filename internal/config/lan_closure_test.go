@@ -13,7 +13,7 @@ import (
 func TestManagementLANClosure(t *testing.T) {
 	vlan := 6
 	d := declaration{
-		Management: &management{Segment: "seg-lan", AllowedSources: []string{"addr-admin"}, RecoverySegments: []string{"seg-iot"}},
+		Management: &management{Segment: "seg-lan", AllowedSources: []string{"addr-admin"}, RecoverySegments: []string{"seg-iot"}, Zones: []string{"zone-tailnet"}},
 		Zones:      []zone{{identity: identity{ID: "zone-lan", Name: "lan"}}},
 		Links: []link{
 			{identity: identity{ID: "link-nic"}, Kind: "ethernet", Enabled: true},
@@ -40,6 +40,9 @@ func TestManagementLANClosure(t *testing.T) {
 	}
 	if strings.Contains(body, "seg-iot") {
 		t.Fatalf("a recovery segment the closure does not hold came along: %s", body)
+	}
+	if strings.Contains(body, "zone-tailnet") {
+		t.Fatalf("a management zone the closure does not hold came along: %s", body)
 	}
 }
 

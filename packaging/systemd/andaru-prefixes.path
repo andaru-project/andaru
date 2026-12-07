@@ -1,5 +1,5 @@
 [Unit]
-Description=Andaru delegated IPv6 prefixes on link changes
+Description=Andaru delegated IPv6 prefixes and management zone addresses on link changes
 
 [Path]
 # networkd replaces a link's state file when its delegated prefix changes, not when a lease only renews.

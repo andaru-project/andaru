@@ -62,6 +62,25 @@ const (
 	ipsecPolicyOutMark = "0x20000000"
 )
 
+// zoneMatches are the matches that put a packet in zone z by iface ("iifname" or "oifname"): its interfaces, and the
+// policies of its policy-based IPsec connections.
+func (f *filter) zoneMatches(z, iface string) []string {
+	policyPrefix, nonPolicyGuard := "ipsec out", "meta mark & "+ipsecPolicyOutMark+" == 0 "
+	if iface == "iifname" {
+		policyPrefix, nonPolicyGuard = "meta ipsec exists ipsec in", "meta mark & "+ipsecPolicyInMark+" == 0 "
+	}
+	if !f.tagged {
+		nonPolicyGuard = ""
+	}
+	out := []string{fmt.Sprintf("%s%s @%s", nonPolicyGuard, iface, setName(z))}
+	// A policy-based IPsec connection's traffic is in its zone by the policy it matched, whatever the interface.
+	for _, reqid := range f.policies[z] {
+		// Only a decrypted packet has a secpath; one to encrypt matches its output policy alone.
+		out = append(out, fmt.Sprintf("%s reqid %d", policyPrefix, reqid))
+	}
+	return out
+}
+
 func formatReqidMatch(reqids []int) string {
 	if len(reqids) == 1 {
 		return fmt.Sprintf("reqid %d", reqids[0])
@@ -91,6 +110,8 @@ type filter struct {
 	services map[string]service
 	// reflection is set once any NAT entry reflects; it adds the internal sets and the hairpin masquerade.
 	reflection bool
+	// tagged: the chains mark policy-based IPsec packets, which belong to their connection's zone, not their interface's.
+	tagged bool
 	// policies are, by zone, the reqids of the policy-based IPsec connections in it.
 	policies map[string][]int
 	// unbound are the zones that hold nothing on this node but unbound segments.
@@ -170,6 +191,7 @@ func (r *renderer) filterChains() {
 		}
 	}
 	ipsecConns, reqids := r.ipsecs()
+	f.tagged = len(reqids) > 0
 	f.policies = map[string][]int{}
 	for _, c := range ipsecConns {
 		if c.xfrm() {
@@ -217,10 +239,10 @@ func (r *renderer) filterChains() {
 	}
 	f.set("uplinks", "ifname", "", quoted(uplinks), "")
 
-	mgmt := ""
+	mgmt, mgmtZone := "", ""
 	for _, s := range d.Segments {
 		if s.ID == d.Management.Segment && r.usable[s.Link] {
-			mgmt = r.name[s.Link]
+			mgmt, mgmtZone = r.name[s.Link], s.Zone
 		}
 	}
 	if mgmt == "" {
@@ -247,6 +269,14 @@ func (r *renderer) filterChains() {
 		// Multicast listener discovery never leaves the link, and RFC 4890 says not to drop it.
 		"ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept",
 	}
+	// Decrypted policy-based IPsec packets are tagged before anything matches an interface, management included: they
+	// belong to their connection's zone, whichever interface they arrived on.
+	inGuard := ""
+	allPolicyReqids := slices.Sorted(maps.Values(reqids))
+	if f.tagged {
+		input = append(input, "meta ipsec exists ipsec in "+formatReqidMatch(allPolicyReqids)+" meta mark set meta mark | "+ipsecPolicyInMark)
+		inGuard = "meta mark & " + ipsecPolicyInMark + " == 0 "
+	}
 	// DHCP requests come from clients without an address yet, which no rule could name.
 	for _, e := range d.DHCP {
 		if name, _, ok := r.served(e.Segment); ok {
@@ -267,7 +297,13 @@ func (r *renderer) filterChains() {
 	recovery := r.recoveryLine()
 	if recovery != "" {
 		f.set("recovery", "ifname", "", nil, "")
-		input = append(input, "iifname @recovery tcp dport { 22, 8443 } accept")
+		input = append(input, inGuard+"iifname @recovery tcp dport { 22, 8443 } accept")
+	}
+	// The management segment answers by its interface, and so do the policy-based IPsec connections of its zone, by
+	// their reqids.
+	mgmtIn := []string{fmt.Sprintf("%siifname %q", inGuard, mgmt)}
+	for _, reqid := range f.policies[mgmtZone] {
+		mgmtIn = append(mgmtIn, fmt.Sprintf("meta ipsec exists ipsec in reqid %d", reqid))
 	}
 	// The web interface listens on management, as SSH does, whenever it renders.
 	web := r.webAddresses()
@@ -279,8 +315,38 @@ func (r *renderer) filterChains() {
 		if len(allowed[fam]) > 0 {
 			set := fmt.Sprintf("mgmt_%d", fam)
 			f.set(set, map[family]string{4: "ipv4_addr", 6: "ipv6_addr"}[fam], "interval", allowed[fam], "")
-			input = append(input, fmt.Sprintf("iifname %q %s saddr @%s tcp dport %s accept", mgmt, ipKey(fam), set, ports))
+			for _, in := range mgmtIn {
+				input = append(input, fmt.Sprintf("%s %s saddr @%s tcp dport %s accept", in, ipKey(fam), set, ports))
+			}
 		}
+	}
+	// The management zones' interfaces answer as the management segment does. Their addresses are learnt at runtime:
+	// the loader and the address sync fill mgmt_zone_4/6 with them, and andaru-web listens there (generation's
+	// management zones), so the line names the interfaces, quoted for the loader to rename them as it renames the cards.
+	zoneIfaces := []string{}
+	for _, id := range d.Management.Zones {
+		for _, in := range f.zoneMatches(id, "iifname") {
+			for _, fam := range []family{4, 6} {
+				if len(allowed[fam]) > 0 {
+					input = append(input, fmt.Sprintf("%s %s saddr @mgmt_%d tcp dport %s accept", in, ipKey(fam), fam, ports))
+				}
+			}
+			if len(d.Management.AllowedSources) == 0 {
+				input = append(input, fmt.Sprintf("%s tcp dport %s accept", in, ports))
+			}
+		}
+		for _, name := range zones[id] {
+			if !slices.Contains(zoneIfaces, name) {
+				zoneIfaces = append(zoneIfaces, name)
+			}
+		}
+	}
+	managementZones := ""
+	if len(d.Management.Zones) > 0 && len(web) > 0 {
+		f.set("mgmt_zone_4", "ipv4_addr", "", nil, "")
+		f.set("mgmt_zone_6", "ipv6_addr", "", nil, "")
+		raw, _ := json.Marshal(zoneIfaces) // strings only
+		managementZones = "# management-zones " + string(raw) + "\n"
 	}
 	// Allowed sources narrow management for every rule: no later rule, such as one from the LAN to this firewall, opens
 	// it to another host. Linux answers on any of its addresses from any interface, so this holds on every interface:
@@ -313,9 +379,14 @@ func (r *renderer) filterChains() {
 			if len(daddrs) > 0 {
 				input = append(input, fmt.Sprintf("%s %s daddr { %s } tcp dport 8443 drop", outside, ipKey(fam), strings.Join(daddrs, ", ")))
 			}
+			if managementZones != "" {
+				input = append(input, fmt.Sprintf("%s %s daddr @mgmt_zone_%d tcp dport 8443 drop", outside, ipKey(fam), fam))
+			}
 		}
 	} else {
-		input = append(input, fmt.Sprintf("iifname %q tcp dport %s accept", mgmt, ports))
+		for _, in := range mgmtIn {
+			input = append(input, fmt.Sprintf("%s tcp dport %s accept", in, ports))
+		}
 	}
 	input = append(input, r.wireguardListeners()...)
 	input = append(input, r.ipsecListeners()...)
@@ -360,16 +431,11 @@ func (r *renderer) filterChains() {
 	}
 	// Last: only a connection no rule above translated may be miniupnpd's.
 	prerouting = append(prerouting, upnpMarkLine...)
-	allPolicyReqids := slices.Sorted(maps.Values(reqids))
 	// Tag decrypted policy-based IPsec packets before port-forward translation/acceptance and user rules so
-	// interface-based uplink matches never apply to policy-based tunnels.
-	if len(allPolicyReqids) > 0 {
-		reqMatch := formatReqidMatch(allPolicyReqids)
-		inTag := "meta ipsec exists ipsec in " + reqMatch + " meta mark set meta mark | " + ipsecPolicyInMark
-		if len(prerouting) > 0 {
-			prerouting = append([]string{inTag}, prerouting...)
-		}
-		input = append(input, inTag)
+	// interface-based uplink matches never apply to policy-based tunnels (the input chain tags them at its start).
+	if len(allPolicyReqids) > 0 && len(prerouting) > 0 {
+		inTag := "meta ipsec exists ipsec in " + formatReqidMatch(allPolicyReqids) + " meta mark set meta mark | " + ipsecPolicyInMark
+		prerouting = append([]string{inTag}, prerouting...)
 	}
 	// A forward's own rule comes before the rules, so no later rule can shadow it.
 	input = append(input, boundInput...)
@@ -468,7 +534,7 @@ func (r *renderer) filterChains() {
 			fmt.Fprintf(&cards, "# interface %s %s\n", r.name[l.ID], l.PermanentMac)
 		}
 	}
-	script := cards.String() + recovery + acmeHTTP01 + head + "\tcomment \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n" + body.String() + "}\n"
+	script := cards.String() + recovery + managementZones + acmeHTTP01 + head + "\tcomment \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n" + body.String() + "}\n"
 	nftSources := []string{"/rules", "/aliases", "/nat", "/management"}
 	if hasAddonZones || len(output) > 0 {
 		nftSources = append(nftSources, "/addons")
@@ -838,11 +904,6 @@ func (f *filter) rule(r rule) []string {
 			}
 		}
 		var zones []string
-		hasPolicies := len(f.policies) > 0
-		policyPrefix, nonPolicyGuard := "ipsec out", "meta mark & "+ipsecPolicyOutMark+" == 0 "
-		if iface == "iifname" {
-			policyPrefix, nonPolicyGuard = "meta ipsec exists ipsec in", "meta mark & "+ipsecPolicyInMark+" == 0 "
-		}
 		unbound := 0
 		for _, z := range s.Zones {
 			if f.unbound[z] {
@@ -851,16 +912,7 @@ func (f *filter) rule(r rule) []string {
 			}
 			// The firewall is no interface: the input chain is what makes a rule one to it.
 			if z != firewallZone {
-				if hasPolicies {
-					zones = append(zones, fmt.Sprintf("%s%s @%s", nonPolicyGuard, iface, setName(z)))
-				} else {
-					zones = append(zones, fmt.Sprintf("%s @%s", iface, setName(z)))
-				}
-				// A policy-based IPsec connection's traffic is in its zone by the policy it matched, whatever the interface.
-				for _, reqid := range f.policies[z] {
-					// Only a decrypted packet has a secpath; one to encrypt matches its output policy alone.
-					zones = append(zones, fmt.Sprintf("%s reqid %d", policyPrefix, reqid))
-				}
+				zones = append(zones, f.zoneMatches(z, iface)...)
 			}
 		}
 		if unbound > 0 && unbound == len(s.Zones) {

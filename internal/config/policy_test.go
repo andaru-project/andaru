@@ -195,6 +195,19 @@ func TestPolicyValidation(t *testing.T) {
 			d["management"].(map[string]any)["recoverySegments"] = []any{item(segmentsOf(d), 0)["id"]}
 			item(segmentsOf(d), 0)["addressing"] = map[string]any{"ipv4": map[string]any{"mode": "none"}, "ipv6": map[string]any{"mode": "none"}}
 		}, "/management/recoverySegments/0"},
+		"management zone unknown": {func(d map[string]any) {
+			d["management"].(map[string]any)["zones"] = []any{"zon_00000009-0000-4000-8000-000000000009"}
+		}, "/management/zones/0"},
+		"management zone twice": {func(d map[string]any) {
+			tailnet := withTailnet(d)
+			d["management"].(map[string]any)["zones"] = []any{tailnet, tailnet}
+		}, "/management/zones/1"},
+		"management zone holding a segment": {func(d map[string]any) {
+			d["management"].(map[string]any)["zones"] = []any{item(segmentsOf(d), 1)["zone"]}
+		}, "/management/zones/0"},
+		"segment in a management zone": {func(d map[string]any) {
+			d["management"].(map[string]any)["zones"] = []any{item(segmentsOf(d), 1)["zone"]}
+		}, "/segments/1/zone"},
 		"unknown NAT mode": {func(d map[string]any) { d["nat"].(map[string]any)["outbound"].(map[string]any)["mode"] = "hybrid" }, "/nat/outbound/mode"},
 		"rule expanding past the line cap": {func(d map[string]any) {
 			rep := func(id string, n int) []any {
@@ -477,6 +490,26 @@ func TestInlineAddressAndPortLiterals(t *testing.T) {
 			refusedAt(t, m, tc.path)
 		})
 	}
+}
+
+func TestManagementZonesSaved(t *testing.T) {
+	d := policyFixture(t)
+	tailnet := withTailnet(d)
+	d["management"].(map[string]any)["zones"] = []any{tailnet}
+	got, err := decodeMap(t, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Management.Zones, []string{tailnet}) {
+		t.Fatalf("zones = %v", got.Management.Zones)
+	}
+}
+
+// withTailnet adds a zone that holds no segment, as one an add-on's tunnel is bound to, and returns its ID.
+func withTailnet(d map[string]any) string {
+	id := "zon_00000000-0000-4000-8000-000000000009"
+	d["zones"] = append(d["zones"].([]any), map[string]any{"id": id, "name": "tailnet"})
+	return id
 }
 
 func TestRecoverySegmentsKeepTheirOrder(t *testing.T) {

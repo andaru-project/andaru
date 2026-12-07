@@ -44,6 +44,8 @@ type fakeNetworkd struct {
 	failWith    string // the failure's text, "injected failure" when empty
 	chowns      []string
 	onRun       func(command string) // called with every command, the lock held
+	held        map[string][]string  // the addresses each interface outside networkd holds, as a tunnel's
+	down        map[string]bool      // interfaces administratively down, without the UP flag
 
 	noAddress, noRoute bool
 	factory            bool // the image's factory network runs every link no file binds, with a DHCP lease
@@ -51,6 +53,8 @@ type fakeNetworkd struct {
 	// table is the comment of the loaded inet andaru table, "" when none is loaded; tableComment overrides what nft reports.
 	table, tableComment string
 	script              string                  // what nft -f last loaded
+	scripts             []string                // everything nft -f loaded, in order
+	zoneSets            map[string][]string     // what mgmt_zone_4 and mgmt_zone_6 hold, by what nft -f loaded
 	noNft               bool                    // nft is not installed
 	keaDead             bool                    // Kea starts but never answers on its socket
 	keaSockets          string                  // what Kea reports of its DHCP sockets; "ready" when empty
@@ -252,8 +256,20 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			return nil, err
 		}
 		f.script = string(data)
+		f.scripts = append(f.scripts, f.script)
 		if m := regexp.MustCompile(`comment "([^"]+)"`).FindSubmatch(data); m != nil {
 			f.table = string(m[1])
+			f.zoneSets = nil // a new table, whose sets hold what this script adds
+		}
+		for _, m := range regexp.MustCompile(`(?m)^(flush set|add element) inet andaru (mgmt_zone_[46])(?: \{ (.*) \})?$`).FindAllStringSubmatch(f.script, -1) {
+			if f.zoneSets == nil {
+				f.zoneSets = map[string][]string{}
+			}
+			if m[1] == "flush set" {
+				f.zoneSets[m[2]] = nil
+			} else {
+				f.zoneSets[m[2]] = append(f.zoneSets[m[2]], strings.Split(m[3], ", ")...)
+			}
 		}
 	case command == "nft -j list table inet andaru":
 		if f.table == "" {
@@ -263,12 +279,17 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		if f.tableComment != "" {
 			comment = f.tableComment
 		}
-		return []byte(`{"nftables":[{"metainfo":{}},{"table":{"family":"inet","name":"andaru","comment":"` + comment + `"}}]}`), nil
+		listing := `{"nftables":[{"metainfo":{}},{"table":{"family":"inet","name":"andaru","comment":"` + comment + `"}}`
+		for _, name := range slices.Sorted(maps.Keys(f.zoneSets)) {
+			elem, _ := json.Marshal(f.zoneSets[name])
+			listing += `,{"set":{"family":"inet","name":"` + name + `","table":"andaru","elem":` + string(elem) + `}}`
+		}
+		return []byte(listing + `]}`), nil
 	case command == "nft delete table inet andaru":
 		if f.table == "" {
 			return nil, errors.New("nft [delete table inet andaru]: exit status 1: Error: No such file or directory")
 		}
-		f.table = ""
+		f.table, f.zoneSets = "", nil
 	case command == "systemctl restart kea-dhcp4.service" || command == "systemctl restart kea-dhcp6.service":
 		_ = os.MkdirAll(filepath.Join(f.root, "run/kea"), 0o750)
 		socket := map[bool]string{false: "kea4-ctrl-socket", true: "kea6-ctrl-socket"}[strings.Contains(command, "dhcp6")]
@@ -318,6 +339,20 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			reply.Interfaces = append(reply.Interfaces, iface{device, f.state, f.bound[device]})
 		}
 		return json.Marshal(reply)
+	case command == "ip -j address show":
+		var links []map[string]any
+		for _, name := range slices.Sorted(maps.Keys(f.held)) {
+			var addresses []map[string]any
+			for _, a := range f.held[name] {
+				addresses = append(addresses, map[string]any{"local": a})
+			}
+			flags := []string{"POINTOPOINT", "NOARP", "UP", "LOWER_UP"}
+			if f.down[name] {
+				flags = []string{"POINTOPOINT", "NOARP"}
+			}
+			links = append(links, map[string]any{"ifname": name, "flags": flags, "operstate": "UNKNOWN", "addr_info": addresses})
+		}
+		return json.Marshal(links)
 	case command == "ip -d -j address show":
 		var links []map[string]any
 		for i, device := range slices.Sorted(maps.Keys(f.devices)) {

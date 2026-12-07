@@ -7,7 +7,9 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"math/big"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -450,5 +452,41 @@ func TestOpenVPNTLSCryptKeyRole(t *testing.T) {
 		if refused := len(got) == 1 && got[0].Path == "/vpn/openvpn/0/tlsCryptKeyId"; refused != c.refused || (!c.refused && len(got) != 0) {
 			t.Errorf("%s: %+v", name, got)
 		}
+	}
+}
+
+// An OpenVPN client masqueraded as an uplink keeps its zone out of management; a server does not.
+func TestManagementZoneRefusesAnOpenVPNUplink(t *testing.T) {
+	for _, tc := range []struct {
+		instance map[string]any
+		refused  bool
+	}{{ovpnClient(map[string]any{"uplinkNat": true}), true}, {ovpnServer(nil), false}} {
+		d := openvpnFixture(t, tc.instance)
+		tailnet := withTailnet(d)
+		tc.instance["zone"] = tailnet
+		d["management"] = map[string]any{"segment": item(segmentsOf(d), 1)["id"], "zones": []any{tailnet}}
+		if tc.refused {
+			refusedAt(t, d, "/management/zones/0")
+			refusedAt(t, d, "/vpn/openvpn/0/zone")
+		} else {
+			accepted(t, d)
+		}
+	}
+}
+
+// Saving an OpenVPN client used as an uplink into a management zone is refused on its own zone field.
+func TestOpenVPNUplinkIntoAManagementZoneRefusedOnItsZone(t *testing.T) {
+	s := seededState(t)
+	seg := s.Config.Segments[1].ID
+	ca := `{"op":"create","collection":"pki.cas","localId":"ca","value":` + string(pkiBody(t, "root", testCA(t), nil)) + `}`
+	mustRun(t, &s, `{"operations":[`+ca+`,{"op":"create","collection":"zones","localId":"z","value":{"name":"tailnet"}},`+
+		`{"op":"replace","collection":"management","expectedVersion":"0","value":{"segment":"`+seg+`","zones":["@z"]}}]}`)
+	tailnet := s.Config.Management.Zones[0]
+	batch := strings.Replace(ovpnCreate("a", `,"uplinkNat":true,"username":"branch"`), lanZone, tailnet, 1)
+	batch = strings.Replace(batch, `"caId":"@ca"`, `"caId":"`+s.Config.PKI.CAs[0].ID+`"`, 1)
+	_, e := run(t, &s, `{"operations":[`+batch+`]}`)
+	var f *Fault
+	if !errors.As(e, &f) || !slices.ContainsFunc(f.Details, func(d FieldError) bool { return d.Path == "/operations/0/value/zone" }) {
+		t.Fatalf("refusal %v %+v", e, f)
 	}
 }

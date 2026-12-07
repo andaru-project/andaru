@@ -8,7 +8,7 @@ import { t } from '../i18n';
 import { isDynamicAddressAlias, type ManagementConfig, type SavedLink, type SavedObject, type Segment, type Snapshot } from '../types';
 import { AliasMultiSelect } from './AliasPicker';
 import { CertificateSelect } from './CertificateSelect';
-import { ZoneBadge } from './ZoneBadge';
+import { ZoneBadge, ZonePill, ZoneSelectionPill } from './ZoneBadge';
 
 interface ManagementPanelProps {
   api: ApiClient;
@@ -22,7 +22,7 @@ interface ManagementPanelProps {
   onSessionLost(): void;
 }
 
-const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|certificate)(?:\/|$)/;
+const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|zones|certificate)(?:\/|$)/;
 
 function SectionLink({ to, children }: { to: string; children: string }) {
   const inRouter = useInRouterContext();
@@ -65,6 +65,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
   const [segmentId, setSegmentId] = useState(initial?.value.segment ?? '');
   const [allowedSources, setAllowedSources] = useState<string[]>(() => Array.from(new Set(initial?.value.allowedSources ?? [])));
   const [recoverySegments, setRecoverySegments] = useState<string[]>(() => initial?.value.recoverySegments ?? []);
+  const [managementZones, setManagementZones] = useState<string[]>(() => Array.from(new Set(initial?.value.zones ?? [])));
   const [certificateId, setCertificateId] = useState(initial?.value.certificate ?? '');
   const [errors, setErrors] = useState(new Map<string, string>());
   const [errorFocusTick, setErrorFocusTick] = useState(0);
@@ -103,6 +104,16 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
   for (const id of recoverySegments) {
     if (!recoveryOptions.some((o) => o.value === id)) recoveryOptions.push({ value: id, label: t('management.missing', { id }) });
   }
+  // A management zone holds no segment and no OpenVPN client used as an uplink: only interfaces such as an add-on's
+  // tunnel. A saved one that no longer qualifies stays listed, so it can be removed.
+  const zoneColors = new Map(snapshot.value.zones.flatMap((z) => (z.color ? [[z.id, z.color] as const] : [])));
+  const zoneOptions = snapshot.value.zones
+    .filter((z) => managementZones.includes(z.id) || (!snapshot.value.segments.some((seg) => seg.zone === z.id)
+      && !(snapshot.value.vpn?.openvpn ?? []).some((o) => o.enabled && o.role === 'client' && o.uplinkNat && o.zone === z.id)))
+    .map((z) => ({ value: z.id, label: z.name }));
+  for (const id of managementZones) {
+    if (!zoneOptions.some((o) => o.value === id)) zoneOptions.push({ value: id, label: t('management.missing', { id }) });
+  }
   const addressOptions = (snapshot.value.aliases?.addresses ?? [])
     .filter((a) => !isDynamicAddressAlias(a) || allowedSources.includes(a.id))
     .map((a) => ({ value: a.id, label: a.name }));
@@ -128,6 +139,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
       segment: segmentId,
       ...(uniqueSources.length > 0 ? { allowedSources: uniqueSources } : {}),
       ...(recoverySegments.length > 0 ? { recoverySegments } : {}),
+      ...(managementZones.length > 0 ? { zones: Array.from(new Set(managementZones)) } : {}),
       ...(certificateId ? { certificate: certificateId } : {}),
     };
     try {
@@ -200,6 +212,23 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                   {t('management.linkDisabled.text')}
                 </Alert>
               )}
+              <MultiSelect
+                label={t('management.zones.label')}
+                description={t('management.zones.description')}
+                placeholder={t('management.zones.placeholder')}
+                searchable
+                clearable
+                clearButtonProps={{ 'aria-label': t('management.zones.clear') }}
+                data={zoneOptions}
+                value={managementZones}
+                error={errors.get('zones')}
+                nothingFoundMessage={zoneOptions.length === 0 ? t('management.zones.noneEligible') : t('management.zones.noMatch')}
+                renderOption={({ option }) => (option.label === t('management.missing', { id: option.value })
+                  ? <Text size="sm" className="error-text">{option.label}</Text>
+                  : <ZonePill name={option.label} color={zoneColors.get(option.value)} />)}
+                renderPill={(input) => <ZoneSelectionPill {...input} colors={zoneColors} />}
+                onChange={(next) => setManagementZones(Array.from(new Set(next)))}
+              />
               <AliasMultiSelect
                 api={api}
                 aliasType="addresses"
@@ -279,6 +308,7 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
   const mgmtCert = mgmt?.certificate ? certificatesById.get(mgmt.certificate) : undefined;
   const sources = mgmt?.allowedSources ?? [];
   const recovery = mgmt?.recoverySegments ?? [];
+  const extraZones = Array.from(new Set(mgmt?.zones ?? []));
 
   async function openEditor() {
     if (openingRef.current) return;
@@ -346,9 +376,20 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
                   )}
                 </Group>
                 <Group gap="xs" wrap="wrap">
+                  <Text size="sm" c="dimmed">{t('management.summary.zones')}</Text>
+                  {extraZones.length === 0 ? (
+                    <Text size="sm">{t('management.summary.noZones')}</Text>
+                  ) : extraZones.map((id) => {
+                    const zone = zonesById.get(id);
+                    return zone
+                      ? <ZoneBadge key={id} name={zone.name} color={zone.color} />
+                      : <Badge key={id} variant="light" color="red" className="error-text" tt="none">{t('management.missing', { id })}</Badge>;
+                  })}
+                </Group>
+                <Group gap="xs" wrap="wrap">
                   <Text size="sm" c="dimmed">{t('management.summary.sources')}</Text>
                   {sources.length === 0 ? (
-                    <Text size="sm">{t('management.summary.anySource')}</Text>
+                    <Text size="sm">{t(extraZones.length > 0 ? 'management.summary.anySourceOrZones' : 'management.summary.anySource')}</Text>
                   ) : (
                     <>
                       {sources.map((id, idx) => {
