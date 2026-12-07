@@ -2,6 +2,10 @@
 ; names into these directories, so they carry Unbound's configuration type; files created in them inherit it.
 (filecon "/run/andaru-unbound(/.*)?" any (system_u object_r named_conf_t ((s0) (s0))))
 (filecon "/run/andaru-leases(/.*)?" any (system_u object_r named_conf_t ((s0) (s0))))
+; Unbound's unit sets NoNewPrivileges (#543), under which init may enter named_t, Unbound's domain, only if the policy
+; allows it, which Fedora's does not: without this every command of the unit (unbound, unbound-checkconf,
+; unbound-control) fails to run.
+(allow init_t named_t (process2 (nnp_transition)))
 ; pppd runs as pppd_t, which reads its configuration type. Andaru writes each PPPoE session's options here.
 (filecon "/run/andaru-ppp(/.*)?" any (system_u object_r pppd_etc_t ((s0) (s0))))
 ; Add-on containers run as container_t and connect to the token-authenticated add-on event bus socket bind-mounted
