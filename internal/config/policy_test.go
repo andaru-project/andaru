@@ -199,11 +199,11 @@ func TestPolicyValidation(t *testing.T) {
 			d["management"].(map[string]any)["zones"] = []any{"zon_00000009-0000-4000-8000-000000000009"}
 		}, "/management/zones/0"},
 		"management zone twice": {func(d map[string]any) {
-			lan := item(segmentsOf(d), 1)["zone"]
-			d["management"].(map[string]any)["zones"] = []any{lan, lan}
+			tailnet := withTailnet(d)
+			d["management"].(map[string]any)["zones"] = []any{tailnet, tailnet}
 		}, "/management/zones/1"},
-		"management zone with an uplink": {func(d map[string]any) {
-			d["management"].(map[string]any)["zones"] = []any{item(segmentsOf(d), 0)["zone"]}
+		"management zone holding a segment": {func(d map[string]any) {
+			d["management"].(map[string]any)["zones"] = []any{item(segmentsOf(d), 1)["zone"]}
 		}, "/management/zones/0"},
 		"unknown NAT mode": {func(d map[string]any) { d["nat"].(map[string]any)["outbound"].(map[string]any)["mode"] = "hybrid" }, "/nat/outbound/mode"},
 		"rule expanding past the line cap": {func(d map[string]any) {
@@ -491,15 +491,22 @@ func TestInlineAddressAndPortLiterals(t *testing.T) {
 
 func TestManagementZonesSaved(t *testing.T) {
 	d := policyFixture(t)
-	lan := item(segmentsOf(d), 1)["zone"].(string)
-	d["management"].(map[string]any)["zones"] = []any{lan}
+	tailnet := withTailnet(d)
+	d["management"].(map[string]any)["zones"] = []any{tailnet}
 	got, err := decodeMap(t, d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(got.Management.Zones, []string{lan}) {
+	if !slices.Equal(got.Management.Zones, []string{tailnet}) {
 		t.Fatalf("zones = %v", got.Management.Zones)
 	}
+}
+
+// withTailnet adds a zone that holds no segment, as one an add-on's tunnel is bound to, and returns its ID.
+func withTailnet(d map[string]any) string {
+	id := "zon_00000000-0000-4000-8000-000000000009"
+	d["zones"] = append(d["zones"].([]any), map[string]any{"id": id, "name": "tailnet"})
+	return id
 }
 
 func TestRecoverySegmentsKeepTheirOrder(t *testing.T) {

@@ -45,6 +45,7 @@ type fakeNetworkd struct {
 	chowns      []string
 	onRun       func(command string) // called with every command, the lock held
 	held        map[string][]string  // the addresses each interface outside networkd holds, as a tunnel's
+	down        map[string]bool      // interfaces administratively down, without the UP flag
 
 	noAddress, noRoute bool
 	factory            bool // the image's factory network runs every link no file binds, with a DHCP lease
@@ -326,7 +327,11 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			for _, a := range f.held[name] {
 				addresses = append(addresses, map[string]any{"local": a})
 			}
-			links = append(links, map[string]any{"ifname": name, "addr_info": addresses})
+			flags := []string{"POINTOPOINT", "NOARP", "UP", "LOWER_UP"}
+			if f.down[name] {
+				flags = []string{"POINTOPOINT", "NOARP"}
+			}
+			links = append(links, map[string]any{"ifname": name, "flags": flags, "operstate": "UNKNOWN", "addr_info": addresses})
 		}
 		return json.Marshal(links)
 	case command == "ip -d -j address show":

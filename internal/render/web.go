@@ -14,6 +14,8 @@ const (
 	// missing or does not name every address the web interface listens on.
 	webTLSCertificate = "/etc/andaru/tls/web.crt"
 	webTLSKey         = "/etc/andaru/tls/web.key"
+	// webPort is where andaru-web listens; the filter's rules name it as 8443 too.
+	webPort = 8443
 )
 
 // webAddresses are the management segment's static IPv4 addresses, where the web interface listens; none when the
@@ -46,7 +48,7 @@ func (r *renderer) web() {
 	}
 	var args, origins, engineOrigins []string
 	for _, a := range addrs {
-		hostPort := netip.AddrPortFrom(a, 8443).String()
+		hostPort := netip.AddrPortFrom(a, webPort).String()
 		args = append(args, "--listen "+hostPort)
 		origins = append(origins, "--origin https://"+hostPort)
 		engineOrigins = append(engineOrigins, "--web-origin https://"+hostPort)

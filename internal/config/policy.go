@@ -34,6 +34,7 @@ const (
 	policyLeftOutRequired               msg.Key = "config.policy.leftOutRequired"
 	policyManagementUplink              msg.Key = "config.policy.managementUplink"
 	policyManagementZoneDuplicate       msg.Key = "config.policy.managementZoneDuplicate"
+	policyManagementZoneSegment         msg.Key = "config.policy.managementZoneSegment"
 	policyManagementZoneUplink          msg.Key = "config.policy.managementZoneUplink"
 	policyManagementSourcesIPv4         msg.Key = "config.policy.managementSourcesIPv4"
 	policyManagementRuleInvalid         msg.Key = "config.policy.managementRuleInvalid"
@@ -436,7 +437,8 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 		}
 	}
 	if m := d.Management; m != nil {
-		// A management zone opens SSH and the web interface on its interfaces' addresses: never on one that reaches out.
+		// A management zone holds only interfaces bound outside segments, such as an add-on's tunnel, and none the
+		// renderer counts as an uplink: an OpenVPN client masqueraded as one.
 		for j, id := range m.Zones {
 			p := fmt.Sprintf("/management/zones/%d", j)
 			switch {
@@ -444,8 +446,10 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 				bad(p, msg.New(fieldZoneMissing))
 			case slices.Index(m.Zones, id) != j:
 				bad(p, msg.New(policyManagementZoneDuplicate))
-			case slices.ContainsFunc(d.Segments, func(s segment) bool {
-				return s.Zone == id && (anyUplink(d, s) || slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == s.Link && l.Kind == "pppoe" }))
+			case slices.ContainsFunc(d.Segments, func(s segment) bool { return s.Zone == id }):
+				bad(p, msg.New(policyManagementZoneSegment))
+			case slices.ContainsFunc(d.VPN.OpenVPN, func(o openvpnInstance) bool {
+				return o.Enabled && o.Role == "client" && o.UplinkNAT && o.Zone == id
 			}):
 				bad(p, msg.New(policyManagementZoneUplink))
 			}

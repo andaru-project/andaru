@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -75,17 +74,8 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	fill, recovery := recoveryFill(renamed)
 	renamed = append(renamed, fill...)
 	// And the management zones' address sets, with the addresses their interfaces hold now.
-	// Addresses that cannot be listed are left to the next sync: they never hold the filter back.
-	zoneAddrs, zones, err := r.zoneAddresses(ctx, renamed)
-	if err != nil {
-		slog.Warn("the management zones' addresses are followed at the next sync", "error", err)
-	}
-	var zoneEnv []byte
-	if zones {
-		var zoneSets []byte
-		zoneSets, zoneEnv = zoneFill(zoneAddrs)
-		renamed = append(renamed, zoneSets...)
-	}
+	zoneSets, zoneEnv, zones, zonesRead := r.managementZones(ctx, renamed)
+	renamed = append(renamed, zoneSets...)
 	if bytes.Equal(renamed, data) {
 		_, err = r.Run(ctx, "/usr/sbin/nft", "-f", path)
 	} else {
@@ -94,9 +84,39 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	if err != nil {
 		return fmt.Errorf("load the packet filter: %w", err)
 	}
-	out, err := r.Run(ctx, "/usr/sbin/nft", "-j", "list", "table", "inet", "andaru")
+	loaded, err := r.loadedComment(ctx)
 	if err != nil {
 		return fmt.Errorf("read back the packet filter: %w", err)
+	}
+	if loaded == comment {
+		prevV4, _ := os.ReadFile(filepath.Join(r.Root, ipv4Forwarding))
+		wasOn := bytes.Equal(bytes.TrimSpace(prevV4), []byte("1"))
+		if err := r.sysctl(ipv4Forwarding, "1\n"); err != nil {
+			return err
+		}
+		if err := r.sysctl(ipv6Forwarding, "1\n"); err != nil {
+			if !wasOn {
+				_ = r.sysctl(ipv4Forwarding, "0\n")
+			}
+			return err
+		}
+		r.setRecovery(ctx, recovery)
+		if !zones || zonesRead {
+			r.setZoneListeners(ctx, zoneEnv)
+		}
+		return nil
+	}
+	return fmt.Errorf("the loaded packet filter is not this generation's")
+}
+
+// loadedComment is the comment of the loaded table inet andaru, "" when none is loaded.
+func (r Realizer) loadedComment(ctx context.Context) (string, error) {
+	out, err := r.Run(ctx, "/usr/sbin/nft", "-j", "list", "table", "inet", "andaru")
+	if noTable(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
 	}
 	var listing struct {
 		Nftables []struct {
@@ -104,27 +124,14 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 		} `json:"nftables"`
 	}
 	if err := json.Unmarshal(out, &listing); err != nil {
-		return fmt.Errorf("read back the packet filter: %w", err)
+		return "", err
 	}
 	for _, item := range listing.Nftables {
-		if item.Table != nil && item.Table.Comment == comment {
-			prevV4, _ := os.ReadFile(filepath.Join(r.Root, ipv4Forwarding))
-			wasOn := bytes.Equal(bytes.TrimSpace(prevV4), []byte("1"))
-			if err := r.sysctl(ipv4Forwarding, "1\n"); err != nil {
-				return err
-			}
-			if err := r.sysctl(ipv6Forwarding, "1\n"); err != nil {
-				if !wasOn {
-					_ = r.sysctl(ipv4Forwarding, "0\n")
-				}
-				return err
-			}
-			r.setRecovery(ctx, recovery)
-			r.setZoneListeners(ctx, zoneEnv)
-			return nil
+		if item.Table != nil {
+			return item.Table.Comment, nil
 		}
 	}
-	return fmt.Errorf("the loaded packet filter is not this generation's")
+	return "", nil
 }
 
 // currentNames rewrites the interface names in a filter to what the kernel calls each card now, found by its

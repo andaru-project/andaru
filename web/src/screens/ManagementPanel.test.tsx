@@ -533,19 +533,20 @@ describe('ManagementPanel', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
     expect(within(dialog).getAllByText('seg_gone (missing)').length).toBeGreaterThan(0);
   });
-  it('offers zones without an uplink as management zones, shows them, and saves them', async () => {
+  it('offers only zones without a segment or an uplink as management zones, shows them, and saves them once each', async () => {
     const user = userEvent.setup();
     let savedBody: unknown;
     const snapshot: Snapshot = {
       ...baseSnapshot,
       value: {
         ...baseSnapshot.value,
-        zones: [...baseSnapshot.value.zones, { id: 'zon_tailnet', name: 'Tailnet', color: 'blue' }],
-        management: { segment: 'seg_lan', zones: ['zon_lan'] },
+        zones: [...baseSnapshot.value.zones, { id: 'zon_tailnet', name: 'Tailnet', color: 'blue' }, { id: 'zon_ovpn', name: 'Provider VPN' }, { id: 'zon_wg', name: 'Tunnel' }],
+        vpn: { openvpn: [{ id: 'ovp_1', name: 'provider', enabled: true, role: 'client', ifname: 'ovpn0', zone: 'zon_ovpn', protocol: 'udp', port: 1194, uplinkNat: true } as never] },
+        management: { segment: 'seg_lan', zones: ['zon_wg', 'zon_wg'] },
       },
     };
     fetchRoutes({
-      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: { segment: 'seg_lan', zones: ['zon_lan'] } }),
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: { segment: 'seg_lan', zones: ['zon_wg', 'zon_wg'] } }),
       '/api/v1/config': () => jsonResponse(200, snapshot),
       'PUT /api/v1/config/management': (init) => {
         savedBody = JSON.parse(String(init?.body ?? '{}'));
@@ -558,14 +559,53 @@ describe('ManagementPanel', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('Management zones:')).toBeInTheDocument();
+    expect(screen.getAllByText('Tunnel')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Edit management access' }));
     await screen.findByRole('dialog', { name: 'Edit management access' });
     await user.click(screen.getByLabelText(/^Management zones/, { selector: 'input' }));
     const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
-    // Not DMZ, which holds the DHCP uplink.
-    expect(options).not.toContain('DMZ');
+    // Not LAN or DMZ, which hold segments, nor the zone of the OpenVPN client used as an uplink.
+    expect(options).toEqual(['Tailnet', 'Tunnel']);
     await user.click(screen.getByRole('option', { name: 'Tailnet' }));
     await user.click(screen.getByRole('button', { name: 'Save management access' }));
-    await waitFor(() => expect(savedBody).toEqual({ segment: 'seg_lan', zones: ['zon_lan', 'zon_tailnet'] }));
+    await waitFor(() => expect(savedBody).toEqual({ segment: 'seg_lan', zones: ['zon_wg', 'zon_tailnet'] }));
+  });
+
+  it('says when no zone can be a management zone', async () => {
+    const user = userEvent.setup();
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: { segment: 'seg_lan' } }),
+      '/api/v1/config': () => jsonResponse(200, baseSnapshot),
+    });
+    render(<MemoryRouter><ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByLabelText(/^Management zones/, { selector: 'input' }));
+    expect(await screen.findByText(/^No zone can be a management zone\./)).toBeInTheDocument();
+  });
+
+  it('lists a saved management zone that no longer exists, binds its refusal to the picker, and widens the any-source summary', async () => {
+    const user = userEvent.setup();
+    const snapshot: Snapshot = { ...baseSnapshot, value: { ...baseSnapshot.value, management: { segment: 'seg_lan', zones: ['zon_gone'] } } };
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: { segment: 'seg_lan', zones: ['zon_gone'] } }),
+      '/api/v1/config': () => jsonResponse(200, snapshot),
+      'PUT /api/v1/config/management': () => jsonResponse(422, {
+        error: {
+          code: 'VALIDATION_FAILED',
+          message: 'configuration validation failed',
+          details: [{ path: '/management/zones/0', key: 'config.field.zoneMissing', message: 'Expected an existing zone.' }],
+        },
+      }),
+    });
+    render(<MemoryRouter><ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByText('zon_gone (missing)')).toBeInTheDocument();
+    expect(screen.getByText('Any address on the management segment or in the management zones')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    expect(within(dialog).getAllByText('zon_gone (missing)').length).toBeGreaterThan(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    const zones = within(dialog).getByLabelText(/^Management zones/, { selector: 'input' });
+    await waitFor(() => expect(zones).toHaveAttribute('aria-invalid', 'true'));
   });
 });

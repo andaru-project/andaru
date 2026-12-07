@@ -3,25 +3,25 @@ package generation
 import (
 	"crypto/x509"
 	"encoding/pem"
-	"net"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// The management zone's interface, tailscale0, is given its addresses at runtime: the filter is loaded with them in
-// mgmt_zone_4/6 and andaru-web listens there, under a certificate that names them. The sync follows a new address,
-// does nothing while none changed, and when the interface holds none, andaru-web listens on management alone.
-func TestManagementZonesFollowTheirAddresses(t *testing.T) {
+// zoneBench is a bench whose live generation has management zones on tailscale0, with andaru-web's directory as
+// tmpfiles.d makes it on the box, the web user, and tailscale0's addresses.
+func zoneBench(t *testing.T, held ...string) *bench {
+	t.Helper()
 	saved := lookupWebUser
 	lookupWebUser = func() (int, int, error) { return os.Getuid(), os.Getgid(), nil }
-	defer func() { lookupWebUser = saved }()
+	t.Cleanup(func() { lookupWebUser = saved })
 	b := newBench(t)
-	if err := os.MkdirAll(b.net.root+"/run/andaru-web", 0o710); err != nil { // tmpfiles.d makes it on the box
+	if err := os.MkdirAll(b.net.root+"/run/andaru-web", 0o710); err != nil {
 		t.Fatal(err)
 	}
-	b.net.held = map[string][]string{"tailscale0": {"100.64.0.1", "fe80::1", "fd7a:115c:a1e0::1"}, "eth0": {"192.0.2.9"}}
+	b.net.held = map[string][]string{"tailscale0": held, "eth0": {"192.0.2.9"}}
+	b.net.down = map[string]bool{}
 	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP,
 		filterEntry: `# management-zones ["tailscale0"]` + "\n" + script("aa"),
 		webConf:     "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443\n"})
@@ -31,13 +31,24 @@ func TestManagementZonesFollowTheirAddresses(t *testing.T) {
 	if err := b.r.Confirm(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
+	return b
+}
+
+func (b *bench) zoneFile() string { data, _ := os.ReadFile(b.r.Root + ZoneEnv); return string(data) }
+
+func (b *bench) webRestarts() int { return b.net.ran("systemctl try-restart " + webUnit) }
+
+// The management zone's interface, tailscale0, is given its addresses at runtime: the filter is loaded with them in
+// mgmt_zone_4/6 and andaru-web listens there, under a certificate that names them. The sync follows a new address,
+// does nothing while none changed, and when the interface holds none, andaru-web listens on management alone.
+func TestManagementZonesFollowTheirAddresses(t *testing.T) {
+	b := zoneBench(t, "100.64.0.1", "fe80::1", "fd7a:115c:a1e0::1")
 	if !strings.Contains(b.net.script, "add element inet andaru mgmt_zone_4 { 100.64.0.1 }\n") ||
 		!strings.Contains(b.net.script, "add element inet andaru mgmt_zone_6 { fd7a:115c:a1e0::1 }\n") {
 		t.Fatalf("loaded %q", b.net.script)
 	}
-	env := func() string { data, _ := os.ReadFile(b.r.Root + ZoneEnv); return string(data) }
-	if !strings.Contains(env(), "ANDARU_WEB_ZONE_ARGS=--listen 100.64.0.1:8443 --origin https://100.64.0.1:8443 --listen [fd7a:115c:a1e0::1]:8443 --origin https://[fd7a:115c:a1e0::1]:8443\n") {
-		t.Fatalf("zone file %q", env())
+	if !strings.Contains(b.zoneFile(), "ANDARU_WEB_ZONE_ARGS=--listen 100.64.0.1:8443 --origin https://100.64.0.1:8443 --listen [fd7a:115c:a1e0::1]:8443 --origin https://[fd7a:115c:a1e0::1]:8443\n") {
+		t.Fatalf("zone file %q", b.zoneFile())
 	}
 	names := func() []string {
 		t.Helper()
@@ -61,15 +72,14 @@ func TestManagementZonesFollowTheirAddresses(t *testing.T) {
 			t.Fatalf("certificate names %v, not %s", names(), want)
 		}
 	}
-	restarts := func() int { return b.net.ran("systemctl try-restart " + webUnit) }
-	before := restarts()
+	before := b.webRestarts()
 	if before == 0 {
 		t.Fatalf("andaru-web not restarted: %q", b.net.argv)
 	}
 
 	// Nothing changed: nothing is restarted.
-	if err := b.r.SyncPrefixes(t.Context()); err != nil || restarts() != before {
-		t.Fatalf("unchanged sync: %v, %d restarts", err, restarts()-before)
+	if err := b.r.SyncPrefixes(t.Context()); err != nil || b.webRestarts() != before {
+		t.Fatalf("unchanged sync: %v, %d restarts", err, b.webRestarts()-before)
 	}
 
 	b.net.held["tailscale0"] = []string{"100.64.0.2"}
@@ -77,23 +87,116 @@ func TestManagementZonesFollowTheirAddresses(t *testing.T) {
 		t.Fatal(err)
 	}
 	if b.net.script != "flush set inet andaru mgmt_zone_4\nadd element inet andaru mgmt_zone_4 { 100.64.0.2 }\nflush set inet andaru mgmt_zone_6\n" ||
-		!strings.Contains(env(), "--listen 100.64.0.2:8443 --origin https://100.64.0.2:8443\n") || restarts() != before+1 {
-		t.Fatalf("new address: loaded %q, zone file %q, %d restarts", b.net.script, env(), restarts()-before)
+		!strings.Contains(b.zoneFile(), "--listen 100.64.0.2:8443 --origin https://100.64.0.2:8443\n") || b.webRestarts() != before+1 {
+		t.Fatalf("new address: loaded %q, zone file %q, %d restarts", b.net.script, b.zoneFile(), b.webRestarts()-before)
 	}
-	if !slices.ContainsFunc(names(), func(n string) bool { return net.ParseIP(n).Equal(net.ParseIP("100.64.0.2")) }) {
+	if !slices.Contains(names(), "100.64.0.2") {
 		t.Fatalf("certificate names %v", names())
 	}
 	if got := ZoneListens(b.r.Root); !slices.Equal(got, []string{"100.64.0.2:8443"}) {
 		t.Fatalf("zone listens %v", got)
 	}
 
-	// The interface is down: the sets match nothing, andaru-web listens on management alone, and nothing fails.
-	delete(b.net.held, "tailscale0")
+	// The interface is down but keeps its address: the sets match nothing, andaru-web listens on management alone.
+	b.net.down["tailscale0"] = true
 	if err := b.r.SyncPrefixes(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if b.net.script != "flush set inet andaru mgmt_zone_4\nflush set inet andaru mgmt_zone_6\n" || env() != "" || restarts() != before+2 {
-		t.Fatalf("interface down: loaded %q, zone file %q, %d restarts", b.net.script, env(), restarts()-before)
+	if b.net.script != "flush set inet andaru mgmt_zone_4\nflush set inet andaru mgmt_zone_6\n" || b.zoneFile() != "" || b.webRestarts() != before+2 {
+		t.Fatalf("interface down: loaded %q, zone file %q, %d restarts", b.net.script, b.zoneFile(), b.webRestarts()-before)
+	}
+}
+
+// A restart that fails is tried again at the next sync, and the engine keeps trusting the addresses andaru-web may
+// still listen on meanwhile.
+func TestManagementZonesRetryAFailedRestart(t *testing.T) {
+	b := zoneBench(t, "100.64.0.1")
+	b.net.held["tailscale0"] = []string{"100.64.0.2"}
+	b.net.fail = "systemctl try-restart " + webUnit
+	if err := b.r.SyncPrefixes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.zoneFile(), "100.64.0.2:8443") || !slices.Contains(ZoneListens(b.r.Root), "100.64.0.1:8443") {
+		t.Fatalf("zone file %q, listens %v", b.zoneFile(), ZoneListens(b.r.Root))
+	}
+	b.net.fail = ""
+	before := b.webRestarts()
+	if err := b.r.SyncPrefixes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if b.webRestarts() != before+1 || !slices.Equal(ZoneListens(b.r.Root), []string{"100.64.0.2:8443"}) {
+		t.Fatalf("%d restarts, listens %v", b.webRestarts()-before, ZoneListens(b.r.Root))
+	}
+	if err := b.r.SyncPrefixes(t.Context()); err != nil || b.webRestarts() != before+1 {
+		t.Fatalf("restarted again: %v", err)
+	}
+}
+
+// Addresses that cannot be read change nothing: the sync keeps the listeners, and a filter load fills the sets with
+// the addresses andaru-web listens on.
+func TestManagementZonesKeepListenersWhenAddressesCannotBeRead(t *testing.T) {
+	b := zoneBench(t, "100.64.0.1")
+	want := b.zoneFile()
+	b.net.fail = "ip -j address show"
+	before := b.webRestarts()
+	b.net.script = ""
+	if err := b.r.SyncPrefixes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if b.zoneFile() != want || b.webRestarts() != before || b.net.script != "" {
+		t.Fatalf("zone file %q, %d restarts, loaded %q", b.zoneFile(), b.webRestarts()-before, b.net.script)
+	}
+	data, comment, err := b.r.liveFilter()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := b.r.Root + "/live.nft"
+	writeFile(t, path, string(data))
+	if err := b.r.loadFilter(t.Context(), path, comment); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.net.script, "add element inet andaru mgmt_zone_4 { 100.64.0.1 }\n") || b.zoneFile() != want || b.webRestarts() != before {
+		t.Fatalf("reload: loaded %q, zone file %q, %d restarts", b.net.script, b.zoneFile(), b.webRestarts()-before)
+	}
+}
+
+// While a deny-all filter stands in for the live one, the sync touches neither the filter nor andaru-web.
+func TestManagementZonesWaitForTheLiveFilter(t *testing.T) {
+	b := zoneBench(t, "100.64.0.1")
+	b.net.table = denyAllComment
+	b.net.held["tailscale0"] = []string{"100.64.0.2"}
+	b.net.argv = nil
+	if err := b.r.FollowManagementZones(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("nft -f") != 0 || b.net.ran("ip -j address show") != 0 || b.webRestarts() != 0 {
+		t.Fatalf("ran %q", b.net.argv)
+	}
+}
+
+// Every way the live filter goes takes the management zones' listeners with it.
+func TestManagementZonesEndWithTheFilter(t *testing.T) {
+	for name, drop := range map[string]func(b *bench) error{
+		"deleteTable": func(b *bench) error { return b.r.deleteTable(t.Context()) },
+		"dropFilter":  func(b *bench) error { return b.r.dropFilter(t.Context()) },
+		"dropFilter without a table": func(b *bench) error {
+			b.net.table = ""
+			return b.r.dropFilter(t.Context())
+		},
+		"loadStatic": func(b *bench) error { return b.r.DenyAll(t.Context()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := zoneBench(t, "100.64.0.1")
+			if b.zoneFile() == "" {
+				t.Fatal("no zone file to remove")
+			}
+			if err := drop(b); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(b.r.Root + ZoneEnv); !os.IsNotExist(err) {
+				t.Fatalf("zone file kept: %v", err)
+			}
+		})
 	}
 }
 
@@ -111,7 +214,7 @@ func TestManagementZonesAbsent(t *testing.T) {
 	if err := b.r.FollowManagementZones(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if b.net.ran("ip -j address show") != 0 || b.net.ran("nft") != 0 || b.net.ran("systemctl try-restart "+webUnit) != 0 {
+	if b.net.ran("ip -j address show") != 0 || b.net.ran("nft") != 0 || b.webRestarts() != 0 {
 		t.Fatalf("ran %q", b.net.argv)
 	}
 }

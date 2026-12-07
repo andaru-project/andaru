@@ -127,7 +127,7 @@ func (r Realizer) FillAliases(ctx context.Context) error {
 	if loaded, err := r.tableLoaded(ctx); err != nil || !loaded {
 		return err
 	}
-	data, err := r.liveFilter()
+	data, _, err := r.liveFilter()
 	if err != nil {
 		return err
 	}

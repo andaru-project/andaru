@@ -2287,6 +2287,7 @@ export interface CatalogArgs {
   "management.sources.verify.text": Record<never, never>;
   "management.sources.verify.title": Record<never, never>;
   "management.summary.anySource": Record<never, never>;
+  "management.summary.anySourceOrZones": Record<never, never>;
   "management.summary.certificate": Record<never, never>;
   "management.summary.fingerprint": Record<never, never>;
   "management.summary.manageAliases": Record<never, never>;
@@ -2301,8 +2302,11 @@ export interface CatalogArgs {
   "management.unset.text": Record<never, never>;
   "management.unset.title": Record<never, never>;
   "management.what": Record<never, never>;
+  "management.zones.clear": Record<never, never>;
   "management.zones.description": Record<never, never>;
   "management.zones.label": Record<never, never>;
+  "management.zones.noMatch": Record<never, never>;
+  "management.zones.noneEligible": Record<never, never>;
   "management.zones.placeholder": Record<never, never>;
   "metrics.addons.count": { count: number };
   "metrics.addons.noAccess": Record<never, never>;

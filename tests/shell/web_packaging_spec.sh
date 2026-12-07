@@ -20,7 +20,8 @@ Describe 'andaru web packaging'
       grep -qx "Group=andaru-web" "$1" &&
       grep -qx "EnvironmentFile=/run/andaru-web/web.conf" "$1" &&
       grep -qx "ConditionPathExists=/run/andaru-web/engine-web.conf" "$1" &&
-      grep -q -- "[$]ANDARU_WEB_ARGS --tls-cert.*--tls-key.*--backend-socket /run/andaru-web/engine.sock.*--assets-dir /usr/share/andaru/web" "$1" &&
+      grep -qx "EnvironmentFile=-/run/andaru-web/zones.env" "$1" &&
+      grep -q -- "[$]ANDARU_WEB_ARGS [$]ANDARU_WEB_ZONE_ARGS --tls-cert.*--tls-key.*--backend-socket /run/andaru-web/engine.sock.*--assets-dir /usr/share/andaru/web" "$1" &&
       grep -qx "NoNewPrivileges=yes" "$1" &&
       grep -qx "PrivateTmp=yes" "$1" &&
       grep -qx "ProtectHome=yes" "$1" &&

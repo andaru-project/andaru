@@ -20,11 +20,16 @@ import (
 // web.conf; the engine reads it to trust those origins too.
 const ZoneEnv = "/run/andaru-web/zones.env"
 
+// zonePending marks a change to the zone file that andaru-web has not been restarted for: it holds the zone file
+// andaru-web was last told, whose addresses it may still listen on. The next sync restarts it again.
+const zonePending = ZoneEnv + ".pending"
+
 // zonesComment is the renderer's management-zones line: the interfaces of the management zones, quoted.
 var zonesComment = regexp.MustCompile(`(?m)^# management-zones (\[.*\])$`)
 
 // zoneAddresses returns the IPv4 and IPv6 addresses the kernel holds on the interfaces a renamed filter's
-// management-zones line names, link-local ones left out, sorted; ok is false without such a line.
+// management-zones line names that are administratively up, link-local ones left out, sorted; ok is false without
+// such a line. A tunnel's operational state is often UNKNOWN, so only the UP flag counts.
 func (r Realizer) zoneAddresses(ctx context.Context, script []byte) (addrs []netip.Addr, ok bool, err error) {
 	m := zonesComment.FindSubmatch(script)
 	if m == nil {
@@ -39,7 +44,8 @@ func (r Realizer) zoneAddresses(ctx context.Context, script []byte) (addrs []net
 		return nil, true, fmt.Errorf("list the management zones' addresses: %w", err)
 	}
 	var ifaces []struct {
-		Name  string `json:"ifname"`
+		Name  string   `json:"ifname"`
+		Flags []string `json:"flags"`
 		Addrs []struct {
 			Local string `json:"local"`
 		} `json:"addr_info"`
@@ -48,11 +54,11 @@ func (r Realizer) zoneAddresses(ctx context.Context, script []byte) (addrs []net
 		return nil, true, fmt.Errorf("read the management zones' addresses: %w", err)
 	}
 	for _, ifc := range ifaces {
-		if !slices.Contains(names, ifc.Name) {
+		if !slices.Contains(names, ifc.Name) || !slices.Contains(ifc.Flags, "UP") {
 			continue
 		}
 		for _, a := range ifc.Addrs {
-			if addr, err := netip.ParseAddr(a.Local); err == nil && addr.Zone() == "" && !addr.IsLinkLocalUnicast() && !slices.Contains(addrs, addr) {
+			if addr, err := netip.ParseAddr(a.Local); err == nil && !addr.IsLinkLocalUnicast() && !slices.Contains(addrs, addr) {
 				addrs = append(addrs, addr)
 			}
 		}
@@ -64,21 +70,24 @@ func (r Realizer) zoneAddresses(ctx context.Context, script []byte) (addrs []net
 // zoneFill returns the nft commands that give mgmt_zone_4 and mgmt_zone_6 addrs, and the zone file that has
 // andaru-web listen there; nil without addresses.
 func zoneFill(addrs []netip.Addr) (fill, env []byte) {
-	sets := map[bool][]string{}
-	var args []string
+	var v4, v6, args []string
 	for _, a := range addrs {
-		sets[a.Is4()] = append(sets[a.Is4()], a.String())
-		hostPort := netip.AddrPortFrom(a, 8443).String()
+		if a.Is4() {
+			v4 = append(v4, a.String())
+		} else {
+			v6 = append(v6, a.String())
+		}
+		hostPort := netip.AddrPortFrom(a, webPort).String()
 		args = append(args, "--listen "+hostPort+" --origin https://"+hostPort)
 	}
 	var b strings.Builder
-	for _, fam := range []struct {
-		set string
-		v4  bool
-	}{{"mgmt_zone_4", true}, {"mgmt_zone_6", false}} {
-		b.WriteString("flush set inet andaru " + fam.set + "\n")
-		if len(sets[fam.v4]) > 0 {
-			b.WriteString("add element inet andaru " + fam.set + " { " + strings.Join(sets[fam.v4], ", ") + " }\n")
+	for _, set := range []struct {
+		name  string
+		addrs []string
+	}{{"mgmt_zone_4", v4}, {"mgmt_zone_6", v6}} {
+		b.WriteString("flush set inet andaru " + set.name + "\n")
+		if len(set.addrs) > 0 {
+			b.WriteString("add element inet andaru " + set.name + " { " + strings.Join(set.addrs, ", ") + " }\n")
 		}
 	}
 	if len(args) > 0 {
@@ -87,46 +96,80 @@ func zoneFill(addrs []netip.Addr) (fill, env []byte) {
 	return []byte(b.String()), env
 }
 
-// setZoneListeners writes or removes the zone file. When it changed, it makes sure the web interface's certificate
-// names its addresses too, and restarts a running andaru-web. A failure is logged and the file removed, so the next
+// managementZones reads the addresses of a renamed filter's management zones and returns the commands that fill their
+// sets and the zone file; ok is false without management zones. When the addresses cannot be read, the sets are filled
+// with the addresses the zone file holds now and changed is false: the listeners stay as they are.
+func (r Realizer) managementZones(ctx context.Context, script []byte) (fill, env []byte, ok, changed bool) {
+	addrs, ok, err := r.zoneAddresses(ctx, script)
+	if !ok {
+		return nil, nil, false, false
+	}
+	if err != nil {
+		slog.Warn("the management zones' listeners are kept until their addresses can be read", "error", err)
+		current, _ := os.ReadFile(r.Root + ZoneEnv)
+		fill, _ = zoneFill(webListenAddresses(current))
+		return fill, nil, true, false
+	}
+	fill, env = zoneFill(addrs)
+	return fill, env, true, true
+}
+
+// setZoneListeners writes or removes the zone file. When it changed, or an earlier restart failed, it makes sure the
+// web interface's certificate names its addresses, and restarts a running andaru-web. A failure is logged: the next
 // sync, a minute later at most, tries again.
 func (r Realizer) setZoneListeners(ctx context.Context, want []byte) {
-	path := r.Root + ZoneEnv
+	path, pending := r.Root+ZoneEnv, r.Root+zonePending
 	have, err := os.ReadFile(path)
-	if want == nil && errors.Is(err, fs.ErrNotExist) || want != nil && err == nil && bytes.Equal(have, want) {
+	unchanged := want == nil && errors.Is(err, fs.ErrNotExist) || want != nil && err == nil && bytes.Equal(have, want)
+	_, err = os.Lstat(pending)
+	told := errors.Is(err, fs.ErrNotExist)
+	if unchanged && told {
 		return
 	}
-	if want == nil {
-		if err = os.Remove(path); errors.Is(err, fs.ErrNotExist) {
-			err = nil
-		}
-	} else {
-		err = writeAtomic(path, want, 0o644)
+	// Marked before the file changes, so a failure at any later step leaves the restart to the next sync.
+	if err = nil; told {
+		err = os.WriteFile(pending, have, 0o600)
 	}
-	if err == nil && want != nil {
-		// Without web.conf andaru-web does not run; the apply's web step names these addresses when it renders one.
-		if conf, readErr := os.ReadFile(r.Root + webConf); readErr == nil {
-			_, err = r.webCertificate(append(webListenAddresses(conf), webListenAddresses(want)...))
-		}
+	if err == nil {
+		err = r.writeZoneFile(want)
 	}
 	if err == nil {
 		// Only a running andaru-web is told; one that starts later reads the file itself.
 		_, err = r.Run(ctx, "/usr/bin/systemctl", "try-restart", webUnit)
 	}
+	if err == nil {
+		err = os.Remove(pending)
+	}
 	if err != nil {
 		slog.Error("follow the management zones' addresses", "error", err)
-		if want != nil {
-			_ = os.Remove(path)
+	}
+}
+
+// writeZoneFile removes the zone file for nil, or writes it, the web certificate first naming its addresses too.
+func (r Realizer) writeZoneFile(want []byte) error {
+	path := r.Root + ZoneEnv
+	if want == nil {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	// Without web.conf andaru-web does not run; the apply's web step names these addresses when it renders one.
+	if conf, err := os.ReadFile(r.Root + webConf); err == nil {
+		if _, err := r.webCertificate(append(webListenAddresses(conf), webListenAddresses(want)...)); err != nil {
+			return err
 		}
 	}
+	return writeAtomic(path, want, 0o644)
 }
 
 // FollowManagementZones follows the addresses of the management zones' interfaces: the filter's sets that narrow
 // them to the allowed sources, and the listeners and origins of the web interface. It runs with the prefix sync, on
-// networkd's link changes and every minute. Without the table, or a live filter with management zones, it does nothing.
+// networkd's link changes and every minute. It does nothing unless the live generation's filter, with management
+// zones, is the one loaded: a deny-all or factory filter has no such sets.
 func (r Realizer) FollowManagementZones(ctx context.Context) error {
 	// Looked at before the lock, so a box without management zones never waits on an apply here.
-	if data, err := r.liveFilter(); err != nil || !zonesComment.Match(data) {
+	if data, _, err := r.liveFilter(); err != nil || !zonesComment.Match(data) {
 		return err
 	}
 	unlock, err := r.lock()
@@ -134,22 +177,21 @@ func (r Realizer) FollowManagementZones(ctx context.Context) error {
 		return err
 	}
 	defer unlock()
-	if loaded, err := r.tableLoaded(ctx); err != nil || !loaded {
+	data, comment, err := r.liveFilter()
+	if err != nil {
 		return err
 	}
-	data, err := r.liveFilter()
-	if err != nil {
+	if loaded, err := r.loadedComment(ctx); err != nil || loaded != comment {
 		return err
 	}
 	renamed, err := r.currentNames(ctx, data)
 	if err != nil {
 		return err
 	}
-	addrs, ok, err := r.zoneAddresses(ctx, renamed)
-	if err != nil || !ok {
-		return err
+	fill, env, ok, changed := r.managementZones(ctx, renamed)
+	if !ok || !changed {
+		return nil // an address read that failed is logged, and the listeners kept
 	}
-	fill, env := zoneFill(addrs)
 	if err := r.loadScript(ctx, fill); err != nil {
 		return fmt.Errorf("fill the management zones' addresses: %w", err)
 	}
@@ -157,29 +199,34 @@ func (r Realizer) FollowManagementZones(ctx context.Context) error {
 	return nil
 }
 
-// liveFilter returns the live generation's filter script; nil without a live generation, or one without a filter.
-func (r Realizer) liveFilter() ([]byte, error) {
+// liveFilter returns the live generation's filter script and its table comment; nil without a live generation, or one
+// without a filter.
+func (r Realizer) liveFilter() ([]byte, string, error) {
 	p, err := readPointers(r.dir())
 	if err != nil || p.Live == nil {
-		return nil, err
+		return nil, "", err
 	}
 	g, err := read(r.dir(), *p.Live, p)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	path, _, ok, err := r.filter(g)
+	path, comment, ok, err := r.filter(g)
 	if err != nil || !ok {
-		return nil, err
+		return nil, "", err
 	}
-	return os.ReadFile(path)
+	data, err := os.ReadFile(path)
+	return data, comment, err
 }
 
-// ZoneListens are the addresses and ports the zone file under root has andaru-web listen on.
+// ZoneListens are the addresses and ports andaru-web listens on in the management zones: those of the zone file, and
+// while a restart for a change is pending, those it was last told.
 func ZoneListens(root string) []string {
-	raw, _ := os.ReadFile(root + ZoneEnv)
 	var out []string
-	for _, a := range webListenAddresses(raw) {
-		out = append(out, netip.AddrPortFrom(a, 8443).String())
+	for _, path := range []string{root + ZoneEnv, root + zonePending} {
+		raw, _ := os.ReadFile(path)
+		for _, a := range webListenAddresses(raw) {
+			out = append(out, netip.AddrPortFrom(a, webPort).String())
+		}
 	}
 	return out
 }

@@ -452,3 +452,21 @@ func TestOpenVPNTLSCryptKeyRole(t *testing.T) {
 		}
 	}
 }
+
+// An OpenVPN client masqueraded as an uplink keeps its zone out of management; a server does not.
+func TestManagementZoneRefusesAnOpenVPNUplink(t *testing.T) {
+	for _, tc := range []struct {
+		instance map[string]any
+		refused  bool
+	}{{ovpnClient(map[string]any{"uplinkNat": true}), true}, {ovpnServer(nil), false}} {
+		d := openvpnFixture(t, tc.instance)
+		tailnet := withTailnet(d)
+		tc.instance["zone"] = tailnet
+		d["management"] = map[string]any{"segment": item(segmentsOf(d), 1)["id"], "zones": []any{tailnet}}
+		if tc.refused {
+			refusedAt(t, d, "/management/zones/0")
+		} else {
+			accepted(t, d)
+		}
+	}
+}

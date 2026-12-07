@@ -1388,19 +1388,15 @@ describe('simulateTrafficFlow', () => {
     const toRecovery = probe('10.20.0.1', 8443, recovery);
     expect(toRecovery.verdict).toBe('drop');
     expect(toRecovery.decidedBy?.label).toBe('Management access (LAN)');
-    // A management zone's segment answers as management does, and its address is a listener, closed to other sources.
-    const zone = { ...dmzToFirewall, management: { ...dmzToFirewall.management!, zones: ['zon_dmz'] } };
-    expect(probe('10.20.0.1', 8443, zone).decidedBy?.label).toBe('Management access (LAN)');
-    expect(probe('10.20.0.1', 8443, zone).verdict).toBe('drop');
-    const zoneAllowed = { ...dmzToFirewall, management: { segment: 'seg_lan', allowedSources: ['10.20.0.5'], zones: ['zon_dmz'] } };
-    expect(probe('10.20.0.1', 8443, zoneAllowed).verdict).toBe('accept');
-    expect(probe('10.20.0.1', 8443, zoneAllowed).decidedBy?.label).toBe('Management access (LAN)');
     // An allowed source elsewhere still needs a rule.
     const allowedElsewhere = { ...dmzToFirewall, management: { segment: 'seg_lan', allowedSources: ['10.20.0.5'] } };
     expect(probe('192.168.1.1', 22, allowedElsewhere).decidedBy?.label).toBe('Rule #1 (DMZ to firewall)');
     // Without allowed sources a rule may open management elsewhere.
     const open = { ...dmzToFirewall, management: { segment: 'seg_lan', allowedSources: [] } };
     expect(probe('192.168.1.1', 22, open).decidedBy?.label).toBe('Rule #1 (DMZ to firewall)');
+    // Management zones hold no segment, so no simulated ingress is in one: they change nothing here.
+    const zones = { ...dmzToFirewall, management: { segment: 'seg_lan', allowedSources: [], zones: ['zon_tailnet'] } };
+    expect(probe('192.168.1.1', 22, zones).decidedBy?.label).toBe('Rule #1 (DMZ to firewall)');
     // On the management segment, 8443 to another address is not the web interface's either.
     const lanTo = simulateTrafficFlow(
       { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.100', dstIp: '10.20.0.1', dstPort: 8443 },
