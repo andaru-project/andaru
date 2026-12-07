@@ -258,7 +258,7 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 		return nil, err
 	}
 	head := c.fetched()
-	if head == "" {
+	if head == "" || fetch == "" {
 		return nil, errSyncFetchRequired
 	}
 	if c.fetch.ID != fetch {
@@ -615,7 +615,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 	}
 	password := []byte(in.Password)
 	defer clear(password)
-	if in.Fetch == "" || execute && in.ExpectedHead == "" {
+	if execute && (in.ExpectedHead == "" || in.Fetch == "") {
 		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
 		return
 	}

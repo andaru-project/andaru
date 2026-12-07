@@ -494,7 +494,7 @@ func TestSyncRestoreRefusals(t *testing.T) {
 		return w.Code, w.Body.String()
 	}
 	good := restoreBody(src.sealed, syncTestPassphrase, nil)
-	if code, body := preview(good, restoreCaps...); code != http.StatusPreconditionRequired {
+	if code, body := preview(good, restoreCaps...); code != http.StatusConflict || !strings.Contains(body, string(syncFetchRequired)) {
 		t.Fatalf("preview naming no fetch: %d %s", code, body)
 	}
 	if code, body := preview(restoreBody(src.sealed, syncTestPassphrase, map[string]any{"fetch": "f0"}), restoreCaps...); code != http.StatusConflict ||
@@ -511,6 +511,10 @@ func TestSyncRestoreRefusals(t *testing.T) {
 		if route, ok := routeForRequest(http.MethodPost, path); !ok || route.Capability != authz.BackupsRestore {
 			t.Fatalf("POST %s asks for %+v", path, route)
 		}
+	}
+	if code, body := preview(restoreBody(src.sealed, syncTestPassphrase, map[string]any{"fetch": ""}), restoreCaps...); code != http.StatusConflict ||
+		!strings.Contains(body, string(syncFetchRequired)) {
+		t.Fatalf("preview naming no fetch after one: %d %s", code, body)
 	}
 	if code, body := preview(good, authz.BackupsCreate, authz.BackupsRestore); code != http.StatusForbidden {
 		t.Fatalf("preview without backups.exportSecrets: %d %s", code, body)
