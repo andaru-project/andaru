@@ -198,9 +198,9 @@ func TestConfigurationHTTPContract(t *testing.T) {
 			}
 		}
 	}
-	// A restore from the settings repository names the head its preview showed.
-	if raw, _ := json.Marshal(document.Paths["/api/v1/sync/restore"]["post"]); !strings.Contains(string(raw), `"required":["identity","passphrase","operationId","expectedSavedVersion","expectedIdentityRevision","expectedHead"]`) {
-		t.Fatalf("POST /api/v1/sync/restore does not require expectedHead: %s", raw)
+	// A restore from the settings repository names the head its preview showed, and the fetch it read.
+	if raw, _ := json.Marshal(document.Paths["/api/v1/sync/restore"]["post"]); !strings.Contains(string(raw), `"required":["identity","passphrase","operationId","expectedSavedVersion","expectedIdentityRevision","expectedHead","fetch"]`) {
+		t.Fatalf("POST /api/v1/sync/restore does not require expectedHead and fetch: %s", raw)
 	}
 	rawSchema := configCall(h, "GET", "/api/v1/schema", "", "")
 	instance, e := jsonschema.UnmarshalJSON(bytes.NewReader(rawSchema.Body.Bytes()))
