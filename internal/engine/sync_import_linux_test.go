@@ -958,11 +958,15 @@ func TestSyncImportWithoutUsers(t *testing.T) {
 	theirs := f.otherSaveTree(t, addZone("Remote"), func(tree config.SyncTree) { delete(tree, syncUsersPath); delete(tree, syncCredentialsPath) })
 	f.pull(t, f.remote, false)
 	p := f.preview(t)
-	if p.Head != theirs || len(p.Errors) != 0 || p.SignsOut {
-		t.Fatalf("preview of %s: %+v, signs out %v", p.Head, p.Errors, p.SignsOut)
+	if p.Head != theirs || len(p.Errors) != 0 || p.SignsOut || p.ExpectedIdentityRevision != f.revision {
+		t.Fatalf("preview of %s: %+v, signs out %v, identity revision %d (want %d)", p.Head, p.Errors, p.SignsOut, p.ExpectedIdentityRevision, f.revision)
 	}
+	f.signIn(t)
 	if code, body := f.accept(t, p, "accept-20", nil); code != http.StatusOK {
 		t.Fatalf("accept: %d %s", code, body)
+	}
+	if n := f.sessions(t); n != 1 {
+		t.Fatalf("an accept without users' documents left %d sessions, want 1", n)
 	}
 	if st := f.state(t); st.Held != nil || st.Accepted != theirs || !slices.Contains(f.zoneNames(t), "Remote") {
 		t.Fatalf("after the accept: held %+v, accepted %s", st.Held, st.Accepted)
@@ -985,5 +989,70 @@ func TestSyncImportResumeHonoursARefusal(t *testing.T) {
 	}
 	if st := f.state(t); st.reserved() || st.Held == nil || f.saved(t) != saved {
 		t.Fatalf("after the refused resume: held %+v, saved %s", st.Held, f.saved(t))
+	}
+}
+
+// A resume whose restore is journaled is settled by its journal, whatever the join says now: a committed one is
+// finished, and a prepared one is in flight.
+func TestSyncImportResumeFollowsItsJournal(t *testing.T) {
+	f := newImportFixture(t)
+	theirs := f.otherSave(t, addZone("Remote"))
+	f.pull(t, f.remote, false)
+	p := f.preview(t)
+	// The restore commits; the finish cannot move the branch.
+	lock := filepath.Join(f.sync.repo, ".git", "index.lock")
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := f.accept(t, p, "accept-22", nil); code == http.StatusOK {
+		t.Fatal("the accept finished with the index locked")
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	refuseJoin := func() {
+		st := f.state(t)
+		st.Accepted = strings.Repeat("0", len(theirs)) // an unreadable baseline: the join refuses the head
+		if err := f.sync.save(st); err != nil {
+			t.Fatal(err)
+		}
+		if again := f.preview(t); len(again.Errors) == 0 {
+			t.Fatal("the join does not refuse the head")
+		}
+	}
+	refuseJoin()
+	if code, body := f.accept(t, p, "accept-22", nil); code != http.StatusOK || !strings.Contains(body, `"replayed":true`) {
+		t.Fatalf("resume of a committed accept: %d %s", code, body)
+	}
+	if st := f.state(t); st.Held != nil || st.Accepted != theirs {
+		t.Fatalf("after the resume: held %+v, accepted %s", st.Held, st.Accepted)
+	}
+
+	// A prepared journal: the operation is in flight, not refused for the join.
+	other := f.otherSave(t, func(d map[string]any) {
+		for _, z := range d["zones"].([]any) {
+			if z := z.(map[string]any); z["name"] == "Remote" {
+				z["name"] = "Other"
+			}
+		}
+	})
+	f.pull(t, f.remote, false)
+	p = f.preview(t)
+	f.api.backups.restores.crash = func(point string) error {
+		if point == "after-journal" {
+			return errors.New("crash")
+		}
+		return nil
+	}
+	if code, body := f.accept(t, p, "accept-23", nil); code == http.StatusOK || !f.state(t).reserved() {
+		t.Fatalf("the crashed accept: %d %s", code, body)
+	}
+	f.api.backups.restores.crash = nil
+	refuseJoin()
+	if code, body := f.accept(t, p, "accept-23", nil); code != http.StatusConflict || !strings.Contains(body, "OPERATION_IN_FLIGHT") {
+		t.Fatalf("resume of a prepared accept: %d %s", code, body)
+	}
+	if st := f.state(t); !st.reserved() || st.Held.Head != other {
+		t.Fatalf("a prepared accept's reservation went: %+v", st.Held)
 	}
 }

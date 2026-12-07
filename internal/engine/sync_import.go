@@ -604,7 +604,23 @@ func (a *syncAPI) accept(w http.ResponseWriter, r *http.Request, actor requestAc
 			a.sync.releaseImport(operation)
 		}
 	}
-	// A resumed accept restores the join as it is now, so the join's refusal refuses it as it does a first one.
+	// A resume whose restore is journaled is settled by its journal: a committed one is finished, a prepared one is
+	// in flight until the next start. Otherwise it restores the join as it is now, whose refusal refuses it as it
+	// does a first accept.
+	if resuming {
+		if journal, found, err := a.backups.restores.readJournal(in.OperationID); err == nil && found && journal.Target == "sync:"+src.head {
+			switch journal.State {
+			case "committed":
+				result := journal.Result
+				result.Replayed = true
+				a.finishAccept(w, r, in.OperationID, result)
+				return
+			case "prepared":
+				writeSecurityError(w, r, audit.ErrOperationInFlight)
+				return
+			}
+		}
+	}
 	if src.refusal != nil {
 		a.restoreFail(w, r, src.refusal)
 		if resuming {
@@ -623,7 +639,7 @@ func (a *syncAPI) accept(w http.ResponseWriter, r *http.Request, actor requestAc
 		reservation = *src.reservation // the retry restores what the first attempt decided
 	} else {
 		var plan identity.RestorePreview // a head without users' documents changes none
-		if src.documents.Users != nil {
+		if src.documents.Users != nil || src.documents.UserCredentials != nil {
 			if plan, err = a.backups.identities.PreviewRestore(r.Context(), identity.RestoreDocuments{Users: src.documents.Users, UserCredentials: src.documents.UserCredentials}); err != nil {
 				writeIdentityError(w, r, err)
 				return
@@ -655,7 +671,12 @@ func (a *syncAPI) accept(w http.ResponseWriter, r *http.Request, actor requestAc
 		release(reservation.OperationID)
 		return
 	}
-	if err = a.sync.finishImport(r.Context(), reservation.OperationID, result.SavedVersion); err != nil {
+	a.finishAccept(w, r, reservation.OperationID, result)
+}
+
+// finishAccept finishes the Accept operation, whose restore saved result, and answers with it.
+func (a *syncAPI) finishAccept(w http.ResponseWriter, r *http.Request, operation string, result coordinatedRestoreResult) {
+	if err := a.sync.finishImport(context.WithoutCancel(r.Context()), operation, result.SavedVersion); err != nil {
 		a.fail(w, r, err)
 		return
 	}

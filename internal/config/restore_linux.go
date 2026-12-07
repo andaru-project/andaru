@@ -554,7 +554,7 @@ func restoreReview(current *savedState, candidate *declaration, secrets secretDo
 func withoutUnresolved(value any) any {
 	switch v := value.(type) {
 	case map[string]any:
-		if _, ok := v["secret"]; ok {
+		if _, unresolved := v["unresolved"].(bool); unresolved && v["secret"] != nil {
 			delete(v, "unresolved")
 		}
 		for k, e := range v {

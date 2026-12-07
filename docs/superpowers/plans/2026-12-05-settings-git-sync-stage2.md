@@ -442,8 +442,10 @@ status component and a setup component.
        precondition, the identity revision, the audit or the configuration's preparation), when it names another
        restore's target, or when it is abandoned. It is kept, until the start settles it, when the journal is
        prepared (a publication may have happened) or cannot be read. A journal that committed but whose finish failed
-       keeps it too, and a retry with the same operation ID finishes it at once. A resumed Accept is refused as a first
-       one is when the join or its documents refuse the head, and releases the reservation by the same rule.
+       keeps it too, and a retry with the same operation ID finishes it at once. A resumed Accept follows its journal
+       whatever the join says now: a committed one is finished, a prepared one is answered `OPERATION_IN_FLIGHT`.
+       Without one, it is refused as a first Accept is when the join or its documents refuse the head, and releases
+       the reservation by the same rule.
      - A pull under a reservation leaves the held head as it is and records nothing; the next pull after the accept
        takes a newer head.
      - The management refusal covers any management or recovery segment the shared folder no longer holds, not only
