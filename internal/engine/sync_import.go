@@ -23,6 +23,7 @@ const (
 	syncAcceptInProgress      msg.Key = "api.sync.acceptInProgress"
 	syncNoImport              msg.Key = "api.sync.noImport"
 	syncImportInvalid         msg.Key = "api.sync.importInvalid"
+	syncPreviewChanged        msg.Key = "api.sync.previewChanged"
 	noticeSyncImportSubject   msg.Key = "notify.sync.import.subject"
 	noticeSyncImportDetail    msg.Key = "notify.sync.import.detail"
 	noticeSyncConflictSubject msg.Key = "notify.sync.conflict.subject"
@@ -46,7 +47,7 @@ type syncReservation struct {
 	OperationID              string `json:"operationId"`
 	ExpectedSavedVersion     string `json:"expectedSavedVersion"`
 	ExpectedIdentityRevision int64  `json:"expectedIdentityRevision"`
-	// Identity says the accept restores the users half: the import changes users or credentials.
+	// Identity says the accept restores the users half: the import changes users or credentials (importChangesUsers).
 	Identity bool `json:"identity"`
 }
 
@@ -132,6 +133,9 @@ type syncImport struct {
 	refusal                     error // why the join or its documents refuse: the import cannot be accepted
 	reservation                 *syncReservation
 	version                     string // the head's saved-version trailer, "" without one
+	// saved and revision are the saved version and identity revision the documents were joined with.
+	saved    config.Version
+	revision int64
 }
 
 // readImport reads the held head for its preview or Accept: head when not empty, else the held head whatever it is.
@@ -181,6 +185,7 @@ func (c *syncCoordinator) readImport(ctx context.Context, head string) (*syncImp
 	if err != nil {
 		return nil, err
 	}
+	out.saved = saved.SavedVersion
 	catalog, err := c.store.AddonCatalogAt(ctx, "")
 	if err != nil {
 		return nil, err
@@ -195,7 +200,9 @@ func (c *syncCoordinator) readImport(ctx context.Context, head string) (*syncImp
 			accepted, err = config.DecryptSecrets(accepted, id)
 		}
 		if err != nil {
-			accepted = nil // nothing then says this node's folder is unchanged, or a property moved
+			// Joined without it, a property another node moved to its own folder would be dropped, not kept.
+			out.refusal = err
+			return out, nil
 		}
 	}
 	joined, report, err := config.JoinImport(tree, catalog, st.NodeName, current, accepted)
@@ -210,6 +217,7 @@ func (c *syncCoordinator) readImport(ctx context.Context, head string) (*syncImp
 		if err != nil {
 			return nil, err
 		}
+		out.revision = known.IdentityRevision
 		if users, err = identity.FromSyncDocuments(users, known); err != nil {
 			out.refusal = err
 			return out, nil
@@ -291,9 +299,13 @@ func (c *syncCoordinator) finishImport(ctx context.Context, operation string, ve
 	}
 	head := st.Held.Head
 	if local != head {
-		if err = c.moveBranch(ctx, local, head); err != nil {
-			return err
-		}
+		err = c.moveBranch(ctx, local, head)
+	} else {
+		// A finish that stopped after the branch moved: the index may still hold the tree it moved from.
+		_, err = c.git(ctx, "", "read-tree", head)
+	}
+	if err != nil {
+		return err
 	}
 	st.Accepted, st.Held, st.Refused = head, nil, nil
 	if err = c.savePull(st); err != nil {
@@ -450,7 +462,8 @@ type syncImportPreview struct {
 	Join config.SyncImport `json:"join"`
 	// Errors are why the import cannot be accepted (Keep may still be offered); empty when it can be.
 	Errors []config.FieldError `json:"errors"`
-	// SignsOut says accepting changes users or credentials, which ends every session.
+	// SignsOut says accepting changes users or credentials, or records a deleted account this node has no record of,
+	// which ends every session.
 	SignsOut bool `json:"signsOut"`
 	// OperationID is an Accept's that is being saved: a client that reloaded resumes it with this ID.
 	OperationID string `json:"operationId,omitempty"`
@@ -467,9 +480,10 @@ func importErrors(err error) []config.FieldError {
 	return []config.FieldError{{Message: m.Error(), Key: string(m.Key), Params: m.Params}}
 }
 
-// importChangesUsers says the import changes users or credentials, which identity.PreviewRestore counts.
+// importChangesUsers says the import changes users or credentials, or records a deleted account this node has no
+// record of, which identity.PreviewRestore counts.
 func importChangesUsers(plan identity.RestorePreview) bool {
-	return plan.UserChanges != (identity.RestoreCounts{}) || plan.CredentialChanges != (identity.RestoreCounts{})
+	return plan.UserChanges != (identity.RestoreCounts{}) || plan.CredentialChanges != (identity.RestoreCounts{}) || plan.Tombstones > 0
 }
 
 // importPreview serves GET /api/v1/sync/import/preview: computed on each request, as it diffs against the stores.
@@ -506,14 +520,29 @@ func (a *syncAPI) importPreview(w http.ResponseWriter, r *http.Request, actor re
 		return
 	}
 	out.restorePreviewResponse = preview
-	out.SignsOut = preview.UserChanges != (restoreCounts{}) || preview.CredentialChanges != (restoreCounts{})
+	changed := preview.ExpectedSavedVersion != src.saved
+	if src.documents.Users != nil {
+		plan, err := a.backups.identities.PreviewRestore(r.Context(), identity.RestoreDocuments{Users: src.documents.Users, UserCredentials: src.documents.UserCredentials})
+		if err != nil {
+			writeIdentityError(w, r, err)
+			return
+		}
+		out.SignsOut = importChangesUsers(plan)
+		changed = changed || preview.ExpectedIdentityRevision != src.revision || plan.ExpectedIdentityRevision != src.revision
+	}
+	// The preconditions returned are the ones the diff was made against, and the documents joined with.
+	if changed {
+		writeMessage(w, r, http.StatusConflict, "SYNC_NOT_READY", msg.New(syncPreviewChanged))
+		return
+	}
 	writeJSON(w, r, http.StatusOK, out)
 }
 
 // accept serves POST /api/v1/sync/import: it saves the held head through the restore path, all stores, with the
 // saved version and identity revision the preview showed as preconditions. It reserves the head under the
 // coordinator's lock, restores without it (the restore takes the authorization lock), and finishes against the
-// reservation. The users half is left out when the import changes no user or credential, so no session ends.
+// reservation. The users half is left out when the import changes no user or credential and records no deleted account
+// this node has no record of, so no session ends.
 func (a *syncAPI) accept(w http.ResponseWriter, r *http.Request, actor requestActor) {
 	if !a.backups.authorizeRestore(w, r, actor, nil, false) {
 		return
@@ -605,7 +634,8 @@ func (a *syncAPI) accept(w http.ResponseWriter, r *http.Request, actor requestAc
 	result, ok := a.backups.executeRestore(w, r, documents, options, fingerprint[:], "sync:"+src.head)
 	if !ok {
 		// A refusal before this accept's journal was prepared changed nothing, nor did one whose operation ID names
-		// another restore's journal, nor an abandoned one; after a prepared journal, the retry completes it.
+		// another restore's journal, nor an abandoned one. A failure after a prepared journal keeps the reservation:
+		// its operation stays in flight, refusing a retry, until the engine's next start settles it.
 		if journal, found, err := a.backups.restores.readJournal(reservation.OperationID); err == nil &&
 			(!found || journal.Target != "sync:"+src.head || journal.State == "abandoned") {
 			a.sync.releaseImport(reservation.OperationID)

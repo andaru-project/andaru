@@ -353,6 +353,15 @@ func identityRestorePreview(revision int64, beforeUsers usersBackupDocument, bef
 	preview := RestorePreview{ExpectedIdentityRevision: revision, MissingRoleIDs: missingRoles(afterUsers, nil), RecoveryAdministrators: []RecoveryAdministrator{}}
 	preview.UserChanges = accountCounts(beforeUsers.Accounts, afterUsers.Accounts)
 	preview.CredentialChanges = credentialCounts(beforeCredentials, afterCredentials)
+	deletedAt := make(map[string]int64, len(beforeUsers.Tombstones))
+	for _, tombstone := range beforeUsers.Tombstones {
+		deletedAt[tombstone.AccountID] = tombstone.DeletedAt
+	}
+	for _, tombstone := range afterUsers.Tombstones {
+		if at, ok := deletedAt[tombstone.AccountID]; !ok || at != tombstone.DeletedAt {
+			preview.Tombstones++
+		}
+	}
 	preview.RequiresRootAdministrator = !hasRecoveryAdministrator(afterUsers, afterCredentials)
 	for _, account := range afterUsers.Accounts {
 		if account.Enabled && account.Kind == Human && slices.Contains(account.RoleIDs, authz.AdministratorRoleID) {

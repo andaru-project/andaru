@@ -650,7 +650,7 @@ func (imp *importSides) resolve(read *[4]map[string]any, paths [4]string, catalo
 				delete(ownStores, store)
 			}
 		}
-		imp.keepSecrets(read[3], kept)
+		imp.keepSecrets(read[3], own, kept)
 	}
 	return nil
 }
@@ -692,8 +692,9 @@ func (imp *importSides) keepMoved(shared, own map[string]any, catalog *addon.Cat
 	return kept
 }
 
-// keepSecrets copies into the own secrets document the add-on secrets of current that kept properties refer to.
-func (imp *importSides) keepSecrets(ownSecrets map[string]any, kept []string) {
+// keepSecrets copies into the own secrets document the add-on secrets of current that kept properties, as own holds
+// them, refer to.
+func (imp *importSides) keepSecrets(ownSecrets, own map[string]any, kept []string) {
 	if len(kept) == 0 {
 		return
 	}
@@ -706,19 +707,25 @@ func (imp *importSides) keepSecrets(ownSecrets map[string]any, kept []string) {
 	currentStores, _ := current["secrets"].(map[string]any)
 	ownStores, _ := ownSecrets["secrets"].(map[string]any)
 	for _, k := range kept {
-		store := "addon:" + strings.SplitN(k, "/", 2)[0]
+		id, property, _ := strings.Cut(k, "/")
+		store := "addon:" + id
 		from, _ := currentStores[store].(map[string]any)
 		if len(from) == 0 || ownStores == nil {
 			continue
 		}
-		to, _ := ownStores[store].(map[string]any)
-		if to == nil {
-			to = map[string]any{}
-			ownStores[store] = to
-		}
-		for name, entry := range from {
-			if _, ok := to[name]; !ok {
-				to[name] = entry
+		settings, _ := ownAddon(own, id)["settings"].(map[string]any)
+		for _, o := range addonSettingSecrets(map[string]any{property: settings[property]}) {
+			entry, ok := from[o.ref.Secret]
+			if !ok {
+				continue
+			}
+			to, _ := ownStores[store].(map[string]any)
+			if to == nil {
+				to = map[string]any{}
+				ownStores[store] = to
+			}
+			if _, ok := to[o.ref.Secret]; !ok {
+				to[o.ref.Secret] = entry
 			}
 		}
 	}

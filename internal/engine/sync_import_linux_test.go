@@ -836,3 +836,112 @@ func TestSyncImportResumesAReservedAccept(t *testing.T) {
 		t.Fatalf("after the resumed accept: held %+v, accepted %s", st.Held, st.Accepted)
 	}
 }
+
+// An import whose accepted commit cannot be read is refused: joined without it, a property another node moved to
+// its own folder would be dropped.
+func TestSyncImportRefusesAnUnreadableBaseline(t *testing.T) {
+	f := newImportFixture(t)
+	f.otherSave(t, addZone("Remote"))
+	f.pull(t, f.remote, false)
+	st := f.state(t)
+	if st.Accepted == "" {
+		t.Fatal("no accepted commit")
+	}
+	st.Accepted = strings.Repeat("0", len(st.Accepted))
+	if err := f.sync.save(st); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.preview(t); len(p.Errors) == 0 {
+		t.Fatalf("an import joined without its accepted commit: %+v", p.Join)
+	}
+}
+
+// A finish that stopped after the branch moved to the held head, before the index did, reads the head's tree.
+func TestSyncImportFinishReadsTheHeldTree(t *testing.T) {
+	f := newImportFixture(t)
+	theirs := f.otherSave(t, addZone("Remote"))
+	f.pull(t, f.remote, false)
+	if _, err := f.sync.reserveImport(theirs, syncReservation{OperationID: "accept-14"}); err != nil {
+		t.Fatal(err)
+	}
+	f.git(t, "update-ref", "refs/heads/main", theirs)
+	if err := f.sync.finishImport(t.Context(), "accept-14", f.saved(t)); err != nil {
+		t.Fatal(err)
+	}
+	if index, want := f.git(t, "write-tree"), f.git(t, "rev-parse", theirs+"^{tree}"); strings.TrimSpace(index) != strings.TrimSpace(want) {
+		t.Fatalf("the index holds %s, want the held head's tree %s", index, want)
+	}
+}
+
+// lateIdentities runs after once ExportBackup has read the users: a change landing while a preview is made.
+type lateIdentities struct {
+	syncIdentities
+	after func()
+}
+
+func (l lateIdentities) ExportBackup(ctx context.Context, credentials bool) (identity.BackupDocuments, error) {
+	docs, err := l.syncIdentities.ExportBackup(ctx, credentials)
+	if l.after != nil {
+		l.after()
+	}
+	return docs, err
+}
+
+// A preview whose diff would not be of the settings and users its documents were joined with is refused: its
+// preconditions would accept something else than it showed.
+func TestSyncImportPreviewOfOneSnapshot(t *testing.T) {
+	f := newImportFixture(t)
+	f.otherSave(t, addZone("Remote"))
+	f.pull(t, f.remote, false)
+	read := []authz.Capability{authz.Catalog()[0]}
+	for _, c := range []struct {
+		name   string
+		change func()
+	}{
+		{"settings", func() { f.saveZone(t, "Late") }},
+		{"users", func() {
+			if _, err := f.identities.(interface {
+				IssueToken(context.Context, authz.Actor, []authz.Capability, []authz.Capability, identity.TokenIssue) (identity.IssuedToken, error)
+			}).IssueToken(t.Context(), authz.Actor{Kind: authz.ActorSystem, ID: "root"}, read, read, identity.TokenIssue{AccountID: f.syncFixture.admin.ID, Name: "late", Scope: read, NoExpiry: true}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		name := c.name
+		identities := f.sync.identities
+		f.sync.identities = lateIdentities{syncIdentities: identities, after: c.change}
+		w := f.call(f.api, http.MethodGet, "/api/v1/sync/import/preview", "")
+		f.sync.identities = identities
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), string(syncPreviewChanged)) {
+			t.Fatalf("%s changed during the preview: %d %s", name, w.Code, w.Body)
+		}
+		if p := f.preview(t); len(p.Errors) != 0 {
+			t.Fatalf("%s: the preview made again %+v", name, p.Errors)
+		}
+	}
+}
+
+// A deleted account this node never had is recorded on accept, as a restore of the users, which ends every session.
+func TestSyncImportRecordsATombstone(t *testing.T) {
+	const deleted = "1b4e28ba-2fa1-4d3b-a3f5-ef19b5a7633b"
+	f := newImportFixture(t)
+	f.otherSaveTree(t, func(map[string]any) {}, func(tree config.SyncTree) {
+		tree[syncUsersPath] = regexp.MustCompile(`"tombstones":\s*\[\]`).ReplaceAll(tree[syncUsersPath], []byte(`"tombstones": [{"accountId": "`+deleted+`", "deletedAt": 1}]`))
+	})
+	f.pull(t, f.remote, false)
+	p := f.preview(t)
+	if len(p.Errors) != 0 || !p.SignsOut || p.UserChanges != (restoreCounts{}) {
+		t.Fatalf("preview %+v, errors %+v, signs out %v", p.UserChanges, p.Errors, p.SignsOut)
+	}
+	f.signIn(t)
+	if code, body := f.accept(t, p, "accept-15", nil); code != http.StatusOK {
+		t.Fatalf("accept: %d %s", code, body)
+	}
+	docs, err := f.identities.ExportBackup(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(docs.Users), deleted) || f.sessions(t) != 0 {
+		t.Fatalf("users %s, %d sessions", docs.Users, f.sessions(t))
+	}
+}

@@ -57,10 +57,10 @@ type RestoreChange struct {
 }
 
 // onSave says a change of the object at key, value after the change or before a deletion, takes effect once saved:
-// what a save nudges (engine/socket_linux.go's OnSave) or the next ACME check reads.
+// what a save nudges (engine/socket_linux.go's OnSave) or the next ACME check reads, an order's account with it.
 func onSave(key objectKey, value any) bool {
 	switch key.Collection {
-	case "ddns", "acme.orders", "notifications.channels", "pki.certificates", "system":
+	case "ddns", "acme.accounts", "acme.orders", "notifications.channels", "pki.certificates", "system":
 		return true
 	case "aliases.addresses":
 		a, ok := value.(*address)

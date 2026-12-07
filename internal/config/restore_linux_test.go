@@ -14,6 +14,7 @@ func TestRestoreChangeOnSave(t *testing.T) {
 	}{
 		{"notifications.channels", nil, true},
 		{"ddns", nil, true},
+		{"acme.accounts", nil, true},
 		{"system", nil, true},
 		{"aliases.addresses", &address{Kind: "url"}, true},
 		{"aliases.addresses", &address{Kind: "host"}, false},

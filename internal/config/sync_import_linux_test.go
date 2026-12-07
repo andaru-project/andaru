@@ -322,17 +322,31 @@ func TestSyncImportRefusesAMalformedAddonList(t *testing.T) {
 	}
 }
 
-// A secret property another node moved out of the shared folder keeps this node's secret with it.
+// A secret property another node moved out of the shared folder keeps this node's secret with it, and only that
+// secret of its add-on.
 func TestSyncImportKeepsASecretMovedToTheNode(t *testing.T) {
 	cat := syncCatalog(t)
 	nodeCat := syncCatalogWith(t, func(m string) string {
 		return strings.Replace(m, `"type": "secret-reference", "title": "Token", "sync": "shared"`, `"type": "secret-reference", "title": "Token", "sync": "node"`, 1)
 	})
 	backup := proxyBackup(t)
-	current := splitTree(t, backup, nodeCat) // token and its secret are the node's
-	accepted := splitTree(t, backup, cat)    // at accepted, both were shared
+	var secrets map[string]any
+	if err := json.Unmarshal(backup.ConfigurationSecrets, &secrets); err != nil {
+		t.Fatal(err)
+	}
+	secrets["secrets"].(map[string]any)["addon:org.example.proxy"].(map[string]any)["STALE_TOKEN"] = map[string]any{"kind": "addon", "value": "u"}
+	var err error
+	if backup.ConfigurationSecrets, err = canonical(secrets); err != nil {
+		t.Fatal(err)
+	}
+	current := splitTree(t, backup, nodeCat) // token and its secret are the node's, as is the secret nothing holds
+	accepted := splitTree(t, backup, cat)    // at accepted, token and its secret were shared
 	tree := editDoc(t, accepted, "shared/config.json", func(d map[string]any) { delete(proxyOf(d), "token") })
 	tree = editDoc(t, tree, "shared/secrets.json", func(d map[string]any) {
+		delete(d["secrets"].(map[string]any), "addon:org.example.proxy")
+	})
+	// The node's folder at the head no longer holds the secret nothing holds: the kept property does not bring it back.
+	tree = editDoc(t, tree, "nodes/fw1/secrets.json", func(d map[string]any) {
 		delete(d["secrets"].(map[string]any), "addon:org.example.proxy")
 	})
 	joined, report, err := JoinImport(tree, nodeCat, "fw1", current, accepted)
@@ -341,5 +355,8 @@ func TestSyncImportKeepsASecretMovedToTheNode(t *testing.T) {
 	}
 	if !slices.Contains(report.Kept, "org.example.proxy/token") || !bytes.Contains(joined.ConfigurationSecrets, []byte("PROXY_TOKEN")) {
 		t.Fatalf("kept %v, secrets %s", report.Kept, joined.ConfigurationSecrets)
+	}
+	if bytes.Contains(joined.ConfigurationSecrets, []byte("STALE_TOKEN")) {
+		t.Errorf("a kept property brought back a secret it does not refer to: %s", joined.ConfigurationSecrets)
 	}
 }

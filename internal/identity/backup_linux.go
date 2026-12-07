@@ -41,6 +41,8 @@ type RestorePreview struct {
 	RecoveryAdministrators    []RecoveryAdministrator
 	// Accounts are the accounts the restore creates, changes or deletes, by login: what an administrator reviews.
 	Accounts []AccountChange
+	// Tombstones counts the deleted accounts whose record the restore adds, or dates earlier.
+	Tombstones int
 }
 
 // AccountChange is one account a restore changes: its changed fields, "password" when its password changes, never a
