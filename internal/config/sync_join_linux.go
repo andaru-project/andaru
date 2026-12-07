@@ -16,6 +16,7 @@ const (
 	syncJoinMappingInvalid     msg.Key = "config.sync.joinMappingInvalid"
 	syncJoinSourceMissing      msg.Key = "config.sync.joinSourceMissing"
 	syncJoinCertificateMissing msg.Key = "config.sync.joinCertificateMissing"
+	syncJoinZoneMissing        msg.Key = "config.sync.joinZoneMissing"
 )
 
 // JoinSegment is a segment of the repository's shared folder.
@@ -47,19 +48,10 @@ func (j SyncJoin) Mapped() bool {
 	return !slices.ContainsFunc(j.Mapping, func(b JoinBinding) bool { return b.Target == "" })
 }
 
-// PlanJoin is what a node joining the repository maps, with the targets mapping (this node's segment ID to the
-// repository's) gives. tree is the repository's shared folder; current is the node's saved version.
-func PlanJoin(tree SyncTree, current BackupDocuments, mapping map[string]string) (SyncJoin, error) {
+// planJoin is what a node of declaration d joining the repository, whose shared configuration is shared, maps, with
+// the targets mapping (this node's segment ID to the repository's) gives.
+func planJoin(shared map[string]any, d declaration, mapping map[string]string) SyncJoin {
 	j := SyncJoin{Segments: []JoinSegment{}, Mapping: []JoinBinding{}, Kept: []string{}}
-	instance, err := decodeStrictLimit(tree[syncShared+"/"+syncConfig], syncReadLimit)
-	shared, ok := instance.(map[string]any)
-	if err != nil || !ok {
-		return j, syncInvalid(syncShared + "/" + syncConfig)
-	}
-	var d declaration
-	if err = json.Unmarshal(current.Configuration, &d); err != nil {
-		return j, err
-	}
 	names := map[string]string{}
 	for _, s := range d.Segments {
 		names[s.ID] = s.Name
@@ -82,17 +74,17 @@ func PlanJoin(tree SyncTree, current BackupDocuments, mapping map[string]string)
 			}
 		}
 	}
-	return j, nil
+	return j
 }
 
 // JoinNode joins node, a new node of the repository, with the repository's shared folder tree, decrypted: the
 // declaration is the shared folder's, with this node's own part of current, its saved version, as SplitForSync
 // writes it, on top. Its links and own secrets are kept; its management and recovery bindings move onto the
-// repository segments mapping names (PlanJoin), and the repository's segments it already has keep its bindings; its
-// other segments, IPsec local addresses, add-on entries and UPnP external address go with the objects the repository
-// lacks. It refuses a binding not mapped, or mapped onto a segment this node has or onto one twice, a management
-// source alias or a management certificate the repository lacks (naming it), a schema other than the shared
-// folder's, and a secret named on both sides. The users are the caller's to take from the repository.
+// repository segments mapping names, and the repository's segments it already has keep its bindings; its other
+// segments, IPsec local addresses, add-on entries and UPnP external address go with the objects the repository
+// lacks. It returns what the join maps, and refuses a binding not mapped, or mapped onto a segment this node has or
+// onto one twice, a management source alias, zone or certificate the repository lacks (naming it), a schema other
+// than the shared folder's, and a secret named on both sides. The users are the caller's to take from the repository.
 func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, node string, mapping map[string]string) (RestoreDocuments, SyncJoin, error) {
 	own := "nodes/" + node
 	if !validSyncNode(node) {
@@ -103,22 +95,25 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 			return RestoreDocuments{}, SyncJoin{}, syncInvalid(p)
 		}
 	}
-	j, err := PlanJoin(tree, current, mapping)
-	if err != nil {
-		return RestoreDocuments{}, j, err
+	paths := syncPaths(own)
+	shared := syncDoc(tree, paths[0])
+	if shared == nil {
+		return RestoreDocuments{}, SyncJoin{}, syncInvalid(paths[0])
 	}
+	var d declaration
+	if err := json.Unmarshal(current.Configuration, &d); err != nil {
+		return RestoreDocuments{}, SyncJoin{}, err
+	}
+	j := planJoin(shared, d, mapping)
 	refuse := func(m *msg.Error) (RestoreDocuments, SyncJoin, error) {
 		return RestoreDocuments{}, j, fault("VALIDATION_FAILED", "", m)
 	}
-	kept, renamed, targets := map[string]bool{}, map[string]string{}, map[string]bool{}
-	for _, id := range j.Kept {
-		kept[id] = true
-	}
+	renamed, targets := map[string]string{}, map[string]bool{}
 	for _, b := range j.Mapping {
 		switch {
 		case b.Target == "":
 			return refuse(msg.New(syncJoinMappingRequired).With(map[string]any{"segment": b.Name}))
-		case !slices.ContainsFunc(j.Segments, func(s JoinSegment) bool { return s.ID == b.Target }) || kept[b.Target] || targets[b.Target]:
+		case !slices.ContainsFunc(j.Segments, func(s JoinSegment) bool { return s.ID == b.Target }) || slices.Contains(j.Kept, b.Target) || targets[b.Target]:
 			return refuse(msg.New(syncJoinMappingInvalid).With(map[string]any{"segment": b.Name}))
 		}
 		renamed[b.Segment], targets[b.Target] = b.Target, true
@@ -127,30 +122,21 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 	if err != nil {
 		return RestoreDocuments{}, j, err
 	}
-	paths := syncPaths(own)
-	doc := func(t SyncTree, p string) map[string]any {
-		instance, _ := decodeStrictLimit(t[p], syncReadLimit)
-		m, _ := instance.(map[string]any)
-		return m
-	}
-	shared, ownConfig := doc(tree, paths[0]), doc(mine, paths[1])
+	// A document either side lacks has no schema to differ: a repository without shared secrets takes a node's own.
 	for i := 0; i < 4; i += 2 {
-		if _, ok := mine[paths[i+1]]; !ok {
+		if tree[paths[i]] == nil || mine[paths[i+1]] == nil {
 			continue
 		}
 		if s, o := syncSchema(tree, paths[i]), syncSchema(mine, paths[i+1]); s != o {
 			return refuse(msg.New(syncSchemaSkew).With(map[string]any{"shared": s, "own": o}))
 		}
 	}
+	ownConfig := syncDoc(mine, paths[1])
 	// The bindings move onto the mapped segments.
 	for _, fragment := range listItems(ownConfig["segments"]) {
 		if id, _ := fragment["id"].(string); renamed[id] != "" {
 			fragment["id"] = renamed[id]
 		}
-	}
-	var d declaration
-	if err = json.Unmarshal(current.Configuration, &d); err != nil {
-		return RestoreDocuments{}, j, err
 	}
 	if management, ok := ownConfig["management"].(map[string]any); ok {
 		if id, _ := management["segment"].(string); renamed[id] != "" {
@@ -162,14 +148,18 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 				recovery[i] = renamed[id]
 			}
 		}
-		// Its sources and certificate must be the repository's: an alias or certificate is another object there.
-		aliases := listIDs(nil)
-		if a, ok := shared["aliases"].(map[string]any); ok {
-			aliases = listIDs(a["addresses"])
-		}
+		// Its sources, zones and certificate must be the repository's: each is another object there.
+		sharedAliases, _ := shared["aliases"].(map[string]any)
+		aliases := listIDs(sharedAliases["addresses"])
 		for _, ref := range d.Management.AllowedSources {
 			if i := slices.IndexFunc(d.Aliases.Addresses, func(a address) bool { return a.ID == ref }); i >= 0 && !aliases[ref] {
 				return refuse(msg.New(syncJoinSourceMissing).With(map[string]any{"alias": d.Aliases.Addresses[i].Name}))
+			}
+		}
+		zones := listIDs(shared["zones"])
+		for _, ref := range d.Management.Zones {
+			if i := slices.IndexFunc(d.Zones, func(z zone) bool { return z.ID == ref }); i >= 0 && !zones[ref] {
+				return refuse(msg.New(syncJoinZoneMissing).With(map[string]any{"zone": d.Zones[i].Name}))
 			}
 		}
 		if id := d.Management.Certificate; id != "" {
@@ -201,8 +191,8 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 	if joined[paths[1]], err = syncFormat(ownConfig); err != nil {
 		return RestoreDocuments{}, j, syncInvalid(paths[1])
 	}
-	if ownSecrets := doc(mine, paths[3]); ownSecrets != nil {
-		sharedStores, _ := doc(tree, paths[2])["secrets"].(map[string]any)
+	if ownSecrets := syncDoc(mine, paths[3]); ownSecrets != nil {
+		sharedStores, _ := syncDoc(tree, paths[2])["secrets"].(map[string]any)
 		ownStores, _ := ownSecrets["secrets"].(map[string]any)
 		for _, store := range slices.Sorted(maps.Keys(ownStores)) {
 			named, _ := ownStores[store].(map[string]any)
@@ -214,17 +204,17 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 			}
 		}
 		joined[paths[3]] = mine[paths[3]]
-	}
-	folder := SyncTree{}
-	for _, p := range []string{paths[1], paths[3]} {
-		if raw, ok := joined[p]; ok {
-			folder[p] = raw
+		if joined[paths[2]] == nil {
+			// Secrets come in pairs: a repository whose writer had none gets the empty shared half a split writes.
+			empty := map[string]any{"schemaVersion": json.Number(syncSchema(mine, paths[3])), "secrets": map[string]any{"core": map[string]any{}}}
+			if joined[paths[2]], err = syncFormat(empty); err != nil {
+				return RestoreDocuments{}, j, err
+			}
 		}
 	}
-	if err = folder.writeManifests(); err != nil {
+	if err = joined.writeManifests(); err != nil {
 		return RestoreDocuments{}, j, err
 	}
-	maps.Copy(joined, folder)
 	docs, err := JoinFromSync(joined, catalog, node)
 	return docs, j, err
 }

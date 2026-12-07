@@ -50,16 +50,13 @@ func segmentOf(t *testing.T, joined RestoreDocuments, id string) map[string]any 
 // password) are kept, and the join split again leaves the shared folder byte for byte.
 func TestJoinNodeMapsTheManagementSegment(t *testing.T) {
 	repo, current := joinRepository(t, nil), syncBackup(t, nil)
-	plan, err := PlanJoin(repo, current, nil)
-	if err != nil {
-		t.Fatal(err)
+	_, plan, err := JoinNode(repo, current, nil, "fw2", nil)
+	if faultKey(err) != string(syncJoinMappingRequired) {
+		t.Fatalf("join without a mapping = %v", err)
 	}
 	want := []JoinBinding{{Segment: syncLAN, Name: "lan"}}
 	if !slices.Equal(plan.Mapping, want) || len(plan.Segments) != 2 || len(plan.Kept) != 0 || plan.Mapped() {
 		t.Fatalf("plan = %+v", plan)
-	}
-	if _, _, err = JoinNode(repo, current, nil, "fw2", nil); faultKey(err) != string(syncJoinMappingRequired) {
-		t.Fatalf("join without a mapping = %v", err)
 	}
 	joined, plan, err := JoinNode(repo, current, nil, "fw2", map[string]string{syncLAN: repoLAN})
 	if err != nil {
@@ -132,6 +129,21 @@ func TestJoinNodeRefusals(t *testing.T) {
 			},
 			mapping: map[string]string{syncLAN: repoLAN, syncWAN: repoLAN}, want: string(syncJoinMappingInvalid),
 		},
+		"mapped onto a segment the node keeps": {
+			tree: func(t *testing.T, tree SyncTree) SyncTree {
+				return editDoc(t, tree, "shared/config.json", func(d map[string]any) {
+					d["segments"].([]any)[0].(map[string]any)["id"] = syncWAN
+				})
+			},
+			mapping: map[string]string{syncLAN: syncWAN}, want: string(syncJoinMappingInvalid),
+		},
+		"a management zone the repository lacks": {
+			current: func(d map[string]any) {
+				d["zones"] = append(d["zones"].([]any), map[string]any{"id": "zon_tunnel", "name": "tunnel"})
+				d["management"].(map[string]any)["zones"] = []any{"zon_tunnel"}
+			},
+			want: string(syncJoinZoneMissing),
+		},
 		"a management source the repository lacks": {
 			repo:    func(d map[string]any) { delete(d, "aliases") },
 			current: func(d map[string]any) { d["management"].(map[string]any)["allowedSources"] = []any{"ali_host"} },
@@ -183,6 +195,51 @@ func TestJoinNodeRefusals(t *testing.T) {
 	}), nil, "fw2", mapped)
 	if f := err.(*Fault); f.Details[0].Params["alias"] != "host" {
 		t.Errorf("alias refusal = %+v", f.Details[0])
+	}
+	_, _, err = JoinNode(joinRepository(t, nil), syncBackup(t, func(d map[string]any) {
+		d["pki"].(map[string]any)["certificates"] = []any{map[string]any{"id": "crt_1", "name": "web"}}
+		d["management"].(map[string]any)["certificate"] = "crt_1"
+	}), nil, "fw2", mapped)
+	if f := err.(*Fault); f.Details[0].Params["certificate"] != "web" {
+		t.Errorf("certificate refusal = %+v", f.Details[0])
+	}
+}
+
+// A node's add-on entries and UPnP external address go when the repository lacks the add-on and UPnP.
+func TestJoinNodeDropsWhatTheRepositoryLacks(t *testing.T) {
+	repo := joinRepository(t, func(d map[string]any) {
+		delete(d, "upnp")
+		d["addons"] = []any{}
+	})
+	joined, _, err := JoinNode(repo, syncBackup(t, nil), nil, "fw2", map[string]string{syncLAN: repoLAN})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d map[string]any
+	if err = json.Unmarshal(joined.Configuration, &d); err != nil {
+		t.Fatal(err)
+	}
+	if d["upnp"] != nil || len(listItems(d["addons"])) != 0 {
+		t.Errorf("joined upnp %v, add-ons %v", d["upnp"], d["addons"])
+	}
+}
+
+// A repository without a shared secrets document takes a node with secrets of its own: the missing document has no
+// schema to differ from the node's.
+func TestJoinNodeWithoutSharedSecrets(t *testing.T) {
+	repo := joinRepository(t, func(d map[string]any) {
+		for _, section := range []string{"notifications", "addons", "pki", "acme", "vpn", "ddns", "metrics"} {
+			delete(d, section)
+		}
+	})
+	// As a node without a secrets document writes it.
+	delete(repo, "shared/secrets.json")
+	if err := repo.writeManifests(); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err := JoinNode(repo, syncBackup(t, nil), nil, "fw2", map[string]string{syncLAN: repoLAN})
+	if err != nil {
+		t.Fatalf("a repository without shared secrets = %v %+v", err, err.(*Fault).Details)
 	}
 }
 

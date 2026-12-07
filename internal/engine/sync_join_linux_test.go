@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -80,11 +81,11 @@ func segmentID(t *testing.T, store *config.Store, name string) string {
 	return ""
 }
 
-// fetch asks node b's join fetch through the API, answers it as outbound does from node a's remote, and delivers
-// the result.
+// fetch asks node b's join fetch through the API, with node a's allowed signers, answers it as outbound does from
+// node a's remote, and delivers the result.
 func (f *joinFixture) fetch(t *testing.T) gitsync.FetchResult {
 	t.Helper()
-	body, _ := json.Marshal(map[string]any{"allowedSigners": []string{"node:a " + f.a.sync.publicKey("signing")}, "join": true})
+	body, _ := json.Marshal(map[string]any{"allowedSigners": f.a.state(t).AllowedSigners, "join": true})
 	if w := f.b.call(f.api, http.MethodPost, "/api/v1/sync/restore/fetch", string(body), restoreCaps...); w.Code != http.StatusAccepted {
 		t.Fatalf("fetch: %d %s", w.Code, w.Body)
 	}
@@ -119,10 +120,12 @@ func (f *joinFixture) join(t *testing.T, operation string, mapping map[string]st
 	t.Helper()
 	var p syncRestorePreview
 	f.preview(t, mapping, &p)
-	w := f.b.call(f.api, http.MethodPost, "/api/v1/sync/restore", restoreBody(f.a.sealed(t), syncTestPassphrase, map[string]any{
-		"mapping": mapping, "password": "unique-admin-password-41", "operationId": operation,
-		"expectedSavedVersion": p.ExpectedSavedVersion, "expectedIdentityRevision": p.ExpectedIdentityRevision, "expectedHead": p.Head,
-	}), restoreCaps...)
+	body := map[string]any{"password": "unique-admin-password-41", "operationId": operation, "fetch": p.Fetch,
+		"expectedSavedVersion": p.ExpectedSavedVersion, "expectedIdentityRevision": p.ExpectedIdentityRevision, "expectedHead": p.Head}
+	if mapping != nil {
+		body["mapping"] = mapping
+	}
+	w := f.b.call(f.api, http.MethodPost, "/api/v1/sync/restore", restoreBody(f.a.sealed(t), syncTestPassphrase, body), restoreCaps...)
 	return w.Code, w.Body.String()
 }
 
@@ -300,13 +303,7 @@ func TestSyncJoinRefusals(t *testing.T) {
 			t.Fatalf("users.json holds no enabled account:\n%s", users)
 		}
 		f.a.admin.commit(map[string]string{syncUsersPath: strings.ReplaceAll(users, `"enabled": true`, `"enabled": false`) + "\n"}, false)
-		body, _ := json.Marshal(map[string]any{"allowedSigners": f.a.state(t).AllowedSigners, "join": true})
-		if w := f.b.call(f.api, http.MethodPost, "/api/v1/sync/restore/fetch", string(body), restoreCaps...); w.Code != http.StatusAccepted {
-			t.Fatalf("fetch: %d %s", w.Code, w.Body)
-		}
-		var job gitsync.Fetch
-		f.b.job(t, gitsync.FetchTopic, &job)
-		f.b.deliverFetch(t, outboundFetch(t, f.a.remote, f.b.sync.inbox, job))
+		f.fetch(t)
 		code, body2 := f.join(t, "join-1", map[string]string{f.mgmt: f.lan})
 		if code != http.StatusForbidden || !strings.Contains(body2, string(backupRecoveryAdminRootOnly)) || f.b.head(t) != "" {
 			t.Fatalf("join: %d %s", code, body2)
@@ -354,5 +351,220 @@ func TestSyncEnableOnAnOccupiedRepository(t *testing.T) {
 	f.probed(false)
 	if err := f.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatalf("re-enable with a history of its own: %v", err)
+	}
+}
+
+// The confirmation is bound to the fetch its preview read: a join previewed for node b does not run as the restore
+// of node a that another session fetched meanwhile, from the same head.
+func TestSyncJoinBoundToItsFetch(t *testing.T) {
+	f := newJoinFixture(t)
+	fetched := f.fetch(t)
+	mapped := map[string]string{f.mgmt: f.lan}
+	var p syncRestorePreview
+	f.preview(t, mapped, &p)
+	if p.Fetch != fetched.ID {
+		t.Fatalf("the preview names fetch %q, not %q", p.Fetch, fetched.ID)
+	}
+	// Another session restores node a instead, from the same head.
+	if err := f.b.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "a"); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{"allowedSigners": f.a.state(t).AllowedSigners})
+	if w := f.b.call(f.api, http.MethodPost, "/api/v1/sync/restore/fetch", string(body), restoreCaps...); w.Code != http.StatusAccepted {
+		t.Fatalf("fetch: %d %s", w.Code, w.Body)
+	}
+	var job gitsync.Fetch
+	f.b.job(t, gitsync.FetchTopic, &job)
+	if r := outboundFetch(t, f.a.remote, f.b.sync.inbox, job); r.Error != nil || r.Head != p.Head {
+		t.Fatalf("the restore's fetch = %+v", r)
+	} else {
+		f.b.deliverFetch(t, r)
+	}
+	w := f.b.call(f.api, http.MethodPost, "/api/v1/sync/restore", restoreBody(f.a.sealed(t), syncTestPassphrase, map[string]any{
+		"fetch": p.Fetch, "mapping": mapped, "password": "unique-admin-password-41", "operationId": "join-1",
+		"expectedSavedVersion": p.ExpectedSavedVersion, "expectedIdentityRevision": p.ExpectedIdentityRevision, "expectedHead": p.Head,
+	}), restoreCaps...)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), string(syncFetchChanged)) || f.b.head(t) != "" {
+		t.Fatalf("the join's confirmation after another fetch: %d %s", w.Code, w.Body)
+	}
+	// A confirmation that names no fetch is refused before anything is read.
+	w = f.b.call(f.api, http.MethodPost, "/api/v1/sync/restore", restoreBody(f.a.sealed(t), syncTestPassphrase, map[string]any{
+		"fetch": "", "password": "unique-admin-password-41", "operationId": "join-2", "expectedHead": p.Head,
+	}), restoreCaps...)
+	if w.Code != http.StatusPreconditionRequired {
+		t.Fatalf("a confirmation without its fetch: %d %s", w.Code, w.Body)
+	}
+}
+
+// A join stopped after its commit and before its last save keeps Accepted at the fetched head: enabled again, the
+// node takes what the other node pushed meanwhile.
+func TestSyncJoinInterruptedAfterItsCommit(t *testing.T) {
+	f := newJoinFixture(t)
+	fetched := f.fetch(t)
+	f.b.sync.crash = func(point string) error {
+		if point == "restore-committed" {
+			return errors.New("crash")
+		}
+		return nil
+	}
+	if code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan}); code == http.StatusOK {
+		t.Fatalf("the crashed join succeeded: %s", body)
+	}
+	f.b.sync.crash, f.b.sync.fetch = nil, nil // the restart
+	if st := f.b.state(t); st.Enabled || st.Accepted != fetched.Head {
+		t.Fatalf("after the crash: enabled %v, accepted %q, want %s", st.Enabled, st.Accepted, fetched.Head)
+	}
+	if err := f.b.sync.setEnabled(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	f.a.saveZone(t, "Meanwhile")
+	f.a.pushOut(t)
+	b := &pullFixture{syncFixture: f.b, remote: f.a.remote}
+	if r := b.pull(t, b.remote, false); r.Error != nil {
+		t.Fatal(r.Error)
+	}
+	if st := b.state(t); st.Refused != nil || st.Held == nil {
+		t.Fatalf("the other node's push after the restart: refused %+v, held %+v", st.Refused, st.Held)
+	}
+}
+
+// A joined node whose first push has not landed confirms a rewritten head, which lacks its folder as the fetched
+// one did.
+func TestSyncJoinConfirmsADivergedHead(t *testing.T) {
+	f := newJoinFixture(t)
+	fetched := f.fetch(t)
+	if code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan}); code != http.StatusOK {
+		t.Fatalf("join: %d %s", code, body)
+	}
+	config := gitIn(t, f.a.remote, "show", fetched.Head+":shared/config.json")
+	rewritten := f.a.admin.commitOn(f.a.first, map[string]string{"shared/config.json": config + " "}, false)
+	b := &pullFixture{syncFixture: f.b, remote: f.a.remote}
+	b.pull(t, b.remote, false)
+	if st := b.state(t); st.Refused == nil || st.Refused.Reason.Key != gitsync.Diverged {
+		t.Fatalf("refused = %+v", st.Refused)
+	}
+	f.b.admin = f.a.syncFixture.admin // node b's accounts are node a's now
+	body, _ := json.Marshal(map[string]string{"head": rewritten, "password": "unique-admin-password-41"})
+	if w := f.b.call(f.api, http.MethodPost, "/api/v1/sync/history", string(body), authz.BackupsCreate, authz.BackupsExportSecrets); w.Code != http.StatusAccepted {
+		t.Fatalf("confirm: %d %s", w.Code, w.Body)
+	}
+	var job gitsync.Fetch
+	f.b.job(t, gitsync.FetchTopic, &job)
+	f.b.deliverFetch(t, outboundPull(t, f.a.remote, f.b.sync.inbox, job, false))
+	if st := b.state(t); st.Refused != nil || st.Held == nil || st.Held.Head != rewritten {
+		t.Fatalf("the confirmed head: refused %+v, held %+v", st.Refused, st.Held)
+	}
+}
+
+// The join's commit keeps the fetched shared folder as written, an administrator's hand edit included.
+func TestSyncJoinKeepsTheSharedFolderAsWritten(t *testing.T) {
+	f := newJoinFixture(t)
+	manifest := gitIn(t, f.a.remote, "show", "main:shared/manifest.json")
+	f.a.admin.commit(map[string]string{"shared/manifest.json": manifest + "  \n"}, false)
+	fetched := f.fetch(t)
+	if code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan}); code != http.StatusOK {
+		t.Fatalf("join: %d %s", code, body)
+	}
+	if changed := strings.Fields(f.b.git(t, "diff", "--name-only", fetched.Head, "HEAD")); slices.ContainsFunc(changed, func(p string) bool {
+		return !strings.HasPrefix(p, "nodes/b/")
+	}) {
+		t.Fatalf("the join's commit changes %v", changed)
+	}
+}
+
+// The head's subject and saved version shown are what the engine read from the head it verified, not outbound's.
+func TestSyncJoinDescribesTheVerifiedHead(t *testing.T) {
+	f := newJoinFixture(t)
+	body, _ := json.Marshal(map[string]any{"allowedSigners": f.a.state(t).AllowedSigners, "join": true})
+	if w := f.b.call(f.api, http.MethodPost, "/api/v1/sync/restore/fetch", string(body), restoreCaps...); w.Code != http.StatusAccepted {
+		t.Fatalf("fetch: %d %s", w.Code, w.Body)
+	}
+	var job gitsync.Fetch
+	f.b.job(t, gitsync.FetchTopic, &job)
+	r := outboundFetch(t, f.a.remote, f.b.sync.inbox, job)
+	r.Subject, r.Version = "Restore everything", "999"
+	f.b.deliverFetch(t, r)
+	status := func() gitsync.FetchResult {
+		var st struct{ Fetch gitsync.FetchResult }
+		if w := f.b.call(f.api, http.MethodGet, "/api/v1/sync", "", restoreCaps...); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &st) != nil {
+			t.Fatalf("status: %d %s", w.Code, w.Body)
+		}
+		return st.Fetch
+	}
+	if got := status(); got.Subject != "" || got.Version != "" {
+		t.Fatalf("outbound's claim is shown: %+v", got)
+	}
+	var mapping syncJoinMapping
+	f.preview(t, nil, &mapping)
+	subject, version, _ := strings.Cut(gitIn(t, f.a.remote, "log", "-1", "--format=%s%x00%(trailers:key="+gitsync.Trailer+",valueonly=true)", r.Head), "\x00")
+	if got := status(); got.Subject != subject || got.Version != strings.TrimSpace(version) || got.Version == "" {
+		t.Fatalf("status after the preview: %+v, want %q %q", got, subject, version)
+	}
+}
+
+// A retry of a finished join replays its answer only for the same request: another mapping is another request,
+// however its text could be run together.
+func TestSyncJoinReplayNamesTheMapping(t *testing.T) {
+	f := newJoinFixture(t)
+	f.fetch(t)
+	mapped := map[string]string{f.mgmt: f.lan, "x": "y"}
+	var p syncRestorePreview
+	f.preview(t, mapped, &p)
+	retry := func(mapping map[string]string) *httptest.ResponseRecorder {
+		return f.b.call(f.api, http.MethodPost, "/api/v1/sync/restore", restoreBody(f.a.sealed(t), syncTestPassphrase, map[string]any{
+			"fetch": p.Fetch, "mapping": mapping, "password": "unique-admin-password-41", "operationId": "join-1",
+			"expectedSavedVersion": p.ExpectedSavedVersion, "expectedIdentityRevision": p.ExpectedIdentityRevision, "expectedHead": p.Head,
+		}), restoreCaps...)
+	}
+	if w := retry(mapped); w.Code != http.StatusOK {
+		t.Fatalf("join: %d %s", w.Code, w.Body)
+	}
+	f.b.admin = f.a.syncFixture.admin // node b's accounts are node a's now
+	if w := retry(mapped); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"replayed":true`) {
+		t.Fatalf("the same join again: %d %s", w.Code, w.Body)
+	}
+	if w := retry(map[string]string{f.mgmt: f.lan + "\x00x=y"}); w.Code == http.StatusOK {
+		t.Fatalf("another mapping was replayed: %s", w.Body)
+	}
+}
+
+// A join stopped after it saved the stores and before it moved the branch is run again: the node keeps every
+// segment it now has, so nothing is mapped, and the result is the same.
+func TestSyncJoinRunsAgainAfterAStopBeforeTheBranch(t *testing.T) {
+	f := newJoinFixture(t)
+	f.fetch(t)
+	f.b.sync.crash = func(point string) error {
+		if point == "restore-saved" {
+			return errors.New("crash")
+		}
+		return nil
+	}
+	if code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan}); code == http.StatusOK {
+		t.Fatalf("the stopped join succeeded: %s", body)
+	}
+	f.b.sync.crash, f.b.sync.fetch = nil, nil // the restart
+	f.b.admin = f.a.syncFixture.admin         // node b's accounts are node a's now
+	if f.b.head(t) != "" {
+		t.Fatal("the branch moved")
+	}
+	first, err := f.b.store.Export(t.Context(), "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.fetch(t)
+	var p syncRestorePreview
+	f.preview(t, nil, &p)
+	if p.State != "restore-preview" || p.Join == nil || len(p.Join.Mapping) != 0 || len(p.Join.Kept) != 2 {
+		t.Fatalf("the join run again maps %+v", p.Join)
+	}
+	if code, body := f.join(t, "join-2", nil); code != http.StatusOK {
+		t.Fatalf("the join run again: %d %s", code, body)
+	}
+	again, err := f.b.store.Export(t.Context(), "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !config.SameDocument(first.Configuration, again.Configuration) || !config.SameDocument(first.ConfigurationSecrets, again.ConfigurationSecrets) {
+		t.Fatalf("the join run again differs:\n%s\nwas\n%s", again.Configuration, first.Configuration)
 	}
 }

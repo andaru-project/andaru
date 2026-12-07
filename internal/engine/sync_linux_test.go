@@ -261,7 +261,7 @@ func (f *syncFixture) pushed(t *testing.T, state string) {
 
 // call serves one API request as an administrator with caps, or as root over the socket when caps is nil.
 func (f *syncFixture) call(api *syncAPI, method, path, body string, caps ...authz.Capability) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r := httptest.NewRequest(method, path, strings.NewReader(withFetch(api, path, body)))
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}
@@ -273,6 +273,26 @@ func (f *syncFixture) call(api *syncAPI, method, path, body string, caps ...auth
 	w := httptest.NewRecorder()
 	api.ServeHTTP(w, r.WithContext(ctx))
 	return w
+}
+
+// withFetch names the last fetch in a restore's preview or restore whose body names none, as the web UI names the
+// fetch it shows.
+func withFetch(api *syncAPI, path, body string) string {
+	if path != "/api/v1/sync/restore" && path != "/api/v1/sync/restore/preview" {
+		return body
+	}
+	api.sync.mu.Lock()
+	fetch := api.sync.fetch
+	api.sync.mu.Unlock()
+	var m map[string]any
+	if fetch == nil || json.Unmarshal([]byte(body), &m) != nil {
+		return body
+	}
+	if _, named := m["fetch"]; !named {
+		m["fetch"] = fetch.ID
+	}
+	raw, _ := json.Marshal(m)
+	return string(raw)
 }
 
 // api is the settings repository's API over the fixture, auditing to audits when it is not nil.

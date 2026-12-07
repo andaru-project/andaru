@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -202,6 +201,8 @@ func (c *syncCoordinator) fetchResult(ctx context.Context, payload []byte) {
 	defer c.mu.Unlock()
 	switch {
 	case c.fetch != nil && c.fetch.ID == r.ID && c.fetch.Pending:
+		// The head's subject and version are what readRestore reads from the head it verified, not outbound's claim.
+		r.Subject, r.Version = "", ""
 		c.fetch = &syncFetchState{FetchResult: r, Join: c.fetch.Join, At: time.Now().UTC(), signers: c.fetch.signers}
 	case c.pull != nil && c.pull.ID == r.ID && c.pull.Pending:
 		c.pullResult(ctx, r)
@@ -240,12 +241,13 @@ func restoreSettings(st syncSettings) [3]string {
 	return [3]string{st.NodeName, st.RepositoryURL, st.HostKey}
 }
 
-// readRestore reads the fetched head for a restore: it copies outbound's bundle out of the inbox, fetches it into the
-// local repository's gitsync.BundleRef, verifies the head itself against the allowed signers, and decrypts and joins the
-// shared folder and the node's with the identity file. A join's fetch joins the shared folder with this node's saved
-// version instead, its management bindings mapped by mapping (config.JoinNode); until each is mapped, a preview
-// (execute false) reads only what to map.
-func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passphrase string, mapping map[string]string, execute bool) (*syncRestore, error) {
+// readRestore reads the fetched head for a restore, from the fetch with ID fetch, the last one: it copies outbound's
+// bundle out of the inbox, fetches it into the local repository's gitsync.BundleRef, verifies the head itself against
+// the allowed signers, records its subject and version as it reads them, and decrypts and joins the shared folder and
+// the node's with the identity file. A join's fetch joins the shared folder with this node's saved version instead,
+// its management bindings mapped by mapping (config.JoinNode); until each is mapped, a preview (execute false) reads
+// only what to map.
+func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passphrase, fetch string, mapping map[string]string, execute bool) (*syncRestore, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
@@ -258,6 +260,10 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	head := c.fetched()
 	if head == "" {
 		return nil, errSyncFetchRequired
+	}
+	if c.fetch.ID != fetch {
+		// What was shown was another fetch's: its node, its mode (a join or a restore) or its signers.
+		return nil, msg.New(syncFetchChanged)
 	}
 	id, err := openSyncIdentity(ctx, sealed, passphrase)
 	if err != nil {
@@ -304,27 +310,24 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	if err != nil {
 		return nil, err
 	}
-	out := &syncRestore{settings: restoreSettings(st), head: head, principal: v.Principal, date: v.Date, identity: id, signers: c.fetch.signers, fetch: c.fetch.ID, history: history}
-	if n, ok, err := c.headVersion(ctx, head); err == nil && ok {
-		out.version = strconv.FormatInt(n, 10)
+	if c.fetch.Subject, c.fetch.Version, err = gitsync.Describe(c.gitFunc(ctx), head); err != nil {
+		return nil, err
 	}
+	out := &syncRestore{settings: restoreSettings(st), head: head, principal: v.Principal, date: v.Date, version: c.fetch.Version, identity: id,
+		signers: c.fetch.signers, fetch: c.fetch.ID, history: history}
 	var joined config.RestoreDocuments
 	if join {
-		saved, err := c.store.Export(ctx, "", true)
-		if err != nil {
+		var saved config.BackupDocuments
+		if saved, err = c.store.Export(ctx, "", true); err != nil {
 			return nil, err
 		}
-		plan, err := config.PlanJoin(plain, saved, mapping)
-		if err != nil {
+		out.join = &config.SyncJoin{}
+		if joined, *out.join, err = config.JoinNode(plain, saved, catalog, st.NodeName, mapping); err != nil {
+			if !execute && !out.join.Mapped() {
+				return out, nil // a preview shows what to map
+			}
 			return nil, err
 		}
-		if out.join = &plan; !plan.Mapped() && !execute {
-			return out, nil
-		}
-		if joined, plan, err = config.JoinNode(plain, saved, catalog, st.NodeName, mapping); err != nil {
-			return nil, err
-		}
-		out.join = &plan
 	} else if joined, err = config.JoinFromSync(plain, catalog, st.NodeName); err != nil {
 		return nil, err
 	}
@@ -399,6 +402,9 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if err != nil {
 		return err
 	}
+	if err = c.crashAt("restore-saved"); err != nil {
+		return err
+	}
 	// The branch first, in one transaction with syncRestoreRef: until it exists, nothing marks the identity exported,
 	// so Enable cannot start a history of its own beside the fetched one; from then on, the restore is interrupted.
 	if _, err = c.git(ctx, "start\nupdate refs/heads/main "+src.head+"\nupdate "+syncRestoreRef+" "+src.head+"\ncommit\n", "update-ref", "--stdin"); err != nil {
@@ -407,8 +413,11 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if err = writeFileAtomic(filepath.Join(c.dir, "identity"), identityFile(src.identity), 0o600); err != nil {
 		return err
 	}
-	// The restored node's lost key, which whoever holds the lost disk could sign with, is no longer allowed.
+	// The restored node's lost key, which whoever holds the lost disk could sign with, is no longer allowed. Accepted
+	// follows the branch: once the commit below exists, pulls verify from the fetched head, which a joined node's
+	// pulls need, as their heads lack its folder until its push lands.
 	st.AllowedSigners, st.ExportedRecipient = withoutLostKeys(src.signers, st.NodeName, c.publicKey("signing")), src.identity.Recipient().String()
+	st.Accepted = src.head
 	if err = c.save(st); err != nil {
 		return err
 	}
@@ -419,17 +428,21 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if err != nil {
 		return err
 	}
-	restored := msg.New(syncCommitRestore).With(map[string]any{"commit": src.head[:12]})
+	params := map[string]any{"commit": src.head[:12]}
+	restored := msg.New(syncCommitRestore).With(params)
 	if src.join != nil {
-		restored = msg.New(syncCommitJoin).With(map[string]any{"commit": src.head[:12]})
+		restored = msg.New(syncCommitJoin).With(params)
 	}
 	if _, err = c.commitVersion(ctx, src.head, st.NodeName, src.identity, docs, true, false, restored); err != nil {
+		return err
+	}
+	if err = c.crashAt("restore-committed"); err != nil {
 		return err
 	}
 	if st.Processed, err = strconv.ParseInt(string(docs.SavedVersion), 10, 64); err != nil {
 		return err
 	}
-	st.Enabled, st.RestoredBy, st.Accepted = true, src.operation, src.head
+	st.Enabled, st.RestoredBy = true, src.operation
 	c.forgetPush(&st)
 	c.forgetPull(&st)
 	if err = c.save(st); err != nil {
@@ -528,6 +541,8 @@ type syncRestorePreview struct {
 	// History is up to syncHistoryShown of the commits below the head that gitsync.History warns of, of HistoryCount.
 	History      []*msg.Error `json:"history"`
 	HistoryCount int          `json:"historyCount"`
+	// Fetch is the ID of the fetch the preview read, which the restore must name.
+	Fetch string `json:"fetch"`
 	// Join is what a join mapped; absent for a restore.
 	Join *config.SyncJoin `json:"join,omitempty"`
 }
@@ -538,6 +553,7 @@ type syncJoinMapping struct {
 	Head      string          `json:"head"`
 	Principal string          `json:"principal"`
 	Date      string          `json:"date"`
+	Fetch     string          `json:"fetch"`
 	Join      config.SyncJoin `json:"join"`
 }
 
@@ -572,7 +588,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		return
 	}
 	execute := action == "restore"
-	fields := []string{"identity", "passphrase", "mapping"}
+	fields := []string{"identity", "passphrase", "fetch", "mapping"}
 	if execute {
 		fields = append(fields, "password", "operationId", "expectedSavedVersion", "expectedIdentityRevision", "expectedHead")
 	}
@@ -584,6 +600,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		ExpectedSavedVersion     string `json:"expectedSavedVersion"`
 		ExpectedIdentityRevision *int64 `json:"expectedIdentityRevision"`
 		ExpectedHead             string `json:"expectedHead"` // the head the preview showed
+		Fetch                    string `json:"fetch"`        // the ID of the fetch the preview read
 		// Mapping maps a join's management and recovery segments the repository lacks, by ID, onto the repository's.
 		Mapping map[string]string `json:"mapping"`
 	}](w, r, syncRestoreBodyMax, fields...)
@@ -592,7 +609,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 	}
 	password := []byte(in.Password)
 	defer clear(password)
-	if execute && in.ExpectedHead == "" {
+	if execute && (in.ExpectedHead == "" || in.Fetch == "") {
 		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
 		return
 	}
@@ -613,12 +630,15 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 	if in.ExpectedIdentityRevision != nil {
 		revision = strconv.FormatInt(*in.ExpectedIdentityRevision, 10)
 	}
-	request := "sync\x00" + in.ExpectedHead + "\x00" + in.ExpectedSavedVersion + "\x00" + revision
-	for _, segment := range slices.Sorted(maps.Keys(in.Mapping)) {
-		request += "\x00" + segment + "=" + in.Mapping[segment] // a join's mapping is the request's too
+	// Encoded as JSON, whose maps marshal in key order: no two requests share one.
+	request, err := json.Marshal(map[string]any{"kind": "sync", "head": in.ExpectedHead, "savedVersion": in.ExpectedSavedVersion,
+		"identityRevision": revision, "fetch": in.Fetch, "mapping": in.Mapping})
+	if err != nil {
+		a.fail(w, r, err)
+		return
 	}
-	fingerprint := sha256.Sum256([]byte(request))
-	src, err := a.sync.readRestore(r.Context(), sealed, in.Passphrase, in.Mapping, execute)
+	fingerprint := sha256.Sum256(request)
+	src, err := a.sync.readRestore(r.Context(), sealed, in.Passphrase, in.Fetch, in.Mapping, execute)
 	if err != nil {
 		if !execute || !errors.Is(err, errSyncEnabled) || !a.replayFinished(w, r, in.OperationID, fingerprint[:], sealed, in.Passphrase) {
 			a.restoreFail(w, r, err)
@@ -630,7 +650,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		return
 	}
 	if src.join != nil && !src.join.Mapped() {
-		writeJSON(w, r, http.StatusOK, syncJoinMapping{State: "join-mapping", Head: src.head, Principal: src.principal, Date: src.date, Join: *src.join})
+		writeJSON(w, r, http.StatusOK, syncJoinMapping{State: "join-mapping", Head: src.head, Principal: src.principal, Date: src.date, Fetch: src.fetch, Join: *src.join})
 		return
 	}
 	if !validRestoreDocuments(w, r, src.documents) {
@@ -642,7 +662,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		manifest.CreatedAt, _ = time.Parse(time.RFC3339, src.date)
 		if preview, ok := a.backups.previewRestore(w, r, src.documents, manifest); ok {
 			writeJSON(w, r, http.StatusOK, syncRestorePreview{restorePreviewResponse: preview, Head: src.head, Principal: src.principal, Date: src.date,
-				History: append([]*msg.Error{}, src.history[:min(len(src.history), syncHistoryShown)]...), HistoryCount: len(src.history), Join: src.join})
+				History: append([]*msg.Error{}, src.history[:min(len(src.history), syncHistoryShown)]...), HistoryCount: len(src.history), Fetch: src.fetch, Join: src.join})
 		}
 		return
 	}

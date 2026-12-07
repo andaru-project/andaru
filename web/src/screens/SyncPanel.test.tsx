@@ -179,7 +179,7 @@ describe('SyncPanel', () => {
       userChanges: { created: 1, updated: 0, deleted: 1 }, credentialChanges: { created: 1, updated: 0, deleted: 1 },
       unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false, recoveryAdministrators: [], hardwareFindings: [],
       // What the engine verified itself, which outbound's claim in status.fetch need not match.
-      head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z',
+      head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z', fetch: 'f1',
     };
     fetchRoutes({
       '/api/v1/sync': () => {
@@ -216,7 +216,7 @@ describe('SyncPanel', () => {
     await user.type(screen.getByLabelText(/^Identity file passphrase/), 'correct horse');
     await user.click(screen.getByRole('button', { name: 'Preview restore' }));
     expect(await screen.findByRole('table', { name: 'Restore change summary' })).toHaveTextContent('4');
-    expect(calls).toContainEqual(['preview', { identity: 'YWdl/w==', passphrase: 'correct horse' }]);
+    expect(calls).toContainEqual(['preview', { identity: 'YWdl/w==', passphrase: 'correct horse', fetch: 'f1' }]);
     expect(screen.getByText(/This node checked commit fedcba987654: signed by admin:ops on .*2026/)).toBeInTheDocument();
 
     // An unsaved node name would restore the saved one: preview and restore wait until the draft matches again.
@@ -240,7 +240,7 @@ describe('SyncPanel', () => {
     expect(await screen.findByText(/settings sync is enabled/)).toBeInTheDocument();
     expect(onRestored).toHaveBeenCalledTimes(1);
     const restore = calls.find(([kind]) => kind === 'restore')?.[1] as Record<string, unknown>;
-    expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedSavedVersion: '3', expectedIdentityRevision: 2, expectedHead: head });
+    expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedSavedVersion: '3', expectedIdentityRevision: 2, expectedHead: head, fetch: 'f1' });
     expect(typeof restore.operationId).toBe('string');
     expect(await screen.findByRole('button', { name: 'Disable settings sync' })).toBeInTheDocument();
   });
@@ -257,7 +257,7 @@ describe('SyncPanel', () => {
     const calls: Array<[string, Record<string, unknown>]> = [];
     const plan = {
       segments: [{ id: 'r1', name: 'lan' }, { id: 'r2', name: 'wan' }],
-      mapping: [{ segment: 's9', name: 'mgmt', recovery: false, target: '' }],
+      mapping: [{ segment: 's9', name: 'mgmt', recovery: false, target: '' }, { segment: 's8', name: 'oob', recovery: true, target: '' }],
       kept: [],
     };
     const preview = {
@@ -266,16 +266,16 @@ describe('SyncPanel', () => {
       userChanges: { created: 1, updated: 0, deleted: 1 }, credentialChanges: { created: 1, updated: 0, deleted: 1 },
       unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false,
       recoveryAdministrators: [{ id: 'u1', login: 'ops-admin' }], hardwareFindings: [],
-      head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', historyCount: 0, history: [],
-      join: { ...plan, mapping: [{ ...plan.mapping[0], target: 'r1' }] },
+      head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', historyCount: 0, history: [], fetch: 'f1',
+      join: { ...plan, mapping: [{ ...plan.mapping[0], target: 'r1' }, { ...plan.mapping[1], target: 'r2' }] },
     };
     fetchRoutes({
       '/api/v1/sync': () => jsonResponse(200, st),
       'POST /api/v1/sync/restore/preview': (init) => {
         const b = JSON.parse(String(init?.body)) as Record<string, unknown>;
         calls.push(['preview', b]);
-        if (!b.mapping || !(b.mapping as Record<string, string>).s9) {
-          return jsonResponse(200, { state: 'join-mapping', head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', join: plan });
+        if (!b.mapping || !(b.mapping as Record<string, string>).s9 || !(b.mapping as Record<string, string>).s8) {
+          return jsonResponse(200, { state: 'join-mapping', head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', fetch: 'f1', join: plan });
         }
         return jsonResponse(200, preview);
       },
@@ -300,9 +300,13 @@ describe('SyncPanel', () => {
     const segment = await screen.findByLabelText(/^Segment mgmt/);
     expect(screen.getByRole('button', { name: 'Preview join' })).toBeDisabled();
     await user.selectOptions(segment, 'r1');
+    // A segment another binding took is not offered again.
+    const recovery = screen.getByLabelText(/^Segment oob/);
+    expect(within(recovery).queryByRole('option', { name: 'lan' })).not.toBeInTheDocument();
+    await user.selectOptions(recovery, 'r2');
     await user.click(screen.getByRole('button', { name: 'Preview join' }));
     expect(await screen.findByRole('table', { name: 'Restore change summary' })).toHaveTextContent('4');
-    expect(calls.at(-1)).toEqual(['preview', { identity: 'YWdl/w==', passphrase: 'correct horse', mapping: { s9: 'r1' } }]);
+    expect(calls.at(-1)).toEqual(['preview', { identity: 'YWdl/w==', passphrase: 'correct horse', fetch: 'f1', mapping: { s9: 'r1', s8: 'r2' } }]);
 
     // Only the repository's accounts sign in afterwards: joining waits for the administrator to say they can.
     expect(screen.getByText('ops-admin')).toBeInTheDocument();
@@ -317,7 +321,7 @@ describe('SyncPanel', () => {
     expect(await screen.findByText(/This node now holds the repository's shared settings/)).toBeInTheDocument();
     expect(onRestored).toHaveBeenCalledTimes(1);
     const restore = calls.find(([kind]) => kind === 'restore')?.[1];
-    expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedHead: head, mapping: { s9: 'r1' } });
+    expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedHead: head, fetch: 'f1', mapping: { s9: 'r1', s8: 'r2' } });
   });
 
   it('needs the restore and secret export permissions to restore from the repository', async () => {
@@ -487,7 +491,7 @@ describe('SyncPanel', () => {
         configurationChanges: { created: 0, updated: 0, deleted: 0 }, secretChanges: { created: 0, updated: 0, deleted: 0 },
         userChanges: { created: 0, updated: 0, deleted: 0 }, credentialChanges: { created: 0, updated: 0, deleted: 0 },
         unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false, recoveryAdministrators: [], hardwareFindings: [],
-        head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z', historyCount: 0, history: [],
+        head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z', historyCount: 0, history: [], fetch: 'f1',
       },
       'POST /api/v1/sync/restore': () => new Promise<Response>((resolve) => { answer = resolve; }),
     });

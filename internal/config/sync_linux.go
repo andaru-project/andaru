@@ -507,9 +507,7 @@ func KeepRefusal(tree SyncTree, catalog *addon.Catalog, current SyncTree) error 
 			return fault("VALIDATION_FAILED", "", msg.New(syncSchemaNewer).With(map[string]any{"document": p, "version": head}))
 		}
 	}
-	instance, _ := decodeStrictLimit(tree[syncShared+"/"+syncConfig], syncReadLimit)
-	shared, _ := instance.(map[string]any)
-	names := addonSettingNames(shared)
+	names := addonSettingNames(syncDoc(tree, syncShared+"/"+syncConfig))
 	for _, id := range slices.Sorted(maps.Keys(names)) {
 		manifest, known := catalog.ByID(id)
 		for _, name := range slices.Sorted(maps.Keys(names[id])) {
@@ -523,10 +521,27 @@ func KeepRefusal(tree SyncTree, catalog *addon.Catalog, current SyncTree) error 
 
 // syncSchema is the schema version of the document at p of tree, "" when it has none or tree lacks it.
 func syncSchema(tree SyncTree, p string) string {
+	n, _ := syncDoc(tree, p)["schemaVersion"].(json.Number)
+	return n.String()
+}
+
+// SameDocument says a and b are the same sync document, however each is formatted.
+func SameDocument(a, b []byte) bool {
+	x, errA := decodeStrictLimit(a, syncReadLimit)
+	y, errB := decodeStrictLimit(b, syncReadLimit)
+	if errA != nil || errB != nil {
+		return false
+	}
+	fa, errA := syncFormat(x)
+	fb, errB := syncFormat(y)
+	return errA == nil && errB == nil && bytes.Equal(fa, fb)
+}
+
+// syncDoc is the document at p of tree, decoded; nil when it does not read.
+func syncDoc(tree SyncTree, p string) map[string]any {
 	instance, _ := decodeStrictLimit(tree[p], syncReadLimit)
 	doc, _ := instance.(map[string]any)
-	n, _ := doc["schemaVersion"].(json.Number)
-	return n.String()
+	return doc
 }
 
 // resolveSkew takes the node's folder from its saved version when the tree's is of an older schema than the shared
@@ -676,11 +691,11 @@ func (imp *importSides) keepMoved(shared, own map[string]any, catalog *addon.Cat
 	if imp.accepted == nil {
 		return nil
 	}
-	acceptedShared := imp.doc(imp.accepted, syncShared+"/"+syncConfig)
+	acceptedShared := syncDoc(imp.accepted, syncShared+"/"+syncConfig)
 	var currentOwn map[string]any
 	for p := range imp.current {
 		if strings.HasPrefix(p, "nodes/") && path.Base(p) == syncConfig {
-			currentOwn = imp.doc(imp.current, p)
+			currentOwn = syncDoc(imp.current, p)
 		}
 	}
 	was, ownNames := addonSettingNames(acceptedShared), addonSettingNames(own)
@@ -716,7 +731,7 @@ func (imp *importSides) keepSecrets(ownSecrets, own map[string]any, kept []strin
 	var current map[string]any
 	for p := range imp.current {
 		if strings.HasPrefix(p, "nodes/") && path.Base(p) == syncSecrets {
-			current = imp.doc(imp.current, p)
+			current = syncDoc(imp.current, p)
 		}
 	}
 	currentStores, _ := current["secrets"].(map[string]any)
@@ -744,13 +759,6 @@ func (imp *importSides) keepSecrets(ownSecrets, own map[string]any, kept []strin
 			}
 		}
 	}
-}
-
-// doc is the document at p of tree, decoded; nil when it does not read.
-func (imp *importSides) doc(tree SyncTree, p string) map[string]any {
-	instance, _ := decodeStrictLimit(tree[p], syncReadLimit)
-	doc, _ := instance.(map[string]any)
-	return doc
 }
 
 // ownAddon is the entry of the add-on id in the own configuration, added when it has none.

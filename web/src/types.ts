@@ -1788,6 +1788,7 @@ export interface SyncRestorePreview extends RestorePreviewResponse {
   date: string;
   history: EngineMessage[]; // up to 20 of historyCount commits below the head that failed their checks
   historyCount: number;
+  fetch: string; // the ID of the fetch the preview read, which the restore names
   join?: SyncJoin;
 }
 
@@ -1805,6 +1806,7 @@ export interface SyncJoinMapping {
   head: string;
   principal: string;
   date: string;
+  fetch: string;
   join: SyncJoin;
 }
 

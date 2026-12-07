@@ -187,6 +187,16 @@ type syncCoordinator struct {
 	pull     *syncPullState
 	pulledAt time.Time
 	pullNow  bool
+	// crash, in tests, fails finishRestore at the named point, as a crash there would stop it.
+	crash func(point string) error
+}
+
+// crashAt is the failure crash makes at point, nil outside tests.
+func (c *syncCoordinator) crashAt(point string) error {
+	if c.crash == nil {
+		return nil
+	}
+	return c.crash(point)
 }
 
 func newSyncCoordinator(stateDir string, store *config.Store, identities syncIdentities, publish func(string, []byte, bool) error) *syncCoordinator {
@@ -561,18 +571,23 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 		if err != nil || interrupted {
 			return cmp.Or(err, errSyncRestoreInterrupted)
 		}
-		if st.AllowedSigners, _, err = c.withOwnSigner(st.AllowedSigners, st.NodeName, true); err != nil {
-			return err
-		}
-		if p := c.probe; head == "" && (p == nil || p.Pending || p.Error != nil || p.Empty == nil) {
-			if p == nil || !p.Pending {
+		// A node without a history of its own starts one only in an empty repository: an occupied one is joined or
+		// restored from. Only a probe made under the pinned key says which.
+		if head == "" {
+			switch p := c.probe; {
+			case p != nil && p.Pending:
+				return errSyncProbePending
+			case p == nil || p.Error != nil || p.Empty == nil:
 				if _, err = c.askProbeLocked(st); err != nil {
 					return err
 				}
+				return errSyncProbePending
+			case !*p.Empty:
+				return errSyncRepositoryOccupied
 			}
-			return errSyncProbePending
-		} else if head == "" && !*p.Empty {
-			return errSyncRepositoryOccupied
+		}
+		if st.AllowedSigners, _, err = c.withOwnSigner(st.AllowedSigners, st.NodeName, true); err != nil {
+			return err
 		}
 	}
 	st.Enabled, st.RestoredBy = enabled, "" // a restore's retry replays only while the sync it enabled runs
@@ -747,11 +762,11 @@ func (c *syncCoordinator) headTree(ctx context.Context, head, node string) (conf
 	if head == "" {
 		return config.SyncTree{}, nil
 	}
-	folder, err := c.git(ctx, "", "ls-tree", "--name-only", head, "--", "nodes/"+node)
+	join, err := gitsync.NodeFolderAbsent(c.gitFunc(ctx), node, head)
 	if err != nil {
 		return nil, err
 	}
-	paths, err := gitsync.Documents(c.gitFunc(ctx), head, node, strings.TrimSpace(folder) == "")
+	paths, err := gitsync.Documents(c.gitFunc(ctx), head, node, join)
 	if err != nil {
 		return nil, err
 	}
@@ -925,6 +940,15 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 	}
 	if tree, err = config.EncryptSecrets(tree, id, previous); err != nil {
 		return "", err
+	}
+	if restored != nil {
+		// A restore or a join takes the fetched head's documents as they are written, an administrator's hand edit
+		// included: its commit rewrites only what it changes.
+		for p, raw := range previous {
+			if config.SameDocument(raw, tree[p]) {
+				tree[p] = raw
+			}
+		}
 	}
 	folders := []string{"shared", "nodes/" + node}
 	for _, folder := range folders {

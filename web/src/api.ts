@@ -1399,9 +1399,10 @@ export class ApiClient {
     return this.request<{ id: string }>('/api/v1/sync/restore/fetch', { method: 'POST', body: JSON.stringify({ allowedSigners, join }) }, true);
   }
 
-  // identity is the identity file, base64; mapping maps a join's segments, by ID, onto the repository's.
-  async previewSyncRestore(identity: string, passphrase: string, mapping?: Record<string, string>): Promise<SyncRestorePreview | SyncJoinMapping> {
-    const preview = await this.request<SyncRestorePreview | SyncJoinMapping>('/api/v1/sync/restore/preview', { method: 'POST', body: JSON.stringify({ identity, passphrase, mapping }) }, true);
+  // identity is the identity file, base64; fetch is the ID of the fetch shown; mapping maps a join's segments, by ID,
+  // onto the repository's.
+  async previewSyncRestore(identity: string, passphrase: string, fetch: string, mapping?: Record<string, string>): Promise<SyncRestorePreview | SyncJoinMapping> {
+    const preview = await this.request<SyncRestorePreview | SyncJoinMapping>('/api/v1/sync/restore/preview', { method: 'POST', body: JSON.stringify({ identity, passphrase, fetch, mapping }) }, true);
     if (preview.state === 'join-mapping') return preview;
     return { ...preview, hardwareFindings: preview.hardwareFindings.map(localized) };
   }
@@ -1414,6 +1415,7 @@ export class ApiClient {
     expectedSavedVersion?: string;
     expectedIdentityRevision: number;
     expectedHead: string;
+    fetch: string; // the ID of the fetch the preview read
     mapping?: Record<string, string>;
   }) {
     return this.request<RestoreSavedResponse>('/api/v1/sync/restore', { method: 'POST', body: JSON.stringify(options) }, true);
