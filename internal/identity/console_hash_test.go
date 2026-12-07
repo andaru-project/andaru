@@ -3,6 +3,7 @@ package identity
 import (
 	"strings"
 	"testing"
+	"testing/cryptotest"
 )
 
 // The expected hashes are libxcrypt's (openssl passwd -6 and perl's crypt on Debian), the first two the spec's own.
@@ -25,6 +26,8 @@ func TestSHA512Crypt(t *testing.T) {
 }
 
 func TestConsoleHash(t *testing.T) {
+	// A fixed seed: the salts come from crypto/rand, which the test makes deterministic.
+	cryptotest.SetGlobalRandom(t, 1)
 	a, b := ConsoleHash([]byte("violet-lemur-2026")), ConsoleHash([]byte("violet-lemur-2026"))
 	if !ValidConsoleHash(a) || !strings.HasPrefix(string(a), "$6$rounds=500000$") {
 		t.Fatalf("ConsoleHash = %s, not of the console form", a)
