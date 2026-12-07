@@ -651,6 +651,8 @@ export interface CatalogArgs {
   "backups.factoryReset.dhcp.first": Record<never, never>;
   "backups.factoryReset.dhcp.label": Record<never, never>;
   "backups.factoryReset.dhcp.last": Record<never, never>;
+  "backups.factoryReset.dhcp.required": Record<never, never>;
+  "backups.factoryReset.dhcp.retry": Record<never, never>;
   "backups.factoryReset.intro": Record<never, never>;
   "backups.factoryReset.lost.text": Record<never, never>;
   "backups.factoryReset.lost.title": Record<never, never>;

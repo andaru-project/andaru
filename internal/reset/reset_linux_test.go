@@ -403,10 +403,12 @@ func TestResetBringsTheDHCPChosen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chosen, err := config.KeptDHCP(body)
-	if err != nil || !chosen.Enabled {
-		t.Fatalf("offered %+v, %v", chosen, err)
+	offered, err := config.KeptDHCP(body)
+	if err != nil || !offered.Enabled {
+		t.Fatalf("offered %+v, %v", offered, err)
 	}
+	// Not the range offered, so a reset that dropped the choice for the offer would show.
+	chosen := config.ManagementDHCP{Enabled: true, First: offered.First, Last: offered.First}
 	if _, err = Plan(context.Background(), b.env, testHashes(t), chosen, false, false, Console); err != nil {
 		t.Fatal(err)
 	}
@@ -416,6 +418,20 @@ func TestResetBringsTheDHCPChosen(t *testing.T) {
 	dhcp, _ := b.head()["dhcp"].([]any)
 	if len(dhcp) != 1 || !reflect.DeepEqual(dhcp[0].(map[string]any)["ranges"], []any{map[string]any{"first": chosen.First, "last": chosen.Last}}) {
 		t.Fatalf("dhcp = %v", b.head()["dhcp"])
+	}
+}
+
+// A range that no longer fits the kept LAN, which changed after it was checked, costs the DHCP server, not the LAN.
+func TestResetDropsADHCPRangeThatNoLongerFits(t *testing.T) {
+	b := newBox(t)
+	if _, err := Plan(context.Background(), b.env, testHashes(t), config.ManagementDHCP{Enabled: true, First: "203.0.113.10", Last: "203.0.113.20"}, false, false, Console); err != nil {
+		t.Fatal(err)
+	}
+	if op, err := Resume(context.Background(), b.env); err != nil || op.Phase != Up {
+		t.Fatalf("phase %s: %v", op.Phase, err)
+	}
+	if dhcp := b.head()["dhcp"]; dhcp != nil {
+		t.Fatalf("dhcp = %v", dhcp)
 	}
 }
 

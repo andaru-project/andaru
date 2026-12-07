@@ -64,7 +64,7 @@ func TestReadInstallSeedFixtures(t *testing.T) {
 func TestReadInstallSeedRefuses(t *testing.T) {
 	const mac, hash = "52:54:00:aa:bb:01", `"adminPasswordHash":"$argon2id$v=19$m=65536,t=3,p=1$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g","adminConsoleHash":"$6$rounds=500000$qTzkW4jn36Xn2mkG$xI3oXgqsi0A6Culc2zf/DhK4pxs9KqSfuedg/V2fTxxp0W0gjkyvr843kLHTA1guzbLmx97aUkXSBH9sZreb2/"`
 	seed := func(mac, address string) []byte {
-		return []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"` + address + `"},` + hash + `}`)
+		return []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"` + address + `"},"dhcp":{"enabled":false},` + hash + `}`)
 	}
 	dhcp := func(choice string) []byte {
 		return []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"dhcp":` + choice + `,` + hash + `}`)
@@ -99,6 +99,8 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 		{"dhcp off with a range", dhcp(`{"enabled":false,"first":"192.168.1.100","last":"192.168.1.199"}`), installSeedDHCP},
 		{"dhcp IPv6", dhcp(`{"enabled":true,"first":"fd00::100","last":"fd00::199"}`), installSeedDHCP},
 		{"dhcp leading zero", dhcp(`{"enabled":true,"first":"192.168.1.100","last":"192.168.1.099"}`), installSeedDHCP},
+		{"no dhcp", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},` + hash + `}`), installSeedDHCP},
+		{"dhcp null", dhcp(`null`), installSeedDHCP},
 		{"dhcp unknown field", dhcp(`{"enabled":false,"lease":3600}`), installSeedForm},
 	} {
 		_, refused := ReadInstallSeed(c.raw)

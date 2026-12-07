@@ -1,8 +1,10 @@
-import { Alert, Button, Group, Modal, Paper, PasswordInput, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
-import { useRef, useState, type FormEvent } from 'react';
-import { ApiError, apiErrorMessage, reportError, type ApiClient, type ManagementDhcp } from '../api';
+import { Alert, Button, Group, Input, Modal, Paper, PasswordInput, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import { useId, useRef, useState, type FormEvent } from 'react';
+import { ApiError, reportError, type ApiClient, type ManagementDhcp } from '../api';
 import { t } from '../i18n';
 import { newPasswordRefusal } from '../password';
+
+const mono = { input: 'mono-input' };
 
 interface FactoryResetPanelProps {
   api: ApiClient;
@@ -29,18 +31,23 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
   const dhcpRef = useRef<HTMLInputElement>(null);
   const newRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLInputElement>(null);
+  const rangeErrorId = useId();
 
-  // Only the newest dialog's offer is taken: one asked for before a close may answer after the next open.
+  // Only the newest offer is taken: one asked for before a close may answer after the next open.
   const offerRequest = useRef(0);
-  async function openDialog() {
+  const [offerFailed, setOfferFailed] = useState(false);
+  async function loadOffer() {
     const request = ++offerRequest.current;
-    setOpen(true);
     setDhcp(undefined);
+    setOfferFailed(false);
+    setError('');
     try {
       const offer = await api.factoryResetOffer();
       if (request === offerRequest.current) setDhcp(offer.dhcp);
     } catch (requestError) {
-      if (request === offerRequest.current) reportError(requestError, onSessionLost, setError);
+      if (request !== offerRequest.current) return;
+      setOfferFailed(true);
+      reportError(requestError, onSessionLost, setError);
     }
   }
 
@@ -49,8 +56,14 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
     if (fieldError?.field === 'dhcp') setFieldError(null);
   }
 
+  // clearFieldError drops the form's refusal once the field it is about changes.
+  function clearFieldError(field: 'current' | 'new' | 'confirm') {
+    if (fieldError?.field === field) setFieldError(null);
+  }
+
   function close() {
     if (busy) return;
+    offerRequest.current++;
     setOpen(false);
     setPassword('');
     setNewPassword('');
@@ -61,16 +74,20 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy || dhcp === undefined) return;
     setError('');
-    const refused = password ? newPasswordRefusal(newPassword, confirmation) : { field: 'current' as const, message: t('backups.sync.passwordRequired') };
+    const range = dhcp?.enabled ? { enabled: true, first: dhcp.first?.trim() ?? '', last: dhcp.last?.trim() ?? '' } : { enabled: false };
+    const refused = !password ? { field: 'current' as const, message: t('backups.sync.passwordRequired') }
+      : newPasswordRefusal(newPassword, confirmation)
+      ?? (range.enabled && (!range.first || !range.last) ? { field: 'dhcp' as const, message: t('backups.factoryReset.dhcp.required') } : null);
     setFieldError(refused);
     if (refused) {
-      ({ current: currentRef, new: newRef, confirm: confirmRef })[refused.field].current?.focus();
+      ({ current: currentRef, new: newRef, confirm: confirmRef, dhcp: dhcpRef })[refused.field].current?.focus();
       return;
     }
     setBusy(true);
     try {
-      await api.factoryReset(password, newPassword, dhcp?.enabled ? dhcp : { enabled: false });
+      await api.factoryReset(password, newPassword, range);
       onStarted();
     } catch (requestError) {
       // The reset stops the web service; when that cuts the answer short, the reset most likely started.
@@ -82,11 +99,11 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
       const code = requestError instanceof ApiError ? requestError.code : '';
       if (code === 'PASSWORD_INCORRECT') setPassword('');
       // A range the kept LAN does not take is said beside it.
-      const range = requestError instanceof ApiError && requestError.details.some((detail) => detail.path?.startsWith('/dhcp/'));
-      if (range) setFieldError({ field: 'dhcp', message: apiErrorMessage(requestError) });
+      const said = requestError instanceof ApiError ? requestError.details.filter((detail) => detail.path?.startsWith('/dhcp/')).map((detail) => detail.message) : [];
+      if (said.length) setFieldError({ field: 'dhcp', message: [...new Set(said)].join(' ') });
       else reportError(requestError, onSessionLost, setError);
       setBusy(false);
-      const focus = code === 'PASSWORD_INCORRECT' ? currentRef : code === 'PASSWORD_POLICY' ? newRef : range ? dhcpRef : null;
+      const focus = code === 'PASSWORD_INCORRECT' ? currentRef : code === 'PASSWORD_POLICY' ? newRef : said.length ? dhcpRef : null;
       requestAnimationFrame(() => focus?.current?.focus());
     }
   }
@@ -97,7 +114,7 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
         <Title order={3} size="h4">{t('backups.factoryReset.title')}</Title>
         <Text size="sm" c="dimmed">{t('backups.factoryReset.intro')}</Text>
         <Group>
-          <Button color="red" variant="light" onClick={() => void openDialog()}>{t('backups.factoryReset.open')}</Button>
+          <Button color="red" variant="light" onClick={() => { setOpen(true); void loadOffer(); }}>{t('backups.factoryReset.open')}</Button>
         </Group>
       </Stack>
       <Modal
@@ -113,29 +130,39 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
           <Stack>
             <Alert color="red" role="note" title={t('backups.factoryReset.lost.title')}>{t('backups.factoryReset.lost.text')}</Alert>
             <Text size="sm">{t('backups.factoryReset.after')}</Text>
-            {error && <Alert color="red" role="alert">{error}</Alert>}
+            {error && (
+              <Alert color="red" role="alert">
+                <Stack gap="xs" align="flex-start">
+                  {error}
+                  {offerFailed && <Button size="xs" variant="default" onClick={() => void loadOffer()}>{t('backups.factoryReset.dhcp.retry')}</Button>}
+                </Stack>
+              </Alert>
+            )}
             <PasswordInput ref={currentRef} autoComplete="current-password" label={t('users.password.current')} maxLength={512} required disabled={busy}
               error={fieldError?.field === 'current' ? fieldError.message : undefined}
-              value={password} onChange={(event) => { setPassword(event.currentTarget.value); setFieldError(null); }} />
+              value={password} onChange={(event) => { setPassword(event.currentTarget.value); clearFieldError('current'); }} />
             <PasswordInput ref={newRef} autoComplete="new-password" label={t('backups.factoryReset.newPassword')} description={t('users.password.rules')} maxLength={512} required disabled={busy}
               error={fieldError?.field === 'new' ? fieldError.message : undefined}
-              value={newPassword} onChange={(event) => { setNewPassword(event.currentTarget.value); setFieldError(null); }} />
+              value={newPassword} onChange={(event) => { setNewPassword(event.currentTarget.value); clearFieldError('new'); }} />
             <PasswordInput ref={confirmRef} autoComplete="new-password" label={t('backups.factoryReset.confirmPassword')} maxLength={512} required disabled={busy}
               error={fieldError?.field === 'confirm' ? fieldError.message : undefined}
-              value={confirmation} onChange={(event) => { setConfirmation(event.currentTarget.value); setFieldError(null); }} />
+              value={confirmation} onChange={(event) => { setConfirmation(event.currentTarget.value); clearFieldError('confirm'); }} />
             {dhcp && (
               <Stack gap="xs">
                 <Switch label={t('backups.factoryReset.dhcp.label')} description={t('backups.factoryReset.dhcp.description')} disabled={busy}
                   checked={dhcp.enabled} onChange={(event) => changeDhcp({ enabled: event.currentTarget.checked })} />
                 {dhcp.enabled && (
-                  <Group grow align="flex-start">
-                    <TextInput ref={dhcpRef} label={t('backups.factoryReset.dhcp.first')} required disabled={busy} maxLength={15}
-                      error={fieldError?.field === 'dhcp' ? fieldError.message : undefined}
-                      value={dhcp.first ?? ''} onChange={(event) => changeDhcp({ first: event.currentTarget.value.trim() })} />
-                    <TextInput label={t('backups.factoryReset.dhcp.last')} required disabled={busy} maxLength={15}
-                      error={fieldError?.field === 'dhcp'}
-                      value={dhcp.last ?? ''} onChange={(event) => changeDhcp({ last: event.currentTarget.value.trim() })} />
-                  </Group>
+                  <Stack gap={4}>
+                    <Group grow align="flex-start">
+                      <TextInput ref={dhcpRef} label={t('backups.factoryReset.dhcp.first')} required disabled={busy} classNames={mono}
+                        error={fieldError?.field === 'dhcp'} aria-errormessage={fieldError?.field === 'dhcp' ? rangeErrorId : undefined}
+                        value={dhcp.first ?? ''} onChange={(event) => changeDhcp({ first: event.currentTarget.value })} />
+                      <TextInput label={t('backups.factoryReset.dhcp.last')} required disabled={busy} classNames={mono}
+                        error={fieldError?.field === 'dhcp'} aria-errormessage={fieldError?.field === 'dhcp' ? rangeErrorId : undefined}
+                        value={dhcp.last ?? ''} onChange={(event) => changeDhcp({ last: event.currentTarget.value })} />
+                    </Group>
+                    {fieldError?.field === 'dhcp' && <Input.Error id={rangeErrorId}>{fieldError.message}</Input.Error>}
+                  </Stack>
                 )}
               </Stack>
             )}

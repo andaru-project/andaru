@@ -22,7 +22,6 @@ const (
 	factoryResetBusy      msg.Key = "api.factoryReset.busy"
 	factoryResetFailed    msg.Key = "api.factoryReset.failed"
 	factoryResetForbidden msg.Key = "api.factoryReset.forbidden"
-	factoryResetLAN       msg.Key = "api.factoryReset.lanUnreadable"
 )
 
 const (
@@ -40,8 +39,7 @@ type factoryResetRequest struct {
 }
 
 // factoryResetOffer is what the reset dialog offers: the DHCP server the kept management LAN comes back with unless
-// the caller chooses otherwise (config.KeptDHCP), or none when no LAN is kept, as on a box whose network Andaru never
-// ran.
+// the caller chooses otherwise (config.KeptDHCP), or none when no LAN can come back.
 func (h *backupHandler) factoryResetOffer(w http.ResponseWriter, r *http.Request) {
 	actor, ok := actorFromRequest(r)
 	if !ok {
@@ -54,18 +52,25 @@ func (h *backupHandler) factoryResetOffer(w http.ResponseWriter, r *http.Request
 	offer := struct {
 		DHCP *config.ManagementDHCP `json:"dhcp"`
 	}{}
-	body, err := h.lastLAN()
-	if err == nil {
-		var dhcp config.ManagementDHCP
-		dhcp, err = config.KeptDHCP(body)
-		offer.DHCP = &dhcp
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		slog.WarnContext(r.Context(), "read the kept management LAN", "error", err)
-		writeMessage(w, r, http.StatusInternalServerError, "FACTORY_RESET_FAILED", msg.New(factoryResetLAN))
-		return
+	if body := h.keptLAN(r); body != nil {
+		if dhcp, err := config.KeptDHCP(body); err == nil {
+			offer.DHCP = &dhcp
+		}
 	}
 	writeJSON(w, r, http.StatusOK, offer)
+}
+
+// keptLAN is the kept management LAN a factory reset brings back, nil when there is none or it cannot be read: the
+// reset then brings no LAN back, so there is no DHCP server to choose.
+func (h *backupHandler) keptLAN(r *http.Request) []byte {
+	body, err := h.lastLAN()
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.WarnContext(r.Context(), "read the kept management LAN", "error", err)
+	}
+	if err != nil {
+		return nil
+	}
+	return body
 }
 
 // runFactoryResetPlan has PID 1 run andaru realize factory-reset-plan, which takes the request the engine left in its
@@ -100,6 +105,10 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !request.DHCP.WellFormed() {
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(identityBodyInvalid))
+		return
+	}
 	password, newPassword := []byte(request.Password), []byte(request.NewPassword)
 	defer clear(password)
 	defer clear(newPassword)
@@ -112,17 +121,11 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The range is checked against the copy the reset brings back, so a refusal comes before anything is erased. With no
-	// copy, no LAN comes back.
-	if !request.DHCP.Enabled {
+	// copy, no LAN comes back, nor a DHCP server.
+	if body := h.keptLAN(r); body == nil {
 		request.DHCP = config.ManagementDHCP{}
-	} else if body, err := h.lastLAN(); err == nil {
-		if _, err = config.KeptDeclaration(body, request.DHCP); err != nil {
-			writeConfigurationError(w, r, err)
-			return
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		slog.WarnContext(r.Context(), "read the kept management LAN", "error", err)
-		writeMessage(w, r, http.StatusInternalServerError, "FACTORY_RESET_FAILED", msg.New(factoryResetLAN))
+	} else if err := config.CheckKeptDHCP(body, request.DHCP); err != nil {
+		writeConfigurationError(w, r, err)
 		return
 	}
 	hashes, err := identity.HashAdminPassword(r.Context(), newPassword)

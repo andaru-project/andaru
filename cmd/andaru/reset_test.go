@@ -341,6 +341,7 @@ func TestChooseResetDHCP(t *testing.T) {
 	for answer, want := range map[string]config.ManagementDHCP{
 		"":                            offered,
 		" off ":                       {},
+		"OFF":                         {},
 		"192.168.1.20 - 192.168.1.50": {Enabled: true, First: "192.168.1.20", Last: "192.168.1.50"},
 	} {
 		if got, err := chooseResetDHCP(closure, offered, answer); err != nil || got != want {

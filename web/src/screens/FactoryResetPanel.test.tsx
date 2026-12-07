@@ -126,7 +126,10 @@ it('says a range the kept LAN does not take beside it, focused', async () => {
   const dialog = await fill('my-password', 'violet-lemur-session-key-2026');
   const first = within(dialog).getByLabelText(/^First address/, { selector: 'input' });
   await waitFor(() => expect(first).toHaveFocus());
-  expect(first).toHaveAccessibleDescription(/inside the segment's subnet/);
+  for (const field of [first, within(dialog).getByLabelText(/^Last address/, { selector: 'input' })]) {
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleErrorMessage("The range must lie inside the segment's subnet.");
+  }
   expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
   expect(onStarted).not.toHaveBeenCalled();
 });
@@ -140,11 +143,48 @@ it('asks nothing about DHCP when the reset brings no LAN back', async () => {
   expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', { enabled: false });
 });
 
-it('cannot erase before the offer arrives, and says why it did not', async () => {
+it('cannot erase before the offer arrives, says why it did not, and asks again', async () => {
   const api = new ApiClient('csrf');
-  vi.spyOn(api, 'factoryResetOffer').mockRejectedValue(new ApiError(500, 'FACTORY_RESET_FAILED', "The management LAN's kept settings could not be read.", []));
+  const offer = vi.spyOn(api, 'factoryResetOffer')
+    .mockRejectedValueOnce(new ApiError(503, 'STORE_UNAVAILABLE', 'The engine is busy.', []))
+    .mockResolvedValueOnce({ dhcp: offered });
   render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
   const dialog = await openDialog();
-  expect(await within(dialog).findByRole('alert')).toHaveTextContent('could not be read');
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('The engine is busy.');
   expect(within(dialog).getByRole('button', { name: 'Erase and reset' })).toBeDisabled();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Erase and reset' })).toBeEnabled());
+  expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+  expect(offer).toHaveBeenCalledTimes(2);
+});
+
+it('drops the answer to an offer asked for before the dialog was closed', async () => {
+  const api = new ApiClient('csrf');
+  let fail: (error: unknown) => void = () => {};
+  vi.spyOn(api, 'factoryResetOffer')
+    .mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }))
+    .mockResolvedValueOnce({ dhcp: offered });
+  render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  await userEvent.click(within(await openDialog()).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  const dialog = await openDialog();
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Erase and reset' })).toBeEnabled());
+  fail(new ApiError(503, 'STORE_UNAVAILABLE', 'The engine is busy.', []));
+  await Promise.resolve();
+  expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('asks for both ends of a range before sending', async () => {
+  const api = newApi({ enabled: false });
+  const factoryReset = vi.spyOn(api, 'factoryReset');
+  render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  const dialog = await fill('my-password', 'violet-lemur-session-key-2026', async (dialog) => {
+    const on = within(dialog).getByRole('switch', { name: /DHCP server on the management LAN/ });
+    expect(on).not.toBeChecked();
+    await userEvent.click(on);
+    await userEvent.type(within(dialog).getByLabelText(/^First address/, { selector: 'input' }), '10.0.0.2');
+  });
+  expect(within(dialog).getByLabelText(/^First address/, { selector: 'input' })).toHaveFocus();
+  expect(within(dialog).getByText(/Enter the range's first and last addresses/)).toBeInTheDocument();
+  expect(factoryReset).not.toHaveBeenCalled();
 });

@@ -98,7 +98,8 @@ func managementLAN(d declaration) ([]byte, error) {
 }
 
 // KeptDHCP is the DHCP server a factory reset offers for a kept copy: the range the management segment served when
-// the copy was kept, or else the one DefaultDHCP derives from its address.
+// the copy was kept, or else the one DefaultDHCP derives from its address, off when the copy does not take that one
+// (a segment with another address inside it).
 func KeptDHCP(body []byte) (ManagementDHCP, error) {
 	var doc struct {
 		Management *management     `json:"management"`
@@ -113,10 +114,35 @@ func KeptDHCP(body []byte) (ManagementDHCP, error) {
 	}
 	if doc.Management != nil {
 		if p, ok := servedPrefix(&declaration{Segments: doc.Segments}, doc.Management.Segment); ok {
-			return DefaultDHCP(p), nil
+			if derived := DefaultDHCP(p); CheckKeptDHCP(body, derived) == nil {
+				return derived, nil
+			}
 		}
 	}
 	return ManagementDHCP{}, nil
+}
+
+// CheckKeptDHCP checks dhcp against the kept copy body as a factory reset applies it: a *Fault with the refusals of its
+// DHCP entry only. A copy refused for anything else is not this choice's to refuse: the reset meets it as before.
+func CheckKeptDHCP(body []byte, dhcp ManagementDHCP) error {
+	if !dhcp.Enabled {
+		return nil
+	}
+	_, err := KeptDeclaration(body, dhcp)
+	var f *Fault
+	if !errors.As(err, &f) {
+		return nil
+	}
+	var details []FieldError
+	for _, d := range f.Details {
+		if strings.HasPrefix(d.Path, "/dhcp/") {
+			details = append(details, d)
+		}
+	}
+	if details == nil {
+		return nil
+	}
+	return &Fault{Code: f.Code, Details: details}
 }
 
 // LANClosure is the management closure for one saved declaration. The engine
@@ -189,16 +215,16 @@ func KeptDeclaration(body []byte, dhcp ManagementDHCP) (RestoreDocuments, error)
 		if err := boxDefaults(&d); err != nil {
 			return RestoreDocuments{}, err
 		}
+		var err error
 		if dhcp.Enabled {
-			seg := &d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
-			e := dhcp.entry(seg.ID, seg.Name)
-			var err error
-			if e.ID, err = newID("dhcp"); err != nil {
+			// Named after the segment, as the web interface names it.
+			seg := d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
+			id, err := newID("dhcp")
+			if err != nil {
 				return RestoreDocuments{}, err
 			}
-			d.DHCP = []dhcpEntry{e}
+			d.DHCP = []dhcpEntry{{identity: identity{ID: id, Name: seg.Name}, Segment: seg.ID, Ranges: []dhcpRange{{First: dhcp.First, Last: dhcp.Last}}}}
 		}
-		var err error
 		if declarationBody, err = json.Marshal(d); err != nil {
 			return RestoreDocuments{}, err
 		}

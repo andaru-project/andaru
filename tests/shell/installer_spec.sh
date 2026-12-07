@@ -268,7 +268,7 @@ enp2s0 52:54:00:aa:bb:02'
       The status should be success
       The contents of file "$work/said" should start with 'That is not a range in the management subnet'
       The contents of file "$work/ui.log" should include '--yesno|Run a DHCP server on the management LAN?'
-      The contents of file "$work/ui.log" should include '--inputbox|DHCP range on the management LAN, as first-last.|12|76|192.168.1.100-192.168.1.199|'
+      The contents of file "$work/ui.log" should include '--inputbox|DHCP range on the management LAN, as first-last, or empty for none.|12|76|192.168.1.100-192.168.1.199|'
       The contents of file "$work/ui.log" should include 'DHCP server: 192.168.1.100 to 192.168.1.199'
     End
     It 'runs no DHCP server when told no'
@@ -283,6 +283,12 @@ enp2s0 52:54:00:aa:bb:02'
       When call eval 'questions && seed_json | cmp - "$seeds/management-dhcp-off.json"'
       The status should be success
       The contents of file "$work/ui.log" should include '--defaultno|--yesno|Run a DHCP server'
+    End
+    It 'takes an empty range for no DHCP server, on a subnet with no room for one'
+      answers sda enp1s0 10.0.0.1/32 yes '' install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      When call questions
+      The status should equal 0
+      The variable M_DHCP should equal ''
     End
     It 'asks for the password again when the two differ or the policy refuses it'
       answers sda enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 violet-lemur-2026 violet-lemur-2027 admin-box-2026 admin-box-2026 install-seed-fixture-2026 install-seed-fixture-2026 yes sda

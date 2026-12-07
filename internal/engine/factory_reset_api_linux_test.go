@@ -222,11 +222,20 @@ func TestFactoryResetDHCP(t *testing.T) {
 	if w := call(`{"enabled":true,"first":"192.168.1.20","last":"192.168.1.30"}`); w.Code != http.StatusAccepted || len(*taken) != 1 || (*taken)[0].DHCP != want {
 		t.Fatalf("a range in the LAN: %d %s, %+v", w.Code, w.Body, *taken)
 	}
-	if w := call(`{"enabled":false,"first":"10.0.0.1","last":"10.0.0.2"}`); w.Code != http.StatusAccepted || len(*taken) != 2 || (*taken)[1].DHCP != (config.ManagementDHCP{}) {
+	if w := call(`{"enabled":false}`); w.Code != http.StatusAccepted || len(*taken) != 2 || (*taken)[1].DHCP != (config.ManagementDHCP{}) {
 		t.Fatalf("off: %d %s, %+v", w.Code, w.Body, *taken)
 	}
+	for _, malformed := range []string{`{"enabled":false,"first":"192.168.1.20","last":"192.168.1.30"}`, `{"enabled":true,"first":"bad","last":"bad"}`, `{"enabled":true}`} {
+		if w := call(malformed); w.Code != http.StatusBadRequest || len(*taken) != 2 {
+			t.Fatalf("%s: %d %s", malformed, w.Code, w.Body)
+		}
+	}
+	// A copy that cannot be read brings no LAN back: nothing to offer, and a range chosen goes nowhere.
 	handler.lastLAN = func() ([]byte, error) { return nil, errors.New("injected: unreadable") }
-	if w := offer(); w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), string(factoryResetLAN)) {
+	if w := offer(); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"dhcp":null}` {
 		t.Fatalf("an unreadable kept LAN: %d %s", w.Code, w.Body)
+	}
+	if w := call(`{"enabled":true,"first":"10.0.0.100","last":"10.0.0.199"}`); w.Code != http.StatusAccepted || (*taken)[2].DHCP != (config.ManagementDHCP{}) {
+		t.Fatalf("a range with an unreadable kept LAN: %d %s, %+v", w.Code, w.Body, *taken)
 	}
 }

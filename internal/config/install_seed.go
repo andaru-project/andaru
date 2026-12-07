@@ -36,9 +36,10 @@ type InstallSeed struct {
 		MAC     string `json:"mac"`
 		Address string `json:"address"`
 	} `json:"management"`
-	DHCP              ManagementDHCP `json:"dhcp"`
-	AdminPasswordHash string         `json:"adminPasswordHash"`
-	AdminConsoleHash  string         `json:"adminConsoleHash"`
+	// DHCP is required: ReadInstallSeed refuses a seed without it.
+	DHCP              *ManagementDHCP `json:"dhcp"`
+	AdminPasswordHash string          `json:"adminPasswordHash"`
+	AdminConsoleHash  string          `json:"adminConsoleHash"`
 }
 
 // ManagementDHCP is the DHCP server an install or a factory reset gives the management LAN (#541): off, or on with
@@ -49,19 +50,14 @@ type ManagementDHCP struct {
 	Last    string `json:"last,omitempty"`
 }
 
-// wellFormed reports a choice the validator can read: on with two IPv4 addresses in Go's form, or off with none.
-func (c ManagementDHCP) wellFormed() bool {
+// WellFormed reports a choice the validator can read: on with two IPv4 addresses in Go's form, or off with none.
+func (c ManagementDHCP) WellFormed() bool {
 	if !c.Enabled {
 		return c.First == "" && c.Last == ""
 	}
 	first, e1 := netip.ParseAddr(c.First)
 	last, e2 := netip.ParseAddr(c.Last)
 	return e1 == nil && e2 == nil && first.Is4() && last.Is4() && first.String() == c.First && last.String() == c.Last
-}
-
-// entry is the choice as the management segment's DHCP entry, named after the segment as the web interface names it.
-func (c ManagementDHCP) entry(segment, name string) dhcpEntry {
-	return dhcpEntry{identity: identity{Name: name}, Segment: segment, Ranges: []dhcpRange{{First: c.First, Last: c.Last}}}
 }
 
 // DefaultDHCP is the range offered for a management LAN on address: in a block of the subnet's size, at most 256
@@ -120,13 +116,13 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 	if err != nil || !p.Addr().Is4() || p.Bits() < 1 || p.String() != s.Management.Address || !validLocal(p) {
 		return s, msg.New(installSeedAddress).With(map[string]any{"address": s.Management.Address})
 	}
-	if !s.DHCP.wellFormed() {
-		return s, msg.New(installSeedDHCP)
-	}
 	// Its form only: the identity store checks the hash itself when it creates admin.
 	if len(s.AdminPasswordHash) > 256 || !strings.HasPrefix(s.AdminPasswordHash, "$argon2id$") ||
 		!identities.ValidConsoleHash([]byte(s.AdminConsoleHash)) {
 		return s, msg.New(installSeedAdminPassword)
+	}
+	if s.DHCP == nil || !s.DHCP.WellFormed() {
+		return s, msg.New(installSeedDHCP)
 	}
 	return s, nil
 }

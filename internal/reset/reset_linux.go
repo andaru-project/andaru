@@ -64,7 +64,7 @@ func (busyError) Is(target error) bool { return target == ErrBusy }
 func busy(err error) error { return busyError{err} }
 
 // Plan checks that a reset may start, then writes the marker and the planned journal. It stops and deletes nothing.
-// A refusal that a later retry may pass is ErrBusy. The caller checked dhcp against the kept copy (config.KeptDeclaration).
+// A refusal that a later retry may pass is ErrBusy. The caller checked dhcp against the kept copy (config.CheckKeptDHCP).
 func Plan(ctx context.Context, e Env, admin identity.AdminHashes, dhcp config.ManagementDHCP, backup, reboot bool, by Starter) (Operation, error) {
 	if len(admin.Verifier) == 0 || !identity.ValidConsoleHash(admin.Console) {
 		return Operation{}, errors.New("the reset needs the new admin password's hashes")
@@ -397,6 +397,12 @@ func (e Env) applyLastLAN(ctx context.Context, dhcp config.ManagementDHCP) bool 
 		body, err := e.LastLAN()
 		if err != nil {
 			return err
+		}
+		// A range checked against a copy that changed since (an apply confirmed while the console asked) no longer
+		// fits: the LAN comes back without a DHCP server rather than not at all.
+		if err = config.CheckKeptDHCP(body, dhcp); err != nil {
+			slog.Error("factory reset: the DHCP range chosen does not fit the kept LAN; it comes back without DHCP", "error", err)
+			dhcp = config.ManagementDHCP{}
 		}
 		docs, err := config.KeptDeclaration(body, dhcp)
 		if err != nil {

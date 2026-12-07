@@ -347,8 +347,8 @@ sudo andaru ctl factory-reset abort
 `run` asks for the DHCP server the management LAN comes back with
 ([#541](https://github.com/andaru-project/andaru/issues/541)): its range as `first-last`, or `off`, offering the range
 `last-lan/` recorded for the management segment's DHCP entry, or else the one derived from its address as the installer
-derives it ([the install seed](install-seed.md)), and checks the answer against that copy as the validator checks a
-DHCP range. With no `last-lan/` it asks nothing. It then offers a portable backup with secrets, asks whether to
+derives it ([the install seed](install-seed.md)), off when that copy does not take the derived one, and asks again
+until the copy takes the answer as the validator takes a DHCP range. With no readable `last-lan/` it asks nothing. It then offers a portable backup with secrets, asks whether to
 reboot when done (default no), and requires the phrase `FACTORY RESET`. It then
 writes the journal in `/var/lib/andaru-reset/` and starts
 `andaru-factory-reset.service`, so the reset continues when the SSH session drops.
@@ -366,7 +366,9 @@ hashes, which survive the wipe with it; the console account `admin` gets the sam
 carries it past the wipe; a console reset names root). The engine then
 applies and confirms `/var/lib/andaru-kept/last-lan/`, the management LAN's settings, with the DHCP server chosen: a
 DHCP entry for the management segment, named after it, with the range chosen and every other setting at its default,
-or none. The journal carries the choice past the wipe. `last-lan/` records the first range of the management segment's
+or none. The journal carries the choice past the wipe. A range that no longer fits `last-lan/` then (an apply
+confirmed after the choice was checked changed it) brings the LAN back without a DHCP server, logged, rather than not
+at all. `last-lan/` records the first range of the management segment's
 DHCP entry, when it has one, so the next reset offers it.
 
 When it is missing or does not come up, the box stays console-required behind deny-all: log in at the console
@@ -388,11 +390,13 @@ an address of its own is refused.
 System, Backups has a **Factory reset** action. Its dialog says what is lost and asks for
 the caller's password, for admin's new password, twice, and for the DHCP server on the management LAN, on or off and
 its range. It reads the offer from `GET /api/v1/system/factory-reset`, authorized as the reset is but without the
-password: `{"dhcp": {"enabled", "first", "last"}}`, the range `run` offers, or `{"dhcp": null}` with no `last-lan/`,
+password: `{"dhcp": {"enabled", "first", "last"}}`, the range `run` offers, or `{"dhcp": null}` with no readable `last-lan/`,
 when the dialog asks nothing about DHCP. It sends
 `POST /api/v1/system/factory-reset` with `{"password", "newPassword", "dhcp"}`; a `dhcp` absent or off brings the LAN
-back with no DHCP server. A range that `last-lan/` does not take is refused with `422 VALIDATION_FAILED`, its details
-naming `/dhcp/0/ranges/0`, before anything starts; the dialog says it beside the range. The caller is
+back with no DHCP server, as does any choice with no readable `last-lan/`. A `dhcp` that is not two IPv4 addresses
+when on, or none when off, is refused with `400`; a range that `last-lan/` does not take, with
+`422 VALIDATION_FAILED`, its details naming `/dhcp/0/ranges/0`, before anything starts, and the dialog says it beside
+the range. Only the DHCP entry is checked: a copy refused for anything else meets the reset as before. The caller is
 authorized as for a restore: an account session needs `backups.restore`,
 `backups.exportSecrets` and its password; an API token, an Administrator's token scoped to
 every capability; root over the socket needs neither. The engine checks the new password

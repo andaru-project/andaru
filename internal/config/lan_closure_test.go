@@ -354,6 +354,41 @@ func TestKeptLANDHCP(t *testing.T) {
 	}
 }
 
+// The reset's check of a DHCP choice refuses only the DHCP entry: a copy refused for anything else is the reset's to
+// meet as before, and off is never refused. A derived range holding another of the segment's addresses is offered off.
+func TestCheckKeptDHCP(t *testing.T) {
+	var doc map[string]any
+	if err := json.Unmarshal(keptLAN(t), &doc); err != nil {
+		t.Fatal(err)
+	}
+	addressing := doc["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)
+	offered, _ := KeptDHCP(keptLAN(t))
+	addressing["gateway"] = "192.0.2.254"
+	gateway, _ := json.Marshal(doc)
+	if err := CheckKeptDHCP(gateway, offered); err != nil {
+		t.Fatalf("a copy refused for its gateway: %v", err)
+	}
+	if err := CheckKeptDHCP(keptLAN(t), ManagementDHCP{}); err != nil {
+		t.Fatalf("off: %v", err)
+	}
+	delete(addressing, "gateway")
+	// The first address serves, and the derived range holds the second.
+	p := netip.MustParsePrefix(addressing["addresses"].([]any)[0].(string)).Masked()
+	at := func(n int) string {
+		a := p.Addr()
+		for range n {
+			a = a.Next()
+		}
+		return netip.PrefixFrom(a, p.Bits()).String()
+	}
+	inside := at(150)
+	addressing["addresses"] = []any{at(1), inside}
+	two, _ := json.Marshal(doc)
+	if got, err := KeptDHCP(two); err != nil || got != (ManagementDHCP{}) {
+		t.Fatalf("a derived range holding %s: %+v, %v", inside, got, err)
+	}
+}
+
 func TestDefaultDHCP(t *testing.T) {
 	for address, want := range map[string]ManagementDHCP{
 		"192.168.1.1/24":   {true, "192.168.1.100", "192.168.1.199"},

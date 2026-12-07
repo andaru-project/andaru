@@ -307,6 +307,10 @@ unique_mac() {
 management_address() {
 	M_ADDR=$(ask "Management IPv4 address and prefix length. The rest of the network is set up in the web interface." 192.168.1.1/24 ip4_local "That is not a usable IPv4 host address with its prefix length.")
 }
+# dhcp_answer RANGE: a range dhcp_range takes, or empty for no DHCP server, the way out on a subnet with no room for one.
+dhcp_answer() {
+	[ -z "$1" ] || dhcp_range "$1"
+}
 # dhcp_server asks whether the management LAN gets a DHCP server, yes by default when its subnet has room for the
 # range offered, and for its range. No leaves M_DHCP empty; Escape starts over.
 dhcp_server() {
@@ -318,7 +322,7 @@ dhcp_server() {
 	1) return 0 ;;
 	*) return 1 ;;
 	esac
-	M_DHCP=$(ask "DHCP range on the management LAN, as first-last." "$offered" dhcp_range "That is not a range in the management subnet, as first-last, leaving out the management address.")
+	M_DHCP=$(ask "DHCP range on the management LAN, as first-last, or empty for none." "$offered" dhcp_answer "That is not a range in the management subnet, as first-last, leaving out the management address.")
 }
 # hash_password reads a password on standard input and prints its two hashes, a line each, the web interface's and the
 # console's, with the image's own andaru, which the ISO carries beside the archive: the same password policy the box

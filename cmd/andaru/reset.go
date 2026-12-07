@@ -75,7 +75,7 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 		fmt.Fprintln(stderr, "factory reset cancelled:", err)
 		return 1
 	}
-	dhcp, err := readResetDHCP(ctx, env)
+	dhcp, err := readResetDHCP(ctx, env, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "factory reset cancelled:", err)
 		return 1
@@ -120,36 +120,39 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 }
 
 // readResetDHCP asks for the DHCP server the management LAN comes back with (#541), offering the kept copy's range
-// (config.KeptDHCP), and checks the answer against that copy. A box with no kept copy brings no LAN back: it asks
-// nothing.
-func readResetDHCP(ctx context.Context, env reset.Env) (config.ManagementDHCP, error) {
+// (config.KeptDHCP), until the answer is one that copy takes. A box with no readable kept copy brings no LAN back: it
+// asks nothing.
+func readResetDHCP(ctx context.Context, env reset.Env, stderr io.Writer) (config.ManagementDHCP, error) {
 	body, err := env.LastLAN()
-	if errors.Is(err, os.ErrNotExist) {
-		return config.ManagementDHCP{}, nil
-	}
 	if err != nil {
-		return config.ManagementDHCP{}, err
+		return config.ManagementDHCP{}, nil
 	}
 	offered, err := config.KeptDHCP(body)
 	if err != nil {
-		return config.ManagementDHCP{}, err
+		return config.ManagementDHCP{}, nil
 	}
 	shown := "off"
 	if offered.Enabled {
 		shown = offered.First + "-" + offered.Last
 	}
-	answer, err := readTerminalLine(ctx, "DHCP server on the management LAN: its range as first-last, or off ["+shown+"]: ", false)
-	if err != nil {
-		return config.ManagementDHCP{}, err
+	for {
+		answer, err := readTerminalLine(ctx, "DHCP server on the management LAN: its range as first-last, or off ["+shown+"]: ", false)
+		if err != nil {
+			return config.ManagementDHCP{}, err
+		}
+		chosen, err := chooseResetDHCP(body, offered, answer)
+		if err == nil {
+			return chosen, nil
+		}
+		fmt.Fprintln(stderr, err)
 	}
-	return chooseResetDHCP(body, offered, answer)
 }
 
 // chooseResetDHCP reads an answer to readResetDHCP's question: empty takes offered, off turns the server off, and
 // first-last is a range, which the kept copy body must take.
 func chooseResetDHCP(body []byte, offered config.ManagementDHCP, answer string) (config.ManagementDHCP, error) {
 	chosen := offered
-	if answer = strings.TrimSpace(answer); answer == "off" {
+	if answer = strings.TrimSpace(answer); strings.EqualFold(answer, "off") {
 		chosen = config.ManagementDHCP{}
 	} else if answer != "" {
 		first, last, ok := strings.Cut(answer, "-")
@@ -158,12 +161,9 @@ func chooseResetDHCP(body []byte, offered config.ManagementDHCP, answer string) 
 		}
 		chosen = config.ManagementDHCP{Enabled: true, First: strings.TrimSpace(first), Last: strings.TrimSpace(last)}
 	}
-	if _, err := config.KeptDeclaration(body, chosen); err != nil {
-		var fault *config.Fault
-		if errors.As(err, &fault) && len(fault.Details) > 0 {
-			return config.ManagementDHCP{}, errors.New(fault.Details[0].Message)
-		}
-		return config.ManagementDHCP{}, err
+	var fault *config.Fault
+	if errors.As(config.CheckKeptDHCP(body, chosen), &fault) {
+		return config.ManagementDHCP{}, errors.New(fault.Details[0].Message)
 	}
 	return chosen, nil
 }

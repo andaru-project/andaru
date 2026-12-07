@@ -61,7 +61,7 @@ subnet's size, at most 256 addresses, around the address, the offsets from 100/2
 `192.168.1.1/24` gets `192.168.1.100` to `192.168.1.199`, a `/16` or wider the same 100 addresses of the address's own
 `/24`, and a `/29` the third to the fifth host. When the address falls inside that range, the larger side of it is
 kept. A `/30` or smaller subnet has no room for one: the server is then offered off, and an operator who turns it on
-types the range. The range is typed as `first-last`; it must lie in the subnet, in order, hold neither the subnet's
+types the range, or leaves it empty for none. The range is typed as `first-last`; it must lie in the subnet, in order, hold neither the subnet's
 network nor its broadcast address (up to `/30`), and leave out the management address. The fixture in [`image/iso/testdata/`](../../image/iso/testdata/) is the
 installer's expected output, byte for byte, and `internal/config` tests that it reads and saves.
 
@@ -91,7 +91,7 @@ The installer writes the seed with `jq`, two-space indented, its keys in the ord
 | `version` | `1`. |
 | `management.mac` | The NIC's permanent address (`permaddr` in `ip -j -d link`, or else `address`), lowercased: `^([0-9a-f]{2}:){5}[0-9a-f]{2}$`. Andaru's renderer matches links by the same rule. |
 | `management.address` | The static IPv4 address with its prefix length, `address/len`, `len` from 1 to 32. |
-| `dhcp` | The DHCP server on the management LAN: `{"enabled": true, "first": …, "last": …}`, the range's first and last IPv4 addresses in Go's form, or `{"enabled": false}` with no addresses. |
+| `dhcp` | Required. The DHCP server on the management LAN: `{"enabled": true, "first": …, "last": …}`, the range's first and last IPv4 addresses in Go's form, or `{"enabled": false}` with no addresses. |
 | `adminPasswordHash` | The Argon2id hash of `admin`'s password, as `andaru hash-password` prints it (`$argon2id$v=19$m=65536,t=3,p=1$<salt>$<hash>`), at most 256 bytes. Never the password. |
 | `adminConsoleHash` | The SHA-512 crypt(3) hash of the same password for the console account `admin`, as `andaru hash-password` prints it on its second line (`$6$rounds=500000$<salt>$<hash>`), at most 256 bytes. Never the password. |
 
