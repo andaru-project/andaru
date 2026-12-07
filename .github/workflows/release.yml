@@ -437,15 +437,17 @@ jobs:
           ARCH: ${{ matrix.arch }}
           ISO_ARCH: ${{ matrix.iso }}
           INDEX: ${{ needs.sign.outputs.digest }}
-          # The moving tag the installed box tracks, so that it finds the next image of its channel.
-          TAG: ${{ needs.version.outputs.prerelease == 'true' && 'next' || 'stable' }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
           TOKEN: ${{ github.token }}
         run: |
           set -eu
           # podman and skopeo share this login.
           printf '%s\n' "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # The moving tag the installed box tracks, so that it finds the next image of its channel.
+          tag=stable
+          [ "$PRERELEASE" != true ] || tag=next
           # Fails for an ISO of 2 GiB or more, which a release cannot hold.
-          sh image/iso/build.sh "$IMAGE" "$TAG" "$(cat "digest-$ARCH")" "$ISO_ARCH" "$(cat digest-amd64)" "$INDEX" \
+          sh image/iso/build.sh "$IMAGE" "$tag" "$(cat "digest-$ARCH")" "$ISO_ARCH" "$(cat digest-amd64)" "$INDEX" \
             "$RUNNER_TEMP/andaru-$VERSION-$ISO_ARCH.iso"
 
       - name: Keep the ISO

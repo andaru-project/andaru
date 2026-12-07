@@ -43,3 +43,12 @@ EOF
     The contents of file "$work/dest.bu" should include "--target-imgref ostree-image-signed:docker://ghcr.io/andaru-project/andaru-nightly:$1'"
   End
 End
+
+Describe 'image/iso/check-ign.sh'
+  root="${SHELLSPEC_PROJECT_ROOT:-$PWD}"
+  It 'refuses a version tag before it reads the config'
+    When run sh "$root/image/iso/check-ign.sh" /nonexistent ghcr.io/andaru-project/andaru 1.2.3 ttyS0
+    The status should be failure
+    The error should equal 'check-ign: 1.2.3 is not a moving tag (stable, next or nightly)'
+  End
+End
