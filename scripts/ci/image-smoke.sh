@@ -121,9 +121,10 @@ matchpathcon /run/andaru-ppp/pp0.options | grep -q ":pppd_etc_t:" ||
 	fail "PPPoE options would not be readable by pppd: $(matchpathcon /run/andaru-ppp/pp0.options)"
 # The daemons facing the LAN run sandboxed (#543): their units load, and each scores at most 3.0 in
 # systemd-analyze security, where the Fedora units alone score over 9.
-systemd-analyze verify --man=no unbound.service kea-dhcp4.service kea-dhcp6.service ||
-	fail "the Unbound or Kea units do not load"
-systemd-analyze security --offline=yes --threshold=30 --no-pager unbound.service kea-dhcp4.service kea-dhcp6.service >/dev/null ||
-	fail "Unbound or Kea is not sandboxed: $(systemd-analyze security --offline=yes --no-pager unbound.service kea-dhcp4.service kea-dhcp6.service 2>&1 | grep "Overall")"
+# --recursive-errors=no fails on a misspelled directive too, which plain verify only warns about.
+systemd-analyze verify --man=no --recursive-errors=no unbound.service kea-dhcp4.service kea-dhcp6.service ||
+	fail "the Unbound or Kea units do not load cleanly"
+scores=$(systemd-analyze security --offline=yes --threshold=30 --no-pager unbound.service kea-dhcp4.service kea-dhcp6.service 2>&1) ||
+	fail "Unbound or Kea is not sandboxed: $(echo "$scores" | grep Overall)"
 echo "image-smoke: $VERSION ok"
 '
