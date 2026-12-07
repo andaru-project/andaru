@@ -10,11 +10,21 @@ import (
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
-// lsTree answers ls-tree -r -z -l with entries, each a path and its size.
+// lsTree answers ls-tree -r -z -l with entries, each a path and its size, and ls-tree --name-only with the folder
+// asked for when an entry is in it.
 func lsTree(entries map[string]int64) func(args ...string) (string, error) {
 	return func(args ...string) (string, error) {
 		if args[0] != "ls-tree" {
 			return "", errors.New("unexpected git " + strings.Join(args, " "))
+		}
+		if args[1] == "--name-only" {
+			folder := args[len(args)-1]
+			for p := range entries {
+				if strings.HasPrefix(p, folder+"/") {
+					return folder + "\n", nil
+				}
+			}
+			return "", nil
 		}
 		var out strings.Builder
 		for p, size := range entries {
@@ -130,6 +140,39 @@ func TestDocumentsJoin(t *testing.T) {
 	}
 	if _, err := Documents(lsTree(map[string]int64{"nodes/a/manifest.json": 2}), "c", "a", true); !isKey(err, verifyNodeExists) {
 		t.Fatalf("join under a taken name, no shared folder = %v", err)
+	}
+}
+
+// A join refuses a node name whose folder is an empty tree, which a recursive listing does not show.
+func TestDocumentsJoinRefusesAnEmptyNodeFolder(t *testing.T) {
+	dir := t.TempDir()
+	git := func(stdin string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Stdin = strings.NewReader(stdin)
+		cmd.Env = append(cmd.Environ(), "GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.com", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@example.com")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("", "init", "-q")
+	empty := git("", "mktree")
+	blob := git("{}\n", "hash-object", "-w", "--stdin")
+	shared := git("100644 blob "+blob+"\tmanifest.json\n", "mktree")
+	nodes := git("040000 tree "+empty+"\ta\n", "mktree")
+	root := git("040000 tree "+nodes+"\tnodes\n040000 tree "+shared+"\tshared\n", "mktree")
+	commit := git("", "commit-tree", "-m", "an empty folder", root)
+	run := func(args ...string) (string, error) {
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+		return string(out), err
+	}
+	if _, err := Documents(run, commit, "a", true); !isKey(err, verifyNodeExists) {
+		t.Fatalf("join under an empty folder = %v, want %s", err, verifyNodeExists)
+	}
+	if _, err := Documents(run, commit, "b", true); err != nil {
+		t.Fatalf("join under a free name = %v", err)
 	}
 }
 

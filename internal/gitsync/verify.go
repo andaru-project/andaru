@@ -357,6 +357,16 @@ func May(principal, path string) bool {
 // join, for a node joining the repository under the name node, the shared folder's alone: node's folder must not
 // exist, as another node's settings would be taken over.
 func Documents(git func(args ...string) (string, error), commit, node string, join bool) ([]string, error) {
+	if join {
+		// Not from the recursive listing below, which shows no empty tree.
+		absent, err := NodeFolderAbsent(git, node, commit)
+		if err != nil {
+			return nil, err
+		}
+		if !absent {
+			return nil, msg.New(verifyNodeExists).With(map[string]any{"node": node})
+		}
+	}
 	out, err := git("ls-tree", "-r", "-z", "-l", commit, "--", "shared", "nodes/"+node)
 	if err != nil {
 		return nil, msg.Wrap(verifyFailed, err)
@@ -368,9 +378,6 @@ func Documents(git func(args ...string) (string, error), commit, node string, jo
 			continue
 		}
 		meta, p, _ := strings.Cut(entry, "\t")
-		if join && strings.HasPrefix(p, "nodes/") {
-			return nil, msg.New(verifyNodeExists).With(map[string]any{"node": node})
-		}
 		f := strings.Fields(meta)
 		if len(f) != 4 || f[0] != "100644" || f[1] != "blob" {
 			return nil, msg.New(verifyNotADocument).With(map[string]any{"path": p})
