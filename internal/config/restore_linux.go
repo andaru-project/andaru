@@ -501,6 +501,12 @@ func restoreReview(current *savedState, candidate *declaration, secrets secretDo
 			add(key, value, "updated").Fields = fields
 		}
 	}
+	// Reordering changes which rule or mapping matches first, though no object's fields change.
+	for _, collection := range orderedCollections {
+		if !slices.Equal(orderedIDs(&current.Config, collection), orderedIDs(candidate, collection)) {
+			add(listKey(collection), nil, "updated").Fields = []string{"order"}
+		}
+	}
 	if withSecrets {
 		changed := map[[2]string]bool{}
 		for scope, entries := range secrets.Scopes {
