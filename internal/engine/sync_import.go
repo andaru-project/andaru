@@ -595,17 +595,33 @@ func (a *syncAPI) accept(w http.ResponseWriter, r *http.Request, actor requestAc
 		a.fail(w, r, errSyncAcceptInProgress)
 		return
 	}
+	// release clears the reservation of an accept whose restore can have changed nothing: no journal was prepared for
+	// it, or its operation ID names another restore's journal, or an abandoned one. A prepared journal keeps it: its
+	// operation stays in flight, refusing a retry, until the engine's next start settles it.
+	release := func(operation string) {
+		if journal, found, err := a.backups.restores.readJournal(operation); err == nil &&
+			(!found || journal.Target != "sync:"+src.head || journal.State == "abandoned") {
+			a.sync.releaseImport(operation)
+		}
+	}
+	// A resumed accept restores the join as it is now, so the join's refusal refuses it as it does a first one.
+	if src.refusal != nil {
+		a.restoreFail(w, r, src.refusal)
+		if resuming {
+			release(in.OperationID)
+		}
+		return
+	}
+	if !validRestoreDocuments(w, r, src.documents) {
+		if resuming {
+			release(in.OperationID)
+		}
+		return
+	}
 	reservation := syncReservation{OperationID: in.OperationID, ExpectedSavedVersion: in.ExpectedSavedVersion, ExpectedIdentityRevision: *in.ExpectedIdentityRevision}
 	if resuming {
 		reservation = *src.reservation // the retry restores what the first attempt decided
 	} else {
-		if src.refusal != nil {
-			a.restoreFail(w, r, src.refusal)
-			return
-		}
-		if !validRestoreDocuments(w, r, src.documents) {
-			return
-		}
 		var plan identity.RestorePreview // a head without users' documents changes none
 		if src.documents.Users != nil {
 			if plan, err = a.backups.identities.PreviewRestore(r.Context(), identity.RestoreDocuments{Users: src.documents.Users, UserCredentials: src.documents.UserCredentials}); err != nil {
@@ -636,13 +652,7 @@ func (a *syncAPI) accept(w http.ResponseWriter, r *http.Request, actor requestAc
 		ExpectedIdentityRevision: &reservation.ExpectedIdentityRevision, checkIdentity: !reservation.Identity}
 	result, ok := a.backups.executeRestore(w, r, documents, options, fingerprint[:], "sync:"+src.head)
 	if !ok {
-		// A refusal before this accept's journal was prepared changed nothing, nor did one whose operation ID names
-		// another restore's journal, nor an abandoned one. A failure after a prepared journal keeps the reservation:
-		// its operation stays in flight, refusing a retry, until the engine's next start settles it.
-		if journal, found, err := a.backups.restores.readJournal(reservation.OperationID); err == nil &&
-			(!found || journal.Target != "sync:"+src.head || journal.State == "abandoned") {
-			a.sync.releaseImport(reservation.OperationID)
-		}
+		release(reservation.OperationID)
 		return
 	}
 	if err = a.sync.finishImport(r.Context(), reservation.OperationID, result.SavedVersion); err != nil {

@@ -968,3 +968,22 @@ func TestSyncImportWithoutUsers(t *testing.T) {
 		t.Fatalf("after the accept: held %+v, accepted %s", st.Held, st.Accepted)
 	}
 }
+
+// A resumed accept is refused as a first one is when the join refuses the head, and, its restore having prepared
+// nothing, releases the reservation.
+func TestSyncImportResumeHonoursARefusal(t *testing.T) {
+	f := newImportFixture(t)
+	head := f.b.commit(map[string]string{"shared/config.json": "{\n  \"schemaVersion\": 99\n}\n"}, false)
+	f.pull(t, f.remote, false)
+	saved := f.saved(t)
+	if _, err := f.sync.reserveImport(head, syncReservation{OperationID: "accept-21", ExpectedSavedVersion: string(saved), ExpectedIdentityRevision: f.revision}); err != nil {
+		t.Fatal(err)
+	}
+	p := f.preview(t)
+	if code, body := f.accept(t, p, "accept-21", map[string]any{"expectedSavedVersion": string(saved), "expectedIdentityRevision": f.revision}); code != http.StatusUnprocessableEntity {
+		t.Fatalf("resumed accept of a refused head: %d %s", code, body)
+	}
+	if st := f.state(t); st.reserved() || st.Held == nil || f.saved(t) != saved {
+		t.Fatalf("after the refused resume: held %+v, saved %s", st.Held, f.saved(t))
+	}
+}
