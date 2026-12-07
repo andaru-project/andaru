@@ -10794,7 +10794,10 @@
                   "OPENVPN_NOT_RUNNING",
                   "OPENVPN_CONTROL_FAILED",
                   "CERTIFICATE_KEY_UNAVAILABLE",
-                  "SERVER_NAME_UNSUPPORTED"
+                  "SERVER_NAME_UNSUPPORTED",
+                  "OPERATION_IN_FLIGHT",
+                  "SYNC_NOT_READY",
+                  "SYNC_RESTORE_REFUSED"
                 ]
               },
               "message": {
