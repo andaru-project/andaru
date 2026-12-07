@@ -951,14 +951,18 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 		return "", err
 	}
 	folders := []string{"shared", "nodes/" + node}
-	if restored != nil {
-		// A restore or a join takes the fetched head's shared folder as it is written: its commit writes this node's.
-		folders = folders[1:]
-	}
 	for _, folder := range folders {
 		if err = os.RemoveAll(filepath.Join(c.repo, folder)); err != nil {
 			return "", err
 		}
+	}
+	if restored != nil {
+		// A restore or a join takes the fetched head's shared folder, which the index holds, as it is written: its
+		// commit writes this node's.
+		if _, err = c.git(ctx, "", "checkout", "--", "shared"); err != nil {
+			return "", err
+		}
+		folders = folders[1:]
 	}
 	for p, data := range tree {
 		if !slices.ContainsFunc(folders, func(folder string) bool { return strings.HasPrefix(p, folder+"/") }) {
