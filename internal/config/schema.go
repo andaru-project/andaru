@@ -12,12 +12,14 @@ import (
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
 // Message keys of the schema check.
 const (
 	schemaIntegerFieldsInvalid msg.Key = "config.schema.integerFieldsInvalid"
 	schemaValueInvalid         msg.Key = "config.schema.valueInvalid"
+	schemaFieldsRequired       msg.Key = "config.schema.fieldsRequired"
 )
 
 //go:embed schema.json
@@ -91,27 +93,60 @@ func schemaErrors(err error) error {
 	if !errors.As(err, &ve) {
 		return errors.New("embedded schema unavailable")
 	}
-	var details validationError
-	var walk func(*jsonschema.ValidationError)
-	walk = func(v *jsonschema.ValidationError) {
-		if len(details) >= 100 {
-			return
+	var leaves []*jsonschema.ValidationError
+	// Leaves under a oneOf or anyOf: each names what its own alternative lacks, which the others may forbid.
+	alternative := map[*jsonschema.ValidationError]bool{}
+	var walk func(*jsonschema.ValidationError, bool)
+	walk = func(v *jsonschema.ValidationError, under bool) {
+		switch v.ErrorKind.(type) {
+		case *kind.OneOf, *kind.AnyOf:
+			under = true
 		}
-		if len(v.Causes) > 0 {
-			for _, c := range v.Causes {
-				walk(c)
-			}
-			return
+		if len(v.Causes) == 0 {
+			leaves = append(leaves, v)
+			alternative[v] = under
 		}
-		p := safePointer(v.InstanceLocation)
-		for _, d := range details {
-			if d.Path == p {
-				return
-			}
+		for _, c := range v.Causes {
+			walk(c, under)
 		}
-		details = append(details, fieldError(p, msg.New(schemaValueInvalid)))
 	}
-	walk(ve)
+	walk(ve, false)
+	// A field unevaluatedProperties refuses (a false schema) is often refused only because the branch that declares
+	// it failed: reported beside that failure, it names fields that are fine. Alone, it is an unknown field.
+	known := slices.ContainsFunc(leaves, func(v *jsonschema.ValidationError) bool {
+		_, unknown := v.ErrorKind.(*kind.FalseSchema)
+		return !unknown
+	})
+	var details validationError
+	add := func(tokens []string, m *msg.Error) {
+		p := safePointer(tokens)
+		if len(details) < 100 && !slices.ContainsFunc(details, func(d FieldError) bool { return d.Path == p }) {
+			details = append(details, fieldError(p, m))
+		}
+	}
+	for _, v := range leaves {
+		switch k := v.ErrorKind.(type) {
+		case *kind.FalseSchema:
+			if !known {
+				add(v.InstanceLocation, msg.New(schemaValueInvalid))
+			}
+		case *kind.Required:
+			if alternative[v] {
+				add(v.InstanceLocation, msg.New(schemaValueInvalid))
+				continue
+			}
+			// At the object's path, where callers look for it; the names say what to add. Branches of one object each
+			// report their own: they join in one message.
+			p := safePointer(v.InstanceLocation)
+			if i := slices.IndexFunc(details, func(d FieldError) bool { return d.Path == p && d.Key == string(schemaFieldsRequired) }); i >= 0 {
+				details[i] = fieldError(p, msg.New(schemaFieldsRequired).With(map[string]any{"fields": details[i].Params["fields"].(string) + ", " + strings.Join(k.Missing, ", ")}))
+				continue
+			}
+			add(v.InstanceLocation, msg.New(schemaFieldsRequired).With(map[string]any{"fields": strings.Join(k.Missing, ", ")}))
+		default:
+			add(v.InstanceLocation, msg.New(schemaValueInvalid))
+		}
+	}
 	return details
 }
 func safePointer(tokens []string) string {
