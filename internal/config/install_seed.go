@@ -170,18 +170,19 @@ func (s InstallSeed) Batch() ([]byte, error) {
 		}
 		return m
 	}
+	const segmentName = "Management LAN" // the DHCP entry is named after it, as the web interface names one
 	addressing := map[string]any{"ipv4": map[string]any{"mode": "static", "addresses": []string{s.Management.Address}}, "ipv6": map[string]any{"mode": "none"}}
 	ops := []map[string]any{
 		op("create", "zones", "lan_zone", map[string]any{"name": "LAN"}),
 		op("create", "zones", "", map[string]any{"name": "WAN"}),
 		op("create", "links", "mgmt_link", map[string]any{"name": "lan0", "kind": "ethernet", "permanentMac": s.Management.MAC, "mtu": 1500, "enabled": true}),
-		op("create", "segments", "mgmt_seg", map[string]any{"name": "Management LAN", "link": "@mgmt_link", "zone": "@lan_zone", "addressing": addressing}),
+		op("create", "segments", "mgmt_seg", map[string]any{"name": segmentName, "link": "@mgmt_link", "zone": "@lan_zone", "addressing": addressing}),
 		op("replace", "management", "", map[string]any{"segment": "@mgmt_seg"}),
 		op("replace", "nat.outbound", "", outbound{Mode: "automatic"}),
 		op("replace", "dns", "", defaultDNS("@mgmt_seg")),
 	}
 	if s.DHCP.Enabled {
-		ops = append(ops, op("create", "dhcp", "", map[string]any{"name": "Management LAN", "segment": "@mgmt_seg",
+		ops = append(ops, op("create", "dhcp", "", map[string]any{"name": segmentName, "segment": "@mgmt_seg",
 			"ranges": []dhcpRange{{First: s.DHCP.First, Last: s.DHCP.Last}}}))
 	}
 	for _, r := range defaultRules("@lan_zone", "LAN") {

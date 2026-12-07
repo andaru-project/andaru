@@ -342,6 +342,12 @@ func TestKeptLANDHCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// An entry with static leases only records no range: the next reset offers the derived one.
+	leasesOnly := d
+	leasesOnly.DHCP = []dhcpEntry{{identity: d.DHCP[0].identity, Segment: d.DHCP[0].Segment, Ranges: []dhcpRange{}}}
+	if raw, err := managementLAN(leasesOnly); err != nil || strings.Contains(string(raw), `"dhcp"`) {
+		t.Fatalf("an entry without ranges: %s, %v", raw, err)
+	}
 	d.DHCP[0].Ranges[0].Last = offered.First
 	served, err := managementLAN(d)
 	if again, err2 := KeptDHCP(served); err != nil || err2 != nil || again != (ManagementDHCP{Enabled: true, First: offered.First, Last: offered.First}) || !strings.Contains(string(closure), `"dhcp":{"enabled":true`) {

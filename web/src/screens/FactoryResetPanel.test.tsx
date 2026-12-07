@@ -100,7 +100,7 @@ it('offers the DHCP range the engine derives, and sends the one chosen', async (
     const last = within(dialog).getByLabelText(/^DHCP range end/, { selector: 'input' });
     expect(within(dialog).getByLabelText(/^DHCP range start/, { selector: 'input' })).toHaveValue('192.168.1.100');
     await userEvent.clear(last);
-    await userEvent.type(last, '192.168.1.150');
+    await userEvent.type(last, ' 192.168.1.150 ');
   });
   expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', { ...offered, last: '192.168.1.150' });
 });

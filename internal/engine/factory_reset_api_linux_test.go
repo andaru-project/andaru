@@ -190,7 +190,7 @@ func TestFactoryResetPlanErrorMapsBusy(t *testing.T) {
 // TestFactoryResetDHCP: the dialog is offered the kept LAN's DHCP range, or none with no kept LAN; the range chosen
 // reaches the helper once it fits the kept LAN, and one that does not is refused before anything starts (#541).
 func TestFactoryResetDHCP(t *testing.T) {
-	_, handler, _, taken, _ := factoryResetFixture(t)
+	f, handler, _, taken, _ := factoryResetFixture(t)
 	offer := func() *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, asActor(httptest.NewRequest(http.MethodGet, factoryResetPath, nil), nil))
@@ -198,6 +198,15 @@ func TestFactoryResetDHCP(t *testing.T) {
 	}
 	if w := offer(); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"dhcp":null}` {
 		t.Fatalf("no kept LAN: %d %s", w.Code, w.Body)
+	}
+	// The offer is read as the reset is authorized, without the password: a token scoped narrower is refused.
+	session, token := restoreActors(f.admin.ID)
+	for actor, want := range map[*requestActor]int{token([]string{authz.AdministratorRoleID}, restoreCaps): http.StatusForbidden, session(authz.BackupsRestore): http.StatusForbidden, session(restoreCaps...): http.StatusOK} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, asActor(httptest.NewRequest(http.MethodGet, factoryResetPath, nil), actor))
+		if w.Code != want {
+			t.Fatalf("offer to %+v: %d %s", actor, w.Code, w.Body)
+		}
 	}
 	const lnk, seg, zon = "lnk_00000001-0000-4000-8000-000000000001", "seg_00000001-0000-4000-8000-000000000001", "zon_00000001-0000-4000-8000-000000000001"
 	closure, err := config.LANClosure([]byte(`{"schemaVersion":4,"management":{"segment":"` + seg + `"},
