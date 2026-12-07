@@ -927,17 +927,19 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 	if err != nil || status == "" && restoredFrom == "" {
 		return head, err
 	}
+	message := c.message(ctx, docs.SavedVersion, usersOnly, restoredFrom)
 	for _, line := range strings.Split(strings.TrimSpace(status), "\n") {
-		// A version already processed still writes the node's folder when an import's join changed it.
-		if p := strings.TrimSpace(line[min(len(line), 3):]); p != syncUsersPath && p != syncCredentialsPath {
-			usersOnly = false
+		// A version already processed still writes the node's folder when an import's join changed it: its changes
+		// are in history already, so the commit names the version only.
+		if p := strings.TrimSpace(line[min(len(line), 3):]); usersOnly && p != syncUsersPath && p != syncCredentialsPath {
+			message, usersOnly = msg.New(syncCommitVersion).With(map[string]any{"version": string(docs.SavedVersion)}).Error()+"\n\n"+syncTrailer+": "+string(docs.SavedVersion)+"\n", false
 		}
 	}
 	signing, err := c.key("signing")
 	if err != nil {
 		return "", err
 	}
-	if _, err = c.git(ctx, c.message(ctx, docs.SavedVersion, usersOnly, restoredFrom),
+	if _, err = c.git(ctx, message,
 		"-c", "user.name=Andaru", "-c", "user.email="+node, "-c", "gpg.format=ssh", "-c", "user.signingKey="+signing,
 		"commit", "-q", "-S", "--no-verify", "--allow-empty", "-F", "-"); err != nil {
 		return "", err

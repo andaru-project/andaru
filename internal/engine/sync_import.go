@@ -392,14 +392,14 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 		return err
 	}
 	if err = c.moveBranch(ctx, local, head); err == nil {
-		if _, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, false, ""); err != nil {
-			if back := c.moveBranch(ctx, head, local); back != nil {
-				c.log.Warn("restore the branch after a failed keep", "error", back)
-			}
-		}
+		_, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, false, "")
 	}
 	if err != nil {
-		// Nothing was written: the versions after processed are still to commit.
+		// Nothing was kept: the branch goes back from wherever the failure left it, and the versions after processed
+		// are still to commit.
+		if now, back := c.head(ctx); back != nil || now != local && c.moveBranch(ctx, now, local) != nil {
+			c.log.Warn("restore the branch after a failed keep", "branch", now, "error", back)
+		}
 		st.Processed = processed
 		if back := c.save(st); back != nil {
 			c.log.Warn("restore the processed version after a failed keep", "error", back)

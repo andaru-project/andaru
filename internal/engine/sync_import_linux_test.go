@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/andaru-project/andaru/internal/msg"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -665,7 +666,7 @@ func TestSyncImportOrphanPushesTheOwnFolder(t *testing.T) {
 	if got := strings.TrimSpace(f.git(t, "diff", "--name-only", theirs, pushed)); got != "nodes/a/config.json" {
 		t.Errorf("the commit after the accept changed %q", got)
 	}
-	if subject := f.git(t, "log", "-1", "--format=%s", pushed); strings.HasPrefix(subject, "Change users") {
+	if subject := strings.TrimSpace(f.git(t, "log", "-1", "--format=%s", pushed)); subject != msg.New(syncCommitVersion).With(map[string]any{"version": "2"}).Error() {
 		t.Errorf("the commit of the node's folder is labelled %q", subject)
 	}
 }
@@ -773,6 +774,20 @@ func TestSyncImportKeepGuards(t *testing.T) {
 	}
 	if st := f.state(t); st.Processed != before.Processed || f.head(t) != head || st.Held == nil {
 		t.Fatalf("after a failed keep: processed %d (was %d), head %s (was %s)", st.Processed, before.Processed, f.head(t), head)
+	}
+	// A failure after the branch moved but before its index did (a lock left by a crash) moves it back too.
+	lock := filepath.Join(f.sync.repo, ".git", "index.lock")
+	if err = os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := f.keep(t, theirs); code == http.StatusOK {
+		t.Fatal("keep succeeded with the index locked")
+	}
+	if err = os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.state(t); st.Processed != before.Processed || f.head(t) != head || st.Held == nil {
+		t.Fatalf("after a keep that could not read the tree: processed %d (was %d), head %s (was %s)", st.Processed, before.Processed, f.head(t), head)
 	}
 }
 
