@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session, syncStatus } from '../test/fixtures';
-import { act, render, screen, within } from '../test/render';
+import { act, render, screen, waitForElementToBeRemoved, within } from '../test/render';
 import { fakePolls } from '../test/timers';
 import type { SyncStatus } from '../types';
 import { SyncPanel } from './SyncPanel';
@@ -474,6 +474,42 @@ describe('SyncPanel', () => {
     expect(alert).toHaveFocus();
     expect(screen.getByRole('button', { name: 'Enable settings sync' }).compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByLabelText(/^Account password/)).toHaveValue('');
+  });
+
+  it('drops a preview once the repository is fetched again, by another session too, from the same head', async () => {
+    const user = userEvent.setup();
+    const head = 'fedcba9876543210fedcba9876543210fedcba98';
+    const status = (fetchId: string) => jsonResponse(200, syncStatus({
+      repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint,
+      probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+      fetch: { id: fetchId, pending: false, join: false, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' },
+    }));
+    let refetched: Promise<void> | null = null;
+    let release: () => void = () => {};
+    fetchRoutes({
+      '/api/v1/sync': () => (refetched ? refetched.then(() => status('f2')) : status('f1')),
+      'POST /api/v1/sync/restore/preview': () => {
+        // Another session fetches the same head again: the status read after the preview waits for the test.
+        refetched = new Promise<void>((resolve) => { release = resolve; });
+        return jsonResponse(200, {
+          state: 'restore-preview', manifest: { savedVersion: '412' }, expectedSavedVersion: '3', expectedIdentityRevision: 2,
+          configurationChanges: { created: 0, updated: 0, deleted: 0 }, secretChanges: { created: 0, updated: 0, deleted: 0 },
+          userChanges: { created: 0, updated: 0, deleted: 0 }, credentialChanges: { created: 0, updated: 0, deleted: 0 },
+          unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false, recoveryAdministrators: [], hardwareFindings: [],
+          head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z', historyCount: 0, history: [], fetch: 'f1',
+        });
+      },
+    });
+    renderPanel([...allCaps, 'backups.restore']);
+    await screen.findByRole('button', { name: 'Preview restore' });
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File([new Uint8Array([1])], 'andaru-sync-identity.age'));
+    await user.type(screen.getByLabelText(/^Identity file passphrase/), 'correct horse');
+    await user.click(screen.getByRole('button', { name: 'Preview restore' }));
+    const table = await screen.findByRole('table', { name: 'Restore change summary' });
+    // The fetch the preview was read from is gone, from the same head: nothing can be confirmed.
+    release();
+    await waitForElementToBeRemoved(table);
+    expect(screen.queryByRole('button', { name: 'Restore and enable sync' })).not.toBeInTheDocument();
   });
 
   it('keeps the restore confirmation locked while the restore runs, and shows why it failed', async () => {

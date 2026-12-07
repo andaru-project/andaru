@@ -323,7 +323,7 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 		}
 		out.join = &config.SyncJoin{}
 		if joined, *out.join, err = config.JoinNode(plain, saved, catalog, st.NodeName, mapping); err != nil {
-			if !execute && !out.join.Mapped() {
+			if !execute && config.JoinMappingRequired(err) {
 				return out, nil // a preview shows what to map
 			}
 			return nil, err
@@ -419,6 +419,9 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	st.AllowedSigners, st.ExportedRecipient = withoutLostKeys(src.signers, st.NodeName, c.publicKey("signing")), src.identity.Recipient().String()
 	st.Accepted = src.head
 	if err = c.save(st); err != nil {
+		return err
+	}
+	if err = c.crashAt("restore-accepted"); err != nil {
 		return err
 	}
 	if _, err = c.git(ctx, "", "read-tree", src.head); err != nil {
@@ -609,7 +612,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 	}
 	password := []byte(in.Password)
 	defer clear(password)
-	if execute && (in.ExpectedHead == "" || in.Fetch == "") {
+	if in.Fetch == "" || execute && in.ExpectedHead == "" {
 		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
 		return
 	}

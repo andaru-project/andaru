@@ -166,9 +166,19 @@ func TestJoinNodeRefusals(t *testing.T) {
 		},
 		"another schema": {
 			tree: func(t *testing.T, tree SyncTree) SyncTree {
-				return editDoc(t, tree, "shared/config.json", func(d map[string]any) { d["schemaVersion"] = 999 })
+				tree = editDoc(t, tree, "shared/config.json", func(d map[string]any) { d["schemaVersion"] = 999 })
+				if err := tree.writeManifests(); err != nil { // a repository of that schema, its manifest saying so
+					t.Fatal(err)
+				}
+				return tree
 			},
-			want: string(syncSchemaSkew),
+			want: string(syncJoinSchemaSkew),
+		},
+		"another manifest form": {
+			tree: func(t *testing.T, tree SyncTree) SyncTree {
+				return editDoc(t, tree, "shared/manifest.json", func(d map[string]any) { d["formatVersion"] = 99 })
+			},
+			want: string(syncDocumentInvalid),
 		},
 		"a node's folder": {
 			tree: func(t *testing.T, tree SyncTree) SyncTree {
@@ -202,6 +212,34 @@ func TestJoinNodeRefusals(t *testing.T) {
 	}), nil, "fw2", mapped)
 	if f := err.(*Fault); f.Details[0].Params["certificate"] != "web" {
 		t.Errorf("certificate refusal = %+v", f.Details[0])
+	}
+}
+
+// A shared manifest a restore refuses, another form's, is refused for a join too: the join checks the repository's
+// manifest rather than write its own over it.
+func TestJoinNodeChecksTheRepositoryManifest(t *testing.T) {
+	edit := func(d map[string]any) { d["formatVersion"] = 99 }
+	whole := editDoc(t, splitTree(t, syncBackup(t, nil), nil), "shared/manifest.json", edit)
+	if _, err := JoinFromSync(whole, nil, "fw1"); faultKey(err) != string(syncDocumentInvalid) {
+		t.Fatalf("restore = %v", err)
+	}
+	repo := editDoc(t, joinRepository(t, nil), "shared/manifest.json", edit)
+	if _, _, err := JoinNode(repo, syncBackup(t, nil), nil, "fw2", map[string]string{syncLAN: repoLAN}); faultKey(err) != string(syncDocumentInvalid) {
+		t.Fatalf("join = %v", err)
+	}
+	// A join that adds the empty shared secrets half writes the shared manifest anew: it checks the one it found first.
+	repo = joinRepository(t, func(d map[string]any) {
+		for _, section := range []string{"notifications", "addons", "pki", "acme", "vpn", "ddns", "metrics"} {
+			delete(d, section)
+		}
+	})
+	delete(repo, "shared/secrets.json")
+	if err := repo.writeManifests(); err != nil {
+		t.Fatal(err)
+	}
+	repo = editDoc(t, repo, "shared/manifest.json", edit)
+	if _, _, err := JoinNode(repo, syncBackup(t, nil), nil, "fw2", map[string]string{syncLAN: repoLAN}); faultKey(err) != string(syncDocumentInvalid) {
+		t.Fatalf("join without shared secrets = %v", err)
 	}
 }
 

@@ -112,7 +112,7 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
   const [join, setJoin] = useState(false);
   // A join's segments, as the engine last said them, the repository segment picked for each, and whether the
   // administrator confirmed signing in as one of the repository's recovery administrators.
-  const [joinPlan, setJoinPlan] = useState<SyncJoin | null>(null);
+  const [joinPlan, setJoinPlan] = useState<{ fetch: string; join: SyncJoin } | null>(null);
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [canSignIn, setCanSignIn] = useState(false);
   const [restored, setRestored] = useState<'restore' | 'join' | null>(null);
@@ -146,7 +146,7 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
 
   // The restore is confirmed for the preview on show: one a poll took away (another session fetched) is not.
   const st = resource.data;
-  const previewShown = Boolean(preview && st?.fetch && !st.fetch.pending && !st.fetch.error && st.fetch.join === join && st.fetch.head === preview.data.head);
+  const previewShown = Boolean(preview && st?.fetch && !st.fetch.pending && !st.fetch.error && st.fetch.join === join && st.fetch.id === preview.data.fetch);
   if (confirmRestore && !previewShown) setConfirmRestore(false);
 
   // A password check that failed clears the password: anything else keeps it for the next step of the setup.
@@ -237,7 +237,7 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
     void run('preview', async () => {
       const identity = await fileBase64(identityFile);
       const data = await api.previewSyncRestore(identity, restorePassphrase, fetch, join ? mapping : undefined);
-      setJoinPlan(data.join ?? null);
+      setJoinPlan(data.join ? { fetch: data.fetch, join: data.join } : null);
       setCanSignIn(false);
       if (data.state === 'join-mapping') return;
       setPreview({ data, operationId: crypto.randomUUID(), identity });
@@ -293,9 +293,10 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
           const passphraseErr = passphrase ? validateNewBackupPassphrase(passphrase) : undefined;
           // A verified head to restore from; a preview holds only while it is the head fetched.
           const fetched = Boolean(status.fetch && !status.fetch.pending && !status.fetch.error && status.fetch.join === join && status.fetch.head);
-          const shown = fetched && preview?.data.head === status.fetch?.head ? preview?.data : undefined;
+          // A fetch made again, by another session too, is another fetch: what was read from the last one goes.
+          const shown = fetched && preview?.data.fetch === status.fetch?.id ? preview?.data : undefined;
           // A join's segments to map, while the head they were read from is the one fetched.
-          const plan = fetched && join ? joinPlan : null;
+          const plan = fetched && join && joinPlan && joinPlan.fetch === status.fetch?.id ? joinPlan.join : null;
           const unmapped = Boolean(plan?.mapping.some((b) => !mapping[b.segment]));
           const confirmErr = passphraseConfirm && passphraseConfirm !== passphrase ? t('backups.passphrase.mismatch') : undefined;
           // What enabling still waits for, in the order the setup does it.

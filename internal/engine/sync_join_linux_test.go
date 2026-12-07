@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -39,11 +40,17 @@ type joinFixture struct {
 
 func newJoinFixture(t *testing.T) *joinFixture {
 	t.Helper()
+	return newJoinFixtureWith(t, joinChanges)
+}
+
+// newJoinFixtureWith is newJoinFixture with node b saving changes, which name its management segment mgmt.
+func newJoinFixtureWith(t *testing.T, joining string) *joinFixture {
+	t.Helper()
 	f := &joinFixture{a: newImportFixture(t), b: newSyncFixture(t)}
 	f.a.saveChanges(t)
 	f.a.pushOut(t)
 	f.api, _ = f.b.restoreAPI(t)
-	changes, err := config.DecodeChanges([]byte(joinChanges))
+	changes, err := config.DecodeChanges([]byte(joining))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,5 +573,63 @@ func TestSyncJoinRunsAgainAfterAStopBeforeTheBranch(t *testing.T) {
 	}
 	if !config.SameDocument(first.Configuration, again.Configuration) || !config.SameDocument(first.ConfigurationSecrets, again.ConfigurationSecrets) {
 		t.Fatalf("the join run again differs:\n%s\nwas\n%s", again.Configuration, first.Configuration)
+	}
+}
+
+// A preview whose mapping is not complete yet still refuses a binding mapped wrongly: only a binding not mapped yet
+// is answered with what to map.
+func TestSyncJoinPreviewRefusesAWrongBindingBeforeTheMappingIsComplete(t *testing.T) {
+	recovery := strings.Replace(joinChanges, `{"op": "replace", "collection": "management", "expectedVersion": "0", "value": {"segment": "@s0"}}`,
+		`{"op": "create", "collection": "links", "localId": "l3", "value": {"name": "oob", "kind": "ethernet", "mtu": 1500, "enabled": true, "permanentMac": "52:54:00:aa:bb:04"}},
+	{"op": "create", "collection": "segments", "localId": "s1", "value": {"name": "oob", "link": "@l3", "zone": "@z0",
+		"addressing": {"ipv4": {"mode": "static", "addresses": ["198.51.100.8/24"]}, "ipv6": {"mode": "none"}}}},
+	{"op": "replace", "collection": "management", "expectedVersion": "0", "value": {"segment": "@s0", "recoverySegments": ["@s1"]}}`, 1)
+	f := newJoinFixtureWith(t, recovery)
+	f.fetch(t)
+	var mapping syncJoinMapping
+	f.preview(t, nil, &mapping)
+	if mapping.State != "join-mapping" || len(mapping.Join.Mapping) != 2 {
+		t.Fatalf("mapping = %+v", mapping)
+	}
+	w := f.b.call(f.api, http.MethodPost, "/api/v1/sync/restore/preview", restoreBody(f.a.sealed(t), syncTestPassphrase,
+		map[string]any{"mapping": map[string]string{f.mgmt: f.mgmt}}), restoreCaps...)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "config.sync.joinMappingInvalid") {
+		t.Fatalf("a wrong binding with another not mapped yet: %d %s", w.Code, w.Body)
+	}
+}
+
+// A join that failed after it saved Accepted, and that the administrator abandons, leaves no Accepted behind: the
+// node enabled on another, empty repository pushes and pulls there.
+func TestSyncJoinAbandonedForgetsItsHead(t *testing.T) {
+	f := newJoinFixture(t)
+	f.fetch(t)
+	f.b.sync.crash = func(point string) error {
+		if point == "restore-accepted" {
+			return errors.New("crash")
+		}
+		return nil
+	}
+	if code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan}); code == http.StatusOK {
+		t.Fatalf("the failed join succeeded: %s", body)
+	}
+	f.b.sync.crash, f.b.sync.fetch = nil, nil // the restart
+	if err := f.b.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" {
+		t.Fatalf("after abandoning: accepted %q, head %q", st.Accepted, f.b.head(t))
+	}
+	f.b.probed(true)
+	if err := f.b.sync.setEnabled(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	b := &pullFixture{syncFixture: f.b, remote: filepath.Join(t.TempDir(), "other.git")}
+	gitIn(t, filepath.Dir(b.remote), "init", "-q", "--bare", "-b", "main", b.remote)
+	pushed := b.pushOut(t)
+	if r := b.pull(t, b.remote, false); r.Error != nil {
+		t.Fatal(r.Error)
+	}
+	if st := b.state(t); st.Refused != nil || st.Accepted != pushed {
+		t.Fatalf("after the pull: refused %+v, accepted %q, want %s", st.Refused, st.Accepted, pushed)
 	}
 }

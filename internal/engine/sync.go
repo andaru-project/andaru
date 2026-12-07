@@ -524,6 +524,9 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 			if err = c.abandonRestore(ctx); err != nil {
 				return err
 			}
+			if st.Accepted == head {
+				st.Accepted = "" // finishRestore's, with the branch it moved: the abandoned head is no commit taken
+			}
 		}
 	}
 	// The allowed signers stay; a new node name becomes the own key's principal.

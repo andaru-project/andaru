@@ -494,7 +494,11 @@ func TestSyncRestoreRefusals(t *testing.T) {
 		return w.Code, w.Body.String()
 	}
 	good := restoreBody(src.sealed, syncTestPassphrase, nil)
-	if code, body := preview(good, restoreCaps...); code != http.StatusConflict || !strings.Contains(body, string(syncFetchRequired)) {
+	if code, body := preview(good, restoreCaps...); code != http.StatusPreconditionRequired {
+		t.Fatalf("preview naming no fetch: %d %s", code, body)
+	}
+	if code, body := preview(restoreBody(src.sealed, syncTestPassphrase, map[string]any{"fetch": "f0"}), restoreCaps...); code != http.StatusConflict ||
+		!strings.Contains(body, string(syncFetchRequired)) {
 		t.Fatalf("preview before a fetch: %d %s", code, body)
 	}
 	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore/fetch", `{"allowedSigners":["node:a,admin:x `+src.sync.publicKey("signing")+`"]}`, restoreCaps...); w.Code != http.StatusBadRequest {
@@ -547,7 +551,8 @@ func TestSyncRestoreRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.enable(t)
-	if code, body := preview(good, restoreCaps...); code != http.StatusConflict || !strings.Contains(body, string(syncEnabled)) {
+	if code, body := preview(restoreBody(src.sealed, syncTestPassphrase, map[string]any{"fetch": "f0"}), restoreCaps...); code != http.StatusConflict ||
+		!strings.Contains(body, string(syncEnabled)) {
 		t.Fatalf("preview while enabled: %d %s", code, body)
 	}
 }

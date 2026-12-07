@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"path"
 	"slices"
@@ -17,6 +18,7 @@ const (
 	syncJoinSourceMissing      msg.Key = "config.sync.joinSourceMissing"
 	syncJoinCertificateMissing msg.Key = "config.sync.joinCertificateMissing"
 	syncJoinZoneMissing        msg.Key = "config.sync.joinZoneMissing"
+	syncJoinSchemaSkew         msg.Key = "config.sync.joinSchemaSkew"
 )
 
 // JoinSegment is a segment of the repository's shared folder.
@@ -41,6 +43,12 @@ type SyncJoin struct {
 	Segments []JoinSegment `json:"segments"`
 	Mapping  []JoinBinding `json:"mapping"`
 	Kept     []string      `json:"kept"`
+}
+
+// JoinMappingRequired says err is JoinNode's refusal of a binding not yet mapped: what a preview answers with the plan.
+func JoinMappingRequired(err error) bool {
+	var f *Fault
+	return errors.As(err, &f) && len(f.Details) == 1 && f.Details[0].Key == string(syncJoinMappingRequired)
 }
 
 // Mapped says every binding to map has its target.
@@ -95,6 +103,10 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 			return RestoreDocuments{}, SyncJoin{}, syncInvalid(p)
 		}
 	}
+	// The repository's manifest is checked as a restore checks it, before the join writes anything.
+	if err := checkManifests(tree); err != nil {
+		return RestoreDocuments{}, SyncJoin{}, err
+	}
 	paths := syncPaths(own)
 	shared := syncDoc(tree, paths[0])
 	if shared == nil {
@@ -128,7 +140,7 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 			continue
 		}
 		if s, o := syncSchema(tree, paths[i]), syncSchema(mine, paths[i+1]); s != o {
-			return refuse(msg.New(syncSchemaSkew).With(map[string]any{"shared": s, "own": o}))
+			return refuse(msg.New(syncJoinSchemaSkew).With(map[string]any{"shared": s, "own": o}))
 		}
 	}
 	ownConfig := syncDoc(mine, paths[1])
@@ -187,7 +199,7 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 	if shared["upnp"] == nil {
 		delete(ownConfig, "upnp")
 	}
-	joined := maps.Clone(tree)
+	joined, manifests := maps.Clone(tree), []string{own + "/" + syncManifest}
 	if joined[paths[1]], err = syncFormat(ownConfig); err != nil {
 		return RestoreDocuments{}, j, syncInvalid(paths[1])
 	}
@@ -210,10 +222,16 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 			if joined[paths[2]], err = syncFormat(empty); err != nil {
 				return RestoreDocuments{}, j, err
 			}
+			manifests = append(manifests, syncShared+"/"+syncManifest)
 		}
 	}
-	if err = joined.writeManifests(); err != nil {
+	// The node's manifest is the join's to write; the repository's, only when the join adds to its folder.
+	written, err := joined.manifests()
+	if err != nil {
 		return RestoreDocuments{}, j, err
+	}
+	for _, p := range manifests {
+		joined[p] = written[p]
 	}
 	docs, err := JoinFromSync(joined, catalog, node)
 	return docs, j, err
