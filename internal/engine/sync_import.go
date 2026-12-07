@@ -402,7 +402,7 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 			back = c.moveBranch(ctx, now, local)
 		}
 		if back != nil {
-			c.log.Warn("restore the branch after a failed keep", "branch", now, "error", back)
+			c.log.Warn("restore the branch after a failed keep", "commit", now, "restore_to", local, "error", back)
 		}
 		st.Processed = processed
 		if back := c.save(st); back != nil {
