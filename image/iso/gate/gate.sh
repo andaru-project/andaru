@@ -6,7 +6,8 @@
 #   - the install settings are the first configuration, live and confirmed with no action (#465);
 #   - a reboot right after first boot, before anyone signs in, keeps the web interface reachable;
 #   - admin signs in with the password typed into the installer, and admin/admin is refused (#489);
-#   - after a reboot, the configuration and the web interface come back, with the same password.
+#   - after a reboot, the configuration and the web interface come back, with the same password;
+#   - admin logs in on the serial console with that password, as a member of wheel (#535).
 #   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl and jq)
 # It runs in a network namespace of its own: the box's management port is a tap device there, and the namespace is
 # the LAN client. The box has no other network.
@@ -238,4 +239,12 @@ web
 [ "$fingerprint" = "$first" ] || fail "after the reboot the certificate is $fingerprint, not $first"
 sign_in "$password"
 check "the install settings confirmed and live after the reboot" 200 '.pointers.confirmed == $id and .pointers.live == $id' GET /api/v1/applies
+
+log "console login"
+keys ser '\r' # a fresh prompt
+answer 'login:' 'admin\r' 60
+answer 'Password:' "$password\\r" 60
+answer 'admin@' 'id -nG\r' 60
+expect 'admin wheel' 60
+keys ser 'exit\r'
 log "passed"

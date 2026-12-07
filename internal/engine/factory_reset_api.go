@@ -53,7 +53,7 @@ func factoryResetPlanError(err error) error {
 }
 
 // factoryReset starts a factory reset from the web UI: an administrator's, by the restore's rule, as it replaces
-// everything a restore does and more. admin's new password is checked and hashed here; only its verifier goes on.
+// everything a restore does and more. admin's new password is checked and hashed here; only its hashes go on.
 func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 	actor, ok := actorFromRequest(r)
 	if !ok {
@@ -78,7 +78,7 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 	if !h.authorizeAdministrator(w, r, actor, password, true, msg.New(factoryResetForbidden)) {
 		return
 	}
-	verifier, err := identity.HashAdminPassword(r.Context(), newPassword)
+	hashes, err := identity.HashAdminPassword(r.Context(), newPassword)
 	if err != nil {
 		writeIdentityError(w, r, err)
 		return
@@ -89,7 +89,7 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 		writeSecurityError(w, r, err)
 		return
 	}
-	err = reset.WriteRequest(h.stateDir, reset.Request{Verifier: verifier, StartedBy: reset.Starter{Actor: actor.Actor, Source: actor.Source}})
+	err = reset.WriteRequest(h.stateDir, reset.Request{Admin: hashes, StartedBy: reset.Starter{Actor: actor.Actor, Source: actor.Source}})
 	if err == nil {
 		// A client that goes away must not cut the helper short: its unit runs on, and the answer would say otherwise.
 		err = h.planReset(context.WithoutCancel(r.Context()), h.stateDir)

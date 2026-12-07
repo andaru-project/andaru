@@ -3,17 +3,88 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/reset"
 )
 
-// No test may move a seed staged on the host running it.
-func init() { stagedSeed = "/nonexistent/andaru-install/install-seed.json" }
+// No test may move a seed staged on the host running it, nor change its admin's password.
+func init() {
+	stagedSeed = "/nonexistent/andaru-install/install-seed.json"
+	setConsolePassword = func(context.Context, []byte) error { return errors.New("no console password in tests") }
+}
+
+// consolePasswords records the hashes setConsolePassword is given until the test ends.
+func consolePasswords(t *testing.T) *[]string {
+	t.Helper()
+	var got []string
+	old := setConsolePassword
+	setConsolePassword = func(_ context.Context, hash []byte) error {
+		got = append(got, string(hash))
+		return nil
+	}
+	t.Cleanup(func() { setConsolePassword = old })
+	return &got
+}
+
+// The seed's console hash goes to the console's admin before the move, and only on a move (#535).
+func TestBootGivesTheConsoleItsPassword(t *testing.T) {
+	fixture, err := os.ReadFile("../../image/iso/testdata/management.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, refused := config.ReadInstallSeed(fixture)
+	if refused != nil {
+		t.Fatal(refused)
+	}
+	got := consolePasswords(t)
+	seedBench(t, string(fixture))
+	stateDir := filepath.Join(t.TempDir(), "andaru")
+	realizeWith(t, stateDir, "boot")
+	if !slices.Equal(*got, []string{seed.AdminConsoleHash}) {
+		t.Fatalf("console passwords %q", *got)
+	}
+	// A stale staged copy beside a moved seed is discarded, its password with it.
+	seedBench(t, string(fixture))
+	realizeWith(t, stateDir, "boot")
+	// One the engine will refuse gives none.
+	seedBench(t, `{"version": 1}`)
+	realizeWith(t, filepath.Join(t.TempDir(), "andaru"), "boot")
+	if len(*got) != 1 {
+		t.Fatalf("console passwords %q", *got)
+	}
+}
+
+// andaru realize console-password takes one hash of the console form on standard input, and nothing else.
+func TestConsolePasswordVerb(t *testing.T) {
+	const hash = "$6$rounds=500000$qTzkW4jn36Xn2mkG$xI3oXgqsi0A6Culc2zf/DhK4pxs9KqSfuedg/V2fTxxp0W0gjkyvr843kLHTA1guzbLmx97aUkXSBH9sZreb2/"
+	got := consolePasswords(t)
+	for _, c := range []struct {
+		stdin string
+		code  int
+	}{
+		{hash + "\n", 0},
+		{hash, 0},
+		{"", 2},
+		{"violet-lemur-2026\n", 2},
+		{hash + "\nadmin2:" + hash + "\n", 2},
+		{"root:" + hash + "\n", 2},
+	} {
+		var stderr bytes.Buffer
+		if code := consolePasswordVerb(context.Background(), strings.NewReader(c.stdin), &stderr); code != c.code {
+			t.Errorf("%q: exit %d, want %d: %s", c.stdin, code, c.code, stderr.String())
+		}
+	}
+	if !slices.Equal(*got, []string{hash, hash}) {
+		t.Fatalf("console passwords %q", *got)
+	}
+}
 
 // seedBench stages a seed where the installer leaves it and returns the staged path.
 func seedBench(t *testing.T, body string) string {

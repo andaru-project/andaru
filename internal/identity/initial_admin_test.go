@@ -17,7 +17,7 @@ func adminVerifier(t *testing.T, password string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return verifier
+	return verifier.Verifier
 }
 
 // The verifier is the password's hash under the policy for admin: the password itself never appears in it.

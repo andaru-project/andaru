@@ -58,7 +58,7 @@ func TestReadInstallSeedFixtures(t *testing.T) {
 
 // The reader refuses what the installer would not write, and takes what it would at its bounds.
 func TestReadInstallSeedRefuses(t *testing.T) {
-	const mac, hash = "52:54:00:aa:bb:01", `"adminPasswordHash":"$argon2id$v=19$m=65536,t=3,p=1$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"`
+	const mac, hash = "52:54:00:aa:bb:01", `"adminPasswordHash":"$argon2id$v=19$m=65536,t=3,p=1$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g","adminConsoleHash":"$6$rounds=500000$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo"`
 	seed := func(mac, address string) []byte {
 		return []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"` + address + `"},` + hash + `}`)
 	}
@@ -70,6 +70,8 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 		{"unknown field", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},` + hash + `,"wan":{}}`), installSeedForm},
 		{"no admin password", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"}}`), installSeedAdminPassword},
 		{"a password, not its hash", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"adminPasswordHash":"violet-lemur-2026"}`), installSeedAdminPassword},
+		{"no console hash", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"adminPasswordHash":"$argon2id$v=19$m=65536,t=3,p=1$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"}`), installSeedAdminPassword},
+		{"a console password, not its hash", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"adminPasswordHash":"$argon2id$v=19$m=65536,t=3,p=1$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g","adminConsoleHash":"violet-lemur-2026"}`), installSeedAdminPassword},
 		{"trailing", append(seed(mac, "192.168.1.1/24"), "{}"...), installSeedForm},
 		{"version", []byte(`{"version":2,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},` + hash + `}`), installSeedVersionUnsupported},
 		{"mac", seed("52:54:00:AA:BB:01", "192.168.1.1/24"), installSeedMACInvalid},

@@ -11,11 +11,14 @@ import (
 	"github.com/andaru-project/andaru/internal/identity"
 )
 
-const hashPasswordHelp = `Hash a new password for the account admin and print the hash: the ISO's
-installer puts only the hash in the install seed (docs/dev/install-seed.md),
-and the first boot creates admin with it. The password is read from standard
-input, one line, never from the command line. It must meet the password
-policy: 8 to 128 characters, not a common password, not containing admin.
+const hashPasswordHelp = `Hash a new password for the account admin and print its two hashes, one a
+line: the web interface's (Argon2id), then the console's (SHA-512 crypt). The
+ISO's installer puts only the hashes in the install seed
+(docs/dev/install-seed.md), and the first boot gives admin the password with
+them, on the web interface and on the console. The password is read from
+standard input, one line, never from the command line. It must meet the
+password policy: 8 to 128 characters, not a common password, not containing
+admin.
 
 usage: andaru hash-password < PASSWORD
 `
@@ -41,7 +44,7 @@ func hashPasswordCommand(ctx context.Context, args []string, stdin io.Reader, st
 		return 2
 	}
 	password := bytes.TrimSuffix(line, []byte("\n"))
-	verifier, err := identity.HashAdminPassword(ctx, password)
+	hashes, err := identity.HashAdminPassword(ctx, password)
 	if errors.Is(err, identity.ErrPasswordPolicy) {
 		fmt.Fprintln(stderr, adminPasswordPolicy)
 		return 1
@@ -50,6 +53,6 @@ func hashPasswordCommand(ctx context.Context, args []string, stdin io.Reader, st
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	fmt.Fprintf(stdout, "%s\n", verifier)
+	fmt.Fprintf(stdout, "%s\n%s\n", hashes.Verifier, hashes.Console)
 	return 0
 }

@@ -101,7 +101,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	want := map[string]int{
 		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "addons-release-hold": 0, "factory-reset": 0, "factory-reset-plan": 0,
 		"addon-stage": 2, "addon-unstage": 3, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-event": 1, "addon-log": 5, "addon-catalog-fetch": 3, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "rule-counters": 1, "rule-counters-save": 0, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
-		"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "set-hostname": 1,
+		"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "set-hostname": 1, "console-password": 0,
 	}
 	n, known := want[verb]
 	// A help flag anywhere is a request for help, never a rollback REASON; an unknown verb stays a usage error.
@@ -172,6 +172,9 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		return factoryResetVerb(ctx, stderr)
 	case "factory-reset-plan":
 		return factoryResetPlanVerb(ctx, *stateDir, stderr)
+	case "console-password":
+		// Also during a reset: it touches no state of Andaru's.
+		return consolePasswordVerb(ctx, os.Stdin, stderr)
 	}
 	// While a reset stops, tears down or wipes the tree, nothing else touches it; boot only shuts the host.
 	blocked, denyAll := resetBlocks()

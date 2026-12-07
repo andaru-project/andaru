@@ -2594,7 +2594,7 @@
   "engine.config.history.versionNotFound": "Saved version does not exist.",
   "engine.config.history.versionTooNew": "This version was saved by a newer Andaru, whose settings this Andaru cannot read.",
   "engine.config.installSeed.address": "The management address {address} is not a usable static IPv4 address with its prefix length.",
-  "engine.config.installSeed.adminPassword": "The install settings carry no valid hash of the admin password.",
+  "engine.config.installSeed.adminPassword": "The install settings carry no valid hashes of the admin password.",
   "engine.config.installSeed.form": "The install settings are not readable: {detail}",
   "engine.config.installSeed.macInvalid": "The management port's MAC address is not valid.",
   "engine.config.installSeed.versionUnsupported": "Install settings version {version} is not supported.",
