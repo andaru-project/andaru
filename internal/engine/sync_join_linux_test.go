@@ -1,12 +1,14 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -471,13 +473,31 @@ func TestSyncJoinKeepsTheSharedFolderAsWritten(t *testing.T) {
 	manifest := gitIn(t, f.a.remote, "show", "main:shared/manifest.json")
 	f.a.admin.commit(map[string]string{"shared/manifest.json": manifest + "  \n"}, false)
 	fetched := f.fetch(t)
+	// A save between the restore and its commit, which sync, disabled, does not hold back.
+	var between config.Version
+	f.b.sync.crash = func(point string) error {
+		if point == "restore-saved" {
+			between = f.b.saveZone(t, "Between")
+		}
+		return nil
+	}
 	if code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan}); code != http.StatusOK {
 		t.Fatalf("join: %d %s", code, body)
 	}
+	f.b.sync.crash = nil
 	if changed := strings.Fields(f.b.git(t, "diff", "--name-only", fetched.Head, "HEAD")); slices.ContainsFunc(changed, func(p string) bool {
 		return !strings.HasPrefix(p, "nodes/b/")
 	}) {
 		t.Fatalf("the join's commit changes %v", changed)
+	}
+	if st := f.b.state(t); between == "" || strconv.FormatInt(st.Processed, 10) == string(between) {
+		t.Fatalf("processed %d, the save between %q", st.Processed, between)
+	}
+	// The save between is the next commit's, as any other.
+	joined := f.b.head(t)
+	f.b.sync.cycle(t.Context())
+	if changed := strings.Fields(f.b.git(t, "diff", "--name-only", joined, "HEAD")); !slices.Contains(changed, "shared/config.json") {
+		t.Fatalf("the next commit changes %v", changed)
 	}
 }
 
@@ -573,7 +593,7 @@ func TestSyncJoinRunsAgainAfterAStopBeforeTheBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !config.SameDocument(first.Configuration, again.Configuration) || !config.SameDocument(first.ConfigurationSecrets, again.ConfigurationSecrets) {
+	if !bytes.Equal(first.Configuration, again.Configuration) || !bytes.Equal(first.ConfigurationSecrets, again.ConfigurationSecrets) {
 		t.Fatalf("the join run again differs:\n%s\nwas\n%s", again.Configuration, first.Configuration)
 	}
 }

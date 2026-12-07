@@ -386,12 +386,13 @@ func (c *syncCoordinator) fetchBundle(ctx context.Context, name, ref string) err
 
 // finishRestore continues sync from the restored stores, once the restore saved them: it keeps the identity and the
 // allowed signers, points the local branch and syncRestoreRef at the fetched head with its tree in the index only,
-// commits the restored version on top of it, signed, even when its tree is equal, so catch-up continues from this
-// node's versions, and enables sync. A failure, or a restart, before that commit leaves the branch at syncRestoreRef:
+// commits version, the restored one, on top of it, signed, even when its tree is equal, so catch-up continues from
+// this node's versions, and enables sync. The commit writes this node's folder only: the shared folder stays the
+// head's, and a version saved since is the next cycle's to commit. A failure, or a restart, before that commit leaves the branch at syncRestoreRef:
 // the restore starts over, from a newer head when a fetch brings one. Once the commit exists, the identity, the
 // export and the allowed signers are saved and the commit names the restored version: Enable recovers from a failure
 // after it, as it continues any history.
-func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) error {
+func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore, version config.Version) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.restoring = false
@@ -430,7 +431,8 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if _, err = c.git(ctx, "", "read-tree", src.head); err != nil {
 		return err
 	}
-	docs, err := c.store.Export(ctx, "", true)
+	// The restored version, not a newer one saved since, which the next cycle commits as any other.
+	docs, err := c.store.Export(ctx, version, true)
 	if err != nil {
 		return err
 	}
@@ -698,7 +700,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 	if !ok {
 		return
 	}
-	if err = a.sync.finishRestore(r.Context(), src); err != nil {
+	if err = a.sync.finishRestore(r.Context(), src, result.SavedVersion); err != nil {
 		a.restoreFail(w, r, err)
 		return
 	}

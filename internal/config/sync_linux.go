@@ -530,18 +530,6 @@ func syncSchema(tree SyncTree, p string) string {
 	return n.String()
 }
 
-// SameDocument says a and b are the same sync document, however each is formatted.
-func SameDocument(a, b []byte) bool {
-	x, errA := decodeStrictLimit(a, syncReadLimit)
-	y, errB := decodeStrictLimit(b, syncReadLimit)
-	if errA != nil || errB != nil {
-		return false
-	}
-	fa, errA := syncFormat(x)
-	fb, errB := syncFormat(y)
-	return errA == nil && errB == nil && bytes.Equal(fa, fb)
-}
-
 // syncDoc is the document at p of tree, decoded; nil when it does not read.
 func syncDoc(tree SyncTree, p string) map[string]any {
 	instance, _ := decodeStrictLimit(tree[p], syncReadLimit)

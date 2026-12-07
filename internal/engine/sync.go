@@ -950,22 +950,20 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 	if tree, err = config.EncryptSecrets(tree, id, previous); err != nil {
 		return "", err
 	}
-	if restored != nil {
-		// A restore or a join takes the fetched head's documents as they are written, an administrator's hand edit
-		// included: its commit rewrites only what it changes.
-		for p, raw := range previous {
-			if config.SameDocument(raw, tree[p]) {
-				tree[p] = raw
-			}
-		}
-	}
 	folders := []string{"shared", "nodes/" + node}
+	if restored != nil {
+		// A restore or a join takes the fetched head's shared folder as it is written: its commit writes this node's.
+		folders = folders[1:]
+	}
 	for _, folder := range folders {
 		if err = os.RemoveAll(filepath.Join(c.repo, folder)); err != nil {
 			return "", err
 		}
 	}
 	for p, data := range tree {
+		if !slices.ContainsFunc(folders, func(folder string) bool { return strings.HasPrefix(p, folder+"/") }) {
+			continue
+		}
 		file := filepath.Join(c.repo, filepath.FromSlash(p))
 		if err = os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
 			return "", err

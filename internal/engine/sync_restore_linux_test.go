@@ -814,7 +814,7 @@ func TestSyncRestoreFinishRefusesChangedSettings(t *testing.T) {
 				t.Fatal(err)
 			}
 			var refusal *msg.Error
-			if err = b.sync.finishRestore(t.Context(), read); !errors.As(err, &refusal) || refusal.Key != syncFetchChanged {
+			if err = b.sync.finishRestore(t.Context(), read, ""); !errors.As(err, &refusal) || refusal.Key != syncFetchChanged {
 				t.Fatalf("finishRestore = %v, want %s", err, syncFetchChanged)
 			}
 			if st, _ := b.sync.load(); st.Enabled || b.head(t) != "" {
@@ -839,7 +839,7 @@ func TestSyncRestoreFinishRefusesChangedSettings(t *testing.T) {
 				b.fetchAndPreview(t, api, src)
 			}
 			var refusal *msg.Error
-			if err = b.sync.finishRestore(t.Context(), read); !errors.As(err, &refusal) || refusal.Key != syncFetchReplaced {
+			if err = b.sync.finishRestore(t.Context(), read, ""); !errors.As(err, &refusal) || refusal.Key != syncFetchReplaced {
 				t.Fatalf("finishRestore = %v, want %s", err, syncFetchReplaced)
 			}
 			if st, _ := b.sync.load(); st.Enabled || b.head(t) != "" || !slices.Equal(st.AllowedSigners, []string{b.ownSigner("a")}) {
