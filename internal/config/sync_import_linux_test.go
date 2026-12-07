@@ -378,3 +378,58 @@ func TestSyncImportKeepsASecretMovedToTheNode(t *testing.T) {
 		t.Errorf("a kept property brought back a secret it does not refer to: %s", joined.ConfigurationSecrets)
 	}
 }
+
+// A joined node pulls before its folder lands from a repository without shared secrets: its own secrets pair with
+// the empty shared half, as they do once its folder is there and the node is restored from it.
+func TestSyncImportOfAJoinedNodeWithoutSharedSecrets(t *testing.T) {
+	current := splitTree(t, syncBackup(t, nil), nil)
+	tree := SyncTree{}
+	for p, raw := range current {
+		if strings.HasPrefix(p, "shared/") && p != "shared/secrets.json" {
+			tree[p] = raw
+		}
+	}
+	if err := tree.writeManifests(); err != nil {
+		t.Fatal(err)
+	}
+	joined, _, err := JoinImport(tree, nil, "fw1", current, tree)
+	if err != nil || len(joined.ConfigurationSecrets) == 0 {
+		t.Fatalf("pull = %v, secrets %s", err, joined.ConfigurationSecrets)
+	}
+	whole := maps.Clone(tree)
+	for p, raw := range current {
+		if strings.HasPrefix(p, "nodes/") {
+			whole[p] = raw
+		}
+	}
+	if _, err = JoinFromSync(whole, nil, "fw1"); err != nil {
+		t.Fatalf("restore = %v", err)
+	}
+}
+
+// Another node reorders the shared segments: this node's fragments follow the new order, whether its folder comes
+// from the repository or, before a joined node's folder lands, from its saved version.
+func TestSyncImportFollowsAReorderedSharedList(t *testing.T) {
+	current := splitTree(t, syncBackup(t, nil), nil)
+	if len(listItems(treeDoc(t, current, "nodes/fw1/config.json")["segments"])) < 2 {
+		t.Fatal("the fixture binds fewer than two segments")
+	}
+	reorder := func(tree SyncTree) SyncTree {
+		return editDoc(t, tree, "shared/config.json", func(d map[string]any) { slices.Reverse(d["segments"].([]any)) })
+	}
+	if _, _, err := JoinImport(reorder(current), nil, "fw1", current, current); err != nil {
+		t.Fatalf("with the node's folder: %v", err)
+	}
+	sharedOnly := SyncTree{}
+	for p, raw := range current {
+		if strings.HasPrefix(p, "shared/") {
+			sharedOnly[p] = raw
+		}
+	}
+	if err := sharedOnly.writeManifests(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := JoinImport(reorder(sharedOnly), nil, "fw1", current, sharedOnly); err != nil {
+		t.Fatalf("before the joined node's folder lands: %v", err)
+	}
+}

@@ -434,6 +434,11 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 			return RestoreDocuments{}, report, syncInvalid(p)
 		}
 	}
+	sharedSecrets := read[2] != nil
+	if !sharedSecrets && read[3] != nil {
+		// A joined node's folder holds its secrets before the shared folder holds any: they pair with an empty half.
+		read[2] = map[string]any{"schemaVersion": read[3]["schemaVersion"], "secrets": map[string]any{"core": map[string]any{}}}
+	}
 	if (read[2] == nil) != (read[3] == nil) {
 		return RestoreDocuments{}, report, syncInvalid(paths[2])
 	}
@@ -444,7 +449,7 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 	}
 	var written [4][]byte // as read, or as resolved, before merging changes it
 	for i, p := range paths {
-		if read[i] == nil {
+		if read[i] == nil || i == 2 && !sharedSecrets {
 			continue
 		}
 		var err error
@@ -482,7 +487,7 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 		return RestoreDocuments{}, report, err
 	}
 	for i, p := range paths {
-		if read[i] == nil {
+		if written[i] == nil {
 			continue
 		}
 		if want, err := syncFormat(again[i]); err != nil || !bytes.Equal(want, written[i]) {
@@ -774,23 +779,33 @@ func ownAddon(own map[string]any, id string) map[string]any {
 }
 
 // pruneOrphans drops from parent[key] the items whose id the shared list does not hold, deleting the key when none
-// is left; it returns them as "<key>/<id>".
+// is left, and puts the others in the shared list's order, which another node may have changed since this one wrote
+// them; it returns the dropped as "<key>/<id>".
 func pruneOrphans(parent map[string]any, key string, sharedList any) []string {
 	items, ok := parent[key].([]any)
 	if !ok {
 		return nil
 	}
-	ids := listIDs(sharedList)
-	var dropped []string
-	items = slices.DeleteFunc(items, func(item any) bool {
+	at := map[string]int{}
+	for i, obj := range listItems(sharedList) {
+		if id, ok := obj["id"].(string); ok {
+			at[id] = i
+		}
+	}
+	idOf := func(item any) string {
 		obj, _ := item.(map[string]any)
 		id, _ := obj["id"].(string)
-		if ids[id] {
+		return id
+	}
+	var dropped []string
+	items = slices.DeleteFunc(items, func(item any) bool {
+		if _, ok := at[idOf(item)]; ok {
 			return false
 		}
-		dropped = append(dropped, key+"/"+id)
+		dropped = append(dropped, key+"/"+idOf(item))
 		return true
 	})
+	slices.SortStableFunc(items, func(a, b any) int { return at[idOf(a)] - at[idOf(b)] })
 	if len(items) == 0 {
 		delete(parent, key)
 	} else {

@@ -227,7 +227,7 @@ func TestJoinNodeChecksTheRepositoryManifest(t *testing.T) {
 	if _, _, err := JoinNode(repo, syncBackup(t, nil), nil, "fw2", map[string]string{syncLAN: repoLAN}); faultKey(err) != string(syncDocumentInvalid) {
 		t.Fatalf("join = %v", err)
 	}
-	// A join that adds the empty shared secrets half writes the shared manifest anew: it checks the one it found first.
+	// So it is in a repository without shared secrets.
 	repo = joinRepository(t, func(d map[string]any) {
 		for _, section := range []string{"notifications", "addons", "pki", "acme", "vpn", "ddns", "metrics"} {
 			delete(d, section)
@@ -278,6 +278,19 @@ func TestJoinNodeWithoutSharedSecrets(t *testing.T) {
 	_, _, err := JoinNode(repo, syncBackup(t, nil), nil, "fw2", map[string]string{syncLAN: repoLAN})
 	if err != nil {
 		t.Fatalf("a repository without shared secrets = %v %+v", err, err.(*Fault).Details)
+	}
+}
+
+// A node without a secrets document joins a repository that has shared secrets: its folder gets the empty half.
+func TestJoinNodeWithoutOwnSecrets(t *testing.T) {
+	b := syncBackup(t, nil)
+	b.ConfigurationSecrets = nil
+	joined, _, err := JoinNode(joinRepository(t, nil), b, nil, "fw2", map[string]string{syncLAN: repoLAN})
+	if err != nil {
+		t.Fatalf("a node without secrets = %v", err)
+	}
+	if len(joined.ConfigurationSecrets) == 0 {
+		t.Fatal("the repository's shared secrets are lost")
 	}
 }
 

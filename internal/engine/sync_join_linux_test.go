@@ -596,6 +596,18 @@ func TestSyncJoinPreviewRefusesAWrongBindingBeforeTheMappingIsComplete(t *testin
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "config.sync.joinMappingInvalid") {
 		t.Fatalf("a wrong binding with another not mapped yet: %d %s", w.Code, w.Body)
 	}
+	// So is it when the wrong binding is the later one.
+	var oob string
+	for _, b := range mapping.Join.Mapping {
+		if b.Segment != f.mgmt {
+			oob = b.Segment
+		}
+	}
+	w = f.b.call(f.api, http.MethodPost, "/api/v1/sync/restore/preview", restoreBody(f.a.sealed(t), syncTestPassphrase,
+		map[string]any{"mapping": map[string]string{oob: oob}}), restoreCaps...)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "config.sync.joinMappingInvalid") {
+		t.Fatalf("a wrong later binding with an earlier one not mapped yet: %d %s", w.Code, w.Body)
+	}
 }
 
 // A join that failed after it saved Accepted, and that the administrator abandons, leaves no Accepted behind: the

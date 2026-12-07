@@ -120,15 +120,21 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 	refuse := func(m *msg.Error) (RestoreDocuments, SyncJoin, error) {
 		return RestoreDocuments{}, j, fault("VALIDATION_FAILED", "", m)
 	}
+	// Every mapped binding is checked before one not mapped yet is asked for.
 	renamed, targets := map[string]string{}, map[string]bool{}
 	for _, b := range j.Mapping {
-		switch {
-		case b.Target == "":
-			return refuse(msg.New(syncJoinMappingRequired).With(map[string]any{"segment": b.Name}))
-		case !slices.ContainsFunc(j.Segments, func(s JoinSegment) bool { return s.ID == b.Target }) || slices.Contains(j.Kept, b.Target) || targets[b.Target]:
+		if b.Target == "" {
+			continue
+		}
+		if !slices.ContainsFunc(j.Segments, func(s JoinSegment) bool { return s.ID == b.Target }) || slices.Contains(j.Kept, b.Target) || targets[b.Target] {
 			return refuse(msg.New(syncJoinMappingInvalid).With(map[string]any{"segment": b.Name}))
 		}
 		renamed[b.Segment], targets[b.Target] = b.Target, true
+	}
+	for _, b := range j.Mapping {
+		if b.Target == "" {
+			return refuse(msg.New(syncJoinMappingRequired).With(map[string]any{"segment": b.Name}))
+		}
 	}
 	mine, err := SplitForSync(current, catalog, node)
 	if err != nil {
@@ -199,7 +205,7 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 	if shared["upnp"] == nil {
 		delete(ownConfig, "upnp")
 	}
-	joined, manifests := maps.Clone(tree), []string{own + "/" + syncManifest}
+	joined := maps.Clone(tree)
 	if joined[paths[1]], err = syncFormat(ownConfig); err != nil {
 		return RestoreDocuments{}, j, syncInvalid(paths[1])
 	}
@@ -216,23 +222,19 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 			}
 		}
 		joined[paths[3]] = mine[paths[3]]
-		if joined[paths[2]] == nil {
-			// Secrets come in pairs: a repository whose writer had none gets the empty shared half a split writes.
-			empty := map[string]any{"schemaVersion": json.Number(syncSchema(mine, paths[3])), "secrets": map[string]any{"core": map[string]any{}}}
-			if joined[paths[2]], err = syncFormat(empty); err != nil {
-				return RestoreDocuments{}, j, err
-			}
-			manifests = append(manifests, syncShared+"/"+syncManifest)
+	} else if joined[paths[2]] != nil {
+		// A node without secrets joining a repository that has them gets the empty node half a split writes.
+		empty := map[string]any{"schemaVersion": json.Number(syncSchema(tree, paths[2])), "secrets": map[string]any{"core": map[string]any{}}}
+		if joined[paths[3]], err = syncFormat(empty); err != nil {
+			return RestoreDocuments{}, j, err
 		}
 	}
-	// The node's manifest is the join's to write; the repository's, only when the join adds to its folder.
+	// The node's manifest is the join's to write; the repository's stays as it was written.
 	written, err := joined.manifests()
 	if err != nil {
 		return RestoreDocuments{}, j, err
 	}
-	for _, p := range manifests {
-		joined[p] = written[p]
-	}
+	joined[own+"/"+syncManifest] = written[own+"/"+syncManifest]
 	docs, err := JoinFromSync(joined, catalog, node)
 	return docs, j, err
 }
