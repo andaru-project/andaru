@@ -22,7 +22,7 @@ interface ManagementPanelProps {
   onSessionLost(): void;
 }
 
-const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|certificate)(?:\/|$)/;
+const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|zones|certificate)(?:\/|$)/;
 
 function SectionLink({ to, children }: { to: string; children: string }) {
   const inRouter = useInRouterContext();
@@ -65,6 +65,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
   const [segmentId, setSegmentId] = useState(initial?.value.segment ?? '');
   const [allowedSources, setAllowedSources] = useState<string[]>(() => Array.from(new Set(initial?.value.allowedSources ?? [])));
   const [recoverySegments, setRecoverySegments] = useState<string[]>(() => initial?.value.recoverySegments ?? []);
+  const [managementZones, setManagementZones] = useState<string[]>(() => initial?.value.zones ?? []);
   const [certificateId, setCertificateId] = useState(initial?.value.certificate ?? '');
   const [errors, setErrors] = useState(new Map<string, string>());
   const [errorFocusTick, setErrorFocusTick] = useState(0);
@@ -103,6 +104,13 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
   for (const id of recoverySegments) {
     if (!recoveryOptions.some((o) => o.value === id)) recoveryOptions.push({ value: id, label: t('management.missing', { id }) });
   }
+  // A management zone holds no segment that reaches out; a saved one that no longer qualifies stays listed.
+  const zoneOptions = snapshot.value.zones
+    .filter((z) => managementZones.includes(z.id) || !snapshot.value.segments.some((seg) => seg.zone === z.id && (isUplink(seg, linksById) || isIpv6Uplink(seg))))
+    .map((z) => ({ value: z.id, label: z.name }));
+  for (const id of managementZones) {
+    if (!zoneOptions.some((o) => o.value === id)) zoneOptions.push({ value: id, label: t('management.missing', { id }) });
+  }
   const addressOptions = (snapshot.value.aliases?.addresses ?? [])
     .filter((a) => !isDynamicAddressAlias(a) || allowedSources.includes(a.id))
     .map((a) => ({ value: a.id, label: a.name }));
@@ -128,6 +136,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
       segment: segmentId,
       ...(uniqueSources.length > 0 ? { allowedSources: uniqueSources } : {}),
       ...(recoverySegments.length > 0 ? { recoverySegments } : {}),
+      ...(managementZones.length > 0 ? { zones: managementZones } : {}),
       ...(certificateId ? { certificate: certificateId } : {}),
     };
     try {
@@ -195,6 +204,17 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                   {t('management.moving.text')}
                 </Alert>
               )}
+              <MultiSelect
+                label={t('management.zones.label')}
+                description={t('management.zones.description')}
+                placeholder={t('management.zones.placeholder')}
+                searchable
+                clearable
+                data={zoneOptions}
+                value={managementZones}
+                error={errors.get('zones')}
+                onChange={setManagementZones}
+              />
               {disabledSegment && (
                 <Alert color="orange" role="status" title={t('management.linkDisabled.title')}>
                   {t('management.linkDisabled.text')}
@@ -279,6 +299,7 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
   const mgmtCert = mgmt?.certificate ? certificatesById.get(mgmt.certificate) : undefined;
   const sources = mgmt?.allowedSources ?? [];
   const recovery = mgmt?.recoverySegments ?? [];
+  const extraZones = mgmt?.zones ?? [];
 
   async function openEditor() {
     if (openingRef.current) return;
@@ -344,6 +365,17 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
                   ) : (
                     <Text size="sm" className="error-text" ff="monospace">{t('management.missing', { id: mgmt.segment })}</Text>
                   )}
+                </Group>
+                <Group gap="xs" wrap="wrap">
+                  <Text size="sm" c="dimmed">{t('management.summary.zones')}</Text>
+                  {extraZones.length === 0 ? (
+                    <Text size="sm">{t('management.summary.noZones')}</Text>
+                  ) : extraZones.map((id) => {
+                    const zone = zonesById.get(id);
+                    return zone
+                      ? <ZoneBadge key={id} name={zone.name} color={zone.color} />
+                      : <Badge key={id} variant="light" color="red" className="error-text" tt="none">{t('management.missing', { id })}</Badge>;
+                  })}
                 </Group>
                 <Group gap="xs" wrap="wrap">
                   <Text size="sm" c="dimmed">{t('management.summary.sources')}</Text>

@@ -153,6 +153,7 @@ type declaration struct {
 		Segment          string   `json:"segment"`
 		AllowedSources   []string `json:"allowedSources"`
 		RecoverySegments []string `json:"recoverySegments"`
+		Zones            []string `json:"zones"`
 	} `json:"management"`
 	DHCP  []dhcpEntry  `json:"dhcp"`
 	DHCP6 []dhcp6Entry `json:"dhcp6"`

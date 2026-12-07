@@ -286,7 +286,7 @@ func (h *webAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	source := sourceValues[0]
 	r.Header.Del(WebSourceHeader)
-	if _, ok = h.hosts[r.Host]; !ok && !isRecoveryHost(r.Host) {
+	if _, ok = h.hosts[r.Host]; !ok && !isRuntimeHost(r.Host) {
 		writeMessage(w, r, http.StatusMisdirectedRequest, "INVALID_HOST", msg.New(webHostInvalid))
 		return
 	}
@@ -788,17 +788,18 @@ func (h *webAPI) requireOrigin(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	host, https := strings.CutPrefix(values[0], "https://")
-	if _, ok := h.origins[values[0]]; !ok && !(https && isRecoveryHost(host)) {
+	if _, ok := h.origins[values[0]]; !ok && !(https && isRuntimeHost(host)) {
 		writeMessage(w, r, http.StatusForbidden, "ORIGIN_FAILED", msg.New(webOriginUntrusted))
 		return false
 	}
 	return true
 }
 
-// isRecoveryHost says whether host is where andaru-web listens in management recovery: its origin is trusted then, as
-// andaru-web trusts it. Outside recovery nothing is, not even an empty host.
-func isRecoveryHost(host string) bool {
-	return host != "" && (host == generation.RecoveryListen(systemRoot) || host == generation.RecoveryListenBefore(systemRoot))
+// isRuntimeHost says whether host is where andaru-web listens in management recovery, or on a management zone's
+// address: its origin is trusted then, as andaru-web trusts it. Otherwise nothing is, not even an empty host.
+func isRuntimeHost(host string) bool {
+	return host != "" && (host == generation.RecoveryListen(systemRoot) || host == generation.RecoveryListenBefore(systemRoot) ||
+		slices.Contains(generation.ZoneListens(systemRoot), host))
 }
 
 func sessionCredential(r *http.Request) (string, string, bool) {

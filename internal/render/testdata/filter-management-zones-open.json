@@ -1,0 +1,191 @@
+{
+  "schemaVersion": 4,
+  "links": [
+    {
+      "id": "lnk_00000001-0000-4000-8000-000000000001",
+      "name": "wan0",
+      "kind": "ethernet",
+      "mtu": 1500,
+      "enabled": true,
+      "permanentMac": "52:54:00:aa:bb:01"
+    },
+    {
+      "id": "lnk_00000002-0000-4000-8000-000000000002",
+      "name": "lan0",
+      "kind": "ethernet",
+      "mtu": 1500,
+      "enabled": true,
+      "permanentMac": "52:54:00:aa:bb:02"
+    },
+    {
+      "id": "lnk_00000003-0000-4000-8000-000000000003",
+      "name": "lan1",
+      "kind": "ethernet",
+      "mtu": 1500,
+      "enabled": true,
+      "permanentMac": "52:54:00:aa:bb:03"
+    }
+  ],
+  "segments": [
+    {
+      "id": "seg_00000001-0000-4000-8000-000000000001",
+      "name": "wan",
+      "link": "lnk_00000001-0000-4000-8000-000000000001",
+      "zone": "zon_00000001-0000-4000-8000-000000000001",
+      "addressing": {
+        "ipv4": {
+          "mode": "dhcp"
+        },
+        "ipv6": {
+          "mode": "dhcp6",
+          "requestPrefixLength": 56
+        }
+      }
+    },
+    {
+      "id": "seg_00000002-0000-4000-8000-000000000002",
+      "name": "lan",
+      "link": "lnk_00000002-0000-4000-8000-000000000002",
+      "zone": "zon_00000002-0000-4000-8000-000000000002",
+      "addressing": {
+        "ipv4": {
+          "mode": "static",
+          "addresses": [
+            "10.2.0.1/24"
+          ]
+        },
+        "ipv6": {
+          "mode": "static",
+          "addresses": [
+            "fd00:2::1/64"
+          ]
+        }
+      }
+    },
+    {
+      "id": "seg_00000003-0000-4000-8000-000000000003",
+      "name": "guest",
+      "link": "lnk_00000003-0000-4000-8000-000000000003",
+      "zone": "zon_00000003-0000-4000-8000-000000000003",
+      "addressing": {
+        "ipv4": {
+          "mode": "static",
+          "addresses": [
+            "10.3.0.1/24"
+          ]
+        },
+        "ipv6": {
+          "mode": "static",
+          "addresses": [
+            "fd00:3::1/64"
+          ]
+        }
+      }
+    }
+  ],
+  "zones": [
+    {
+      "id": "zon_00000001-0000-4000-8000-000000000001",
+      "name": "wan"
+    },
+    {
+      "id": "zon_00000002-0000-4000-8000-000000000002",
+      "name": "lan"
+    },
+    {
+      "id": "zon_00000003-0000-4000-8000-000000000003",
+      "name": "guest"
+    }
+  ],
+  "aliases": {
+    "addresses": [],
+    "ports": [
+      {
+        "id": "svc_00000001-0000-4000-8000-000000000001",
+        "name": "ping",
+        "protocol": "icmp",
+        "types": [
+          "echo-request"
+        ]
+      },
+      {
+        "id": "svc_00000002-0000-4000-8000-000000000002",
+        "name": "dns-udp",
+        "protocol": "udp",
+        "ports": [
+          "53"
+        ]
+      },
+      {
+        "id": "svc_00000003-0000-4000-8000-000000000003",
+        "name": "dns-tcp",
+        "protocol": "tcp",
+        "ports": [
+          "53"
+        ]
+      },
+      {
+        "id": "svc_00000004-0000-4000-8000-000000000004",
+        "name": "dns",
+        "protocol": "group",
+        "members": [
+          "svc_00000002-0000-4000-8000-000000000002",
+          "svc_00000003-0000-4000-8000-000000000003"
+        ]
+      }
+    ]
+  },
+  "rules": [
+    {
+      "id": "rul_00000009-0000-4000-8000-000000000009",
+      "name": "guest to this firewall",
+      "enabled": true,
+      "action": "accept",
+      "from": {
+        "zones": [
+          "zon_00000003-0000-4000-8000-000000000003"
+        ],
+        "addresses": []
+      },
+      "to": {
+        "zones": [
+          "zon_firewall"
+        ],
+        "addresses": []
+      },
+      "ports": [],
+      "log": false
+    },
+    {
+      "id": "rul_0000000a-0000-4000-8000-00000000000a",
+      "name": "LAN to this firewall",
+      "enabled": true,
+      "action": "accept",
+      "from": {
+        "zones": [
+          "zon_00000002-0000-4000-8000-000000000002"
+        ],
+        "addresses": []
+      },
+      "to": {
+        "zones": [
+          "zon_firewall"
+        ],
+        "addresses": []
+      },
+      "ports": [],
+      "log": false
+    }
+  ],
+  "nat": {
+    "outbound": {
+      "mode": "automatic"
+    }
+  },
+  "management": {
+    "segment": "seg_00000002-0000-4000-8000-000000000002",
+    "zones": [
+      "zon_00000003-0000-4000-8000-000000000003"
+    ]
+  }
+}

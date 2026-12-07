@@ -33,6 +33,8 @@ const (
 	policyIcmpTypeUnknown               msg.Key = "config.policy.icmpTypeUnknown"
 	policyLeftOutRequired               msg.Key = "config.policy.leftOutRequired"
 	policyManagementUplink              msg.Key = "config.policy.managementUplink"
+	policyManagementZoneDuplicate       msg.Key = "config.policy.managementZoneDuplicate"
+	policyManagementZoneUplink          msg.Key = "config.policy.managementZoneUplink"
 	policyManagementSourcesIPv4         msg.Key = "config.policy.managementSourcesIPv4"
 	policyManagementRuleInvalid         msg.Key = "config.policy.managementRuleInvalid"
 	policyManagementStaticIPv4          msg.Key = "config.policy.managementStaticIPv4"
@@ -430,6 +432,22 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 				bad(p, msg.New(policySegmentUnbound))
 			case anyUplink(d, d.Segments[i]) || slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == d.Segments[i].Link && l.Kind == "pppoe" }):
 				bad(p, msg.New(policyRecoveryUplink))
+			}
+		}
+	}
+	if m := d.Management; m != nil {
+		// A management zone opens SSH and the web interface on its interfaces' addresses: never on one that reaches out.
+		for j, id := range m.Zones {
+			p := fmt.Sprintf("/management/zones/%d", j)
+			switch {
+			case !slices.ContainsFunc(d.Zones, func(z zone) bool { return z.ID == id }):
+				bad(p, msg.New(fieldZoneMissing))
+			case slices.Index(m.Zones, id) != j:
+				bad(p, msg.New(policyManagementZoneDuplicate))
+			case slices.ContainsFunc(d.Segments, func(s segment) bool {
+				return s.Zone == id && (anyUplink(d, s) || slices.ContainsFunc(d.Links, func(l link) bool { return l.ID == s.Link && l.Kind == "pppoe" }))
+			}):
+				bad(p, msg.New(policyManagementZoneUplink))
 			}
 		}
 	}

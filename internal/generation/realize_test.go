@@ -44,6 +44,7 @@ type fakeNetworkd struct {
 	failWith    string // the failure's text, "injected failure" when empty
 	chowns      []string
 	onRun       func(command string) // called with every command, the lock held
+	held        map[string][]string  // the addresses each interface outside networkd holds, as a tunnel's
 
 	noAddress, noRoute bool
 	factory            bool // the image's factory network runs every link no file binds, with a DHCP lease
@@ -318,6 +319,16 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			reply.Interfaces = append(reply.Interfaces, iface{device, f.state, f.bound[device]})
 		}
 		return json.Marshal(reply)
+	case command == "ip -j address show":
+		var links []map[string]any
+		for _, name := range slices.Sorted(maps.Keys(f.held)) {
+			var addresses []map[string]any
+			for _, a := range f.held[name] {
+				addresses = append(addresses, map[string]any{"local": a})
+			}
+			links = append(links, map[string]any{"ifname": name, "addr_info": addresses})
+		}
+		return json.Marshal(links)
 	case command == "ip -d -j address show":
 		var links []map[string]any
 		for i, device := range slices.Sorted(maps.Keys(f.devices)) {

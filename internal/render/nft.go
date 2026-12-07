@@ -282,6 +282,32 @@ func (r *renderer) filterChains() {
 			input = append(input, fmt.Sprintf("iifname %q %s saddr @%s tcp dport %s accept", mgmt, ipKey(fam), set, ports))
 		}
 	}
+	// The management zones' interfaces answer as the management segment does. Their addresses are learnt at runtime:
+	// the loader and the address sync fill mgmt_zone_4/6 with them, and andaru-web listens there (generation's
+	// management zones), so the line names the interfaces, quoted for the loader to rename them as it renames the cards.
+	var zoneIfaces []string
+	for _, id := range d.Management.Zones {
+		for _, fam := range []family{4, 6} {
+			if len(allowed[fam]) > 0 {
+				input = append(input, fmt.Sprintf("iifname @%s %s saddr @mgmt_%d tcp dport %s accept", setName(id), ipKey(fam), fam, ports))
+			}
+		}
+		if len(d.Management.AllowedSources) == 0 {
+			input = append(input, fmt.Sprintf("iifname @%s tcp dport %s accept", setName(id), ports))
+		}
+		for _, name := range zones[id] {
+			if !slices.Contains(zoneIfaces, name) {
+				zoneIfaces = append(zoneIfaces, name)
+			}
+		}
+	}
+	managementZones := ""
+	if len(d.Management.Zones) > 0 && len(web) > 0 {
+		f.set("mgmt_zone_4", "ipv4_addr", "", nil, "")
+		f.set("mgmt_zone_6", "ipv6_addr", "", nil, "")
+		raw, _ := json.Marshal(zoneIfaces) // strings only
+		managementZones = "# management-zones " + string(raw) + "\n"
+	}
 	// Allowed sources narrow management for every rule: no later rule, such as one from the LAN to this firewall, opens
 	// it to another host. Linux answers on any of its addresses from any interface, so this holds on every interface:
 	// SSH listens on every address, the web interface on the management addresses, or in recovery on a recovery
@@ -312,6 +338,9 @@ func (r *renderer) filterChains() {
 			}
 			if len(daddrs) > 0 {
 				input = append(input, fmt.Sprintf("%s %s daddr { %s } tcp dport 8443 drop", outside, ipKey(fam), strings.Join(daddrs, ", ")))
+			}
+			if managementZones != "" {
+				input = append(input, fmt.Sprintf("%s %s daddr @mgmt_zone_%d tcp dport 8443 drop", outside, ipKey(fam), fam))
 			}
 		}
 	} else {
@@ -468,7 +497,7 @@ func (r *renderer) filterChains() {
 			fmt.Fprintf(&cards, "# interface %s %s\n", r.name[l.ID], l.PermanentMac)
 		}
 	}
-	script := cards.String() + recovery + acmeHTTP01 + head + "\tcomment \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n" + body.String() + "}\n"
+	script := cards.String() + recovery + managementZones + acmeHTTP01 + head + "\tcomment \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n" + body.String() + "}\n"
 	nftSources := []string{"/rules", "/aliases", "/nat", "/management"}
 	if hasAddonZones || len(output) > 0 {
 		nftSources = append(nftSources, "/addons")

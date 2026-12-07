@@ -23,7 +23,7 @@ func TestRecoveryOriginTrustedOnlyInRecovery(t *testing.T) {
 		r.Header.Set("Origin", origin)
 		return h.requireOrigin(httptest.NewRecorder(), r)
 	}
-	if !trusted("https://192.168.1.1:8443") || trusted("https://192.168.2.1:8443") || isRecoveryHost("") {
+	if !trusted("https://192.168.1.1:8443") || trusted("https://192.168.2.1:8443") || isRuntimeHost("") {
 		t.Fatal("recovery origin trusted outside recovery")
 	}
 	path := filepath.Join(root, generation.RecoveryEnv)
@@ -34,7 +34,7 @@ func TestRecoveryOriginTrustedOnlyInRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !trusted("https://192.168.2.1:8443") || trusted("https://192.168.3.1:8443") || trusted("http://192.168.2.1:8443") ||
-		!isRecoveryHost("192.168.2.1:8443") || isRecoveryHost("") {
+		!isRuntimeHost("192.168.2.1:8443") || isRuntimeHost("") {
 		t.Fatal("recovery origin not trusted in recovery")
 	}
 	if misdirected(h, "192.168.2.1:8443") || !misdirected(h, "192.168.3.1:8443") || !misdirected(h, "") {
@@ -75,4 +75,32 @@ func misdirected(h *webAPI, host string) bool {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w.Code == http.StatusMisdirectedRequest
+}
+
+// The management zones' addresses, which the address sync has andaru-web listen on, are trusted while it does.
+func TestZoneOriginTrusted(t *testing.T) {
+	root := t.TempDir()
+	old := systemRoot
+	systemRoot = root
+	t.Cleanup(func() { systemRoot = old })
+	h := &webAPI{origins: map[string]struct{}{"https://192.168.1.1:8443": {}}}
+	trusted := func(origin string) bool {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/session", nil)
+		r.Header.Set("Origin", origin)
+		return h.requireOrigin(httptest.NewRecorder(), r)
+	}
+	if trusted("https://100.64.0.1:8443") || !misdirected(h, "100.64.0.1:8443") {
+		t.Fatal("zone origin trusted without the zone file")
+	}
+	path := filepath.Join(root, generation.ZoneEnv)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("ANDARU_WEB_ZONE_ARGS=--listen 100.64.0.1:8443 --origin https://100.64.0.1:8443 --listen [fd7a:115c:a1e0::1]:8443 --origin https://[fd7a:115c:a1e0::1]:8443\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !trusted("https://100.64.0.1:8443") || !trusted("https://[fd7a:115c:a1e0::1]:8443") || trusted("https://100.64.0.2:8443") ||
+		misdirected(h, "100.64.0.1:8443") || misdirected(h, "[fd7a:115c:a1e0::1]:8443") || !misdirected(h, "100.64.0.2:8443") {
+		t.Fatal("zone origin not trusted from the zone file")
+	}
 }

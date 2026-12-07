@@ -24,3 +24,21 @@ func TestListenBeforeTheAddressExists(t *testing.T) {
 		l.Close()
 	}
 }
+
+// An address named twice, as when a management zone holds the management segment, is listened on once: a second bind
+// would fail the service.
+func TestListenOnceOnARepeatedAddress(t *testing.T) {
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := probe.Addr().String()
+	probe.Close()
+	listeners, err := listen(t.Context(), []string{address, address})
+	for _, l := range listeners {
+		l.Close()
+	}
+	if err != nil || len(listeners) != 1 {
+		t.Fatalf("listeners = %d, err = %v", len(listeners), err)
+	}
+}

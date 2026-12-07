@@ -283,6 +283,9 @@ type management struct {
 	// RecoverySegments are the trusted LAN segments, in order, on which the web interface and SSH answer while every
 	// card of the management segment is missing.
 	RecoverySegments []string `json:"recoverySegments,omitempty"`
+	// Zones are more zones whose interfaces' addresses, learnt at runtime, the web interface and SSH answer on, as on
+	// the management segment's and under the same allowed sources: an add-on's tunnel, for one.
+	Zones []string `json:"zones,omitempty"`
 	// Certificate is the managed certificate the web interface serves; without one it serves the bootstrap certificate.
 	Certificate string `json:"certificate,omitempty"`
 }

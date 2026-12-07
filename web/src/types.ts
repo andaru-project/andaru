@@ -749,6 +749,7 @@ export interface ManagementConfig {
   segment: string;
   allowedSources?: string[];
   recoverySegments?: string[];
+  zones?: string[];
   certificate?: string;
 }
 

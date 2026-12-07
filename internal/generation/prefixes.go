@@ -283,6 +283,11 @@ func (r Realizer) fillKea6(prefixes map[string]delegation.Held) ([]byte, bool, e
 // the engine shows. It runs on networkd's link changes, on a timer, and after the apply. It also reconciles the
 // delegated-prefix routes, so a route whose install failed is retried within a minute, not at the router's renewal.
 func (r Realizer) SyncPrefixes(ctx context.Context) error {
+	// The same link changes move the management zones' addresses.
+	return errors.Join(r.FollowManagementZones(ctx), r.syncDelegated(ctx))
+}
+
+func (r Realizer) syncDelegated(ctx context.Context) error {
 	links, _, _ := r.readDelegatedLinks()
 	if _, err := os.Stat(r.Root + kea6File); len(links) == 0 && os.IsNotExist(err) {
 		return nil // nothing delegated and no DHCPv6 server: the timer's run touches nothing

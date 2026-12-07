@@ -195,6 +195,16 @@ func TestPolicyValidation(t *testing.T) {
 			d["management"].(map[string]any)["recoverySegments"] = []any{item(segmentsOf(d), 0)["id"]}
 			item(segmentsOf(d), 0)["addressing"] = map[string]any{"ipv4": map[string]any{"mode": "none"}, "ipv6": map[string]any{"mode": "none"}}
 		}, "/management/recoverySegments/0"},
+		"management zone unknown": {func(d map[string]any) {
+			d["management"].(map[string]any)["zones"] = []any{"zon_00000009-0000-4000-8000-000000000009"}
+		}, "/management/zones/0"},
+		"management zone twice": {func(d map[string]any) {
+			lan := item(segmentsOf(d), 1)["zone"]
+			d["management"].(map[string]any)["zones"] = []any{lan, lan}
+		}, "/management/zones/1"},
+		"management zone with an uplink": {func(d map[string]any) {
+			d["management"].(map[string]any)["zones"] = []any{item(segmentsOf(d), 0)["zone"]}
+		}, "/management/zones/0"},
 		"unknown NAT mode": {func(d map[string]any) { d["nat"].(map[string]any)["outbound"].(map[string]any)["mode"] = "hybrid" }, "/nat/outbound/mode"},
 		"rule expanding past the line cap": {func(d map[string]any) {
 			rep := func(id string, n int) []any {
@@ -476,6 +486,19 @@ func TestInlineAddressAndPortLiterals(t *testing.T) {
 			tc.edit(m)
 			refusedAt(t, m, tc.path)
 		})
+	}
+}
+
+func TestManagementZonesSaved(t *testing.T) {
+	d := policyFixture(t)
+	lan := item(segmentsOf(d), 1)["zone"].(string)
+	d["management"].(map[string]any)["zones"] = []any{lan}
+	got, err := decodeMap(t, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Management.Zones, []string{lan}) {
+		t.Fatalf("zones = %v", got.Management.Zones)
 	}
 }
 

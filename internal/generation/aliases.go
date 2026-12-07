@@ -127,19 +127,7 @@ func (r Realizer) FillAliases(ctx context.Context) error {
 	if loaded, err := r.tableLoaded(ctx); err != nil || !loaded {
 		return err
 	}
-	p, err := readPointers(r.dir())
-	if err != nil || p.Live == nil {
-		return err
-	}
-	g, err := read(r.dir(), *p.Live, p)
-	if err != nil {
-		return err
-	}
-	path, _, ok, err := r.filter(g)
-	if err != nil || !ok {
-		return err
-	}
-	data, err := os.ReadFile(path)
+	data, err := r.liveFilter()
 	if err != nil {
 		return err
 	}

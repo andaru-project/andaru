@@ -19,6 +19,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -141,18 +142,14 @@ func Serve(ctx context.Context, config Config) error {
 			}
 		}
 	}()
-	var listeners []net.Listener
+	listeners, err := listen(ctx, config.ListenAddresses)
 	defer func() {
 		for _, l := range listeners {
 			_ = l.Close()
 		}
 	}()
-	for _, address := range config.ListenAddresses {
-		listener, err := (&net.ListenConfig{Control: freeBind}).Listen(ctx, "tcp", address)
-		if err != nil {
-			return err
-		}
-		listeners = append(listeners, listener)
+	if err != nil {
+		return err
 	}
 	server := newServer(handler, served.get)
 	server.RegisterOnShutdown(endStreams)
@@ -179,6 +176,23 @@ func Serve(ctx context.Context, config Config) error {
 		return nil
 	}
 	return err
+}
+
+// listen opens a listener on each address. An address named twice (a management zone holding the management or a
+// recovery segment) is listened on once. On an error, the listeners opened so far are returned with it.
+func listen(ctx context.Context, addresses []string) ([]net.Listener, error) {
+	var listeners []net.Listener
+	for i, address := range addresses {
+		if slices.Contains(addresses[:i], address) {
+			continue
+		}
+		listener, err := (&net.ListenConfig{Control: freeBind}).Listen(ctx, "tcp", address)
+		if err != nil {
+			return listeners, err
+		}
+		listeners = append(listeners, listener)
+	}
+	return listeners, nil
 }
 
 // newServer serves handler over TLS 1.3, with HTTP/2 offered first: a page's requests and its event stream share

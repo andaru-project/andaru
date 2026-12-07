@@ -40,7 +40,9 @@ func (r Realizer) web(ctx context.Context, from, to []placed) error {
 	renewed := false
 	if conf, ok := find(to, webConf); ok {
 		var err error
-		if renewed, err = r.webCertificate(webListenAddresses(conf.data)); err != nil {
+		// The management zones' addresses too, which the address sync has andaru-web listen on.
+		zones, _ := os.ReadFile(r.Root + ZoneEnv)
+		if renewed, err = r.webCertificate(append(webListenAddresses(conf.data), webListenAddresses(zones)...)); err != nil {
 			return fmt.Errorf("the web interface's certificate: %w", err)
 		}
 	}
@@ -67,12 +69,12 @@ func differs(from, to []placed, path string) bool {
 	return had != has || had && (placedDigest(prev) == "" || placedDigest(prev) != placedDigest(next))
 }
 
-// webListenAddresses are the addresses web.conf's --listen arguments name.
+// webListenAddresses are the addresses the --listen arguments of web.conf or of the zone file name.
 func webListenAddresses(conf []byte) []netip.Addr {
 	var out []netip.Addr
 	for line := range strings.Lines(string(conf)) {
-		args, ok := strings.CutPrefix(strings.TrimSpace(line), "ANDARU_WEB_ARGS=")
-		if !ok {
+		key, args, _ := strings.Cut(strings.TrimSpace(line), "=")
+		if key != "ANDARU_WEB_ARGS" && key != "ANDARU_WEB_ZONE_ARGS" {
 			continue
 		}
 		fields := strings.Fields(args)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -73,6 +74,18 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	// So is the recovery set, while every card of the management path is missing.
 	fill, recovery := recoveryFill(renamed)
 	renamed = append(renamed, fill...)
+	// And the management zones' address sets, with the addresses their interfaces hold now.
+	// Addresses that cannot be listed are left to the next sync: they never hold the filter back.
+	zoneAddrs, zones, err := r.zoneAddresses(ctx, renamed)
+	if err != nil {
+		slog.Warn("the management zones' addresses are followed at the next sync", "error", err)
+	}
+	var zoneEnv []byte
+	if zones {
+		var zoneSets []byte
+		zoneSets, zoneEnv = zoneFill(zoneAddrs)
+		renamed = append(renamed, zoneSets...)
+	}
 	if bytes.Equal(renamed, data) {
 		_, err = r.Run(ctx, "/usr/sbin/nft", "-f", path)
 	} else {
@@ -107,6 +120,7 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 				return err
 			}
 			r.setRecovery(ctx, recovery)
+			r.setZoneListeners(ctx, zoneEnv)
 			return nil
 		}
 	}
@@ -168,6 +182,7 @@ func (r Realizer) dropFilter(ctx context.Context) error {
 	if !loaded {
 		// No filter opens the recovery segments, so their record goes even when there was none to drop.
 		r.setRecovery(ctx, nil)
+		r.setZoneListeners(ctx, nil)
 		return nil
 	}
 	return r.deleteTable(ctx)
@@ -199,8 +214,9 @@ func (r Realizer) deleteTable(ctx context.Context) error {
 	r.keepCounters(ctx)
 	_, err := r.Run(ctx, "/usr/sbin/nft", "delete", "table", "inet", "andaru")
 	if err == nil {
-		// Without Andaru's filter nothing opens the recovery segments.
+		// Without Andaru's filter nothing opens the recovery segments, nor the management zones.
 		r.setRecovery(ctx, nil)
+		r.setZoneListeners(ctx, nil)
 	}
 	return err
 }

@@ -4463,6 +4463,14 @@
           },
           "minItems": 0,
           "maxItems": 16
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/zoneRef"
+          },
+          "minItems": 0,
+          "maxItems": 16
         }
       },
       "required": [
