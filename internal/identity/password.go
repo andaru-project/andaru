@@ -157,11 +157,7 @@ func HashAdminPassword(ctx context.Context, password []byte) (AdminHashes, error
 	if err != nil {
 		return AdminHashes{}, err
 	}
-	console, err := ConsoleHash(password)
-	if err != nil {
-		return AdminHashes{}, err
-	}
-	return AdminHashes{Verifier: verifier, Console: console}, nil
+	return AdminHashes{Verifier: verifier, Console: ConsoleHash(password)}, nil
 }
 
 func hashPassword(ctx context.Context, password []byte) ([]byte, error) {

@@ -14,10 +14,22 @@ import (
 	"github.com/andaru-project/andaru/internal/reset"
 )
 
+// realSetConsolePassword is setConsolePassword as the box runs it; tests give it only what it refuses.
+var realSetConsolePassword = setConsolePassword
+
 // No test may move a seed staged on the host running it, nor change its admin's password.
 func init() {
 	stagedSeed = "/nonexistent/andaru-install/install-seed.json"
 	setConsolePassword = func(context.Context, []byte) error { return errors.New("no console password in tests") }
+}
+
+// The helper itself refuses anything but a console hash before it runs chpasswd: the boot path's seed reaches it.
+func TestSetConsolePasswordRefusesWhatIsNoHash(t *testing.T) {
+	for _, bad := range []string{"", "violet-lemur-2026", "$6$short", "root:x"} {
+		if err := realSetConsolePassword(context.Background(), []byte(bad)); err == nil || !strings.Contains(err.Error(), "not a console password hash") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
 }
 
 // consolePasswords records the hashes setConsolePassword is given until the test ends.

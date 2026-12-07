@@ -417,7 +417,8 @@ func TestAdminPasswordResetIsRootOnly(t *testing.T) {
 }
 
 // admin's console password follows its web password (#535): a reset from the console and a change set it, a replay and
-// another account's change do not, and a console that fails to take it does not fail the change.
+// another account's change do not, nor does a change of an account that took the login admin without the
+// administrator role; a console that fails to take it does not fail the change.
 func TestAdminPasswordFollowsToTheConsole(t *testing.T) {
 	ctx := context.Background()
 	var hashes []string
@@ -426,9 +427,9 @@ func TestAdminPasswordFollowsToTheConsole(t *testing.T) {
 		hashes = append(hashes, string(hash))
 		return fail
 	})
-	given := func(n int, what string) {
+	given := func(n int, password, what string) {
 		t.Helper()
-		if len(hashes) != n || !identity.ValidConsoleHash([]byte(hashes[n-1])) {
+		if len(hashes) != n || password != "" && !identity.MatchConsoleHash([]byte(hashes[n-1]), []byte(password)) {
 			t.Fatalf("%s: console hashes %q", what, hashes)
 		}
 	}
@@ -437,11 +438,11 @@ func TestAdminPasswordFollowsToTheConsole(t *testing.T) {
 	if reset.Code != http.StatusOK || json.Unmarshal(reset.Body.Bytes(), &result) != nil {
 		t.Fatalf("reset admin: %d %s", reset.Code, reset.Body)
 	}
-	given(1, "the reset")
+	given(1, "violet-lemur-console-2026", "the reset")
 	if replay := identityRequest(handler, http.MethodPut, "/api/v1/admin-password", `{"newPassword":"violet-lemur-console-2026"}`, "console-1"); replay.Code != http.StatusOK {
 		t.Fatalf("replay: %d %s", replay.Code, replay.Body)
 	}
-	given(1, "the replay")
+	given(1, "", "the replay")
 	change := func(id, password, key string) {
 		t.Helper()
 		revision, err := identities.Revision(ctx)
@@ -455,13 +456,11 @@ func TestAdminPasswordFollowsToTheConsole(t *testing.T) {
 	}
 	fail = errors.New("injected: chpasswd failed")
 	change(result.Target, "amber-falcon-river-2026", "console-2")
-	given(2, "a change the console failed to take")
+	given(2, "amber-falcon-river-2026", "a change the console failed to take")
 	if ok, err := identities.VerifyPassword(ctx, result.Target, []byte("amber-falcon-river-2026")); err != nil || !ok {
 		t.Fatalf("the web password: %t %v", ok, err)
 	}
-	if hashes[0] == hashes[1] {
-		t.Fatal("two passwords, one hash")
-	}
+	fail = nil
 	revision, err := identities.Revision(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -471,7 +470,20 @@ func TestAdminPasswordFollowsToTheConsole(t *testing.T) {
 		t.Fatal(err)
 	}
 	change(worker.ID, "other-falcon-river-2027", "console-3")
-	given(2, "another account's change")
+	given(2, "", "another account's change")
+	// admin renamed, and a read-only account given the login: its password never reaches the console.
+	alice, admin := "alice", identity.AdminLogin
+	if revision, err = identities.Revision(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, revision, err = identities.UpdateAccount(ctx, result.Target, revision, identity.UpdateAccountInput{Login: &alice}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = identities.UpdateAccount(ctx, worker.ID, revision, identity.UpdateAccountInput{Login: &admin}); err != nil {
+		t.Fatal(err)
+	}
+	change(worker.ID, "taken-login-river-2028", "console-4")
+	given(2, "", "an account that took the login admin")
 }
 
 // An identity operation's stored request hash is keyed by limiter_key, which identity.db also holds: over a password it

@@ -101,9 +101,9 @@ func TestFactoryResetAuthorization(t *testing.T) {
 	}
 }
 
-// TestFactoryResetPassesOnlyTheVerifier: the helper gets admin's new password as its hashes, never the password,
+// TestFactoryResetPassesOnlyTheHashes: the helper gets admin's new password as its hashes, never the password,
 // and who asked; the audit store records the start; nothing is left in the state tree.
-func TestFactoryResetPassesOnlyTheVerifier(t *testing.T) {
+func TestFactoryResetPassesOnlyTheHashes(t *testing.T) {
 	f, handler, audits, taken, _ := factoryResetFixture(t)
 	session, _ := restoreActors(f.admin.ID)
 	actor := session(restoreCaps...)
@@ -115,7 +115,7 @@ func TestFactoryResetPassesOnlyTheVerifier(t *testing.T) {
 		t.Fatalf("requests %v", *taken)
 	}
 	request := (*taken)[0]
-	if !strings.HasPrefix(string(request.Admin.Verifier), "$argon2id$") || !identity.ValidConsoleHash(request.Admin.Console) {
+	if !strings.HasPrefix(string(request.Admin.Verifier), "$argon2id$") || !identity.MatchConsoleHash(request.Admin.Console, []byte(factoryResetNewPassword)) {
 		t.Fatalf("hashes %q", request.Admin)
 	}
 	if request.StartedBy != (reset.Starter{Actor: actor.Actor, Source: actor.Source}) {

@@ -25,16 +25,15 @@ func TestSHA512Crypt(t *testing.T) {
 }
 
 func TestConsoleHash(t *testing.T) {
-	a, err := ConsoleHash([]byte("violet-lemur-2026"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a, b := ConsoleHash([]byte("violet-lemur-2026")), ConsoleHash([]byte("violet-lemur-2026"))
 	if !ValidConsoleHash(a) || !strings.HasPrefix(string(a), "$6$rounds=500000$") {
 		t.Fatalf("ConsoleHash = %s, not of the console form", a)
 	}
-	salt := strings.Split(string(a), "$")[3]
-	if string(sha512Crypt([]byte("violet-lemur-2026"), []byte(salt), consoleRounds)) != string(a) {
+	if !MatchConsoleHash(a, []byte("violet-lemur-2026")) || MatchConsoleHash(a, []byte("violet-lemur-2027")) {
 		t.Fatal("ConsoleHash does not verify against its own salt")
+	}
+	if strings.Split(string(a), "$")[3] == strings.Split(string(b), "$")[3] {
+		t.Fatal("two hashes, one salt")
 	}
 	for _, bad := range []string{
 		"", "!", "*", "$argon2id$v=19$m=65536,t=3,p=1$fgKoxi0znklwPs3MOg7xMQ$ivchNjfh9HjMrBaRY2xhfn48o24Z/6K5PGXp8jZXZa0",

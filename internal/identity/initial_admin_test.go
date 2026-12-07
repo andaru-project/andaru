@@ -28,6 +28,10 @@ func TestHashAdminPasswordAppliesThePolicy(t *testing.T) {
 			t.Errorf("%q: %v", refused, err)
 		}
 	}
+	hashes, err := HashAdminPassword(ctx, []byte(adminTestPassword))
+	if err != nil || !MatchConsoleHash(hashes.Console, []byte(adminTestPassword)) {
+		t.Fatalf("console hash %q: %v", hashes.Console, err)
+	}
 	verifier := adminVerifier(t, adminTestPassword)
 	if _, err := parsePasswordHash(verifier); err != nil || slices.Contains([]string{adminTestPassword}, string(verifier)) {
 		t.Fatalf("verifier %q: %v", verifier, err)

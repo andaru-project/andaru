@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/andaru-project/andaru/internal/config"
 )
@@ -37,6 +38,9 @@ func moveSeed(stateDir string) error {
 			slog.Warn("the install seed is refused; the console account admin gets no password", "error", refused)
 		} else if err = setConsolePassword(context.Background(), []byte(seed.AdminConsoleHash)); err != nil {
 			slog.Warn("the console account admin gets no password", "error", err)
+		} else {
+			// On disk before the seed's move is: a power cut must not keep the move and lose the password.
+			syscall.Sync()
 		}
 		// A temporary file left by a power cut mid-move would make commitRendered's exclusive create fail.
 		if err = os.Remove(target + ".andaru-tmp"); err != nil && !os.IsNotExist(err) {

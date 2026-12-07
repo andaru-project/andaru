@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/audit"
@@ -77,7 +76,6 @@ type identityAPI struct {
 	coordinator   *securityCoordinator
 	// consolePassword gives the console account admin a password hash (identity.ConsoleHash); nil gives none.
 	consolePassword func(ctx context.Context, hash []byte) error
-	consoleMu       sync.Mutex
 }
 
 type operationResponse struct {
@@ -175,8 +173,11 @@ func newIdentityAPI(identities identity.Store, configuration *config.Store, coor
 // runConsolePasswordUnit gives the console account admin hash with andaru realize console-password, the hash on its
 // standard input, never on a command line.
 func runConsolePasswordUnit(ctx context.Context, hash []byte) error {
+	// It runs under the authorization lock, which keeps the console's password the last one set: briefly.
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--collect", "--wait", "--pipe",
-		"--unit=andaru-realize-console-password", "-p", "RuntimeMaxSec=60", andaruBinary, "realize", "console-password")
+		"--unit=andaru-realize-console-password", "-p", "RuntimeMaxSec=15", andaruBinary, "realize", "console-password")
 	cmd.Stdin = bytes.NewReader(hash)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return helperError(ctx, cmd.Path, err, bytes.TrimSpace(out))
@@ -184,20 +185,22 @@ func runConsolePasswordUnit(ctx context.Context, hash []byte) error {
 	return nil
 }
 
-// followConsole gives the console account admin the web interface admin's new password, whose hash hash computes
-// (#535). The web's change stands either way: on a failure, logged, the console keeps its old password, which still
-// logs in, until the next change.
-func (h *identityAPI) followConsole(ctx context.Context, hash func() ([]byte, error)) {
-	if h.consolePassword == nil {
+// mainAdmin reports the web interface's main administrator, whose password is also the console account admin's
+// (#535): the account with the login admin, while it holds the administrator role. Any other account, even one that
+// took the login, never reaches the console.
+func mainAdmin(account identity.Account) bool {
+	return account.Login == identity.AdminLogin && account.Kind == identity.Human &&
+		slices.Contains(account.RoleIDs, authz.AdministratorRoleID)
+}
+
+// followConsole gives the console account admin hash, the web interface admin's new password's (#535). It runs in a
+// mutation, under the authorization lock, so the console ends with the last password set. The web's change stands
+// either way: on a failure, logged, the console keeps its old password, which still logs in, until the next change.
+func (h *identityAPI) followConsole(ctx context.Context, hash []byte) {
+	if h.consolePassword == nil || hash == nil {
 		return
 	}
-	sum, err := hash()
-	if err == nil {
-		h.consoleMu.Lock()
-		err = h.consolePassword(context.WithoutCancel(ctx), sum)
-		h.consoleMu.Unlock()
-	}
-	if err != nil {
+	if err := h.consolePassword(context.WithoutCancel(ctx), hash); err != nil {
 		slog.WarnContext(ctx, "the console account admin keeps its old password", "error", err)
 	}
 }
@@ -586,12 +589,20 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 	if !ok {
 		return
 	}
+	password := []byte(request.NewPassword)
+	defer clear(password)
+	// Hashed before the authorization lock, which the console's change holds briefly enough.
+	var console []byte
+	if h.consolePassword != nil && mainAdmin(target) {
+		console = identity.ConsoleHash(password)
+	}
 	execution, ok := h.executeMutation(w, r, actor, operationID, raw, audit.ActionPasswordChanged, audit.CategoryProtected, id, func(ctx context.Context) (string, any, error) {
-		password := []byte(request.NewPassword)
-		defer clear(password)
 		_, err := h.identities.SetPassword(ctx, id, *request.ExpectedRevision, password)
-		if err == nil && target.Login == identity.AdminLogin {
-			h.followConsole(ctx, func() ([]byte, error) { return identity.ConsoleHash(password) })
+		// The account as it is now, under the lock: it may have changed since target was read.
+		if err == nil && console != nil {
+			if current, getErr := h.identities.GetAccount(ctx, id); getErr == nil && mainAdmin(current) {
+				h.followConsole(ctx, console)
+			}
 		}
 		return id, nil, err
 	})
@@ -661,7 +672,7 @@ func (h *identityAPI) resetAdminPassword(w http.ResponseWriter, r *http.Request)
 	execution, ok := h.executeMutation(w, r, actor, operationID, raw, action, audit.CategoryProtected, target, func(ctx context.Context) (string, any, error) {
 		account, _, _, err := h.identities.ResetAdminPassword(ctx, hashes.Verifier)
 		if err == nil {
-			h.followConsole(ctx, func() ([]byte, error) { return hashes.Console, nil })
+			h.followConsole(ctx, hashes.Console)
 		}
 		return account.ID, nil, err
 	})
