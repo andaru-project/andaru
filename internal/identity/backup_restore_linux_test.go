@@ -335,3 +335,46 @@ func TestRestoresAnAccountWithRevokedTokensBeyondTheLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A restore's preview names each account it changes, with "password" for a changed password, never a hash.
+func TestIdentityRestorePreviewListsAccountChanges(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	admin, revision, err := store.BootstrapAdmin(ctx, "operator", "Operator", []byte("first-chosen-secret-2026"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.ExportBackup(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unchanged, err := store.PreviewRestore(ctx, RestoreDocuments{Users: before.Users, UserCredentials: before.UserCredentials})
+	if err != nil || len(unchanged.Accounts) != 0 {
+		t.Fatalf("unchanged %+v %v", unchanged.Accounts, err)
+	}
+	if _, err = store.SetPassword(ctx, admin.ID, revision, []byte("unique-account-secret-2026")); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := store.PreviewRestore(ctx, RestoreDocuments{Users: before.Users, UserCredentials: before.UserCredentials})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preview.Accounts) != 1 || preview.Accounts[0].Login != "operator" || !slices.Contains(preview.Accounts[0].Fields, "password") {
+		t.Fatalf("accounts %+v", preview.Accounts)
+	}
+}
+
+// An account counted as updated is listed, even when only its timestamps differ.
+func TestIdentityAccountChangesListTimestamps(t *testing.T) {
+	before := []backupAccount{{ID: "a", Login: "operator", CreatedAt: 1, UpdatedAt: 2}}
+	after := []backupAccount{{ID: "a", Login: "operator", CreatedAt: 1, UpdatedAt: 3}}
+	changes := accountChanges(before, after, nil, nil)
+	if counts := accountCounts(before, after); counts.Updated != 1 || len(changes) != 1 || !slices.Equal(changes[0].Fields, []string{"updatedAt"}) {
+		t.Fatalf("counts %+v, changes %+v", counts, changes)
+	}
+	created := []backupAccount{before[0], {ID: "b", Login: "second", RoleIDs: []string{"administrator"}}}
+	changes = accountChanges(before, created, nil, []backupPassword{{AccountID: "b"}})
+	if len(changes) != 1 || changes[0].Change != "created" || !slices.Equal(changes[0].Fields, []string{"password", "roleIds"}) {
+		t.Fatalf("created %+v", changes)
+	}
+}

@@ -427,6 +427,43 @@ status component and a setup component.
      to the remote head Keep built on (the head is taken: its changes stay in history); it moves to the Keep commit
      itself only on its `pushed` result, as any push moves it. A failed push therefore leaves the Keep commit
      unpushed, not a conflict with the head it was built on.
+   - **As built (PR 5).** The code changed the plan in these places:
+     - The pending import is PR 4's held head in `settings.json` (`Held`), which gains its `kind` and the Accept's
+       `reservation`, not a separate `pending.json`: one file keeps `Processed`, `Accepted` and the reservation in one
+       atomic write. Its validation errors are not stored; the preview computes them on each request.
+     - The API is `GET /api/v1/sync/import/preview` (the preview, with `join`, `errors`, `signsOut` and the
+       reserved `operationId`), `POST /api/v1/sync/import` (Accept) and `POST /api/v1/sync/keep` (Keep, audited as
+       `sync.settings_changed` with the target `keep <head>`). All three need `backups.restore` and the restore rule.
+     - A failure after the journal is prepared keeps the reservation, but its audit intent stays in flight until the
+       next start, as an archive restore's does, so an in-process retry is refused with `OPERATION_IN_FLIGHT`. The
+       start reconciles the journal and finishes the reservation from it; a retry with the same operation ID is then
+       answered from the committed journal (`replayed`). The reservation is released at once, with nothing restored,
+       when the restore's journal for the operation ID was never written (a refusal of the join, the documents, a
+       precondition, the identity revision, the audit or the configuration's preparation), when it names another
+       restore's target, or when it is abandoned. It is kept, until the start settles it, when the journal is
+       prepared (a publication may have happened) or cannot be read. A journal that committed but whose finish failed
+       keeps it too, and a retry with the same operation ID finishes it at once. A resumed Accept follows its journal
+       whatever the join says now: a committed one is finished, a prepared one is answered `OPERATION_IN_FLIGHT`.
+       Without one, it is refused as a first Accept is when the join or its documents refuse the head, and releases
+       the reservation by the same rule.
+     - A pull under a reservation leaves the held head as it is and records nothing; the next pull after the accept
+       takes a newer head.
+     - The management refusal covers any management or recovery segment the shared folder no longer holds, not only
+       one whose own fragment the join drops.
+     - `sync/held` is replaced by `sync/import` and `sync/conflict`; the kind follows the branch (a conflict once
+       `Accepted..HEAD` is not empty) at each run. A `sync/held` notice an earlier build raised is cleared.
+     - Keep refuses with `config.sync.schemaNewer` and `config.sync.addonPropertyNodeSide` (`config.KeepRefusal`).
+       The schema check covers every document Keep writes: the shared and node folders and the users' documents. A
+       Keep whose commit fails puts `Processed` and the branch back.
+     - An Accept's operation ID names one restore journal. The start finishes a reservation only from a committed
+       journal whose target is its head, and a refused Accept releases the reservation when the ID names another
+       restore's journal or an abandoned one. An operation ID the journals cannot hold is refused before anything is
+       reserved. A retry of a finished Accept is answered from its journal even after a later pull held another head.
+     - An add-on secret on both sides is dropped from this node's folder only when one of the add-on's properties
+       moved to the shared folder; otherwise it is refused as two writers' value, as a core secret is.
+     - The start removes a crash's stale locks on the local repository before it settles a reservation. A commit of
+       a version already processed (an accept whose join changed this node's folder) is labelled by that version's
+       changes, not as a users-only change. A created account in the preview names its password and roles.
    - **Notifications:** `sync/import` (an import waits), `sync/conflict` (a choice is needed); both clear when it is
      resolved.
    - **Field-level review** (review of 2026-12-06). The spec's defence against a signed but unwanted change is the

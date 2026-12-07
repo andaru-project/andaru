@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -32,7 +33,40 @@ type RestorePreview struct {
 	ExpectedSavedVersion                Version
 	ConfigurationChanges, SecretChanges RestoreCounts
 	UnresolvedSecrets, BlockingSecrets  []string
-	Configuration                       json.RawMessage `json:"-"`
+	// Changes are the objects the restore changes, the first RestoreChangesShown of ChangeCount, by collection and ID.
+	Changes       []RestoreChange
+	ChangeCount   int
+	Configuration json.RawMessage `json:"-"`
+}
+
+// RestoreChangesShown bounds the objects a restore's preview lists; ChangeCount says how many there are.
+const RestoreChangesShown = 200
+
+// RestoreChange is one object a restore changes, for the administrator to review: which fields changed, and which
+// secrets it holds changed, by name. It never holds a value.
+type RestoreChange struct {
+	Collection string   `json:"collection"`
+	ID         string   `json:"id"`
+	Name       string   `json:"name,omitempty"`
+	Change     string   `json:"change"` // created, updated or deleted
+	Fields     []string `json:"fields"`
+	Secrets    []string `json:"secrets"`
+	// OnSave says the change takes effect once saved (cert-sync, DDNS, ACME on an active node, notifications, alias
+	// feeds, the history's retention), not at the next apply.
+	OnSave bool `json:"onSave"`
+}
+
+// onSave says a change of the object at key, value after the change or before a deletion, takes effect once saved:
+// what a save nudges (engine/socket_linux.go's OnSave) or the next ACME check reads, an order's account with it.
+func onSave(key objectKey, value any) bool {
+	switch key.Collection {
+	case "ddns", "acme.accounts", "acme.orders", "notifications.channels", "pki.certificates", "system":
+		return true
+	case "aliases.addresses":
+		a, ok := value.(*address)
+		return ok && a.dynamic()
+	}
+	return false
 }
 
 type RestoreResult struct {
@@ -405,6 +439,14 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 			}
 		}
 	}
+	if decoded.configuration != nil || decoded.secrets != nil {
+		review, err := restoreReview(current, &candidate, secrets, before, after, decoded.secrets != nil)
+		if err != nil {
+			return empty, preview, err
+		}
+		preview.ChangeCount = len(review)
+		preview.Changes = review[:min(len(review), RestoreChangesShown)]
+	}
 	carryLegacy(&prepared.State, after, changes)
 	for key, change := range changes {
 		prepared.State.Versions[key] = objectVersion{Version: next, Deleted: change.Deleted}
@@ -414,4 +456,124 @@ func prepareRestoration(current *savedState, decoded decodedBackup, next Version
 		return compareKeys(objectKey{a.Collection, a.ID}, objectKey{b.Collection, b.ID})
 	})
 	return prepared, preview, nil
+}
+
+// restoreReview lists the objects a restore changes, with their changed fields and the names of the changed secrets
+// they hold, sorted by collection and ID. withSecrets says the restore replaces the secrets.
+func restoreReview(current *savedState, candidate *declaration, secrets secretDocument, before, after map[objectKey]any, withSecrets bool) ([]RestoreChange, error) {
+	review := map[objectKey]*RestoreChange{}
+	add := func(key objectKey, value any, change string) *RestoreChange {
+		r := review[key]
+		if r == nil {
+			name, _ := fieldsOf(value)["name"].(string)
+			r = &RestoreChange{Collection: key.Collection, ID: key.ID, Name: name, Change: change, Fields: []string{}, Secrets: []string{}, OnSave: onSave(key, value)}
+			review[key] = r
+		}
+		return r
+	}
+	for key, value := range before {
+		if _, kept := after[key]; !kept {
+			add(key, value, "deleted")
+		}
+	}
+	for key, value := range after {
+		old, exists := before[key]
+		if !exists {
+			add(key, value, "created")
+			continue
+		}
+		was, now := fieldsOf(old), fieldsOf(value)
+		names := map[string]any{}
+		maps.Copy(names, was)
+		maps.Copy(names, now)
+		var fields []string
+		for _, f := range slices.Sorted(maps.Keys(names)) {
+			a, errA := canonical(withoutUnresolved(was[f]))
+			b, errB := canonical(withoutUnresolved(now[f]))
+			if errA != nil || errB != nil {
+				return nil, boundaryFault(errors.Join(errA, errB))
+			}
+			if !bytes.Equal(a, b) {
+				fields = append(fields, f)
+			}
+		}
+		if len(fields) > 0 {
+			add(key, value, "updated").Fields = fields
+		}
+	}
+	// Reordering changes which rule or mapping matches first, though no object's fields change.
+	for _, collection := range orderedCollections {
+		if !slices.Equal(orderedIDs(&current.Config, collection), orderedIDs(candidate, collection)) {
+			add(listKey(collection), nil, "updated").Fields = []string{"order"}
+		}
+	}
+	if withSecrets {
+		changed := map[[2]string]bool{}
+		for scope, entries := range secrets.Scopes {
+			for name, entry := range entries {
+				old, ok := current.Secrets.Scopes[scope][name]
+				if !ok || old.Kind != entry.Kind || old.Value != entry.Value {
+					changed[[2]string{scope, name}] = true
+				}
+			}
+		}
+		for scope, entries := range current.Secrets.Scopes {
+			for name := range entries {
+				if _, ok := secrets.Scopes[scope][name]; !ok {
+					changed[[2]string{scope, name}] = true
+				}
+			}
+		}
+		for _, h := range heldSecrets(candidate) {
+			if !changed[[2]string{h.scope, h.ref.Secret}] {
+				continue
+			}
+			label := h.ref.Secret
+			if h.scope != "core" {
+				label = h.scope + "/" + label
+			}
+			r := add(h.key, after[h.key], "updated")
+			if !slices.Contains(r.Secrets, label) {
+				r.Secrets = append(r.Secrets, label)
+				slices.Sort(r.Secrets)
+			}
+		}
+	}
+	out := make([]RestoreChange, 0, len(review))
+	for _, r := range review {
+		out = append(out, *r)
+	}
+	slices.SortFunc(out, func(a, b RestoreChange) int {
+		return compareKeys(objectKey{a.Collection, a.ID}, objectKey{b.Collection, b.ID})
+	})
+	return out, nil
+}
+
+// withoutUnresolved is value with every secret reference's unresolved flag dropped: a restore without its secret
+// leaves a reference unresolved, which UnresolvedSecrets lists; the field holding it is unchanged.
+func withoutUnresolved(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		if _, unresolved := v["unresolved"].(bool); unresolved && v["secret"] != nil {
+			delete(v, "unresolved")
+		}
+		for k, e := range v {
+			v[k] = withoutUnresolved(e)
+		}
+	case []any:
+		for i, e := range v {
+			v[i] = withoutUnresolved(e)
+		}
+	}
+	return value
+}
+
+// fieldsOf is an object's fields as JSON writes them; nil when it does not marshal to an object.
+func fieldsOf(value any) map[string]any {
+	raw, err := json.Marshal(value)
+	var fields map[string]any
+	if err == nil {
+		_ = json.Unmarshal(raw, &fields)
+	}
+	return fields
 }

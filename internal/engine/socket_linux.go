@@ -257,6 +257,12 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	if err = backups.restores.Reconcile(ctx); err != nil {
 		return fmt.Errorf("reconcile portable restores: %w", err)
 	}
+	// An accepted import whose client went away is finished or cleared from its restore's journal, once a crash's
+	// locks on the local repository are gone.
+	settingsRepository.removeStaleLocks()
+	if err = settingsRepository.settleReservation(ctx, backups.restores); err != nil {
+		slog.Error("settle the accepted import of the settings repository", "error", err)
+	}
 	if err = audits.Reconcile(ctx, coordinator); err != nil && !errors.Is(err, audit.ErrReconciliationComplete) {
 		return fmt.Errorf("reconcile identity audit operations: %w", err)
 	}
@@ -309,7 +315,6 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return fmt.Errorf("follow settings repository results: %w", err)
 	}
 	defer stopRepository()
-	settingsRepository.removeStaleLocks()
 	committed := make(chan struct{})
 	go func() { defer close(committed); settingsRepository.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-committed }()

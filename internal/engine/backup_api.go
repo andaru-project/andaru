@@ -99,6 +99,8 @@ type restoreOptions struct {
 	ExpectedIdentityRevision *int64                    `json:"expectedIdentityRevision,omitempty"`
 	RootAdministrator        *rootAdministratorOptions `json:"rootAdministrator,omitempty"`
 	Password                 string                    `json:"password,omitempty"` // the account's, to restore
+	// checkIdentity holds a restore without the users half to ExpectedIdentityRevision (an accepted import).
+	checkIdentity bool
 }
 
 type restoreCounts struct {
@@ -130,6 +132,9 @@ type restorePreviewResponse struct {
 	RequiresRootAdministrator bool                             `json:"requiresRootAdministrator"`
 	RecoveryAdministrators    []identity.RecoveryAdministrator `json:"recoveryAdministrators"`
 	HardwareFindings          []hardwareFinding                `json:"hardwareFindings"`
+	Changes                   []config.RestoreChange           `json:"changes"`
+	ChangeCount               int                              `json:"changeCount"`
+	Accounts                  []identity.AccountChange         `json:"accounts"`
 }
 
 type inspectionResponse struct {
@@ -428,7 +433,7 @@ func validRestoreDocuments(w http.ResponseWriter, r *http.Request, docs backup.D
 func (h *backupHandler) previewRestore(w http.ResponseWriter, r *http.Request, selected backup.Documents, manifest backup.Manifest) (restorePreviewResponse, bool) {
 	configInput := config.RestoreDocuments{Configuration: selected.Configuration, ConfigurationSecrets: selected.ConfigurationSecrets}
 	identityInput := identity.RestoreDocuments{Users: selected.Users, UserCredentials: selected.UserCredentials}
-	response := restorePreviewResponse{State: "restore-preview", Manifest: manifest, UnresolvedSecrets: []string{}, BlockingSecrets: []string{}, MissingRoleIDs: []string{}, RecoveryAdministrators: []identity.RecoveryAdministrator{}, HardwareFindings: []hardwareFinding{}}
+	response := restorePreviewResponse{State: "restore-preview", Manifest: manifest, UnresolvedSecrets: []string{}, BlockingSecrets: []string{}, MissingRoleIDs: []string{}, RecoveryAdministrators: []identity.RecoveryAdministrator{}, HardwareFindings: []hardwareFinding{}, Changes: []config.RestoreChange{}, Accounts: []identity.AccountChange{}}
 	if configInput.Configuration != nil || configInput.ConfigurationSecrets != nil {
 		plan, planErr := h.store.PreviewRestore(r.Context(), configInput)
 		if planErr != nil {
@@ -438,6 +443,7 @@ func (h *backupHandler) previewRestore(w http.ResponseWriter, r *http.Request, s
 		response.ExpectedSavedVersion = plan.ExpectedSavedVersion
 		response.ConfigurationChanges, response.SecretChanges = counts(plan.ConfigurationChanges), counts(plan.SecretChanges)
 		response.UnresolvedSecrets, response.BlockingSecrets = nonNil(plan.UnresolvedSecrets), nonNil(plan.BlockingSecrets)
+		response.Changes, response.ChangeCount = nonNil(plan.Changes), plan.ChangeCount
 		var err error
 		response.HardwareFindings, err = h.hardware(r.Context(), plan.Configuration)
 		if err != nil {
@@ -461,6 +467,7 @@ func (h *backupHandler) previewRestore(w http.ResponseWriter, r *http.Request, s
 		response.MissingRoleIDs = missingSelectedRoles(plan.MissingRoleIDs, knownRoles)
 		response.RequiresRootAdministrator = plan.RequiresRootAdministrator
 		response.RecoveryAdministrators = plan.RecoveryAdministrators
+		response.Accounts = nonNil(plan.Accounts)
 	}
 	return response, true
 }
@@ -489,7 +496,7 @@ func restoreFingerprint(archive []byte, options restoreOptions) []byte {
 func (h *backupHandler) executeRestore(w http.ResponseWriter, r *http.Request, selected backup.Documents, options restoreOptions, fingerprint []byte, target string) (coordinatedRestoreResult, bool) {
 	configInput := config.RestoreDocuments{Configuration: selected.Configuration, ConfigurationSecrets: selected.ConfigurationSecrets}
 	identityInput := identity.RestoreDocuments{Users: selected.Users, UserCredentials: selected.UserCredentials}
-	if options.OperationID == "" || (configInput.Configuration != nil || configInput.ConfigurationSecrets != nil) && options.ExpectedSavedVersion == "" || (identityInput.Users != nil || identityInput.UserCredentials != nil) && options.ExpectedIdentityRevision == nil {
+	if options.OperationID == "" || (configInput.Configuration != nil || configInput.ConfigurationSecrets != nil) && options.ExpectedSavedVersion == "" || (identityInput.Users != nil || identityInput.UserCredentials != nil || options.checkIdentity) && options.ExpectedIdentityRevision == nil {
 		writeMessage(w, r, http.StatusPreconditionRequired, "PRECONDITION_REQUIRED", msg.New(backupRestorePreconditionRequired))
 		return coordinatedRestoreResult{}, false
 	}
@@ -515,7 +522,7 @@ func (h *backupHandler) executeRestore(w http.ResponseWriter, r *http.Request, s
 	result, err := h.restores.Execute(r.Context(), coordinatedRestoreRequest{
 		OperationID: options.OperationID, Fingerprint: fingerprint, Actor: actor.Actor, Source: actor.Source, Target: target,
 		ExpectedSavedVersion: config.Version(options.ExpectedSavedVersion), ExpectedIdentityRevision: expectedIdentityRevision,
-		Configuration: configInput, Identity: identityInput, RootAdministrator: rootAdministrator,
+		Configuration: configInput, Identity: identityInput, RootAdministrator: rootAdministrator, CheckIdentityRevision: options.checkIdentity,
 	})
 	if err != nil {
 		writeRestoreError(w, r, err)
@@ -673,9 +680,9 @@ func identityCounts(value identity.RestoreCounts) restoreCounts {
 	return restoreCounts{Created: value.Created, Updated: value.Updated, Deleted: value.Deleted}
 }
 
-func nonNil(values []string) []string {
+func nonNil[T any](values []T) []T {
 	if values == nil {
-		return []string{}
+		return []T{}
 	}
 	return values
 }

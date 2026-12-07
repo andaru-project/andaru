@@ -23,11 +23,8 @@ const (
 	syncHistoryNotDiverged msg.Key = "api.sync.historyNotDiverged"
 	syncHistoryUnrelated   msg.Key = "api.sync.historyUnrelated"
 	syncDisabled           msg.Key = "api.sync.disabled"
-	noticeSyncHeldSubject  msg.Key = "notify.sync.held.subject"
-	noticeSyncHeldDetail   msg.Key = "notify.sync.held.detail"
 	noticeSyncPullSubject  msg.Key = "notify.sync.pullRefused.subject"
 	noticeSyncPullDetail   msg.Key = "notify.sync.pullRefused.detail"
-	syncHeldNotice                 = "sync/held"
 	syncRefusedNotice              = "sync/refused"
 	outboundSyncFetchEmpty msg.Key = "outbound.sync.fetchEmpty"
 	syncPulledRef                  = "refs/andaru/pulled"
@@ -57,6 +54,10 @@ type syncHead struct {
 	History []*msg.Error `json:"history,omitempty"`
 	Reason  *msg.Error   `json:"reason,omitempty"`
 	At      time.Time    `json:"at"`
+	// Kind is a held head's: import, or conflict while the branch holds commits the remote does not.
+	Kind string `json:"kind,omitempty"`
+	// Reservation is the Accept saving a held head (sync_import.go).
+	Reservation *syncReservation `json:"reservation,omitempty"`
 }
 
 // syncPullState is the last pull this engine asked for, and its outcome once its result came.
@@ -198,6 +199,11 @@ func (c *syncCoordinator) pullResult(ctx context.Context, r gitsync.FetchResult)
 }
 
 func (c *syncCoordinator) settle(ctx context.Context, st *syncSettings, p *syncPullState, r gitsync.FetchResult) error {
+	if st.reserved() {
+		// An Accept is saving the held head: the next pull after it finishes takes a newer one.
+		c.log.Info("settings repository pull left for after the accepted import", "head", r.Head)
+		return nil
+	}
 	if p.confirm == "" && p.since != st.pullSince() {
 		// A push result or a pull moved the commit pulls verify from since this one was asked for: ask again.
 		c.pullNow = true
@@ -304,11 +310,27 @@ func (c *syncCoordinator) reconcile(ctx context.Context, st *syncSettings, local
 	if err != nil {
 		return err
 	}
-	take := same
-	if !take && !h.Confirmed && local == st.Accepted && c.ancestor(ctx, local, h.Head) {
-		if take, err = c.othersOnly(ctx, st.Accepted, h.Head, st.NodeName); err != nil {
+	take, others := same, false
+	if !take && !h.Confirmed && st.Accepted != "" && c.ancestor(ctx, st.Accepted, h.Head) {
+		if others, err = c.othersOnly(ctx, st.Accepted, h.Head, st.NodeName); err != nil {
 			return err
 		}
+		take = others && local == st.Accepted
+	}
+	if others && !take {
+		// Unpushed commits over another node's folder change: rebuilt on the head, they are pushed as they were.
+		rebuilt, err := c.replay(ctx, *st, local, h.Head)
+		if err == nil {
+			err = c.moveBranch(ctx, local, rebuilt)
+		}
+		if err != nil {
+			if _, e := c.git(ctx, "", "read-tree", local); e != nil {
+				c.log.Warn("restore the index after a failed replay", "error", e)
+			}
+			return err
+		}
+		st.Accepted, st.Held, st.Refused = h.Head, nil, nil
+		return c.savePull(*st)
 	}
 	if take {
 		// Processed does not change, so the branch moves first, then Accepted.
@@ -321,6 +343,7 @@ func (c *syncCoordinator) reconcile(ctx context.Context, st *syncSettings, local
 	if _, err = c.git(ctx, "", "update-ref", syncHeldRef, h.Head); err != nil {
 		return err
 	}
+	h.Kind = kindOf(*st, local)
 	st.Held, st.Refused = h, nil
 	return c.savePull(*st)
 }
@@ -347,21 +370,18 @@ func (c *syncCoordinator) savePull(st syncSettings) error {
 // tellPull raises the notification of a held head and of a refused one, with its reason, or clears them, unless
 // this run already cleared them.
 func (c *syncCoordinator) tellPull(st syncSettings) {
-	for key, h := range map[string]*syncHead{syncHeldNotice: st.Held, syncRefusedNotice: st.Refused} {
-		if was, ok := c.told[key]; ok && !was && h == nil {
-			continue
-		}
-		n := notify.Raise{Key: key}
-		if h != nil {
-			n.Severity, n.Link, n.Requires = notify.Warning, syncPage, string(authz.BackupsCreate)
-			n.Subject, n.Detail = msg.New(noticeSyncHeldSubject).With(map[string]any{"commit": h.Head[:12]}), msg.New(noticeSyncHeldDetail)
-			if key == syncRefusedNotice {
-				n.Subject, n.Detail = msg.New(noticeSyncPullSubject).With(map[string]any{"commit": h.Head[:12]}), msg.New(noticeSyncPullDetail)
-				n.Lines = []*msg.Error{notify.Clip(h.Reason)}
-			}
-		}
-		c.notify(n, h != nil)
+	c.tellHeld(st.Held)
+	h := st.Refused
+	if was, ok := c.told[syncRefusedNotice]; ok && !was && h == nil {
+		return
 	}
+	n := notify.Raise{Key: syncRefusedNotice}
+	if h != nil {
+		n.Severity, n.Link, n.Requires = notify.Warning, syncPage, string(authz.BackupsCreate)
+		n.Subject, n.Detail = msg.New(noticeSyncPullSubject).With(map[string]any{"commit": h.Head[:12]}), msg.New(noticeSyncPullDetail)
+		n.Lines = []*msg.Error{notify.Clip(h.Reason)}
+	}
+	c.notify(n, h != nil)
 }
 
 // finishConfirmed finishes a confirmed head's move a restart interrupted: the branch is on the refused head, which

@@ -258,7 +258,10 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 	if head, err := c.head(ctx); err == nil {
 		c.finishConfirmed(&st, head) // before a commit moves the branch on from it
 	}
-	commitErr := c.commitAll(ctx, &st)
+	var commitErr error
+	if !st.reserved() { // an Accept is saving the held head: a version committed now would land on the old branch
+		commitErr = c.commitAll(ctx, &st)
+	}
 	head, headErr := c.head(ctx)
 	if ctx.Err() != nil {
 		return syncIdle // the engine stops: its git was killed, which is no commit failure
@@ -277,6 +280,9 @@ func (c *syncCoordinator) cycle(ctx context.Context) time.Duration {
 		return syncPushEvery
 	}
 	c.adoptLastPush(ctx, &st)
+	if commitErr == nil {
+		c.reclassify(&st, head)
+	}
 	if head != "" {
 		due, next := c.pullDue(st)
 		if due {
@@ -478,6 +484,8 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 		return err
 	case c.restoring:
 		return errSyncRestoreRunning
+	case st.reserved():
+		return errSyncAcceptInProgress
 	case st.Enabled:
 		return errSyncEnabled
 	case st.NodeName != "" && node != st.NodeName && head != "" && !interrupted:
@@ -523,6 +531,9 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 	st, err := c.load()
 	if err != nil {
 		return err
+	}
+	if !enabled && st.reserved() {
+		return errSyncAcceptInProgress
 	}
 	if enabled {
 		id, err := c.identity()
@@ -916,11 +927,19 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 	if err != nil || status == "" && restoredFrom == "" {
 		return head, err
 	}
+	message := c.message(ctx, docs.SavedVersion, usersOnly, restoredFrom)
+	for _, line := range strings.Split(strings.TrimSpace(status), "\n") {
+		// A version already processed still writes the node's folder when an import's join changed it: its changes
+		// are in history already, so the commit names the version only.
+		if p := strings.TrimSpace(line[min(len(line), 3):]); usersOnly && p != syncUsersPath && p != syncCredentialsPath {
+			message, usersOnly = msg.New(syncCommitVersion).With(map[string]any{"version": string(docs.SavedVersion)}).Error()+trailerOf(docs.SavedVersion), false
+		}
+	}
 	signing, err := c.key("signing")
 	if err != nil {
 		return "", err
 	}
-	if _, err = c.git(ctx, c.message(ctx, docs.SavedVersion, usersOnly, restoredFrom),
+	if _, err = c.git(ctx, message,
 		"-c", "user.name=Andaru", "-c", "user.email="+node, "-c", "gpg.format=ssh", "-c", "user.signingKey="+signing,
 		"commit", "-q", "-S", "--no-verify", "--allow-empty", "-F", "-"); err != nil {
 		return "", err
@@ -949,10 +968,13 @@ func objectNames(raw json.RawMessage, path string, names map[string]string) {
 	}
 }
 
+// trailerOf is the trailer naming version v, which ends a commit's message.
+func trailerOf(v config.Version) string { return "\n\n" + syncTrailer + ": " + string(v) + "\n" }
+
 // message is a commit's message: what the version changed, who saved it, and the trailer naming it. It is English,
 // as the engine's messages are for logs.
 func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOnly bool, restoredFrom string) string {
-	trailer := "\n\n" + syncTrailer + ": " + string(v) + "\n"
+	trailer := trailerOf(v)
 	if restoredFrom != "" {
 		// Its files are the restored commit's: a summary of the version would describe the node's own history instead.
 		return msg.New(syncCommitRestore).With(map[string]any{"commit": restoredFrom[:12]}).Error() + trailer
