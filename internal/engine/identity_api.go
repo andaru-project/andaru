@@ -591,18 +591,17 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 	}
 	password := []byte(request.NewPassword)
 	defer clear(password)
-	// Hashed before the authorization lock, which the console's change holds briefly enough.
+	// Hashed before the authorization lock, which the console's change then holds only briefly. target is still the
+	// account SetPassword changes: it refuses the change if any account changed since the request's revision. A
+	// password longer than the policy allows is refused there, so it is not hashed.
 	var console []byte
-	if h.consolePassword != nil && mainAdmin(target) {
+	if h.consolePassword != nil && mainAdmin(target) && len(password) <= 512 {
 		console = identity.ConsoleHash(password)
 	}
 	execution, ok := h.executeMutation(w, r, actor, operationID, raw, audit.ActionPasswordChanged, audit.CategoryProtected, id, func(ctx context.Context) (string, any, error) {
 		_, err := h.identities.SetPassword(ctx, id, *request.ExpectedRevision, password)
-		// The account as it is now, under the lock: it may have changed since target was read.
-		if err == nil && console != nil {
-			if current, getErr := h.identities.GetAccount(ctx, id); getErr == nil && mainAdmin(current) {
-				h.followConsole(ctx, console)
-			}
+		if err == nil {
+			h.followConsole(ctx, console)
 		}
 		return id, nil, err
 	})

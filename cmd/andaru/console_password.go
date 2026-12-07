@@ -18,7 +18,7 @@ var setConsolePassword = func(ctx context.Context, hash []byte) error {
 	if !identity.ValidConsoleHash(hash) {
 		return errors.New("not a console password hash")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/usr/sbin/chpasswd", "--encrypted")
 	cmd.Stdin = bytes.NewReader(append(append([]byte(identity.AdminLogin+":"), hash...), '\n'))

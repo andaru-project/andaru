@@ -34,7 +34,8 @@ func ValidConsoleHash(hash []byte) bool {
 	return consoleHashForm.Match(hash)
 }
 
-// MatchConsoleHash reports whether hash, of ConsoleHash's form, is password's.
+// MatchConsoleHash reports whether hash, of ConsoleHash's form, is password's. Not for untrusted hashes: their rounds
+// are the cost.
 func MatchConsoleHash(hash, password []byte) bool {
 	if !ValidConsoleHash(hash) {
 		return false
