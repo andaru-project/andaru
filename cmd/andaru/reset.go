@@ -63,9 +63,9 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 	}
 	// Only the password's hash goes into the journal: the fresh state creates admin with it.
 	password, err := readNewIdentityPassword(ctx, "New password for admin: ", "Repeat the new password for admin: ")
-	var verifier []byte
+	var hashes identity.AdminHashes
 	if err == nil {
-		verifier, err = identity.HashAdminPassword(ctx, []byte(password))
+		hashes, err = identity.HashAdminPassword(ctx, []byte(password))
 		if errors.Is(err, identity.ErrPasswordPolicy) {
 			err = errors.New(adminPasswordPolicy)
 		}
@@ -101,7 +101,7 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 		fmt.Fprintln(stderr, "factory reset cancelled; type FACTORY RESET exactly")
 		return 1
 	}
-	if _, err = reset.Plan(ctx, env, verifier, path != "", answer == "y" || answer == "Y", reset.Console); err != nil {
+	if _, err = reset.Plan(ctx, env, hashes, path != "", answer == "y" || answer == "Y", reset.Console); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
@@ -124,7 +124,7 @@ func factoryResetPlanVerb(ctx context.Context, stateDir string, stderr io.Writer
 		err = fmt.Errorf("the reset wipes %s, not the engine's %s", env.StateDir, stateDir)
 	}
 	if err == nil {
-		_, err = reset.Plan(ctx, env, request.Verifier, false, false, request.StartedBy)
+		_, err = reset.Plan(ctx, env, request.Admin, false, false, request.StartedBy)
 		if err == nil {
 			if _, err = env.Run(ctx, "systemctl", "start", "--no-block", "andaru-factory-reset.service"); err != nil {
 				err = errors.Join(err, reset.Abort(env))
@@ -205,7 +205,8 @@ func productionResetEnv(socket string) reset.Env {
 	return reset.Env{
 		StateDir: resetStateDir, Dir: resetDir, SyncDir: filepath.Dir(gitsync.LocalRepository),
 		SyncCache: outbound.SyncCache(outboundCache), Realizer: r, Run: run,
-		Apply: func(ctx context.Context, saved string) (bool, error) { return engineApply(ctx, socket, saved) },
+		Apply:           func(ctx context.Context, saved string) (bool, error) { return engineApply(ctx, socket, saved) },
+		ConsolePassword: setConsolePassword,
 	}
 }
 

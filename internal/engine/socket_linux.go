@@ -251,7 +251,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	applies.addonBus = addonBus
 	followRole(settingsRepository, dynamicDNS, acmeOrders, feeds, applies)
 	collector.applies = &applies.mu
-	identityAPI := newIdentityAPI(identities, store, coordinator)
+	identityAPI := newIdentityAPI(identities, store, coordinator, runConsolePasswordUnit)
 	auditAPI := newAuditAPI(coordinator)
 	backups := newBackupHandler(store, identities, coordinator, stateDir, host.ReadLinks)
 	if err = backups.restores.Reconcile(ctx); err != nil {

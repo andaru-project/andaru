@@ -1,8 +1,9 @@
 # The install seed
 
 The ISO's installer asks for the management port and its static IPv4 address and for the password of `admin`, and
-writes them to the installed disk as a seed, the password as its hash only: `/var/andaru-install/install-seed.json`, mode 0600, in the root filesystem's `/var`. On the first Andaru
-boot, `andaru realize boot` moves it to `/var/lib/andaru/install-seed.json`, and the engine applies it once as the
+writes them to the installed disk as a seed, the password as its hashes only: `/var/andaru-install/install-seed.json`, mode 0600, in the root filesystem's `/var`. On the first Andaru
+boot, `andaru realize boot` gives the console account `admin` the seed's console password hash (`chpasswd --encrypted`,
+the hash on standard input), then moves the seed to `/var/lib/andaru/install-seed.json`, and the engine applies it once as the
 first configuration ([first boot plan](../superpowers/plans/2026-12-03-first-boot-seed-and-web.md)): at its start,
 before the API serves anyone, it renames the seed to `install-seed.applied.json` and saves it, then replaces that
 record's content with the version it saved (`{"savedVersion": "1"}`). It applies that version while no apply ran yet,
@@ -26,10 +27,17 @@ gave an address (a WAN port on a DHCP network), loses it, and the apply gate's c
 apply to it, since no session runs yet
 ([#454](https://github.com/andaru-project/andaru/issues/454)).
 
-The seed holds the management interface, the same thing a factory reset keeps, and the hash of `admin`'s password. It
+The seed holds the management interface, the same thing a factory reset keeps, and the hashes of `admin`'s password. It
 carries no WAN, no other segment, no service, no other account and no key: the rest of the setup happens in the web
 interface, where the administrator signs in as `admin` with the password given to the installer
-([#489](https://github.com/andaru-project/andaru/issues/489)): there is no default password. On its first start, the
+([#489](https://github.com/andaru-project/andaru/issues/489)): there is no default password. The same password logs
+`admin` in on the console, tty1 and the serial console, where `admin` administers the box with `sudo` (it is in
+`wheel`; root stays locked). The two are one account
+([#535](https://github.com/andaru-project/andaru/issues/535)): whenever the web interface's `admin` gets a new password
+(a change in the web interface, `andaru ctl users admin-password`, a factory reset), the engine gives the console's
+`admin` the same one, through `andaru realize console-password`. A console that fails to take it keeps its old
+password, which still logs in; the engine logs the failure. Other accounts of the web interface have no console login.
+On its first start, the
 engine creates `admin` from the seed's hash, before it saves the seed; a failure to create it stops that start, so the
 next one tries again with the seed still there. A hash the store refuses leaves the box with no administrator until
 `andaru ctl users admin-password` sets one on the console. There is no setup assistant: the administrator then
@@ -37,7 +45,8 @@ configures everything else in the web interface's usual pages.
 
 The installer hashes the password with the image's own `andaru hash-password`, which the ISO carries at `/andaru`
 beside the archive: the password goes to it on standard input, never on a command line or into a file, and it applies
-the box's password policy (8 to 128 characters, not a common password, not containing `admin`).
+the box's password policy (8 to 128 characters, not a common password, not containing `admin`). It prints two hashes,
+a line each: the web interface's and the console's.
 
 The installer checks the address as Andaru's validator (`internal/config/validate.go`) would, so a seed it writes does
 not fail on a value first boot would refuse. The fixture in [`image/iso/testdata/`](../../image/iso/testdata/) is the
@@ -52,7 +61,8 @@ installer's expected output, byte for byte, and `internal/config` tests that it 
     "mac": "52:54:00:aa:bb:01",
     "address": "192.168.1.1/24"
   },
-  "adminPasswordHash": "$argon2id$v=19$m=65536,t=3,p=1$fgKoxi0znklwPs3MOg7xMQ$ivchNjfh9HjMrBaRY2xhfn48o24Z/6K5PGXp8jZXZa0"
+  "adminPasswordHash": "$argon2id$v=19$m=65536,t=3,p=1$fgKoxi0znklwPs3MOg7xMQ$ivchNjfh9HjMrBaRY2xhfn48o24Z/6K5PGXp8jZXZa0",
+  "adminConsoleHash": "$6$rounds=500000$qTzkW4jn36Xn2mkG$xI3oXgqsi0A6Culc2zf/DhK4pxs9KqSfuedg/V2fTxxp0W0gjkyvr843kLHTA1guzbLmx97aUkXSBH9sZreb2/"
 }
 ```
 
@@ -64,6 +74,7 @@ The installer writes the seed with `jq`, two-space indented, its keys in the ord
 | `management.mac` | The NIC's permanent address (`permaddr` in `ip -j -d link`, or else `address`), lowercased: `^([0-9a-f]{2}:){5}[0-9a-f]{2}$`. Andaru's renderer matches links by the same rule. |
 | `management.address` | The static IPv4 address with its prefix length, `address/len`, `len` from 1 to 32. |
 | `adminPasswordHash` | The Argon2id hash of `admin`'s password, as `andaru hash-password` prints it (`$argon2id$v=19$m=65536,t=3,p=1$<salt>$<hash>`), at most 256 bytes. Never the password. |
+| `adminConsoleHash` | The SHA-512 crypt(3) hash of the same password for the console account `admin`, as `andaru hash-password` prints it on its second line (`$6$rounds=500000$<salt>$<hash>`), at most 256 bytes. Never the password. |
 
 The address has four decimal octets with no leading zero (Go's parser refuses them), and is not `0.0.0.0`, in
 `127.0.0.0/8`, in `224.0.0.0/4` or `255.255.255.255` (`validUnicast`). With `len` 30 or less, it is neither the

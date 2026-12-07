@@ -6,8 +6,9 @@ Describe 'andaru-install'
   root="${SHELLSPEC_PROJECT_ROOT:-$PWD}"
   data="$root/tests/shell/installer"
   seeds="$root/image/iso/testdata"
-  # The fixture's hash, of install-seed-fixture-2026; the specs never run andaru itself.
+  # The fixture's hashes, of install-seed-fixture-2026; the specs never run andaru itself.
   fixture_hash=$(jq -r .adminPasswordHash "$seeds/management.json")
+  fixture_console_hash=$(jq -r .adminConsoleHash "$seeds/management.json")
   Include "$root/image/iso/andaru-install"
   # Never the real one, anywhere in these specs: they run as root on the test host.
   systemctl() { echo "systemctl $*"; }
@@ -154,7 +155,7 @@ enp2s0 52:54:00:aa:bb:02'
 
   Describe 'the seed'
     It 'matches management.json'
-      reset_answers; M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24 M_HASH=$fixture_hash
+      reset_answers; M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24 M_HASH=$fixture_hash M_CONSOLE_HASH=$fixture_console_hash
       When call eval 'seed_json | cmp - "$seeds/management.json"'
       The status should be success
     End
@@ -199,7 +200,7 @@ enp2s0 52:54:00:aa:bb:02'
       read -r typed
       printf '%s\n' "$typed" >>"$work/hashed"
       case $typed in admin*) return 1 ;; esac
-      echo "$fixture_hash"
+      printf '%s\n%s\n' "$fixture_hash" "$fixture_console_hash"
     }
 
     It 'collects management.json, asking again after a refused address'
@@ -221,6 +222,13 @@ enp2s0 52:54:00:aa:bb:02'
     End
     It 'stops when the password cannot be hashed'
       hash_password() { cat >/dev/null; return 2; }
+      answers sda enp1s0 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026
+      When call questions
+      The status should equal 2
+      The contents of file "$work/said" should start with 'The password could not be hashed: see '
+    End
+    It 'stops when andaru gives no console hash'
+      hash_password() { cat >/dev/null; echo "$fixture_hash"; }
       answers sda enp1s0 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026
       When call questions
       The status should equal 2
@@ -465,7 +473,7 @@ umount"
       When call summary
       The output should equal 'Disk: /dev/sda (everything on it will be erased)
 Management: enp1s0 (52:54:00:aa:bb:01), 192.168.1.1/24
-Administrator: admin, with the password given'
+Administrator: admin, on the web interface and the console, with the password given'
     End
   End
 

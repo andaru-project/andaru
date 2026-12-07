@@ -104,20 +104,20 @@ func TestFactoryResetPlanVerb(t *testing.T) {
 	if code, stderr := plan(); code != 1 || b.ran("systemctl start") {
 		t.Fatalf("no request: code %d %s", code, stderr)
 	}
-	if err = reset.WriteRequest(resetStateDir, reset.Request{Verifier: verifier, StartedBy: by}); err != nil {
+	if err = reset.WriteRequest(resetStateDir, reset.Request{Admin: verifier, StartedBy: by}); err != nil {
 		t.Fatal(err)
 	}
 	if code, stderr := plan(); code != 0 || !b.ran("systemctl start --no-block andaru-factory-reset.service") {
 		t.Fatalf("code %d %s, commands %q", code, stderr, b.commands)
 	}
 	op, err := reset.Journal(resetDir)
-	if err != nil || op.StartedBy != by || string(op.Verifier) != string(verifier) || op.Backup || op.Reboot {
+	if err != nil || op.StartedBy != by || string(op.Admin.Verifier) != string(verifier.Verifier) || string(op.Admin.Console) != string(verifier.Console) || op.Backup || op.Reboot {
 		t.Fatalf("journal %+v: %v", op, err)
 	}
 	if _, err = os.Stat(filepath.Join(resetStateDir, reset.RequestName)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("request left: %v", err)
 	}
-	if err = reset.WriteRequest(resetStateDir, reset.Request{Verifier: verifier, StartedBy: by}); err != nil {
+	if err = reset.WriteRequest(resetStateDir, reset.Request{Admin: verifier, StartedBy: by}); err != nil {
 		t.Fatal(err)
 	}
 	if code, stderr := plan(); code != reset.ExitBusy {
@@ -141,7 +141,7 @@ func TestFactoryResetPlanVerbDropsWhatDidNotStart(t *testing.T) {
 		return run(ctx, name, args...)
 	}
 	for _, dir := range []string{resetStateDir, t.TempDir()} {
-		if err = reset.WriteRequest(dir, reset.Request{Verifier: verifier, StartedBy: reset.Console}); err != nil {
+		if err = reset.WriteRequest(dir, reset.Request{Admin: verifier, StartedBy: reset.Console}); err != nil {
 			t.Fatal(err)
 		}
 		var stderr bytes.Buffer
@@ -231,7 +231,7 @@ func TestResetPrompts(t *testing.T) {
 		t.Fatalf("operation = %+v", op)
 	}
 	// The journal holds the password's hash, never the password.
-	if bytes.Contains(data, []byte(resetTestPassword)) || !strings.HasPrefix(string(op.Verifier), "$argon2id$") {
+	if bytes.Contains(data, []byte(resetTestPassword)) || !strings.HasPrefix(string(op.Admin.Verifier), "$argon2id$") || !identity.ValidConsoleHash(op.Admin.Console) {
 		t.Fatalf("journal: %s", data)
 	}
 }

@@ -36,6 +36,8 @@ type Env struct {
 	Run       func(ctx context.Context, name string, args ...string) ([]byte, error)
 	// Apply applies a saved version through the engine and confirms it; true when it came up and was confirmed.
 	Apply func(ctx context.Context, savedVersion string) (bool, error)
+	// ConsolePassword gives the OS account admin a password hash (identity.ConsoleHash).
+	ConsolePassword func(ctx context.Context, hash []byte) error
 	// failAt lets tests stop the reset before a named step, as a crash would.
 	failAt func(step string) error
 }
@@ -63,9 +65,9 @@ func busy(err error) error { return busyError{err} }
 
 // Plan checks that a reset may start, then writes the marker and the planned journal. It stops and deletes nothing.
 // A refusal that a later retry may pass is ErrBusy.
-func Plan(ctx context.Context, e Env, verifier []byte, backup, reboot bool, by Starter) (Operation, error) {
-	if len(verifier) == 0 {
-		return Operation{}, errors.New("the reset needs the new admin password's verifier")
+func Plan(ctx context.Context, e Env, admin identity.AdminHashes, backup, reboot bool, by Starter) (Operation, error) {
+	if len(admin.Verifier) == 0 || !identity.ValidConsoleHash(admin.Console) {
+		return Operation{}, errors.New("the reset needs the new admin password's hashes")
 	}
 	if err := privateDir(e.Dir); err != nil {
 		return Operation{}, err
@@ -91,7 +93,7 @@ func Plan(ctx context.Context, e Env, verifier []byte, backup, reboot bool, by S
 	if _, err := rand.Read(id); err != nil {
 		return Operation{}, err
 	}
-	op := Operation{ID: hex.EncodeToString(id), Phase: Planned, Verifier: verifier, Backup: backup, Reboot: reboot, Started: time.Now().UTC(), StartedBy: by}
+	op := Operation{ID: hex.EncodeToString(id), Phase: Planned, Admin: admin, Backup: backup, Reboot: reboot, Started: time.Now().UTC(), StartedBy: by}
 	// The marker goes first: a crash before the journal leaves only a stale marker, which the next plan replaces.
 	if err := writeMarker(e.StateDir, op.ID); err != nil {
 		return Operation{}, err
@@ -317,9 +319,14 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 	if err != nil {
 		return err
 	}
-	_, _, _, err = ids.ResetAdminPassword(ctx, op.Verifier)
+	_, _, _, err = ids.ResetAdminPassword(ctx, op.Admin.Verifier)
 	if err = errors.Join(err, ids.Close()); err != nil {
 		return err
+	}
+	// The console's admin follows the web's (#535). A failure keeps its old password, which still logs in, so the
+	// reset goes on: the next password change sets it again.
+	if err = e.ConsolePassword(ctx, op.Admin.Console); err != nil {
+		slog.Error("the console account admin keeps its old password", "error", err)
 	}
 	if err = e.at("fresh:audit"); err != nil {
 		return err

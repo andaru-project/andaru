@@ -109,11 +109,11 @@ func TestInitialAdminComesFromTheInstallSeed(t *testing.T) {
 	if revision, err := store.Revision(ctx); err != nil || revision != 0 {
 		t.Fatalf("an administrator from a broken hash: revision %d, %v", revision, err)
 	}
-	verifier, err := identity.HashAdminPassword(ctx, []byte(password))
+	hashes, err := identity.HashAdminPassword(ctx, []byte(password))
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeSeed(string(verifier))
+	writeSeed(string(hashes.Verifier))
 	for range 2 {
 		if err := ensureInitialAdmin(ctx, stateDir, store, audits); err != nil {
 			t.Fatal(err)

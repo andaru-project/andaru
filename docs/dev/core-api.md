@@ -31,7 +31,7 @@ To check an image by hand: `cosign verify --key image/cosign.pub ghcr.io/andaru-
 
 **From source:** `podman build -f image/Containerfile --build-arg VERSION=0.0.0-dev -t andaru:dev .` builds the image for this machine's architecture, `sh scripts/ci/rechunk.sh andaru:dev` rebuilds its layers as releases are, and `sh scripts/ci/image-smoke.sh andaru:dev 0.0.0-dev` checks it.
 
-**Releasing** (maintainers): push a tag on `main`. `v1.2.3` is a release, `v1.2.3-a.N` (alpha), `v1.2.3-b.N` (beta) and `v1.2.3-rc.N` (release candidate) are prereleases; with the dot, `rc.10` sorts after `rc.9`. Tags must be signed: `git tag -s v1.2.3`. The release workflow builds both architectures, pushes them unsigned as `1.2.3-amd64` and `1.2.3-arm64`, signs the multi-architecture index in the `image-release` environment and builds the ISOs from it. When anything on the first-boot path ([`image/iso/gate/paths`](../../image/iso/gate/paths)) changed since the last published release, or the Fedora CoreOS base or the image's package set (its `rpm -qa`, versions included) did, the install gate ([`image/iso/gate/gate.sh`](../../image/iso/gate/gate.sh)) then installs the x86_64 ISO in QEMU by answering the installer on the serial console. It boots the result, checks the web interface against the URL and fingerprint the console shows and that the console shows the install settings confirmed, reboots before signing in and checks the web interface again, signs in as `admin`/`admin`, changes the password, checks that the install settings are the only change, confirmed and live, reboots and checks again. Only after the gate does the workflow tag the index `1.2.3`, and `stable` for a release, tag Netplane, and publish the GitHub release: a failed gate publishes nothing.
+**Releasing** (maintainers): push a tag on `main`. `v1.2.3` is a release, `v1.2.3-a.N` (alpha), `v1.2.3-b.N` (beta) and `v1.2.3-rc.N` (release candidate) are prereleases; with the dot, `rc.10` sorts after `rc.9`. Tags must be signed: `git tag -s v1.2.3`. The release workflow builds both architectures, pushes them unsigned as `1.2.3-amd64` and `1.2.3-arm64`, signs the multi-architecture index in the `image-release` environment and builds the ISOs from it. When anything on the first-boot path ([`image/iso/gate/paths`](../../image/iso/gate/paths)) changed since the last published release, or the Fedora CoreOS base or the image's package set (its `rpm -qa`, versions included) did, the install gate ([`image/iso/gate/gate.sh`](../../image/iso/gate/gate.sh)) then installs the x86_64 ISO in QEMU by answering the installer on the serial console. It boots the result, checks the web interface against the URL and fingerprint the console shows and that the console shows the install settings confirmed, reboots before signing in and checks the web interface again, signs in as `admin` with the password given to the installer and checks that `admin`/`admin` is refused, checks that the install settings are the only change, confirmed and live, reboots and checks again, then logs in on the serial console as `admin` with the same password and checks that it is in `wheel`. Only after the gate does the workflow tag the index `1.2.3`, and `stable` for a release, tag Netplane, and publish the GitHub release: a failed gate publishes nothing.
 
 **Standalone Netplane.** The same workflow publishes `ghcr.io/andaru-project/netplane`, signed with the same key and tagged `1.2.3`, and `latest` for a release, and attaches a static `netplane` binary per architecture to the release. Running and building it: [packaging/netplane/README.md](../../packaging/netplane/README.md). The first release that publishes it creates the GHCR package, private as GitHub makes every new package: make it public once, in the organisation's package settings, before announcing the release.
 
@@ -54,7 +54,7 @@ sudo "$BUILD_DIR/andaru" ctl links
 sudo "$BUILD_DIR/andaru" ctl openapi
 ```
 
-There is no default password ([#489](https://github.com/andaru-project/andaru/issues/489)). On an installed box, the engine creates the first administrator, `admin`, from the hash of the password the installer asked for, which the install seed carries. A development engine started on an empty state directory has no seed and so no administrator: the web interface signs nobody in until the password is set as root with `sudo "$BUILD_DIR/andaru" ctl users admin-password`. The administrator then configures everything else in the web interface's usual pages; there is no setup assistant.
+There is no default password ([#489](https://github.com/andaru-project/andaru/issues/489)). On an installed box, the engine creates the first administrator, `admin`, from the hash of the password the installer asked for, which the install seed carries. A development engine started on an empty state directory has no seed and so no administrator: the web interface signs nobody in until the password is set as root with `sudo "$BUILD_DIR/andaru" ctl users admin-password`. The administrator then configures everything else in the web interface's usual pages; there is no setup assistant. The installed box's console account `admin` has the same password, and follows each change of it ([#535](https://github.com/andaru-project/andaru/issues/535), [the install seed](install-seed.md)).
 
 The default endpoint is `/run/andaru/engine.sock`. An explicitly selected endpoint is supported on both commands; flags precede the CLI operation:
 
@@ -356,14 +356,14 @@ refuses to start when a mount sits inside the tree, and stops when the tree it
 finds lacks the marker, as after a boot without the data partition. It writes a
 fresh tree: the record that Andaru ran the host's network, empty configuration, the
 `admin` account with the new password the command asked for (the journal holds only its
-hash, which survives the wipe with it), and a `recovery.completed` audit event with reason
+hashes, which survive the wipe with it; the console account `admin` gets the same password), and a `recovery.completed` audit event with reason
 `factory_reset_backup_written` or `factory_reset_backup_skipped`, after a
 `factory_reset.started` event naming who started the reset, from where and when (the journal
 carries it past the wipe; a console reset names root). The engine then
 applies and confirms `/var/lib/andaru-kept/last-lan/`, the management LAN's settings.
 
 When it is missing or does not come up, the box stays console-required behind deny-all: log in at the console
-and use the root CLI. Old accounts never come back, `first/` is never read, and
+as `admin`, with the new password, and use the root CLI through `sudo`. Old accounts never come back, `first/` is never read, and
 `/var/lib/andaru-kept` and `/etc/andaru` are not touched.
 A box whose network Andaru never ran keeps its own network; only the state is reset,
 and no kept copy is applied. The engine always starts again; the web service and the
@@ -386,7 +386,7 @@ authorized as for a restore: an account session needs `backups.restore`,
 every capability; root over the socket needs neither. The engine checks the new password
 against the policy, as `andaru ctl users admin-password` does, and hashes it at once. It
 records the `factory_reset.started` intent in the audit store. It then leaves only the
-verifier and who asked in `/var/lib/andaru/.andaru-reset-request`, and has PID 1 run
+hashes and who asked in `/var/lib/andaru/.andaru-reset-request`, and has PID 1 run
 `andaru realize factory-reset-plan` in the transient unit `andaru-factory-reset-plan`: the
 engine's sandbox cannot write the journal. That verb takes the request, plans the reset
 as `run` does, with no backup and no reboot, and starts `andaru-factory-reset.service`;

@@ -1,15 +1,19 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/audit"
@@ -71,6 +75,9 @@ type identityAPI struct {
 	identities    identity.Store
 	configuration *config.Store
 	coordinator   *securityCoordinator
+	// consolePassword gives the console account admin a password hash (identity.ConsoleHash); nil gives none.
+	consolePassword func(ctx context.Context, hash []byte) error
+	consoleMu       sync.Mutex
 }
 
 type operationResponse struct {
@@ -161,8 +168,38 @@ type tokenRequest struct {
 	RevokeOnPasswordChange *bool               `json:"revokeOnPasswordChange"`
 }
 
-func newIdentityAPI(identities identity.Store, configuration *config.Store, coordinator *securityCoordinator) http.Handler {
-	return &identityAPI{identities: identities, configuration: configuration, coordinator: coordinator}
+func newIdentityAPI(identities identity.Store, configuration *config.Store, coordinator *securityCoordinator, consolePassword func(context.Context, []byte) error) http.Handler {
+	return &identityAPI{identities: identities, configuration: configuration, coordinator: coordinator, consolePassword: consolePassword}
+}
+
+// runConsolePasswordUnit gives the console account admin hash with andaru realize console-password, the hash on its
+// standard input, never on a command line.
+func runConsolePasswordUnit(ctx context.Context, hash []byte) error {
+	cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--collect", "--wait", "--pipe",
+		"--unit=andaru-realize-console-password", "-p", "RuntimeMaxSec=60", andaruBinary, "realize", "console-password")
+	cmd.Stdin = bytes.NewReader(hash)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return helperError(ctx, cmd.Path, err, bytes.TrimSpace(out))
+	}
+	return nil
+}
+
+// followConsole gives the console account admin the web interface admin's new password, whose hash hash computes
+// (#535). The web's change stands either way: on a failure, logged, the console keeps its old password, which still
+// logs in, until the next change.
+func (h *identityAPI) followConsole(ctx context.Context, hash func() ([]byte, error)) {
+	if h.consolePassword == nil {
+		return
+	}
+	sum, err := hash()
+	if err == nil {
+		h.consoleMu.Lock()
+		err = h.consolePassword(context.WithoutCancel(ctx), sum)
+		h.consoleMu.Unlock()
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "the console account admin keeps its old password", "error", err)
+	}
 }
 
 func (h *identityAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -551,8 +588,11 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 	}
 	execution, ok := h.executeMutation(w, r, actor, operationID, raw, audit.ActionPasswordChanged, audit.CategoryProtected, id, func(ctx context.Context) (string, any, error) {
 		password := []byte(request.NewPassword)
+		defer clear(password)
 		_, err := h.identities.SetPassword(ctx, id, *request.ExpectedRevision, password)
-		clear(password)
+		if err == nil && target.Login == identity.AdminLogin {
+			h.followConsole(ctx, func() ([]byte, error) { return identity.ConsoleHash(password) })
+		}
 		return id, nil, err
 	})
 	if ok {
@@ -586,7 +626,7 @@ func (h *identityAPI) resetAdminPassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	password := []byte(request.NewPassword)
-	verifier, err := identity.HashAdminPassword(r.Context(), password)
+	hashes, err := identity.HashAdminPassword(r.Context(), password)
 	clear(password)
 	if err != nil {
 		writeIdentityError(w, r, err)
@@ -619,7 +659,10 @@ func (h *identityAPI) resetAdminPassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	execution, ok := h.executeMutation(w, r, actor, operationID, raw, action, audit.CategoryProtected, target, func(ctx context.Context) (string, any, error) {
-		account, _, _, err := h.identities.ResetAdminPassword(ctx, verifier)
+		account, _, _, err := h.identities.ResetAdminPassword(ctx, hashes.Verifier)
+		if err == nil {
+			h.followConsole(ctx, func() ([]byte, error) { return hashes.Console, nil })
+		}
 		return account.ID, nil, err
 	})
 	if ok {

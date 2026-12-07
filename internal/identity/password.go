@@ -143,10 +143,25 @@ func hashPasswordWithPolicy(ctx context.Context, password []byte, login, display
 	return hashPassword(ctx, password)
 }
 
+// AdminHashes are a new password's hashes for admin, one account on the web interface and the console (#535):
+// Verifier for ResetAdminPassword, Console (ConsoleHash) for the OS account admin.
+type AdminHashes struct {
+	Verifier []byte `json:"verifier"`
+	Console  []byte `json:"console"`
+}
+
 // HashAdminPassword hashes a new password for admin under the password policy. The installer's seed and a factory
-// reset's journal carry only this verifier, never the password, to ResetAdminPassword.
-func HashAdminPassword(ctx context.Context, password []byte) ([]byte, error) {
-	return hashPasswordWithPolicy(ctx, password, AdminLogin, "")
+// reset's journal carry only these hashes, never the password.
+func HashAdminPassword(ctx context.Context, password []byte) (AdminHashes, error) {
+	verifier, err := hashPasswordWithPolicy(ctx, password, AdminLogin, "")
+	if err != nil {
+		return AdminHashes{}, err
+	}
+	console, err := ConsoleHash(password)
+	if err != nil {
+		return AdminHashes{}, err
+	}
+	return AdminHashes{Verifier: verifier, Console: console}, nil
 }
 
 func hashPassword(ctx context.Context, password []byte) ([]byte, error) {
