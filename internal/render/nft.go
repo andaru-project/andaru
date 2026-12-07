@@ -239,10 +239,10 @@ func (r *renderer) filterChains() {
 	}
 	f.set("uplinks", "ifname", "", quoted(uplinks), "")
 
-	mgmt := ""
+	mgmt, mgmtZone := "", ""
 	for _, s := range d.Segments {
 		if s.ID == d.Management.Segment && r.usable[s.Link] {
-			mgmt = r.name[s.Link]
+			mgmt, mgmtZone = r.name[s.Link], s.Zone
 		}
 	}
 	if mgmt == "" {
@@ -299,6 +299,12 @@ func (r *renderer) filterChains() {
 		f.set("recovery", "ifname", "", nil, "")
 		input = append(input, inGuard+"iifname @recovery tcp dport { 22, 8443 } accept")
 	}
+	// The management segment answers by its interface, and so do the policy-based IPsec connections of its zone, by
+	// their reqids.
+	mgmtIn := []string{fmt.Sprintf("%siifname %q", inGuard, mgmt)}
+	for _, reqid := range f.policies[mgmtZone] {
+		mgmtIn = append(mgmtIn, fmt.Sprintf("meta ipsec exists ipsec in reqid %d", reqid))
+	}
 	// The web interface listens on management, as SSH does, whenever it renders.
 	web := r.webAddresses()
 	ports := "22"
@@ -309,7 +315,9 @@ func (r *renderer) filterChains() {
 		if len(allowed[fam]) > 0 {
 			set := fmt.Sprintf("mgmt_%d", fam)
 			f.set(set, map[family]string{4: "ipv4_addr", 6: "ipv6_addr"}[fam], "interval", allowed[fam], "")
-			input = append(input, fmt.Sprintf("%siifname %q %s saddr @%s tcp dport %s accept", inGuard, mgmt, ipKey(fam), set, ports))
+			for _, in := range mgmtIn {
+				input = append(input, fmt.Sprintf("%s %s saddr @%s tcp dport %s accept", in, ipKey(fam), set, ports))
+			}
 		}
 	}
 	// The management zones' interfaces answer as the management segment does. Their addresses are learnt at runtime:
@@ -376,7 +384,9 @@ func (r *renderer) filterChains() {
 			}
 		}
 	} else {
-		input = append(input, fmt.Sprintf("%siifname %q tcp dport %s accept", inGuard, mgmt, ports))
+		for _, in := range mgmtIn {
+			input = append(input, fmt.Sprintf("%s tcp dport %s accept", in, ports))
+		}
 	}
 	input = append(input, r.wireguardListeners()...)
 	input = append(input, r.ipsecListeners()...)

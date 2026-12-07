@@ -123,7 +123,14 @@ func (r Realizer) zoneTarget(ctx context.Context, script []byte) (env []byte, ok
 		return zoneFile(names, addrs), true
 	}
 	current, _ := os.ReadFile(r.Root + ZoneEnv)
-	if had := zonesComment.FindSubmatch(current); had != nil && bytes.Equal(had[1], m[1]) {
+	had := zonesComment.FindSubmatch(current)
+	if had == nil {
+		// No listener to keep or to drop.
+		slog.Warn("the management zones' addresses cannot be read", "error", err)
+		return nil, true
+	}
+	var was []string
+	if json.Unmarshal(had[1], &was) == nil && slices.Equal(was, names) {
 		slog.Warn("the management zones' listeners are kept until their addresses can be read", "error", err)
 		return current, true
 	}
@@ -140,6 +147,12 @@ func (r Realizer) listening() []netip.Addr {
 		out = append(out, webListenAddresses(raw)...)
 	}
 	return union(out)
+}
+
+// restartOwed says whether andaru-web has not been restarted for a change to the zone file.
+func (r Realizer) restartOwed() bool {
+	_, err := os.Lstat(r.Root + zonePending)
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 // followZones has andaru-web listen as env says, the sets already holding pre: env's addresses and those andaru-web
@@ -160,8 +173,7 @@ func (r Realizer) setZoneListeners(ctx context.Context, want []byte) {
 	path, pending := r.Root+ZoneEnv, r.Root+zonePending
 	have, err := os.ReadFile(path)
 	unchanged := want == nil && errors.Is(err, fs.ErrNotExist) || want != nil && err == nil && bytes.Equal(have, want)
-	_, err = os.Lstat(pending)
-	told := errors.Is(err, fs.ErrNotExist)
+	told := !r.restartOwed()
 	if unchanged && told {
 		return
 	}
@@ -207,8 +219,9 @@ func (r Realizer) writeZoneFile(want []byte) error {
 // networkd's link changes and every minute. It does nothing unless the live generation's filter, with management
 // zones, is the one loaded: a deny-all or factory filter has no such sets.
 func (r Realizer) FollowManagementZones(ctx context.Context) error {
-	// Looked at before the lock, so a box without management zones never waits on an apply here.
-	if data, _, err := r.liveFilter(); err != nil || !zonesComment.Match(data) {
+	// Looked at before the lock, so a box without management zones, and no restart owed for them, never waits on an
+	// apply here.
+	if data, _, err := r.liveFilter(); err != nil || !zonesComment.Match(data) && !r.restartOwed() {
 		return err
 	}
 	unlock, err := r.lock()
@@ -220,21 +233,26 @@ func (r Realizer) FollowManagementZones(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if loaded, err := r.loadedComment(ctx); err != nil || loaded != comment {
+	loaded, held, err := r.loadedTable(ctx)
+	if err != nil || loaded != comment {
 		return err
+	}
+	if !zonesComment.Match(data) {
+		// An apply removed every management zone, and andaru-web's restart for it failed: it is tried again.
+		r.setZoneListeners(ctx, nil)
+		return nil
 	}
 	renamed, err := r.currentNames(ctx, data)
 	if err != nil {
 		return err
 	}
-	env, ok := r.zoneTarget(ctx, renamed)
-	if !ok {
-		return nil
-	}
+	env, _ := r.zoneTarget(ctx, renamed)
 	// The sets hold every address andaru-web listens on before it is told, and after: never one it serves unnarrowed.
 	pre := union(webListenAddresses(env), r.listening())
-	if err := r.loadScript(ctx, zoneSets(pre)); err != nil {
-		return fmt.Errorf("fill the management zones' addresses: %w", err)
+	if !slices.Equal(pre, held) {
+		if err := r.loadScript(ctx, zoneSets(pre)); err != nil {
+			return fmt.Errorf("fill the management zones' addresses: %w", err)
+		}
 	}
 	r.followZones(ctx, env, pre)
 	return nil

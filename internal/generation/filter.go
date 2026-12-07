@@ -118,27 +118,49 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 
 // loadedComment is the comment of the loaded table inet andaru, "" when none is loaded.
 func (r Realizer) loadedComment(ctx context.Context) (string, error) {
+	comment, _, err := r.loadedTable(ctx)
+	return comment, err
+}
+
+// loadedTable returns the comment of the loaded table inet andaru, "" when none is loaded, and what its sets
+// mgmt_zone_4 and mgmt_zone_6 hold, sorted; an element that is not a plain address stands as the zero address, which
+// matches no list of addresses.
+func (r Realizer) loadedTable(ctx context.Context) (string, []netip.Addr, error) {
 	out, err := r.Run(ctx, "/usr/sbin/nft", "-j", "list", "table", "inet", "andaru")
 	if noTable(err) {
-		return "", nil
+		return "", nil, nil
 	}
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	var listing struct {
 		Nftables []struct {
 			Table *struct{ Comment string } `json:"table"`
+			Set   *struct {
+				Name string
+				Elem []json.RawMessage
+			} `json:"set"`
 		} `json:"nftables"`
 	}
 	if err := json.Unmarshal(out, &listing); err != nil {
-		return "", err
+		return "", nil, err
 	}
+	var comment string
+	var zones []netip.Addr
 	for _, item := range listing.Nftables {
-		if item.Table != nil {
-			return item.Table.Comment, nil
+		switch {
+		case item.Table != nil:
+			comment = item.Table.Comment
+		case item.Set != nil && (item.Set.Name == "mgmt_zone_4" || item.Set.Name == "mgmt_zone_6"):
+			for _, e := range item.Set.Elem {
+				var text string
+				_ = json.Unmarshal(e, &text)
+				a, _ := netip.ParseAddr(text)
+				zones = append(zones, a)
+			}
 		}
 	}
-	return "", nil
+	return comment, union(zones), nil
 }
 
 // currentNames rewrites the interface names in a filter to what the kernel calls each card now, found by its

@@ -12,7 +12,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io/fs"
 	"math/big"
 	"net"
 	"net/netip"
@@ -47,21 +46,11 @@ func (r Realizer) web(ctx context.Context, from, to []placed) error {
 			return fmt.Errorf("the web interface's certificate: %w", err)
 		}
 	}
-	err := r.runOn(ctx, webUnit, from, to, webConf, engineWebConf)
-	restarted := err == nil && (differs(from, to, webConf) || differs(from, to, engineWebConf))
-	errs := []error{err}
+	errs := []error{r.runOn(ctx, webUnit, from, to, webConf, engineWebConf)}
 	// A new certificate under an unchanged web.conf: runOn left andaru-web serving the old one.
 	if renewed && !differs(from, to, webConf) {
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", webUnit); err != nil {
 			errs = append(errs, fmt.Errorf("restart %s: %w", webUnit, err))
-		} else {
-			restarted = true
-		}
-	}
-	// andaru-web, restarted or stopped, read the zone file as it is: no earlier zone restart is owed any more.
-	if restarted {
-		if err := os.Remove(r.Root + zonePending); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			errs = append(errs, err)
 		}
 	}
 	if differs(from, to, engineWebConf) {

@@ -3,6 +3,7 @@ package generation
 import (
 	"crypto/x509"
 	"encoding/pem"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
@@ -77,9 +78,10 @@ func TestManagementZonesFollowTheirAddresses(t *testing.T) {
 		t.Fatalf("andaru-web not restarted: %q", b.net.argv)
 	}
 
-	// Nothing changed: nothing is restarted.
-	if err := b.r.SyncPrefixes(t.Context()); err != nil || b.webRestarts() != before {
-		t.Fatalf("unchanged sync: %v, %d restarts", err, b.webRestarts()-before)
+	// Nothing changed: nothing is loaded or restarted.
+	loads := b.net.ran("nft -f")
+	if err := b.r.SyncPrefixes(t.Context()); err != nil || b.webRestarts() != before || b.net.ran("nft -f") != loads {
+		t.Fatalf("unchanged sync: %v, %d restarts, %d loads", err, b.webRestarts()-before, b.net.ran("nft -f")-loads)
 	}
 
 	b.net.held["tailscale0"] = []string{"100.64.0.2"}
@@ -138,12 +140,12 @@ func TestManagementZonesKeepListenersWhenAddressesCannotBeRead(t *testing.T) {
 	b := zoneBench(t, "100.64.0.1")
 	want := b.zoneFile()
 	b.net.fail = "ip -j address show"
-	before := b.webRestarts()
+	before, loads := b.webRestarts(), b.net.ran("nft -f")
 	if err := b.r.SyncPrefixes(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if b.zoneFile() != want || b.webRestarts() != before || b.net.script != zoneSetsOf("100.64.0.1") {
-		t.Fatalf("zone file %q, %d restarts, loaded %q", b.zoneFile(), b.webRestarts()-before, b.net.script)
+	if b.zoneFile() != want || b.webRestarts() != before || b.net.ran("nft -f") != loads {
+		t.Fatalf("zone file %q, %d restarts, %d loads", b.zoneFile(), b.webRestarts()-before, b.net.ran("nft -f")-loads)
 	}
 	b.reload(t, "")
 	if !strings.Contains(b.net.script, zoneSetsOf("100.64.0.1")) || b.zoneFile() != want || b.webRestarts() != before {
@@ -196,8 +198,9 @@ func TestManagementZonesCoverAPendingRestart(t *testing.T) {
 	}
 }
 
-// An apply that restarts andaru-web owes it no earlier zone restart.
-func TestManagementZonesApplyRestartClearsThePendingOne(t *testing.T) {
+// The apply's restart of andaru-web does not block (--no-block), so the old andaru-web may still listen after it: only
+// the zone restart, which blocks, settles a pending one.
+func TestManagementZonesApplyRestartKeepsThePendingOne(t *testing.T) {
 	b := zoneBench(t, "100.64.0.1")
 	b.net.held["tailscale0"] = []string{"100.64.0.2"}
 	b.net.fail = "systemctl try-restart " + webUnit
@@ -211,8 +214,51 @@ func TestManagementZonesApplyRestartClearsThePendingOne(t *testing.T) {
 	if err := b.r.Activate(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(b.r.Root + zonePending); !os.IsNotExist(err) {
-		t.Fatalf("pending restart kept: %v", err)
+	if _, err := os.Stat(b.r.Root + zonePending); err != nil {
+		t.Fatalf("pending restart dropped: %v", err)
+	}
+}
+
+// An apply that removes every management zone while a restart is owed leaves it to the sync, which tries it again.
+func TestManagementZonesRetryARestartOnceAllAreGone(t *testing.T) {
+	b := zoneBench(t, "100.64.0.1")
+	b.net.fail = "systemctl try-restart " + webUnit
+	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, filterEntry: script("bb"),
+		webConf: "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443\n"})
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.Confirm(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if b.zoneFile() != "" || !slices.Equal(ZoneListens(b.r.Root), []string{"100.64.0.1:8443"}) {
+		t.Fatalf("zone file %q, listens %v", b.zoneFile(), ZoneListens(b.r.Root))
+	}
+	b.net.fail = ""
+	before := b.webRestarts()
+	if err := b.r.SyncPrefixes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if b.webRestarts() != before+1 || len(ZoneListens(b.r.Root)) != 0 {
+		t.Fatalf("%d restarts, listens %v", b.webRestarts()-before, ZoneListens(b.r.Root))
+	}
+}
+
+// Management zones without an address have no zone file to say which interfaces it was written for: a failed read
+// then drops nothing, and says nothing changed.
+func TestManagementZonesWithoutAddressesWhileTheyCannotBeRead(t *testing.T) {
+	b := zoneBench(t)
+	b.net.fail = "ip -j address show"
+	buf := &strings.Builder{}
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	before := b.webRestarts()
+	if err := b.r.SyncPrefixes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "changed") || b.webRestarts() != before || b.zoneFile() != "" {
+		t.Fatalf("logged %q, %d restarts, zone file %q", buf.String(), b.webRestarts()-before, b.zoneFile())
 	}
 }
 

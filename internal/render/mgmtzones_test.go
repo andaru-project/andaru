@@ -40,3 +40,22 @@ func TestManagementAcceptsLeaveOtherZonesTunnelsAlone(t *testing.T) {
 		t.Fatalf("%d management accepts in\n%s", accepts, chain)
 	}
 }
+
+// A policy-based IPsec connection of the management segment's zone (hq) is managed from, by its reqid and under the
+// allowed sources, as the segment is; one of another zone (branch) is not.
+func TestManagementSegmentZoneTunnelManaged(t *testing.T) {
+	var script string
+	for _, f := range render(t, fixture(t, "filter-management-ipsec")).Files {
+		if f.Path == nftPath {
+			script = f.Real()
+		}
+	}
+	chain := script[strings.Index(script, "chain input {"):]
+	chain = chain[:strings.Index(chain, "\t}\n")]
+	if !strings.Contains(chain, "\t\tmeta ipsec exists ipsec in reqid 750420286 ip saddr @mgmt_4 tcp dport { 22, 8443 } accept\n") {
+		t.Fatalf("the management zone's tunnel is not managed from:\n%s", chain)
+	}
+	if strings.Contains(chain, "reqid 1084142763 ip saddr @mgmt_4") || strings.Contains(chain, "reqid 1084142763 tcp dport { 22, 8443 }") {
+		t.Fatalf("another zone's tunnel is managed from:\n%s", chain)
+	}
+}
