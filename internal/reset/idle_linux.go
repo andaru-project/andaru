@@ -51,15 +51,34 @@ func checkIdleUnits(ctx context.Context, run commandRunner, stateDir string, pat
 	return idleUnits(ctx, run, patterns...)
 }
 
-// stopWriters stops the web service and the units that write Andaru's state, then waits for running realizers.
-// It does not start them again: a factory reset starts them on the fresh state.
+// stopWriters stops the units that write Andaru's state and the web service, then waits for running realizers.
+// It does not start them again: a factory reset starts them on the fresh state. The path and timer units go first,
+// and their realizers finish, before the web service: a prefix sync starts a failed andaru-web, and through it the
+// engine, again.
 func stopWriters(ctx context.Context, run commandRunner) error {
-	for _, name := range append([]string{"andaru-web.service"}, preparationUnits...) {
-		if _, err := run(ctx, "systemctl", "stop", name); err != nil {
-			return fmt.Errorf("stop %s: %w", name, err)
+	var triggers, services []string
+	for _, name := range preparationUnits {
+		if strings.HasSuffix(name, ".service") {
+			services = append(services, name)
+		} else {
+			triggers = append(triggers, name)
 		}
 	}
+	stop := func(names ...string) error {
+		for _, name := range names {
+			if _, err := run(ctx, "systemctl", "stop", name); err != nil {
+				return fmt.Errorf("stop %s: %w", name, err)
+			}
+		}
+		return nil
+	}
+	if err := stop(triggers...); err != nil {
+		return err
+	}
 	if err := drainRealizers(ctx, run); err != nil {
+		return err
+	}
+	if err := stop(append([]string{"andaru-web.service"}, services...)...); err != nil {
 		return err
 	}
 	return idleUnits(ctx, run, "andaru-realize-*.service", "andaru-update-*.service")
