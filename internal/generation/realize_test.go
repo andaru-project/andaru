@@ -53,6 +53,7 @@ type fakeNetworkd struct {
 	// table is the comment of the loaded inet andaru table, "" when none is loaded; tableComment overrides what nft reports.
 	table, tableComment string
 	script              string                  // what nft -f last loaded
+	scripts             []string                // everything nft -f loaded, in order
 	noNft               bool                    // nft is not installed
 	keaDead             bool                    // Kea starts but never answers on its socket
 	keaSockets          string                  // what Kea reports of its DHCP sockets; "ready" when empty
@@ -254,6 +255,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			return nil, err
 		}
 		f.script = string(data)
+		f.scripts = append(f.scripts, f.script)
 		if m := regexp.MustCompile(`comment "([^"]+)"`).FindSubmatch(data); m != nil {
 			f.table = string(m[1])
 		}

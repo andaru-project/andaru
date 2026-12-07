@@ -117,18 +117,19 @@ func readMembers(stateDir, id, hash string) (v4, v6 []string) {
 }
 
 // FillAliases loads the last good members of each address alias fed from a URL or from host names into the live
-// filter's sets, in one transaction. Without the table, or a live generation with a filter, there is nothing to fill.
+// filter's sets, in one transaction. Unless the live generation's filter is the one loaded (not a deny-all or factory
+// filter standing in for it), there is nothing to fill.
 func (r Realizer) FillAliases(ctx context.Context) error {
 	unlock, err := r.lock()
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	if loaded, err := r.tableLoaded(ctx); err != nil || !loaded {
+	data, comment, err := r.liveFilter()
+	if err != nil || data == nil {
 		return err
 	}
-	data, _, err := r.liveFilter()
-	if err != nil {
+	if loaded, err := r.loadedComment(ctx); err != nil || loaded != comment {
 		return err
 	}
 	fill := aliasFill(r.StateDir, data)

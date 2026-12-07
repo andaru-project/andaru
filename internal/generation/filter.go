@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -74,8 +75,12 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	fill, recovery := recoveryFill(renamed)
 	renamed = append(renamed, fill...)
 	// And the management zones' address sets, with the addresses their interfaces hold now.
-	zoneSets, zoneEnv, zones, zonesRead := r.managementZones(ctx, renamed)
-	renamed = append(renamed, zoneSets...)
+	zoneEnv, zones := r.zoneTarget(ctx, renamed)
+	var zonePre []netip.Addr
+	if zones {
+		zonePre = union(webListenAddresses(zoneEnv), r.listening())
+		renamed = append(renamed, zoneSets(zonePre)...)
+	}
 	if bytes.Equal(renamed, data) {
 		_, err = r.Run(ctx, "/usr/sbin/nft", "-f", path)
 	} else {
@@ -101,8 +106,10 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 			return err
 		}
 		r.setRecovery(ctx, recovery)
-		if !zones || zonesRead {
-			r.setZoneListeners(ctx, zoneEnv)
+		if zones {
+			r.followZones(ctx, zoneEnv, zonePre)
+		} else {
+			r.setZoneListeners(ctx, nil)
 		}
 		return nil
 	}

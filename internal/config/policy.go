@@ -57,6 +57,8 @@ const (
 	policyRuleLeftOutLimit              msg.Key = "config.policy.ruleLeftOutLimit"
 	policyRuleTooLarge                  msg.Key = "config.policy.ruleTooLarge"
 	policySegmentMissing                msg.Key = "config.policy.segmentMissing"
+	policySegmentInManagementZone       msg.Key = "config.policy.segmentInManagementZone"
+	policyUplinkInManagementZone        msg.Key = "config.policy.uplinkInManagementZone"
 	policySideLeftOutLimit              msg.Key = "config.policy.sideLeftOutLimit"
 	policyTypesOnlyIcmp                 msg.Key = "config.policy.typesOnlyIcmp"
 	policyURLInvalid                    msg.Key = "config.policy.urlInvalid"
@@ -452,6 +454,17 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 				return o.Enabled && o.Role == "client" && o.UplinkNAT && o.Zone == id
 			}):
 				bad(p, msg.New(policyManagementZoneUplink))
+			}
+		}
+		// And on the side the user changed: the segment or the client bound to a management zone.
+		for i, s := range d.Segments {
+			if slices.Contains(m.Zones, s.Zone) {
+				bad(fmt.Sprintf("/segments/%d/zone", i), msg.New(policySegmentInManagementZone))
+			}
+		}
+		for i, o := range d.VPN.OpenVPN {
+			if o.Enabled && o.Role == "client" && o.UplinkNAT && slices.Contains(m.Zones, o.Zone) {
+				bad(fmt.Sprintf("/vpn/openvpn/%d/zone", i), msg.New(policyUplinkInManagementZone))
 			}
 		}
 	}

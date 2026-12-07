@@ -132,31 +132,112 @@ func TestManagementZonesRetryAFailedRestart(t *testing.T) {
 	}
 }
 
-// Addresses that cannot be read change nothing: the sync keeps the listeners, and a filter load fills the sets with
-// the addresses andaru-web listens on.
+// Addresses that cannot be read change nothing: the sync keeps the listeners and their sets, and a filter load fills
+// the sets with the addresses andaru-web listens on.
 func TestManagementZonesKeepListenersWhenAddressesCannotBeRead(t *testing.T) {
 	b := zoneBench(t, "100.64.0.1")
 	want := b.zoneFile()
 	b.net.fail = "ip -j address show"
 	before := b.webRestarts()
-	b.net.script = ""
 	if err := b.r.SyncPrefixes(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if b.zoneFile() != want || b.webRestarts() != before || b.net.script != "" {
+	if b.zoneFile() != want || b.webRestarts() != before || b.net.script != zoneSetsOf("100.64.0.1") {
 		t.Fatalf("zone file %q, %d restarts, loaded %q", b.zoneFile(), b.webRestarts()-before, b.net.script)
 	}
+	b.reload(t, "")
+	if !strings.Contains(b.net.script, zoneSetsOf("100.64.0.1")) || b.zoneFile() != want || b.webRestarts() != before {
+		t.Fatalf("reload: loaded %q, zone file %q, %d restarts", b.net.script, b.zoneFile(), b.webRestarts()-before)
+	}
+}
+
+// An apply that changes the management zones, while their addresses cannot be read, drops the old listeners: no
+// set entry, no listener, no trust.
+func TestManagementZonesChangedWhileAddressesCannotBeRead(t *testing.T) {
+	b := zoneBench(t, "100.64.0.1")
+	b.net.fail = "ip -j address show"
+	b.net.scripts = nil
+	b.reload(t, `# management-zones ["wg0"]`)
+	if len(b.net.scripts) != 2 || !strings.Contains(b.net.scripts[0], zoneSetsOf("100.64.0.1")) {
+		t.Fatalf("the load dropped the old address before andaru-web was told: %q", b.net.scripts)
+	}
+	if b.zoneFile() != "" || len(ZoneListens(b.r.Root)) != 0 || b.net.script != zoneSetsOf() {
+		t.Fatalf("zone file %q, listens %v, loaded %q", b.zoneFile(), ZoneListens(b.r.Root), b.net.script)
+	}
+}
+
+// After a failed restart, the sets hold both the new addresses and those andaru-web was last told, also through a
+// filter load whose address read fails, until a restart succeeds; then the old ones go.
+func TestManagementZonesCoverAPendingRestart(t *testing.T) {
+	b := zoneBench(t, "100.64.0.1")
+	b.net.held["tailscale0"] = []string{"100.64.0.2"}
+	b.net.fail = "systemctl try-restart " + webUnit
+	if err := b.r.SyncPrefixes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	both := zoneSetsOf("100.64.0.1", "100.64.0.2")
+	if b.net.script != both {
+		t.Fatalf("after a failed restart: %q", b.net.script)
+	}
+	// The load's own read fails; the restart it retries then succeeds, and narrows the sets.
+	b.net.fail = "ip -j address show"
+	b.net.scripts = nil
+	b.reload(t, "")
+	if len(b.net.scripts) != 2 || !strings.Contains(b.net.scripts[0], both) || b.net.scripts[1] != zoneSetsOf("100.64.0.2") ||
+		!strings.Contains(b.zoneFile(), "100.64.0.2:8443") {
+		t.Fatalf("reload with a failed read: loaded %q, zone file %q", b.net.scripts, b.zoneFile())
+	}
+	b.net.fail = ""
+	if err := b.r.SyncPrefixes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.script != zoneSetsOf("100.64.0.2") || !slices.Equal(ZoneListens(b.r.Root), []string{"100.64.0.2:8443"}) {
+		t.Fatalf("after the restart: loaded %q, listens %v", b.net.script, ZoneListens(b.r.Root))
+	}
+}
+
+// An apply that restarts andaru-web owes it no earlier zone restart.
+func TestManagementZonesApplyRestartClearsThePendingOne(t *testing.T) {
+	b := zoneBench(t, "100.64.0.1")
+	b.net.held["tailscale0"] = []string{"100.64.0.2"}
+	b.net.fail = "systemctl try-restart " + webUnit
+	if err := b.r.SyncPrefixes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// The zone retry keeps failing; the apply's own restart of andaru-web, for its new web.conf, succeeds.
+	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP,
+		filterEntry: `# management-zones ["tailscale0"]` + "\n" + script("aa"),
+		webConf:     "ANDARU_WEB_ARGS=--listen 192.0.2.2:8443 --origin https://192.0.2.2:8443\n"})
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(b.r.Root + zonePending); !os.IsNotExist(err) {
+		t.Fatalf("pending restart kept: %v", err)
+	}
+}
+
+func zoneSetsOf(addrs ...string) string {
+	out := "flush set inet andaru mgmt_zone_4\n"
+	if len(addrs) > 0 {
+		out += "add element inet andaru mgmt_zone_4 { " + strings.Join(addrs, ", ") + " }\n"
+	}
+	return out + "flush set inet andaru mgmt_zone_6\n"
+}
+
+// reload loads the live generation's filter again, with its management-zones line replaced by line when one is given.
+func (b *bench) reload(t *testing.T, line string) {
+	t.Helper()
 	data, comment, err := b.r.liveFilter()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if line != "" {
+		data = zonesComment.ReplaceAll(data, []byte(line))
 	}
 	path := b.r.Root + "/live.nft"
 	writeFile(t, path, string(data))
 	if err := b.r.loadFilter(t.Context(), path, comment); err != nil {
 		t.Fatal(err)
-	}
-	if !strings.Contains(b.net.script, "add element inet andaru mgmt_zone_4 { 100.64.0.1 }\n") || b.zoneFile() != want || b.webRestarts() != before {
-		t.Fatalf("reload: loaded %q, zone file %q, %d restarts", b.net.script, b.zoneFile(), b.webRestarts()-before)
 	}
 }
 

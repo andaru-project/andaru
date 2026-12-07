@@ -181,7 +181,9 @@ export function InterfaceEditor({ api, link, segment, unbound = [], live, newKin
   const set = (next: Partial<InterfaceDraft>) => setDraft((current) => ({ ...current, ...next }));
   const managed = segment !== undefined && snapshot.value.management?.segment === segment.value.id;
   const master = link ? topMasterOf(snapshot.value.links, link.value.id) : undefined;
-  const zones = [...snapshot.value.zones.map((zone) => ({ value: zone.id, label: zone.name })), { value: newZoneOption, label: t('interfaces.editor.newZoneOption') }];
+  // A management zone holds no segment: it is not offered, unless the segment is already in it.
+  const managementZones = snapshot.value.management?.zones ?? [];
+  const zones = [...snapshot.value.zones.filter((zone) => !managementZones.includes(zone.id) || zone.id === draft.zone).map((zone) => ({ value: zone.id, label: zone.name })), { value: newZoneOption, label: t('interfaces.editor.newZoneOption') }];
   // A delegated prefix comes from another segment's DHCPv6 client.
   const delegators = snapshot.value.segments.filter((item) => item.id !== segment?.value.id && item.addressing.ipv6.mode === 'dhcp6').map((item) => ({ value: item.id, label: item.name }));
   // A saved source that no longer delegates stays shown, disabled, so the field says what is wrong with it.

@@ -205,6 +205,9 @@ func TestPolicyValidation(t *testing.T) {
 		"management zone holding a segment": {func(d map[string]any) {
 			d["management"].(map[string]any)["zones"] = []any{item(segmentsOf(d), 1)["zone"]}
 		}, "/management/zones/0"},
+		"segment in a management zone": {func(d map[string]any) {
+			d["management"].(map[string]any)["zones"] = []any{item(segmentsOf(d), 1)["zone"]}
+		}, "/segments/1/zone"},
 		"unknown NAT mode": {func(d map[string]any) { d["nat"].(map[string]any)["outbound"].(map[string]any)["mode"] = "hybrid" }, "/nat/outbound/mode"},
 		"rule expanding past the line cap": {func(d map[string]any) {
 			rep := func(id string, n int) []any {
