@@ -119,5 +119,20 @@ for f in /run/andaru-unbound/andaru.conf /run/andaru-leases/leases.conf; do
 done
 matchpathcon /run/andaru-ppp/pp0.options | grep -q ":pppd_etc_t:" ||
 	fail "PPPoE options would not be readable by pppd: $(matchpathcon /run/andaru-ppp/pp0.options)"
+# The daemons facing the LAN run sandboxed (#543): their units load, and each scores at most 3.0 in
+# systemd-analyze security, where the Fedora units alone score over 9.
+# --recursive-errors=no fails on a misspelled directive too, which plain verify only warns about.
+systemd-analyze verify --man=no --recursive-errors=no unbound.service kea-dhcp4.service kea-dhcp6.service ||
+	fail "the Unbound or Kea units do not load cleanly"
+scores=$(systemd-analyze security --offline=yes --threshold=30 --no-pager unbound.service kea-dhcp4.service kea-dhcp6.service 2>&1) ||
+	fail "Unbound or Kea is not sandboxed: $(echo "$scores" | grep Overall)"
+# The score leaves room to lose a setting or two; these each unit must keep.
+hardened="[\"NoNewPrivileges\", \"ProtectSystem\", \"ProtectHome\", \"PrivateTmp\", \"PrivateDevices\", \"MemoryDenyWriteExecute\",
+	\"LockPersonality\", \"RestrictNamespaces_user\"]"
+for u in unbound kea-dhcp4 kea-dhcp6; do
+	missing=$(systemd-analyze security --offline=yes --json=short "$u.service" |
+		jq -c --argjson want "$hardened" "\$want - [.[] | select(.set) | .json_field]")
+	[ "$missing" = "[]" ] || fail "$u.service lacks $missing"
+done
 echo "image-smoke: $VERSION ok"
 '
