@@ -932,7 +932,7 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 		// A version already processed still writes the node's folder when an import's join changed it: its changes
 		// are in history already, so the commit names the version only.
 		if p := strings.TrimSpace(line[min(len(line), 3):]); usersOnly && p != syncUsersPath && p != syncCredentialsPath {
-			message, usersOnly = msg.New(syncCommitVersion).With(map[string]any{"version": string(docs.SavedVersion)}).Error()+"\n\n"+syncTrailer+": "+string(docs.SavedVersion)+"\n", false
+			message, usersOnly = msg.New(syncCommitVersion).With(map[string]any{"version": string(docs.SavedVersion)}).Error()+trailerOf(docs.SavedVersion), false
 		}
 	}
 	signing, err := c.key("signing")
@@ -968,10 +968,13 @@ func objectNames(raw json.RawMessage, path string, names map[string]string) {
 	}
 }
 
+// trailerOf is the trailer naming version v, which ends a commit's message.
+func trailerOf(v config.Version) string { return "\n\n" + syncTrailer + ": " + string(v) + "\n" }
+
 // message is a commit's message: what the version changed, who saved it, and the trailer naming it. It is English,
 // as the engine's messages are for logs.
 func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOnly bool, restoredFrom string) string {
-	trailer := "\n\n" + syncTrailer + ": " + string(v) + "\n"
+	trailer := trailerOf(v)
 	if restoredFrom != "" {
 		// Its files are the restored commit's: a summary of the version would describe the node's own history instead.
 		return msg.New(syncCommitRestore).With(map[string]any{"commit": restoredFrom[:12]}).Error() + trailer

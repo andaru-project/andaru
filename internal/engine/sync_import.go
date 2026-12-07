@@ -397,7 +397,11 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 	if err != nil {
 		// Nothing was kept: the branch goes back from wherever the failure left it, and the versions after processed
 		// are still to commit.
-		if now, back := c.head(ctx); back != nil || now != local && c.moveBranch(ctx, now, local) != nil {
+		now, back := c.head(ctx)
+		if back == nil && now != local {
+			back = c.moveBranch(ctx, now, local)
+		}
+		if back != nil {
 			c.log.Warn("restore the branch after a failed keep", "branch", now, "error", back)
 		}
 		st.Processed = processed
@@ -647,7 +651,8 @@ func (a *syncAPI) keep(w http.ResponseWriter, r *http.Request, actor requestActo
 		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
 		return
 	}
-	if err = a.sync.keep(r.Context(), in.ExpectedHead); err != nil {
+	// Keep runs to its end, or rolls back, whether or not the client stays.
+	if err = a.sync.keep(context.WithoutCancel(r.Context()), in.ExpectedHead); err != nil {
 		finish(audit.ResultFailure)
 		a.restoreFail(w, r, err)
 		return
