@@ -393,8 +393,8 @@ its range. It reads the offer from `GET /api/v1/system/factory-reset`, authorize
 password: `{"dhcp": {"enabled", "first", "last"}}`, the range `run` offers, or `{"dhcp": null}` with no readable `last-lan/`,
 when the dialog asks nothing about DHCP. It sends
 `POST /api/v1/system/factory-reset` with `{"password", "newPassword", "dhcp"}`; a `dhcp` absent or off brings the LAN
-back with no DHCP server, as does any choice with no readable `last-lan/`. A `dhcp` that is not two IPv4 addresses
-when on, or none when off, is refused with `400`; a range that `last-lan/` does not take, with
+back with no DHCP server, as does any choice with no readable `last-lan/`. A `dhcp` off that carries addresses is
+refused with `400`; a range on that `last-lan/` does not take, a mistyped address included, with
 `422 VALIDATION_FAILED`, its details naming `/dhcp/0/ranges/0`, before anything starts, and the dialog says it beside
 the range. Only the DHCP entry is checked: a copy refused for anything else meets the reset as before. The caller is
 authorized as for a restore: an account session needs `backups.restore`,

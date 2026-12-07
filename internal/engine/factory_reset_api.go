@@ -105,7 +105,8 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !request.DHCP.WellFormed() {
+	// A range on is the validator's to judge, beside the range; off carries none.
+	if !request.DHCP.Enabled && !request.DHCP.WellFormed() {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(identityBodyInvalid))
 		return
 	}

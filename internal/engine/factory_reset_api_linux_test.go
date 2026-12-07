@@ -234,9 +234,13 @@ func TestFactoryResetDHCP(t *testing.T) {
 	if w := call(`{"enabled":false}`); w.Code != http.StatusAccepted || len(*taken) != 2 || (*taken)[1].DHCP != (config.ManagementDHCP{}) {
 		t.Fatalf("off: %d %s, %+v", w.Code, w.Body, *taken)
 	}
-	for _, malformed := range []string{`{"enabled":false,"first":"192.168.1.20","last":"192.168.1.30"}`, `{"enabled":true,"first":"bad","last":"bad"}`, `{"enabled":true}`} {
-		if w := call(malformed); w.Code != http.StatusBadRequest || len(*taken) != 2 {
-			t.Fatalf("%s: %d %s", malformed, w.Code, w.Body)
+	if w := call(`{"enabled":false,"first":"192.168.1.20","last":"192.168.1.30"}`); w.Code != http.StatusBadRequest || len(*taken) != 2 {
+		t.Fatalf("off with a range: %d %s", w.Code, w.Body)
+	}
+	// A typo in a range on is refused beside the range, as any range the LAN does not take.
+	for _, typo := range []string{`{"enabled":true,"first":"192.168.1.20","last":"192.168.1.300"}`, `{"enabled":true}`} {
+		if w := call(typo); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"path":"/dhcp/0/ranges/0"`) || len(*taken) != 2 {
+			t.Fatalf("%s: %d %s", typo, w.Code, w.Body)
 		}
 	}
 	// A copy that cannot be read brings no LAN back: nothing to offer, and a range chosen goes nowhere.
