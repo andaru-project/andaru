@@ -91,6 +91,9 @@ type Service struct {
 	handled func()
 	// ddnsWaits, if set, is called each time a dynamic DNS job waits for a slot. For tests.
 	ddnsWaits func()
+	// syncLocked, if set, is called just before a job takes the settings repository's lock ("wait"), holding it
+	// ("held"), and just before it releases it ("release"). For tests.
+	syncLocked func(phase string)
 
 	feeds   feeds
 	sent    *sent

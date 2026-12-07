@@ -171,7 +171,7 @@ func (f *syncFixture) deliver(t *testing.T, topic string, payload []byte) {
 	f.sync.receive(topic, payload)
 	select {
 	case m := <-f.sync.results:
-		f.sync.handle(m)
+		f.sync.handle(t.Context(), m)
 	default:
 		t.Fatal("the result was not queued")
 	}
@@ -270,6 +270,13 @@ func (f *syncFixture) call(api *syncAPI, method, path, body string, caps ...auth
 // api is the settings repository's API over the fixture, auditing to audits when it is not nil.
 func (f *syncFixture) api(audits *audit.Store) *syncAPI {
 	return &syncAPI{sync: f.sync, audits: audits, backups: &backupHandler{}, verify: f.identities.VerifyPassword, locked: func(_ context.Context, fn func() error) error { return fn() }}
+}
+
+// pulls counts the pulls asked for.
+func (f *syncFixture) pulls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.published[gitsync.FetchTopic])
 }
 
 // pushes counts the pushes asked for.
@@ -396,7 +403,8 @@ func TestSyncPushResults(t *testing.T) {
 		t.Fatalf("notification = %+v", raised)
 	}
 	pushes := f.pushes()
-	if wait := f.sync.cycle(t.Context()); wait <= syncUnreachableEvery-time.Second || wait > syncUnreachableEvery || f.pushes() != pushes {
+	// The wait is the pull's, which comes sooner than the next ask.
+	if wait := f.sync.cycle(t.Context()); wait > syncPullEvery || f.pushes() != pushes {
 		t.Fatalf("a reported head was asked for again: wait %v", wait)
 	}
 	result(gitsync.StatePushed)
@@ -473,10 +481,13 @@ func TestSyncRejectedPush(t *testing.T) {
 	if last = f.lastNotice(t); last.Detail.Key != noticeSyncRejectedDetail {
 		t.Fatalf("behind: notification = %+v", last)
 	}
-	pushes := f.pushes()
+	pushes, pulls := f.pushes(), f.pulls()
 	f.sync.askedAt = f.sync.askedAt.Add(-2 * syncUnreachableEvery)
-	if wait := f.sync.cycle(t.Context()); wait != syncIdle || f.pushes() != pushes {
+	if wait := f.sync.cycle(t.Context()); wait > syncPullEvery || f.pushes() != pushes {
 		t.Fatalf("a rejected head was asked for again: wait %v", wait)
+	}
+	if f.pulls() != pulls+1 {
+		t.Fatal("a push rejected as behind asked for no pull")
 	}
 	f.result(t, head, gitsync.StatePushed)
 	if last = f.lastNotice(t); last.Key != "sync/rejected" || last.Severity != "" {
@@ -568,16 +579,41 @@ func TestSyncRetriesAFailedCommit(t *testing.T) {
 	}
 }
 
+// A failed commit stops the push: its Processed may be stale, and a pushed head becomes Accepted.
+func TestSyncNoPushAfterAFailedCommit(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	f.sync.cycle(t.Context())
+	f.sync.asked = "" // the head is asked for again, as after a move
+	pushes := f.pushes()
+	if err := os.Remove(filepath.Join(f.sync.dir, "identity")); err != nil {
+		t.Fatal(err)
+	}
+	f.saveZone(t, "Guests")
+	if f.sync.cycle(t.Context()); f.sync.commitErr == nil || f.pushes() != pushes {
+		t.Fatalf("commit error %v, pushes %d (were %d)", f.sync.commitErr, f.pushes(), pushes)
+	}
+}
+
 // A commit without the saved-version trailer is a keyed commit error, not git's text.
 func TestSyncTrailerMissing(t *testing.T) {
 	f := newSyncFixture(t)
 	f.enable(t)
 	f.sync.cycle(t.Context())
-	if _, err := f.sync.git(t.Context(), "No trailer\n", "-c", "user.name=t", "-c", "user.email=t", "commit", "--amend", "--no-verify", "-F", "-"); err != nil {
+	// The node's own commit, which names its version: a damaged one fails.
+	if _, err := f.sync.git(t.Context(), "No trailer\n", "-c", "user.name=t", "-c", "user.email=a", "commit", "--amend", "--no-verify", "-F", "-"); err != nil {
 		t.Fatal(err)
 	}
 	f.sync.cycle(t.Context())
 	if e := f.sync.commitErr; e == nil || e.Key != syncTrailerMissing || e.Params["commit"] != f.head(t) {
+		t.Fatalf("commit error %#v", e)
+	}
+	// Another committer's, such as an administrator's, names none: catch-up goes on from Processed.
+	if _, err := f.sync.git(t.Context(), "No trailer\n", "-c", "user.name=t", "-c", "user.email=t", "commit", "--amend", "--no-verify", "-F", "-"); err != nil {
+		t.Fatal(err)
+	}
+	f.sync.cycle(t.Context())
+	if e := f.sync.commitErr; e != nil {
 		t.Fatalf("commit error %#v", e)
 	}
 }

@@ -2,6 +2,7 @@ package gitsync
 
 import (
 	"errors"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
@@ -28,6 +29,16 @@ const (
 	historyUnknownSigner msg.Key = "gitsync.history.unknownSigner"
 	historyMerge         msg.Key = "gitsync.history.merge"
 	historyUnauthorized  msg.Key = "gitsync.history.unauthorized"
+
+	rangeUnsigned      msg.Key = "gitsync.range.unsigned"
+	rangeUnknownSigner msg.Key = "gitsync.range.unknownSigner"
+	rangeMerge         msg.Key = "gitsync.range.merge"
+	rangeUnauthorized  msg.Key = "gitsync.range.unauthorized"
+
+	// Diverged and Unrelated refuse a pulled head that does not descend from the commit the node took, and one of
+	// another history: the first an administrator may confirm, the second never.
+	Diverged  msg.Key = "gitsync.diverged"
+	Unrelated msg.Key = "gitsync.unrelated"
 )
 
 // MaxSigners bounds the allowed signers a node keeps.
@@ -134,40 +145,126 @@ func History(git func(args ...string) (string, error), since, head, signers stri
 			commits = since + ".." + head
 		}
 	}
-	// Each commit: \x01, its hash, signature state, signer and parents, each ended by NUL, a newline, then the paths
-	// it changes, each ended by NUL (none for a merge). The walk starts at head, so --skip=1 leaves out head alone.
-	out, err := git("-c", "gpg.ssh.allowedSignersFile="+signers, "log", "-z", "--no-renames", "--name-only", "--skip=1",
-		"--format=%x01%H%x00%G?%x00%GS%x00%P", commits)
-	if err != nil {
-		return nil, msg.Wrap(verifyFailed, err)
+	// The walk starts at head, so --skip=1 leaves out head alone.
+	warnings, _, err := walk(git, signers, false, "--skip=1", commits)
+	return warnings, err
+}
+
+// Range checks a pulled head strictly, as the design's trust steps 1 to 3 do: head descends from since (else
+// Diverged, with no fall-back to the whole history), every commit after since, oldest first, passes Verify's checks
+// of a commit, the first that fails refusing the range, and head's documents are the node's (Documents). It returns
+// head's signer and date, and its documents.
+func Range(git func(args ...string) (string, error), since, head, node, signers string) (Verified, error) {
+	// A since the repository lacks is not in head's history: outbound's clone holds the remote's whole history. Only
+	// exit status 1 says so (a missing commit, then not an ancestor); any other failure is git's, never a rewrite.
+	_, err := git("rev-parse", "-q", "--verify", since+"^{commit}")
+	if err == nil {
+		_, err = git("merge-base", "--is-ancestor", since, head)
 	}
-	var warnings []*msg.Error
+	if exit := (*exec.ExitError)(nil); err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+		return Verified{}, msg.Wrap(verifyFailed, err)
+	}
+	if err != nil {
+		return Verified{}, msg.New(Diverged).With(map[string]any{"commit": short(head), "accepted": short(since)})
+	}
+	failed, v, err := walk(git, signers, true, "--reverse", since+".."+head)
+	switch {
+	case err != nil:
+		return Verified{}, err
+	case len(failed) > 0:
+		return Verified{}, failed[0]
+	case v.Principal == "":
+		return Verified{}, msg.Wrap(verifyFailed, errors.New("no commit after the one the node took"))
+	}
+	v.Documents, err = Documents(git, head, node)
+	return v, err
+}
+
+// Related refuses a head whose history does not hold root, the local branch's root commit, as Unrelated.
+func Related(git func(args ...string) (string, error), root, head string) error {
+	out, err := git("rev-list", "--max-parents=0", head)
+	if err != nil {
+		return msg.Wrap(verifyFailed, err)
+	}
+	if !slices.Contains(strings.Fields(out), root) {
+		return msg.New(Unrelated).With(map[string]any{"commit": short(head)})
+	}
+	return nil
+}
+
+// Pulled verifies a pulled head for node: of the local branch's history (Related, against root), then with since
+// the range after it (Range), without it the head alone, as a first fetch (Verify).
+func Pulled(git func(args ...string) (string, error), root, since, head, node, signers string) (Verified, error) {
+	if err := Related(git, root, head); err != nil {
+		return Verified{}, err
+	}
+	if since != "" {
+		return Range(git, since, head, node, signers)
+	}
+	return Verify(git, head, node, signers)
+}
+
+// walk checks the commits git log lists for args as Verify checks a commit, in the order it lists them, and returns
+// a message for each that fails, naming it: a history warning, or with strict a range's refusal, which ends the walk.
+// A merge's changes are not checked. It returns the last commit's signer and date too.
+func walk(git func(args ...string) (string, error), signers string, strict bool, args ...string) ([]*msg.Error, Verified, error) {
+	// Each commit: \x01, its hash, signature state, signer, committer date and parents, each ended by NUL, a newline,
+	// then the paths it changes, each ended by NUL (none for a merge).
+	out, err := git(append([]string{"-c", "gpg.ssh.allowedSignersFile=" + signers, "log", "-z", "--no-renames", "--name-only",
+		"--format=%x01%H%x00%G?%x00%GS%x00%cI%x00%P"}, args...)...)
+	if err != nil {
+		return nil, Verified{}, msg.Wrap(verifyFailed, err)
+	}
+	var failed []*msg.Error
+	var last Verified
 	for _, rec := range strings.Split(out, "\x01")[1:] {
 		header, names, _ := strings.Cut(rec, "\n")
 		f := strings.Split(header, "\x00")
-		if len(f) < 4 {
-			return nil, msg.Wrap(verifyFailed, errors.New("unexpected git log output"))
+		if len(f) < 5 {
+			return nil, Verified{}, msg.Wrap(verifyFailed, errors.New("unexpected git log output"))
 		}
 		params := map[string]any{"commit": short(f[0])}
+		var bad *msg.Error
 		switch {
 		case f[1] == "N":
-			warnings = append(warnings, msg.New(historyUnsigned).With(params))
-			continue
+			bad = pick(strict, msg.New(rangeUnsigned).With(params), msg.New(historyUnsigned).With(params))
 		case f[1] != "G" || !principal.MatchString(f[2]):
-			warnings = append(warnings, msg.New(historyUnknownSigner).With(params))
-			continue
-		case len(strings.Fields(f[3])) > 1:
-			warnings = append(warnings, msg.New(historyMerge).With(params))
-			continue
+			bad = pick(strict, msg.New(rangeUnknownSigner).With(params), msg.New(historyUnknownSigner).With(params))
+		case len(strings.Fields(f[4])) > 1:
+			bad = pick(strict, msg.New(rangeMerge).With(params), msg.New(historyMerge).With(params))
 		}
 		for _, p := range strings.Split(names, "\x00") {
-			if p != "" && !May(f[2], p) {
-				warnings = append(warnings, msg.New(historyUnauthorized).With(map[string]any{"commit": short(f[0]), "principal": f[2], "path": p}))
+			if bad == nil && p != "" && !May(f[2], p) {
+				params := map[string]any{"commit": short(f[0]), "principal": f[2], "path": p}
+				bad = pick(strict, msg.New(rangeUnauthorized).With(params), msg.New(historyUnauthorized).With(params))
 				break
 			}
 		}
+		if bad != nil {
+			failed = append(failed, bad)
+			if strict {
+				break
+			}
+		}
+		last = Verified{Principal: f[2], Date: f[3]}
 	}
-	return warnings, nil
+	return failed, last, nil
+}
+
+// pick is a range's refusal when strict, else a history's warning.
+func pick(strict bool, refusal, warning *msg.Error) *msg.Error {
+	if strict {
+		return refusal
+	}
+	return warning
+}
+
+// Refused is the refusal err holds when the repository's content failed a check of this package's, as opposed to a
+// check that could not run (git failing): what a pull records as a refused head.
+func Refused(err error) (*msg.Error, bool) {
+	var m *msg.Error
+	ok := errors.As(err, &m) && m != nil && strings.HasPrefix(string(m.Key), "gitsync.") && m.Key != verifyFailed
+	return m, ok
 }
 
 // May says principal may change the repository's path: an administrator anything, a node only the shared folder and

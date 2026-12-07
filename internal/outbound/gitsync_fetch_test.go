@@ -47,7 +47,10 @@ type fetchBench struct {
 	fetches chan gitsync.FetchResult
 }
 
-func newFetchBench(t *testing.T) *fetchBench {
+func newFetchBench(t *testing.T) *fetchBench { return newFetchBenchOf(t, &Service{}) }
+
+// newFetchBenchOf is a fetch bench running s.
+func newFetchBenchOf(t *testing.T, s *Service) *fetchBench {
 	b := &fetchBench{syncBench: newSyncBench(t), remote: newSSHRemote(t), work: filepath.Join(t.TempDir(), "work"),
 		inbox: t.TempDir(), fetches: make(chan gitsync.FetchResult, 8)}
 	testGit(t, filepath.Dir(b.work), "init", "-q", "-b", "main", b.work)
@@ -58,7 +61,8 @@ func newFetchBench(t *testing.T) *fetchBench {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	b.run(&Service{syncLocal: b.local, syncInbox: b.inbox})
+	s.syncLocal, s.syncInbox = b.local, b.inbox
+	b.run(s)
 	return b
 }
 
@@ -94,12 +98,30 @@ func (b *fetchBench) commit(s *signer, files map[string]string) string {
 
 func (b *fetchBench) fetch(node string, signers ...string) gitsync.FetchResult {
 	b.t.Helper()
-	b.ask(gitsync.FetchTopic, gitsync.FetchType, gitsync.Fetch{Remote: gitsync.Remote{Repository: b.remote.url(), HostKey: b.remote.hostKey,
-		DeployKey: gitsync.Key{SecretValue: secret.SecretValue(b.remote.deploy)}}, ID: "f-1", Node: node, AllowedSigners: signers})
+	return b.exchange(gitsync.Fetch{ID: "f-1", Node: node, AllowedSigners: signers})
+}
+
+// exchange asks for job, for the bench's remote, and returns its result.
+func (b *fetchBench) exchange(job gitsync.Fetch) gitsync.FetchResult {
+	b.t.Helper()
+	b.send(job)
+	return b.answer(job.ID)
+}
+
+// send asks for job, for the bench's remote.
+func (b *fetchBench) send(job gitsync.Fetch) {
+	b.t.Helper()
+	job.Remote = gitsync.Remote{Repository: b.remote.url(), HostKey: b.remote.hostKey, DeployKey: gitsync.Key{SecretValue: secret.SecretValue(b.remote.deploy)}}
+	b.ask(gitsync.FetchTopic, gitsync.FetchType, job)
+}
+
+// answer is the next fetch result, which must be id's.
+func (b *fetchBench) answer(id string) gitsync.FetchResult {
+	b.t.Helper()
 	select {
 	case r := <-b.fetches:
-		if r.ID != "f-1" {
-			b.t.Fatalf("fetch ID %q", r.ID)
+		if r.ID != id {
+			b.t.Fatalf("fetch ID %q, want %q", r.ID, id)
 		}
 		return r
 	case <-time.After(30 * time.Second):
@@ -144,7 +166,7 @@ func TestSyncFetchBundlesAVerifiedHead(t *testing.T) {
 	}
 	// The whole history: its root commit too.
 	testGit(t, b.work, "bundle", "verify", "-q", bundle)
-	if left, _ := filepath.Glob(filepath.Join(b.inbox, ".restore-*")); len(left) > 0 {
+	if left, _ := filepath.Glob(filepath.Join(b.inbox, ".fetch-*")); len(left) > 0 {
 		t.Errorf("temporary bundles left: %v", left)
 	}
 	b.noCredentials()

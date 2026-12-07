@@ -186,8 +186,8 @@ func (c *syncCoordinator) askFetch(ctx context.Context, signers []string) (strin
 	return id, nil
 }
 
-// fetchResult records the answer to the last fetch.
-func (c *syncCoordinator) fetchResult(payload []byte) {
+// fetchResult records the answer to the last fetch, or settles the last pull's.
+func (c *syncCoordinator) fetchResult(ctx context.Context, payload []byte) {
 	var r gitsync.FetchResult
 	if e := (bus.Event{Data: &r}); json.Unmarshal(payload, &e) != nil || e.Type != gitsync.FetchResultType {
 		c.log.Warn("settings repository fetch result dropped: not a result")
@@ -195,8 +195,11 @@ func (c *syncCoordinator) fetchResult(payload []byte) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.fetch != nil && c.fetch.ID == r.ID && c.fetch.Pending {
+	switch {
+	case c.fetch != nil && c.fetch.ID == r.ID && c.fetch.Pending:
 		c.fetch = &syncFetchState{FetchResult: r, At: time.Now().UTC(), signers: c.fetch.signers}
+	case c.pull != nil && c.pull.ID == r.ID && c.pull.Pending:
+		c.pullResult(ctx, r)
 	}
 }
 
@@ -256,7 +259,7 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	if err = c.initRepository(ctx); err != nil {
 		return nil, err
 	}
-	if err = c.fetchBundle(ctx); err != nil {
+	if err = c.fetchBundle(ctx, gitsync.InboxBundle, gitsync.BundleRef); err != nil {
 		return nil, err
 	}
 	if got, err := c.git(ctx, "", "rev-parse", "-q", "--verify", gitsync.BundleRef+"^{commit}"); err != nil || strings.TrimSpace(got) != head {
@@ -313,11 +316,11 @@ func (c *syncCoordinator) readRestore(ctx context.Context, sealed []byte, passph
 	return out, nil
 }
 
-// fetchBundle fetches outbound's bundle into gitsync.BundleRef. The inbox is outbound's to write: the bundle is opened
-// without following a link, must be a regular file within gitsync.BundleMax, and is copied into the engine's own
-// directory before git reads it, its objects checked.
-func (c *syncCoordinator) fetchBundle(ctx context.Context) error {
-	f, err := os.OpenFile(filepath.Join(c.inbox, gitsync.InboxBundle), os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+// fetchBundle fetches outbound's bundle name, of gitsync.BundleRef, into ref. The inbox is outbound's to write: the
+// bundle is opened without following a link, must be a regular file within gitsync.BundleMax, and is copied into the
+// engine's own directory before git reads it, its objects checked.
+func (c *syncCoordinator) fetchBundle(ctx context.Context, name, ref string) error {
+	f, err := os.OpenFile(filepath.Join(c.inbox, name), os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return msg.Wrap(syncBundleUnreadable, err)
 	}
@@ -331,7 +334,7 @@ func (c *syncCoordinator) fetchBundle(ctx context.Context) error {
 	case info.Size() > gitsync.BundleMax:
 		return msg.Wrap(syncBundleUnreadable, fmt.Errorf("larger than %d bytes", gitsync.BundleMax))
 	}
-	copied, err := os.CreateTemp(c.dir, "restore-*.bundle")
+	copied, err := os.CreateTemp(c.dir, "fetch-*.bundle")
 	if err != nil {
 		return err
 	}
@@ -347,7 +350,7 @@ func (c *syncCoordinator) fetchBundle(ctx context.Context) error {
 		return msg.Wrap(syncBundleUnreadable, fmt.Errorf("larger than %d bytes", gitsync.BundleMax))
 	}
 	_, err = c.git(ctx, "", "-c", "transfer.fsckObjects=true", "fetch", "-q", "--no-tags", "--no-write-fetch-head",
-		copied.Name(), "+"+gitsync.BundleRef+":"+gitsync.BundleRef)
+		copied.Name(), "+"+gitsync.BundleRef+":"+ref)
 	if err != nil {
 		return msg.Wrap(syncBundleUnreadable, err)
 	}
@@ -397,8 +400,9 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore) e
 	if st.Processed, err = strconv.ParseInt(string(docs.SavedVersion), 10, 64); err != nil {
 		return err
 	}
-	st.Enabled, st.RestoredBy = true, src.operation
+	st.Enabled, st.RestoredBy, st.Accepted = true, src.operation, src.head
 	c.forgetPush(&st)
+	c.forgetPull(&st)
 	if err = c.save(st); err != nil {
 		return err
 	}

@@ -47,7 +47,8 @@ const (
 // syncActions are the API's paths under syncAPIPath, by the method each takes; each needs syncCapability's.
 var syncActions = map[string]string{"": http.MethodGet, "settings": http.MethodPut, "probe": http.MethodPost, "identity": http.MethodPost,
 	"identity/export": http.MethodPost, "enable": http.MethodPost, "disable": http.MethodPost, "role": http.MethodPut,
-	"signers": http.MethodPut, "restore/fetch": http.MethodPost, "restore/preview": http.MethodPost, "restore": http.MethodPost}
+	"signers": http.MethodPut, "restore/fetch": http.MethodPost, "restore/preview": http.MethodPost, "restore": http.MethodPost,
+	"pull": http.MethodPost, "history": http.MethodPost}
 
 // syncCapability is the capability an action under syncAPIPath needs: backups.restore to restore from the
 // repository, which also takes backups.exportSecrets, and backups.create for the rest.
@@ -92,6 +93,10 @@ type syncStatus struct {
 	Probe              *syncProbeState `json:"probe,omitempty"`
 	Fetch              *syncFetchState `json:"fetch,omitempty"`
 	AllowedSigners     []syncSigner    `json:"allowedSigners"`
+	Accepted           string          `json:"accepted"`
+	Held               *syncHead       `json:"held,omitempty"`
+	Refused            *syncHead       `json:"refused,omitempty"`
+	Pull               *syncPullState  `json:"pull,omitempty"`
 }
 
 func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
@@ -112,7 +117,8 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 	}
 	out := syncStatus{Enabled: st.Enabled, RepositoryURL: st.RepositoryURL, HostKey: st.HostKey, NodeName: st.NodeName, Role: st.role(),
 		Identity: id != nil, IdentityExported: st.exported(id), DeployKey: c.publicKey("deploy"), SigningKey: c.publicKey("signing"),
-		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe, Fetch: c.fetch, AllowedSigners: signersOf(st.AllowedSigners)}
+		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe, Fetch: c.fetch, AllowedSigners: signersOf(st.AllowedSigners),
+		Accepted: st.Accepted, Held: st.Held, Refused: st.Refused, Pull: c.pull}
 	if key, err := parseHostKey(st.HostKey); err == nil {
 		out.HostKeyFingerprint = ssh.FingerprintSHA256(key)
 	}
@@ -167,6 +173,17 @@ func (a *syncAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case "signers":
 		a.signers(w, r, actor)
+	case "pull":
+		if !requireNoBody(w, r) {
+			return
+		}
+		if err := a.sync.requestPull(); err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		writeJSON(w, r, http.StatusAccepted, struct{}{})
+	case "history":
+		a.confirmHistory(w, r, actor)
 	case "restore/fetch", "restore/preview", "restore":
 		a.restore(w, r, actor, action)
 	default:
@@ -305,6 +322,40 @@ func (a *syncAPI) exportIdentity(w http.ResponseWriter, r *http.Request, actor r
 	}
 }
 
+// confirmHistory serves POST /api/v1/sync/history: an administrator confirms the diverged head the last pull
+// refused, which this node then fetches whole and verifies as a first fetch. It takes the account's password and
+// backups.exportSecrets, as taking the head can change secrets; root over the socket needs neither. Audited with the
+// head.
+func (a *syncAPI) confirmHistory(w http.ResponseWriter, r *http.Request, actor requestActor) {
+	_, in, ok := decodeIdentityBody[struct {
+		Password string `json:"password"`
+		Head     string `json:"head"`
+	}](w, r, syncBodyMax, "password", "head")
+	if !ok {
+		return
+	}
+	password := []byte(in.Password)
+	defer clear(password)
+	if !mayExportSecrets(actor, password) {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
+		return
+	}
+	if !syncCommitID.MatchString(in.Head) {
+		writeMessage(w, r, http.StatusConflict, "SYNC_NOT_READY", msg.New(syncHistoryNotDiverged))
+		return
+	}
+	if a.audited(w, r, actor, audit.ActionSyncSettingsChanged, "history "+in.Head, func() error {
+		return a.locked(r.Context(), func() error {
+			if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
+				return err
+			}
+			return a.sync.confirmHistory(r.Context(), in.Head)
+		})
+	}) {
+		writeJSON(w, r, http.StatusAccepted, struct{}{})
+	}
+}
+
 // audited runs a change audited as action on target; false when it failed, which it answered.
 func (a *syncAPI) audited(w http.ResponseWriter, r *http.Request, actor requestActor, action audit.Action, target string, fn func() error) bool {
 	finish, err := beginAudit(r.Context(), a.audits, actor, action, target)
@@ -336,6 +387,9 @@ var syncRefusals = map[error]*msg.Error{
 	errSyncFetchRequired:       msg.New(syncFetchRequired),
 	errSyncOwnSignerRequired:   msg.New(syncOwnSignerRequired),
 	errSyncSignersFull:         msg.New(syncSignersFull),
+	errSyncDisabled:            msg.New(syncDisabled),
+	errSyncHistoryNotDiverged:  msg.New(syncHistoryNotDiverged),
+	errSyncHistoryUnrelated:    msg.New(syncHistoryUnrelated),
 }
 
 // fail answers a refused or failed change.
