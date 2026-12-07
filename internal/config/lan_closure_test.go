@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
@@ -66,7 +67,7 @@ func keptLAN(t *testing.T) []byte {
 }
 
 func TestKeptLANDeclaration(t *testing.T) {
-	docs, err := KeptDeclaration(keptLAN(t))
+	docs, err := KeptDeclaration(keptLAN(t), ManagementDHCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +102,7 @@ func TestKeptLANRefusesAGateway(t *testing.T) {
 	}
 	doc["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["ipv4"].(map[string]any)["gateway"] = "192.0.2.254"
 	body, _ := json.Marshal(doc)
-	_, err := KeptDeclaration(body)
+	_, err := KeptDeclaration(body, ManagementDHCP{})
 	var f *Fault
 	if !errors.As(err, &f) || !slices.ContainsFunc(f.Details, func(e FieldError) bool { return e.Key == string(policyManagementUplink) }) {
 		t.Fatal(err)
@@ -124,7 +125,7 @@ func TestKeptLANDropsIPv6(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			docs, err := KeptDeclaration(raw)
+			docs, err := KeptDeclaration(raw, ManagementDHCP{})
 			if err != nil {
 				t.Fatalf("%v: %s", err, raw)
 			}
@@ -152,7 +153,7 @@ func TestKeptLANDropsEditedIPv6(t *testing.T) {
 	}
 	doc["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "static", "addresses": []any{"2001:db8:1::1/64"}}
 	body, _ := json.Marshal(doc)
-	docs, err := KeptDeclaration(body)
+	docs, err := KeptDeclaration(body, ManagementDHCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +176,7 @@ func TestKeptLANRefusesGroupWithoutMembers(t *testing.T) {
 	// Before groups carried their members, only the group itself was recorded.
 	doc["addresses"] = slices.DeleteFunc(doc["addresses"].([]any), func(a any) bool { return a.(map[string]any)["id"] != adrGroup })
 	body, _ := json.Marshal(doc)
-	if _, err := KeptDeclaration(body); err == nil {
+	if _, err := KeptDeclaration(body, ManagementDHCP{}); err == nil {
 		t.Fatal("a group with no members left validated")
 	} else if !strings.Contains(err.Error(), "VALIDATION") {
 		t.Fatalf("older copy: %v", err)
@@ -191,7 +192,7 @@ func TestKeptLANRefusesNoAddress(t *testing.T) {
 	seg := doc["segments"].([]any)[0].(map[string]any)
 	seg["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "none"}
 	body, _ := json.Marshal(doc)
-	_, err := KeptDeclaration(body)
+	_, err := KeptDeclaration(body, ManagementDHCP{})
 	var f *Fault
 	if !errors.As(err, &f) || !slices.ContainsFunc(f.Details, func(e FieldError) bool { return e.Key == string(policyManagementStaticIPv4) }) {
 		t.Fatalf("addressless management LAN: %v", err)
@@ -212,7 +213,7 @@ func TestKeptLANPreservesLiteralAllowedSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	docs, err := KeptDeclaration(raw)
+	docs, err := KeptDeclaration(raw, ManagementDHCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +233,7 @@ func TestKeptCopiesDropCertificates(t *testing.T) {
 	}
 	lan["management"].(map[string]any)["certificate"] = "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"
 	raw, _ := json.Marshal(lan)
-	docs, err := KeptDeclaration(raw)
+	docs, err := KeptDeclaration(raw, ManagementDHCP{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +250,7 @@ func TestKeptLANDropsSegmentDNS(t *testing.T) {
 	}
 	doc["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["dns"] = map[string]any{"servers": []any{"192.0.2.53"}}
 	body, _ := json.Marshal(doc)
-	docs, err := KeptDeclaration(body)
+	docs, err := KeptDeclaration(body, ManagementDHCP{})
 	if err == nil {
 		err = ValidateBackupDocuments(docs)
 	}
@@ -291,7 +292,7 @@ func TestKeptLANLongZoneName(t *testing.T) {
 	}
 	doc["zones"].([]any)[0].(map[string]any)["name"] = strings.Repeat("z", 128)
 	body, _ := json.Marshal(doc)
-	docs, err := KeptDeclaration(body)
+	docs, err := KeptDeclaration(body, ManagementDHCP{})
 	var d declaration
 	if err == nil {
 		err = json.Unmarshal(docs.Configuration, &d)
@@ -309,9 +310,68 @@ func TestKeptLANRefusesMissingZone(t *testing.T) {
 	}
 	doc["zones"] = []any{}
 	body, _ := json.Marshal(doc)
-	_, err := KeptDeclaration(body)
+	_, err := KeptDeclaration(body, ManagementDHCP{})
 	var f *Fault
 	if !errors.As(err, &f) || !slices.ContainsFunc(f.Details, func(e FieldError) bool { return e.Key == string(topologyZoneMissing) }) {
 		t.Fatalf("zone missing: %v", err)
+	}
+}
+
+// A reset offers the derived range for a copy whose segment served none, the served range for one that did, and gives
+// the fresh declaration the range chosen, named after the segment; a range outside the subnet is refused (#541).
+func TestKeptLANDHCP(t *testing.T) {
+	body := keptLAN(t)
+	offered, err := KeptDHCP(body)
+	if err != nil || !offered.Enabled || offered.First == "" {
+		t.Fatalf("offered %+v, %v", offered, err)
+	}
+	docs, err := KeptDeclaration(body, offered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d declaration
+	if err = json.Unmarshal(docs.Configuration, &d); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.DHCP) != 1 || d.DHCP[0].Segment != d.Segments[0].ID || d.DHCP[0].Name != d.Segments[0].Name || d.DHCP[0].ID == "" ||
+		!reflect.DeepEqual(d.DHCP[0].Ranges, []dhcpRange{{First: offered.First, Last: offered.Last}}) {
+		t.Fatalf("dhcp = %+v", d.DHCP)
+	}
+	// The closure of that declaration records the range, which a later reset offers again.
+	closure, err := managementLAN(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.DHCP[0].Ranges[0].Last = offered.First
+	served, err := managementLAN(d)
+	if again, err2 := KeptDHCP(served); err != nil || err2 != nil || again != (ManagementDHCP{Enabled: true, First: offered.First, Last: offered.First}) || !strings.Contains(string(closure), `"dhcp":{"enabled":true`) {
+		t.Fatalf("offered again %+v, %v %v: %s", again, err, err2, closure)
+	}
+	_, err = KeptDeclaration(body, ManagementDHCP{Enabled: true, First: "203.0.113.10", Last: "203.0.113.20"})
+	var f *Fault
+	if !errors.As(err, &f) || len(f.Details) != 1 || f.Details[0].Path != "/dhcp/0/ranges/0" || f.Details[0].Key != string(dhcpRangeOutsideSubnet) {
+		t.Fatalf("an outside range: %v %+v", err, f.Details)
+	}
+}
+
+func TestDefaultDHCP(t *testing.T) {
+	for address, want := range map[string]ManagementDHCP{
+		"192.168.1.1/24":   {true, "192.168.1.100", "192.168.1.199"},
+		"10.0.0.254/24":    {true, "10.0.0.100", "10.0.0.199"},
+		"192.168.1.150/24": {true, "192.168.1.100", "192.168.1.149"},
+		"192.168.1.110/24": {true, "192.168.1.111", "192.168.1.199"},
+		"10.1.2.3/8":       {true, "10.1.2.100", "10.1.2.199"},
+		"172.16.5.1/16":    {true, "172.16.5.100", "172.16.5.199"},
+		"192.168.1.129/25": {true, "192.168.1.178", "192.168.1.227"},
+		"192.168.1.1/28":   {true, "192.168.1.6", "192.168.1.11"},
+		"192.168.1.1/29":   {true, "192.168.1.3", "192.168.1.5"},
+		"192.168.1.4/29":   {true, "192.168.1.3", "192.168.1.3"},
+		"192.168.1.1/30":   {},
+		"192.168.1.0/31":   {},
+		"192.168.1.1/32":   {},
+	} {
+		if got := DefaultDHCP(netip.MustParsePrefix(address)); got != want {
+			t.Errorf("%s: %+v, want %+v", address, got, want)
+		}
 	}
 }

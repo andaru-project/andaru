@@ -8905,6 +8905,17 @@
       }
     },
     "/api/v1/system/factory-reset": {
+      "get": {
+        "operationId": "getFactoryResetOffer",
+        "x-required-capability": "backups.restore",
+        "summary": "What a factory reset offers: the DHCP server the management LAN comes back with",
+        "description": "Authorized as a factory reset is, without the password. dhcp is the range the kept management LAN served when it was kept, or else the one derived from its address (enabled false when its subnet has no room for one); null when no LAN is kept, as on a box whose network Andaru never ran.",
+        "responses": {
+          "200": { "description": "The offer", "content": { "application/json": { "schema": { "type": "object", "required": ["dhcp"], "properties": { "dhcp": { "oneOf": [{ "type": "object", "additionalProperties": false, "required": ["enabled"], "properties": { "enabled": { "type": "boolean" }, "first": { "type": "string", "format": "ipv4" }, "last": { "type": "string", "format": "ipv4" } } }, { "type": "null" }] } } } } } },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "500": { "description": "The kept management LAN could not be read (FACTORY_RESET_FAILED)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      },
       "post": {
         "operationId": "startFactoryReset",
         "x-required-capability": "backups.restore",
@@ -8920,7 +8931,8 @@
                 "required": ["newPassword"],
                 "properties": {
                   "password": { "type": "string", "description": "The caller's password; an account session needs it" },
-                  "newPassword": { "type": "string", "description": "admin's password on the fresh state" }
+                  "newPassword": { "type": "string", "description": "admin's password on the fresh state" },
+                  "dhcp": { "description": "The DHCP server the management LAN comes back with: off when absent. A range must fit the kept LAN as the validator holds a DHCP range to its segment.", "allOf": [{ "type": "object", "additionalProperties": false, "required": ["enabled"], "properties": { "enabled": { "type": "boolean" }, "first": { "type": "string", "format": "ipv4" }, "last": { "type": "string", "format": "ipv4" } } }] }
                 }
               }
             }
@@ -8934,7 +8946,8 @@
           "409": { "description": "A backup or restore is running, or a reset, an apply or realization work is in progress (FACTORY_RESET_BUSY)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "413": { "description": "Body limit exceeded" },
           "415": { "description": "Unsupported request media type" },
-          "500": { "description": "The reset could not be planned or started (FACTORY_RESET_FAILED)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "422": { "description": "A DHCP range the kept management LAN does not take (VALIDATION_FAILED, with the field's details)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "500": { "description": "The reset could not be planned or started, or the kept management LAN could not be read (FACTORY_RESET_FAILED)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "description": "Audit or identity storage unavailable", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       }

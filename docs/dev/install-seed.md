@@ -1,7 +1,7 @@
 # The install seed
 
-The ISO's installer asks for the management port and its static IPv4 address and for the password of `admin`, and
-writes them to the installed disk as a seed, the password as its hashes only: `/var/andaru-install/install-seed.json`, mode 0600, in the root filesystem's `/var`. On the first Andaru
+The ISO's installer asks for the management port and its static IPv4 address, whether to run a DHCP server on the
+management LAN and its range, and for the password of `admin`, and writes them to the installed disk as a seed, the password as its hashes only: `/var/andaru-install/install-seed.json`, mode 0600, in the root filesystem's `/var`. On the first Andaru
 boot, `andaru realize boot` gives the console account `admin` the seed's console password hash (`chpasswd --encrypted`,
 the hash on standard input), then moves the seed to `/var/lib/andaru/install-seed.json`, and the engine applies it once as the
 first configuration ([first boot plan](../superpowers/plans/2026-12-03-first-boot-seed-and-web.md)): at its start,
@@ -27,8 +27,8 @@ gave an address (a WAN port on a DHCP network), loses it, and the apply gate's c
 apply to it, since no session runs yet
 ([#454](https://github.com/andaru-project/andaru/issues/454)).
 
-The seed holds the management interface, the same thing a factory reset keeps, and the hashes of `admin`'s password. It
-carries no WAN, no other segment, no service, no other account and no key: the rest of the setup happens in the web
+The seed holds the management interface, the same thing a factory reset keeps, its DHCP server, and the hashes of
+`admin`'s password. It carries no WAN, no other segment, no other service, no other account and no key: the rest of the setup happens in the web
 interface, where the administrator signs in as `admin` with the password given to the installer
 ([#489](https://github.com/andaru-project/andaru/issues/489)): there is no default password. The same password logs
 `admin` in on the console, tty1 and the serial console, where `admin` administers the box with `sudo` (it is in
@@ -51,8 +51,18 @@ beside the archive: the password goes to it on standard input, never on a comman
 the box's password policy (8 to 128 characters, not a common password, not containing `admin`). It prints two hashes,
 a line each: the web interface's and the console's.
 
-The installer checks the address as Andaru's validator (`internal/config/validate.go`) would, so a seed it writes does
-not fail on a value first boot would refuse. The fixture in [`image/iso/testdata/`](../../image/iso/testdata/) is the
+The installer checks the address as Andaru's validator (`internal/config/validate.go`) would, and the DHCP range as it
+checks a DHCP range (`internal/config/services.go`), so a seed it writes does not fail on a value first boot would
+refuse.
+
+The DHCP server is on by default ([#541](https://github.com/andaru-project/andaru/issues/541)), with a range derived
+from the management address (`config.DefaultDHCP`, which the installer's `dhcp_default` repeats): in a block of the
+subnet's size, at most 256 addresses, around the address, the offsets from 100/256 to 200/256 of it. So
+`192.168.1.1/24` gets `192.168.1.100` to `192.168.1.199`, a `/16` or wider the same 100 addresses of the address's own
+`/24`, and a `/29` the third to the fifth host. When the address falls inside that range, the larger side of it is
+kept. A `/30` or smaller subnet has no room for one: the server is then offered off, and an operator who turns it on
+types the range. The range is typed as `first-last`; it must lie in the subnet, in order, hold neither the subnet's
+network nor its broadcast address (up to `/30`), and leave out the management address. The fixture in [`image/iso/testdata/`](../../image/iso/testdata/) is the
 installer's expected output, byte for byte, and `internal/config` tests that it reads and saves.
 
 ## Version 1
@@ -63,6 +73,11 @@ installer's expected output, byte for byte, and `internal/config` tests that it 
   "management": {
     "mac": "52:54:00:aa:bb:01",
     "address": "192.168.1.1/24"
+  },
+  "dhcp": {
+    "enabled": true,
+    "first": "192.168.1.100",
+    "last": "192.168.1.199"
   },
   "adminPasswordHash": "$argon2id$v=19$m=65536,t=3,p=1$fgKoxi0znklwPs3MOg7xMQ$ivchNjfh9HjMrBaRY2xhfn48o24Z/6K5PGXp8jZXZa0",
   "adminConsoleHash": "$6$rounds=500000$qTzkW4jn36Xn2mkG$xI3oXgqsi0A6Culc2zf/DhK4pxs9KqSfuedg/V2fTxxp0W0gjkyvr843kLHTA1guzbLmx97aUkXSBH9sZreb2/"
@@ -76,6 +91,7 @@ The installer writes the seed with `jq`, two-space indented, its keys in the ord
 | `version` | `1`. |
 | `management.mac` | The NIC's permanent address (`permaddr` in `ip -j -d link`, or else `address`), lowercased: `^([0-9a-f]{2}:){5}[0-9a-f]{2}$`. Andaru's renderer matches links by the same rule. |
 | `management.address` | The static IPv4 address with its prefix length, `address/len`, `len` from 1 to 32. |
+| `dhcp` | The DHCP server on the management LAN: `{"enabled": true, "first": …, "last": …}`, the range's first and last IPv4 addresses in Go's form, or `{"enabled": false}` with no addresses. |
 | `adminPasswordHash` | The Argon2id hash of `admin`'s password, as `andaru hash-password` prints it (`$argon2id$v=19$m=65536,t=3,p=1$<salt>$<hash>`), at most 256 bytes. Never the password. |
 | `adminConsoleHash` | The SHA-512 crypt(3) hash of the same password for the console account `admin`, as `andaru hash-password` prints it on its second line (`$6$rounds=500000$<salt>$<hash>`), at most 256 bytes. Never the password. |
 
@@ -87,4 +103,5 @@ The first configuration holds the port as link `lan0`, its segment `Management L
 a `LAN` zone, and the management object naming that segment. With them come the box's defaults, which a factory reset
 gives too (`boxDefaults` in `internal/config/lan_closure.go`): an empty `WAN` zone, the rules "Allow LAN to this
 firewall" and "Allow LAN to any network", automatic outbound NAT, and the DNS resolver (recursive, on the management
-segment, local domain `home.arpa`, registering DHCP leases). DHCP stays off.
+segment, local domain `home.arpa`, registering DHCP leases). With `dhcp` on, it holds the DHCP entry for the
+management segment, named after it (`Management LAN`), with the seed's range and every other setting at its default.

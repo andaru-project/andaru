@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/reset"
@@ -21,6 +22,7 @@ const (
 	factoryResetBusy      msg.Key = "api.factoryReset.busy"
 	factoryResetFailed    msg.Key = "api.factoryReset.failed"
 	factoryResetForbidden msg.Key = "api.factoryReset.forbidden"
+	factoryResetLAN       msg.Key = "api.factoryReset.lanUnreadable"
 )
 
 const (
@@ -28,11 +30,42 @@ const (
 	factoryResetBodyMax = 4 << 10
 )
 
-// factoryResetRequest carries the caller's password, which the restore's rule asks of a session, and admin's
-// password on the fresh state. Neither is kept: the engine hashes the new one at once and passes on its verifier.
+// factoryResetRequest carries the caller's password, which the restore's rule asks of a session, admin's password on
+// the fresh state, and the DHCP server the management LAN comes back with (#541). Neither password is kept: the
+// engine hashes the new one at once and passes on its verifier.
 type factoryResetRequest struct {
-	Password    string `json:"password,omitempty"`
-	NewPassword string `json:"newPassword"`
+	Password    string                `json:"password,omitempty"`
+	NewPassword string                `json:"newPassword"`
+	DHCP        config.ManagementDHCP `json:"dhcp"`
+}
+
+// factoryResetOffer is what the reset dialog offers: the DHCP server the kept management LAN comes back with unless
+// the caller chooses otherwise (config.KeptDHCP), or none when no LAN is kept, as on a box whose network Andaru never
+// ran.
+func (h *backupHandler) factoryResetOffer(w http.ResponseWriter, r *http.Request) {
+	actor, ok := actorFromRequest(r)
+	if !ok {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
+		return
+	}
+	if !h.authorizeAdministrator(w, r, actor, nil, false, msg.New(factoryResetForbidden)) {
+		return
+	}
+	offer := struct {
+		DHCP *config.ManagementDHCP `json:"dhcp"`
+	}{}
+	body, err := h.lastLAN()
+	if err == nil {
+		var dhcp config.ManagementDHCP
+		dhcp, err = config.KeptDHCP(body)
+		offer.DHCP = &dhcp
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.WarnContext(r.Context(), "read the kept management LAN", "error", err)
+		writeMessage(w, r, http.StatusInternalServerError, "FACTORY_RESET_FAILED", msg.New(factoryResetLAN))
+		return
+	}
+	writeJSON(w, r, http.StatusOK, offer)
 }
 
 // runFactoryResetPlan has PID 1 run andaru realize factory-reset-plan, which takes the request the engine left in its
@@ -63,7 +96,7 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 	if !h.authorizeAdministrator(w, r, actor, nil, false, msg.New(factoryResetForbidden)) {
 		return
 	}
-	_, request, ok := decodeIdentityBody[factoryResetRequest](w, r, factoryResetBodyMax, "password", "newPassword")
+	_, request, ok := decodeIdentityBody[factoryResetRequest](w, r, factoryResetBodyMax, "password", "newPassword", "dhcp")
 	if !ok {
 		return
 	}
@@ -78,6 +111,20 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 	if !h.authorizeAdministrator(w, r, actor, password, true, msg.New(factoryResetForbidden)) {
 		return
 	}
+	// The range is checked against the copy the reset brings back, so a refusal comes before anything is erased. With no
+	// copy, no LAN comes back.
+	if !request.DHCP.Enabled {
+		request.DHCP = config.ManagementDHCP{}
+	} else if body, err := h.lastLAN(); err == nil {
+		if _, err = config.KeptDeclaration(body, request.DHCP); err != nil {
+			writeConfigurationError(w, r, err)
+			return
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		slog.WarnContext(r.Context(), "read the kept management LAN", "error", err)
+		writeMessage(w, r, http.StatusInternalServerError, "FACTORY_RESET_FAILED", msg.New(factoryResetLAN))
+		return
+	}
 	hashes, err := identity.HashAdminPassword(r.Context(), newPassword)
 	if err != nil {
 		writeIdentityError(w, r, err)
@@ -89,7 +136,7 @@ func (h *backupHandler) factoryReset(w http.ResponseWriter, r *http.Request) {
 		writeSecurityError(w, r, err)
 		return
 	}
-	err = reset.WriteRequest(h.stateDir, reset.Request{Admin: hashes, StartedBy: reset.Starter{Actor: actor.Actor, Source: actor.Source}})
+	err = reset.WriteRequest(h.stateDir, reset.Request{Admin: hashes, DHCP: request.DHCP, StartedBy: reset.Starter{Actor: actor.Actor, Source: actor.Source}})
 	if err == nil {
 		// A client that goes away must not cut the helper short: its unit runs on, and the answer would say otherwise.
 		err = h.planReset(context.WithoutCancel(r.Context()), h.stateDir)

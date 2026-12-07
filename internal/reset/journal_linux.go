@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/identity"
 )
@@ -53,8 +54,10 @@ type Operation struct {
 	// OwnershipKnown records that Ownership was read from the old tree; until then it says nothing.
 	OwnershipKnown bool                 `json:"ownershipKnown,omitempty"`
 	Admin          identity.AdminHashes `json:"admin"`
-	Backup         bool                 `json:"backup"`
-	Reboot         bool                 `json:"reboot"`
+	// DHCP is the DHCP server the management LAN comes back with (#541).
+	DHCP   config.ManagementDHCP `json:"dhcp"`
+	Backup bool                  `json:"backup"`
+	Reboot bool                  `json:"reboot"`
 	// Units are Andaru's units that were active before the reset; only they start again. Stopping records that
 	// they were sampled and a stop may have begun: from then on the sample is reused and the reset cannot be aborted.
 	Units    []string `json:"units"`
@@ -75,10 +78,12 @@ type Starter struct {
 // Console is a reset root started on the console or over SSH.
 var Console = Starter{Actor: root, Source: "local"}
 
-// Request is a reset the engine was asked for: the new admin password's hashes, never the password, and who asked.
+// Request is a reset the engine was asked for: the new admin password's hashes, never the password, the DHCP server
+// the management LAN comes back with, and who asked.
 type Request struct {
-	Admin     identity.AdminHashes `json:"admin"`
-	StartedBy Starter              `json:"startedBy"`
+	Admin     identity.AdminHashes  `json:"admin"`
+	DHCP      config.ManagementDHCP `json:"dhcp"`
+	StartedBy Starter               `json:"startedBy"`
 }
 
 // WriteRequest leaves r in stateDir for andaru realize factory-reset-plan.

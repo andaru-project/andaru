@@ -50,6 +50,10 @@ func TestReadInstallSeedFixtures(t *testing.T) {
 		if d.Management == nil || len(d.Segments) != 1 || d.Segments[0].Addressing.IPv4.Mode != "static" || d.Segments[0].Addressing.IPv4.Addresses[0] != seed.Management.Address {
 			t.Errorf("%s: management is not the static address: %+v", f, d)
 		}
+		if want := seed.DHCP.Enabled; want != (len(d.DHCP) == 1) || want && (d.DHCP[0].Segment != d.Segments[0].ID || d.DHCP[0].Name != "Management LAN" ||
+			!reflect.DeepEqual(d.DHCP[0].Ranges, []dhcpRange{{First: seed.DHCP.First, Last: seed.DHCP.Last}})) {
+			t.Errorf("%s: dhcp %+v, want %+v", f, d.DHCP, seed.DHCP)
+		}
 		if len(d.Zones) != 2 || !slices.ContainsFunc(d.Zones, func(z zone) bool { return z.Name == "WAN" && z.ID != d.Segments[0].Zone }) || !defaultRulesFrom(d, d.Segments[0].Zone, "Allow LAN to this firewall", "Allow LAN to any network") || d.NAT.Outbound.Mode != "automatic" || !reflect.DeepEqual(d.DNS, defaultDNS(d.Segments[0].ID)) {
 			t.Errorf("%s: no defaults: zones %+v, rules %+v, outbound %+v, dns %+v", f, d.Zones, d.Rules, d.NAT.Outbound, d.DNS)
 		}
@@ -61,6 +65,9 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 	const mac, hash = "52:54:00:aa:bb:01", `"adminPasswordHash":"$argon2id$v=19$m=65536,t=3,p=1$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g","adminConsoleHash":"$6$rounds=500000$qTzkW4jn36Xn2mkG$xI3oXgqsi0A6Culc2zf/DhK4pxs9KqSfuedg/V2fTxxp0W0gjkyvr843kLHTA1guzbLmx97aUkXSBH9sZreb2/"`
 	seed := func(mac, address string) []byte {
 		return []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"` + address + `"},` + hash + `}`)
+	}
+	dhcp := func(choice string) []byte {
+		return []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"dhcp":` + choice + `,` + hash + `}`)
 	}
 	for _, c := range []struct {
 		name string
@@ -86,6 +93,13 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 		{"prefix 0", seed(mac, "192.168.1.1/0"), installSeedAddress},
 		{"a /31", seed(mac, "10.0.0.0/31"), ""},
 		{"a /32", seed(mac, "10.0.0.1/32"), ""},
+		{"dhcp on", dhcp(`{"enabled":true,"first":"192.168.1.100","last":"192.168.1.199"}`), ""},
+		{"dhcp off", dhcp(`{"enabled":false}`), ""},
+		{"dhcp on without a range", dhcp(`{"enabled":true}`), installSeedDHCP},
+		{"dhcp off with a range", dhcp(`{"enabled":false,"first":"192.168.1.100","last":"192.168.1.199"}`), installSeedDHCP},
+		{"dhcp IPv6", dhcp(`{"enabled":true,"first":"fd00::100","last":"fd00::199"}`), installSeedDHCP},
+		{"dhcp leading zero", dhcp(`{"enabled":true,"first":"192.168.1.100","last":"192.168.1.099"}`), installSeedDHCP},
+		{"dhcp unknown field", dhcp(`{"enabled":false,"lease":3600}`), installSeedForm},
 	} {
 		_, refused := ReadInstallSeed(c.raw)
 		if c.want == "" && refused != nil || c.want != "" && (refused == nil || refused.Key != c.want) {

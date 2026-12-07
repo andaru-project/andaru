@@ -1,9 +1,11 @@
 #!/bin/sh
 # The release gate for first boot (#413). It installs the x86_64 ISO in QEMU as an operator would, answering the real
-# installer on the serial console, boots the installed disk, and checks from a client on the management LAN:
+# installer on the serial console, taking its defaults (a DHCP server on the management LAN with the range offered),
+# boots the installed disk, and checks from a client on the management LAN:
 #   - the console shows the web interface's URL and certificate fingerprint before the login prompt;
 #   - the web interface answers there on 8443 with that certificate;
-#   - the install settings are the first configuration, live and confirmed with no action (#465);
+#   - the install settings are the first configuration, live and confirmed with no action (#465), with the management
+#     LAN's DHCP server (#541);
 #   - a reboot right after first boot, before anyone signs in, keeps the web interface reachable;
 #   - admin signs in with the password typed into the installer, and admin/admin is refused (#489);
 #   - after a reboot, the configuration and the web interface come back, with the same password;
@@ -16,7 +18,7 @@ set -eu
 
 MGMT=192.168.1.1 # the installer's default management address, /24
 CONFIRMED='The install settings are live and confirmed\.' # what the console shows once they are
-CLIENT=192.168.1.2/24
+CLIENT=192.168.1.2/24 # outside the DHCP range the installer offers, 192.168.1.100 to 192.168.1.199
 DISK=vda # the only disk the installer is offered
 OVMF_CODE=${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}
 OVMF_VARS=${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}
@@ -199,6 +201,8 @@ answer 'Press Enter to install' '\r'
 answer 'will be erased' '\r'
 answer 'manage Andaru from' '\r'
 answer 'Management IPv4 address' '\r'
+answer 'Run a DHCP server' '\r'
+answer 'DHCP range' '\r'
 answer 'Password for admin' "$password\\r"
 answer 'The same password again' "$password\\r"
 answer 'Install\?' '\r'
@@ -229,6 +233,8 @@ sign_in "$password"
 check "the install settings as the only change, confirmed and live" 200 \
 	'[.items[] | .state] == ["confirmed"] and .pointers.confirmed == .items[0].id and .pointers.live == .items[0].id' GET /api/v1/applies
 change=$(jq -er '.items[0].id' "$work/body")
+check "the management LAN's DHCP server, with the range the installer offered" 200 \
+	'[.items[] | .. | objects | select(has("ranges")) | .ranges] == [[{first: "192.168.1.100", last: "192.168.1.199"}]]' GET /api/v1/config/dhcp
 log "change $change confirmed"
 
 log "reboot"

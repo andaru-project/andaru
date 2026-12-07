@@ -119,6 +119,13 @@ interface ErrorEnvelope {
   error?: { code?: string; message?: string; key?: string; params?: Record<string, EngineParam>; details?: ErrorDetail[]; findings?: Finding[] };
 }
 
+// ManagementDhcp is the DHCP server an install or a factory reset gives the management LAN: off, or one range.
+export interface ManagementDhcp {
+  enabled: boolean;
+  first?: string;
+  last?: string;
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -350,11 +357,18 @@ export class ApiClient {
     }, true);
   }
 
-  // factoryReset starts erasing the box; admin then signs in with newPassword. password is the caller's own.
-  factoryReset(password: string, newPassword: string) {
+  // factoryResetOffer is the DHCP server the management LAN comes back with unless chosen otherwise; null when the
+  // reset brings no LAN back.
+  factoryResetOffer() {
+    return this.request<{ dhcp: ManagementDhcp | null }>('/api/v1/system/factory-reset');
+  }
+
+  // factoryReset starts erasing the box; admin then signs in with newPassword, on the management LAN with the DHCP
+  // server dhcp. password is the caller's own.
+  factoryReset(password: string, newPassword: string, dhcp: ManagementDhcp) {
     return this.request<{ state: 'resetting' }>('/api/v1/system/factory-reset', {
       method: 'POST',
-      body: JSON.stringify({ password, newPassword }),
+      body: JSON.stringify({ password, newPassword, dhcp }),
     }, true);
   }
 

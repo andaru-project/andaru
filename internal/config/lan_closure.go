@@ -80,15 +80,43 @@ func managementLAN(d declaration) ([]byte, error) {
 	keptSegment.Addressing.IPv6 = ipv6{Mode: "none"}
 	kept := *d.Management
 	kept.RecoverySegments = nil // the closure holds the management segment only
+	// The segment's DHCP range, which a factory reset offers again (#541); a reset never restores it unasked.
+	var dhcp *ManagementDHCP
+	if i := slices.IndexFunc(d.DHCP, func(e dhcpEntry) bool { return e.Segment == seg.ID }); i >= 0 && len(d.DHCP[i].Ranges) > 0 {
+		dhcp = &ManagementDHCP{Enabled: true, First: d.DHCP[i].Ranges[0].First, Last: d.DHCP[i].Ranges[0].Last}
+	}
 	return json.Marshal(struct {
-		Kind          string     `json:"kind"`
-		SchemaVersion int        `json:"schemaVersion"`
-		Management    management `json:"management"`
-		Links         []link     `json:"links"`
-		Segments      []segment  `json:"segments"`
-		Zones         []zone     `json:"zones"`
-		Addresses     []address  `json:"addresses"`
-	}{"lan-closure", 1, kept, ancestry, []segment{keptSegment}, zones, addresses})
+		Kind          string          `json:"kind"`
+		SchemaVersion int             `json:"schemaVersion"`
+		Management    management      `json:"management"`
+		Links         []link          `json:"links"`
+		Segments      []segment       `json:"segments"`
+		Zones         []zone          `json:"zones"`
+		Addresses     []address       `json:"addresses"`
+		DHCP          *ManagementDHCP `json:"dhcp,omitempty"`
+	}{"lan-closure", 1, kept, ancestry, []segment{keptSegment}, zones, addresses, dhcp})
+}
+
+// KeptDHCP is the DHCP server a factory reset offers for a kept copy: the range the management segment served when
+// the copy was kept, or else the one DefaultDHCP derives from its address.
+func KeptDHCP(body []byte) (ManagementDHCP, error) {
+	var doc struct {
+		Management *management     `json:"management"`
+		Segments   []segment       `json:"segments"`
+		DHCP       *ManagementDHCP `json:"dhcp"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return ManagementDHCP{}, err
+	}
+	if doc.DHCP != nil {
+		return *doc.DHCP, nil
+	}
+	if doc.Management != nil {
+		if p, ok := servedPrefix(&declaration{Segments: doc.Segments}, doc.Management.Segment); ok {
+			return DefaultDHCP(p), nil
+		}
+	}
+	return ManagementDHCP{}, nil
 }
 
 // LANClosure is the management closure for one saved declaration. The engine
@@ -124,8 +152,9 @@ func (s *Store) ManagementLAN(ctx context.Context, version string) ([]byte, erro
 
 // KeptDeclaration turns a kept copy into the documents a fresh store restores as its first saved version.
 // It accepts a lan-closure, which becomes a declaration holding only the management segment, its link ancestry,
-// its zone and its allowed sources, with the box's defaults (boxDefaults).
-func KeptDeclaration(body []byte) (RestoreDocuments, error) {
+// its zone and its allowed sources, with the box's defaults (boxDefaults) and the DHCP server dhcp chooses. A range the
+// validator refuses is a *Fault naming it.
+func KeptDeclaration(body []byte, dhcp ManagementDHCP) (RestoreDocuments, error) {
 	var doc struct {
 		Kind       string      `json:"kind"`
 		Management *management `json:"management"`
@@ -159,6 +188,15 @@ func KeptDeclaration(body []byte) (RestoreDocuments, error) {
 		}
 		if err := boxDefaults(&d); err != nil {
 			return RestoreDocuments{}, err
+		}
+		if dhcp.Enabled {
+			seg := &d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
+			e := dhcp.entry(seg.ID, seg.Name)
+			var err error
+			if e.ID, err = newID("dhcp"); err != nil {
+				return RestoreDocuments{}, err
+			}
+			d.DHCP = []dhcpEntry{e}
 		}
 		var err error
 		if declarationBody, err = json.Marshal(d); err != nil {

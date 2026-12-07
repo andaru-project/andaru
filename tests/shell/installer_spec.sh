@@ -37,6 +37,52 @@ Describe 'andaru-install'
     End
   End
 
+  Describe 'the DHCP range offered'
+    Parameters
+      192.168.1.1/24 192.168.1.100-192.168.1.199
+      10.0.0.254/24 10.0.0.100-10.0.0.199
+      192.168.1.150/24 192.168.1.100-192.168.1.149
+      192.168.1.110/24 192.168.1.111-192.168.1.199
+      10.1.2.3/8 10.1.2.100-10.1.2.199
+      172.16.5.1/16 172.16.5.100-172.16.5.199
+      192.168.1.129/25 192.168.1.178-192.168.1.227
+      192.168.1.1/28 192.168.1.6-192.168.1.11
+      192.168.1.1/29 192.168.1.3-192.168.1.5
+      192.168.1.4/29 192.168.1.3-192.168.1.3
+      192.168.1.1/30 ''
+      192.168.1.0/31 ''
+      192.168.1.1/32 ''
+    End
+    It "derives $2 for $1 as config.DefaultDHCP does"
+      When call dhcp_default "$1"
+      The output should equal "$2"
+    End
+  End
+
+  Describe 'DHCP ranges'
+    Parameters
+      192.168.1.1/24 192.168.1.100-192.168.1.199 success
+      192.168.1.1/24 192.168.1.2-192.168.1.254 success
+      192.168.1.1/24 192.168.1.50-192.168.1.50 success
+      192.168.1.1/24 192.168.1.0-192.168.1.99 failure
+      192.168.1.1/24 192.168.1.100-192.168.1.255 failure
+      192.168.1.1/24 192.168.1.1-192.168.1.99 failure
+      192.168.1.50/24 192.168.1.2-192.168.1.99 failure
+      192.168.1.1/24 192.168.1.199-192.168.1.100 failure
+      192.168.1.1/24 192.168.2.100-192.168.2.199 failure
+      192.168.1.1/24 192.168.1.100 failure
+      192.168.1.1/24 192.168.1.100-192.168.01.199 failure
+      192.168.1.1/24 '192.168.1.100 - 192.168.1.199' failure
+      10.0.0.0/31 10.0.0.1-10.0.0.1 success
+      10.1.2.3/8 10.200.0.0-10.200.0.255 success
+    End
+    It "holds $2 on $1 to the validator's rules for a DHCP range"
+      M_ADDR=$1
+      When call dhcp_range "$2"
+      The status should be "$3"
+    End
+  End
+
   Describe 'IPv4 unicast addresses'
     Parameters
       255.255.255.255 failure
@@ -155,8 +201,13 @@ enp2s0 52:54:00:aa:bb:02'
 
   Describe 'the seed'
     It 'matches management.json'
-      reset_answers; M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24 M_HASH=$fixture_hash M_CONSOLE_HASH=$fixture_console_hash
+      reset_answers; M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24 M_DHCP=192.168.1.100-192.168.1.199 M_HASH=$fixture_hash M_CONSOLE_HASH=$fixture_console_hash
       When call eval 'seed_json | cmp - "$seeds/management.json"'
+      The status should be success
+    End
+    It 'matches management-dhcp-off.json'
+      reset_answers; M_MAC=52:54:00:aa:bb:01 M_ADDR=10.0.0.1/30 M_HASH=$fixture_hash M_CONSOLE_HASH=$fixture_console_hash
+      When call eval 'seed_json | cmp - "$seeds/management-dhcp-off.json"'
       The status should be success
     End
   End
@@ -204,15 +255,37 @@ enp2s0 52:54:00:aa:bb:02'
     }
 
     It 'collects management.json, asking again after a refused address'
-      answers sda enp1s0 192.168.1.0/24 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      answers sda enp1s0 192.168.1.0/24 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
       When call eval 'questions && seed_json | cmp - "$seeds/management.json"'
       The status should be success
       The contents of file "$work/said" should equal 'That is not a usable IPv4 host address with its prefix length.'
       The contents of file "$work/ui.log" should include 'Management: enp1s0 (52:54:00:aa:bb:01), 192.168.1.1/24'
       The contents of file "$work/hashed" should equal 'install-seed-fixture-2026'
     End
+    It 'offers the derived DHCP range, and asks again after a refused one'
+      answers sda enp1s0 192.168.1.1/24 yes 192.168.1.1-192.168.1.99 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      When call eval 'questions && seed_json | cmp - "$seeds/management.json"'
+      The status should be success
+      The contents of file "$work/said" should start with 'That is not a range in the management subnet'
+      The contents of file "$work/ui.log" should include '--yesno|Run a DHCP server on the management LAN?'
+      The contents of file "$work/ui.log" should include '--inputbox|DHCP range on the management LAN, as first-last.|12|76|192.168.1.100-192.168.1.199|'
+      The contents of file "$work/ui.log" should include 'DHCP server: 192.168.1.100 to 192.168.1.199'
+    End
+    It 'runs no DHCP server when told no'
+      answers sda enp1s0 192.168.1.1/24 no install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      When call questions
+      The status should equal 0
+      The variable M_DHCP should equal ''
+      The contents of file "$work/ui.log" should include 'DHCP server: off'
+    End
+    It 'offers no DHCP server on a subnet with no room for one'
+      answers sda enp1s0 10.0.0.1/30 no install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      When call eval 'questions && seed_json | cmp - "$seeds/management-dhcp-off.json"'
+      The status should be success
+      The contents of file "$work/ui.log" should include '--defaultno|--yesno|Run a DHCP server'
+    End
     It 'asks for the password again when the two differ or the policy refuses it'
-      answers sda enp1s0 192.168.1.1/24 violet-lemur-2026 violet-lemur-2027 admin-box-2026 admin-box-2026 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      answers sda enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 violet-lemur-2026 violet-lemur-2027 admin-box-2026 admin-box-2026 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
       When call eval 'questions && seed_json | cmp - "$seeds/management.json"'
       The status should be success
       The line 1 of contents of file "$work/said" should equal 'The two passwords differ.'
@@ -222,14 +295,14 @@ enp2s0 52:54:00:aa:bb:02'
     End
     It 'stops when the password cannot be hashed'
       hash_password() { cat >/dev/null; return 2; }
-      answers sda enp1s0 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026
+      answers sda enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026
       When call questions
       The status should equal 2
       The contents of file "$work/said" should start with 'The password could not be hashed: see '
     End
     It 'stops when andaru gives no console hash'
       hash_password() { cat >/dev/null; echo "$fixture_hash"; }
-      answers sda enp1s0 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026
+      answers sda enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026
       When call questions
       The status should equal 2
       The contents of file "$work/said" should start with 'The password could not be hashed: see '
@@ -263,13 +336,13 @@ enp2s0 52:54:00:aa:bb:02'
       The status should equal 1
     End
     It 'does not offer an answer starting with "-" back to whiptail'
-      answers sda enp1s0 --bad 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
+      answers sda enp1s0 --bad 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026 yes sda
       When call questions
       The status should equal 0
       The contents of file "$work/ui.log" should include '--inputbox|Management IPv4 address and prefix length. The rest of the network is set up in the web interface.|12|76||'
     End
     It 'starts over when the typed disk name is wrong'
-      answers sda enp1s0 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026 yes sdb
+      answers sda enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026 yes sdb
       When call questions
       The status should equal 1
       The contents of file "$work/said" should equal 'That was not sda; nothing was written.'
@@ -295,7 +368,7 @@ enp2s0 52:54:00:aa:bb:02'
     End
     It 'skips the typed confirmation with andaru.disk='
       echo 'console=tty0 andaru.disk=/dev/sda' >"$CMDLINE"
-      answers enp1s0 192.168.1.1/24 install-seed-fixture-2026 install-seed-fixture-2026 yes
+      answers enp1s0 192.168.1.1/24 yes 192.168.1.100-192.168.1.199 install-seed-fixture-2026 install-seed-fixture-2026 yes
       When call questions
       The status should equal 0
       The variable DISK should equal /dev/sda
@@ -318,7 +391,7 @@ enp2s0 52:54:00:aa:bb:02'
       PATH=$work/bin:$PATH
       reset_answers
       DISK=/dev/sda DISK_NAME=sda DISK_LINE='sda /dev/sda 32000000000 QEMU_HARDDISK' DISK_SEQ=7 BOOT=sdb
-      M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24
+      M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24 M_DHCP=192.168.1.100-192.168.1.199
     }
     cleanup() { rm -rf "$work"; }
     BeforeEach 'setup'
@@ -468,12 +541,18 @@ umount"
     End
   End
   Describe 'the summary'
-    It 'names the disk, the port and the address'
-      DISK=/dev/sda M_NIC=enp1s0 M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24
+    It 'names the disk, the port, the address and the DHCP server'
+      DISK=/dev/sda M_NIC=enp1s0 M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24 M_DHCP=192.168.1.100-192.168.1.199
       When call summary
       The output should equal 'Disk: /dev/sda (everything on it will be erased)
 Management: enp1s0 (52:54:00:aa:bb:01), 192.168.1.1/24
+DHCP server: 192.168.1.100 to 192.168.1.199
 Administrator: admin, on the web interface and the console, with the password given'
+    End
+    It 'says when the DHCP server is off'
+      DISK=/dev/sda M_NIC=enp1s0 M_MAC=52:54:00:aa:bb:01 M_ADDR=192.168.1.1/24 M_DHCP=''
+      When call summary
+      The line 3 of output should equal 'DHCP server: off'
     End
   End
 

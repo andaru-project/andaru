@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/reset"
 )
@@ -62,7 +63,7 @@ func (b *resetBench) plan(t *testing.T, phase reset.Phase, live bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reset.Plan(context.Background(), b.env, hashes, false, false, reset.Console); err != nil {
+	if _, err := reset.Plan(context.Background(), b.env, hashes, config.ManagementDHCP{}, false, false, reset.Console); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(resetDir, "operation.json")
@@ -104,14 +105,15 @@ func TestFactoryResetPlanVerb(t *testing.T) {
 	if code, stderr := plan(); code != 1 || b.ran("systemctl start") {
 		t.Fatalf("no request: code %d %s", code, stderr)
 	}
-	if err = reset.WriteRequest(resetStateDir, reset.Request{Admin: hashes, StartedBy: by}); err != nil {
+	dhcp := config.ManagementDHCP{Enabled: true, First: "192.168.1.100", Last: "192.168.1.199"}
+	if err = reset.WriteRequest(resetStateDir, reset.Request{Admin: hashes, DHCP: dhcp, StartedBy: by}); err != nil {
 		t.Fatal(err)
 	}
 	if code, stderr := plan(); code != 0 || !b.ran("systemctl start --no-block andaru-factory-reset.service") {
 		t.Fatalf("code %d %s, commands %q", code, stderr, b.commands)
 	}
 	op, err := reset.Journal(resetDir)
-	if err != nil || op.StartedBy != by || string(op.Admin.Verifier) != string(hashes.Verifier) || string(op.Admin.Console) != string(hashes.Console) || op.Backup || op.Reboot {
+	if err != nil || op.StartedBy != by || string(op.Admin.Verifier) != string(hashes.Verifier) || string(op.Admin.Console) != string(hashes.Console) || op.DHCP != dhcp || op.Backup || op.Reboot {
 		t.Fatalf("journal %+v: %v", op, err)
 	}
 	if _, err = os.Stat(filepath.Join(resetStateDir, reset.RequestName)); !errors.Is(err, os.ErrNotExist) {
@@ -318,5 +320,41 @@ func TestUnknownOwnershipDeniesAll(t *testing.T) {
 	realizeCommand(context.Background(), []string{"boot"}, nil, &bytes.Buffer{}, func(string, string) (realizeVerbs, error) { return verbs, nil })
 	if !slices.Equal(verbs.calls, []string{"fence true"}) {
 		t.Fatalf("boot with unknown ownership: %v", verbs.calls)
+	}
+}
+
+// The console reset's DHCP answer: empty takes the range offered, off turns the server off, and a range is checked
+// against the kept copy (#541).
+func TestChooseResetDHCP(t *testing.T) {
+	const lnk, seg, zon = "lnk_00000001-0000-4000-8000-000000000001", "seg_00000001-0000-4000-8000-000000000001", "zon_00000001-0000-4000-8000-000000000001"
+	closure, err := config.LANClosure([]byte(`{"schemaVersion":4,"management":{"segment":"` + seg + `"},
+		"links":[{"id":"` + lnk + `","name":"lan0","kind":"ethernet","permanentMac":"52:54:00:aa:bb:01","mtu":1500,"enabled":true}],
+		"segments":[{"id":"` + seg + `","name":"Management LAN","link":"` + lnk + `","zone":"` + zon + `","addressing":{"ipv4":{"mode":"static","addresses":["192.168.1.1/24"]},"ipv6":{"mode":"none"}}}],
+		"zones":[{"id":"` + zon + `","name":"LAN"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered, err := config.KeptDHCP(closure)
+	if want := (config.ManagementDHCP{Enabled: true, First: "192.168.1.100", Last: "192.168.1.199"}); err != nil || offered != want {
+		t.Fatalf("offered %+v, %v", offered, err)
+	}
+	for answer, want := range map[string]config.ManagementDHCP{
+		"":                            offered,
+		" off ":                       {},
+		"192.168.1.20 - 192.168.1.50": {Enabled: true, First: "192.168.1.20", Last: "192.168.1.50"},
+	} {
+		if got, err := chooseResetDHCP(closure, offered, answer); err != nil || got != want {
+			t.Errorf("%q: %+v, %v", answer, got, err)
+		}
+	}
+	for answer, want := range map[string]string{
+		"192.168.1.20":              "first-last",
+		"10.0.0.20-10.0.0.50":       "subnet",
+		"192.168.1.1-192.168.1.50":  "",
+		"192.168.1.50-192.168.1.20": "",
+	} {
+		if _, err := chooseResetDHCP(closure, offered, answer); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", answer, err)
+		}
 	}
 }
