@@ -278,7 +278,8 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	}
 	st, err := b.sync.load()
 	sourceID, _ := src.sync.identity()
-	if err != nil || !st.Enabled || st.ExportedRecipient != sourceID.Recipient().String() || !slices.Equal(st.AllowedSigners, signers) {
+	// The lost node's key, node a's on the source, is no longer allowed: whoever holds that disk signs as node a no more.
+	if err != nil || !st.Enabled || st.ExportedRecipient != sourceID.Recipient().String() || !slices.Equal(st.AllowedSigners, []string{b.ownSigner("a")}) {
 		t.Fatalf("settings after the restore = %+v, %v", st, err)
 	}
 	if _, err := os.Stat(filepath.Join(b.sync.inbox, gitsync.InboxBundle)); !os.IsNotExist(err) {
@@ -663,6 +664,7 @@ func TestSyncRestoreInterruptedIsAbandoned(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.exportIdentity(t)
+	b.probed(true)
 	if err := b.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
@@ -795,7 +797,7 @@ func TestSyncRestoreFinishRefusesChangedSettings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b, api, _ := newRestoreTarget(t)
 			b.fetchAndPreview(t, api, src)
-			read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase)
+			read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase, nil, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -817,7 +819,7 @@ func TestSyncRestoreFinishRefusesChangedSettings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b, api, _ := newRestoreTarget(t)
 			b.fetchAndPreview(t, api, src)
-			read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase)
+			read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase, nil, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -939,7 +941,7 @@ func TestSyncRestoreHoldsOffChangesUntilItFinishes(t *testing.T) {
 			refusals = append(refusals, b.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "b"))
 			_, _, err := b.sync.setSigners(t.Context(), []string{b.ownSigner("a")})
 			refusals = append(refusals, err)
-			_, err = b.sync.askFetch(t.Context(), []string{src.signer()})
+			_, err = b.sync.askFetch(t.Context(), []string{src.signer()}, false)
 			refusals = append(refusals, err)
 			refusals = append(refusals, b.sync.setEnabled(t.Context(), true))
 			_, err = b.sync.generateIdentity(t.Context())
@@ -1003,7 +1005,7 @@ func TestSyncRestoreRechecksBeforeSaving(t *testing.T) {
 	src := newRestoreSource(t)
 	b, api, _ := newRestoreTarget(t)
 	b.fetchAndPreview(t, api, src)
-	read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase)
+	read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

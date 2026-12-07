@@ -378,7 +378,8 @@ type importSides struct {
 //     copy's add-on secret; one catalog places on the node is refused (config.sync.addonPropertyNodeSide);
 //   - a core secret named on both sides is refused (config.sync.secretOnBothSides);
 //   - an add-on property the shared folder held at accepted, now on neither side and placed on the node by
-//     catalog, is kept from current.
+//     catalog, is kept from current;
+//   - a node folder neither the tree nor accepted holds, as after a join before its first push lands, is current's.
 //
 // accepted is the accepted commit's tree, decrypted, nil without one. A restore keeps JoinFromSync's strict join.
 func JoinImport(tree SyncTree, catalog *addon.Catalog, node string, current, accepted SyncTree) (RestoreDocuments, SyncImport, error) {
@@ -402,6 +403,15 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 	_, users := tree[syncShared+"/"+syncUsers]
 	if _, credentials := tree[syncShared+"/"+syncCredentials]; users != credentials {
 		return RestoreDocuments{}, report, syncInvalid(syncShared + "/" + syncUsers)
+	}
+	if imp != nil && tree[own+"/"+syncManifest] == nil && imp.accepted != nil && imp.accepted[own+"/"+syncManifest] == nil {
+		// This node joined and its folder has not reached the repository yet: its own part is its saved version's.
+		tree = maps.Clone(tree)
+		for _, file := range syncNodeFiles {
+			if raw, ok := imp.current[own+"/"+file]; ok {
+				tree[own+"/"+file] = raw
+			}
+		}
 	}
 	if err := checkManifests(tree); err != nil {
 		return RestoreDocuments{}, report, err

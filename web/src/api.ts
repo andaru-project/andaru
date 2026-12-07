@@ -92,6 +92,7 @@ import type {
   Session,
   Snapshot,
   StaticRoute,
+  SyncJoinMapping,
   SyncRestorePreview,
   SyncRole,
   SyncStatus,
@@ -1393,13 +1394,15 @@ export class ApiClient {
   }
 
   // The answer shows in syncStatus as fetch.
-  fetchSyncRestore(allowedSigners: string[]) {
-    return this.request<{ id: string }>('/api/v1/sync/restore/fetch', { method: 'POST', body: JSON.stringify({ allowedSigners }) }, true);
+  // join fetches for this node joining the repository rather than restoring from it.
+  fetchSyncRestore(allowedSigners: string[], join = false) {
+    return this.request<{ id: string }>('/api/v1/sync/restore/fetch', { method: 'POST', body: JSON.stringify({ allowedSigners, join }) }, true);
   }
 
-  // identity is the identity file, base64.
-  async previewSyncRestore(identity: string, passphrase: string) {
-    const preview = await this.request<SyncRestorePreview>('/api/v1/sync/restore/preview', { method: 'POST', body: JSON.stringify({ identity, passphrase }) }, true);
+  // identity is the identity file, base64; mapping maps a join's segments, by ID, onto the repository's.
+  async previewSyncRestore(identity: string, passphrase: string, mapping?: Record<string, string>): Promise<SyncRestorePreview | SyncJoinMapping> {
+    const preview = await this.request<SyncRestorePreview | SyncJoinMapping>('/api/v1/sync/restore/preview', { method: 'POST', body: JSON.stringify({ identity, passphrase, mapping }) }, true);
+    if (preview.state === 'join-mapping') return preview;
     return { ...preview, hardwareFindings: preview.hardwareFindings.map(localized) };
   }
 
@@ -1411,6 +1414,7 @@ export class ApiClient {
     expectedSavedVersion?: string;
     expectedIdentityRevision: number;
     expectedHead: string;
+    mapping?: Record<string, string>;
   }) {
     return this.request<RestoreSavedResponse>('/api/v1/sync/restore', { method: 'POST', body: JSON.stringify(options) }, true);
   }

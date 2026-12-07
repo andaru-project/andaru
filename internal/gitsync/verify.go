@@ -153,8 +153,9 @@ func History(git func(args ...string) (string, error), since, head, signers stri
 
 // Range checks a pulled head strictly, as the design's trust steps 1 to 3 do: head descends from since (else
 // Diverged, with no fall-back to the whole history), every commit after since, oldest first, passes Verify's checks
-// of a commit, the first that fails refusing the range, and head's documents are the node's (Documents). It returns
-// head's signer and date, and its documents.
+// of a commit, the first that fails refusing the range, and head's documents are the node's (Documents; the shared
+// folder's alone when neither since nor head holds the node's folder, as after a join). It returns head's signer and
+// date, and its documents.
 func Range(git func(args ...string) (string, error), since, head, node, signers string) (Verified, error) {
 	// A since the repository lacks is not in head's history: outbound's clone holds the remote's whole history. Only
 	// exit status 1 says so (a missing commit, then not an ancestor); any other failure is git's, never a rewrite.
@@ -177,7 +178,16 @@ func Range(git func(args ...string) (string, error), since, head, node, signers 
 	case v.Principal == "":
 		return Verified{}, msg.Wrap(verifyFailed, errors.New("no commit after the one the node took"))
 	}
-	v.Documents, err = Documents(git, head, node, false)
+	// A node that joined takes heads without its folder until its first push lands, as its join took since.
+	join := true
+	for _, commit := range []string{since, head} {
+		out, err := git("ls-tree", "--name-only", commit, "--", "nodes/"+node)
+		if err != nil {
+			return Verified{}, msg.Wrap(verifyFailed, err)
+		}
+		join = join && strings.TrimSpace(out) == ""
+	}
+	v.Documents, err = Documents(git, head, node, join)
 	return v, err
 }
 

@@ -276,6 +276,13 @@ Then remove the lost node's deploy key from the repository, and its old signing 
 allowed signers. Their private halves are on the lost node's disk. Keep the old signing key for the allowed signers
 you enter in a restore: it verifies the commits the lost node made.
 
+### Join the repository
+
+A node can also join a repository that other nodes already use, as a new node beside them: choose **Join as a new
+node** where the panel offers the restore. Before joining, add the new node's **Signing key** to the allowed signers
+of every other node, and of a `pre-receive` hook. Until they allow it, the other nodes refuse its commits as an
+unknown signer's.
+
 ### "Earlier commits failed their checks"
 
 The head that is restored passed every check. The warning means that commits below it did not: they are unsigned,

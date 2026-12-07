@@ -41,6 +41,7 @@ const (
 	syncCommitFailed             msg.Key = "sync.commitFailed"
 	syncCommitMessage            msg.Key = "sync.commitMessage"
 	syncCommitRestore            msg.Key = "sync.commitRestore"
+	syncCommitJoin               msg.Key = "sync.commitJoin"
 	syncCommitUsers              msg.Key = "sync.commitUsers"
 	syncCommitVersion            msg.Key = "sync.commitVersion"
 	syncIdentityInvalid          msg.Key = "sync.identityInvalid"
@@ -88,6 +89,8 @@ var (
 	errSyncNodeInUse           = errors.New("the local repository holds commits of the node's folder")
 	errSyncRestoreInterrupted  = errors.New("the local branch is an interrupted restore's fetched head")
 	errSyncRestoreRunning      = errors.New("a restore from the repository is finishing")
+	errSyncRepositoryOccupied  = errors.New("the repository holds a history this node has none of")
+	errSyncProbePending        = errors.New("whether the repository is empty is not known yet")
 )
 
 // syncSettings are <stateDir>/sync/settings.json.
@@ -523,7 +526,9 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 
 // setEnabled turns committing on or off. Enabling needs the settings, the pinned host key and the exported identity,
 // and no interrupted restore; it drops what a restore left, and adds the node's own signing key to the allowed
-// signers. Disabling keeps them.
+// signers. Disabling keeps them. A node with no history of its own enables only on a repository the last probe, made
+// under the pinned key, found empty: an occupied one is joined or restored from, as enabling would push a second
+// root history. Without such a probe, it asks for one and is refused until the answer comes.
 // Either forgets the last push, which was to the repository as it was then; disabling forgets the commit error.
 func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 	c.mu.Lock()
@@ -552,11 +557,22 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 			return errSyncIdentityNotExported
 		}
 		// commitAll would continue the fetched head's history, another node's, and push it whole.
-		if _, interrupted, err := c.restoreHead(ctx); err != nil || interrupted {
+		head, interrupted, err := c.restoreHead(ctx)
+		if err != nil || interrupted {
 			return cmp.Or(err, errSyncRestoreInterrupted)
 		}
 		if st.AllowedSigners, _, err = c.withOwnSigner(st.AllowedSigners, st.NodeName, true); err != nil {
 			return err
+		}
+		if p := c.probe; head == "" && (p == nil || p.Pending || p.Error != nil || p.Empty == nil) {
+			if p == nil || !p.Pending {
+				if _, err = c.askProbeLocked(st); err != nil {
+					return err
+				}
+			}
+			return errSyncProbePending
+		} else if head == "" && !*p.Empty {
+			return errSyncRepositoryOccupied
 		}
 	}
 	st.Enabled, st.RestoredBy = enabled, "" // a restore's retry replays only while the sync it enabled runs
@@ -725,12 +741,17 @@ func (c *syncCoordinator) headVersion(ctx context.Context, head string) (int64, 
 	return n, true, nil
 }
 
-// headTree is head's shared folder and node's, each document a regular file within its limit.
+// headTree is head's shared folder and node's, each document a regular file within its limit: the shared folder's
+// alone when head holds no folder of node's, as a joined head does.
 func (c *syncCoordinator) headTree(ctx context.Context, head, node string) (config.SyncTree, error) {
 	if head == "" {
 		return config.SyncTree{}, nil
 	}
-	paths, err := gitsync.Documents(c.gitFunc(ctx), head, node, false)
+	folder, err := c.git(ctx, "", "ls-tree", "--name-only", head, "--", "nodes/"+node)
+	if err != nil {
+		return nil, err
+	}
+	paths, err := gitsync.Documents(c.gitFunc(ctx), head, node, strings.TrimSpace(folder) == "")
 	if err != nil {
 		return nil, err
 	}
@@ -826,11 +847,11 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 		if err != nil {
 			return err
 		}
-		if head, err = c.commitVersion(ctx, head, st.NodeName, id, docs, false, false, ""); err != nil {
+		if head, err = c.commitVersion(ctx, head, st.NodeName, id, docs, false, false, nil); err != nil {
 			return err
 		}
 	}
-	if _, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, committed && last == savedNumber, ""); err != nil {
+	if _, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, committed && last == savedNumber, nil); err != nil {
 		return err
 	}
 	if st.Processed != savedNumber {
@@ -867,9 +888,9 @@ func (c *syncCoordinator) versionsBetween(ctx context.Context, last int64, head 
 
 // commitVersion writes docs into the work tree and commits them when they change it. The newest version takes the
 // identity store's users; an earlier one keeps HEAD's, since users have no history. usersOnly says docs' version was
-// written already, so only the users can have changed; restoredFrom, a restore's fetched head, commits even an unchanged
-// tree and says it restores that head. It returns the head after it, head when it made no commit.
-func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, id *age.X25519Identity, docs config.BackupDocuments, newest, usersOnly bool, restoredFrom string) (string, error) {
+// written already, so only the users can have changed; restored, a restore's or a join's subject naming its fetched
+// head, commits even an unchanged tree. It returns the head after it, head when it made no commit.
+func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, id *age.X25519Identity, docs config.BackupDocuments, newest, usersOnly bool, restored *msg.Error) (string, error) {
 	catalog, err := c.store.AddonCatalogAt(ctx, docs.SavedVersion)
 	if err != nil {
 		return "", err
@@ -924,10 +945,10 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 		return "", err
 	}
 	status, err := c.git(ctx, "", append([]string{"status", "--porcelain", "--"}, folders...)...)
-	if err != nil || status == "" && restoredFrom == "" {
+	if err != nil || status == "" && restored == nil {
 		return head, err
 	}
-	message := c.message(ctx, docs.SavedVersion, usersOnly, restoredFrom)
+	message := c.message(ctx, docs.SavedVersion, usersOnly, restored)
 	for _, line := range strings.Split(strings.TrimSpace(status), "\n") {
 		// A version already processed still writes the node's folder when an import's join changed it: its changes
 		// are in history already, so the commit names the version only.
@@ -973,11 +994,11 @@ func trailerOf(v config.Version) string { return "\n\n" + syncTrailer + ": " + s
 
 // message is a commit's message: what the version changed, who saved it, and the trailer naming it. It is English,
 // as the engine's messages are for logs.
-func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOnly bool, restoredFrom string) string {
+func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOnly bool, restored *msg.Error) string {
 	trailer := trailerOf(v)
-	if restoredFrom != "" {
+	if restored != nil {
 		// Its files are the restored commit's: a summary of the version would describe the node's own history instead.
-		return msg.New(syncCommitRestore).With(map[string]any{"commit": restoredFrom[:12]}).Error() + trailer
+		return restored.Error() + trailer
 	}
 	if usersOnly {
 		return msg.New(syncCommitUsers).Error() + trailer
@@ -1146,6 +1167,11 @@ func (c *syncCoordinator) askProbe() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return c.askProbeLocked(st)
+}
+
+// askProbeLocked is askProbe with c.mu held and st loaded.
+func (c *syncCoordinator) askProbeLocked(st syncSettings) (string, error) {
 	if st.RepositoryURL == "" {
 		return "", errSyncSettingsRequired
 	}
