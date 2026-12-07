@@ -97,8 +97,8 @@ it('offers the DHCP range the engine derives, and sends the one chosen', async (
   render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
   await fill('my-password', 'violet-lemur-session-key-2026', async (dialog) => {
     expect(within(dialog).getByRole('switch', { name: /DHCP server on the management LAN/ })).toBeChecked();
-    const last = within(dialog).getByLabelText(/^Last address/, { selector: 'input' });
-    expect(within(dialog).getByLabelText(/^First address/, { selector: 'input' })).toHaveValue('192.168.1.100');
+    const last = within(dialog).getByLabelText(/^DHCP range end/, { selector: 'input' });
+    expect(within(dialog).getByLabelText(/^DHCP range start/, { selector: 'input' })).toHaveValue('192.168.1.100');
     await userEvent.clear(last);
     await userEvent.type(last, '192.168.1.150');
   });
@@ -111,7 +111,7 @@ it('sends the DHCP server off when it is turned off', async () => {
   render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
   await fill('my-password', 'violet-lemur-session-key-2026', async (dialog) => {
     await userEvent.click(within(dialog).getByRole('switch', { name: /DHCP server on the management LAN/ }));
-    expect(within(dialog).queryByLabelText(/^First address/, { selector: 'input' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/^DHCP range start/, { selector: 'input' })).not.toBeInTheDocument();
   });
   expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', { enabled: false });
 });
@@ -124,9 +124,9 @@ it('says a range the kept LAN does not take beside it, focused', async () => {
   const onStarted = vi.fn();
   render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
   const dialog = await fill('my-password', 'violet-lemur-session-key-2026');
-  const first = within(dialog).getByLabelText(/^First address/, { selector: 'input' });
+  const first = within(dialog).getByLabelText(/^DHCP range start/, { selector: 'input' });
   await waitFor(() => expect(first).toHaveFocus());
-  for (const field of [first, within(dialog).getByLabelText(/^Last address/, { selector: 'input' })]) {
+  for (const field of [first, within(dialog).getByLabelText(/^DHCP range end/, { selector: 'input' })]) {
     expect(field).toHaveAttribute('aria-invalid', 'true');
     expect(field).toHaveAccessibleErrorMessage("The range must lie inside the segment's subnet.");
   }
@@ -182,9 +182,9 @@ it('asks for both ends of a range before sending', async () => {
     const on = within(dialog).getByRole('switch', { name: /DHCP server on the management LAN/ });
     expect(on).not.toBeChecked();
     await userEvent.click(on);
-    await userEvent.type(within(dialog).getByLabelText(/^First address/, { selector: 'input' }), '10.0.0.2');
+    await userEvent.type(within(dialog).getByLabelText(/^DHCP range start/, { selector: 'input' }), '10.0.0.2');
   });
-  expect(within(dialog).getByLabelText(/^First address/, { selector: 'input' })).toHaveFocus();
-  expect(within(dialog).getByText(/Enter the range's first and last addresses/)).toBeInTheDocument();
+  expect(within(dialog).getByLabelText(/^DHCP range start/, { selector: 'input' })).toHaveFocus();
+  expect(within(dialog).getByText(/Enter where the range starts and ends/)).toBeInTheDocument();
   expect(factoryReset).not.toHaveBeenCalled();
 });
