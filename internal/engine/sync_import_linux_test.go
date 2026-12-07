@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -208,14 +209,16 @@ func TestSyncImportAccept(t *testing.T) {
 	}
 }
 
+// syncChanges is a copy of internal/config/testdata/changes.json, embedded because root integration runs carry no
+// source tree.
+//
+//go:embed testdata/sync-changes.json
+var syncChanges []byte
+
 // saveChanges saves the configuration test data, which changes the shared folder and the node's.
 func (f *importFixture) saveChanges(t *testing.T) {
 	t.Helper()
-	raw, err := os.ReadFile("../config/testdata/changes.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	changes, err := config.DecodeChanges(raw)
+	changes, err := config.DecodeChanges(syncChanges)
 	if err != nil {
 		t.Fatal(err)
 	}
