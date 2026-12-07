@@ -189,7 +189,12 @@ type syncCoordinator struct {
 	pullNow  bool
 	// crash, in tests, fails finishRestore or configure at the named point, as a crash there would stop it.
 	crash func(point string) error
+	now   func() time.Time // when a probe is asked, and how long it has waited
 }
+
+// syncProbePatience is how long an enable waits for a probe's answer before asking again: an answer may never come,
+// as the bus keeps nothing and outbound may restart, but one asked again too soon drops a slow answer.
+const syncProbePatience = 2 * time.Minute
 
 // crashAt is the failure crash makes at point, nil outside tests.
 func (c *syncCoordinator) crashAt(point string) error {
@@ -202,7 +207,7 @@ func (c *syncCoordinator) crashAt(point string) error {
 func newSyncCoordinator(stateDir string, store *config.Store, identities syncIdentities, publish func(string, []byte, bool) error) *syncCoordinator {
 	return &syncCoordinator{dir: filepath.Join(stateDir, "sync"), repo: gitsync.LocalRepository, inbox: gitsync.Inbox, store: store, identities: identities,
 		publish: publish, log: slog.Default().With("component", "sync"), poke: make(chan struct{}, 1),
-		results: make(chan syncMessage, 16), told: map[string]bool{}}
+		results: make(chan syncMessage, 16), told: map[string]bool{}, now: time.Now}
 }
 
 // nudge asks for a run soon: a version was saved, the users changed, or the settings did.
@@ -584,9 +589,10 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 		// restored from. Only a probe made under the pinned key says which.
 		if head == "" {
 			switch p := c.probe; {
+			case p != nil && p.Pending && c.now().Sub(p.At) < syncProbePatience:
+				return errSyncProbePending
 			case p == nil || p.Pending || p.Error != nil || p.Empty == nil:
-				// A pending probe may never be answered (the bus keeps nothing, outbound may restart): it is asked
-				// again, under a new ID, so a late answer to the earlier one is dropped.
+				// One pending past syncProbePatience is asked again, under a new ID: a late answer to it is dropped.
 				if _, err = c.askProbeLocked(st); err != nil {
 					return err
 				}
@@ -1218,7 +1224,7 @@ func (c *syncCoordinator) askProbeLocked(st syncSettings) (string, error) {
 	if err = c.ask(gitsync.ProbeTopic, gitsync.ProbeType, gitsync.Probe{Remote: remote, ID: id}); err != nil {
 		return "", err
 	}
-	c.probe = &syncProbeState{ProbeResult: gitsync.ProbeResult{ID: id}, Pending: true, At: time.Now().UTC()}
+	c.probe = &syncProbeState{ProbeResult: gitsync.ProbeResult{ID: id}, Pending: true, At: c.now().UTC()}
 	return id, nil
 }
 

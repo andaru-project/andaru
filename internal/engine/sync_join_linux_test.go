@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
@@ -331,15 +332,24 @@ func TestSyncEnableOnAnOccupiedRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.exportIdentity(t)
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	f.sync.now = func() time.Time { return now }
 	probes := len(f.published[gitsync.ProbeTopic])
 	if err := f.sync.setEnabled(t.Context(), true); !errors.Is(err, errSyncProbePending) || len(f.published[gitsync.ProbeTopic]) != probes+1 {
 		t.Fatalf("enable with no probe: %v, %d probes", err, len(f.published[gitsync.ProbeTopic]))
 	}
-	// One pending may never be answered: it is asked again, under another ID.
+	// One pending is waited for, up to syncProbePatience: a client retrying meanwhile does not drop its answer.
 	first := f.sync.probe.ID
+	now = now.Add(syncProbePatience - time.Second)
+	if err := f.sync.setEnabled(t.Context(), true); !errors.Is(err, errSyncProbePending) || len(f.published[gitsync.ProbeTopic]) != probes+1 ||
+		f.sync.probe.ID != first {
+		t.Fatalf("enable with a probe pending: %v, %d probes, ID %s", err, len(f.published[gitsync.ProbeTopic]), f.sync.probe.ID)
+	}
+	// Past it, an answer may never come: it is asked again, under another ID.
+	now = now.Add(time.Second)
 	if err := f.sync.setEnabled(t.Context(), true); !errors.Is(err, errSyncProbePending) || len(f.published[gitsync.ProbeTopic]) != probes+2 ||
 		f.sync.probe.ID == first {
-		t.Fatalf("enable with a probe pending: %v, %d probes, ID %s", err, len(f.published[gitsync.ProbeTopic]), f.sync.probe.ID)
+		t.Fatalf("enable with a probe pending too long: %v, %d probes, ID %s", err, len(f.published[gitsync.ProbeTopic]), f.sync.probe.ID)
 	}
 	f.probed(false)
 	api := f.api(nil)
