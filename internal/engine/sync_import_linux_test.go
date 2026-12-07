@@ -92,6 +92,11 @@ func (f *importFixture) otherSaveTree(t *testing.T, edit func(d map[string]any),
 		t.Fatal(err)
 	}
 	files := map[string]string{}
+	for p := range previous {
+		if strings.HasPrefix(p, "shared/") {
+			files[p] = "" // a document editTree dropped goes
+		}
+	}
 	for p, raw := range tree {
 		if strings.HasPrefix(p, "shared/") {
 			files[p] = string(raw)
@@ -943,5 +948,23 @@ func TestSyncImportRecordsATombstone(t *testing.T) {
 	}
 	if !strings.Contains(string(docs.Users), deleted) || f.sessions(t) != 0 {
 		t.Fatalf("users %s, %d sessions", docs.Users, f.sessions(t))
+	}
+}
+
+// An import whose head holds no users' documents restores the configuration alone, against the identity revision
+// its preview names.
+func TestSyncImportWithoutUsers(t *testing.T) {
+	f := newImportFixture(t)
+	theirs := f.otherSaveTree(t, addZone("Remote"), func(tree config.SyncTree) { delete(tree, syncUsersPath); delete(tree, syncCredentialsPath) })
+	f.pull(t, f.remote, false)
+	p := f.preview(t)
+	if p.Head != theirs || len(p.Errors) != 0 || p.SignsOut {
+		t.Fatalf("preview of %s: %+v, signs out %v", p.Head, p.Errors, p.SignsOut)
+	}
+	if code, body := f.accept(t, p, "accept-20", nil); code != http.StatusOK {
+		t.Fatalf("accept: %d %s", code, body)
+	}
+	if st := f.state(t); st.Held != nil || st.Accepted != theirs || !slices.Contains(f.zoneNames(t), "Remote") {
+		t.Fatalf("after the accept: held %+v, accepted %s", st.Held, st.Accepted)
 	}
 }

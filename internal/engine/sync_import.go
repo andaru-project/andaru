@@ -211,13 +211,13 @@ func (c *syncCoordinator) readImport(ctx context.Context, head string) (*syncImp
 		out.refusal = err
 		return out, nil
 	}
+	known, err := c.identities.ExportBackup(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	out.revision = known.IdentityRevision // an accept without the users half is held to it too
 	users := identity.RestoreDocuments{Users: tree[syncUsersPath], UserCredentials: tree[syncCredentialsPath]}
 	if users.Users != nil {
-		known, err := c.identities.ExportBackup(ctx, true)
-		if err != nil {
-			return nil, err
-		}
-		out.revision = known.IdentityRevision
 		if users, err = identity.FromSyncDocuments(users, known); err != nil {
 			out.refusal = err
 			return out, nil
@@ -520,6 +520,7 @@ func (a *syncAPI) importPreview(w http.ResponseWriter, r *http.Request, actor re
 		return
 	}
 	out.restorePreviewResponse = preview
+	out.ExpectedIdentityRevision = src.revision // a head without users' documents previews no identity revision
 	changed := preview.ExpectedSavedVersion != src.saved
 	if src.documents.Users != nil {
 		plan, err := a.backups.identities.PreviewRestore(r.Context(), identity.RestoreDocuments{Users: src.documents.Users, UserCredentials: src.documents.UserCredentials})
@@ -605,10 +606,12 @@ func (a *syncAPI) accept(w http.ResponseWriter, r *http.Request, actor requestAc
 		if !validRestoreDocuments(w, r, src.documents) {
 			return
 		}
-		plan, err := a.backups.identities.PreviewRestore(r.Context(), identity.RestoreDocuments{Users: src.documents.Users, UserCredentials: src.documents.UserCredentials})
-		if err != nil {
-			writeIdentityError(w, r, err)
-			return
+		var plan identity.RestorePreview // a head without users' documents changes none
+		if src.documents.Users != nil {
+			if plan, err = a.backups.identities.PreviewRestore(r.Context(), identity.RestoreDocuments{Users: src.documents.Users, UserCredentials: src.documents.UserCredentials}); err != nil {
+				writeIdentityError(w, r, err)
+				return
+			}
 		}
 		// A recovery administrator is the archive restore's, from the root console: not offered here.
 		if plan.RequiresRootAdministrator {
