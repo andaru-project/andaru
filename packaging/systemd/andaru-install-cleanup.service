@@ -15,6 +15,10 @@ ExecStart=/usr/bin/rm -f /var/andaru-install/andaru.oci /var/andaru-install/.and
     /var/andaru-install/.install-seed.json.partial /etc/systemd/system/andaru-install-rebase.service \
     /etc/systemd/system/andaru-install-failed.service \
     /etc/systemd/system/multi-user.target.wants/andaru-install-rebase.service
+# The rollback is the installer's Fedora CoreOS deployment, which has no Andaru (#546). Only a rollback of another
+# image goes, so a rerun never drops an Andaru one; a failure keeps the directory, so the next boot tries again.
+ExecStart=/bin/sh -c 'bootc status --json | jq -e ".status.rollback.image.image.image != .status.booted.image.image.image" >/dev/null; \
+    case $$? in 0) exec rpm-ostree cleanup --rollback;; 1) exit 0;; *) exit 1;; esac'
 # Fails, keeping the directory, while an unmoved seed remains in it.
 ExecStart=/usr/bin/rmdir /var/andaru-install
 
