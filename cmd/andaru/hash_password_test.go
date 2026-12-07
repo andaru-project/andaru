@@ -5,9 +5,11 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/identity"
 )
 
-// The installer's hash: one line from standard input, the policy applied, only the hash printed.
+// The installer's hashes: one line from standard input, the policy applied, only the two hashes printed.
 func TestHashPassword(t *testing.T) {
 	const password = "violet-lemur-install-2026"
 	for _, c := range []struct {
@@ -26,7 +28,10 @@ func TestHashPassword(t *testing.T) {
 		if code != c.code || strings.Contains(stdout.String()+stderr.String(), password) {
 			t.Errorf("%s: code %d, stdout %q, stderr %q", c.name, code, stdout.String(), stderr.String())
 		}
-		if (code == 0) != strings.HasPrefix(stdout.String(), "$argon2id$v=19$") {
+		lines := strings.Split(stdout.String(), "\n")
+		printed := len(lines) == 3 && strings.HasPrefix(lines[0], "$argon2id$v=19$") &&
+			identity.MatchConsoleHash([]byte(lines[1]), []byte(password)) && lines[2] == ""
+		if (code == 0) != printed {
 			t.Errorf("%s: stdout %q", c.name, stdout.String())
 		}
 	}

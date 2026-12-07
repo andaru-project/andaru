@@ -87,6 +87,7 @@ const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm N
        andaru realize [OPTIONS] update-check|update-stage
        andaru realize [OPTIONS] update-rollback|update-reboot
        andaru realize [OPTIONS] set-hostname NAME
+       andaru realize [OPTIONS] console-password < HASH
 `
 
 const realizeHelp = `Privileged host steps. The engine runs them in transient systemd units, and
@@ -147,6 +148,8 @@ Verbs:
   update-rollback      Queue rollback to the previous appliance image
   update-reboot        Reboot the appliance into the staged deployment
   set-hostname NAME    Set the static appliance hostname via hostnamectl
+  console-password     Give the console account admin the password whose hash
+                       is on standard input: the web interface admin's
 
 Options:
   --state-dir PATH   absolute private state directory (default ` + defaultStateDir + `)

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	identities "github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
@@ -24,8 +25,9 @@ const (
 )
 
 // InstallSeed is the first configuration the ISO's installer wrote (docs/dev/install-seed.md, version 1), read and
-// checked by ReadInstallSeed: the management port and its static IPv4 address, and the hash of the password the
-// operator chose for admin (identity.HashAdminPassword), never the password.
+// checked by ReadInstallSeed: the management port and its static IPv4 address, and the hashes of the password the
+// operator chose for admin (identity.HashAdminPassword), never the password: the web interface's, and the console's,
+// which andaru realize boot gives the OS account admin (#535).
 type InstallSeed struct {
 	Version    int `json:"version"`
 	Management struct {
@@ -33,6 +35,7 @@ type InstallSeed struct {
 		Address string `json:"address"`
 	} `json:"management"`
 	AdminPasswordHash string `json:"adminPasswordHash"`
+	AdminConsoleHash  string `json:"adminConsoleHash"`
 }
 
 var seedMAC = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
@@ -61,7 +64,8 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 		return s, msg.New(installSeedAddress).With(map[string]any{"address": s.Management.Address})
 	}
 	// Its form only: the identity store checks the hash itself when it creates admin.
-	if len(s.AdminPasswordHash) > 256 || !strings.HasPrefix(s.AdminPasswordHash, "$argon2id$") {
+	if len(s.AdminPasswordHash) > 256 || !strings.HasPrefix(s.AdminPasswordHash, "$argon2id$") ||
+		!identities.ValidConsoleHash([]byte(s.AdminConsoleHash)) {
 		return s, msg.New(installSeedAdminPassword)
 	}
 	return s, nil

@@ -15,6 +15,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/identity"
 )
 
 // Dir holds the journal and the fence lock. It lives on the root disk, outside both the wiped tree and the kept copies.
@@ -43,17 +44,17 @@ const (
 // order ranks the phases; a resume never moves backwards.
 var order = map[Phase]int{Planned: 0, Stopped: 1, TornDown: 2, Wiped: 3, Fresh: 4, ApplyingLastLAN: 5, Up: 6, ConsoleRequired: 6}
 
-// Operation is the journal. The verifier is the new admin password's hash (identity.HashAdminPassword), never the
-// password: it survives the wipe here, and the fresh state creates admin with it.
+// Operation is the journal. Admin holds the new admin password's hashes (identity.HashAdminPassword), never the
+// password: they survive the wipe here, and the fresh state creates admin and sets the console's password with them.
 type Operation struct {
 	ID        string               `json:"id"`
 	Phase     Phase                `json:"phase"`
 	Ownership generation.Ownership `json:"ownership"`
 	// OwnershipKnown records that Ownership was read from the old tree; until then it says nothing.
-	OwnershipKnown bool   `json:"ownershipKnown,omitempty"`
-	Verifier       []byte `json:"verifier"`
-	Backup         bool   `json:"backup"`
-	Reboot         bool   `json:"reboot"`
+	OwnershipKnown bool                 `json:"ownershipKnown,omitempty"`
+	Admin          identity.AdminHashes `json:"admin"`
+	Backup         bool                 `json:"backup"`
+	Reboot         bool                 `json:"reboot"`
 	// Units are Andaru's units that were active before the reset; only they start again. Stopping records that
 	// they were sampled and a stop may have begun: from then on the sample is reused and the reset cannot be aborted.
 	Units    []string `json:"units"`
@@ -74,10 +75,10 @@ type Starter struct {
 // Console is a reset root started on the console or over SSH.
 var Console = Starter{Actor: root, Source: "local"}
 
-// Request is a reset the engine was asked for: the new admin password's verifier, never the password, and who asked.
+// Request is a reset the engine was asked for: the new admin password's hashes, never the password, and who asked.
 type Request struct {
-	Verifier  []byte  `json:"verifier"`
-	StartedBy Starter `json:"startedBy"`
+	Admin     identity.AdminHashes `json:"admin"`
+	StartedBy Starter              `json:"startedBy"`
 }
 
 // WriteRequest leaves r in stateDir for andaru realize factory-reset-plan.

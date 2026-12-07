@@ -196,14 +196,14 @@ nic_mac() {
 
 # --- The seed -----------------------------------------------------------------------------------------------------
 
-# seed_json prints the seed from the answers, with jq: never by string concatenation. The password's hash goes in
+# seed_json prints the seed from the answers, with jq: never by string concatenation. The password's hashes go in
 # jq's environment, not its arguments, which every process can read.
 seed_json() {
-	M_HASH="$M_HASH" jq -n --arg mac "$M_MAC" --arg address "$M_ADDR" \
-		'{version: 1, management: {mac: $mac, address: $address}, adminPasswordHash: $ENV.M_HASH}'
+	M_HASH="$M_HASH" M_CONSOLE_HASH="$M_CONSOLE_HASH" jq -n --arg mac "$M_MAC" --arg address "$M_ADDR" \
+		'{version: 1, management: {mac: $mac, address: $address}, adminPasswordHash: $ENV.M_HASH, adminConsoleHash: $ENV.M_CONSOLE_HASH}'
 }
 reset_answers() {
-	DISK='' DISK_NAME='' DISK_LINE='' DISK_SEQ='' DISK_FROM_CMDLINE='' M_NIC='' M_MAC='' M_ADDR='' M_HASH=''
+	DISK='' DISK_NAME='' DISK_LINE='' DISK_SEQ='' DISK_FROM_CMDLINE='' M_NIC='' M_MAC='' M_ADDR='' M_HASH='' M_CONSOLE_HASH=''
 }
 
 # --- The questions ------------------------------------------------------------------------------------------------
@@ -268,8 +268,9 @@ unique_mac() {
 management_address() {
 	M_ADDR=$(ask "Management IPv4 address and prefix length. The rest of the network is set up in the web interface." 192.168.1.1/24 ip4_local "That is not a usable IPv4 host address with its prefix length.")
 }
-# hash_password reads a password on standard input and prints its hash, with the image's own andaru, which the ISO
-# carries beside the archive: the same password policy the box applies. It exits 1 when the policy refuses it. The
+# hash_password reads a password on standard input and prints its two hashes, a line each, the web interface's and the
+# console's, with the image's own andaru, which the ISO carries beside the archive: the same password policy the box
+# applies. It exits 1 when the policy refuses it. The
 # binary is copied to /run, a tmpfs, first: the medium's mount may not allow running programs.
 hash_password() {
 	{
@@ -279,11 +280,11 @@ hash_password() {
 		"$RUN/andaru-hash-password" hash-password
 	} 2>"$RUN/hash-password.log"
 }
-# admin_password asks for admin's password twice, hidden, and keeps only its hash: the password reaches no file, no
+# admin_password asks for admin's password twice, hidden, and keeps only its hashes: the password reaches no file, no
 # command line and not the seed. printf is the shell's own, so it is in no process's arguments either.
 admin_password() {
 	while :; do
-		pw=$(ui --passwordbox "Password for admin, the administrator account you sign in to the web interface with: 8 to 128 characters, not a common password, and not containing admin." 12 76 "") || return 1
+		pw=$(ui --passwordbox "Password for admin, the administrator account you sign in to the web interface and log in to the console with: 8 to 128 characters, not a common password, and not containing admin." 12 76 "") || return 1
 		again=$(ui --passwordbox "The same password again" 10 76 "") || { pw=''; return 1; }
 		if [ "$pw" != "$again" ]; then
 			pw='' again=''
@@ -291,11 +292,15 @@ admin_password() {
 			continue
 		fi
 		again=''
-		M_HASH=$(printf '%s\n' "$pw" | hash_password)
+		hashes=$(printf '%s\n' "$pw" | hash_password)
 		status=$?
 		pw=''
+		M_HASH=$(printf '%s\n' "$hashes" | sed -n 1p)
+		M_CONSOLE_HASH=$(printf '%s\n' "$hashes" | sed -n 2p)
+		hashes=''
 		case $status in
-		0) return 0 ;;
+		0) [ -n "$M_CONSOLE_HASH" ] && return 0
+			fatal "The password could not be hashed: see $RUN/hash-password.log." ; return ;;
 		1) say "That password is refused: it must have 8 to 128 characters, not be a common password, and not contain admin." ;;
 		*) fatal "The password could not be hashed: see $RUN/hash-password.log." ; return ;;
 		esac
@@ -304,7 +309,7 @@ admin_password() {
 summary() {
 	echo "Disk: $DISK (everything on it will be erased)"
 	echo "Management: $M_NIC ($M_MAC), $M_ADDR"
-	echo "Administrator: admin, with the password given"
+	echo "Administrator: admin, on the web interface and the console, with the password given"
 }
 review() {
 	text="$(summary)

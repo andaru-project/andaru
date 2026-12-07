@@ -67,6 +67,10 @@ func newBox(t *testing.T) *box {
 		Realizer: generation.Realizer{StateDir: state, Root: filepath.Join(base, "root"), Run: b.run, Now: time.Now, LockWait: time.Second},
 		Run:      b.run,
 		Apply:    b.apply,
+		ConsolePassword: func(ctx context.Context, hash []byte) error {
+			_, err := b.run(ctx, "console-password", string(hash))
+			return err
+		},
 	}
 	if err := os.MkdirAll(filepath.Join(base, "root", "run"), 0o755); err != nil {
 		t.Fatal(err)
@@ -239,25 +243,29 @@ func write(t *testing.T, path, body string) {
 
 const resetPassword = "unique-reset-password-41"
 
-var resetVerifier = sync.OnceValues(func() ([]byte, error) {
+var resetHashes = sync.OnceValues(func() (identity.AdminHashes, error) {
 	return identity.HashAdminPassword(context.Background(), []byte(resetPassword))
 })
 
-// testVerifier is the verifier of resetPassword, the admin password every test reset is given.
-func testVerifier(t testing.TB) []byte {
+// testHashes are the hashes of resetPassword, the admin password every test reset is given.
+func testHashes(t testing.TB) identity.AdminHashes {
 	t.Helper()
-	verifier, err := resetVerifier()
+	hashes, err := resetHashes()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return verifier
+	return hashes
 }
 
-// A reset with no verifier would leave a box nobody can sign in to: it is refused before anything is written.
+// A reset with no verifier would leave a box nobody can sign in to, and one with no console hash a console nobody can
+// log in to: both are refused before anything is written.
 func TestPlanNeedsAVerifier(t *testing.T) {
 	b := newBox(t)
-	if _, err := Plan(context.Background(), b.env, nil, false, false, Console); err == nil {
-		t.Fatal("a plan with no verifier")
+	full := testHashes(t)
+	for _, hashes := range []identity.AdminHashes{{}, {Verifier: full.Verifier}, {Console: full.Console}} {
+		if _, err := Plan(context.Background(), b.env, hashes, false, false, Console); err == nil {
+			t.Fatalf("a plan with %+v", hashes)
+		}
 	}
 	if _, err := os.Stat(journalPath(b.env.Dir)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("journal: %v", err)
@@ -266,7 +274,7 @@ func TestPlanNeedsAVerifier(t *testing.T) {
 
 func (b *box) plan() Operation {
 	b.t.Helper()
-	op, err := Plan(context.Background(), b.env, testVerifier(b.t), false, false, Console)
+	op, err := Plan(context.Background(), b.env, testHashes(b.t), false, false, Console)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -376,6 +384,11 @@ func TestResetOnLastLAN(t *testing.T) {
 	if ok, err := ids.VerifyPassword(context.Background(), page.Items[0].ID, []byte(resetPassword)); err != nil || !ok {
 		t.Fatalf("the password the reset was given: %v %v", ok, err)
 	}
+	// The console's admin gets it too (#535).
+	console := testHashes(t).Console
+	if !slices.Contains(b.commands, "console-password "+string(console)) || !identity.MatchConsoleHash(console, []byte(resetPassword)) {
+		t.Fatalf("the console's password was not given: %v", b.commands)
+	}
 }
 
 // A reset run from a shell, with its usual umask, still writes the stores' files 0600.
@@ -456,7 +469,7 @@ func TestNeverAppliedAppliesNothing(t *testing.T) {
 func TestFreshAuditNamesStarter(t *testing.T) {
 	b := newBox(t)
 	by := Starter{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"}, Source: "192.0.2.10"}
-	op, err := Plan(context.Background(), b.env, testVerifier(t), false, false, by)
+	op, err := Plan(context.Background(), b.env, testHashes(t), false, false, by)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,12 +501,12 @@ func TestRequestTakenOnce(t *testing.T) {
 		t.Skip("needs root-owned files")
 	}
 	dir := t.TempDir()
-	want := Request{Verifier: []byte("$argon2id$v=19$x"), StartedBy: Starter{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"}, Source: "192.0.2.10"}}
+	want := Request{Admin: identity.AdminHashes{Verifier: []byte("$argon2id$v=19$x"), Console: []byte("$6$rounds=500000$x$y")}, StartedBy: Starter{Actor: authz.Actor{Kind: authz.ActorAccount, ID: "6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f"}, Source: "192.0.2.10"}}
 	if err := WriteRequest(dir, want); err != nil {
 		t.Fatal(err)
 	}
 	got, err := TakeRequest(dir)
-	if err != nil || string(got.Verifier) != string(want.Verifier) || got.StartedBy != want.StartedBy {
+	if err != nil || string(got.Admin.Verifier) != string(want.Admin.Verifier) || string(got.Admin.Console) != string(want.Admin.Console) || got.StartedBy != want.StartedBy {
 		t.Fatalf("request %+v: %v", got, err)
 	}
 	if _, err = TakeRequest(dir); !errors.Is(err, os.ErrNotExist) {
@@ -503,7 +516,7 @@ func TestRequestTakenOnce(t *testing.T) {
 
 func TestReboot(t *testing.T) {
 	b := newBox(t)
-	if _, err := Plan(context.Background(), b.env, testVerifier(t), true, true, Console); err != nil {
+	if _, err := Plan(context.Background(), b.env, testHashes(t), true, true, Console); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Resume(context.Background(), b.env); err != nil {
@@ -538,7 +551,7 @@ func TestPlanRefuses(t *testing.T) {
 			b := newBox(t)
 			breakIt(b)
 			before, _ := os.ReadFile(journalPath(b.env.Dir))
-			_, err := Plan(context.Background(), b.env, testVerifier(t), false, false, Console)
+			_, err := Plan(context.Background(), b.env, testHashes(t), false, false, Console)
 			if err == nil {
 				t.Fatal("planned")
 			}
@@ -670,7 +683,7 @@ func TestMarkerOrder(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := Plan(context.Background(), b.env, testVerifier(t), false, false, Console); err == nil {
+	if _, err := Plan(context.Background(), b.env, testHashes(t), false, false, Console); err == nil {
 		t.Fatal("no crash")
 	}
 	if active, _, _ := Active(b.env.Dir); active {
