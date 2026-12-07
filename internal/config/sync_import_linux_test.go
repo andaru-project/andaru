@@ -143,7 +143,7 @@ func TestSyncImportSchemaSkew(t *testing.T) {
 	}
 	// The node's folder changed since accepted, or the shared folder is the older side: it waits.
 	for name, tree := range map[string]SyncTree{
-		"own changed": older,
+		"own changed":  older,
 		"shared older": setSchema(t, current, "shared/config.json", schemaVersion-1),
 	} {
 		accepted := tree
