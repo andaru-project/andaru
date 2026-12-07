@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	xacme "golang.org/x/crypto/acme"
@@ -438,26 +439,37 @@ func TestPropagationTimeoutStillCleansUp(t *testing.T) {
 	p := DNS01{Provider: "cloudflare", PropagationTimeoutSeconds: 1}
 	job, _ := newJob(t, keyPEM, ca.url("/directory"), []string{"edge.example.com"}, Challenge{Type: "dns-01", DNS01: &p})
 	maps.Copy(job.Secrets, map[string]secret.SecretValue{APIToken: "cf"})
-	// The record never shows. The first lookup's context says how long the wait may still run: no more than the
-	// configured second, since its deadline was set before the lookup began.
-	var remaining time.Duration
-	var bounded bool
-	never := func(ctx context.Context, _ string) ([]string, error) {
-		if deadline, ok := ctx.Deadline(); ok && !bounded {
-			remaining, bounded = time.Until(deadline), true
-		}
-		return nil, nil
-	}
+	never := func(context.Context, string) ([]string, error) { return nil, nil }
 	res := (&Issuer{LookupTXT: never, Poll: 50 * time.Millisecond, Endpoints: map[string]string{"cloudflare": api.URL + "/cf"}}).Issue(context.Background(), job)
 	if res.OK || !strings.Contains(res.Error.Error(), "not visible within 1 second.") {
 		t.Fatalf("got %+v", res)
 	}
-	if !bounded || remaining > time.Second {
-		t.Fatalf("the propagation wait was not bounded by its timeout: %v left at the first lookup", remaining)
-	}
 	if dns.deletes != 1 {
 		t.Fatalf("deletes = %d", dns.deletes)
 	}
+}
+
+// The propagation wait runs for the configured timeout: in a bubble, whose clock has not moved by the first lookup,
+// that lookup's context has exactly that long left.
+func TestPropagationWaitIsBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var remaining time.Duration
+		var bounded bool
+		never := func(ctx context.Context, _ string) ([]string, error) {
+			if deadline, ok := ctx.Deadline(); ok && !bounded {
+				remaining, bounded = time.Until(deadline), true
+			}
+			return nil, nil
+		}
+		is := &Issuer{LookupTXT: never, Poll: 50 * time.Millisecond}
+		err := is.propagated(t.Context(), DNS01{PropagationTimeoutSeconds: 1}, "_acme-challenge.edge.example.com", []string{"v"})
+		if err == nil {
+			t.Fatal("a record that never shows propagated")
+		}
+		if !bounded || remaining != time.Second {
+			t.Fatalf("the first lookup had %v left (bounded %v), want the configured 1s", remaining, bounded)
+		}
+	})
 }
 
 func TestZones(t *testing.T) {
