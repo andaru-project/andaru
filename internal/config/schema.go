@@ -12,12 +12,14 @@ import (
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 )
 
 // Message keys of the schema check.
 const (
 	schemaIntegerFieldsInvalid msg.Key = "config.schema.integerFieldsInvalid"
 	schemaValueInvalid         msg.Key = "config.schema.valueInvalid"
+	schemaFieldsRequired       msg.Key = "config.schema.fieldsRequired"
 )
 
 //go:embed schema.json
@@ -91,27 +93,43 @@ func schemaErrors(err error) error {
 	if !errors.As(err, &ve) {
 		return errors.New("embedded schema unavailable")
 	}
-	var details validationError
+	var leaves []*jsonschema.ValidationError
 	var walk func(*jsonschema.ValidationError)
 	walk = func(v *jsonschema.ValidationError) {
-		if len(details) >= 100 {
-			return
+		if len(v.Causes) == 0 {
+			leaves = append(leaves, v)
 		}
-		if len(v.Causes) > 0 {
-			for _, c := range v.Causes {
-				walk(c)
-			}
-			return
+		for _, c := range v.Causes {
+			walk(c)
 		}
-		p := safePointer(v.InstanceLocation)
-		for _, d := range details {
-			if d.Path == p {
-				return
-			}
-		}
-		details = append(details, fieldError(p, msg.New(schemaValueInvalid)))
 	}
 	walk(ve)
+	// A field unevaluatedProperties refuses (a false schema) is often refused only because the branch that declares
+	// it failed: reported beside that failure, it names fields that are fine. Alone, it is an unknown field.
+	known := slices.ContainsFunc(leaves, func(v *jsonschema.ValidationError) bool {
+		_, unknown := v.ErrorKind.(*kind.FalseSchema)
+		return !unknown
+	})
+	var details validationError
+	add := func(tokens []string, m *msg.Error) {
+		p := safePointer(tokens)
+		if len(details) < 100 && !slices.ContainsFunc(details, func(d FieldError) bool { return d.Path == p }) {
+			details = append(details, fieldError(p, m))
+		}
+	}
+	for _, v := range leaves {
+		switch k := v.ErrorKind.(type) {
+		case *kind.FalseSchema:
+			if !known {
+				add(v.InstanceLocation, msg.New(schemaValueInvalid))
+			}
+		case *kind.Required:
+			// At the object's path, where callers look for it; the names say what to add.
+			add(v.InstanceLocation, msg.New(schemaFieldsRequired).With(map[string]any{"fields": strings.Join(k.Missing, ", ")}))
+		default:
+			add(v.InstanceLocation, msg.New(schemaValueInvalid))
+		}
+	}
 	return details
 }
 func safePointer(tokens []string) string {

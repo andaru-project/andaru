@@ -2801,6 +2801,7 @@
   "engine.config.routes.gatewayPointToPoint": "A route through a point-to-point interface names no gateway.",
   "engine.config.routes.gatewayUnicast": "Expected a unicast gateway address.",
   "engine.config.routes.targetMissing": "Expected an existing target of this kind.",
+  "engine.config.schema.fieldsRequired": "Required fields are missing: {fields}.",
   "engine.config.schema.integerFieldsInvalid": "Expected bounded integer fields.",
   "engine.config.schema.valueInvalid": "Value does not satisfy the declared shape or constraint.",
   "engine.config.secrets.documentInvalid": "Invalid secret document.",

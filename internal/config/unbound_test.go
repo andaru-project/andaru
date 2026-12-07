@@ -98,7 +98,7 @@ func TestUnboundSegmentKeepsOtherChecks(t *testing.T) {
 	}{
 		"short DHCP lease": {func(d map[string]any) { item(d["dhcp"].([]any), 0)["leaseTime"] = 5 }, "/dhcp/0/leaseTime"},
 		"two DHCP entries": {func(d map[string]any) {
-			d["dhcp"] = append(d["dhcp"].([]any), map[string]any{"id": "dhp_00000009-0000-4000-8000-000000000009", "name": "guest2", "segment": guestSeg})
+			d["dhcp"] = append(d["dhcp"].([]any), map[string]any{"id": "dhp_00000009-0000-4000-8000-000000000009", "name": "guest2", "segment": guestSeg, "ranges": []any{map[string]any{"first": "10.9.0.200", "last": "10.9.0.210"}}})
 		}, "/dhcp/1/segment"},
 		"reversed DHCPv6 range": {func(d map[string]any) {
 			item(d["dhcp6"].([]any), 0)["ranges"] = []any{map[string]any{"first": "fd00:9::9", "last": "fd00:9::1"}}
