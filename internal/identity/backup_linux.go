@@ -39,6 +39,17 @@ type RestorePreview struct {
 	MissingRoleIDs            []string
 	RequiresRootAdministrator bool
 	RecoveryAdministrators    []RecoveryAdministrator
+	// Accounts are the accounts the restore creates, changes or deletes, by login: what an administrator reviews.
+	Accounts []AccountChange
+}
+
+// AccountChange is one account a restore changes: its changed fields, "password" when its password changes, never a
+// value.
+type AccountChange struct {
+	ID     string   `json:"id"`
+	Login  string   `json:"login"`
+	Change string   `json:"change"` // created, updated or deleted
+	Fields []string `json:"fields"`
 }
 
 type RestoreResult struct {

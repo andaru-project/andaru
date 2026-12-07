@@ -335,3 +335,31 @@ func TestRestoresAnAccountWithRevokedTokensBeyondTheLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A restore's preview names each account it changes, with "password" for a changed password, never a hash.
+func TestIdentityRestorePreviewListsAccountChanges(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	admin, revision, err := store.BootstrapAdmin(ctx, "operator", "Operator", []byte("first-chosen-secret-2026"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := store.ExportBackup(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unchanged, err := store.PreviewRestore(ctx, RestoreDocuments{Users: before.Users, UserCredentials: before.UserCredentials})
+	if err != nil || len(unchanged.Accounts) != 0 {
+		t.Fatalf("unchanged %+v %v", unchanged.Accounts, err)
+	}
+	if _, err = store.SetPassword(ctx, admin.ID, revision, []byte("unique-account-secret-2026")); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := store.PreviewRestore(ctx, RestoreDocuments{Users: before.Users, UserCredentials: before.UserCredentials})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preview.Accounts) != 1 || preview.Accounts[0].Login != "operator" || !slices.Contains(preview.Accounts[0].Fields, "password") {
+		t.Fatalf("accounts %+v", preview.Accounts)
+	}
+}

@@ -360,7 +360,59 @@ func identityRestorePreview(revision int64, beforeUsers usersBackupDocument, bef
 		}
 	}
 	slices.SortFunc(preview.RecoveryAdministrators, func(a, b RecoveryAdministrator) int { return strings.Compare(a.Login, b.Login) })
+	preview.Accounts = accountChanges(beforeUsers.Accounts, afterUsers.Accounts, beforeCredentials.Passwords, afterCredentials.Passwords)
 	return preview
+}
+
+// accountChanges lists the accounts that change between before and after, with the fields that change, and
+// "password" for an account whose password row does; sorted by login.
+func accountChanges(before, after []backupAccount, beforePasswords, afterPasswords []backupPassword) []AccountChange {
+	passwords := func(rows []backupPassword) map[string]string {
+		out := make(map[string]string, len(rows))
+		for _, row := range rows {
+			raw, _ := json.Marshal(row)
+			out[row.AccountID] = string(raw)
+		}
+		return out
+	}
+	oldPasswords, newPasswords := passwords(beforePasswords), passwords(afterPasswords)
+	old := make(map[string]backupAccount, len(before))
+	for _, account := range before {
+		old[account.ID] = account
+	}
+	out := []AccountChange{}
+	for _, account := range after {
+		previous, exists := old[account.ID]
+		delete(old, account.ID)
+		if !exists {
+			out = append(out, AccountChange{ID: account.ID, Login: account.Login, Change: "created", Fields: []string{}})
+			continue
+		}
+		var fields []string
+		for _, f := range []struct {
+			name    string
+			changed bool
+		}{
+			{"displayName", previous.DisplayName != account.DisplayName},
+			{"enabled", previous.Enabled != account.Enabled},
+			{"kind", previous.Kind != account.Kind},
+			{"login", previous.Login != account.Login},
+			{"password", oldPasswords[account.ID] != newPasswords[account.ID]},
+			{"roleIds", !slices.Equal(previous.RoleIDs, account.RoleIDs)},
+		} {
+			if f.changed {
+				fields = append(fields, f.name)
+			}
+		}
+		if len(fields) > 0 {
+			out = append(out, AccountChange{ID: account.ID, Login: account.Login, Change: "updated", Fields: fields})
+		}
+	}
+	for _, account := range old {
+		out = append(out, AccountChange{ID: account.ID, Login: account.Login, Change: "deleted", Fields: []string{}})
+	}
+	slices.SortFunc(out, func(a, b AccountChange) int { return strings.Compare(a.Login, b.Login) })
+	return out
 }
 
 func accountCounts(before, after []backupAccount) RestoreCounts {

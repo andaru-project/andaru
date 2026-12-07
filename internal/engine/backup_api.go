@@ -130,6 +130,9 @@ type restorePreviewResponse struct {
 	RequiresRootAdministrator bool                             `json:"requiresRootAdministrator"`
 	RecoveryAdministrators    []identity.RecoveryAdministrator `json:"recoveryAdministrators"`
 	HardwareFindings          []hardwareFinding                `json:"hardwareFindings"`
+	Changes                   []config.RestoreChange           `json:"changes"`
+	ChangeCount               int                              `json:"changeCount"`
+	Accounts                  []identity.AccountChange         `json:"accounts"`
 }
 
 type inspectionResponse struct {
@@ -428,7 +431,7 @@ func validRestoreDocuments(w http.ResponseWriter, r *http.Request, docs backup.D
 func (h *backupHandler) previewRestore(w http.ResponseWriter, r *http.Request, selected backup.Documents, manifest backup.Manifest) (restorePreviewResponse, bool) {
 	configInput := config.RestoreDocuments{Configuration: selected.Configuration, ConfigurationSecrets: selected.ConfigurationSecrets}
 	identityInput := identity.RestoreDocuments{Users: selected.Users, UserCredentials: selected.UserCredentials}
-	response := restorePreviewResponse{State: "restore-preview", Manifest: manifest, UnresolvedSecrets: []string{}, BlockingSecrets: []string{}, MissingRoleIDs: []string{}, RecoveryAdministrators: []identity.RecoveryAdministrator{}, HardwareFindings: []hardwareFinding{}}
+	response := restorePreviewResponse{State: "restore-preview", Manifest: manifest, UnresolvedSecrets: []string{}, BlockingSecrets: []string{}, MissingRoleIDs: []string{}, RecoveryAdministrators: []identity.RecoveryAdministrator{}, HardwareFindings: []hardwareFinding{}, Changes: []config.RestoreChange{}, Accounts: []identity.AccountChange{}}
 	if configInput.Configuration != nil || configInput.ConfigurationSecrets != nil {
 		plan, planErr := h.store.PreviewRestore(r.Context(), configInput)
 		if planErr != nil {
@@ -438,6 +441,9 @@ func (h *backupHandler) previewRestore(w http.ResponseWriter, r *http.Request, s
 		response.ExpectedSavedVersion = plan.ExpectedSavedVersion
 		response.ConfigurationChanges, response.SecretChanges = counts(plan.ConfigurationChanges), counts(plan.SecretChanges)
 		response.UnresolvedSecrets, response.BlockingSecrets = nonNil(plan.UnresolvedSecrets), nonNil(plan.BlockingSecrets)
+		if plan.Changes != nil {
+			response.Changes, response.ChangeCount = plan.Changes, plan.ChangeCount
+		}
 		var err error
 		response.HardwareFindings, err = h.hardware(r.Context(), plan.Configuration)
 		if err != nil {
@@ -461,6 +467,9 @@ func (h *backupHandler) previewRestore(w http.ResponseWriter, r *http.Request, s
 		response.MissingRoleIDs = missingSelectedRoles(plan.MissingRoleIDs, knownRoles)
 		response.RequiresRootAdministrator = plan.RequiresRootAdministrator
 		response.RecoveryAdministrators = plan.RecoveryAdministrators
+		if plan.Accounts != nil {
+			response.Accounts = plan.Accounts
+		}
 	}
 	return response, true
 }

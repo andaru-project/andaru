@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -412,4 +414,76 @@ func TestRestoreKeepsSecretKinds(t *testing.T) {
 	}
 	_, err = s.Restore(ctx, rootRestoreActor, before.SavedVersion, input)
 	requireFault(t, err, "VALIDATION_FAILED")
+}
+
+// A restore's preview lists each object it changes, with its changed fields and the names of its changed secrets,
+// never a value, and caps the list.
+func TestRestorePreviewListsChangedFields(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t, ownedDir(t))
+	if _, err := s.Save(ctx, systemRootActor, networkInput(t)); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.Export(ctx, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d map[string]any
+	if err = json.Unmarshal(before.Configuration, &d); err != nil {
+		t.Fatal(err)
+	}
+	link := d["links"].([]any)[0].(map[string]any)
+	link["description"] = "changed"
+	describedOnly, err := canonical(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aliases, _ := d["aliases"].(map[string]any)
+	if aliases == nil {
+		aliases = map[string]any{"addresses": []any{}, "ports": []any{}}
+		d["aliases"] = aliases
+	}
+	for i := range RestoreChangesShown + 5 {
+		aliases["addresses"] = append(aliases["addresses"].([]any), map[string]any{
+			"id": fmt.Sprintf("adr_00000000-0000-4000-8000-%012d", i), "name": fmt.Sprintf("host%d", i), "kind": "host", "address": "192.0.2.9"})
+	}
+	configuration, err := canonical(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const changed = "TEST_ONLY_CHANGED_VALUE"
+	secrets := bytes.Replace(before.ConfigurationSecrets, []byte(`"kind":"password","value":"`), []byte(`"kind":"password","value":"`+changed), 1)
+	if bytes.Equal(secrets, before.ConfigurationSecrets) {
+		t.Fatal("no password to change")
+	}
+	preview, err := s.PreviewRestore(ctx, RestoreDocuments{Configuration: configuration, ConfigurationSecrets: secrets})
+	if err != nil {
+		var f *Fault
+		errors.As(err, &f)
+		t.Fatalf("%v %+v", err, f.Details)
+	}
+	if preview.ChangeCount < RestoreChangesShown+6 || len(preview.Changes) != RestoreChangesShown {
+		t.Fatalf("%d changes listed of %d", len(preview.Changes), preview.ChangeCount)
+	}
+	if raw, _ := json.Marshal(preview); bytes.Contains(raw, []byte(changed)) {
+		t.Fatal("the preview holds a secret value")
+	}
+	all, err := s.PreviewRestore(ctx, RestoreDocuments{Configuration: before.Configuration, ConfigurationSecrets: secrets})
+	if err != nil || all.ChangeCount != 1 {
+		t.Fatalf("%+v %v", all.Changes, err)
+	}
+	if c := all.Changes[0]; c.Collection != "links" || c.Change != "updated" || len(c.Fields) != 0 || !slices.Equal(c.Secrets, []string{"WAN_PASSWORD"}) {
+		t.Errorf("secret change %+v", c)
+	}
+	described, err := s.PreviewRestore(ctx, RestoreDocuments{Configuration: describedOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(described.Changes, func(c RestoreChange) bool { return c.Collection == "links" })
+	if i < 0 || !slices.Equal(described.Changes[i].Fields, []string{"description"}) || described.Changes[i].OnSave {
+		t.Errorf("link change %+v", described.Changes)
+	}
+	if c := preview.Changes[0]; c.Collection != "aliases.addresses" || c.Change != "created" || c.Name != "host0" {
+		t.Errorf("first change %+v", c)
+	}
 }
