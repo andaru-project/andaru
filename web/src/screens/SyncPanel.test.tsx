@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session, syncStatus } from '../test/fixtures';
-import { act, render, screen, within } from '../test/render';
+import { act, render, screen, waitForElementToBeRemoved, within } from '../test/render';
 import { fakePolls } from '../test/timers';
 import type { SyncStatus } from '../types';
 import { SyncPanel } from './SyncPanel';
@@ -179,19 +179,19 @@ describe('SyncPanel', () => {
       userChanges: { created: 1, updated: 0, deleted: 1 }, credentialChanges: { created: 1, updated: 0, deleted: 1 },
       unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false, recoveryAdministrators: [], hardwareFindings: [],
       // What the engine verified itself, which outbound's claim in status.fetch need not match.
-      head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z',
+      head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z', fetch: 'f1',
     };
     fetchRoutes({
       '/api/v1/sync': () => {
         // The fetch's answer comes on the second read after asking: the panel polls while it is pending.
         if (st.fetch?.pending && ++statusReads > 1) {
-          st = { ...st, fetch: { id: 'f1', pending: false, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' } };
+          st = { ...st, fetch: { id: 'f1', pending: false, join: false, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' } };
         }
         return jsonResponse(200, st);
       },
       'POST /api/v1/sync/restore/fetch': (init) => {
         calls.push(['fetch', JSON.parse(String(init?.body))]);
-        st = { ...st, fetch: { id: 'f1', pending: true, at: '2026-12-03T10:00:30Z' } };
+        st = { ...st, fetch: { id: 'f1', pending: true, join: false, at: '2026-12-03T10:00:30Z' } };
         return jsonResponse(202, { id: 'f1' });
       },
       'POST /api/v1/sync/restore/preview': (init) => {
@@ -208,7 +208,7 @@ describe('SyncPanel', () => {
     renderPanel([...allCaps, 'backups.restore'], onRestored);
     await user.type(await screen.findByLabelText(/^Allowed signers/), 'node:gw1 ssh-ed25519 AAAAKEY lost node{enter}{enter}admin:ops ssh-ed25519 AAAAOPS');
     await user.click(screen.getByRole('button', { name: 'Fetch' }));
-    expect(calls).toContainEqual(['fetch', { allowedSigners: ['node:gw1 ssh-ed25519 AAAAKEY lost node', 'admin:ops ssh-ed25519 AAAAOPS'] }]);
+    expect(calls).toContainEqual(['fetch', { allowedSigners: ['node:gw1 ssh-ed25519 AAAAKEY lost node', 'admin:ops ssh-ed25519 AAAAOPS'], join: false }]);
     expect(await polled(2_000, () => screen.getByText(/Latest commit fedcba987654, signed by node:gw1/))).toBeInTheDocument();
 
     const identity = new File([new Uint8Array([0x61, 0x67, 0x65, 0xff])], 'andaru-sync-identity.age');
@@ -216,7 +216,7 @@ describe('SyncPanel', () => {
     await user.type(screen.getByLabelText(/^Identity file passphrase/), 'correct horse');
     await user.click(screen.getByRole('button', { name: 'Preview restore' }));
     expect(await screen.findByRole('table', { name: 'Restore change summary' })).toHaveTextContent('4');
-    expect(calls).toContainEqual(['preview', { identity: 'YWdl/w==', passphrase: 'correct horse' }]);
+    expect(calls).toContainEqual(['preview', { identity: 'YWdl/w==', passphrase: 'correct horse', fetch: 'f1' }]);
     expect(screen.getByText(/This node checked commit fedcba987654: signed by admin:ops on .*2026/)).toBeInTheDocument();
 
     // An unsaved node name would restore the saved one: preview and restore wait until the draft matches again.
@@ -240,9 +240,131 @@ describe('SyncPanel', () => {
     expect(await screen.findByText(/settings sync is enabled/)).toBeInTheDocument();
     expect(onRestored).toHaveBeenCalledTimes(1);
     const restore = calls.find(([kind]) => kind === 'restore')?.[1] as Record<string, unknown>;
-    expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedSavedVersion: '3', expectedIdentityRevision: 2, expectedHead: head });
+    expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedSavedVersion: '3', expectedIdentityRevision: 2, expectedHead: head, fetch: 'f1' });
     expect(typeof restore.operationId).toBe('string');
     expect(await screen.findByRole('button', { name: 'Disable settings sync' })).toBeInTheDocument();
+  });
+
+  it('joins the node to a repository that already holds commits, mapping its management segment', async () => {
+    const user = userEvent.setup();
+    const head = 'fedcba9876543210fedcba9876543210fedcba98';
+    let st: SyncStatus = syncStatus({
+      repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw2', hostKey, hostKeyFingerprint: fingerprint,
+      deployKey: 'ssh-ed25519 DEPLOY', signingKey: 'ssh-ed25519 SIGNING',
+      probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+      fetch: { id: 'f1', pending: false, join: true, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', subject: 'Save settings version 7', version: '7', at: '2026-12-03T10:01:00Z' },
+    });
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const plan = {
+      segments: [{ id: 'r1', name: 'lan' }, { id: 'r2', name: 'wan' }],
+      mapping: [{ segment: 's9', name: 'mgmt', recovery: false, target: '' }, { segment: 's8', name: 'oob', recovery: true, target: '' }],
+      kept: [],
+    };
+    const preview = {
+      state: 'restore-preview', manifest: { savedVersion: '7' }, expectedSavedVersion: '2', expectedIdentityRevision: 1,
+      configurationChanges: { created: 4, updated: 1, deleted: 0 }, secretChanges: { created: 2, updated: 0, deleted: 0 },
+      userChanges: { created: 1, updated: 0, deleted: 1 }, credentialChanges: { created: 1, updated: 0, deleted: 1 },
+      unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false,
+      recoveryAdministrators: [{ id: 'u1', login: 'ops-admin' }], hardwareFindings: [],
+      head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', historyCount: 0, history: [], fetch: 'f1',
+      join: { ...plan, mapping: [{ ...plan.mapping[0], target: 'r1' }, { ...plan.mapping[1], target: 'r2' }] },
+    };
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      'POST /api/v1/sync/restore/preview': (init) => {
+        const b = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        calls.push(['preview', b]);
+        if (!b.mapping || !(b.mapping as Record<string, string>).s9 || !(b.mapping as Record<string, string>).s8) {
+          return jsonResponse(200, { state: 'join-mapping', head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', fetch: 'f1', join: plan });
+        }
+        return jsonResponse(200, preview);
+      },
+      'POST /api/v1/sync/restore': (init) => {
+        calls.push(['restore', JSON.parse(String(init?.body)) as Record<string, unknown>]);
+        st = { ...st, enabled: true, head: '0123456789abcdef0123456789abcdef01234567', fetch: undefined, identity: true, identityExported: true };
+        return jsonResponse(200, { state: 'saved', savedVersion: '3', identityRevision: 2, unresolvedSecrets: [], replayed: false });
+      },
+    });
+    const onRestored = vi.fn();
+    renderPanel([...allCaps, 'backups.restore'], onRestored);
+    // A head fetched to join shows only once the join is picked.
+    await user.click(await screen.findByRole('radio', { name: 'Join as a new node' }));
+    expect(screen.getByText('Message: Save settings version 7')).toBeInTheDocument();
+    expect(screen.getByText('It holds saved version 7.')).toBeInTheDocument();
+
+    const identity = new File([new Uint8Array([0x61, 0x67, 0x65, 0xff])], 'andaru-sync-identity.age');
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, identity);
+    await user.type(screen.getByLabelText(/^Identity file passphrase/), 'correct horse');
+    await user.click(screen.getByRole('button', { name: 'Preview join' }));
+    // The management segment is not in the repository: the join waits until it is mapped.
+    const segment = await screen.findByLabelText(/^Segment mgmt/);
+    expect(screen.getByRole('button', { name: 'Preview join' })).toBeDisabled();
+    await user.selectOptions(segment, 'r1');
+    // A segment another binding took is not offered again.
+    const recovery = screen.getByLabelText(/^Segment oob/);
+    expect(within(recovery).queryByRole('option', { name: 'lan' })).not.toBeInTheDocument();
+    await user.selectOptions(recovery, 'r2');
+    await user.click(screen.getByRole('button', { name: 'Preview join' }));
+    expect(await screen.findByRole('table', { name: 'Restore change summary' })).toHaveTextContent('4');
+    expect(calls.at(-1)).toEqual(['preview', { identity: 'YWdl/w==', passphrase: 'correct horse', fetch: 'f1', mapping: { s9: 'r1', s8: 'r2' } }]);
+
+    // Only the repository's accounts sign in afterwards: joining waits for the administrator to say they can.
+    expect(screen.getByText('ops-admin')).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
+    const joinButton = screen.getByRole('button', { name: 'Join and enable sync' });
+    expect(joinButton).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'I can sign in as one of these administrators' }));
+    await user.click(joinButton);
+    const dialog = await screen.findByRole('dialog', { name: 'Join the repository?' });
+    expect(dialog).toHaveTextContent(/keeps its own settings as node gw2/);
+    await user.click(within(dialog).getByRole('button', { name: 'Join and enable sync' }));
+    expect(await screen.findByText(/This node now holds the repository's shared settings/)).toBeInTheDocument();
+    expect(onRestored).toHaveBeenCalledTimes(1);
+    const restore = calls.find(([kind]) => kind === 'restore')?.[1];
+    expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedHead: head, fetch: 'f1', mapping: { s9: 'r1', s8: 'r2' } });
+  });
+
+  it('forgets a join mapping once the repository is fetched again', async () => {
+    const user = userEvent.setup();
+    const head = 'fedcba9876543210fedcba9876543210fedcba98';
+    const status = (fetchId: string) => jsonResponse(200, syncStatus({
+      repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw2', hostKey, hostKeyFingerprint: fingerprint,
+      probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+      fetch: { id: fetchId, pending: false, join: true, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' },
+    }));
+    const plan = { segments: [{ id: 'r1', name: 'lan' }], mapping: [{ segment: 's9', name: 'mgmt', recovery: false, target: '' }], kept: [] };
+    const bodies: Array<Record<string, unknown>> = [];
+    let refetched: Promise<void> | null = null;
+    let release: () => void = () => {};
+    fetchRoutes({
+      '/api/v1/sync': () => (refetched ? refetched.then(() => status('f2')) : status('f1')),
+      'POST /api/v1/sync/restore/preview': (init) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        bodies.push(body);
+        if (!(body.mapping as Record<string, string> | undefined)?.s9) {
+          return jsonResponse(200, { state: 'join-mapping', head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', fetch: body.fetch, join: plan });
+        }
+        // Another session fetches the same head again: the status read after this preview waits for the test.
+        refetched = new Promise<void>((resolve) => { release = resolve; });
+        return jsonResponse(200, { state: 'join-mapping', head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', fetch: 'f1', join: plan });
+      },
+    });
+    renderPanel([...allCaps, 'backups.restore']);
+    await user.click(await screen.findByRole('radio', { name: 'Join as a new node' }));
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File([new Uint8Array([1])], 'andaru-sync-identity.age'));
+    await user.type(screen.getByLabelText(/^Identity file passphrase/), 'correct horse');
+    await user.click(screen.getByRole('button', { name: 'Preview join' }));
+    await user.selectOptions(await screen.findByLabelText(/^Segment mgmt/), 'r1');
+    await user.click(screen.getByRole('button', { name: 'Preview join' }));
+    const segment = await screen.findByLabelText(/^Segment mgmt/);
+    await vi.waitFor(() => expect(bodies).toHaveLength(2));
+    release();
+    // The plan was f1's: with it goes the mapping, which the next preview, of f2, does not send.
+    await waitForElementToBeRemoved(segment);
+    await user.click(screen.getByRole('button', { name: 'Preview join' }));
+    await vi.waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]).toMatchObject({ fetch: 'f2', mapping: {} });
+    expect(await screen.findByLabelText(/^Segment mgmt/)).toHaveValue('');
   });
 
   it('needs the restore and secret export permissions to restore from the repository', async () => {
@@ -397,6 +519,42 @@ describe('SyncPanel', () => {
     expect(screen.getByLabelText(/^Account password/)).toHaveValue('');
   });
 
+  it('drops a preview once the repository is fetched again, by another session too, from the same head', async () => {
+    const user = userEvent.setup();
+    const head = 'fedcba9876543210fedcba9876543210fedcba98';
+    const status = (fetchId: string) => jsonResponse(200, syncStatus({
+      repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint,
+      probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+      fetch: { id: fetchId, pending: false, join: false, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' },
+    }));
+    let refetched: Promise<void> | null = null;
+    let release: () => void = () => {};
+    fetchRoutes({
+      '/api/v1/sync': () => (refetched ? refetched.then(() => status('f2')) : status('f1')),
+      'POST /api/v1/sync/restore/preview': () => {
+        // Another session fetches the same head again: the status read after the preview waits for the test.
+        refetched = new Promise<void>((resolve) => { release = resolve; });
+        return jsonResponse(200, {
+          state: 'restore-preview', manifest: { savedVersion: '412' }, expectedSavedVersion: '3', expectedIdentityRevision: 2,
+          configurationChanges: { created: 0, updated: 0, deleted: 0 }, secretChanges: { created: 0, updated: 0, deleted: 0 },
+          userChanges: { created: 0, updated: 0, deleted: 0 }, credentialChanges: { created: 0, updated: 0, deleted: 0 },
+          unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false, recoveryAdministrators: [], hardwareFindings: [],
+          head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z', historyCount: 0, history: [], fetch: 'f1',
+        });
+      },
+    });
+    renderPanel([...allCaps, 'backups.restore']);
+    await screen.findByRole('button', { name: 'Preview restore' });
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File([new Uint8Array([1])], 'andaru-sync-identity.age'));
+    await user.type(screen.getByLabelText(/^Identity file passphrase/), 'correct horse');
+    await user.click(screen.getByRole('button', { name: 'Preview restore' }));
+    const table = await screen.findByRole('table', { name: 'Restore change summary' });
+    // The fetch the preview was read from is gone, from the same head: nothing can be confirmed.
+    release();
+    await waitForElementToBeRemoved(table);
+    expect(screen.queryByRole('button', { name: 'Restore and enable sync' })).not.toBeInTheDocument();
+  });
+
   it('keeps the restore confirmation locked while the restore runs, and shows why it failed', async () => {
     const user = userEvent.setup();
     const head = 'fedcba9876543210fedcba9876543210fedcba98';
@@ -405,14 +563,14 @@ describe('SyncPanel', () => {
       '/api/v1/sync': syncStatus({
         repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint,
         probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
-        fetch: { id: 'f1', pending: false, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' },
+        fetch: { id: 'f1', pending: false, join: false, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' },
       }),
       'POST /api/v1/sync/restore/preview': {
         state: 'restore-preview', manifest: { savedVersion: '412' }, expectedSavedVersion: '3', expectedIdentityRevision: 2,
         configurationChanges: { created: 0, updated: 0, deleted: 0 }, secretChanges: { created: 0, updated: 0, deleted: 0 },
         userChanges: { created: 0, updated: 0, deleted: 0 }, credentialChanges: { created: 0, updated: 0, deleted: 0 },
         unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false, recoveryAdministrators: [], hardwareFindings: [],
-        head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z', historyCount: 0, history: [],
+        head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z', historyCount: 0, history: [], fetch: 'f1',
       },
       'POST /api/v1/sync/restore': () => new Promise<Response>((resolve) => { answer = resolve; }),
     });

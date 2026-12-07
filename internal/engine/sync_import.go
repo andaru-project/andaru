@@ -404,7 +404,7 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 		return err
 	}
 	if err = c.moveBranch(ctx, local, head); err == nil {
-		_, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, false, "")
+		_, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, false, nil)
 	}
 	if err != nil {
 		// Nothing was kept: the branch goes back from wherever the failure left it, and the versions after processed

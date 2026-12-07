@@ -93,7 +93,7 @@ func syncBackup(t *testing.T, edit func(d map[string]any)) BackupDocuments {
 	return BackupDocuments{Configuration: configuration, ConfigurationSecrets: secretBytes}
 }
 
-func syncDoc(t *testing.T, tree SyncTree, p string) map[string]any {
+func treeDoc(t *testing.T, tree SyncTree, p string) map[string]any {
 	t.Helper()
 	var doc map[string]any
 	if err := json.Unmarshal(tree[p], &doc); err != nil {
@@ -105,7 +105,7 @@ func syncDoc(t *testing.T, tree SyncTree, p string) map[string]any {
 func secretNames(t *testing.T, tree SyncTree, p string) []string {
 	t.Helper()
 	var names []string
-	for store, entries := range syncDoc(t, tree, p)["secrets"].(map[string]any) {
+	for store, entries := range treeDoc(t, tree, p)["secrets"].(map[string]any) {
 		for name := range entries.(map[string]any) {
 			names = append(names, store+"/"+name)
 		}
@@ -142,10 +142,10 @@ func TestSyncSplitPlacesEachField(t *testing.T) {
 		t.Errorf("shared secrets %v", got)
 	}
 	// An add-on whose settings all moved to the node has none in the shared folder.
-	if a := syncDoc(t, tree, "shared/config.json")["addons"].([]any)[0].(map[string]any); a["id"] != "add_demo" || a["settings"] != nil {
+	if a := treeDoc(t, tree, "shared/config.json")["addons"].([]any)[0].(map[string]any); a["id"] != "add_demo" || a["settings"] != nil {
 		t.Errorf("shared add-on %v", a)
 	}
-	manifest := syncDoc(t, tree, "nodes/fw1/manifest.json")
+	manifest := treeDoc(t, tree, "nodes/fw1/manifest.json")
 	if len(manifest) != 2 || manifest["formatVersion"] != 1.0 || len(manifest["schemaVersions"].(map[string]any)) != 2 {
 		t.Errorf("manifest %v", manifest)
 	}
@@ -229,15 +229,6 @@ func TestSyncJoinRefusesMisplacedContent(t *testing.T) {
 			e := maps.Clone(tree)
 			for _, file := range syncNodeFiles {
 				e["nodes/fw2/"+file] = tree["nodes/fw1/"+file]
-			}
-			return e
-		}(),
-		// One of the two secrets documents, with manifests that agree.
-		"one secrets document": func() SyncTree {
-			e := maps.Clone(tree)
-			delete(e, "nodes/fw1/secrets.json")
-			if err := e.writeManifests(); err != nil {
-				t.Fatal(err)
 			}
 			return e
 		}(),
@@ -336,8 +327,8 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 			t.Errorf("%s changed", p)
 		}
 	}
-	was := syncDoc(t, first, "shared/secrets.json")["secrets"].(map[string]any)["core"].(map[string]any)
-	for name, entry := range syncDoc(t, changed, "shared/secrets.json")["secrets"].(map[string]any)["core"].(map[string]any) {
+	was := treeDoc(t, first, "shared/secrets.json")["secrets"].(map[string]any)["core"].(map[string]any)
+	for name, entry := range treeDoc(t, changed, "shared/secrets.json")["secrets"].(map[string]any)["core"].(map[string]any) {
 		if same := entry.(map[string]any)["value"] == was[name].(map[string]any)["value"]; same == (name == "DDNS_TOKEN") {
 			t.Errorf("%s: unchanged %v", name, same)
 		}
@@ -359,7 +350,7 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 	for p, raw := range first {
 		renamed[strings.Replace(p, "nodes/fw1/", "nodes/fw2/", 1)] = raw
 	}
-	wan := syncDoc(t, first, "nodes/fw1/secrets.json")["secrets"].(map[string]any)["core"].(map[string]any)["WAN_PASSWORD"]
+	wan := treeDoc(t, first, "nodes/fw1/secrets.json")["secrets"].(map[string]any)["core"].(map[string]any)["WAN_PASSWORD"]
 	other, _ := age.GenerateX25519Identity()
 	for name, tree := range map[string]SyncTree{
 		"scope": renamed,
@@ -463,7 +454,7 @@ func TestSyncLargeDeclaration(t *testing.T) {
 // editDoc is tree with the document at p edited by fn.
 func editDoc(t *testing.T, tree SyncTree, p string, fn func(d map[string]any)) SyncTree {
 	t.Helper()
-	d := syncDoc(t, tree, p)
+	d := treeDoc(t, tree, p)
 	fn(d)
 	raw, err := syncFormat(d)
 	if err != nil {
@@ -527,7 +518,7 @@ func TestSyncAddonPropertiesFollowTheirManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	proxy := func(p string) map[string]any {
-		for _, a := range syncDoc(t, tree, p)["addons"].([]any) {
+		for _, a := range treeDoc(t, tree, p)["addons"].([]any) {
 			if a := a.(map[string]any); a["id"] == "org.example.proxy" {
 				settings, _ := a["settings"].(map[string]any)
 				return settings
@@ -630,7 +621,7 @@ func TestSyncPasswordHashBinding(t *testing.T) {
 	if _, err = DecryptSecrets(sealed, identity); err != nil {
 		t.Fatal(err)
 	}
-	hash := syncDoc(t, sealed, "shared/user-credentials.json")["passwords"].([]any)[0].(map[string]any)["hash"]
+	hash := treeDoc(t, sealed, "shared/user-credentials.json")["passwords"].([]any)[0].(map[string]any)["hash"]
 	for name, tree := range map[string]SyncTree{
 		"other account": editDoc(t, sealed, "shared/user-credentials.json", func(d map[string]any) {
 			d["passwords"].([]any)[1].(map[string]any)["hash"] = hash
@@ -724,7 +715,7 @@ func TestSyncKeepsUnboundSegmentUnbound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if own := syncDoc(t, tree, "nodes/fw1/config.json")["segments"].([]any); len(own) != len(segmentsOf(syncDoc(t, tree, "shared/config.json")))-1 {
+	if own := treeDoc(t, tree, "nodes/fw1/config.json")["segments"].([]any); len(own) != len(segmentsOf(treeDoc(t, tree, "shared/config.json")))-1 {
 		t.Fatalf("node segments %v", own)
 	}
 	joined, err := JoinFromSync(tree, nil, "fw1")

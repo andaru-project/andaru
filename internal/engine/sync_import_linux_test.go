@@ -368,7 +368,7 @@ func TestSyncImportReplays(t *testing.T) {
 	if got := f.git(t, "diff", "--name-only", unpushed, replayed); strings.TrimSpace(got) != "nodes/b/config.json\nnodes/b/manifest.json" {
 		t.Errorf("the replay changed %q", got)
 	}
-	if _, err := gitsync.Verify(f.sync.gitFunc(t.Context()), replayed, "a", f.signersFile(t)); err != nil {
+	if _, err := gitsync.Verify(f.sync.gitFunc(t.Context()), replayed, "a", f.signersFile(t), false); err != nil {
 		t.Fatalf("the replayed commit does not verify: %v", err)
 	}
 	if got := f.pushOut(t); got != replayed {

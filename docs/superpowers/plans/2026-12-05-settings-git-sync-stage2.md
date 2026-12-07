@@ -67,12 +67,13 @@ run also starts with `read-tree HEAD`, so a crash between the two never leaves a
 pending import or conflict commits locally but never pushes.
 
 **Write order** (review of 2026-12-06). A step that moves the branch writes `Processed` first, then moves the branch
-(`update-ref`, `read-tree`), then writes `Accepted`. A crash after `Processed` and before the move leaves the
-saved versions up to `Processed` uncommitted, which the step's retry writes again (Keep writes the current version;
-an accept or join resumes from its reservation, call 5). A crash after the move and before `Accepted` leaves
-`Accepted` behind a branch that already holds the head, which the next pull's reconciliation (below) moves.
-Writing `Accepted` before the move instead would leave it on a commit the branch does not contain. No other record
-of a move is kept: the reservation covers the steps that restore, and reconciliation covers the rest.
+(`update-ref`, `read-tree`), then writes `Accepted`. A crash after `Processed` and before the move leaves the saved
+versions up to `Processed` uncommitted, which the step's retry writes again (Keep writes the current version; an
+accept resumes from its reservation, call 5; a join stopped before its branch move is run again, call 6). A crash
+after the move and before `Accepted` leaves `Accepted` behind a branch that already holds the head, which the next
+pull's reconciliation (below) moves. Writing `Accepted` before the move instead would leave it on a commit the
+branch does not contain. No other record of a move is kept: the reservation covers the steps that restore, and
+reconciliation covers the rest.
 
 **Reconciling before classifying** (review of 2026-12-06). A push can land while its result is lost (bus topics are
 not durable; outbound or the engine restarts), which leaves `Accepted` behind a remote head made of this node's own

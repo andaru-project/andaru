@@ -446,6 +446,9 @@ func validSyncFetch(job gitsync.Fetch) error {
 	if job.Root == "" && job.Since+job.Head != "" {
 		return errors.New("a pull without the local root commit")
 	}
+	if job.Root != "" && job.Join {
+		return errors.New("a pull is no join")
+	}
 	return nil
 }
 
@@ -493,7 +496,10 @@ func (s *Service) fetchSync(ctx context.Context, job gitsync.Fetch) gitsync.Fetc
 		return r
 	}
 	head = strings.TrimSpace(head)
-	v, err := gitsync.Verify(git, head, job.Node, signers)
+	v, err := gitsync.Verify(git, head, job.Node, signers, job.Join)
+	if err == nil {
+		r.Subject, r.Version, err = gitsync.Describe(git, head)
+	}
 	if err == nil {
 		_, err = git("update-ref", gitsync.BundleRef, head)
 	}

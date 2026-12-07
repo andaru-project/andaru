@@ -378,7 +378,8 @@ type importSides struct {
 //     copy's add-on secret; one catalog places on the node is refused (config.sync.addonPropertyNodeSide);
 //   - a core secret named on both sides is refused (config.sync.secretOnBothSides);
 //   - an add-on property the shared folder held at accepted, now on neither side and placed on the node by
-//     catalog, is kept from current.
+//     catalog, is kept from current;
+//   - a node folder neither the tree nor accepted holds, as after a join before its first push lands, is current's.
 //
 // accepted is the accepted commit's tree, decrypted, nil without one. A restore keeps JoinFromSync's strict join.
 func JoinImport(tree SyncTree, catalog *addon.Catalog, node string, current, accepted SyncTree) (RestoreDocuments, SyncImport, error) {
@@ -403,6 +404,15 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 	if _, credentials := tree[syncShared+"/"+syncCredentials]; users != credentials {
 		return RestoreDocuments{}, report, syncInvalid(syncShared + "/" + syncUsers)
 	}
+	if imp != nil && tree[own+"/"+syncManifest] == nil && imp.accepted != nil && imp.accepted[own+"/"+syncManifest] == nil {
+		// This node joined and its folder has not reached the repository yet: its own part is its saved version's.
+		tree = maps.Clone(tree)
+		for _, file := range syncNodeFiles {
+			if raw, ok := imp.current[own+"/"+file]; ok {
+				tree[own+"/"+file] = raw
+			}
+		}
+	}
 	if err := checkManifests(tree); err != nil {
 		return RestoreDocuments{}, report, err
 	}
@@ -424,17 +434,30 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 			return RestoreDocuments{}, report, syncInvalid(p)
 		}
 	}
-	if (read[2] == nil) != (read[3] == nil) {
-		return RestoreDocuments{}, report, syncInvalid(paths[2])
+	// Secrets pair with an empty half where a side holds none: a node without secrets wrote it, or a joined node's
+	// folder holds its own before the shared folder holds any.
+	sharedSecrets, ownSecrets := read[2] != nil, read[3] != nil
+	if sharedSecrets != ownSecrets {
+		present := read[2]
+		if present == nil {
+			present = read[3]
+		}
+		empty := map[string]any{"schemaVersion": present["schemaVersion"], "secrets": map[string]any{"core": map[string]any{}}}
+		if sharedSecrets {
+			read[3] = empty
+		} else {
+			read[2] = empty
+		}
 	}
 	if imp != nil {
 		if err := imp.resolve(&read, paths, catalog, &report); err != nil {
 			return RestoreDocuments{}, report, err
 		}
 	}
+	orderOwn(read[0], read[1])
 	var written [4][]byte // as read, or as resolved, before merging changes it
 	for i, p := range paths {
-		if read[i] == nil {
+		if read[i] == nil || i == 2 && !sharedSecrets || i == 3 && !ownSecrets {
 			continue
 		}
 		var err error
@@ -472,7 +495,7 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 		return RestoreDocuments{}, report, err
 	}
 	for i, p := range paths {
-		if read[i] == nil {
+		if written[i] == nil {
 			continue
 		}
 		if want, err := syncFormat(again[i]); err != nil || !bytes.Equal(want, written[i]) {
@@ -497,9 +520,7 @@ func KeepRefusal(tree SyncTree, catalog *addon.Catalog, current SyncTree) error 
 			return fault("VALIDATION_FAILED", "", msg.New(syncSchemaNewer).With(map[string]any{"document": p, "version": head}))
 		}
 	}
-	instance, _ := decodeStrictLimit(tree[syncShared+"/"+syncConfig], syncReadLimit)
-	shared, _ := instance.(map[string]any)
-	names := addonSettingNames(shared)
+	names := addonSettingNames(syncDoc(tree, syncShared+"/"+syncConfig))
 	for _, id := range slices.Sorted(maps.Keys(names)) {
 		manifest, known := catalog.ByID(id)
 		for _, name := range slices.Sorted(maps.Keys(names[id])) {
@@ -513,10 +534,15 @@ func KeepRefusal(tree SyncTree, catalog *addon.Catalog, current SyncTree) error 
 
 // syncSchema is the schema version of the document at p of tree, "" when it has none or tree lacks it.
 func syncSchema(tree SyncTree, p string) string {
+	n, _ := syncDoc(tree, p)["schemaVersion"].(json.Number)
+	return n.String()
+}
+
+// syncDoc is the document at p of tree, decoded; nil when it does not read.
+func syncDoc(tree SyncTree, p string) map[string]any {
 	instance, _ := decodeStrictLimit(tree[p], syncReadLimit)
 	doc, _ := instance.(map[string]any)
-	n, _ := doc["schemaVersion"].(json.Number)
-	return n.String()
+	return doc
 }
 
 // resolveSkew takes the node's folder from its saved version when the tree's is of an older schema than the shared
@@ -525,7 +551,8 @@ func (imp *importSides) resolveSkew(tree SyncTree, paths [4]string) (SyncTree, b
 	skewed := func(t SyncTree) (string, string, bool) {
 		for i := 0; i < 4; i += 2 {
 			shared, own := syncSchema(t, paths[i]), syncSchema(t, paths[i+1])
-			if shared != own && (i == 0 || t[paths[i]] != nil) {
+			// A secrets document either side lacks has no schema to differ.
+			if shared != own && (i == 0 || t[paths[i]] != nil && t[paths[i+1]] != nil) {
 				return shared, own, true
 			}
 		}
@@ -666,11 +693,11 @@ func (imp *importSides) keepMoved(shared, own map[string]any, catalog *addon.Cat
 	if imp.accepted == nil {
 		return nil
 	}
-	acceptedShared := imp.doc(imp.accepted, syncShared+"/"+syncConfig)
+	acceptedShared := syncDoc(imp.accepted, syncShared+"/"+syncConfig)
 	var currentOwn map[string]any
 	for p := range imp.current {
 		if strings.HasPrefix(p, "nodes/") && path.Base(p) == syncConfig {
-			currentOwn = imp.doc(imp.current, p)
+			currentOwn = syncDoc(imp.current, p)
 		}
 	}
 	was, ownNames := addonSettingNames(acceptedShared), addonSettingNames(own)
@@ -706,7 +733,7 @@ func (imp *importSides) keepSecrets(ownSecrets, own map[string]any, kept []strin
 	var current map[string]any
 	for p := range imp.current {
 		if strings.HasPrefix(p, "nodes/") && path.Base(p) == syncSecrets {
-			current = imp.doc(imp.current, p)
+			current = syncDoc(imp.current, p)
 		}
 	}
 	currentStores, _ := current["secrets"].(map[string]any)
@@ -734,13 +761,6 @@ func (imp *importSides) keepSecrets(ownSecrets, own map[string]any, kept []strin
 			}
 		}
 	}
-}
-
-// doc is the document at p of tree, decoded; nil when it does not read.
-func (imp *importSides) doc(tree SyncTree, p string) map[string]any {
-	instance, _ := decodeStrictLimit(tree[p], syncReadLimit)
-	doc, _ := instance.(map[string]any)
-	return doc
 }
 
 // ownAddon is the entry of the add-on id in the own configuration, added when it has none.
@@ -779,6 +799,38 @@ func pruneOrphans(parent map[string]any, key string, sharedList any) []string {
 		parent[key] = items
 	}
 	return dropped
+}
+
+// orderOwn puts own's fragments in the order of shared's lists, which another node may have changed since this node
+// wrote them; a fragment of an object shared lacks goes last.
+func orderOwn(shared, own map[string]any) {
+	order := func(parent map[string]any, key string, sharedList any) {
+		items, ok := parent[key].([]any)
+		if !ok {
+			return
+		}
+		at := map[string]int{}
+		for i, obj := range listItems(sharedList) {
+			if id, ok := obj["id"].(string); ok {
+				at[id] = i
+			}
+		}
+		index := func(item any) int {
+			obj, _ := item.(map[string]any)
+			id, _ := obj["id"].(string)
+			if i, ok := at[id]; ok {
+				return i
+			}
+			return len(at)
+		}
+		slices.SortStableFunc(items, func(a, b any) int { return index(a) - index(b) })
+	}
+	order(own, "segments", shared["segments"])
+	if ownVPN, ok := own["vpn"].(map[string]any); ok {
+		sharedVPN, _ := shared["vpn"].(map[string]any)
+		order(ownVPN, "ipsec", sharedVPN["ipsec"])
+	}
+	order(own, "addons", shared["addons"])
 }
 
 // listIDs are the ids of a list's objects.

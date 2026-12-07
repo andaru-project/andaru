@@ -1704,7 +1704,8 @@ export interface SyncStatus {
   lastPush?: { commit: string; state: 'pushed' | 'unreachable' | 'rejected'; error?: EngineMessage; at: string };
   probe?: { id: string; pending: boolean; hostKey?: string; fingerprint?: string; empty?: boolean; error?: EngineMessage; at: string };
   // The last fetch of the repository's head for a restore, and the head it verified, with its signer and date.
-  fetch?: { id: string; pending: boolean; head?: string; principal?: string; date?: string; error?: EngineMessage; at: string };
+  // join says the fetch is for this node joining the repository; subject and version describe the head.
+  fetch?: { id: string; pending: boolean; join: boolean; head?: string; principal?: string; date?: string; subject?: string; version?: string; error?: EngineMessage; at: string };
   // The allowed signers every verification of the repository takes.
   allowedSigners: Array<{ principal: string; key: string; fingerprint: string }>;
 }
@@ -1787,6 +1788,26 @@ export interface SyncRestorePreview extends RestorePreviewResponse {
   date: string;
   history: EngineMessage[]; // up to 20 of historyCount commits below the head that failed their checks
   historyCount: number;
+  fetch: string; // the ID of the fetch the preview read, which the restore names
+  join?: SyncJoin;
+}
+
+// SyncJoin is what a join maps: the repository's segments, this node's management and recovery segments the
+// repository lacks with the repository segment each becomes (target, '' until chosen), and the segments it keeps.
+export interface SyncJoin {
+  segments: Array<{ id: string; name: string }>;
+  mapping: Array<{ segment: string; name: string; recovery: boolean; target: string }>;
+  kept: string[];
+}
+
+// SyncJoinMapping is a join's preview while a segment is not mapped.
+export interface SyncJoinMapping {
+  state: 'join-mapping';
+  head: string;
+  principal: string;
+  date: string;
+  fetch: string;
+  join: SyncJoin;
 }
 
 export interface RestoreSavedResponse {

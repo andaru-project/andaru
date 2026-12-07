@@ -1,11 +1,11 @@
-import { AccordionChevron, Alert, Badge, Button, Collapse, CopyButton, FileInput, Group, List, Modal, Paper, PasswordInput, Radio, Stack, Table, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
+import { AccordionChevron, Alert, Badge, Button, Checkbox, Collapse, CopyButton, FileInput, Group, List, Modal, NativeSelect, Paper, PasswordInput, Radio, Stack, Table, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiClient, reportError } from '../api';
 import { backupStoreOrder, maxPassphraseBytes, minPassphraseChars, restoreBlockers, validateNewBackupPassphrase } from '../backup';
 import { triggerDownload } from '../download';
 import { engineText, t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import type { Session, SyncRestorePreview, SyncRole } from '../types';
+import type { Session, SyncJoin, SyncRestorePreview, SyncRole } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
@@ -108,7 +108,14 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
   const [rolePassword, setRolePassword] = useState('');
   // The preview, and the identity file it read, base64, which the restore takes.
   const [preview, setPreview] = useState<{ data: SyncRestorePreview; operationId: string; identity: string } | null>(null);
-  const [restored, setRestored] = useState(false);
+  // Join takes this node into the repository beside its nodes; restore takes over a lost node's folder.
+  const [join, setJoin] = useState(false);
+  // A join's segments, as the engine last said them, the repository segment picked for each, and whether the
+  // administrator confirmed signing in as one of the repository's recovery administrators.
+  const [joinPlan, setJoinPlan] = useState<{ fetch: string; join: SyncJoin } | null>(null);
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [canSignIn, setCanSignIn] = useState(false);
+  const [restored, setRestored] = useState<'restore' | 'join' | null>(null);
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [busy, setBusy] = useState<Busy | null>(null);
@@ -139,8 +146,13 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
 
   // The restore is confirmed for the preview on show: one a poll took away (another session fetched) is not.
   const st = resource.data;
-  const previewShown = Boolean(preview && st?.fetch && !st.fetch.pending && !st.fetch.error && st.fetch.head === preview.data.head);
+  const previewShown = Boolean(preview && st?.fetch && !st.fetch.pending && !st.fetch.error && st.fetch.join === join && st.fetch.id === preview.data.fetch);
   if (confirmRestore && !previewShown) setConfirmRestore(false);
+  // A mapping is for the fetch its plan was read from: kept for another, it would be sent with no control showing it.
+  if (joinPlan && st && st.fetch?.id !== joinPlan.fetch) {
+    setJoinPlan(null);
+    setMapping({});
+  }
 
   // A password check that failed clears the password: anything else keeps it for the next step of the setup.
   async function run(kind: Busy, action: () => Promise<unknown>, clearPassword = false) {
@@ -206,16 +218,34 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
     const lines = signers.split('\n').map((line) => line.trim()).filter(Boolean);
     if (lines.length === 0) return refuse('signers', t('backups.sync.restore.signersRequired'));
     setPreview(null);
-    void run('fetch', () => api.fetchSyncRestore(lines));
+    setJoinPlan(null);
+    setMapping({});
+    void run('fetch', () => api.fetchSyncRestore(lines, join));
   }
 
-  function previewRestore() {
+  function pickMode(next: boolean) {
+    setJoin(next);
+    setPreview(null);
+    setJoinPlan(null);
+    setMapping({});
+  }
+
+  // A preview holds for the mapping it was made with: a change asks for a new one.
+  function mapSegment(segment: string, target: string) {
+    setMapping((prev) => ({ ...prev, [segment]: target }));
+    setPreview(null);
+  }
+
+  function previewRestore(fetch: string) {
     if (!identityFile) return refuse('identityFile', t('backups.sync.restore.identityRequired'));
     if (!restorePassphrase) return refuse('restorePassphrase', t('backups.sync.restore.passphraseRequired'));
     setPreview(null);
     void run('preview', async () => {
       const identity = await fileBase64(identityFile);
-      const data = await api.previewSyncRestore(identity, restorePassphrase);
+      const data = await api.previewSyncRestore(identity, restorePassphrase, fetch, join ? mapping : undefined);
+      setJoinPlan(data.join ? { fetch: data.fetch, join: data.join } : null);
+      setCanSignIn(false);
+      if (data.state === 'join-mapping') return;
       setPreview({ data, operationId: crypto.randomUUID(), identity });
     });
   }
@@ -238,11 +268,15 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
         expectedSavedVersion: preview.data.expectedSavedVersion,
         expectedIdentityRevision: preview.data.expectedIdentityRevision,
         expectedHead: preview.data.head,
+        fetch: preview.data.fetch,
+        mapping: join ? mapping : undefined,
       }).finally(() => { setPassword(''); setConfirmRestore(false); });
       setPreview(null);
       setRestorePassphrase('');
       setIdentityFile(null);
-      setRestored(true);
+      setJoinPlan(null);
+      setMapping({});
+      setRestored(join ? 'join' : 'restore');
       onRestored();
     });
   }
@@ -264,8 +298,12 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
           const keyFor = { repositoryUrl: status.repositoryUrl, nodeName: status.nodeName, hostKey: offered };
           const passphraseErr = passphrase ? validateNewBackupPassphrase(passphrase) : undefined;
           // A verified head to restore from; a preview holds only while it is the head fetched.
-          const fetched = Boolean(status.fetch && !status.fetch.pending && !status.fetch.error && status.fetch.head);
-          const shown = fetched && preview?.data.head === status.fetch?.head ? preview?.data : undefined;
+          const fetched = Boolean(status.fetch && !status.fetch.pending && !status.fetch.error && status.fetch.join === join && status.fetch.head);
+          // A fetch made again, by another session too, is another fetch: what was read from the last one goes.
+          const shown = fetched && preview?.data.fetch === status.fetch?.id ? preview?.data : undefined;
+          // A join's segments to map, while the head they were read from is the one fetched.
+          const plan = fetched && join && joinPlan && joinPlan.fetch === status.fetch?.id ? joinPlan.join : null;
+          const unmapped = Boolean(plan?.mapping.some((b) => !mapping[b.segment]));
           const confirmErr = passphraseConfirm && passphraseConfirm !== passphrase ? t('backups.passphrase.mismatch') : undefined;
           // What enabling still waits for, in the order the setup does it.
           const missing = [
@@ -306,7 +344,11 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
               <Text size="sm" c="dimmed">{t('backups.sync.intro')}</Text>
 
               {error && !places[errorPlace[error.kind]] && <ActionError key={error.n} message={error.message} />}
-              {restored && <Alert color="green" role="status" title={t('backups.sync.restore.doneTitle')}>{t('backups.sync.restore.done')}</Alert>}
+              {restored && (
+                <Alert color="green" role="status" title={t(restored === 'join' ? 'backups.sync.join.doneTitle' : 'backups.sync.restore.doneTitle')}>
+                  {t(restored === 'join' ? 'backups.sync.join.done' : 'backups.sync.restore.done')}
+                </Alert>
+              )}
 
               {history && (
               <Table className="facts" withRowBorders={false} verticalSpacing={2} horizontalSpacing={0} aria-label={t('backups.sync.status.label')}>
@@ -466,8 +508,14 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
               )}
               {!status.enabled && occupied && canRestore && (
                 <Stack gap="xs">
-                  <Title order={4} size="h5">{t('backups.sync.restore.title')}</Title>
-                  <Text size="sm" c="dimmed">{t('backups.sync.restore.text', { node: status.nodeName })}</Text>
+                  <Radio.Group label={t('backups.sync.join.mode')} value={join ? 'join' : 'restore'} onChange={(value) => pickMode(value === 'join')}>
+                    <Group mt={4}>
+                      <Radio value="restore" disabled={locked} label={t('backups.sync.join.modeRestore')} />
+                      <Radio value="join" disabled={locked} label={t('backups.sync.join.modeJoin')} />
+                    </Group>
+                  </Radio.Group>
+                  <Title order={4} size="h5">{t(join ? 'backups.sync.join.title' : 'backups.sync.restore.title')}</Title>
+                  <Text size="sm" c="dimmed">{t(join ? 'backups.sync.join.text' : 'backups.sync.restore.text', { node: status.nodeName })}</Text>
                   <Textarea
                     classNames={mono}
                     label={t('backups.sync.restore.signers.label')}
@@ -494,6 +542,8 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                           <Text size="sm">
                             {t('backups.sync.restore.head', { commit: short(status.fetch.head), principal: status.fetch.principal ?? '', date: formatTimestamp(status.fetch.date ?? '', timeZone) })}
                           </Text>
+                          {status.fetch.subject && <Text size="sm">{t('backups.sync.restore.subject', { subject: status.fetch.subject })}</Text>}
+                          {status.fetch.version && <Text size="sm">{t('backups.sync.restore.savedVersion', { version: status.fetch.version })}</Text>}
                           <Text size="sm">{t('backups.sync.restore.headCheck')}</Text>
                         </Stack>
                       </Alert>
@@ -519,9 +569,31 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                         value={restorePassphrase}
                         onChange={(event) => { setRestorePassphrase(event.currentTarget.value); setPreview(null); typed('restorePassphrase'); }}
                       />
+                      {plan && plan.mapping.length > 0 && (
+                        <Stack gap="xs">
+                          <Text size="sm">{t('backups.sync.join.mappingText')}</Text>
+                          {plan.mapping.map((b) => (
+                            <NativeSelect
+                              key={b.segment}
+                              label={t('backups.sync.join.mappingLabel', { segment: b.name })}
+                              description={t(b.recovery ? 'backups.sync.join.mappingRecovery' : 'backups.sync.join.mappingManagement')}
+                              disabled={locked}
+                              value={mapping[b.segment] ?? ''}
+                              onChange={(event) => mapSegment(b.segment, event.currentTarget.value)}
+                              data={[
+                                { value: '', label: t('backups.sync.join.mappingPick') },
+                                // A segment the node keeps, or another binding took, is no target.
+                                ...plan.segments
+                                  .filter((s) => !plan.kept.includes(s.id) && !plan.mapping.some((o) => o.segment !== b.segment && mapping[o.segment] === s.id))
+                                  .map((s) => ({ value: s.id, label: s.name })),
+                              ]}
+                            />
+                          ))}
+                        </Stack>
+                      )}
                       <Group>
-                        <Button variant={shown ? 'default' : 'filled'} loading={busy === 'preview'} disabled={locked || edited} onClick={previewRestore}>
-                          {t('backups.sync.restore.preview')}
+                        <Button variant={shown ? 'default' : 'filled'} loading={busy === 'preview'} disabled={locked || edited || (join && unmapped)} onClick={() => previewRestore(status.fetch?.id ?? '')}>
+                          {t(join ? 'backups.sync.join.preview' : 'backups.sync.restore.preview')}
                         </Button>
                       </Group>
                     </>
@@ -541,6 +613,18 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                         </Alert>
                       )}
                       <RestorePreviewSummary preview={shown} stores={backupStoreOrder} />
+                      {/* A join replaces this node's accounts with the repository's: someone must be able to sign in. */}
+                      {join && restoreBlockers(shown).length === 0 && (
+                        <Alert color="yellow" role="status" title={t('backups.sync.join.accountsTitle')}>
+                          <Stack gap={4}>
+                            <Text size="sm">{t('backups.sync.join.accountsText')}</Text>
+                            <List size="sm">
+                              {shown.recoveryAdministrators.map((a) => <List.Item key={a.id}><Text span ff="monospace" inherit>{a.login}</Text></List.Item>)}
+                            </List>
+                            <Checkbox label={t('backups.sync.join.canSignIn')} disabled={locked} checked={canSignIn} onChange={(event) => setCanSignIn(event.currentTarget.checked)} />
+                          </Stack>
+                        </Alert>
+                      )}
                       {restoreBlockers(shown).length === 0 && (
                         <>
                           <Text size="sm" c="dimmed">{`${t('backups.preview.writes')} ${t('backups.signOutWarning')}`}</Text>
@@ -555,8 +639,8 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                             onChange={(event) => { setPassword(event.currentTarget.value); typed('password'); }}
                           />
                           <Group>
-                            <Button color="red" variant="light" disabled={locked || edited} onClick={askRestore}>
-                              {t('backups.sync.restore.restore')}
+                            <Button color="red" variant="light" disabled={locked || edited || (join && !canSignIn)} onClick={askRestore}>
+                              {t(join ? 'backups.sync.join.join' : 'backups.sync.restore.restore')}
                             </Button>
                           </Group>
                         </>
@@ -571,16 +655,16 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
                     closeOnEscape={!locked}
                     // After a restore, failed or done, the focus stays with what the page says next.
                     returnFocus={busy !== 'restore'}
-                    title={t('backups.sync.restore.confirmTitle')}
+                    title={t(join ? 'backups.sync.join.confirmTitle' : 'backups.sync.restore.confirmTitle')}
                     centered
                     lockScroll={false}
                     closeButtonProps={{ 'aria-label': t('common.close'), disabled: locked }}
                   >
                     <Stack>
-                      <Text size="sm">{`${t('backups.sync.restore.confirmText', { node: status.nodeName })} ${t('backups.signOutWarning')}`}</Text>
+                      <Text size="sm">{`${t(join ? 'backups.sync.join.confirmText' : 'backups.sync.restore.confirmText', { node: status.nodeName })} ${t('backups.signOutWarning')}`}</Text>
                       <Group justify="flex-end">
                         <Button variant="default" disabled={locked} onClick={() => setConfirmRestore(false)}>{t('common.cancel')}</Button>
-                        <Button color="red" loading={busy === 'restore'} disabled={locked && busy !== 'restore'} onClick={restore}>{t('backups.sync.restore.restore')}</Button>
+                        <Button color="red" loading={busy === 'restore'} disabled={locked && busy !== 'restore'} onClick={restore}>{t(join ? 'backups.sync.join.join' : 'backups.sync.restore.restore')}</Button>
                       </Group>
                     </Stack>
                   </Modal>

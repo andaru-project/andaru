@@ -41,6 +41,7 @@ const (
 	syncCommitFailed             msg.Key = "sync.commitFailed"
 	syncCommitMessage            msg.Key = "sync.commitMessage"
 	syncCommitRestore            msg.Key = "sync.commitRestore"
+	syncCommitJoin               msg.Key = "sync.commitJoin"
 	syncCommitUsers              msg.Key = "sync.commitUsers"
 	syncCommitVersion            msg.Key = "sync.commitVersion"
 	syncIdentityInvalid          msg.Key = "sync.identityInvalid"
@@ -71,7 +72,7 @@ const (
 	syncUnreachableEvery = 10 * time.Minute
 	// syncIdle is how long the loop sleeps with nothing to push; saves and identity changes nudge it.
 	syncIdle    = time.Hour
-	syncTrailer = "Andaru-Saved-Version"
+	syncTrailer = gitsync.Trailer
 	// The users documents of the shared folder (config.SplitForSync leaves them to its caller).
 	syncUsersPath       = "shared/users.json"
 	syncCredentialsPath = "shared/user-credentials.json"
@@ -88,6 +89,8 @@ var (
 	errSyncNodeInUse           = errors.New("the local repository holds commits of the node's folder")
 	errSyncRestoreInterrupted  = errors.New("the local branch is an interrupted restore's fetched head")
 	errSyncRestoreRunning      = errors.New("a restore from the repository is finishing")
+	errSyncRepositoryOccupied  = errors.New("the repository holds a history this node has none of")
+	errSyncProbePending        = errors.New("whether the repository is empty is not known yet")
 )
 
 // syncSettings are <stateDir>/sync/settings.json.
@@ -184,12 +187,27 @@ type syncCoordinator struct {
 	pull     *syncPullState
 	pulledAt time.Time
 	pullNow  bool
+	// crash, in tests, fails finishRestore or configure at the named point, as a crash there would stop it.
+	crash func(point string) error
+	now   func() time.Time // when a probe is asked, and how long it has waited
+}
+
+// syncProbePatience is how long an enable waits for a probe's answer before asking again: an answer may never come,
+// as the bus keeps nothing and outbound may restart, but one asked again too soon drops a slow answer.
+const syncProbePatience = 2 * time.Minute
+
+// crashAt is the failure crash makes at point, nil outside tests.
+func (c *syncCoordinator) crashAt(point string) error {
+	if c.crash == nil {
+		return nil
+	}
+	return c.crash(point)
 }
 
 func newSyncCoordinator(stateDir string, store *config.Store, identities syncIdentities, publish func(string, []byte, bool) error) *syncCoordinator {
 	return &syncCoordinator{dir: filepath.Join(stateDir, "sync"), repo: gitsync.LocalRepository, inbox: gitsync.Inbox, store: store, identities: identities,
 		publish: publish, log: slog.Default().With("component", "sync"), poke: make(chan struct{}, 1),
-		results: make(chan syncMessage, 16), told: map[string]bool{}}
+		results: make(chan syncMessage, 16), told: map[string]bool{}, now: time.Now}
 }
 
 // nudge asks for a run soon: a version was saved, the users changed, or the settings did.
@@ -500,6 +518,20 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 		hostKey = st.HostKey
 	}
 	moved := repository != st.RepositoryURL || hostKey != st.HostKey
+	if interrupted && (moved || node != st.NodeName) {
+		// A restore starts only on a node without commits, so whatever head was accepted is a restore's. It is
+		// forgotten before the branch goes: a failure in between leaves the restore interrupted, to abandon again.
+		st.Accepted = ""
+		if err = c.save(st); err != nil {
+			return err
+		}
+		if err = c.abandonRestore(ctx); err != nil {
+			return err
+		}
+		if err = c.crashAt("sync-abandoned"); err != nil {
+			return err
+		}
+	}
 	if moved {
 		c.probe = nil // its answer is another repository's, or was learned under another pin
 		c.forgetPush(&st)
@@ -507,11 +539,6 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	if moved || node != st.NodeName {
 		c.forgetPull(&st) // Accepted stays: a moved copy of the same repository continues from it
 		c.fetch = nil     // verified for another repository, pin or node
-		if interrupted {
-			if err = c.abandonRestore(ctx); err != nil {
-				return err
-			}
-		}
 	}
 	// The allowed signers stay; a new node name becomes the own key's principal.
 	if st.AllowedSigners, _, err = c.withOwnSigner(st.AllowedSigners, node, false); err != nil {
@@ -523,7 +550,9 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 
 // setEnabled turns committing on or off. Enabling needs the settings, the pinned host key and the exported identity,
 // and no interrupted restore; it drops what a restore left, and adds the node's own signing key to the allowed
-// signers. Disabling keeps them.
+// signers. Disabling keeps them. A node with no history of its own enables only on a repository the last probe, made
+// under the pinned key, found empty: an occupied one is joined or restored from, as enabling would push a second
+// root history. Without such a probe, it asks for one and is refused until the answer comes.
 // Either forgets the last push, which was to the repository as it was then; disabling forgets the commit error.
 func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 	c.mu.Lock()
@@ -552,8 +581,25 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 			return errSyncIdentityNotExported
 		}
 		// commitAll would continue the fetched head's history, another node's, and push it whole.
-		if _, interrupted, err := c.restoreHead(ctx); err != nil || interrupted {
+		head, interrupted, err := c.restoreHead(ctx)
+		if err != nil || interrupted {
 			return cmp.Or(err, errSyncRestoreInterrupted)
+		}
+		// A node without a history of its own starts one only in an empty repository: an occupied one is joined or
+		// restored from. Only a probe made under the pinned key says which.
+		if head == "" {
+			switch p := c.probe; {
+			case p != nil && p.Pending && c.now().Sub(p.At) < syncProbePatience:
+				return errSyncProbePending
+			case p == nil || p.Pending || p.Error != nil || p.Empty == nil:
+				// One pending past syncProbePatience is asked again, under a new ID: a late answer to it is dropped.
+				if _, err = c.askProbeLocked(st); err != nil {
+					return err
+				}
+				return errSyncProbePending
+			case !*p.Empty:
+				return errSyncRepositoryOccupied
+			}
 		}
 		if st.AllowedSigners, _, err = c.withOwnSigner(st.AllowedSigners, st.NodeName, true); err != nil {
 			return err
@@ -725,12 +771,17 @@ func (c *syncCoordinator) headVersion(ctx context.Context, head string) (int64, 
 	return n, true, nil
 }
 
-// headTree is head's shared folder and node's, each document a regular file within its limit.
+// headTree is head's shared folder and node's, each document a regular file within its limit: the shared folder's
+// alone when head holds no folder of node's, as a joined head does.
 func (c *syncCoordinator) headTree(ctx context.Context, head, node string) (config.SyncTree, error) {
 	if head == "" {
 		return config.SyncTree{}, nil
 	}
-	paths, err := gitsync.Documents(c.gitFunc(ctx), head, node)
+	join, err := gitsync.NodeFolderAbsent(c.gitFunc(ctx), node, head)
+	if err != nil {
+		return nil, err
+	}
+	paths, err := gitsync.Documents(c.gitFunc(ctx), head, node, join)
 	if err != nil {
 		return nil, err
 	}
@@ -826,11 +877,11 @@ func (c *syncCoordinator) commitAll(ctx context.Context, st *syncSettings) error
 		if err != nil {
 			return err
 		}
-		if head, err = c.commitVersion(ctx, head, st.NodeName, id, docs, false, false, ""); err != nil {
+		if head, err = c.commitVersion(ctx, head, st.NodeName, id, docs, false, false, nil); err != nil {
 			return err
 		}
 	}
-	if _, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, committed && last == savedNumber, ""); err != nil {
+	if _, err = c.commitVersion(ctx, head, st.NodeName, id, saved, true, committed && last == savedNumber, nil); err != nil {
 		return err
 	}
 	if st.Processed != savedNumber {
@@ -867,9 +918,9 @@ func (c *syncCoordinator) versionsBetween(ctx context.Context, last int64, head 
 
 // commitVersion writes docs into the work tree and commits them when they change it. The newest version takes the
 // identity store's users; an earlier one keeps HEAD's, since users have no history. usersOnly says docs' version was
-// written already, so only the users can have changed; restoredFrom, a restore's fetched head, commits even an unchanged
-// tree and says it restores that head. It returns the head after it, head when it made no commit.
-func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, id *age.X25519Identity, docs config.BackupDocuments, newest, usersOnly bool, restoredFrom string) (string, error) {
+// written already, so only the users can have changed; restored, a restore's or a join's subject naming its fetched
+// head, commits even an unchanged tree. It returns the head after it, head when it made no commit.
+func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, id *age.X25519Identity, docs config.BackupDocuments, newest, usersOnly bool, restored *msg.Error) (string, error) {
 	catalog, err := c.store.AddonCatalogAt(ctx, docs.SavedVersion)
 	if err != nil {
 		return "", err
@@ -911,7 +962,18 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 			return "", err
 		}
 	}
+	if restored != nil {
+		// A restore or a join takes the fetched head's shared folder, which the index holds, as it is written: its
+		// commit writes this node's.
+		if _, err = c.git(ctx, "", "checkout", "--", "shared"); err != nil {
+			return "", err
+		}
+		folders = folders[1:]
+	}
 	for p, data := range tree {
+		if !slices.ContainsFunc(folders, func(folder string) bool { return strings.HasPrefix(p, folder+"/") }) {
+			continue
+		}
 		file := filepath.Join(c.repo, filepath.FromSlash(p))
 		if err = os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
 			return "", err
@@ -924,10 +986,10 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 		return "", err
 	}
 	status, err := c.git(ctx, "", append([]string{"status", "--porcelain", "--"}, folders...)...)
-	if err != nil || status == "" && restoredFrom == "" {
+	if err != nil || status == "" && restored == nil {
 		return head, err
 	}
-	message := c.message(ctx, docs.SavedVersion, usersOnly, restoredFrom)
+	message := c.message(ctx, docs.SavedVersion, usersOnly, restored)
 	for _, line := range strings.Split(strings.TrimSpace(status), "\n") {
 		// A version already processed still writes the node's folder when an import's join changed it: its changes
 		// are in history already, so the commit names the version only.
@@ -973,11 +1035,11 @@ func trailerOf(v config.Version) string { return "\n\n" + syncTrailer + ": " + s
 
 // message is a commit's message: what the version changed, who saved it, and the trailer naming it. It is English,
 // as the engine's messages are for logs.
-func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOnly bool, restoredFrom string) string {
+func (c *syncCoordinator) message(ctx context.Context, v config.Version, usersOnly bool, restored *msg.Error) string {
 	trailer := trailerOf(v)
-	if restoredFrom != "" {
+	if restored != nil {
 		// Its files are the restored commit's: a summary of the version would describe the node's own history instead.
-		return msg.New(syncCommitRestore).With(map[string]any{"commit": restoredFrom[:12]}).Error() + trailer
+		return restored.Error() + trailer
 	}
 	if usersOnly {
 		return msg.New(syncCommitUsers).Error() + trailer
@@ -1146,6 +1208,11 @@ func (c *syncCoordinator) askProbe() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return c.askProbeLocked(st)
+}
+
+// askProbeLocked is askProbe with c.mu held and st loaded.
+func (c *syncCoordinator) askProbeLocked(st syncSettings) (string, error) {
 	if st.RepositoryURL == "" {
 		return "", errSyncSettingsRequired
 	}
@@ -1157,7 +1224,7 @@ func (c *syncCoordinator) askProbe() (string, error) {
 	if err = c.ask(gitsync.ProbeTopic, gitsync.ProbeType, gitsync.Probe{Remote: remote, ID: id}); err != nil {
 		return "", err
 	}
-	c.probe = &syncProbeState{ProbeResult: gitsync.ProbeResult{ID: id}, Pending: true, At: time.Now().UTC()}
+	c.probe = &syncProbeState{ProbeResult: gitsync.ProbeResult{ID: id}, Pending: true, At: c.now().UTC()}
 	return id, nil
 }
 

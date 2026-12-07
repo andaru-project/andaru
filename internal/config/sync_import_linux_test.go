@@ -378,3 +378,109 @@ func TestSyncImportKeepsASecretMovedToTheNode(t *testing.T) {
 		t.Errorf("a kept property brought back a secret it does not refer to: %s", joined.ConfigurationSecrets)
 	}
 }
+
+// A joined node pulls before its folder lands from a repository without shared secrets: its own secrets pair with
+// the empty shared half, as they do once its folder is there and the node is restored from it.
+func TestSyncImportOfAJoinedNodeWithoutSharedSecrets(t *testing.T) {
+	current := splitTree(t, syncBackup(t, nil), nil)
+	tree := SyncTree{}
+	for p, raw := range current {
+		if strings.HasPrefix(p, "shared/") && p != "shared/secrets.json" {
+			tree[p] = raw
+		}
+	}
+	if err := tree.writeManifests(); err != nil {
+		t.Fatal(err)
+	}
+	joined, _, err := JoinImport(tree, nil, "fw1", current, tree)
+	if err != nil || len(joined.ConfigurationSecrets) == 0 {
+		t.Fatalf("pull = %v, secrets %s", err, joined.ConfigurationSecrets)
+	}
+	whole := maps.Clone(tree)
+	for p, raw := range current {
+		if strings.HasPrefix(p, "nodes/") {
+			whole[p] = raw
+		}
+	}
+	if _, err = JoinFromSync(whole, nil, "fw1"); err != nil {
+		t.Fatalf("restore = %v", err)
+	}
+}
+
+// Another node reorders the shared segments: this node's fragments follow the new order, whether its folder comes
+// from the repository or, before a joined node's folder lands, from its saved version.
+func TestSyncImportFollowsAReorderedSharedList(t *testing.T) {
+	current := splitTree(t, syncBackup(t, nil), nil)
+	if len(listItems(treeDoc(t, current, "nodes/fw1/config.json")["segments"])) < 2 {
+		t.Fatal("the fixture binds fewer than two segments")
+	}
+	reorder := func(tree SyncTree) SyncTree {
+		return editDoc(t, tree, "shared/config.json", func(d map[string]any) { slices.Reverse(d["segments"].([]any)) })
+	}
+	if _, _, err := JoinImport(reorder(current), nil, "fw1", current, current); err != nil {
+		t.Fatalf("with the node's folder: %v", err)
+	}
+	if _, err := JoinFromSync(reorder(current), nil, "fw1"); err != nil {
+		t.Fatalf("a restore: %v", err)
+	}
+	sharedOnly := SyncTree{}
+	for p, raw := range current {
+		if strings.HasPrefix(p, "shared/") {
+			sharedOnly[p] = raw
+		}
+	}
+	if err := sharedOnly.writeManifests(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := JoinImport(reorder(sharedOnly), nil, "fw1", current, sharedOnly); err != nil {
+		t.Fatalf("before the joined node's folder lands: %v", err)
+	}
+}
+
+// A property moved to the node whose add-on has no fragment on this node yet takes the add-on's place in the shared
+// order, not the end of the node's list.
+func TestSyncImportKeepsAMovedPropertyInSharedOrder(t *testing.T) {
+	cat := syncCatalog(t)
+	backup := syncBackup(t, func(d map[string]any) {
+		syncProxy(d)
+		addons := d["addons"].([]any)
+		d["addons"] = append([]any{addons[len(addons)-1]}, addons[:len(addons)-1]...) // the proxy first
+		delete(proxyOf(d), "extra")
+		delete(proxyOf(d), "unknown")
+	})
+	current := splitTree(t, backup, cat)
+	// At accepted, region was shared and the proxy had no fragment on this node; the other node moved region since.
+	accepted := editDoc(t, current, "shared/config.json", func(d map[string]any) { proxyOf(d)["region"] = "eu" })
+	accepted = editDoc(t, accepted, "nodes/fw1/config.json", func(d map[string]any) {
+		d["addons"] = slices.DeleteFunc(d["addons"].([]any), func(a any) bool { return a.(map[string]any)["id"] == "org.example.proxy" })
+	})
+	if len(listItems(treeDoc(t, accepted, "nodes/fw1/config.json")["addons"])) == 0 {
+		t.Fatal("no other add-on has a fragment on the node")
+	}
+	tree := editDoc(t, accepted, "shared/config.json", func(d map[string]any) { delete(proxyOf(d), "region") })
+	if _, report, err := JoinImport(tree, cat, "fw1", current, accepted); err != nil || len(report.Kept) != 1 {
+		t.Fatalf("import = %v, kept %v", err, report.Kept)
+	}
+}
+
+// A node without secrets pulls, and is restored from, a head whose shared folder holds secrets another node wrote.
+func TestSyncImportOfANodeWithoutSecrets(t *testing.T) {
+	backup := syncBackup(t, nil)
+	backup.ConfigurationSecrets = nil
+	current := splitTree(t, backup, nil)
+	empty, err := syncFormat(map[string]any{"schemaVersion": json.Number("1"), "secrets": map[string]any{"core": map[string]any{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := maps.Clone(current)
+	tree["shared/secrets.json"] = empty
+	if err = tree.writeManifests(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = JoinImport(tree, nil, "fw1", current, current); err != nil {
+		t.Fatalf("pull = %v", err)
+	}
+	if _, err = JoinFromSync(tree, nil, "fw1"); err != nil {
+		t.Fatalf("restore = %v", err)
+	}
+}

@@ -33,6 +33,8 @@ const (
 	syncRepositoryInvalid   msg.Key = "api.sync.repositoryInvalid"
 	syncRestoreInterrupted  msg.Key = "api.sync.restoreInterrupted"
 	syncRestoreRunning      msg.Key = "api.sync.restoreRunning"
+	syncRepositoryOccupied  msg.Key = "api.sync.repositoryOccupied"
+	syncProbePending        msg.Key = "api.sync.probePending"
 	syncSettingsRequired    msg.Key = "api.sync.settingsRequired"
 	syncUnavailable         msg.Key = "api.sync.unavailable"
 )
@@ -389,6 +391,8 @@ var syncRefusals = map[error]*msg.Error{
 	errSyncNodeInUse:           msg.New(syncNodeInUse),
 	errSyncRestoreInterrupted:  msg.New(syncRestoreInterrupted),
 	errSyncRestoreRunning:      msg.New(syncRestoreRunning),
+	errSyncRepositoryOccupied:  msg.New(syncRepositoryOccupied),
+	errSyncProbePending:        msg.New(syncProbePending),
 	errSyncRestoreCommits:      msg.New(syncRestoreCommits),
 	errSyncFetchRequired:       msg.New(syncFetchRequired),
 	errSyncOwnSignerRequired:   msg.New(syncOwnSignerRequired),

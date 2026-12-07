@@ -10,11 +10,21 @@ import (
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
-// lsTree answers ls-tree -r -z -l with entries, each a path and its size.
+// lsTree answers ls-tree -r -z -l with entries, each a path and its size, and ls-tree --name-only with the folder
+// asked for when an entry is in it.
 func lsTree(entries map[string]int64) func(args ...string) (string, error) {
 	return func(args ...string) (string, error) {
 		if args[0] != "ls-tree" {
 			return "", errors.New("unexpected git " + strings.Join(args, " "))
+		}
+		if args[1] == "--name-only" {
+			folder := args[len(args)-1]
+			for p := range entries {
+				if strings.HasPrefix(p, folder+"/") {
+					return folder + "\n", nil
+				}
+			}
+			return "", nil
 		}
 		var out strings.Builder
 		for p, size := range entries {
@@ -30,11 +40,11 @@ func TestDocumentsTotalLimit(t *testing.T) {
 	for i := range DocumentsMax/DocumentMax + 1 {
 		entries[fmt.Sprintf("shared/d%d.json", i)] = DocumentMax
 	}
-	if _, err := Documents(lsTree(entries), "c", "a"); err == nil || !isKey(err, verifyDocumentsTooLarge) {
+	if _, err := Documents(lsTree(entries), "c", "a", false); err == nil || !isKey(err, verifyDocumentsTooLarge) {
 		t.Fatalf("Documents over the total = %v, want %s", err, verifyDocumentsTooLarge)
 	}
 	delete(entries, "shared/d0.json")
-	if paths, err := Documents(lsTree(entries), "c", "a"); err != nil || len(paths) != len(entries) {
+	if paths, err := Documents(lsTree(entries), "c", "a", false); err != nil || len(paths) != len(entries) {
 		t.Fatalf("Documents within the total = %d paths, %v", len(paths), err)
 	}
 }
@@ -76,7 +86,8 @@ func TestHistoryWarnings(t *testing.T) {
 		rec(h("2"), "G", "node:a", h("3"), "nodes/b/x", "nodes/c/x") + // another node's folder, warned of once
 		rec(h("3"), "G", "admin:ops", h("4")+" "+h("5")) + // a merge
 		rec(h("4"), "U", "", h("5"), "shared/x") + // not an allowed signer
-		rec(h("5"), "N", "", "", "shared/x") // unsigned root
+		rec(h("5"), "N", "", h("6")) + // unsigned and empty: it names no paths
+		rec(h("6"), "N", "", "", "shared/x") // unsigned root
 	warnings, err := History(func(...string) (string, error) { return out, nil }, "", h("0"), "signers")
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +95,8 @@ func TestHistoryWarnings(t *testing.T) {
 	want := []struct {
 		key    msg.Key
 		commit string
-	}{{historyUnauthorized, h("2")[:12]}, {historyMerge, h("3")[:12]}, {historyUnknownSigner, h("4")[:12]}, {historyUnsigned, h("5")[:12]}}
+	}{{historyUnauthorizedPaths, h("2")[:12]}, {historyMerge, h("3")[:12]}, {historyUnknownSignerPaths, h("4")[:12]}, {historyUnsigned, h("5")[:12]},
+		{historyUnsignedPaths, h("6")[:12]}}
 	if len(warnings) != len(want) {
 		t.Fatalf("warnings = %v", warnings)
 	}
@@ -95,6 +107,72 @@ func TestHistoryWarnings(t *testing.T) {
 	}
 	if p := warnings[0].Params["path"]; p != "nodes/b/x" {
 		t.Errorf("unauthorized path = %v", p)
+	}
+	// Each warning names the paths its commit changed, under a key of its own, but a merge, whose changes git lists
+	// none of, and a commit that changes nothing: their keys' texts name no paths.
+	for i, paths := range []any{"nodes/b/x, nodes/c/x", nil, "shared/x", nil, "shared/x"} {
+		if got := warnings[i].Params["paths"]; got != paths {
+			t.Errorf("warning %d paths = %v, want %v", i, got, paths)
+		}
+	}
+	many := make([]string, historyPaths+2)
+	for i := range many {
+		many[i] = fmt.Sprintf("shared/d%d", i)
+	}
+	warnings, err = History(func(...string) (string, error) { return rec(h("1"), "N", "", "", many...), nil }, "", h("0"), "signers")
+	if err != nil || len(warnings) != 1 || warnings[0].Params["paths"] != strings.Join(many[:historyPaths], ", ")+", …" {
+		t.Fatalf("a commit of many paths: %v %v", warnings, err)
+	}
+}
+
+// A join takes the shared folder alone, and refuses a node name whose folder the repository holds.
+func TestDocumentsJoin(t *testing.T) {
+	shared := map[string]int64{"shared/manifest.json": 2, "shared/config.json": 2}
+	if paths, err := Documents(lsTree(shared), "c", "a", true); err != nil || len(paths) != 2 {
+		t.Fatalf("join of the shared folder = %v, %v", paths, err)
+	}
+	if _, err := Documents(lsTree(shared), "c", "a", false); !isKey(err, verifyManifestMissing) {
+		t.Fatalf("a node's own folder missing = %v, want %s", err, verifyManifestMissing)
+	}
+	taken := map[string]int64{"shared/manifest.json": 2, "nodes/a/manifest.json": 2}
+	if _, err := Documents(lsTree(taken), "c", "a", true); !isKey(err, verifyNodeExists) {
+		t.Fatalf("join under a taken name = %v, want %s", err, verifyNodeExists)
+	}
+	if _, err := Documents(lsTree(map[string]int64{"nodes/a/manifest.json": 2}), "c", "a", true); !isKey(err, verifyNodeExists) {
+		t.Fatalf("join under a taken name, no shared folder = %v", err)
+	}
+}
+
+// A join refuses a node name whose folder is an empty tree, which a recursive listing does not show.
+func TestDocumentsJoinRefusesAnEmptyNodeFolder(t *testing.T) {
+	dir := t.TempDir()
+	git := func(stdin string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Stdin = strings.NewReader(stdin)
+		cmd.Env = append(cmd.Environ(), "GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.com", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@example.com")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("", "init", "-q")
+	empty := git("", "mktree")
+	blob := git("{}\n", "hash-object", "-w", "--stdin")
+	shared := git("100644 blob "+blob+"\tmanifest.json\n", "mktree")
+	nodes := git("040000 tree "+empty+"\ta\n", "mktree")
+	root := git("040000 tree "+nodes+"\tnodes\n040000 tree "+shared+"\tshared\n", "mktree")
+	commit := git("", "commit-tree", "-m", "an empty folder", root)
+	run := func(args ...string) (string, error) {
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+		return string(out), err
+	}
+	if _, err := Documents(run, commit, "a", true); !isKey(err, verifyNodeExists) {
+		t.Fatalf("join under an empty folder = %v, want %s", err, verifyNodeExists)
+	}
+	if _, err := Documents(run, commit, "b", true); err != nil {
+		t.Fatalf("join under a free name = %v", err)
 	}
 }
 

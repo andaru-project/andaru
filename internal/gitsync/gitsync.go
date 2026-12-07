@@ -100,8 +100,9 @@ type ProbeResult struct {
 	Error   *msg.Error `json:"error,omitempty"`
 }
 
-// Fetch asks outbound to fetch the remote's main branch for a restore, verify its head for Node against
-// AllowedSigners (allowed_signers lines, as ParseSigner writes them), and write a bundle of it to the inbox. A pull
+// Fetch asks outbound to fetch the remote's main branch for a restore, or with Join for a node joining it, verify its
+// head for Node against AllowedSigners (allowed_signers lines, as ParseSigner writes them), and write a bundle of it
+// to the inbox. A pull
 // (Root set) verifies the head as Pulled does and writes its bundle to PullBundle instead: since..head with Since,
 // the head's whole history without.
 type Fetch struct {
@@ -115,15 +116,27 @@ type Fetch struct {
 	Since string `json:"since,omitempty"`
 	// Head is the head an administrator confirmed: a remote that moved on from it is refused.
 	Head string `json:"head,omitempty"`
+	// Join verifies the head for a node joining the repository: Verify's join mode.
+	Join bool `json:"join,omitempty"`
 }
 
 // FetchResult is a fetch's answer: the verified head, its signer's principal and its committer date (RFC 3339), with
 // the bundle in the inbox; Error when there is none. A pull's head equal to its Since has no bundle; a pull's head
-// refused by its verification (an error of this package's) is the remote's head, with no bundle either.
+// refused by its verification (an error of this package's) is the remote's head, with no bundle either. A restore's
+// or a join's fetch adds the head's subject and the saved version its trailer names, so the administrator sees what
+// the head is, not only who signed it.
 type FetchResult struct {
 	ID        string     `json:"id"`
 	Head      string     `json:"head,omitempty"`
 	Principal string     `json:"principal,omitempty"`
 	Date      string     `json:"date,omitempty"`
+	Subject   string     `json:"subject,omitempty"`
+	Version   string     `json:"version,omitempty"`
 	Error     *msg.Error `json:"error,omitempty"`
 }
+
+// Trailer names the saved version a node's commit holds, ending its message.
+const Trailer = "Andaru-Saved-Version"
+
+// SubjectMax bounds the subject a fetch's answer carries, in bytes.
+const SubjectMax = 200

@@ -161,7 +161,7 @@ func outboundFetch(t *testing.T, remote, inbox string, job gitsync.Fetch) gitsyn
 		cmd.Env = testGitEnv()
 		out, err := cmd.Output()
 		return string(out), err
-	}, head, job.Node, signers)
+	}, head, job.Node, signers, job.Join)
 	if err != nil {
 		return gitsync.FetchResult{ID: job.ID, Error: msg.Keep(msg.Detail, err)}
 	}
@@ -278,7 +278,8 @@ func TestSyncRestoreRoundTrip(t *testing.T) {
 	}
 	st, err := b.sync.load()
 	sourceID, _ := src.sync.identity()
-	if err != nil || !st.Enabled || st.ExportedRecipient != sourceID.Recipient().String() || !slices.Equal(st.AllowedSigners, signers) {
+	// The lost node's key, node a's on the source, is no longer allowed: whoever holds that disk signs as node a no more.
+	if err != nil || !st.Enabled || st.ExportedRecipient != sourceID.Recipient().String() || !slices.Equal(st.AllowedSigners, []string{b.ownSigner("a")}) {
 		t.Fatalf("settings after the restore = %+v, %v", st, err)
 	}
 	if _, err := os.Stat(filepath.Join(b.sync.inbox, gitsync.InboxBundle)); !os.IsNotExist(err) {
@@ -494,6 +495,10 @@ func TestSyncRestoreRefusals(t *testing.T) {
 	}
 	good := restoreBody(src.sealed, syncTestPassphrase, nil)
 	if code, body := preview(good, restoreCaps...); code != http.StatusConflict || !strings.Contains(body, string(syncFetchRequired)) {
+		t.Fatalf("preview naming no fetch: %d %s", code, body)
+	}
+	if code, body := preview(restoreBody(src.sealed, syncTestPassphrase, map[string]any{"fetch": "f0"}), restoreCaps...); code != http.StatusConflict ||
+		!strings.Contains(body, string(syncFetchRequired)) {
 		t.Fatalf("preview before a fetch: %d %s", code, body)
 	}
 	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore/fetch", `{"allowedSigners":["node:a,admin:x `+src.sync.publicKey("signing")+`"]}`, restoreCaps...); w.Code != http.StatusBadRequest {
@@ -506,6 +511,10 @@ func TestSyncRestoreRefusals(t *testing.T) {
 		if route, ok := routeForRequest(http.MethodPost, path); !ok || route.Capability != authz.BackupsRestore {
 			t.Fatalf("POST %s asks for %+v", path, route)
 		}
+	}
+	if code, body := preview(restoreBody(src.sealed, syncTestPassphrase, map[string]any{"fetch": ""}), restoreCaps...); code != http.StatusConflict ||
+		!strings.Contains(body, string(syncFetchRequired)) {
+		t.Fatalf("preview naming no fetch after one: %d %s", code, body)
 	}
 	if code, body := preview(good, authz.BackupsCreate, authz.BackupsRestore); code != http.StatusForbidden {
 		t.Fatalf("preview without backups.exportSecrets: %d %s", code, body)
@@ -546,7 +555,8 @@ func TestSyncRestoreRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.enable(t)
-	if code, body := preview(good, restoreCaps...); code != http.StatusConflict || !strings.Contains(body, string(syncEnabled)) {
+	if code, body := preview(restoreBody(src.sealed, syncTestPassphrase, map[string]any{"fetch": "f0"}), restoreCaps...); code != http.StatusConflict ||
+		!strings.Contains(body, string(syncEnabled)) {
 		t.Fatalf("preview while enabled: %d %s", code, body)
 	}
 }
@@ -572,7 +582,7 @@ func (f *syncFixture) fetchAndPreview(t *testing.T, api *syncAPI, src *restoreSo
 func (f *syncFixture) restore(api *syncAPI, src *restoreSource, preview syncRestorePreview, extra map[string]any) *httptest.ResponseRecorder {
 	body := map[string]any{"password": "unique-admin-password-41", "operationId": "sync-restore-" + preview.Head[:8],
 		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision,
-		"expectedHead": preview.Head}
+		"expectedHead": preview.Head, "fetch": preview.Fetch}
 	for k, v := range extra {
 		body[k] = v
 		if v == nil {
@@ -663,6 +673,7 @@ func TestSyncRestoreInterruptedIsAbandoned(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.exportIdentity(t)
+	b.probed(true)
 	if err := b.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
@@ -795,7 +806,7 @@ func TestSyncRestoreFinishRefusesChangedSettings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b, api, _ := newRestoreTarget(t)
 			b.fetchAndPreview(t, api, src)
-			read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase)
+			read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase, b.sync.fetch.ID, nil, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -803,7 +814,7 @@ func TestSyncRestoreFinishRefusesChangedSettings(t *testing.T) {
 				t.Fatal(err)
 			}
 			var refusal *msg.Error
-			if err = b.sync.finishRestore(t.Context(), read); !errors.As(err, &refusal) || refusal.Key != syncFetchChanged {
+			if err = b.sync.finishRestore(t.Context(), read, ""); !errors.As(err, &refusal) || refusal.Key != syncFetchChanged {
 				t.Fatalf("finishRestore = %v, want %s", err, syncFetchChanged)
 			}
 			if st, _ := b.sync.load(); st.Enabled || b.head(t) != "" {
@@ -817,7 +828,7 @@ func TestSyncRestoreFinishRefusesChangedSettings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b, api, _ := newRestoreTarget(t)
 			b.fetchAndPreview(t, api, src)
-			read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase)
+			read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase, b.sync.fetch.ID, nil, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -828,7 +839,7 @@ func TestSyncRestoreFinishRefusesChangedSettings(t *testing.T) {
 				b.fetchAndPreview(t, api, src)
 			}
 			var refusal *msg.Error
-			if err = b.sync.finishRestore(t.Context(), read); !errors.As(err, &refusal) || refusal.Key != syncFetchReplaced {
+			if err = b.sync.finishRestore(t.Context(), read, ""); !errors.As(err, &refusal) || refusal.Key != syncFetchReplaced {
 				t.Fatalf("finishRestore = %v, want %s", err, syncFetchReplaced)
 			}
 			if st, _ := b.sync.load(); st.Enabled || b.head(t) != "" || !slices.Equal(st.AllowedSigners, []string{b.ownSigner("a")}) {
@@ -913,7 +924,8 @@ func TestSyncRestoreFinishesAfterTheClientLeft(t *testing.T) {
 		return nil
 	}
 	body := restoreBody(src.sealed, syncTestPassphrase, map[string]any{"password": "unique-admin-password-41", "operationId": "sync-restore-left",
-		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision, "expectedHead": preview.Head})
+		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision, "expectedHead": preview.Head,
+		"fetch": preview.Fetch})
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/sync/restore", strings.NewReader(body)).WithContext(ctx)
 	r.Header.Set("Content-Type", "application/json")
 	actor := requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: b.admin.ID}, AccountID: b.admin.ID, Source: "127.0.0.1", Capabilities: restoreCaps}
@@ -939,7 +951,7 @@ func TestSyncRestoreHoldsOffChangesUntilItFinishes(t *testing.T) {
 			refusals = append(refusals, b.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "b"))
 			_, _, err := b.sync.setSigners(t.Context(), []string{b.ownSigner("a")})
 			refusals = append(refusals, err)
-			_, err = b.sync.askFetch(t.Context(), []string{src.signer()})
+			_, err = b.sync.askFetch(t.Context(), []string{src.signer()}, false)
 			refusals = append(refusals, err)
 			refusals = append(refusals, b.sync.setEnabled(t.Context(), true))
 			_, err = b.sync.generateIdentity(t.Context())
@@ -1003,7 +1015,7 @@ func TestSyncRestoreRechecksBeforeSaving(t *testing.T) {
 	src := newRestoreSource(t)
 	b, api, _ := newRestoreTarget(t)
 	b.fetchAndPreview(t, api, src)
-	read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase)
+	read, err := b.sync.readRestore(t.Context(), src.sealed, syncTestPassphrase, b.sync.fetch.ID, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1029,7 +1041,8 @@ func TestSyncRestoreReplayNeedsTheIdentityFile(t *testing.T) {
 	}
 	b.admin = src.admin
 	body := map[string]any{"password": "unique-admin-password-41", "operationId": "sync-restore-" + preview.Head[:8],
-		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision, "expectedHead": preview.Head}
+		"expectedSavedVersion": preview.ExpectedSavedVersion, "expectedIdentityRevision": preview.ExpectedIdentityRevision, "expectedHead": preview.Head,
+		"fetch": preview.Fetch}
 	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, "a wrong passphrase", body), restoreCaps...); w.Code == http.StatusOK {
 		t.Fatalf("replay with a wrong passphrase: %d %s", w.Code, w.Body)
 	}

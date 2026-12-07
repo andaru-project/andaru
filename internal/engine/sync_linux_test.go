@@ -102,9 +102,17 @@ func (f *syncFixture) enable(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.exportIdentity(t)
+	f.probed(true)
 	if err := f.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// probed records the answer of a probe made under the pinned key: whether the repository is empty.
+func (f *syncFixture) probed(empty bool) {
+	f.sync.mu.Lock()
+	defer f.sync.mu.Unlock()
+	f.sync.probe = &syncProbeState{ProbeResult: gitsync.ProbeResult{ID: "probe", HostKey: syncTestHostKey, Empty: &empty}}
 }
 
 // exportIdentity exports the identity file, as the API does once it sent it.
@@ -253,7 +261,7 @@ func (f *syncFixture) pushed(t *testing.T, state string) {
 
 // call serves one API request as an administrator with caps, or as root over the socket when caps is nil.
 func (f *syncFixture) call(api *syncAPI, method, path, body string, caps ...authz.Capability) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r := httptest.NewRequest(method, path, strings.NewReader(withFetch(api, path, body)))
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}
@@ -265,6 +273,26 @@ func (f *syncFixture) call(api *syncAPI, method, path, body string, caps ...auth
 	w := httptest.NewRecorder()
 	api.ServeHTTP(w, r.WithContext(ctx))
 	return w
+}
+
+// withFetch names the last fetch in a restore's preview or restore whose body names none, as the web UI names the
+// fetch it shows.
+func withFetch(api *syncAPI, path, body string) string {
+	if path != "/api/v1/sync/restore" && path != "/api/v1/sync/restore/preview" {
+		return body
+	}
+	api.sync.mu.Lock()
+	fetch := api.sync.fetch
+	api.sync.mu.Unlock()
+	var m map[string]any
+	if fetch == nil || json.Unmarshal([]byte(body), &m) != nil {
+		return body
+	}
+	if _, named := m["fetch"]; !named {
+		m["fetch"] = fetch.ID
+	}
+	raw, _ := json.Marshal(m)
+	return string(raw)
 }
 
 // api is the settings repository's API over the fixture, auditing to audits when it is not nil.
@@ -454,6 +482,8 @@ func TestSyncAPIRefusals(t *testing.T) {
 		t.Fatalf("root's export without a password: %d %s", w.Code, w.Body.String())
 	}
 	expect(call(http.MethodPost, "/api/v1/sync/enable", `{}`, all...), http.StatusForbidden, string(backupSecretExportForbidden))
+	expect(call(http.MethodPost, "/api/v1/sync/enable", password, all...), http.StatusConflict, string(syncProbePending))
+	f.probed(true)
 	expect(call(http.MethodPost, "/api/v1/sync/enable", password, all...), http.StatusOK, "")
 	expect(call(http.MethodPost, "/api/v1/sync/identity", password, all...), http.StatusConflict, string(syncEnabled))
 	if status := call(http.MethodGet, "/api/v1/sync", "", authz.BackupsCreate); !strings.Contains(status.Body.String(), `"enabled":true`) || strings.Contains(status.Body.String(), "PRIVATE") {
@@ -753,6 +783,9 @@ func TestSyncAPIAudits(t *testing.T) {
 		{http.MethodPost, "/api/v1/sync/enable", password},
 		{http.MethodPost, "/api/v1/sync/disable", ""},
 	} {
+		if step.path == "/api/v1/sync/enable" {
+			f.probed(true) // the settings' new pin dropped any probe
+		}
 		if w := f.call(api, step.method, step.path, step.body, all...); w.Code != http.StatusOK {
 			t.Fatalf("%s %s: %d %s", step.method, step.path, w.Code, w.Body.String())
 		}

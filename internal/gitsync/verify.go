@@ -23,12 +23,18 @@ const (
 	verifyTooLarge          msg.Key = "gitsync.tooLarge"
 	verifyDocumentsTooLarge msg.Key = "gitsync.documentsTooLarge"
 	verifyManifestMissing   msg.Key = "gitsync.manifestMissing"
+	verifyNodeExists        msg.Key = "gitsync.nodeExists"
 	verifyFailed            msg.Key = "gitsync.verifyFailed"
 
 	historyUnsigned      msg.Key = "gitsync.history.unsigned"
 	historyUnknownSigner msg.Key = "gitsync.history.unknownSigner"
 	historyMerge         msg.Key = "gitsync.history.merge"
 	historyUnauthorized  msg.Key = "gitsync.history.unauthorized"
+
+	// A history warning that names the paths its commit changed.
+	historyUnsignedPaths      msg.Key = "gitsync.history.unsignedPaths"
+	historyUnknownSignerPaths msg.Key = "gitsync.history.unknownSignerPaths"
+	historyUnauthorizedPaths  msg.Key = "gitsync.history.unauthorizedPaths"
 
 	rangeUnsigned      msg.Key = "gitsync.range.unsigned"
 	rangeUnknownSigner msg.Key = "gitsync.range.unknownSigner"
@@ -99,9 +105,9 @@ type Verified struct {
 
 // Verify checks commit for a node taking it over, as the first fetch of the design's trust steps 2 and 3: signed by
 // an allowed signer (git's gpg.ssh.allowedSignersFile is signers), not a merge, its diff against its parent (or the
-// empty tree) within what its signer's principal may change, and its documents (Documents). git runs git in the
-// repository holding commit.
-func Verify(git func(args ...string) (string, error), commit, node, signers string) (Verified, error) {
+// empty tree) within what its signer's principal may change, and its documents (Documents, join as it takes it). git
+// runs git in the repository holding commit.
+func Verify(git func(args ...string) (string, error), commit, node, signers string, join bool) (Verified, error) {
 	params := map[string]any{"commit": short(commit)}
 	out, err := git("-c", "gpg.ssh.allowedSignersFile="+signers, "log", "-1", "--format=%G?%x00%GS%x00%cI%x00%P", commit)
 	if err != nil {
@@ -129,7 +135,7 @@ func Verify(git func(args ...string) (string, error), commit, node, signers stri
 			return Verified{}, msg.New(verifyUnauthorized).With(map[string]any{"principal": v.Principal, "path": p})
 		}
 	}
-	v.Documents, err = Documents(git, commit, node)
+	v.Documents, err = Documents(git, commit, node, join)
 	return v, err
 }
 
@@ -152,8 +158,9 @@ func History(git func(args ...string) (string, error), since, head, signers stri
 
 // Range checks a pulled head strictly, as the design's trust steps 1 to 3 do: head descends from since (else
 // Diverged, with no fall-back to the whole history), every commit after since, oldest first, passes Verify's checks
-// of a commit, the first that fails refusing the range, and head's documents are the node's (Documents). It returns
-// head's signer and date, and its documents.
+// of a commit, the first that fails refusing the range, and head's documents are the node's (Documents; the shared
+// folder's alone when neither since nor head holds the node's folder, as after a join). It returns head's signer and
+// date, and its documents.
 func Range(git func(args ...string) (string, error), since, head, node, signers string) (Verified, error) {
 	// A since the repository lacks is not in head's history: outbound's clone holds the remote's whole history. Only
 	// exit status 1 says so (a missing commit, then not an ancestor); any other failure is git's, never a rewrite.
@@ -176,8 +183,47 @@ func Range(git func(args ...string) (string, error), since, head, node, signers 
 	case v.Principal == "":
 		return Verified{}, msg.Wrap(verifyFailed, errors.New("no commit after the one the node took"))
 	}
-	v.Documents, err = Documents(git, head, node)
+	// A node that joined takes heads without its folder until its first push lands, as its join took since.
+	join, err := NodeFolderAbsent(git, node, since, head)
+	if err != nil {
+		return Verified{}, err
+	}
+	v.Documents, err = Documents(git, head, node, join)
 	return v, err
+}
+
+// NodeFolderAbsent says none of commits holds node's folder, as the commits a joined node takes before its first push
+// lands do not.
+func NodeFolderAbsent(git func(args ...string) (string, error), node string, commits ...string) (bool, error) {
+	for _, commit := range commits {
+		out, err := git("ls-tree", "--name-only", commit, "--", "nodes/"+node)
+		if err != nil {
+			return false, msg.Wrap(verifyFailed, err)
+		}
+		if strings.TrimSpace(out) != "" {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// Describe is commit's subject, within SubjectMax bytes, and the saved version its Trailer names, "" without one that
+// is a number: another node's or an administrator's commit names none.
+func Describe(git func(args ...string) (string, error), commit string) (subject, version string, err error) {
+	out, err := git("log", "-1", "--format=%s%x00%(trailers:key="+Trailer+",valueonly=true)", commit)
+	if err != nil {
+		return "", "", msg.Wrap(verifyFailed, err)
+	}
+	subject, version, _ = strings.Cut(out, "\x00")
+	if len(subject) > SubjectMax {
+		subject = strings.ToValidUTF8(subject[:SubjectMax], "")
+	}
+	if version = strings.TrimSpace(version); version != "" {
+		if _, err := strconv.ParseInt(version, 10, 64); err != nil {
+			version = ""
+		}
+	}
+	return subject, version, nil
 }
 
 // Related refuses a head whose history does not hold root, the local branch's root commit, as Unrelated.
@@ -193,7 +239,8 @@ func Related(git func(args ...string) (string, error), root, head string) error 
 }
 
 // Pulled verifies a pulled head for node: of the local branch's history (Related, against root), then with since
-// the range after it (Range), without it the head alone, as a first fetch (Verify).
+// the range after it (Range), without it the head alone, as a first fetch (Verify): the shared folder's documents
+// alone when neither root nor head holds node's folder, as for a joined node whose first push has not landed.
 func Pulled(git func(args ...string) (string, error), root, since, head, node, signers string) (Verified, error) {
 	if err := Related(git, root, head); err != nil {
 		return Verified{}, err
@@ -201,7 +248,11 @@ func Pulled(git func(args ...string) (string, error), root, since, head, node, s
 	if since != "" {
 		return Range(git, since, head, node, signers)
 	}
-	return Verify(git, head, node, signers)
+	join, err := NodeFolderAbsent(git, node, root, head)
+	if err != nil {
+		return Verified{}, err
+	}
+	return Verify(git, head, node, signers, join)
 }
 
 // walk checks the commits git log lists for args as Verify checks a commit, in the order it lists them, and returns
@@ -240,6 +291,18 @@ func walk(git func(args ...string) (string, error), signers string, strict bool,
 				break
 			}
 		}
+		// A warning names what its commit changed, when git lists anything: never for a merge.
+		if paths := changedPaths(names); bad != nil && !strict && paths != "" {
+			switch bad.Key {
+			case historyUnsigned:
+				bad = msg.New(historyUnsignedPaths).With(bad.Params)
+			case historyUnknownSigner:
+				bad = msg.New(historyUnknownSignerPaths).With(bad.Params)
+			case historyUnauthorized:
+				bad = msg.New(historyUnauthorizedPaths).With(bad.Params)
+			}
+			bad.Params["paths"] = paths
+		}
 		if bad != nil {
 			failed = append(failed, bad)
 			if strict {
@@ -249,6 +312,18 @@ func walk(git func(args ...string) (string, error), signers string, strict bool,
 		last = Verified{Principal: f[2], Date: f[3]}
 	}
 	return failed, last, nil
+}
+
+// historyPaths bounds the paths a history warning names.
+const historyPaths = 10
+
+// changedPaths are a commit's paths, as git log -z --name-only lists them, as a history warning names them.
+func changedPaths(names string) string {
+	paths := slices.DeleteFunc(strings.Split(names, "\x00"), func(p string) bool { return p == "" })
+	if len(paths) > historyPaths {
+		paths = append(paths[:historyPaths], "…")
+	}
+	return strings.Join(paths, ", ")
 }
 
 // pick is a range's refusal when strict, else a history's warning.
@@ -278,8 +353,20 @@ func May(principal, path string) bool {
 }
 
 // Documents are the paths of commit's shared folder and node's, each a regular file (mode 100644, never a link or
-// an executable) of at most DocumentMax bytes, DocumentsMax together; both folders' manifests must be there.
-func Documents(git func(args ...string) (string, error), commit, node string) ([]string, error) {
+// an executable) of at most DocumentMax bytes, DocumentsMax together; both folders' manifests must be there. With
+// join, for a node joining the repository under the name node, the shared folder's alone: node's folder must not
+// exist, as another node's settings would be taken over.
+func Documents(git func(args ...string) (string, error), commit, node string, join bool) ([]string, error) {
+	if join {
+		// Not from the recursive listing below, which shows no empty tree.
+		absent, err := NodeFolderAbsent(git, node, commit)
+		if err != nil {
+			return nil, err
+		}
+		if !absent {
+			return nil, msg.New(verifyNodeExists).With(map[string]any{"node": node})
+		}
+	}
 	out, err := git("ls-tree", "-r", "-z", "-l", commit, "--", "shared", "nodes/"+node)
 	if err != nil {
 		return nil, msg.Wrap(verifyFailed, err)
@@ -304,7 +391,11 @@ func Documents(git func(args ...string) (string, error), commit, node string) ([
 		}
 		paths = append(paths, p)
 	}
-	for _, manifest := range []string{"shared/manifest.json", "nodes/" + node + "/manifest.json"} {
+	manifests := []string{"shared/manifest.json", "nodes/" + node + "/manifest.json"}
+	if join {
+		manifests = manifests[:1]
+	}
+	for _, manifest := range manifests {
 		if !slices.Contains(paths, manifest) {
 			return nil, msg.New(verifyManifestMissing).With(map[string]any{"path": manifest})
 		}
