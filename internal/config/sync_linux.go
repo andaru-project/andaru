@@ -599,7 +599,7 @@ func (imp *importSides) resolve(read *[4]map[string]any, paths [4]string, catalo
 	}
 	// Add-on properties on both sides: moved to the shared folder by an add-on upgrade.
 	sharedNames := addonSettingNames(shared)
-	movedSecrets := map[string]bool{} // by store: an add-on's, one of whose properties moved
+	movedSecrets := map[string]map[string]bool{} // by store, the secrets the moved properties reference
 	for _, entry := range listItems(own["addons"]) {
 		id, _ := entry["id"].(string)
 		settings, _ := entry["settings"].(map[string]any)
@@ -611,8 +611,13 @@ func (imp *importSides) resolve(read *[4]map[string]any, paths [4]string, catalo
 			if !known || !addonPropertyShared(manifest, name) {
 				return fault("VALIDATION_FAILED", "", msg.New(syncAddonPropertyNodeSide).With(map[string]any{"addon": id, "property": name}))
 			}
+			for _, o := range addonSettingSecrets(map[string]any{name: settings[name]}) {
+				if movedSecrets["addon:"+id] == nil {
+					movedSecrets["addon:"+id] = map[string]bool{}
+				}
+				movedSecrets["addon:"+id][o.ref.Secret] = true
+			}
 			delete(settings, name)
-			movedSecrets["addon:"+id] = true
 			report.Moved = append(report.Moved, id+"/"+name)
 		}
 		if settings != nil && len(settings) == 0 {
@@ -640,10 +645,10 @@ func (imp *importSides) resolve(read *[4]map[string]any, paths [4]string, catalo
 				if _, both := sharedNamed[name]; !both {
 					continue
 				}
-				if !movedSecrets[store] {
+				if !movedSecrets[store][name] {
 					return fault("VALIDATION_FAILED", "", msg.New(syncSecretOnBothSides).With(map[string]any{"secret": name, "shared": paths[2], "own": paths[3]}))
 				}
-				// An add-on's secret on both sides went with its moved property.
+				// A secret on both sides that a moved property references went with it.
 				delete(ownNamed, name)
 			}
 			if len(ownNamed) == 0 && store != "core" {

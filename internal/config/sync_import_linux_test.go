@@ -215,6 +215,24 @@ func TestSyncImportMovedAddonProperties(t *testing.T) {
 		t.Errorf("moved %v, want %v", report.Moved, want)
 	}
 	checkRejoined(t, joined, cat, tree, other)
+	// A secret on both sides that no moved property references is two writers' value, though a property moved.
+	addSecret := func(d map[string]any) {
+		stores, _ := d["secrets"].(map[string]any)
+		if stores == nil {
+			stores = map[string]any{}
+			d["secrets"] = stores
+		}
+		named, _ := stores["addon:org.example.proxy"].(map[string]any)
+		if named == nil {
+			named = map[string]any{}
+			stores["addon:org.example.proxy"] = named
+		}
+		named["UNRELATED"] = map[string]any{"kind": "addon", "value": "u"}
+	}
+	unrelated := editDoc(t, editDoc(t, tree, "shared/secrets.json", addSecret), "nodes/fw1/secrets.json", addSecret)
+	if _, _, err = JoinImport(unrelated, cat, "fw1", accepted, accepted); faultKey(err) != string(syncSecretOnBothSides) {
+		t.Errorf("unrelated secret on both sides beside a moved property: %v", err)
+	}
 	// A property on both sides that this node's catalog places on the node waits for the add-on's upgrade.
 	both := editDoc(t, tree, "shared/config.json", func(d map[string]any) { proxyOf(d)["region"] = "us" })
 	if _, _, err = JoinImport(both, cat, "fw1", accepted, accepted); faultKey(err) != string(syncAddonPropertyNodeSide) {
