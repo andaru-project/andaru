@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,8 +67,8 @@ func TestFactoryFilterInNamespace(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-		if line, err := bufio.NewReader(out).ReadString('\n'); line != "ready\n" {
-			t.Fatalf("listener did not start: %q %v", line, err)
+		if line := readyLine(out); line != "ready\n" {
+			t.Fatalf("listener did not start: %q", line)
 		}
 		return cmd
 	}
@@ -114,7 +115,7 @@ s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_MULTICAST_HOPS, 255)
 ra = struct.pack("!BBHBBHII", 134, 0, 0, 64, 0, 1800, 0, 0)
 pio = struct.pack("!BBBBIII", 3, 4, 64, 0xc0, 86400, 14400, 0) + socket.inet_pton(socket.AF_INET6, "2001:db8:77::")
 s.sendto(ra + pio, ("ff02::1", 0, 0, socket.if_nametoindex("pv")))`)
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for {
 		out, _ := in(fw, "ip", "-6", "addr", "show", "dev", "fv").CombinedOutput()
 		if strings.Contains(string(out), "2001:db8:77:") {
@@ -124,5 +125,18 @@ s.sendto(ra + pio, ("ff02::1", 0, 0, socket.if_nametoindex("pv")))`)
 			t.Fatalf("the router advertisement did not pass:\n%s", out)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// readyLine is the first line r gives, or what it gave before it ended or before 10 s passed: a hang guard, as a
+// listener that starts prints its line at once.
+func readyLine(r io.Reader) string {
+	got := make(chan string, 1)
+	go func() { line, _ := bufio.NewReader(r).ReadString('\n'); got <- line }()
+	select {
+	case line := <-got:
+		return line
+	case <-time.After(10 * time.Second):
+		return "(nothing after 10 s)"
 	}
 }

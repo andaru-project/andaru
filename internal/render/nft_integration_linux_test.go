@@ -107,8 +107,15 @@ func startReady(t *testing.T, cmd *exec.Cmd) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	if line, err := bufio.NewReader(out).ReadString('\n'); line != "ready\n" {
-		t.Fatalf("listener did not start: %q %v", line, err)
+	got := make(chan string, 1)
+	go func() { line, _ := bufio.NewReader(out).ReadString('\n'); got <- line }()
+	select {
+	case line := <-got:
+		if line != "ready\n" {
+			t.Fatalf("listener did not start: %q", line)
+		}
+	case <-time.After(10 * time.Second): // a hang guard: a listener that starts prints its line at once
+		t.Fatal("listener printed nothing in 10 s")
 	}
 }
 

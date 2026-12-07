@@ -41,7 +41,7 @@ func rawClient(t *testing.T, h *harness) net.Conn {
 	return nc
 }
 
-// payload is a JSON string of n bytes, so a few frames fill the socket's buffer.
+// payload is a JSON string of n bytes, so a few frames fill a socket's buffer; a pipe holds none.
 func payload(n int) string { return `"` + strings.Repeat("x", n-2) + `"` }
 
 // disconnected reports whether the bus closed nc: what was sent drains, then the connection ends.

@@ -36,6 +36,8 @@ var (
 	blocklistFile     embed.FS
 	blockedPasswords  = loadBlocklist()
 	passwordAdmission = newHashAdmission(2, 16)
+	// verifyKey is the hash a password check computes; a test counts the checks through it.
+	verifyKey = argon2.IDKey
 )
 
 type hashAdmission struct {
@@ -251,7 +253,7 @@ func verifyPasswordHash(ctx context.Context, encoded, candidate []byte) (bool, e
 		return false, err
 	}
 	defer release()
-	actual := argon2.IDKey(candidate, parsed.salt, parsed.time, parsed.memory, parsed.threads, uint32(len(parsed.hash)))
+	actual := verifyKey(candidate, parsed.salt, parsed.time, parsed.memory, parsed.threads, uint32(len(parsed.hash)))
 	return subtle.ConstantTimeCompare(actual, parsed.hash) == 1, nil
 }
 
