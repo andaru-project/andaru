@@ -637,6 +637,19 @@ func TestUserSSHAccess(t *testing.T) {
 	if renamed := as(authz.ActorToken, other(`"displayName":"Alice"`), "ssh-rename"); renamed.Code != http.StatusOK {
 		t.Fatalf("a token renaming alice: %d %s", renamed.Code, renamed.Body)
 	}
+	// Enabled without the administrator role, a token cannot grant it; the check holds only at the expected revision.
+	revision, _ = identities.Revision(ctx)
+	enabled, none := true, []string{}
+	if account, _, err = identities.UpdateAccount(ctx, account.ID, revision, identity.UpdateAccountInput{Enabled: &enabled, RoleIDs: &none}); err != nil {
+		t.Fatal(err)
+	}
+	if refused := as(authz.ActorToken, other(`"roleIds":["`+authz.AdministratorRoleID+`"]`), "ssh-role"); refused.Code != http.StatusForbidden || !strings.Contains(refused.Body.String(), string(identitySSHNeedsBrowserSession)) {
+		t.Fatalf("a token granting the administrator role: %d %s", refused.Code, refused.Body)
+	}
+	revision, _ = identities.Revision(ctx)
+	if stale := as(authz.ActorToken, `{"displayName":"A","expectedRevision":`+strconv.FormatInt(revision+1, 10)+`}`, "ssh-stale"); stale.Code != http.StatusPreconditionFailed {
+		t.Fatalf("a token at a later revision: %d %s", stale.Code, stale.Body)
+	}
 	if self := as(authz.ActorAccount, body(""), "ssh-self"); self.Code != http.StatusOK {
 		t.Fatalf("a browser session: %d %s", self.Code, self.Body)
 	}

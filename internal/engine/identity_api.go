@@ -485,25 +485,31 @@ func (h *identityAPI) updateUser(w http.ResponseWriter, r *http.Request, id stri
 	// SSH access is a shell on the box: a token, which outlives who issued it, can neither change it nor give it back
 	// by enabling an account or granting it the administrator role.
 	if !actor.Root && actor.Actor.Kind != authz.ActorAccount {
-		before, err := h.identities.GetAccount(r.Context(), id)
+		// The account is read at the revision the change expects, so the state checked is the state changed.
+		revision, err := h.identities.Revision(r.Context())
+		before, accountErr := h.identities.GetAccount(r.Context(), id)
+		after, revisionErr := h.identities.Revision(r.Context())
+		if err = errors.Join(err, accountErr, revisionErr); err == nil && (revision != *request.ExpectedRevision || after != revision) {
+			err = identity.ErrConflict
+		}
 		if err != nil {
 			writeIdentityError(w, r, err)
 			return
 		}
-		after := before
+		changed := before
 		if request.Enabled != nil {
-			after.Enabled = *request.Enabled
+			changed.Enabled = *request.Enabled
 		}
 		if request.RoleIDs != nil {
-			after.RoleIDs = *request.RoleIDs
+			changed.RoleIDs = *request.RoleIDs
 		}
 		if request.SSHAllowed != nil {
-			after.SSHAllowed = *request.SSHAllowed
+			changed.SSHAllowed = *request.SSHAllowed
 		}
 		if request.SSHKeys != nil {
-			after.SSHKeys = *request.SSHKeys
+			changed.SSHKeys = *request.SSHKeys
 		}
-		if ssh || after.SignsInOverSSH() && !before.SignsInOverSSH() {
+		if ssh || changed.SignsInOverSSH() && !before.SignsInOverSSH() {
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identitySSHNeedsBrowserSession))
 			return
 		}

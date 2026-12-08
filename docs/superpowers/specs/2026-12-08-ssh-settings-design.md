@@ -54,7 +54,9 @@ any port (`andaru.cil`), since the port is the administrator's choice.
   Turning passwords on is a system-wide choice; the per-account toggle governs keys only, as every sign-in is admin.
 - **Who sets it.** SSH access changes from the root console or a signed-in browser session with `users.manage`,
   never with an API token: a token outlives who issued it, and SSH access is a shell. A token cannot give it back
-  either, by enabling an account or granting it the administrator role when that would install its keys.
+  either, by enabling an account or granting it the administrator role when that would install its keys. A restore
+  is the exception it already is for passwords: the token of an administrator scoped to every capability may restore
+  the users, their credentials and so their SSH access, as the restore's own authorization allows.
 - Disabling an account or revoking its keys stops new sign-ins; sessions already open stay, as they all are admin's.
 - The engine writes `/etc/ssh/andaru/authorized_keys` (root, 0644, in a directory tmpfiles.d creates) at its start and
   after each change of the users (`identity.Store.OnChange`), so restores, imports and resets reach it. The file
