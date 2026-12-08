@@ -6,6 +6,8 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 )
@@ -19,8 +21,10 @@ const (
 )
 
 const (
-	syncRoleApplyPending msg.Key = "api.sync.roleApplyPending"
-	syncRoleInvalid      msg.Key = "api.sync.roleInvalid"
+	syncRoleApplyForbidden msg.Key = "api.sync.roleApplyForbidden"
+	syncRoleApplyPending   msg.Key = "api.sync.roleApplyPending"
+	syncRoleInvalid        msg.Key = "api.sync.roleInvalid"
+	syncStandbyMissing     msg.Key = "api.sync.standbyMissing"
 )
 
 // standby reports whether this node is a standby. It reads settings.json without the lock, which a commit run may hold
@@ -65,11 +69,15 @@ func (c *syncCoordinator) setRole(role string) error {
 // followRole gates the coordinators and applies by the node's role, and nudges the coordinators when it changes.
 func followRole(sync *syncCoordinator, dynamicDNS *ddnsCoordinator, acmeOrders *acmeCoordinator, feeds *aliasFeeds, applies *appliesHandler) {
 	dynamicDNS.standby, acmeOrders.standby, feeds.standby, applies.standby = sync.standby, sync.standby, sync.standby, sync.standby
+	applies.setActive = func() error { return sync.setRole(syncRoleActive) }
 	sync.roleChanged = func() { dynamicDNS.nudge(); acmeOrders.nudge(); feeds.nudge() }
 }
 
 // role serves PUT /api/v1/sync/role, which takes the role and the account's password; root over the socket needs none.
-// It is audited as a change of the sync settings, with the role as its target.
+// Neither switch is made while an apply awaits confirmation. A switch to standby also needs configuration.apply: it
+// applies the standby configuration of the saved head (config.StandbyDeclaration), with a confirmation deadline 120
+// seconds away, and answers with that apply beside the status; asked again on a standby, it applies it again. It is
+// audited as a change of the sync settings, with the role as its target.
 func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActor) {
 	_, in, ok := decodeIdentityBody[struct {
 		Role     string `json:"role"`
@@ -87,6 +95,10 @@ func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActo
 	case !actor.Root && actor.Actor.Kind != authz.ActorAccount:
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityReauthNeedsBrowserSession))
 		return
+	case in.Role == syncRoleStandby && !hasCapability(actor, authz.ConfigurationApply):
+		// It activates a generation, as POST /api/v1/applies does.
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(syncRoleApplyForbidden))
+		return
 	}
 	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionSyncSettingsChanged, in.Role)
 	if err != nil {
@@ -103,24 +115,47 @@ func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActo
 	}
 	// The applies lock is taken before the authorization lock, as an apply takes them. A switch asked for while an
 	// apply runs waits for it, at most realizeLimit, and is then refused, as that apply awaits confirmation.
-	if in.Role == syncRoleStandby && a.unlessAwaiting != nil {
+	var applied *generation.Generation
+	switch {
+	case in.Role == syncRoleStandby && a.toStandby != nil:
+		if applied, err = a.toStandby(w, r, set); err == nil && applied == nil {
+			finish(audit.ResultFailure) // the apply failed, and said so
+			return
+		}
+	case a.unlessAwaiting != nil:
 		err = a.unlessAwaiting(set)
-	} else {
+	default:
 		err = set()
 	}
+	result := audit.ResultSuccess
+	if err != nil || applied != nil && (applied.State.State == generation.Failed || applied.State.State == generation.RolledBack) { // a failed apply's answer says why
+		result = audit.ResultFailure
+	}
+	finish(result)
 	switch {
 	case errors.Is(err, errApplyAwaiting):
-		finish(audit.ResultFailure)
 		writeMessage(w, r, http.StatusConflict, "APPLY_IN_PROGRESS", msg.New(syncRoleApplyPending))
+	case errors.Is(err, config.ErrNoStandby):
+		writeMessage(w, r, http.StatusConflict, "STANDBY_MISSING", msg.New(syncStandbyMissing))
 	case errors.Is(err, identity.ErrAuthentication):
-		finish(audit.ResultFailure)
 		// 403, not 401, which would sign the web session out.
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityPasswordAuthFailed))
 	case err != nil:
-		finish(audit.ResultFailure)
 		a.fail(w, r, err)
 	default:
-		finish(audit.ResultSuccess)
-		a.writeStatus(w, r)
+		status, err := a.sync.status(r.Context())
+		if err != nil {
+			a.fail(w, r, err)
+			return
+		}
+		var apply *applyView
+		if applied != nil {
+			v := viewApply(*applied)
+			apply = &v
+		}
+		writeJSON(w, r, http.StatusOK, struct {
+			syncStatus
+			Apply *applyView `json:"apply,omitempty"`
+		}{status, apply})
 	}
 }

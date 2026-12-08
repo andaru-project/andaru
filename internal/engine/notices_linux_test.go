@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -307,5 +308,36 @@ func TestAdapterLines(t *testing.T) {
 	lines, err := adapterLines(declaration, links)
 	if err != nil || len(lines) != 2 || lines[0].In("en") != "lan: no adapter has the MAC 52:54:00:aa:bb:01" || lines[1].In("en") != "wan: several adapters match (ens18, ens19)" {
 		t.Fatalf("lines %v: %v", lines, err)
+	}
+}
+
+// A standby configuration's adapters are those of its LAN, the management segment's links: the saved version's others
+// are not missing.
+func TestLiveAdaptersOfAStandbyConfiguration(t *testing.T) {
+	stateDir := t.TempDir()
+	dir := generation.Dir(stateDir)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	id, err := generation.Create(dir, generation.Manifest{SavedVersion: "1", Standby: true}, map[string][]byte{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closure := `{"links":[{"id":"lnk_00000001-0000-4000-8000-000000000001","name":"lan","kind":"ethernet","enabled":true,"permanentMac":"52:54:00:aa:bb:01"}]}`
+	if err = os.WriteFile(filepath.Join(dir, strconv.Itoa(id), "lan-closure.json"), []byte(closure), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "pointers.json"), fmt.Appendf(nil, `{"confirmed":%d,"lastKnownGood":null,"pending":null,"live":%d}`, id, id), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The store holds no version: the saved version is not read.
+	lines, err := liveAdapters(stateDir, nil, func(context.Context) ([]host.LinkStatus, error) { return nil, nil })(t.Context())
+	if err != nil || len(lines) != 1 || lines[0].In("en") != "lan: no adapter has the MAC 52:54:00:aa:bb:01" {
+		t.Fatalf("lines %v: %v", lines, err)
+	}
+	// Nor for the LAN a factory reset keeps.
+	body, live, err := liveLAN(t.Context(), dir, nil)
+	if err != nil || !live || string(body) != closure {
+		t.Fatalf("live LAN %s %v: %v", body, live, err)
 	}
 }

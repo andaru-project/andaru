@@ -39,6 +39,9 @@ const (
 	policyManagementSourcesIPv4         msg.Key = "config.policy.managementSourcesIPv4"
 	policyManagementRuleInvalid         msg.Key = "config.policy.managementRuleInvalid"
 	policyManagementStaticIPv4          msg.Key = "config.policy.managementStaticIPv4"
+	policyManagementStandbyAddress      msg.Key = "config.policy.managementStandbyAddress"
+	policyManagementStandbyGateway      msg.Key = "config.policy.managementStandbyGateway"
+	policyManagementStandbyNoGateway    msg.Key = "config.policy.managementStandbyNoGateway"
 	policyMembersOnlyGroups             msg.Key = "config.policy.membersOnlyGroups"
 	policyNetworkExpected               msg.Key = "config.policy.networkExpected"
 	policyNeverAddresses                msg.Key = "config.policy.neverAddresses"
@@ -389,7 +392,8 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 	if m := d.Management; m != nil {
 		// The management segment is reached at a static IPv4 address, which a factory reset keeps. It may carry IPv6 too,
 		// static or from a delegated prefix, which a reset drops.
-		if i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == m.Segment }); i < 0 {
+		i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == m.Segment })
+		if i < 0 {
 			bad("/management/segment", msg.New(policySegmentMissing))
 		} else if d.Segments[i].Link == "" {
 			// The node must reach its own management path, whatever other nodes share.
@@ -399,6 +403,26 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 		} else if anyUplink(d, d.Segments[i]) {
 			// A segment that reaches out would offer SSH and the web interface to the networks behind its gateway.
 			bad("/management/segment", msg.New(policyManagementUplink))
+		}
+		if st := m.Standby; st != nil {
+			// The standby keeps one of the segment's static IPv4 addresses, which the active node holds too, and reaches
+			// out through a neighbour on its subnet: the active node.
+			var static []string
+			if i >= 0 && d.Segments[i].Addressing.IPv4.Mode == "static" {
+				static = d.Segments[i].Addressing.IPv4.Addresses
+			}
+			address, err := netip.ParsePrefix(st.Address)
+			gw, gwErr := netip.ParseAddr(st.Gateway)
+			held := slices.ContainsFunc(static, func(a string) bool { p, err := netip.ParsePrefix(a); return err == nil && p == address })
+			switch {
+			case err != nil || !held:
+				bad("/management/standby/address", msg.New(policyManagementStandbyAddress))
+			case address.Bits() == 32:
+				bad("/management/standby/address", msg.New(policyManagementStandbyNoGateway))
+			case gwErr != nil || !gw.Is4() || !validUnicast(gw) || gw == address.Addr() || !address.Masked().Contains(gw) ||
+				subnetEdge(address, gw):
+				bad("/management/standby/gateway", msg.New(policyManagementStandbyGateway))
+			}
 		}
 		sourceFamilies := map[int]bool{}
 		for j, ref := range m.AllowedSources {

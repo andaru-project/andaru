@@ -179,15 +179,7 @@ func validateServices(d *declaration) []FieldError {
 		holdsOwn := func(first, last netip.Addr) bool {
 			return slices.ContainsFunc(mine, func(p netip.Prefix) bool { return !p.Addr().Less(first) && !last.Less(p.Addr()) })
 		}
-		// The subnet's own network and broadcast addresses are never a host's.
-		edge := func(a netip.Addr) bool {
-			if !ok {
-				return false
-			}
-			b, n := a.As4(), subnet.Addr().As4()
-			host := binary.BigEndian.Uint32(b[:]) - binary.BigEndian.Uint32(n[:])
-			return own.Bits() <= 30 && (host == 0 || host == 1<<(32-own.Bits())-1)
-		}
+		edge := func(a netip.Addr) bool { return ok && subnetEdge(own, a) }
 		if e.LeaseTime != 0 && (e.LeaseTime < 300 || e.LeaseTime > 604800) {
 			bad(p+"/leaseTime", msg.New(dhcpLeaseTimeRange))
 		}
@@ -671,4 +663,12 @@ func validateDHCPOptions(options []dhcpOption, v6 bool, p string, bad func(strin
 			}
 		}
 	}
+}
+
+// subnetEdge says whether a, in own's IPv4 subnet, is its network or broadcast address, which are never a host's. A
+// /31 or /32 has neither.
+func subnetEdge(own netip.Prefix, a netip.Addr) bool {
+	b, n := a.As4(), own.Masked().Addr().As4()
+	host := binary.BigEndian.Uint32(b[:]) - binary.BigEndian.Uint32(n[:])
+	return own.Bits() <= 30 && (host == 0 || host == 1<<(32-own.Bits())-1)
 }

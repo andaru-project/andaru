@@ -303,7 +303,8 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	realized := false // over the factory network, a backup always says network
-	if observed.Live != nil {
+	// A standby configuration realizes no saved version.
+	if observed.Live != nil && !observed.LiveStandby {
 		if realized, err = realizes(r.Context(), h.store.RealizationInput, &documents.SavedVersion, config.Version(observed.LiveSavedVersion)); err != nil {
 			slog.WarnContext(r.Context(), "compare the saved version with the live generation for the backup", "error", err)
 		}

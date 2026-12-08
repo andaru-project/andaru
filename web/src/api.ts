@@ -1393,8 +1393,9 @@ export class ApiClient {
     return this.request<SyncStatus>('/api/v1/sync/enable', { method: 'POST', body: JSON.stringify({ password }) }, true);
   }
 
+  // A switch to standby answers the apply of the standby configuration, to confirm before its deadline.
   setSyncRole(role: SyncRole, password: string) {
-    return this.request<SyncStatus>('/api/v1/sync/role', { method: 'PUT', body: JSON.stringify({ role, password }) }, true);
+    return this.request<SyncStatus & { apply?: Apply }>('/api/v1/sync/role', { method: 'PUT', body: JSON.stringify({ role, password }) }, true);
   }
 
   saveSyncSigners(allowedSigners: string[], password: string) {

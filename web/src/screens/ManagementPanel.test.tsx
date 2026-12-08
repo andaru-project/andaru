@@ -608,4 +608,72 @@ describe('ManagementPanel', () => {
     const zones = within(dialog).getByLabelText(/^Management zones/, { selector: 'input' });
     await waitFor(() => expect(zones).toHaveAttribute('aria-invalid', 'true'));
   });
+  it('saves the standby address, picked from the segment\'s static IPv4 addresses, and gateway, shows their refusals on them, and summarizes them', async () => {
+    const user = userEvent.setup();
+    const segments = baseSnapshot.value.segments.map((seg) => (seg.id === 'seg_lan' ? { ...seg, addressing: { ...seg.addressing, ipv4: { mode: 'static' as const, addresses: ['192.168.1.1/24', '192.168.1.2/24'] } } } : seg));
+    const snapshot: Snapshot = { ...baseSnapshot, value: { ...baseSnapshot.value, segments } };
+    const bodies: unknown[] = [];
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: { segment: 'seg_lan', allowedSources: ['adr_admin'] } }),
+      '/api/v1/config': () => jsonResponse(200, snapshot),
+      'PUT /api/v1/config/management': (init) => {
+        const sent = JSON.parse(String(init?.body ?? '{}')) as { standby?: { gateway: string } };
+        bodies.push(sent);
+        if (sent.standby?.gateway === '192.168.1.2') {
+          return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'configuration validation failed', details: [
+            { path: '/management/standby/gateway', key: 'config.policy.managementStandbyGateway', message: 'Bad gateway.' },
+          ] } });
+        }
+        return jsonResponse(200, { state: 'saved', savedVersion: '11', version: '4', value: sent });
+      },
+    });
+    const onSaved = vi.fn();
+    render(<MemoryRouter><ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByText('Settings sync standby:').nextElementSibling).toHaveTextContent('None');
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    expect(within(dialog).getByText(/the gateway it reaches the repository through: the active node's address/)).toBeInTheDocument();
+
+    await user.click(within(dialog).getByLabelText('Standby address', { selector: 'input' }));
+    expect(screen.getByRole('option', { name: '192.168.1.1/24' })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: '192.168.1.2/24' }));
+    await user.type(within(dialog).getByLabelText('Standby gateway'), '192.168.1.2');
+    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    expect(await within(dialog).findByText('The standby gateway must be a host address in the standby address\'s subnet, other than the standby address.')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Standby gateway')).toHaveAttribute('aria-invalid', 'true');
+
+    await user.clear(within(dialog).getByLabelText('Standby gateway'));
+    await user.type(within(dialog).getByLabelText('Standby gateway'), '192.168.1.1');
+    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(bodies.at(-1)).toEqual({ segment: 'seg_lan', allowedSources: ['adr_admin'], standby: { address: '192.168.1.2/24', gateway: '192.168.1.1' } });
+  });
+
+  it('shows a saved standby in the summary and leaves it out of a save once its address is cleared', async () => {
+    const user = userEvent.setup();
+    const standby = { address: '192.168.1.1/24', gateway: '192.168.1.254' };
+    const snapshot: Snapshot = { ...baseSnapshot, value: { ...baseSnapshot.value, management: { segment: 'seg_lan', standby } } };
+    let saved: unknown;
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: { segment: 'seg_lan', standby } }),
+      '/api/v1/config': () => jsonResponse(200, snapshot),
+      'PUT /api/v1/config/management': (init) => {
+        saved = JSON.parse(String(init?.body ?? '{}'));
+        return jsonResponse(200, { state: 'saved', savedVersion: '11', version: '4', value: saved });
+      },
+    });
+    const onSaved = vi.fn();
+    render(<MemoryRouter><ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByText('192.168.1.1/24 via 192.168.1.254')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    expect(within(dialog).getByLabelText('Standby address', { selector: 'input' })).toHaveValue('192.168.1.1/24');
+    await user.click(within(dialog).getByLabelText('Standby address', { selector: 'input' }));
+    await user.click(screen.getByRole('option', { name: '192.168.1.1/24' }));
+    // The gateway left as it was does not keep half a standby block.
+    expect(within(dialog).getByLabelText('Standby gateway')).toHaveValue('192.168.1.254');
+    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(saved).toEqual({ segment: 'seg_lan' });
+  });
 });

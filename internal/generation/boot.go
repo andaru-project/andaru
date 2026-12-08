@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/authz"
@@ -79,7 +78,7 @@ func (r Realizer) Confirm(ctx context.Context, id int) (result error) {
 // copyKeptFirst copies the closure written beside this generation. A missing
 // file is a generation without management or from before this copy existed.
 func (r Realizer) copyKeptFirst(ctx context.Context, id int) {
-	raw, err := os.ReadFile(filepath.Join(r.dir(), strconv.Itoa(id), "lan-closure.json"))
+	raw, err := os.ReadFile(LANClosurePath(r.dir(), id))
 	if err != nil {
 		if !os.IsNotExist(err) {
 			slog.Error("read the LAN closure", "error", err)

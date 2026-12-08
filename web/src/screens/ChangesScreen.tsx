@@ -52,11 +52,14 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   // meanwhile never swaps what Apply sends.
   const load = useCallback(async () => {
     const [applies, first] = await Promise.all([api.listApplies(), api.versions(100)]);
-    const liveSaved = liveApply(applies)?.savedVersion ?? '0';
+    const liveAtLoad = liveApply(applies);
+    const liveSaved = liveAtLoad?.savedVersion ?? '0';
     // The newest apply the review saw; a newer one in the shell's change state means live may have moved.
     const lastApply = applies.items[0]?.id ?? '0';
     const reviewed = first.items[0]?.id ?? '0';
     if (!applies.unapplied) return { lastApply, reviewed, unapplied: false, changes: null };
+    // A standby configuration runs, which no saved version describes: nothing to tell the saved one's difference from.
+    if (liveAtLoad?.standby) return { lastApply, reviewed, unapplied: true, changes: { baseline: null, preview: await api.previewNetwork(reviewed), versions: [] } };
     const saved: VersionInfo[] = [];
     let page = first;
     collect: for (;;) {
@@ -146,8 +149,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   // Stale only when the shell has seen something newer than the review; a review newer than the
   // shell's last read (another session applied meanwhile) is not stale.
   const stale = !detail ? '' : newer(state.head, detail.reviewed) ? t('changes.stale.newVersion', { version: state.head }) : state.applies.unapplied && !detail.unapplied ? t('changes.stale.unapplied', { version: state.head }) : newer(latest?.id ?? '0', detail.lastApply) ? t('changes.stale.live') : '';
-  const changed = changes ? differences(changes.baseline.value, changes.versions[0].value, changes.versions.flatMap((version) => version.changes)) : [];
-  const names = changes ? referenceNames(changes.baseline.value, changes.versions[0].value) : new Map<string, string>();
+  const changed = changes?.baseline ? differences(changes.baseline.value, changes.versions[0].value, changes.versions.flatMap((version) => version.changes)) : [];
+  const names = changes?.baseline ? referenceNames(changes.baseline.value, changes.versions[0].value) : new Map<string, string>();
   const errors = changes?.preview.findings.filter((finding) => finding.severity === 'error') ?? [];
   const warnings = changes?.preview.findings.filter((finding) => finding.severity === 'warning') ?? [];
   const inFlight = latest?.state === 'awaiting_confirmation' || latest?.state === 'activating';
@@ -182,6 +185,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       {(latest?.state === 'failed' || latest?.state === 'rolled_back') && <Alert color="red" role="status" title={latest.state === 'failed' ? t('pending.failed') : t('pending.rolledBack')}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
       {latest?.state === 'confirmed' && latest.id === live?.id && !state.applies.unapplied && <Alert color="green" role="status" title={t('changes.state.confirmed')}>{t('changes.confirmedText', { id: latest.id, version: latest.savedVersion })}</Alert>}
 
+      {live?.standby && <Alert color="yellow" role="status" title={t('changes.standby.live.title')}>{t('changes.standby.live.text', { id: live.id, version: live.savedVersion })}</Alert>}
       <Paper withBorder p="md">
         <Title order={3} size="h4">{t('changes.live.title')}</Title>
         {live ? <Text>{t('changes.live.text', { id: live.id, version: live.savedVersion, state: stateLabels[live.state] })}</Text> : <Text>{t('changes.live.none')}</Text>}
@@ -191,7 +195,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
         <Paper withBorder p="md">
           <Stack>
             <Title order={3} size="h4">{t('changes.review.title')}</Title>
-            {!detail ? <Loader aria-label={t('changes.review.loading')} /> : !changes ? (!(review.error && connected) && <Text role="status">{t('changes.review.nothing')}</Text>) : (
+            {!detail ? <Loader aria-label={t('changes.review.loading')} /> : !changes ? (!(review.error && connected) && <Text role="status">{t('changes.review.nothing')}</Text>) : !changes.baseline ? <Text role="status">{t('changes.review.standby', { version: detail.reviewed })}</Text> : (
               <>
                 <Stack gap="xs">{changes.versions.map((version) => <div key={version.id}><Text fw={600} className="tabular">{t('changes.review.version', { version: version.id, actor: version.actor, time: formatTimestamp(version.createdAt, timeZone) })}</Text><Text size="sm" c="dimmed">{t('changes.review.objects', { count: version.changes.length })}</Text></div>)}</Stack>
                 {changed.length === 0 ? <Text role="status">{t('changes.review.noDifference')}</Text> : changed.map((item) => (

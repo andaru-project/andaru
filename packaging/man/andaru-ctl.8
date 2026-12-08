@@ -22,6 +22,7 @@ Read and change Andaru\(aqs configuration through the running engine. Success is
   versions       List the saved versions and show one
   preview        Show the files a saved version would give the network
   apply          Make the saved network live behind a rollback timer
+  sync           Switch this node\(aqs settings sync role
   applies        List applies; confirm or roll one back
   backup         Create, inspect and restore portable backups
   users          Manage user accounts
@@ -200,6 +201,26 @@ Options:
 Example:
   sudo andaru ctl apply network \-\-saved\-version 12
   sudo andaru ctl applies confirm 1   # from a NEW session
+.fi
+.in
+.SS andaru ctl sync
+.nf
+.in 0
+Switch this node\(aqs settings sync role.
+
+usage: andaru ctl sync role active|standby
+
+A standby runs its standby configuration: the management segment at
+management.standby\(aqs address, a default route through its gateway and the
+box defaults, nothing else. Switching to standby applies it; unless
+confirmed from a new session within 120 seconds, the previous network
+and role return. Switching to active changes nothing
+the node runs: apply the saved version after it. Neither switch is made
+while an apply awaits confirmation.
+
+Example:
+  sudo andaru ctl sync role standby
+  sudo andaru ctl applies confirm 4   # from a NEW session
 .fi
 .in
 .SS andaru ctl applies

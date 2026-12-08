@@ -43,9 +43,15 @@ type FileEntry struct {
 // Manifest is written once by the engine and never changed.
 type Manifest struct {
 	// Baseline and Takeover are what older generations say of a takeover: read and ignored, and never written.
-	Baseline              json.RawMessage `json:"baseline,omitempty"`
-	ID                    int             `json:"id"`
-	SavedVersion          string          `json:"savedVersion"`
+	Baseline     json.RawMessage `json:"baseline,omitempty"`
+	ID           int             `json:"id"`
+	SavedVersion string          `json:"savedVersion"`
+	// Standby marks a generation of the standby configuration derived from SavedVersion (config.StandbyDeclaration):
+	// it does not realize that saved version.
+	Standby bool `json:"standby,omitempty"`
+	// StandbyFrom is the role a standby generation's switch replaced, "active" or "standby"; an older standby
+	// generation without it was a switch from active.
+	StandbyFrom           string          `json:"standbyFrom,omitempty"`
 	AuthorizationDigest   string          `json:"authorizationDigest"`
 	IdentityRevision      int64           `json:"identityRevision"`
 	CreatedAt             time.Time       `json:"createdAt"`
@@ -157,6 +163,11 @@ var (
 
 // Dir is where generations live under the engine's state directory.
 func Dir(stateDir string) string { return filepath.Join(stateDir, "generations") }
+
+// LANClosurePath is where the LAN closure of generation id, under dir, is kept beside it.
+func LANClosurePath(dir string, id int) string {
+	return filepath.Join(dir, strconv.Itoa(id), "lan-closure.json")
+}
 
 func isAddonEnv(path string) bool {
 	m := addonEnv.FindStringSubmatch(path)

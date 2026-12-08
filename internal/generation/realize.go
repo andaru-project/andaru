@@ -839,11 +839,11 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 		return i >= 0 && !asksIPv4(next[i].data)
 	})
 	// A link only the factory network ran, for which the new set has no file of its kernel name, goes down on purpose
-	// once the catch-all takes it: the install seed's first apply does that, the only apply the gates let leave a
-	// connected link out (#454).
+	// once the catch-all takes it: the install seed's first apply does that (#454), and a standby configuration, which
+	// keeps the management segment's link alone: the only applies the gates let leave a connected link out.
 	leftOut := func(name string) bool {
 		i := slices.IndexFunc(before.managed, func(m host.Managed) bool { return m.Name == name })
-		return i >= 0 && before.managed[i].NetworkFile == FactoryNetwork &&
+		return i >= 0 && (before.managed[i].NetworkFile == FactoryNetwork || g.Standby) &&
 			!slices.ContainsFunc(next, func(f placed) bool { return filepath.Base(f.path) == "50-andaru-"+name+".network" })
 	}
 	names = slices.DeleteFunc(names, leftOut)

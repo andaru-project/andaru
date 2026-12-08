@@ -1,12 +1,15 @@
-import { AccordionChevron, Alert, Button, Checkbox, Collapse, CopyButton, FileInput, Group, List, Modal, NativeSelect, PasswordInput, Radio, Stack, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
-import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
-import { ApiClient, reportError } from '../api';
+import { AccordionChevron, Alert, Anchor, Button, Checkbox, Collapse, CopyButton, FileInput, Group, List, Modal, NativeSelect, PasswordInput, Radio, Stack, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
+import { Link } from 'react-router';
+import { ApiClient, ApiError, reportError } from '../api';
 import { backupStoreOrder, maxPassphraseBytes, minPassphraseChars, restoreBlockers, validateNewBackupPassphrase } from '../backup';
 import { triggerDownload } from '../download';
+import { clock } from '../changes';
 import { engineText, t, type EngineMessage } from '../i18n';
 import { short } from '../sync';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import type { Session, SyncJoin, SyncRestorePreview, SyncRole, SyncStatus } from '../types';
+import type { Apply, Session, SyncJoin, SyncRestorePreview, SyncRole, SyncStatus } from '../types';
+import { useVisiblePoll } from '../useResource';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
 import { SyncSigners } from './SyncSigners';
 
@@ -145,6 +148,8 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const timeZone = useTimeZone();
   const canExportSecrets = session.capabilities.includes('backups.exportSecrets');
   const canRestore = canExportSecrets && session.capabilities.includes('backups.restore');
+  // A switch to standby applies the standby configuration, as an apply does.
+  const canApply = session.capabilities.includes('configuration.apply');
 
   // A draft is null until edited, so the saved settings show.
   const [repositoryUrl, setRepositoryUrl] = useState<string | null>(null);
@@ -158,6 +163,31 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   // The role picked, null until it differs from the node's, and the password its change takes.
   const [role, setRole] = useState<SyncRole | null>(null);
   const [rolePassword, setRolePassword] = useState('');
+  // The apply of the standby configuration a switch to standby made, and whether a switch was refused for want of the
+  // management settings' standby address and gateway.
+  const [standbyApply, setStandbyApply] = useState<Apply | null>(null);
+  const [standbyMissing, setStandbyMissing] = useState(false);
+  // A standby asked to apply its standby configuration again.
+  const [reapply, setReapply] = useState(false);
+  // The apply awaiting confirmation is followed until it no longer does: confirmed, rolled back or past its deadline.
+  const standbyAwaiting = standbyApply?.state === 'awaiting_confirmation' || standbyApply?.state === 'activating';
+  const awaitedId = standbyAwaiting ? standbyApply.id : '';
+  const awaitedDeadline = standbyAwaiting ? standbyApply.deadline : undefined;
+  const followStandbyApply = useCallback(() => {
+    // A poll answered late clears only the apply it followed, not one a later switch made.
+    const done = () => setStandbyApply((current) => (current?.id === awaitedId ? null : current));
+    void api.listApplies().then((applies) => {
+      if (applies.pointers.pending === awaitedId) return;
+      done();
+      void reload(); // a rollback at its deadline made the node active again
+    }, () => {
+      // Unreadable, as for an account without configuration.read: the status still says the role. The rollback timer
+      // fires up to its margin (60 s) after the deadline, so the status is followed until then and a poll beyond it.
+      if (awaitedDeadline && Date.parse(awaitedDeadline) + 65_000 <= Date.now()) done();
+      void reload();
+    });
+  }, [api, awaitedId, awaitedDeadline, reload]);
+  useVisiblePoll(followStandbyApply, 5_000, standbyAwaiting);
   // Start a new history asks for its confirmation, and the password it takes, in a dialog.
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetPassword, setResetPassword] = useState('');
@@ -263,8 +293,18 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
 
   function changeRole(next: SyncRole) {
     if (!rolePassword) return refuse('rolePassword', t('backups.sync.passwordRequired'));
+    // An apply awaiting confirmation stays until an answer replaces it: a refused switch leaves it awaiting.
+    setStandbyApply((current) => (current?.state === 'awaiting_confirmation' || current?.state === 'activating' ? current : null));
+    setStandbyMissing(false);
     void run('role', async () => {
-      await api.setSyncRole(next, rolePassword).finally(() => setRolePassword(''));
+      try {
+        const answer = await api.setSyncRole(next, rolePassword).finally(() => setRolePassword(''));
+        setStandbyApply(answer.apply ?? null);
+        setReapply(false);
+      } catch (err) {
+        setStandbyMissing(err instanceof ApiError && err.code === 'STANDBY_MISSING');
+        throw err;
+      }
       setRole(null);
     });
   }
@@ -389,7 +429,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
     role: true,
     reset: resettable,
   };
-  const picked = role !== null && role !== status.role ? role : null;
+  const picked = role !== null && role !== status.role ? role : reapply ? 'standby' : null;
   const keys = (
     <>
       {status.deployKey && (
@@ -413,12 +453,16 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
         <Radio.Group label={t('backups.sync.role.label')} description={t('backups.sync.role.description')} value={picked ?? status.role} onChange={(value) => setRole(value as SyncRole)}>
           <Group mt="xs">
             <Radio value="active" label={t('backups.sync.role.active')} disabled={locked} />
-            <Radio value="standby" label={t('backups.sync.role.standby')} disabled={locked} />
+            <Radio value="standby" label={t('backups.sync.role.standby')} disabled={locked || !canApply} />
           </Group>
         </Radio.Group>
+        {!picked && status.role === 'standby' && canApply && (
+          <Group><Button size="xs" variant="default" disabled={locked} onClick={() => setReapply(true)}>{t('backups.sync.role.reapply')}</Button></Group>
+        )}
         {picked && (
           <form onSubmit={(event) => { event.preventDefault(); changeRole(picked); }} noValidate>
             <Stack gap="xs">
+              {picked === 'standby' && <Alert color="yellow" role="status" title={t('backups.sync.role.standbyApplies.title')}>{t('backups.sync.role.standbyApplies.text')}</Alert>}
               <PasswordInput
                 label={t('backups.sync.role.password')}
                 autoComplete="current-password"
@@ -429,12 +473,24 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
                 onChange={(event) => { setRolePassword(event.currentTarget.value); typed('rolePassword'); }}
               />
               <Group>
-                <Button type="submit" loading={busy === 'role'} disabled={locked}>{t(`backups.sync.role.change.${picked}`)}</Button>
+                <Button type="submit" loading={busy === 'role'} disabled={locked}>{picked === status.role ? t('backups.sync.role.reapply') : t(`backups.sync.role.change.${picked}`)}</Button>
               </Group>
             </Stack>
           </form>
         )}
         {errorAt('role')}
+        {standbyMissing && error?.kind === 'role' && <Anchor component={Link} to="/network/interfaces" size="sm">{t('backups.sync.role.openManagement')}</Anchor>}
+        {standbyAwaiting && (
+          <Alert color="orange" role="status" title={t('backups.sync.role.standbyAwaiting.title')}>
+            <Stack gap="xs">
+              <Text size="sm">{t('backups.sync.role.standbyAwaiting.text', { id: standbyApply.id, time: standbyApply.deadline ? clock(standbyApply.deadline, timeZone) : t('pending.unknownTime') })}</Text>
+              <Anchor component={Link} to="/changes" size="sm">{t('backups.sync.role.standbyAwaiting.review')}</Anchor>
+            </Stack>
+          </Alert>
+        )}
+        {(standbyApply?.state === 'failed' || standbyApply?.state === 'rolled_back') && (
+          <Alert color="red" role="alert" title={t('backups.sync.role.standbyFailed')}>{standbyApply.reason && engineText(standbyApply.reason)}</Alert>
+        )}
       </Stack>
 
       {!status.enabled && (

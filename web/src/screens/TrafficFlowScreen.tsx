@@ -2,6 +2,7 @@ import { Alert, Anchor, Badge, Button, Card, Group, NativeSelect, Paper, Segment
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError } from '../api';
+import { liveApply } from '../changes';
 import { t } from '../i18n';
 import { simulateTrafficFlow, validateProbe, type FlowStep, type FlowVerdict, type StepOutcome, type TrafficProbe, type TrafficProtocol } from '../trafficFlow';
 import type { Applies, Lease6, LinkStatus, PrefixView, Session, Snapshot } from '../types';
@@ -39,6 +40,8 @@ const verdictColor: Record<FlowVerdict, string> = {
 interface LoadedContext {
   saved: Snapshot;
   liveVersion: string | null;
+  // The live generation is the standby configuration, which no saved version's declaration describes.
+  liveStandby: boolean;
   hasUnapplied: boolean;
   liveSnapshot: Snapshot['value'] | null;
   liveLinks: LinkStatus[];
@@ -132,17 +135,16 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
       if (attempt === 1) liveStatusVersionMismatch = true;
     }
 
-    const liveApplyId = applies?.pointers.live;
-    const liveVersion = liveApplyId
-      ? (applies?.items.find((item) => item.id === liveApplyId)?.savedVersion ?? null)
-      : null;
+    const liveItem = applies ? liveApply(applies) : null;
+    const liveVersion = liveItem?.savedVersion ?? null;
+    const liveStandby = Boolean(liveItem?.standby);
     const hasUnapplied = applies?.unapplied ?? false;
 
-    const liveSnapshot = liveVersion && liveVersion !== saved.savedVersion && hasUnapplied
+    const liveSnapshot = liveVersion && !liveStandby && liveVersion !== saved.savedVersion && hasUnapplied
       ? await optional(api.version(liveVersion).then((detail) => normalizeConfigValue(detail.value)), null)
       : null;
 
-    return { saved, liveVersion, hasUnapplied, liveSnapshot, liveLinks, liveLeases6, livePrefixes, liveStatusVersionMismatch };
+    return { saved, liveVersion, liveStandby, hasUnapplied, liveSnapshot, liveLinks, liveLeases6, livePrefixes, liveStatusVersionMismatch };
   }, [api, canReadStatus]);
 
   const resource = useResource(load, onSessionLost);
@@ -187,7 +189,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
     }
     return {
       simulation: simulateTrafficFlow(submittedProbe, activeConfig, data.liveLinks, {
-        evaluatingSavedDiffersFromLive: effectiveSource === 'saved' && canCompareLive,
+        evaluatingSavedDiffersFromLive: effectiveSource === 'saved' && (canCompareLive || data.liveStandby),
         liveLeases6: data.liveLeases6 ?? undefined,
         livePrefixes: data.livePrefixes ?? undefined,
         liveStatusVersionMismatch: data.liveStatusVersionMismatch,
@@ -211,7 +213,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
       </Group>
 
       <Loaded resource={resource} what={t('traffic.what')}>
-        {({ saved, liveVersion, hasUnapplied }) => {
+        {({ saved, liveVersion, liveStandby, hasUnapplied }) => {
           if (!activeConfig) return null;
           const zonesById = new Map(activeConfig.zones.map((z) => [z.id, z]));
           const linksById = new Map(activeConfig.links.map((l) => [l.id, l]));
@@ -254,6 +256,9 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
             setSubmittedProbe(probe);
           }
 
+          let sourceLabel = activeVersionLabel;
+          if (liveStandby) sourceLabel = t('traffic.source.standby', { version: saved.savedVersion });
+          else if (liveVersion && !hasUnapplied) sourceLabel = t('traffic.source.both', { version: saved.savedVersion });
           const sourceSelector = canCompareLive ? (
             <SegmentedControl
               size="xs"
@@ -267,7 +272,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
             />
           ) : (
             <Badge size="sm" variant="light" color="blue">
-              {liveVersion && !hasUnapplied ? t('traffic.source.both', { version: saved.savedVersion }) : activeVersionLabel}
+              {sourceLabel}
             </Badge>
           );
 
