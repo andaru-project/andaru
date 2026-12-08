@@ -117,6 +117,12 @@ done
 for f in /run/andaru-unbound/andaru.conf /run/andaru-leases/leases.conf; do
 	matchpathcon "$f" | grep -q ":named_conf_t:" || fail "$f would not be readable by Unbound: $(matchpathcon "$f")"
 done
+# sshd (sshd_t) reads its configuration and the administrators' keys as etc_t, and binds the port SSH's settings name.
+for f in /run/andaru-ssh/sshd_config /etc/ssh/andaru/authorized_keys; do
+	matchpathcon "$f" | grep -q ":etc_t:" || fail "$f would not be readable by sshd: $(matchpathcon "$f")"
+done
+systemctl cat sshd.service | grep -qxF "ExecStart=/usr/sbin/sshd -D -f /run/andaru-ssh/sshd_config \$OPTIONS" ||
+	fail "sshd.service does not run on Andaru's configuration"
 matchpathcon /run/andaru-ppp/pp0.options | grep -q ":pppd_etc_t:" ||
 	fail "PPPoE options would not be readable by pppd: $(matchpathcon /run/andaru-ppp/pp0.options)"
 # Kea runs confined as dhcpd_t (#544): systemd enters it by the label of its binaries, and Kea reads and writes only
