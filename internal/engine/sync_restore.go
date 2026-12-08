@@ -406,6 +406,18 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore, v
 	if err = c.crashAt("restore-saved"); err != nil {
 		return err
 	}
+	// What the restore replaces, for an abandon to put back, saved before the branch moves. A restore that starts
+	// over keeps the first attempt's: the list now may be what that attempt saved.
+	_, interrupted, err := c.restoreHead(ctx)
+	if err != nil {
+		return err
+	}
+	if !interrupted || st.BeforeRestore == nil {
+		st.BeforeRestore = &syncBeforeRestore{AllowedSigners: st.AllowedSigners}
+		if err = c.save(st); err != nil {
+			return err
+		}
+	}
 	// The branch first, in one transaction with syncRestoreRef: until it exists, nothing marks the identity exported,
 	// so Enable cannot start a history of its own beside the fetched one; from then on, the restore is interrupted.
 	if _, err = c.git(ctx, "start\nupdate refs/heads/main "+src.head+"\nupdate "+syncRestoreRef+" "+src.head+"\ncommit\n", "update-ref", "--stdin"); err != nil {
@@ -450,7 +462,7 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore, v
 	if st.Processed, err = strconv.ParseInt(string(docs.SavedVersion), 10, 64); err != nil {
 		return err
 	}
-	st.Enabled, st.RestoredBy = true, src.operation
+	st.Enabled, st.RestoredBy, st.BeforeRestore = true, src.operation, nil
 	c.forgetPush(&st)
 	c.forgetPull(&st)
 	if err = c.save(st); err != nil {

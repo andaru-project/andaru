@@ -119,6 +119,16 @@ type syncSettings struct {
 	Role string `json:"role,omitempty"`
 	// RestoredBy is the operation ID of the restore from the repository that enabled sync, so its retry replays.
 	RestoredBy string `json:"restoredBy,omitempty"`
+	// BeforeRestore is what a restore or join replaces, kept from just before it moves the branch until it commits:
+	// abandoning it puts that back.
+	BeforeRestore *syncBeforeRestore `json:"beforeRestore,omitempty"`
+}
+
+// syncBeforeRestore is what a restore or join replaces that its abandon puts back: the allowed signers, which the
+// fetched repository's would otherwise replace on whatever repository is set next. The identity and its exported
+// recipient stay, as dropRestore says.
+type syncBeforeRestore struct {
+	AllowedSigners []string `json:"allowedSigners"`
 }
 
 // exported says id's file was exported, or restored from.
@@ -487,7 +497,7 @@ func (c *syncCoordinator) markExported(recipient string) error {
 // configure sets the repository, its pinned host key and the node name, and creates the deploy and signing keys the
 // setup shows. Sync must be disabled. An empty hostKey keeps the pin unless the repository changes. Another
 // repository or host key forgets the last push; the node's folder cannot move once the local repository holds it.
-// Any of the three changed abandons an interrupted restore.
+// Any of the three changed abandons an interrupted restore, putting back the allowed signers it replaced.
 func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, node string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -519,8 +529,12 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 	moved := repository != st.RepositoryURL || hostKey != st.HostKey
 	if interrupted && (moved || node != st.NodeName) {
 		// A restore starts only on a node without commits, so whatever head was accepted is a restore's. It is
-		// forgotten before the branch goes: a failure in between leaves the restore interrupted, to abandon again.
+		// forgotten before the branch goes, and the allowed signers it replaced come back: a failure in between leaves
+		// the restore interrupted, to abandon again.
 		st.Accepted = ""
+		if before := st.BeforeRestore; before != nil {
+			st.AllowedSigners, st.BeforeRestore = before.AllowedSigners, nil
+		}
 		if err = c.save(st); err != nil {
 			return err
 		}
