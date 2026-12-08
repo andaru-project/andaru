@@ -76,6 +76,7 @@ func TestCRLRevokeAndRenew(t *testing.T) {
 	if err := save("", crtID, at.Add(2*time.Hour), "12"); !strings.Contains(faultText(err), "VALIDATION_FAILED") {
 		t.Fatalf("revoked twice: %s", faultText(err))
 	}
+	revokedCRL := *crl
 	// A renewal keeps the revocation and moves nextUpdate.
 	if err := save(caID, "", at.Add(100*24*time.Hour), "12"); err != nil {
 		t.Fatalf("renew: %s", faultText(err))
@@ -103,6 +104,11 @@ func TestCRLRevokeAndRenew(t *testing.T) {
 	c, _ = ObjectChange("replace", "pki.cas", caID, &version, pkiBody(t, "renamed", ca, map[string]any{"crl": first}))
 	if _, err := prepareChanges(&s, c, "14", fixedTime); !strings.Contains(faultText(err), "config.pki.crlRollback") {
 		t.Fatalf("older CRL: %s", faultText(err))
+	}
+	// Nor does an older one that revokes the same: it lapses sooner, and the next CRL's number would repeat.
+	c, _ = ObjectChange("replace", "pki.cas", caID, &version, pkiBody(t, "renamed", ca, map[string]any{"crl": revokedCRL}))
+	if _, err := prepareChanges(&s, c, "14", fixedTime); !strings.Contains(faultText(err), "config.pki.crlRollback") {
+		t.Fatalf("older CRL, same revocations: %s", faultText(err))
 	}
 	// A CA without its key holds no CRL, even one it signed.
 	other := fixedCA(t, "Other CA", nil)

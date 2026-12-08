@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"maps"
@@ -700,20 +701,25 @@ func keepsCRL(old *pkiCA, value map[string]any) bool {
 	return err == nil
 }
 
-// crlSucceeds reports whether the CRL a replace carries, next, keeps every certificate old revokes: an older CRL the
-// CA signed must not un-revoke one. Validation holds the record to its PEM.
+// crlSucceeds reports whether the CRL a replace carries, next, is old or one issued after it: every CRL the CA
+// signed is the engine's, numbered up from 1 and never dropping a revocation, so an older one would un-revoke.
+// Validation holds the PEM to the CA's signature.
 func crlSucceeds(old *pkiCRL, next any) bool {
-	var crl pkiCRL
-	raw, err := json.Marshal(next)
-	if err != nil || json.Unmarshal(raw, &crl) != nil {
-		return true // validation refuses it
-	}
-	for _, r := range old.Revoked {
-		if !slices.ContainsFunc(crl.Revoked, func(n pkiRevocation) bool { return n.Serial == r.Serial }) {
-			return false
+	number := func(text string) *big.Int {
+		block, _ := pem.Decode([]byte(text))
+		if block == nil {
+			return nil
 		}
+		crl, err := x509.ParseRevocationList(block.Bytes)
+		if err != nil || crl.Number == nil {
+			return nil
+		}
+		return crl.Number
 	}
-	return true
+	record, _ := next.(map[string]any)
+	text, _ := record["pem"].(string)
+	was, is := number(old.PEM), number(text)
+	return was == nil || is == nil || is.Cmp(was) >= 0 // one that does not parse is refused by validation
 }
 
 // above reports whether CA id is CA from or one of the CAs above it.

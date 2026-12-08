@@ -2850,7 +2850,7 @@
   "engine.config.pki.crlInfoMismatch": "The next update and revoked certificates must be those of the CRL.",
   "engine.config.pki.crlInvalid": "Expected one PEM CRL the CA signed: {detail}.",
   "engine.config.pki.crlNoKey": "Only a certificate authority with its private key holds a CRL.",
-  "engine.config.pki.crlRollback": "The CRL must keep every certificate the one it replaces revokes.",
+  "engine.config.pki.crlRollback": "The CRL must not be older than the one it replaces.",
   "engine.config.pki.crlUnsupported": "This certificate authority cannot sign a CRL: its certificate needs the CRL signing key usage and a subject key identifier.",
   "engine.config.pki.keyAlgorithmMismatch": "The key algorithm must be that of the certificate.",
   "engine.config.pki.keyInvalid": "Expected the secret to hold a PEM private key: {error}.",
