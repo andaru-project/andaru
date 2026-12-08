@@ -797,6 +797,7 @@ func (f *joinFixture) interruptedFrom(t *testing.T, at string, join bool) (strin
 // waits for the administrator to export it again or generate another.
 func TestSyncAbandonedRestorePutsBackTheSigners(t *testing.T) {
 	for _, join := range []bool{false, true} {
+		// Only restore-accepted follows the fetched signers' save; the earlier points guard the order of the saves.
 		for _, at := range []string{"restore-saved", "restore-moved", "restore-accepted"} {
 			t.Run(fmt.Sprintf("join %v, stopped at %s", join, at), func(t *testing.T) {
 				f := newJoinFixture(t)
