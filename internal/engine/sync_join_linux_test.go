@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -95,13 +96,19 @@ func segmentID(t *testing.T, store *config.Store, name string) string {
 // node a's remote, and delivers the result.
 func (f *joinFixture) fetch(t *testing.T) gitsync.FetchResult {
 	t.Helper()
-	body, _ := json.Marshal(map[string]any{"allowedSigners": f.a.state(t).AllowedSigners, "join": true})
+	return f.fetchFor(t, "b", true)
+}
+
+// fetchFor is fetch for node, as a join or, with join false, a restore.
+func (f *joinFixture) fetchFor(t *testing.T, node string, join bool) gitsync.FetchResult {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"allowedSigners": f.a.state(t).AllowedSigners, "join": join})
 	if w := f.b.call(f.api, http.MethodPost, "/api/v1/sync/restore/fetch", string(body), restoreCaps...); w.Code != http.StatusAccepted {
 		t.Fatalf("fetch: %d %s", w.Code, w.Body)
 	}
 	var job gitsync.Fetch
 	f.b.job(t, gitsync.FetchTopic, &job)
-	if !job.Join || job.Node != "b" {
+	if job.Join != join || job.Node != node {
 		t.Fatalf("fetch job = %+v", job)
 	}
 	r := outboundFetch(t, f.a.remote, f.b.sync.inbox, job)
@@ -663,6 +670,11 @@ func TestSyncJoinAbandonedForgetsItsHead(t *testing.T) {
 	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" {
 		t.Fatalf("after abandoning: accepted %q, head %q", st.Accepted, f.b.head(t))
 	}
+	// The other repository gets an identity of its own, not the abandoned one's.
+	if _, err := f.b.sync.generateIdentity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.b.exportIdentity(t)
 	f.b.probed(true)
 	if err := f.b.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatal(err)
@@ -682,6 +694,7 @@ func TestSyncJoinAbandonedForgetsItsHead(t *testing.T) {
 // abandon forgets it all the same.
 func TestSyncJoinAbandonedForgetsAnEarlierAttemptsHead(t *testing.T) {
 	f := newJoinFixture(t)
+	before := f.b.state(t)
 	first := f.fetch(t)
 	crashAt := func(at string) {
 		f.b.sync.crash = func(point string) error {
@@ -711,14 +724,19 @@ func TestSyncJoinAbandonedForgetsAnEarlierAttemptsHead(t *testing.T) {
 	if err := f.b.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, "b"); err != nil {
 		t.Fatal(err)
 	}
-	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" {
-		t.Fatalf("after abandoning: accepted %q, head %q", st.Accepted, f.b.head(t))
+	// The signers and recipient are those before the first attempt, not what it saved, which the retry started from.
+	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" || !slices.Equal(st.AllowedSigners, before.AllowedSigners) ||
+		st.ExportedRecipient != before.ExportedRecipient {
+		t.Fatalf("after abandoning: accepted %q, head %q, signers %q, want %q, recipient %q, want %q", st.Accepted, f.b.head(t),
+			st.AllowedSigners, before.AllowedSigners, st.ExportedRecipient, before.ExportedRecipient)
 	}
 }
 
-// An abandon stopped after the branch went and before configure's save has forgotten the accepted head already.
+// An abandon stopped after the branch went and before configure's save has forgotten the accepted head and put back
+// the allowed signers already.
 func TestSyncJoinAbandonInterruptedForgetsItsHead(t *testing.T) {
 	f := newJoinFixture(t)
+	before := f.b.state(t).AllowedSigners
 	f.fetch(t)
 	f.b.sync.crash = func(point string) error {
 		if point == "restore-accepted" || point == "sync-abandoned" {
@@ -734,7 +752,129 @@ func TestSyncJoinAbandonInterruptedForgetsItsHead(t *testing.T) {
 		t.Fatal("the crashed configure succeeded")
 	}
 	f.b.sync.crash = nil
-	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" {
-		t.Fatalf("after the stopped abandon: accepted %q, head %q", st.Accepted, f.b.head(t))
+	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" || !slices.Equal(st.AllowedSigners, before) {
+		t.Fatalf("after the stopped abandon: accepted %q, head %q, signers %q, want %q", st.Accepted, f.b.head(t), st.AllowedSigners, before)
+	}
+}
+
+// interruptedFrom runs node b's restore (join false, as node a) or join of node a's repository, stopped at the crash
+// point at ("" runs it through), after giving node b an allowed signer and an exported identity of its own. It
+// returns node b's name and its
+// settings before the restore. A restore of node a on node b takes node a's name: only the join keeps node b's.
+func (f *joinFixture) interruptedFrom(t *testing.T, at string, join bool) (string, syncSettings) {
+	t.Helper()
+	node := "b"
+	var mapping map[string]string
+	if join {
+		mapping = map[string]string{f.mgmt: f.lan}
+	} else {
+		node = "a"
+		if err := f.b.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, node); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, local := testSigningKey(t)
+	if _, _, err := f.b.sync.setSigners(t.Context(), []string{"admin:local " + local}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.b.sync.generateIdentity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.b.exportIdentity(t)
+	before := f.b.state(t)
+	f.fetchFor(t, node, join)
+	stopped := false
+	f.b.sync.crash = func(point string) error {
+		if point == at {
+			stopped = true
+			return errors.New("crash")
+		}
+		return nil
+	}
+	if code, body := f.join(t, "restore-1", mapping); (code == http.StatusOK) != (at == "") || stopped != (at != "") {
+		t.Fatalf("the restore stopped at %q (reached: %v): %d %s", at, stopped, code, body)
+	}
+	f.b.sync.crash, f.b.sync.fetch = nil, nil // the restart
+	return node, before
+}
+
+// A restore or join stopped anywhere before its commit, and abandoned for another repository, leaves the allowed
+// signers and exported recipient the node had before it: a commit signed by the fetched repository's administrator
+// is refused there, and the fetched repository's identity, left in the identity file, is not exported, so enabling
+// waits for the administrator to export it again or generate another.
+func TestSyncAbandonedRestorePutsBackTheSigners(t *testing.T) {
+	for _, join := range []bool{false, true} {
+		// Only restore-accepted follows the fetched signers' save; the earlier points guard the order of the saves.
+		for _, at := range []string{"restore-saved", "restore-moved", "restore-accepted"} {
+			t.Run(fmt.Sprintf("join %v, stopped at %s", join, at), func(t *testing.T) {
+				f := newJoinFixture(t)
+				node, before := f.interruptedFrom(t, at, join)
+				if err := f.b.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, node); err != nil {
+					t.Fatal(err)
+				}
+				st := f.b.state(t)
+				if !slices.Equal(st.AllowedSigners, before.AllowedSigners) || st.ExportedRecipient != before.ExportedRecipient ||
+					st.BeforeRestore != nil || f.b.head(t) != "" {
+					t.Fatalf("after abandoning: signers %q, want %q; recipient %q, want %q; before restore %+v, head %q",
+						st.AllowedSigners, before.AllowedSigners, st.ExportedRecipient, before.ExportedRecipient, st.BeforeRestore, f.b.head(t))
+				}
+				if at == "restore-accepted" { // the identity file is node a's
+					if err := f.b.sync.setEnabled(t.Context(), true); err != errSyncIdentityNotExported {
+						t.Fatalf("enable with the abandoned repository's identity = %v, want %v", err, errSyncIdentityNotExported)
+					}
+				}
+				if id, err := f.b.sync.identity(); err != nil {
+					t.Fatal(err)
+				} else if !f.b.state(t).exported(id) {
+					if _, err = f.b.sync.generateIdentity(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					f.b.exportIdentity(t)
+				}
+				f.b.probed(true)
+				if err := f.b.sync.setEnabled(t.Context(), true); err != nil {
+					t.Fatal(err)
+				}
+				b := &pullFixture{syncFixture: f.b, remote: filepath.Join(t.TempDir(), "other.git")}
+				gitIn(t, filepath.Dir(b.remote), "init", "-q", "--bare", "-b", "main", b.remote)
+				b.pushOut(t)
+				admin := newPeer(t, b.remote)
+				admin.key, admin.public = f.a.admin.key, f.a.admin.public
+				head := admin.commit(map[string]string{"nodes/c/manifest.json": "{}", "nodes/c/config.json": `{"c":1}`}, false)
+				b.pull(t, b.remote, false)
+				if st := b.state(t); st.Refused == nil || st.Refused.Head != head || st.Refused.Reason.Key != "gitsync.range.unknownSigner" {
+					t.Fatalf("the fetched repository's administrator's commit: refused %+v, held %+v", st.Refused, st.Held)
+				}
+			})
+		}
+	}
+}
+
+// A restore or join that commits keeps the fetched repository's allowed signers, as does one stopped after its
+// commit, which Enable finishes: moving that node to another repository moves its history, not a restore's. Neither
+// keeps what the restore replaced.
+func TestSyncRestoreKeepsTheFetchedSigners(t *testing.T) {
+	for _, join := range []bool{false, true} {
+		for _, at := range []string{"", "restore-committed"} {
+			t.Run(fmt.Sprintf("join %v, stopped at %q", join, at), func(t *testing.T) {
+				f := newJoinFixture(t)
+				admin := "admin:ops " + f.a.admin.public
+				if !slices.Contains(f.a.state(t).AllowedSigners, admin) {
+					t.Fatalf("node a's signers %q lack its administrator", f.a.state(t).AllowedSigners)
+				}
+				node, _ := f.interruptedFrom(t, at, join)
+				if at != "" {
+					if err := f.b.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, node); err != nil {
+						t.Fatal(err)
+					}
+					if err := f.b.sync.setEnabled(t.Context(), true); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if st := f.b.state(t); !slices.Contains(st.AllowedSigners, admin) || st.BeforeRestore != nil {
+					t.Fatalf("after the restore: signers %q, before restore %+v", st.AllowedSigners, st.BeforeRestore)
+				}
+			})
+		}
 	}
 }
