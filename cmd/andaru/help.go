@@ -312,6 +312,20 @@ Example:
   sudo andaru ctl apply network --saved-version 12
   sudo andaru ctl applies confirm 1   # from a NEW session
 `},
+	{"sync", "Switch this node's settings sync role",
+		"usage: andaru ctl sync role active|standby\n", `
+A standby runs its standby configuration: the management segment at
+management.standby's address, a default route through its gateway and the
+box defaults, nothing else. Switching to standby applies it; unless
+confirmed from a new session within 120 seconds, the previous network
+and role return. Switching to active changes nothing
+the node runs: apply the saved version after it. Neither switch is made
+while an apply awaits confirmation.
+
+Example:
+  sudo andaru ctl sync role standby
+  sudo andaru ctl applies confirm 4   # from a NEW session
+`},
 	{"applies", "List applies; confirm or roll one back",
 		`usage: andaru ctl applies list
        andaru ctl applies get|confirm|rollback ID
@@ -427,6 +441,14 @@ Options:
 
 This command requires root.
 `},
+	{"management", "Move the management LAN to another port or address",
+		"usage: andaru ctl management\n", `
+Lists the host's ports and asks for the management LAN's port and IPv4
+address, and for its DHCP server's range when the subnet changes; then saves
+the change and applies it, with any saved change not yet applied. Run it on
+the console: a session over the management LAN drops, and an apply it cannot
+confirm rolls back. Interactive; requires root.
+`},
 	{"factory-reset", "Erase Andaru's state and start over",
 		"usage: andaru ctl factory-reset run|abort|status\n", `
 Commands:
@@ -453,7 +475,7 @@ func findCtlCommand(name string) (ctlCommand, bool) {
 
 func ctlHelp(w io.Writer) {
 	fmt.Fprint(w, `Read and change Andaru's configuration through the running engine. Success
-is JSON on stdout, except for factory-reset, which prints text;
+is JSON on stdout, except for management and factory-reset, which print text;
 diagnostics go to stderr.
 
 `+ctlUsage+`

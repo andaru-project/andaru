@@ -344,3 +344,19 @@ it('shows nothing for a reason whose text is empty', async () => {
   const history = screen.getByRole('table', { name: 'Apply history' });
   expect(within(history).getAllByRole('row')[1]).toHaveTextContent('—');
 });
+
+it('offers the saved head when the live generation is the standby configuration derived from it', async () => {
+  const standbyLive = { pointers: { ...pointers, confirmed: '1', live: '1' }, unapplied: true, items: [apply({ savedVersion: '5', standby: true })] };
+  const fetchMock = routes({ '/api/v1/applies': standbyLive, 'POST /api/v1/applies': apply({ id: '2', savedVersion: '5', state: 'awaiting_confirmation' }) });
+  show({ applies: standbyLive, head: '5' });
+
+  expect(await screen.findByRole('status', { name: 'The standby configuration runs' })).toHaveTextContent('Apply 1 runs the standby configuration derived from saved version 5. Applying a saved version runs it in full.');
+  // No saved version describes the live network: the review tells no difference from one, and the network preview stays.
+  expect(await screen.findByText('The live network is the standby configuration, which no saved version describes. Once the node is active, applying saved version 5 runs it in full.')).toBeInTheDocument();
+  expect(screen.queryByText('Saved version 5 by admin', { exact: false })).not.toBeInTheDocument();
+  expect(screen.queryByText('The saved versions end where the live one started.')).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Network preview' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Apply saved version 5' }));
+  const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+  expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ savedVersion: '5' });
+});

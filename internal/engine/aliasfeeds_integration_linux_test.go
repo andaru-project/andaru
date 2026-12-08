@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,7 +15,7 @@ import (
 )
 
 // The live aliases are those of the saved version the live generation was applied from, not the saved head's; a
-// saved version that does not read gives none.
+// saved version that does not read, or a standby configuration, gives none.
 func TestSavedAndLiveAliases(t *testing.T) {
 	requireRoot(t)
 	ctx := context.Background()
@@ -44,11 +45,11 @@ func TestSavedAndLiveAliases(t *testing.T) {
 		t.Fatalf("before an apply: %+v %+v %v", saved, live, err)
 	}
 	dir := generation.Dir(stateDir)
-	live := func(version string) {
+	live := func(version string, standby ...bool) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Join(dir, "1"), 0o700); err != nil ||
 			os.WriteFile(filepath.Join(dir, "pointers.json"), []byte(`{"confirmed":1,"lastKnownGood":1,"pending":null,"live":1}`), 0o600) != nil ||
-			os.WriteFile(filepath.Join(dir, "1", "manifest.json"), []byte(`{"id":1,"savedVersion":"`+version+`","files":[]}`), 0o600) != nil {
+			os.WriteFile(filepath.Join(dir, "1", "manifest.json"), []byte(`{"id":1,"savedVersion":"`+version+`","standby":`+fmt.Sprint(len(standby) > 0)+`,"files":[]}`), 0o600) != nil {
 			t.Fatal("write the live generation")
 		}
 	}
@@ -57,6 +58,11 @@ func TestSavedAndLiveAliases(t *testing.T) {
 	saved, got, err := aliases(ctx)
 	if err != nil || len(saved) != 2 || len(got) != 1 || got[0].Name != "cloudflare" {
 		t.Fatalf("live at %s: %+v %+v %v", versions[0], saved, got, err)
+	}
+	// A standby configuration derived from it names no alias feed.
+	live(string(versions[0]), true)
+	if saved, got, err = aliases(ctx); err != nil || len(saved) != 2 || got != nil {
+		t.Fatalf("standby configuration live: %+v %+v %v", saved, got, err)
 	}
 	// A version the store no longer has: none, so no source is published as the live one.
 	live("999")

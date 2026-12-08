@@ -5,9 +5,10 @@ node commits the settings to a local repository, signs the commit with its own S
 repository over SSH. Secret values are encrypted before they are committed; everything else is plain JSON, so the
 history reads as a log of every change.
 
-A node also pulls the repository every 5 minutes and verifies what it finds (see "Pulling"). This version takes only
-changes to other nodes' folders; any other change waits, and reviewing it comes with a later version, so one
-repository still backs up one node. The settings live on **System › Backups**, in the **Settings repository** panel.
+A node also pulls the repository every 5 minutes and verifies what it finds (see "Pulling"). Two nodes can share one
+repository: an active node, which runs the network, and a standby, which holds the same shared settings and can take
+over (see "Two nodes"). A change to the shared settings made on one node waits on the other until an administrator
+accepts it there. The settings live on **System › Backups**, in the **Settings repository** panel.
 
 ## What the repository holds
 
@@ -26,7 +27,7 @@ Each secret value is written as `ENC[age:…]` on a line of its own, encrypted t
 one secret changes one line. Each commit's message names what changed and ends with a trailer naming the saved
 version, such as `Andaru-Saved-Version: 41`. The node pushes to the `main` branch, fast-forward only.
 
-A restore (below) fetches the whole history as one Git bundle of at most 256 MiB, and refuses a larger one, naming
+A restore or join (below) fetches the whole history as one Git bundle of at most 256 MiB, and refuses a larger one, naming
 the cause. Unchanged secrets keep their ciphertext, so a history reaches that size only after a very large number of
 saved versions.
 
@@ -34,10 +35,8 @@ saved versions.
 
 - **An empty, private repository** reachable over SSH, whose server offers an ed25519 host key (GitHub, GitLab and
   current OpenSSH servers do). Empty means it has no `main` branch: create it without a README. To bring an existing
-  repository's settings onto a node, restore from it instead (below). The panel refuses to enable sync on a
-  repository that is not empty while this node has made no commit yet. For now only the panel checks this, and only
-  then: enabling through the API, or on a node that already has commits, pushes a second history, which the
-  repository refuses.
+  repository's settings onto a node, restore from it or join it instead (below). A node that has made no commit yet
+  refuses to enable sync on a repository that is not empty.
 - **Deploy keys allowed.** The node pushes with a deploy key that needs write access. GitHub organizations can turn
   deploy keys off (**Organization settings › Member privileges › Deploy keys**); while they are off, GitHub refuses to
   add the key with "Deploy keys are disabled for this repository". Turn them on, or use a repository under a personal
@@ -82,20 +81,23 @@ The panel shows two settings that matter once a second node shares the repositor
 never committed, exported or restored.
 
 - **Role of this node:** **Active** (the default) or **Standby**. Only an active node sends dynamic DNS updates and
-  places ACME orders, so two nodes never update the same DNS name or order the same certificate. A standby still
-  saves, commits and pushes its settings, and still serves everything its applied configuration runs, but it accepts
-  no apply by an account or API token, its own management changes included: an apply would run a second copy of the
-  shared DHCP servers, router advertisements, virtual addresses and VPN tunnels. To take over, switch the node to
-  active, then apply. A standby fetches only the alias feeds its applied configuration uses, and still installs
-  renewed certificates for the services it runs, so its own web interface keeps a valid certificate. To prepare a
-  node as a standby, apply and confirm a configuration that holds only its management access while it is still
-  active, then switch it to standby: a standby keeps running what it last applied. A node is not switched to standby
-  while an apply awaits confirmation: confirm it or roll it back first. Changing the
-  role takes your account password and the capability `backups.create`, and is audited. It works with sync
-  disabled. Before switching a node to active, switch the active node to standby or stop it: a DDNS update, ACME
-  order or alias fetch the other node already started still finishes. `andaru apply`, run as root at the console, is
-  not refused on a standby. A node whose role cannot be read acts as a standby and its role cannot be changed from
-  the web interface; root at the console repairs it by fixing or removing `/var/lib/andaru/sync/settings.json`.
+  places ACME orders, so two nodes never update the same DNS name or order the same certificate. A standby still saves,
+  commits and pushes its settings, but it accepts no apply by an account or API token. Switching a node to standby
+  applies its standby configuration (see "Two nodes"): its management access on its standby address only, with a default
+  route through its standby gateway, and none of the shared DHCP servers, router advertisements, virtual addresses,
+  uplinks, VPN tunnels or add-ons. Confirm that apply before its deadline, as any apply, from the standby address: if it
+  is rolled back, or fails, the node goes back to the configuration and the role it had. Applying the standby
+  configuration again on a standby, such as after its address changed, works the same way. To take over, switch the node
+  to active, then apply. A standby fetches only the alias feeds its applied configuration uses, and still installs
+  renewed certificates for the services it runs, so its own web interface keeps a valid certificate. Neither switch is
+  made while an apply awaits confirmation: confirm it or roll it back first. Changing the role takes your account
+  password and the capability `backups.create`, a switch to standby also `configuration.apply`, and is audited. It works
+  with sync disabled. At the console, root switches the role with `andaru ctl sync role active` or `andaru ctl sync role
+  standby`, and confirms the standby configuration with `andaru ctl applies confirm <apply>`. Before switching a node to
+  active, switch the active node to standby or stop it: a DDNS update, ACME order or alias fetch the other node already
+  started still finishes. `andaru ctl apply network`, run as root at the console, is not refused on a standby. A node
+  whose role cannot be read acts as a standby and its role cannot be changed from the web interface; root at the console
+  repairs it by fixing or removing `/var/lib/andaru/sync/settings.json`.
 - **Allowed signers:** the SSH keys whose commits this node accepts from the repository, each with its principal,
   `node:<name>` for a node or `admin:<label>` for a person. Enabling sync adds this node's own signing key as
   `node:<name>`, and it cannot be removed while sync is enabled. Changing the list takes your account password and
@@ -197,24 +199,62 @@ head's documents are regular files within their limits. The node checks the head
 before it takes anything. Through the API, `POST /api/v1/sync/pull` asks for a pull now.
 
 - **Nothing new, or the node's own pushes:** nothing changes. A push whose answer was lost is recognized here.
-- **Only other nodes' folders changed, and the node has nothing unpushed:** the node takes the head. Nothing is
-  saved: other nodes' folders are not this node's settings.
-- **Anything else** (the shared folder or this node's folder changed, or the node has unpushed commits): the head
-  waits, with the notification "The settings repository's head … is waiting". Nothing is saved, and the node stops
-  pushing until a later pull no longer finds it, such as after the repository went back to what the node took.
+- **Only other nodes' folders changed:** the node takes the head. Nothing is saved: other nodes' folders are not
+  this node's settings. Commits it has not pushed are rebuilt on the head and pushed.
+- **Anything else** (the shared folder or this node's folder changed): the head
+  waits as a pending import, with the notification "The settings repository's head … is waiting". Nothing is saved,
+  and the node stops pushing until you accept it or keep this node's settings (see "Pending imports and conflicts"),
+  or a later pull no longer finds it, such as after the repository went back to what the node took.
 - **A commit fails its checks:** the head is refused with the notification "The settings repository's head … was
   refused", which names the commit and why. Nothing is taken, and the node stops pushing. Signing a newer commit on
   top does not clear it; rewriting the history without the commit, on top of what the node took, does, and so does
   adding a missing signer to the allowed signers.
-- **The history was rewritten** (a force push): the refusal says the head does not descend from the last commit the
-  node took. The node stops pushing and pulling until an administrator checks the new history and confirms its head
-  on the node, through the API: `POST /api/v1/sync/history` with `{"head": "<commit>", "password": "…"}`, which
-  needs `backups.create` and `backups.exportSecrets`, and is audited. The node then fetches that head in full, checks
-  it as a restore checks one, and takes it when its settings are the node's, or keeps it waiting. If the repository
-  moved again meanwhile, sync again and confirm the newer head.
+- **The history was rewritten** (a force push): the refusal says the head does not descend from the last commit the node
+  took. The node stops pushing and pulling until an administrator checks the new history and confirms its head on the
+  node: **Accept this history** in the panel, behind a confirmation, or `POST /api/v1/sync/history` with `{"head":
+  "<commit>", "password": "…"}`. It needs `backups.create` and `backups.exportSecrets`, and is audited. The node then
+  fetches that head in full, checks it as a restore checks one, and takes it when it holds exactly what the node last
+  committed. Otherwise the node holds it as a pending import, even when only another node's folder differs. If the
+  repository moved again meanwhile, sync again and confirm the newer head.
 - **Another history** (such as a repository URL pointing at another repository): the head is refused and cannot be
   confirmed, as its secrets are encrypted to another identity. Fix the repository URL. Changing the URL or the host
   key keeps the last commit the node took, so a moved copy of the same repository continues where it was.
+
+## Pending imports and conflicts
+
+A head that changes the shared settings or this node's own folder waits in the panel under **Settings from the
+repository are waiting**. The panel shows the commit, who signed it and when, and the objects it would save: each
+created, updated or deleted object with its changed fields, the accounts whose password or roles change, and whether
+each change takes effect once saved or at the next apply. A change to users or their credentials ends every session
+when it is accepted, yours too: sign in again with an account the repository holds.
+
+When this node also saved changes it has not pushed, the panel says **Both this node and the repository changed
+settings**: a conflict. Choose one of:
+
+- **Accept:** the repository's settings are saved on this node as a new saved version, in place of its unpushed changes,
+  which stay in its settings history. Unpushed changes to users and their passwords are lost: users have no saved
+  versions. Note any you need before accepting, and make them again afterwards. Like a restore, accepting does not apply
+  the network configuration; open **Review and apply** to apply it on the active node. A standby refuses the apply and
+  keeps running what it last applied (see "Two nodes").
+- **Keep this node's settings:** this node commits its own settings on top of the head and pushes them. The head's
+  changes stay in the repository's history, and the other node then sees this node's settings as its own pending
+  import.
+
+Both need your account password and the capabilities `backups.restore` and `backups.exportSecrets`, or an API token
+as for a restore (below). The panel says why when a head cannot be accepted; keep this node's settings, or fix the
+cause on the node that wrote the head. Among the causes:
+
+- **The shared settings are of another schema version** than this node's: upgrade the node that wrote the older side
+  and save there again (see "Upgrade Andaru").
+- **The head deletes a segment this node's management uses:** keeping writes it back. To delete it, bind this node's
+  management to another segment first, then delete it again.
+- **A secret is named both in the shared settings and in this node's folder:** rename one of them.
+- **The head is of a newer schema than this node reads, or holds an add-on property this node keeps as its own:**
+  upgrade this node, or the add-on on it.
+
+Keeping is refused when the head is of a newer schema than this node reads, or its shared settings hold an add-on
+property this node does not know or keeps as its own: keeping would drop them. Upgrade this node, or the add-on on
+it, first.
 
 ## Restore from the repository
 
@@ -270,7 +310,10 @@ its own tokens of accounts the repository also has, except a token set to end on
 changes that password.
 
 The restored node signs with a new signing key. Keep a copy of it, as at setup, and give it the node's name
-(`node:<name>`) wherever you list allowed signers: in the next restore, and in a `pre-receive` hook.
+(`node:<name>`) wherever you list allowed signers: in every other node's allowed signers, beside the lost key until
+every node has taken the restored node's first push (a node refuses commits by a signer it no longer allows, the lost
+node's last ones included), in the next restore, and in a `pre-receive` hook. Until the other nodes allow it, they
+refuse the restored node's commits as an unknown signer's.
 
 Then remove the lost node's deploy key from the repository, and its old signing key from a `pre-receive` hook's
 allowed signers. Their private halves are on the lost node's disk. Keep the old signing key for the allowed signers
@@ -278,10 +321,33 @@ you enter in a restore: it verifies the commits the lost node made.
 
 ### Join the repository
 
-A node can also join a repository that other nodes already use, as a new node beside them: choose **Join as a new
-node** where the panel offers the restore. Before joining, add the new node's **Signing key** to the allowed signers
-of every other node, and of a `pre-receive` hook. Until they allow it, the other nodes refuse its commits as an
-unknown signer's.
+A node can also join a repository that another node already uses, as a new node beside it. Joining replaces the new
+node's shared settings, secrets and users with the repository's, keeps its own interfaces, addresses and management
+settings as its folder `nodes/<name>/`, then enables sync. Its other segments that the repository lacks, and what
+depends on them, are dropped. It needs what a restore needs, except the lost node's
+signing key: the allowed signers you enter are the other nodes' and administrators' keys.
+
+1. To join as a standby, set the new node's standby address and gateway in its management settings, then switch it to
+   standby and confirm its standby configuration (see "Two nodes"). Its default route through the standby gateway
+   reaches the repository.
+2. Enter the **Repository URL** and a **Node name** no other node uses, choose **Save and probe**, add the **Deploy
+   key** and confirm the host key, as in a restore.
+3. Add the new node's **Signing key** to the allowed signers of every other node, and of a `pre-receive` hook. Until
+   they allow it, they refuse its commits as an unknown signer's.
+4. Choose **Join as a new node**, enter the allowed signers and choose **Fetch**. Check the commit, its subject and
+   the signer it shows.
+5. Choose the **Identity file** of the repository's nodes and enter its passphrase, and choose **Preview join**. If
+   the panel lists segments of this node's management or recovery access that the repository lacks, choose the repository segment each
+   one becomes, and preview again. A repository segment this node has no interface on stays unbound on it: bind it
+   on this node later, with the address it takes over with (see "Two nodes").
+6. Check the accounts that replace this node's: confirm that you can sign in as one of the listed administrators. Then
+   enter your account password and choose **Join and enable sync**. The node pushes its folder at once, and the other
+   node takes it at its next pull.
+
+A join is refused, naming the cause, when the repository already has a node of that name, lacks a certificate, alias or
+zone this node's management uses, has no administrator that can recover the node, names a secret also named in this
+node's own settings, or holds shared settings of another schema version than this node's. A node whose local
+repository already holds commits starts a new history first (below).
 
 ### "Earlier commits failed their checks"
 
@@ -293,6 +359,64 @@ A commit signed by an earlier key of the same node, such as one replaced by an e
 Add that key to the allowed signers if you have it. Otherwise, look at each listed commit in the repository. If you
 did not expect it, someone changed the repository without a node's key: protect the repository (above), and check
 the head's settings before you rely on them.
+
+## Two nodes
+
+One node is active and the other a standby (see "Role and allowed signers"). The standby holds the shared settings
+and its own folder, which holds the addresses it takes over with: bind each shared segment on the standby with the
+address the active node uses there. The standby does not hold those addresses while it runs its standby configuration;
+it takes them when it takes over and applies.
+
+- **Standby address and gateway:** each node sets, in its management settings, the address it keeps on the management
+  segment as a standby, one of that segment's own addresses, and the gateway it reaches the repository through as a
+  standby: the address the active node serves clients at. A node without them is not switched to standby.
+
+- **Management segment:** an address clients use there, such as their gateway, cannot be a shared virtual address,
+  since a virtual address may not lie in a segment's subnet. Add it to the standby's management addresses, beside the
+  standby's own address.
+- **DHCP:** set the shared DHCP server's gateway and DNS servers to the address clients use. Otherwise each node hands
+  out its own address on the segment.
+- **Node-local secrets:** the secrets of a node's own settings, such as a PPPoE password, are not shared. Set them on
+  the standby when you add its links.
+
+### Take over
+
+1. Stop the active node, or cut it off from the networks it serves, and switch it to standby if it still runs. A DDNS
+   update, ACME order or alias fetch it already handed to its outbound helper still finishes.
+2. On the standby, switch the role to **Active**.
+3. Open **Review and apply**, apply its saved version and confirm it. Clients then reach the takeover addresses.
+
+Andaru does not announce the addresses it takes over. A client that cached the old node's MAC address for one of
+them keeps sending to the old node until that cache entry expires. Clear the entry on the client, or reconnect the
+client, to reach the new node at once.
+
+The old node keeps its role, and the configuration it last applied, while stopped: started again, it serves the
+takeover addresses, the DHCP servers and the uplinks the new active node now serves, and the networks get two of each.
+Do not start it connected to those networks. To bring it back as the standby:
+
+1. Start it cut off from the networks it served.
+2. At its console, as root, run `andaru ctl sync role standby`, then confirm the standby configuration it applies with
+   `andaru ctl applies confirm <apply>`.
+3. Reconnect it. It takes the repository's settings at its next pull; accept them if they wait as a pending import.
+
+Switch back later in the same order: stop the active node, take over on the standby, then bring the old active node
+back as a standby.
+
+### Upgrade Andaru
+
+Upgrade the standby first, then the active node soon after, and save nothing on the standby in between: a head the
+upgraded standby pushes is of a newer schema than the active node reads, which the active node can neither accept nor
+keep until it is upgraded. Once the active node is upgraded and saves, the standby holds the change as a pending import:
+accept it on the standby (see "Pending imports and conflicts"). Its own folder, still of the older schema, is taken from
+its saved settings.
+
+### Remove a node
+
+When a node leaves for good, disable sync on it, or make sure it is gone. Then an administrator removes its folder:
+in a clone, delete `nodes/<name>/`, commit it signed
+with a key listed as `admin:<label>` in every remaining node's allowed signers, and push it. The remaining nodes take
+it at their next pull, since only another node's folder changed. Then remove the departed node's deploy key from the
+repository, and its signing key from every remaining node's allowed signers and from a `pre-receive` hook.
 
 ## Start a new history
 
@@ -306,3 +430,19 @@ restore from a repository with the identity file of its nodes.
 A new history needs an empty repository, and its first commit holds the current settings only. Make no settings
 change on any node from the first node's reset until every node has joined the new repository: a change saved on
 another node in between is not in it, and that node's join replaces it.
+
+To move every node to a new repository with a new identity, such as when the identity file may have leaked or the
+history outgrew the restore limit (see "What the repository holds"):
+
+1. Create the new, empty repository and add every node's deploy key to it. GitHub refuses a deploy key that another
+   repository already uses: remove the keys from the old repository first. The nodes then cannot push to it, so make
+   no settings change until every node has joined.
+2. On the first node (the active node): disable sync and choose **Start a new history**. Enter the new **Repository
+   URL**, choose **Save and probe**, and confirm its host key. Generate a new identity, download its file, and enable
+   sync.
+3. On each other node: disable sync and choose **Start a new history**. Enter the new **Repository URL**, choose
+   **Save and probe**, confirm its host key, and join the repository with the new identity file (see "Join the
+   repository"). Bindings of segments the repository already knows are kept.
+4. Remove a departed node's signing key from every node's allowed signers.
+5. Delete the old repository, every clone of it, and the old identity file. Change any secret that may have leaked
+   at its source: the old repository still holds it, encrypted to the old identity.

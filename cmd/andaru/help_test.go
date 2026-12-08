@@ -170,6 +170,7 @@ func TestDocumentedCtlFormsParse(t *testing.T) {
 		"preview network", "preview network --saved-version 3",
 		"apply network --saved-version 3", "apply network --saved-version 3 --confirm-timeout 60",
 		"applies list", "applies get 1", "applies confirm 1", "applies rollback 1",
+		"sync role active", "sync role standby",
 		"backup create --output /x.zip", "backup create --output /x.zip --include-secrets --include-credentials",
 		"backup inspect --input /x.zip", "backup restore --input /x.zip --stores configuration,configurationSecrets,users,userCredentials",
 		"backup restore --input /x.zip --stores configuration --operation-id retry-1",
@@ -181,7 +182,7 @@ func TestDocumentedCtlFormsParse(t *testing.T) {
 		"tokens create --account-id " + uuid + " --name ci --scope a --expires-at 2030-01-02T03:04:05Z --revoke-on-password-change true",
 		"tokens list --account-id " + uuid, "tokens list --account-id " + uuid + " --cursor c --limit 5", "tokens revoke AAAAAAAAAAAAAAAAAAAAAA",
 		"audit list", "audit list --cursor c --limit 5",
-		"factory-reset run", "factory-reset abort", "factory-reset status",
+		"management", "factory-reset run", "factory-reset abort", "factory-reset status",
 	}
 	socket := filepath.Join(t.TempDir(), "absent.sock")
 	covered := map[string]bool{}

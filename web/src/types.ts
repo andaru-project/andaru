@@ -102,6 +102,8 @@ export interface SavedObject<T> {
 export interface Apply {
   id: string;
   savedVersion: string;
+  /** The settings sync standby's standby configuration, derived from savedVersion, which it does not realize. */
+  standby?: boolean;
   state: 'activating' | 'awaiting_confirmation' | 'confirmed' | 'rolled_back' | 'failed';
   previous: string | null;
   deadline?: string;
@@ -472,7 +474,8 @@ export interface UpnpMapping {
 /**
  * What a rule, or a chain's default policy, matched, kept across ruleset replacements and reboots: the packets it
  * decided on and their bytes. A refusal counts attempts, each refused connection once however often it was sent
- * again; an allow rule counts its connections' traffic after the packet that opened each.
+ * again: an estimate, as the firewall remembers a refusal only 2 minutes after its last try and only so many at once.
+ * An allow rule counts its connections' traffic after the packet that opened each.
  */
 export interface RuleCount {
   packets: number;
@@ -751,6 +754,8 @@ export interface ManagementConfig {
   recoverySegments?: string[];
   zones?: string[];
   certificate?: string;
+  // The settings sync standby's addressing: one of the segment's static IPv4 addresses, and the active node's address.
+  standby?: { address: string; gateway: string };
 }
 
 export type PkiKeyAlgorithm = 'ecdsa-p256' | 'ecdsa-p384' | 'rsa-2048' | 'rsa-4096';

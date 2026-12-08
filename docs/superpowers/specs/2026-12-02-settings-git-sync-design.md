@@ -322,16 +322,19 @@ lab, follow it.
 **Explicit takeover** (amended 2026-12-06). A standby becomes active only when an administrator takes it over: switch
 its role to `active` (the same reauthenticated, audited change as any role change), then preview, apply and confirm
 its saved version as usual. There is no automatic failover. The administrator takes over only once the old node is
-gone, stopped or cut off from the networks: switching the old node to standby stops its DDNS updates and ACME
-orders, but not the generation it runs. Jobs it handed to `andaru-outbound` before that still finish (a DDNS update
-within its expiry, an ACME order until its deadline).
+gone, stopped or cut off from the networks. Jobs it handed to `andaru-outbound` before that still finish (a DDNS update
+within its expiry, an ACME order until its deadline). Switching the old node to standby applies its standby
+configuration, which drops the takeover addresses and shared services it ran ([#565](2026-12-08-sync-standby-configuration.md));
+it is switched while still cut off, then reconnected (lab, 2026-12-08).
 
 **Takeover addressing.** Addresses are per node, so the standby needs the addresses clients use without holding the
 lost node's folder. Because a standby never applies, its own folder can hold them: on each segment it serves, the
 administrator binds the standby's link with the addresses the active node uses there (the gateways and DNS servers
 clients know), and they go live only when it is taken over and applied. The management segment is the exception,
 since both nodes are reached there at once: each node keeps its own address on it, and an address clients use on
-that segment is a shared virtual address (with DHCP's gateway set to it), which only the applied node holds.
+that segment is an extra management address in the standby's folder (with DHCP's gateway set to it), which only the
+applied node holds. A shared virtual address cannot serve: a virtual address may not lie in a segment's subnet
+(lab, 2026-12-08).
 Restoring the lost node's folder onto the standby was rejected: that folder holds the lost node's links, which name
 its hardware, and taking it over would also need the standby's own folder dropped.
 

@@ -297,18 +297,20 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	// A load the consumer waits on stops before the consumer is waited for.
 	defer cancel(context.Canceled)
 	// The engine states its notifications once the head is in the current schema, and again as applies and saves go.
-	stopApplies, err := events.Subscribe("apply/+", func(string, []byte) {
+	stopApplies, err := events.Subscribe("apply/+", applies.followApplies(lifetime, func() {
 		sources.nudge()
 		feeds.apply()
 		dynamicDNS.nudge()
 		addonBus.nudge()
 		certs.invalidate()
 		collector.nudge()
-	})
+	}))
 	if err != nil {
 		return fmt.Errorf("follow applies for notifications: %w", err)
 	}
 	defer stopApplies()
+	// Subscribed first, so a rollback at a deadline is either seen here or heard of.
+	applies.followRollbacks(lifetime)
 	noticed := make(chan struct{})
 	go func() { defer close(noticed); sources.run(lifetime, active) }()
 	defer func() { cancel(context.Canceled); <-noticed }()
@@ -419,7 +421,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		aliasesAPI:       aliasesAPI{feeds: feeds},
 		ddnsAPI:          &ddnsAPI{ddns: dynamicDNS, audits: audits},
 		retentionAPI:     pruner,
-		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, verify: identities.VerifyPassword, locked: coordinator.withAuthorizationLock, unlessAwaiting: applies.unlessAwaiting},
+		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, verify: identities.VerifyPassword, locked: coordinator.withAuthorizationLock, toStandby: applies.applyStandby, unlessAwaiting: applies.unlessAwaiting},
 		addonsAPI:        addonsHandler,
 		addonCatalogAPI:  catalogs,
 		pkiAPI:           pkiHandler,

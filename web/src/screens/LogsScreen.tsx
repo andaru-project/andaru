@@ -266,19 +266,21 @@ function RetentionSettings({ api, canWrite, saved, reading, onReload, onSaved, o
 
 const transports: LogTransport[] = ['udp', 'tcp', 'tls'];
 const defaultPorts: Record<LogTransport, number> = { udp: 514, tcp: 514, tls: 6514 };
+// A new destination starts on TLS: plain syslog carries the logs in the clear.
+const defaultTransport: LogTransport = 'tls';
 const mono = { input: 'mono-input' };
 
 interface ForwardingDraft { enabled: boolean; host: string; port: string; transport: LogTransport; sources: LogSource[]; caId: string }
 
 // forwardingDraft reads a saved forwarding, guarding values the engine should never send.
 function forwardingDraft(f: LogForwarding | undefined): ForwardingDraft {
-  if (!f) return { enabled: false, host: '', port: '', transport: 'udp', sources: [...sources], caId: '' };
+  if (!f) return { enabled: false, host: '', port: '', transport: defaultTransport, sources: [...sources], caId: '' };
   const listed = Array.isArray(f.sources) ? f.sources : [];
   return {
     enabled: f.enabled === true,
     host: typeof f.host === 'string' ? f.host : '',
     port: typeof f.port === 'number' && f.port > 0 ? String(f.port) : '',
-    transport: transports.includes(f.transport) ? f.transport : 'udp',
+    transport: transports.includes(f.transport) ? f.transport : defaultTransport,
     sources: sources.filter((s) => listed.includes(s)),
     caId: typeof f.caId === 'string' ? f.caId : '',
   };

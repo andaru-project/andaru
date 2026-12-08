@@ -466,10 +466,10 @@ it('shows what each rule matched, and what the default policy dropped', async ()
   // A rule the counters do not name has matched nothing.
   expect(within(rows()[1]).getAllByRole('cell')[7]).toHaveTextContent('Packets 0Bytes 0 B');
   // A refusal counts its attempts, and keeps the traffic it allowed before its action changed.
-  expect(within(rows()[2]).getAllByRole('cell')[7]).toHaveTextContent('Attempts 0Packets 100Bytes 1000 B');
+  expect(within(rows()[2]).getAllByRole('cell')[7]).toHaveTextContent('Attempts (est.) 0Packets 100Bytes 1000 B');
   const policy = screen.getByRole('region', { name: 'Dropped by the default policy' });
-  expect(within(policy).getByRole('row', { name: /To this firewall/ })).toHaveTextContent('Attempts 3Packets 7Bytes 420 B');
-  expect(within(policy).getByRole('row', { name: /Between networks/ })).toHaveTextContent('Attempts 0Packets 0Bytes 0 B');
+  expect(within(policy).getByRole('row', { name: /To this firewall/ })).toHaveTextContent('Attempts (est.) 3Packets 7Bytes 420 B');
+  expect(within(policy).getByRole('row', { name: /Between networks/ })).toHaveTextContent('Attempts (est.) 0Packets 0Bytes 0 B');
 });
 
 it('lists the rules without counters when they are unavailable', async () => {

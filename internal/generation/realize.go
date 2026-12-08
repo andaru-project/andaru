@@ -869,18 +869,20 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 		return i >= 0 && !asksIPv4(next[i].data)
 	})
 	// A link only the factory network ran, for which the new set has no file of its kernel name, goes down on purpose
-	// once the catch-all takes it: the install seed's first apply does that, the only apply the gates let leave a
-	// connected link out (#454).
-	factory := func(name string) bool {
+	// once the catch-all takes it: the install seed's first apply does that (#454), and a standby configuration, which
+	// keeps the management segment's link alone: the only applies the gates let leave a connected link out.
+	leftOut := func(name string) bool {
 		i := slices.IndexFunc(before.managed, func(m host.Managed) bool { return m.Name == name })
-		return i >= 0 && before.managed[i].NetworkFile == FactoryNetwork
+		return i >= 0 && (before.managed[i].NetworkFile == FactoryNetwork || g.Standby) &&
+			!slices.ContainsFunc(next, func(f placed) bool { return filepath.Base(f.path) == "50-andaru-"+name+".network" })
 	}
-	names = slices.DeleteFunc(names, func(name string) bool {
-		return factory(name) && !slices.ContainsFunc(next, func(f placed) bool { return filepath.Base(f.path) == "50-andaru-"+name+".network" })
-	})
+	names = slices.DeleteFunc(names, leftOut)
 	// Nor is a default route the factory network's DHCP gave, on any link, when the new set gives none: the seed carries
 	// no gateway and makes the management port static, so the route its lease gave goes too (#559).
-	route = route && !(factory(before.route) && !givesRoute(next))
+	factory := slices.ContainsFunc(before.managed, func(m host.Managed) bool {
+		return m.Name == before.route && m.NetworkFile == FactoryNetwork
+	})
+	route = route && !leftOut(before.route) && !(factory && !givesRoute(next))
 
 	// State first: a kill before the pointer moves leaves a generation that was never pending.
 	if err := r.writeState("activate:state-activating", id, State{State: Activating, Previous: p.Live}); err != nil {

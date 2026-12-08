@@ -8,7 +8,7 @@ andaru\-ctl \- read and change the configuration through the running engine
 andaru ctl [\-\-socket PATH] COMMAND [ARGUMENTS]
 .fi
 .SH DESCRIPTION
-Read and change Andaru\(aqs configuration through the running engine. Success is JSON on stdout, except for factory\-reset, which prints text; diagnostics go to stderr.
+Read and change Andaru\(aqs configuration through the running engine. Success is JSON on stdout, except for management and factory\-reset, which print text; diagnostics go to stderr.
 .SH COMMANDS
 .nf
   links          Show the host\(aqs network interfaces and their addresses
@@ -22,11 +22,13 @@ Read and change Andaru\(aqs configuration through the running engine. Success is
   versions       List the saved versions and show one
   preview        Show the files a saved version would give the network
   apply          Make the saved network live behind a rollback timer
+  sync           Switch this node\(aqs settings sync role
   applies        List applies; confirm or roll one back
   backup         Create, inspect and restore portable backups
   users          Manage user accounts
   tokens         Manage API tokens
   audit          List the audit log
+  management     Move the management LAN to another port or address
   factory\-reset  Erase Andaru\(aqs state and start over
 .fi
 .SH OPTIONS
@@ -201,6 +203,26 @@ Example:
   sudo andaru ctl applies confirm 1   # from a NEW session
 .fi
 .in
+.SS andaru ctl sync
+.nf
+.in 0
+Switch this node\(aqs settings sync role.
+
+usage: andaru ctl sync role active|standby
+
+A standby runs its standby configuration: the management segment at
+management.standby\(aqs address, a default route through its gateway and the
+box defaults, nothing else. Switching to standby applies it; unless
+confirmed from a new session within 120 seconds, the previous network
+and role return. Switching to active changes nothing
+the node runs: apply the saved version after it. Neither switch is made
+while an apply awaits confirmation.
+
+Example:
+  sudo andaru ctl sync role standby
+  sudo andaru ctl applies confirm 4   # from a NEW session
+.fi
+.in
 .SS andaru ctl applies
 .nf
 .in 0
@@ -340,6 +362,20 @@ Options:
 
 This command requires root.
 .fi
+.SS andaru ctl management
+.nf
+.in 0
+Move the management LAN to another port or address.
+
+usage: andaru ctl management
+
+Lists the host\(aqs ports and asks for the management LAN\(aqs port and IPv4
+address, and for its DHCP server\(aqs range when the subnet changes; then saves
+the change and applies it, with any saved change not yet applied. Run it on
+the console: a session over the management LAN drops, and an apply it cannot
+confirm rolls back. Interactive; requires root.
+.fi
+.in
 .SS andaru ctl factory\-reset
 .nf
 .in 0

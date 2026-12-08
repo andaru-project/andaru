@@ -280,6 +280,7 @@ export interface CatalogArgs {
   "addons.install.settingsKept": Record<never, never>;
   "addons.install.title": { name: string | number };
   "addons.journalAccess": Record<never, never>;
+  "addons.journalAccess.unscrubbed": Record<never, never>;
   "addons.journalAccess.updateText": { name: string | number };
   "addons.list.actions": Record<never, never>;
   "addons.list.add": Record<never, never>;
@@ -881,8 +882,16 @@ export interface CatalogArgs {
   "backups.sync.role.change.standby": Record<never, never>;
   "backups.sync.role.description": Record<never, never>;
   "backups.sync.role.label": Record<never, never>;
+  "backups.sync.role.openManagement": Record<never, never>;
   "backups.sync.role.password": Record<never, never>;
+  "backups.sync.role.reapply": Record<never, never>;
   "backups.sync.role.standby": Record<never, never>;
+  "backups.sync.role.standbyApplies.text": Record<never, never>;
+  "backups.sync.role.standbyApplies.title": Record<never, never>;
+  "backups.sync.role.standbyAwaiting.review": Record<never, never>;
+  "backups.sync.role.standbyAwaiting.text": { id: string | number; time: string | number };
+  "backups.sync.role.standbyAwaiting.title": Record<never, never>;
+  "backups.sync.role.standbyFailed": Record<never, never>;
   "backups.sync.save": Record<never, never>;
   "backups.sync.signers.edit": Record<never, never>;
   "backups.sync.signers.fingerprint": Record<never, never>;
@@ -1110,6 +1119,7 @@ export interface CatalogArgs {
   "changes.review.noDifference": Record<never, never>;
   "changes.review.nothing": Record<never, never>;
   "changes.review.objects": { count: number };
+  "changes.review.standby": { version: string | number };
   "changes.review.title": Record<never, never>;
   "changes.review.version": { actor: string | number; time: string | number; version: string | number };
   "changes.reviewFailed": Record<never, never>;
@@ -1119,6 +1129,8 @@ export interface CatalogArgs {
   "changes.stale.live": Record<never, never>;
   "changes.stale.newVersion": { version: string | number };
   "changes.stale.unapplied": { version: string | number };
+  "changes.standby.live.text": { id: string | number; version: string | number };
+  "changes.standby.live.title": Record<never, never>;
   "changes.standby.openRole": Record<never, never>;
   "changes.state.activating": Record<never, never>;
   "changes.state.awaiting_confirmation": Record<never, never>;
@@ -2380,6 +2392,11 @@ export interface CatalogArgs {
   "management.sources.placeholder": Record<never, never>;
   "management.sources.verify.text": Record<never, never>;
   "management.sources.verify.title": Record<never, never>;
+  "management.standby.address": Record<never, never>;
+  "management.standby.description": Record<never, never>;
+  "management.standby.gateway": Record<never, never>;
+  "management.standby.label": Record<never, never>;
+  "management.standby.none": Record<never, never>;
   "management.summary.anySource": Record<never, never>;
   "management.summary.anySourceOrZones": Record<never, never>;
   "management.summary.certificate": Record<never, never>;
@@ -2387,10 +2404,13 @@ export interface CatalogArgs {
   "management.summary.manageAliases": Record<never, never>;
   "management.summary.manageCertificates": Record<never, never>;
   "management.summary.noRecovery": Record<never, never>;
+  "management.summary.noStandby": Record<never, never>;
   "management.summary.noZones": Record<never, never>;
   "management.summary.recovery": Record<never, never>;
   "management.summary.segment": Record<never, never>;
   "management.summary.sources": Record<never, never>;
+  "management.summary.standby": Record<never, never>;
+  "management.summary.standbyVia": { address: string | number; gateway: string | number };
   "management.summary.zones": Record<never, never>;
   "management.title": Record<never, never>;
   "management.unset.text": Record<never, never>;
@@ -4097,6 +4117,7 @@ export interface CatalogArgs {
   "traffic.source.label": Record<never, never>;
   "traffic.source.live": { version: string | number };
   "traffic.source.saved": { version: string | number };
+  "traffic.source.standby": { version: string | number };
   "traffic.stale.text": { version: string | number };
   "traffic.stale.title": Record<never, never>;
   "traffic.step.filter": { chain: string | number };

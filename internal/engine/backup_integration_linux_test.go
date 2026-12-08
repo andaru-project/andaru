@@ -470,7 +470,7 @@ func TestCredentialBackupRequiresHumanReauthenticationAndEncryption(t *testing.T
 }
 
 // A backup taken after only a notification channel was saved over the live generation's version reports nothing
-// unapplied; one taken after a zone was saved reports the network.
+// unapplied, unless that generation is a standby configuration; one taken after a zone was saved reports the network.
 func TestBackupUnappliedIgnoresSavedChannels(t *testing.T) {
 	requireRoot(t)
 	stateDir := filepath.Join(privateTestDir(t), "state")
@@ -531,6 +531,16 @@ func TestBackupUnappliedIgnoresSavedChannels(t *testing.T) {
 	}
 	if got := areas(3); len(got) != 0 {
 		t.Fatalf("a saved channel left %q unapplied", got)
+	}
+	// A standby configuration derived from the same version realizes none.
+	if _, err := generation.Create(generationDir, generation.Manifest{SavedVersion: "1", Standby: true, CreatedAt: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)}, map[string][]byte{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(generationDir, "pointers.json"), []byte(`{"confirmed":2,"lastKnownGood":null,"pending":null,"live":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := areas(2); !slices.Equal(got, []string{"network"}) {
+		t.Fatalf("a standby configuration left %q unapplied", got)
 	}
 	if saved := configCall(handler, http.MethodPost, "/api/v1/config/zones", `{"name":"dmz"}`, ""); saved.Code != http.StatusCreated {
 		t.Fatalf("save zone: %d %s", saved.Code, saved.Body)

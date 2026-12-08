@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, MultiSelect, Paper, Select, Stack, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, MultiSelect, Paper, Select, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useInRouterContext } from 'react-router';
 import { isAddressLiteral } from '../aliasLiteral';
@@ -22,7 +22,7 @@ interface ManagementPanelProps {
   onSessionLost(): void;
 }
 
-const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|zones|certificate)(?:\/|$)/;
+const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|zones|certificate|standby\/(?:address|gateway))(?:\/|$)/;
 
 function SectionLink({ to, children }: { to: string; children: string }) {
   const inRouter = useInRouterContext();
@@ -67,6 +67,8 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
   const [recoverySegments, setRecoverySegments] = useState<string[]>(() => initial?.value.recoverySegments ?? []);
   const [managementZones, setManagementZones] = useState<string[]>(() => Array.from(new Set(initial?.value.zones ?? [])));
   const [certificateId, setCertificateId] = useState(initial?.value.certificate ?? '');
+  const [standbyAddress, setStandbyAddress] = useState(initial?.value.standby?.address ?? '');
+  const [standbyGateway, setStandbyGateway] = useState(initial?.value.standby?.gateway ?? '');
   const [errors, setErrors] = useState(new Map<string, string>());
   const [errorFocusTick, setErrorFocusTick] = useState(0);
   const [failure, setFailure] = useState('');
@@ -118,6 +120,9 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
     .filter((a) => !isDynamicAddressAlias(a) || allowedSources.includes(a.id))
     .map((a) => ({ value: a.id, label: a.name }));
   const selectedSegment = snapshot.value.segments.find((s) => s.id === segmentId);
+  // The standby keeps one of the management segment's static IPv4 addresses; a saved one it no longer has stays listed.
+  const standbyOptions = selectedSegment?.addressing.ipv4.mode === 'static' ? [...(selectedSegment.addressing.ipv4.addresses ?? [])] : [];
+  if (standbyAddress && !standbyOptions.includes(standbyAddress)) standbyOptions.push(standbyAddress);
   const movingSegment = Boolean(initial?.value.segment && segmentId && initial.value.segment !== segmentId);
   const disabledSegment = Boolean(selectedSegment && !isLinkChainEnabled(selectedSegment.link, linksById));
 
@@ -141,6 +146,8 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
       ...(recoverySegments.length > 0 ? { recoverySegments } : {}),
       ...(managementZones.length > 0 ? { zones: Array.from(new Set(managementZones)) } : {}),
       ...(certificateId ? { certificate: certificateId } : {}),
+      // Without its address there is no standby block; the engine refuses one without its gateway.
+      ...(standbyAddress ? { standby: { address: standbyAddress, gateway: standbyGateway.trim() } } : {}),
     };
     try {
       await api.saveManagement(payload, initial?.version ?? '0');
@@ -274,6 +281,27 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                 error={errors.get('certificate')}
                 onChange={setCertificateId}
               />
+              <Fieldset legend={t('management.standby.label')} variant="filled">
+                <Stack gap="xs">
+                  <Text size="xs" c="dimmed">{t('management.standby.description')}</Text>
+                  <Select
+                    label={t('management.standby.address')}
+                    placeholder={t('management.standby.none')}
+                    clearable
+                    data={standbyOptions}
+                    value={standbyAddress || null}
+                    error={errors.get('standby/address')}
+                    onChange={(value) => setStandbyAddress(value ?? '')}
+                  />
+                  <TextInput
+                    label={t('management.standby.gateway')}
+                    placeholder="192.168.1.1"
+                    value={standbyGateway}
+                    error={errors.get('standby/gateway')}
+                    onChange={(event) => setStandbyGateway(event.currentTarget.value)}
+                  />
+                </Stack>
+              </Fieldset>
             </Stack>
           </Fieldset>
           <Group justify="flex-end" gap="xs" className="drawer-actions">
@@ -433,6 +461,12 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
                     <Text size="sm" className="error-text" ff="monospace">{t('management.missing', { id: mgmt.certificate })}</Text>
                   )}
                   <SectionLink to="/system/certificates">{t('management.summary.manageCertificates')}</SectionLink>
+                </Group>
+                <Group gap="xs" wrap="wrap">
+                  <Text size="sm" c="dimmed">{t('management.summary.standby')}</Text>
+                  <Text size="sm" ff={mgmt.standby ? 'monospace' : undefined}>
+                    {mgmt.standby ? t('management.summary.standbyVia', { address: mgmt.standby.address, gateway: mgmt.standby.gateway }) : t('management.summary.noStandby')}
+                  </Text>
                 </Group>
               </Stack>
             )}

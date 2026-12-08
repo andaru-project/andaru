@@ -97,16 +97,20 @@ it('sets up forwarding over TLS with a CA chosen from the certificates, keeping 
   await userEvent.click(within(panel).getByRole('button', { name: 'Set up forwarding' }));
   expect(within(panel).getByText('Setting up')).toBeInTheDocument();
   expect(within(panel).getByRole('textbox', { name: /Server/ })).toHaveFocus();
-  // UDP, the default, sends in cleartext.
-  expect(within(panel).getByText('Logs travel in cleartext')).toBeInTheDocument();
+  // TLS is the default; UDP sends in cleartext.
+  expect(within(panel).getByLabelText('Transport', { selector: 'input' })).toHaveValue('TLS');
+  expect(within(panel).queryByText('Logs travel in cleartext')).not.toBeInTheDocument();
   const port = within(panel).getByRole('textbox', { name: 'Port' });
-  expect(port).toHaveAttribute('placeholder', '514');
+  expect(port).toHaveAttribute('placeholder', '6514');
   // A port typed as the old transport's default follows the new transport's.
-  await userEvent.type(port, '514');
+  await userEvent.type(port, '6514');
   await userEvent.type(within(panel).getByRole('textbox', { name: /Server/ }), 'logs.example.com');
   await userEvent.click(within(panel).getByRole('checkbox', { name: 'DHCP' }));
-  await pick(panel, 'Transport', 'TLS');
+  await pick(panel, 'Transport', 'UDP');
   expect(port).toHaveValue('');
+  expect(port).toHaveAttribute('placeholder', '514');
+  expect(within(panel).getByText('Logs travel in cleartext')).toBeInTheDocument();
+  await pick(panel, 'Transport', 'TLS');
   expect(port).toHaveAttribute('placeholder', '6514');
   expect(within(panel).queryByText('Logs travel in cleartext')).not.toBeInTheDocument();
   // An intermediate CA is no trust anchor for rsyslog's OpenSSL.
@@ -310,12 +314,12 @@ it('reads odd engine values as the nearest valid form', async () => {
   const toggle = await within(panel).findByRole('switch', { name: 'Forward logs to a syslog server' });
   expect(toggle).not.toBeChecked();
   await userEvent.click(toggle);
-  expect(within(panel).getByLabelText('Transport', { selector: 'input' })).toHaveValue('UDP');
-  expect(within(panel).getByRole('textbox', { name: 'Port' })).toHaveAttribute('placeholder', '514');
+  expect(within(panel).getByLabelText('Transport', { selector: 'input' })).toHaveValue('TLS');
+  expect(within(panel).getByRole('textbox', { name: 'Port' })).toHaveAttribute('placeholder', '6514');
   expect(within(panel).getByRole('checkbox', { name: 'DNS' })).toBeChecked();
   expect(within(panel).getByRole('checkbox', { name: 'Andaru' })).not.toBeChecked();
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(bodies).toEqual([{ forwarding: { enabled: true, host: 'logs.example.com', transport: 'udp', sources: ['dns'] } }]));
+  await waitFor(() => expect(bodies).toEqual([{ forwarding: { enabled: true, host: 'logs.example.com', transport: 'tls', sources: ['dns'] } }]));
 });
 
 it('puts the logs and their settings on tabs for a reader of both', async () => {
