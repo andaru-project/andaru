@@ -106,13 +106,13 @@ End
 
 Describe 'image/iso/gate/addon.sh check'
   root="${SHELLSPEC_PROJECT_ROOT:-$PWD}"
-  # The box's tools, stubbed: ausearch prints $box/found and exits $box/status.
+  # The box's tools, stubbed: ausearch keeps its arguments in $box/args, prints $box/found and exits $box/status.
   setup() {
     box=$(mktemp -d)
     mkdir "$box/bin"
     cp "$root/image/iso/gate/addon.sh" "$box/"
     echo '12/08/26 10:00:00' >"$box/since"
-    printf '#!/bin/sh\ncat "%s/found" >&2\nexit "$(cat "%s/status")"\n' "$box" "$box" >"$box/bin/ausearch"
+    printf '#!/bin/sh\necho "$*" >"%s/args"\ncat "%s/found" >&2\nexit "$(cat "%s/status")"\n' "$box" "$box" "$box" >"$box/bin/ausearch"
     printf '#!/bin/sh\n' >"$box/bin/semodule"
     cp "$box/bin/semodule" "$box/bin/umount"
     chmod +x "$box/bin/"*
@@ -128,10 +128,11 @@ Describe 'image/iso/gate/addon.sh check'
   check() { PATH="$box/bin:$PATH" sh "$box/addon.sh" check; }
   transition='type=AVC msg=audit(12/08/26 10:00:01.000:1) : avc:  denied  { siginh noatsecure rlimitinh } for pid=1 comm=systemd scontext=system_u:system_r:init_t:s0 tcontext=system_u:system_r:unconfined_service_t:s0 tclass=process permissive=0'
 
-  It 'passes when nothing was denied'
+  It 'passes when nothing was denied since setup'
     found 1 '<no matches>'
     When call check
     The status should be success
+    The contents of file "$box/args" should equal '-i -m AVC,USER_AVC,SELINUX_ERR,USER_SELINUX_ERR -ts 12/08/26 10:00:00'
   End
   It "passes on a domain transition's usual denials"
     found 0 "----
@@ -147,6 +148,18 @@ type=USER_AVC msg=audit(12/08/26 10:00:02.000:2) : pid=1 uid=dbus msg='avc:  den
     When call check
     The status should be failure
     The stderr should include 'send_msg'
+  End
+  It 'fails on a denial beside the usual ones'
+    found 0 "${transition%%rlimitinh*}send_msg }"
+    When call check
+    The status should be failure
+    The stderr should include 'send_msg'
+  End
+  It 'fails on a policy error'
+    found 0 'type=SELINUX_ERR msg=audit(12/08/26 10:00:02.000:3) : op=security_compute_sid invalid_context=system_u:system_r:unconfined_service_t:s0'
+    When call check
+    The status should be failure
+    The stderr should include 'invalid_context'
   End
   It 'fails when ausearch cannot read the log'
     found 1 'Error opening /var/log/audit/audit.log'
