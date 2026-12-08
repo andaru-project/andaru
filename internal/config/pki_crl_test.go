@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/pki"
@@ -13,6 +14,12 @@ import (
 // A CA with its key issues a CRL, revokes a certificate it issued once, keeps both through a rename, and refuses a CRL
 // whose record is not its PEM's.
 func TestCRLRevokeAndRenew(t *testing.T) {
+	// pki.NewLeaf reads the clock: the bubble's fake one, set inside fixedCA's validity, keeps the test off the real date.
+	synctest.Test(t, testCRLRevokeAndRenew)
+}
+
+func testCRLRevokeAndRenew(t *testing.T) {
+	time.Sleep(time.Until(time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)))
 	s := seededState(t)
 	ca := fixedCA(t, "Andaru CA", nil)
 	caID, p, err := pkiCreate(t, &s, "pki.cas", pkiBody(t, "root", ca, map[string]any{"keyRef": keyWrite("pki_root", ca.KeyPEM)}), "8")
