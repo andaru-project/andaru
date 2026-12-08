@@ -392,8 +392,10 @@ the standby:
 
 1. Reinstall it, cut off from the networks it served. Set up its management access on an address no other node uses, and
    answer no to the installer's DHCP server: the active node already runs one on that network.
-2. Switch it to standby.
-3. Restore its folder from the repository (see "Restore from the repository"), and skip the apply.
+2. Give it a route to the repository's server, then apply and confirm it, as in "Join the repository": the installer
+   sets up no way out.
+3. Switch it to standby.
+4. Restore its folder from the repository (see "Restore from the repository"), and skip the apply.
 
 Switch back later in the same order: stop the active node, take over on the standby, then bring the old active node
 back as a standby.
