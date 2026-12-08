@@ -325,8 +325,8 @@ its saved version as usual. There is no automatic failover. The administrator ta
 gone, stopped or cut off from the networks: switching the old node to standby stops its DDNS updates and ACME
 orders, but not the generation it runs. Jobs it handed to `andaru-outbound` before that still finish (a DDNS update
 within its expiry, an ACME order until its deadline). The old node keeps running its last generation as a standby too, takeover
-addresses, DHCP servers and uplinks included, so it returns as the standby only through a reinstall and a restore of
-its folder, not by reconnecting it (lab, 2026-12-08).
+addresses, DHCP servers and uplinks included, so it returns as the standby only through a reinstall without the
+installer's management DHCP server and a restore of its folder, not by reconnecting it (lab, 2026-12-08).
 
 **Takeover addressing.** Addresses are per node, so the standby needs the addresses clients use without holding the
 lost node's folder. Because a standby never applies, its own folder can hold them: on each segment it serves, the

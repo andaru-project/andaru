@@ -206,13 +206,13 @@ before it takes anything. Through the API, `POST /api/v1/sync/pull` asks for a p
   refused", which names the commit and why. Nothing is taken, and the node stops pushing. Signing a newer commit on
   top does not clear it; rewriting the history without the commit, on top of what the node took, does, and so does
   adding a missing signer to the allowed signers.
-- **The history was rewritten** (a force push): the refusal says the head does not descend from the last commit the
-  node took. The node stops pushing and pulling until an administrator checks the new history and confirms its head
-  on the node: **Accept this history** in the panel, behind a confirmation, or `POST /api/v1/sync/history` with
-  `{"head": "<commit>", "password": "…"}`. It needs `backups.create` and `backups.exportSecrets`, and is audited. The
-  node then fetches that head in full, checks it as a restore checks one, and takes it when its settings are the
-  node's, or holds it as a pending import. If the repository moved again meanwhile, sync again and confirm the newer
-  head.
+- **The history was rewritten** (a force push): the refusal says the head does not descend from the last commit the node
+  took. The node stops pushing and pulling until an administrator checks the new history and confirms its head on the
+  node: **Accept this history** in the panel, behind a confirmation, or `POST /api/v1/sync/history` with `{"head":
+  "<commit>", "password": "…"}`. It needs `backups.create` and `backups.exportSecrets`, and is audited. The node then
+  fetches that head in full, checks it as a restore checks one, and takes it when it holds exactly what the node last
+  committed. Otherwise the node holds it as a pending import, even when only another node's folder differs. If the
+  repository moved again meanwhile, sync again and confirm the newer head.
 - **Another history** (such as a repository URL pointing at another repository): the head is refused and cannot be
   confirmed, as its secrets are encrypted to another identity. Fix the repository URL. Changing the URL or the host
   key keeps the last commit the node took, so a moved copy of the same repository continues where it was.
@@ -228,8 +228,9 @@ when it is accepted, yours too: sign in again with an account the repository hol
 When this node also saved changes it has not pushed, the panel says **Both this node and the repository changed
 settings**: a conflict. Choose one of:
 
-- **Accept:** the repository's settings are saved on this node as a new saved version, in place of its unpushed
-  changes, which stay in its settings history. Like a restore, accepting does not apply
+- **Accept:** the repository's settings are saved on this node as a new saved version, in place of its unpushed changes,
+  which stay in its settings history. Unpushed changes to users and their passwords are lost: users have no saved
+  versions. Note any you need before accepting, and make them again afterwards. Like a restore, accepting does not apply
   the network configuration; open **Review and apply** to apply it on the active node. A standby refuses the apply and
   keeps running what it last applied (see "Two nodes").
 - **Keep this node's settings:** this node commits its own settings on top of the head and pushes them. The head's
@@ -306,9 +307,10 @@ its own tokens of accounts the repository also has, except a token set to end on
 changes that password.
 
 The restored node signs with a new signing key. Keep a copy of it, as at setup, and give it the node's name
-(`node:<name>`) wherever you list allowed signers: in every other node's allowed signers, in place of the lost key, in
-the next restore, and in a `pre-receive` hook. Until the other nodes allow it, they refuse the restored node's commits
-as an unknown signer's.
+(`node:<name>`) wherever you list allowed signers: in every other node's allowed signers, beside the lost key until
+every node has taken the restored node's first push (a node refuses commits by a signer it no longer allows, the lost
+node's last ones included), in the next restore, and in a `pre-receive` hook. Until the other nodes allow it, they
+refuse the restored node's commits as an unknown signer's.
 
 Then remove the lost node's deploy key from the repository, and its old signing key from a `pre-receive` hook's
 allowed signers. Their private halves are on the lost node's disk. Keep the old signing key for the allowed signers
@@ -388,7 +390,8 @@ change what it runs: started again, it serves the takeover addresses, the DHCP s
 node now serves, and the networks get two of each. Do not start it connected to those networks. To bring it back as
 the standby:
 
-1. Reinstall it, and set up its management access on an address no other node uses.
+1. Reinstall it, cut off from the networks it served. Set up its management access on an address no other node uses, and
+   answer no to the installer's DHCP server: the active node already runs one on that network.
 2. Switch it to standby.
 3. Restore its folder from the repository (see "Restore from the repository"), and skip the apply.
 
@@ -399,8 +402,9 @@ back as a standby.
 
 Upgrade the standby first, then the active node soon after, and save nothing on the standby in between: a head the
 upgraded standby pushes is of a newer schema than the active node reads, which the active node can neither accept nor
-keep until it is upgraded. Once the active node is upgraded and saves, the standby takes the change, its own folder,
-still of the older schema, taken from its saved settings.
+keep until it is upgraded. Once the active node is upgraded and saves, the standby holds the change as a pending import:
+accept it on the standby (see "Pending imports and conflicts"). Its own folder, still of the older schema, is taken from
+its saved settings.
 
 ### Remove a node
 
