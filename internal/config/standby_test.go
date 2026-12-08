@@ -20,6 +20,8 @@ func TestManagementStandbyValidation(t *testing.T) {
 		"no prefix":              {"192.0.2.7", "192.0.2.1", string(policyManagementStandbyAddress)},
 		"gateway is the address": {"192.0.2.7/24", "192.0.2.7", string(policyManagementStandbyGateway)},
 		"gateway outside subnet": {"192.0.2.7/24", "203.0.113.1", string(policyManagementStandbyGateway)},
+		"network address":        {"192.0.2.7/24", "192.0.2.0", string(policyManagementStandbyGateway)},
+		"broadcast address":      {"192.0.2.7/24", "192.0.2.255", string(policyManagementStandbyGateway)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := policyFixture(t)
@@ -36,6 +38,20 @@ func TestManagementStandbyValidation(t *testing.T) {
 				t.Fatalf("want %s, got %v", tc.key, err)
 			}
 		})
+	}
+	// A /31 has no network or broadcast address; a /32 leaves no room for a gateway.
+	for _, tc := range []struct{ address, gateway, key string }{
+		{"192.0.2.6/31", "192.0.2.7", ""},
+		{"192.0.2.7/31", "192.0.2.6", ""},
+		{"192.0.2.7/32", "192.0.2.7", string(policyManagementStandbyNoGateway)},
+	} {
+		d := policyFixture(t)
+		v4(d, 1)["addresses"] = []any{tc.address}
+		d["management"].(map[string]any)["standby"] = map[string]any{"address": tc.address, "gateway": tc.gateway}
+		_, err := decodeMap(t, d)
+		if v, _ := err.(validationError); tc.key == "" && err != nil || tc.key != "" && !slices.ContainsFunc(v, func(e FieldError) bool { return e.Key == tc.key }) {
+			t.Fatalf("%s via %s: want %q, got %v", tc.address, tc.gateway, tc.key, err)
+		}
 	}
 	// The schema takes both fields, and an IPv4 gateway only.
 	for _, standby := range []map[string]any{{"address": "192.0.2.7/24"}, {"address": "192.0.2.7/24", "gateway": "2001:db8::1"}} {

@@ -97,15 +97,32 @@ func managementLAN(d declaration) ([]byte, error) {
 	}{"lan-closure", 1, kept, ancestry, []segment{keptSegment}, zones, addresses, dhcp})
 }
 
+// lanClosure is a LAN closure as managementLAN writes it, read back: what the kept LAN and the standby configuration
+// are built from.
+type lanClosure struct {
+	Kind       string          `json:"kind"`
+	Management *management     `json:"management"`
+	Links      []link          `json:"links"`
+	Segments   []segment       `json:"segments"`
+	Zones      []zone          `json:"zones"`
+	Addresses  []address       `json:"addresses"`
+	DHCP       *ManagementDHCP `json:"dhcp"`
+}
+
+// declaration is the closure as a declaration of its own, without the box's defaults (boxDefaults).
+func (c lanClosure) declaration() declaration {
+	return declaration{
+		SchemaVersion: schemaVersion, Management: c.Management,
+		Links: nonNil(c.Links), Segments: nonNil(c.Segments), Zones: nonNil(c.Zones),
+		Aliases: aliasSet{Addresses: nonNil(c.Addresses), Ports: []portAlias{}},
+	}
+}
+
 // KeptDHCP is the DHCP server a factory reset offers for a kept copy: the range the management segment served when
 // the copy was kept, or else the one DefaultDHCP derives from its address, off when the copy does not take that one
 // (a segment with another address inside it).
 func KeptDHCP(body []byte) (ManagementDHCP, error) {
-	var doc struct {
-		Management *management     `json:"management"`
-		Segments   []segment       `json:"segments"`
-		DHCP       *ManagementDHCP `json:"dhcp"`
-	}
+	var doc lanClosure
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return ManagementDHCP{}, err
 	}
@@ -181,14 +198,7 @@ func (s *Store) ManagementLAN(ctx context.Context, version string) ([]byte, erro
 // its zone and its allowed sources, with the box's defaults (boxDefaults) and the DHCP server dhcp chooses. A range the
 // validator refuses is a *Fault naming it.
 func KeptDeclaration(body []byte, dhcp ManagementDHCP) (RestoreDocuments, error) {
-	var doc struct {
-		Kind       string      `json:"kind"`
-		Management *management `json:"management"`
-		Links      []link      `json:"links"`
-		Segments   []segment   `json:"segments"`
-		Zones      []zone      `json:"zones"`
-		Addresses  []address   `json:"addresses"`
-	}
+	var doc lanClosure
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return RestoreDocuments{}, err
 	}
@@ -202,11 +212,7 @@ func KeptDeclaration(body []byte, dhcp ManagementDHCP) (RestoreDocuments, error)
 		for i := range doc.Segments {
 			doc.Segments[i].Addressing.IPv6 = ipv6{Mode: "none"}
 		}
-		d := declaration{
-			SchemaVersion: schemaVersion, Management: doc.Management,
-			Links: nonNil(doc.Links), Segments: nonNil(doc.Segments), Zones: nonNil(doc.Zones),
-			Aliases: aliasSet{Addresses: nonNil(doc.Addresses), Ports: []portAlias{}},
-		}
+		d := doc.declaration()
 		// A copy without its management segment is refused; validation below refuses one without a static IPv4 address
 		// or one that reaches out.
 		if _, err := managementLAN(d); err != nil {

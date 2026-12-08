@@ -41,6 +41,7 @@ const (
 	policyManagementStaticIPv4          msg.Key = "config.policy.managementStaticIPv4"
 	policyManagementStandbyAddress      msg.Key = "config.policy.managementStandbyAddress"
 	policyManagementStandbyGateway      msg.Key = "config.policy.managementStandbyGateway"
+	policyManagementStandbyNoGateway    msg.Key = "config.policy.managementStandbyNoGateway"
 	policyMembersOnlyGroups             msg.Key = "config.policy.membersOnlyGroups"
 	policyNetworkExpected               msg.Key = "config.policy.networkExpected"
 	policyNeverAddresses                msg.Key = "config.policy.neverAddresses"
@@ -391,7 +392,8 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 	if m := d.Management; m != nil {
 		// The management segment is reached at a static IPv4 address, which a factory reset keeps. It may carry IPv6 too,
 		// static or from a delegated prefix, which a reset drops.
-		if i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == m.Segment }); i < 0 {
+		i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == m.Segment })
+		if i < 0 {
 			bad("/management/segment", msg.New(policySegmentMissing))
 		} else if d.Segments[i].Link == "" {
 			// The node must reach its own management path, whatever other nodes share.
@@ -406,13 +408,18 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 			// The standby keeps one of the segment's static IPv4 addresses, which the active node holds too, and reaches
 			// out through a neighbour on its subnet: the active node.
 			var static []string
-			if i := slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == m.Segment }); i >= 0 && d.Segments[i].Addressing.IPv4.Mode == "static" {
+			if i >= 0 && d.Segments[i].Addressing.IPv4.Mode == "static" {
 				static = d.Segments[i].Addressing.IPv4.Addresses
 			}
 			address, err := netip.ParsePrefix(st.Address)
-			if err != nil || !address.Addr().Is4() || !slices.ContainsFunc(static, func(a string) bool { p, err := netip.ParsePrefix(a); return err == nil && p == address }) {
+			gw, gwErr := netip.ParseAddr(st.Gateway)
+			switch {
+			case err != nil || !address.Addr().Is4() || !slices.ContainsFunc(static, func(a string) bool { p, err := netip.ParsePrefix(a); return err == nil && p == address }):
 				bad("/management/standby/address", msg.New(policyManagementStandbyAddress))
-			} else if gw, err := netip.ParseAddr(st.Gateway); err != nil || !gw.Is4() || gw == address.Addr() || !address.Masked().Contains(gw) {
+			case address.Bits() == 32:
+				bad("/management/standby/address", msg.New(policyManagementStandbyNoGateway))
+			case gwErr != nil || !gw.Is4() || gw == address.Addr() || !address.Masked().Contains(gw) ||
+				subnetEdge(address, gw):
 				bad("/management/standby/gateway", msg.New(policyManagementStandbyGateway))
 			}
 		}
@@ -615,3 +622,4 @@ func canonicalPortRef(s string) string {
 	}
 	return s
 }
+

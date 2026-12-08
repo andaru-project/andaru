@@ -25,22 +25,12 @@ func StandbyDeclaration(value []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	var doc struct {
-		Management *management `json:"management"`
-		Links      []link      `json:"links"`
-		Segments   []segment   `json:"segments"`
-		Zones      []zone      `json:"zones"`
-		Addresses  []address   `json:"addresses"`
-	}
+	var doc lanClosure
 	if err = json.Unmarshal(closure, &doc); err != nil {
 		return nil, err
 	}
-	standby := *doc.Management.Standby
-	d := declaration{
-		SchemaVersion: schemaVersion, Management: doc.Management,
-		Links: nonNil(doc.Links), Segments: nonNil(doc.Segments), Zones: nonNil(doc.Zones),
-		Aliases: aliasSet{Addresses: nonNil(doc.Addresses), Ports: []portAlias{}},
-	}
+	d := doc.declaration()
+	standby := d.Management.Standby
 	// The other static addresses are the ones the node takes over with; the management segment carries no gateway.
 	seg := &d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
 	seg.Addressing.IPv4 = ipv4{Mode: "static", Addresses: []string{standby.Address}}
