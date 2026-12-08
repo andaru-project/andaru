@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -613,7 +612,7 @@ func liveLAN(ctx context.Context, dir string, store *config.Store) (body []byte,
 	}
 	if g.Standby {
 		// The standby configuration's LAN, at the standby address: a reset node does not take over the active node's.
-		body, err = os.ReadFile(filepath.Join(dir, strconv.Itoa(g.ID), "lan-closure.json"))
+		body, err = os.ReadFile(generation.LANClosurePath(dir, g.ID))
 	} else {
 		body, err = store.ManagementLAN(ctx, g.SavedVersion)
 	}

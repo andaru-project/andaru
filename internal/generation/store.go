@@ -161,6 +161,11 @@ var (
 // Dir is where generations live under the engine's state directory.
 func Dir(stateDir string) string { return filepath.Join(stateDir, "generations") }
 
+// LANClosurePath is where the LAN closure of generation id, under dir, is kept beside it.
+func LANClosurePath(dir string, id int) string {
+	return filepath.Join(dir, strconv.Itoa(id), "lan-closure.json")
+}
+
 func isAddonEnv(path string) bool {
 	m := addonEnv.FindStringSubmatch(path)
 	return len(m) == 3 && m[1] == m[2]

@@ -47,8 +47,6 @@ func StandbyDeclaration(value []byte) ([]byte, error) {
 	if c := d.Management.Certificate; c != "" {
 		if i := slices.IndexFunc(saved.PKI.Certificates, func(x pkiCertificate) bool { return x.ID == c }); i >= 0 {
 			d.PKI = pkiSettings{CAs: saved.PKI.CAs, Certificates: []pkiCertificate{saved.PKI.Certificates[i]}}
-		} else {
-			d.Management.Certificate = ""
 		}
 	}
 	raw, err := json.Marshal(d)

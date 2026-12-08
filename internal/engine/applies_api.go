@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -525,8 +524,7 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 	}
 	h.stored(id)
 	if closure, cerr := config.LANClosure(value); cerr == nil {
-		path := filepath.Join(h.dir, strconv.Itoa(id), "lan-closure.json")
-		if werr := os.WriteFile(path, closure, 0o600); werr != nil {
+		if werr := os.WriteFile(generation.LANClosurePath(h.dir, id), closure, 0o600); werr != nil {
 			slog.ErrorContext(ctx, "write the LAN closure", "error", werr)
 		}
 	}

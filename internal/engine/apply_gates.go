@@ -137,7 +137,7 @@ func applyFindings(in gateInput) []render.Finding {
 		return in.Result.Files[i], true
 	}
 	for _, m := range in.Managed {
-		if in.Seed && m.NetworkFile == factoryFile || in.Standby {
+		if in.Standby || in.Seed && m.NetworkFile == factoryFile {
 			continue
 		}
 		i := slices.IndexFunc(in.Links, func(l host.LinkStatus) bool { return l.Name == m.Name })

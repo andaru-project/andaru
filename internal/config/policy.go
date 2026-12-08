@@ -413,8 +413,9 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 			}
 			address, err := netip.ParsePrefix(st.Address)
 			gw, gwErr := netip.ParseAddr(st.Gateway)
+			held := slices.ContainsFunc(static, func(a string) bool { p, err := netip.ParsePrefix(a); return err == nil && p == address })
 			switch {
-			case err != nil || !address.Addr().Is4() || !slices.ContainsFunc(static, func(a string) bool { p, err := netip.ParsePrefix(a); return err == nil && p == address }):
+			case err != nil || !held:
 				bad("/management/standby/address", msg.New(policyManagementStandbyAddress))
 			case address.Bits() == 32:
 				bad("/management/standby/address", msg.New(policyManagementStandbyNoGateway))
@@ -622,4 +623,3 @@ func canonicalPortRef(s string) string {
 	}
 	return s
 }
-
