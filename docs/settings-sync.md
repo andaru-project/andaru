@@ -323,7 +323,10 @@ depends on them, are dropped. It needs what a restore needs, except the lost nod
 signing key: the allowed signers you enter are the other nodes' and administrators' keys.
 
 1. To join as a standby, while the new node is still active, apply and confirm a configuration that holds only its
-   management access, then switch it to standby (see "Two nodes"). A standby accepts no apply later.
+   management access, then switch it to standby (see "Two nodes"). A standby accepts no apply later. That
+   configuration must reach the repository, so give it a route to the repository's server. Routes are shared
+   settings, so the join replaces that route with the repository's routes; the node keeps running the route it
+   applied.
 2. Enter the **Repository URL** and a **Node name** no other node uses, choose **Save and probe**, add the **Deploy
    key** and confirm the host key, as in a restore.
 3. Add the new node's **Signing key** to the allowed signers of every other node, and of a `pre-receive` hook. Until
@@ -358,7 +361,16 @@ the head's settings before you rely on them.
 
 One node is active and the other a standby (see "Role and allowed signers"). The standby holds the shared settings
 and its own folder, which holds the addresses it takes over with: bind each shared segment on the standby with the
-address the active node uses there. A client-facing address on the management segment is a shared virtual address.
+address the active node uses there. The standby does not hold those addresses until it applies, and it applies only
+when it takes over.
+
+- **Management segment:** an address clients use there, such as their gateway, cannot be a shared virtual address,
+  since a virtual address may not lie in a segment's subnet. Add it to the standby's management addresses, beside the
+  standby's own address.
+- **DHCP:** set the shared DHCP server's gateway and DNS servers to the address clients use. Otherwise each node hands
+  out its own address on the segment.
+- **Node-local secrets:** the secrets of a node's own settings, such as a PPPoE password, are not shared. Set them on
+  the standby when you add its links.
 
 ### Take over
 
@@ -367,8 +379,21 @@ address the active node uses there. A client-facing address on the management se
 2. On the standby, switch the role to **Active**.
 3. Open **Review and apply**, apply its saved version and confirm it. Clients then reach the takeover addresses.
 
-The old node keeps its role while stopped. Bring it back cut off from the networks it served, switch it to standby,
-then reconnect it. Switch back later in the same order.
+Andaru does not announce the addresses it takes over. A client that cached the old node's MAC address for one of
+them keeps sending to the old node until that cache entry expires. Clear the entry on the client, or reconnect the
+client, to reach the new node at once.
+
+The old node keeps its role, and the configuration it last applied, while stopped. Switching it to standby does not
+change what it runs: started again, it serves the takeover addresses, the DHCP servers and the uplinks the new active
+node now serves, and the networks get two of each. Do not start it connected to those networks. To bring it back as
+the standby:
+
+1. Reinstall it, and set up its management access on an address no other node uses.
+2. Switch it to standby.
+3. Restore its folder from the repository (see "Restore from the repository"), and skip the apply.
+
+Switch back later in the same order: stop the active node, take over on the standby, then bring the old active node
+back as a standby.
 
 ### Upgrade Andaru
 
@@ -401,7 +426,9 @@ another node in between is not in it, and that node's join replaces it.
 To move every node to a new repository with a new identity, such as when the identity file may have leaked or the
 history outgrew the restore limit (see "What the repository holds"):
 
-1. Create the new, empty repository and add every node's deploy key to it.
+1. Create the new, empty repository and add every node's deploy key to it. GitHub refuses a deploy key that another
+   repository already uses: remove the keys from the old repository first. The nodes then cannot push to it, so make
+   no settings change until every node has joined.
 2. On the first node (the active node): disable sync and choose **Start a new history**. Enter the new **Repository
    URL**, choose **Save and probe**, and confirm its host key. Generate a new identity, download its file, and enable
    sync.
