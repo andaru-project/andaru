@@ -312,6 +312,24 @@ Example:
   sudo andaru ctl apply network --saved-version 12
   sudo andaru ctl applies confirm 1   # from a NEW session
 `},
+	{"sync", "Switch this node's settings sync role",
+		"usage: andaru ctl sync role active|standby [--confirm-timeout S]\n", `
+A standby runs its standby configuration: the management segment at
+management.standby's address, a default route through its gateway and the
+box defaults, nothing else. Switching to standby applies it; unless
+confirmed from a new session in time, the previous network returns and the
+node is active again. Switching to active changes nothing the node runs:
+apply the saved version after it.
+
+Options:
+  --confirm-timeout S  seconds until the standby configuration is rolled
+                       back unless confirmed, 30-600 (default 120);
+                       standby only
+
+Example:
+  sudo andaru ctl sync role standby
+  sudo andaru ctl applies confirm 4   # from a NEW session
+`},
 	{"applies", "List applies; confirm or roll one back",
 		`usage: andaru ctl applies list
        andaru ctl applies get|confirm|rollback ID

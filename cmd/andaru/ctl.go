@@ -327,6 +327,36 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 		}{*saved, *timeout})
 		return req, nil
 	}
+	if args[0] == "sync" {
+		// andaru ctl sync role active|standby [--confirm-timeout S]: the console's way to switch a node cut off from its
+		// networks. A switch to standby applies the standby configuration, to confirm as any apply.
+		if args[1] != "role" || len(args) < 3 || args[2] != "active" && args[2] != "standby" {
+			return req, errUsage
+		}
+		fs := flag.NewFlagSet("sync role", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		fs.Usage = func() {} // the caller prints the command's usage
+		timeout := fs.Int("confirm-timeout", 120, "")
+		if e := fs.Parse(args[3:]); e != nil {
+			return req, e
+		}
+		given := false
+		fs.Visit(func(*flag.Flag) { given = true })
+		if fs.NArg() != 0 || given && args[2] == "active" {
+			return req, errUsage
+		}
+		req.method, req.path, req.kind = "PUT", "/api/v1/sync/role", "role"
+		if args[2] == "active" {
+			req.payload, _ = json.Marshal(map[string]string{"role": "active"})
+			return req, nil
+		}
+		req.apply = "standby"
+		req.payload, _ = json.Marshal(struct {
+			Role                  string `json:"role"`
+			ConfirmTimeoutSeconds int    `json:"confirmTimeoutSeconds"`
+		}{"standby", *timeout})
+		return req, nil
+	}
 	if args[0] == "applies" {
 		if args[1] == "list" && len(args) == 2 {
 			req.path, req.kind = "/api/v1/applies", "applies"
@@ -440,7 +470,7 @@ func runCtl(ctx context.Context, socket string, args []string, stdin io.Reader, 
 		fmt.Fprintln(stderr, "could not construct local engine request")
 		return 1
 	}
-	if spec.body {
+	if spec.body || spec.payload != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
 	if spec.tag != "" {
@@ -493,6 +523,11 @@ func runCtl(ctx context.Context, socket string, args []string, stdin io.Reader, 
 	}
 	var reply applyReply
 	_ = json.Unmarshal(body, &reply) // validEnvelope accepted it above
+	if spec.apply == "standby" {
+		var status struct{ Apply applyReply }
+		_ = json.Unmarshal(body, &status)
+		reply, spec.apply = status.Apply, "apply"
+	}
 	switch {
 	case spec.apply == "apply" && reply.State == "awaiting_confirmation":
 		// A session that survived the change does not show that a new one can be opened.
@@ -619,6 +654,16 @@ func validEnvelope(kind string, body []byte) bool {
 	case "apply":
 		var v applyReply
 		return json.Unmarshal(body, &v) == nil && applyIDPattern.MatchString(v.ID) && v.State != "" && v.Files != nil
+	case "role":
+		// The sync status; after a switch to standby, with the apply of the standby configuration.
+		var v struct {
+			Role  string
+			Apply *json.RawMessage
+		}
+		if json.Unmarshal(body, &v) != nil || v.Role != "active" && v.Role != "standby" {
+			return false
+		}
+		return v.Apply == nil || validEnvelope("apply", *v.Apply)
 	case "applies":
 		var v struct {
 			Pointers map[string]*string

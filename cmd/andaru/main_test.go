@@ -444,6 +444,55 @@ func TestCtlApplyAndApplies(t *testing.T) {
 	}
 }
 
+// andaru ctl sync role switches the role as root; a switch to standby applies the standby configuration, which the
+// operator confirms as any apply.
+func TestCtlSyncRole(t *testing.T) {
+	for _, args := range [][]string{
+		{"sync"}, {"sync", "role"}, {"sync", "role", "leader"}, {"sync", "settings", "active"}, {"sync", "role", "standby", "extra"},
+		{"sync", "role", "standby", "--confirm-timeout", "abc"}, {"sync", "role", "active", "--confirm-timeout", "60"},
+	} {
+		var out, diag bytes.Buffer
+		argv := append([]string{"ctl", "--socket", filepath.Join(t.TempDir(), "missing.sock")}, args...)
+		if code := run(context.Background(), argv, strings.NewReader(""), &out, &diag); code != 2 || out.Len() != 0 {
+			t.Fatalf("usage %v exit=%d stdout=%s", args, code, out.String())
+		}
+	}
+	const apply = `{"id":"4","savedVersion":"7","state":"awaiting_confirmation","previous":"3","deadline":"2026-12-08T12:02:00Z","createdAt":"2026-12-08T12:00:00Z","confirmTimeoutSeconds":60,"files":[]}`
+	const active = `{"enabled":true,"role":"active"}`
+	standby := `{"enabled":true,"role":"standby","apply":` + apply + `}`
+	for _, row := range []struct {
+		name, reply, body, stderrHas string
+		args                         []string
+		code                         int
+	}{
+		{"active", active, `{"role":"active"}`, "", []string{"sync", "role", "active"}, 0},
+		{"standby", standby, `{"role":"standby","confirmTimeoutSeconds":60}`,
+			"Live until 2026-12-08T12:02:00Z. From a NEW session, run: andaru ctl applies confirm 4\n", []string{"sync", "role", "standby", "--confirm-timeout", "60"}, 0},
+		{"standby defaults", standby, `{"role":"standby","confirmTimeoutSeconds":120}`, "applies confirm 4", []string{"sync", "role", "standby"}, 0},
+		{"standby failed", strings.Replace(standby, `"state":"awaiting_confirmation"`, `"state":"failed","reason":{"message":"The network was not verified in time.","key":"generation.verify.timeout"}`, 1),
+			`{"role":"standby","confirmTimeoutSeconds":120}`, "apply failed: The network was not verified in time.\n", []string{"sync", "role", "standby"}, 1},
+		{"invalid role", `{"role":"leader"}`, `{"role":"active"}`, "invalid", []string{"sync", "role", "active"}, 1},
+		{"invalid apply", `{"role":"standby","apply":{"id":"0"}}`, `{"role":"standby","confirmTimeoutSeconds":120}`, "invalid", []string{"sync", "role", "standby"}, 1},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			var method, path, body, contentType string
+			socket := replySocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				data, _ := io.ReadAll(r.Body)
+				method, path, body, contentType = r.Method, r.URL.RequestURI(), string(data), r.Header.Get("Content-Type")
+				_, _ = io.WriteString(w, row.reply)
+			}))
+			var out, diag bytes.Buffer
+			code := run(context.Background(), append([]string{"ctl", "--socket", socket}, row.args...), strings.NewReader("ignored"), &out, &diag)
+			if method != "PUT" || path != "/api/v1/sync/role" || body != row.body || contentType != "application/json" {
+				t.Fatalf("request = %s %s %s %s", method, path, body, contentType)
+			}
+			if code != row.code || !strings.Contains(diag.String(), row.stderrHas) || (row.stderrHas == "" && diag.Len() != 0) {
+				t.Fatalf("exit=%d stdout=%q stderr=%q", code, out.String(), diag.String())
+			}
+		})
+	}
+}
+
 func TestConfigOrder(t *testing.T) {
 	a, b := "rul_00000001-0000-4000-8000-000000000001", "rul_00000002-0000-4000-8000-000000000002"
 	req, err := ctlOperation([]string{"config", "order", "rules", "--version", "7", b, a}, io.Discard)
