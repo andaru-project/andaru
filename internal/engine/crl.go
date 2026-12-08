@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
@@ -44,6 +45,15 @@ func newCRLRenewer(store crlStore, events *bus.Bus) *crlRenewer {
 		c.notice = func(r notify.Raise) error { return notify.Publish(events, crlNoticeSource, r) }
 	}
 	return c
+}
+
+// begin takes the notifications raised before this start as the renewer's own, so a renewal or a standby clears them.
+func (c *crlRenewer) begin(active []notify.Notification) {
+	for _, a := range active {
+		if id, ok := strings.CutPrefix(a.Key, "crl/"); ok && a.Source == crlNoticeSource {
+			c.raised[id] = true
+		}
+	}
 }
 
 func (c *crlRenewer) nudge() {

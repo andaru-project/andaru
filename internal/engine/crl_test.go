@@ -166,7 +166,7 @@ func TestCRLRenewer(t *testing.T) {
 }
 
 // A CRL that cannot be renewed raises a notification naming its CA and when it lapses, critical once it has; a renewal,
-// a CA no longer due and a standby clear it.
+// a CA no longer due and a standby clear it, one raised before a restart too.
 func TestCRLRenewerNotifies(t *testing.T) {
 	at := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	lapses := at.Add(59 * 24 * time.Hour)
@@ -178,6 +178,8 @@ func TestCRLRenewerNotifies(t *testing.T) {
 	c.standby = func() bool { return standby }
 	var got []notify.Raise
 	c.notice = func(r notify.Raise) error { got = append(got, r); return nil }
+	// Raised before this start: ca_4's, no longer due, clears with the first check.
+	c.begin([]notify.Notification{{Source: crlNoticeSource, Raise: notify.Raise{Key: "crl/ca_4"}}, {Source: "acme", Raise: notify.Raise{Key: "crl/ca_5"}}})
 	check := func() []notify.Raise {
 		t.Helper()
 		got = nil
@@ -192,7 +194,7 @@ func TestCRLRenewerNotifies(t *testing.T) {
 
 	// A CA with no CRL has none to lapse.
 	raised := check()
-	if len(raised) != 2 || raised[0].Key != "crl/ca_1" || raised[1].Key != "crl/ca_2" {
+	if len(raised) != 3 || raised[0].Key != "crl/ca_1" || raised[1].Key != "crl/ca_2" || !isClear(raised[2], "crl/ca_4") {
 		t.Fatalf("raised %+v", raised)
 	}
 	r := raised[0]
