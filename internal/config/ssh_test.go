@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func withSSH(d map[string]any, enabled bool, port int) map[string]any {
 	d["management"] = map[string]any{"segment": lanSeg, "ssh": map[string]any{"enabled": enabled, "port": port, "passwords": false}}
@@ -34,5 +37,19 @@ func TestSSHPortTaken(t *testing.T) {
 	accepted(t, withSSH(fixtureMap(t), false, 8443))
 	for _, port := range []int{0, 65536} {
 		refusedAt(t, withSSH(fixtureMap(t), true, port), "/management/ssh/port")
+	}
+}
+
+// An enabled add-on's TCP port is refused at the SSH port being set, and a disabled add-on takes nothing.
+func TestSSHPortTakenByAddon(t *testing.T) {
+	d := portsDeclaration()
+	d.Management.SSH = &managementSSH{Enabled: true, Port: 443}
+	errs := validateSSH(d)
+	if len(errs) != 1 || errs[0].Path != "/management/ssh/port" || !strings.Contains(errs[0].Message, "org.example.proxy") {
+		t.Fatalf("got %+v", errs)
+	}
+	d.Addons[0].Enabled = false
+	if errs := validateSSH(d); len(errs) != 0 {
+		t.Fatalf("disabled add-on: %+v", errs)
 	}
 }
