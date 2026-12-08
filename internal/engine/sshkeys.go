@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/render"
@@ -34,17 +35,23 @@ func (k *sshKeys) nudge() {
 	}
 }
 
+// sshKeysRetry is how long run waits to try a failed write again, so a revoked key does not wait for the next change.
+const sshKeysRetry = time.Minute
+
 // run writes the file now and after each nudge until ctx ends. A failure is logged, without the keys, and tried
-// again with the next change.
+// again after sshKeysRetry or the next change.
 func (k *sshKeys) run(ctx context.Context) {
 	for {
+		var retry <-chan time.Time
 		if err := k.write(ctx); err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "the SSH keys of the users allowed SSH are not installed", "path", k.path, "error", err)
+			retry = time.After(sshKeysRetry)
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-k.poke:
+		case <-retry:
 		}
 	}
 }

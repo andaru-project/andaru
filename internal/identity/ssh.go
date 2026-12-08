@@ -28,20 +28,21 @@ func CanonicalSSHKeys(keys []string) ([]string, error) {
 		return nil, ErrSSHKey
 	}
 	out := make([]string, 0, len(keys))
-	var seen [][]byte
+	seen := map[string]bool{}
 	for _, line := range keys {
 		if len(line) > maxSSHKeyBytes || strings.ContainsAny(line, "\r\n") {
 			return nil, ErrSSHKey
 		}
 		key, comment, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
-		if err != nil || len(options) > 0 || len(rest) > 0 || !strings.HasPrefix(strings.TrimSpace(line), key.Type()+" ") {
+		// A type field that names another type than the key's is refused rather than corrected.
+		if err != nil || len(options) > 0 || len(rest) > 0 || strings.Fields(line)[0] != key.Type() {
 			return nil, ErrSSHKey
 		}
-		wire := key.Marshal()
-		if slices.ContainsFunc(seen, func(b []byte) bool { return bytes.Equal(b, wire) }) {
+		wire := string(key.Marshal())
+		if seen[wire] {
 			return nil, ErrSSHKey
 		}
-		seen = append(seen, wire)
+		seen[wire] = true
 		canonical := strings.TrimSuffix(string(ssh.MarshalAuthorizedKey(key)), "\n")
 		if comment != "" {
 			canonical += " " + comment

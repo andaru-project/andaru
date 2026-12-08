@@ -2,10 +2,13 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/identity"
@@ -58,4 +61,42 @@ func TestSSHKeysWritten(t *testing.T) {
 	if got, _ = os.ReadFile(k.path); strings.Contains(string(got), "bob") {
 		t.Fatalf("bob's key stayed:\n%s", got)
 	}
+}
+
+// failOnce fails its first read, as a busy store would.
+type failOnce struct {
+	listedAccounts
+	failed bool
+}
+
+func (f *failOnce) ListAccounts(ctx context.Context, cursor string, n int) (identity.AccountPage, error) {
+	if !f.failed {
+		f.failed = true
+		return identity.AccountPage{}, errors.New("database is locked")
+	}
+	return f.listedAccounts.ListAccounts(ctx, cursor, n)
+}
+
+// A failed write is tried again without waiting for another change, so a revoked key does not stay installed.
+func TestSSHKeysRetried(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		root := t.TempDir()
+		accounts := &failOnce{listedAccounts: listedAccounts{{Login: "alice", Enabled: true, RoleIDs: []string{authz.AdministratorRoleID}, SSHAllowed: true, SSHKeys: []string{"ssh-ed25519 AAAA alice"}}}}
+		k := &sshKeys{path: root + render.SSHAuthorizedKeys, identities: accounts, poke: make(chan struct{}, 1)}
+		if err := os.MkdirAll(filepath.Dir(k.path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go k.run(ctx)
+		synctest.Wait()
+		if _, err := os.Stat(k.path); err == nil {
+			t.Fatal("written despite the failed read")
+		}
+		time.Sleep(sshKeysRetry)
+		synctest.Wait()
+		if got, err := os.ReadFile(k.path); err != nil || !strings.Contains(string(got), "alice") {
+			t.Fatalf("not retried: %s, %v", got, err)
+		}
+	})
 }

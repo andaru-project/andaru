@@ -24,7 +24,7 @@ func testSSHKey(t *testing.T, seed byte) string {
 
 func TestCanonicalSSHKeys(t *testing.T) {
 	a, b := testSSHKey(t, 1), testSSHKey(t, 2)
-	got, err := CanonicalSSHKeys([]string{"  " + a + "  alice@laptop ", b})
+	got, err := CanonicalSSHKeys([]string{"  " + a + "  alice@laptop ", strings.Replace(b, " ", "\t", 1)})
 	if err != nil || len(got) != 2 || got[0] != a+" alice@laptop" || got[1] != b {
 		t.Fatalf("got %q, %v", got, err)
 	}
@@ -34,6 +34,7 @@ func TestCanonicalSSHKeys(t *testing.T) {
 		"two in one":    {a + "\n" + b},
 		"twice":         {a + " one", a + " two"},
 		"empty":         {""},
+		"mislabelled":   {"ssh-rsa " + strings.Fields(a)[1]},
 		"too long":      {a + " " + strings.Repeat("x", maxSSHKeyBytes)},
 		"too many keys": make([]string, MaxSSHKeys+1),
 	} {

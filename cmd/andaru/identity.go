@@ -22,7 +22,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const identityResponseLimit = 1 << 20
+const identityResponseLimit = 4 << 20
 
 var identityEUID = os.Geteuid
 

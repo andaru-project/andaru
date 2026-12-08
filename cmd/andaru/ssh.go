@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -76,7 +75,20 @@ func yesNo(current bool, answer string) (bool, error) {
 
 // askSSH asks for each SSH setting, s's values being the defaults.
 func askSSH(ctx context.Context, s sshSettings, stderr io.Writer) (sshSettings, error) {
-	mark := func(b bool) string { return map[bool]string{true: "[Y/n]", false: "[y/N]"}[b] }
+	mark := func(b bool) string {
+		if b {
+			return "[Y/n]"
+		}
+		return "[y/N]"
+	}
+	// answer keeps *b, the default, on an answer it cannot read.
+	answer := func(b *bool, a string) error {
+		v, err := yesNo(*b, a)
+		if err == nil {
+			*b = v
+		}
+		return err
+	}
 	ask := func(prompt string, read func(string) error) error {
 		for {
 			answer, err := readTerminalLine(ctx, prompt, false)
@@ -89,7 +101,7 @@ func askSSH(ctx context.Context, s sshSettings, stderr io.Writer) (sshSettings, 
 			fmt.Fprintln(stderr, err)
 		}
 	}
-	err := ask("Enable SSH? "+mark(s.Enabled)+": ", func(a string) (err error) { s.Enabled, err = yesNo(s.Enabled, a); return })
+	err := ask("Enable SSH? "+mark(s.Enabled)+": ", func(a string) error { return answer(&s.Enabled, a) })
 	if err != nil || !s.Enabled {
 		return s, err
 	}
@@ -98,12 +110,14 @@ func askSSH(ctx context.Context, s sshSettings, stderr io.Writer) (sshSettings, 
 			return nil
 		}
 		next, err := sshArgs(s, []string{"port", a})
-		s.Port = next.Port
+		if err == nil {
+			s.Port = next.Port
+		}
 		return err
 	}); err != nil {
 		return s, err
 	}
-	err = ask("Accept admin's password, besides keys? "+mark(s.Passwords)+": ", func(a string) (err error) { s.Passwords, err = yesNo(s.Passwords, a); return })
+	err = ask("Accept admin's password, besides keys? "+mark(s.Passwords)+": ", func(a string) error { return answer(&s.Passwords, a) })
 	return s, err
 }
 
@@ -152,25 +166,11 @@ func runSSH(ctx context.Context, socket string, args []string, stdout, stderr io
 	}
 	if len(args) == 0 {
 		fmt.Fprintf(stdout, "%s.\n", next)
-		answer, err := readTerminalLine(ctx, "Save and apply? Saved changes not yet applied go live too. [y/N]: ", false)
-		if err != nil {
+		if err := confirmApply(ctx); err != nil {
 			return cancelled(err)
 		}
-		if a := strings.TrimSpace(answer); a != "y" && a != "Y" {
-			return cancelled(errors.New("not confirmed"))
-		}
 	}
-	batch, _ := json.Marshal(sshChanges(view, next))
-	var saved, errs bytes.Buffer
-	if runCtl(ctx, socket, []string{"config", "changes"}, bytes.NewReader(batch), &saved, &errs) != 0 {
-		return cancelled(errors.New(strings.TrimSpace(errs.String())))
-	}
-	var result config.SaveResult
-	if err := json.Unmarshal(saved.Bytes(), &result); err != nil {
-		return cancelled(err)
-	}
-	if _, err := engineApply(ctx, socket, string(result.SavedVersion)); err != nil {
-		fmt.Fprintf(stderr, "saved as version %s but not applied: %v\n", result.SavedVersion, err)
+	if !saveAndApply(ctx, socket, sshChanges(view, next), stderr) {
 		return 1
 	}
 	fmt.Fprintf(stdout, "applied: %s\n", next)
