@@ -694,7 +694,7 @@ func TestSyncJoinAbandonedForgetsItsHead(t *testing.T) {
 // abandon forgets it all the same.
 func TestSyncJoinAbandonedForgetsAnEarlierAttemptsHead(t *testing.T) {
 	f := newJoinFixture(t)
-	before := f.b.state(t).AllowedSigners
+	before := f.b.state(t)
 	first := f.fetch(t)
 	crashAt := func(at string) {
 		f.b.sync.crash = func(point string) error {
@@ -724,9 +724,11 @@ func TestSyncJoinAbandonedForgetsAnEarlierAttemptsHead(t *testing.T) {
 	if err := f.b.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, "b"); err != nil {
 		t.Fatal(err)
 	}
-	// The signers are those before the first attempt, not the list it saved, which the retry started from.
-	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" || !slices.Equal(st.AllowedSigners, before) {
-		t.Fatalf("after abandoning: accepted %q, head %q, signers %q, want %q", st.Accepted, f.b.head(t), st.AllowedSigners, before)
+	// The signers and recipient are those before the first attempt, not what it saved, which the retry started from.
+	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" || !slices.Equal(st.AllowedSigners, before.AllowedSigners) ||
+		st.ExportedRecipient != before.ExportedRecipient {
+		t.Fatalf("after abandoning: accepted %q, head %q, signers %q, want %q, recipient %q, want %q", st.Accepted, f.b.head(t),
+			st.AllowedSigners, before.AllowedSigners, st.ExportedRecipient, before.ExportedRecipient)
 	}
 }
 
@@ -756,7 +758,8 @@ func TestSyncJoinAbandonInterruptedForgetsItsHead(t *testing.T) {
 }
 
 // interruptedFrom runs node b's restore (join false, as node a) or join of node a's repository, stopped at the crash
-// point at ("" runs it through), after giving node b an allowed signer of its own. It returns node b's name and its
+// point at ("" runs it through), after giving node b an allowed signer and an exported identity of its own. It
+// returns node b's name and its
 // settings before the restore. A restore of node a on node b takes node a's name: only the join keeps node b's.
 func (f *joinFixture) interruptedFrom(t *testing.T, at string, join bool) (string, syncSettings) {
 	t.Helper()
@@ -774,6 +777,10 @@ func (f *joinFixture) interruptedFrom(t *testing.T, at string, join bool) (strin
 	if _, _, err := f.b.sync.setSigners(t.Context(), []string{"admin:local " + local}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.b.sync.generateIdentity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.b.exportIdentity(t)
 	before := f.b.state(t)
 	f.fetchFor(t, node, join)
 	stopped := false
