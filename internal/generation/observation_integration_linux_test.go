@@ -123,7 +123,9 @@ func TestObserveWithinWaitsPastObserveWait(t *testing.T) {
 	}
 	synctest.Test(t, func(t *testing.T) {
 		done := make(chan error, 1)
-		go func() { done <- ObserveWithin(context.Background(), dir, time.Hour, func(Observation) error { return nil }) }()
+		go func() {
+			done <- ObserveWithin(context.Background(), dir, time.Hour, func(Observation) error { return nil })
+		}()
 		time.Sleep(2 * observationLockWait) // the bubble's clock: the activation outlasts Observe's wait
 		synctest.Wait()
 		select {

@@ -20,13 +20,19 @@ func TestKeaStatusAcceptsOnlyUnpluggedRetries(t *testing.T) {
 	}{
 		{"ready", map[string]any{"status": "ready"}, true},
 		{"unplugged", map[string]any{"status": "retrying", "errors": []string{"the interface ens19 is not running"}}, true},
-		{"unplugged and missing address", map[string]any{"status": "retrying", "errors": []string{
-			"the interface ens19 is not running", "failed to open socket on interface ens20, reason: no address"}}, false},
-		{"retrying without errors", map[string]any{"status": "retrying"}, false},
+		{"unplugged and no address", map[string]any{"status": "retrying", "errors": []string{
+			"the interface ens19 is not running", "the interface ens20 has no usable IPv4 addresses configured"}}, false},
+		{"down", map[string]any{"status": "retrying", "errors": []string{"the interface ens19 is down"}}, false},
+		{"no errors", map[string]any{"status": "retrying"}, false},
 		{"failed", map[string]any{"status": "failed", "errors": []string{"the interface ens19 is not running"}}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			root := t.TempDir()
+			// A short root: a unix socket path is limited to 108 bytes, and t.TempDir carries the test's name.
+			root, err := os.MkdirTemp("", "kea")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.RemoveAll(root)
 			path := filepath.Join(root, keaSocket)
 			if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 				t.Fatal(err)

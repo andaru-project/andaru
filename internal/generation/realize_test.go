@@ -48,6 +48,7 @@ type fakeNetworkd struct {
 	down        map[string]bool      // interfaces administratively down, without the UP flag
 
 	noAddress, noRoute bool
+	noCarrier          bool // every networkd link lacks LOWER_UP, as with no cable
 	factory            bool // the image's factory network runs every link no file binds, with a DHCP lease
 	leaseRoute         bool // eth0 has the default route only from a DHCP lease, not from a static address
 	stopped            bool // networkd is not running: networkctl fails
@@ -368,7 +369,11 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 	case command == "ip -d -j address show":
 		var links []map[string]any
 		for i, device := range slices.Sorted(maps.Keys(f.devices)) {
-			link := map[string]any{"ifindex": i + 2, "ifname": device, "link_type": "ether", "operstate": "UP", "mtu": 1500, "flags": []string{}, "address": "02:00:00:00:00:01", "permaddr": "02:00:00:00:00:01"}
+			flags := []string{"UP", "LOWER_UP"}
+			if f.noCarrier {
+				flags = []string{"NO-CARRIER", "UP"}
+			}
+			link := map[string]any{"ifindex": i + 2, "ifname": device, "link_type": "ether", "operstate": "UP", "mtu": 1500, "flags": flags, "address": "02:00:00:00:00:01", "permaddr": "02:00:00:00:00:01"}
 			if _, ok := f.ppp[device]; ok {
 				link["linkinfo"] = map[string]string{"info_kind": "ppp"}
 			} else if device != "eth0" && device != "eth1" {
@@ -591,6 +596,26 @@ func TestActivateWaitsForReload(t *testing.T) {
 	}
 	b.wantDisk(one)
 	if g := b.read(id); g.State.State != Failed {
+		t.Fatalf("state = %+v", g.State)
+	}
+}
+
+// Without carrier networkd holds a link with a static IPv6 address configuring; its addresses in place are enough (#576).
+// With carrier, configuring still fails (TestActivateFailsVerificationAndRestores).
+func TestActivateVerifiesAnUnpluggedLink(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	id := b.gen(two)
+	b.r.failAt = func(step string) error {
+		if step == "activate:pointers-pending" {
+			b.net.state, b.net.noCarrier = "configuring", true
+		}
+		return nil
+	}
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if g := b.read(id); g.State.State != Awaiting {
 		t.Fatalf("state = %+v", g.State)
 	}
 }

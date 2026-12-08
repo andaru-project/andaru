@@ -187,12 +187,12 @@ func (r Realizer) keaStatus(ctx context.Context, socket string) error {
 	if result != 0 {
 		return fmt.Errorf("%d: %s", result, text)
 	}
-	// Kea answers while it still retries, or has failed, to bind its DHCP sockets. It retries an interface without
-	// carrier until a cable is plugged in, which nothing here waits for (#576).
-	unplugged := func(e string) bool {
-		return strings.HasPrefix(e, "the interface ") && strings.HasSuffix(e, " is not running")
+	// Kea answers while it still retries, or has failed, to bind its DHCP sockets. An interface without carrier binds
+	// once a cable is plugged in within Kea's retries, which nothing here waits for (#576).
+	other := func(e string) bool {
+		return !strings.HasPrefix(e, "the interface ") || !strings.HasSuffix(e, " is not running")
 	}
-	if args.Sockets.Status == "retrying" && len(args.Sockets.Errors) > 0 && !slices.ContainsFunc(args.Sockets.Errors, func(e string) bool { return !unplugged(e) }) {
+	if args.Sockets.Status == "retrying" && len(args.Sockets.Errors) > 0 && !slices.ContainsFunc(args.Sockets.Errors, other) {
 		return nil
 	}
 	if s := args.Sockets.Status; s != "ready" {

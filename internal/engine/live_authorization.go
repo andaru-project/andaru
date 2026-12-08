@@ -14,8 +14,9 @@ import (
 )
 
 // startLockWait is how long the engine waits at start for an activation, which restarts it when the web interface's
-// addresses change, to release the generation lock: longer than an activation and the restore after it may take.
-const startLockWait = 3 * time.Minute
+// addresses change, to release the generation lock: realizeRuntime's RuntimeMaxSec, which that activation, started
+// before the engine, cannot outlast.
+const startLockWait = 180 * time.Second
 
 var errLiveAuthorizationUnavailable = errors.New("live authorization is unavailable")
 

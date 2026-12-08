@@ -191,6 +191,7 @@ IPv4Forwarding=yes
 IPv6Forwarding=yes
 Address=192.0.2.1/24
 ConfigureWithoutCarrier=yes
+IgnoreCarrierLoss=no
 IPv6AcceptRA=no
 DHCPPrefixDelegation=yes
 IPv6SendRA=yes

@@ -21,7 +21,7 @@
       "interfaces": [
         "ens19"
       ],
-      "service-sockets-max-retries": 1000000,
+      "service-sockets-max-retries": 30,
       "service-sockets-retry-wait-time": 2000
     },
     "lease-database": {
@@ -171,6 +171,7 @@ IPv6Forwarding=yes
 Address=192.0.2.1/24
 Address=fd00:a5d:1::1/64
 ConfigureWithoutCarrier=yes
+IgnoreCarrierLoss=no
 IPv6AcceptRA=no
 DHCPPrefixDelegation=yes
 IPv6SendRA=yes

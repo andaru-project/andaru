@@ -16,6 +16,7 @@ LLDP=no
 Address=2001:db8:0:1::1/64
 Address=2001:db8:0:2::1/64
 ConfigureWithoutCarrier=yes
+IgnoreCarrierLoss=no
 IPv6AcceptRA=no
 IPv6SendRA=yes
 
