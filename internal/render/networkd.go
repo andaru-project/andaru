@@ -108,6 +108,11 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 			network = append(network, "Gateway="+g)
 		}
 	}
+	// A segment that learns nothing from its wire keeps its addresses without carrier, as a router's LAN does: an apply
+	// then verifies with its port unplugged, and Kea binds once a cable is (#576). An uplink still drops what it learnt.
+	if !ppp && dhcp == "" && v6.Mode != "slaac" && v4.Gateway == "" && v6.Gateway == "" && len(addresses) > 0 {
+		network = append(network, "ConfigureWithoutCarrier=yes")
+	}
 	useDNS := yesNo(r.d.DNS == nil)
 	if dns := s.Addressing.DNS; dns != nil {
 		if !r.In.Facts.ResolvedInCharge {

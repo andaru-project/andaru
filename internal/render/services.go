@@ -69,6 +69,11 @@ type dnsService struct {
 }
 
 // served is a segment's interface name and static IPv4 address, when it has both.
+
+// keaSocketRetries keeps Kea retrying, every 2 s, a DHCP socket it cannot bind, as on a port with no cable yet (#576).
+// shortcut: about 23 days, not forever (Kea has no unlimited); a cable plugged in later needs a Kea restart.
+const keaSocketRetries = 1_000_000
+
 func (r *renderer) served(id string) (string, netip.Prefix, bool) {
 	for _, s := range r.d.Segments {
 		if s.ID != id || !r.usable[s.Link] || s.Addressing.IPv4.Mode != "static" {
@@ -181,8 +186,8 @@ func (r *renderer) services() {
 	}
 	if len(subnets) > 0 {
 		kea := map[string]any{"Dhcp4": map[string]any{
-			// Kea starts before networkd has the addresses; it binds as they appear.
-			"interfaces-config": map[string]any{"interfaces": interfaces, "service-sockets-max-retries": 30, "service-sockets-retry-wait-time": 2000},
+			// Kea starts before networkd has the addresses, and a port may have no cable yet: it binds as they appear.
+			"interfaces-config": map[string]any{"interfaces": interfaces, "service-sockets-max-retries": keaSocketRetries, "service-sockets-retry-wait-time": 2000},
 			// Kea 3 accepts only its own socket directory, compared as written: Fedora builds it as /var/run/kea.
 			"control-socket": map[string]any{"socket-type": "unix", "socket-name": "/var/run/kea/kea4-ctrl-socket"},
 			"lease-database": map[string]any{"type": "memfile", "persist": true, "lfc-interval": 3600},
@@ -496,7 +501,7 @@ func (r *renderer) dhcp6(dnsServes func(string) bool, register bool) (names []st
 	}
 	kea := map[string]any{"Dhcp6": map[string]any{
 		// Kea never listens on an interface that was down when it started, unless it retries.
-		"interfaces-config": map[string]any{"interfaces": interfaces, "service-sockets-max-retries": 30, "service-sockets-retry-wait-time": 2000},
+		"interfaces-config": map[string]any{"interfaces": interfaces, "service-sockets-max-retries": keaSocketRetries, "service-sockets-retry-wait-time": 2000},
 		"control-socket":    map[string]any{"socket-type": "unix", "socket-name": "/var/run/kea/kea6-ctrl-socket"},
 		"lease-database":    map[string]any{"type": "memfile", "persist": true, "lfc-interval": 3600},
 		"hooks-libraries": []map[string]any{

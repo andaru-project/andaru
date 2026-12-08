@@ -73,6 +73,7 @@ IPv4Forwarding=yes
 IPv6Forwarding=yes
 Address=192.0.2.1/24
 Address=fd00:2::1/64
+ConfigureWithoutCarrier=yes
 IPv6AcceptRA=no
 IPv6SendRA=yes
 

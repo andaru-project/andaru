@@ -58,6 +58,7 @@ MTUBytes=1500
 [Network]
 LLDP=no
 Address=192.0.2.7/24
+ConfigureWithoutCarrier=yes
 IPv6AcceptRA=no
 DHCPPrefixDelegation=yes
 IPv6SendRA=yes
