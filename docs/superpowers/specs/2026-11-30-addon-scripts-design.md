@@ -127,7 +127,8 @@ Scripts run in a helper process, `andaru-addon-script`, never inside the engine.
   - The manifest declares it: `"sockets": ["admin", "master"]` (`[a-z][a-z0-9_]{0,31}`).
   - The add-on's user owns that directory, so Andaru resolves the path without following a symlink and connects only
     to a socket, through the descriptor that resolved it.
-- **`expect(contains=…)`:** fails the handler unless the last reply contains the text, so a refused command is an error.
+- **`expect(contains=…)`:** fails the handler unless the last reply contains the text, so a refused command is an error
+  The error gives the reply's length, never its text: a reply may hold a credential too short for the scrub to find.
 - **`signal(name)`:** sends `HUP`, `INT`, `QUIT`, `TERM`, `USR1`, `USR2` or `WINCH` to the container's main process,
   by `podman kill` as the add-on's user.
 - **`restart()`:** restarts the add-on if it runs (`systemctl try-restart`): one stopped by hand or by safe mode stays

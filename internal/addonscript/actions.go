@@ -76,7 +76,8 @@ func (h Host) Act(ctx context.Context, slug string, sockets []string, actions []
 			reply, err = h.send(ctx, slug, a.Name, a.Data)
 		case "expect":
 			if !strings.Contains(reply, a.Contains) {
-				err = fmt.Errorf("the reply does not contain %q: %s", a.Contains, excerpt(reply))
+				// The reply's length only: a reply may hold a credential too short for the scrub to find (#499).
+				err = fmt.Errorf("the reply of %d bytes does not contain %q", len(reply), a.Contains)
 			}
 		case "signal":
 			if !slices.Contains(Signals, a.Name) {

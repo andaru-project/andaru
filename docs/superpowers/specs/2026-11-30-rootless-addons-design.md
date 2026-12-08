@@ -221,11 +221,12 @@ capabilities. The `network-interface` profile and its allowlist move under it.
 `journalAccess: {"reasons": ["…"]}` in the manifest, with the same rules for its reasons as `systemAccess`, lets a
 rootless add-on read the host's journal: every log on the box, so a log shipper (Vector) can forward it (owner,
 2026-12-05, #447). It grants read access to the journal and nothing else of the host. An add-on with system access may
-not declare it.
+not declare it. The whole journal includes every other add-on's container output, which Andaru does not scrub of
+secrets (#499): only its own programs' logs and the lines an add-on's script logs are scrubbed.
 
-- **UI:** the install dialog and the add-on's details page show **Reads every log on this box** with the reasons. A
-  reviewed update that newly declares it asks the administrator to confirm, as one that newly runs with system access
-  does.
+- **UI:** the install dialog and the add-on's details page show **Reads every log on this firewall** with the reasons,
+  and say it includes other add-ons' output, which Andaru does not clear of secrets. A reviewed update that newly
+  declares it asks the administrator to confirm, as one that newly runs with system access does, and says the same.
 - **Mounts:** `/var/log/journal`, `/run/log/journal` and `/etc/machine-id`, read-only and never relabelled (no `:z`
   or `:Z`): journald, and every other reader, keep their labels. A reader needs the machine ID to find the box's own
   journal.
