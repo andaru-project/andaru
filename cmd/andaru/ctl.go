@@ -411,6 +411,8 @@ func runCtl(ctx context.Context, socket string, args []string, stdin io.Reader, 
 		return runBackup(ctx, socket, args[1:], stdin, stdout, stderr)
 	case "factory-reset":
 		return runFactoryReset(ctx, socket, args[1:], stdout, stderr)
+	case "management":
+		return runManagement(ctx, socket, args[1:], stdout, stderr)
 	case "users", "tokens", "audit":
 		return runIdentity(ctx, socket, args, stdout, stderr)
 	}

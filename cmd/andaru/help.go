@@ -427,6 +427,14 @@ Options:
 
 This command requires root.
 `},
+	{"management", "Move the management LAN to another port or address",
+		"usage: andaru ctl management\n", `
+Lists the host's ports and asks for the management LAN's port and IPv4
+address, and for its DHCP server's range when the subnet changes; then saves
+the change and applies it, with any saved change not yet applied. Run it on
+the console: a session over the management LAN drops, and an apply it cannot
+confirm rolls back. Interactive; requires root.
+`},
 	{"factory-reset", "Erase Andaru's state and start over",
 		"usage: andaru ctl factory-reset run|abort|status\n", `
 Commands:
@@ -453,7 +461,7 @@ func findCtlCommand(name string) (ctlCommand, bool) {
 
 func ctlHelp(w io.Writer) {
 	fmt.Fprint(w, `Read and change Andaru's configuration through the running engine. Success
-is JSON on stdout, except for factory-reset, which prints text;
+is JSON on stdout, except for management and factory-reset, which print text;
 diagnostics go to stderr.
 
 `+ctlUsage+`
