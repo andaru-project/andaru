@@ -14,7 +14,7 @@ import (
 
 // A LayoutVersion 2 audit database migrates to LayoutVersion, keeping its events and accepting the Slice 7
 // certificate, ACME and VPN actions, the UPnP mappings clear, dynamic DNS's Update now, the settings repository's
-// actions and the factory reset's start.
+// actions, the factory reset's start and a certificate's revocation.
 func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("audit store requires root")
@@ -34,7 +34,7 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	}
 	v2Events := layoutDDL("events")
 	cut := strings.Index(v2Events, ",'certificate.created'")
-	end := strings.Index(v2Events, "'factory_reset.started'") + len("'factory_reset.started'")
+	end := strings.Index(v2Events, "'certificate.revoked'") + len("'certificate.revoked'")
 	if cut < 0 || end < cut {
 		t.Fatal("events DDL lacks the v3 actions")
 	}
@@ -102,9 +102,12 @@ func TestAuditV2MigratesAndAcceptsLaterActions(t *testing.T) {
 	if appended.ID != 12 {
 		t.Fatalf("next event id = %d, want 12", appended.ID)
 	}
+	if _, err := s.Append(ctx, Event{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: ActionCertificateRevoked, Target: "crt_00000001-0000-4000-8000-000000000001", Result: ResultSuccess, Category: CategoryProtected}); err != nil {
+		t.Fatalf("Append certificate.revoked after migration: %v", err)
+	}
 	items, err := s.ListEvents(ctx, 0, 10)
-	if err != nil || len(items) != 6 {
-		t.Fatalf("events after migration = %d, %v; want 6", len(items), err)
+	if err != nil || len(items) != 7 {
+		t.Fatalf("events after migration = %d, %v; want 7", len(items), err)
 	}
 	// An event kept from before v7 last occurred at its time.
 	var at, lastAt int64

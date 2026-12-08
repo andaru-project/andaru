@@ -11,6 +11,7 @@ import (
 	"maps"
 	"math/big"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -110,6 +111,9 @@ func TestOpenVPNListeners(t *testing.T) {
 	}
 }
 
+// testSerial numbers the certificates testCertificate makes, so a CRL can tell them apart.
+var testSerial atomic.Int64
+
 // testCertificate is a CA certificate, or with usage a leaf, that parent issued or that is self-signed. Its dates are
 // fixed, and wide enough for a real OpenVPN to accept it whenever a test runs.
 func testCertificate(t *testing.T, cn string, parent *pki.Issued, usage x509.ExtKeyUsage) pki.Issued {
@@ -118,10 +122,10 @@ func testCertificate(t *testing.T, cn string, parent *pki.Issued, usage x509.Ext
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: cn}, BasicConstraintsValid: true,
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(testSerial.Add(1)), Subject: pkix.Name{CommonName: cn}, BasicConstraintsValid: true,
 		NotBefore: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)}
 	if usage == 0 {
-		tmpl.IsCA, tmpl.KeyUsage = true, x509.KeyUsageCertSign
+		tmpl.IsCA, tmpl.KeyUsage = true, x509.KeyUsageCertSign|x509.KeyUsageCRLSign
 	} else {
 		tmpl.KeyUsage, tmpl.ExtKeyUsage = x509.KeyUsageDigitalSignature, []x509.ExtKeyUsage{usage}
 	}
@@ -264,5 +268,42 @@ func TestOpenVPNTLSCryptKinds(t *testing.T) {
 		if conf := fileEnding(t, r, "/run/andaru-openvpn/"+ifname+"/openvpn.conf").Content; !r.Realizable || !strings.Contains(conf, "\n"+c.directive+"/run/andaru-openvpn/"+ifname+"/tls-crypt.key\n") {
 			t.Errorf("%s: %+v\n%s", name, r.Findings, conf)
 		}
+	}
+}
+
+// withCRLs gives the CAs of twoLevelPKI the CRLs crls names by CA ID.
+func withCRLs(t *testing.T, in Input, crls map[string]string) Input {
+	return change(t, in, func(d map[string]any) {
+		for _, ca := range d["pki"].(map[string]any)["cas"].([]any) {
+			ca := ca.(map[string]any)
+			if crl, ok := crls[ca["id"].(string)]; ok {
+				ca["crl"] = map[string]any{"pem": crl}
+			}
+		}
+	})
+}
+
+// An instance checks peers against the CRLs of the CAs above and below its CA, and checks none without one.
+func TestOpenVPNCRL(t *testing.T) {
+	in, _, _ := twoLevelPKI(t, fixture(t, "openvpn"), rootCAID)
+	in = change(t, in, func(d map[string]any) { item(d["vpn"].(map[string]any), "openvpn", 0)["caId"] = interCAID })
+	dir := "/run/andaru-openvpn/ovpn0/"
+	r := render(t, withCRLs(t, in, map[string]string{interCAID: "INTER CRL\n", rootCAID: "ROOT CRL"}))
+	if got := fileEnding(t, r, dir+"crl.pem").Content; got != "ROOT CRL\nINTER CRL\n" {
+		t.Fatalf("crl.pem %q", got)
+	}
+	if conf := fileEnding(t, r, dir+"openvpn.conf").Content; !strings.Contains(conf, "\ncrl-verify "+dir+"crl.pem\n") {
+		t.Fatalf("no crl-verify:\n%s", conf)
+	}
+	if r = render(t, withCRLs(t, in, map[string]string{interCAID: "INTER CRL"})); fileEnding(t, r, dir+"crl.pem").Content != "INTER CRL\n" {
+		t.Fatal("the intermediate's CRL alone is not checked")
+	}
+	if r = render(t, in); hasFile(r, dir+"crl.pem") || strings.Contains(fileEnding(t, r, dir+"openvpn.conf").Content, "crl-verify") {
+		t.Fatal("a CRL checked with none")
+	}
+	// An instance that trusts the root accepts a chain through the intermediate: it checks the intermediate's CRL.
+	root := change(t, in, func(d map[string]any) { item(d["vpn"].(map[string]any), "openvpn", 0)["caId"] = rootCAID })
+	if r = render(t, withCRLs(t, root, map[string]string{interCAID: "INTER CRL"})); fileEnding(t, r, dir+"crl.pem").Content != "INTER CRL\n" {
+		t.Fatal("the root's instance does not check the intermediate's CRL")
 	}
 }

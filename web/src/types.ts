@@ -767,6 +767,8 @@ export interface PKICA {
   keyRef?: SecretView;
   // The CA that issued this one; absent for a root.
   parentCaId?: string;
+  // The CA's revocation list, which only a CA with its key issues.
+  crl?: { pem: string; nextUpdate: string; revoked: Array<{ serial: string; revokedAt: string }> };
 }
 
 export interface PKICertificate {

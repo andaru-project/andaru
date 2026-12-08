@@ -273,8 +273,20 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 		if consumer.Kind == "openvpn-ca" {
 			// An intermediate's openvpn.conf pins its fingerprint, which only an apply rewrites: while the applied CA
 			// is pinned, only a new chain above that same intermediate is staged; a root replacing a root is too.
-			if m.CertPEM == consumer.Applied || (!consumer.Pinned && m.ChainPEM == "") {
+			staged := m.CertPEM == consumer.Applied || (!consumer.Pinned && m.ChainPEM == "")
+			if staged {
 				openvpnFile("ca.crt", render.OpenVPNCertificate(m.CertPEM, m.ChainPEM))
+			}
+			// The CRLs, as render joins them: a renewed or revoking one is in force at once. The CA's CRL verifies
+			// against the applied certificate while its key is the same.
+			if staged || sameKey(m.CertPEM, consumer.Applied) {
+				var crls []string
+				for _, crl := range m.CRLs {
+					crls = append(crls, crl.PEM)
+				}
+				if crl := render.OpenVPNCRL(crls); crl != "" {
+					openvpnFile("crl.pem", crl)
+				}
 			}
 			continue
 		}
@@ -297,6 +309,11 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 			payload.IPsec[ca] = strings.TrimRight(m.CertPEM, "\n") + "\n"
 			for n, blk := range render.SplitPEMCertificates(m.ChainPEM) {
 				payload.IPsec[fmt.Sprintf("x509ca/%s-chain-%d.pem", consumer.CertificateID, n)] = blk
+			}
+			for _, crl := range m.CRLs {
+				if slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.IPsecDir+render.IPsecCRL(crl.CAID) }) {
+					payload.IPsec[render.IPsecCRL(crl.CAID)] = render.OpenVPNPEM(crl.PEM)
+				}
 			}
 			continue
 		}
@@ -421,6 +438,7 @@ type pkiAPI struct {
 	coordinator *securityCoordinator
 	events      *bus.Bus
 	certs       *certSync
+	now         func() time.Time // nil is time.Now
 }
 
 type apiFailure struct {
@@ -469,6 +487,13 @@ func (a *pkiAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.pem(w, r, pkiKinds[parts[0]], parts[1])
+	case len(parts) == 3 && parts[0] == "certificates" && parts[2] == "revoke":
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			writeMessage(w, r, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", msg.New(msg.MethodNotAllowed))
+			return
+		}
+		a.revoke(w, r, parts[1])
 	default:
 		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 	}
@@ -487,6 +512,57 @@ func (a *pkiAPI) pem(w http.ResponseWriter, r *http.Request, collection, id stri
 	if r.Method != http.MethodHead {
 		_, _ = w.Write([]byte(joinPEM(object.CertPEM, object.ChainPEM)))
 	}
+}
+
+// sameKey reports whether certificates a and b hold the same public key.
+func sameKey(a, b string) bool {
+	_, x, err := pki.Inspect([]byte(a))
+	if err != nil {
+		return false
+	}
+	_, y, err := pki.Inspect([]byte(b))
+	return err == nil && bytes.Equal(x.RawSubjectPublicKeyInfo, y.RawSubjectPublicKeyInfo)
+}
+
+// revoke revokes a certificate a CA Andaru holds the key of issued, answering with that CA as it is saved: its CRL
+// lists the certificate. The saved CRL reaches the live OpenVPN and IPsec services through cert-sync.
+func (a *pkiAPI) revoke(w http.ResponseWriter, r *http.Request, id string) {
+	actor, ok := actorFromRequest(r)
+	if !ok {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
+		return
+	}
+	if !audit.ValidTarget(audit.ActionCertificateRevoked, id) {
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
+		return
+	}
+	finish, ok := a.beginAudit(w, r, actor, audit.ActionCertificateRevoked, id)
+	if !ok {
+		return
+	}
+	now := time.Now
+	if a.now != nil {
+		now = a.now
+	}
+	version, err := objectPrecondition(id, r.Header.Values("If-Match"), false)
+	var result config.SaveResult
+	if err == nil {
+		result, err = a.store.RevokeCertificate(r.Context(), actor.Actor, id, version, now())
+	}
+	if err != nil {
+		finish(audit.ResultFailure)
+		writeConfigurationError(w, r, err)
+		return
+	}
+	finish(audit.ResultSuccess)
+	w.Header().Set("Andaru-Saved-Version", string(result.SavedVersion))
+	for _, item := range result.Items {
+		if item.Collection == "pki.cas" {
+			writeJSON(w, r, http.StatusOK, config.ObjectView{Value: item.Value, Version: item.Version})
+			return
+		}
+	}
+	writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(pkiSavedResponseUnavailable))
 }
 
 // renewal is the certificate a create made, for its certificate/renewed event.

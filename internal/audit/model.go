@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	LayoutVersion        = 8
+	LayoutVersion        = 9
 	generalBudget        = 80_000
 	protectedBudget      = 20_000
 	maxEvents            = generalBudget + protectedBudget
@@ -94,6 +94,7 @@ const (
 	ActionCertificateImported    Action = "certificate.imported"
 	ActionCertificateDeleted     Action = "certificate.deleted"
 	ActionCertificateRenewed     Action = "certificate.renewed"
+	ActionCertificateRevoked     Action = "certificate.revoked"
 	ActionACMEOrderTriggered     Action = "acme.order.triggered"
 	ActionWireGuardPSKExported   Action = "vpn.wireguard.psk_exported"
 	ActionIPsecInitiated         Action = "vpn.ipsec.initiated"
@@ -286,6 +287,7 @@ var actionRules = map[Action]actionRule{
 	ActionCertificateImported:    {category: CategoryGeneral},
 	ActionCertificateDeleted:     {category: CategoryProtected},
 	ActionCertificateRenewed:     {category: CategoryGeneral},
+	ActionCertificateRevoked:     {category: CategoryProtected},
 	ActionACMEOrderTriggered:     {category: CategoryGeneral},
 	ActionWireGuardPSKExported:   {category: CategoryProtected},
 	ActionIPsecInitiated:         {category: CategoryGeneral},
@@ -372,6 +374,8 @@ func validTarget(action Action, target string) bool {
 		return addon.ValidSlug(target)
 	case ActionCertificateCreated, ActionCertificateImported, ActionCertificateDeleted, ActionCertificateRenewed:
 		return objectTarget(target, "ca_", "crt_", "tck_")
+	case ActionCertificateRevoked:
+		return objectTarget(target, "crt_")
 	case ActionACMEOrderTriggered:
 		return objectTarget(target, "aco_")
 	case ActionWireGuardPSKExported:

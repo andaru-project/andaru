@@ -4,8 +4,11 @@ package render
 
 import (
 	"bufio"
+	"crypto/rand"
 	"crypto/x509"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"net"
 	"os"
 	"os/exec"
@@ -230,6 +233,75 @@ func TestOpenVPNHandshakeTLSCryptV2(t *testing.T) {
 		}
 		if accepted, log := handshake(t, ca, "", c.server, client, serverConf, clientConf...); accepted != c.accepted {
 			t.Errorf("%s: accepted %v, want %v:\n%s", label, accepted, c.accepted, log)
+		}
+	}
+}
+
+// A real OpenVPN server refuses a client its CA's CRL revokes, with the crl.pem render writes: the CRLs of the CAs on
+// the path. A CA above without one, as a root Andaru holds no key of, is taken as revoking nothing.
+func TestOpenVPNHandshakeCRL(t *testing.T) {
+	if _, err := exec.LookPath("openvpn"); err != nil {
+		skipMissingTool(t, "openvpn not installed")
+	}
+	root := testCertificate(t, "root", nil, 0)
+	staff := testCertificate(t, "staff", &root, 0)
+	server := testCertificate(t, "server", &staff, x509.ExtKeyUsageServerAuth)
+	client := testCertificate(t, "laptop", &staff, x509.ExtKeyUsageClientAuth)
+	stolen := testCertificate(t, "stolen laptop", &staff, x509.ExtKeyUsageClientAuth)
+	// Dated as testCertificate's certificates are, so a real OpenVPN takes them as current whenever a test runs.
+	crl := func(ca pki.Issued, revoked ...pki.Issued) string {
+		issuer, err := pki.ParseIssuer(ca.CertPEM, ca.KeyPEM)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var entries []x509.RevocationListEntry
+		for _, c := range revoked {
+			_, cert, _ := pki.Inspect(c.CertPEM)
+			entries = append(entries, x509.RevocationListEntry{SerialNumber: cert.SerialNumber, RevocationTime: time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)})
+		}
+		der, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{Number: big.NewInt(1), ThisUpdate: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC),
+			NextUpdate: time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC), RevokedCertificateEntries: entries}, issuer.Cert, issuer.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}))
+	}
+	rendered := func(cas ...map[string]any) (ca, crlPEM string) {
+		r := render(t, change(t, fixture(t, "openvpn"), func(d map[string]any) {
+			d["pki"].(map[string]any)["cas"] = []any{cas[0], cas[1]}
+			item(d["vpn"].(map[string]any), "openvpn", 0)["caId"] = interCAID
+		}))
+		if hasFile(r, "/run/andaru-openvpn/ovpn0/crl.pem") {
+			crlPEM = fileEnding(t, r, "/run/andaru-openvpn/ovpn0/crl.pem").Content
+		}
+		return fileEnding(t, r, "/run/andaru-openvpn/ovpn0/ca.crt").Content, crlPEM
+	}
+	staffCRL := crl(staff, stolen)
+	ca, crlPEM := rendered(
+		map[string]any{"id": rootCAID, "name": "root", "certPem": string(root.CertPEM), "crl": map[string]any{"pem": crl(root)}},
+		map[string]any{"id": interCAID, "name": "staff", "parentCaId": rootCAID, "certPem": string(staff.CertPEM), "crl": map[string]any{"pem": staffCRL}})
+	if crlPEM == "" {
+		t.Fatal("no crl.pem rendered")
+	}
+	verify := func(content string) []string {
+		path := filepath.Join(t.TempDir(), "crl.pem")
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return []string{"crl-verify " + path}
+	}
+	for name, c := range map[string]struct {
+		crl      string
+		client   pki.Issued
+		accepted bool
+	}{
+		"client":                       {crlPEM, client, true},
+		"revoked client":               {crlPEM, stolen, false},
+		"client, the staff CRL alone":  {staffCRL, client, true},
+		"revoked, the staff CRL alone": {staffCRL, stolen, false},
+	} {
+		if accepted, log := handshake(t, ca, "", server, c.client, verify(c.crl)); accepted != c.accepted {
+			t.Errorf("%s: accepted %v, want %v:\n%s", name, accepted, c.accepted, log)
 		}
 	}
 }

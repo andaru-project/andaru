@@ -548,6 +548,7 @@ export interface CatalogArgs {
   "audit.action.certificate.deleted": Record<never, never>;
   "audit.action.certificate.imported": Record<never, never>;
   "audit.action.certificate.renewed": Record<never, never>;
+  "audit.action.certificate.revoked": Record<never, never>;
   "audit.action.configuration.applied": Record<never, never>;
   "audit.action.configuration.confirmed": Record<never, never>;
   "audit.action.configuration.rollback": Record<never, never>;
@@ -936,9 +937,13 @@ export interface CatalogArgs {
   "certificates.created.tlsCrypt": { name: string | number };
   "certificates.created.tlsCryptImported": { name: string | number };
   "certificates.created.trustedCa": { name: string | number };
+  "certificates.crl.nextUpdate": { time: string | number };
+  "certificates.crl.revoked": { count: string | number };
   "certificates.delete.after": Record<never, never>;
   "certificates.delete.before": Record<never, never>;
   "certificates.delete.failed": Record<never, never>;
+  "certificates.delete.notRevoked": Record<never, never>;
+  "certificates.delete.revokeFirst": Record<never, never>;
   "certificates.delete.title": Record<never, never>;
   "certificates.deleted": { name: string | number };
   "certificates.description": Record<never, never>;
@@ -985,6 +990,13 @@ export interface CatalogArgs {
   "certificates.keyStatus.unresolved": Record<never, never>;
   "certificates.keyUnresolved": Record<never, never>;
   "certificates.refresh": Record<never, never>;
+  "certificates.revoke.action": Record<never, never>;
+  "certificates.revoke.after": Record<never, never>;
+  "certificates.revoke.badge": Record<never, never>;
+  "certificates.revoke.before": Record<never, never>;
+  "certificates.revoke.failed": Record<never, never>;
+  "certificates.revoke.title": Record<never, never>;
+  "certificates.revoked": { name: string | number };
   "certificates.sans": { sans: string | number };
   "certificates.select.expired.text": Record<never, never>;
   "certificates.select.expired.title": Record<never, never>;

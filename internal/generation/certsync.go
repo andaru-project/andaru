@@ -44,10 +44,10 @@ type CertSync struct {
 	Web *CertPair `json:"web"`
 	// Addons are, by slug, the files of each add-on's certs directory, by file name.
 	Addons map[string]map[string]string `json:"addons"`
-	// IPsec are the IPsec connections' certificates and keys, by path under /run/andaru-ipsec
-	// (x509/<id>.pem, private/<id>.key).
+	// IPsec are the IPsec connections' certificates, keys and CRLs, by path under /run/andaru-ipsec
+	// (x509/<id>.pem, private/<id>.key, x509crl/<id>.crl).
 	IPsec map[string]string `json:"ipsec,omitempty"`
-	// OpenVPN are, by interface name, each instance's ca.crt, cert.crt and cert.key.
+	// OpenVPN are, by interface name, each instance's ca.crt, crl.pem, cert.crt and cert.key.
 	OpenVPN map[string]map[string]string `json:"openvpn,omitempty"`
 	// Metrics is the certificate the metrics listener serves; nil leaves its files as they are.
 	Metrics *CertPair `json:"metrics,omitempty"`
@@ -99,7 +99,7 @@ func (s CertSync) Validate() error {
 	}
 	for ifname, files := range s.OpenVPN {
 		for name := range files {
-			if !validOpenVPNIfname.MatchString(ifname) || !slices.Contains([]string{"ca.crt", "cert.crt", "cert.key"}, name) {
+			if !validOpenVPNIfname.MatchString(ifname) || !slices.Contains([]string{"ca.crt", "crl.pem", "cert.crt", "cert.key"}, name) {
 				return fmt.Errorf("cert-sync: invalid OpenVPN credential %q", ifname+"/"+name)
 			}
 		}
@@ -316,7 +316,7 @@ func (r Realizer) syncIPsecCertificates(ctx context.Context, files map[string]st
 		}
 		return fmt.Errorf("stat %s: %w", ipsecConf, err)
 	}
-	for _, dir := range []string{ipsecDir, ipsecDir + "/x509", ipsecDir + "/x509ca", ipsecDir + "/private"} {
+	for _, dir := range []string{ipsecDir, ipsecDir + "/x509", ipsecDir + "/x509ca", ipsecDir + "/x509crl", ipsecDir + "/private"} {
 		info, err := os.Lstat(r.Root + dir)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {

@@ -361,3 +361,74 @@ describe('CertificatesScreen', () => {
     expect(await within(dialog).findByText('Add the certificate authority that issued this intermediate first.')).toBeInTheDocument();
   });
 });
+
+describe('certificate revocation', () => {
+  it('revokes a certificate its CA issued and shows it revoked', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    let ca = sampleCA;
+    let revokes = 0;
+    let revokedHeader: string | null = null;
+    fetchRoutes({
+      '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [ca] }),
+      '/api/v1/config/pki/certificates': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleCert] }),
+      '/api/v1/config/pki/tls-crypt-keys': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
+      'POST /api/v1/pki/certificates/crt_web/revoke': (init) => {
+        revokes++;
+        revokedHeader = new Headers(init?.headers).get('If-Match');
+        ca = { ...sampleCA, value: { ...sampleCA.value, crl: { pem: 'CRL', nextUpdate: '2027-05-30T12:00:00Z', revoked: [{ serial: '02', revokedAt: '2026-12-01T12:00:00Z' }] } } } as typeof sampleCA;
+        return jsonResponse(200, ca);
+      },
+    });
+    render(
+      <CertificatesScreen
+        api={new ApiClient('csrf')}
+        session={session(['configuration.read', 'configuration.write', 'certificates.read', 'certificates.manage'])}
+        onSaved={onSaved}
+        onSessionLost={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText('Gateway HTTPS')).toBeInTheDocument();
+    // Deleting says it does not revoke.
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    const deleteDialog = await screen.findByRole('dialog', { name: 'Delete PKI object' });
+    expect(within(deleteDialog).getByText(/Deleting does not revoke it.*Revoke it first/)).toBeInTheDocument();
+    await user.click(within(deleteDialog).getByRole('button', { name: 'Cancel' }));
+
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Revoke certificate' });
+    await user.click(within(dialog).getByRole('button', { name: 'Revoke' }));
+    expect(await screen.findByText('Revoked "Gateway HTTPS".')).toBeInTheDocument();
+    expect(revokes).toBe(1);
+    expect(revokedHeader).toBe('"crt_web.2"');
+    expect(onSaved).toHaveBeenCalled();
+    const panel = screen.getByRole('tabpanel');
+    expect(await within(panel).findByText('Revoked')).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Certificate authorities/ }));
+    expect(await screen.findByText(/Revoked: 1/)).toBeInTheDocument();
+  });
+
+  it('offers no revocation while the CA key is unresolved, and still warns that deleting does not revoke', async () => {
+    const user = userEvent.setup();
+    const ca = { ...sampleCA, value: { ...sampleCA.value, keyRef: { ...sampleCA.value.keyRef, unresolved: true } } } as typeof sampleCA;
+    fetchRoutes({
+      '/api/v1/config/pki/cas': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [ca] }),
+      '/api/v1/config/pki/certificates': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [sampleCert] }),
+      '/api/v1/config/pki/tls-crypt-keys': () => jsonResponse(200, { state: 'saved', savedVersion: '5', items: [] }),
+    });
+    render(
+      <CertificatesScreen
+        api={new ApiClient('csrf')}
+        session={session(['configuration.read', 'configuration.write', 'certificates.read', 'certificates.manage'])}
+        onSaved={vi.fn()}
+        onSessionLost={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText('Gateway HTTPS')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    const note = within(await screen.findByRole('dialog', { name: 'Delete PKI object' })).getByText(/Deleting does not revoke it/);
+    expect(note).not.toHaveTextContent('Revoke it first');
+  });
+});

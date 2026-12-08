@@ -589,3 +589,40 @@ func Encode(certs ...*x509.Certificate) []byte {
 	}
 	return b.Bytes()
 }
+
+// CRLValidity is how long a CRL Andaru issues stays current: its nextUpdate is this long after its thisUpdate.
+const CRLValidity = 180 * 24 * time.Hour
+
+// NewCRL is a PEM CRL issuer signs at thisUpdate, numbered number, listing revoked.
+func NewCRL(issuer Issuer, number *big.Int, revoked []x509.RevocationListEntry, thisUpdate time.Time) ([]byte, error) {
+	thisUpdate = thisUpdate.UTC().Truncate(time.Second)
+	der, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{
+		Number: number, ThisUpdate: thisUpdate, NextUpdate: thisUpdate.Add(CRLValidity), RevokedCertificateEntries: revoked,
+	}, issuer.Cert, issuer.Key)
+	if err != nil {
+		return nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}), nil
+}
+
+// SignsCRLs reports whether CA cert can sign a CRL: x509 needs its cRLSign key usage and a subject key identifier.
+func SignsCRLs(cert *x509.Certificate) bool {
+	return cert.KeyUsage&x509.KeyUsageCRLSign != 0 && len(cert.SubjectKeyId) > 0
+}
+
+// ParseCRL reads PEM holding exactly one CRL, which issuer signed.
+func ParseCRL(crlPEM []byte, issuer *x509.Certificate) (*x509.RevocationList, error) {
+	trimmed := bytes.TrimSpace(crlPEM)
+	block, rest := pem.Decode(trimmed)
+	if block == nil || !bytes.HasPrefix(trimmed, []byte("-----BEGIN ")) || block.Type != "X509 CRL" || len(block.Headers) != 0 || len(bytes.TrimSpace(rest)) != 0 {
+		return nil, errors.New("expected exactly one PEM X509 CRL")
+	}
+	crl, err := x509.ParseRevocationList(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse CRL: %w", err)
+	}
+	if err := crl.CheckSignatureFrom(issuer); err != nil {
+		return nil, fmt.Errorf("the CA did not sign the CRL: %w", err)
+	}
+	return crl, nil
+}
