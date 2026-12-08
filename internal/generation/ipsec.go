@@ -28,9 +28,9 @@ const (
 	restorecon            = "/usr/sbin/restorecon"
 )
 
-// ipsecCredential is a CA, intermediate chain certificate, leaf certificate or certificate key in the directories
+// ipsecCredential is a CA, intermediate chain certificate, leaf certificate, certificate key or CA's CRL in the directories
 // swanctl --file loads beside swanctl.conf.
-var ipsecCredential = regexp.MustCompile(`^` + ipsecDir + `/(x509/crt_` + uuidPattern + `\.pem|x509ca/(ca_` + uuidPattern + `|(ca|crt)_` + uuidPattern + `-chain-[0-9]+)\.pem|private/crt_` + uuidPattern + `\.key)$`)
+var ipsecCredential = regexp.MustCompile(`^` + ipsecDir + `/(x509/crt_` + uuidPattern + `\.pem|x509ca/(ca_` + uuidPattern + `|(ca|crt)_` + uuidPattern + `-chain-[0-9]+)\.pem|x509crl/ca_` + uuidPattern + `\.crl|private/crt_` + uuidPattern + `\.key)$`)
 
 const uuidPattern = `[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`
 
@@ -115,6 +115,10 @@ func ipsecConnectionFingerprints(files []placed) (digests map[string]string, sta
 						if keyPath := ipsecDir + "/private/" + certID + ".key"; dir == ipsecDir+"/x509/" && bySHA[keyPath] != "" {
 							h.Write([]byte(keyPath + "=" + bySHA[keyPath] + "\n"))
 						}
+						// A CA's CRL: a peer it newly revokes loses its SAs.
+						if crlPath := ipsecDir + "/x509crl/" + certID + ".crl"; dir == ipsecDir+"/x509ca/" && bySHA[crlPath] != "" {
+							h.Write([]byte(crlPath + "=" + bySHA[crlPath] + "\n"))
+						}
 						for n := 0; ; n++ {
 							chainPath := fmt.Sprintf("%s/x509ca/%s-chain-%d.pem", ipsecDir, certID, n)
 							digest, exists := bySHA[chainPath]
@@ -159,7 +163,7 @@ func ipsecBlockOwner(section, name string) string {
 // removeStrayIPsecCredentials removes the credentials to does not hold, which swanctl --load-all would load: a chain
 // file cert-sync placed beyond the live generation's (#507) is in no generation, so no apply removes it otherwise.
 func (r Realizer) removeStrayIPsecCredentials(to []placed) error {
-	for _, dir := range []string{"/x509/", "/x509ca/", "/private/"} {
+	for _, dir := range []string{"/x509/", "/x509ca/", "/x509crl/", "/private/"} {
 		entries, err := os.ReadDir(r.Root + ipsecDir + dir)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -184,7 +188,7 @@ func (r Realizer) ipsecCredentialDirs(ctx context.Context) error {
 	if err := os.Chmod(r.Root+ipsecDir, 0o700); err != nil {
 		return err
 	}
-	for _, dir := range []string{"x509", "x509ca", "private"} {
+	for _, dir := range []string{"x509", "x509ca", "x509crl", "private"} {
 		full := r.Root + ipsecDir + "/" + dir
 		if err := os.MkdirAll(full, 0o700); err != nil {
 			return err
@@ -202,7 +206,7 @@ func (r Realizer) ipsecCredentialDirs(ctx context.Context) error {
 }
 
 // ipsecRuntimeEntries are what Andaru places under ipsecDir; tmpfiles.d owns the directory itself.
-var ipsecRuntimeEntries = []string{ipsecConf, ipsecReloadPending, ipsecTerminatePending, ipsecDir + "/x509", ipsecDir + "/x509ca", ipsecDir + "/private"}
+var ipsecRuntimeEntries = []string{ipsecConf, ipsecReloadPending, ipsecTerminatePending, ipsecDir + "/x509", ipsecDir + "/x509ca", ipsecDir + "/x509crl", ipsecDir + "/private"}
 
 // removeIPsecRuntimeFiles wipes swanctl.conf, pending markers, and credential directories under ipsecDir.
 func (r Realizer) removeIPsecRuntimeFiles() error {

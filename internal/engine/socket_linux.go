@@ -178,6 +178,8 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return runner.Realize(ctx, "cert-sync", 0, file)
 	})
 	certs.events = events
+	// Each CA's CRL, issued and renewed in time; a standby takes it from the active node.
+	crls := newCRLRenewer(store)
 	// Each saved version, and each change of the users, becomes a commit of the settings repository.
 	settingsRepository := newSyncCoordinator(stateDir, store, identities, events.Publish)
 	identities.OnChange(settingsRepository.nudge)
@@ -205,6 +207,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		dynamicDNS.nudge()
 		hold.nudge()
 		certs.nudge()
+		crls.nudge()
 		collector.nudge()
 		settingsRepository.nudge()
 		pruner.nudge()
@@ -250,6 +253,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	})
 	applies.addonBus = addonBus
 	followRole(settingsRepository, dynamicDNS, acmeOrders, feeds, applies)
+	crls.standby = settingsRepository.standby
 	collector.applies = &applies.mu
 	identityAPI := newIdentityAPI(identities, store, coordinator, runConsolePasswordUnit)
 	auditAPI := newAuditAPI(coordinator)
@@ -333,6 +337,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	certSynced := make(chan struct{})
 	go func() { defer close(certSynced); certs.run(lifetime, initialCertErr != nil) }()
 	defer func() { cancel(context.Canceled); <-certSynced }()
+	crlsRenewed := make(chan struct{})
+	go func() { defer close(crlsRenewed); crls.run(lifetime) }()
+	defer func() { cancel(context.Canceled); <-crlsRenewed }()
 	// Evaluate and release the boot add-on hold synchronously before serving API requests so an early
 	// Activate never mistakes boot startup for a pending settings hold.
 	initialHoldRetry := hold.check(lifetime)

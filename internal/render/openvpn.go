@@ -162,6 +162,16 @@ func (r *renderer) openvpn() {
 					r.find("warning", "PROFILE_ISSUER_UNPINNED", path+"/tlsCryptKeyId", msg.New(openvpnProfileIssuerUnpinned))
 				}
 			}
+			var crls []string
+			for _, ca := range r.caPath(o.CAID) {
+				if ca.CRL != nil {
+					crls = append(crls, ca.CRL.PEM)
+				}
+			}
+			if crl := OpenVPNCRL(crls); crl != "" {
+				r.file(dir+"crl.pem", "0644", crl, sources)
+				conf = append(conf, "crl-verify "+dir+"crl.pem")
+			}
 		} else {
 			r.find("error", "CERTIFICATE_UNAVAILABLE", path+"/caId", msg.New(certificatesCaNotFound).With(map[string]any{"id": o.CAID}))
 		}

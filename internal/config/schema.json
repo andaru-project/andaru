@@ -6268,6 +6268,48 @@
             "id": {
               "$ref": "#/$defs/caID"
             },
+            "crl": {
+              "type": "object",
+              "properties": {
+                "pem": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 524288
+                },
+                "nextUpdate": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "revoked": {
+                  "type": "array",
+                  "maxItems": 4096,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serial": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{1,64}$"
+                      },
+                      "revokedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    "required": [
+                      "serial",
+                      "revokedAt"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "pem",
+                "nextUpdate",
+                "revoked"
+              ],
+              "additionalProperties": false
+            },
             "parentCaId": {
               "$ref": "#/$defs/caID"
             },

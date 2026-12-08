@@ -827,6 +827,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				return empty, fault("VALIDATION_FAILED", input.path(i, "/keyRef", true), msg.New(changesPrivateKeyRequired))
 			}
 		}
+		if old, ok := before[key].(*pkiCA); ok && old.CRL != nil && op.Op == "replace" && value["crl"] == nil {
+			value["crl"] = old.CRL // a replace that leaves the CRL out keeps it: a rename never un-revokes
+		}
 		raw, e := json.Marshal(value)
 		if e != nil {
 			return empty, e

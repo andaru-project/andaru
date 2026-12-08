@@ -81,6 +81,15 @@ func TestIPsecPaths(t *testing.T) {
 	if withRoot("ROOT1\n") == withRoot("ROOT2\n") {
 		t.Fatal("a new root left the connection's digest as it was")
 	}
+	// And its CA's CRL: an apply that revokes a peer ends the connection's SAs.
+	crl := ipsecDir + "/x509crl/ca_00000001-0000-4000-8000-000000000001.crl"
+	withCRL := func(list string) string {
+		fps, _ := ipsecConnectionFingerprints([]placed{{path: ipsecConf, data: conf}, {path: ca + ".pem", data: []byte("CA\n")}, {path: crl, data: []byte(list)}})
+		return fps[ipsA]
+	}
+	if !allowed(crl) || modeFor(crl) != "0644" || withCRL("CRL1\n") == withCRL("CRL2\n") {
+		t.Fatal("a new CRL left the connection's digest as it was")
+	}
 }
 
 func TestIPsecLifecycle(t *testing.T) {
@@ -432,7 +441,10 @@ func TestSyncIPsecCertificates(t *testing.T) {
 	if _, err := os.Stat(root + ipsecReloadPending); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("reload-pending left after confirmed inactive: %v", err)
 	}
-	for _, bad := range []string{"swanctl.conf", "../x509/" + ipsCrt + ".pem", "private/x.key"} {
+	if err := (CertSync{IPsec: map[string]string{"x509crl/ca_00000001-0000-4000-8000-000000000001.crl": "X"}, OpenVPN: map[string]map[string]string{"ovpn0": {"crl.pem": "X"}}}).Validate(); err != nil {
+		t.Errorf("refused a CRL: %v", err)
+	}
+	for _, bad := range []string{"swanctl.conf", "../x509/" + ipsCrt + ".pem", "private/x.key", "x509crl/" + ipsCrt + ".crl"} {
 		if err := (CertSync{IPsec: map[string]string{bad: "X"}}).Validate(); err == nil {
 			t.Errorf("accepted %q", bad)
 		}

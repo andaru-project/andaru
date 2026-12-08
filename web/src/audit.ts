@@ -37,6 +37,7 @@ const actionKeys = {
   'certificate.imported': 'audit.action.certificate.imported',
   'certificate.deleted': 'audit.action.certificate.deleted',
   'certificate.renewed': 'audit.action.certificate.renewed',
+  'certificate.revoked': 'audit.action.certificate.revoked',
   'acme.order.triggered': 'audit.action.acme.order.triggered',
   'vpn.wireguard.psk_exported': 'audit.action.vpn.wireguard.psk_exported',
   'vpn.ipsec.initiated': 'audit.action.vpn.ipsec.initiated',

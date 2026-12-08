@@ -244,3 +244,18 @@ func TestIPsecIntermediateCA(t *testing.T) {
 		t.Fatalf("a CA that reaches no root: %+v", r.Findings)
 	}
 }
+
+// strongSwan holds the CRL of each CA on a connection's CA's path that has one.
+func TestIPsecCRL(t *testing.T) {
+	in, _, _ := twoLevelPKI(t, fixture(t, "ipsec"), rootCAID)
+	in = change(t, in, func(d map[string]any) {
+		item(d["vpn"].(map[string]any), "ipsec", 1)["auth"].(map[string]any)["caId"] = interCAID
+	})
+	r := render(t, withCRLs(t, in, map[string]string{interCAID: "INTER CRL"}))
+	if got := fileEnding(t, r, IPsecDir+"x509crl/"+interCAID+".crl").Content; got != "INTER CRL\n" {
+		t.Fatalf("CRL %q", got)
+	}
+	if hasFile(r, IPsecDir+"x509crl/"+rootCAID+".crl") {
+		t.Fatal("a CRL for a CA that has none")
+	}
+}

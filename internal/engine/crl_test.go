@@ -1,0 +1,113 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/generation"
+)
+
+// The head's CRLs reach an OpenVPN instance and strongSwan that already check one, so a renewal or a revocation is in
+// force without an apply. A CA newly given a CRL waits for an apply.
+func TestCertSyncStagesCRLs(t *testing.T) {
+	stateDir, runtimeDir := t.TempDir(), t.TempDir()
+	dir := generation.Dir(stateDir)
+	const ca = "ca_00000001-0000-4000-8000-000000000001"
+	const root = "ca_00000002-0000-4000-8000-000000000002"
+	caPEM := selfSignedPEM(t, "ca", true)
+	paths := []string{"/run/andaru-openvpn/ovpn0/ca.crt", "/run/andaru-openvpn/ovpn0/crl.pem", "/run/andaru-openvpn/ovpn1/ca.crt",
+		"/run/andaru-ipsec/x509ca/" + ca + ".pem", "/run/andaru-ipsec/x509crl/" + ca + ".crl"}
+	files := map[string][]byte{}
+	var entries []generation.FileEntry
+	for _, p := range paths {
+		files[p] = []byte("OLD\n")
+		entries = append(entries, generation.FileEntry{Path: p, Mode: "0644"})
+	}
+	id, err := generation.Create(dir, generation.Manifest{SavedVersion: "5", Files: entries}, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"confirmed": id, "lastKnownGood": nil, "pending": nil, "live": id})
+	if err := os.WriteFile(filepath.Join(dir, "pointers.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	crls := []config.CRL{{CAID: ca, PEM: "CA CRL"}, {CAID: root, PEM: "ROOT CRL\n"}}
+	bindings := func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
+		return []config.CertificateConsumer{
+			{Kind: "openvpn-ca", CertificateID: ca, Ifname: "ovpn0", Applied: caPEM},
+			{Kind: "openvpn-ca", CertificateID: ca, Ifname: "ovpn1", Applied: caPEM},
+			{Kind: "ipsec-ca", CertificateID: ca},
+		}, map[string]config.CertificateMaterial{
+			ca: {CertPEM: caPEM, CRLs: crls},
+		}, nil
+	}
+	var got generation.CertSync
+	c := newCertSync(stateDir, runtimeDir, staticCatalog(addon.EmptyCatalog()), bindings, func(_ context.Context, file string) error {
+		b, _ := os.ReadFile(file)
+		got = generation.CertSync{}
+		return json.Unmarshal(b, &got)
+	})
+	if err := c.sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got.OpenVPN["ovpn0"]["crl.pem"] != "CA CRL\nROOT CRL\n" || got.OpenVPN["ovpn1"]["crl.pem"] != "" ||
+		got.IPsec["x509crl/"+ca+".crl"] != "CA CRL\n" || got.IPsec["x509crl/"+root+".crl"] != "" || got.Validate() != nil {
+		t.Fatalf("staged %+v %+v", got.OpenVPN, got.IPsec)
+	}
+	crls[1].PEM = "" // a root without a CRL: the CA's alone
+	if err := c.sync(t.Context()); err != nil || got.OpenVPN["ovpn0"]["crl.pem"] != "CA CRL\n" {
+		t.Fatalf("staged %+v %v", got.OpenVPN, err)
+	}
+}
+
+type fakeCRLStore struct {
+	due     []string
+	asked   chan time.Time
+	renewed []string
+}
+
+func (f *fakeCRLStore) CRLsDue(_ context.Context, due time.Time) ([]string, error) {
+	f.asked <- due
+	return f.due, nil
+}
+
+func (f *fakeCRLStore) RenewCRL(_ context.Context, id string, _ time.Time) (config.SaveResult, error) {
+	f.renewed = append(f.renewed, id)
+	return config.SaveResult{}, nil
+}
+
+// The renewer issues the due CRLs at startup and on a nudge, two months before they lapse, and never on a standby.
+func TestCRLRenewer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		at := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+		store := &fakeCRLStore{due: []string{"ca_1"}, asked: make(chan time.Time, 4)}
+		c := newCRLRenewer(store)
+		c.now = func() time.Time { return at }
+		standby := false
+		c.standby = func() bool { return standby }
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go c.run(ctx)
+		if due := <-store.asked; !due.Equal(at.Add(60 * 24 * time.Hour)) {
+			t.Fatalf("due %v", due)
+		}
+		synctest.Wait()
+		if !slices.Equal(store.renewed, []string{"ca_1"}) {
+			t.Fatalf("renewed %v", store.renewed)
+		}
+		standby = true
+		c.nudge()
+		synctest.Wait()
+		if len(store.asked) != 0 || len(store.renewed) != 1 {
+			t.Fatalf("a standby renewed: %v", store.renewed)
+		}
+	})
+}

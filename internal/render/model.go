@@ -223,6 +223,10 @@ type certificate struct {
 	ChainPEM string `json:"chainPem"`
 	// ParentCAID is a CA's issuer.
 	ParentCAID string `json:"parentCaId"`
+	// CRL is a CA's revocation list.
+	CRL *struct {
+		PEM string `json:"pem"`
+	} `json:"crl"`
 }
 
 type addonInterface struct {

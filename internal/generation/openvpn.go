@@ -30,7 +30,7 @@ const (
 )
 
 var (
-	openvpnFile        = regexp.MustCompile(`^` + openvpnDir + openvpnIfname + `/(openvpn\.conf|ca\.crt|cert\.crt|cert\.key|tls-crypt\.key|auth\.txt|ccd/[A-Za-z0-9_@-][A-Za-z0-9_.@-]{0,63})$`)
+	openvpnFile        = regexp.MustCompile(`^` + openvpnDir + openvpnIfname + `/(openvpn\.conf|ca\.crt|crl\.pem|cert\.crt|cert\.key|tls-crypt\.key|auth\.txt|ccd/[A-Za-z0-9_@-][A-Za-z0-9_.@-]{0,63})$`)
 	openvpnUnit        = regexp.MustCompile(`^` + openvpnUnitPrefix + openvpnIfname + `\.service$`)
 	validOpenVPNIfname = regexp.MustCompile(`^` + openvpnIfname + `$`)
 	openvpnNetwork     = regexp.MustCompile(`^/run/systemd/network/50-andaru-` + openvpnIfname + `\.network$`)
