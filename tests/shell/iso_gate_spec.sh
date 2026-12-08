@@ -93,7 +93,8 @@ Describe 'image/iso/gate/gate.sh'
     addon_payload "$root/image/iso/gate" "$console.build" | base64 -d | { mkdir "$console.d" && tar -xz -C "$console.d"; }
     cat=$console.d/catalog
     openssl pkeyutl -verify -rawin -pubin -inkey "$console.d/gate.pub" -in "$cat/catalog.json" -sigfile "$cat/catalog.json.sig" >/dev/null &&
-      (cd "$cat" && jq -r '.files[] | "\(.sha256)  \(.path)"' catalog.json | sha256sum -c --quiet) &&
+      (cd "$cat" && jq -r '.files[] | "\(.sha256)  \(.path)"' catalog.json | sha256sum -c --quiet &&
+        jq -r '.files[] | "\(.size) \(.path)"' catalog.json | while read -r size path; do [ "$(wc -c <"$path")" -eq "$size" ] || exit 1; done) &&
       jq -c '[.formatVersion, .serial, [.files[].path]]' "$cat/catalog.json"
   }
   It 'signs the catalog of its add-on with the key it ships, listing every file'

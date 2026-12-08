@@ -50,21 +50,20 @@ console_fingerprint() {
 # addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the engine's cache, and gate.pub, the new
 # key that catalog is signed with; then prints them as a gzipped tar in base64.
 addon_payload() {
-	here=$1
-	shift
-	mkdir "$1" "$1/catalog"
-	cp "$here/addon.sh" "$1/"
-	cp -R "$here/catalog/gate" "$1/catalog/"
-	openssl genpkey -algorithm ed25519 -out "$1.key"
-	openssl pkey -in "$1.key" -pubout -out "$1/gate.pub"
+	here=$1 dir=$2
+	mkdir "$dir" "$dir/catalog"
+	cp "$here/addon.sh" "$dir/"
+	cp -R "$here/catalog/gate" "$dir/catalog/"
+	openssl genpkey -algorithm ed25519 -out "$dir.key"
+	openssl pkey -in "$dir.key" -pubout -out "$dir/gate.pub"
 	# The index (internal/addon/remote.go): every file with its size and SHA-256, sorted by path.
-	(cd "$1/catalog" && find gate -type f | LC_ALL=C sort | while read -r f; do
+	(cd "$dir/catalog" && find gate -type f | LC_ALL=C sort | while read -r f; do
 		jq -nc --arg path "$f" --argjson size "$(wc -c <"$f")" --arg sha256 "$(sha256sum "$f" | cut -d ' ' -f 1)" \
 			'{path: $path, size: $size, sha256: $sha256}'
-	done) | jq -sc '{formatVersion: 1, serial: 1, files: .}' >"$1/catalog/catalog.json"
-	openssl pkeyutl -sign -rawin -inkey "$1.key" -in "$1/catalog/catalog.json" -out "$1/catalog/catalog.json.sig"
-	rm "$1.key"
-	tar -C "$1" --owner=0 --group=0 -cz . | base64 -w 76
+	done) | jq -sc '{formatVersion: 1, serial: 1, files: .}' >"$dir/catalog/catalog.json"
+	openssl pkeyutl -sign -rawin -inkey "$dir.key" -in "$dir/catalog/catalog.json" -out "$dir/catalog/catalog.json.sig"
+	rm "$dir.key"
+	tar -C "$dir" --owner=0 --group=0 -cz . | base64 -w 76
 }
 
 ${__SOURCED__:+return}
@@ -283,18 +282,25 @@ answer 'password for admin' "$password\\r" 60
 answer 'root@' "mkdir /run/gate && cd /run/gate && base64 -d <<'EOF' | tar -xz && sh addon.sh setup; echo gate-setup=\$?\r$payload\rEOF\r" 60
 expect 'gate-setup=[0-9]+' 600
 since | plain | grep -q 'gate-setup=0' || fail "the add-on step's setup failed on the box: $(since | plain | tail -n 20)"
-sign_in "$password"
-check "the engine's catalog is the gate's" 200 '.serial == 1' GET /api/v1/addons/catalog
-word=$(openssl rand -hex 8)
-check "the gate's add-on installs" 201 '.value.id == "org.andaru.gate"' POST /api/v1/config/addons \
-	"$(jq -nc --arg w "$word" '{id: "org.andaru.gate", enabled: true, settings: {word: $w}}')"
-# The preview runs the render script; the box has no network, so its image is never staged.
-check "the add-on's render script runs and writes its file" 200 \
-	"[.files[] | select(.path == \"/run/andaru-addons/gate/settings/gate.txt\") | .content] == [\"$word\\n\"]
-	and all(.findings[]; .code == \"ADDON_IMAGE_NOT_STAGED\")" GET /api/v1/preview/network
+# The box's denials are read, and its dontaudit rules restored, whatever the API answers: a failure here is likely
+# the one they explain.
+api_failed=''
+(
+	sign_in "$password"
+	check "the engine's catalog is the gate's" 200 '.serial == 1' GET /api/v1/addons/catalog
+	word=$(openssl rand -hex 8)
+	check "the gate's add-on installs" 201 '.value.id == "org.andaru.gate"' POST /api/v1/config/addons \
+		"$(jq -nc --arg w "$word" '{id: "org.andaru.gate", enabled: true, settings: {word: $w}}')"
+	# The preview runs the render script; the box has no network, so its image is never staged.
+	check "the add-on's render script runs and writes its file" 200 \
+		"[.files[] | select(.path == \"/run/andaru-addons/gate/settings/gate.txt\") | .content] == [\"$word\\n\"]
+		and all(.findings[]; .code == \"ADDON_IMAGE_NOT_STAGED\")" GET /api/v1/preview/network
+) || api_failed=true
 answer 'gate-setup=[0-9]' 'sh addon.sh check; echo gate-check=$?\r' 60
 expect 'gate-check=[0-9]+' 600
-since | plain | grep -q 'gate-check=0' || fail "SELinux denied something while the add-on's script ran: $(since | plain | tail -n 40)"
-keys ser 'exit\r'
-keys ser 'exit\r'
+check_out=$(since | plain)
+[ -z "$api_failed" ] || fail "the add-on step failed (above); the box's denials since its setup: $(echo "$check_out" | tail -n 40)"
+echo "$check_out" | grep -q 'gate-check=0' || fail "SELinux denied something while the add-on's script ran: $(echo "$check_out" | tail -n 40)"
+keys ser 'exit\r' # sudo -i's root shell
+keys ser 'exit\r' # admin's login
 log "passed"
