@@ -56,7 +56,7 @@ const preview = (fields: Partial<SyncImportPreview> = {}): SyncImportPreview => 
 describe('SyncStatusView', () => {
   it('shows the accepted commit and the last pull, and pulls on Sync now', async () => {
     const user = userEvent.setup();
-    let st = enabled({ pull: { id: 'p1', pending: false, at: '2026-12-08T09:00:00Z', head }, unpushed: 2 });
+    let st = enabled({ pull: { id: 'p1', pending: false, at: '2026-12-08T09:00:00Z', head }, unpushed: 2, acceptedBy: 'node:gw1' });
     const pulls: string[] = [];
     fetchRoutes({
       '/api/v1/sync': () => jsonResponse(200, st),
@@ -70,6 +70,7 @@ describe('SyncStatusView', () => {
     const table = await screen.findByRole('table', { name: 'Settings sync status' });
     expect(within(table).getByText('cccccccccccc')).toBeInTheDocument();
     expect(within(table).getByText(/2 commits not pushed/)).toBeInTheDocument();
+    expect(within(table).getByText(/signed by node:gw1/)).toBeInTheDocument();
     expect(within(table).getByText('aaaaaaaaaaaa')).toBeInTheDocument();
     expect(within(table).getByText(/Pulled/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Sync now' }));
@@ -134,9 +135,10 @@ describe('SyncStatusView', () => {
     let st = enabled({ held: held({ kind: 'conflict' }) });
     const keeps: Array<Record<string, unknown>> = [];
     let refuse = true;
+    const onRestored = vi.fn();
     fetchRoutes({
       '/api/v1/sync': () => jsonResponse(200, st),
-      '/api/v1/sync/import/preview': preview({ kind: 'conflict' }),
+      '/api/v1/sync/import/preview': preview({ kind: 'conflict', signsOut: false }),
       'POST /api/v1/sync/keep': (init) => {
         keeps.push(body(init));
         if (refuse) {
@@ -147,10 +149,12 @@ describe('SyncStatusView', () => {
         return jsonResponse(200, st);
       },
     });
-    renderPanel();
+    renderPanel(allCaps, onRestored);
     expect(await screen.findByRole('heading', { name: 'Both this node and the repository changed settings' })).toBeInTheDocument();
     expect(screen.getByText(/both sides changed/)).toBeInTheDocument();
     await screen.findByRole('table', { name: 'Objects the change saves' });
+    // Nothing here signs anyone out.
+    expect(screen.queryByRole('status', { name: 'Accepting signs everyone out' })).not.toBeInTheDocument();
     await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: "Keep this node's settings" }));
     expect(await screen.findByRole('alert', { name: 'Settings sync failed' })).toHaveTextContent("The repository's shared/rules.json is of schema version 9, newer than this node reads.");
@@ -160,6 +164,7 @@ describe('SyncStatusView', () => {
     await user.click(screen.getByRole('button', { name: "Keep this node's settings" }));
     expect(await screen.findByText("This node's settings were kept and are being pushed to the repository.")).toBeInTheDocument();
     expect(keeps).toHaveLength(2);
+    expect(onRestored).not.toHaveBeenCalled();
   });
 
   it('refuses to accept an import the preview finds errors in, lists the join and offers Keep', async () => {
@@ -179,6 +184,61 @@ describe('SyncStatusView', () => {
     expect(join).toHaveTextContent('of an older schema');
     expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
     expect(screen.getByRole('button', { name: "Keep this node's settings" })).toBeEnabled();
+  });
+
+  it('reviews only the head it shows: a preview of another reads the status again', async () => {
+    const other = 'dddddddddddd0000000000000000000000000000';
+    let statusReads = 0;
+    fetchRoutes({
+      '/api/v1/sync': () => { statusReads += 1; return jsonResponse(200, enabled({ held: held() })); },
+      '/api/v1/sync/import/preview': preview({ head: other }),
+    });
+    renderPanel();
+    expect(await screen.findByText(/Commit aaaaaaaaaaaa, signed by node:gw1/)).toBeInTheDocument();
+    await vi.waitFor(() => expect(statusReads).toBeGreaterThan(1), { timeout: 5_000 });
+    expect(screen.queryByRole('table', { name: 'Objects the change saves' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
+  });
+
+  it('offers Keep when the review cannot be read', async () => {
+    const user = userEvent.setup();
+    const keeps: Array<Record<string, unknown>> = [];
+    fetchRoutes({
+      '/api/v1/sync': enabled({ held: held({ kind: 'conflict' }) }),
+      '/api/v1/sync/import/preview': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'English fallback' } }),
+      'POST /api/v1/sync/keep': (init) => {
+        keeps.push(body(init));
+        return jsonResponse(200, enabled());
+      },
+    });
+    renderPanel();
+    expect(await screen.findByRole('button', { name: 'Load the change again' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
+    await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: "Keep this node's settings" }));
+    await vi.waitFor(() => expect(keeps).toEqual([{ password: 'hunter22', expectedHead: head }]));
+  });
+
+  it('leaves the review of a held head to the time sync is enabled', async () => {
+    let previews = 0;
+    fetchRoutes({
+      '/api/v1/sync': syncStatus({ repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw2', head, accepted, held: held() }),
+      '/api/v1/sync/import/preview': () => { previews += 1; return jsonResponse(200, preview()); },
+    });
+    renderPanel();
+    expect(await screen.findByRole('table', { name: 'Settings sync status' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Settings from the repository are waiting' })).not.toBeInTheDocument();
+    expect(previews).toBe(0);
+  });
+
+  it('refuses to accept an import whose secrets would not resolve', async () => {
+    fetchRoutes({
+      '/api/v1/sync': enabled({ held: held() }),
+      '/api/v1/sync/import/preview': preview({ blockingSecrets: ['pppoe'] }),
+    });
+    renderPanel();
+    await screen.findByRole('table', { name: 'Objects the change saves' });
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
   });
 
   it('lists the first 200 changes of more', async () => {
@@ -211,9 +271,12 @@ describe('SyncStatusView', () => {
 
   it('leaves the import to accounts that may restore and export secrets', async () => {
     fetchRoutes({ '/api/v1/sync': enabled({ held: held() }) });
-    renderPanel(['backups.create', 'backups.exportSecrets']);
-    expect(await screen.findByText(/needs permission to restore backups and permission to export secrets/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument();
+    for (const caps of [['backups.create', 'backups.exportSecrets'], ['backups.create', 'backups.restore']]) {
+      const { unmount } = renderPanel(caps);
+      expect(await screen.findByText(/needs permission to restore backups and permission to export secrets/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
   it('accepts a rewritten history behind a confirmation', async () => {
@@ -227,7 +290,7 @@ describe('SyncStatusView', () => {
       },
     });
     renderPanel();
-    const refused = await screen.findByRole('alert', { name: "The repository's head aaaaaaaaaaaa was refused" });
+    const refused = await screen.findByRole('status', { name: "The repository's head aaaaaaaaaaaa was refused" });
     expect(refused).toHaveTextContent('does not descend from commit cccccccccccc');
     await user.click(within(refused).getByRole('button', { name: 'Accept this history' }));
     const dialog = await screen.findByRole('dialog', { name: "Accept the repository's rewritten history?" });
@@ -238,12 +301,48 @@ describe('SyncStatusView', () => {
     await vi.waitFor(() => expect(confirms).toEqual([{ head, password: 'hunter22' }]));
   });
 
+  it('closes the confirmation when the refused head changes, and forgets the password', async () => {
+    const user = userEvent.setup();
+    const other = 'dddddddddddd0000000000000000000000000000';
+    const reason = (commit: string) => ({ message: 'English fallback', key: 'gitsync.diverged', params: { commit, accepted: 'cccccccccccc' } });
+    let st = enabled({ refused: { head, at: '2026-12-08T09:00:00Z', reason: reason('aaaaaaaaaaaa') } });
+    const confirms: Array<Record<string, unknown>> = [];
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      'POST /api/v1/sync/history': (init) => {
+        confirms.push(body(init));
+        st = { ...st, refused: { head: other, at: '2026-12-08T09:10:00Z', reason: reason('dddddddddddd') } };
+        return jsonResponse(409, { error: { code: 'SYNC_NOT_READY', message: 'English fallback' } });
+      },
+    });
+    renderPanel();
+    const refused = await screen.findByRole('status', { name: "The repository's head aaaaaaaaaaaa was refused" });
+    await user.click(within(refused).getByRole('button', { name: 'Accept this history' }));
+    const dialog = await screen.findByRole('dialog', { name: "Accept the repository's rewritten history?" });
+    await user.type(within(dialog).getByLabelText(/^Account password/), 'hunter22');
+    await user.click(within(dialog).getByRole('button', { name: 'Accept this history' }));
+    expect(await screen.findByRole('status', { name: "The repository's head dddddddddddd was refused" })).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(confirms).toEqual([{ head, password: 'hunter22' }]);
+    await user.click(screen.getByRole('button', { name: 'Accept this history' }));
+    expect(within(await screen.findByRole('dialog')).getByLabelText(/^Account password/)).toHaveValue('');
+  });
+
+  it('leaves a rewritten history to accounts that may create backups and export secrets', async () => {
+    fetchRoutes({
+      '/api/v1/sync': enabled({ refused: { head, at: '2026-12-08T09:00:00Z', reason: { message: 'English fallback', key: 'gitsync.diverged', params: { commit: 'aaaaaaaaaaaa', accepted: 'cccccccccccc' } } } }),
+    });
+    renderPanel(['backups.create', 'backups.restore']);
+    expect(await screen.findByRole('status', { name: "The repository's head aaaaaaaaaaaa was refused" })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Accept this history' })).not.toBeInTheDocument();
+  });
+
   it('offers no history to accept for a head refused for another reason', async () => {
     fetchRoutes({
       '/api/v1/sync': enabled({ refused: { head, at: '2026-12-08T09:00:00Z', reason: { message: 'English fallback', key: 'gitsync.unrelated', params: { commit: 'aaaaaaaaaaaa' } } } }),
     });
     renderPanel();
-    expect(await screen.findByRole('alert', { name: "The repository's head aaaaaaaaaaaa was refused" })).toHaveTextContent('belongs to another history');
+    expect(await screen.findByRole('status', { name: "The repository's head aaaaaaaaaaaa was refused" })).toHaveTextContent('belongs to another history');
     expect(screen.queryByRole('button', { name: 'Accept this history' })).not.toBeInTheDocument();
   });
 

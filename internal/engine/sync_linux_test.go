@@ -1189,6 +1189,9 @@ func TestSyncStatusCountsUnpushedCommits(t *testing.T) {
 	if n := unpushed(); n != 0 {
 		t.Fatalf("after the push: %d", n)
 	}
+	if status, _ := f.sync.status(t.Context()); status.AcceptedBy != "node:a" {
+		t.Fatalf("the accepted commit's signer = %q, want node:a", status.AcceptedBy)
+	}
 	f.saveZone(t, "Lab")
 	f.sync.cycle(t.Context())
 	if n := unpushed(); n != 1 {

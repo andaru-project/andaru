@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Modal, PasswordInput, Stack, Table, Text } from '@mantine/core';
+import { Alert, Button, Group, Stack, Table, Text } from '@mantine/core';
 import { useState } from 'react';
 import { ApiClient, reportError } from '../api';
 import { engineText, t } from '../i18n';
@@ -6,7 +6,7 @@ import { short } from '../sync';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session, SyncStatus } from '../types';
 import { SyncImport } from './SyncImport';
-import { ActionError } from './SyncSetup';
+import { ActionError, EngineMessages, PasswordConfirm } from './SyncSetup';
 
 interface SyncStatusViewProps {
   api: ApiClient;
@@ -26,16 +26,21 @@ export function SyncStatusView({ api, session, status, reload, onRestored, onSes
   const canConfirm = session.capabilities.includes('backups.create') && session.capabilities.includes('backups.exportSecrets');
   const [busy, setBusy] = useState<'pull' | 'history' | null>(null);
   const [error, setError] = useState<{ kind: 'pull' | 'history'; message: string; n: number } | null>(null);
-  const [confirm, setConfirm] = useState(false);
+  // The refused head the confirmation was opened for: a poll that brings another closes it.
+  const [confirm, setConfirm] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
   // The choice last made on a pending import, said once it is gone.
   const [done, setDone] = useState<'accepted' | 'kept' | null>(null);
+  if (done && status.held) setDone(null); // a new import replaces what was said of the last
   // Commits and pushes exist once sync was enabled.
   const history = status.enabled || Boolean(status.head) || Boolean(status.lastPush);
   const refused = status.refused;
   const diverged = refused?.reason?.key === 'gitsync.diverged';
-  if (confirm && !diverged) setConfirm(false);
+  if (confirm !== null && (!diverged || refused?.head !== confirm)) {
+    setConfirm(null);
+    setPassword('');
+  }
 
   async function run(kind: 'pull' | 'history', action: () => Promise<unknown>) {
     if (busy) return;
@@ -55,7 +60,7 @@ export function SyncStatusView({ api, session, status, reload, onRestored, onSes
     if (!password) return setPasswordError(t('backups.sync.passwordRequired'));
     void run('history', async () => {
       await api.confirmSyncHistory(head, password).finally(() => setPassword(''));
-      setConfirm(false);
+      setConfirm(null);
     });
   }
 
@@ -84,7 +89,11 @@ export function SyncStatusView({ api, session, status, reload, onRestored, onSes
             </Table.Tr>
             <Table.Tr>
               <Table.Th scope="row">{t('backups.sync.status.accepted')}</Table.Th>
-              <Table.Td>{status.accepted ? <Text span ff="monospace" size="sm">{short(status.accepted)}</Text> : t('common.none')}</Table.Td>
+              <Table.Td>
+                {status.accepted
+                  ? <><Text span ff="monospace" size="sm">{short(status.accepted)}</Text>{status.acceptedBy && ` · ${t('backups.sync.status.signedBy', { principal: status.acceptedBy })}`}</>
+                  : t('common.none')}
+              </Table.Td>
             </Table.Tr>
             <Table.Tr>
               <Table.Th scope="row">{t('backups.sync.status.pull')}</Table.Th>
@@ -116,18 +125,18 @@ export function SyncStatusView({ api, session, status, reload, onRestored, onSes
       )}
 
       {refused && (
-        <Alert color="red" role="alert" title={t('backups.sync.refused.title', { commit: short(refused.head) })}>
+        <Alert color="red" role="status" title={t('backups.sync.refused.title', { commit: short(refused.head) })}>
           <Stack gap={4}>
             {refused.reason && <Text size="sm">{engineText(refused.reason)}</Text>}
-            {refused.principal && (
-              <Text size="sm">{t('backups.sync.refused.signed', { principal: refused.principal, date: formatTimestamp(refused.date ?? '', timeZone) })}</Text>
+            {refused.principal && refused.date && (
+              <Text size="sm">{t('backups.sync.refused.signed', { principal: refused.principal, date: formatTimestamp(refused.date, timeZone) })}</Text>
             )}
             {refused.history && refused.history.length > 0 && (
-              <ul>{refused.history.map((m, i) => <li key={i}><Text size="sm">{engineText(m)}</Text></li>)}</ul>
+              <EngineMessages messages={refused.history} />
             )}
             {diverged && canConfirm && (
               <Group>
-                <Button size="xs" color="red" variant="light" disabled={busy !== null} onClick={() => { setError(null); setPasswordError(''); setConfirm(true); }}>
+                <Button size="xs" color="red" variant="light" disabled={busy !== null} onClick={() => { setError(null); setPasswordError(''); setConfirm(refused.head); }}>
                   {t('backups.sync.refused.accept')}
                 </Button>
               </Group>
@@ -136,39 +145,24 @@ export function SyncStatusView({ api, session, status, reload, onRestored, onSes
         </Alert>
       )}
       {refused && (
-        <Modal
-          opened={confirm}
-          onClose={() => { if (!busy) setConfirm(false); }}
-          closeOnClickOutside={!busy}
-          closeOnEscape={!busy}
+        <PasswordConfirm
+          opened={confirm === refused.head}
           title={t('backups.sync.refused.confirmTitle')}
-          centered
-          lockScroll={false}
-          closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy !== null }}
-        >
-          <form onSubmit={(event) => { event.preventDefault(); acceptHistory(refused.head); }} noValidate>
-            <Stack>
-              <Text size="sm">{t('backups.sync.refused.confirmText', { commit: short(refused.head) })}</Text>
-              <PasswordInput
-                label={t('backups.sync.password.label')}
-                autoComplete="current-password"
-                disabled={busy !== null}
-                error={passwordError || undefined}
-                value={password}
-                onChange={(event) => { setPassword(event.currentTarget.value); setPasswordError(''); }}
-              />
-              {errorAt('history')}
-              <Group justify="flex-end">
-                <Button variant="default" disabled={busy !== null} onClick={() => setConfirm(false)}>{t('common.cancel')}</Button>
-                <Button type="submit" color="red" loading={busy === 'history'} disabled={busy !== null && busy !== 'history'}>{t('backups.sync.refused.accept')}</Button>
-              </Group>
-            </Stack>
-          </form>
-        </Modal>
+          text={t('backups.sync.refused.confirmText', { commit: short(refused.head) })}
+          submit={t('backups.sync.refused.accept')}
+          locked={busy !== null}
+          loading={busy === 'history'}
+          password={password}
+          onPassword={(value) => { setPassword(value); setPasswordError(''); }}
+          error={passwordError || undefined}
+          actionError={errorAt('history')}
+          onSubmit={() => acceptHistory(refused.head)}
+          onClose={() => { setConfirm(null); setPassword(''); }}
+        />
       )}
 
       {done && !status.held && <Alert color="green" role="status">{t(done === 'accepted' ? 'backups.sync.import.accepted' : 'backups.sync.import.kept')}</Alert>}
-      {status.held && (
+      {status.held && status.enabled && (
         <SyncImport
           api={api}
           session={session}

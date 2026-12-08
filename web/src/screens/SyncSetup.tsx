@@ -1,9 +1,9 @@
 import { AccordionChevron, Alert, Button, Checkbox, Collapse, CopyButton, FileInput, Group, List, Modal, NativeSelect, PasswordInput, Radio, Stack, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { ApiClient, reportError } from '../api';
 import { backupStoreOrder, maxPassphraseBytes, minPassphraseChars, restoreBlockers, validateNewBackupPassphrase } from '../backup';
 import { triggerDownload } from '../download';
-import { engineText, t } from '../i18n';
+import { engineText, t, type EngineMessage } from '../i18n';
 import { short } from '../sync';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session, SyncJoin, SyncRestorePreview, SyncRole, SyncStatus } from '../types';
@@ -48,6 +48,64 @@ export function ActionError({ message }: { message: string }) {
     ref.current?.focus();
   }, []);
   return <Alert ref={ref} tabIndex={-1} color="red" role="alert" title={t('backups.sync.failed')}>{message}</Alert>;
+}
+
+// EngineMessages lists engine messages, such as the warnings of a head's earlier commits.
+export function EngineMessages({ messages }: { messages: EngineMessage[] }) {
+  return <ul>{messages.map((m, i) => <li key={i}><Text size="sm">{engineText(m)}</Text></li>)}</ul>;
+}
+
+interface PasswordConfirmProps {
+  opened: boolean;
+  title: string;
+  text: string;
+  submit: string;
+  // locked keeps the dialog open and its fields still; loading marks the submit as this dialog's.
+  locked: boolean;
+  loading: boolean;
+  password: string;
+  onPassword(value: string): void;
+  error?: string;
+  inputRef?: Ref<HTMLInputElement>;
+  actionError: ReactNode;
+  onSubmit(): void;
+  onClose(): void;
+}
+
+// PasswordConfirm confirms a destructive sync action with the account's password.
+export function PasswordConfirm({ opened, title, text, submit, locked, loading, password, onPassword, error, inputRef, actionError, onSubmit, onClose }: PasswordConfirmProps) {
+  return (
+    <Modal
+      opened={opened}
+      onClose={() => { if (!locked) onClose(); }}
+      closeOnClickOutside={!locked}
+      closeOnEscape={!locked}
+      title={title}
+      centered
+      lockScroll={false}
+      closeButtonProps={{ 'aria-label': t('common.close'), disabled: locked }}
+    >
+      <form onSubmit={(event) => { event.preventDefault(); onSubmit(); }} noValidate>
+        <Stack>
+          <Text size="sm">{text}</Text>
+          <PasswordInput
+            label={t('backups.sync.password.label')}
+            autoComplete="current-password"
+            disabled={locked}
+            ref={inputRef}
+            error={error}
+            value={password}
+            onChange={(event) => onPassword(event.currentTarget.value)}
+          />
+          {actionError}
+          <Group justify="flex-end">
+            <Button variant="default" disabled={locked} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" color="red" loading={loading} disabled={locked && !loading}>{submit}</Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
+  );
 }
 
 const mono = { input: 'mono-input' };
@@ -143,11 +201,10 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const typed = (field: SyncField) => { if (fieldError?.field === field) setFieldError(null); };
 
   // The restore is confirmed for the preview on show: one a poll took away (another session fetched) is not.
-  const st = status;
-  const previewShown = Boolean(preview && st?.fetch && !st.fetch.pending && !st.fetch.error && st.fetch.join === join && st.fetch.id === preview.data.fetch);
+  const previewShown = Boolean(preview && status.fetch && !status.fetch.pending && !status.fetch.error && status.fetch.join === join && status.fetch.id === preview.data.fetch);
   if (confirmRestore && !previewShown) setConfirmRestore(false);
   // A mapping is for the fetch its plan was read from: kept for another, it would be sent with no control showing it.
-  if (joinPlan && st && st.fetch?.id !== joinPlan.fetch) {
+  if (joinPlan && status.fetch?.id !== joinPlan.fetch) {
     setJoinPlan(null);
     setMapping({});
   }
@@ -580,9 +637,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
               {shown.historyCount > 0 && (
                 <Alert color="yellow" title={t('backups.sync.restore.history', { count: shown.historyCount })}>
                   <Text size="sm">{t('backups.sync.restore.historyText')}</Text>
-                  <ul>
-                    {shown.history.map((m, i) => <li key={i}><Text size="sm">{engineText(m)}</Text></li>)}
-                  </ul>
+                  <EngineMessages messages={shown.history} />
                 </Alert>
               )}
               <RestorePreviewSummary preview={shown} stores={backupStoreOrder} />
@@ -724,36 +779,21 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
             <Button color="red" variant="light" disabled={locked} onClick={() => { setError(null); setFieldError(null); setConfirmReset(true); }}>{t('backups.sync.reset')}</Button>
           </Group>
           {!confirmReset && errorAt('reset')}
-          <Modal
+          <PasswordConfirm
             opened={confirmReset}
-            onClose={() => { if (!locked) setConfirmReset(false); }}
-            closeOnClickOutside={!locked}
-            closeOnEscape={!locked}
             title={t('backups.sync.reset.confirmTitle')}
-            centered
-            lockScroll={false}
-            closeButtonProps={{ 'aria-label': t('common.close'), disabled: locked }}
-          >
-            <form onSubmit={(event) => { event.preventDefault(); reset(); }} noValidate>
-              <Stack>
-                <Text size="sm">{t('backups.sync.reset.confirmText')}</Text>
-                <PasswordInput
-                  label={t('backups.sync.password.label')}
-                  autoComplete="current-password"
-                  disabled={locked}
-                  ref={resetPasswordRef}
-                  error={fieldErrorOf('resetPassword')}
-                  value={resetPassword}
-                  onChange={(event) => { setResetPassword(event.currentTarget.value); typed('resetPassword'); }}
-                />
-                {confirmReset && errorAt('reset')}
-                <Group justify="flex-end">
-                  <Button variant="default" disabled={locked} onClick={() => setConfirmReset(false)}>{t('common.cancel')}</Button>
-                  <Button type="submit" color="red" loading={busy === 'reset'} disabled={locked && busy !== 'reset'}>{t('backups.sync.reset')}</Button>
-                </Group>
-              </Stack>
-            </form>
-          </Modal>
+            text={t('backups.sync.reset.confirmText')}
+            submit={t('backups.sync.reset')}
+            locked={locked}
+            loading={busy === 'reset'}
+            password={resetPassword}
+            onPassword={(value) => { setResetPassword(value); typed('resetPassword'); }}
+            error={fieldErrorOf('resetPassword')}
+            inputRef={resetPasswordRef}
+            actionError={confirmReset && errorAt('reset')}
+            onSubmit={reset}
+            onClose={() => { setConfirmReset(false); setResetPassword(''); }}
+          />
         </Stack>
       )}
     </Stack>

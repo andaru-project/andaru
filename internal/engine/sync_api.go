@@ -96,6 +96,7 @@ type syncStatus struct {
 	Fetch              *syncFetchState `json:"fetch,omitempty"`
 	AllowedSigners     []syncSigner    `json:"allowedSigners"`
 	Accepted           string          `json:"accepted"`
+	AcceptedBy         string          `json:"acceptedBy,omitempty"`
 	Unpushed           int             `json:"unpushed"`
 	Held               *syncHead       `json:"held,omitempty"`
 	Refused            *syncHead       `json:"refused,omitempty"`
@@ -129,14 +130,17 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 		out.SavedVersion = strconv.FormatInt(v, 10)
 	}
 	if head != "" {
-		since := []string{head}
+		args := []string{"rev-list", "--count", head}
 		if st.Accepted != "" {
-			since = append(since, "^"+st.Accepted)
+			args = append(args, "^"+st.Accepted)
 		}
 		// Left at zero when git cannot count.
-		if n, err := c.git(ctx, "", append([]string{"rev-list", "--count"}, since...)...); err == nil {
+		if n, err := c.git(ctx, "", args...); err == nil {
 			out.Unpushed, _ = strconv.Atoi(strings.TrimSpace(n))
 		}
+	}
+	if st.Accepted != "" {
+		out.AcceptedBy = c.signer(ctx, st.Accepted, st.AllowedSigners)
 	}
 	return out, nil
 }

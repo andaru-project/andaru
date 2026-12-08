@@ -1,5 +1,5 @@
 import { Alert, Button, Group, List, PasswordInput, Stack, Table, Text, Title } from '@mantine/core';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ApiClient, reportError } from '../api';
 import { backupStoreOrder, restoreBlockers } from '../backup';
 import { engineText, t } from '../i18n';
@@ -9,7 +9,7 @@ import type { Session, SyncImportPreview, SyncStatus } from '../types';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
-import { ActionError } from './SyncSetup';
+import { ActionError, EngineMessages } from './SyncSetup';
 
 type Held = NonNullable<SyncStatus['held']>;
 
@@ -33,12 +33,12 @@ export function SyncImport({ api, session, held, reload, onDone, onSessionLost }
     <Stack gap="xs">
       <Title order={4} size="h5">{t(conflict ? 'backups.sync.import.conflictTitle' : 'backups.sync.import.title')}</Title>
       <Text size="sm">{t(conflict ? 'backups.sync.import.conflictText' : 'backups.sync.import.text')}</Text>
-      <Text size="sm">
-        {t('backups.sync.import.head', { commit: short(held.head), principal: held.principal ?? '', date: formatTimestamp(held.date ?? '', timeZone) })}
-      </Text>
+      {held.principal && held.date && (
+        <Text size="sm">{t('backups.sync.import.head', { commit: short(held.head), principal: held.principal, date: formatTimestamp(held.date, timeZone) })}</Text>
+      )}
       {held.history && held.history.length > 0 && (
-        <Alert color="yellow" title={t('backups.sync.restore.history', { count: held.history.length })}>
-          <ul>{held.history.map((m, i) => <li key={i}><Text size="sm">{engineText(m)}</Text></li>)}</ul>
+        <Alert color="yellow" role="status" title={t('backups.sync.restore.history', { count: held.history.length })}>
+          <EngineMessages messages={held.history} />
         </Alert>
       )}
       {canRestore
@@ -87,16 +87,22 @@ function ImportReview({ api, held, reload, onDone, onSessionLost }: Omit<SyncImp
       ? { operationId: reservation.operationId, expectedSavedVersion: reservation.expectedSavedVersion, expectedIdentityRevision: reservation.expectedIdentityRevision }
       : preview && { operationId: crypto.randomUUID(), expectedSavedVersion: preview.expectedSavedVersion, expectedIdentityRevision: preview.expectedIdentityRevision };
     if (!expected) return;
-    void run('accept', () => api.acceptSyncImport({ ...expected, password, expectedHead: preview?.head ?? held.head }));
+    void run('accept', () => api.acceptSyncImport({ ...expected, password, expectedHead: held.head }));
   }
 
-  const preview = resource.data;
+  // A preview of another head than the one shown, as a pull moved it in between, is not this review's: the status
+  // is read again, and the review starts over for the new head.
+  const stale = resource.data !== undefined && resource.data.head !== held.head;
+  useEffect(() => {
+    if (stale) void reload();
+  }, [stale, reload]);
+  const preview = stale ? undefined : resource.data;
   const acceptable = Boolean(reservation) || Boolean(preview && preview.errors.length === 0 && restoreBlockers(preview).length === 0);
   const locked = busy !== null;
   return (
     <Stack gap="xs">
       <Loaded resource={resource} what={t('backups.sync.import.what')}>
-        {(p) => <ImportPreview preview={p} />}
+        {(p) => (p.head === held.head ? <ImportPreview preview={p} /> : null)}
       </Loaded>
       {resource.error && (
         <Group>
@@ -104,31 +110,30 @@ function ImportReview({ api, held, reload, onDone, onSessionLost }: Omit<SyncImp
         </Group>
       )}
       {reservation && <Alert color="blue" role="status">{t('backups.sync.import.reserved')}</Alert>}
-      {(preview || reservation) && (
-        <form onSubmit={(event) => { event.preventDefault(); accept(preview); }} noValidate>
-          <Stack gap="xs">
-            <PasswordInput
-              label={t('backups.sync.password.label')}
-              description={t('backups.sync.import.passwordDescription')}
-              autoComplete="current-password"
-              disabled={locked}
-              error={passwordError || undefined}
-              value={password}
-              onChange={(event) => { setPassword(event.currentTarget.value); setPasswordError(''); }}
-            />
-            <Group>
-              <Button type="submit" loading={busy === 'accept'} disabled={locked || !acceptable}>
-                {t(reservation ? 'backups.sync.import.resume' : 'backups.sync.import.accept')}
-              </Button>
-              <Button variant="default" loading={busy === 'keep'} disabled={locked || Boolean(reservation)} onClick={() => void run('keep', () => api.keepSyncSettings(password, held.head))}>
-                {t('backups.sync.import.keep')}
-              </Button>
-            </Group>
-            <Text size="xs" c="dimmed">{t('backups.sync.import.keepText')}</Text>
-            {error && <ActionError key={error.n} message={error.message} />}
-          </Stack>
-        </form>
-      )}
+      {/* Keep needs no review: a conflict whose preview fails must still be resolvable. */}
+      <form onSubmit={(event) => { event.preventDefault(); accept(preview); }} noValidate>
+        <Stack gap="xs">
+          <PasswordInput
+            label={t('backups.sync.password.label')}
+            description={t('backups.sync.import.passwordDescription')}
+            autoComplete="current-password"
+            disabled={locked}
+            error={passwordError || undefined}
+            value={password}
+            onChange={(event) => { setPassword(event.currentTarget.value); setPasswordError(''); }}
+          />
+          <Group>
+            <Button type="submit" loading={busy === 'accept'} disabled={locked || !acceptable}>
+              {t(reservation ? 'backups.sync.import.resume' : 'backups.sync.import.accept')}
+            </Button>
+            <Button variant="default" loading={busy === 'keep'} disabled={locked || Boolean(reservation)} onClick={() => void run('keep', () => api.keepSyncSettings(password, held.head))}>
+              {t('backups.sync.import.keep')}
+            </Button>
+          </Group>
+          <Text size="xs" c="dimmed">{t('backups.sync.import.keepText')}</Text>
+          {error && <ActionError key={error.n} message={error.message} />}
+        </Stack>
+      </form>
     </Stack>
   );
 }
@@ -136,7 +141,9 @@ function ImportReview({ api, held, reload, onDone, onSessionLost }: Omit<SyncImp
 // ImportPreview is what accepting the import changes: why it cannot be accepted, the counts, each object with its
 // changed fields, the accounts whose password or roles change, and this node's own parts the join drops or keeps.
 function ImportPreview({ preview }: { preview: SyncImportPreview }) {
-  const accounts = preview.accounts.filter((a) => a.fields.some((f) => f in accountFields));
+  const accounts = preview.accounts
+    .map((a) => ({ ...a, labels: a.fields.filter((f) => f in accountFields).map((f) => t(accountFields[f])) }))
+    .filter((a) => a.labels.length > 0);
   const join = preview.join;
   const joined = join.dropped.length > 0 || join.moved.length > 0 || join.kept.length > 0 || join.upgraded;
   return (
@@ -185,7 +192,7 @@ function ImportPreview({ preview }: { preview: SyncImportPreview }) {
             {accounts.map((a) => (
               <List.Item key={a.id}>
                 <Text span ff="monospace" inherit>{a.login}</Text>
-                {`: ${a.fields.filter((f) => f in accountFields).map((f) => t(accountFields[f])).join(', ')}`}
+                {`: ${a.labels.join(', ')}`}
               </List.Item>
             ))}
           </List>
