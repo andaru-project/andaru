@@ -33,3 +33,17 @@
 (allow container_logreader_t syslogd_var_run_t (dir (getattr search open read lock ioctl watch)))
 (allow container_logreader_t syslogd_var_run_t (file (getattr open read lock ioctl map)))
 (allow container_logreader_t unconfined_service_t (unix_stream_socket (connectto)))
+; Kea runs as dhcpd_t, the domain of Fedora's ISC DHCP server, as Fedora ships no policy for Kea (#544): its daemons and
+; kea-lfc, which kea-dhcp4 and kea-dhcp6 run, carry dhcpd_exec_t. Kea reads its configuration from /run/andaru-kea,
+; keeps its leases in /var/lib/kea, and its PID, lock and control sockets in /run/kea, where andaru-lease-event, run
+; by Kea in its domain, writes too. andaru realize, unconfined, reads them all and connects to the sockets.
+(filecon "/usr/bin/kea-dhcp4" file (system_u object_r dhcpd_exec_t ((s0) (s0))))
+(filecon "/usr/bin/kea-dhcp6" file (system_u object_r dhcpd_exec_t ((s0) (s0))))
+(filecon "/usr/bin/kea-lfc" file (system_u object_r dhcpd_exec_t ((s0) (s0))))
+(filecon "/run/andaru-kea(/.*)?" any (system_u object_r dhcp_etc_t ((s0) (s0))))
+(filecon "/var/lib/kea(/.*)?" any (system_u object_r dhcpd_state_t ((s0) (s0))))
+(filecon "/run/kea(/.*)?" any (system_u object_r dhcpd_var_run_t ((s0) (s0))))
+; dhcpd_t may write files in /run/kea but not create its control sockets there.
+(allow dhcpd_t dhcpd_var_run_t (sock_file (create getattr unlink)))
+; Kea's units set NoNewPrivileges (#543), as Unbound's do.
+(allow init_t dhcpd_t (process2 (nnp_transition)))
