@@ -759,6 +759,7 @@ func (o observation) unmet(set []placed, names []string, route bool) *msg.Error 
 		l, found := o.link(m.Name)
 		// A file configured without carrier leaves a static IPv6 address tentative, and networkd the link configuring,
 		// until a cable is plugged in; nothing is reachable there meanwhile, so its addresses in place are enough (#576).
+		// The flag is matched as the renderer writes it.
 		unplugged := found && slices.Contains(l.Flags, "UP") && !slices.Contains(l.Flags, "LOWER_UP") &&
 			strings.Contains(string(f.data), "\nConfigureWithoutCarrier=yes\n")
 		if m.State != "configured" && (m.State != "configuring" || !unplugged) {
