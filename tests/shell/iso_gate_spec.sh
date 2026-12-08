@@ -103,3 +103,55 @@ Describe 'image/iso/gate/gate.sh'
     The path "$console.d/addon.sh" should be file
   End
 End
+
+Describe 'image/iso/gate/addon.sh check'
+  root="${SHELLSPEC_PROJECT_ROOT:-$PWD}"
+  # The box's tools, stubbed: ausearch prints $box/found and exits $box/status.
+  setup() {
+    box=$(mktemp -d)
+    mkdir "$box/bin"
+    cp "$root/image/iso/gate/addon.sh" "$box/"
+    echo '12/08/26 10:00:00' >"$box/since"
+    printf '#!/bin/sh\ncat "%s/found" >&2\nexit "$(cat "%s/status")"\n' "$box" "$box" >"$box/bin/ausearch"
+    printf '#!/bin/sh\n' >"$box/bin/semodule"
+    cp "$box/bin/semodule" "$box/bin/umount"
+    chmod +x "$box/bin/"*
+  }
+  cleanup() { rm -rf "$box"; }
+  BeforeEach 'setup'
+  AfterEach 'cleanup'
+  # found STATUS TEXT: what ausearch finds.
+  found() {
+    echo "$1" >"$box/status"
+    printf '%s\n' "$2" >"$box/found"
+  }
+  check() { PATH="$box/bin:$PATH" sh "$box/addon.sh" check; }
+  transition='type=AVC msg=audit(12/08/26 10:00:01.000:1) : avc:  denied  { siginh noatsecure rlimitinh } for pid=1 comm=systemd scontext=system_u:system_r:init_t:s0 tcontext=system_u:system_r:unconfined_service_t:s0 tclass=process permissive=0'
+
+  It 'passes when nothing was denied'
+    found 1 '<no matches>'
+    When call check
+    The status should be success
+  End
+  It "passes on a domain transition's usual denials"
+    found 0 "----
+$transition"
+    When call check
+    The status should be success
+    The stderr should include 'noatsecure'
+  End
+  It 'fails on any other denial'
+    found 0 "----
+$transition
+type=USER_AVC msg=audit(12/08/26 10:00:02.000:2) : pid=1 uid=dbus msg='avc:  denied  { send_msg } for msgtype=method_return scontext=system_u:system_r:system_dbusd_t:s0 tcontext=system_u:system_r:unconfined_service_t:s0 tclass=dbus permissive=0'"
+    When call check
+    The status should be failure
+    The stderr should include 'send_msg'
+  End
+  It 'fails when ausearch cannot read the log'
+    found 1 'Error opening /var/log/audit/audit.log'
+    When call check
+    The status should be failure
+    The stderr should include 'ausearch failed'
+  End
+End

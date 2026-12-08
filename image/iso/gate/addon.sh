@@ -5,7 +5,7 @@
 #                    one, trusted by the gate's key for as long as the box runs, turns the policy's dontaudit rules
 #                    off, opens the window that check reads, and restarts the engine on the catalog;
 #   addon.sh check   prints every SELinux denial logged since setup opened its window, turns the dontaudit rules back
-#                    on, and fails if there was one.
+#                    on, and fails if there was one beyond a domain transition's usual three.
 # Between the two, gate.sh installs the gate's add-on and previews it, which runs its render script in the sandbox.
 set -eu
 
@@ -40,7 +40,13 @@ check)
 	read -r day time <since
 	if denials=$(LC_ALL=C ausearch -i -m AVC,USER_AVC,SELINUX_ERR -ts "$day" "$time" 2>&1); then
 		printf 'SELinux denials:\n%s\n' "$denials" >&2
-		ok=false
+		# Domain transitions log these with dontaudit off: whether the new program gets a secure environment, signals
+		# and resource limits, never whether it runs. Every other denial fails.
+		if printf '%s\n' "$denials" | grep -E 'type=SELINUX_ERR|denied' | grep -Evq 'denied +\{ ((noatsecure|siginh|rlimitinh) )+\}'; then
+			ok=false
+		else
+			ok=true
+		fi
 	elif [ "$denials" = '<no matches>' ]; then
 		ok=true
 	else

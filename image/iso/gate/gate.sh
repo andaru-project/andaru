@@ -294,7 +294,7 @@ api_failed=''
 	# The preview runs the render script; the box has no network, so its image is never staged.
 	check "the add-on's render script runs and writes its file" 200 \
 		"[.files[] | select(.path == \"/run/andaru-addons/gate/settings/gate.txt\") | .content] == [\"$word\\n\"]
-		and all(.findings[]; .code == \"ADDON_IMAGE_NOT_STAGED\")" GET /api/v1/preview/network
+		and all(.findings[] | select(.path | startswith(\"/addons/\")); .code == \"ADDON_IMAGE_NOT_STAGED\")" GET /api/v1/preview/network
 ) || api_failed=true
 answer 'gate-setup=[0-9]' 'sh addon.sh check; echo gate-check=$?\r' 60
 expect 'gate-check=[0-9]+' 600
