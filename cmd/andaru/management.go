@@ -12,24 +12,18 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/host"
 )
 
-// managementState is what management reads through the engine: the management segment, its link, every link (no
-// two hold the same port) and the segment's DHCP entry, each with the version a replace must name.
+// managementState is what management reads through the engine: the saved version it read, the management segment,
+// its link, every link (no two hold the same port) and the segment's DHCP entry, each with the version a replace must
+// name.
 type managementState struct {
+	Saved   config.Version
 	Segment config.ObjectView
 	Link    *config.ObjectView // nil for an unbound segment
 	Links   []config.ObjectView
 	DHCP    *config.ObjectView
-}
-
-// hostPort is a network port the kernel reports (andaru ctl links).
-type hostPort struct {
-	Name             string `json:"name"`
-	LinkType         string `json:"linkType"`
-	Kind             string `json:"kind"`
-	OperState        string `json:"operState"`
-	PermanentAddress string `json:"permanentAddress"`
 }
 
 func objectMap(v config.ObjectView) map[string]any {
@@ -54,11 +48,12 @@ func (s managementState) ipv4() map[string]any {
 	return ipv4
 }
 
-// address is the management segment's first static IPv4 address, the one the box is reached on.
+// address is the management segment's static IPv4 address, the one the box is reached on; none when it has none or
+// several, which the web interface changes.
 func (s managementState) address() netip.Prefix {
 	ipv4 := s.ipv4()
 	addresses, _ := ipv4["addresses"].([]any)
-	if ipv4["mode"] != "static" || len(addresses) == 0 {
+	if ipv4["mode"] != "static" || len(addresses) != 1 {
 		return netip.Prefix{}
 	}
 	first, _ := addresses[0].(string)
@@ -67,21 +62,17 @@ func (s managementState) address() netip.Prefix {
 }
 
 // managementChanges is the batch that binds the management link to the port mac and gives the segment address as its
-// first static IPv4 address, keeping the rest; dhcp, when not nil, becomes the segment's DHCP entry's one range, or
-// deletes the entry when off. The engine validates the result as any save.
+// one static IPv4 address; dhcp, when not nil, becomes the segment's DHCP entry's one range, or deletes the entry when
+// off. It is refused if anything was saved since s was read. The engine validates the result as any save.
 func managementChanges(s managementState, mac string, address netip.Prefix, dhcp *config.ManagementDHCP) (config.Changes, error) {
 	var ops []config.Operation
-	replace := func(collection string, v config.ObjectView, value map[string]any) error {
-		raw, err := json.Marshal(value)
-		if err != nil {
-			return err
-		}
+	replace := func(collection string, v config.ObjectView, value map[string]any) {
+		raw, _ := json.Marshal(value) // decoded from JSON, so it encodes
 		id, _ := value["id"].(string)
 		version := v.Version
 		ops = append(ops, config.Operation{Op: "replace", Collection: collection, ID: id, ExpectedVersion: &version, Value: raw})
-		return nil
 	}
-	if mac != s.mac() {
+	if !strings.EqualFold(mac, s.mac()) {
 		if s.Link == nil {
 			return config.Changes{}, errors.New("the management segment has no link here; change its port in the web interface")
 		}
@@ -90,33 +81,30 @@ func managementChanges(s managementState, mac string, address netip.Prefix, dhcp
 			return config.Changes{}, fmt.Errorf("the management segment is on a %v link; change its ports in the web interface", link["kind"])
 		}
 		for _, other := range s.Links {
-			if m := objectMap(other); m["permanentMac"] == mac {
-				return config.Changes{}, fmt.Errorf("that port is the link %v; change it in the web interface", m["name"])
+			if m, _ := objectMap(other)["permanentMac"].(string); strings.EqualFold(m, mac) {
+				return config.Changes{}, fmt.Errorf("that port is the link %v; change it in the web interface", objectMap(other)["name"])
 			}
 		}
 		link["permanentMac"] = mac
-		if err := replace("links", *s.Link, link); err != nil {
-			return config.Changes{}, err
-		}
+		replace("links", *s.Link, link)
 	}
 	if address != s.address() {
+		if addresses, _ := s.ipv4()["addresses"].([]any); s.ipv4()["mode"] == "static" && len(addresses) > 1 {
+			return config.Changes{}, errors.New("the management segment has several addresses; change them in the web interface")
+		}
 		segment := objectMap(s.Segment)
 		addressing, _ := segment["addressing"].(map[string]any)
-		ipv4 := map[string]any{"mode": "static", "addresses": []any{address.String()}}
+		ipv4 := map[string]any{"mode": "static"}
 		if old := s.ipv4(); old["mode"] == "static" {
-			// The other addresses and the gateway stay: the engine refuses what the new subnet no longer takes.
-			ipv4 = old
-			rest, _ := old["addresses"].([]any)
-			ipv4["addresses"] = append([]any{address.String()}, rest[min(1, len(rest)):]...)
+			ipv4 = old // the gateway stays: the engine refuses one the new subnet no longer takes
 		}
+		ipv4["addresses"] = []any{address.String()}
 		if addressing == nil {
 			addressing = map[string]any{"ipv6": map[string]any{"mode": "none"}}
 		}
 		addressing["ipv4"] = ipv4
 		segment["addressing"] = addressing
-		if err := replace("segments", s.Segment, segment); err != nil {
-			return config.Changes{}, err
-		}
+		replace("segments", s.Segment, segment)
 	}
 	if dhcp != nil && s.DHCP != nil {
 		entry := objectMap(*s.DHCP)
@@ -126,24 +114,78 @@ func managementChanges(s managementState, mac string, address netip.Prefix, dhcp
 			ops = append(ops, config.Operation{Op: "delete", Collection: "dhcp", ID: id, ExpectedVersion: &version})
 		} else {
 			entry["ranges"] = []any{map[string]any{"first": dhcp.First, "last": dhcp.Last}}
-			if err := replace("dhcp", *s.DHCP, entry); err != nil {
-				return config.Changes{}, err
-			}
+			replace("dhcp", *s.DHCP, entry)
 		}
 	}
-	return config.Changes{Operations: ops}, nil
+	if len(ops) == 0 {
+		return config.Changes{}, nil
+	}
+	saved := s.Saved
+	return config.Changes{ExpectedSavedVersion: &saved, Operations: ops}, nil
 }
 
-// choosePort reads an answer to the port question: empty keeps current, otherwise a port's number in the list or its
-// name.
-func choosePort(ports []hostPort, current, answer string) (hostPort, error) {
+// asksDHCP reports whether the DHCP entry's range must follow address: into another subnet, or off an address one of
+// its ranges now holds.
+func asksDHCP(s managementState, address netip.Prefix) bool {
+	if s.DHCP == nil || address == s.address() {
+		return false
+	}
+	if address.Masked() != s.address().Masked() {
+		return true
+	}
+	ranges, _ := objectMap(*s.DHCP)["ranges"].([]any)
+	for _, r := range ranges {
+		m, _ := r.(map[string]any)
+		first, _ := m["first"].(string)
+		last, _ := m["last"].(string)
+		f, e1 := netip.ParseAddr(first)
+		l, e2 := netip.ParseAddr(last)
+		if e1 == nil && e2 == nil && f.Compare(address.Addr()) <= 0 && address.Addr().Compare(l) <= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// checkDHCP refuses a range the engine would: outside address's subnet, reversed, holding address, or starting or
+// ending on the subnet's network or broadcast address.
+func checkDHCP(address netip.Prefix, dhcp config.ManagementDHCP) error {
+	if !dhcp.WellFormed() {
+		return errors.New("answer a range of IPv4 addresses as first-last, or off")
+	}
+	if !dhcp.Enabled {
+		return nil
+	}
+	first, last, own, subnet := netip.MustParseAddr(dhcp.First), netip.MustParseAddr(dhcp.Last), address.Addr(), address.Masked()
+	edge := func(a netip.Addr) bool {
+		return subnet.Bits() <= 30 && (a == subnet.Addr() || !subnet.Contains(a.Next()))
+	}
+	switch {
+	case !subnet.Contains(first) || !subnet.Contains(last):
+		return fmt.Errorf("the range must lie inside %s", subnet)
+	case first.Compare(last) > 0:
+		return errors.New("the range's first address must not come after its last")
+	case first.Compare(own) <= 0 && own.Compare(last) <= 0:
+		return fmt.Errorf("the range must not hold %s, the box's own address", own)
+	case edge(first) || edge(last):
+		return errors.New("the range must not start or end on the subnet's network or broadcast address")
+	}
+	return nil
+}
+
+// choosePort reads an answer to the port question: empty keeps current, a port in the list or not (a management
+// segment on a VLAN, bridge or bond, or on no link), otherwise a port's number in the list or its name.
+func choosePort(ports []host.LinkStatus, current, answer string) (host.LinkStatus, error) {
 	answer = strings.TrimSpace(answer)
 	for i, p := range ports {
-		if answer == "" && p.PermanentAddress == current || answer != "" && (answer == strconv.Itoa(i+1) || answer == p.Name) {
+		if answer == "" && strings.EqualFold(p.PermanentAddress, current) || answer != "" && (answer == strconv.Itoa(i+1) || answer == p.Name) {
 			return p, nil
 		}
 	}
-	return hostPort{}, errors.New("answer a port's number or name")
+	if answer == "" {
+		return host.LinkStatus{PermanentAddress: current}, nil
+	}
+	return host.LinkStatus{}, errors.New("answer a port's number or name")
 }
 
 // chooseAddress reads an answer to the address question: empty keeps current, otherwise an IPv4 address with its
@@ -153,7 +195,7 @@ func chooseAddress(current netip.Prefix, answer string) (netip.Prefix, error) {
 		return current, nil
 	}
 	p, err := netip.ParsePrefix(answer)
-	if err != nil || !p.Addr().Is4() || p.Bits() < 1 || p.Bits() > 30 {
+	if err != nil || !p.Addr().Is4() || p.Bits() < 1 {
 		return netip.Prefix{}, errors.New("answer an IPv4 address with its prefix length, such as 192.168.1.1/24")
 	}
 	return p, nil
@@ -169,8 +211,14 @@ func ctlRead(ctx context.Context, socket string, out any, args ...string) error 
 }
 
 // readManagementState reads the management segment, its link and DHCP entry, every link and the host's ports.
-func readManagementState(ctx context.Context, socket string) (managementState, []hostPort, error) {
+func readManagementState(ctx context.Context, socket string) (managementState, []host.LinkStatus, error) {
 	var s managementState
+	// First, so the saved version it names guards every read after it.
+	var links, dhcp config.CollectionView
+	if err := ctlRead(ctx, socket, &links, "config", "list", "links"); err != nil {
+		return s, nil, err
+	}
+	s.Saved = links.SavedVersion
 	var management struct {
 		Value struct {
 			Segment string `json:"segment"`
@@ -183,10 +231,6 @@ func readManagementState(ctx context.Context, socket string) (managementState, [
 		return s, nil, errors.New("no management segment is saved")
 	}
 	if err := ctlRead(ctx, socket, &s.Segment, "config", "get", "segments", management.Value.Segment); err != nil {
-		return s, nil, err
-	}
-	var links, dhcp config.CollectionView
-	if err := ctlRead(ctx, socket, &links, "config", "list", "links"); err != nil {
 		return s, nil, err
 	}
 	if err := ctlRead(ctx, socket, &dhcp, "config", "list", "dhcp"); err != nil {
@@ -206,15 +250,14 @@ func readManagementState(ctx context.Context, socket string) (managementState, [
 		}
 	}
 	var status struct {
-		Items []hostPort `json:"items"`
+		Items []host.LinkStatus `json:"items"`
 	}
 	if err := ctlRead(ctx, socket, &status, "links"); err != nil {
 		return s, nil, err
 	}
-	var ports []hostPort
+	var ports []host.LinkStatus
 	for _, p := range status.Items {
-		// Ethernet devices only, as host.Physical tells them from the links the kernel or Andaru made.
-		if p.LinkType == "ether" && p.Kind == "" && p.PermanentAddress != "" {
+		if host.Physical(p) {
 			ports = append(ports, p)
 		}
 	}
@@ -226,6 +269,10 @@ func readManagementState(ctx context.Context, socket string) (managementState, [
 func runManagement(ctx context.Context, socket string, args []string, stdout, stderr io.Writer) int {
 	if len(args) != 0 {
 		return ctlUsageError(stderr, "management")
+	}
+	if resetEUID() != 0 {
+		fmt.Fprintln(stderr, "andaru ctl management requires root")
+		return 1
 	}
 	cancelled := func(err error) int {
 		fmt.Fprintln(stderr, "nothing changed:", err)
@@ -239,12 +286,12 @@ func runManagement(ctx context.Context, socket string, args []string, stdout, st
 	fmt.Fprintln(stdout, "Ports:")
 	for i, p := range ports {
 		mark := ""
-		if p.PermanentAddress == current {
+		if strings.EqualFold(p.PermanentAddress, current) {
 			mark = "  (management)"
 		}
 		fmt.Fprintf(stdout, "  %d  %-16s %s  %s%s\n", i+1, p.Name, p.PermanentAddress, p.OperState, mark)
 	}
-	var port hostPort
+	var port host.LinkStatus
 	for {
 		answer, err := readTerminalLine(ctx, "Management port, by number or name (empty keeps it): ", false)
 		if err != nil {
@@ -255,24 +302,27 @@ func runManagement(ctx context.Context, socket string, args []string, stdout, st
 		}
 		fmt.Fprintln(stderr, err)
 	}
-	shown := ""
-	if a := s.address(); a.IsValid() {
-		shown = " [" + a.String() + "]"
-	}
-	var address netip.Prefix
-	for {
-		answer, err := readTerminalLine(ctx, "Management address as address/prefix"+shown+": ", false)
-		if err != nil {
-			return cancelled(err)
+	address := s.address()
+	if !address.IsValid() && s.ipv4()["mode"] == "static" {
+		fmt.Fprintln(stdout, "The management segment has several addresses: change them in the web interface.")
+	} else {
+		shown := ""
+		if address.IsValid() {
+			shown = " [" + address.String() + "]"
 		}
-		if address, err = chooseAddress(s.address(), answer); err == nil {
-			break
+		for {
+			answer, err := readTerminalLine(ctx, "Management address as address/prefix"+shown+": ", false)
+			if err != nil {
+				return cancelled(err)
+			}
+			if address, err = chooseAddress(s.address(), answer); err == nil {
+				break
+			}
+			fmt.Fprintln(stderr, err)
 		}
-		fmt.Fprintln(stderr, err)
 	}
-	// The DHCP server's range follows the address into a new subnet: its old one would be outside it.
 	var dhcp *config.ManagementDHCP
-	if s.DHCP != nil && address.Masked() != s.address().Masked() {
+	if asksDHCP(s, address) {
 		offered := config.DefaultDHCP(address)
 		shown := "off"
 		if offered.Enabled {
@@ -284,11 +334,14 @@ func runManagement(ctx context.Context, socket string, args []string, stdout, st
 				return cancelled(err)
 			}
 			chosen, err := parseDHCPAnswer(offered, answer)
-			if err == nil && chosen.WellFormed() {
+			if err == nil {
+				err = checkDHCP(address, chosen)
+			}
+			if err == nil {
 				dhcp = &chosen
 				break
 			}
-			fmt.Fprintln(stderr, "answer a range of IPv4 addresses as first-last, or off")
+			fmt.Fprintln(stderr, err)
 		}
 	}
 	changes, err := managementChanges(s, port.PermanentAddress, address, dhcp)
@@ -299,9 +352,22 @@ func runManagement(ctx context.Context, socket string, args []string, stdout, st
 		fmt.Fprintln(stdout, "nothing to change")
 		return 0
 	}
-	fmt.Fprintf(stdout, "The management LAN moves to %s (%s) at %s.\n", port.Name, port.PermanentAddress, address)
+	where := portName(port, s)
+	if address.IsValid() {
+		where += " at " + address.String()
+	}
+	fmt.Fprintf(stdout, "The management LAN moves to %s.\n", where)
+	switch {
+	case dhcp != nil && dhcp.Enabled:
+		fmt.Fprintf(stdout, "Its DHCP server hands out %s-%s.\n", dhcp.First, dhcp.Last)
+	case dhcp != nil:
+		fmt.Fprintln(stdout, "Its DHCP server is deleted, with its reservations and options.")
+	}
 	answer, err := readTerminalLine(ctx, "Save and apply? Saved changes not yet applied go live too. [y/N]: ", false)
-	if err != nil || answer != "y" && answer != "Y" {
+	if err != nil {
+		return cancelled(err)
+	}
+	if a := strings.TrimSpace(answer); a != "y" && a != "Y" {
 		return cancelled(errors.New("not confirmed"))
 	}
 	batch, err := json.Marshal(changes)
@@ -320,6 +386,20 @@ func runManagement(ctx context.Context, socket string, args []string, stdout, st
 		fmt.Fprintf(stderr, "saved as version %s but not applied: %v\n", result.SavedVersion, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "applied: the management LAN is on %s at %s\n", port.Name, address)
+	fmt.Fprintf(stdout, "applied: the management LAN is on %s\n", where)
 	return 0
+}
+
+// portName names the chosen port: the kernel's name and address, or the management link's name when it is kept and
+// is not one of the listed ports.
+func portName(p host.LinkStatus, s managementState) string {
+	if p.Name != "" {
+		return p.Name + " (" + p.PermanentAddress + ")"
+	}
+	if s.Link != nil {
+		if name, _ := objectMap(*s.Link)["name"].(string); name != "" {
+			return name
+		}
+	}
+	return "its link"
 }

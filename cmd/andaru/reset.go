@@ -287,7 +287,7 @@ func engineApply(ctx context.Context, socket, saved string) (bool, error) {
 		}
 	}
 	if !ready {
-		return false, errors.New("the engine did not start on the fresh state")
+		return false, errors.New("the engine is not answering")
 	}
 	var out, errs bytes.Buffer
 	if runCtl(ctx, socket, []string{"apply", "network", "--saved-version", saved, "--confirm-timeout", "120"}, nil, &out, &errs) != 0 {

@@ -370,10 +370,11 @@ Move the management LAN to another port or address.
 usage: andaru ctl management
 
 Lists the host\(aqs ports and asks for the management LAN\(aqs port and IPv4
-address, and for its DHCP server\(aqs range when the subnet changes; then saves
-the change and applies it, with any saved change not yet applied. Run it on
-the console: a session over the management LAN drops, and an apply it cannot
-confirm rolls back. Interactive; requires root.
+address, and for its DHCP server\(aqs range when the address leaves its subnet
+or enters the range; then saves the change and applies it, with any saved
+change not yet applied. Run it on the console: a session over the management
+LAN drops, and only an apply that fails rolls back, not a port or address
+that cannot be reached. Interactive; requires root.
 .fi
 .in
 .SS andaru ctl factory\-reset

@@ -7,3 +7,6 @@
 /web/dist-netplane/
 /web/*.tsbuildinfo
 /web/.vitest/
+
+# go build ./cmd/andaru at the root.
+/andaru
