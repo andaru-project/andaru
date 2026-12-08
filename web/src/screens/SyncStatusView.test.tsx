@@ -426,6 +426,30 @@ describe('SyncStatusView', () => {
     await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Start a new history' })).not.toBeInTheDocument());
   });
 
+  it('drops the new-history confirmation when another session enables sync', async () => {
+    const user = userEvent.setup();
+    let st = enabled({ enabled: false, identity: true, identityExported: true });
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      'POST /api/v1/sync/reset': () => {
+        st = { ...st, enabled: true };
+        return jsonResponse(409, { error: { code: 'conflict', message: 'enabled' } });
+      },
+      'POST /api/v1/sync/disable': () => {
+        st = { ...st, enabled: false };
+        return jsonResponse(200, st);
+      },
+    });
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Start a new history' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start a new history?' });
+    await user.type(within(dialog).getByLabelText(/^Account password/), 'hunter22');
+    await user.click(within(dialog).getByRole('button', { name: 'Start a new history' }));
+    await user.click(await screen.findByRole('button', { name: 'Disable settings sync' }));
+    await screen.findByRole('button', { name: 'Start a new history' });
+    expect(screen.queryByRole('dialog', { name: 'Start a new history?' })).not.toBeInTheDocument();
+  });
+
   it('offers no new history while sync is enabled', async () => {
     fetchRoutes({ '/api/v1/sync': enabled({ identity: true }) });
     renderPanel();
