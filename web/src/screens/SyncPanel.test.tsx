@@ -1,8 +1,9 @@
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
-import { session, syncStatus } from '../test/fixtures';
+import { apply, plain, session, syncStatus } from '../test/fixtures';
 import { act, render, screen, waitForElementToBeRemoved, within } from '../test/render';
 import { fakePolls } from '../test/timers';
 import type { SyncStatus } from '../types';
@@ -22,7 +23,7 @@ afterEach(() => {
 });
 
 function renderPanel(caps = allCaps, onRestored = vi.fn()) {
-  return render(<SyncPanel api={new ApiClient('csrf-tok')} session={session(caps)} onRestored={onRestored} onSessionLost={vi.fn()} />);
+  return render(<MemoryRouter><SyncPanel api={new ApiClient('csrf-tok')} session={session(caps)} onRestored={onRestored} onSessionLost={vi.fn()} /></MemoryRouter>);
 }
 
 const body = (init: RequestInit | undefined) => JSON.parse(String(init?.body)) as Record<string, string>;
@@ -680,5 +681,65 @@ describe('SyncPanel', () => {
     expect(await screen.findByRole('radio', { name: 'Standby' })).toBeChecked();
     expect(screen.queryByRole('button', { name: /^Switch to/ })).not.toBeInTheDocument();
     expect(calls).toEqual([{ role: 'standby', password: 'wrong' }, { role: 'standby', password: 'hunter22' }]);
+  });
+  it('says switching to standby applies the standby configuration, and leads to confirming the apply it answers', async () => {
+    const user = userEvent.setup();
+    let st: SyncStatus = syncStatus();
+    const calls: Array<Record<string, string>> = [];
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      'PUT /api/v1/sync/role': (init) => {
+        calls.push(body(init));
+        st = { ...st, role: 'standby' };
+        return jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'awaiting_confirmation', deadline: '2026-12-08T10:02:00Z' }) });
+      },
+    });
+    renderPanel();
+    await user.click(await screen.findByRole('radio', { name: 'Standby' }));
+    const explained = screen.getByText('Switching to standby applies the standby configuration').closest('[role="status"]');
+    expect(explained).toHaveTextContent(/Management access then answers on the standby address only/);
+    expect(explained).toHaveTextContent(/Confirm the apply before its deadline, or it rolls back and this node becomes active again/);
+    await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
+    const awaiting = (await screen.findByText('Confirm the standby configuration')).closest('[role="status"]') as HTMLElement;
+    expect(awaiting).toHaveTextContent(/^Confirm the standby configurationApply 7 runs the standby configuration\. Confirm it by .+, or it rolls back/);
+    expect(within(awaiting).getByRole('link', { name: 'Review and confirm the apply' })).toHaveAttribute('href', '/changes');
+    expect(calls).toEqual([{ role: 'standby', password: 'hunter22' }]);
+    expect(screen.queryByText('Switching to standby applies the standby configuration')).not.toBeInTheDocument();
+  });
+
+  it('says why the standby configuration failed to apply', async () => {
+    const user = userEvent.setup();
+    let st: SyncStatus = syncStatus();
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      'PUT /api/v1/sync/role': () => {
+        st = { ...st, role: 'standby' };
+        return jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'failed', reason: plain('nftables refused the rules') }) });
+      },
+    });
+    renderPanel();
+    await user.click(await screen.findByRole('radio', { name: 'Standby' }));
+    await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
+    const failed = (await screen.findByText('The standby configuration was not applied')).closest('[role="alert"]');
+    expect(failed).toHaveTextContent('nftables refused the rules');
+    expect(screen.queryByText('Confirm the standby configuration')).not.toBeInTheDocument();
+  });
+
+  it('points to the management settings when the standby address and gateway are missing', async () => {
+    const user = userEvent.setup();
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, syncStatus()),
+      'PUT /api/v1/sync/role': () => jsonResponse(409, { error: { code: 'STANDBY_MISSING', message: 'English fallback', key: 'api.sync.standbyMissing' } }),
+    });
+    renderPanel();
+    await user.click(await screen.findByRole('radio', { name: 'Standby' }));
+    await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
+    expect(await screen.findByText('Set this node\'s standby address and gateway in the management settings before switching it to standby: a standby runs on them alone.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the management access settings' })).toHaveAttribute('href', '/network/interfaces');
+    // The pick stays, to switch again once they are set.
+    expect(screen.getByRole('radio', { name: 'Standby' })).toBeChecked();
   });
 });

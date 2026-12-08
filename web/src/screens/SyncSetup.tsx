@@ -1,12 +1,14 @@
-import { AccordionChevron, Alert, Button, Checkbox, Collapse, CopyButton, FileInput, Group, List, Modal, NativeSelect, PasswordInput, Radio, Stack, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
+import { AccordionChevron, Alert, Anchor, Button, Checkbox, Collapse, CopyButton, FileInput, Group, List, Modal, NativeSelect, PasswordInput, Radio, Stack, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
-import { ApiClient, reportError } from '../api';
+import { Link } from 'react-router';
+import { ApiClient, ApiError, reportError } from '../api';
 import { backupStoreOrder, maxPassphraseBytes, minPassphraseChars, restoreBlockers, validateNewBackupPassphrase } from '../backup';
 import { triggerDownload } from '../download';
+import { clock } from '../changes';
 import { engineText, t, type EngineMessage } from '../i18n';
 import { short } from '../sync';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import type { Session, SyncJoin, SyncRestorePreview, SyncRole, SyncStatus } from '../types';
+import type { Apply, Session, SyncJoin, SyncRestorePreview, SyncRole, SyncStatus } from '../types';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
 import { SyncSigners } from './SyncSigners';
 
@@ -158,6 +160,10 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   // The role picked, null until it differs from the node's, and the password its change takes.
   const [role, setRole] = useState<SyncRole | null>(null);
   const [rolePassword, setRolePassword] = useState('');
+  // The apply of the standby configuration a switch to standby made, and whether a switch was refused for want of the
+  // management settings' standby address and gateway.
+  const [standbyApply, setStandbyApply] = useState<Apply | null>(null);
+  const [standbyMissing, setStandbyMissing] = useState(false);
   // Start a new history asks for its confirmation, and the password it takes, in a dialog.
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetPassword, setResetPassword] = useState('');
@@ -263,8 +269,16 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
 
   function changeRole(next: SyncRole) {
     if (!rolePassword) return refuse('rolePassword', t('backups.sync.passwordRequired'));
+    setStandbyApply(null);
+    setStandbyMissing(false);
     void run('role', async () => {
-      await api.setSyncRole(next, rolePassword).finally(() => setRolePassword(''));
+      try {
+        const answer = await api.setSyncRole(next, rolePassword).finally(() => setRolePassword(''));
+        setStandbyApply(answer.apply ?? null);
+      } catch (err) {
+        setStandbyMissing(err instanceof ApiError && err.code === 'STANDBY_MISSING');
+        throw err;
+      }
       setRole(null);
     });
   }
@@ -419,6 +433,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
         {picked && (
           <form onSubmit={(event) => { event.preventDefault(); changeRole(picked); }} noValidate>
             <Stack gap="xs">
+              {picked === 'standby' && <Alert color="yellow" role="status" title={t('backups.sync.role.standbyApplies.title')}>{t('backups.sync.role.standbyApplies.text')}</Alert>}
               <PasswordInput
                 label={t('backups.sync.role.password')}
                 autoComplete="current-password"
@@ -435,6 +450,18 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
           </form>
         )}
         {errorAt('role')}
+        {standbyMissing && error?.kind === 'role' && <Anchor component={Link} to="/network/interfaces" size="sm">{t('backups.sync.role.openManagement')}</Anchor>}
+        {(standbyApply?.state === 'awaiting_confirmation' || standbyApply?.state === 'activating') && (
+          <Alert color="orange" role="status" title={t('backups.sync.role.standbyAwaiting.title')}>
+            <Stack gap="xs">
+              <Text size="sm">{t('backups.sync.role.standbyAwaiting.text', { id: standbyApply.id, time: standbyApply.deadline ? clock(standbyApply.deadline, timeZone) : t('pending.unknownTime') })}</Text>
+              <Anchor component={Link} to="/changes" size="sm">{t('backups.sync.role.standbyAwaiting.review')}</Anchor>
+            </Stack>
+          </Alert>
+        )}
+        {standbyApply?.state === 'failed' && (
+          <Alert color="red" role="alert" title={t('backups.sync.role.standbyFailed')}>{standbyApply.reason && engineText(standbyApply.reason)}</Alert>
+        )}
       </Stack>
 
       {!status.enabled && (
