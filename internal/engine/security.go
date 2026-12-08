@@ -173,6 +173,7 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.CertificatesManage, "/api/v1/pki/tls-crypt-keys/import", http.MethodPost)
 	add(authz.CertificatesRead, "/api/v1/pki/cas/{id}/pem", read...)
 	add(authz.CertificatesRead, "/api/v1/pki/certificates/{id}/pem", read...)
+	add(authz.CertificatesManage, "/api/v1/pki/certificates/{id}/revoke", http.MethodPost)
 	add(authz.ConfigurationRead, "/api/v1/config/management", read...)
 	add(authz.ConfigurationWrite, "/api/v1/config/management", http.MethodPut, http.MethodDelete)
 	add(authz.ConfigurationRead, "/api/v1/config/nat/outbound", read...)
