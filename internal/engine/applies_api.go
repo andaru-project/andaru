@@ -403,9 +403,10 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 }
 
 // activate stores a generation of value, the saved head input's declaration or, when standbyFrom names the role a switch
-// to standby replaces, its standby configuration, and activates it with a confirmation deadline timeout seconds away. It holds h.mu. It writes any refusal or failure
-// itself; on success it returns the generation for the caller to answer with. Otherwise, uncertain says the generation
-// may have been activated all the same: realize was asked to, and what it did is unknown.
+// to standby replaces, its standby configuration, and activates it with a confirmation deadline timeout seconds away.
+// It holds h.mu. It writes any refusal or failure itself; on success it returns the generation for the caller to answer
+// with. Otherwise, uncertain says the generation may have been activated all the same: realize was asked to, and what it
+// did is unknown.
 func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r *http.Request, input config.RealizationInput, value json.RawMessage, timeout int, standbyFrom string) (g generation.Generation, ok, uncertain bool) {
 	pointers, _, err := generation.List(h.dir)
 	if err != nil {
@@ -614,9 +615,9 @@ func (h *appliesHandler) applyStandby(w http.ResponseWriter, r *http.Request, se
 	if err = set(); err != nil {
 		return nil, err
 	}
-	from := "active"
+	from := syncRoleActive
 	if was {
-		from = "standby"
+		from = syncRoleStandby
 	}
 	g, ok, uncertain := h.activate(ctx, w, r, input, value, standbyTimeout, from)
 	if !was && !uncertain && (!ok || g.State.State == generation.Failed) && h.setActive != nil {
@@ -665,7 +666,8 @@ func (h *appliesHandler) revertStandby(ctx context.Context) {
 		return
 	}
 	// The newest first: an older failed or rolled back one never flips a later state.
-	if len(items) == 0 || !items[0].Standby || items[0].StandbyFrom == "standby" || items[0].State.State != generation.RolledBack && items[0].State.State != generation.Failed {
+	if len(items) == 0 || !items[0].Standby || items[0].StandbyFrom == syncRoleStandby ||
+		items[0].State.State != generation.RolledBack && items[0].State.State != generation.Failed {
 		return
 	}
 	if i := slices.IndexFunc(items, func(g generation.Generation) bool { return p.Live != nil && g.ID == *p.Live }); i >= 0 && items[i].Standby {

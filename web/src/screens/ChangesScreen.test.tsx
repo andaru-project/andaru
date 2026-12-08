@@ -352,7 +352,7 @@ it('offers the saved head when the live generation is the standby configuration 
 
   expect(await screen.findByRole('status', { name: 'The standby configuration runs' })).toHaveTextContent('Apply 1 runs the standby configuration derived from saved version 5. Applying a saved version runs it in full.');
   // No saved version describes the live network: the review tells no difference from one, and the network preview stays.
-  expect(await screen.findByText('The live network is the standby configuration, which no saved version describes. Applying saved version 5 runs it in full.')).toBeInTheDocument();
+  expect(await screen.findByText('The live network is the standby configuration, which no saved version describes. Once the node is active, applying saved version 5 runs it in full.')).toBeInTheDocument();
   expect(screen.queryByText('Saved version 5 by admin', { exact: false })).not.toBeInTheDocument();
   expect(screen.queryByText('The saved versions end where the live one started.')).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Network preview' })).toBeInTheDocument();
