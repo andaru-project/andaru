@@ -533,7 +533,7 @@ func TestBackupUnappliedIgnoresSavedChannels(t *testing.T) {
 		t.Fatalf("a saved channel left %q unapplied", got)
 	}
 	// A standby configuration derived from the same version realizes none.
-	if _, err := generation.Create(generationDir, generation.Manifest{SavedVersion: "1", Standby: true, CreatedAt: time.Now().UTC()}, map[string][]byte{}); err != nil {
+	if _, err := generation.Create(generationDir, generation.Manifest{SavedVersion: "1", Standby: true, CreatedAt: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)}, map[string][]byte{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(generationDir, "pointers.json"), []byte(`{"confirmed":2,"lastKnownGood":null,"pending":null,"live":2}`), 0o600); err != nil {
