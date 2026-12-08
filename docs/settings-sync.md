@@ -81,20 +81,23 @@ The panel shows two settings that matter once a second node shares the repositor
 never committed, exported or restored.
 
 - **Role of this node:** **Active** (the default) or **Standby**. Only an active node sends dynamic DNS updates and
-  places ACME orders, so two nodes never update the same DNS name or order the same certificate. A standby still
-  saves, commits and pushes its settings, and still serves everything its applied configuration runs, but it accepts
-  no apply by an account or API token, its own management changes included: an apply would run a second copy of the
-  shared DHCP servers, router advertisements, virtual addresses and VPN tunnels. To take over, switch the node to
-  active, then apply. A standby fetches only the alias feeds its applied configuration uses, and still installs
-  renewed certificates for the services it runs, so its own web interface keeps a valid certificate. To prepare a
-  node as a standby, apply and confirm a configuration that holds only its management access while it is still
-  active, then switch it to standby: a standby keeps running what it last applied. A node is not switched to standby
-  while an apply awaits confirmation: confirm it or roll it back first. Changing the
-  role takes your account password and the capability `backups.create`, and is audited. It works with sync
-  disabled. Before switching a node to active, switch the active node to standby or stop it: a DDNS update, ACME
-  order or alias fetch the other node already started still finishes. `andaru apply`, run as root at the console, is
-  not refused on a standby. A node whose role cannot be read acts as a standby and its role cannot be changed from
-  the web interface; root at the console repairs it by fixing or removing `/var/lib/andaru/sync/settings.json`.
+  places ACME orders, so two nodes never update the same DNS name or order the same certificate. A standby still saves,
+  commits and pushes its settings, but it accepts no apply by an account or API token. Switching a node to standby
+  applies its standby configuration (see "Two nodes"): its management access on its standby address only, with a default
+  route through its standby gateway, and none of the shared DHCP servers, router advertisements, virtual addresses,
+  uplinks, VPN tunnels or add-ons. Confirm that apply before its deadline, as any apply, from the standby address: if it
+  is rolled back, or fails, the node goes back to the configuration and the role it had. Applying the standby
+  configuration again on a standby, such as after its address changed, works the same way. To take over, switch the node
+  to active, then apply. A standby fetches only the alias feeds its applied configuration uses, and still installs
+  renewed certificates for the services it runs, so its own web interface keeps a valid certificate. Neither switch is
+  made while an apply awaits confirmation: confirm it or roll it back first. Changing the role takes your account
+  password and the capability `backups.create`, a switch to standby also `configuration.apply`, and is audited. It works
+  with sync disabled. At the console, root switches the role with `andaru ctl sync role active` or `andaru ctl sync role
+  standby`, and confirms the standby configuration with `andaru ctl applies confirm <apply>`. Before switching a node to
+  active, switch the active node to standby or stop it: a DDNS update, ACME order or alias fetch the other node already
+  started still finishes. `andaru ctl apply network`, run as root at the console, is not refused on a standby. A node
+  whose role cannot be read acts as a standby and its role cannot be changed from the web interface; root at the console
+  repairs it by fixing or removing `/var/lib/andaru/sync/settings.json`.
 - **Allowed signers:** the SSH keys whose commits this node accepts from the repository, each with its principal,
   `node:<name>` for a node or `admin:<label>` for a person. Enabling sync adds this node's own signing key as
   `node:<name>`, and it cannot be removed while sync is enabled. Changing the list takes your account password and
@@ -324,11 +327,9 @@ settings as its folder `nodes/<name>/`, then enables sync. Its other segments th
 depends on them, are dropped. It needs what a restore needs, except the lost node's
 signing key: the allowed signers you enter are the other nodes' and administrators' keys.
 
-1. To join as a standby, while the new node is still active, apply and confirm a configuration that holds only its
-   management access, then switch it to standby (see "Two nodes"). A standby accepts no apply later. That
-   configuration must reach the repository, so give it a route to the repository's server. Routes are shared
-   settings, so the join replaces that route with the repository's routes; the node keeps running the route it
-   applied.
+1. To join as a standby, set the new node's standby address and gateway in its management settings, then switch it to
+   standby and confirm its standby configuration (see "Two nodes"). Its default route through the standby gateway
+   reaches the repository.
 2. Enter the **Repository URL** and a **Node name** no other node uses, choose **Save and probe**, add the **Deploy
    key** and confirm the host key, as in a restore.
 3. Add the new node's **Signing key** to the allowed signers of every other node, and of a `pre-receive` hook. Until
@@ -363,8 +364,12 @@ the head's settings before you rely on them.
 
 One node is active and the other a standby (see "Role and allowed signers"). The standby holds the shared settings
 and its own folder, which holds the addresses it takes over with: bind each shared segment on the standby with the
-address the active node uses there. The standby does not hold those addresses until it applies, and it applies only
-when it takes over.
+address the active node uses there. The standby does not hold those addresses while it runs its standby configuration;
+it takes them when it takes over and applies.
+
+- **Standby address and gateway:** each node sets, in its management settings, the address it keeps on the management
+  segment as a standby, one of that segment's own addresses, and the gateway it reaches the repository through as a
+  standby: the address the active node serves clients at. A node without them is not switched to standby.
 
 - **Management segment:** an address clients use there, such as their gateway, cannot be a shared virtual address,
   since a virtual address may not lie in a segment's subnet. Add it to the standby's management addresses, beside the
@@ -385,17 +390,14 @@ Andaru does not announce the addresses it takes over. A client that cached the o
 them keeps sending to the old node until that cache entry expires. Clear the entry on the client, or reconnect the
 client, to reach the new node at once.
 
-The old node keeps its role, and the configuration it last applied, while stopped. Switching it to standby does not
-change what it runs: started again, it serves the takeover addresses, the DHCP servers and the uplinks the new active
-node now serves, and the networks get two of each. Do not start it connected to those networks. To bring it back as
-the standby:
+The old node keeps its role, and the configuration it last applied, while stopped: started again, it serves the
+takeover addresses, the DHCP servers and the uplinks the new active node now serves, and the networks get two of each.
+Do not start it connected to those networks. To bring it back as the standby:
 
-1. Reinstall it, cut off from the networks it served. Set up its management access on an address no other node uses, and
-   answer no to the installer's DHCP server: the active node already runs one on that network.
-2. Give it a route to the repository's server, then apply and confirm it, as in "Join the repository": the installer
-   sets up no way out.
-3. Switch it to standby.
-4. Restore its folder from the repository (see "Restore from the repository"), and skip the apply.
+1. Start it cut off from the networks it served.
+2. At its console, as root, run `andaru ctl sync role standby`, then confirm the standby configuration it applies with
+   `andaru ctl applies confirm <apply>`.
+3. Reconnect it. It takes the repository's settings at its next pull; accept them if they wait as a pending import.
 
 Switch back later in the same order: stop the active node, take over on the standby, then bring the old active node
 back as a standby.

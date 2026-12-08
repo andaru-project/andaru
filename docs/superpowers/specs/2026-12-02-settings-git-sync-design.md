@@ -322,11 +322,10 @@ lab, follow it.
 **Explicit takeover** (amended 2026-12-06). A standby becomes active only when an administrator takes it over: switch
 its role to `active` (the same reauthenticated, audited change as any role change), then preview, apply and confirm
 its saved version as usual. There is no automatic failover. The administrator takes over only once the old node is
-gone, stopped or cut off from the networks: switching the old node to standby stops its DDNS updates and ACME
-orders, but not the generation it runs. Jobs it handed to `andaru-outbound` before that still finish (a DDNS update
-within its expiry, an ACME order until its deadline). The old node keeps running its last generation as a standby too, takeover
-addresses, DHCP servers and uplinks included, so it returns as the standby only through a reinstall without the
-installer's management DHCP server and a restore of its folder, not by reconnecting it (lab, 2026-12-08).
+gone, stopped or cut off from the networks. Jobs it handed to `andaru-outbound` before that still finish (a DDNS update
+within its expiry, an ACME order until its deadline). Switching the old node to standby applies its standby
+configuration, which drops the takeover addresses and shared services it ran ([#565](2026-12-08-sync-standby-configuration.md));
+it is switched while still cut off, then reconnected (lab, 2026-12-08).
 
 **Takeover addressing.** Addresses are per node, so the standby needs the addresses clients use without holding the
 lost node's folder. Because a standby never applies, its own folder can hold them: on each segment it serves, the
