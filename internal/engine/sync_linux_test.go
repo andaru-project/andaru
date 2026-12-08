@@ -86,6 +86,7 @@ func newSyncFixture(t *testing.T) *syncFixture {
 		return nil
 	})
 	f.sync.repo = filepath.Join(t.TempDir(), "repo")
+	f.sync.inbox = t.TempDir() // never the host's, whose restore bundle dropRestore removes
 	if err = os.Mkdir(f.sync.repo, 0o750); err != nil {
 		t.Fatal(err)
 	}

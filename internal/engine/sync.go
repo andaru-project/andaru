@@ -654,40 +654,44 @@ func (c *syncCoordinator) reset(ctx context.Context) error {
 	if err = c.crashAt("reset-identity"); err != nil {
 		return err
 	}
-	st.Processed, st.ExportedRecipient, st.Accepted, st.RestoredBy = 0, "", "", ""
-	c.forgetPush(&st)
+	// Disabling already forgot the push and a restore's retry.
+	st.Processed, st.ExportedRecipient, st.Accepted = 0, "", ""
 	c.forgetPull(&st)
 	if err = c.save(st); err != nil {
 		return err
 	}
 	c.dropRestore(ctx) // a fetch not restored from, and its bundle
-	c.commitErr = nil
+	c.probe = nil      // it found the repository empty before this node's old history went into it
 	return c.emptyRepository()
 }
+
+// syncResetGit is where emptyRepository moves .git before removing it.
+const syncResetGit = ".git.reset"
 
 // emptyRepository removes the local repository's files, then its .git, renamed first: a removal stopped halfway
 // leaves either the whole history or none.
 func (c *syncCoordinator) emptyRepository() error {
-	old := filepath.Join(c.repo, ".git.reset")
-	if err := os.RemoveAll(old); err != nil {
-		return err
-	}
+	old := filepath.Join(c.repo, syncResetGit)
 	entries, err := os.ReadDir(c.repo)
-	for _, e := range entries {
-		if err == nil && e.Name() != ".git" {
-			err = os.RemoveAll(filepath.Join(c.repo, e.Name()))
-		}
-	}
-	if err == nil {
-		err = os.Rename(filepath.Join(c.repo, ".git"), old)
-	}
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
+	} else if err != nil {
+		return err
 	}
-	if err == nil {
-		err = os.RemoveAll(old)
+	for _, e := range entries {
+		if e.Name() == ".git" {
+			continue
+		}
+		if err = os.RemoveAll(filepath.Join(c.repo, e.Name())); err != nil {
+			return err
+		}
 	}
-	return err
+	if err = os.Rename(filepath.Join(c.repo, ".git"), old); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return os.RemoveAll(old)
 }
 
 // forgetPush drops the last push result and its notifications.
@@ -874,8 +878,12 @@ func (c *syncCoordinator) gitFunc(ctx context.Context) func(args ...string) (str
 }
 
 // initRepository creates the local repository once, readable by andaru-outbound's group despite the engine's umask.
+// It first removes the old history a reset stopped while removing.
 func (c *syncCoordinator) initRepository(ctx context.Context) error {
 	if _, err := os.Stat(filepath.Join(c.repo, ".git")); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(c.repo, syncResetGit)); err != nil {
 		return err
 	}
 	_, err := c.git(ctx, "", "init", "-q", "--shared=0640", "-b", "main")

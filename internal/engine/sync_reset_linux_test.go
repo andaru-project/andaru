@@ -17,6 +17,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/gitsync"
 )
 
 // sealedValues are the ENC[age:…] values of the local repository's files, as age files.
@@ -25,21 +26,27 @@ func (f *syncFixture) sealedValues(t *testing.T) [][]byte {
 	enc := regexp.MustCompile(`ENC\[age:([A-Za-z0-9+/=]+)\]`)
 	var out [][]byte
 	err := filepath.WalkDir(f.sync.repo, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			if d != nil && d.Name() == ".git" {
-				return filepath.SkipDir
-			}
+		if err != nil {
 			return err
 		}
+		if d.IsDir() {
+			if d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
 		for _, m := range enc.FindAllSubmatch(data, -1) {
-			raw, decodeErr := base64.StdEncoding.DecodeString(string(m[1]))
-			if decodeErr != nil {
-				return decodeErr
+			raw, err := base64.StdEncoding.DecodeString(string(m[1]))
+			if err != nil {
+				return err
 			}
 			out = append(out, raw)
 		}
-		return err
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -73,11 +80,24 @@ func TestSyncResetStartsANewHistory(t *testing.T) {
 	if before.Accepted == "" || before.Processed == 0 {
 		t.Fatalf("nothing to forget: %+v", before)
 	}
+	// Heads a pull held and refused, a fetch not restored from and its bundle: all of the old history.
+	before.Held, before.Refused = &syncHead{Head: before.Accepted}, &syncHead{Head: before.Accepted}
+	if err = f.sync.save(before); err != nil {
+		t.Fatal(err)
+	}
+	f.sync.fetch = &syncFetchState{}
+	bundle := filepath.Join(f.sync.inbox, gitsync.InboxBundle)
+	if err = os.WriteFile(bundle, []byte("bundle"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	deploy, signing := f.sync.publicKey("deploy"), f.sync.publicKey("signing")
 	if err = f.sync.reset(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	st, _ := f.sync.load()
+	if _, err := os.Stat(bundle); !errors.Is(err, os.ErrNotExist) || f.sync.fetch != nil || f.sync.probe != nil {
+		t.Fatalf("the reset kept the fetch %+v, its bundle (%v) or the probe %+v", f.sync.fetch, err, f.sync.probe)
+	}
 	if id, _ := f.sync.identity(); id != nil || st.Processed != 0 || st.Accepted != "" || st.ExportedRecipient != "" || st.LastPush != nil || st.Held != nil || st.Refused != nil {
 		t.Fatalf("after the reset: identity %v, %+v", id, st)
 	}
@@ -101,11 +121,19 @@ func TestSyncResetStartsANewHistory(t *testing.T) {
 		t.Fatalf("enable without exporting the new identity: %v", err)
 	}
 	f.exportIdentity(t)
+	// The probe that found the repository empty before the old history was pushed to it no longer counts.
+	if err = f.sync.setEnabled(t.Context(), true); err != errSyncProbePending {
+		t.Fatalf("enable on the probe from before the reset: %v", err)
+	}
 	f.probed(true)
 	if err = f.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
+	pushes := f.pushes()
 	f.sync.cycle(t.Context())
+	if f.pushes() != pushes+1 {
+		t.Fatal("the new history's commit was not pushed")
+	}
 	if got := f.commits(t); len(got) != 1 || got[0] != string(latest) {
 		t.Fatalf("commits after the reset: %q, want one of %s", got, latest)
 	}
@@ -183,7 +211,23 @@ func TestSyncResetFinishesAnEmptyingStoppedPartWay(t *testing.T) {
 	}
 }
 
-// A reset is refused while an accept is reserved or a restore is interrupted, and a URL change alone keeps the
+// The history a removal stopped part way left is removed before a new history starts, even without a reset again.
+func TestSyncNewRepositoryRemovesAStoppedResetsHistory(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	f.sync.cycle(t.Context())
+	if err := os.Rename(filepath.Join(f.sync.repo, ".git"), filepath.Join(f.sync.repo, syncResetGit)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.sync.initRepository(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(f.sync.repo, syncResetGit)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the old history stayed: %v", err)
+	}
+}
+
+// A reset is refused while an accept is reserved or a restore is running or interrupted, and a URL change alone keeps the
 // history, the identity and the accepted commit.
 func TestSyncResetRefusalsAndAMoveKeepsTheHistory(t *testing.T) {
 	f := newSyncFixture(t)
@@ -214,6 +258,11 @@ func TestSyncResetRefusalsAndAMoveKeepsTheHistory(t *testing.T) {
 	if err := f.sync.save(moved); err != nil {
 		t.Fatal(err)
 	}
+	f.sync.restoring = true
+	if err := f.sync.reset(t.Context()); err != errSyncRestoreRunning {
+		t.Fatalf("reset while a restore runs: %v", err)
+	}
+	f.sync.restoring = false
 	f.git(t, "update-ref", syncRestoreRef, head)
 	if err := f.sync.reset(t.Context()); err != errSyncRestoreInterrupted {
 		t.Fatalf("reset during an interrupted restore: %v", err)
@@ -297,5 +346,8 @@ func TestSyncResetThenJoin(t *testing.T) {
 	}
 	if st := b.state(t); !st.Enabled {
 		t.Fatalf("settings after the join = %+v", st)
+	}
+	if lan := segmentID(t, b.store, "lan"); lan != f.lan {
+		t.Fatalf("the joined node's LAN segment is %s, not the repository's %s", lan, f.lan)
 	}
 }
