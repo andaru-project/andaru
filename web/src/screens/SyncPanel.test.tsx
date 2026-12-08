@@ -12,6 +12,8 @@ import { SyncPanel } from './SyncPanel';
 const hostKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl';
 const fingerprint = 'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU';
 const allCaps = ['backups.create', 'backups.exportSecrets'];
+// A switch to standby applies the standby configuration: it takes configuration.apply too.
+const standbyCaps = [...allCaps, 'configuration.apply'];
 
 const origCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
 
@@ -664,7 +666,7 @@ describe('SyncPanel', () => {
         return jsonResponse(200, st);
       },
     });
-    renderPanel();
+    renderPanel(standbyCaps);
     expect(await screen.findByRole('radio', { name: 'Active' })).toBeChecked();
     expect(screen.queryByRole('button', { name: 'Switch to standby' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: 'Standby' }));
@@ -694,7 +696,7 @@ describe('SyncPanel', () => {
         return jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'awaiting_confirmation', deadline: '2026-12-08T10:02:00Z' }) });
       },
     });
-    renderPanel();
+    renderPanel(standbyCaps);
     await user.click(await screen.findByRole('radio', { name: 'Standby' }));
     const explained = screen.getByText('Switching to standby applies the standby configuration').closest('[role="status"]');
     expect(explained).toHaveTextContent(/Management access then answers on the standby address only/);
@@ -716,7 +718,7 @@ describe('SyncPanel', () => {
       // A standby configuration that was not activated puts the role back.
       'PUT /api/v1/sync/role': () => jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'failed', reason: plain('nftables refused the rules') }) }),
     });
-    renderPanel();
+    renderPanel(standbyCaps);
     await user.click(await screen.findByRole('radio', { name: 'Standby' }));
     await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
@@ -741,20 +743,56 @@ describe('SyncPanel', () => {
         return jsonResponse(200, { ...st, apply: apply({ id: '8', state: 'awaiting_confirmation', deadline: '2026-12-08T10:02:00Z' }) });
       },
     });
-    renderPanel();
+    renderPanel(standbyCaps);
     await user.click(await screen.findByRole('button', { name: 'Apply the standby configuration again' }));
     expect(screen.getByText('Switching to standby applies the standby configuration')).toBeInTheDocument();
     await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Apply the standby configuration again' }));
     expect(await screen.findByText('Confirm the standby configuration')).toBeInTheDocument();
     expect(calls).toEqual([{ role: 'standby', password: 'hunter22' }]);
-    // Still awaiting at the next check: the notice stays.
+    // Still awaiting at the next check, once the poll has read it: the notice stays.
+    const listed = vi.spyOn(ApiClient.prototype, 'listApplies');
     await polled(5_000, () => expect(checks).toBe(1));
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    await act(async () => { await listed.mock.results[0]?.value; });
     expect(screen.getByText('Confirm the standby configuration')).toBeInTheDocument();
     // Confirmed elsewhere, or rolled back at its deadline: it goes.
     pending = null;
     await polled(5_000, () => expect(screen.queryByText('Confirm the standby configuration')).not.toBeInTheDocument());
+  });
+
+  it('shows the role active again once the standby configuration rolled back at its deadline, with sync disabled', async () => {
+    const { polled } = fakePolls();
+    const user = userEvent.setup();
+    let st: SyncStatus = syncStatus();
+    let pending: string | null = '7';
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      '/api/v1/applies': () => jsonResponse(200, { pointers: { ...pointers, pending }, unapplied: true, items: [] }),
+      'PUT /api/v1/sync/role': () => {
+        st = { ...st, role: 'standby' };
+        return jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'awaiting_confirmation', deadline: '2026-12-08T10:02:00Z' }) });
+      },
+    });
+    renderPanel(standbyCaps);
+    await user.click(await screen.findByRole('radio', { name: 'Standby' }));
+    await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
+    expect(await screen.findByText('Confirm the standby configuration')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply the standby configuration again' })).toBeInTheDocument();
+    // Rolled back at its deadline: the engine made the node active again.
+    st = { ...st, role: 'active' };
+    pending = null;
+    await polled(5_000, () => expect(screen.getByRole('radio', { name: 'Active' })).toBeChecked());
+    expect(screen.queryByRole('button', { name: 'Apply the standby configuration again' })).not.toBeInTheDocument();
+  });
+
+  it('offers the switch to standby and its apply again only with configuration.apply', async () => {
+    fetchRoutes({ '/api/v1/sync': syncStatus({ role: 'standby' }) });
+    renderPanel();
+    expect(await screen.findByRole('radio', { name: 'Standby' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Standby' })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'Active' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Apply the standby configuration again' })).not.toBeInTheDocument();
   });
 
   it('points to the management settings when the standby address and gateway are missing', async () => {
@@ -763,7 +801,7 @@ describe('SyncPanel', () => {
       '/api/v1/sync': () => jsonResponse(200, syncStatus()),
       'PUT /api/v1/sync/role': () => jsonResponse(409, { error: { code: 'STANDBY_MISSING', message: 'English fallback', key: 'api.sync.standbyMissing' } }),
     });
-    renderPanel();
+    renderPanel(standbyCaps);
     await user.click(await screen.findByRole('radio', { name: 'Standby' }));
     await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Switch to standby' }));

@@ -148,6 +148,8 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const timeZone = useTimeZone();
   const canExportSecrets = session.capabilities.includes('backups.exportSecrets');
   const canRestore = canExportSecrets && session.capabilities.includes('backups.restore');
+  // A switch to standby applies the standby configuration, as an apply does.
+  const canApply = session.capabilities.includes('configuration.apply');
 
   // A draft is null until edited, so the saved settings show.
   const [repositoryUrl, setRepositoryUrl] = useState<string | null>(null);
@@ -172,9 +174,11 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const awaitedId = standbyAwaiting ? standbyApply.id : '';
   const followStandbyApply = useCallback(() => {
     void api.listApplies().then((applies) => {
-      if (applies.pointers.pending !== awaitedId) setStandbyApply(null);
+      if (applies.pointers.pending === awaitedId) return;
+      setStandbyApply(null);
+      void reload(); // a rollback at its deadline made the node active again
     }, () => {});
-  }, [api, awaitedId]);
+  }, [api, awaitedId, reload]);
   useVisiblePoll(followStandbyApply, 5_000, standbyAwaiting);
   // Start a new history asks for its confirmation, and the password it takes, in a dialog.
   const [confirmReset, setConfirmReset] = useState(false);
@@ -440,10 +444,10 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
         <Radio.Group label={t('backups.sync.role.label')} description={t('backups.sync.role.description')} value={picked ?? status.role} onChange={(value) => setRole(value as SyncRole)}>
           <Group mt="xs">
             <Radio value="active" label={t('backups.sync.role.active')} disabled={locked} />
-            <Radio value="standby" label={t('backups.sync.role.standby')} disabled={locked} />
+            <Radio value="standby" label={t('backups.sync.role.standby')} disabled={locked || !canApply} />
           </Group>
         </Radio.Group>
-        {!picked && status.role === 'standby' && (
+        {!picked && status.role === 'standby' && canApply && (
           <Group><Button size="xs" variant="default" disabled={locked} onClick={() => setReapply(true)}>{t('backups.sync.role.reapply')}</Button></Group>
         )}
         {picked && (
