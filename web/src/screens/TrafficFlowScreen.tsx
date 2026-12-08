@@ -39,6 +39,8 @@ const verdictColor: Record<FlowVerdict, string> = {
 interface LoadedContext {
   saved: Snapshot;
   liveVersion: string | null;
+  // The live generation is the standby configuration, which no saved version's declaration describes.
+  liveStandby: boolean;
   hasUnapplied: boolean;
   liveSnapshot: Snapshot['value'] | null;
   liveLinks: LinkStatus[];
@@ -133,16 +135,16 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
     }
 
     const liveApplyId = applies?.pointers.live;
-    const liveVersion = liveApplyId
-      ? (applies?.items.find((item) => item.id === liveApplyId)?.savedVersion ?? null)
-      : null;
+    const liveItem = liveApplyId ? applies?.items.find((item) => item.id === liveApplyId) : undefined;
+    const liveVersion = liveItem?.savedVersion ?? null;
+    const liveStandby = Boolean(liveItem?.standby);
     const hasUnapplied = applies?.unapplied ?? false;
 
-    const liveSnapshot = liveVersion && liveVersion !== saved.savedVersion && hasUnapplied
+    const liveSnapshot = liveVersion && !liveStandby && liveVersion !== saved.savedVersion && hasUnapplied
       ? await optional(api.version(liveVersion).then((detail) => normalizeConfigValue(detail.value)), null)
       : null;
 
-    return { saved, liveVersion, hasUnapplied, liveSnapshot, liveLinks, liveLeases6, livePrefixes, liveStatusVersionMismatch };
+    return { saved, liveVersion, liveStandby, hasUnapplied, liveSnapshot, liveLinks, liveLeases6, livePrefixes, liveStatusVersionMismatch };
   }, [api, canReadStatus]);
 
   const resource = useResource(load, onSessionLost);
@@ -187,7 +189,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
     }
     return {
       simulation: simulateTrafficFlow(submittedProbe, activeConfig, data.liveLinks, {
-        evaluatingSavedDiffersFromLive: effectiveSource === 'saved' && canCompareLive,
+        evaluatingSavedDiffersFromLive: effectiveSource === 'saved' && (canCompareLive || data.liveStandby),
         liveLeases6: data.liveLeases6 ?? undefined,
         livePrefixes: data.livePrefixes ?? undefined,
         liveStatusVersionMismatch: data.liveStatusVersionMismatch,
@@ -211,7 +213,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
       </Group>
 
       <Loaded resource={resource} what={t('traffic.what')}>
-        {({ saved, liveVersion, hasUnapplied }) => {
+        {({ saved, liveVersion, liveStandby, hasUnapplied }) => {
           if (!activeConfig) return null;
           const zonesById = new Map(activeConfig.zones.map((z) => [z.id, z]));
           const linksById = new Map(activeConfig.links.map((l) => [l.id, l]));
@@ -267,7 +269,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
             />
           ) : (
             <Badge size="sm" variant="light" color="blue">
-              {liveVersion && !hasUnapplied ? t('traffic.source.both', { version: saved.savedVersion }) : activeVersionLabel}
+              {liveStandby ? t('traffic.source.standby', { version: saved.savedVersion }) : liveVersion && !hasUnapplied ? t('traffic.source.both', { version: saved.savedVersion }) : activeVersionLabel}
             </Badge>
           );
 

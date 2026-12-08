@@ -52,7 +52,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   // meanwhile never swaps what Apply sends.
   const load = useCallback(async () => {
     const [applies, first] = await Promise.all([api.listApplies(), api.versions(100)]);
-    const liveSaved = liveApply(applies)?.savedVersion ?? '0';
+    const liveNow = liveApply(applies);
+    const liveSaved = liveNow?.savedVersion ?? '0';
     // The newest apply the review saw; a newer one in the shell's change state means live may have moved.
     const lastApply = applies.items[0]?.id ?? '0';
     const reviewed = first.items[0]?.id ?? '0';
@@ -61,7 +62,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     let page = first;
     collect: for (;;) {
       for (const info of page.items) {
-        if (!newer(info.id, liveSaved)) break collect;
+        // A standby configuration realizes none of the version it was derived from: the review takes that one too.
+        if (!newer(info.id, liveSaved) && !(liveNow?.standby && info.id === liveSaved)) break collect;
         saved.push(info);
       }
       if (!page.nextBefore) break;
@@ -182,6 +184,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       {(latest?.state === 'failed' || latest?.state === 'rolled_back') && <Alert color="red" role="status" title={latest.state === 'failed' ? t('pending.failed') : t('pending.rolledBack')}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
       {latest?.state === 'confirmed' && latest.id === live?.id && !state.applies.unapplied && <Alert color="green" role="status" title={t('changes.state.confirmed')}>{t('changes.confirmedText', { id: latest.id, version: latest.savedVersion })}</Alert>}
 
+      {live?.standby && <Alert color="yellow" role="status" title={t('changes.standby.live.title')}>{t('changes.standby.live.text', { id: live.id, version: live.savedVersion })}</Alert>}
       <Paper withBorder p="md">
         <Title order={3} size="h4">{t('changes.live.title')}</Title>
         {live ? <Text>{t('changes.live.text', { id: live.id, version: live.savedVersion, state: stateLabels[live.state] })}</Text> : <Text>{t('changes.live.none')}</Text>}

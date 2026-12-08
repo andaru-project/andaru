@@ -102,6 +102,8 @@ export interface SavedObject<T> {
 export interface Apply {
   id: string;
   savedVersion: string;
+  /** The settings sync standby's standby configuration, derived from savedVersion, which it does not realize. */
+  standby?: boolean;
   state: 'activating' | 'awaiting_confirmation' | 'confirmed' | 'rolled_back' | 'failed';
   previous: string | null;
   deadline?: string;

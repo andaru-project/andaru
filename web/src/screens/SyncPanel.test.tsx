@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
-import { apply, plain, session, syncStatus } from '../test/fixtures';
+import { apply, plain, pointers, session, syncStatus } from '../test/fixtures';
 import { act, render, screen, waitForElementToBeRemoved, within } from '../test/render';
 import { fakePolls } from '../test/timers';
 import type { SyncStatus } from '../types';
@@ -710,13 +710,11 @@ describe('SyncPanel', () => {
 
   it('says why the standby configuration failed to apply', async () => {
     const user = userEvent.setup();
-    let st: SyncStatus = syncStatus();
+    const st: SyncStatus = syncStatus();
     fetchRoutes({
       '/api/v1/sync': () => jsonResponse(200, st),
-      'PUT /api/v1/sync/role': () => {
-        st = { ...st, role: 'standby' };
-        return jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'failed', reason: plain('nftables refused the rules') }) });
-      },
+      // A standby configuration that was not activated puts the role back.
+      'PUT /api/v1/sync/role': () => jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'failed', reason: plain('nftables refused the rules') }) }),
     });
     renderPanel();
     await user.click(await screen.findByRole('radio', { name: 'Standby' }));
@@ -725,6 +723,38 @@ describe('SyncPanel', () => {
     const failed = (await screen.findByText('The standby configuration was not applied')).closest('[role="alert"]');
     expect(failed).toHaveTextContent('nftables refused the rules');
     expect(screen.queryByText('Confirm the standby configuration')).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Active' })).toBeChecked();
+  });
+
+  it('applies the standby configuration again on a standby, and drops the notice once the apply no longer awaits confirmation', async () => {
+    const { polled } = fakePolls();
+    const user = userEvent.setup();
+    const st: SyncStatus = syncStatus({ role: 'standby' });
+    const calls: Array<Record<string, string>> = [];
+    let pending: string | null = '8';
+    let checks = 0;
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      '/api/v1/applies': () => { checks++; return jsonResponse(200, { pointers: { ...pointers, pending }, unapplied: true, items: [] }); },
+      'PUT /api/v1/sync/role': (init) => {
+        calls.push(body(init));
+        return jsonResponse(200, { ...st, apply: apply({ id: '8', state: 'awaiting_confirmation', deadline: '2026-12-08T10:02:00Z' }) });
+      },
+    });
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Apply the standby configuration again' }));
+    expect(screen.getByText('Switching to standby applies the standby configuration')).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Apply the standby configuration again' }));
+    expect(await screen.findByText('Confirm the standby configuration')).toBeInTheDocument();
+    expect(calls).toEqual([{ role: 'standby', password: 'hunter22' }]);
+    // Still awaiting at the next check: the notice stays.
+    await polled(5_000, () => expect(checks).toBe(1));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve)); });
+    expect(screen.getByText('Confirm the standby configuration')).toBeInTheDocument();
+    // Confirmed elsewhere, or rolled back at its deadline: it goes.
+    pending = null;
+    await polled(5_000, () => expect(screen.queryByText('Confirm the standby configuration')).not.toBeInTheDocument());
   });
 
   it('points to the management settings when the standby address and gateway are missing', async () => {

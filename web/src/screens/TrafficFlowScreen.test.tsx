@@ -167,4 +167,20 @@ describe('TrafficFlowScreen', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Configuration to evaluate' })).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/v1/versions/4')).toBe(false);
   });
+
+  it('simulates only the saved configuration while the standby configuration runs', async () => {
+    const fetchMock = fetchRoutes({
+      '/api/v1/config': savedSnapshot,
+      '/api/v1/applies': {
+        pointers: { ...pointers, live: 'app_live', confirmed: 'app_live' },
+        unapplied: true,
+        items: [apply({ id: 'app_live', savedVersion: '4', state: 'confirmed', standby: true })],
+      },
+      '/api/v1/status/links': { items: [] },
+    });
+    renderSimulator();
+    expect(await screen.findByText('Saved (v5); live runs the standby configuration')).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Configuration to evaluate' })).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/v1/versions/4')).toBe(false);
+  });
 });

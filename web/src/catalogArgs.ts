@@ -883,6 +883,7 @@ export interface CatalogArgs {
   "backups.sync.role.label": Record<never, never>;
   "backups.sync.role.openManagement": Record<never, never>;
   "backups.sync.role.password": Record<never, never>;
+  "backups.sync.role.reapply": Record<never, never>;
   "backups.sync.role.standby": Record<never, never>;
   "backups.sync.role.standbyApplies.text": Record<never, never>;
   "backups.sync.role.standbyApplies.title": Record<never, never>;
@@ -1126,6 +1127,8 @@ export interface CatalogArgs {
   "changes.stale.live": Record<never, never>;
   "changes.stale.newVersion": { version: string | number };
   "changes.stale.unapplied": { version: string | number };
+  "changes.standby.live.text": { id: string | number; version: string | number };
+  "changes.standby.live.title": Record<never, never>;
   "changes.standby.openRole": Record<never, never>;
   "changes.state.activating": Record<never, never>;
   "changes.state.awaiting_confirmation": Record<never, never>;
@@ -4112,6 +4115,7 @@ export interface CatalogArgs {
   "traffic.source.label": Record<never, never>;
   "traffic.source.live": { version: string | number };
   "traffic.source.saved": { version: string | number };
+  "traffic.source.standby": { version: string | number };
   "traffic.stale.text": { version: string | number };
   "traffic.stale.title": Record<never, never>;
   "traffic.step.filter": { chain: string | number };

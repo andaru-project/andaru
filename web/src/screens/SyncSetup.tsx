@@ -1,5 +1,5 @@
 import { AccordionChevron, Alert, Anchor, Button, Checkbox, Collapse, CopyButton, FileInput, Group, List, Modal, NativeSelect, PasswordInput, Radio, Stack, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
-import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
 import { backupStoreOrder, maxPassphraseBytes, minPassphraseChars, restoreBlockers, validateNewBackupPassphrase } from '../backup';
@@ -9,6 +9,7 @@ import { engineText, t, type EngineMessage } from '../i18n';
 import { short } from '../sync';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Apply, Session, SyncJoin, SyncRestorePreview, SyncRole, SyncStatus } from '../types';
+import { useVisiblePoll } from '../useResource';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
 import { SyncSigners } from './SyncSigners';
 
@@ -164,6 +165,17 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   // management settings' standby address and gateway.
   const [standbyApply, setStandbyApply] = useState<Apply | null>(null);
   const [standbyMissing, setStandbyMissing] = useState(false);
+  // A standby asked to apply its standby configuration again.
+  const [reapply, setReapply] = useState(false);
+  // The apply awaiting confirmation is followed until it no longer does: confirmed, rolled back or past its deadline.
+  const standbyAwaiting = standbyApply?.state === 'awaiting_confirmation' || standbyApply?.state === 'activating';
+  const awaitedId = standbyAwaiting ? standbyApply.id : '';
+  const followStandbyApply = useCallback(() => {
+    void api.listApplies().then((applies) => {
+      if (applies.pointers.pending !== awaitedId) setStandbyApply(null);
+    }, () => {});
+  }, [api, awaitedId]);
+  useVisiblePoll(followStandbyApply, 5_000, standbyAwaiting);
   // Start a new history asks for its confirmation, and the password it takes, in a dialog.
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetPassword, setResetPassword] = useState('');
@@ -275,6 +287,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
       try {
         const answer = await api.setSyncRole(next, rolePassword).finally(() => setRolePassword(''));
         setStandbyApply(answer.apply ?? null);
+        setReapply(false);
       } catch (err) {
         setStandbyMissing(err instanceof ApiError && err.code === 'STANDBY_MISSING');
         throw err;
@@ -403,7 +416,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
     role: true,
     reset: resettable,
   };
-  const picked = role !== null && role !== status.role ? role : null;
+  const picked = role !== null && role !== status.role ? role : reapply ? 'standby' : null;
   const keys = (
     <>
       {status.deployKey && (
@@ -430,6 +443,9 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
             <Radio value="standby" label={t('backups.sync.role.standby')} disabled={locked} />
           </Group>
         </Radio.Group>
+        {!picked && status.role === 'standby' && (
+          <Group><Button size="xs" variant="default" disabled={locked} onClick={() => setReapply(true)}>{t('backups.sync.role.reapply')}</Button></Group>
+        )}
         {picked && (
           <form onSubmit={(event) => { event.preventDefault(); changeRole(picked); }} noValidate>
             <Stack gap="xs">
@@ -444,14 +460,14 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
                 onChange={(event) => { setRolePassword(event.currentTarget.value); typed('rolePassword'); }}
               />
               <Group>
-                <Button type="submit" loading={busy === 'role'} disabled={locked}>{t(`backups.sync.role.change.${picked}`)}</Button>
+                <Button type="submit" loading={busy === 'role'} disabled={locked}>{picked === status.role ? t('backups.sync.role.reapply') : t(`backups.sync.role.change.${picked}`)}</Button>
               </Group>
             </Stack>
           </form>
         )}
         {errorAt('role')}
         {standbyMissing && error?.kind === 'role' && <Anchor component={Link} to="/network/interfaces" size="sm">{t('backups.sync.role.openManagement')}</Anchor>}
-        {(standbyApply?.state === 'awaiting_confirmation' || standbyApply?.state === 'activating') && (
+        {standbyAwaiting && (
           <Alert color="orange" role="status" title={t('backups.sync.role.standbyAwaiting.title')}>
             <Stack gap="xs">
               <Text size="sm">{t('backups.sync.role.standbyAwaiting.text', { id: standbyApply.id, time: standbyApply.deadline ? clock(standbyApply.deadline, timeZone) : t('pending.unknownTime') })}</Text>

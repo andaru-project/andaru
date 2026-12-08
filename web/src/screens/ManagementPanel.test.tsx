@@ -639,7 +639,7 @@ describe('ManagementPanel', () => {
     await user.click(screen.getByRole('option', { name: '192.168.1.2/24' }));
     await user.type(within(dialog).getByLabelText('Standby gateway'), '192.168.1.2');
     await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
-    expect(await within(dialog).findByText('The standby gateway must be an IPv4 address in the standby address\'s subnet, other than the standby address.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('The standby gateway must be a host address in the standby address\'s subnet, other than the standby address.')).toBeInTheDocument();
     expect(within(dialog).getByLabelText('Standby gateway')).toHaveAttribute('aria-invalid', 'true');
 
     await user.clear(within(dialog).getByLabelText('Standby gateway'));
@@ -649,7 +649,7 @@ describe('ManagementPanel', () => {
     expect(bodies.at(-1)).toEqual({ segment: 'seg_lan', allowedSources: ['adr_admin'], standby: { address: '192.168.1.2/24', gateway: '192.168.1.1' } });
   });
 
-  it('shows a saved standby in the summary and leaves it out of a save once cleared', async () => {
+  it('shows a saved standby in the summary and leaves it out of a save once its address is cleared', async () => {
     const user = userEvent.setup();
     const standby = { address: '192.168.1.1/24', gateway: '192.168.1.254' };
     const snapshot: Snapshot = { ...baseSnapshot, value: { ...baseSnapshot.value, management: { segment: 'seg_lan', standby } } };
@@ -670,7 +670,8 @@ describe('ManagementPanel', () => {
     expect(within(dialog).getByLabelText('Standby address', { selector: 'input' })).toHaveValue('192.168.1.1/24');
     await user.click(within(dialog).getByLabelText('Standby address', { selector: 'input' }));
     await user.click(screen.getByRole('option', { name: '192.168.1.1/24' }));
-    await user.clear(within(dialog).getByLabelText('Standby gateway'));
+    // The gateway left as it was does not keep half a standby block.
+    expect(within(dialog).getByLabelText('Standby gateway')).toHaveValue('192.168.1.254');
     await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(saved).toEqual({ segment: 'seg_lan' });

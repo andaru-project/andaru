@@ -344,3 +344,15 @@ it('shows nothing for a reason whose text is empty', async () => {
   const history = screen.getByRole('table', { name: 'Apply history' });
   expect(within(history).getAllByRole('row')[1]).toHaveTextContent('—');
 });
+
+it('offers the saved head when the live generation is the standby configuration derived from it', async () => {
+  const standbyLive = { pointers: { ...pointers, confirmed: '1', live: '1' }, unapplied: true, items: [apply({ savedVersion: '5', standby: true })] };
+  const fetchMock = routes({ '/api/v1/applies': standbyLive, 'POST /api/v1/applies': apply({ id: '2', savedVersion: '5', state: 'awaiting_confirmation' }) });
+  show({ applies: standbyLive, head: '5' });
+
+  expect(await screen.findByRole('status', { name: 'The standby configuration runs' })).toHaveTextContent('Apply 1 runs the standby configuration derived from saved version 5. Applying a saved version runs it in full.');
+  expect(screen.getByText('Saved version 5 by admin', { exact: false })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Apply saved version 5' }));
+  const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
+  expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ savedVersion: '5' });
+});

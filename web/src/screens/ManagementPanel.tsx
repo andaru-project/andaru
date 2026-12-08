@@ -22,7 +22,7 @@ interface ManagementPanelProps {
   onSessionLost(): void;
 }
 
-const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|zones|certificate|standby\/address|standby\/gateway)(?:\/|$)/;
+const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|zones|certificate|standby\/(?:address|gateway))(?:\/|$)/;
 
 function SectionLink({ to, children }: { to: string; children: string }) {
   const inRouter = useInRouterContext();
@@ -146,7 +146,8 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
       ...(recoverySegments.length > 0 ? { recoverySegments } : {}),
       ...(managementZones.length > 0 ? { zones: Array.from(new Set(managementZones)) } : {}),
       ...(certificateId ? { certificate: certificateId } : {}),
-      ...(standbyAddress || standbyGateway.trim() ? { standby: { address: standbyAddress, gateway: standbyGateway.trim() } } : {}),
+      // Without its address there is no standby block; the engine refuses one without its gateway.
+      ...(standbyAddress ? { standby: { address: standbyAddress, gateway: standbyGateway.trim() } } : {}),
     };
     try {
       await api.saveManagement(payload, initial?.version ?? '0');
