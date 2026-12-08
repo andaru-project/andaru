@@ -670,6 +670,11 @@ func TestSyncJoinAbandonedForgetsItsHead(t *testing.T) {
 	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" {
 		t.Fatalf("after abandoning: accepted %q, head %q", st.Accepted, f.b.head(t))
 	}
+	// The other repository gets an identity of its own, not the abandoned one's.
+	if _, err := f.b.sync.generateIdentity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.b.exportIdentity(t)
 	f.b.probed(true)
 	if err := f.b.sync.setEnabled(t.Context(), true); err != nil {
 		t.Fatal(err)
@@ -689,6 +694,7 @@ func TestSyncJoinAbandonedForgetsItsHead(t *testing.T) {
 // abandon forgets it all the same.
 func TestSyncJoinAbandonedForgetsAnEarlierAttemptsHead(t *testing.T) {
 	f := newJoinFixture(t)
+	before := f.b.state(t).AllowedSigners
 	first := f.fetch(t)
 	crashAt := func(at string) {
 		f.b.sync.crash = func(point string) error {
@@ -718,14 +724,17 @@ func TestSyncJoinAbandonedForgetsAnEarlierAttemptsHead(t *testing.T) {
 	if err := f.b.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, "b"); err != nil {
 		t.Fatal(err)
 	}
-	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" {
-		t.Fatalf("after abandoning: accepted %q, head %q", st.Accepted, f.b.head(t))
+	// The signers are those before the first attempt, not the list it saved, which the retry started from.
+	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" || !slices.Equal(st.AllowedSigners, before) {
+		t.Fatalf("after abandoning: accepted %q, head %q, signers %q, want %q", st.Accepted, f.b.head(t), st.AllowedSigners, before)
 	}
 }
 
-// An abandon stopped after the branch went and before configure's save has forgotten the accepted head already.
+// An abandon stopped after the branch went and before configure's save has forgotten the accepted head and put back
+// the allowed signers already.
 func TestSyncJoinAbandonInterruptedForgetsItsHead(t *testing.T) {
 	f := newJoinFixture(t)
+	before := f.b.state(t).AllowedSigners
 	f.fetch(t)
 	f.b.sync.crash = func(point string) error {
 		if point == "restore-accepted" || point == "sync-abandoned" {
@@ -741,15 +750,15 @@ func TestSyncJoinAbandonInterruptedForgetsItsHead(t *testing.T) {
 		t.Fatal("the crashed configure succeeded")
 	}
 	f.b.sync.crash = nil
-	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" {
-		t.Fatalf("after the stopped abandon: accepted %q, head %q", st.Accepted, f.b.head(t))
+	if st := f.b.state(t); st.Accepted != "" || f.b.head(t) != "" || !slices.Equal(st.AllowedSigners, before) {
+		t.Fatalf("after the stopped abandon: accepted %q, head %q, signers %q, want %q", st.Accepted, f.b.head(t), st.AllowedSigners, before)
 	}
 }
 
 // interruptedFrom runs node b's restore (join false, as node a) or join of node a's repository, stopped at the crash
-// point at ("" runs it through), after giving node b an allowed signer of its own. It returns node b's name and the
-// allowed signers it had before the restore.
-func (f *joinFixture) interruptedFrom(t *testing.T, at string, join bool) (string, []string) {
+// point at ("" runs it through), after giving node b an allowed signer of its own. It returns node b's name and its
+// settings before the restore. A restore of node a on node b takes node a's name: only the join keeps node b's.
+func (f *joinFixture) interruptedFrom(t *testing.T, at string, join bool) (string, syncSettings) {
 	t.Helper()
 	node := "b"
 	var mapping map[string]string
@@ -765,23 +774,27 @@ func (f *joinFixture) interruptedFrom(t *testing.T, at string, join bool) (strin
 	if _, _, err := f.b.sync.setSigners(t.Context(), []string{"admin:local " + local}); err != nil {
 		t.Fatal(err)
 	}
-	before := f.b.state(t).AllowedSigners
+	before := f.b.state(t)
 	f.fetchFor(t, node, join)
+	stopped := false
 	f.b.sync.crash = func(point string) error {
 		if point == at {
+			stopped = true
 			return errors.New("crash")
 		}
 		return nil
 	}
-	if code, body := f.join(t, "restore-1", mapping); (code == http.StatusOK) != (at == "") {
-		t.Fatalf("the restore stopped at %q: %d %s", at, code, body)
+	if code, body := f.join(t, "restore-1", mapping); (code == http.StatusOK) != (at == "") || stopped != (at != "") {
+		t.Fatalf("the restore stopped at %q (reached: %v): %d %s", at, stopped, code, body)
 	}
 	f.b.sync.crash, f.b.sync.fetch = nil, nil // the restart
 	return node, before
 }
 
 // A restore or join stopped anywhere before its commit, and abandoned for another repository, leaves the allowed
-// signers the node had before it: a commit signed by the fetched repository's administrator is refused there.
+// signers and exported recipient the node had before it: a commit signed by the fetched repository's administrator
+// is refused there, and the fetched repository's identity, left in the identity file, is not exported, so enabling
+// waits for the administrator to export it again or generate another.
 func TestSyncAbandonedRestorePutsBackTheSigners(t *testing.T) {
 	for _, join := range []bool{false, true} {
 		for _, at := range []string{"restore-saved", "restore-moved", "restore-accepted"} {
@@ -791,8 +804,16 @@ func TestSyncAbandonedRestorePutsBackTheSigners(t *testing.T) {
 				if err := f.b.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, node); err != nil {
 					t.Fatal(err)
 				}
-				if st := f.b.state(t); !slices.Equal(st.AllowedSigners, before) || st.BeforeRestore != nil || f.b.head(t) != "" {
-					t.Fatalf("after abandoning: signers %q, want %q; before restore %+v, head %q", st.AllowedSigners, before, st.BeforeRestore, f.b.head(t))
+				st := f.b.state(t)
+				if !slices.Equal(st.AllowedSigners, before.AllowedSigners) || st.ExportedRecipient != before.ExportedRecipient ||
+					st.BeforeRestore != nil || f.b.head(t) != "" {
+					t.Fatalf("after abandoning: signers %q, want %q; recipient %q, want %q; before restore %+v, head %q",
+						st.AllowedSigners, before.AllowedSigners, st.ExportedRecipient, before.ExportedRecipient, st.BeforeRestore, f.b.head(t))
+				}
+				if at == "restore-accepted" { // the identity file is node a's
+					if err := f.b.sync.setEnabled(t.Context(), true); err != errSyncIdentityNotExported {
+						t.Fatalf("enable with the abandoned repository's identity = %v, want %v", err, errSyncIdentityNotExported)
+					}
 				}
 				if id, err := f.b.sync.identity(); err != nil {
 					t.Fatal(err)
@@ -822,7 +843,8 @@ func TestSyncAbandonedRestorePutsBackTheSigners(t *testing.T) {
 }
 
 // A restore or join that commits keeps the fetched repository's allowed signers, as does one stopped after its
-// commit, which Enable finishes: moving that node to another repository moves its history, not a restore's.
+// commit, which Enable finishes: moving that node to another repository moves its history, not a restore's. Neither
+// keeps what the restore replaced.
 func TestSyncRestoreKeepsTheFetchedSigners(t *testing.T) {
 	for _, join := range []bool{false, true} {
 		for _, at := range []string{"", "restore-committed"} {
@@ -837,8 +859,11 @@ func TestSyncRestoreKeepsTheFetchedSigners(t *testing.T) {
 					if err := f.b.sync.configure(t.Context(), "git@example.com:other.git", syncTestHostKey, node); err != nil {
 						t.Fatal(err)
 					}
+					if err := f.b.sync.setEnabled(t.Context(), true); err != nil {
+						t.Fatal(err)
+					}
 				}
-				if st := f.b.state(t); !slices.Contains(st.AllowedSigners, admin) || (at == "" && st.BeforeRestore != nil) {
+				if st := f.b.state(t); !slices.Contains(st.AllowedSigners, admin) || st.BeforeRestore != nil {
 					t.Fatalf("after the restore: signers %q, before restore %+v", st.AllowedSigners, st.BeforeRestore)
 				}
 			})

@@ -143,7 +143,8 @@ func (c *syncCoordinator) abandonRestore(ctx context.Context) error {
 }
 
 // dropRestore drops what a finished or abandoned restore leaves: the fetch, the restore's refs and the inbox's
-// bundle. The identity stays: the administrator supplied its file, so it counts as exported.
+// bundle. The identity stays: the administrator supplied its file. A finished restore counts it as exported; an
+// abandoned one does not (syncBeforeRestore).
 func (c *syncCoordinator) dropRestore(ctx context.Context) {
 	c.fetch = nil
 	refs := []string{syncRestoreRef, gitsync.BundleRef}
@@ -387,7 +388,8 @@ func (c *syncCoordinator) fetchBundle(ctx context.Context, name, ref string) err
 // finishRestore continues sync from the restored stores, once the restore saved them: it keeps the identity and the
 // allowed signers, points the local branch and syncRestoreRef at the fetched head with its tree in the index only,
 // commits version, the restored one, on top of it, signed, even when its tree is equal, so catch-up continues from
-// this node's versions, and enables sync. The commit writes this node's folder only: the shared folder stays the
+// this node's versions, and enables sync. Before the branch moves, it keeps the allowed signers and exported recipient
+// it replaces in BeforeRestore, for an abandon to put back, until the commit. The commit writes this node's folder only: the shared folder stays the
 // head's, and a version saved since is the next cycle's to commit. A failure, or a restart, before that commit leaves the branch at syncRestoreRef:
 // the restore starts over, from a newer head when a fetch brings one. Once the commit exists, the identity, the
 // export and the allowed signers are saved and the commit names the restored version: Enable recovers from a failure
@@ -407,13 +409,14 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore, v
 		return err
 	}
 	// What the restore replaces, for an abandon to put back, saved before the branch moves. A restore that starts
-	// over keeps the first attempt's: the list now may be what that attempt saved.
+	// over keeps the first attempt's: the settings now may be what that attempt saved. One not interrupted takes the
+	// settings as they are: one stopped before its branch moved left no restore to abandon.
 	_, interrupted, err := c.restoreHead(ctx)
 	if err != nil {
 		return err
 	}
 	if !interrupted || st.BeforeRestore == nil {
-		st.BeforeRestore = &syncBeforeRestore{AllowedSigners: st.AllowedSigners}
+		st.BeforeRestore = &syncBeforeRestore{AllowedSigners: st.AllowedSigners, ExportedRecipient: st.ExportedRecipient}
 		if err = c.save(st); err != nil {
 			return err
 		}
