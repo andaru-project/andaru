@@ -2324,6 +2324,7 @@
   "engine.api.identity.requestInvalid": "The identity request is invalid.",
   "engine.api.identity.revisionChanged": "The identity revision has changed.",
   "engine.api.identity.rootResetNoCurrentPassword": "Root password resets do not accept a current password.",
+  "engine.api.identity.sshKeyInvalid": "Each SSH key must be one OpenSSH public key, without options, and listed once; at most 16 keys.",
   "engine.api.identity.storeChanged": "The identity store changed during the read; retry the request.",
   "engine.api.identity.storeUnavailable": "The identity store is unavailable; inspect the engine journal.",
   "engine.api.identity.tokenRequestInvalid": "Invalid token request.",
