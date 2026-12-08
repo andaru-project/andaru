@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -96,7 +98,14 @@ func TestCertSyncStagesCRLs(t *testing.T) {
 type fakeCRLStore struct {
 	due     []string
 	asked   chan time.Time
+	mu      sync.Mutex
 	renewed []string
+}
+
+func (f *fakeCRLStore) renewedIDs() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.renewed)
 }
 
 func (f *fakeCRLStore) CRLsDue(_ context.Context, due time.Time) ([]string, error) {
@@ -105,6 +114,8 @@ func (f *fakeCRLStore) CRLsDue(_ context.Context, due time.Time) ([]string, erro
 }
 
 func (f *fakeCRLStore) RenewCRL(_ context.Context, id string, _ time.Time) (config.SaveResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.renewed = append(f.renewed, id)
 	return config.SaveResult{}, nil
 }
@@ -116,8 +127,8 @@ func TestCRLRenewer(t *testing.T) {
 		store := &fakeCRLStore{due: []string{"ca_1"}, asked: make(chan time.Time, 4)}
 		c := newCRLRenewer(store)
 		c.now = func() time.Time { return at }
-		standby := false
-		c.standby = func() bool { return standby }
+		var standby atomic.Bool
+		c.standby = standby.Load
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go c.run(ctx)
@@ -125,21 +136,21 @@ func TestCRLRenewer(t *testing.T) {
 			t.Fatalf("due %v", due)
 		}
 		synctest.Wait()
-		if !slices.Equal(store.renewed, []string{"ca_1"}) {
-			t.Fatalf("renewed %v", store.renewed)
+		if got := store.renewedIDs(); !slices.Equal(got, []string{"ca_1"}) {
+			t.Fatalf("renewed %v", got)
 		}
-		standby = true
+		standby.Store(true)
 		c.nudge()
 		synctest.Wait()
-		if len(store.asked) != 0 || len(store.renewed) != 1 {
-			t.Fatalf("a standby renewed: %v", store.renewed)
+		if got := store.renewedIDs(); len(store.asked) != 0 || len(got) != 1 {
+			t.Fatalf("a standby renewed: %v", got)
 		}
 		// Active again, it checks once a day with no save to nudge it.
-		standby = false
+		standby.Store(false)
 		time.Sleep(crlCheckEvery)
 		synctest.Wait()
-		if len(store.renewed) < 2 {
-			t.Fatalf("no daily check: %v", store.renewed)
+		if got := store.renewedIDs(); len(got) < 2 {
+			t.Fatalf("no daily check: %v", got)
 		}
 	})
 }
