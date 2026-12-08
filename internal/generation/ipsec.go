@@ -121,9 +121,14 @@ func ipsecConnectionFingerprints(files []placed) (digests map[string]string, sta
 						if keyPath := ipsecDir + "/private/" + certID + ".key"; dir == ipsecDir+"/x509/" && bySHA[keyPath] != "" {
 							h.Write([]byte(keyPath + "=" + bySHA[keyPath] + "\n"))
 						}
-						// A CA's CRL: a peer it newly revokes loses its SAs.
-						if crlPath := ipsecDir + "/x509crl/" + certID + ".crl"; dir == ipsecDir+"/x509ca/" && bySHA[crlPath] != "" {
-							h.Write([]byte(crlPath + "=" + bySHA[crlPath] + "\n"))
+						// The CRLs, which hold those of the CAs above and below this one: a newly revoked peer loses its
+						// SAs. The files do not say which CA is below which, so a revocation anywhere ends them.
+						if dir == ipsecDir+"/x509ca/" {
+							for _, crlPath := range slices.Sorted(maps.Keys(bySHA)) {
+								if strings.HasPrefix(crlPath, ipsecDir+"/x509crl/") {
+									h.Write([]byte(crlPath + "=" + bySHA[crlPath] + "\n"))
+								}
+							}
 						}
 						for n := 0; ; n++ {
 							chainPath := fmt.Sprintf("%s/x509ca/%s-chain-%d.pem", ipsecDir, certID, n)

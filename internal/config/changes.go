@@ -828,9 +828,11 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			}
 		}
 		if old, ok := before[key].(*pkiCA); ok && old.CRL != nil && op.Op == "replace" {
-			if value["crl"] == nil && keepsCRL(old, value) {
-				value["crl"] = old.CRL // a replace that leaves the CRL out keeps it: a rename never un-revokes
-			} else if value["crl"] != nil && !crlSucceeds(old.CRL, value["crl"]) {
+			// A replace that leaves the CRL out keeps it, and one that carries a CRL keeps its revocations: a rename
+			// never un-revokes. A CA with another key revokes none of what its old key issued.
+			if keep := keepsCRL(old, value); value["crl"] == nil && keep {
+				value["crl"] = old.CRL
+			} else if value["crl"] != nil && keep && !crlSucceeds(old.CRL, value["crl"]) {
 				return empty, fault("VALIDATION_FAILED", input.path(i, "/crl", true), msg.New(pkiCrlRollback))
 			}
 		}

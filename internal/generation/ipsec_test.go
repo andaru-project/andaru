@@ -95,6 +95,15 @@ func TestIPsecPaths(t *testing.T) {
 	if withCRL(testCRL(t, 1, 7)) != withCRL(testCRL(t, 2, 7)) || withCRL(testCRL(t, 1)) != withoutCRL[ipsA] {
 		t.Fatal("a CRL that revokes nothing new changed the connection's digest")
 	}
+	// A CA below this one revoking a peer, whose CRL render places too.
+	below := ipsecDir + "/x509crl/ca_00000003-0000-4000-8000-000000000003.crl"
+	withBelow := func(list string) string {
+		fps, _ := ipsecConnectionFingerprints([]placed{{path: ipsecConf, data: conf}, {path: ca + ".pem", data: []byte("CA\n")}, {path: below, data: []byte(list)}})
+		return fps[ipsA]
+	}
+	if withBelow(testCRL(t, 1)) == withBelow(testCRL(t, 2, 9)) {
+		t.Fatal("a revocation by the CA below left the connection's digest as it was")
+	}
 }
 
 func TestIPsecLifecycle(t *testing.T) {

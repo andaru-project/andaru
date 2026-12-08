@@ -700,17 +700,13 @@ func keepsCRL(old *pkiCA, value map[string]any) bool {
 	return err == nil
 }
 
-// crlSucceeds reports whether the CRL a replace carries, next, keeps every certificate old revokes and ends no sooner:
-// an older CRL the CA signed must not un-revoke one. Validation holds the record to its PEM.
+// crlSucceeds reports whether the CRL a replace carries, next, keeps every certificate old revokes: an older CRL the
+// CA signed must not un-revoke one. Validation holds the record to its PEM.
 func crlSucceeds(old *pkiCRL, next any) bool {
 	var crl pkiCRL
 	raw, err := json.Marshal(next)
 	if err != nil || json.Unmarshal(raw, &crl) != nil {
 		return true // validation refuses it
-	}
-	oldEnd, _ := time.Parse(time.RFC3339, old.NextUpdate)
-	if end, err := time.Parse(time.RFC3339, crl.NextUpdate); err == nil && end.Before(oldEnd) {
-		return false
 	}
 	for _, r := range old.Revoked {
 		if !slices.ContainsFunc(crl.Revoked, func(n pkiRevocation) bool { return n.Serial == r.Serial }) {
