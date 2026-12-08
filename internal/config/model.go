@@ -288,6 +288,15 @@ type management struct {
 	Zones []string `json:"zones,omitempty"`
 	// Certificate is the managed certificate the web interface serves; without one it serves the bootstrap certificate.
 	Certificate string `json:"certificate,omitempty"`
+	// Standby is what the node runs on the management segment as a settings sync standby: one of its static IPv4
+	// addresses, and the gateway it sends its own traffic through. Without it a node cannot be switched to standby.
+	Standby *managementStandby `json:"standby,omitempty"`
+}
+
+// managementStandby is the standby configuration's addressing (config.StandbyDeclaration).
+type managementStandby struct {
+	Address string `json:"address"`
+	Gateway string `json:"gateway"`
 }
 
 // dhcp6Entry serves DHCPv6 on one segment with a static /64, and may delegate prefixes to routers on it.

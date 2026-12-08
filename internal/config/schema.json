@@ -4471,6 +4471,25 @@
           },
           "minItems": 0,
           "maxItems": 16
+        },
+        "standby": {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 64
+            },
+            "gateway": {
+              "type": "string",
+              "format": "ipv4"
+            }
+          },
+          "required": [
+            "address",
+            "gateway"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
