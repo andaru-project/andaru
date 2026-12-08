@@ -600,23 +600,28 @@ func TestActivateWaitsForReload(t *testing.T) {
 	}
 }
 
-// Without carrier networkd holds a link with a static IPv6 address configuring; its addresses in place are enough (#576).
-// With carrier, configuring still fails (TestActivateFailsVerificationAndRestores).
+// Without carrier networkd holds a link with a static IPv6 address configuring; its addresses in place are enough when
+// its file configures it without carrier (#576), and not otherwise. With carrier, configuring still fails
+// (TestActivateFailsVerificationAndRestores).
 func TestActivateVerifiesAnUnpluggedLink(t *testing.T) {
-	b := newBench(t)
-	b.live(one)
-	id := b.gen(two)
-	b.r.failAt = func(step string) error {
-		if step == "activate:pointers-pending" {
-			b.net.state, b.net.noCarrier = "configuring", true
-		}
-		return nil
-	}
-	if err := b.r.Activate(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	if g := b.read(id); g.State.State != Awaiting {
-		t.Fatalf("state = %+v", g.State)
+	const flag = "ConfigureWithoutCarrier=yes\n"
+	for name, vlan := range map[string]string{"configured without carrier": vlanNetwork + flag, "not": vlanNetwork} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.live(one)
+			b.r.VerifyWait = 60 * time.Millisecond
+			id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkStatic + flag, "50-andaru-vl0.netdev": vlanDevice, "50-andaru-vl0.network": vlan})
+			b.r.failAt = func(step string) error {
+				if step == "activate:pointers-pending" {
+					b.net.state, b.net.noCarrier = "configuring", true
+				}
+				return nil
+			}
+			err := b.r.Activate(t.Context(), id)
+			if want := vlan != vlanNetwork; (err == nil) != want {
+				t.Fatalf("activation = %v, want success %v", err, want)
+			}
+		})
 	}
 }
 

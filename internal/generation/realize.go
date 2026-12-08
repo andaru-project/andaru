@@ -756,10 +756,12 @@ func (o observation) unmet(set []placed, names []string, route bool) *msg.Error 
 			return msg.New(verifyUnbound).With(map[string]any{"file": f.path})
 		}
 		m := o.managed[i]
-		l, _ := o.link(m.Name)
-		// Without carrier the kernel holds a static IPv6 address tentative, and networkd the link configuring, until a
-		// cable is plugged in; nothing is reachable there meanwhile, so its addresses being in place is enough (#576).
-		if m.State != "configured" && (m.State != "configuring" || slices.Contains(l.Flags, "LOWER_UP")) {
+		l, found := o.link(m.Name)
+		// A file configured without carrier leaves a static IPv6 address tentative, and networkd the link configuring,
+		// until a cable is plugged in; nothing is reachable there meanwhile, so its addresses in place are enough (#576).
+		unplugged := found && slices.Contains(l.Flags, "UP") && !slices.Contains(l.Flags, "LOWER_UP") &&
+			strings.Contains(string(f.data), "\nConfigureWithoutCarrier=yes\n")
+		if m.State != "configured" && (m.State != "configuring" || !unplugged) {
 			return msg.New(verifyLinkState).With(map[string]any{"interface": m.Name, "state": m.State})
 		}
 		// The path alone cannot tell a rewritten file from the old one; its static addresses can.

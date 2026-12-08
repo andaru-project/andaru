@@ -524,7 +524,7 @@ func runCtl(ctx context.Context, socket string, args []string, stdin io.Reader, 
 		fmt.Fprintf(stderr, "Live until %s. From a NEW session, run: andaru ctl applies confirm %s\n", reply.Deadline, reply.ID)
 	case spec.apply == "apply" && reply.State == "activating":
 		// The activation restarts the engine when the web interface's addresses change, ending this request first.
-		fmt.Fprintf(stderr, "Apply %[1]s is still activating, and the engine restarts meanwhile. Once it answers, run: andaru ctl applies get %[1]s; when it awaits confirmation, from a NEW session run: andaru ctl applies confirm %[1]s\n", reply.ID)
+		fmt.Fprintf(stderr, "Apply %[1]s is still activating, and the engine may restart meanwhile. Once it answers, run: andaru ctl applies get %[1]s; when it awaits confirmation, from a NEW session run: andaru ctl applies confirm %[1]s\n", reply.ID)
 		return 1
 	case spec.apply == "apply":
 		fmt.Fprintf(stderr, "apply failed: %s\n", reply.Reason)
