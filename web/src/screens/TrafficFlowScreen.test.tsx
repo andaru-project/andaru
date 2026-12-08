@@ -183,4 +183,27 @@ describe('TrafficFlowScreen', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Configuration to evaluate' })).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/v1/versions/4')).toBe(false);
   });
+
+  it('warns that the saved configuration differs from the live one while the standby configuration runs', async () => {
+    const user = userEvent.setup();
+    const dynamicWan: Snapshot = {
+      ...savedSnapshot,
+      value: { ...savedSnapshot.value, segments: savedSnapshot.value.segments.map((s) => (s.id === 'seg_wan' ? { ...s, addressing: { ipv4: { mode: 'dhcp' }, ipv6: { mode: 'none' } } } : s)) },
+    };
+    fetchRoutes({
+      '/api/v1/config': dynamicWan,
+      '/api/v1/applies': {
+        pointers: { ...pointers, live: 'app_live', confirmed: 'app_live' },
+        unapplied: true,
+        items: [apply({ id: 'app_live', savedVersion: '5', state: 'confirmed', standby: true })],
+      },
+      '/api/v1/status/links': { items: [{ ifIndex: 2, name: 'eth0', linkType: 'ether', mtu: 1500, operState: 'UP', flags: ['UP'], addresses: [{ family: 'ipv4', address: '198.51.100.77', prefixLength: 24, scope: 'global' }] }] },
+    });
+    renderSimulator();
+    expect(await screen.findByText('Saved (v5); live runs the standby configuration')).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Source address/), '192.168.1.50');
+    await user.type(screen.getByLabelText(/^Destination address/), '1.1.1.1');
+    await user.click(screen.getByRole('button', { name: 'Simulate traffic' }));
+    expect(await screen.findByText('Dynamic DHCP/PPPoE/SLAAC addresses are read from live interfaces because saved-only dynamic leases do not exist yet.')).toBeInTheDocument();
+  });
 });

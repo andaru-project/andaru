@@ -2,6 +2,7 @@ import { Alert, Anchor, Badge, Button, Card, Group, NativeSelect, Paper, Segment
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError } from '../api';
+import { liveApply } from '../changes';
 import { t } from '../i18n';
 import { simulateTrafficFlow, validateProbe, type FlowStep, type FlowVerdict, type StepOutcome, type TrafficProbe, type TrafficProtocol } from '../trafficFlow';
 import type { Applies, Lease6, LinkStatus, PrefixView, Session, Snapshot } from '../types';
@@ -134,8 +135,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
       if (attempt === 1) liveStatusVersionMismatch = true;
     }
 
-    const liveApplyId = applies?.pointers.live;
-    const liveItem = liveApplyId ? applies?.items.find((item) => item.id === liveApplyId) : undefined;
+    const liveItem = applies ? liveApply(applies) : null;
     const liveVersion = liveItem?.savedVersion ?? null;
     const liveStandby = Boolean(liveItem?.standby);
     const hasUnapplied = applies?.unapplied ?? false;
@@ -256,6 +256,9 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
             setSubmittedProbe(probe);
           }
 
+          let sourceLabel = activeVersionLabel;
+          if (liveStandby) sourceLabel = t('traffic.source.standby', { version: saved.savedVersion });
+          else if (liveVersion && !hasUnapplied) sourceLabel = t('traffic.source.both', { version: saved.savedVersion });
           const sourceSelector = canCompareLive ? (
             <SegmentedControl
               size="xs"
@@ -269,7 +272,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
             />
           ) : (
             <Badge size="sm" variant="light" color="blue">
-              {liveStandby ? t('traffic.source.standby', { version: saved.savedVersion }) : liveVersion && !hasUnapplied ? t('traffic.source.both', { version: saved.savedVersion }) : activeVersionLabel}
+              {sourceLabel}
             </Badge>
           );
 
