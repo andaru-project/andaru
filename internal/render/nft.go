@@ -294,10 +294,25 @@ func (r *renderer) filterChains() {
 	}
 	// Empty, the set matches nothing: the filter's loader fills it while every card of the management path is missing.
 	// It comes first, as the management segment's allowed sources do not apply to it.
+	sshPort, ssh := r.sshPort()
+	portSet := func(ports ...int) string {
+		if len(ports) == 1 {
+			return strconv.Itoa(ports[0])
+		}
+		var s []string
+		for _, p := range ports {
+			s = append(s, strconv.Itoa(p))
+		}
+		return "{ " + strings.Join(s, ", ") + " }"
+	}
 	recovery := r.recoveryLine()
 	if recovery != "" {
 		f.set("recovery", "ifname", "", nil, "")
-		input = append(input, inGuard+"iifname @recovery tcp dport { 22, 8443 } accept")
+		recoveryPorts := []int{8443}
+		if ssh {
+			recoveryPorts = []int{sshPort, 8443}
+		}
+		input = append(input, inGuard+"iifname @recovery tcp dport "+portSet(recoveryPorts...)+" accept")
 	}
 	// The management segment answers by its interface, and so do the policy-based IPsec connections of its zone, by
 	// their reqids.
@@ -305,14 +320,21 @@ func (r *renderer) filterChains() {
 	for _, reqid := range f.policies[mgmtZone] {
 		mgmtIn = append(mgmtIn, fmt.Sprintf("meta ipsec exists ipsec in reqid %d", reqid))
 	}
-	// The web interface listens on management, as SSH does, whenever it renders.
+	// The web interface listens on management whenever it renders, and SSH while it is on: the anti-lockout rule.
 	web := r.webAddresses()
-	ports := "22"
+	var managed []int
+	if ssh {
+		managed = append(managed, sshPort)
+	}
 	if len(web) > 0 {
-		ports = "{ 22, 8443 }"
+		managed = append(managed, 8443)
+	}
+	ports := ""
+	if len(managed) > 0 {
+		ports = portSet(managed...)
 	}
 	for _, fam := range []family{4, 6} {
-		if len(allowed[fam]) > 0 {
+		if len(allowed[fam]) > 0 && ports != "" {
 			set := fmt.Sprintf("mgmt_%d", fam)
 			f.set(set, map[family]string{4: "ipv4_addr", 6: "ipv6_addr"}[fam], "interval", allowed[fam], "")
 			for _, in := range mgmtIn {
@@ -326,6 +348,9 @@ func (r *renderer) filterChains() {
 	zoneIfaces := []string{}
 	for _, id := range d.Management.Zones {
 		for _, in := range f.zoneMatches(id, "iifname") {
+			if ports == "" {
+				continue
+			}
 			for _, fam := range []family{4, 6} {
 				if len(allowed[fam]) > 0 {
 					input = append(input, fmt.Sprintf("%s %s saddr @mgmt_%d tcp dport %s accept", in, ipKey(fam), fam, ports))
@@ -369,7 +394,9 @@ func (r *renderer) filterChains() {
 			if len(allowed[fam]) > 0 {
 				outside = fmt.Sprintf("%s saddr != @mgmt_%d", ipKey(fam), fam)
 			}
-			input = append(input, outside+" tcp dport 22 drop")
+			if ssh {
+				input = append(input, fmt.Sprintf("%s tcp dport %d drop", outside, sshPort))
+			}
 			var daddrs []string
 			for _, a := range listeners {
 				if familyOf(a) == fam {
@@ -383,7 +410,7 @@ func (r *renderer) filterChains() {
 				input = append(input, fmt.Sprintf("%s %s daddr @mgmt_zone_%d tcp dport 8443 drop", outside, ipKey(fam), fam))
 			}
 		}
-	} else {
+	} else if ports != "" {
 		for _, in := range mgmtIn {
 			input = append(input, fmt.Sprintf("%s tcp dport %s accept", in, ports))
 		}

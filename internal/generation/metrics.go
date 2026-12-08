@@ -67,10 +67,10 @@ func (r Realizer) runOn(ctx context.Context, unit string, from, to []placed, pat
 	return nil
 }
 
-// bootMetrics queues the listener, node_exporter and rsyslog behind the boot that placed their files.
+// bootMetrics queues the listener, node_exporter, rsyslog and sshd behind the boot that placed their files.
 func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {
 	var errs []error
-	for _, u := range [][2]string{{metricsUnit, metricsConf}, {nodeExporterUnit, nodeExporterEnv}, {syslogUnit, syslogConf}} {
+	for _, u := range [][2]string{{metricsUnit, metricsConf}, {nodeExporterUnit, nodeExporterEnv}, {syslogUnit, syslogConf}, {sshUnit, sshConf}} {
 		if _, ok := find(set, u[1]); ok {
 			if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", u[0]); err != nil {
 				errs = append(errs, err)

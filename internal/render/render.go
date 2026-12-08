@@ -72,6 +72,7 @@ func Network(in Input) (Result, error) {
 	r.ipsec()
 	r.upnp()
 	r.metrics()
+	r.ssh()
 	r.journal()
 	r.syslog()
 	r.web()
