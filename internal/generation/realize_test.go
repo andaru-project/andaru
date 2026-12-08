@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/host"
 )
 
 // fakeNetworkd models what the real tools report: a reload binds each
@@ -48,10 +49,9 @@ type fakeNetworkd struct {
 	down        map[string]bool      // interfaces administratively down, without the UP flag
 
 	noAddress, noRoute bool
-	flags              []string // every networkd link's flags; UP and LOWER_UP when nil
-	factory            bool     // the image's factory network runs every link no file binds, with a DHCP lease
-	leaseRoute         bool     // eth0 has the default route only from a DHCP lease, not from a static address
-	stopped            bool     // networkd is not running: networkctl fails
+	factory            bool // the image's factory network runs every link no file binds, with a DHCP lease
+	leaseRoute         bool // eth0 has the default route only from a DHCP lease, not from a static address
+	stopped            bool // networkd is not running: networkctl fails
 	// table is the comment of the loaded inet andaru table, "" when none is loaded; tableComment overrides what nft reports.
 	table, tableComment string
 	script              string                  // what nft -f last loaded
@@ -369,11 +369,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 	case command == "ip -d -j address show":
 		var links []map[string]any
 		for i, device := range slices.Sorted(maps.Keys(f.devices)) {
-			flags := []string{"UP", "LOWER_UP"}
-			if f.flags != nil {
-				flags = f.flags
-			}
-			link := map[string]any{"ifindex": i + 2, "ifname": device, "link_type": "ether", "operstate": "UP", "mtu": 1500, "flags": flags, "address": "02:00:00:00:00:01", "permaddr": "02:00:00:00:00:01"}
+			link := map[string]any{"ifindex": i + 2, "ifname": device, "link_type": "ether", "operstate": "UP", "mtu": 1500, "flags": []string{"UP", "LOWER_UP"}, "address": "02:00:00:00:00:01", "permaddr": "02:00:00:00:00:01"}
 			if _, ok := f.ppp[device]; ok {
 				link["linkinfo"] = map[string]string{"info_kind": "ppp"}
 			} else if device != "eth0" && device != "eth1" {
@@ -601,40 +597,32 @@ func TestActivateWaitsForReload(t *testing.T) {
 }
 
 // Without carrier networkd holds a link with a static IPv6 address configuring; its addresses in place are enough when
-// its file configures it without carrier (#576), and not otherwise: not without the flag, with carrier, or link down.
-func TestActivateVerifiesAnUnpluggedLink(t *testing.T) {
-	const flag = "ConfigureWithoutCarrier=yes\n"
+// its file configures it without carrier (#576), and not otherwise: not without the flag, with carrier, link down, or
+// link missing. A pure check of one observation: nothing here waits for a deadline.
+func TestUnmetAcceptsAnUnpluggedLink(t *testing.T) {
+	const file = "/run/systemd/network/50-andaru-vl0.network"
+	const flagged = "[Match]\nName=vl0\n\n[Network]\nAddress=198.51.100.1/24\nConfigureWithoutCarrier=yes\nIgnoreCarrierLoss=no\n"
 	unplugged := []string{"NO-CARRIER", "UP"}
 	for _, c := range []struct {
 		name  string
-		vlan  string
-		flags []string
+		data  string
+		links []host.LinkStatus
 		ok    bool
 	}{
-		{"configured without carrier", vlanNetwork + flag, unplugged, true},
-		{"not configured without carrier", vlanNetwork, unplugged, false},
-		{"carrier", vlanNetwork + flag, []string{"UP", "LOWER_UP"}, false},
-		{"down", vlanNetwork + flag, []string{"NO-CARRIER"}, false},
+		{"configured without carrier", flagged, []host.LinkStatus{{Name: "vl0", Flags: unplugged}}, true},
+		{"not configured without carrier", vlanNetwork, []host.LinkStatus{{Name: "vl0", Flags: unplugged}}, false},
+		{"carrier", flagged, []host.LinkStatus{{Name: "vl0", Flags: []string{"UP", "LOWER_UP"}}}, false},
+		{"down", flagged, []host.LinkStatus{{Name: "vl0", Flags: []string{"NO-CARRIER"}}}, false},
+		{"missing", flagged, nil, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			b := newBench(t)
-			b.live(one)
-			if !c.ok {
-				b.r.VerifyWait = 60 * time.Millisecond // only to fail the wait sooner
+			for i := range c.links {
+				c.links[i].Addresses = []host.AddressStatus{{Address: "198.51.100.1", PrefixLength: 24}}
 			}
-			id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkStatic + flag, "50-andaru-vl0.netdev": vlanDevice, "50-andaru-vl0.network": c.vlan})
-			b.r.failAt = func(step string) error {
-				if step == "activate:pointers-pending" {
-					b.net.state, b.net.flags = "configuring", c.flags
-				}
-				return nil
-			}
-			err := b.r.Activate(t.Context(), id)
-			if (err == nil) != c.ok {
-				t.Fatalf("activation = %v, want success %v", err, c.ok)
-			}
-			if r := b.read(id).State.Reason; !c.ok && (r == nil || r.Key != verifyLinkState) {
-				t.Fatalf("reason = %+v, want %s", r, verifyLinkState)
+			o := observation{links: c.links, managed: []host.Managed{{Name: "vl0", NetworkFile: file, State: "configuring"}}}
+			reason := o.unmet([]placed{{path: file, data: []byte(c.data)}}, nil, false)
+			if (reason == nil) != c.ok || (reason != nil && reason.Key != verifyLinkState) {
+				t.Fatalf("unmet = %v, want ok %v", reason, c.ok)
 			}
 		})
 	}
