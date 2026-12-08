@@ -56,6 +56,8 @@ grep -aqF "$VERSION" /usr/bin/andaru || fail "andaru was not built as $VERSION"
 for p in systemd-networkd kea kea-hooks unbound ppp openvpn qemu-guest-agent iputils traceroute git-core openssh-clients; do
 	rpm -q --quiet "$p" || fail "$p is not installed"
 done
+grep -qxF "net.ipv4.conf.all.ignore_routes_with_linkdown = 1" /usr/lib/sysctl.d/50-andaru-carrier.conf ||
+	fail "routes through a link without carrier are used"
 grep -q "^u andaru-diag " /usr/lib/sysusers.d/andaru.conf || fail "andaru-diag, the user diagnostics run as, is not declared"
 grep -q "^g andaru-services " /usr/lib/sysusers.d/andaru.conf || fail "andaru-services, the group of the services bus socket, is not declared"
 grep -q "^m andaru-outbound andaru-services" /usr/lib/sysusers.d/andaru.conf || fail "andaru-outbound is not in andaru-services"

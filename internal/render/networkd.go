@@ -109,7 +109,8 @@ func (r *renderer) addressing(id string, ppp bool) (sections []section, sources 
 		}
 	}
 	// A segment that learns nothing from its wire is configured without carrier, so an apply verifies with its port
-	// unplugged (#576). Losing carrier still drops its addresses and routes, so a route through it fails over.
+	// unplugged (#576). Losing carrier still drops its addresses and routes; until a cable is plugged in, the kernel
+	// does not use its routes (packaging/sysctl.d/50-andaru-carrier.conf), so a route through it fails over.
 	if !ppp && dhcp == "" && v6.Mode != "slaac" && v4.Gateway == "" && v6.Gateway == "" && len(addresses) > 0 {
 		network = append(network, "ConfigureWithoutCarrier=yes", "IgnoreCarrierLoss=no")
 	}
