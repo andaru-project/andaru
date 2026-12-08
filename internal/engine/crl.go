@@ -5,17 +5,22 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/notify"
 )
 
 const (
-	crlCheckEvery  = 24 * time.Hour
-	crlRenewBefore = 60 * 24 * time.Hour // of pki.CRLValidity's 180 days: two months of daily retries before one lapses
+	crlCheckEvery   = 24 * time.Hour
+	crlRenewBefore  = 60 * 24 * time.Hour // of pki.CRLValidity's 180 days: two months of daily retries before one lapses
+	crlNoticeSource = "crl"
 )
 
 // crlStore is what the renewer reads and saves of the configuration.
 type crlStore interface {
-	CRLsDue(ctx context.Context, due time.Time) ([]string, error)
+	CRLsDue(ctx context.Context, due time.Time) ([]config.CRLDue, error)
 	RenewCRL(ctx context.Context, id string, at time.Time) (config.SaveResult, error)
 }
 
@@ -28,10 +33,17 @@ type crlRenewer struct {
 	// standby reports whether this node is a standby, which takes its settings from the active node.
 	standby func() bool
 	wake    chan struct{}
+	// notice raises or clears one of the source's notifications; raised are the CAs it raised one for.
+	notice func(notify.Raise) error
+	raised map[string]bool
 }
 
-func newCRLRenewer(store crlStore) *crlRenewer {
-	return &crlRenewer{store: store, now: time.Now, wake: make(chan struct{}, 1)}
+func newCRLRenewer(store crlStore, events *bus.Bus) *crlRenewer {
+	c := &crlRenewer{store: store, now: time.Now, wake: make(chan struct{}, 1), raised: map[string]bool{}}
+	if events != nil {
+		c.notice = func(r notify.Raise) error { return notify.Publish(events, crlNoticeSource, r) }
+	}
+	return c
 }
 
 func (c *crlRenewer) nudge() {
@@ -56,19 +68,66 @@ func (c *crlRenewer) run(ctx context.Context) {
 	}
 }
 
+// check renews the due CRLs and clears the notifications of those no longer failing; a standby, which renews none,
+// clears them all.
 func (c *crlRenewer) check(ctx context.Context) {
-	if c.standby != nil && c.standby() {
-		return
+	failing := map[string]bool{}
+	if c.standby == nil || !c.standby() {
+		var ok bool
+		if failing, ok = c.renew(ctx); !ok {
+			return
+		}
 	}
+	for id := range c.raised {
+		if !failing[id] {
+			c.publish(id, notify.Raise{Key: "crl/" + id})
+		}
+	}
+}
+
+// renew issues the due CRLs again, raising a notification for each it cannot renew before it lapses; failing are
+// those CAs. False when the CAs could not be read.
+func (c *crlRenewer) renew(ctx context.Context) (failing map[string]bool, ok bool) {
 	now := c.now()
 	due, err := c.store.CRLsDue(ctx, now.Add(crlRenewBefore))
 	if err != nil {
 		slog.Warn("crl: read the CAs", "error", err)
+		return nil, false
+	}
+	failing = map[string]bool{}
+	for _, ca := range due {
+		_, err := c.store.RenewCRL(ctx, ca.ID, now)
+		if err == nil {
+			continue
+		}
+		slog.Warn("crl: not issued; retrying tomorrow", "ca", ca.ID, "error", err)
+		if ca.NextUpdate.IsZero() {
+			continue // no CRL to lapse
+		}
+		failing[ca.ID] = true
+		severity := notify.Warning
+		if !now.Before(ca.NextUpdate) {
+			severity = notify.Critical
+		}
+		c.publish(ca.ID, notify.Raise{Key: "crl/" + ca.ID, Severity: severity, Link: "/system/certificates", Requires: string(authz.CertificatesRead),
+			Subject: notify.Clip(msg.New(noticeCRLSubject).With(map[string]any{"name": ca.Name})),
+			Detail:  notify.Clip(msg.New(noticeCRLDetail).With(map[string]any{"date": ca.NextUpdate.UTC().Format(time.DateOnly)}))})
+	}
+	return failing, true
+}
+
+// publish raises or clears CA id's notification, and records which are raised.
+func (c *crlRenewer) publish(id string, r notify.Raise) {
+	if c.notice == nil {
 		return
 	}
-	for _, id := range due {
-		if _, err := c.store.RenewCRL(ctx, id, now); err != nil {
-			slog.Warn("crl: not issued; retrying tomorrow", "ca", id, "error", err)
-		}
+	if err := c.notice(r); err != nil {
+		slog.Warn("crl: raise or clear notification", "ca", id, "error", err)
+		return
+	}
+	if r.Severity == "" {
+		delete(c.raised, id)
+	} else {
+		c.raised[id] = true
 	}
 }

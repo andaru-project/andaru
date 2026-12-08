@@ -570,7 +570,7 @@ type CertificateConsumer struct {
 	// AddonID is the add-on's catalog ID, and Setting the name of its certificate-reference setting, or of the settings
 	// list whose row names the certificate at Path, a JSON Pointer under it ("" at the top level).
 	AddonID, Setting, Path string
-	CertificateID    string
+	CertificateID          string
 	// Ifname is an OpenVPN instance's interface.
 	Ifname string
 	// Applied is an "openvpn-ca" CA's certificate in the applied version, and Pinned says its openvpn.conf pins it
@@ -754,26 +754,39 @@ func (s *Store) RenewCRL(ctx context.Context, id string, at time.Time) (SaveResu
 	return s.saveCRL(ctx, systemActor, id, "", nil, at)
 }
 
-// CRLsDue are the CAs of the saved head that can sign, their keys resolved, whose CRL is missing or ends before due.
-func (s *Store) CRLsDue(ctx context.Context, due time.Time) (ids []string, err error) {
+// CRLDue is a CA whose CRL is due: NextUpdate is when its CRL lapses, zero when it has none.
+type CRLDue struct {
+	ID, Name   string
+	NextUpdate time.Time
+}
+
+// CRLsDue are the CAs of the saved head that can sign CRLs whose CRL is missing or ends before due. A CA whose key is
+// unresolved is among them once it has a CRL, which its renewal cannot sign: that CRL lapses unless its key is restored.
+func (s *Store) CRLsDue(ctx context.Context, due time.Time) (list []CRLDue, err error) {
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
-		cas := certificateAuthorities(&state.Config)
-		for _, ca := range state.Config.PKI.CAs {
-			if !cas[ca.ID] || ca.KeyRef == nil || ca.KeyRef.Unresolved {
-				continue
-			}
-			if _, cert, err := pki.Inspect([]byte(ca.CertPEM)); err != nil || !pki.SignsCRLs(cert) {
-				continue
-			}
-			if ca.CRL == nil {
-				ids = append(ids, ca.ID)
-			} else if next, err := time.Parse(time.RFC3339, ca.CRL.NextUpdate); err != nil || next.Before(due) {
-				ids = append(ids, ca.ID)
-			}
-		}
+		list = crlsDue(&state.Config, due)
 		return nil
 	})
-	return ids, err
+	return list, err
+}
+
+func crlsDue(d *declaration, due time.Time) (list []CRLDue) {
+	cas := certificateAuthorities(d)
+	for _, ca := range d.PKI.CAs {
+		unresolved := ca.KeyRef == nil || ca.KeyRef.Unresolved
+		if !cas[ca.ID] || unresolved && ca.CRL == nil {
+			continue
+		}
+		if _, cert, err := pki.Inspect([]byte(ca.CertPEM)); err != nil || !pki.SignsCRLs(cert) {
+			continue
+		}
+		if ca.CRL == nil {
+			list = append(list, CRLDue{ID: ca.ID, Name: ca.Name})
+		} else if next, err := time.Parse(time.RFC3339, ca.CRL.NextUpdate); err != nil || next.Before(due) {
+			list = append(list, CRLDue{ID: ca.ID, Name: ca.Name, NextUpdate: next})
+		}
+	}
+	return list
 }
 
 // saveCRL saves CA caID's CRL issued again at at, revoking certificate certID (whose CA it is) when set. A save that

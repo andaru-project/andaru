@@ -307,6 +307,29 @@ func TestPKIUnresolvedKeysGateApply(t *testing.T) {
 }
 
 // Saving or renewing a certificate needs no apply, but binding one to management does.
+// A CA whose key a restore left unresolved is due once it has a CRL to lapse, so its failed renewal is noticed.
+func TestCRLsDue(t *testing.T) {
+	ca, err := pki.NewCA(pki.CARequest{CommonName: "Andaru CA", KeyAlgorithm: "ecdsa-p256", ValidDays: 365}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
+	mk := func(id string, unresolved bool, next string) pkiCA {
+		c := pkiCA{identity: identity{ID: id, Name: id}, pkiCertInfo: pkiCertInfo{CertPEM: string(ca.CertPEM)}, KeyRef: &secretReference{Secret: "pki_" + id, Unresolved: unresolved}}
+		if next != "" {
+			c.CRL = &pkiCRL{NextUpdate: next}
+		}
+		return c
+	}
+	var d declaration
+	d.PKI.CAs = []pkiCA{mk("none", false, ""), mk("lost", true, "2026-07-30T00:00:00Z"), mk("lostNone", true, ""), mk("later", false, "2026-09-01T00:00:00Z")}
+	got := crlsDue(&d, due)
+	want := []CRLDue{{ID: "none", Name: "none"}, {ID: "lost", Name: "lost", NextUpdate: time.Date(2026, 7, 30, 0, 0, 0, 0, time.UTC)}}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("due %+v", got)
+	}
+}
+
 func TestPKINeedsNoApply(t *testing.T) {
 	a := []byte(`{"links":[],"pki":{"certificates":[{"id":"crt_1"}]}}`)
 	b := []byte(`{"links":[],"pki":{"certificates":[{"id":"crt_2"}]}}`)
