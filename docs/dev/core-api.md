@@ -335,16 +335,21 @@ A restore journal whose configuration must still be published but cannot be here
 `andaru ctl management` moves the management LAN to another port, gives it another IPv4 address, or both, without a
 factory reset ([#499](https://github.com/andaru-project/andaru/issues/499)), as pfSense's and OPNsense's console
 options 1 and 2 do. It is root-only and interactive, with no flags. It lists the host's Ethernet ports, marking the
-management one, and asks for the port (by number or name) and the address (`address/prefix`); when the address moves
-to another subnet and the management segment has a DHCP entry, it asks for that entry's range as `first-last`, or
-`off` to delete the entry, offering the range the installer derives. Empty answers keep what is saved.
+management one, and asks for the port (by number or name) and the address (`address/prefix`). An empty answer keeps
+the saved port or address. When the management segment has a DHCP entry and the address moves to another subnet, or
+into one of the entry's ranges, it asks for the entry's range as `first-last`, or `off` to delete the entry and its
+reservations, offering the range the installer derives; there an empty answer takes the offer. It refuses a range
+outside the subnet, reversed or holding the box's address before anything is saved.
 
-A new port rebinds the management link (`permanentMac`): one the web interface must change is refused, a port another
-link holds or a management segment on a VLAN, bridge or bond. A new address replaces the segment's first static IPv4
-address and keeps the rest, and the gateway. The engine validates the batch as any save, so a gateway, a reservation or
-another object the new subnet no longer takes refuses it and nothing changes. Once confirmed, the change is saved and
-applied, with any saved change not yet applied, and confirmed as `factory-reset` confirms its apply. Run it on the
-console: an SSH session over the management LAN drops, and an apply it cannot confirm rolls back.
+A new port rebinds the management link (`permanentMac`), and with it the VLANs on that link. The web interface changes
+what this command refuses: a port another link holds, a management segment on a VLAN, bridge or bond, and the address
+of a management segment with several static IPv4 addresses. A new address becomes the segment's one static IPv4
+address; the gateway stays. The batch names the saved version the command read, so a change saved meanwhile refuses
+it, and the engine validates it as any save: a gateway, a reservation or another object the new subnet no longer takes
+refuses it and nothing changes. Once confirmed, the change is saved and applied, with any saved change not yet applied,
+and confirmed as `factory-reset` confirms its apply: the command confirms the apply itself once the engine answers, so
+only an apply that fails rolls back, not a port without a cable or an address nobody can reach. Run it on the console:
+an SSH session over the management LAN drops, and the console is where a wrong answer is put right.
 
 ## Factory reset
 
