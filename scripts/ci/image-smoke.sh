@@ -122,7 +122,7 @@ matchpathcon /run/andaru-ppp/pp0.options | grep -q ":pppd_etc_t:" ||
 # Kea runs confined as dhcpd_t (#544): systemd enters it by the label of its binaries, and Kea reads and writes only
 # paths with these labels.
 for l in /usr/sbin/kea-dhcp4:dhcpd_exec_t /usr/sbin/kea-dhcp6:dhcpd_exec_t /usr/bin/kea-lfc:dhcpd_exec_t \
-	/run/andaru-kea/kea-dhcp4.conf:dhcp_etc_t /var/lib/kea/kea-leases4.csv:dhcpd_state_t \
+	/run/andaru-kea:dhcp_etc_t /run/andaru-kea/kea-dhcp4.conf:dhcp_etc_t /var/lib/kea/kea-leases4.csv:dhcpd_state_t \
 	/run/kea/kea4-ctrl-socket:dhcpd_var_run_t; do
 	matchpathcon "${l%%:*}" | grep -q ":${l#*:}:" || fail "Kea would not run confined: $(matchpathcon "${l%%:*}")"
 done
