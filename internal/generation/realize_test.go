@@ -1143,26 +1143,29 @@ func TestActivateSeedLeavesFactoryLinkOut(t *testing.T) {
 }
 
 // The install seed's first apply makes the management port static, with no gateway, where the factory network had taken
-// a lease and the default route: the route goes on purpose and the apply awaits confirmation (#559). A link a
-// generation ran before still fails the apply when it loses the default route.
+// a lease and the default route: the route goes on purpose and the apply awaits confirmation (#559). The route is
+// still waited for when the new set gives one, or when a generation ran the link before.
 func TestActivateSeedDropsFactoryDefaultRoute(t *testing.T) {
-	static := map[string]string{"50-andaru-eth0.network": "[Match]\nName=eth0\n\n[Network]\nAddress=192.168.1.1/24\n"}
+	static := "[Match]\nName=eth0\n\n[Network]\nAddress=192.168.1.1/24\n"
 	for name, c := range map[string]struct {
-		live bool // eth0 runs on a generation's file rather than the factory network
-		want string
+		live  bool // eth0 runs on a generation's file rather than the factory network
+		files map[string]string
+		want  string
 	}{
-		"factory route":      {false, ""},
-		"generation's route": {true, "the IPv4 default route is gone"},
+		"factory route":                 {false, map[string]string{"50-andaru-eth0.network": static}, ""},
+		"factory route, a gateway next": {false, map[string]string{"50-andaru-eth0.network": static + "Gateway=192.168.1.254\n"}, "the IPv4 default route is gone"},
+		"factory route, a lease next":   {false, map[string]string{"50-andaru-eth0.network": static, "50-andaru-eth1.network": "[Match]\nName=eth1\n\n[Network]\nDHCP=ipv4\n"}, "the IPv4 default route is gone"},
+		"generation's route":            {true, map[string]string{"50-andaru-eth0.network": static}, "the IPv4 default route is gone"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
-			b.net.factory, b.net.leaseRoute = !c.live, true
+			b.net.devices["eth1"], b.net.factory, b.net.leaseRoute = true, !c.live, true
 			if c.live {
 				b.live(one)
 			} else {
 				b.net.apply()
 			}
-			id := b.gen(static)
+			id := b.gen(c.files)
 			err := b.r.Activate(t.Context(), id)
 			if c.want == "" {
 				if err != nil {

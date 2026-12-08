@@ -689,6 +689,30 @@ func asksIPv4(data []byte) bool {
 	return false
 }
 
+// givesRoute says whether a set gives the host an IPv4 default route: a DHCPv4 lease, an IPv4 gateway or a PPPoE session.
+func givesRoute(set []placed) bool {
+	if len(pppSessions(set)) > 0 {
+		return true
+	}
+	for _, f := range set {
+		section := ""
+		for line := range strings.SplitSeq(string(f.data), "\n") {
+			if strings.HasPrefix(line, "[") {
+				section = line
+			}
+			if value, ok := strings.CutPrefix(line, "DHCP="); ok && (value == "yes" || value == "ipv4") {
+				return true
+			}
+			if value, ok := strings.CutPrefix(line, "Gateway="); ok && section == "[Network]" {
+				if a, err := netip.ParseAddr(value); err == nil && a.Is4() {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // Why an activation failed. A verification reason is shown once the wait for the network is over.
 const (
 	activateFailed          msg.Key = "generation.activateFailed"
@@ -848,9 +872,9 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	names = slices.DeleteFunc(names, func(name string) bool {
 		return factory(name) && !slices.ContainsFunc(next, func(f placed) bool { return filepath.Base(f.path) == "50-andaru-"+name+".network" })
 	})
-	// Nor is a default route the factory network's DHCP gave, on any link: the seed carries no gateway, and makes the
-	// management port static, so the route its lease gave goes too (#559).
-	route = route && !factory(before.route)
+	// Nor is a default route the factory network's DHCP gave, on any link, when the new set gives none: the seed carries
+	// no gateway and makes the management port static, so the route its lease gave goes too (#559).
+	route = route && !(factory(before.route) && !givesRoute(next))
 
 	// State first: a kill before the pointer moves leaves a generation that was never pending.
 	if err := r.writeState("activate:state-activating", id, State{State: Activating, Previous: p.Live}); err != nil {

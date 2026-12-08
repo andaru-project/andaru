@@ -26,7 +26,7 @@ The seed's apply replaces the factory network on every port: a port the seed lea
 gave an address (a WAN port on a DHCP network), loses it, and the apply gate's check for a cut-off session does not
 apply to it, since no session runs yet
 ([#454](https://github.com/andaru-project/andaru/issues/454)). The default route a factory DHCP lease gave any port
-goes too, the management port's included, since the seed carries no gateway, and the apply does not wait for it
+goes too, the management port's included: the seed gives no default route, so the apply does not wait for one
 ([#559](https://github.com/andaru-project/andaru/issues/559)).
 
 The seed holds the management interface, the same thing a factory reset keeps, its DHCP server, and the hashes of
