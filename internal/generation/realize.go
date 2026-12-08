@@ -689,7 +689,8 @@ func asksIPv4(data []byte) bool {
 	return false
 }
 
-// givesRoute says whether a set gives the host an IPv4 default route: a DHCPv4 lease, an IPv4 gateway or a PPPoE session.
+// givesRoute says whether a set gives the host an IPv4 default route: a DHCPv4 lease, an IPv4 gateway, a declared
+// 0.0.0.0/0 route or a PPPoE session.
 func givesRoute(set []placed) bool {
 	if len(pppSessions(set)) > 0 {
 		return true
@@ -705,6 +706,11 @@ func givesRoute(set []placed) bool {
 			}
 			if value, ok := strings.CutPrefix(line, "Gateway="); ok && section == "[Network]" {
 				if a, err := netip.ParseAddr(value); err == nil && a.Is4() {
+					return true
+				}
+			}
+			if value, ok := strings.CutPrefix(line, "Destination="); ok && section == "[Route]" {
+				if p, err := netip.ParsePrefix(value); err == nil && p.Addr().Is4() && p.Bits() == 0 {
 					return true
 				}
 			}

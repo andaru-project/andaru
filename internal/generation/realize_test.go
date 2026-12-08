@@ -1154,6 +1154,7 @@ func TestActivateSeedDropsFactoryDefaultRoute(t *testing.T) {
 	}{
 		"factory route":                 {false, map[string]string{"50-andaru-eth0.network": static}, ""},
 		"factory route, a gateway next": {false, map[string]string{"50-andaru-eth0.network": static + "Gateway=192.168.1.254\n"}, "the IPv4 default route is gone"},
+		"factory route, a route next":   {false, map[string]string{"50-andaru-eth0.network": static + "\n[Route]\nDestination=0.0.0.0/0\nGateway=192.168.1.254\n"}, "the IPv4 default route is gone"},
 		"factory route, a lease next":   {false, map[string]string{"50-andaru-eth0.network": static, "50-andaru-eth1.network": "[Match]\nName=eth1\n\n[Network]\nDHCP=ipv4\n"}, "the IPv4 default route is gone"},
 		"generation's route":            {true, map[string]string{"50-andaru-eth0.network": static}, "the IPv4 default route is gone"},
 	} {
