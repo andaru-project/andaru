@@ -1710,6 +1710,8 @@ export interface SyncStatus {
   allowedSigners: Array<{ principal: string; key: string; fingerprint: string }>;
   // The last remote head this node took or pushed.
   accepted: string;
+  // The local commits after accepted: all of them before the first push.
+  unpushed: number;
   // A verified head this node did not take: a pending import, or a conflict when this node has unpushed commits too.
   // reservation is an accept being saved, which a client that reloaded resumes with its operationId.
   held?: SyncHead & {

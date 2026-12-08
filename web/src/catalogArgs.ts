@@ -900,6 +900,7 @@ export interface CatalogArgs {
   "backups.sync.status.pulling": Record<never, never>;
   "backups.sync.status.push": Record<never, never>;
   "backups.sync.status.pushFailed": Record<never, never>;
+  "backups.sync.status.unpushed": { count: number };
   "backups.sync.status.version": { version: string | number };
   "backups.sync.title": Record<never, never>;
   "backups.sync.what": Record<never, never>;

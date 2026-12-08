@@ -56,7 +56,7 @@ const preview = (fields: Partial<SyncImportPreview> = {}): SyncImportPreview => 
 describe('SyncStatusView', () => {
   it('shows the accepted commit and the last pull, and pulls on Sync now', async () => {
     const user = userEvent.setup();
-    let st = enabled({ pull: { id: 'p1', pending: false, at: '2026-12-08T09:00:00Z', head } });
+    let st = enabled({ pull: { id: 'p1', pending: false, at: '2026-12-08T09:00:00Z', head }, unpushed: 2 });
     const pulls: string[] = [];
     fetchRoutes({
       '/api/v1/sync': () => jsonResponse(200, st),
@@ -69,6 +69,7 @@ describe('SyncStatusView', () => {
     renderPanel();
     const table = await screen.findByRole('table', { name: 'Settings sync status' });
     expect(within(table).getByText('cccccccccccc')).toBeInTheDocument();
+    expect(within(table).getByText(/2 commits not pushed/)).toBeInTheDocument();
     expect(within(table).getByText('aaaaaaaaaaaa')).toBeInTheDocument();
     expect(within(table).getByText(/Pulled/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Sync now' }));

@@ -70,7 +70,7 @@ export function SyncStatusView({ api, session, status, reload, onRestored, onSes
               <Table.Th scope="row">{t('backups.sync.status.commit')}</Table.Th>
               <Table.Td>
                 {status.head
-                  ? <><Text span ff="monospace" size="sm">{short(status.head)}</Text>{status.savedVersion && ` · ${t('backups.sync.status.version', { version: status.savedVersion })}`}</>
+                  ? <><Text span ff="monospace" size="sm">{short(status.head)}</Text>{status.savedVersion && ` · ${t('backups.sync.status.version', { version: status.savedVersion })}`}{status.unpushed > 0 && ` · ${t('backups.sync.status.unpushed', { count: status.unpushed })}`}</>
                   : t('common.none')}
               </Table.Td>
             </Table.Tr>

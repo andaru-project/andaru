@@ -912,6 +912,8 @@
   "backups.sync.status.pulling": "Pulling…",
   "backups.sync.status.push": "Last push",
   "backups.sync.status.pushFailed": "The last push failed",
+  "backups.sync.status.unpushed.one": "{count} commit not pushed",
+  "backups.sync.status.unpushed.other": "{count} commits not pushed",
   "backups.sync.status.version": "settings version {version}",
   "backups.sync.title": "Settings repository",
   "backups.sync.what": "settings repository",
