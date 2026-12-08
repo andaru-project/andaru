@@ -69,14 +69,15 @@ func TestAct(t *testing.T) {
 		actions []Action
 		want    string
 	}{
-		{[]Action{{Action: "socket", Name: "admin", Data: "bogus\n"}, {Action: "expect", Contains: "Success"}, {Action: "restart"}}, `action 2 (expect): the reply does not contain "Success": "Unknown command"`},
+		{[]Action{{Action: "socket", Name: "admin", Data: "bogus\n"}, {Action: "expect", Contains: "Success"}, {Action: "restart"}}, `action 2 (expect): the reply of 16 bytes does not contain "Success"`},
 		{[]Action{{Action: "socket", Name: "master", Data: "reload\n"}}, `socket "master" is not declared`},
 		{[]Action{{Action: "signal", Name: "KILL"}}, `signal "KILL" is not one of`},
 		{[]Action{{Action: "exec"}}, `unknown action "exec"`},
 	} {
 		did = nil
 		err := h.Act(t.Context(), "proxy", []string{"admin"}, tc.actions)
-		if err == nil || !strings.Contains(err.Error(), tc.want) || len(did) > 0 {
+		// No error repeats the reply, which may hold a credential too short for the scrub.
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "Unknown command") || len(did) > 0 {
 			t.Errorf("%v: got %v, did %v; want %q", tc.actions, err, did, tc.want)
 		}
 	}

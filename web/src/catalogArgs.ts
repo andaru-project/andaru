@@ -280,6 +280,7 @@ export interface CatalogArgs {
   "addons.install.settingsKept": Record<never, never>;
   "addons.install.title": { name: string | number };
   "addons.journalAccess": Record<never, never>;
+  "addons.journalAccess.unscrubbed": Record<never, never>;
   "addons.journalAccess.updateText": { name: string | number };
   "addons.list.actions": Record<never, never>;
   "addons.list.add": Record<never, never>;

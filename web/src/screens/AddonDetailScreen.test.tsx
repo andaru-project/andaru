@@ -965,6 +965,7 @@ it('says an add-on reads every log on the box, and why, before installing it', a
 
   const note = await screen.findByRole('note');
   expect(within(note).getByText('Reads every log on this firewall')).toBeInTheDocument();
+  expect(within(note).getByText("This includes other add-ons' output, which Andaru does not clear of secrets.")).toBeInTheDocument();
   expect(within(note).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Ships the logs to your server.']);
   expect(screen.queryByText('Privileged mode')).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Install' }));
@@ -1148,6 +1149,7 @@ it('asks to confirm an update that newly reads the journal even when it names no
   await user.click(screen.getAllByRole('button', { name: 'Install update' })[0]);
   const dialog = await screen.findByRole('dialog', { name: 'Update Sample Add-on' });
   expect(within(dialog).getByText('This version of Sample Add-on reads every log on this firewall.')).toBeInTheDocument();
+  expect(within(dialog).getByText("This includes other add-ons' output, which Andaru does not clear of secrets.")).toBeInTheDocument();
   expect(within(dialog).queryByRole('note')).not.toBeInTheDocument();
   expect(within(dialog).queryByRole('listitem')).not.toBeInTheDocument();
   expect(calls).toEqual([]);

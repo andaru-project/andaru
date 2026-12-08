@@ -472,7 +472,8 @@ export interface UpnpMapping {
 /**
  * What a rule, or a chain's default policy, matched, kept across ruleset replacements and reboots: the packets it
  * decided on and their bytes. A refusal counts attempts, each refused connection once however often it was sent
- * again; an allow rule counts its connections' traffic after the packet that opened each.
+ * again: an estimate, as the firewall remembers a refusal only 2 minutes after its last try and only so many at once.
+ * An allow rule counts its connections' traffic after the packet that opened each.
  */
 export interface RuleCount {
   packets: number;

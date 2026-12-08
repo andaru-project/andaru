@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Alert, Badge, Button, Group, List, Modal, Stack, Text } from '@mantine/core';
 import { t } from '../i18n';
 import { ShieldMark } from './Marks';
@@ -12,9 +13,14 @@ export function SystemAccessNote({ reasons }: { reasons?: string[] }) {
   return <ReasonsNote title={t('addons.detail.privileged')} reasons={reasons} />;
 }
 
-// JournalAccessNote says an add-on reads every log on the box, and why, as its manifest says.
+// JournalAccessNote says an add-on reads every log on the box, other add-ons' unscrubbed output too, and why, as its
+// manifest says.
 export function JournalAccessNote({ reasons }: { reasons?: string[] }) {
-  return <ReasonsNote title={t('addons.journalAccess')} reasons={reasons} />;
+  return (
+    <ReasonsNote title={t('addons.journalAccess')} reasons={reasons}>
+      <Text size="sm">{t('addons.journalAccess.unscrubbed')}</Text>
+    </ReasonsNote>
+  );
 }
 
 // shownReasons is a manifest's reasons that have text to show: the UI guards what the engine would never send.
@@ -22,16 +28,19 @@ function shownReasons(reasons: unknown): string[] {
   return Array.isArray(reasons) ? reasons.filter((r): r is string => typeof r === 'string' && r.trim() !== '') : [];
 }
 
-function ReasonsNote({ title, reasons }: { title: string; reasons?: string[] }) {
+function ReasonsNote({ title, reasons, children }: { title: string; reasons?: string[]; children?: ReactNode }) {
   const shown = shownReasons(reasons);
   return (
     <Alert color="blue" variant="light" role="note" icon={<ShieldMark />} title={title}>
-      {shown.length > 0 && (
-        <List size="sm" spacing={2}>
-          {/* Reasons are distinct as declared, not necessarily once translated: keyed by position. */}
-          {shown.map((reason, i) => <List.Item key={i}>{reason}</List.Item>)}
-        </List>
-      )}
+      <Stack gap="xs">
+        {children}
+        {shown.length > 0 && (
+          <List size="sm" spacing={2}>
+            {/* Reasons are distinct as declared, not necessarily once translated: keyed by position. */}
+            {shown.map((reason, i) => <List.Item key={i}>{reason}</List.Item>)}
+          </List>
+        )}
+      </Stack>
     </Alert>
   );
 }
@@ -71,7 +80,8 @@ export function ConfirmGrantsModal({ opened, name, systemAccess, journalAccess, 
         {journalAccess && (
           <>
             <Text size="sm">{t('addons.journalAccess.updateText', { name })}</Text>
-            {journalReasons.length > 0 && <JournalAccessNote reasons={journalReasons} />}
+            <Text size="sm">{t('addons.journalAccess.unscrubbed')}</Text>
+            {journalReasons.length > 0 && <ReasonsNote title={t('addons.journalAccess')} reasons={journalReasons} />}
           </>
         )}
         <Group justify="flex-end" gap="xs">
