@@ -119,6 +119,20 @@ for f in /run/andaru-unbound/andaru.conf /run/andaru-leases/leases.conf; do
 done
 matchpathcon /run/andaru-ppp/pp0.options | grep -q ":pppd_etc_t:" ||
 	fail "PPPoE options would not be readable by pppd: $(matchpathcon /run/andaru-ppp/pp0.options)"
+# Kea runs confined as dhcpd_t (#544): systemd enters it by the label of its binaries, and Kea reads and writes only
+# paths with these labels.
+for l in /usr/sbin/kea-dhcp4:dhcpd_exec_t /usr/sbin/kea-dhcp6:dhcpd_exec_t /usr/bin/kea-lfc:dhcpd_exec_t \
+	/run/andaru-kea:dhcp_etc_t /run/andaru-kea/kea-dhcp4.conf:dhcp_etc_t /var/lib/kea/kea-leases4.csv:dhcpd_state_t \
+	/run/kea/kea4-ctrl-socket:dhcpd_var_run_t; do
+	matchpathcon "${l%%:*}" | grep -q ":${l#*:}:" || fail "Kea would not run confined: $(matchpathcon "${l%%:*}")"
+done
+# The rules that let systemd enter dhcpd_t under NoNewPrivileges and Kea create its control sockets: the build fails
+# without the types, but not without these.
+(cd /tmp && semodule -c -E dhcp -E andaru >/dev/null 2>&1) || fail "the dhcp or andaru policy module is not installed"
+for r in "(typetransition initrc_domain dhcpd_exec_t process dhcpd_t)" "(allow init_t dhcpd_t (process2 (nnp_transition)))" \
+	"(allow dhcpd_t dhcpd_var_run_t (sock_file (create getattr unlink)))"; do
+	cat /tmp/dhcp.cil /tmp/andaru.cil | grep -qF "$r" || fail "the policy lacks $r: Kea would not run confined"
+done
 # The daemons facing the LAN run sandboxed (#543): their units load, and each scores at most 3.0 in
 # systemd-analyze security, where the Fedora units alone score over 9.
 # --recursive-errors=no fails on a misspelled directive too, which plain verify only warns about.
