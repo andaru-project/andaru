@@ -49,6 +49,7 @@ type fakeNetworkd struct {
 
 	noAddress, noRoute bool
 	factory            bool // the image's factory network runs every link no file binds, with a DHCP lease
+	leaseRoute         bool // eth0 has the default route only from a DHCP lease, not from a static address
 	stopped            bool // networkd is not running: networkctl fails
 	// table is the comment of the loaded inet andaru table, "" when none is loaded; tableComment overrides what nft reports.
 	table, tableComment string
@@ -405,7 +406,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		if f.noRoute || f.noAddress {
 			return []byte("[]"), nil
 		}
-		if len(f.address["eth0"]) > 0 {
+		if len(f.address["eth0"]) > 0 && (!f.leaseRoute || slices.Contains(f.address["eth0"], "10.0.1.19/20")) {
 			return []byte(`[{"dst":"default","gateway":"10.0.0.1","dev":"eth0"}]`), nil
 		}
 		for _, device := range slices.Sorted(maps.Keys(f.ppp)) {
@@ -1124,6 +1125,44 @@ func TestActivateSeedLeavesFactoryLinkOut(t *testing.T) {
 				b.net.apply()
 			}
 			id := b.gen(c.files)
+			err := b.r.Activate(t.Context(), id)
+			if c.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if g := b.read(id); g.State.State != Awaiting {
+					t.Fatalf("state = %+v", g.State)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("activate = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// The install seed's first apply makes the management port static, with no gateway, where the factory network had taken
+// a lease and the default route: the route goes on purpose and the apply awaits confirmation (#559). A link a
+// generation ran before still fails the apply when it loses the default route.
+func TestActivateSeedDropsFactoryDefaultRoute(t *testing.T) {
+	static := map[string]string{"50-andaru-eth0.network": "[Match]\nName=eth0\n\n[Network]\nAddress=192.168.1.1/24\n"}
+	for name, c := range map[string]struct {
+		live bool // eth0 runs on a generation's file rather than the factory network
+		want string
+	}{
+		"factory route":      {false, ""},
+		"generation's route": {true, "the IPv4 default route is gone"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.net.factory, b.net.leaseRoute = !c.live, true
+			if c.live {
+				b.live(one)
+			} else {
+				b.net.apply()
+			}
+			id := b.gen(static)
 			err := b.r.Activate(t.Context(), id)
 			if c.want == "" {
 				if err != nil {
