@@ -605,6 +605,11 @@ func NewCRL(issuer Issuer, number *big.Int, revoked []x509.RevocationListEntry, 
 	return pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der}), nil
 }
 
+// SignsCRLs reports whether CA cert can sign a CRL: x509 needs its cRLSign key usage and a subject key identifier.
+func SignsCRLs(cert *x509.Certificate) bool {
+	return cert.KeyUsage&x509.KeyUsageCRLSign != 0 && len(cert.SubjectKeyId) > 0
+}
+
 // ParseCRL reads PEM holding exactly one CRL, which issuer signed.
 func ParseCRL(crlPEM []byte, issuer *x509.Certificate) (*x509.RevocationList, error) {
 	trimmed := bytes.TrimSpace(crlPEM)

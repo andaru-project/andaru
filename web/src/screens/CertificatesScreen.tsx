@@ -188,10 +188,10 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
 
   // A certificate is revoked when the CA that issued it lists its serial; only a CA with its key can revoke.
   const revoked = (cert: PKICertificate) => Boolean(cert.caId && casById.get(cert.caId)?.crl?.revoked.some((r) => r.serial === cert.serial));
-  const revocable = (cert: PKICertificate) => {
-    const ca = cert.caId ? casById.get(cert.caId) : undefined;
-    return Boolean(ca?.keyRef && !ca.keyRef.unresolved && !revoked(cert));
-  };
+  // Issued by a CA with its key and not revoked: revocable once that key is at hand.
+  const unrevoked = (cert: PKICertificate) => Boolean(cert.caId && casById.get(cert.caId)?.keyRef && !revoked(cert));
+  const revocable = (cert: PKICertificate) => unrevoked(cert) && !casById.get(cert.caId ?? '')?.keyRef?.unresolved;
+  const revoking = deleteTarget?.kind === 'revoke';
 
   async function confirmDelete() {
     if (!deleteTarget || deleting) return;
@@ -199,7 +199,7 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
     setDeleteError('');
     try {
       if (deleteTarget.kind === 'revoke') {
-        await api.revokePkiCertificate(deleteTarget.item.value.id);
+        await api.revokePkiCertificate(deleteTarget.item.value.id, deleteTarget.item.version);
       } else if (deleteTarget.kind === 'ca') {
         await api.deletePkiCA(deleteTarget.item.value.id, deleteTarget.item.version);
       } else if (deleteTarget.kind === 'certificate') {
@@ -656,18 +656,18 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
       <Modal
         opened={deleteTarget !== null}
         onClose={() => { if (!deleting) setDeleteTarget(null); }}
-        title={t(deleteTarget?.kind === 'revoke' ? 'certificates.revoke.title' : 'certificates.delete.title')}
+        title={t(revoking ? 'certificates.revoke.title' : 'certificates.delete.title')}
         centered
         lockScroll={false}
         closeButtonProps={{ 'aria-label': t('common.close'), disabled: deleting }}
       >
         <Stack>
           {deleteError && (
-            <Alert color="red" role="alert" title={t(deleteTarget?.kind === 'revoke' ? 'certificates.revoke.failed' : 'certificates.delete.failed')}>
+            <Alert color="red" role="alert" title={t(revoking ? 'certificates.revoke.failed' : 'certificates.delete.failed')}>
               {deleteError}
             </Alert>
           )}
-          {deleteTarget?.kind === 'revoke' ? (
+          {revoking ? (
             <Text size="sm">
               {t('certificates.revoke.before')}<strong>{deleteTarget.item.value.name}</strong>{t('certificates.revoke.after')}
             </Text>
@@ -676,15 +676,18 @@ export function CertificatesScreen({ api, session, onSaved, onSessionLost }: Cer
               {t('certificates.delete.before')}<strong>{deleteTarget?.item.value.name}</strong>{t('certificates.delete.after')}
             </Text>
           )}
-          {deleteTarget?.kind === 'certificate' && revocable(deleteTarget.item.value) && (
-            <Alert color="orange" role="note">{t('certificates.delete.notRevoked')}</Alert>
+          {deleteTarget?.kind === 'certificate' && unrevoked(deleteTarget.item.value) && (
+            <Alert color="orange" role="note">
+              {t('certificates.delete.notRevoked')}
+              {revocable(deleteTarget.item.value) && ` ${t('certificates.delete.revokeFirst')}`}
+            </Alert>
           )}
           <Group justify="flex-end" gap="xs">
             <Button variant="default" disabled={deleting} onClick={() => setDeleteTarget(null)}>
               {t('common.cancel')}
             </Button>
-            <Button color={deleteTarget?.kind === 'revoke' ? 'orange' : 'red'} loading={deleting} onClick={() => void confirmDelete()}>
-              {t(deleteTarget?.kind === 'revoke' ? 'certificates.revoke.action' : 'common.delete')}
+            <Button color={revoking ? 'orange' : 'red'} loading={deleting} onClick={() => void confirmDelete()}>
+              {t(revoking ? 'certificates.revoke.action' : 'common.delete')}
             </Button>
           </Group>
         </Stack>

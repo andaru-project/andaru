@@ -163,10 +163,8 @@ func (r *renderer) openvpn() {
 				}
 			}
 			var crls []string
-			for _, ca := range r.caPath(o.CAID) {
-				if ca.CRL != nil {
-					crls = append(crls, ca.CRL.PEM)
-				}
+			for _, ca := range r.crlCAs(o.CAID) {
+				crls = append(crls, ca.CRL.PEM)
 			}
 			if crl := OpenVPNCRL(crls); crl != "" {
 				r.file(dir+"crl.pem", "0644", crl, sources)

@@ -58,13 +58,19 @@ func selfSignedLeaf(t *testing.T) pki.Issued {
 // fixedCA is a CA dated 2026, issued by parent, or self-signed (a root) when parent is nil.
 func fixedCA(t *testing.T, cn string, parent *pki.Issuer) pki.Issued {
 	t.Helper()
+	return fixedCAUsage(t, cn, parent, x509.KeyUsageCertSign|x509.KeyUsageCRLSign)
+}
+
+// fixedCAUsage is fixedCA with key usage usage.
+func fixedCAUsage(t *testing.T, cn string, parent *pki.Issuer, usage x509.KeyUsage) pki.Issued {
+	t.Helper()
 	key, err := pki.GenerateKey("ecdsa-p256")
 	if err != nil {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: cn}, NotBefore: at, NotAfter: at.AddDate(2, 0, 0),
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign}
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: usage}
 	issuer, signer := tmpl, key
 	if parent != nil {
 		issuer, signer = parent.Cert, parent.Key

@@ -2,7 +2,13 @@ package engine
 
 import (
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +19,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/pki"
 )
 
 // The head's CRLs reach an OpenVPN instance and strongSwan that already check one, so a renewal or a revocation is in
@@ -62,9 +69,27 @@ func TestCertSyncStagesCRLs(t *testing.T) {
 		got.IPsec["x509crl/"+ca+".crl"] != "CA CRL\n" || got.IPsec["x509crl/"+root+".crl"] != "" || got.Validate() != nil {
 		t.Fatalf("staged %+v %+v", got.OpenVPN, got.IPsec)
 	}
-	crls[1].PEM = "" // a root without a CRL: the CA's alone
+	crls = crls[:1] // a root without a CRL: the CA's alone
 	if err := c.sync(t.Context()); err != nil || got.OpenVPN["ovpn0"]["crl.pem"] != "CA CRL\n" {
 		t.Fatalf("staged %+v %v", got.OpenVPN, err)
+	}
+	// A pinned intermediate replaced in the head with the same key: its CRL still verifies against the applied one, so
+	// it is staged while ca.crt waits for an apply. With another key, neither is.
+	key, err := pki.GenerateKey("ecdsa-p256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, renewed := caWithKey(t, key, 1), caWithKey(t, key, 2)
+	consumers := []config.CertificateConsumer{{Kind: "openvpn-ca", CertificateID: ca, Ifname: "ovpn0", Applied: applied, Pinned: true}}
+	c = newCertSync(stateDir, runtimeDir, staticCatalog(addon.EmptyCatalog()), func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
+		return consumers, map[string]config.CertificateMaterial{ca: {CertPEM: renewed, ChainPEM: "ROOT\n", CRLs: crls}}, nil
+	}, c.realize)
+	if err := c.sync(t.Context()); err != nil || got.OpenVPN["ovpn0"]["crl.pem"] != "CA CRL\n" || got.OpenVPN["ovpn0"]["ca.crt"] != "" {
+		t.Fatalf("same key: %+v %v", got.OpenVPN, err)
+	}
+	consumers[0].Applied = caPEM
+	if err := c.sync(t.Context()); err != nil || got.OpenVPN["ovpn0"]["crl.pem"] != "" {
+		t.Fatalf("another key: %+v %v", got.OpenVPN, err)
 	}
 }
 
@@ -109,5 +134,25 @@ func TestCRLRenewer(t *testing.T) {
 		if len(store.asked) != 0 || len(store.renewed) != 1 {
 			t.Fatalf("a standby renewed: %v", store.renewed)
 		}
+		// Active again, it checks once a day with no save to nudge it.
+		standby = false
+		time.Sleep(crlCheckEvery)
+		synctest.Wait()
+		if len(store.renewed) < 2 {
+			t.Fatalf("no daily check: %v", store.renewed)
+		}
 	})
+}
+
+// caWithKey is a CA certificate for key with serial serial.
+func caWithKey(t *testing.T, key crypto.Signer, serial int64) string {
+	t.Helper()
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: "staff"}, NotBefore: at, NotAfter: at.AddDate(1, 0, 0),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }

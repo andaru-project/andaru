@@ -943,6 +943,7 @@ export interface CatalogArgs {
   "certificates.delete.before": Record<never, never>;
   "certificates.delete.failed": Record<never, never>;
   "certificates.delete.notRevoked": Record<never, never>;
+  "certificates.delete.revokeFirst": Record<never, never>;
   "certificates.delete.title": Record<never, never>;
   "certificates.deleted": { name: string | number };
   "certificates.description": Record<never, never>;

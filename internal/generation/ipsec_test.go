@@ -87,8 +87,13 @@ func TestIPsecPaths(t *testing.T) {
 		fps, _ := ipsecConnectionFingerprints([]placed{{path: ipsecConf, data: conf}, {path: ca + ".pem", data: []byte("CA\n")}, {path: crl, data: []byte(list)}})
 		return fps[ipsA]
 	}
-	if !allowed(crl) || modeFor(crl) != "0644" || withCRL("CRL1\n") == withCRL("CRL2\n") {
-		t.Fatal("a new CRL left the connection's digest as it was")
+	if !allowed(crl) || modeFor(crl) != "0644" || withCRL(testCRL(t, 1, 7)) == withCRL(testCRL(t, 2, 7, 9)) {
+		t.Fatal("a new revocation left the connection's digest as it was")
+	}
+	withoutCRL, _ := ipsecConnectionFingerprints([]placed{{path: ipsecConf, data: conf}, {path: ca + ".pem", data: []byte("CA\n")}})
+	// A CRL issued again with the same revocations, or a CA's first, which revokes none, ends no SA.
+	if withCRL(testCRL(t, 1, 7)) != withCRL(testCRL(t, 2, 7)) || withCRL(testCRL(t, 1)) != withoutCRL[ipsA] {
+		t.Fatal("a CRL that revokes nothing new changed the connection's digest")
 	}
 }
 

@@ -242,14 +242,14 @@ func (r Realizer) live(p Pointers) ([]placed, error) {
 	return r.replaced(g), nil
 }
 
-// replaced is what a generation placed, as the set being replaced: paths and hashes, plus swanctl.conf's content so
-// IPsec can tell which connections changed. Only the paths matter otherwise, so a corrupt generation is no obstacle.
+// replaced is what a generation placed, as the set being replaced: paths and hashes, plus swanctl.conf's and the CRLs'
+// content so IPsec can tell which connections changed. Only the paths matter otherwise, so a corrupt generation is no obstacle.
 func (r Realizer) replaced(g Generation) []placed {
 	out := make([]placed, 0, len(g.Files))
 	for _, f := range g.Files {
 		if allowed(f.Path) && f.Path != filterEntry {
 			p := placed{path: f.Path, sha256: f.SHA256}
-			if f.Path == ipsecConf {
+			if f.Path == ipsecConf || strings.HasPrefix(f.Path, ipsecDir+"/x509crl/") {
 				if data, err := g.content(r.dir(), f); err == nil {
 					p.data = data
 				}

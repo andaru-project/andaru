@@ -2,9 +2,12 @@ package generation
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -76,10 +79,39 @@ func (r Realizer) openvpnSum(name string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if strings.HasSuffix(path, "/crl.pem") {
+			data = crlRevocations(data) // OpenVPN reads a CRL issued again on its own; it revokes nothing new
+		}
 		fmt.Fprintf(h, "%s\x00%d\x00", path, len(data))
 		h.Write(data)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// crlRevocations is what decides which peers the CRLs in PEM data refuse: each one's issuer and revoked serials,
+// sorted: a CA's first CRL, which revokes nothing, changes nothing either. Data that holds no CRL is itself.
+func crlRevocations(data []byte) []byte {
+	var out []string
+	blocks := 0
+	for rest := data; ; {
+		var block *pem.Block
+		if block, rest = pem.Decode(rest); block == nil {
+			break
+		}
+		blocks++
+		crl, err := x509.ParseRevocationList(block.Bytes)
+		if err != nil {
+			return data
+		}
+		for _, e := range crl.RevokedCertificateEntries {
+			out = append(out, hex.EncodeToString(crl.RawIssuer)+" "+e.SerialNumber.Text(16))
+		}
+	}
+	if blocks == 0 {
+		return data
+	}
+	slices.Sort(out)
+	return []byte(strings.Join(out, "\n"))
 }
 
 // openvpn stops the instances the new set dropped, removing their directories, and starts the ones it carries. A
@@ -154,6 +186,14 @@ func (r Realizer) syncOpenVPNCertificates(ctx context.Context, instances map[str
 				mode = 0o400
 			}
 			if sameRegularFile(dir+file, []byte(files[file]), mode) {
+				continue
+			}
+			// OpenVPN reads a changed crl-verify file at each new TLS session: only a newly revoked certificate needs
+			// the restart that ends the sessions it holds.
+			if old, err := os.ReadFile(dir + file); file == "crl.pem" && err == nil && bytes.Equal(crlRevocations(old), crlRevocations([]byte(files[file]))) {
+				if err := writeAtomic(dir+file, []byte(files[file]), mode); err != nil {
+					return fmt.Errorf("place OpenVPN credential %s: %w", filepath.Join(name, file), err)
+				}
 				continue
 			}
 			if !restart {

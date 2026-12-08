@@ -54,7 +54,13 @@ func ipsecConnectionFingerprints(files []placed) (digests map[string]string, sta
 	bySHA := map[string]string{}
 	for _, f := range files {
 		if isIPsecFile(f.path) {
-			if f.sha256 != "" {
+			if strings.HasSuffix(f.path, ".crl") && f.data != nil {
+				// A CRL issued again revoking the same certificates ends no SA, nor does one that revokes none.
+				if revoked := crlRevocations(f.data); len(revoked) > 0 {
+					sum := sha256.Sum256(revoked)
+					bySHA[f.path] = hex.EncodeToString(sum[:])
+				}
+			} else if f.sha256 != "" {
 				bySHA[f.path] = f.sha256
 			} else {
 				sum := sha256.Sum256(f.data)

@@ -258,4 +258,15 @@ func TestIPsecCRL(t *testing.T) {
 	if hasFile(r, IPsecDir+"x509crl/"+rootCAID+".crl") {
 		t.Fatal("a CRL for a CA that has none")
 	}
+	// The root's CRL too, and a connection that trusts the root gets the intermediate's.
+	r = render(t, withCRLs(t, in, map[string]string{rootCAID: "ROOT CRL"}))
+	if fileEnding(t, r, IPsecDir+"x509crl/"+rootCAID+".crl").Content != "ROOT CRL\n" {
+		t.Fatal("no CRL of the CA above")
+	}
+	root := change(t, in, func(d map[string]any) {
+		item(d["vpn"].(map[string]any), "ipsec", 1)["auth"].(map[string]any)["caId"] = rootCAID
+	})
+	if r = render(t, withCRLs(t, root, map[string]string{interCAID: "INTER CRL"})); !hasFile(r, IPsecDir+"x509crl/"+interCAID+".crl") {
+		t.Fatal("no CRL of the CA below")
+	}
 }

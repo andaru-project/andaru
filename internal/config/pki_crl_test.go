@@ -1,7 +1,8 @@
 package config
 
 import (
-	"encoding/json"
+	"crypto/x509"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ func TestCRLRevokeAndRenew(t *testing.T) {
 	}
 	s = p.State
 	save := func(caID, certID string, at time.Time, next Version) error {
-		c, err := crlChanges(&s, caID, certID, at)
+		c, err := crlChanges(&s, caID, certID, nil, at)
 		if err == nil {
 			p, err = prepareChanges(&s, c, next, fixedTime)
 		}
@@ -49,9 +50,21 @@ func TestCRLRevokeAndRenew(t *testing.T) {
 	if crl == nil || crl.NextUpdate != "2026-08-28T12:00:00Z" || len(crl.Revoked) != 0 {
 		t.Fatalf("first CRL %+v", crl)
 	}
-	if err := save("", crtID, at.Add(time.Hour), "11"); err != nil {
+	first := *crl
+	// A revocation of a certificate since replaced is refused: the operator confirmed another one.
+	stale := Version("1")
+	if _, err := crlChanges(&s, "", crtID, &stale, at); !strings.Contains(faultText(err), "PRECONDITION_FAILED") {
+		t.Fatalf("stale revoke: %s", faultText(err))
+	}
+	current := s.Versions[objectKey{"pki.certificates", crtID}].Version
+	c, err := crlChanges(&s, "", crtID, &current, at.Add(time.Hour))
+	if err == nil {
+		p, err = prepareChanges(&s, c, "11", fixedTime)
+	}
+	if err != nil {
 		t.Fatalf("revoke: %s", faultText(err))
 	}
+	s = p.State
 	crl = s.Config.PKI.CAs[0].CRL
 	if want := []pkiRevocation{{Serial: leaf.Info.Serial, RevokedAt: "2026-03-01T13:00:00Z"}}; len(crl.Revoked) != 1 || crl.Revoked[0] != want[0] {
 		t.Fatalf("revoked %+v", crl.Revoked)
@@ -72,7 +85,7 @@ func TestCRLRevokeAndRenew(t *testing.T) {
 	}
 	// A rename that leaves the CRL out keeps it.
 	version := s.Versions[objectKey{"pki.cas", caID}].Version
-	c, _ := ObjectChange("replace", "pki.cas", caID, &version, pkiBody(t, "renamed", ca, nil))
+	c, _ = ObjectChange("replace", "pki.cas", caID, &version, pkiBody(t, "renamed", ca, nil))
 	s = mustSave(t, s, c, "13")
 	if got := s.Config.PKI.CAs[0].CRL; got == nil || got.PEM != crl.PEM {
 		t.Fatalf("rename dropped the CRL: %+v", got)
@@ -85,13 +98,26 @@ func TestCRLRevokeAndRenew(t *testing.T) {
 	if _, err := prepareChanges(&s, c, "14", fixedTime); !strings.Contains(faultText(err), "/crl") {
 		t.Fatalf("forged record: %s", faultText(err))
 	}
-	// A CA without its key holds no CRL.
-	raw, _ := json.Marshal(crl)
-	var anchorCRL map[string]any
-	_ = json.Unmarshal(raw, &anchorCRL)
+	// An older CRL the CA signed does not un-revoke.
+	version = s.Versions[objectKey{"pki.cas", caID}].Version
+	c, _ = ObjectChange("replace", "pki.cas", caID, &version, pkiBody(t, "renamed", ca, map[string]any{"crl": first}))
+	if _, err := prepareChanges(&s, c, "14", fixedTime); !strings.Contains(faultText(err), "config.pki.crlRollback") {
+		t.Fatalf("older CRL: %s", faultText(err))
+	}
+	// A CA without its key holds no CRL, even one it signed.
 	other := fixedCA(t, "Other CA", nil)
-	if _, _, err := pkiCreate(t, &s, "pki.cas", pkiBody(t, "anchor", other, map[string]any{"crl": anchorCRL}), "14"); !strings.Contains(faultText(err), "/crl") {
+	otherIssuer, _ := pki.ParseIssuer(other.CertPEM, other.KeyPEM)
+	otherPEM, err := pki.NewCRL(otherIssuer, big.NewInt(1), nil, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherCRL, _ := pki.ParseCRL(otherPEM, otherIssuer.Cert)
+	if _, _, err := pkiCreate(t, &s, "pki.cas", pkiBody(t, "anchor", other, map[string]any{"crl": crlRecord(string(otherPEM), otherCRL)}), "14"); !strings.Contains(faultText(err), "config.pki.crlNoKey") {
 		t.Fatalf("keyless CRL: %s", faultText(err))
+	}
+	// A CA with another key drops the CRL its old key signed; the same certificate keeps it.
+	if keepsCRL(&s.Config.PKI.CAs[0], map[string]any{"certPem": string(other.CertPEM)}) || !keepsCRL(&s.Config.PKI.CAs[0], map[string]any{"certPem": string(ca.CertPEM)}) {
+		t.Fatal("keepsCRL")
 	}
 	// A certificate no managed CA issued cannot be revoked.
 	imported := selfSignedLeaf(t)
@@ -104,5 +130,20 @@ func TestCRLRevokeAndRenew(t *testing.T) {
 	s = p.State
 	if err := save("", extID, at, "15"); !strings.Contains(faultText(err), "VALIDATION_FAILED") {
 		t.Fatalf("external revoked: %s", faultText(err))
+	}
+}
+
+// A CA whose certificate lacks the cRLSign key usage is not due a CRL, and revoking under it is a keyed refusal.
+func TestCRLUnsupported(t *testing.T) {
+	s := seededState(t)
+	ca := fixedCAUsage(t, "No CRL CA", nil, x509.KeyUsageCertSign)
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	caID, p, err := pkiCreate(t, &s, "pki.cas", pkiBody(t, "root", ca, map[string]any{"keyRef": keyWrite("pki_root", ca.KeyPEM)}), "8")
+	if err != nil {
+		t.Fatal(faultText(err))
+	}
+	s = p.State
+	if _, err := crlChanges(&s, caID, "", nil, at); !strings.Contains(faultText(err), "config.pki.crlUnsupported") {
+		t.Fatalf("unsupported: %s", faultText(err))
 	}
 }

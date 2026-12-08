@@ -1047,8 +1047,11 @@ export class ApiClient {
     }, true);
   }
 
-  revokePkiCertificate(id: string) {
-    return this.request<SavedObject<PKICA>>(`/api/v1/pki/certificates/${encodeURIComponent(id)}/revoke`, { method: 'POST' }, true);
+  revokePkiCertificate(id: string, version: string) {
+    return this.request<SavedObject<PKICA>>(`/api/v1/pki/certificates/${encodeURIComponent(id)}/revoke`, {
+      method: 'POST',
+      headers: { 'If-Match': `"${id}.${version}"` },
+    }, true);
   }
 
   deletePkiCA(id: string, version: string) {

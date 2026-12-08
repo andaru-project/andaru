@@ -273,9 +273,13 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 		if consumer.Kind == "openvpn-ca" {
 			// An intermediate's openvpn.conf pins its fingerprint, which only an apply rewrites: while the applied CA
 			// is pinned, only a new chain above that same intermediate is staged; a root replacing a root is too.
-			if m.CertPEM == consumer.Applied || (!consumer.Pinned && m.ChainPEM == "") {
+			staged := m.CertPEM == consumer.Applied || (!consumer.Pinned && m.ChainPEM == "")
+			if staged {
 				openvpnFile("ca.crt", render.OpenVPNCertificate(m.CertPEM, m.ChainPEM))
-				// The CRLs of that CA's path, as render joins them: a renewed or revoking one is in force at once.
+			}
+			// The CRLs, as render joins them: a renewed or revoking one is in force at once. The CA's CRL verifies
+			// against the applied certificate while its key is the same.
+			if staged || sameKey(m.CertPEM, consumer.Applied) {
 				var crls []string
 				for _, crl := range m.CRLs {
 					crls = append(crls, crl.PEM)
@@ -307,7 +311,7 @@ func (c *certSync) payload(ctx context.Context) (int, generation.CertSync, error
 				payload.IPsec[fmt.Sprintf("x509ca/%s-chain-%d.pem", consumer.CertificateID, n)] = blk
 			}
 			for _, crl := range m.CRLs {
-				if crl.PEM != "" && slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.IPsecDir+render.IPsecCRL(crl.CAID) }) {
+				if slices.ContainsFunc(g.Files, func(f generation.FileEntry) bool { return f.Path == render.IPsecDir+render.IPsecCRL(crl.CAID) }) {
 					payload.IPsec[render.IPsecCRL(crl.CAID)] = render.OpenVPNPEM(crl.PEM)
 				}
 			}
@@ -510,6 +514,16 @@ func (a *pkiAPI) pem(w http.ResponseWriter, r *http.Request, collection, id stri
 	}
 }
 
+// sameKey reports whether certificates a and b hold the same public key.
+func sameKey(a, b string) bool {
+	_, x, err := pki.Inspect([]byte(a))
+	if err != nil {
+		return false
+	}
+	_, y, err := pki.Inspect([]byte(b))
+	return err == nil && bytes.Equal(x.RawSubjectPublicKeyInfo, y.RawSubjectPublicKeyInfo)
+}
+
 // revoke revokes a certificate a CA Andaru holds the key of issued, answering with that CA as it is saved: its CRL
 // lists the certificate. The saved CRL reaches the live OpenVPN and IPsec services through cert-sync.
 func (a *pkiAPI) revoke(w http.ResponseWriter, r *http.Request, id string) {
@@ -530,7 +544,11 @@ func (a *pkiAPI) revoke(w http.ResponseWriter, r *http.Request, id string) {
 	if a.now != nil {
 		now = a.now
 	}
-	result, err := a.store.RevokeCertificate(r.Context(), actor.Actor, id, now())
+	version, err := objectPrecondition(id, r.Header.Values("If-Match"), false)
+	var result config.SaveResult
+	if err == nil {
+		result, err = a.store.RevokeCertificate(r.Context(), actor.Actor, id, version, now())
+	}
 	if err != nil {
 		finish(audit.ResultFailure)
 		writeConfigurationError(w, r, err)

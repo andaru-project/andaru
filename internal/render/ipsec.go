@@ -343,8 +343,8 @@ func (r *renderer) ipsecCA(id, path string, done map[string]bool) string {
 		r.file(fmt.Sprintf("%sx509ca/%s-chain-%d.pem", IPsecDir, id, n), "0644", blk, []string{"/pki"})
 	}
 	// strongSwan's default revocation policy, relaxed, refuses what a CRL it holds revokes.
-	for _, ca := range r.caPath(id) {
-		if crl := IPsecCRL(ca.ID); ca.CRL != nil && !done[crl] {
+	for _, ca := range r.crlCAs(id) {
+		if crl := IPsecCRL(ca.ID); !done[crl] {
 			done[crl] = true
 			r.file(IPsecDir+crl, "0644", OpenVPNPEM(ca.CRL.PEM), []string{"/pki"})
 		}
@@ -371,14 +371,29 @@ func (r *renderer) caPath(id string) []certificate {
 	return out
 }
 
-// OpenVPNCRL is an instance's crl.pem: the CRLs of the CAs on its CA's path that have one. OpenVPN checks each
-// certificate of a peer's chain against its issuer's CRL, and takes one it lacks as no revocation.
+// crlCAs are the CAs with a CRL that a peer trusted through CA id is checked against: id, the CAs above it, and the
+// CAs below it, which a peer's chain up to id can pass through.
+func (r *renderer) crlCAs(id string) []certificate {
+	var out []certificate
+	for _, ca := range r.d.PKI.CAs {
+		if ca.CRL != nil && (r.onPath(id, ca.ID) || r.onPath(ca.ID, id)) {
+			out = append(out, ca)
+		}
+	}
+	return out
+}
+
+// onPath reports whether CA id is CA from or one of the CAs above it.
+func (r *renderer) onPath(from, id string) bool {
+	return slices.ContainsFunc(r.caPath(from), func(c certificate) bool { return c.ID == id })
+}
+
+// OpenVPNCRL is an instance's crl.pem: the CRLs of crlCAs. OpenVPN checks each certificate of a peer's chain against
+// its issuer's CRL, and takes one it lacks as no revocation.
 func OpenVPNCRL(crls []string) string {
 	var out string
 	for _, crl := range crls {
-		if crl != "" {
-			out += OpenVPNPEM(crl)
-		}
+		out += OpenVPNPEM(crl)
 	}
 	return out
 }

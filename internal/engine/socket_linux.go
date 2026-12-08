@@ -254,6 +254,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	applies.addonBus = addonBus
 	followRole(settingsRepository, dynamicDNS, acmeOrders, feeds, applies)
 	crls.standby = settingsRepository.standby
+	// A node made active renews at once a CRL that lapsed while it stood by.
+	nudgeCoordinators := settingsRepository.roleChanged
+	settingsRepository.roleChanged = func() { nudgeCoordinators(); crls.nudge() }
 	collector.applies = &applies.mu
 	identityAPI := newIdentityAPI(identities, store, coordinator, runConsolePasswordUnit)
 	auditAPI := newAuditAPI(coordinator)

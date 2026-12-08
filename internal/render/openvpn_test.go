@@ -283,13 +283,13 @@ func withCRLs(t *testing.T, in Input, crls map[string]string) Input {
 	})
 }
 
-// An instance checks peers against the CRLs of the CAs on its CA's path, and checks none without one.
+// An instance checks peers against the CRLs of the CAs above and below its CA, and checks none without one.
 func TestOpenVPNCRL(t *testing.T) {
 	in, _, _ := twoLevelPKI(t, fixture(t, "openvpn"), rootCAID)
 	in = change(t, in, func(d map[string]any) { item(d["vpn"].(map[string]any), "openvpn", 0)["caId"] = interCAID })
 	dir := "/run/andaru-openvpn/ovpn0/"
 	r := render(t, withCRLs(t, in, map[string]string{interCAID: "INTER CRL\n", rootCAID: "ROOT CRL"}))
-	if got := fileEnding(t, r, dir+"crl.pem").Content; got != "INTER CRL\nROOT CRL\n" {
+	if got := fileEnding(t, r, dir+"crl.pem").Content; got != "ROOT CRL\nINTER CRL\n" {
 		t.Fatalf("crl.pem %q", got)
 	}
 	if conf := fileEnding(t, r, dir+"openvpn.conf").Content; !strings.Contains(conf, "\ncrl-verify "+dir+"crl.pem\n") {
@@ -300,5 +300,10 @@ func TestOpenVPNCRL(t *testing.T) {
 	}
 	if r = render(t, in); hasFile(r, dir+"crl.pem") || strings.Contains(fileEnding(t, r, dir+"openvpn.conf").Content, "crl-verify") {
 		t.Fatal("a CRL checked with none")
+	}
+	// An instance that trusts the root accepts a chain through the intermediate: it checks the intermediate's CRL.
+	root := change(t, in, func(d map[string]any) { item(d["vpn"].(map[string]any), "openvpn", 0)["caId"] = rootCAID })
+	if r = render(t, withCRLs(t, root, map[string]string{interCAID: "INTER CRL"})); fileEnding(t, r, dir+"crl.pem").Content != "INTER CRL\n" {
+		t.Fatal("the root's instance does not check the intermediate's CRL")
 	}
 }

@@ -42,6 +42,8 @@ const (
 	pkiCrlInvalid                msg.Key = "config.pki.crlInvalid"
 	pkiCrlInfoMismatch           msg.Key = "config.pki.crlInfoMismatch"
 	pkiCrlNoKey                  msg.Key = "config.pki.crlNoKey"
+	pkiCrlRollback               msg.Key = "config.pki.crlRollback"
+	pkiCrlUnsupported            msg.Key = "config.pki.crlUnsupported"
 	pkiRevokeNotIssued           msg.Key = "config.pki.revokeNotIssued"
 	pkiRevokeKeyUnavailable      msg.Key = "config.pki.revokeKeyUnavailable"
 	pkiAlreadyRevoked            msg.Key = "config.pki.alreadyRevoked"
@@ -281,7 +283,7 @@ func validatePKI(d *declaration) []FieldError {
 			}
 		}
 		if ca.CRL != nil {
-			if caCerts[ca.ID] == nil || ca.KeyRef == nil {
+			if err != nil || !info.IsCA || ca.KeyRef == nil {
 				bad(p+"/crl", msg.New(pkiCrlNoKey))
 			} else if crl, err := pki.ParseCRL([]byte(ca.CRL.PEM), cert); err != nil {
 				bad(p+"/crl/pem", msg.Keep(pkiCrlInvalid, err))
@@ -580,7 +582,7 @@ type CertificateConsumer struct {
 type CertificateMaterial struct {
 	Name, CertPEM, ChainPEM, Key string
 	Unresolved                   bool
-	// CRLs are a CA's CRL and those of the CAs above it, nearest first; a CA without one has an empty PEM.
+	// CRLs are those of a CA, the CAs above it and the CAs below it, which a peer's chain to it can pass through.
 	CRLs []CRL
 }
 
@@ -659,8 +661,10 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 						continue
 					}
 					m := CertificateMaterial{Name: ca.Name, CertPEM: ca.CertPEM, ChainPEM: chain}
-					for id := ca.ID; id != "" && len(m.CRLs) <= 10; id = cas[id].ParentCAID {
-						m.CRLs = append(m.CRLs, CRL{CAID: id, PEM: cas[id].CRL.pem()})
+					for _, other := range state.Config.PKI.CAs {
+						if other.CRL != nil && (above(cas, ca.ID, other.ID) || above(cas, other.ID, ca.ID)) {
+							m.CRLs = append(m.CRLs, CRL{CAID: other.ID, PEM: other.CRL.PEM})
+						}
 					}
 					material[c.CertificateID] = m
 				}
@@ -681,21 +685,71 @@ func (s *Store) CertificateBindings(ctx context.Context, live Version) (consumer
 	return consumers, material, err
 }
 
+// keepsCRL reports whether a CA that a replace without a CRL makes of old keeps old's CRL: unless its new certificate
+// has another key, which that CRL no longer verifies against.
+func keepsCRL(old *pkiCA, value map[string]any) bool {
+	certPEM, _ := value["certPem"].(string)
+	if certPEM == old.CertPEM {
+		return true
+	}
+	_, cert, err := pki.Inspect([]byte(certPEM))
+	if err != nil {
+		return true // validation refuses the certificate
+	}
+	_, err = pki.ParseCRL([]byte(old.CRL.PEM), cert)
+	return err == nil
+}
+
+// crlSucceeds reports whether the CRL a replace carries, next, keeps every certificate old revokes and ends no sooner:
+// an older CRL the CA signed must not un-revoke one. Validation holds the record to its PEM.
+func crlSucceeds(old *pkiCRL, next any) bool {
+	var crl pkiCRL
+	raw, err := json.Marshal(next)
+	if err != nil || json.Unmarshal(raw, &crl) != nil {
+		return true // validation refuses it
+	}
+	oldEnd, _ := time.Parse(time.RFC3339, old.NextUpdate)
+	if end, err := time.Parse(time.RFC3339, crl.NextUpdate); err == nil && end.Before(oldEnd) {
+		return false
+	}
+	for _, r := range old.Revoked {
+		if !slices.ContainsFunc(crl.Revoked, func(n pkiRevocation) bool { return n.Serial == r.Serial }) {
+			return false
+		}
+	}
+	return true
+}
+
+// above reports whether CA id is CA from or one of the CAs above it.
+func above(cas map[string]*pkiCA, from, id string) bool {
+	for n := 0; from != "" && n <= 10; n++ {
+		if from == id {
+			return true
+		}
+		ca, ok := cas[from]
+		if !ok {
+			return false
+		}
+		from = ca.ParentCAID
+	}
+	return false
+}
+
 // PKISecretName is the name a PKI object's key secret is created under, derived from the object's ID.
 func PKISecretName(id string) string {
 	prefix, uuid, _ := strings.Cut(id, "_")
 	return "pki_" + prefix + "_" + strings.ReplaceAll(uuid, "-", "")
 }
 
-// RevokeCertificate revokes certificate id: the CA that issued it, which holds its key, issues its CRL again at at with
+// RevokeCertificate revokes certificate id, at version when set: the CA that issued it, which holds its key, issues its CRL again at at with
 // the certificate's serial added.
-func (s *Store) RevokeCertificate(ctx context.Context, actor authz.Actor, id string, at time.Time) (SaveResult, error) {
-	return s.saveCRL(ctx, actor, "", id, at)
+func (s *Store) RevokeCertificate(ctx context.Context, actor authz.Actor, id string, version *Version, at time.Time) (SaveResult, error) {
+	return s.saveCRL(ctx, actor, "", id, version, at)
 }
 
 // RenewCRL issues CA id's CRL again at at, with the same revocations, as the system.
 func (s *Store) RenewCRL(ctx context.Context, id string, at time.Time) (SaveResult, error) {
-	return s.saveCRL(ctx, systemActor, id, "", at)
+	return s.saveCRL(ctx, systemActor, id, "", nil, at)
 }
 
 // CRLsDue are the CAs of the saved head that can sign, their keys resolved, whose CRL is missing or ends before due.
@@ -706,7 +760,12 @@ func (s *Store) CRLsDue(ctx context.Context, due time.Time) (ids []string, err e
 			if !cas[ca.ID] || ca.KeyRef == nil || ca.KeyRef.Unresolved {
 				continue
 			}
-			if next, err := time.Parse(time.RFC3339, ca.CRL.nextUpdate()); err != nil || next.Before(due) {
+			if _, cert, err := pki.Inspect([]byte(ca.CertPEM)); err != nil || !pki.SignsCRLs(cert) {
+				continue
+			}
+			if ca.CRL == nil {
+				ids = append(ids, ca.ID)
+			} else if next, err := time.Parse(time.RFC3339, ca.CRL.NextUpdate); err != nil || next.Before(due) {
 				ids = append(ids, ca.ID)
 			}
 		}
@@ -715,32 +774,19 @@ func (s *Store) CRLsDue(ctx context.Context, due time.Time) (ids []string, err e
 	return ids, err
 }
 
-func (c *pkiCRL) nextUpdate() string {
-	if c == nil {
-		return ""
-	}
-	return c.NextUpdate
-}
-
-func (c *pkiCRL) pem() string {
-	if c == nil {
-		return ""
-	}
-	return c.PEM
-}
-
 // saveCRL saves CA caID's CRL issued again at at, revoking certificate certID (whose CA it is) when set. A save that
 // moved the head in between is read again: the batch is guarded by the head it was built on.
-func (s *Store) saveCRL(ctx context.Context, actor authz.Actor, caID, certID string, at time.Time) (result SaveResult, err error) {
+func (s *Store) saveCRL(ctx context.Context, actor authz.Actor, caID, certID string, version *Version, at time.Time) (result SaveResult, err error) {
 	for attempt := 0; ; attempt++ {
 		var changes Changes
 		err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
-			changes, err = crlChanges(&state, caID, certID, at)
+			changes, err = crlChanges(&state, caID, certID, version, at)
 			return err
 		})
-		if err == nil {
-			result, err = s.Save(ctx, actor, changes)
+		if err != nil {
+			return result, err
 		}
+		result, err = s.Save(ctx, actor, changes)
 		var f *Fault
 		if err == nil || attempt == 2 || !errors.As(err, &f) || f.Code != "PRECONDITION_FAILED" {
 			return result, err
@@ -749,13 +795,17 @@ func (s *Store) saveCRL(ctx context.Context, actor authz.Actor, caID, certID str
 }
 
 // crlChanges is the batch that replaces a CA's CRL with one issued at at, guarded by state's version.
-func crlChanges(state *savedState, caID, certID string, at time.Time) (Changes, error) {
+func crlChanges(state *savedState, caID, certID string, certVersion *Version, at time.Time) (Changes, error) {
 	d := &state.Config
 	var serial *big.Int
 	if certID != "" {
 		c := certificateIndex(d)[certID]
 		if c == nil {
 			return Changes{}, fault("NOT_FOUND", "", msg.New(changesObjectNotFound))
+		}
+		// The certificate the operator confirmed, not one that replaced it since.
+		if v := state.Versions[objectKey{"pki.certificates", certID}].Version; certVersion != nil && v != *certVersion {
+			return Changes{}, &Fault{Code: "PRECONDITION_FAILED", Details: []FieldError{}, Current: &Current{Kind: "object", Collection: "pki.certificates", ID: certID, Version: v}}
 		}
 		_, cert, err := pki.Inspect([]byte(c.CertPEM))
 		if c.CAID == "" || err != nil {
@@ -774,6 +824,9 @@ func crlChanges(state *savedState, caID, certID string, at time.Time) (Changes, 
 	issuer, err := pki.ParseIssuer([]byte(ca.CertPEM), coreValue(state.Secrets, ca.KeyRef.Secret))
 	if err != nil {
 		return Changes{}, fault("VALIDATION_FAILED", "", msg.New(pkiRevokeKeyUnavailable))
+	}
+	if !pki.SignsCRLs(issuer.Cert) {
+		return Changes{}, fault("VALIDATION_FAILED", "", msg.New(pkiCrlUnsupported))
 	}
 	number := big.NewInt(1)
 	var revoked []x509.RevocationListEntry
