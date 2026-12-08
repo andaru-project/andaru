@@ -50,7 +50,7 @@ const (
 var syncActions = map[string]string{"": http.MethodGet, "settings": http.MethodPut, "probe": http.MethodPost, "identity": http.MethodPost,
 	"identity/export": http.MethodPost, "enable": http.MethodPost, "disable": http.MethodPost, "role": http.MethodPut,
 	"signers": http.MethodPut, "restore/fetch": http.MethodPost, "restore/preview": http.MethodPost, "restore": http.MethodPost,
-	"pull": http.MethodPost, "history": http.MethodPost, "import/preview": http.MethodGet, "import": http.MethodPost, "keep": http.MethodPost}
+	"pull": http.MethodPost, "history": http.MethodPost, "import/preview": http.MethodGet, "import": http.MethodPost, "keep": http.MethodPost, "reset": http.MethodPost}
 
 // syncCapability is the capability an action under syncAPIPath needs: backups.restore to restore from the
 // repository, which also takes backups.exportSecrets, and backups.create for the rest.
@@ -241,7 +241,8 @@ func (a *syncAPI) settings(w http.ResponseWriter, r *http.Request, actor request
 	}
 }
 
-// secret serves the actions that take the password: generating the identity, exporting it, and enabling.
+// secret serves the actions that take the password: generating the identity, exporting it, enabling, and starting a
+// new history, which discards what enabling would push.
 func (a *syncAPI) secret(w http.ResponseWriter, r *http.Request, actor requestActor, action string) {
 	export := action == "identity/export"
 	fields := []string{"password"}
@@ -272,18 +273,23 @@ func (a *syncAPI) secret(w http.ResponseWriter, r *http.Request, actor requestAc
 	var run func() error
 	var respond func()
 	var auditAction audit.Action
+	target := ""
 	switch action {
 	case "identity":
 		var recipient string
 		auditAction = audit.ActionSyncIdentityGenerated
 		run = func() (err error) { recipient, err = a.sync.generateIdentity(r.Context()); return err }
 		respond = func() { writeJSON(w, r, http.StatusOK, map[string]string{"recipient": recipient}) }
+	case "reset":
+		auditAction, target = audit.ActionSyncSettingsChanged, "reset"
+		run = func() error { return a.sync.reset(r.Context()) }
+		respond = func() { a.writeStatus(w, r) }
 	default:
 		auditAction = audit.ActionSyncEnabled
 		run = func() error { return a.sync.setEnabled(r.Context(), true) }
 		respond = func() { a.writeStatus(w, r) }
 	}
-	if a.audited(w, r, actor, auditAction, "", func() error {
+	if a.audited(w, r, actor, auditAction, target, func() error {
 		return a.locked(r.Context(), func() error {
 			if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
 				return err

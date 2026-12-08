@@ -2307,7 +2307,7 @@
   "engine.api.sync.hostKeyInvalid": "The host key must be one ssh-ed25519 public key, as the probe reported it.",
   "engine.api.sync.hostKeyRequired": "Confirm the repository's host key before enabling settings sync.",
   "engine.api.sync.identityFileInvalid": "The file is not a settings sync identity file.",
-  "engine.api.sync.identityInUse": "The local repository already holds secrets encrypted to this identity. Replacing it needs rotation, which this version of Andaru does not offer.",
+  "engine.api.sync.identityInUse": "The local repository already holds secrets encrypted to this identity. A new identity takes a new history: disable sync and start a new history first.",
   "engine.api.sync.identityNotExported": "Download the identity file before enabling settings sync: once every node is lost, it is the only way to read the secrets.",
   "engine.api.sync.identityRequired": "Generate the sync identity before enabling settings sync.",
   "engine.api.sync.importInvalid": "The import from the settings repository cannot be read: {detail}",

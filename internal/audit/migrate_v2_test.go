@@ -146,6 +146,7 @@ func TestCertificateActionTargets(t *testing.T) {
 		{ActionSyncSettingsChanged, "", true},
 		{ActionSyncSettingsChanged, "standby", true},
 		{ActionSyncSettingsChanged, "active", true},
+		{ActionSyncSettingsChanged, "reset", true},
 		{ActionSyncSettingsChanged, "leader", false},
 		{ActionSyncSettingsChanged, "+node:b SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU", true},
 		{ActionSyncSettingsChanged, "-admin:ops@example SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU", true},
