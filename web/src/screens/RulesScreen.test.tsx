@@ -72,6 +72,8 @@ it('names the allowed sources the anti-lockout rule takes, an alias by its name 
   show({ '/api/v1/config': config({ management: { segment: 'seg_lan', allowedSources: ['adr_printers', '192.0.2.10'] } }) });
   const fixed = await screen.findByRole('region', { name: 'Before any rule' });
   expect(fixed).toHaveTextContent('accepted from printers and 192.0.2.10 on the management segment, LAN, and dropped from every other host on any segment');
+  // SSH is off: the rule names the web interface alone.
+  expect(fixed).not.toHaveTextContent('SSH (TCP');
 });
 
 it('says the filter is off without a management segment, rather than showing rules that look live', async () => {

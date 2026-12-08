@@ -100,3 +100,26 @@ func TestSSHKeysRetried(t *testing.T) {
 		}
 	})
 }
+
+// A nudge, as identity.Store.OnChange gives on every change of the users, rewrites the file: a revoked key goes.
+func TestSSHKeysNudged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		root := t.TempDir()
+		admin := []string{authz.AdministratorRoleID}
+		accounts := &failOnce{failed: true, listedAccounts: listedAccounts{{Login: "alice", Enabled: true, RoleIDs: admin, SSHAllowed: true, SSHKeys: []string{"ssh-ed25519 AAAA alice"}}}}
+		k := &sshKeys{path: root + render.SSHAuthorizedKeys, identities: accounts, poke: make(chan struct{}, 1)}
+		if err := os.MkdirAll(filepath.Dir(k.path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go k.run(ctx)
+		synctest.Wait()
+		accounts.listedAccounts[0].SSHAllowed = false
+		k.nudge()
+		synctest.Wait()
+		if got, err := os.ReadFile(k.path); err != nil || strings.Contains(string(got), "alice") {
+			t.Fatalf("after the nudge: %s, %v", got, err)
+		}
+	})
+}

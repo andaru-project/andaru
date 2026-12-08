@@ -54,6 +54,7 @@ const (
 	identityQueryNotSupported          msg.Key = "api.identity.queryNotSupported"
 	identityQueryParameterInvalid      msg.Key = "api.identity.queryParameterInvalid"
 	identityReauthNeedsBrowserSession  msg.Key = "api.identity.reauthNeedsBrowserSession"
+	identitySSHNeedsBrowserSession     msg.Key = "api.identity.sshNeedsBrowserSession"
 	identityRequestInvalid             msg.Key = "api.identity.requestInvalid"
 	identityRevisionChanged            msg.Key = "api.identity.revisionChanged"
 	identityRootResetNoCurrentPassword msg.Key = "api.identity.rootResetNoCurrentPassword"
@@ -480,6 +481,12 @@ func (h *identityAPI) updateUser(w http.ResponseWriter, r *http.Request, id stri
 	if !ok {
 		return
 	}
+	ssh := request.SSHAllowed != nil || request.SSHKeys != nil
+	// SSH access is a shell on the box: a token, which outlives who issued it, cannot grant it.
+	if ssh && !actor.Root && actor.Actor.Kind != authz.ActorAccount {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identitySSHNeedsBrowserSession))
+		return
+	}
 	if request.RoleIDs != nil {
 		if err := h.validateRoleAssignments(r.Context(), *request.RoleIDs, actor.Root); err != nil {
 			writeIdentityError(w, r, err)
@@ -491,7 +498,6 @@ func (h *identityAPI) updateUser(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	action := audit.ActionAccountUpdated
-	ssh := request.SSHAllowed != nil || request.SSHKeys != nil
 	if request.RoleIDs != nil && request.Login == nil && request.DisplayName == nil && request.Kind == nil && request.Enabled == nil && !ssh {
 		action = audit.ActionRoleChanged
 	} else if request.Enabled != nil && !*request.Enabled && request.Login == nil && request.DisplayName == nil && request.Kind == nil && request.RoleIDs == nil && !ssh {

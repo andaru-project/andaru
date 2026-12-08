@@ -51,9 +51,14 @@ any port (`andaru.cil`), since the port is the administrator's choice.
   allowed SSH has its keys installed: `AllowUsers admin` and `AuthorizedKeysFile` name nothing else. The keys file
   groups each account's keys under a comment with its login; sshd logs each sign-in's key fingerprint.
 - **Passwords.** With `passwords` on, sshd accepts admin's password, which is the web interface admin's.
+  Turning passwords on is a system-wide choice; the per-account toggle governs keys only, as every sign-in is admin.
+- **Who sets it.** SSH access changes from the root console or a signed-in browser session with `users.manage`,
+  never with an API token: a token outlives who issued it, and SSH access is a shell.
+- Disabling an account or revoking its keys stops new sign-ins; sessions already open stay, as they all are admin's.
 - The engine writes `/etc/ssh/andaru/authorized_keys` (root, 0644, in a directory tmpfiles.d creates) at its start and
   after each change of the users (`identity.Store.OnChange`), so restores, imports and resets reach it. The file
-  stays on disk, so SSH keeps working while the engine is down.
+  stays on disk, so SSH keeps working while the engine is down. A failed write is tried again after a minute. The rendered sshd
+  configuration sets `AuthorizedKeysCommand none` and `AuthorizedPrincipalsFile none`, so no other key source counts.
 - Changes are audited as account updates, as other account fields are. SSH sign-ins are in the journal.
 - A factory reset deletes the accounts, so the file is rewritten without keys.
 

@@ -477,8 +477,8 @@ not share them, and a factory reset turns SSH off.
 Without arguments, shows SSH's state and asks whether to turn it on, its
 port and whether it accepts admin's password, then saves the change and
 applies it, with any saved change not yet applied. With arguments, it
-changes the one setting and saves and applies it without asking. Requires
-root.
+changes the one setting and saves and applies it without asking, again with
+any saved change not yet applied. Requires root.
 
 Commands:
   enable          Turn SSH on (port 22 and keys only, unless set before)
