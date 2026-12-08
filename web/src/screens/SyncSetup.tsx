@@ -20,12 +20,12 @@ interface SyncSetupProps {
   onSessionLost(): void;
 }
 
-type SyncField = 'password' | 'passphrase' | 'passphraseConfirm' | 'signers' | 'identityFile' | 'restorePassphrase' | 'rolePassword';
+type SyncField = 'password' | 'passphrase' | 'passphraseConfirm' | 'signers' | 'identityFile' | 'restorePassphrase' | 'rolePassword' | 'resetPassword';
 
-type Busy = 'save' | 'confirm' | 'probe' | 'identity' | 'export' | 'enable' | 'disable' | 'fetch' | 'preview' | 'restore' | 'role';
+type Busy = 'save' | 'confirm' | 'probe' | 'identity' | 'export' | 'enable' | 'disable' | 'fetch' | 'preview' | 'restore' | 'role' | 'reset';
 
 // Where an action's error shows: beside the action.
-const errorPlace: Record<Busy, 'settings' | 'identity' | 'disable' | 'restore' | 'role'> = {
+const errorPlace: Record<Busy, 'settings' | 'identity' | 'disable' | 'restore' | 'role' | 'reset'> = {
   save: 'settings',
   confirm: 'settings',
   probe: 'settings',
@@ -37,6 +37,7 @@ const errorPlace: Record<Busy, 'settings' | 'identity' | 'disable' | 'restore' |
   preview: 'restore',
   restore: 'restore',
   role: 'role',
+  reset: 'reset',
 };
 
 // ActionError is an action's error, brought into view and focused when it shows.
@@ -99,6 +100,9 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   // The role picked, null until it differs from the node's, and the password its change takes.
   const [role, setRole] = useState<SyncRole | null>(null);
   const [rolePassword, setRolePassword] = useState('');
+  // Start a new history asks for its confirmation, and the password it takes, in a dialog.
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetPassword, setResetPassword] = useState('');
   // The preview, and the identity file it read, base64, which the restore takes.
   const [preview, setPreview] = useState<{ data: SyncRestorePreview; operationId: string; identity: string } | null>(null);
   // Join takes this node into the repository beside its nodes; restore takes over a lost node's folder.
@@ -125,9 +129,10 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const identityFileRef = useRef<HTMLButtonElement>(null);
   const restorePassphraseRef = useRef<HTMLInputElement>(null);
   const rolePasswordRef = useRef<HTMLInputElement>(null);
+  const resetPasswordRef = useRef<HTMLInputElement>(null);
   const fieldRefs: Record<SyncField, RefObject<HTMLElement | null>> = {
     password: passwordRef, passphrase: passphraseRef, passphraseConfirm: passphraseConfirmRef,
-    signers: signersRef, identityFile: identityFileRef, restorePassphrase: restorePassphraseRef, rolePassword: rolePasswordRef,
+    signers: signersRef, identityFile: identityFileRef, restorePassphrase: restorePassphraseRef, rolePassword: rolePasswordRef, resetPassword: resetPasswordRef,
   };
   const refuse = (field: SyncField, message: string) => {
     setError(null);
@@ -204,6 +209,14 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
     void run('role', async () => {
       await api.setSyncRole(next, rolePassword).finally(() => setRolePassword(''));
       setRole(null);
+    });
+  }
+
+  function reset() {
+    if (!resetPassword) return refuse('resetPassword', t('backups.sync.passwordRequired'));
+    void run('reset', async () => {
+      await api.resetSync(resetPassword).finally(() => setResetPassword(''));
+      setConfirmReset(false);
     });
   }
 
@@ -302,6 +315,8 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
     !status.identity && t('backups.sync.enable.missing.generate'),
     !status.identityExported && t('backups.sync.enable.missing.identity'),
   ].filter((item): item is string => Boolean(item));
+  // A history to start over from: commits, an identity or a head taken; only with sync disabled.
+  const resettable = !status.enabled && canExportSecrets && Boolean(status.head || status.identity || status.accepted);
   // Where each action's error shows, when it is on the page now: an error whose place a reload took away shows
   // at the top.
   const places = {
@@ -310,6 +325,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
     disable: status.enabled,
     restore: !status.enabled && occupied && canRestore,
     role: true,
+    reset: resettable,
   };
   const picked = role !== null && role !== status.role ? role : null;
   const keys = (
@@ -700,6 +716,46 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
         </Stack>
       )}
       {!status.enabled && !occupied && !canExportSecrets && <Text size="sm" c="dimmed">{t('backups.sync.noExportSecrets')}</Text>}
+      {resettable && (
+        <Stack gap="xs">
+          <Title order={4} size="h5">{t('backups.sync.reset.title')}</Title>
+          <Text size="sm" c="dimmed">{t('backups.sync.reset.text')}</Text>
+          <Group>
+            <Button color="red" variant="light" disabled={locked} onClick={() => { setError(null); setFieldError(null); setConfirmReset(true); }}>{t('backups.sync.reset')}</Button>
+          </Group>
+          {!confirmReset && errorAt('reset')}
+          <Modal
+            opened={confirmReset}
+            onClose={() => { if (!locked) setConfirmReset(false); }}
+            closeOnClickOutside={!locked}
+            closeOnEscape={!locked}
+            title={t('backups.sync.reset.confirmTitle')}
+            centered
+            lockScroll={false}
+            closeButtonProps={{ 'aria-label': t('common.close'), disabled: locked }}
+          >
+            <form onSubmit={(event) => { event.preventDefault(); reset(); }} noValidate>
+              <Stack>
+                <Text size="sm">{t('backups.sync.reset.confirmText')}</Text>
+                <PasswordInput
+                  label={t('backups.sync.password.label')}
+                  autoComplete="current-password"
+                  disabled={locked}
+                  ref={resetPasswordRef}
+                  error={fieldErrorOf('resetPassword')}
+                  value={resetPassword}
+                  onChange={(event) => { setResetPassword(event.currentTarget.value); typed('resetPassword'); }}
+                />
+                {confirmReset && errorAt('reset')}
+                <Group justify="flex-end">
+                  <Button variant="default" disabled={locked} onClick={() => setConfirmReset(false)}>{t('common.cancel')}</Button>
+                  <Button type="submit" color="red" loading={busy === 'reset'} disabled={locked && busy !== 'reset'}>{t('backups.sync.reset')}</Button>
+                </Group>
+              </Stack>
+            </form>
+          </Modal>
+        </Stack>
+      )}
     </Stack>
   );
 }

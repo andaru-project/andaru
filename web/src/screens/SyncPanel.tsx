@@ -20,9 +20,9 @@ interface SyncPanelProps {
 export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanelProps) {
   const load = useCallback(() => api.syncStatus(), [api]);
   const resource = useResource(load, onSessionLost);
-  // A pending probe is followed closely until its answer comes, however late; Probe again stays usable meanwhile.
+  // A pending probe, fetch or pull is followed closely until its answer comes, however late; Probe again stays usable meanwhile.
   const { refresh, reload } = resource;
-  useVisiblePoll(refresh, 2_000, Boolean(resource.data?.probe?.pending || resource.data?.fetch?.pending));
+  useVisiblePoll(refresh, 2_000, Boolean(resource.data?.probe?.pending || resource.data?.fetch?.pending || resource.data?.pull?.pending));
   // Enabled, the last commit and push change on their own.
   useVisiblePoll(refresh, 15_000, Boolean(resource.data?.enabled));
   return (
@@ -35,7 +35,7 @@ export function SyncPanel({ api, session, onRestored, onSessionLost }: SyncPanel
               <Badge variant="light" color={status.enabled ? 'green' : 'gray'}>{status.enabled ? t('common.enabled') : t('common.disabled')}</Badge>
             </Group>
             <Text size="sm" c="dimmed">{t('backups.sync.intro')}</Text>
-            <SyncStatusView status={status} />
+            <SyncStatusView api={api} session={session} status={status} reload={reload} onRestored={onRestored} onSessionLost={onSessionLost} />
             <SyncSetup api={api} session={session} status={status} reload={reload} onRestored={onRestored} onSessionLost={onSessionLost} />
           </Stack>
         )}

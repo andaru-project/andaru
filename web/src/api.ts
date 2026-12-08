@@ -92,6 +92,7 @@ import type {
   Session,
   Snapshot,
   StaticRoute,
+  SyncImportPreview,
   SyncJoinMapping,
   SyncRestorePreview,
   SyncRole,
@@ -1423,6 +1424,34 @@ export class ApiClient {
 
   disableSync() {
     return this.request<SyncStatus>('/api/v1/sync/disable', { method: 'POST' }, true);
+  }
+
+  // Removes the local repository and the sync identity, so the node can start over on a new repository.
+  resetSync(password: string) {
+    return this.request<SyncStatus>('/api/v1/sync/reset', { method: 'POST', body: JSON.stringify({ password }) }, true);
+  }
+
+  // The answer shows in syncStatus as pull, held and refused.
+  pullSync() {
+    return this.request<object>('/api/v1/sync/pull', { method: 'POST' }, true);
+  }
+
+  async syncImportPreview(): Promise<SyncImportPreview> {
+    const preview = await this.request<SyncImportPreview>('/api/v1/sync/import/preview');
+    return { ...preview, hardwareFindings: preview.hardwareFindings.map(localized) };
+  }
+
+  acceptSyncImport(options: { password: string; operationId: string; expectedSavedVersion?: string; expectedIdentityRevision: number; expectedHead: string }) {
+    return this.request<RestoreSavedResponse>('/api/v1/sync/import', { method: 'POST', body: JSON.stringify(options) }, true);
+  }
+
+  keepSyncSettings(password: string, expectedHead: string) {
+    return this.request<SyncStatus>('/api/v1/sync/keep', { method: 'POST', body: JSON.stringify({ password, expectedHead }) }, true);
+  }
+
+  // Confirms a head refused as a rewritten history; the head it then holds shows in syncStatus.
+  confirmSyncHistory(head: string, password: string) {
+    return this.request<object>('/api/v1/sync/history', { method: 'POST', body: JSON.stringify({ head, password }) }, true);
   }
 
   private postRestoreForm<T>(path: string, archive: Blob, options: Record<string, unknown>) {
