@@ -620,6 +620,23 @@ func TestUserSSHAccess(t *testing.T) {
 	if got, err := identities.GetAccount(ctx, account.ID); err != nil || !got.SSHAllowed || len(got.SSHKeys) != 1 || got.SSHKeys[0] != key {
 		t.Fatalf("saved %+v, %v", got, err)
 	}
+	// alice, an administrator with keys, is disabled: a token cannot enable her, which would install her keys again,
+	// though it may change what leaves SSH as it is.
+	revision, _ = identities.Revision(ctx)
+	disabled, roles := false, []string{authz.AdministratorRoleID}
+	if account, _, err = identities.UpdateAccount(ctx, account.ID, revision, identity.UpdateAccountInput{Enabled: &disabled, RoleIDs: &roles}); err != nil {
+		t.Fatal(err)
+	}
+	other := func(field string) string {
+		revision, _ := identities.Revision(ctx)
+		return `{` + field + `,"expectedRevision":` + strconv.FormatInt(revision, 10) + `}`
+	}
+	if refused := as(authz.ActorToken, other(`"enabled":true`), "ssh-enable"); refused.Code != http.StatusForbidden || !strings.Contains(refused.Body.String(), string(identitySSHNeedsBrowserSession)) {
+		t.Fatalf("a token enabling alice: %d %s", refused.Code, refused.Body)
+	}
+	if renamed := as(authz.ActorToken, other(`"displayName":"Alice"`), "ssh-rename"); renamed.Code != http.StatusOK {
+		t.Fatalf("a token renaming alice: %d %s", renamed.Code, renamed.Body)
+	}
 	if self := as(authz.ActorAccount, body(""), "ssh-self"); self.Code != http.StatusOK {
 		t.Fatalf("a browser session: %d %s", self.Code, self.Body)
 	}

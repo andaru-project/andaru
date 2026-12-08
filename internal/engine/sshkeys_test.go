@@ -115,6 +115,9 @@ func TestSSHKeysNudged(t *testing.T) {
 		defer cancel()
 		go k.run(ctx)
 		synctest.Wait()
+		if got, err := os.ReadFile(k.path); err != nil || !strings.Contains(string(got), "alice") {
+			t.Fatalf("at the start: %s, %v", got, err)
+		}
 		accounts.listedAccounts[0].SSHAllowed = false
 		k.nudge()
 		synctest.Wait()

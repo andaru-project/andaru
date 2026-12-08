@@ -482,10 +482,31 @@ func (h *identityAPI) updateUser(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	ssh := request.SSHAllowed != nil || request.SSHKeys != nil
-	// SSH access is a shell on the box: a token, which outlives who issued it, cannot grant it.
-	if ssh && !actor.Root && actor.Actor.Kind != authz.ActorAccount {
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identitySSHNeedsBrowserSession))
-		return
+	// SSH access is a shell on the box: a token, which outlives who issued it, can neither change it nor give it back
+	// by enabling an account or granting it the administrator role.
+	if !actor.Root && actor.Actor.Kind != authz.ActorAccount {
+		before, err := h.identities.GetAccount(r.Context(), id)
+		if err != nil {
+			writeIdentityError(w, r, err)
+			return
+		}
+		after := before
+		if request.Enabled != nil {
+			after.Enabled = *request.Enabled
+		}
+		if request.RoleIDs != nil {
+			after.RoleIDs = *request.RoleIDs
+		}
+		if request.SSHAllowed != nil {
+			after.SSHAllowed = *request.SSHAllowed
+		}
+		if request.SSHKeys != nil {
+			after.SSHKeys = *request.SSHKeys
+		}
+		if ssh || after.SignsInOverSSH() && !before.SignsInOverSSH() {
+			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identitySSHNeedsBrowserSession))
+			return
+		}
 	}
 	if request.RoleIDs != nil {
 		if err := h.validateRoleAssignments(r.Context(), *request.RoleIDs, actor.Root); err != nil {

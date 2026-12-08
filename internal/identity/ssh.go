@@ -58,7 +58,7 @@ func AuthorizedKeys(accounts []Account) []byte {
 	var b bytes.Buffer
 	b.WriteString("# Written by Andaru from the users allowed SSH. Changes here are lost.\n")
 	for _, a := range accounts {
-		if !a.Enabled || !a.SSHAllowed || !slices.Contains(a.RoleIDs, authz.AdministratorRoleID) || len(a.SSHKeys) == 0 {
+		if !a.SignsInOverSSH() {
 			continue
 		}
 		b.WriteString("# " + a.Login + "\n")
@@ -67,6 +67,12 @@ func AuthorizedKeys(accounts []Account) []byte {
 		}
 	}
 	return b.Bytes()
+}
+
+// SignsInOverSSH reports whether a's keys are in AuthorizedKeys: it is enabled, holds the administrator role, is
+// allowed SSH and has keys.
+func (a Account) SignsInOverSSH() bool {
+	return a.Enabled && a.SSHAllowed && slices.Contains(a.RoleIDs, authz.AdministratorRoleID) && len(a.SSHKeys) > 0
 }
 
 func encodeSSHKeys(keys []string) string { return strings.Join(keys, "\n") }

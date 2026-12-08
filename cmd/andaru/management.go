@@ -388,21 +388,21 @@ func confirmApply(ctx context.Context) error {
 // saveAndApply saves changes as one batch and applies the version saved. It says on stderr what failed, and returns
 // false then.
 func saveAndApply(ctx context.Context, socket string, changes config.Changes, stderr io.Writer) bool {
-	cancelled := func(err error) bool {
+	failed := func(err error) bool {
 		fmt.Fprintln(stderr, "nothing changed:", err)
 		return false
 	}
 	batch, err := json.Marshal(changes)
 	if err != nil {
-		return cancelled(err)
+		return failed(err)
 	}
 	var saved, errs bytes.Buffer
 	if runCtl(ctx, socket, []string{"config", "changes"}, bytes.NewReader(batch), &saved, &errs) != 0 {
-		return cancelled(errors.New(strings.TrimSpace(errs.String())))
+		return failed(errors.New(strings.TrimSpace(errs.String())))
 	}
 	var result config.SaveResult
 	if err := json.Unmarshal(saved.Bytes(), &result); err != nil {
-		return cancelled(err)
+		return failed(err)
 	}
 	if _, err := engineApply(ctx, socket, string(result.SavedVersion)); err != nil {
 		fmt.Fprintf(stderr, "saved as version %s but not applied: %v\n", result.SavedVersion, err)
