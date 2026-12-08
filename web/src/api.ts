@@ -397,7 +397,7 @@ export class ApiClient {
     }, true);
   }
 
-  updateUser(id: string, input: Partial<Pick<User, 'login' | 'displayName' | 'kind' | 'enabled' | 'roleIds'>> & { expectedRevision: number }) {
+  updateUser(id: string, input: Partial<Pick<User, 'login' | 'displayName' | 'kind' | 'enabled' | 'roleIds' | 'sshAllowed' | 'sshKeys'>> & { expectedRevision: number }) {
     return this.request(`/api/v1/users/${encodeURIComponent(id)}`, {
       method: 'PATCH', headers: { 'Idempotency-Key': operationID() }, body: JSON.stringify(input),
     }, true);
