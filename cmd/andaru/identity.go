@@ -22,7 +22,9 @@ import (
 	"github.com/google/uuid"
 )
 
-const identityResponseLimit = 4 << 20
+// identityResponseLimit holds a full page of accounts (identity.MaxAccountPageSize) with their SSH keys at their
+// limits: 100 accounts of 16 keys of 4096 bytes are 6.4 MiB.
+const identityResponseLimit = 8 << 20
 
 var identityEUID = os.Geteuid
 
