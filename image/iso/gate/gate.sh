@@ -9,8 +9,10 @@
 #   - a reboot right after first boot, before anyone signs in, keeps the web interface reachable;
 #   - admin signs in with the password typed into the installer, and admin/admin is refused (#489);
 #   - after a reboot, the configuration and the web interface come back, with the same password;
-#   - admin logs in on the serial console with that password, as a member of wheel (#535).
-#   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl and jq)
+#   - admin logs in on the serial console with that password, as a member of wheel (#535);
+#   - with SELinux enforcing and its dontaudit rules off, an add-on's render script runs and writes its file, and no
+#     denial is logged meanwhile (#470): the gate's add-on (catalog/), from a catalog the gate signs (addon.sh).
+#   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl, jq and tar)
 # It runs in a network namespace of its own: the box's management port is a tap device there, and the namespace is
 # the LAN client. The box has no other network.
 # shellcheck disable=SC2016 # $id in the jq filters is jq's
@@ -42,6 +44,27 @@ console_url() {
 }
 console_fingerprint() {
 	plain | sed -n "s/.*SHA-256 fingerprint: \\([0-9A-F][0-9A-F]\\(:[0-9A-F][0-9A-F]\\)\\{31\\}\\).*/\\1/p" | tail -n 1
+}
+
+# addon_payload GATE DIR: builds in DIR (new) the add-on step's files for the box, from GATE (this directory):
+# addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the engine's cache, and gate.pub, the new
+# key that catalog is signed with; then prints them as a gzipped tar in base64.
+addon_payload() {
+	here=$1
+	shift
+	mkdir "$1" "$1/catalog"
+	cp "$here/addon.sh" "$1/"
+	cp -R "$here/catalog/gate" "$1/catalog/"
+	openssl genpkey -algorithm ed25519 -out "$1.key"
+	openssl pkey -in "$1.key" -pubout -out "$1/gate.pub"
+	# The index (internal/addon/remote.go): every file with its size and SHA-256, sorted by path.
+	(cd "$1/catalog" && find gate -type f | LC_ALL=C sort | while read -r f; do
+		jq -nc --arg path "$f" --argjson size "$(wc -c <"$f")" --arg sha256 "$(sha256sum "$f" | cut -d ' ' -f 1)" \
+			'{path: $path, size: $size, sha256: $sha256}'
+	done) | jq -sc '{formatVersion: 1, serial: 1, files: .}' >"$1/catalog/catalog.json"
+	openssl pkeyutl -sign -rawin -inkey "$1.key" -in "$1/catalog/catalog.json" -out "$1/catalog/catalog.json.sig"
+	rm "$1.key"
+	tar -C "$1" --owner=0 --group=0 -cz . | base64 -w 76
 }
 
 ${__SOURCED__:+return}
@@ -252,5 +275,26 @@ answer 'login:' 'admin\r' 60
 answer 'Password:' "$password\\r" 60
 answer 'admin@' 'id -nG\r' 60
 expect 'admin wheel' 60
+
+log "an add-on's script with SELinux enforcing"
+payload=$(addon_payload "$(dirname "$0")" "$work/addon")
+answer 'admin@' 'sudo -i\r' 60
+answer 'password for admin' "$password\\r" 60
+answer 'root@' "mkdir /run/gate && cd /run/gate && base64 -d <<'EOF' | tar -xz && sh addon.sh setup; echo gate-setup=\$?\r$payload\rEOF\r" 60
+expect 'gate-setup=[0-9]+' 600
+since | plain | grep -q 'gate-setup=0' || fail "the add-on step's setup failed on the box: $(since | plain | tail -n 20)"
+sign_in "$password"
+check "the engine's catalog is the gate's" 200 '.serial == 1' GET /api/v1/addons/catalog
+word=$(openssl rand -hex 8)
+check "the gate's add-on installs" 201 '.value.id == "org.andaru.gate"' POST /api/v1/config/addons \
+	"$(jq -nc --arg w "$word" '{id: "org.andaru.gate", enabled: true, settings: {word: $w}}')"
+# The preview runs the render script; the box has no network, so its image is never staged.
+check "the add-on's render script runs and writes its file" 200 \
+	"[.files[] | select(.path == \"/run/andaru-addons/gate/settings/gate.txt\") | .content] == [\"$word\\n\"]
+	and all(.findings[]; .code == \"ADDON_IMAGE_NOT_STAGED\")" GET /api/v1/preview/network
+answer 'gate-setup=[0-9]' 'sh addon.sh check; echo gate-check=$?\r' 60
+expect 'gate-check=[0-9]+' 600
+since | plain | grep -q 'gate-check=0' || fail "SELinux denied something while the add-on's script ran: $(since | plain | tail -n 40)"
+keys ser 'exit\r'
 keys ser 'exit\r'
 log "passed"

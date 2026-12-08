@@ -63,7 +63,7 @@ Describe 'image/iso/gate/gate.sh'
     printf '\033[H\033[2J\033[1m%s\033[0m\r\n%s\r\n' "$(line web --arg urls https://192.168.1.1:8443)" "$(line fingerprint --arg fingerprint "$fp")" >>"$console"
     printf '%s\r\n\r\nandaru login: ' "$(line seedConfirmed)" >>"$console"
   }
-  cleanup() { rm -f "$console"; }
+  cleanup() { rm -rf "$console" "$console.build" "$console.d"; }
   # from READER: READER fed the console.
   from() { "$1" <"$console"; }
   BeforeEach 'setup'
@@ -86,5 +86,19 @@ Describe 'image/iso/gate/gate.sh'
     line fingerprint --arg fingerprint AB:CD >"$console"
     When call from console_fingerprint
     The output should equal ''
+  End
+  # payload: the add-on step's files, unpacked into $console.d; the engine's side of it is TestRenderGateAddon and
+  # internal/addon's cache loading.
+  payload() {
+    addon_payload "$root/image/iso/gate" "$console.build" | base64 -d | { mkdir "$console.d" && tar -xz -C "$console.d"; }
+    cat=$console.d/catalog
+    openssl pkeyutl -verify -rawin -pubin -inkey "$console.d/gate.pub" -in "$cat/catalog.json" -sigfile "$cat/catalog.json.sig" >/dev/null &&
+      (cd "$cat" && jq -r '.files[] | "\(.sha256)  \(.path)"' catalog.json | sha256sum -c --quiet) &&
+      jq -c '[.formatVersion, .serial, [.files[].path]]' "$cat/catalog.json"
+  }
+  It 'signs the catalog of its add-on with the key it ships, listing every file'
+    When call payload
+    The output should equal '[1,1,["gate/i18n/en.json","gate/manifest.json","gate/scripts/gate.star"]]'
+    The path "$console.d/addon.sh" should be file
   End
 End

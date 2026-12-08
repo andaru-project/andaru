@@ -3,6 +3,7 @@ package render
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/addonscript"
+	"github.com/andaru-project/andaru/internal/addonscript/interp"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/secret"
 )
@@ -235,5 +237,42 @@ func TestRenderAddonScriptListCertificates(t *testing.T) {
 	fileEnding(t, res, "/run/andaru-addons/proxy/certs/cert-"+scriptCert+".pem")
 	if svc := fileEnding(t, res, "/andaru-addon-proxy.service").Content; !strings.Contains(svc, "/run/andaru-addons/proxy/certs:/run/andaru/certs:ro,Z,U") {
 		t.Fatalf("no certs mount:\n%s", svc)
+	}
+}
+
+// The install gate's add-on (image/iso/gate) renders at preview with its image never staged, as on the gate's box,
+// which has no network: its render script runs and its file is in the preview.
+func TestRenderGateAddon(t *testing.T) {
+	cat, err := addon.LoadCatalog("../../image/iso/gate/catalog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := allFacts
+	facts.PodmanTool = true
+	res, err := Network(Input{
+		Declaration: json.RawMessage(`{
+			"links": [{"id":"lnk_lan","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"02:00:00:00:00:01"}],
+			"segments": [{"id":"seg_lan","link":"lnk_lan","zone":"zon_lan","addressing":{"ipv4":{"mode":"static","addresses":["10.0.0.1/24"]},"ipv6":{"mode":"none"}}}],
+			"zones": [{"id":"zon_lan"}],
+			"management": {"segment":"seg_lan"},
+			"addons": [{"id":"org.andaru.gate","enabled":true,"settings":{"word":"0123abcd"}}]
+		}`),
+		Catalog: cat,
+		Links:   []host.LinkStatus{{IfIndex: 2, Name: "enp1s0", LinkType: "ether", LinkAddress: "02:00:00:00:00:01", PermanentAddress: "02:00:00:00:00:01"}},
+		Facts:   facts,
+		Script: func(_ string, req addonscript.Request) (addonscript.Answer, error) {
+			return interp.Run(req, io.Discard)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range res.Findings {
+		if f.Code != "ADDON_IMAGE_NOT_STAGED" {
+			t.Errorf("finding %+v", f)
+		}
+	}
+	if got := fileEnding(t, res, "/run/andaru-addons/gate/settings/gate.txt").Content; got != "0123abcd\n" {
+		t.Fatalf("gate.txt = %q", got)
 	}
 }

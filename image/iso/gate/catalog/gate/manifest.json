@@ -1,0 +1,40 @@
+{
+  "manifestVersion": 1,
+  "requires": [
+    {
+      "name": "andaru.extension-api",
+      "version": ">=1.0.0 <2.0.0"
+    }
+  ],
+  "id": "org.andaru.gate",
+  "slug": "gate",
+  "name": "Gate",
+  "description": {
+    "i18n": "description"
+  },
+  "version": "1.0.0",
+  "application": {
+    "name": "Gate",
+    "version": "1.0.0"
+  },
+  "properties": [
+    {
+      "name": "word",
+      "type": "string",
+      "required": true,
+      "sync": "node",
+      "title": {
+        "i18n": "properties.word.title"
+      }
+    }
+  ],
+  "runtime": {
+    "image": "registry.invalid/gate@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "imageTag": "1.0.0",
+    "network": "host",
+    "settingsActivation": "recreate"
+  },
+  "scripts": {
+    "render": "scripts/gate.star"
+  }
+}
