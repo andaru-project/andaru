@@ -3827,8 +3827,10 @@ export interface CatalogArgs {
   "rules.fixed.established": Record<never, never>;
   "rules.fixed.forwards": { forwards: string | number };
   "rules.fixed.local": Record<never, never>;
-  "rules.fixed.management": { segment: string | number };
-  "rules.fixed.managementSources": { segment: string | number; sources: string | number };
+  "rules.fixed.management": { port: string | number; segment: string | number };
+  "rules.fixed.managementSources": { port: string | number; segment: string | number; sources: string | number };
+  "rules.fixed.managementSourcesWeb": { segment: string | number; sources: string | number };
+  "rules.fixed.managementWeb": { segment: string | number };
   "rules.fixed.title": Record<never, never>;
   "rules.intro": Record<never, never>;
   "rules.notChanged": Record<never, never>;

@@ -58,8 +58,14 @@ it('lists the rules in execution order, each as a sentence of names', async () =
 it('says what Andaru always does before any rule, and counts the port forwards that let their traffic in', async () => {
   show();
   const fixed = await screen.findByRole('region', { name: 'Before any rule' });
-  expect(fixed).toHaveTextContent('SSH (TCP 22) and the web interface (TCP 8443) on this firewall are always accepted from the management segment, LAN');
+  expect(fixed).toHaveTextContent('The web interface (TCP 8443) on this firewall is always accepted from the management segment, LAN. SSH is off.');
   expect(fixed).toHaveTextContent('Port forwards that let their own traffic in: 1.');
+});
+
+it('names SSH\'s port in the anti-lockout rule while SSH is on', async () => {
+  show({ '/api/v1/config': config({ management: { segment: 'seg_lan', ssh: { enabled: true, port: 2222, passwords: false } } }) });
+  const fixed = await screen.findByRole('region', { name: 'Before any rule' });
+  expect(fixed).toHaveTextContent('SSH (TCP 2222) and the web interface (TCP 8443) on this firewall are always accepted from the management segment, LAN.');
 });
 
 it('names the allowed sources the anti-lockout rule takes, an alias by its name and a literal as written', async () => {
