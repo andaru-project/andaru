@@ -53,6 +53,8 @@ const (
 	noticeACMEExpires        msg.Key = "notify.acme.expires"
 	noticeACMEExpiresDetail  msg.Key = "notify.acme.expiresDetail"
 	noticeACMEFailed         msg.Key = "notify.acme.failed"
+	noticeCRLSubject         msg.Key = "notify.crl.subject"
+	noticeCRLDetail          msg.Key = "notify.crl.detail"
 )
 
 const notificationsPath = "/api/v1/notifications"

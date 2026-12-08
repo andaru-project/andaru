@@ -179,7 +179,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	})
 	certs.events = events
 	// Each CA's CRL, issued and renewed in time; a standby takes it from the active node.
-	crls := newCRLRenewer(store)
+	crls := newCRLRenewer(store, events)
 	// Each saved version, and each change of the users, becomes a commit of the settings repository.
 	settingsRepository := newSyncCoordinator(stateDir, store, identities, events.Publish)
 	identities.OnChange(settingsRepository.nudge)
@@ -254,6 +254,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	applies.addonBus = addonBus
 	followRole(settingsRepository, dynamicDNS, acmeOrders, feeds, applies)
 	crls.standby = settingsRepository.standby
+	crls.begin(active)
 	// A node made active renews at once a CRL that lapsed while it stood by.
 	nudgeCoordinators := settingsRepository.roleChanged
 	settingsRepository.roleChanged = func() { nudgeCoordinators(); crls.nudge() }

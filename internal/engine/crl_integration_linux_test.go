@@ -64,7 +64,7 @@ func TestCRLRevokeRoute(t *testing.T) {
 	caID := ca["id"].(string)
 	crt := value(call("POST", "/api/v1/pki/certificates/generate", `{"name":"laptop","caId":"`+caID+`","commonName":"laptop","usage":"client","keyAlgorithm":"ecdsa-p256","validDays":90}`), http.StatusCreated)
 
-	renewer := newCRLRenewer(store)
+	renewer := newCRLRenewer(store, nil)
 	renewer.now = func() time.Time { return at }
 	renewer.check(ctx)
 	if due, err := store.CRLsDue(ctx, at.Add(crlRenewBefore)); err != nil || len(due) != 0 {

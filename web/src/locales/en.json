@@ -3285,6 +3285,8 @@
   "engine.notify.bus.behind.detail": "Its events wait until it reads them. An add-on that is enabled but not running, or a service that keeps failing, falls behind like this.",
   "engine.notify.bus.behind.service": "An Andaru service has not read its events for over an hour",
   "engine.notify.bus.behind.subject": "The add-on {addon} has not read its events for over an hour",
+  "engine.notify.crl.detail": "It lapses on {date}, and OpenVPN then refuses every client of the CA. Check the key of the CA under System, Certificates.",
+  "engine.notify.crl.subject": "The revocation list of CA {name} cannot be renewed",
   "engine.notify.ddns.failing": "The updates keep failing. The last error: {reason}",
   "engine.notify.ddns.held": "The provider refused the update, so it is not tried again until the entry changes. The answer: {reason}",
   "engine.notify.ddns.subject": "Dynamic DNS for {name} is failing",

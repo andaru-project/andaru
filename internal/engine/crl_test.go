@@ -8,10 +8,12 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -19,8 +21,10 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
+	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/notify"
 	"github.com/andaru-project/andaru/internal/pki"
 )
 
@@ -96,10 +100,11 @@ func TestCertSyncStagesCRLs(t *testing.T) {
 }
 
 type fakeCRLStore struct {
-	due     []string
+	due     []config.CRLDue
 	asked   chan time.Time
 	mu      sync.Mutex
 	renewed []string
+	fail    map[string]bool // CAs whose renewal fails
 }
 
 func (f *fakeCRLStore) renewedIDs() []string {
@@ -108,14 +113,19 @@ func (f *fakeCRLStore) renewedIDs() []string {
 	return slices.Clone(f.renewed)
 }
 
-func (f *fakeCRLStore) CRLsDue(_ context.Context, due time.Time) ([]string, error) {
+func (f *fakeCRLStore) CRLsDue(_ context.Context, due time.Time) ([]config.CRLDue, error) {
 	f.asked <- due
-	return f.due, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.due), nil
 }
 
 func (f *fakeCRLStore) RenewCRL(_ context.Context, id string, _ time.Time) (config.SaveResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.fail[id] {
+		return config.SaveResult{}, errors.New("key unavailable")
+	}
 	f.renewed = append(f.renewed, id)
 	return config.SaveResult{}, nil
 }
@@ -124,8 +134,8 @@ func (f *fakeCRLStore) RenewCRL(_ context.Context, id string, _ time.Time) (conf
 func TestCRLRenewer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		at := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-		store := &fakeCRLStore{due: []string{"ca_1"}, asked: make(chan time.Time, 4)}
-		c := newCRLRenewer(store)
+		store := &fakeCRLStore{due: []config.CRLDue{{ID: "ca_1"}}, asked: make(chan time.Time, 4)}
+		c := newCRLRenewer(store, nil)
 		c.now = func() time.Time { return at }
 		var standby atomic.Bool
 		c.standby = standby.Load
@@ -154,6 +164,72 @@ func TestCRLRenewer(t *testing.T) {
 		}
 	})
 }
+
+// A CRL that cannot be renewed raises a notification naming its CA and when it lapses, critical once it has; a renewal,
+// a CA no longer due and a standby clear it, one raised before a restart too.
+func TestCRLRenewerNotifies(t *testing.T) {
+	at := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	lapses := at.Add(59 * 24 * time.Hour)
+	store := &fakeCRLStore{asked: make(chan time.Time, 1), fail: map[string]bool{"ca_1": true, "ca_2": true, "ca_3": true},
+		due: []config.CRLDue{{ID: "ca_1", Name: "Root", NextUpdate: lapses}, {ID: "ca_2", Name: "Staff", NextUpdate: lapses}, {ID: "ca_3", Name: "New"}}}
+	c := newCRLRenewer(store, nil)
+	c.now = func() time.Time { return at }
+	var standby bool
+	c.standby = func() bool { return standby }
+	var got []notify.Raise
+	c.notice = func(r notify.Raise) error { got = append(got, r); return nil }
+	// Raised before this start: ca_4's, no longer due, clears with the first check.
+	c.begin([]notify.Notification{{Source: crlNoticeSource, Raise: notify.Raise{Key: "crl/ca_4"}}, {Source: "acme", Raise: notify.Raise{Key: "crl/ca_5"}}})
+	check := func() []notify.Raise {
+		t.Helper()
+		got = nil
+		c.check(t.Context())
+		select {
+		case <-store.asked:
+		default:
+		}
+		slices.SortFunc(got, func(a, b notify.Raise) int { return strings.Compare(a.Key, b.Key) })
+		return got
+	}
+
+	// A CA with no CRL has none to lapse.
+	raised := check()
+	if len(raised) != 3 || raised[0].Key != "crl/ca_1" || raised[1].Key != "crl/ca_2" || !isClear(raised[2], "crl/ca_4") {
+		t.Fatalf("raised %+v", raised)
+	}
+	r := raised[0]
+	if r.Severity != notify.Warning || r.Link != "/system/certificates" || r.Requires != string(authz.CertificatesRead) ||
+		r.Subject.Key != noticeCRLSubject || r.Subject.Params["name"] != "Root" ||
+		r.Detail.Key != noticeCRLDetail || r.Detail.Params["date"] != "2026-07-30" {
+		t.Fatalf("raise %+v subject %+v detail %+v", r, r.Subject, r.Detail)
+	}
+
+	// Renewed, ca_1's clears; ca_2, gone from the due list, clears too.
+	store.mu.Lock()
+	store.fail["ca_1"], store.due = false, store.due[:1]
+	store.mu.Unlock()
+	if cleared := check(); len(cleared) != 2 || !isClear(cleared[0], "crl/ca_1") || !isClear(cleared[1], "crl/ca_2") {
+		t.Fatalf("cleared %+v", cleared)
+	}
+	if again := check(); len(again) != 0 {
+		t.Fatalf("cleared again: %+v", again)
+	}
+
+	// Lapsed, it is critical; a standby clears it.
+	store.mu.Lock()
+	store.fail["ca_1"] = true
+	store.mu.Unlock()
+	at = lapses
+	if raised := check(); len(raised) != 1 || raised[0].Severity != notify.Critical {
+		t.Fatalf("lapsed %+v", raised)
+	}
+	standby = true
+	if cleared := check(); len(cleared) != 1 || !isClear(cleared[0], "crl/ca_1") {
+		t.Fatalf("standby %+v", cleared)
+	}
+}
+
+func isClear(r notify.Raise, key string) bool { return r.Key == key && r.Severity == "" }
 
 // caWithKey is a CA certificate for key with serial serial.
 func caWithKey(t *testing.T, key crypto.Signer, serial int64) string {
