@@ -1708,6 +1708,34 @@ export interface SyncStatus {
   fetch?: { id: string; pending: boolean; join: boolean; head?: string; principal?: string; date?: string; subject?: string; version?: string; error?: EngineMessage; at: string };
   // The allowed signers every verification of the repository takes.
   allowedSigners: Array<{ principal: string; key: string; fingerprint: string }>;
+  // The last remote head this node took or pushed.
+  accepted: string;
+  // The principal of the allowed signer that signed accepted, absent when none did.
+  acceptedBy?: string;
+  // The local commits after accepted: all of them before the first push.
+  unpushed: number;
+  // A verified head this node did not take: a pending import, or a conflict when this node has unpushed commits too.
+  // reservation is an accept being saved, which a client that reloaded resumes with its operationId.
+  held?: SyncHead & {
+    kind?: 'import' | 'conflict';
+    reservation?: { operationId: string; expectedSavedVersion: string; expectedIdentityRevision: number; identity: boolean };
+  };
+  // A head a pull refused, with its reason: pushing stops until a pull clears it.
+  refused?: SyncHead;
+  // The last pull, and the remote head it found.
+  pull?: { id: string; pending: boolean; at: string; head?: string; error?: EngineMessage };
+}
+
+// SyncHead is a remote head a pull verified, with its signer and date, the warnings of its earlier commits and,
+// refused, why.
+export interface SyncHead {
+  head: string;
+  principal?: string;
+  date?: string;
+  confirmed?: boolean;
+  history?: EngineMessage[];
+  reason?: EngineMessage;
+  at: string;
 }
 
 export interface BackupDownload {
@@ -1790,6 +1818,42 @@ export interface SyncRestorePreview extends RestorePreviewResponse {
   historyCount: number;
   fetch: string; // the ID of the fetch the preview read, which the restore names
   join?: SyncJoin;
+}
+
+// RestoreChange is one object a restore changes, with its changed fields and secrets by name, never a value; onSave
+// says it takes effect once saved rather than at the next apply.
+export interface RestoreChange {
+  collection: string;
+  id: string;
+  name?: string;
+  change: 'created' | 'updated' | 'deleted';
+  fields: string[];
+  secrets: string[];
+  onSave: boolean;
+}
+
+// AccountChange is an account a restore changes, by login, with its changed fields.
+export interface AccountChange {
+  id: string;
+  login: string;
+  change: 'created' | 'updated' | 'deleted';
+  fields: string[];
+}
+
+// SyncImportPreview is GET /api/v1/sync/import/preview: a restore's preview of the held head, the objects and
+// accounts it changes, what joining it with this node's folder resolved, and why it cannot be accepted.
+export interface SyncImportPreview extends RestorePreviewResponse {
+  changes: RestoreChange[]; // the first 200 of changeCount
+  changeCount: number;
+  accounts: AccountChange[];
+  head: string;
+  principal: string;
+  date: string;
+  kind: 'import' | 'conflict';
+  join: { dropped: string[]; moved: string[]; kept: string[]; upgraded: boolean };
+  errors: ErrorDetail[];
+  signsOut: boolean;
+  operationId?: string; // an accept being saved, to resume with the same ID
 }
 
 // SyncJoin is what a join maps: the repository's segments, this node's management and recovery segments the

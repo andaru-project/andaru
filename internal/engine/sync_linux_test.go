@@ -1163,3 +1163,38 @@ func TestSyncIdentityExport(t *testing.T) {
 		t.Fatal("a regenerated identity counts as exported")
 	}
 }
+
+// The status counts the commits after the accepted one: all of them before the first push.
+func TestSyncStatusCountsUnpushedCommits(t *testing.T) {
+	f := newSyncFixture(t)
+	f.enable(t)
+	unpushed := func() int {
+		t.Helper()
+		status, err := f.sync.status(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return status.Unpushed
+	}
+	if n := unpushed(); n != 0 {
+		t.Fatalf("before a commit: %d", n)
+	}
+	f.sync.cycle(t.Context())
+	f.saveZone(t, "Guests")
+	f.sync.cycle(t.Context())
+	if n := unpushed(); n != 2 {
+		t.Fatalf("before the first push: %d, want 2", n)
+	}
+	f.result(t, f.head(t), gitsync.StatePushed)
+	if n := unpushed(); n != 0 {
+		t.Fatalf("after the push: %d", n)
+	}
+	if status, _ := f.sync.status(t.Context()); status.AcceptedBy != "node:a" {
+		t.Fatalf("the accepted commit's signer = %q, want node:a", status.AcceptedBy)
+	}
+	f.saveZone(t, "Lab")
+	f.sync.cycle(t.Context())
+	if n := unpushed(); n != 1 {
+		t.Fatalf("after another save: %d, want 1", n)
+	}
+}

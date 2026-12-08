@@ -1334,3 +1334,18 @@ func parseHostKey(line string) (ssh.PublicKey, error) {
 	}
 	return key, nil
 }
+
+// signer is the principal of the allowed signer whose key signed commit, "" when none did or git cannot tell.
+// c.mu is held.
+func (c *syncCoordinator) signer(ctx context.Context, commit string, signers []string) string {
+	file := filepath.Join(c.dir, "status_allowed_signers")
+	if err := os.WriteFile(file, []byte(strings.Join(signers, "\n")+"\n"), 0o600); err != nil {
+		return ""
+	}
+	defer os.Remove(file)
+	out, err := c.git(ctx, "", "-c", "gpg.ssh.allowedSignersFile="+file, "log", "-1", "--format=%G?%x00%GS", commit)
+	if status, principal, _ := strings.Cut(strings.TrimSpace(out), "\x00"); err == nil && status == "G" {
+		return principal
+	}
+	return ""
+}
