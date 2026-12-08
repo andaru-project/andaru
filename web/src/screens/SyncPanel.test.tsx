@@ -845,7 +845,7 @@ describe('SyncPanel', () => {
     expect(screen.getByText(/Apply 8 runs the standby configuration/)).toBeInTheDocument();
   });
 
-  it('follows the role through the status, and drops the notice at its deadline, when the applies cannot be read', async () => {
+  it('follows the role through the status until the margin of the rollback timer has passed, when the applies cannot be read', async () => {
     const { polled } = fakePolls(['Date'], new Date('2026-12-08T10:00:00Z'));
     const user = userEvent.setup();
     let st: SyncStatus = syncStatus();
@@ -863,10 +863,18 @@ describe('SyncPanel', () => {
     await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
     expect(await screen.findByText('Confirm the standby configuration')).toBeInTheDocument();
-    // Rolled back at its deadline: the engine made the node active again.
+    // The deadline passes before the rollback timer fires: the status is still followed.
+    await polled(5_000, () => expect(screen.getByRole('radio', { name: 'Standby' })).toBeChecked());
+    expect(screen.getByText('Confirm the standby configuration')).toBeInTheDocument();
+    // Rolled back by the timer, inside its margin: the engine made the node active again.
     st = { ...st, role: 'active' };
     await polled(5_000, () => expect(screen.getByRole('radio', { name: 'Active' })).toBeChecked());
-    expect(screen.queryByText('Confirm the standby configuration')).not.toBeInTheDocument();
+    expect(screen.getByText('Confirm the standby configuration')).toBeInTheDocument();
+    // Past the timer's margin (10:01:10) the notice goes.
+    for (let poll = 0; poll < 11; poll++) {
+      await polled(5_000, () => expect(screen.getByText('Confirm the standby configuration')).toBeInTheDocument());
+    }
+    await polled(5_000, () => expect(screen.queryByText('Confirm the standby configuration')).not.toBeInTheDocument());
   });
 
   it('offers the switch to standby and its apply again only with configuration.apply', async () => {

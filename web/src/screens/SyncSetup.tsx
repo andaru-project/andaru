@@ -181,9 +181,9 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
       done();
       void reload(); // a rollback at its deadline made the node active again
     }, () => {
-      // Unreadable, as for an account without configuration.read: the status still says the role, and the apply
-      // awaits no longer once its deadline has passed.
-      if (awaitedDeadline && Date.parse(awaitedDeadline) <= Date.now()) done();
+      // Unreadable, as for an account without configuration.read: the status still says the role. The rollback timer
+      // fires up to its margin (60 s) after the deadline, so the status is followed until then and a poll beyond it.
+      if (awaitedDeadline && Date.parse(awaitedDeadline) + 65_000 <= Date.now()) done();
       void reload();
     });
   }, [api, awaitedId, awaitedDeadline, reload]);
