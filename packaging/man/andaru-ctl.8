@@ -207,19 +207,15 @@ Example:
 .in 0
 Switch this node\(aqs settings sync role.
 
-usage: andaru ctl sync role active|standby [\-\-confirm\-timeout S]
+usage: andaru ctl sync role active|standby
 
 A standby runs its standby configuration: the management segment at
 management.standby\(aqs address, a default route through its gateway and the
 box defaults, nothing else. Switching to standby applies it; unless
-confirmed from a new session in time, the previous network returns and the
-node is active again. Switching to active changes nothing the node runs:
-apply the saved version after it.
-
-Options:
-  \-\-confirm\-timeout S  seconds until the standby configuration is rolled
-                       back unless confirmed, 30\-600 (default 120);
-                       standby only
+confirmed from a new session within 120 seconds, the previous network
+returns and the node is active again. Switching to active changes nothing
+the node runs: apply the saved version after it. Neither switch is made
+while an apply awaits confirmation.
 
 Example:
   sudo andaru ctl sync role standby

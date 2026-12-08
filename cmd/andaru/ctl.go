@@ -328,33 +328,16 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 		return req, nil
 	}
 	if args[0] == "sync" {
-		// andaru ctl sync role active|standby [--confirm-timeout S]: the console's way to switch a node cut off from its
-		// networks. A switch to standby applies the standby configuration, to confirm as any apply.
-		if args[1] != "role" || len(args) < 3 || args[2] != "active" && args[2] != "standby" {
-			return req, errUsage
-		}
-		fs := flag.NewFlagSet("sync role", flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		fs.Usage = func() {} // the caller prints the command's usage
-		timeout := fs.Int("confirm-timeout", 120, "")
-		if e := fs.Parse(args[3:]); e != nil {
-			return req, e
-		}
-		given := false
-		fs.Visit(func(*flag.Flag) { given = true })
-		if fs.NArg() != 0 || given && args[2] == "active" {
+		// andaru ctl sync role active|standby: the console's way to switch a node cut off from its networks. A switch to
+		// standby applies the standby configuration, to confirm as any apply.
+		if len(args) != 3 || args[1] != "role" || args[2] != "active" && args[2] != "standby" {
 			return req, errUsage
 		}
 		req.method, req.path, req.kind = "PUT", "/api/v1/sync/role", "role"
-		if args[2] == "active" {
-			req.payload, _ = json.Marshal(map[string]string{"role": "active"})
-			return req, nil
+		req.payload, _ = json.Marshal(map[string]string{"role": args[2]})
+		if args[2] == "standby" {
+			req.apply = "standby"
 		}
-		req.apply = "standby"
-		req.payload, _ = json.Marshal(struct {
-			Role                  string `json:"role"`
-			ConfirmTimeoutSeconds int    `json:"confirmTimeoutSeconds"`
-		}{"standby", *timeout})
 		return req, nil
 	}
 	if args[0] == "applies" {
@@ -521,12 +504,17 @@ func runCtl(ctx context.Context, socket string, args []string, stdin io.Reader, 
 	if spec.apply == "" {
 		return 0
 	}
+	// validEnvelope accepted the body above.
 	var reply applyReply
-	_ = json.Unmarshal(body, &reply) // validEnvelope accepted it above
 	if spec.apply == "standby" {
-		var status struct{ Apply applyReply }
-		_ = json.Unmarshal(body, &status)
-		reply, spec.apply = status.Apply, "apply"
+		var status struct{ Apply *applyReply }
+		if _ = json.Unmarshal(body, &status); status.Apply == nil {
+			fmt.Fprintln(stderr, "the engine switched the role but reported no apply of the standby configuration")
+			return 1
+		}
+		reply, spec.apply = *status.Apply, "apply"
+	} else {
+		_ = json.Unmarshal(body, &reply)
 	}
 	switch {
 	case spec.apply == "apply" && reply.State == "awaiting_confirmation":

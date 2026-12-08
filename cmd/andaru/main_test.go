@@ -449,7 +449,7 @@ func TestCtlApplyAndApplies(t *testing.T) {
 func TestCtlSyncRole(t *testing.T) {
 	for _, args := range [][]string{
 		{"sync"}, {"sync", "role"}, {"sync", "role", "leader"}, {"sync", "settings", "active"}, {"sync", "role", "standby", "extra"},
-		{"sync", "role", "standby", "--confirm-timeout", "abc"}, {"sync", "role", "active", "--confirm-timeout", "60"},
+		{"sync", "role", "standby", "--confirm-timeout", "60"}, {"sync", "role", "active", "--confirm-timeout", "60"},
 	} {
 		var out, diag bytes.Buffer
 		argv := append([]string{"ctl", "--socket", filepath.Join(t.TempDir(), "missing.sock")}, args...)
@@ -466,13 +466,13 @@ func TestCtlSyncRole(t *testing.T) {
 		code                         int
 	}{
 		{"active", active, `{"role":"active"}`, "", []string{"sync", "role", "active"}, 0},
-		{"standby", standby, `{"role":"standby","confirmTimeoutSeconds":60}`,
-			"Live until 2026-12-08T12:02:00Z. From a NEW session, run: andaru ctl applies confirm 4\n", []string{"sync", "role", "standby", "--confirm-timeout", "60"}, 0},
-		{"standby defaults", standby, `{"role":"standby","confirmTimeoutSeconds":120}`, "applies confirm 4", []string{"sync", "role", "standby"}, 0},
+		{"standby", standby, `{"role":"standby"}`,
+			"Live until 2026-12-08T12:02:00Z. From a NEW session, run: andaru ctl applies confirm 4\n", []string{"sync", "role", "standby"}, 0},
+		{"standby without an apply", `{"enabled":true,"role":"standby"}`, `{"role":"standby"}`, "reported no apply of the standby configuration\n", []string{"sync", "role", "standby"}, 1},
 		{"standby failed", strings.Replace(standby, `"state":"awaiting_confirmation"`, `"state":"failed","reason":{"message":"The network was not verified in time.","key":"generation.verify.timeout"}`, 1),
-			`{"role":"standby","confirmTimeoutSeconds":120}`, "apply failed: The network was not verified in time.\n", []string{"sync", "role", "standby"}, 1},
+			`{"role":"standby"}`, "apply failed: The network was not verified in time.\n", []string{"sync", "role", "standby"}, 1},
 		{"invalid role", `{"role":"leader"}`, `{"role":"active"}`, "invalid", []string{"sync", "role", "active"}, 1},
-		{"invalid apply", `{"role":"standby","apply":{"id":"0"}}`, `{"role":"standby","confirmTimeoutSeconds":120}`, "invalid", []string{"sync", "role", "standby"}, 1},
+		{"invalid apply", `{"role":"standby","apply":{"id":"0"}}`, `{"role":"standby"}`, "invalid", []string{"sync", "role", "standby"}, 1},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			var method, path, body, contentType string

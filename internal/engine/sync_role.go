@@ -21,9 +21,9 @@ const (
 )
 
 const (
+	syncRoleApplyForbidden msg.Key = "api.sync.roleApplyForbidden"
 	syncRoleApplyPending   msg.Key = "api.sync.roleApplyPending"
 	syncRoleInvalid        msg.Key = "api.sync.roleInvalid"
-	syncRoleTimeoutInvalid msg.Key = "api.sync.roleTimeoutInvalid"
 	syncStandbyMissing     msg.Key = "api.sync.standbyMissing"
 )
 
@@ -50,13 +50,39 @@ func (st syncSettings) role() string {
 // setRole sets this node's role, with sync enabled or not, and nudges the coordinators it gates, so a node switched to
 // active catches up at once. Jobs published before the switch are not recalled: they run until they expire.
 func (c *syncCoordinator) setRole(role string) error {
+	return c.changeRole(func(st *syncSettings) bool { st.Role, st.StandbyFrom = role, ""; return true })
+}
+
+// beginStandby sets the role to standby before its standby configuration is applied, keeping the role it replaces
+// until endStandby.
+func (c *syncCoordinator) beginStandby() error {
+	return c.changeRole(func(st *syncSettings) bool { st.Role, st.StandbyFrom = syncRoleStandby, st.role(); return true })
+}
+
+// endStandby ends a switch to standby: its standby configuration started (activated), or the role it replaced comes
+// back. Without a switch under way it changes nothing.
+func (c *syncCoordinator) endStandby(activated bool) error {
+	return c.changeRole(func(st *syncSettings) bool {
+		if st.StandbyFrom == "" {
+			return false
+		}
+		if !activated {
+			st.Role = st.StandbyFrom
+		}
+		st.StandbyFrom = ""
+		return true
+	})
+}
+
+// changeRole changes the role settings with change, and unless it changed nothing saves them and nudges the
+// coordinators the role gates.
+func (c *syncCoordinator) changeRole(change func(*syncSettings) bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
-	if err != nil {
+	if err != nil || !change(&st) {
 		return err
 	}
-	st.Role = role
 	if err = c.save(st); err != nil {
 		return err
 	}
@@ -70,37 +96,35 @@ func (c *syncCoordinator) setRole(role string) error {
 func followRole(sync *syncCoordinator, dynamicDNS *ddnsCoordinator, acmeOrders *acmeCoordinator, feeds *aliasFeeds, applies *appliesHandler) {
 	dynamicDNS.standby, acmeOrders.standby, feeds.standby, applies.standby = sync.standby, sync.standby, sync.standby, sync.standby
 	applies.setActive = func() error { return sync.setRole(syncRoleActive) }
+	applies.endStandby = sync.endStandby
 	sync.roleChanged = func() { dynamicDNS.nudge(); acmeOrders.nudge(); feeds.nudge() }
 }
 
 // role serves PUT /api/v1/sync/role, which takes the role and the account's password; root over the socket needs none.
-// A switch to standby applies the standby configuration of the saved head (config.StandbyDeclaration), with a
-// confirmation deadline confirmTimeoutSeconds away, and answers with that apply beside the status; asked again on a
-// standby, it applies it again. It is audited as a change of the sync settings, with the role as its target.
+// Neither switch is made while an apply awaits confirmation. A switch to standby also needs configuration.apply: it
+// applies the standby configuration of the saved head (config.StandbyDeclaration), with a confirmation deadline 120
+// seconds away, and answers with that apply beside the status; asked again on a standby, it applies it again. It is
+// audited as a change of the sync settings, with the role as its target.
 func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActor) {
 	_, in, ok := decodeIdentityBody[struct {
-		Role                  string `json:"role"`
-		Password              string `json:"password"`
-		ConfirmTimeoutSeconds *int   `json:"confirmTimeoutSeconds"`
-	}](w, r, syncBodyMax, "role", "password", "confirmTimeoutSeconds")
+		Role     string `json:"role"`
+		Password string `json:"password"`
+	}](w, r, syncBodyMax, "role", "password")
 	if !ok {
 		return
 	}
 	password := []byte(in.Password)
 	defer clear(password)
-	timeout := 120
-	if in.ConfirmTimeoutSeconds != nil {
-		timeout = *in.ConfirmTimeoutSeconds
-	}
 	switch {
 	case in.Role != syncRoleActive && in.Role != syncRoleStandby:
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncRoleInvalid))
 		return
-	case timeout < 30 || timeout > 600 || in.ConfirmTimeoutSeconds != nil && in.Role != syncRoleStandby:
-		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(syncRoleTimeoutInvalid))
-		return
 	case !actor.Root && actor.Actor.Kind != authz.ActorAccount:
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityReauthNeedsBrowserSession))
+		return
+	case in.Role == syncRoleStandby && !hasCapability(actor, authz.ConfigurationApply):
+		// It activates a generation, as POST /api/v1/applies does.
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(syncRoleApplyForbidden))
 		return
 	}
 	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionSyncSettingsChanged, in.Role)
@@ -113,40 +137,42 @@ func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActo
 			if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
 				return err
 			}
+			if in.Role == syncRoleStandby {
+				return a.sync.beginStandby()
+			}
 			return a.sync.setRole(in.Role)
 		})
 	}
+	// The applies lock is taken before the authorization lock, as an apply takes them. A switch asked for while an
+	// apply runs waits for it, at most realizeLimit, and is then refused, as that apply awaits confirmation.
 	var applied *generation.Generation
-	if in.Role == syncRoleStandby && a.toStandby != nil {
-		// The applies lock is taken before the authorization lock, as an apply takes them. A switch asked for while an
-		// apply runs waits for it, at most realizeLimit, and is then refused, as that apply awaits confirmation.
-		if applied, err = a.toStandby(w, r, timeout, set); err == nil && applied == nil {
+	switch {
+	case in.Role == syncRoleStandby && a.toStandby != nil:
+		if applied, err = a.toStandby(w, r, set); err == nil && applied == nil {
 			finish(audit.ResultFailure) // the apply failed, and said so
 			return
 		}
-	} else {
+	case a.unlessAwaiting != nil:
+		err = a.unlessAwaiting(set)
+	default:
 		err = set()
 	}
+	result := audit.ResultSuccess
+	if err != nil || applied != nil && applied.State.State == generation.Failed { // a failed apply's answer says why
+		result = audit.ResultFailure
+	}
+	finish(result)
 	switch {
 	case errors.Is(err, errApplyAwaiting):
-		finish(audit.ResultFailure)
 		writeMessage(w, r, http.StatusConflict, "APPLY_IN_PROGRESS", msg.New(syncRoleApplyPending))
 	case errors.Is(err, config.ErrNoStandby):
-		finish(audit.ResultFailure)
 		writeMessage(w, r, http.StatusConflict, "STANDBY_MISSING", msg.New(syncStandbyMissing))
 	case errors.Is(err, identity.ErrAuthentication):
-		finish(audit.ResultFailure)
 		// 403, not 401, which would sign the web session out.
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityPasswordAuthFailed))
 	case err != nil:
-		finish(audit.ResultFailure)
 		a.fail(w, r, err)
 	default:
-		if applied != nil && applied.State.State == generation.Failed {
-			finish(audit.ResultFailure) // the answer says why, as an apply's does
-		} else {
-			finish(audit.ResultSuccess)
-		}
 		status, err := a.sync.status(r.Context())
 		if err != nil {
 			a.fail(w, r, err)

@@ -115,8 +115,10 @@ type applyFile struct {
 
 // applyView is one generation as the API shows it; file content stays in the preview.
 type applyView struct {
-	ID                    string      `json:"id"`
-	SavedVersion          string      `json:"savedVersion"`
+	ID           string `json:"id"`
+	SavedVersion string `json:"savedVersion"`
+	// Standby marks the standby configuration derived from SavedVersion, which does not realize it.
+	Standby               bool        `json:"standby,omitempty"`
 	State                 string      `json:"state"`
 	Previous              *string     `json:"previous"`
 	Deadline              *time.Time  `json:"deadline,omitempty"`
@@ -149,7 +151,7 @@ func idString(id *int) *string {
 
 func viewApply(g generation.Generation) applyView {
 	v := applyView{
-		ID: strconv.Itoa(g.ID), SavedVersion: g.SavedVersion, State: g.State.State, Previous: idString(g.Previous),
+		ID: strconv.Itoa(g.ID), SavedVersion: g.SavedVersion, Standby: g.Standby, State: g.State.State, Previous: idString(g.Previous),
 		Deadline: g.Deadline, Reason: g.Reason, CreatedAt: g.CreatedAt, ConfirmTimeoutSeconds: g.ConfirmTimeoutSeconds, Files: []applyFile{},
 	}
 	for _, f := range g.Files {
@@ -183,8 +185,11 @@ type appliesHandler struct {
 	// standby reports whether this node is a standby, which accepts no apply by an account or token: it would run a
 	// second copy of the shared services. Root over the socket, the console and the repair path, is not refused.
 	standby func() bool
-	// setActive switches the node back to active, when its standby configuration was not applied or was rolled back.
+	// setActive switches the node back to active, when its standby configuration was rolled back.
 	setActive func() error
+	// endStandby ends a switch to standby (syncCoordinator.endStandby): its standby configuration started, or the role
+	// it replaced comes back.
+	endStandby func(activated bool) error
 	// mu keeps two requests from preparing generations against the same host state.
 	mu sync.Mutex
 }
@@ -396,45 +401,47 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusPreconditionFailed, "PRECONDITION_FAILED", msg.New(applyNotSavedHead).With(map[string]any{"version": string(input.SavedVersion)}))
 		return
 	}
-	if g, ok := h.activate(ctx, w, r, input, input.Value, timeout, false); ok {
+	if g, ok, _ := h.activate(ctx, w, r, input, input.Value, timeout, false); ok {
 		writeJSON(w, r, http.StatusOK, viewApply(g))
 	}
 }
 
 // activate stores a generation of value, the saved head input's declaration or its standby configuration (standby),
 // and activates it with a confirmation deadline timeout seconds away. It holds h.mu. It writes any refusal or failure
-// itself; on success it returns the generation for the caller to answer with.
-func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r *http.Request, input config.RealizationInput, value json.RawMessage, timeout int, standby bool) (generation.Generation, bool) {
+// itself; on success it returns the generation for the caller to answer with. Otherwise, uncertain says the generation
+// may have been activated all the same: realize was asked to, and what it did is unknown.
+func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r *http.Request, input config.RealizationInput, value json.RawMessage, timeout int, standby bool) (g generation.Generation, ok, uncertain bool) {
 	pointers, _, err := generation.List(h.dir)
 	if err != nil {
 		h.unavailable(w, r, "read generations", err)
-		return generation.Generation{}, false
+		return generation.Generation{}, false, false
 	}
 	if pointers.Pending != nil {
 		writeMessage(w, r, http.StatusConflict, "APPLY_IN_PROGRESS", msg.New(applyAwaitingConfirmation).With(map[string]any{"id": *pointers.Pending}))
-		return generation.Generation{}, false
+		return generation.Generation{}, false, false
 	}
 	gate, err := gatherGate(ctx, h.read, h.dir, pointers, value, input.Secrets, input.AddonSecrets, input.CertificateKeys, input.Catalog)
 	switch {
 	case errors.Is(err, errInventory):
 		slog.ErrorContext(ctx, "host inventory unavailable for apply", "error", err)
 		writeMessage(w, r, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", msg.New(inventoryInterfacesUnavailable))
-		return generation.Generation{}, false
+		return generation.Generation{}, false, false
 	case errors.Is(err, errRender):
 		slog.ErrorContext(ctx, "saved declaration could not be rendered", "error", err)
 		writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(configSavedUnavailable))
-		return generation.Generation{}, false
+		return generation.Generation{}, false, false
 	case err != nil:
 		h.unavailable(w, r, "read the live generation", err)
-		return generation.Generation{}, false
+		return generation.Generation{}, false, false
 	}
 	gate.Seed, _ = ctx.Value(seedRequestKey{}).(bool)
+	gate.Standby = standby
 	if findings := applyFindings(gate); len(findings) > 0 {
 		refused := msg.New(applyRefused)
 		writeJSON(w, r, http.StatusUnprocessableEntity, errorResponse{Error: errorBody{
 			Code: "APPLY_REFUSED", Key: string(refused.Key), Message: refused.Error(), Details: []errorDetail{}, Findings: findings,
 		}})
-		return generation.Generation{}, false
+		return generation.Generation{}, false, false
 	}
 
 	authorization, err := authz.NewSnapshot(input.Authorization.Roles)
@@ -443,7 +450,7 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 	}
 	if err != nil {
 		h.unavailable(w, r, "resolve candidate authorization", err)
-		return generation.Generation{}, false
+		return generation.Generation{}, false, false
 	}
 	digest := authorization.Digest
 	// Roles unchanged from the live generation keep its digest, which an older release may have computed
@@ -513,11 +520,11 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 	}
 	if errors.Is(err, authz.ErrTransitionInProgress) {
 		writeMessage(w, r, http.StatusConflict, "APPLY_IN_PROGRESS", msg.New(applyStateChanged))
-		return generation.Generation{}, false
+		return generation.Generation{}, false, false
 	}
 	if err != nil {
 		h.unavailable(w, r, "store generation", err)
-		return generation.Generation{}, false
+		return generation.Generation{}, false, false
 	}
 	h.stored(id)
 	if closure, cerr := config.LANClosure(value); cerr == nil {
@@ -534,7 +541,7 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		finishAddonBus, prepErr = h.addonBus.beginPrepare(ctx, id)
 		if prepErr != nil {
 			h.unavailable(w, r, "prepare add-on event bus tokens", prepErr)
-			return generation.Generation{}, false
+			return generation.Generation{}, false, false
 		}
 	}
 	// Armed before anything changes: from here the host returns to what it ran, with or without this engine.
@@ -543,7 +550,7 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 			finishAddonBus(ctx)
 		}
 		h.unavailable(w, r, "arm rollback timer", err)
-		return generation.Generation{}, false
+		return generation.Generation{}, false, false
 	}
 	if err = h.stageAuthorizationTransition(ctx, id, authz.TransitionActivate, nil); err != nil {
 		h.runner.Disarm(ctx, id)
@@ -552,21 +559,21 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		}
 		if errors.Is(err, identity.ErrConflict) {
 			writeMessage(w, r, http.StatusPreconditionFailed, "IDENTITY_REVISION_CHANGED", msg.New(applyIdentityChanged))
-			return generation.Generation{}, false
+			return generation.Generation{}, false, false
 		}
 		h.unavailable(w, r, "authorize generation activation", err)
-		return generation.Generation{}, false
+		return generation.Generation{}, false, false
 	}
 	runErr := h.runner.Realize(ctx, "activate", id)
 	if finishAddonBus != nil {
 		finishAddonBus(ctx)
 	}
 	h.stored(id)
-	g, err := generation.Read(h.dir, id)
+	g, err = generation.Read(h.dir, id)
 	if err != nil || (g.State.State == generation.Failed && g.ReasonIs(generation.ReasonNeverStarted)) {
 		// Whether the unit ran is unknown, so the timer stays armed: it does nothing when there is nothing to undo.
 		h.unavailable(w, r, "activate generation", errors.Join(runErr, err))
-		return generation.Generation{}, false
+		return generation.Generation{}, false, true
 	}
 	if runErr != nil {
 		slog.WarnContext(ctx, "activation did not succeed", "generation", id, "error", runErr)
@@ -575,23 +582,24 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 	if g.State.State == generation.Failed {
 		h.runner.Disarm(ctx, id)
 	}
-	return g, true
+	return g, true, false
 }
 
-// applyStandby switches the node to standby, as set does, and activates the standby configuration of the saved head
-// with a confirmation deadline timeout seconds away, all under the applies lock. It returns an error, and writes
-// nothing, when it refuses before set ran or set fails: errApplyAwaiting, config.ErrNoStandby or set's error. Otherwise
-// it returns the apply made, or nil once it has written why none was. An apply not made, or failed, puts the role back
-// as it was.
-func (h *appliesHandler) applyStandby(w http.ResponseWriter, r *http.Request, timeout int, set func() error) (*generation.Generation, error) {
+// standbyTimeout is the standby configuration's confirmation deadline, in seconds.
+const standbyTimeout = 120
+
+// applyStandby switches the node to standby, as set does (syncCoordinator.beginStandby), and activates the standby
+// configuration of the saved head with a confirmation deadline standbyTimeout seconds away, all under the applies
+// lock. It returns an error, and writes nothing, when it refuses before set ran or set fails: errApplyAwaiting,
+// config.ErrNoStandby or set's error. Otherwise it returns the apply made, or nil once it has written why none was. A
+// standby configuration that was not activated puts the role back as it was (endStandby).
+func (h *appliesHandler) applyStandby(w http.ResponseWriter, r *http.Request, set func() error) (*generation.Generation, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), realizeLimit)
 	defer cancel()
-	if p, err := generation.ReadPointers(h.dir); err != nil {
+	if err := h.unlessPending(); err != nil {
 		return nil, err
-	} else if p.Pending != nil {
-		return nil, errApplyAwaiting
 	}
 	input, err := h.input(ctx, nil)
 	if err != nil {
@@ -601,14 +609,13 @@ func (h *appliesHandler) applyStandby(w http.ResponseWriter, r *http.Request, ti
 	if err != nil {
 		return nil, err
 	}
-	was := h.standby != nil && h.standby()
 	if err = set(); err != nil {
 		return nil, err
 	}
-	g, ok := h.activate(ctx, w, r, input, value, timeout, true)
-	if (!ok || g.State.State == generation.Failed) && !was && h.setActive != nil {
-		if err = h.setActive(); err != nil {
-			slog.ErrorContext(ctx, "the standby configuration was not applied, and the node stays a standby", "error", err)
+	g, ok, uncertain := h.activate(ctx, w, r, input, value, standbyTimeout, true)
+	if h.endStandby != nil {
+		if err = h.endStandby(uncertain || ok && g.State.State != generation.Failed); err != nil {
+			slog.ErrorContext(ctx, "end the switch to standby; the next start settles it", "error", err)
 		}
 	}
 	if !ok {
@@ -617,11 +624,30 @@ func (h *appliesHandler) applyStandby(w http.ResponseWriter, r *http.Request, ti
 	return &g, nil
 }
 
-// revertStandby switches the node back to active when the newest generation of a standby configuration was rolled
-// back, at its deadline or on request: a node never runs as a standby on its active generation by Andaru's own doing.
-// It holds h.mu, so it never sees a switch to standby between its role and its generation.
-func (h *appliesHandler) revertStandby(ctx context.Context) {
-	if h.standby == nil || h.setActive == nil || !h.standby() {
+// unlessAwaiting runs set holding the applies lock, unless an apply awaits confirmation: a switch to active made then
+// would leave the node active on a standby configuration once confirmed, or roll it back to its full one later.
+func (h *appliesHandler) unlessAwaiting(set func() error) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := h.unlessPending(); err != nil {
+		return err
+	}
+	return set()
+}
+
+// unlessPending returns errApplyAwaiting while an apply awaits confirmation. It holds h.mu.
+func (h *appliesHandler) unlessPending() error {
+	p, err := generation.ReadPointers(h.dir)
+	if err == nil && p.Pending != nil {
+		err = errApplyAwaiting
+	}
+	return err
+}
+
+// settleStandby ends a switch to standby the engine stopped in the middle of: the role it replaced comes back unless
+// the newest generation is a standby configuration realize started. It runs at start, before followRollbacks.
+func (h *appliesHandler) settleStandby(ctx context.Context) {
+	if h.endStandby == nil {
 		return
 	}
 	_, items, err := generation.List(h.dir)
@@ -629,15 +655,51 @@ func (h *appliesHandler) revertStandby(ctx context.Context) {
 		slog.WarnContext(ctx, "read generations for the node's role", "error", err)
 		return
 	}
-	i := slices.IndexFunc(items, func(g generation.Generation) bool { return g.Standby }) // the newest first
-	if i < 0 || items[i].State.State != generation.RolledBack {
+	started := len(items) > 0 && items[0].Standby && // the newest first
+		!(items[0].State.State == generation.Failed && items[0].ReasonIs(generation.ReasonNeverStarted))
+	if err = h.endStandby(started); err != nil {
+		slog.ErrorContext(ctx, "settle a switch to standby", "error", err)
+	}
+}
+
+// revertStandby switches the node back to active when the newest generation is a standby configuration that was
+// rolled back, at its deadline or on request, and the generation live since is not a standby configuration: a node
+// never runs as a standby on its active generation by Andaru's own doing. It holds h.mu, so it never sees a switch to
+// standby between its role and its generation.
+func (h *appliesHandler) revertStandby(ctx context.Context) {
+	if h.standby == nil || h.setActive == nil || !h.standby() {
 		return
+	}
+	p, items, err := generation.List(h.dir)
+	if err != nil {
+		slog.WarnContext(ctx, "read generations for the node's role", "error", err)
+		return
+	}
+	if len(items) == 0 || !items[0].Standby || items[0].State.State != generation.RolledBack { // the newest first
+		return
+	}
+	if i := slices.IndexFunc(items, func(g generation.Generation) bool { return p.Live != nil && g.ID == *p.Live }); i >= 0 && items[i].Standby {
+		return // a standby configuration applied again and rolled back leaves the earlier one live
 	}
 	if err = h.setActive(); err != nil {
-		slog.ErrorContext(ctx, "the standby configuration was rolled back, but the node stays a standby", "generation", items[i].ID, "error", err)
+		slog.ErrorContext(ctx, "the standby configuration was rolled back, but the node stays a standby", "generation", items[0].ID, "error", err)
 		return
 	}
-	slog.InfoContext(ctx, "the standby configuration was rolled back; the node is active again", "generation", items[i].ID)
+	slog.InfoContext(ctx, "the standby configuration was rolled back; the node is active again", "generation", items[0].ID)
+}
+
+// followApplies settles the node's role at start, as a stop in a switch to standby or a rollback while the engine was
+// down left it, and returns the apply events' handler: it follows a rollback realize made on its own, at a deadline,
+// and calls nudge.
+func (h *appliesHandler) followApplies(ctx context.Context, nudge func()) func(string, []byte) {
+	h.mu.Lock()
+	h.settleStandby(ctx)
+	h.revertStandby(ctx)
+	h.mu.Unlock()
+	return func(string, []byte) {
+		go h.followRollbacks(ctx) // after the apply that may hold the lock and publish this
+		nudge()
+	}
 }
 
 // followRollbacks is revertStandby taking h.mu, for a rollback realize made on its own, at a deadline.
@@ -647,8 +709,8 @@ func (h *appliesHandler) followRollbacks(ctx context.Context) {
 	h.revertStandby(ctx)
 }
 
-// errApplyAwaiting refuses a switch to standby while an apply awaits confirmation: no apply by an account or token is
-// confirmed on a standby.
+// errApplyAwaiting refuses a switch of the role while an apply awaits confirmation: no apply by an account or token is
+// confirmed on a standby, and a node switched to active is not left on a standby configuration.
 var errApplyAwaiting = errors.New("an apply awaits confirmation")
 
 // finish confirms or rolls back a pending apply. realize decides; the engine reports what it finds afterwards.

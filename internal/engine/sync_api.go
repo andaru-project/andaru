@@ -74,7 +74,9 @@ type syncAPI struct {
 	// locked runs fn holding the authorization lock, so the capability checked is the one in force.
 	locked func(ctx context.Context, fn func() error) error
 	// toStandby runs a switch to standby and applies the standby configuration (appliesHandler.applyStandby).
-	toStandby func(w http.ResponseWriter, r *http.Request, timeout int, set func() error) (*generation.Generation, error)
+	toStandby func(w http.ResponseWriter, r *http.Request, set func() error) (*generation.Generation, error)
+	// unlessAwaiting runs a switch to active unless an apply awaits confirmation (appliesHandler.unlessAwaiting).
+	unlessAwaiting func(set func() error) error
 }
 
 // syncStatus is GET /api/v1/sync's answer. It holds no secret: the keys are the public halves.

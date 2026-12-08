@@ -45,6 +45,9 @@ type gateInput struct {
 	// Seed is the install seed's own apply, made by the engine at first boot: no operator session runs over a link
 	// yet, and the seed replaces the factory network on every port it leaves out (#454).
 	Seed bool
+	// Standby is a standby configuration's apply, which leaves every port but the management segment's out on
+	// purpose: the operator's session runs over that one.
+	Standby bool
 }
 
 // applyFindings returns the findings that refuse this apply; none means it may proceed.
@@ -134,7 +137,7 @@ func applyFindings(in gateInput) []render.Finding {
 		return in.Result.Files[i], true
 	}
 	for _, m := range in.Managed {
-		if in.Seed && m.NetworkFile == factoryFile {
+		if in.Seed && m.NetworkFile == factoryFile || in.Standby {
 			continue
 		}
 		i := slices.IndexFunc(in.Links, func(l host.LinkStatus) bool { return l.Name == m.Name })

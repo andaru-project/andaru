@@ -48,8 +48,8 @@ func standbyBench(t *testing.T) (*applyBench, *syncCoordinator) {
 	}
 	webCertificate(t, b.root, "10.0.1.19", "10.0.1.20")
 	role := newSyncCoordinator(t.TempDir(), nil, nil, nil)
-	b.applies.standby = role.standby
-	b.applies.setActive = func() error { return role.setRole(syncRoleActive) }
+	followRole(role, newDDNSCoordinator(t.TempDir(), nil, nil), newACMECoordinator(nil, t.TempDir(), t.TempDir(), nil, nil, nil, nil), &aliasFeeds{poke: make(chan struct{}, 1)}, b.applies)
+	role.roleChanged = nil
 	return b, role
 }
 
@@ -85,9 +85,9 @@ func webCertificate(t *testing.T, root string, addrs ...string) {
 }
 
 // toStandby switches the bench to standby as the role endpoint does.
-func (b *applyBench) toStandby(role *syncCoordinator, timeout int) (*generation.Generation, *httptest.ResponseRecorder, error) {
+func (b *applyBench) toStandby(role *syncCoordinator) (*generation.Generation, *httptest.ResponseRecorder, error) {
 	w := httptest.NewRecorder()
-	g, err := b.applies.applyStandby(w, rootRequest(http.MethodPut, "/api/v1/sync/role"), timeout, func() error { return role.setRole(syncRoleStandby) })
+	g, err := b.applies.applyStandby(w, rootRequest(http.MethodPut, "/api/v1/sync/role"), role.beginStandby)
 	return g, w, err
 }
 
@@ -101,17 +101,18 @@ func (b *applyBench) unapplied() bool {
 }
 
 // A switch to standby activates the standby configuration of the saved head, marked as such and with its deadline; the
-// saved version stays unapplied while it runs; asked again it applies again; rolled back, the node is active again.
+// saved version stays unapplied while it runs; asked again it applies again; that one rolled back leaves the first
+// live and the node a standby.
 func TestStandbyApply(t *testing.T) {
 	b, role := standbyBench(t)
-	g, w, err := b.toStandby(role, 60)
+	g, w, err := b.toStandby(role)
 	if err != nil || g == nil || w.Body.Len() != 0 {
 		t.Fatalf("switch: %v %v %s", g, err, w.Body)
 	}
-	if g.ID != 1 || !g.Standby || g.SavedVersion != "7" || g.ConfirmTimeoutSeconds != 60 || g.State.State != generation.Awaiting || !role.standby() {
+	if g.ID != 1 || !g.Standby || g.SavedVersion != "7" || g.ConfirmTimeoutSeconds != standbyTimeout || g.State.State != generation.Awaiting || !role.standby() {
 		t.Fatalf("apply %+v, standby %v", g, role.standby())
 	}
-	if !slices.Equal(b.calls, []string{"arm 1 120", "activate 1"}) {
+	if !slices.Equal(b.calls, []string{"arm 1 180", "activate 1"}) {
 		t.Fatalf("calls = %q", b.calls)
 	}
 	stored, err := generation.Read(generation.Dir(b.state), 1)
@@ -139,23 +140,33 @@ func TestStandbyApply(t *testing.T) {
 	if !b.unapplied() {
 		t.Fatal("the saved version shows as applied while the standby configuration runs")
 	}
+	if w := b.call(http.MethodGet, appliesPath, ""); !strings.Contains(w.Body.String(), `"savedVersion":"7","standby":true`) {
+		t.Fatalf("the list does not mark the standby configuration: %s", w.Body)
+	}
 	b.decode(b.call(http.MethodPost, appliesPath+"/1/confirmation", ""), http.StatusOK)
 	if !b.unapplied() || !role.standby() {
 		t.Fatalf("confirmed: unapplied %v, standby %v", b.unapplied(), role.standby())
 	}
 	// Asked again on a standby, it applies again.
-	if g, _, err = b.toStandby(role, 120); err != nil || g == nil || g.ID != 2 || !g.Standby {
+	if g, _, err = b.toStandby(role); err != nil || g == nil || g.ID != 2 || !g.Standby {
 		t.Fatalf("again: %+v %v", g, err)
 	}
-	// While it awaits confirmation, a switch is refused.
-	if _, _, err = b.toStandby(role, 120); !errors.Is(err, errApplyAwaiting) {
-		t.Fatalf("with an apply awaiting confirmation: %v", err)
+	// While it awaits confirmation, neither switch is made.
+	if _, _, err = b.toStandby(role); !errors.Is(err, errApplyAwaiting) {
+		t.Fatalf("to standby with an apply awaiting confirmation: %v", err)
 	}
+	if err = b.applies.unlessAwaiting(func() error { return role.setRole(syncRoleActive) }); !errors.Is(err, errApplyAwaiting) || !role.standby() {
+		t.Fatalf("to active with an apply awaiting confirmation: %v, standby %v", err, role.standby())
+	}
+	// Rolled back, the first standby configuration is live again: the node stays a standby.
 	b.decode(b.call(http.MethodPost, appliesPath+"/2/rollback", ""), http.StatusOK)
-	if role.standby() {
-		t.Fatal("a rolled back standby configuration left the node a standby")
+	if !role.standby() {
+		t.Fatal("a rollback to a standby configuration made the node active")
 	}
-	// Active again, the saved version is applied as ever and shows as applied.
+	// Switched to active, the saved version is applied as ever and shows as applied.
+	if err = b.applies.unlessAwaiting(func() error { return role.setRole(syncRoleActive) }); err != nil || role.standby() {
+		t.Fatalf("to active: %v, standby %v", err, role.standby())
+	}
 	b.decode(b.call(http.MethodPost, appliesPath, applyBody), http.StatusOK)
 	b.decode(b.call(http.MethodPost, appliesPath+"/3/confirmation", ""), http.StatusOK)
 	if b.unapplied() {
@@ -164,56 +175,189 @@ func TestStandbyApply(t *testing.T) {
 }
 
 // A standby configuration that realize rolls back at its deadline, outside the engine, makes the node active again once
-// the engine hears of it; a rollback of another generation does not.
+// the engine hears of it, by an apply event or at its start; a rollback of another generation does not, nor one that
+// leaves an earlier standby configuration live.
 func TestStandbyDeadlineRollback(t *testing.T) {
 	b, role := standbyBench(t)
-	g, _, err := b.toStandby(role, 30)
+	g, _, err := b.toStandby(role)
 	if err != nil || g == nil || g.State.Deadline == nil {
 		t.Fatalf("switch: %+v %v", g, err)
 	}
-	b.applies.followRollbacks(t.Context())
+	// The apply events' handler, as the engine subscribes it; roleChanged says when it switched.
+	changed := make(chan struct{}, 1)
+	role.roleChanged = func() { changed <- struct{}{} }
+	nudged := 0
+	event := b.applies.followApplies(t.Context(), func() { nudged++ })
 	if !role.standby() {
 		t.Fatal("an awaiting standby configuration made the node active")
 	}
 	// The timer's realize, once the deadline has passed.
-	timer := b.realizer()
-	timer.Now = func() time.Time { return g.State.Deadline.Add(time.Second) }
-	if err := timer.Rollback(t.Context(), 1, "deadline"); err != nil {
+	deadline := func(id int, at time.Time) {
+		t.Helper()
+		timer := b.realizer()
+		timer.Now = func() time.Time { return at.Add(time.Second) }
+		if err := timer.Rollback(t.Context(), id, "deadline"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline(1, *g.State.Deadline)
+	event("apply/1", nil)
+	select {
+	case <-changed:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the apply event did not switch the role")
+	}
+	if role.standby() || nudged != 1 {
+		t.Fatalf("after the event: standby %v, nudged %d", role.standby(), nudged)
+	}
+	// Rolled back while the engine was down, it is followed at the start.
+	if err = role.setRole(syncRoleStandby); err != nil {
 		t.Fatal(err)
 	}
-	b.applies.followRollbacks(t.Context())
+	<-changed
+	b.applies.followApplies(t.Context(), func() {})
 	if role.standby() {
-		t.Fatal("still a standby after its standby configuration was rolled back")
+		t.Fatal("still a standby at the start after its standby configuration was rolled back")
 	}
+	<-changed
+	role.roleChanged = nil
 	// Switched to standby again and confirmed, a later rollback of a root apply on the standby leaves the role alone.
-	if g, _, err := b.toStandby(role, 30); err != nil || g == nil {
+	if g, _, err := b.toStandby(role); err != nil || g == nil {
 		t.Fatalf("switch: %v", err)
 	}
 	b.decode(b.call(http.MethodPost, appliesPath+"/2/confirmation", ""), http.StatusOK)
 	b.apply(applyBody)
 	b.decode(b.call(http.MethodPost, appliesPath+"/3/rollback", ""), http.StatusOK)
-	b.applies.followRollbacks(t.Context())
+	b.applies.followApplies(t.Context(), func() {})
 	if !role.standby() {
 		t.Fatal("a rollback of another apply made the node active")
+	}
+	// Applied again and rolled back at its deadline (as at boot, which rolls a pending one back), the standby
+	// configuration of 2 is live again: the node stays a standby.
+	g, _, err = b.toStandby(role)
+	if err != nil || g == nil || g.ID != 4 {
+		t.Fatalf("again: %+v %v", g, err)
+	}
+	deadline(4, *g.State.Deadline)
+	b.applies.followApplies(t.Context(), func() {})
+	if !role.standby() {
+		t.Fatal("a rollback to a standby configuration made the node active")
 	}
 }
 
 // Without management.standby the switch is refused before anything changes; a standby configuration that does not
-// activate puts the role back.
+// activate puts the role back as it was, active or standby; one whose activation is unknown keeps the standby role.
 func TestStandbyApplyRefusals(t *testing.T) {
 	b, role := standbyBench(t)
 	b.declaration = uplinkDeclaration
-	if g, w, err := b.toStandby(role, 120); !errors.Is(err, config.ErrNoStandby) || g != nil || w.Body.Len() != 0 || role.standby() || len(b.calls) != 0 {
+	if g, w, err := b.toStandby(role); !errors.Is(err, config.ErrNoStandby) || g != nil || w.Body.Len() != 0 || role.standby() || len(b.calls) != 0 {
 		t.Fatalf("without the block: %v %v %s, standby %v, calls %q", g, err, w.Body, role.standby(), b.calls)
 	}
 	b.declaration = standbyDeclaration
 	b.armErr = errors.New("no timer")
-	if g, w, err := b.toStandby(role, 120); err != nil || g != nil || w.Code != http.StatusServiceUnavailable || role.standby() {
+	if g, w, err := b.toStandby(role); err != nil || g != nil || w.Code != http.StatusServiceUnavailable || role.standby() {
 		t.Fatalf("failed apply: %v %v %d, standby %v", g, err, w.Code, role.standby())
 	}
 	// One realize could not verify, as the standby address never comes up, fails and puts the role back too.
 	b.armErr, b.addresses = nil, nil
-	if g, _, err := b.toStandby(role, 120); err != nil || g == nil || g.State.State != generation.Failed || role.standby() {
+	if g, _, err := b.toStandby(role); err != nil || g == nil || g.State.State != generation.Failed || role.standby() {
 		t.Fatalf("failed activation: %+v %v, standby %v", g, err, role.standby())
+	}
+	// On a standby, a failed apply again leaves it a standby.
+	b.addresses = []string{"10.0.1.20"}
+	if g, _, err := b.toStandby(role); err != nil || g == nil || g.State.State != generation.Awaiting {
+		t.Fatalf("switch: %+v %v", g, err)
+	}
+	b.decode(b.call(http.MethodPost, appliesPath+"/3/confirmation", ""), http.StatusOK)
+	b.addresses = nil
+	if g, _, err := b.toStandby(role); err != nil || g == nil || g.State.State != generation.Failed || !role.standby() {
+		t.Fatalf("failed again: %+v %v, standby %v", g, err, role.standby())
+	}
+	// Realize asked, with what it did unknown: the standby configuration may run, so the node stays a standby.
+	if err := role.setRole(syncRoleActive); err != nil {
+		t.Fatal(err)
+	}
+	b.addresses, b.skip = []string{"10.0.1.20"}, true
+	if g, w, err := b.toStandby(role); err != nil || g != nil || w.Code != http.StatusServiceUnavailable || !role.standby() {
+		t.Fatalf("unknown activation: %+v %v %d, standby %v", g, err, w.Code, role.standby())
+	}
+}
+
+// A switch to standby the engine stopped in the middle of is settled at its start: the role it replaced comes back
+// unless the standby configuration started.
+func TestStandbySwitchInterrupted(t *testing.T) {
+	b, role := standbyBench(t)
+	stop := func() { b.applies.endStandby = func(bool) error { return nil } } // the engine stops before it ends the switch
+	start := func() {
+		b.applies.endStandby = role.endStandby
+		b.applies.followApplies(t.Context(), func() {})
+	}
+	// Stopped before the generation was stored.
+	if err := role.beginStandby(); err != nil || !role.standby() {
+		t.Fatal(err)
+	}
+	start()
+	if role.standby() {
+		t.Fatal("standby with nothing applied")
+	}
+	// Stopped after it was stored, before realize ran.
+	stop()
+	b.armErr = errors.New("stopped")
+	if g, _, _ := b.toStandby(role); g != nil || !role.standby() {
+		t.Fatalf("switch: %+v, standby %v", g, role.standby())
+	}
+	start()
+	if role.standby() {
+		t.Fatal("standby on a standby configuration that never started")
+	}
+	// Stopped once realize ran: the standby configuration runs, the node stays a standby.
+	stop()
+	b.armErr = nil
+	if g, _, err := b.toStandby(role); err != nil || g == nil || g.State.State != generation.Awaiting {
+		t.Fatalf("switch: %+v %v", g, err)
+	}
+	start()
+	if !role.standby() {
+		t.Fatal("active on a standby configuration that started")
+	}
+	// A standby switched while a standby keeps its role whatever happened.
+	b.decode(b.call(http.MethodPost, appliesPath+"/2/confirmation", ""), http.StatusOK)
+	if err := role.beginStandby(); err != nil {
+		t.Fatal(err)
+	}
+	start()
+	if !role.standby() {
+		t.Fatal("a standby switched to standby again became active")
+	}
+}
+
+// The standby configuration leaves the node's other ports out on purpose, connected or not: neither the gate nor
+// realize's verification holds it to keep their addresses. eth1, a second port, holds its address while a file of its
+// own configures it.
+func TestStandbyLeavesOtherPortsOut(t *testing.T) {
+	b, role := standbyBench(t)
+	b.wan = true
+	b.declaration = strings.NewReplacer(
+		`"permanentMac":"52:54:00:aa:bb:01"}]`, `"permanentMac":"52:54:00:aa:bb:01"},{"id":"lnk_00000001-0000-4000-8000-000000000002","name":"wan0","kind":"ethernet","mtu":1500,"enabled":true,"permanentMac":"52:54:00:aa:bb:02"}]`,
+		`"ipv6":{"mode":"none"}}}]`, `"ipv6":{"mode":"none"}}},{"id":"seg_00000001-0000-4000-8000-000000000002","name":"wan","link":"lnk_00000001-0000-4000-8000-000000000002","zone":"zon_00000001-0000-4000-8000-000000000002","addressing":{"ipv4":{"mode":"static","addresses":["198.51.100.2/24"]},"ipv6":{"mode":"none"}}}]`,
+		`"name":"lan"}]`, `"name":"lan"},{"id":"zon_00000001-0000-4000-8000-000000000002","name":"wan"}]`,
+	).Replace(standbyDeclaration)
+	b.addresses = []string{"10.0.1.20"}
+	b.decode(b.call(http.MethodPost, appliesPath, applyBody), http.StatusOK)
+	b.decode(b.call(http.MethodPost, appliesPath+"/1/confirmation", ""), http.StatusOK)
+	if len(b.netFiles("50-andaru-eth1.network")) != 1 {
+		t.Fatal("the full configuration did not configure eth1")
+	}
+	g, w, err := b.toStandby(role)
+	if err != nil || g == nil || g.State.State != generation.Awaiting || !role.standby() {
+		t.Fatalf("switch: %+v %v %s, standby %v", g, err, w.Body, role.standby())
+	}
+	if len(b.netFiles("50-andaru-eth1.network")) != 0 {
+		t.Fatal("eth1's file stayed")
+	}
+	// The full configuration again is held to every connected port, as ever: rolled back, eth1 is connected again.
+	b.decode(b.call(http.MethodPost, appliesPath+"/2/rollback", ""), http.StatusOK)
+	if len(b.netFiles("50-andaru-eth1.network")) != 1 || role.standby() {
+		t.Fatalf("rolled back: eth1's file %q, standby %v", b.netFiles("50-andaru-eth1.network"), role.standby())
 	}
 }

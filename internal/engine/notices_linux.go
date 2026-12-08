@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -340,15 +342,16 @@ func liveAdapters(stateDir string, store *config.Store, readLinks func(context.C
 		if err != nil || g.SavedVersion == "" {
 			return nil, err
 		}
-		v, err := store.Version(ctx, config.Version(g.SavedVersion))
+		var value []byte
+		if g.Standby { // the standby configuration names the management segment's links only, as its LAN does
+			value, err = os.ReadFile(filepath.Join(dir, strconv.Itoa(g.ID), "lan-closure.json"))
+		} else {
+			var v config.VersionView
+			v, err = store.Version(ctx, config.Version(g.SavedVersion))
+			value = v.Value
+		}
 		if err != nil {
 			return nil, err
-		}
-		value := v.Value
-		if g.Standby { // the standby configuration names the management segment's links only
-			if value, err = config.StandbyDeclaration(value); err != nil {
-				return nil, err
-			}
 		}
 		links, err := readLinks(ctx)
 		if err != nil {

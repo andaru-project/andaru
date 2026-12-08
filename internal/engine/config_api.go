@@ -587,29 +587,37 @@ func writeConfigurationError(w http.ResponseWriter, r *http.Request, e error) {
 }
 
 func recordLiveLAN(ctx context.Context, store *config.Store, actor authz.Actor) error {
-	dir := generation.Dir(store.Directory())
+	body, live, err := liveLAN(ctx, generation.Dir(store.Directory()), store)
+	if !live {
+		return err
+	}
+	return kept.RecordLiveLAN(ctx, kept.Root, store.Directory(), actor, body, err)
+}
+
+// liveLAN is the LAN closure of the live generation in dir (live), which a factory reset keeps, or why it could not be
+// read; with no live generation, it is not live.
+func liveLAN(ctx context.Context, dir string, store *config.Store) (body []byte, live bool, err error) {
 	p, err := generation.ReadPointers(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil
+			return nil, false, nil
 		}
-		return err
+		return nil, false, err
 	}
 	if p.Live == nil {
-		return nil
+		return nil, false, nil
 	}
 	g, err := generation.Read(dir, *p.Live)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
-	var body []byte
 	if g.Standby {
 		// The standby configuration's LAN, at the standby address: a reset node does not take over the active node's.
 		body, err = os.ReadFile(filepath.Join(dir, strconv.Itoa(g.ID), "lan-closure.json"))
 	} else {
 		body, err = store.ManagementLAN(ctx, g.SavedVersion)
 	}
-	return kept.RecordLiveLAN(ctx, kept.Root, store.Directory(), actor, body, err)
+	return body, true, err
 }
 
 // aliasSearchInvalid refuses an alias search query with m.

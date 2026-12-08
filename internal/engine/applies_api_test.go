@@ -57,6 +57,7 @@ type applyBench struct {
 	facts       host.RealizerFacts
 	addresses   []string // eth0's IPv4 addresses in 10.0.0.0/20 besides 10.0.1.19
 	table       string   // the comment of the filter table realize loaded, "" without one
+	wan         bool     // eth1, a second port, holds 198.51.100.2/24 while a file of its own configures it
 	noBootUnit  bool
 }
 
@@ -103,10 +104,30 @@ func (b *applyBench) managed() []host.Managed {
 	if b.factory {
 		return []host.Managed{{Name: "eth0", NetworkFile: factoryFile, State: "configured"}}
 	}
+	managed := []host.Managed{}
 	if found := b.netFiles("50-andaru-eth0.network"); len(found) == 1 {
-		return []host.Managed{{Name: "eth0", NetworkFile: found[0], State: "configured"}}
+		managed = append(managed, host.Managed{Name: "eth0", NetworkFile: found[0], State: "configured"})
 	}
-	return []host.Managed{}
+	if b.wan {
+		file := "/run/systemd/network/51-andaru-unclassified.network"
+		if found := b.netFiles("50-andaru-eth1.network"); len(found) == 1 {
+			file = found[0]
+		}
+		managed = append(managed, host.Managed{Name: "eth1", NetworkFile: file, State: "configured"})
+	}
+	return managed
+}
+
+// keeps19 says whether eth0 holds 10.0.1.19/20: unless its file declares static addresses without it, as networkd
+// removes a static address it configured once the file no longer declares it.
+func (b *applyBench) keeps19() bool {
+	found := b.netFiles("50-andaru-eth0.network")
+	if len(found) != 1 {
+		return true
+	}
+	data, err := os.ReadFile(filepath.Join(b.root, found[0]))
+	text := "\n" + string(data)
+	return err != nil || !strings.Contains(text, "\nAddress=") || strings.Contains(text, "\nAddress=10.0.1.19/20\n")
 }
 
 // tool answers the commands realize runs.
@@ -120,11 +141,22 @@ func (b *applyBench) tool(_ context.Context, name string, args ...string) ([]byt
 		}
 		return json.Marshal(reply)
 	case "ip -d -j address show":
-		addresses := `{"family":"inet","local":"10.0.1.19","prefixlen":20,"scope":"global"}`
-		for _, a := range b.addresses {
-			addresses += `,{"family":"inet","local":"` + a + `","prefixlen":20,"scope":"global"}`
+		var addresses []string
+		if b.keeps19() {
+			addresses = append(addresses, `{"family":"inet","local":"10.0.1.19","prefixlen":20,"scope":"global"}`)
 		}
-		return []byte(`[{"ifindex":2,"ifname":"eth0","link_type":"ether","operstate":"UP","mtu":1500,"flags":[],"address":"52:54:00:aa:bb:01","addr_info":[` + addresses + `]}]`), nil
+		for _, a := range b.addresses {
+			addresses = append(addresses, `{"family":"inet","local":"`+a+`","prefixlen":20,"scope":"global"}`)
+		}
+		wan := ""
+		if b.wan {
+			wan = `,{"ifindex":3,"ifname":"eth1","link_type":"ether","operstate":"UP","mtu":1500,"flags":[],"address":"52:54:00:aa:bb:02","addr_info":[`
+			if len(b.netFiles("50-andaru-eth1.network")) == 1 {
+				wan += `{"family":"inet","local":"198.51.100.2","prefixlen":24,"scope":"global"}`
+			}
+			wan += `]}`
+		}
+		return []byte(`[{"ifindex":2,"ifname":"eth0","link_type":"ether","operstate":"UP","mtu":1500,"flags":[],"address":"52:54:00:aa:bb:01","addr_info":[` + strings.Join(addresses, ",") + `]}` + wan + `]`), nil
 	case "ip -j route show default":
 		return []byte(`[{"dst":"default","dev":"eth0"}]`), nil
 	case "nft -j list table inet andaru":
@@ -225,8 +257,18 @@ func newApplyBench(t *testing.T) *applyBench {
 	}
 	read := hostReader{
 		Links: func(context.Context) ([]host.LinkStatus, error) {
-			return []host.LinkStatus{{IfIndex: 2, Name: "eth0", LinkType: "ether", PermanentAddress: "52:54:00:aa:bb:01", LinkAddress: "52:54:00:aa:bb:01",
-				Addresses: []host.AddressStatus{{Family: "ipv4", Address: "10.0.1.19", PrefixLength: 20, Scope: "global"}}}}, down()
+			links := []host.LinkStatus{{IfIndex: 2, Name: "eth0", LinkType: "ether", PermanentAddress: "52:54:00:aa:bb:01", LinkAddress: "52:54:00:aa:bb:01"}}
+			if b.keeps19() {
+				links[0].Addresses = []host.AddressStatus{{Family: "ipv4", Address: "10.0.1.19", PrefixLength: 20, Scope: "global"}}
+			}
+			if b.wan {
+				wan := host.LinkStatus{IfIndex: 3, Name: "eth1", LinkType: "ether", PermanentAddress: "52:54:00:aa:bb:02", LinkAddress: "52:54:00:aa:bb:02"}
+				if len(b.netFiles("50-andaru-eth1.network")) == 1 {
+					wan.Addresses = []host.AddressStatus{{Family: "ipv4", Address: "198.51.100.2", PrefixLength: 24, Scope: "global"}}
+				}
+				links = append(links, wan)
+			}
+			return links, down()
 		},
 		Facts:    func() (host.RealizerFacts, error) { return b.facts, nil },
 		Managed:  func(context.Context) ([]host.Managed, error) { return b.managed(), nil },
@@ -945,9 +987,9 @@ func TestStandbyRefusesApply(t *testing.T) {
 // A switch to standby waits for the apply it may race, and is refused while an apply awaits confirmation.
 func TestStandbyWaitsForNoApply(t *testing.T) {
 	b, _ := standbyBench(t)
-	b.applies.standby, b.applies.setActive = nil, nil
+	b.applies.standby, b.applies.setActive, b.applies.endStandby = nil, nil, nil
 	toStandby := func(set func() error) error {
-		_, err := b.applies.applyStandby(httptest.NewRecorder(), rootRequest(http.MethodPut, "/api/v1/sync/role"), 120, set)
+		_, err := b.applies.applyStandby(httptest.NewRecorder(), rootRequest(http.MethodPut, "/api/v1/sync/role"), set)
 		return err
 	}
 	// An apply reading the host has stored nothing yet: the switch waits for it, then finds it awaiting confirmation.
