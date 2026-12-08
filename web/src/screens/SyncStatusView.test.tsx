@@ -245,6 +245,7 @@ describe('SyncStatusView', () => {
         st = { ...st, held: undefined, accepted: head };
         return jsonResponse(200, st);
       },
+      'POST /api/v1/sync/pull': () => jsonResponse(202, {}),
     });
     renderPanel();
     await screen.findByRole('table', { name: 'Objects the change saves' });
@@ -252,7 +253,18 @@ describe('SyncStatusView', () => {
     await user.click(screen.getByRole('button', { name: "Keep this node's settings" }));
     await vi.waitFor(() => expect(screen.getByRole('button', { name: "Keep this node's settings" })).toBeEnabled());
     release();
-    expect(await screen.findByText("This node's settings were kept and are being pushed to the repository.")).toBeInTheDocument();
+    const kept = "This node's settings were kept and are being pushed to the repository.";
+    expect(await screen.findByText(kept)).toBeInTheDocument();
+
+    // Another head held, then gone without a choice here: what was said of the first is not said again.
+    gate = null;
+    st = { ...st, held: held({ head: 'dddddddddddd0000000000000000000000000000' }) };
+    await user.click(screen.getByRole('button', { name: 'Sync now' }));
+    expect(await screen.findByText(/Commit dddddddddddd/)).toBeInTheDocument();
+    st = { ...st, held: undefined };
+    await user.click(screen.getByRole('button', { name: 'Sync now' }));
+    await vi.waitFor(() => expect(screen.queryByText(/Commit dddddddddddd/)).not.toBeInTheDocument());
+    expect(screen.queryByText(kept)).not.toBeInTheDocument();
   });
 
   it('refuses to accept an import whose secrets would not resolve', async () => {
