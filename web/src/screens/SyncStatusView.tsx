@@ -36,7 +36,8 @@ export function SyncStatusView({ api, session, status, reload, onRestored, onSes
   // Commits and pushes exist once sync was enabled.
   const history = status.enabled || Boolean(status.head) || Boolean(status.lastPush);
   const refused = status.refused;
-  const diverged = refused?.reason?.key === 'gitsync.diverged';
+  // Only a running sync confirms a history.
+  const diverged = status.enabled && refused?.reason?.key === 'gitsync.diverged';
   if (confirm !== null && (!diverged || refused?.head !== confirm)) {
     setConfirm(null);
     setPassword('');

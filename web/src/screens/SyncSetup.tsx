@@ -374,6 +374,11 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   ].filter((item): item is string => Boolean(item));
   // A history to start over from: commits, an identity or a head taken; only with sync disabled.
   const resettable = !status.enabled && canExportSecrets && Boolean(status.head || status.identity || status.accepted);
+  if (confirmReset && !resettable && busy !== 'reset') {
+    // Another session enabled sync meanwhile: the confirmation and its password go.
+    setConfirmReset(false);
+    setResetPassword('');
+  }
   // Where each action's error shows, when it is on the page now: an error whose place a reload took away shows
   // at the top.
   const places = {

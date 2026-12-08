@@ -54,6 +54,11 @@ const accountFields: Record<string, 'backups.sync.import.account.password' | 'ba
   roleIds: 'backups.sync.import.account.roles',
 };
 
+// reviews says preview is of the head and kind shown: a save in between can turn an import into a conflict.
+function reviews(preview: SyncImportPreview, held: Held) {
+  return preview.head === held.head && (held.kind === undefined || preview.kind === held.kind);
+}
+
 function ImportReview({ api, held, reload, onDone, onSessionLost }: Omit<SyncImportProps, 'session'>) {
   const load = useCallback(() => api.syncImportPreview(), [api]);
   const resource = useResource(load, onSessionLost);
@@ -92,7 +97,7 @@ function ImportReview({ api, held, reload, onDone, onSessionLost }: Omit<SyncImp
 
   // A preview of another head than the one shown, as a pull moved it in between, is not this review's: the status
   // is read again, and the review starts over for the new head.
-  const stale = resource.data !== undefined && resource.data.head !== held.head;
+  const stale = resource.data !== undefined && !reviews(resource.data, held);
   useEffect(() => {
     if (stale) void reload();
   }, [stale, reload]);
@@ -102,7 +107,7 @@ function ImportReview({ api, held, reload, onDone, onSessionLost }: Omit<SyncImp
   return (
     <Stack gap="xs">
       <Loaded resource={resource} what={t('backups.sync.import.what')}>
-        {(p) => (p.head === held.head ? <ImportPreview preview={p} /> : null)}
+        {(p) => (reviews(p, held) ? <ImportPreview preview={p} /> : null)}
       </Loaded>
       {resource.error && (
         <Group>

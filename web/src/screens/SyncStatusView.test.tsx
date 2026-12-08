@@ -200,6 +200,19 @@ describe('SyncStatusView', () => {
     expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
   });
 
+  it('reviews only the kind it shows: an import turned conflict reads the status again', async () => {
+    let statusReads = 0;
+    fetchRoutes({
+      '/api/v1/sync': () => { statusReads += 1; return jsonResponse(200, enabled({ held: held() })); },
+      '/api/v1/sync/import/preview': preview({ kind: 'conflict' }),
+    });
+    renderPanel();
+    expect(await screen.findByRole('heading', { name: 'Settings from the repository are waiting' })).toBeInTheDocument();
+    await vi.waitFor(() => expect(statusReads).toBeGreaterThan(1), { timeout: 5_000 });
+    expect(screen.queryByRole('table', { name: 'Objects the change saves' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeDisabled();
+  });
+
   it('offers Keep when the review cannot be read', async () => {
     const user = userEvent.setup();
     const keeps: Array<Record<string, unknown>> = [];
@@ -369,6 +382,15 @@ describe('SyncStatusView', () => {
       '/api/v1/sync': enabled({ refused: { head, at: '2026-12-08T09:00:00Z', reason: { message: 'English fallback', key: 'gitsync.diverged', params: { commit: 'aaaaaaaaaaaa', accepted: 'cccccccccccc' } } } }),
     });
     renderPanel(['backups.create', 'backups.restore']);
+    expect(await screen.findByRole('status', { name: "The repository's head aaaaaaaaaaaa was refused" })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Accept this history' })).not.toBeInTheDocument();
+  });
+
+  it('offers no history to accept while sync is disabled', async () => {
+    fetchRoutes({
+      '/api/v1/sync': enabled({ enabled: false, refused: { head, at: '2026-12-08T09:00:00Z', reason: { message: 'English fallback', key: 'gitsync.diverged', params: { commit: 'aaaaaaaaaaaa', accepted: 'cccccccccccc' } } } }),
+    });
+    renderPanel();
     expect(await screen.findByRole('status', { name: "The repository's head aaaaaaaaaaaa was refused" })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Accept this history' })).not.toBeInTheDocument();
   });
