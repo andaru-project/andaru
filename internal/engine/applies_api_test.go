@@ -55,6 +55,8 @@ type applyBench struct {
 	hostDown    bool
 	stuck       bool // activation fails and cannot restore: the generation stays pending
 	facts       host.RealizerFacts
+	addresses   []string // eth0's IPv4 addresses in 10.0.0.0/20 besides 10.0.1.19
+	table       string   // the comment of the filter table realize loaded, "" without one
 	noBootUnit  bool
 }
 
@@ -118,12 +120,30 @@ func (b *applyBench) tool(_ context.Context, name string, args ...string) ([]byt
 		}
 		return json.Marshal(reply)
 	case "ip -d -j address show":
-		return []byte(`[{"ifindex":2,"ifname":"eth0","link_type":"ether","operstate":"UP","mtu":1500,"flags":[],"address":"52:54:00:aa:bb:01","addr_info":[{"family":"inet","local":"10.0.1.19","prefixlen":20,"scope":"global"}]}]`), nil
+		addresses := `{"family":"inet","local":"10.0.1.19","prefixlen":20,"scope":"global"}`
+		for _, a := range b.addresses {
+			addresses += `,{"family":"inet","local":"` + a + `","prefixlen":20,"scope":"global"}`
+		}
+		return []byte(`[{"ifindex":2,"ifname":"eth0","link_type":"ether","operstate":"UP","mtu":1500,"flags":[],"address":"52:54:00:aa:bb:01","addr_info":[` + addresses + `]}]`), nil
 	case "ip -j route show default":
 		return []byte(`[{"dst":"default","dev":"eth0"}]`), nil
 	case "nft -j list table inet andaru":
-		// No test here loads a filter.
-		return nil, errors.New("nft [-j list table inet andaru]: exit status 1: Error: No such file or directory")
+		if b.table == "" {
+			return nil, errors.New("nft [-j list table inet andaru]: exit status 1: Error: No such file or directory")
+		}
+		return []byte(`{"nftables":[{"metainfo":{}},{"table":{"family":"inet","name":"andaru","comment":"` + b.table + `"}}]}`), nil
+	case "nft delete table inet andaru":
+		b.table = ""
+	}
+	// A filter loaded is the table its script names, in its comment.
+	if filepath.Base(name) == "nft" && len(args) == 2 && args[0] == "-f" {
+		data, err := os.ReadFile(args[1])
+		if err != nil {
+			return nil, err
+		}
+		if m := regexp.MustCompile(`comment "([^"]+)"`).FindSubmatch(data); m != nil {
+			b.table = string(m[1])
+		}
 	}
 	return nil, nil
 }
@@ -182,6 +202,9 @@ func (b *applyBench) Realize(ctx context.Context, verb string, id int, extra ...
 func newApplyBench(t *testing.T) *applyBench {
 	t.Helper()
 	b := &applyBench{t: t, state: t.TempDir(), root: t.TempDir(), declaration: uplinkDeclaration, head: "7"}
+	if err := os.Mkdir(filepath.Join(b.root, "run"), 0o755); err != nil { // where realize writes the factory filter
+		t.Fatal(err)
+	}
 	if err := os.Chmod(b.state, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -921,7 +944,12 @@ func TestStandbyRefusesApply(t *testing.T) {
 
 // A switch to standby waits for the apply it may race, and is refused while an apply awaits confirmation.
 func TestStandbyWaitsForNoApply(t *testing.T) {
-	b := newApplyBench(t)
+	b, _ := standbyBench(t)
+	b.applies.standby, b.applies.setActive = nil, nil
+	toStandby := func(set func() error) error {
+		_, err := b.applies.applyStandby(httptest.NewRecorder(), rootRequest(http.MethodPut, "/api/v1/sync/role"), 120, set)
+		return err
+	}
 	// An apply reading the host has stored nothing yet: the switch waits for it, then finds it awaiting confirmation.
 	entered, release := make(chan struct{}), make(chan struct{})
 	b.reading = func() { b.reading = nil; close(entered); <-release }
@@ -931,7 +959,7 @@ func TestStandbyWaitsForNoApply(t *testing.T) {
 	switched, asked := make(chan error), make(chan struct{})
 	go func() {
 		close(asked)
-		switched <- b.applies.unlessAwaiting(func() error { return errors.New("switched while an apply was rendering") })
+		switched <- toStandby(func() error { return errors.New("switched while an apply was rendering") })
 	}()
 	<-asked
 	close(release)
@@ -944,11 +972,12 @@ func TestStandbyWaitsForNoApply(t *testing.T) {
 	b.decode(b.call(http.MethodPost, appliesPath+"/1/confirmation", ""), http.StatusOK)
 	set := 0
 	run := func() error { set++; return nil }
-	if err := b.applies.unlessAwaiting(run); err != nil || set != 1 {
+	if err := toStandby(run); err != nil || set != 1 {
 		t.Fatalf("with no apply: %v, set %d", err, set)
 	}
+	b.decode(b.call(http.MethodPost, appliesPath+"/2/confirmation", ""), http.StatusOK)
 	b.apply(applyBody)
-	if err := b.applies.unlessAwaiting(run); !errors.Is(err, errApplyAwaiting) || set != 1 {
+	if err := toStandby(run); !errors.Is(err, errApplyAwaiting) || set != 1 {
 		t.Fatalf("with an apply awaiting confirmation: %v, set %d", err, set)
 	}
 }

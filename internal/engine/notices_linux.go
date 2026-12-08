@@ -344,11 +344,17 @@ func liveAdapters(stateDir string, store *config.Store, readLinks func(context.C
 		if err != nil {
 			return nil, err
 		}
+		value := v.Value
+		if g.Standby { // the standby configuration names the management segment's links only
+			if value, err = config.StandbyDeclaration(value); err != nil {
+				return nil, err
+			}
+		}
 		links, err := readLinks(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return adapterLines(v.Value, links)
+		return adapterLines(value, links)
 	}
 }
 

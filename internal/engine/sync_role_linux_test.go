@@ -3,13 +3,14 @@ package engine
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/generation"
 )
 
 // The role is set with sync disabled, with the account's password, needs backups.create, is audited with the new role,
@@ -40,20 +41,35 @@ func TestSyncRole(t *testing.T) {
 	if f.sync.standby() || nudged != 0 {
 		t.Fatalf("a refused change took: standby %v, nudged %d", f.sync.standby(), nudged)
 	}
+	// The switch to standby is the applies handler's (applyStandby): stood in for here, as it refuses or applies.
+	var refusal error
+	timeouts := []int{}
+	api.toStandby = func(_ http.ResponseWriter, _ *http.Request, timeout int, set func() error) (*generation.Generation, error) {
+		if refusal != nil {
+			return nil, refusal
+		}
+		timeouts = append(timeouts, timeout)
+		if err := set(); err != nil {
+			return nil, err
+		}
+		return &generation.Generation{Manifest: generation.Manifest{ID: 4, SavedVersion: "7", Standby: true, ConfirmTimeoutSeconds: timeout}}, nil
+	}
 	// While an apply awaits confirmation, the node is not switched to standby: no apply is confirmed on a standby.
-	pending := t.TempDir()
-	if err := os.WriteFile(filepath.Join(pending, "pointers.json"), []byte(`{"confirmed":null,"lastKnownGood":null,"pending":3,"live":null}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	api.unlessAwaiting = (&appliesHandler{dir: pending}).unlessAwaiting
+	refusal = errApplyAwaiting
 	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"unique-admin-password-41"}`, authz.BackupsCreate), http.StatusConflict, string(syncRoleApplyPending))
+	// Without management.standby, there is nothing to run as a standby.
+	refusal = config.ErrNoStandby
+	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"unique-admin-password-41"}`, authz.BackupsCreate), http.StatusConflict, string(syncStandbyMissing))
 	if f.sync.standby() || nudged != 0 {
-		t.Fatalf("switched with an apply awaiting confirmation: standby %v, nudged %d", f.sync.standby(), nudged)
+		t.Fatalf("switched on a refusal: standby %v, nudged %d", f.sync.standby(), nudged)
 	}
-	api.unlessAwaiting = (&appliesHandler{dir: t.TempDir()}).unlessAwaiting
-	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"unique-admin-password-41"}`, authz.BackupsCreate), http.StatusOK, `"role":"standby"`)
-	if !f.sync.standby() || nudged != 1 {
-		t.Fatalf("standby %v, nudged %d", f.sync.standby(), nudged)
+	refusal = nil
+	for _, body := range []string{`{"role":"standby","confirmTimeoutSeconds":29}`, `{"role":"standby","confirmTimeoutSeconds":601}`, `{"role":"active","confirmTimeoutSeconds":60}`} {
+		expect(f.call(api, http.MethodPut, "/api/v1/sync/role", body), http.StatusBadRequest, string(syncRoleTimeoutInvalid))
+	}
+	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"unique-admin-password-41","confirmTimeoutSeconds":45}`, authz.BackupsCreate), http.StatusOK, `"apply":{"id":"4","savedVersion":"7"`)
+	if !f.sync.standby() || nudged != 1 || !slices.Equal(timeouts, []int{45}) {
+		t.Fatalf("standby %v, nudged %d, timeouts %v", f.sync.standby(), nudged, timeouts)
 	}
 	// Root over the socket needs no password.
 	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"active"}`), http.StatusOK, `"role":"active"`)
@@ -70,7 +86,7 @@ func TestSyncRole(t *testing.T) {
 			got = append(got, string(e.Action)+" "+e.Target+" "+string(e.Result))
 		}
 	}
-	want := []string{"sync.settings_changed standby failure", "sync.settings_changed standby failure", "sync.settings_changed standby failure",
+	want := []string{"sync.settings_changed standby failure", "sync.settings_changed standby failure", "sync.settings_changed standby failure", "sync.settings_changed standby failure",
 		"sync.settings_changed standby success", "sync.settings_changed active success"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("audit events = %q, want %q", got, want)

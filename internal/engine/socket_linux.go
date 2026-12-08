@@ -297,7 +297,10 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	// A load the consumer waits on stops before the consumer is waited for.
 	defer cancel(context.Canceled)
 	// The engine states its notifications once the head is in the current schema, and again as applies and saves go.
+	// A standby configuration rolled back while the engine was down puts the role back, as one rolled back since does.
+	applies.followRollbacks(lifetime)
 	stopApplies, err := events.Subscribe("apply/+", func(string, []byte) {
+		go applies.followRollbacks(lifetime) // after the apply that may hold the lock and publish this
 		sources.nudge()
 		feeds.apply()
 		dynamicDNS.nudge()
@@ -419,7 +422,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		aliasesAPI:       aliasesAPI{feeds: feeds},
 		ddnsAPI:          &ddnsAPI{ddns: dynamicDNS, audits: audits},
 		retentionAPI:     pruner,
-		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, verify: identities.VerifyPassword, locked: coordinator.withAuthorizationLock, unlessAwaiting: applies.unlessAwaiting},
+		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, verify: identities.VerifyPassword, locked: coordinator.withAuthorizationLock, toStandby: applies.applyStandby},
 		addonsAPI:        addonsHandler,
 		addonCatalogAPI:  catalogs,
 		pkiAPI:           pkiHandler,

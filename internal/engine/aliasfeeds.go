@@ -136,7 +136,7 @@ func savedAndLive(stateDir string, store *config.Store) func(context.Context) ([
 			return saved, nil, err
 		}
 		g, err := generation.Read(dir, *p.Live)
-		if err != nil || g.SavedVersion == "" {
+		if err != nil || g.SavedVersion == "" || g.Standby { // a standby configuration's filter names no alias feed
 			return saved, nil, err
 		}
 		live, err := store.DynamicAliasesAt(ctx, config.Version(g.SavedVersion))

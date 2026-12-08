@@ -43,9 +43,12 @@ type FileEntry struct {
 // Manifest is written once by the engine and never changed.
 type Manifest struct {
 	// Baseline and Takeover are what older generations say of a takeover: read and ignored, and never written.
-	Baseline              json.RawMessage `json:"baseline,omitempty"`
-	ID                    int             `json:"id"`
-	SavedVersion          string          `json:"savedVersion"`
+	Baseline     json.RawMessage `json:"baseline,omitempty"`
+	ID           int             `json:"id"`
+	SavedVersion string          `json:"savedVersion"`
+	// Standby marks a generation of the standby configuration derived from SavedVersion (config.StandbyDeclaration):
+	// it does not realize that saved version.
+	Standby               bool            `json:"standby,omitempty"`
 	AuthorizationDigest   string          `json:"authorizationDigest"`
 	IdentityRevision      int64           `json:"identityRevision"`
 	CreatedAt             time.Time       `json:"createdAt"`

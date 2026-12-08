@@ -21,6 +21,8 @@ type Observation struct {
 	Live             *int
 	Pending          *int
 	LiveSavedVersion string
+	// LiveStandby is the live generation's Manifest.Standby: it does not realize LiveSavedVersion.
+	LiveStandby bool
 }
 
 // Observe captures generation provenance and invokes capture while the generation lock is held.
@@ -58,7 +60,7 @@ func Observe(ctx context.Context, dir string, capture func(Observation) error) e
 		if err != nil {
 			return err
 		}
-		result.LiveSavedVersion = live.SavedVersion
+		result.LiveSavedVersion, result.LiveStandby = live.SavedVersion, live.Standby
 	}
 	if pointers.Pending != nil && !is(pointers.Live, *pointers.Pending) {
 		if _, err := read(dir, *pointers.Pending, pointers); err != nil {
