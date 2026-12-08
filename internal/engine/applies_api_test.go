@@ -987,7 +987,7 @@ func TestStandbyRefusesApply(t *testing.T) {
 // A switch to standby waits for the apply it may race, and is refused while an apply awaits confirmation.
 func TestStandbyWaitsForNoApply(t *testing.T) {
 	b, _ := standbyBench(t)
-	b.applies.standby, b.applies.setActive, b.applies.endStandby = nil, nil, nil
+	b.applies.standby, b.applies.setActive = nil, nil
 	toStandby := func(set func() error) error {
 		_, err := b.applies.applyStandby(httptest.NewRecorder(), rootRequest(http.MethodPut, "/api/v1/sync/role"), set)
 		return err

@@ -187,9 +187,6 @@ type appliesHandler struct {
 	standby func() bool
 	// setActive switches the node back to active, when its standby configuration was rolled back.
 	setActive func() error
-	// endStandby ends a switch to standby (syncCoordinator.endStandby): its standby configuration started, or the role
-	// it replaced comes back.
-	endStandby func(activated bool) error
 	// mu keeps two requests from preparing generations against the same host state.
 	mu sync.Mutex
 }
@@ -573,7 +570,7 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 	if err != nil || (g.State.State == generation.Failed && g.ReasonIs(generation.ReasonNeverStarted)) {
 		// Whether the unit ran is unknown, so the timer stays armed: it does nothing when there is nothing to undo.
 		h.unavailable(w, r, "activate generation", errors.Join(runErr, err))
-		return generation.Generation{}, false, true
+		return generation.Generation{}, false, err != nil
 	}
 	if runErr != nil {
 		slog.WarnContext(ctx, "activation did not succeed", "generation", id, "error", runErr)
@@ -588,11 +585,12 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 // standbyTimeout is the standby configuration's confirmation deadline, in seconds.
 const standbyTimeout = 120
 
-// applyStandby switches the node to standby, as set does (syncCoordinator.beginStandby), and activates the standby
-// configuration of the saved head with a confirmation deadline standbyTimeout seconds away, all under the applies
-// lock. It returns an error, and writes nothing, when it refuses before set ran or set fails: errApplyAwaiting,
-// config.ErrNoStandby or set's error. Otherwise it returns the apply made, or nil once it has written why none was. A
-// standby configuration that was not activated puts the role back as it was (endStandby).
+// applyStandby switches the node to standby, as set does, and activates the standby configuration of the saved head
+// with a confirmation deadline standbyTimeout seconds away, all under the applies lock. It returns an error, and writes
+// nothing, when it refuses before set ran or set fails: errApplyAwaiting, config.ErrNoStandby or set's error.
+// Otherwise it returns the apply made, or nil once it has written why none was. A standby configuration that did not
+// start (none stored, or realize failed it) puts the role back as it was; only one whose outcome cannot be read keeps
+// the standby role, until revertStandby finds it failed.
 func (h *appliesHandler) applyStandby(w http.ResponseWriter, r *http.Request, set func() error) (*generation.Generation, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -603,19 +601,25 @@ func (h *appliesHandler) applyStandby(w http.ResponseWriter, r *http.Request, se
 	}
 	input, err := h.input(ctx, nil)
 	if err != nil {
-		return nil, err
+		writeConfigurationError(w, r, err) // as POST /api/v1/applies answers
+		return nil, nil
 	}
 	value, err := config.StandbyDeclaration(input.Value)
-	if err != nil {
+	if errors.Is(err, config.ErrNoStandby) {
 		return nil, err
 	}
+	if err != nil {
+		writeConfigurationError(w, r, err)
+		return nil, nil
+	}
+	was := h.standby != nil && h.standby()
 	if err = set(); err != nil {
 		return nil, err
 	}
 	g, ok, uncertain := h.activate(ctx, w, r, input, value, standbyTimeout, true)
-	if h.endStandby != nil {
-		if err = h.endStandby(uncertain || ok && g.State.State != generation.Failed); err != nil {
-			slog.ErrorContext(ctx, "end the switch to standby; the next start settles it", "error", err)
+	if !was && !uncertain && (!ok || g.State.State == generation.Failed) && h.setActive != nil {
+		if err = h.setActive(); err != nil {
+			slog.ErrorContext(ctx, "the standby configuration did not start, but the node stays a standby", "error", err)
 		}
 	}
 	if !ok {
@@ -644,28 +648,10 @@ func (h *appliesHandler) unlessPending() error {
 	return err
 }
 
-// settleStandby ends a switch to standby the engine stopped in the middle of: the role it replaced comes back unless
-// the newest generation is a standby configuration realize started. It runs at start, before followRollbacks.
-func (h *appliesHandler) settleStandby(ctx context.Context) {
-	if h.endStandby == nil {
-		return
-	}
-	_, items, err := generation.List(h.dir)
-	if err != nil {
-		slog.WarnContext(ctx, "read generations for the node's role", "error", err)
-		return
-	}
-	started := len(items) > 0 && items[0].Standby && // the newest first
-		!(items[0].State.State == generation.Failed && items[0].ReasonIs(generation.ReasonNeverStarted))
-	if err = h.endStandby(started); err != nil {
-		slog.ErrorContext(ctx, "settle a switch to standby", "error", err)
-	}
-}
-
 // revertStandby switches the node back to active when the newest generation is a standby configuration that was
-// rolled back, at its deadline or on request, and the generation live since is not a standby configuration: a node
-// never runs as a standby on its active generation by Andaru's own doing. It holds h.mu, so it never sees a switch to
-// standby between its role and its generation.
+// rolled back, at its deadline or on request, or failed, and the generation live since is not a standby configuration:
+// a node never runs as a standby on its active generation by Andaru's own doing. It holds h.mu, so it never sees a
+// switch to standby between its role and its generation.
 func (h *appliesHandler) revertStandby(ctx context.Context) {
 	if h.standby == nil || h.setActive == nil || !h.standby() {
 		return
@@ -675,34 +661,31 @@ func (h *appliesHandler) revertStandby(ctx context.Context) {
 		slog.WarnContext(ctx, "read generations for the node's role", "error", err)
 		return
 	}
-	if len(items) == 0 || !items[0].Standby || items[0].State.State != generation.RolledBack { // the newest first
+	// The newest first: an older failed or rolled back one never flips a later state.
+	if len(items) == 0 || !items[0].Standby || items[0].State.State != generation.RolledBack && items[0].State.State != generation.Failed {
 		return
 	}
 	if i := slices.IndexFunc(items, func(g generation.Generation) bool { return p.Live != nil && g.ID == *p.Live }); i >= 0 && items[i].Standby {
-		return // a standby configuration applied again and rolled back leaves the earlier one live
+		return // a standby configuration applied again and rolled back or failed leaves the earlier one live
 	}
 	if err = h.setActive(); err != nil {
-		slog.ErrorContext(ctx, "the standby configuration was rolled back, but the node stays a standby", "generation", items[0].ID, "error", err)
+		slog.ErrorContext(ctx, "the standby configuration did not stay, but the node stays a standby", "generation", items[0].ID, "error", err)
 		return
 	}
-	slog.InfoContext(ctx, "the standby configuration was rolled back; the node is active again", "generation", items[0].ID)
+	slog.InfoContext(ctx, "the standby configuration did not stay; the node is active again", "generation", items[0].ID)
 }
 
-// followApplies settles the node's role at start, as a stop in a switch to standby or a rollback while the engine was
-// down left it, and returns the apply events' handler: it follows a rollback realize made on its own, at a deadline,
-// and calls nudge.
+// followApplies returns the apply events' handler: it follows a rollback realize made on its own, at a deadline, and
+// calls nudge. The engine subscribes it before its start's followRollbacks, so no rollback falls between the two.
 func (h *appliesHandler) followApplies(ctx context.Context, nudge func()) func(string, []byte) {
-	h.mu.Lock()
-	h.settleStandby(ctx)
-	h.revertStandby(ctx)
-	h.mu.Unlock()
 	return func(string, []byte) {
 		go h.followRollbacks(ctx) // after the apply that may hold the lock and publish this
 		nudge()
 	}
 }
 
-// followRollbacks is revertStandby taking h.mu, for a rollback realize made on its own, at a deadline.
+// followRollbacks is revertStandby taking h.mu: at start, for what happened while the engine was down, and for a
+// rollback realize made on its own, at a deadline.
 func (h *appliesHandler) followRollbacks(ctx context.Context) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

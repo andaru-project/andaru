@@ -50,39 +50,13 @@ func (st syncSettings) role() string {
 // setRole sets this node's role, with sync enabled or not, and nudges the coordinators it gates, so a node switched to
 // active catches up at once. Jobs published before the switch are not recalled: they run until they expire.
 func (c *syncCoordinator) setRole(role string) error {
-	return c.changeRole(func(st *syncSettings) bool { st.Role, st.StandbyFrom = role, ""; return true })
-}
-
-// beginStandby sets the role to standby before its standby configuration is applied, keeping the role it replaces
-// until endStandby.
-func (c *syncCoordinator) beginStandby() error {
-	return c.changeRole(func(st *syncSettings) bool { st.Role, st.StandbyFrom = syncRoleStandby, st.role(); return true })
-}
-
-// endStandby ends a switch to standby: its standby configuration started (activated), or the role it replaced comes
-// back. Without a switch under way it changes nothing.
-func (c *syncCoordinator) endStandby(activated bool) error {
-	return c.changeRole(func(st *syncSettings) bool {
-		if st.StandbyFrom == "" {
-			return false
-		}
-		if !activated {
-			st.Role = st.StandbyFrom
-		}
-		st.StandbyFrom = ""
-		return true
-	})
-}
-
-// changeRole changes the role settings with change, and unless it changed nothing saves them and nudges the
-// coordinators the role gates.
-func (c *syncCoordinator) changeRole(change func(*syncSettings) bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st, err := c.load()
-	if err != nil || !change(&st) {
+	if err != nil {
 		return err
 	}
+	st.Role = role
 	if err = c.save(st); err != nil {
 		return err
 	}
@@ -96,7 +70,6 @@ func (c *syncCoordinator) changeRole(change func(*syncSettings) bool) error {
 func followRole(sync *syncCoordinator, dynamicDNS *ddnsCoordinator, acmeOrders *acmeCoordinator, feeds *aliasFeeds, applies *appliesHandler) {
 	dynamicDNS.standby, acmeOrders.standby, feeds.standby, applies.standby = sync.standby, sync.standby, sync.standby, sync.standby
 	applies.setActive = func() error { return sync.setRole(syncRoleActive) }
-	applies.endStandby = sync.endStandby
 	sync.roleChanged = func() { dynamicDNS.nudge(); acmeOrders.nudge(); feeds.nudge() }
 }
 
@@ -136,9 +109,6 @@ func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActo
 		return a.locked(r.Context(), func() error {
 			if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
 				return err
-			}
-			if in.Role == syncRoleStandby {
-				return a.sync.beginStandby()
 			}
 			return a.sync.setRole(in.Role)
 		})

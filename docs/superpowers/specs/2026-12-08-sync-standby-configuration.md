@@ -54,15 +54,19 @@ needs one.
 - **Switching to standby applies it.** `PUT /api/v1/sync/role {role: "standby"}` (and `andaru ctl sync role standby`)
   needs `configuration.apply` besides `backups.create`, as it activates a generation (root is exempt), and
   `management.standby` in the saved head, else it is refused (403 `api.sync.roleApplyForbidden`; 409
-  `api.sync.standbyMissing`). Under the applies lock, it sets the role and activates a generation of the standby
+  `api.sync.standbyMissing`). A saved head that cannot be read for it (such as 409 `SETTINGS_UPGRADE_PENDING`) or
+  from which no standby configuration derives is answered as `POST /api/v1/applies` answers it. Under the applies lock, it sets the role and activates a generation of the standby
   configuration derived from the saved head, with a fixed confirmation deadline of 120 seconds. The response names the
   apply to confirm. Asked again on a standby, it derives and applies again, such as after `management.standby` changed;
   the web interface offers that as "Apply the standby configuration again".
-- **A switch that does not activate puts the role back.** The role it replaced is recorded beside it (`standbyFrom` in
-  the sync settings) until the outcome is known. Refused before a generation is stored, never started, or failed in
-  realize, the previous role comes back; when realize was asked and what it did is unknown, the node stays a standby,
-  as the standby configuration may run. An engine stopped in between settles it at its next start: the previous role
-  comes back unless the newest generation is a standby configuration realize started.
+- **A switch that does not start puts the role back.** The role before the switch is read before it is saved and,
+  in the same request, put back when the standby configuration did not start: refused before a generation is stored,
+  or a generation that ended failed for any reason (realize failed it, or never started it, its state never written).
+  Only an outcome that cannot be read once realize returns keeps the standby role, as the standby configuration may
+  run; the rollback rule below repairs it once that generation reads as failed. Accepted risk: an engine stopped between
+  saving the role and storing the generation (under a second, and the request has already failed in front of the
+  operator) leaves the standby role on the full generation, which shows; switching to standby again, or to active,
+  repairs it.
 - **Other ports are left out on purpose.** The apply gate's WOULD_UNCONFIGURE and realize's check that connected
   physical ports keep their IPv4 address do not hold a standby configuration to the ports it leaves out, such as a WAN
   or recovery port: the catch-all takes them. networkd removes the static addresses it configured that the new files
@@ -70,10 +74,12 @@ needs one.
 - **The generation is marked.** Its manifest carries `standby: true` beside the saved version it was derived from.
   Nothing treats it as realizing that saved version: Review and apply shows the saved version as not applied, so a
   takeover applies it as today.
-- **A rollback reverts the role.** When the newest generation is a standby generation that was rolled back, whether
-  asked for, at its deadline or at boot, and the generation live afterwards is not a standby generation, the role goes
-  back to active, so a node never runs as a standby on its active generation by Andaru's own doing. A standby
-  configuration applied again and rolled back leaves the earlier one live, and the node a standby.
+- **A rollback or failure reverts the role.** When the newest generation overall is a standby generation that was
+  rolled back (asked for, at its deadline or at boot) or failed, and the generation live afterwards is not a standby
+  generation, the role goes back to active, so a node never runs as a standby on its active generation by Andaru's own
+  doing. The engine checks at its start, once it follows apply events (so a deadline rollback in between is not missed),
+  on each apply event and after a rollback it makes. A standby configuration applied again and rolled back or failed
+  leaves the earlier one live, and the node a standby; an older failed attempt never flips a later state.
 - **Boot.** A confirmed standby generation is what the node boots into; nothing else changes at boot.
 - **Switching to active** changes nothing the node runs: switch, then apply and confirm the saved version. Neither
   switch is made while an apply awaits confirmation (409 `APPLY_IN_PROGRESS`): confirmed afterwards, an active node

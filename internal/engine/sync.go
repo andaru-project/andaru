@@ -117,9 +117,6 @@ type syncSettings struct {
 	Refused *syncHead `json:"refused,omitempty"`
 	// Role is this node's role (sync_role.go): host state, never committed.
 	Role string `json:"role,omitempty"`
-	// StandbyFrom is the role a switch to standby replaced, kept until its standby configuration is known to have
-	// started or not: a stop in between is settled at the next start (appliesHandler.settleStandby).
-	StandbyFrom string `json:"standbyFrom,omitempty"`
 	// RestoredBy is the operation ID of the restore from the repository that enabled sync, so its retry replays.
 	RestoredBy string `json:"restoredBy,omitempty"`
 	// BeforeRestore is what a restore or join replaces, kept from just before it moves the branch until it commits:

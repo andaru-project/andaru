@@ -309,6 +309,8 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return fmt.Errorf("follow applies for notifications: %w", err)
 	}
 	defer stopApplies()
+	// Subscribed first, so a rollback at a deadline is either seen here or heard of.
+	applies.followRollbacks(lifetime)
 	noticed := make(chan struct{})
 	go func() { defer close(noticed); sources.run(lifetime, active) }()
 	defer func() { cancel(context.Canceled); <-noticed }()
