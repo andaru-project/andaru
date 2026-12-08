@@ -1118,6 +1118,7 @@ export interface CatalogArgs {
   "changes.review.noDifference": Record<never, never>;
   "changes.review.nothing": Record<never, never>;
   "changes.review.objects": { count: number };
+  "changes.review.standby": { version: string | number };
   "changes.review.title": Record<never, never>;
   "changes.review.version": { actor: string | number; time: string | number; version: string | number };
   "changes.reviewFailed": Record<never, never>;

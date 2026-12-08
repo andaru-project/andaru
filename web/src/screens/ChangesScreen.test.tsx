@@ -351,7 +351,11 @@ it('offers the saved head when the live generation is the standby configuration 
   show({ applies: standbyLive, head: '5' });
 
   expect(await screen.findByRole('status', { name: 'The standby configuration runs' })).toHaveTextContent('Apply 1 runs the standby configuration derived from saved version 5. Applying a saved version runs it in full.');
-  expect(screen.getByText('Saved version 5 by admin', { exact: false })).toBeInTheDocument();
+  // No saved version describes the live network: the review tells no difference from one, and the network preview stays.
+  expect(await screen.findByText('The live network is the standby configuration, which no saved version describes. Applying saved version 5 runs it in full.')).toBeInTheDocument();
+  expect(screen.queryByText('Saved version 5 by admin', { exact: false })).not.toBeInTheDocument();
+  expect(screen.queryByText('The saved versions end where the live one started.')).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Network preview' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Apply saved version 5' }));
   const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
   expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ savedVersion: '5' });

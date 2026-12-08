@@ -1133,6 +1133,7 @@
   "changes.review.nothing": "Nothing to apply: every saved change is live.",
   "changes.review.objects.one": "{count} changed object",
   "changes.review.objects.other": "{count} changed objects",
+  "changes.review.standby": "The live network is the standby configuration, which no saved version describes. Applying saved version {version} runs it in full.",
   "changes.review.title": "What would change",
   "changes.review.version": "Saved version {version} by {actor} at {time}",
   "changes.reviewFailed": "Review request failed",
