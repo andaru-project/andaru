@@ -334,10 +334,14 @@ func (r *renderer) filterChains() {
 		ports = portSet(managed...)
 	}
 	for _, fam := range []family{4, 6} {
-		if len(allowed[fam]) > 0 && ports != "" {
+		if len(allowed[fam]) > 0 {
 			set := fmt.Sprintf("mgmt_%d", fam)
+			// The set is there for the allowed-sources drops below even when nothing here takes it.
 			f.set(set, map[family]string{4: "ipv4_addr", 6: "ipv6_addr"}[fam], "interval", allowed[fam], "")
 			for _, in := range mgmtIn {
+				if ports == "" {
+					break
+				}
 				input = append(input, fmt.Sprintf("%s %s saddr @%s tcp dport %s accept", in, ipKey(fam), set, ports))
 			}
 		}

@@ -303,6 +303,8 @@ Port 22
 PermitRootLogin no
 AllowUsers admin
 AuthorizedKeysFile /etc/ssh/andaru/authorized_keys
+AuthorizedKeysCommand none
+AuthorizedPrincipalsFile none
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 Include /etc/ssh/sshd_config

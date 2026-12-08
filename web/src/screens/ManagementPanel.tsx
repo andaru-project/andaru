@@ -150,7 +150,8 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
       // Without its address there is no standby block; the engine refuses one without its gateway.
       ...(standbyAddress ? { standby: { address: standbyAddress, gateway: standbyGateway.trim() } } : {}),
       // Kept while off, so the port and password choice come back with it.
-      ...(ssh.enabled || initial?.value.ssh ? { ssh } : {}),
+      // An invalid port, under a field that is disabled while SSH is off, is not saved: the stored one stays.
+      ...(ssh.enabled || initial?.value.ssh ? { ssh: ssh.enabled || (ssh.port >= 1 && ssh.port <= 65535) ? ssh : { ...ssh, port: initial?.value.ssh?.port ?? 22 } } : {}),
     };
     try {
       await api.saveManagement(payload, initial?.version ?? '0');

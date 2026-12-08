@@ -35,6 +35,8 @@ Port %d
 PermitRootLogin no
 AllowUsers admin
 AuthorizedKeysFile %s
+AuthorizedKeysCommand none
+AuthorizedPrincipalsFile none
 PasswordAuthentication %s
 KbdInteractiveAuthentication no
 Include /etc/ssh/sshd_config
