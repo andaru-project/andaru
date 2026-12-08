@@ -413,8 +413,7 @@ func (c *syncCoordinator) identity() (*age.X25519Identity, error) {
 }
 
 // generateIdentity replaces the identity with a new one, which must be exported before sync is enabled. Once the
-// local repository holds commits, their secrets are encrypted to the identity: replacing it is rotation, which
-// re-encrypts them and is not offered yet.
+// local repository holds commits, their secrets are encrypted to the identity: a new one takes a new history (reset).
 func (c *syncCoordinator) generateIdentity(ctx context.Context) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -621,6 +620,74 @@ func (c *syncCoordinator) setEnabled(ctx context.Context, enabled bool) error {
 	}
 	c.nudge()
 	return nil
+}
+
+// reset starts a new history: it removes the sync identity, forgets what the old history left (the processed
+// version, the exported recipient, the accepted, held and refused heads and the last push), then empties the local
+// repository. Sync must be disabled, with no restore running or interrupted and no Accept reserved. The identity goes
+// first: a reset stopped after it refuses enabling and, while commits remain, generating, so the new repository is
+// never encrypted to the retired identity; running it again finishes it. Keys, the allowed signers, the role, the
+// node name and the repository settings stay.
+func (c *syncCoordinator) reset(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, err := c.load()
+	interrupted := false
+	if err == nil {
+		_, interrupted, err = c.restoreHead(ctx)
+	}
+	switch {
+	case err != nil:
+		return err
+	case c.restoring:
+		return errSyncRestoreRunning
+	case st.reserved():
+		return errSyncAcceptInProgress
+	case st.Enabled:
+		return errSyncEnabled
+	case interrupted:
+		return errSyncRestoreInterrupted
+	}
+	if err = os.Remove(filepath.Join(c.dir, "identity")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err = c.crashAt("reset-identity"); err != nil {
+		return err
+	}
+	st.Processed, st.ExportedRecipient, st.Accepted, st.RestoredBy = 0, "", "", ""
+	c.forgetPush(&st)
+	c.forgetPull(&st)
+	if err = c.save(st); err != nil {
+		return err
+	}
+	c.dropRestore(ctx) // a fetch not restored from, and its bundle
+	c.commitErr = nil
+	return c.emptyRepository()
+}
+
+// emptyRepository removes the local repository's files, then its .git, renamed first: a removal stopped halfway
+// leaves either the whole history or none.
+func (c *syncCoordinator) emptyRepository() error {
+	old := filepath.Join(c.repo, ".git.reset")
+	if err := os.RemoveAll(old); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(c.repo)
+	for _, e := range entries {
+		if err == nil && e.Name() != ".git" {
+			err = os.RemoveAll(filepath.Join(c.repo, e.Name()))
+		}
+	}
+	if err == nil {
+		err = os.Rename(filepath.Join(c.repo, ".git"), old)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err == nil {
+		err = os.RemoveAll(old)
+	}
+	return err
 }
 
 // forgetPush drops the last push result and its notifications.

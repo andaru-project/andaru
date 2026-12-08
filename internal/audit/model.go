@@ -384,8 +384,8 @@ func validTarget(action Action, target string) bool {
 		return objectTarget(target, "ddn_")
 	case ActionSecretExported:
 		return target == "sync-identity"
-	case ActionSyncSettingsChanged: // a role change names the new role; an allowed signer added (+) or removed (-), its principal and key fingerprint; a confirmed head, "history" and the commit; a kept one, "keep" and the head
-		return target == "active" || target == "standby" || syncSignerTarget.MatchString(target) || syncHistoryTarget.MatchString(target)
+	case ActionSyncSettingsChanged: // a role change names the new role; an allowed signer added (+) or removed (-), its principal and key fingerprint; a confirmed head, "history" and the commit; a kept one, "keep" and the head; a new history, "reset"
+		return target == "active" || target == "standby" || target == "reset" || syncSignerTarget.MatchString(target) || syncHistoryTarget.MatchString(target)
 	default:
 		return false
 	}

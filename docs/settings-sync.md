@@ -293,3 +293,16 @@ A commit signed by an earlier key of the same node, such as one replaced by an e
 Add that key to the allowed signers if you have it. Otherwise, look at each listed commit in the repository. If you
 did not expect it, someone changed the repository without a node's key: protect the repository (above), and check
 the head's settings before you rely on them.
+
+## Start a new history
+
+Changing the repository URL or its host key keeps the node's history and identity, so a corrected typo or a
+repository moved elsewhere loses nothing. To start over instead, such as to move to a new repository with a new
+identity, disable sync and start a new history (`POST /api/v1/sync/reset`, with your account password). It removes the
+identity and the local repository's commits; the signing and deploy keys, the allowed signers, the role and the
+node name stay. Afterwards, generate and download a new identity and enable sync on an empty repository, or join or
+restore from a repository with the identity file of its nodes.
+
+A new history needs an empty repository, and its first commit holds the current settings only. Make no settings
+change on any node from the first node's reset until every node has joined the new repository: a change saved on
+another node in between is not in it, and that node's join replaces it.
