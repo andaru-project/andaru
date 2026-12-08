@@ -38,11 +38,11 @@ setup)
 	;;
 check)
 	read -r day time <since
-	if denials=$(LC_ALL=C ausearch -i -m AVC,USER_AVC,SELINUX_ERR -ts "$day" "$time" 2>&1); then
+	if denials=$(LC_ALL=C ausearch -i -m AVC,USER_AVC,SELINUX_ERR,USER_SELINUX_ERR -ts "$day" "$time" 2>&1); then
 		printf 'SELinux denials:\n%s\n' "$denials" >&2
 		# Domain transitions log these with dontaudit off: whether the new program gets a secure environment, signals
 		# and resource limits, never whether it runs. Every other denial fails.
-		if printf '%s\n' "$denials" | grep -E 'type=SELINUX_ERR|denied' | grep -Evq 'denied +\{ ((noatsecure|siginh|rlimitinh) )+\}'; then
+		if printf '%s\n' "$denials" | grep -E 'type=(USER_)?SELINUX_ERR|denied' | grep -Evq 'denied +\{ ((noatsecure|siginh|rlimitinh) )+\}'; then
 			ok=false
 		else
 			ok=true

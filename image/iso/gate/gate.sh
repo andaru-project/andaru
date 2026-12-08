@@ -300,7 +300,7 @@ answer 'gate-setup=[0-9]' 'sh addon.sh check; echo gate-check=$?\r' 60
 expect 'gate-check=[0-9]+' 600
 check_out=$(since | plain)
 [ -z "$api_failed" ] || fail "the add-on step failed (above); the box's denials since its setup: $(echo "$check_out" | tail -n 40)"
-echo "$check_out" | grep -q 'gate-check=0' || fail "SELinux denied something while the add-on's script ran: $(echo "$check_out" | tail -n 40)"
+echo "$check_out" | grep -q 'gate-check=0' || fail "the box's check found SELinux denials while the add-on's script ran, or failed: $(echo "$check_out" | tail -n 40)"
 keys ser 'exit\r' # sudo -i's root shell
 keys ser 'exit\r' # admin's login
 log "passed"
