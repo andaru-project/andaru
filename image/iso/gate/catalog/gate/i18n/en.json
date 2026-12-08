@@ -1,0 +1,4 @@
+{
+  "description": "Renders one file from its settings, for the install gate.",
+  "properties.word.title": "Word"
+}
