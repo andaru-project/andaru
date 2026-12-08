@@ -751,6 +751,8 @@ export interface ManagementConfig {
   recoverySegments?: string[];
   zones?: string[];
   certificate?: string;
+  // The settings sync standby's addressing: one of the segment's static IPv4 addresses, and the active node's address.
+  standby?: { address: string; gateway: string };
 }
 
 export type PkiKeyAlgorithm = 'ecdsa-p256' | 'ecdsa-p384' | 'rsa-2048' | 'rsa-4096';

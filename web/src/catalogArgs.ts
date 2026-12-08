@@ -2387,6 +2387,11 @@ export interface CatalogArgs {
   "management.summary.manageAliases": Record<never, never>;
   "management.summary.manageCertificates": Record<never, never>;
   "management.summary.noRecovery": Record<never, never>;
+  "management.standby.address": Record<never, never>;
+  "management.standby.description": Record<never, never>;
+  "management.standby.gateway": Record<never, never>;
+  "management.standby.label": Record<never, never>;
+  "management.standby.none": Record<never, never>;
   "management.summary.noZones": Record<never, never>;
   "management.summary.recovery": Record<never, never>;
   "management.summary.segment": Record<never, never>;
@@ -2394,10 +2399,13 @@ export interface CatalogArgs {
   "management.summary.zones": Record<never, never>;
   "management.title": Record<never, never>;
   "management.unset.text": Record<never, never>;
+  "management.summary.noStandby": Record<never, never>;
   "management.unset.title": Record<never, never>;
   "management.what": Record<never, never>;
   "management.zones.clear": Record<never, never>;
   "management.zones.description": Record<never, never>;
+  "management.summary.standby": Record<never, never>;
+  "management.summary.standbyVia": { address: string | number; gateway: string | number };
   "management.zones.label": Record<never, never>;
   "management.zones.noMatch": Record<never, never>;
   "management.zones.noneEligible": Record<never, never>;
