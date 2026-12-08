@@ -318,7 +318,7 @@ A standby runs its standby configuration: the management segment at
 management.standby's address, a default route through its gateway and the
 box defaults, nothing else. Switching to standby applies it; unless
 confirmed from a new session within 120 seconds, the previous network
-returns and the node is active again. Switching to active changes nothing
+and role return. Switching to active changes nothing
 the node runs: apply the saved version after it. Neither switch is made
 while an apply awaits confirmation.
 

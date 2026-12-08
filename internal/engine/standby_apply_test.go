@@ -297,6 +297,27 @@ func TestStandbyApplyRefusals(t *testing.T) {
 	if g, w, err := b.toStandby(role); err != nil || g != nil || w.Code != http.StatusServiceUnavailable || role.standby() {
 		t.Fatalf("never started: %+v %v %d, standby %v", g, err, w.Code, role.standby())
 	}
+	// Realize wrote its state but never moved the pointer: the generation reads rolled back, and nothing changed.
+	b, role = standbyBench(t)
+	b.skip = true
+	b.beforeVerb = func() {
+		b.beforeVerb = nil
+		_, items, _ := generation.List(generation.Dir(b.state))
+		_ = os.WriteFile(filepath.Join(generation.Dir(b.state), strconv.Itoa(items[0].ID), "state.json"), []byte(`{"state":"activating"}`), 0o600)
+	}
+	if g, w, err := b.toStandby(role); err != nil || g == nil || g.State.State != generation.RolledBack || role.standby() {
+		t.Fatalf("interrupted activation: %+v %v %s, standby %v", g, err, w.Body, role.standby())
+	}
+	// Its LAN closure unwritable, a standby configuration is not activated: a save could not record its LAN.
+	b, role = standbyBench(t)
+	stored := b.applies.stored
+	b.applies.stored = func(id int) {
+		stored(id)
+		_ = os.Mkdir(generation.LANClosurePath(generation.Dir(b.state), id), 0o700)
+	}
+	if g, w, err := b.toStandby(role); err != nil || g != nil || w.Code != http.StatusServiceUnavailable || role.standby() || slices.ContainsFunc(b.calls, func(c string) bool { return strings.HasPrefix(c, "arm ") }) {
+		t.Fatalf("closure unwritable: %+v %v %d %s, standby %v, calls %q", g, err, w.Code, w.Body, role.standby(), b.calls)
+	}
 	// Its outcome unreadable, the standby configuration may run: the node stays a standby.
 	b, role = standbyBench(t)
 	b.skip = true

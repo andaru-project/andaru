@@ -39,9 +39,12 @@ func TestManagementStandbyValidation(t *testing.T) {
 			}
 		})
 	}
-	// A /31 has no network or broadcast address; a /32 leaves no room for a gateway.
+	// A /31 has no network or broadcast address; a /32 leaves no room for a gateway. A short prefix can hold a
+	// multicast or loopback address, which no route takes as its gateway.
 	for _, tc := range []struct{ address, gateway, key string }{
 		{"192.0.2.6/31", "192.0.2.7", ""},
+		{"192.0.2.7/1", "224.0.0.1", string(policyManagementStandbyGateway)},
+		{"10.0.0.7/1", "127.0.0.1", string(policyManagementStandbyGateway)},
 		{"192.0.2.7/31", "192.0.2.6", ""},
 		{"192.0.2.7/32", "192.0.2.7", string(policyManagementStandbyNoGateway)},
 	} {

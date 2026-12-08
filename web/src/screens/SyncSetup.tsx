@@ -172,13 +172,21 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   // The apply awaiting confirmation is followed until it no longer does: confirmed, rolled back or past its deadline.
   const standbyAwaiting = standbyApply?.state === 'awaiting_confirmation' || standbyApply?.state === 'activating';
   const awaitedId = standbyAwaiting ? standbyApply.id : '';
+  const awaitedDeadline = standbyAwaiting ? standbyApply.deadline : undefined;
   const followStandbyApply = useCallback(() => {
+    // A poll answered late clears only the apply it followed, not one a later switch made.
+    const done = () => setStandbyApply((current) => (current?.id === awaitedId ? null : current));
     void api.listApplies().then((applies) => {
       if (applies.pointers.pending === awaitedId) return;
-      setStandbyApply(null);
+      done();
       void reload(); // a rollback at its deadline made the node active again
-    }, () => {});
-  }, [api, awaitedId, reload]);
+    }, () => {
+      // Unreadable, as for an account without configuration.read: the status still says the role, and the apply
+      // awaits no longer once its deadline has passed.
+      if (awaitedDeadline && Date.parse(awaitedDeadline) <= Date.now()) done();
+      void reload();
+    });
+  }, [api, awaitedId, awaitedDeadline, reload]);
   useVisiblePoll(followStandbyApply, 5_000, standbyAwaiting);
   // Start a new history asks for its confirmation, and the password it takes, in a dialog.
   const [confirmReset, setConfirmReset] = useState(false);
@@ -285,7 +293,8 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
 
   function changeRole(next: SyncRole) {
     if (!rolePassword) return refuse('rolePassword', t('backups.sync.passwordRequired'));
-    setStandbyApply(null);
+    // An apply awaiting confirmation stays until an answer replaces it: a refused switch leaves it awaiting.
+    setStandbyApply((current) => (current?.state === 'awaiting_confirmation' || current?.state === 'activating' ? current : null));
     setStandbyMissing(false);
     void run('role', async () => {
       try {
@@ -479,7 +488,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
             </Stack>
           </Alert>
         )}
-        {standbyApply?.state === 'failed' && (
+        {(standbyApply?.state === 'failed' || standbyApply?.state === 'rolled_back') && (
           <Alert color="red" role="alert" title={t('backups.sync.role.standbyFailed')}>{standbyApply.reason && engineText(standbyApply.reason)}</Alert>
         )}
       </Stack>

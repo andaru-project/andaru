@@ -128,7 +128,7 @@ func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActo
 		err = set()
 	}
 	result := audit.ResultSuccess
-	if err != nil || applied != nil && applied.State.State == generation.Failed { // a failed apply's answer says why
+	if err != nil || applied != nil && (applied.State.State == generation.Failed || applied.State.State == generation.RolledBack) { // a failed apply's answer says why
 		result = audit.ResultFailure
 	}
 	finish(result)

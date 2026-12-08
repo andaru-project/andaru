@@ -419,7 +419,7 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 				bad("/management/standby/address", msg.New(policyManagementStandbyAddress))
 			case address.Bits() == 32:
 				bad("/management/standby/address", msg.New(policyManagementStandbyNoGateway))
-			case gwErr != nil || !gw.Is4() || gw == address.Addr() || !address.Masked().Contains(gw) ||
+			case gwErr != nil || !gw.Is4() || !validUnicast(gw) || gw == address.Addr() || !address.Masked().Contains(gw) ||
 				subnetEdge(address, gw):
 				bad("/management/standby/gateway", msg.New(policyManagementStandbyGateway))
 			}

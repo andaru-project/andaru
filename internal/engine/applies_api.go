@@ -525,7 +525,11 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 	}
 	h.stored(id)
 	if closure, cerr := config.LANClosure(value); cerr == nil {
-		if werr := os.WriteFile(generation.LANClosurePath(h.dir, id), closure, 0o600); werr != nil {
+		if werr := os.WriteFile(generation.LANClosurePath(h.dir, id), closure, 0o600); werr != nil && manifest.Standby {
+			// A live standby configuration's LAN is read from this file alone, which a save records for a reset.
+			h.unavailable(w, r, "write the LAN closure", werr)
+			return generation.Generation{}, false, false
+		} else if werr != nil {
 			slog.ErrorContext(ctx, "write the LAN closure", "error", werr)
 		}
 	}
@@ -588,8 +592,8 @@ const standbyTimeout = 120
 // with a confirmation deadline standbyTimeout seconds away, all under the applies lock. It returns an error, and writes
 // nothing, when it refuses before set ran or set fails: errApplyAwaiting, config.ErrNoStandby or set's error.
 // Otherwise it returns the apply made, or nil once it has written why none was. A standby configuration that did not
-// start (none stored, or realize failed it) puts the role back as it was; only one whose outcome cannot be read keeps
-// the standby role, until revertStandby finds it failed.
+// start (none stored, realize failed it, or it reads rolled back) puts the role back as it was; only one whose outcome
+// cannot be read keeps the standby role, until revertStandby finds it failed.
 func (h *appliesHandler) applyStandby(w http.ResponseWriter, r *http.Request, set func() error) (*generation.Generation, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -620,7 +624,7 @@ func (h *appliesHandler) applyStandby(w http.ResponseWriter, r *http.Request, se
 		from = syncRoleStandby
 	}
 	g, ok, uncertain := h.activate(ctx, w, r, input, value, standbyTimeout, from)
-	if !was && !uncertain && (!ok || g.State.State == generation.Failed) && h.setActive != nil {
+	if !was && !uncertain && (!ok || g.State.State == generation.Failed || g.State.State == generation.RolledBack) && h.setActive != nil {
 		if err = h.setActive(); err != nil {
 			slog.ErrorContext(ctx, "the standby configuration did not start, but the node stays a standby", "error", err)
 		}
