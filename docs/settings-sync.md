@@ -27,7 +27,7 @@ Each secret value is written as `ENC[age:…]` on a line of its own, encrypted t
 one secret changes one line. Each commit's message names what changed and ends with a trailer naming the saved
 version, such as `Andaru-Saved-Version: 41`. The node pushes to the `main` branch, fast-forward only.
 
-A restore (below) fetches the whole history as one Git bundle of at most 256 MiB, and refuses a larger one, naming
+A restore or join (below) fetches the whole history as one Git bundle of at most 256 MiB, and refuses a larger one, naming
 the cause. Unchanged secrets keep their ciphertext, so a history reaches that size only after a very large number of
 saved versions.
 
@@ -196,9 +196,9 @@ head's documents are regular files within their limits. The node checks the head
 before it takes anything. Through the API, `POST /api/v1/sync/pull` asks for a pull now.
 
 - **Nothing new, or the node's own pushes:** nothing changes. A push whose answer was lost is recognized here.
-- **Only other nodes' folders changed, and the node has nothing unpushed:** the node takes the head. Nothing is
-  saved: other nodes' folders are not this node's settings.
-- **Anything else** (the shared folder or this node's folder changed, or the node has unpushed commits): the head
+- **Only other nodes' folders changed:** the node takes the head. Nothing is saved: other nodes' folders are not
+  this node's settings. Commits it has not pushed are rebuilt on the head and pushed.
+- **Anything else** (the shared folder or this node's folder changed): the head
   waits as a pending import, with the notification "The settings repository's head … is waiting". Nothing is saved,
   and the node stops pushing until you accept it or keep this node's settings (see "Pending imports and conflicts"),
   or a later pull no longer finds it, such as after the repository went back to what the node took.
@@ -236,13 +236,17 @@ settings**: a conflict. Choose one of:
   changes stay in the repository's history, and the other node then sees this node's settings as its own pending
   import.
 
-Both need your account password and the capabilities `backups.restore` and `backups.exportSecrets`. The panel says
-why when a head cannot be accepted; keep this node's settings, or fix the cause on the node that wrote the head:
+Both need your account password and the capabilities `backups.restore` and `backups.exportSecrets`, or an API token
+as for a restore (below). The panel says why when a head cannot be accepted; keep this node's settings, or fix the
+cause on the node that wrote the head. Among the causes:
 
 - **The shared settings are of another schema version** than this node's: upgrade the node that wrote the older side
   and save there again (see "Upgrade Andaru").
 - **The head deletes a segment this node's management uses:** keeping writes it back. To delete it, bind this node's
   management to another segment first, then delete it again.
+- **A secret is named both in the shared settings and in this node's folder:** rename one of them.
+- **The head is of a newer schema than this node reads, or holds an add-on property this node keeps as its own:**
+  upgrade this node, or the add-on on it.
 
 Keeping is refused when the head is of a newer schema than this node reads, or its shared settings hold an add-on
 property this node does not know or keeps as its own: keeping would drop them. Upgrade this node, or the add-on on
@@ -314,19 +318,20 @@ you enter in a restore: it verifies the commits the lost node made.
 
 A node can also join a repository that another node already uses, as a new node beside it. Joining replaces the new
 node's shared settings, secrets and users with the repository's, keeps its own interfaces, addresses and management
-settings as its folder `nodes/<name>/`, then enables sync. It needs what a restore needs, except the lost node's
+settings as its folder `nodes/<name>/`, then enables sync. Its other segments that the repository lacks, and what
+depends on them, are dropped. It needs what a restore needs, except the lost node's
 signing key: the allowed signers you enter are the other nodes' and administrators' keys.
 
-1. On the new node, add its **Signing key** to the allowed signers of every other node, and of a `pre-receive` hook.
-   Until they allow it, they refuse its commits as an unknown signer's.
-2. To join as a standby, while the new node is still active, apply and confirm a configuration that holds only its
+1. To join as a standby, while the new node is still active, apply and confirm a configuration that holds only its
    management access, then switch it to standby (see "Two nodes"). A standby accepts no apply later.
-3. Enter the **Repository URL** and a **Node name** no other node uses, choose **Save and probe**, add the **Deploy
+2. Enter the **Repository URL** and a **Node name** no other node uses, choose **Save and probe**, add the **Deploy
    key** and confirm the host key, as in a restore.
+3. Add the new node's **Signing key** to the allowed signers of every other node, and of a `pre-receive` hook. Until
+   they allow it, they refuse its commits as an unknown signer's.
 4. Choose **Join as a new node**, enter the allowed signers and choose **Fetch**. Check the commit, its subject and
    the signer it shows.
 5. Choose the **Identity file** of the repository's nodes and enter its passphrase, and choose **Preview join**. If
-   the panel lists segments of this node's management that the repository lacks, choose the repository segment each
+   the panel lists segments of this node's management or recovery access that the repository lacks, choose the repository segment each
    one becomes, and preview again. A repository segment this node has no interface on stays unbound on it: bind it
    on this node later, with the address it takes over with (see "Two nodes").
 6. Check the accounts that replace this node's: confirm that you can sign in as one of the listed administrators. Then
@@ -334,8 +339,9 @@ signing key: the allowed signers you enter are the other nodes' and administrato
    node takes it at its next pull.
 
 A join is refused, naming the cause, when the repository already has a node of that name, lacks a certificate, alias or
-zone this node's management uses, has no administrator that can recover the node, or holds shared settings of another
-schema version than this node's.
+zone this node's management uses, has no administrator that can recover the node, names a secret also named in this
+node's own settings, or holds shared settings of another schema version than this node's. A node whose local
+repository already holds commits starts a new history first (below).
 
 ### "Earlier commits failed their checks"
 
@@ -361,17 +367,20 @@ address the active node uses there. A client-facing address on the management se
 2. On the standby, switch the role to **Active**.
 3. Open **Review and apply**, apply its saved version and confirm it. Clients then reach the takeover addresses.
 
-When the old node comes back, keep it a standby until you choose to switch back, in the same order.
+The old node keeps its role while stopped. Bring it back cut off from the networks it served, switch it to standby,
+then reconnect it. Switch back later in the same order.
 
 ### Upgrade Andaru
 
-Upgrade the standby first, then the active node. After the standby is upgraded, the active node's shared settings
-are of an older schema: a change from it waits on the standby (see "Pending imports and conflicts") until the active
-node is upgraded too and saves again, which brings the shared settings to the new schema.
+Upgrade the standby first, then the active node soon after, and save nothing on the standby in between: a head the
+upgraded standby pushes is of a newer schema than the active node reads, which the active node can neither accept nor
+keep until it is upgraded. Once the active node is upgraded and saves, the standby takes the change, its own folder,
+still of the older schema, taken from its saved settings.
 
 ### Remove a node
 
-When a node leaves for good, an administrator removes its folder: in a clone, delete `nodes/<name>/`, commit it signed
+When a node leaves for good, disable sync on it, or make sure it is gone. Then an administrator removes its folder:
+in a clone, delete `nodes/<name>/`, commit it signed
 with a key listed as `admin:<label>` in every remaining node's allowed signers, and push it. The remaining nodes take
 it at their next pull, since only another node's folder changed. Then remove the departed node's deploy key from the
 repository, and its signing key from every remaining node's allowed signers and from a `pre-receive` hook.
