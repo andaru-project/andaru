@@ -181,7 +181,7 @@ func TestDocumentedCtlFormsParse(t *testing.T) {
 		"tokens create --account-id " + uuid + " --name ci --scope a --expires-at 2030-01-02T03:04:05Z --revoke-on-password-change true",
 		"tokens list --account-id " + uuid, "tokens list --account-id " + uuid + " --cursor c --limit 5", "tokens revoke AAAAAAAAAAAAAAAAAAAAAA",
 		"audit list", "audit list --cursor c --limit 5",
-		"factory-reset run", "factory-reset abort", "factory-reset status",
+		"management", "factory-reset run", "factory-reset abort", "factory-reset status",
 	}
 	socket := filepath.Join(t.TempDir(), "absent.sock")
 	covered := map[string]bool{}

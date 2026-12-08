@@ -330,6 +330,22 @@ arm64 hardware, NFS/SMB durability or a full cryptographic audit.
 
 A restore journal whose configuration must still be published but cannot be here, because a rollback set aside the version it expected or because its configuration needs decisions, is abandoned at start instead of blocking it; a replay of it answers `409 RESTORE_ABANDONED`. A configuration it published that a rollback then set aside counts as done. A journal of a newer format is left alone.
 
+## Management port and address
+
+`andaru ctl management` moves the management LAN to another port, gives it another IPv4 address, or both, without a
+factory reset ([#499](https://github.com/andaru-project/andaru/issues/499)), as pfSense's and OPNsense's console
+options 1 and 2 do. It is root-only and interactive, with no flags. It lists the host's Ethernet ports, marking the
+management one, and asks for the port (by number or name) and the address (`address/prefix`); when the address moves
+to another subnet and the management segment has a DHCP entry, it asks for that entry's range as `first-last`, or
+`off` to delete the entry, offering the range the installer derives. Empty answers keep what is saved.
+
+A new port rebinds the management link (`permanentMac`): one the web interface must change is refused, a port another
+link holds or a management segment on a VLAN, bridge or bond. A new address replaces the segment's first static IPv4
+address and keeps the rest, and the gateway. The engine validates the batch as any save, so a gateway, a reservation or
+another object the new subnet no longer takes refuses it and nothing changes. Once confirmed, the change is saved and
+applied, with any saved change not yet applied, and confirmed as `factory-reset` confirms its apply. Run it on the
+console: an SSH session over the management LAN drops, and an apply it cannot confirm rolls back.
+
 ## Factory reset
 
 `andaru ctl factory-reset run` deletes every Andaru account, setting, saved version,

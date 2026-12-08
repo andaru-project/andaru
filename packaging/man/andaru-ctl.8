@@ -8,7 +8,7 @@ andaru\-ctl \- read and change the configuration through the running engine
 andaru ctl [\-\-socket PATH] COMMAND [ARGUMENTS]
 .fi
 .SH DESCRIPTION
-Read and change Andaru\(aqs configuration through the running engine. Success is JSON on stdout, except for factory\-reset, which prints text; diagnostics go to stderr.
+Read and change Andaru\(aqs configuration through the running engine. Success is JSON on stdout, except for management and factory\-reset, which print text; diagnostics go to stderr.
 .SH COMMANDS
 .nf
   links          Show the host\(aqs network interfaces and their addresses
@@ -27,6 +27,7 @@ Read and change Andaru\(aqs configuration through the running engine. Success is
   users          Manage user accounts
   tokens         Manage API tokens
   audit          List the audit log
+  management     Move the management LAN to another port or address
   factory\-reset  Erase Andaru\(aqs state and start over
 .fi
 .SH OPTIONS
@@ -340,6 +341,20 @@ Options:
 
 This command requires root.
 .fi
+.SS andaru ctl management
+.nf
+.in 0
+Move the management LAN to another port or address.
+
+usage: andaru ctl management
+
+Lists the host\(aqs ports and asks for the management LAN\(aqs port and IPv4
+address, and for its DHCP server\(aqs range when the subnet changes; then saves
+the change and applies it, with any saved change not yet applied. Run it on
+the console: a session over the management LAN drops, and an apply it cannot
+confirm rolls back. Interactive; requires root.
+.fi
+.in
 .SS andaru ctl factory\-reset
 .nf
 .in 0
