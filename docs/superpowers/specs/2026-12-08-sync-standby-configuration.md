@@ -71,13 +71,16 @@ needs one.
   physical ports keep their IPv4 address do not hold a standby configuration to the ports it leaves out, such as a WAN
   or recovery port: the catch-all takes them. networkd removes the static addresses it configured that the new files
   no longer declare (the takeover addresses), so verifying the standby address's presence is enough, as for any apply.
-- **The generation is marked.** Its manifest carries `standby: true` beside the saved version it was derived from.
+- **The generation is marked.** Its manifest carries `standby: true` beside the saved version it was derived from,
+  and `standbyFrom`, the role the switch replaced (`active` or `standby`; a standby generation without it was a
+  switch from active).
   Nothing treats it as realizing that saved version: Review and apply shows the saved version as not applied, so a
   takeover applies it as today.
 - **A rollback or failure reverts the role.** When the newest generation overall is a standby generation that was
   rolled back (asked for, at its deadline or at boot) or failed, and the generation live afterwards is not a standby
-  generation, the role goes back to active, so a node never runs as a standby on its active generation by Andaru's own
-  doing. The engine checks at its start, once it follows apply events (so a deadline rollback in between is not missed),
+  generation, the role goes back to the one the switch replaced (`standbyFrom`), so a node never runs as a standby on
+  its active generation by Andaru's own doing, and a node that was a standby before the switch (on a generation not
+  marked standby) stays one rather than turning active beside the real active node. The engine checks at its start, once it follows apply events (so a deadline rollback in between is not missed),
   on each apply event and after a rollback it makes. A standby configuration applied again and rolled back or failed
   leaves the earlier one live, and the node a standby; an older failed attempt never flips a later state.
 - **Boot.** A confirmed standby generation is what the node boots into; nothing else changes at boot.

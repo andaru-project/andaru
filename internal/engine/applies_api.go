@@ -397,16 +397,16 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusPreconditionFailed, "PRECONDITION_FAILED", msg.New(applyNotSavedHead).With(map[string]any{"version": string(input.SavedVersion)}))
 		return
 	}
-	if g, ok, _ := h.activate(ctx, w, r, input, input.Value, timeout, false); ok {
+	if g, ok, _ := h.activate(ctx, w, r, input, input.Value, timeout, ""); ok {
 		writeJSON(w, r, http.StatusOK, viewApply(g))
 	}
 }
 
-// activate stores a generation of value, the saved head input's declaration or its standby configuration (standby),
-// and activates it with a confirmation deadline timeout seconds away. It holds h.mu. It writes any refusal or failure
+// activate stores a generation of value, the saved head input's declaration or, when standbyFrom names the role a switch
+// to standby replaces, its standby configuration, and activates it with a confirmation deadline timeout seconds away. It holds h.mu. It writes any refusal or failure
 // itself; on success it returns the generation for the caller to answer with. Otherwise, uncertain says the generation
 // may have been activated all the same: realize was asked to, and what it did is unknown.
-func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r *http.Request, input config.RealizationInput, value json.RawMessage, timeout int, standby bool) (g generation.Generation, ok, uncertain bool) {
+func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r *http.Request, input config.RealizationInput, value json.RawMessage, timeout int, standbyFrom string) (g generation.Generation, ok, uncertain bool) {
 	pointers, _, err := generation.List(h.dir)
 	if err != nil {
 		h.unavailable(w, r, "read generations", err)
@@ -431,7 +431,7 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		return generation.Generation{}, false, false
 	}
 	gate.Seed, _ = ctx.Value(seedRequestKey{}).(bool)
-	gate.Standby = standby
+	gate.Standby = standbyFrom != ""
 	if findings := applyFindings(gate); len(findings) > 0 {
 		refused := msg.New(applyRefused)
 		writeJSON(w, r, http.StatusUnprocessableEntity, errorResponse{Error: errorBody{
@@ -467,7 +467,7 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		}
 	}
 	manifest := generation.Manifest{
-		SavedVersion: string(input.SavedVersion), Standby: standby, AuthorizationDigest: digest,
+		SavedVersion: string(input.SavedVersion), Standby: standbyFrom != "", StandbyFrom: standbyFrom, AuthorizationDigest: digest,
 		CreatedAt: time.Now().UTC(), ConfirmTimeoutSeconds: timeout,
 	}
 	contents := map[string][]byte{}
@@ -614,7 +614,11 @@ func (h *appliesHandler) applyStandby(w http.ResponseWriter, r *http.Request, se
 	if err = set(); err != nil {
 		return nil, err
 	}
-	g, ok, uncertain := h.activate(ctx, w, r, input, value, standbyTimeout, true)
+	from := "active"
+	if was {
+		from = "standby"
+	}
+	g, ok, uncertain := h.activate(ctx, w, r, input, value, standbyTimeout, from)
 	if !was && !uncertain && (!ok || g.State.State == generation.Failed) && h.setActive != nil {
 		if err = h.setActive(); err != nil {
 			slog.ErrorContext(ctx, "the standby configuration did not start, but the node stays a standby", "error", err)
@@ -646,9 +650,10 @@ func (h *appliesHandler) unlessPending() error {
 	return err
 }
 
-// revertStandby switches the node back to active when the newest generation is a standby configuration that was
-// rolled back, at its deadline or on request, or failed, and the generation live since is not a standby configuration:
-// a node never runs as a standby on its active generation by Andaru's own doing. It holds h.mu, so it never sees a
+// revertStandby puts back the role a switch to standby replaced (its manifest's StandbyFrom, active when older ones
+// lack it) when the newest generation is a standby configuration that was rolled back, at its deadline or on request,
+// or failed, and the generation live since is not a standby configuration: a node never runs as a standby on its
+// active generation by Andaru's own doing, nor turns active when it was a standby before. It holds h.mu, so it never sees a
 // switch to standby between its role and its generation.
 func (h *appliesHandler) revertStandby(ctx context.Context) {
 	if h.standby == nil || h.setActive == nil || !h.standby() {
@@ -660,7 +665,7 @@ func (h *appliesHandler) revertStandby(ctx context.Context) {
 		return
 	}
 	// The newest first: an older failed or rolled back one never flips a later state.
-	if len(items) == 0 || !items[0].Standby || items[0].State.State != generation.RolledBack && items[0].State.State != generation.Failed {
+	if len(items) == 0 || !items[0].Standby || items[0].StandbyFrom == "standby" || items[0].State.State != generation.RolledBack && items[0].State.State != generation.Failed {
 		return
 	}
 	if i := slices.IndexFunc(items, func(g generation.Generation) bool { return p.Live != nil && g.ID == *p.Live }); i >= 0 && items[i].Standby {

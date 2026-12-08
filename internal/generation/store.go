@@ -48,7 +48,10 @@ type Manifest struct {
 	SavedVersion string          `json:"savedVersion"`
 	// Standby marks a generation of the standby configuration derived from SavedVersion (config.StandbyDeclaration):
 	// it does not realize that saved version.
-	Standby               bool            `json:"standby,omitempty"`
+	Standby bool `json:"standby,omitempty"`
+	// StandbyFrom is the role a standby generation's switch replaced, "active" or "standby"; an older standby
+	// generation without it was a switch from active.
+	StandbyFrom           string          `json:"standbyFrom,omitempty"`
 	AuthorizationDigest   string          `json:"authorizationDigest"`
 	IdentityRevision      int64           `json:"identityRevision"`
 	CreatedAt             time.Time       `json:"createdAt"`

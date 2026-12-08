@@ -327,6 +327,39 @@ func TestStandbyFailedReverts(t *testing.T) {
 	}
 }
 
+// A node already a standby on a configuration not marked as one, whose switch to standby is rolled back at its
+// deadline or fails, stays a standby: the role put back is the one the switch replaced, which the manifest records.
+func TestStandbyRevertsToStandby(t *testing.T) {
+	b, role := standbyBench(t)
+	b.apply(applyBody)
+	b.decode(b.call(http.MethodPost, appliesPath+"/1/confirmation", ""), http.StatusOK)
+	if err := role.setRole(syncRoleStandby); err != nil {
+		t.Fatal(err)
+	}
+	g, _, err := b.toStandby(role)
+	if err != nil || g == nil || g.State.Deadline == nil || g.StandbyFrom != "standby" {
+		t.Fatalf("switch: %+v %v", g, err)
+	}
+	timer := b.realizer()
+	timer.Now = func() time.Time { return g.State.Deadline.Add(time.Second) }
+	if err = timer.Rollback(t.Context(), g.ID, "deadline"); err != nil {
+		t.Fatal(err)
+	}
+	b.applies.followRollbacks(t.Context())
+	if !role.standby() {
+		t.Fatal("a rolled back switch made a node that was a standby active")
+	}
+	// Failed, and found so at the start.
+	b.addresses = nil
+	if g, _, err = b.toStandby(role); err != nil || g == nil || g.State.State != generation.Failed || !role.standby() {
+		t.Fatalf("failed activation: %+v %v, standby %v", g, err, role.standby())
+	}
+	b.applies.followRollbacks(t.Context())
+	if !role.standby() {
+		t.Fatal("a failed switch made a node that was a standby active")
+	}
+}
+
 // The standby configuration leaves the node's other ports out on purpose, connected or not: neither the gate nor
 // realize's verification holds it to keep their addresses. eth1, a second port, holds its address while a file of its
 // own configures it.
