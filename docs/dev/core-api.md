@@ -885,9 +885,9 @@ SIGINT/SIGTERM cancels request contexts, gives HTTP shutdown up to 3 seconds, th
 
 ## Verification
 
-GitHub Actions runs the same native test job concurrently on `ubuntu-24.04`
-(amd64) and `ubuntu-24.04-arm` (arm64) for pull requests targeting `main` and
-pushes to `main`.
+GitHub Actions runs the native test job on `ubuntu-24.04` (amd64) for pull
+requests targeting `main` and pushes to `main`. CI runs no arm64 job: arm64 is
+built only by the release workflow.
 The workflow verifies the native architecture, runs `go vet`, ordinary and race
 suites without elevated privileges, then builds the CGO-disabled program and
 executes all three integration binaries as root. The engine fault test receives
