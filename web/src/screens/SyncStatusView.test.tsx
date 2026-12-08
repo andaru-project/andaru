@@ -231,6 +231,30 @@ describe('SyncStatusView', () => {
     expect(previews).toBe(0);
   });
 
+  it('says the choice made once the status catches up, however late it comes', async () => {
+    const user = userEvent.setup();
+    let st = enabled({ held: held() });
+    let release: () => void = () => {};
+    let gate: Promise<void> | null = null;
+    fetchRoutes({
+      '/api/v1/sync': () => (gate ? gate.then(() => jsonResponse(200, st)) : jsonResponse(200, st)),
+      '/api/v1/sync/import/preview': preview({ signsOut: false }),
+      'POST /api/v1/sync/keep': () => {
+        // The status after the keep is held back until the page has rendered the old one again.
+        gate = new Promise((resolve) => { release = resolve; });
+        st = { ...st, held: undefined, accepted: head };
+        return jsonResponse(200, st);
+      },
+    });
+    renderPanel();
+    await screen.findByRole('table', { name: 'Objects the change saves' });
+    await user.type(screen.getByLabelText(/^Account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: "Keep this node's settings" }));
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: "Keep this node's settings" })).toBeEnabled());
+    release();
+    expect(await screen.findByText("This node's settings were kept and are being pushed to the repository.")).toBeInTheDocument();
+  });
+
   it('refuses to accept an import whose secrets would not resolve', async () => {
     fetchRoutes({
       '/api/v1/sync': enabled({ held: held() }),

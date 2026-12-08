@@ -31,8 +31,8 @@ export function SyncStatusView({ api, session, status, reload, onRestored, onSes
   const [password, setPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
   // The choice last made on a pending import, said once it is gone.
-  const [done, setDone] = useState<'accepted' | 'kept' | null>(null);
-  if (done && status.held) setDone(null); // a new import replaces what was said of the last
+  const [done, setDone] = useState<{ choice: 'accepted' | 'kept'; head: string } | null>(null);
+  if (done && status.held && status.held.head !== done.head) setDone(null); // another import replaces what was said of the last
   // Commits and pushes exist once sync was enabled.
   const history = status.enabled || Boolean(status.head) || Boolean(status.lastPush);
   const refused = status.refused;
@@ -161,14 +161,14 @@ export function SyncStatusView({ api, session, status, reload, onRestored, onSes
         />
       )}
 
-      {done && !status.held && <Alert color="green" role="status">{t(done === 'accepted' ? 'backups.sync.import.accepted' : 'backups.sync.import.kept')}</Alert>}
+      {done && !status.held && <Alert color="green" role="status">{t(done.choice === 'accepted' ? 'backups.sync.import.accepted' : 'backups.sync.import.kept')}</Alert>}
       {status.held && status.enabled && (
         <SyncImport
           api={api}
           session={session}
           held={status.held}
           reload={reload}
-          onDone={(choice) => { setDone(choice); if (choice === 'accepted') onRestored(); }}
+          onDone={(choice) => { setDone({ choice, head: status.held!.head }); if (choice === 'accepted') onRestored(); }}
           onSessionLost={onSessionLost}
         />
       )}
