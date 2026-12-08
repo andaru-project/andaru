@@ -197,7 +197,7 @@ func TestSyncResetFinishesAnEmptyingStoppedPartWay(t *testing.T) {
 		t.Fatal(err)
 	}
 	// As a removal stopped after renaming .git leaves it.
-	if err := os.Rename(filepath.Join(f.sync.repo, ".git"), filepath.Join(f.sync.repo, ".git.reset")); err != nil {
+	if err := os.Rename(filepath.Join(f.sync.repo, ".git"), filepath.Join(f.sync.repo, syncResetGit)); err != nil {
 		t.Fatal(err)
 	}
 	if head := f.head(t); head != "" {
