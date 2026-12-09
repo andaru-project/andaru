@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -362,52 +363,61 @@ func TestNATInlineAddressLiterals(t *testing.T) {
 // A TCP forward on a management zone whose destination can be the firewall is refused when its ports take SSH's
 // (while SSH is on) or the web interface's: destination NAT would divert them before the anti-lockout rule.
 func TestPortForwardTakesManagementPort(t *testing.T) {
-	const ports = "/nat/portForwards/0/ports"
-	lan := func(d map[string]any) any { return []any{item(d["zones"].([]any), 1)["id"]} }
+	const ports, sshPort = "/nat/portForwards/0/ports", "/management/ssh/port"
+	to := func(address string) map[string]any { return map[string]any{"address": address} }
 	for name, tc := range map[string]struct {
 		ssh     bool
-		fields  map[string]any
-		mgmtWAN bool     // the WAN zone is a management zone too
-		vip     bool     // the firewall holds 172.16.53.53
-		refused []string // empty: accepted
+		fields  map[string]any         // ingressZones nil: the WAN zone
+		setup   func(d map[string]any) // more settings
+		refused []string               // empty: accepted
 	}{
-		"SSH's port":            {ssh: true, fields: map[string]any{"ports": "2222"}, refused: []string{ports, "/management/ssh/port"}},
+		"SSH's port":            {ssh: true, fields: map[string]any{"ports": "2222"}, refused: []string{ports, sshPort}},
 		"SSH's port, SSH off":   {fields: map[string]any{"ports": "2222"}},
 		"web interface":         {fields: map[string]any{"ports": "8443"}, refused: []string{ports}},
-		"range over SSH's port": {ssh: true, fields: map[string]any{"ports": "2000-3000"}, refused: []string{ports, "/management/ssh/port"}},
+		"range over SSH's port": {ssh: true, fields: map[string]any{"ports": "2000-3000"}, refused: []string{ports, sshPort}},
 		"range over 8443":       {fields: map[string]any{"ports": "8000-9000"}, refused: []string{ports}},
+		"range over both":       {ssh: true, fields: map[string]any{"ports": "2000-9000"}, refused: []string{ports, sshPort}},
 		"TCP and UDP":           {fields: map[string]any{"ports": "8443", "protocol": "tcp-udp"}, refused: []string{ports}},
 		"UDP only":              {ssh: true, fields: map[string]any{"ports": "2222", "protocol": "udp"}},
 		"disabled":              {ssh: true, fields: map[string]any{"ports": "2222", "enabled": false}},
+		"exclusion":             {fields: map[string]any{"ports": "8443", "noRedirect": true, "target": nil, "targetPort": nil}},
 		"not management zone":   {ssh: true, fields: map[string]any{"ports": "2222", "ingressZones": nil}},
-		"firewall's address":    {fields: map[string]any{"ports": "8443", "to": map[string]any{"address": "192.0.2.7"}}, refused: []string{ports}},
-		"firewall's network":    {fields: map[string]any{"ports": "8443", "to": map[string]any{"address": "192.0.2.0/24"}}, refused: []string{ports}},
-		"firewall's range":      {fields: map[string]any{"ports": "8443", "to": map[string]any{"address": "192.0.2.1-192.0.2.9"}}, refused: []string{ports}},
-		"an alias":              {fields: map[string]any{"ports": "8443", "to": map[string]any{"address": natPeer}}, refused: []string{ports}},
-		"not the firewall":      {fields: map[string]any{"ports": "8443", "to": map[string]any{"self": true}, "toNegated": true}},
-		"another host":          {ssh: true, fields: map[string]any{"ports": "2222", "to": map[string]any{"address": "192.0.2.10"}}},
-		"another range":         {fields: map[string]any{"ports": "8443", "to": map[string]any{"address": "192.0.2.8-192.0.2.20"}}},
-		"held virtual address":  {vip: true, fields: map[string]any{"ports": "8443", "to": map[string]any{"address": "172.16.0.0/16"}}, refused: []string{ports}},
-		"management zones":      {mgmtWAN: true, fields: map[string]any{"ports": "8443", "to": map[string]any{"address": "203.0.113.1"}}, refused: []string{ports}},
+		"firewall's address":    {fields: map[string]any{"ports": "8443", "to": to("192.0.2.7")}, refused: []string{ports}},
+		"a network":             {fields: map[string]any{"ports": "8443", "to": to("192.0.2.0/24")}, refused: []string{ports}},
+		"a range":               {fields: map[string]any{"ports": "8443", "to": to("192.0.2.8-192.0.2.20")}, refused: []string{ports}},
+		"an alias":              {fields: map[string]any{"ports": "8443", "to": to(natPeer)}, refused: []string{ports}},
+		"negated address":       {fields: map[string]any{"ports": "8443", "to": to("192.0.2.10"), "toNegated": true}, refused: []string{ports}},
+		// fib's local is the incoming interface's: the firewall's other addresses are not it.
+		"not this firewall": {fields: map[string]any{"ports": "8443", "toNegated": true}, refused: []string{ports}},
+		"IPv6 address": {ssh: true, fields: map[string]any{"ports": "2222", "family": "ipv6", "to": to("fe80::1"), "target": map[string]any{"self": true}},
+			refused: []string{ports, sshPort}},
+		"another host": {ssh: true, fields: map[string]any{"ports": "2222", "to": to("192.0.2.10")}},
+		"held virtual address": {fields: map[string]any{"ports": "8443", "to": to("172.16.53.53")}, refused: []string{ports},
+			setup: func(d map[string]any) {
+				d["virtualAddresses"] = []any{map[string]any{"id": vipA, "name": "vip", "address": "172.16.53.53"}}
+			}},
+		"WireGuard address": {ssh: true, fields: map[string]any{"ports": "2222", "to": to("10.200.0.1")}, refused: []string{ports, sshPort},
+			setup: func(d map[string]any) { d["vpn"] = map[string]any{"wireguard": []any{wgIface(nil)}} }},
+		"recovery segment": {ssh: true, fields: map[string]any{"ports": "2222", "ingressZones": []any{"zon_00000000-0000-4000-8000-000000000009"}},
+			refused: []string{ports, sshPort}, setup: func(d map[string]any) {
+				d["zones"] = append(d["zones"].([]any), map[string]any{"id": "zon_00000000-0000-4000-8000-000000000009", "name": "dmz"})
+				dmz := withDMZ(d)
+				item(segmentsOf(d), 2)["zone"] = "zon_00000000-0000-4000-8000-000000000009"
+				d["management"].(map[string]any)["recoverySegments"] = []any{dmz}
+			}},
+		"management zones": {fields: map[string]any{"ports": "8443", "to": to("203.0.113.1"), "ingressZones": nil}, refused: []string{ports},
+			setup: func(d map[string]any) { d["management"].(map[string]any)["zones"] = []any{wanZone(d)} }},
+		"reflected": {fields: map[string]any{"ports": "8443", "to": to("192.0.2.7"), "ingressZones": nil, "reflection": true}, refused: []string{ports}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := withSSH(natFixture(t), tc.ssh, 2222)
-			if tc.vip {
-				d["virtualAddresses"] = []any{map[string]any{"id": vipA, "name": "vip", "address": "172.16.53.53"}}
+			if tc.setup != nil {
+				tc.setup(d)
 			}
-			if tc.mgmtWAN {
-				d["management"].(map[string]any)["zones"] = []any{wanZone(d)}
-			}
-			fields := map[string]any{"ingressZones": lan(d)}
-			for k, v := range tc.fields {
-				if v == nil {
-					delete(fields, k) // the forward's own default: the WAN zone
-				} else {
-					fields[k] = v
-				}
-			}
-			if tc.mgmtWAN {
-				delete(fields, "ingressZones")
+			fields := map[string]any{"ingressZones": []any{lanZone}}
+			maps.Copy(fields, tc.fields)
+			if fields["ingressZones"] == nil {
+				fields["ingressZones"] = []any{wanZone(d)}
 			}
 			setNAT(d, "portForwards", forward(d, fields))
 			if len(tc.refused) == 0 {
@@ -415,6 +425,9 @@ func TestPortForwardTakesManagementPort(t *testing.T) {
 			}
 			for _, path := range tc.refused {
 				refusedAt(t, d, path)
+			}
+			if slices.Contains(tc.refused, sshPort) {
+				refusedWith(t, d, sshPort, `Port forward "web" takes this port from SSH`)
 			}
 		})
 	}

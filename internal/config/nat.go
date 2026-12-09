@@ -355,18 +355,18 @@ func managementTaken(d *declaration, f portForward) (hostListener, bool) {
 	if d.Management == nil || !f.Enabled || f.NoRedirect || f.Protocol == "udp" || !ok {
 		return hostListener{}, false
 	}
-	zones := slices.Clone(d.Management.Zones)
-	for _, s := range d.Segments {
-		if s.ID == d.Management.Segment || slices.Contains(d.Management.RecoverySegments, s.ID) {
-			zones = append(zones, s.Zone)
-		}
-	}
-	if !slices.ContainsFunc(f.IngressZones, func(z string) bool { return slices.Contains(zones, z) }) {
-		return hostListener{}, false
-	}
-	// management.zones' addresses are learnt at runtime, so any literal on them can be the firewall's.
-	runtime := slices.ContainsFunc(f.IngressZones, func(z string) bool { return slices.Contains(d.Management.Zones, z) })
-	if !forwardReachesFirewall(d, f, runtime) {
+	m := d.Management
+	// management.zones' addresses are learnt at runtime; the management and recovery segments' IPv4 ones are static.
+	runtime := slices.ContainsFunc(f.IngressZones, func(z string) bool { return slices.Contains(m.Zones, z) })
+	// A reflected forward catches connections on the internal segments too, the management segment among them.
+	on := runtime || slices.ContainsFunc(d.Segments, func(s segment) bool {
+		return (s.ID == m.Segment || slices.Contains(m.RecoverySegments, s.ID)) && (f.Reflection || slices.Contains(f.IngressZones, s.Zone))
+	})
+	// Only a single IPv4 address the firewall does not own is clearly another host's. This firewall (negated too: fib's
+	// local is the incoming interface's), a negated address, an alias, a network, a range and an IPv6 address (SLAAC,
+	// delegated and link-local ones are learnt at runtime) can all be the firewall's.
+	a, err := netip.ParseAddr(f.To.Address)
+	if !on || (!f.ToNegated && !runtime && err == nil && a.Is4() && !newListenIndex(d).own[a] && !firewallHolds(d, a)) {
 		return hostListener{}, false
 	}
 	for _, l := range hostListeners(d) {
@@ -375,37 +375,6 @@ func managementTaken(d *declaration, f portForward) (hostListener, bool) {
 		}
 	}
 	return hostListener{}, false
-}
-
-// forwardReachesFirewall says whether f's destination can be one of the firewall's addresses: this firewall, a
-// negated address, an alias or, with runtime, any literal can; a literal can when it takes in a static or held
-// virtual address of the firewall.
-func forwardReachesFirewall(d *declaration, f portForward, runtime bool) bool {
-	lit, isLiteral := parseAddressLiteral(f.To.Address)
-	switch {
-	case f.To.Self:
-		return !f.ToNegated
-	case f.ToNegated || !isLiteral || runtime:
-		return true
-	}
-	start, _ := netip.ParseAddr(lit.canonical)
-	in := func(a netip.Addr) bool { return lit.canonical == a.String() }
-	switch lit.kind {
-	case "network":
-		start, in = lit.prefix.Addr(), lit.prefix.Contains
-	case "range":
-		start, in = lit.first, func(a netip.Addr) bool { return lit.first.Compare(a) <= 0 && a.Compare(lit.last) <= 0 }
-	}
-	for _, s := range d.Segments {
-		if slices.ContainsFunc(staticPrefixes(s), func(p netip.Prefix) bool { return in(p.Addr()) }) {
-			return true
-		}
-	}
-	// Two spans overlap when one holds the other's start.
-	return slices.ContainsFunc(d.VirtualAddresses, func(v virtualAddress) bool {
-		p, ok := vipPrefix(v)
-		return v.held() && ok && (in(p.Masked().Addr()) || p.Contains(start))
-	})
 }
 
 // portSpan parses "port" or "first-last" within 1-65535.
