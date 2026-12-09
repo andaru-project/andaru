@@ -286,7 +286,7 @@ func (r Realizer) fillKea6(prefixes map[string]delegation.Held) ([]byte, bool, e
 func (r Realizer) SyncPrefixes(ctx context.Context) error {
 	// The same link changes move the management zones' addresses. andaru-web is started first: a unit at its start
 	// limit refuses the zones' restart too.
-	return errors.Join(r.startFailedWeb(ctx), r.FollowManagementZones(ctx), r.syncDelegated(ctx), r.rebindKea(ctx))
+	return errors.Join(r.startFailedWeb(ctx), r.FollowManagementZones(ctx), r.syncDelegated(ctx))
 }
 
 // keaUnbound names the interface in Kea's errors for a port it could not bind.
@@ -323,7 +323,9 @@ func (r Realizer) rebindKea(ctx context.Context) error {
 	}
 	if len(gained) > 0 {
 		if err := errors.Join(r.rebindKeaServer(ctx, keaSocket, "DHCP server", gained), r.rebindKeaServer(ctx, kea6Socket, "DHCPv6 server", gained)); err != nil {
-			return err
+			// The losses are saved still, so a port that stopped running now is a gain when it runs again.
+			kept := slices.DeleteFunc(was, func(name string) bool { return !slices.Contains(running, name) })
+			return errors.Join(err, writeAtomic(r.Root+keaCarrier, []byte(strings.Join(kept, "\n")+"\n"), 0o644))
 		}
 	}
 	return writeAtomic(r.Root+keaCarrier, []byte(strings.Join(running, "\n")+"\n"), 0o644)
@@ -407,20 +409,29 @@ func (r Realizer) startFailedWeb(ctx context.Context) error {
 	return nil
 }
 
+// syncDelegated follows the delegated prefixes and then carrier for Kea (rebindKea), under the generations' lock: a
+// reload rereads Kea's files, which an apply places before its checker judges them, and which this sync writes only
+// after Kea took them with config-set.
 func (r Realizer) syncDelegated(ctx context.Context) error {
 	links, _, _ := r.readDelegatedLinks()
-	if _, err := os.Stat(r.Root + kea6File); len(links) == 0 && os.IsNotExist(err) {
-		return nil // nothing delegated and no DHCPv6 server: the timer's run touches nothing
+	_, err4 := os.Stat(r.Root + keaFile)
+	_, err6 := os.Stat(r.Root + kea6File)
+	delegated := len(links) > 0 || !os.IsNotExist(err6)
+	if !delegated && os.IsNotExist(err4) {
+		return nil // nothing delegated and no DHCP server: the timer's run touches nothing
 	}
 	unlock, err := r.lock()
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	err = r.syncPrefixes(ctx, true)
-	// Only the routes matter here: the lease sync publishes the names.
-	_, routes := r.syncKea6(ctx, nil)
-	return errors.Join(err, routes)
+	var routes error
+	if delegated {
+		err = r.syncPrefixes(ctx, true)
+		// Only the routes matter here: the lease sync publishes the names.
+		_, routes = r.syncKea6(ctx, nil)
+	}
+	return errors.Join(err, routes, r.rebindKea(ctx))
 }
 
 // syncPrefixes holds the lock. Kea's step and the deprecation with the saved state do not depend on each other:

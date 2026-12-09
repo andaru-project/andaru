@@ -405,8 +405,12 @@ func TestPortForwardTakesManagementPort(t *testing.T) {
 				item(segmentsOf(d), 2)["zone"] = "zon_00000000-0000-4000-8000-000000000009"
 				d["management"].(map[string]any)["recoverySegments"] = []any{dmz}
 			}},
-		"management zones": {fields: map[string]any{"ports": "8443", "to": to("203.0.113.1"), "ingressZones": nil}, refused: []string{ports},
-			setup: func(d map[string]any) { d["management"].(map[string]any)["zones"] = []any{wanZone(d)} }},
+		// A management zone holds no segment: an add-on's or a VPN's interface.
+		"management zones": {fields: map[string]any{"ports": "8443", "to": to("203.0.113.1"), "ingressZones": []any{"zon_00000000-0000-4000-8000-00000000000a"}}, refused: []string{ports},
+			setup: func(d map[string]any) {
+				d["zones"] = append(d["zones"].([]any), map[string]any{"id": "zon_00000000-0000-4000-8000-00000000000a", "name": "tunnel"})
+				d["management"].(map[string]any)["zones"] = []any{"zon_00000000-0000-4000-8000-00000000000a"}
+			}},
 		"reflected":        {fields: map[string]any{"ports": "8443", "to": to("192.0.2.0/24"), "ingressZones": nil, "reflection": true}, refused: []string{ports}},
 		"reflected alias":  {fields: map[string]any{"ports": "8443", "to": to(natPeer), "ingressZones": nil, "reflection": true}, refused: []string{ports}},
 		"reflected public": {fields: map[string]any{"ports": "8443", "to": to("203.0.113.0/24"), "ingressZones": nil, "reflection": true}},

@@ -237,6 +237,71 @@ func TestPrefixSyncReloadsKeaOnLateCarrier(t *testing.T) {
 	}
 }
 
+// The carrier check waits for the generations' lock: a reload would read Kea's file while an apply holds a candidate
+// its checker has not judged, or while a prefix sync has handed Kea a new prefix but not yet written it.
+func TestKeaRebindTakesTheLock(t *testing.T) {
+	b := newBench(t)
+	b.net.devices["eth1"] = true
+	writeFile(t, filepath.Join(b.net.root, keaFile), `{}`)
+	if _, err := b.net.run(t.Context(), "/usr/bin/systemctl", "restart", "kea-dhcp4.service"); err != nil {
+		t.Fatal(err)
+	}
+	b.net.mu.Lock()
+	b.net.keaErrors, b.net.keaSockets, b.net.noCarrier = []string{"the interface eth1 is not running"}, "failed", map[string]bool{}
+	b.net.mu.Unlock()
+	unlock, err := b.r.lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.r.LockWait = 0
+	err = b.r.SyncPrefixes(t.Context())
+	unlock()
+	b.net.mu.Lock()
+	sent := slices.Clone(b.net.keaCommands)
+	b.net.mu.Unlock()
+	if err == nil || len(sent) != 0 {
+		t.Fatalf("Kea was sent %q while an apply held the lock: %v", sent, err)
+	}
+	err = b.r.SyncPrefixes(t.Context())
+	b.net.mu.Lock()
+	defer b.net.mu.Unlock()
+	if err != nil || !slices.Contains(b.net.keaCommands, "kea4-ctrl-socket config-reload") {
+		t.Fatalf("not reloaded once the lock was free: %v %q", err, b.net.keaCommands)
+	}
+}
+
+// A gain Kea did not answer still saves the links that stopped running: one of them is a gain when it runs again.
+func TestKeaRebindKeepsLossesOnError(t *testing.T) {
+	b := newBench(t)
+	b.net.devices["eth1"], b.net.devices["eth2"] = true, true
+	writeFile(t, filepath.Join(b.net.root, keaFile), `{}`)
+	if _, err := b.net.run(t.Context(), "/usr/bin/systemctl", "restart", "kea-dhcp4.service"); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		noCarrier, refuse string
+		reload            bool
+	}{
+		{"eth2", "", true},            // the first sync: every running link is a gain
+		{"eth1", "status-get", false}, // eth2 starts running as eth1 stops; Kea refuses to answer
+		{"", "", true},                // eth1 runs again, and Kea gave up on it meanwhile
+	} {
+		b.net.mu.Lock()
+		b.net.noCarrier, b.net.keaRefuse, b.net.keaCommands = map[string]bool{step.noCarrier: true}, step.refuse, nil
+		b.net.keaSockets, b.net.keaErrors = "failed", []string{"the interface eth1 is not running"}
+		b.net.mu.Unlock()
+		if err := b.r.SyncPrefixes(t.Context()); (err != nil) != (step.refuse != "") {
+			t.Fatalf("%+v: %v", step, err)
+		}
+		b.net.mu.Lock()
+		reloaded := slices.Contains(b.net.keaCommands, "kea4-ctrl-socket config-reload")
+		b.net.mu.Unlock()
+		if reloaded != step.reload {
+			t.Fatalf("%+v: reloaded %v", step, reloaded)
+		}
+	}
+}
+
 // Without DHCP the old clients' names go before Unbound starts again.
 func TestRemovingDHCPClearsLeaseNames(t *testing.T) {
 	b := newBench(t)
