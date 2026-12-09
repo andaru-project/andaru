@@ -292,9 +292,9 @@ func (r Realizer) SyncPrefixes(ctx context.Context) error {
 // keaUnbound names the interface in Kea's errors for a port it could not bind.
 var keaUnbound = regexp.MustCompile(`interface ([^\s,]+)`)
 
-// keaCarrier lists the links that ran at the last prefix sync: only a link that starts running asks Kea, since Kea
-// logs every command it is sent.
-const keaCarrier = "/run/andaru/kea-carrier"
+// keaCarrier, beside Kea's files, lists the links that ran at the last prefix sync: only a link that starts running
+// asks Kea, since Kea logs every command it is sent.
+const keaCarrier = "/run/andaru-kea/carrier"
 
 // rebindKea has a Kea daemon reload its configuration, which reopens its sockets, when a port it gave up binding
 // starts running: Kea binds only a running interface, and retries for a minute after it starts. A daemon still
@@ -314,9 +314,6 @@ func (r Realizer) rebindKea(ctx context.Context) error {
 	was := strings.Fields(string(old))
 	if slices.Equal(was, running) {
 		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(r.Root+keaCarrier), 0o755); err != nil {
-		return err
 	}
 	if err := writeAtomic(r.Root+keaCarrier, []byte(strings.Join(running, "\n")+"\n"), 0o644); err != nil {
 		return err
