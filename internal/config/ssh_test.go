@@ -82,6 +82,7 @@ func TestSSHKeys(t *testing.T) {
 		"two in one":  {b, a + "\n" + b},
 		"twice":       {a + " one", a + " two"},
 		"mislabelled": {b, "ssh-rsa " + strings.Fields(a)[1]},
+		"return":      {b, a + "\r"},
 	} {
 		t.Run(name, func(t *testing.T) { refusedAt(t, withKeys(keys...), "/management/ssh/keys/1") })
 	}

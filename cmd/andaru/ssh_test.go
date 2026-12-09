@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"errors"
 	"os"
 	"path/filepath"
@@ -85,5 +89,26 @@ func TestSSHKeysArgs(t *testing.T) {
 	}
 	if _, err = sshArgs(s, []string{"keys", filepath.Join(t.TempDir(), "missing")}); err == nil || errors.Is(err, errUsage) {
 		t.Fatalf("missing file: %v", err)
+	}
+}
+
+// keys FILE is read once, after the engine is reached: piped keys are not spent on a run that changes nothing.
+func TestSSHKeysPipeReadOnce(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if _, err = w.WriteString("ssh-ed25519 AAAA a@b\n"); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	var out, diag bytes.Buffer
+	socket := filepath.Join(t.TempDir(), "absent.sock")
+	if code := runSSH(context.Background(), socket, []string{"keys", fmt.Sprintf("/dev/fd/%d", r.Fd())}, &out, &diag); code != 1 {
+		t.Fatalf("exit %d: %s", code, diag.String())
+	}
+	if rest, _ := io.ReadAll(r); string(rest) != "ssh-ed25519 AAAA a@b\n" {
+		t.Fatalf("the pipe was read: %q left", rest)
 	}
 }

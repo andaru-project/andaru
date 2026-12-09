@@ -49,6 +49,7 @@ const (
 	configRequestTooLarge                 msg.Key = "api.config.requestTooLarge"
 	configSavedResponseUnavailable        msg.Key = "api.config.savedResponseUnavailable"
 	configSavedVersionInvalid             msg.Key = "api.config.savedVersionInvalid"
+	configSSHKeysForbidden                msg.Key = "api.config.sshKeysForbidden"
 	configStorageUnavailable              msg.Key = "api.config.storageUnavailable"
 	configUpgradePending                  msg.Key = "api.config.upgradePending"
 	configVersionRequired                 msg.Key = "api.config.versionRequired"
@@ -356,6 +357,17 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return strings.HasPrefix(o.Collection, "acme.") }) && !hasCapability(actor, authz.CertificatesManage) {
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configAcmeForbidden))
 			return
+		}
+		// Admin's SSH keys open a shell on the box: adding one takes root or a signed-in session with users.manage,
+		// never an API token, which outlives who issued it. shortcut: the keys are read before the save, not in its
+		// transaction; a key another writer adds in between is kept, never one this writer adds.
+		if !actor.Root && (actor.Actor.Kind != authz.ActorAccount || !hasCapability(actor, authz.UsersManage)) &&
+			slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == "management" && len(o.Value) > 0 }) {
+			current, _, err := store.Get(r.Context(), "management", "")
+			if err != nil || addsSSHKey(changes, current.Value) {
+				writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configSSHKeysForbidden))
+				return
+			}
 		}
 		var pkiFinishes []func(audit.Result)
 		var replacedCertIDs []string
@@ -683,4 +695,26 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, *apiFail
 		out.Limit = n
 	}
 	return out, nil
+}
+
+// addsSSHKey reports whether changes give management.ssh a key that current, the saved management value, lacks.
+func addsSSHKey(changes config.Changes, current json.RawMessage) bool {
+	keys := func(raw json.RawMessage) []string {
+		var m struct {
+			SSH *struct {
+				Keys []string `json:"keys"`
+			} `json:"ssh"`
+		}
+		if json.Unmarshal(raw, &m) != nil || m.SSH == nil {
+			return nil
+		}
+		return m.SSH.Keys
+	}
+	have := keys(current)
+	for _, o := range changes.Operations {
+		if o.Collection == "management" && slices.ContainsFunc(keys(o.Value), func(k string) bool { return !slices.Contains(have, k) }) {
+			return true
+		}
+	}
+	return false
 }

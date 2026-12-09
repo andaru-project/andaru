@@ -152,8 +152,10 @@ func sshChanges(view config.ObjectView, s sshSettings) config.Changes {
 // and applies the change as andaru ctl management does. Without arguments it asks.
 func runSSH(ctx context.Context, socket string, args []string, stdout, stderr io.Writer) int {
 	// keys FILE is read once, below: FILE may be standard input.
-	if _, err := sshArgs(sshSettings{}, args); len(args) > 0 && !(len(args) == 2 && args[0] == "keys") && errors.Is(err, errUsage) {
-		return ctlUsageError(stderr, "ssh")
+	if len(args) > 0 && !(len(args) == 2 && args[0] == "keys") {
+		if _, err := sshArgs(sshSettings{}, args); errors.Is(err, errUsage) {
+			return ctlUsageError(stderr, "ssh")
+		}
 	}
 	if resetEUID() != 0 {
 		fmt.Fprintln(stderr, "andaru ctl ssh requires root")
