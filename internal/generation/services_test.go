@@ -212,7 +212,8 @@ func TestPrefixSyncReloadsKeaOnLateCarrier(t *testing.T) {
 				{"failed", "", true, []string{"status-get", "config-reload"}}, // the refused gain is asked again
 				{"failed", "", true, nil},                                     // no link started running
 				{"retrying", "", false, nil},
-				{"retrying", "", true, []string{"status-get"}},
+				{"retrying", "status-get", true, []string{"status-get"}},
+				{"retrying", "", true, []string{"status-get"}}, // asked again: it refused status-get
 			} {
 				b.net.mu.Lock()
 				b.net.keaSockets, b.net.keaRefuse, b.net.noCarrier, b.net.keaCommands = step.sockets, step.refuse, map[string]bool{"eth1": !step.carrier}, nil
