@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
@@ -712,7 +714,14 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, *apiFail
 }
 
 // addsSSHKey reports whether changes give management.ssh a key that current, the saved management value, lacks.
+// Keys compare by their key material, so whitespace or a comment changed on a saved key adds nothing.
 func addsSSHKey(changes config.Changes, current json.RawMessage) bool {
+	material := func(line string) string {
+		if key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(line)); err == nil {
+			return string(key.Marshal())
+		}
+		return line
+	}
 	keys := func(raw json.RawMessage) []string {
 		var m struct {
 			SSH *struct {
@@ -722,7 +731,11 @@ func addsSSHKey(changes config.Changes, current json.RawMessage) bool {
 		if json.Unmarshal(raw, &m) != nil || m.SSH == nil {
 			return nil
 		}
-		return m.SSH.Keys
+		out := make([]string, len(m.SSH.Keys))
+		for i, k := range m.SSH.Keys {
+			out[i] = material(k)
+		}
+		return out
 	}
 	have := keys(current)
 	for _, o := range changes.Operations {

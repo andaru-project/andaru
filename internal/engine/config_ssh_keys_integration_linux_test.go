@@ -122,4 +122,9 @@ func TestAddsSSHKey(t *testing.T) {
 	if !addsSSHKey(change(`["k1"]`), []byte("null")) {
 		t.Error("a first key")
 	}
+	// A saved key with its whitespace or comment changed, as the web UI's trimming does, is the same key.
+	const material = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g"
+	if addsSSHKey(change(`["`+material+` laptop"]`), []byte(`{"ssh":{"keys":["`+material+` a@b "]}}`)) {
+		t.Error("a saved key retrimmed")
+	}
 }
