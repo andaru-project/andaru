@@ -11,7 +11,7 @@ interface TokensScreenProps { api: ApiClient; session: Session; onSessionLost():
 export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps) {
   const timeZone = useTimeZone();
   const canManageAll = session.capabilities.includes('tokens.manageAll');
-  const ownUser = useMemo<User>(() => ({ id: session.account.id, login: session.account.login, displayName: session.account.displayName, kind: 'human', enabled: true, roleIds: [], revision: 0, createdAt: 0, updatedAt: 0, sshAllowed: false, sshKeys: [] }), [session.account]);
+  const ownUser = useMemo<User>(() => ({ id: session.account.id, login: session.account.login, displayName: session.account.displayName, kind: 'human', enabled: true, roleIds: [], revision: 0, createdAt: 0, updatedAt: 0 }), [session.account]);
   const [users, setUsers] = useState<User[]>([ownUser]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [nextUsers, setNextUsers] = useState('');

@@ -104,31 +104,3 @@ it('keeps the password dialog open on a wrong current password', async () => {
   expect(screen.getByLabelText(/^Confirm new password/, { selector: 'input' })).toHaveValue('violet-lemur-session-key-2026');
   expect(screen.getAllByText('The current password is wrong.')).toHaveLength(1);
 });
-
-it('allows SSH with keys on an existing account, and says only administrators sign in over SSH', async () => {
-  const other = { id: '11111111-1111-4111-8111-111111111111', login: 'other', displayName: 'Other', kind: 'human', enabled: true, roleIds: [], revision: 9, createdAt: 1, updatedAt: 1, sshAllowed: false, sshKeys: [] };
-  const keyed = { ...userPage.items[0], sshAllowed: true, sshKeys: ['ssh-ed25519 AAAA admin@laptop'] };
-  fetchQueue(
-    jsonResponse(200, { items: [keyed, other] }), jsonResponse(200, roles),
-    jsonResponse(200, { operationId: 'op', result: 'success', target: other.id }),
-    jsonResponse(200, { items: [keyed, other] }), jsonResponse(200, roles),
-  );
-  render(<UsersScreen api={new ApiClient('csrf')} session={{ ...baseSession, capabilities: ['users.read', 'users.manage'] }} onSessionLost={vi.fn()} />);
-
-  expect(await screen.findByText('SSH · 1 key')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: /edit other/i }));
-  await userEvent.click(screen.getByLabelText(/Allow SSH/));
-  expect(screen.getByText('Only enabled administrators sign in over SSH.')).toBeInTheDocument();
-  await userEvent.type(screen.getByLabelText(/SSH keys/), '# laptop{enter}ssh-ed25519 BBBB other@laptop{enter}{enter}');
-  await userEvent.click(screen.getByRole('button', { name: 'Save user' }));
-
-  const patchCall = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.find(([, init]) => init?.method === 'PATCH');
-  expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({ sshAllowed: true, sshKeys: ['ssh-ed25519 BBBB other@laptop'], expectedRevision: 9 });
-});
-
-it('sets no SSH access when creating an account', async () => {
-  fetchQueue(jsonResponse(200, userPage), jsonResponse(200, roles));
-  render(<UsersScreen api={new ApiClient('csrf')} session={{ ...baseSession, capabilities: ['users.read', 'users.manage'] }} onSessionLost={vi.fn()} />);
-  await userEvent.click(await screen.findByRole('button', { name: 'Create user' }));
-  expect(within(screen.getByRole('dialog')).queryByLabelText(/Allow SSH/)).not.toBeInTheDocument();
-});

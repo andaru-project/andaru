@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, MultiSelect, NumberInput, Paper, Select, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, MultiSelect, NumberInput, Paper, Select, Stack, Switch, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useInRouterContext } from 'react-router';
 import { isAddressLiteral } from '../aliasLiteral';
@@ -22,7 +22,7 @@ interface ManagementPanelProps {
   onSessionLost(): void;
 }
 
-const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|zones|certificate|standby\/(?:address|gateway)|ssh\/port)(?:\/|$)/;
+const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|zones|certificate|standby\/(?:address|gateway)|ssh\/(?:port|keys))(?:\/|$)/;
 
 function SectionLink({ to, children }: { to: string; children: string }) {
   const inRouter = useInRouterContext();
@@ -70,6 +70,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
   const [standbyAddress, setStandbyAddress] = useState(initial?.value.standby?.address ?? '');
   const [standbyGateway, setStandbyGateway] = useState(initial?.value.standby?.gateway ?? '');
   const [ssh, setSsh] = useState(initial?.value.ssh ?? { enabled: false, port: 22, passwords: false });
+  const [sshKeys, setSshKeys] = useState((initial?.value.ssh?.keys ?? []).join('\n'));
   const [errors, setErrors] = useState(new Map<string, string>());
   const [errorFocusTick, setErrorFocusTick] = useState(0);
   const [failure, setFailure] = useState('');
@@ -142,7 +143,9 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
     setFailure('');
     const uniqueSources = Array.from(new Set(allowedSources));
     // An invalid port, under a field that is disabled while SSH is off, is not saved: the stored one stays.
-    const sshPayload = ssh.enabled || (ssh.port >= 1 && ssh.port <= 65535) ? ssh : { ...ssh, port: initial?.value.ssh?.port ?? 22 };
+    const port = ssh.enabled || (ssh.port >= 1 && ssh.port <= 65535) ? ssh.port : initial?.value.ssh?.port ?? 22;
+    const keys = sshKeys.split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+    const sshPayload = { enabled: ssh.enabled, port, passwords: ssh.passwords, ...(keys.length > 0 ? { keys } : {}) };
     const payload: ManagementConfig = {
       segment: segmentId,
       ...(uniqueSources.length > 0 ? { allowedSources: uniqueSources } : {}),
@@ -152,7 +155,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
       // Without its address there is no standby block; the engine refuses one without its gateway.
       ...(standbyAddress ? { standby: { address: standbyAddress, gateway: standbyGateway.trim() } } : {}),
       // Kept while off, so the port and password choice come back with it.
-      ...(ssh.enabled || initial?.value.ssh ? { ssh: sshPayload } : {}),
+      ...(ssh.enabled || keys.length > 0 || initial?.value.ssh ? { ssh: sshPayload } : {}),
     };
     try {
       await api.saveManagement(payload, initial?.version ?? '0');
@@ -325,6 +328,8 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                   />
                   <Switch label={t('management.ssh.passwords')} description={t('management.ssh.passwordsHelp')} checked={ssh.passwords} disabled={!ssh.enabled}
                     onChange={(event) => { const passwords = event.currentTarget.checked; setSsh((s) => ({ ...s, passwords })); }} />
+                  <Textarea label={t('management.ssh.keys')} description={t('management.ssh.keysHelp')} placeholder={t('management.ssh.keysPlaceholder')} autosize minRows={2} maxRows={8}
+                    ff="monospace" value={sshKeys} error={errors.get('ssh/keys')} onChange={(event) => setSshKeys(event.currentTarget.value)} />
                 </Stack>
               </Fieldset>
             </Stack>
@@ -493,7 +498,6 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
                     {!mgmt.ssh?.enabled ? t('management.summary.sshOff')
                       : t(mgmt.ssh.passwords ? 'management.summary.sshPasswords' : 'management.summary.sshKeys', { port: mgmt.ssh.port })}
                   </Text>
-                  <SectionLink to="/system/users">{t('management.summary.manageSshKeys')}</SectionLink>
                 </Group>
                 <Group gap="xs" wrap="wrap">
                   <Text size="sm" c="dimmed">{t('management.summary.standby')}</Text>

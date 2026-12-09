@@ -2394,6 +2394,9 @@ export interface CatalogArgs {
   "management.sources.verify.title": Record<never, never>;
   "management.ssh.description": Record<never, never>;
   "management.ssh.enable": Record<never, never>;
+  "management.ssh.keys": Record<never, never>;
+  "management.ssh.keysHelp": Record<never, never>;
+  "management.ssh.keysPlaceholder": Record<never, never>;
   "management.ssh.label": Record<never, never>;
   "management.ssh.passwords": Record<never, never>;
   "management.ssh.passwordsHelp": Record<never, never>;
@@ -2409,7 +2412,6 @@ export interface CatalogArgs {
   "management.summary.fingerprint": Record<never, never>;
   "management.summary.manageAliases": Record<never, never>;
   "management.summary.manageCertificates": Record<never, never>;
-  "management.summary.manageSshKeys": Record<never, never>;
   "management.summary.noRecovery": Record<never, never>;
   "management.summary.noStandby": Record<never, never>;
   "management.summary.noZones": Record<never, never>;
@@ -4367,12 +4369,6 @@ export interface CatalogArgs {
   "users.dialog.login": Record<never, never>;
   "users.dialog.loginInvalid": Record<never, never>;
   "users.dialog.save": Record<never, never>;
-  "users.dialog.sshAdministratorsOnly": Record<never, never>;
-  "users.dialog.sshAllowed": Record<never, never>;
-  "users.dialog.sshAllowedHelp": Record<never, never>;
-  "users.dialog.sshKeys": Record<never, never>;
-  "users.dialog.sshKeysHelp": Record<never, never>;
-  "users.dialog.sshKeysPlaceholder": Record<never, never>;
   "users.editLabel": { login: string | number };
   "users.empty": Record<never, never>;
   "users.failed": Record<never, never>;
@@ -4392,7 +4388,6 @@ export interface CatalogArgs {
   "users.password.rules": Record<never, never>;
   "users.password.submit": Record<never, never>;
   "users.password.title": { login: string | number };
-  "users.sshBadge": { count: number };
   "users.title": Record<never, never>;
   "virtualIps.add": Record<never, never>;
   "virtualIps.cancel": Record<never, never>;
