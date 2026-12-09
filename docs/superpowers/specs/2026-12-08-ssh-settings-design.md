@@ -53,7 +53,8 @@ SELinux: `/run/andaru-ssh` and the files in it are `etc_t`, which `sshd_t` reads
 - **Who adds a key.** A key is a shell on the box, so adding one takes the root console or a signed-in browser session
   with `users.manage`, never an API token, which outlives who issued it, nor `configuration.write` alone: the
   configuration API refuses a change that gives `management.ssh.keys` a key the saved value lacks
-  (`api.config.sshKeysForbidden`). Removing keys, and other SSH settings, take `configuration.write` as before. A
+  (`api.config.sshKeysForbidden`); for those callers, a change to `management` must name the version it replaces, so
+  the keys compared are the ones it replaces. Removing keys, and other SSH settings, take `configuration.write` as before. A
   restore of the configuration takes `backups.restore`, as it does for the rest of it.
 - `render` writes them to `/run/andaru-ssh/authorized_keys` (root, 0644) beside `sshd_config`, so they change with an
   apply and roll back with it. sshd reads the file at each sign-in, so a change of keys alone does not restart it.

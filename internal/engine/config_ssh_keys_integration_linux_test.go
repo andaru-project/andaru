@@ -15,7 +15,8 @@ import (
 )
 
 // Adding a key to admin's SSH keys takes root or a signed-in session with users.manage, whichever route carries it;
-// a change that adds none is left to the store.
+// a change that adds none is left to the store, and one that does not name the version read is refused before the
+// keys are compared.
 func TestSSHKeysNeedASessionWithUsersManage(t *testing.T) {
 	requireRoot(t)
 	store, err := config.Open(context.Background(), filepath.Join(privateTestDir(t), "state"))
@@ -26,20 +27,26 @@ func TestSSHKeysNeedASessionWithUsersManage(t *testing.T) {
 	h := newConfigurationHandler(store)
 	const withKey = `{"segment":"seg_00000000-0000-4000-8000-000000000001","ssh":{"enabled":true,"port":22,"passwords":false,"keys":["ssh-ed25519 AAAA a@b"]}}`
 	const without = `{"segment":"seg_00000000-0000-4000-8000-000000000001","ssh":{"enabled":true,"port":22,"passwords":false}}`
+	version := "0"
 	send := func(kind authz.ActorKind, body string, batch bool, caps ...authz.Capability) int {
 		req := httptest.NewRequest(http.MethodPut, "/api/v1/config/management", strings.NewReader(body))
-		req.Header.Set("If-Match", `"management.0"`)
+		req.Header.Set("If-Match", `"management.`+version+`"`)
 		if batch {
-			req = httptest.NewRequest(http.MethodPost, "/api/v1/config/changes", strings.NewReader(`{"operations":[{"op":"replace","collection":"management","value":`+body+`}]}`))
+			req = httptest.NewRequest(http.MethodPost, "/api/v1/config/changes", strings.NewReader(`{"operations":[{"op":"replace","collection":"management","expectedVersion":"`+version+`","value":`+body+`}]}`))
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req = withActor(req, append(caps, authz.ConfigurationRead, authz.ConfigurationWrite)...)
 		actor, _ := actorFromRequest(req)
-		if kind == authz.ActorToken {
+		switch kind {
+		case authz.ActorToken:
 			actor.Actor = authz.Actor{Kind: kind, ID: strings.Repeat("A", 22)}
 		}
+		ctx := context.WithValue(req.Context(), authenticatedActorKey{}, actor)
+		if kind == authz.ActorSystem {
+			ctx = context.WithValue(req.Context(), peerKey{}, peerIdentity{uid: 0, verified: true})
+		}
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req.WithContext(context.WithValue(req.Context(), authenticatedActorKey{}, actor)))
+		h.ServeHTTP(rec, req.WithContext(ctx))
 		if rec.Code == http.StatusForbidden && !strings.Contains(rec.Body.String(), `"key":"api.config.sshKeysForbidden"`) {
 			t.Fatalf("refused otherwise: %s", rec.Body)
 		}
@@ -56,9 +63,18 @@ func TestSSHKeysNeedASessionWithUsersManage(t *testing.T) {
 		if code := send(authz.ActorAccount, withKey, batch, authz.UsersManage); code == http.StatusForbidden {
 			t.Errorf("session with users.manage, batch=%v: %d", batch, code)
 		}
-		if code := send(authz.ActorToken, without, batch); code == http.StatusForbidden {
+		if code := send(authz.ActorSystem, withKey, batch); code == http.StatusForbidden {
+			t.Errorf("root, batch=%v: %d", batch, code)
+		}
+		if code := send(authz.ActorToken, without, batch); code == http.StatusForbidden || code == http.StatusPreconditionFailed {
 			t.Errorf("token without keys, batch=%v: %d", batch, code)
 		}
+		// Checked before the keys: the keys compared are those of the version the change replaces.
+		version = "7"
+		if code := send(authz.ActorToken, withKey, batch); code != http.StatusPreconditionFailed {
+			t.Errorf("token on another version, batch=%v: %d", batch, code)
+		}
+		version = "0"
 	}
 }
 

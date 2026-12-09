@@ -359,12 +359,22 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			return
 		}
 		// Admin's SSH keys open a shell on the box: adding one takes root or a signed-in session with users.manage,
-		// never an API token, which outlives who issued it. shortcut: the keys are read before the save, not in its
-		// transaction; a key another writer adds in between is kept, never one this writer adds.
+		// never an API token, which outlives who issued it. The change must replace the very value read here, which the
+		// save checks again, so a key removed meanwhile cannot come back.
 		if !actor.Root && (actor.Actor.Kind != authz.ActorAccount || !hasCapability(actor, authz.UsersManage)) &&
 			slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == "management" && len(o.Value) > 0 }) {
 			current, _, err := store.Get(r.Context(), "management", "")
-			if err != nil || addsSSHKey(changes, current.Value) {
+			if err != nil {
+				writeMessage(w, r, 503, "STORE_UNAVAILABLE", msg.New(configStorageUnavailable))
+				return
+			}
+			if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool {
+				return o.Collection == "management" && (o.ExpectedVersion == nil || *o.ExpectedVersion != current.Version)
+			}) {
+				writeMessage(w, r, 412, "PRECONDITION_FAILED", msg.New(configChangedSinceRead))
+				return
+			}
+			if addsSSHKey(changes, current.Value) {
 				writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configSSHKeysForbidden))
 				return
 			}
