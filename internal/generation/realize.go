@@ -670,10 +670,15 @@ func globalIPv4(l host.LinkStatus) bool {
 	return slices.ContainsFunc(l.Addresses, func(a host.AddressStatus) bool { return a.Family == "ipv4" && a.Scope == "global" })
 }
 
-// connected lists the physical interfaces and PPPoE sessions networkd manages with a global IPv4 address, and whether
-// one carries the default route: each must still have one after a change.
+// connected lists the physical interfaces and PPPoE sessions networkd manages with carrier and a global IPv4 address,
+// and whether one carries the default route: each must still have one after a change. A link without carrier reaches
+// nothing, and a change may leave it waiting for a cable (#592).
 func (o observation) connected() (names []string, route bool) {
+	carried := o.carried()
 	for _, m := range o.managed {
+		if !slices.Contains(carried, m.Name) {
+			continue
+		}
 		if l, ok := o.link(m.Name); ok && (l.Kind == "" || l.Kind == "ppp") && globalIPv4(l) {
 			names = append(names, m.Name)
 		}

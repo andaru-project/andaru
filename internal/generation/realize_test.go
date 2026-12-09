@@ -685,6 +685,24 @@ func TestActivateWithAnUnpluggedUplink(t *testing.T) {
 	}
 }
 
+// A link without carrier before the apply holds its address only by ConfigureWithoutCarrier: an apply that drops the
+// flag leaves it waiting for a cable, and verifies, since nothing was reachable over it (#592).
+func TestActivateWithAnUnpluggedAddressedLink(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	b.net.noCarrier = map[string]bool{"eth0": true}
+	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkStatic})
+	b.r.failAt = func(step string) error {
+		if step == "activate:pointers-pending" {
+			b.net.state, b.net.noAddress = "configuring", true
+		}
+		return nil
+	}
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestActivateFailsVerificationAndRestores(t *testing.T) {
 	for name, breakIt := range map[string]func(*bench){
 		"address gone": func(b *bench) { b.net.noAddress = true },
