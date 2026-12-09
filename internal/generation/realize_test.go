@@ -264,10 +264,11 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		}
 	case command == "swanctl --list-sas --pretty":
 		return []byte(f.sas), f.sasErr
-	case command == "systemctl is-active --quiet systemd-networkd.service":
+	case command == "systemctl is-active systemd-networkd.service":
 		if f.stopped {
-			return nil, errors.New("inactive")
+			return []byte("inactive\n"), errors.New("exit status 3")
 		}
+		return []byte("active\n"), nil
 	case strings.HasPrefix(command, "nft -f "):
 		data, err := os.ReadFile(args[1])
 		if err != nil {
@@ -659,7 +660,9 @@ func TestUnmetAcceptsAnUnpluggedLink(t *testing.T) {
 		{"failed", uplinkDHCP, "failed", bare, nil, false, nil, verifyLinkState},
 		{"carrier", flagged, "configuring", []host.LinkStatus{{Name: "eth0", Flags: []string{"UP", "LOWER_UP"}, Addresses: address}}, nil, false, nil, verifyLinkState},
 		{"down", flagged, "configuring", []host.LinkStatus{{Name: "eth0", Flags: []string{"NO-CARRIER"}, Addresses: address}}, nil, false, nil, verifyLinkState},
-		{"missing", flagged, "configuring", nil, nil, false, nil, verifyLinkState},
+		{"missing", flagged, "configuring", nil, nil, false, nil, verifyUnbound},
+		// A DHCP uplink has no address, DNS, IPv4 or route to hold it to: only its link proves it runs (#592).
+		{"configured but missing", uplinkDHCP, "configured", nil, nil, false, nil, verifyUnbound},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			o := observation{links: c.links, managed: []host.Managed{{Name: "eth0", NetworkFile: file, State: c.state}}, dns: map[string][]netip.Addr{}}
@@ -1180,6 +1183,11 @@ func TestObserveWithoutNetworkd(t *testing.T) {
 	o, err := b.r.observe(context.Background(), false)
 	if err != nil || len(o.managed) != 0 {
 		t.Fatalf("observation %+v, %v", o, err)
+	}
+	// systemd that does not answer says nothing of networkd: no links managed would drop every IPv4 obligation (#592).
+	b.net.stopped, b.net.fail = false, "systemctl is-active systemd-networkd.service"
+	if o, err = b.r.observe(context.Background(), false); err == nil {
+		t.Fatalf("observation %+v without systemd's answer", o)
 	}
 }
 
