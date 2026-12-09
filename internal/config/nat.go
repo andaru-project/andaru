@@ -360,9 +360,11 @@ func managementTaken(d *declaration, f portForward) (hostListener, bool) {
 	// management.zones' addresses are learnt at runtime; the management and recovery segments' IPv4 ones are static.
 	runtime := slices.ContainsFunc(f.IngressZones, func(z string) bool { return slices.Contains(m.Zones, z) })
 	on := runtime || slices.ContainsFunc(d.Segments, func(s segment) bool { return managed(s) && slices.Contains(f.IngressZones, s.Zone) })
-	// Only a single IPv4 address the firewall does not own is clearly another host's. This firewall (negated too: fib's
-	// local is the incoming interface's), a negated address, an alias, a network, a range and an IPv6 address (SLAAC,
-	// delegated and link-local ones are learnt at runtime) can all be the firewall's.
+	// Only a single IPv4 address that is none of the firewall's static ones (a segment's, a WireGuard interface's, a held
+	// virtual address) is clearly another host's; an uplink's address from DHCP or PPP is left out, as the management
+	// segment's own address stays reachable.
+	// This firewall (negated too: fib's local is the incoming interface's), a negated address, an alias, a network, a
+	// range and an IPv6 address (SLAAC, delegated and link-local ones are learnt at runtime) can all be the firewall's.
 	a, err := netip.ParseAddr(f.To.Address)
 	reaches := on && (f.ToNegated || runtime || err != nil || !a.Is4() || newListenIndex(d).own[a] || firewallHolds(d, a))
 	// A reflected forward catches connections on the internal segments too, the management segment among them, to its
