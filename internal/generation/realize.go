@@ -760,25 +760,28 @@ func (o observation) unmet(set []placed, names []string, route bool) *msg.Error 
 		}
 		m := o.managed[i]
 		l, _ := o.link(m.Name) // a missing link has no flags, so no UP
-		// A file configured without carrier leaves a static IPv6 address tentative, and networkd the link configuring,
-		// until a cable is plugged in; nothing is reachable there meanwhile, so its addresses in place are enough (#576).
-		// The flag is matched as the renderer writes it.
-		unplugged := slices.Contains(l.Flags, "UP") && !slices.Contains(l.Flags, "LOWER_UP") &&
-			strings.Contains(string(f.data), "\nConfigureWithoutCarrier=yes\n")
+		// networkd holds a link without carrier configuring until a cable is plugged in: a file configured without carrier
+		// leaves a static IPv6 address tentative (#576), and any other file its addresses unset and its DHCP or SLAAC
+		// waiting (#580). Nothing is reachable there meanwhile. A link that had IPv4 or the default route before is still
+		// held to them below, so only a link that was already unplugged gets through.
+		unplugged := slices.Contains(l.Flags, "UP") && !slices.Contains(l.Flags, "LOWER_UP")
 		if m.State != "configured" && (m.State != "configuring" || !unplugged) {
 			return msg.New(verifyLinkState).With(map[string]any{"interface": m.Name, "state": m.State})
 		}
-		// The path alone cannot tell a rewritten file from the old one; its static addresses can.
-		for line := range strings.SplitSeq(string(f.data), "\n") {
-			value, ok := strings.CutPrefix(line, "Address=")
-			want, err := netip.ParsePrefix(value)
-			if !ok || err != nil {
-				continue
-			}
-			if !slices.ContainsFunc(l.Addresses, func(a host.AddressStatus) bool {
-				return a.Address == want.Addr().String() && a.PrefixLength == want.Bits()
-			}) {
-				return msg.New(verifyAddressMissing).With(map[string]any{"interface": m.Name, "address": value})
+		// The path alone cannot tell a rewritten file from the old one; its static addresses can, where networkd sets them
+		// without carrier. The flag is matched as the renderer writes it.
+		if !unplugged || strings.Contains(string(f.data), "\nConfigureWithoutCarrier=yes\n") {
+			for line := range strings.SplitSeq(string(f.data), "\n") {
+				value, ok := strings.CutPrefix(line, "Address=")
+				want, err := netip.ParsePrefix(value)
+				if !ok || err != nil {
+					continue
+				}
+				if !slices.ContainsFunc(l.Addresses, func(a host.AddressStatus) bool {
+					return a.Address == want.Addr().String() && a.PrefixLength == want.Bits()
+				}) {
+					return msg.New(verifyAddressMissing).With(map[string]any{"interface": m.Name, "address": value})
+				}
 			}
 		}
 		// Exactly the declared servers, in order: leftover offered ones mean the change did not take effect.

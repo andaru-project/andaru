@@ -23,6 +23,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // fakeNetworkd models what the real tools report: a reload binds each
@@ -617,33 +618,38 @@ func TestActivateWaitsForReload(t *testing.T) {
 	}
 }
 
-// Without carrier networkd holds a link with a static IPv6 address configuring; its addresses in place are enough when
-// its file configures it without carrier (#576), and not otherwise: not without the flag, with carrier, link down, or
-// link missing. A pure check of one observation: nothing here waits for a deadline.
+// Without carrier networkd holds a link configuring (#576, #580). A link there passes when it is up without carrier,
+// and not with carrier, link down, or link missing. Its static addresses must be in place when its file configures it
+// without carrier, as networkd sets them then; otherwise networkd sets none before carrier. An uplink that had IPv4 or
+// the default route before the apply still fails. A pure check of one observation: nothing here waits for a deadline.
 func TestUnmetAcceptsAnUnpluggedLink(t *testing.T) {
-	const file = "/run/systemd/network/50-andaru-vl0.network"
-	const flagged = "[Match]\nName=vl0\n\n[Network]\nAddress=198.51.100.1/24\nConfigureWithoutCarrier=yes\nIgnoreCarrierLoss=no\n"
+	const flagged = "[Match]\nName=eth0\n\n[Network]\nAddress=198.51.100.1/24\nConfigureWithoutCarrier=yes\nIgnoreCarrierLoss=no\n"
 	unplugged := []string{"NO-CARRIER", "UP"}
+	address := []host.AddressStatus{{Address: "198.51.100.1", PrefixLength: 24}}
 	for _, c := range []struct {
 		name  string
 		data  string
 		links []host.LinkStatus
-		ok    bool
+		names []string
+		route bool
+		want  msg.Key // empty: verified
 	}{
-		{"configured without carrier", flagged, []host.LinkStatus{{Name: "vl0", Flags: unplugged}}, true},
-		{"not configured without carrier", vlanNetwork, []host.LinkStatus{{Name: "vl0", Flags: unplugged}}, false},
-		{"carrier", flagged, []host.LinkStatus{{Name: "vl0", Flags: []string{"UP", "LOWER_UP"}}}, false},
-		{"down", flagged, []host.LinkStatus{{Name: "vl0", Flags: []string{"NO-CARRIER"}}}, false},
-		{"missing", flagged, nil, false},
+		{"configured without carrier", flagged, []host.LinkStatus{{Name: "eth0", Flags: unplugged, Addresses: address}}, nil, false, ""},
+		{"configured without carrier, address missing", flagged, []host.LinkStatus{{Name: "eth0", Flags: unplugged}}, nil, false, verifyAddressMissing},
+		{"static uplink already unplugged", uplinkStatic, []host.LinkStatus{{Name: "eth0", Flags: unplugged}}, nil, false, ""},
+		{"DHCP uplink already unplugged", uplinkDHCP, []host.LinkStatus{{Name: "eth0", Flags: unplugged}}, nil, false, ""},
+		{"uplink unplugged by the apply", uplinkDHCP, []host.LinkStatus{{Name: "eth0", Flags: unplugged}}, []string{"eth0"}, false, verifyLostIPv4},
+		{"default route lost", uplinkDHCP, []host.LinkStatus{{Name: "eth0", Flags: unplugged}}, nil, true, verifyRouteGone},
+		{"carrier", flagged, []host.LinkStatus{{Name: "eth0", Flags: []string{"UP", "LOWER_UP"}, Addresses: address}}, nil, false, verifyLinkState},
+		{"down", flagged, []host.LinkStatus{{Name: "eth0", Flags: []string{"NO-CARRIER"}, Addresses: address}}, nil, false, verifyLinkState},
+		{"missing", flagged, nil, nil, false, verifyLinkState},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			for i := range c.links {
-				c.links[i].Addresses = []host.AddressStatus{{Address: "198.51.100.1", PrefixLength: 24}}
-			}
-			o := observation{links: c.links, managed: []host.Managed{{Name: "vl0", NetworkFile: file, State: "configuring"}}}
-			reason := o.unmet([]placed{{path: file, data: []byte(c.data)}}, nil, false)
-			if (reason == nil) != c.ok || (reason != nil && reason.Key != verifyLinkState) {
-				t.Fatalf("unmet = %v, want ok %v", reason, c.ok)
+			const file = "/run/systemd/network/50-andaru-eth0.network"
+			o := observation{links: c.links, managed: []host.Managed{{Name: "eth0", NetworkFile: file, State: "configuring"}}}
+			reason := o.unmet([]placed{{path: file, data: []byte(c.data)}}, c.names, c.route)
+			if (reason == nil) != (c.want == "") || (reason != nil && reason.Key != c.want) {
+				t.Fatalf("unmet = %v, want %q", reason, c.want)
 			}
 		})
 	}
