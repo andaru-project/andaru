@@ -319,7 +319,7 @@ describe('SyncPanel', () => {
     await user.click(screen.getByRole('checkbox', { name: 'I can sign in as one of these administrators' }));
     await user.click(joinButton);
     const dialog = await screen.findByRole('dialog', { name: 'Join the repository?' });
-    expect(dialog).toHaveTextContent(/keeps its own settings as node gw2/);
+    expect(dialog).toHaveTextContent(/keeps its own settings for the repository's segments, tunnels and add-ons as node gw2/);
     await user.click(within(dialog).getByRole('button', { name: 'Join and enable sync' }));
     expect(await screen.findByText(/This node now holds the repository's shared settings/)).toBeInTheDocument();
     expect(onRestored).toHaveBeenCalledTimes(1);

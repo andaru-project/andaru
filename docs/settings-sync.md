@@ -86,7 +86,7 @@ never committed, exported or restored.
   applies its standby configuration (see "Two nodes"): its management access on its standby address only, with a default
   route through its standby gateway, and none of the shared DHCP servers, router advertisements, virtual addresses,
   uplinks, VPN tunnels or add-ons. Confirm that apply before its deadline, as any apply, from the standby address: if it
-  is rolled back, or fails, the node goes back to the configuration and the role it had. Applying the standby
+  is rolled back, or fails, the node goes back to the configuration it had, and to the role it had unless that configuration is a standby one. Applying the standby
   configuration again on a standby, such as after its address changed, works the same way. To take over, switch the node
   to active, then apply. A standby fetches only the alias feeds its applied configuration uses, and still installs
   renewed certificates for the services it runs, so its own web interface keeps a valid certificate. Neither switch is
