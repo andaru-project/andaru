@@ -61,6 +61,7 @@ type fakeNetworkd struct {
 	keaSockets          string                  // what Kea reports of its DHCP sockets; "ready" when empty
 	keaErrors           []string                // the socket errors Kea reports with them
 	keaCommands         []string                // "<socket> <command>" of every command Kea was sent
+	keaRefuse           string                  // a command Kea answers with result 1
 	noCarrier           map[string]bool         // devices without carrier, as ip -j link show reports them
 	keaBy               map[string]net.Listener // by control socket name
 	routes              map[string]string       // protocol 77 routes: prefix to "via dev"
@@ -330,9 +331,9 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 						f.mu.Lock()
 						f.keaCommands = append(f.keaCommands, socket+" "+req.Command)
 						errs, _ := json.Marshal(f.keaErrors)
-						status := cmp.Or(f.keaSockets, "ready")
+						status, result := cmp.Or(f.keaSockets, "ready"), map[bool]string{true: "1", false: "0"}[req.Command == f.keaRefuse]
 						f.mu.Unlock()
-						c.Write([]byte(`{"result":0,"arguments":{"sockets":{"status":"` + status + `","errors":` + string(errs) + `}}}`))
+						c.Write([]byte(`{"result":` + result + `,"arguments":{"sockets":{"status":"` + status + `","errors":` + string(errs) + `}}}`))
 						c.Close()
 					}
 				}()

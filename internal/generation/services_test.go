@@ -188,41 +188,51 @@ func TestKeaSocketsNotReadyFailsActivation(t *testing.T) {
 }
 
 // A Kea past its retries on a port without carrier reloads, and so binds it, once the port has carrier; Kea is asked
-// only when a link starts running, and one still retrying binds the port itself.
+// only when a link starts running, one still retrying binds the port itself, and a gain Kea missed is asked again.
 func TestPrefixSyncReloadsKeaOnLateCarrier(t *testing.T) {
-	b := newBench(t)
-	b.net.devices["eth1"] = true
-	writeFile(t, filepath.Join(b.net.root, keaFile), `{"Dhcp4":{}}`)
-	if _, err := b.net.run(t.Context(), "/usr/bin/systemctl", "restart", "kea-dhcp4.service"); err != nil {
-		t.Fatal(err)
-	}
-	b.net.keaErrors = []string{"the interface eth1 is not running"}
-	for _, step := range []struct {
-		sockets string
-		carrier bool
-		sent    []string
-	}{
-		{"failed", false, []string{"status-get"}}, // eth0 starts running: no reload while eth1 has none
-		{"failed", true, []string{"status-get", "config-reload"}},
-		{"failed", true, nil}, // no link started running
-		{"retrying", false, nil},
-		{"retrying", true, []string{"status-get"}},
+	for _, kea := range []struct{ file, unit, socket, unbound string }{
+		{keaFile, "kea-dhcp4.service", "kea4-ctrl-socket", "the interface eth1 is not running"},
+		{kea6File, "kea-dhcp6.service", "kea6-ctrl-socket", "Failed to open multicast socket on interface eth1, reason: down"},
 	} {
-		b.net.mu.Lock()
-		b.net.keaSockets, b.net.noCarrier, b.net.keaCommands = step.sockets, map[string]bool{"eth1": !step.carrier}, nil
-		b.net.mu.Unlock()
-		if err := b.r.SyncPrefixes(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		b.net.mu.Lock()
-		var sent []string
-		for _, c := range b.net.keaCommands {
-			sent = append(sent, strings.TrimPrefix(c, "kea4-ctrl-socket "))
-		}
-		b.net.mu.Unlock()
-		if !slices.Equal(sent, step.sent) {
-			t.Fatalf("%+v: Kea was sent %q", step, sent)
-		}
+		t.Run(kea.unit, func(t *testing.T) {
+			b := newBench(t)
+			b.net.devices["eth1"] = true
+			writeFile(t, filepath.Join(b.net.root, kea.file), `{}`)
+			if _, err := b.net.run(t.Context(), "/usr/bin/systemctl", "restart", kea.unit); err != nil {
+				t.Fatal(err)
+			}
+			b.net.keaErrors = []string{kea.unbound}
+			for _, step := range []struct {
+				sockets, refuse string
+				carrier         bool
+				sent            []string
+			}{
+				{"failed", "", false, []string{"status-get"}}, // eth0 starts running: no reload while eth1 has none
+				{"failed", "config-reload", true, []string{"status-get", "config-reload"}},
+				{"failed", "", true, []string{"status-get", "config-reload"}}, // the refused gain is asked again
+				{"failed", "", true, nil},                                     // no link started running
+				{"retrying", "", false, nil},
+				{"retrying", "", true, []string{"status-get"}},
+			} {
+				b.net.mu.Lock()
+				b.net.keaSockets, b.net.keaRefuse, b.net.noCarrier, b.net.keaCommands = step.sockets, step.refuse, map[string]bool{"eth1": !step.carrier}, nil
+				b.net.mu.Unlock()
+				if err := b.r.SyncPrefixes(t.Context()); (err != nil) != (step.refuse != "") {
+					t.Fatalf("%+v: %v", step, err)
+				}
+				b.net.mu.Lock()
+				var sent []string
+				for _, c := range b.net.keaCommands {
+					if c == kea.socket+" status-get" || c == kea.socket+" config-reload" { // the DHCPv6 sync also reads leases
+						sent = append(sent, strings.TrimPrefix(c, kea.socket+" "))
+					}
+				}
+				b.net.mu.Unlock()
+				if !slices.Equal(sent, step.sent) {
+					t.Fatalf("%+v: Kea was sent %q", step, sent)
+				}
+			}
+		})
 	}
 }
 

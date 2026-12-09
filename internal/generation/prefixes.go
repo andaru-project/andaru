@@ -290,7 +290,7 @@ func (r Realizer) SyncPrefixes(ctx context.Context) error {
 }
 
 // keaUnbound names the interface in Kea's errors for a port it could not bind.
-var keaUnbound = regexp.MustCompile(`interface ([^\s,]+)`)
+var keaUnbound = regexp.MustCompile(`interface ([^\s,:]+)`)
 
 // keaCarrier, beside Kea's files, lists the links that ran at the last prefix sync: only a link that starts running
 // asks Kea, since Kea logs every command it is sent.
@@ -299,7 +299,7 @@ const keaCarrier = "/run/andaru-kea/carrier"
 // rebindKea has a Kea daemon reload its configuration, which reopens its sockets, when a port it gave up binding
 // starts running: Kea binds only a running interface, and retries for a minute after it starts. A daemon still
 // retrying binds the port itself, so only one past its retries reloads, and a flapping port reloads it at most once
-// per retry window.
+// per retry window. The list is saved only once Kea answered, so a gain Kea missed is asked again next run.
 func (r Realizer) rebindKea(ctx context.Context) error {
 	_, err4 := os.Stat(r.Root + keaFile)
 	_, err6 := os.Stat(r.Root + kea6File)
@@ -315,17 +315,21 @@ func (r Realizer) rebindKea(ctx context.Context) error {
 	if slices.Equal(was, running) {
 		return nil
 	}
-	if err := writeAtomic(r.Root+keaCarrier, []byte(strings.Join(running, "\n")+"\n"), 0o644); err != nil {
-		return err
+	var gained []string
+	for _, name := range running {
+		if !slices.Contains(was, name) {
+			gained = append(gained, name)
+		}
 	}
-	gained := slices.DeleteFunc(running, func(name string) bool { return slices.Contains(was, name) })
-	if len(gained) == 0 {
-		return nil
+	if len(gained) > 0 {
+		if err := errors.Join(r.rebindKeaServer(ctx, keaSocket, "DHCP server", gained), r.rebindKeaServer(ctx, kea6Socket, "DHCPv6 server", gained)); err != nil {
+			return err
+		}
 	}
-	return errors.Join(r.rebindKeaServer(ctx, keaSocket, "DHCPv4 server", gained), r.rebindKeaServer(ctx, kea6Socket, "DHCPv6 server", gained))
+	return writeAtomic(r.Root+keaCarrier, []byte(strings.Join(running, "\n")+"\n"), 0o644)
 }
 
-// rebindKeaServer reloads the Kea daemon on socket when it is past its retries and gained names one of its ports.
+// rebindKeaServer reloads the Kea daemon on socket when it is past its retries on a port gained names.
 func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, gained []string) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -335,17 +339,29 @@ func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, gain
 			Errors []string `json:"errors"`
 		} `json:"sockets"`
 	}
-	if result, _, err := r.keaCommand(ctx, socket, `{"command":"status-get"}`, &status); err != nil || result != 0 || status.Sockets.Status != "failed" {
-		return nil // not running, still retrying, or bound
+	result, text, err := r.keaCommand(ctx, socket, `{"command":"status-get"}`, &status)
+	switch {
+	case errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED):
+		return nil // not running: it binds what runs when it starts
+	case err != nil:
+		return fmt.Errorf("ask the %s for its sockets: %w", what, err)
+	case result != 0:
+		return fmt.Errorf("the %s refused status-get (%d): %s", what, result, text)
+	case status.Sockets.Status != "failed":
+		return nil // bound, or still retrying, which binds the port itself
 	}
-	if !slices.ContainsFunc(status.Sockets.Errors, func(e string) bool {
-		m := keaUnbound.FindStringSubmatch(e)
-		return m != nil && slices.Contains(gained, m[1])
-	}) {
+	for _, e := range status.Sockets.Errors {
+		if m := keaUnbound.FindStringSubmatch(e); m == nil || !slices.Contains(gained, m[1]) {
+			continue
+		}
+		result, text, err := r.keaCommand(ctx, socket, `{"command":"config-reload"}`, nil)
+		if err != nil {
+			return fmt.Errorf("reload the %s: %w", what, err)
+		}
+		if result != 0 {
+			return fmt.Errorf("the %s refused to reload (%d): %s", what, result, text)
+		}
 		return nil
-	}
-	if result, text, err := r.keaCommand(ctx, socket, `{"command":"config-reload"}`, nil); err != nil || result != 0 {
-		return fmt.Errorf("reload the %s: %w", what, cmp.Or(err, fmt.Errorf("%d: %s", result, text)))
 	}
 	return nil
 }
