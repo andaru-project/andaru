@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -405,8 +406,12 @@ func TestPortForwardTakesManagementPort(t *testing.T) {
 				item(segmentsOf(d), 2)["zone"] = "zon_00000000-0000-4000-8000-000000000009"
 				d["management"].(map[string]any)["recoverySegments"] = []any{dmz}
 			}},
-		"management zones": {fields: map[string]any{"ports": "8443", "to": to("203.0.113.1"), "ingressZones": nil}, refused: []string{ports},
-			setup: func(d map[string]any) { d["management"].(map[string]any)["zones"] = []any{wanZone(d)} }},
+		// A management zone holds no segment: an add-on's or a VPN's interface.
+		"management zones": {fields: map[string]any{"ports": "8443", "to": to("203.0.113.1"), "ingressZones": []any{"zon_00000000-0000-4000-8000-00000000000a"}}, refused: []string{ports},
+			setup: func(d map[string]any) {
+				d["zones"] = append(d["zones"].([]any), map[string]any{"id": "zon_00000000-0000-4000-8000-00000000000a", "name": "tunnel"})
+				d["management"].(map[string]any)["zones"] = []any{"zon_00000000-0000-4000-8000-00000000000a"}
+			}},
 		"reflected":        {fields: map[string]any{"ports": "8443", "to": to("192.0.2.0/24"), "ingressZones": nil, "reflection": true}, refused: []string{ports}},
 		"reflected alias":  {fields: map[string]any{"ports": "8443", "to": to(natPeer), "ingressZones": nil, "reflection": true}, refused: []string{ports}},
 		"reflected public": {fields: map[string]any{"ports": "8443", "to": to("203.0.113.0/24"), "ingressZones": nil, "reflection": true}},
@@ -427,17 +432,27 @@ func TestPortForwardTakesManagementPort(t *testing.T) {
 				fields["ingressZones"] = []any{wanZone(d)}
 			}
 			setNAT(d, "portForwards", forward(d, fields))
-			if len(tc.refused) == 0 {
-				accepted(t, d)
+			// Loading accepts it, so a version saved before the check still starts the engine; a save refuses it.
+			got := accepted(t, d)
+			errs := validateManagementForwards(&got)
+			var paths []string
+			for _, e := range errs {
+				paths = append(paths, e.Path)
 			}
-			for _, path := range tc.refused {
-				refusedAt(t, d, path)
+			if !slices.Equal(paths, tc.refused) {
+				t.Fatalf("refused at %v; want %v", paths, tc.refused)
+			}
+			refusedWith := func(path, message string) {
+				t.Helper()
+				if !slices.ContainsFunc(errs, func(f FieldError) bool { return f.Path == path && strings.Contains(f.Message, message) }) {
+					t.Fatalf("fields %+v; want %s: %s", errs, path, message)
+				}
 			}
 			if slices.Contains(tc.refused, sshPort) {
-				refusedWith(t, d, sshPort, `Port forward "web" takes this port from SSH`)
-				refusedWith(t, d, ports, "is taken by SSH")
+				refusedWith(sshPort, `Port forward "web" takes this port from SSH`)
+				refusedWith(ports, "is taken by SSH")
 			} else if len(tc.refused) > 0 {
-				refusedWith(t, d, ports, "is taken by the web interface")
+				refusedWith(ports, "is taken by the web interface")
 			}
 		})
 	}

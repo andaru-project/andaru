@@ -148,8 +148,6 @@ func validateNAT(d *declaration) []FieldError {
 		first, last, ok := portSpan(f.Ports)
 		if !ok {
 			bad(p+"/ports", msg.New(fieldPortRangeExpected))
-		} else if l, taken := managementTaken(d, f); taken {
-			bad(p+"/ports", portTaken(l, "tcp"))
 		}
 		spans[i] = span{first, last}
 		switch {
@@ -341,6 +339,26 @@ func validateNAT(d *declaration) []FieldError {
 				bad(p+"/external", msg.New(natOneToOneOverlap).With(map[string]any{"name": d.NAT.OneToOne[k].Name}))
 				break
 			}
+		}
+	}
+	return out
+}
+
+// validateManagementForwards refuses a forward that takes a management port (managementTaken), at its ports and, for
+// SSH, at /management/ssh/port. A save checks it, loading does not: a version saved before the check still loads, so
+// the engine starts and the forward can be corrected.
+func validateManagementForwards(d *declaration) []FieldError {
+	var out []FieldError
+	ssh := false
+	for i, f := range d.NAT.PortForwards {
+		l, taken := managementTaken(d, f)
+		if !taken {
+			continue
+		}
+		out = append(out, fieldError(fmt.Sprintf("/nat/portForwards/%d/ports", i), portTaken(l, "tcp")))
+		if l.what == sshListener && !ssh {
+			ssh = true
+			out = append(out, fieldError("/management/ssh/port", msg.New(sshPortForwarded).With(map[string]any{"name": f.Name})))
 		}
 	}
 	return out

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -58,5 +59,21 @@ func TestDeletingOutboundKeepsNATLists(t *testing.T) {
 	mustRun(t, &s, `{"operations":[{"op":"delete","collection":"nat.outbound","expectedVersion":"`+string(versionOf(&s, listKey("nat.outbound")).Version)+`"}]}`)
 	if len(s.Config.NAT.PortForwards) != 1 || len(s.Config.NAT.OneToOne) != 1 || s.Config.NAT.Outbound.Mode != "" {
 		t.Fatalf("after deleting outbound: %+v", s.Config.NAT)
+	}
+}
+
+// A save refuses a forward that takes a management port, at the operation that writes it.
+func TestNATSaveRefusesManagementPort(t *testing.T) {
+	s := seededState(t)
+	s.Config.Management = &management{Segment: lanSeg}
+	var zone string
+	for _, seg := range s.Config.Segments {
+		if seg.ID == lanSeg {
+			zone = seg.Zone
+		}
+	}
+	_, e := run(t, &s, `{"operations":[{"op":"create","collection":"nat.portForwards","localId":"a","value":`+forwardValue("a", "8443", zone)+`}]}`)
+	if raw, _ := json.Marshal(e); !strings.Contains(string(raw), `"path":"/operations/0/value/ports","message":"Port 8443/tcp is taken by the web interface."`) {
+		t.Fatalf("got %s", raw)
 	}
 }
