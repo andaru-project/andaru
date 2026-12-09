@@ -23,6 +23,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/host"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // fakeNetworkd models what the real tools report: a reload binds each
@@ -381,6 +382,9 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		var links []map[string]any
 		for i, device := range slices.Sorted(maps.Keys(f.devices)) {
 			link := map[string]any{"ifindex": i + 2, "ifname": device, "link_type": "ether", "operstate": "UP", "mtu": 1500, "flags": []string{"UP", "LOWER_UP"}, "address": "02:00:00:00:00:01", "permaddr": "02:00:00:00:00:01"}
+			if f.noCarrier[device] {
+				link["flags"] = []string{"NO-CARRIER", "UP"}
+			}
 			if _, ok := f.ppp[device]; ok {
 				link["linkinfo"] = map[string]string{"info_kind": "ppp"}
 			} else if device != "eth0" && device != "eth1" {
@@ -617,43 +621,75 @@ func TestActivateWaitsForReload(t *testing.T) {
 	}
 }
 
-// Without carrier networkd holds a link with a static IPv6 address configuring; its addresses in place are enough when
-// its file configures it without carrier (#576), and not otherwise: not without the flag, with carrier, link down, or
-// link missing. A pure check of one observation: nothing here waits for a deadline.
+// Without carrier networkd holds a link configuring (#576, #580). A link there passes when it is up without carrier and
+// had none before the change, and not with carrier, link down, link missing, a link that lost carrier, or a failed
+// link. Its static addresses must be in place when its file configures it without carrier, as networkd sets them then,
+// or when it has a global address or is configured; otherwise networkd sets no address and no DNS server before
+// carrier. An uplink that had IPv4 or the default route before still fails. A pure
+// check of one observation: nothing here waits for a deadline.
 func TestUnmetAcceptsAnUnpluggedLink(t *testing.T) {
-	const file = "/run/systemd/network/50-andaru-vl0.network"
-	const flagged = "[Match]\nName=vl0\n\n[Network]\nAddress=198.51.100.1/24\nConfigureWithoutCarrier=yes\nIgnoreCarrierLoss=no\n"
+	const file = "/run/systemd/network/50-andaru-eth0.network"
+	const flagged = "[Match]\nName=eth0\n\n[Network]\nAddress=198.51.100.1/24\nConfigureWithoutCarrier=yes\nIgnoreCarrierLoss=no\n"
+	const static = "[Match]\nName=eth0\n\n[Network]\nAddress=192.0.2.1/24\nGateway=192.0.2.254\n"
+	const withDNS = "[Match]\nName=eth0\n\n[Network]\nDHCP=ipv4\nDNS=192.0.2.53\n"
 	unplugged := []string{"NO-CARRIER", "UP"}
+	address := []host.AddressStatus{{Address: "198.51.100.1", PrefixLength: 24}}
+	bare := []host.LinkStatus{{Name: "eth0", Flags: unplugged}}
+	leftover := []host.LinkStatus{{Name: "eth0", Flags: unplugged, Addresses: []host.AddressStatus{{Family: "ipv4", Address: "203.0.113.7", PrefixLength: 24, Scope: "global"}}}}
 	for _, c := range []struct {
-		name  string
-		data  string
-		links []host.LinkStatus
-		ok    bool
+		name    string
+		data    string
+		state   string
+		links   []host.LinkStatus
+		names   []string
+		route   bool
+		carried []string
+		want    msg.Key // empty: verified
 	}{
-		{"configured without carrier", flagged, []host.LinkStatus{{Name: "vl0", Flags: unplugged}}, true},
-		{"not configured without carrier", vlanNetwork, []host.LinkStatus{{Name: "vl0", Flags: unplugged}}, false},
-		{"carrier", flagged, []host.LinkStatus{{Name: "vl0", Flags: []string{"UP", "LOWER_UP"}}}, false},
-		{"down", flagged, []host.LinkStatus{{Name: "vl0", Flags: []string{"NO-CARRIER"}}}, false},
-		{"missing", flagged, nil, false},
+		{"configured without carrier", flagged, "configuring", []host.LinkStatus{{Name: "eth0", Flags: unplugged, Addresses: address}}, nil, false, nil, ""},
+		{"configured without carrier, address missing", flagged, "configuring", bare, nil, false, nil, verifyAddressMissing},
+		{"static uplink already unplugged", static, "configuring", bare, nil, false, nil, ""},
+		{"DHCP uplink already unplugged", uplinkDHCP, "configuring", bare, nil, false, nil, ""},
+		{"DNS uplink already unplugged", withDNS, "configuring", bare, nil, false, nil, ""},
+		{"static uplink with a leftover address", static, "configuring", leftover, nil, false, nil, verifyAddressMissing},
+		{"static uplink configured without its address", static, "configured", bare, nil, false, nil, verifyAddressMissing},
+		{"IPv4 lost", uplinkDHCP, "configuring", bare, []string{"eth0"}, false, nil, verifyLostIPv4},
+		{"default route lost", uplinkDHCP, "configuring", bare, nil, true, nil, verifyRouteGone},
+		{"carrier lost", flagged, "configuring", []host.LinkStatus{{Name: "eth0", Flags: unplugged, Addresses: address}}, nil, false, []string{"eth0"}, verifyLinkState},
+		{"failed", uplinkDHCP, "failed", bare, nil, false, nil, verifyLinkState},
+		{"carrier", flagged, "configuring", []host.LinkStatus{{Name: "eth0", Flags: []string{"UP", "LOWER_UP"}, Addresses: address}}, nil, false, nil, verifyLinkState},
+		{"down", flagged, "configuring", []host.LinkStatus{{Name: "eth0", Flags: []string{"NO-CARRIER"}, Addresses: address}}, nil, false, nil, verifyLinkState},
+		{"missing", flagged, "configuring", nil, nil, false, nil, verifyLinkState},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			for i := range c.links {
-				c.links[i].Addresses = []host.AddressStatus{{Address: "198.51.100.1", PrefixLength: 24}}
-			}
-			o := observation{links: c.links, managed: []host.Managed{{Name: "vl0", NetworkFile: file, State: "configuring"}}}
-			reason := o.unmet([]placed{{path: file, data: []byte(c.data)}}, nil, false)
-			if (reason == nil) != c.ok || (reason != nil && reason.Key != verifyLinkState) {
-				t.Fatalf("unmet = %v, want ok %v", reason, c.ok)
+			o := observation{links: c.links, managed: []host.Managed{{Name: "eth0", NetworkFile: file, State: c.state}}, dns: map[string][]netip.Addr{}}
+			reason := o.unmet([]placed{{path: file, data: []byte(c.data)}}, c.names, c.route, c.carried)
+			if (reason == nil) != (c.want == "") || (reason != nil && reason.Key != c.want) {
+				t.Fatalf("unmet = %v, want %q", reason, c.want)
 			}
 		})
 	}
 }
 
+// An apply verifies while an uplink that had no carrier before stays configuring without its address (#580).
+func TestActivateWithAnUnpluggedUplink(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	b.net.state, b.net.noCarrier, b.net.noAddress = "configuring", map[string]bool{"eth0": true}, true
+	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkStatic})
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestActivateFailsVerificationAndRestores(t *testing.T) {
 	for name, breakIt := range map[string]func(*bench){
-		"address gone":   func(b *bench) { b.net.noAddress = true },
-		"route gone":     func(b *bench) { b.net.noRoute = true },
-		"configuring":    func(b *bench) { b.net.state = "configuring" },
+		"address gone": func(b *bench) { b.net.noAddress = true },
+		"route gone":   func(b *bench) { b.net.noRoute = true },
+		"configuring":  func(b *bench) { b.net.state = "configuring" },
+		"carrier lost": func(b *bench) {
+			b.net.state, b.net.noCarrier = "configuring", map[string]bool{"eth0": true, "vl0": true}
+		},
 		"reload fails":   func(b *bench) { b.net.fail = "networkctl reload" },
 		"file not bound": nil,
 	} {

@@ -677,6 +677,16 @@ func (o observation) connected() (names []string, route bool) {
 	return names, route
 }
 
+// carried lists the links with carrier: one that loses it in a change is cut off, not waiting for a cable.
+func (o observation) carried() (names []string) {
+	for _, l := range o.links {
+		if slices.Contains(l.Flags, "LOWER_UP") {
+			names = append(names, l.Name)
+		}
+	}
+	return names
+}
+
 // asksIPv4 says whether a rendered .network file gives its interface an IPv4 address of its own.
 func asksIPv4(data []byte) bool {
 	for line := range strings.SplitSeq(string(data), "\n") {
@@ -747,7 +757,7 @@ func addrList(as []netip.Addr) string {
 }
 
 // unmet says why the host does not yet run the generation; nil means it does.
-func (o observation) unmet(set []placed, names []string, route bool) *msg.Error {
+func (o observation) unmet(set []placed, names []string, route bool, carried []string) *msg.Error {
 	for _, f := range set {
 		// The catch-all binds only links no generation names, and there may be none. A PPPoE interface exists only while its session is up; connected decides whether it had to be.
 		// An OpenVPN interface exists once openvpn makes it, a client's only once connected.
@@ -760,13 +770,20 @@ func (o observation) unmet(set []placed, names []string, route bool) *msg.Error 
 		}
 		m := o.managed[i]
 		l, _ := o.link(m.Name) // a missing link has no flags, so no UP
-		// A file configured without carrier leaves a static IPv6 address tentative, and networkd the link configuring,
-		// until a cable is plugged in; nothing is reachable there meanwhile, so its addresses in place are enough (#576).
-		// The flag is matched as the renderer writes it.
-		unplugged := slices.Contains(l.Flags, "UP") && !slices.Contains(l.Flags, "LOWER_UP") &&
-			strings.Contains(string(f.data), "\nConfigureWithoutCarrier=yes\n")
+		// networkd holds a link without carrier configuring until a cable is plugged in: a file configured without carrier
+		// leaves a static IPv6 address tentative (#576), and any other file its addresses unset and its DHCP or SLAAC
+		// waiting (#580). Nothing is reachable there meanwhile. Only a link that had no carrier before the change gets
+		// through: one that lost it was cut off.
+		unplugged := slices.Contains(l.Flags, "UP") && !slices.Contains(l.Flags, "LOWER_UP") && !slices.Contains(carried, m.Name)
 		if m.State != "configured" && (m.State != "configuring" || !unplugged) {
 			return msg.New(verifyLinkState).With(map[string]any{"interface": m.Name, "state": m.State})
+		}
+		// networkd sets no address and hands no DNS server before carrier on a file not configured without it: a link
+		// still configuring there with no global address is waiting for a cable, so there is nothing more to check.
+		// The flag is matched as the renderer writes it.
+		if unplugged && m.State == "configuring" && !strings.Contains(string(f.data), "\nConfigureWithoutCarrier=yes\n") &&
+			!slices.ContainsFunc(l.Addresses, func(a host.AddressStatus) bool { return a.Scope == "global" }) {
+			continue
 		}
 		// The path alone cannot tell a rewritten file from the old one; its static addresses can.
 		for line := range strings.SplitSeq(string(f.data), "\n") {
@@ -908,7 +925,7 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	// The filter goes in before anything forwards or listens on the new files; the reason is why it did not.
 	var reason *msg.Error
 	if err := r.toward(ctx, &g, func() error {
-		if why := r.swapAndVerify(ctx, previous, next, names, route); why != nil {
+		if why := r.swapAndVerify(ctx, previous, next, names, route, before.carried()); why != nil {
 			return why
 		}
 		return nil
@@ -1002,7 +1019,7 @@ func DeclaredDNS(data []byte) []netip.Addr {
 	return servers
 }
 
-func (r Realizer) swapAndVerify(ctx context.Context, previous, next []placed, names []string, route bool) *msg.Error {
+func (r Realizer) swapAndVerify(ctx context.Context, previous, next []placed, names []string, route bool, carried []string) *msg.Error {
 	recreateWG := r.changedWireGuard(previous, next)
 	if err := r.place(previous, next); err != nil {
 		return msg.Wrap(activateFailed, err)
@@ -1018,7 +1035,7 @@ func (r Realizer) swapAndVerify(ctx context.Context, previous, next []placed, na
 	for {
 		if o, err := r.observe(verify, withDNS); err != nil {
 			reason = msg.Wrap(verifyObserveFailed, err)
-		} else if reason = o.unmet(next, names, route); reason == nil {
+		} else if reason = o.unmet(next, names, route, carried); reason == nil {
 			// Pass the outer activate ctx so slow networkd convergence does not starve add-on readiness;
 			// verifyAddons applies its own bounded timeout within ctx.
 			return r.verifyAddons(ctx, next)
