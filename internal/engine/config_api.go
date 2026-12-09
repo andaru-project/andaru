@@ -363,16 +363,20 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		// save checks again, so a key removed meanwhile cannot come back.
 		if !actor.Root && (actor.Actor.Kind != authz.ActorAccount || !hasCapability(actor, authz.UsersManage)) &&
 			slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == "management" && len(o.Value) > 0 }) {
-			current, _, err := store.Get(r.Context(), "management", "")
+			current, _, err := store.Get(r.Context(), "management", "management")
 			if err != nil {
 				writeMessage(w, r, 503, "STORE_UNAVAILABLE", msg.New(configStorageUnavailable))
 				return
 			}
-			if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool {
-				return o.Collection == "management" && (o.ExpectedVersion == nil || *o.ExpectedVersion != current.Version)
-			}) {
-				writeMessage(w, r, 412, "PRECONDITION_FAILED", msg.New(configChangedSinceRead))
-				return
+			for _, o := range changes.Operations {
+				if o.Collection == "management" && o.ExpectedVersion == nil {
+					writeMessage(w, r, 428, "PRECONDITION_REQUIRED", msg.New(configVersionRequired))
+					return
+				}
+				if o.Collection == "management" && *o.ExpectedVersion != current.Version {
+					writeMessage(w, r, 412, "PRECONDITION_FAILED", msg.New(configChangedSinceRead))
+					return
+				}
 			}
 			if addsSSHKey(changes, current.Value) {
 				writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configSSHKeysForbidden))
