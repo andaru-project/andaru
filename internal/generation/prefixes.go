@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -285,7 +286,108 @@ func (r Realizer) fillKea6(prefixes map[string]delegation.Held) ([]byte, bool, e
 func (r Realizer) SyncPrefixes(ctx context.Context) error {
 	// The same link changes move the management zones' addresses. andaru-web is started first: a unit at its start
 	// limit refuses the zones' restart too.
-	return errors.Join(r.startFailedWeb(ctx), r.FollowManagementZones(ctx), r.syncDelegated(ctx))
+	return errors.Join(r.startFailedWeb(ctx), r.FollowManagementZones(ctx), r.syncDelegated(ctx), r.rebindKea(ctx))
+}
+
+// keaUnbound names the interface in Kea's errors for a port it could not bind.
+var keaUnbound = regexp.MustCompile(`interface ([^\s,:]+)`)
+
+// keaCarrier, beside Kea's files, lists the links that ran at the last prefix sync: only a link that starts running
+// asks Kea, since Kea logs every command it is sent.
+const keaCarrier = "/run/andaru-kea/carrier"
+
+// rebindKea has a Kea daemon reload its configuration, which reopens its sockets, when a port it gave up binding
+// starts running: Kea binds only a running interface, and retries for a minute after it starts. A daemon still
+// retrying binds the port itself, so only one past its retries reloads, and a flapping port reloads it at most once
+// per retry window. The list is saved only once Kea answered, so a gain Kea missed is asked again next run.
+func (r Realizer) rebindKea(ctx context.Context) error {
+	_, err4 := os.Stat(r.Root + keaFile)
+	_, err6 := os.Stat(r.Root + kea6File)
+	if err4 != nil && err6 != nil {
+		return nil // no DHCP server
+	}
+	running, err := r.runningLinks(ctx)
+	if err != nil {
+		return err
+	}
+	old, _ := os.ReadFile(r.Root + keaCarrier)
+	was := strings.Fields(string(old))
+	if slices.Equal(was, running) {
+		return nil
+	}
+	var gained []string
+	for _, name := range running {
+		if !slices.Contains(was, name) {
+			gained = append(gained, name)
+		}
+	}
+	if len(gained) > 0 {
+		if err := errors.Join(r.rebindKeaServer(ctx, keaSocket, "DHCP server", gained), r.rebindKeaServer(ctx, kea6Socket, "DHCPv6 server", gained)); err != nil {
+			return err
+		}
+	}
+	return writeAtomic(r.Root+keaCarrier, []byte(strings.Join(running, "\n")+"\n"), 0o644)
+}
+
+// rebindKeaServer reloads the Kea daemon on socket when it is past its retries on a port gained names.
+func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, gained []string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var status struct {
+		Sockets struct {
+			Status string   `json:"status"`
+			Errors []string `json:"errors"`
+		} `json:"sockets"`
+	}
+	result, text, err := r.keaCommand(ctx, socket, `{"command":"status-get"}`, &status)
+	switch {
+	case errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED):
+		return nil // not running: it binds what runs when it starts
+	case err != nil:
+		return fmt.Errorf("ask the %s for its sockets: %w", what, err)
+	case result != 0:
+		return fmt.Errorf("the %s refused status-get (%d): %s", what, result, text)
+	case status.Sockets.Status != "failed":
+		return nil // bound, or still retrying, which binds the port itself
+	}
+	for _, e := range status.Sockets.Errors {
+		if m := keaUnbound.FindStringSubmatch(e); m == nil || !slices.Contains(gained, m[1]) {
+			continue
+		}
+		result, text, err := r.keaCommand(ctx, socket, `{"command":"config-reload"}`, nil)
+		if err != nil {
+			return fmt.Errorf("reload the %s: %w", what, err)
+		}
+		if result != 0 {
+			return fmt.Errorf("the %s refused to reload (%d): %s", what, result, text)
+		}
+		return nil
+	}
+	return nil
+}
+
+// runningLinks names the links up with carrier, sorted, as Kea needs to bind one.
+func (r Realizer) runningLinks(ctx context.Context) ([]string, error) {
+	out, err := r.Run(ctx, "/usr/sbin/ip", "-j", "link", "show")
+	if err != nil {
+		return nil, err
+	}
+	var links []struct {
+		Name      string   `json:"ifname"`
+		Flags     []string `json:"flags"`
+		OperState string   `json:"operstate"`
+	}
+	if err := json.Unmarshal(out, &links); err != nil {
+		return nil, fmt.Errorf("read the links: %w", err)
+	}
+	var names []string
+	for _, l := range links {
+		if slices.Contains(l.Flags, "LOWER_UP") && (l.OperState == "UP" || l.OperState == "UNKNOWN") {
+			names = append(names, l.Name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 // startFailedWeb starts andaru-web again when its unit failed while web.conf exists, as after a bind that failed until

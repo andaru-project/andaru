@@ -59,6 +59,10 @@ type fakeNetworkd struct {
 	noNft               bool                    // nft is not installed
 	keaDead             bool                    // Kea starts but never answers on its socket
 	keaSockets          string                  // what Kea reports of its DHCP sockets; "ready" when empty
+	keaErrors           []string                // the socket errors Kea reports with them
+	keaCommands         []string                // "<socket> <command>" of every command Kea was sent
+	keaRefuse           string                  // a command Kea answers with result 1
+	noCarrier           map[string]bool         // devices without carrier: no LOWER_UP, operstate UNKNOWN
 	keaBy               map[string]net.Listener // by control socket name
 	routes              map[string]string       // protocol 77 routes: prefix to "via dev"
 	pd                  []string                // networkd's unreachable routes for the prefixes the WAN holds
@@ -322,7 +326,14 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 						if err != nil {
 							return
 						}
-						c.Write([]byte(`{"result":0,"arguments":{"sockets":{"status":"` + cmp.Or(f.keaSockets, "ready") + `"}}}`))
+						var req struct{ Command string }
+						_ = json.NewDecoder(c).Decode(&req)
+						f.mu.Lock()
+						f.keaCommands = append(f.keaCommands, socket+" "+req.Command)
+						errs, _ := json.Marshal(f.keaErrors)
+						status, result := cmp.Or(f.keaSockets, "ready"), map[bool]string{true: "1", false: "0"}[req.Command == f.keaRefuse]
+						f.mu.Unlock()
+						c.Write([]byte(`{"result":` + result + `,"arguments":{"sockets":{"status":"` + status + `","errors":` + string(errs) + `}}}`))
 						c.Close()
 					}
 				}()
@@ -402,6 +413,16 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			out += fmt.Sprintf("Link %d (%s): %s\n", i+2, device, strings.Join(servers, " "))
 		}
 		return []byte(out), nil
+	case command == "ip -j link show":
+		var links []map[string]any
+		for _, device := range slices.Sorted(maps.Keys(f.devices)) {
+			link := map[string]any{"ifname": device, "flags": []string{"BROADCAST", "UP", "LOWER_UP"}, "operstate": "UP"}
+			if f.noCarrier[device] {
+				link["flags"], link["operstate"] = []string{"NO-CARRIER", "BROADCAST", "UP"}, "UNKNOWN" // as a virtual link without carrier reports it
+			}
+			links = append(links, link)
+		}
+		return json.Marshal(links)
 	case command == "ip -j route show default":
 		if f.noRoute || f.noAddress {
 			return []byte("[]"), nil
