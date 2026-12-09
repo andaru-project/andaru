@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -183,6 +184,45 @@ func TestKeaSocketsNotReadyFailsActivation(t *testing.T) {
 	id := b.gen(served(`{"Dhcp4":{}}`))
 	if err := b.r.Activate(t.Context(), id); err == nil || b.read(id).State.State != Failed {
 		t.Fatalf("activation passed with sockets retrying: %v", err)
+	}
+}
+
+// A Kea past its retries on a port without carrier reloads, and so binds it, once the port has carrier; Kea is asked
+// only when a link starts running, and one still retrying binds the port itself.
+func TestPrefixSyncReloadsKeaOnLateCarrier(t *testing.T) {
+	b := newBench(t)
+	b.net.devices["eth1"] = true
+	writeFile(t, filepath.Join(b.net.root, keaFile), `{"Dhcp4":{}}`)
+	if _, err := b.net.run(t.Context(), "/usr/bin/systemctl", "restart", "kea-dhcp4.service"); err != nil {
+		t.Fatal(err)
+	}
+	b.net.keaErrors = []string{"the interface eth1 is not running"}
+	for _, step := range []struct {
+		sockets string
+		carrier bool
+		sent    []string
+	}{
+		{"failed", false, []string{"status-get"}}, // eth0 starts running: no reload while eth1 has none
+		{"failed", true, []string{"status-get", "config-reload"}},
+		{"failed", true, nil}, // no link started running
+		{"retrying", false, nil},
+		{"retrying", true, []string{"status-get"}},
+	} {
+		b.net.mu.Lock()
+		b.net.keaSockets, b.net.noCarrier, b.net.keaCommands = step.sockets, map[string]bool{"eth1": !step.carrier}, nil
+		b.net.mu.Unlock()
+		if err := b.r.SyncPrefixes(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		b.net.mu.Lock()
+		var sent []string
+		for _, c := range b.net.keaCommands {
+			sent = append(sent, strings.TrimPrefix(c, "kea4-ctrl-socket "))
+		}
+		b.net.mu.Unlock()
+		if !slices.Equal(sent, step.sent) {
+			t.Fatalf("%+v: Kea was sent %q", step, sent)
+		}
 	}
 }
 
