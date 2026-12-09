@@ -48,8 +48,13 @@ SELinux: `/run/andaru-ssh` and the files in it are `etc_t`, which `sshd_t` reads
   through `wheel` with the admin password. So the keys are admin's, in the system-wide setting, not per Andaru user:
   `AllowUsers admin` and `AuthorizedKeysFile` name nothing else.
 - `keys` are OpenSSH public keys as `authorized_keys` writes them, without options; at most 16, each at most 4096
-  bytes, none twice. A key that is not one is refused at `/management/ssh/keys/N`. Keys are not secrets, but they are
-  in no notification or log.
+  characters, none twice. A key that is not one is refused at `/management/ssh/keys/N`. Keys are not secrets, but
+  they are in no notification or log.
+- **Who adds a key.** A key is a shell on the box, so adding one takes the root console or a signed-in browser session
+  with `users.manage`, never an API token, which outlives who issued it, nor `configuration.write` alone: the
+  configuration API refuses a change that gives `management.ssh.keys` a key the saved value lacks
+  (`api.config.sshKeysForbidden`). Removing keys, and other SSH settings, take `configuration.write` as before. A
+  restore of the configuration takes `backups.restore`, as it does for the rest of it.
 - `render` writes them to `/run/andaru-ssh/authorized_keys` (root, 0644) beside `sshd_config`, so they change with an
   apply and roll back with it. sshd reads the file at each sign-in, so a change of keys alone does not restart it.
   `AuthorizedKeysCommand none` and `AuthorizedPrincipalsFile none` leave no other key source.

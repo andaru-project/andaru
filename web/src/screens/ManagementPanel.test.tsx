@@ -139,6 +139,30 @@ describe('ManagementPanel', () => {
     expect(screen.getByText('SSH:').nextSibling).toHaveTextContent('Port 2222 · keys and admin password');
   });
 
+  it('keeps admin\'s keys when saving other settings, and shows a refused key under the keys field', async () => {
+    const user = userEvent.setup();
+    const management = { segment: 'seg_lan', ssh: { enabled: true, port: 22, passwords: false, keys: ['ssh-ed25519 AAAA admin@laptop'] } };
+    const bodies: unknown[] = [];
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: management }),
+      '/api/v1/config': () => jsonResponse(200, { ...baseSnapshot, value: { ...baseSnapshot.value, management } }),
+      'PUT /api/v1/config/management': (init) => {
+        bodies.push(JSON.parse(String(init?.body ?? '{}')));
+        return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'configuration validation failed', details: [{ path: '/management/ssh/keys/0', key: 'config.ssh.keyInvalid', params: { index: 1 }, message: 'Bad key.' }] } });
+      },
+    });
+    render(
+      <MemoryRouter>
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={{ ...baseSnapshot, value: { ...baseSnapshot.value, management } }} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit admin access' });
+    await user.click(within(dialog).getByRole('button', { name: 'Save admin access' }));
+    await waitFor(() => expect(within(dialog).getByLabelText('Keys')).toHaveAccessibleDescription(expect.stringContaining('SSH key 1 must be one OpenSSH public key')));
+    expect(bodies).toEqual([management]);
+  });
+
   it('offers a segment with delegated IPv6, says which segments are listed when a search finds none, and shows the IPv4-source refusal under the sources field', async () => {
     const user = userEvent.setup();
     const snapshot: Snapshot = {
