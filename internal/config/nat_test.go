@@ -220,6 +220,44 @@ func TestOneToOneValidation(t *testing.T) {
 	})
 }
 
+// A 1:1 entry on a management zone, or a reflected one, takes no management address: its destination NAT runs
+// before the anti-lockout rule. Elsewhere a segment's extra address is pfSense's IP alias for 1:1.
+func TestOneToOneTakesManagementAddress(t *testing.T) {
+	const external = "/nat/oneToOne/0/external"
+	for name, tc := range map[string]struct {
+		fields map[string]any // zone nil: the LAN (management) zone
+		key    string         // empty: accepted
+	}{
+		"secondary address":    {fields: map[string]any{"external": "192.0.2.8"}, key: "rangeHoldsManagement"},
+		"range over it":        {fields: map[string]any{"external": "192.0.2.8/31", "internal": "198.18.0.30/31"}, key: "rangeHoldsManagement"},
+		"primary address":      {fields: map[string]any{"external": "192.0.2.7"}, key: "rangeHoldsGateway"},
+		"reflected":            {fields: map[string]any{"external": "192.0.2.8", "zone": "wan", "reflection": true}, key: "rangeHoldsManagement"},
+		"not management zone":  {fields: map[string]any{"external": "192.0.2.8", "zone": "wan"}},
+		"disabled":             {fields: map[string]any{"external": "192.0.2.8", "enabled": false}},
+		"misses every address": {fields: map[string]any{"external": "192.0.2.10"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := withSSH(natFixture(t), false, 22)
+			v4(d, 1)["addresses"] = []any{"192.0.2.7/24", "192.0.2.8/24"}
+			fields := map[string]any{"zone": lanZone, "internal": "198.18.0.30"}
+			maps.Copy(fields, tc.fields)
+			if fields["zone"] == "wan" {
+				fields["zone"] = wanZone(d)
+			}
+			setNAT(d, "oneToOne", mapping(d, fields))
+			if tc.key == "" {
+				accepted(t, d)
+				return
+			}
+			_, e := decodeMap(t, d)
+			ve, _ := e.(validationError)
+			if !slices.ContainsFunc(ve, func(f FieldError) bool { return f.Path == external && f.Key == "config.nat."+tc.key }) {
+				t.Fatalf("error %v; fields %+v; want %s at %s", e, []FieldError(ve), tc.key, external)
+			}
+		})
+	}
+}
+
 // A zone or address a NAT entry names cannot go while it does.
 func TestNATReferencesBlockDeletion(t *testing.T) {
 	d := natFixture(t)
