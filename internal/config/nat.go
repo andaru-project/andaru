@@ -279,16 +279,16 @@ func validateNAT(d *declaration) []FieldError {
 	// A 1:1 entry on a management zone, or a reflected one, catches new connections to its external range before the
 	// anti-lockout rule does, as a forward does (managementTaken): it may take no management or recovery address.
 	var managed []netip.Addr
-	for _, s := range d.Segments {
-		if d.Management != nil && managedSegment(d.Management, s) {
-			for _, p := range staticPrefixes(s) {
-				managed = append(managed, p.Addr())
+	if m := d.Management; m != nil {
+		for _, s := range d.Segments {
+			if managedSegment(m, s) {
+				for _, p := range staticPrefixes(s) {
+					managed = append(managed, p.Addr())
+				}
 			}
 		}
 	}
-	holdsManaged := func(o oneToOne, p netip.Prefix) bool {
-		return o.Enabled && (o.Reflection || managementZone(d, o.Zone)) && slices.ContainsFunc(managed, p.Contains)
-	}
+	holdsManaged := func(p netip.Prefix) bool { return slices.ContainsFunc(managed, p.Contains) }
 	externals := make([]netip.Prefix, len(d.NAT.OneToOne))
 	seen = map[string]bool{}
 	for i, o := range d.NAT.OneToOne {
@@ -343,7 +343,7 @@ func validateNAT(d *declaration) []FieldError {
 			bad(p+"/external", msg.New(natRangeHoldsVirtualAddress))
 		case holdsPrimary(external):
 			bad(p+"/external", msg.New(natRangeHoldsGateway))
-		case holdsManaged(o, external):
+		case o.Enabled && (o.Reflection || managementZone(d, o.Zone)) && holdsManaged(external):
 			bad(p+"/external", msg.New(natRangeHoldsManagement))
 		case ok && external.Bits() != internal.Bits():
 			bad(p+"/internal", msg.New(natInternalLengthMismatch))

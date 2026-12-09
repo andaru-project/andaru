@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 const (
@@ -224,21 +226,40 @@ func TestOneToOneValidation(t *testing.T) {
 // before the anti-lockout rule. Elsewhere a segment's extra address is pfSense's IP alias for 1:1.
 func TestOneToOneTakesManagementAddress(t *testing.T) {
 	const external = "/nat/oneToOne/0/external"
+	const dmzZone, tunnelZone = "zon_00000000-0000-4000-8000-000000000009", "zon_00000000-0000-4000-8000-00000000000a"
 	for name, tc := range map[string]struct {
-		fields map[string]any // zone nil: the LAN (management) zone
-		key    string         // empty: accepted
+		fields map[string]any         // zone absent: the LAN (management) zone
+		setup  func(d map[string]any) // more settings
+		key    msg.Key                // empty: accepted
 	}{
-		"secondary address":    {fields: map[string]any{"external": "192.0.2.8"}, key: "rangeHoldsManagement"},
-		"range over it":        {fields: map[string]any{"external": "192.0.2.8/31", "internal": "198.18.0.30/31"}, key: "rangeHoldsManagement"},
-		"primary address":      {fields: map[string]any{"external": "192.0.2.7"}, key: "rangeHoldsGateway"},
-		"reflected":            {fields: map[string]any{"external": "192.0.2.8", "zone": "wan", "reflection": true}, key: "rangeHoldsManagement"},
+		"secondary address":    {fields: map[string]any{"external": "192.0.2.8"}, key: natRangeHoldsManagement},
+		"range over it":        {fields: map[string]any{"external": "192.0.2.8/31", "internal": "198.18.0.30/31"}, key: natRangeHoldsManagement},
+		"primary address":      {fields: map[string]any{"external": "192.0.2.7"}, key: natRangeHoldsGateway},
+		"reflected":            {fields: map[string]any{"external": "192.0.2.8", "zone": "wan", "reflection": true}, key: natRangeHoldsManagement},
 		"not management zone":  {fields: map[string]any{"external": "192.0.2.8", "zone": "wan"}},
 		"disabled":             {fields: map[string]any{"external": "192.0.2.8", "enabled": false}},
 		"misses every address": {fields: map[string]any{"external": "192.0.2.10"}},
+		"recovery segment": {fields: map[string]any{"external": "198.51.100.2", "zone": dmzZone}, key: natRangeHoldsManagement,
+			setup: func(d map[string]any) {
+				d["zones"] = append(d["zones"].([]any), map[string]any{"id": dmzZone, "name": "dmz"})
+				dmz := withDMZ(d)
+				item(segmentsOf(d), 2)["zone"] = dmzZone
+				v4(d, 2)["addresses"] = []any{"198.51.100.1/24", "198.51.100.2/24"}
+				d["management"].(map[string]any)["recoverySegments"] = []any{dmz}
+			}},
+		// A management zone holds no segment: an add-on's or a VPN's interface.
+		"management zones": {fields: map[string]any{"external": "192.0.2.8", "zone": tunnelZone}, key: natRangeHoldsManagement,
+			setup: func(d map[string]any) {
+				d["zones"] = append(d["zones"].([]any), map[string]any{"id": tunnelZone, "name": "tunnel"})
+				d["management"].(map[string]any)["zones"] = []any{tunnelZone}
+			}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := withSSH(natFixture(t), false, 22)
 			v4(d, 1)["addresses"] = []any{"192.0.2.7/24", "192.0.2.8/24"}
+			if tc.setup != nil {
+				tc.setup(d)
+			}
 			fields := map[string]any{"zone": lanZone, "internal": "198.18.0.30"}
 			maps.Copy(fields, tc.fields)
 			if fields["zone"] == "wan" {
@@ -251,7 +272,7 @@ func TestOneToOneTakesManagementAddress(t *testing.T) {
 			}
 			_, e := decodeMap(t, d)
 			ve, _ := e.(validationError)
-			if !slices.ContainsFunc(ve, func(f FieldError) bool { return f.Path == external && f.Key == "config.nat."+tc.key }) {
+			if !slices.ContainsFunc(ve, func(f FieldError) bool { return f.Path == external && f.Key == string(tc.key) }) {
 				t.Fatalf("error %v; fields %+v; want %s at %s", e, []FieldError(ve), tc.key, external)
 			}
 		})
