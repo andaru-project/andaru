@@ -93,7 +93,7 @@ func TestManagementChangesSave(t *testing.T) {
 	if err = ctlRead(context.Background(), socket, &management, "config", "get", "management"); err != nil {
 		t.Fatal(err)
 	}
-	if got := sshOf(objectMap(management)); got != (sshSettings{Enabled: true, Port: 2222}) {
+	if got := sshOf(objectMap(management)); !got.equal(sshSettings{Enabled: true, Port: 2222}) {
 		t.Fatalf("saved SSH %+v", got)
 	}
 	raw, _ = json.Marshal(sshChanges(management, sshSettings{Enabled: true, Port: 8443}))

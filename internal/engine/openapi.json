@@ -9495,7 +9495,7 @@
           "id": {"type": "string"},
           "login": {"type": "string"},
           "change": {"type": "string", "enum": ["created", "updated", "deleted"]},
-          "fields": {"type": "array", "items": {"type": "string", "enum": ["createdAt", "displayName", "enabled", "kind", "login", "password", "roleIds", "sshAllowed", "sshKeys", "updatedAt"]}}
+          "fields": {"type": "array", "items": {"type": "string", "enum": ["createdAt", "displayName", "enabled", "kind", "login", "password", "roleIds", "updatedAt"]}}
         }
       },
       "RestoreSaved": {
@@ -11732,7 +11732,7 @@
       },
       "User": {
         "type": "object",
-        "required": ["id", "login", "displayName", "kind", "enabled", "roleIds", "revision", "createdAt", "updatedAt", "sshAllowed", "sshKeys"],
+        "required": ["id", "login", "displayName", "kind", "enabled", "roleIds", "revision", "createdAt", "updatedAt"],
         "properties": {
           "id": {"type": "string", "format": "uuid"},
           "login": {"type": "string"},
@@ -11742,9 +11742,7 @@
           "roleIds": {"type": "array", "items": {"type": "string"}},
           "revision": {"type": "integer", "minimum": 0},
           "createdAt": {"type": "integer", "minimum": 0},
-          "updatedAt": {"type": "integer", "minimum": 0},
-          "sshAllowed": {"type": "boolean", "description": "The account signs in over SSH, as the console account admin, while it is enabled, holds the administrator role and SSH is on (management.ssh)"},
-          "sshKeys": {"type": "array", "maxItems": 16, "items": {"type": "string"}, "description": "OpenSSH public keys, one per item as authorized_keys writes them (type, key, comment), without options"}
+          "updatedAt": {"type": "integer", "minimum": 0}
         }
       },
       "UserPage": {
@@ -11887,8 +11885,6 @@
           "kind": {"type": "string", "enum": ["human", "service"]},
           "enabled": {"type": "boolean"},
           "roleIds": {"type": "array", "maxItems": 10002, "items": {"type": "string"}},
-          "sshAllowed": {"type": "boolean"},
-          "sshKeys": {"type": "array", "maxItems": 16, "items": {"type": "string", "maxLength": 4096}, "description": "Replaces the account's SSH keys; a key that is not one OpenSSH public key without options, or is listed twice, is refused (INVALID_SSH_KEY)"},
           "expectedRevision": {"type": "integer", "minimum": 0}
         }
       },

@@ -1,7 +1,24 @@
 package config
 
-// validateSSH refuses an SSH port another of the firewall's own services, or an enabled add-on, takes.
+import (
+	"fmt"
+	"strings"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+const sshKeyInvalid msg.Key = "config.ssh.keyInvalid"
+
+// validateSSH refuses an SSH key that is not one (invalidSSHKey), and an SSH port another of the firewall's own
+// services, or an enabled add-on, takes.
 func validateSSH(d *declaration) []FieldError {
+	if d.Management != nil && d.Management.SSH != nil {
+		if i := invalidSSHKey(d.Management.SSH.Keys); i >= 0 {
+			return []FieldError{fieldError(fmt.Sprintf("/management/ssh/keys/%d", i), msg.New(sshKeyInvalid))}
+		}
+	}
 	port, ok := d.Management.sshPort()
 	if !ok {
 		return nil
@@ -23,4 +40,22 @@ func validateSSH(d *declaration) []FieldError {
 		}
 	}
 	return nil
+}
+
+// invalidSSHKey is the index of the first of keys that is not one OpenSSH public key as authorized_keys writes it
+// (type, key, comment), or repeats an earlier key; -1 when all are good. Options (command=, from= and the like) and a
+// type field that names another type than the key's are refused rather than corrected.
+func invalidSSHKey(keys []string) int {
+	seen := map[string]bool{}
+	for i, line := range keys {
+		if strings.ContainsAny(line, "\r\n") {
+			return i
+		}
+		key, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
+		if err != nil || len(options) > 0 || len(rest) > 0 || strings.Fields(line)[0] != key.Type() || seen[string(key.Marshal())] {
+			return i
+		}
+		seen[string(key.Marshal())] = true
+	}
+	return -1
 }

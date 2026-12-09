@@ -122,7 +122,7 @@ func TestStandbyDeclaration(t *testing.T) {
 			t.Fatalf("defaults = %s", raw)
 		}
 		if d.Management.Standby == nil || *d.Management.Standby != *saved.Management.Standby ||
-			d.Management.SSH == nil || *d.Management.SSH != *saved.Management.SSH {
+			d.Management.SSH == nil || !reflect.DeepEqual(d.Management.SSH, saved.Management.SSH) {
 			t.Fatalf("management = %+v", d.Management)
 		}
 		if cert {

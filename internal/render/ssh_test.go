@@ -26,13 +26,18 @@ func TestSSHFollowsItsSettings(t *testing.T) {
 	if !strings.Contains(f.Content, "ip saddr @mgmt_4 tcp dport 2222 accept") || !strings.Contains(f.Content, "tcp dport 2222 drop") || strings.Contains(f.Content, "dport 22 ") {
 		t.Fatalf("filter:\n%s", f.Content)
 	}
-	keys := render(t, change(t, fixture(t, "filter-management-sources"), withSSH(true, 22, false)))
+	keys := render(t, change(t, change(t, fixture(t, "filter-management-sources"), withSSH(true, 22, false)), func(d map[string]any) {
+		d["management"].(map[string]any)["ssh"].(map[string]any)["keys"] = []any{"ssh-ed25519 AAAA one", "ssh-ed25519 BBBB"}
+	}))
 	if conf := metricsFile(t, keys, SSHConfig); !strings.Contains(conf.Content, "\nPasswordAuthentication no\n") {
 		t.Fatalf("sshd_config:\n%s", conf.Content)
 	}
+	if f := metricsFile(t, keys, SSHAuthorizedKeys); !strings.HasSuffix(f.Content, "\nssh-ed25519 AAAA one\nssh-ed25519 BBBB\n") || f.Mode != "0644" {
+		t.Fatalf("authorized_keys:\n%s", f.Content)
+	}
 	off := render(t, change(t, fixture(t, "filter-management-sources"), withSSH(false, 2222, true)))
 	for _, file := range off.Files {
-		if file.Path == SSHConfig {
+		if file.Path == SSHConfig || file.Path == SSHAuthorizedKeys {
 			t.Fatal("SSH off, yet sshd has a configuration")
 		}
 	}

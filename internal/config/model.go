@@ -295,12 +295,13 @@ type management struct {
 	SSH *managementSSH `json:"ssh,omitempty"`
 }
 
-// managementSSH runs sshd on Port, for the console account admin only: with the keys of the administrators allowed
-// SSH (the identity store's), and with admin's password when Passwords is on.
+// managementSSH runs sshd on Port, for the console account admin only: with Keys, OpenSSH public keys as
+// authorized_keys writes them, and with admin's password when Passwords is on.
 type managementSSH struct {
-	Enabled   bool `json:"enabled"`
-	Port      int  `json:"port"`
-	Passwords bool `json:"passwords"`
+	Enabled   bool     `json:"enabled"`
+	Port      int      `json:"port"`
+	Passwords bool     `json:"passwords"`
+	Keys      []string `json:"keys,omitempty"`
 }
 
 // sshPort is the port SSH listens on, and false while SSH is off.

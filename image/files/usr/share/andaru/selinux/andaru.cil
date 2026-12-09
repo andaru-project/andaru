@@ -47,8 +47,8 @@
 (allow dhcpd_t dhcpd_var_run_t (sock_file (create getattr unlink)))
 ; Kea's units set NoNewPrivileges (#543), as Unbound's do.
 (allow init_t dhcpd_t (process2 (nnp_transition)))
-; sshd runs as sshd_t, which reads etc_t, the type of its own configuration. Andaru writes sshd's configuration to
-; /run/andaru-ssh; /etc/ssh/andaru, which holds the administrators' keys, is etc_t as /etc/ssh is. sshd_t may bind
-; ssh_port_t (22) only by default; SSH listens on the port the management settings name.
+; sshd runs as sshd_t, which reads etc_t, the type of its own configuration. Andaru writes sshd's configuration and
+; admin's keys to /run/andaru-ssh. sshd_t may bind ssh_port_t (22) only by default; SSH listens on the port the
+; management settings name.
 (filecon "/run/andaru-ssh(/.*)?" any (system_u object_r etc_t ((s0) (s0))))
 (allow sshd_t port_type (tcp_socket (name_bind)))

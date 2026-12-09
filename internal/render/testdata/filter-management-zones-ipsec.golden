@@ -243,12 +243,15 @@ CgYIKoZIzj0EAwIDSQAwRgIhAIkk1ntuoyKnsJvvwuIpi34WKLXX62w8/qkmdHgu
 Q0EK
 -----END CERTIFICATE-----
 
+### /run/andaru-ssh/authorized_keys 0644 secret=false sources=/management/ssh
+# Rendered by Andaru from the management settings. Changes here are lost.
+
 ### /run/andaru-ssh/sshd_config 0644 secret=false sources=/management/ssh
 # Rendered by Andaru from the management settings. sshd.service runs on this file.
 Port 22
 PermitRootLogin no
 AllowUsers admin
-AuthorizedKeysFile /etc/ssh/andaru/authorized_keys
+AuthorizedKeysFile /run/andaru-ssh/authorized_keys
 AuthorizedKeysCommand none
 AuthorizedPrincipalsFile none
 PasswordAuthentication no

@@ -155,9 +155,10 @@ type declaration struct {
 		RecoverySegments []string `json:"recoverySegments"`
 		Zones            []string `json:"zones"`
 		SSH              *struct {
-			Enabled   bool `json:"enabled"`
-			Port      int  `json:"port"`
-			Passwords bool `json:"passwords"`
+			Enabled   bool     `json:"enabled"`
+			Port      int      `json:"port"`
+			Passwords bool     `json:"passwords"`
+			Keys      []string `json:"keys"`
 		} `json:"ssh"`
 	} `json:"management"`
 	DHCP  []dhcpEntry  `json:"dhcp"`

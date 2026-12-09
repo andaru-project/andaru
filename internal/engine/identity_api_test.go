@@ -4,7 +4,6 @@ package engine
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -18,7 +17,6 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
-	"golang.org/x/crypto/ssh"
 )
 
 func identityTestServices(t *testing.T) (identity.Store, *audit.Store, *securityCoordinator, http.Handler) {
@@ -565,92 +563,5 @@ func TestIdentityRequestHashLeavesOutPasswords(t *testing.T) {
 	want, err := identities.HashRequest(ctx, []byte(http.MethodPut+"\n"+path+"\n\n"+`{"expectedRevision":`+rev+`}`))
 	if err != nil || record.RequestHash != want {
 		t.Fatalf("own change request hash %s, want the hash of the body without its passwords %s (err=%v)", record.RequestHash, want, err)
-	}
-}
-
-// SSH access is set from the root console or a browser session, never with a token; a key that is not one is refused
-// with its own code.
-func TestUserSSHAccess(t *testing.T) {
-	identities, _, _, handler := identityTestServices(t)
-	ctx := context.Background()
-	if created := identityRequest(handler, http.MethodPut, "/api/v1/admin-password", `{"newPassword":"violet-lemur-console-2026"}`, "ssh-admin"); created.Code != http.StatusOK {
-		t.Fatalf("create admin: %d %s", created.Code, created.Body)
-	}
-	revision, err := identities.Revision(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	account, _, err := identities.CreateAccount(ctx, identity.CreateAccountInput{Login: "alice", Kind: identity.Human, Enabled: true}, revision)
-	if err != nil {
-		t.Fatal(err)
-	}
-	public, err := ssh.NewPublicKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public())
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(public))) + " alice@laptop"
-	path := "/api/v1/users/" + account.ID
-	body := func(keys string) string {
-		revision, _ := identities.Revision(ctx)
-		return `{"sshAllowed":true,"sshKeys":[` + keys + `],"expectedRevision":` + strconv.FormatInt(revision, 10) + `}`
-	}
-	as := func(kind authz.ActorKind, payload, operation string) *httptest.ResponseRecorder {
-		request := httptest.NewRequest(http.MethodPatch, path, strings.NewReader(payload))
-		request.Header.Set("Content-Type", "application/json")
-		request.Header.Set("Idempotency-Key", operation)
-		id := account.ID
-		if kind == authz.ActorToken {
-			id = strings.Repeat("A", 22)
-		}
-		principal := identity.Principal{Account: account, Actor: authz.Actor{Kind: kind, ID: id}, Capabilities: authz.Catalog()}
-		request = request.WithContext(withVerifiedPrincipal(request.Context(), principal, "192.0.2.2"))
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, request)
-		return recorder
-	}
-	if refused := as(authz.ActorToken, body(strconv.Quote(key)), "ssh-token"); refused.Code != http.StatusForbidden || !strings.Contains(refused.Body.String(), string(identitySSHNeedsBrowserSession)) {
-		t.Fatalf("a token: %d %s", refused.Code, refused.Body)
-	}
-	if bad := identityRequest(handler, http.MethodPatch, path, body(`"ssh-ed25519 not-a-key"`), "ssh-bad"); bad.Code != http.StatusBadRequest || !strings.Contains(bad.Body.String(), "INVALID_SSH_KEY") {
-		t.Fatalf("a bad key: %d %s", bad.Code, bad.Body)
-	}
-	if saved := identityRequest(handler, http.MethodPatch, path, body(strconv.Quote(key)), "ssh-root"); saved.Code != http.StatusOK {
-		t.Fatalf("root: %d %s", saved.Code, saved.Body)
-	}
-	if got, err := identities.GetAccount(ctx, account.ID); err != nil || !got.SSHAllowed || len(got.SSHKeys) != 1 || got.SSHKeys[0] != key {
-		t.Fatalf("saved %+v, %v", got, err)
-	}
-	// alice, an administrator with keys, is disabled: a token cannot enable her, which would install her keys again,
-	// though it may change what leaves SSH as it is.
-	revision, _ = identities.Revision(ctx)
-	disabled, roles := false, []string{authz.AdministratorRoleID}
-	if account, _, err = identities.UpdateAccount(ctx, account.ID, revision, identity.UpdateAccountInput{Enabled: &disabled, RoleIDs: &roles}); err != nil {
-		t.Fatal(err)
-	}
-	other := func(field string) string {
-		revision, _ := identities.Revision(ctx)
-		return `{` + field + `,"expectedRevision":` + strconv.FormatInt(revision, 10) + `}`
-	}
-	if refused := as(authz.ActorToken, other(`"enabled":true`), "ssh-enable"); refused.Code != http.StatusForbidden || !strings.Contains(refused.Body.String(), string(identitySSHNeedsBrowserSession)) {
-		t.Fatalf("a token enabling alice: %d %s", refused.Code, refused.Body)
-	}
-	if renamed := as(authz.ActorToken, other(`"displayName":"Alice"`), "ssh-rename"); renamed.Code != http.StatusOK {
-		t.Fatalf("a token renaming alice: %d %s", renamed.Code, renamed.Body)
-	}
-	// Enabled without the administrator role, a token cannot grant it; the check holds only at the expected revision.
-	revision, _ = identities.Revision(ctx)
-	enabled, none := true, []string{}
-	if account, _, err = identities.UpdateAccount(ctx, account.ID, revision, identity.UpdateAccountInput{Enabled: &enabled, RoleIDs: &none}); err != nil {
-		t.Fatal(err)
-	}
-	if refused := as(authz.ActorToken, other(`"roleIds":["`+authz.AdministratorRoleID+`"]`), "ssh-role"); refused.Code != http.StatusForbidden || !strings.Contains(refused.Body.String(), string(identitySSHNeedsBrowserSession)) {
-		t.Fatalf("a token granting the administrator role: %d %s", refused.Code, refused.Body)
-	}
-	revision, _ = identities.Revision(ctx)
-	if stale := as(authz.ActorToken, `{"displayName":"A","expectedRevision":`+strconv.FormatInt(revision+1, 10)+`}`, "ssh-stale"); stale.Code != http.StatusPreconditionFailed {
-		t.Fatalf("a token at a later revision: %d %s", stale.Code, stale.Body)
-	}
-	if self := as(authz.ActorAccount, body(""), "ssh-self"); self.Code != http.StatusOK {
-		t.Fatalf("a browser session: %d %s", self.Code, self.Body)
 	}
 }

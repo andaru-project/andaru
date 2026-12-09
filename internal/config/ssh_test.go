@@ -1,8 +1,11 @@
 package config
 
 import (
+	"crypto/ed25519"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/ssh"
 )
 
 func withSSH(d map[string]any, enabled bool, port int) map[string]any {
@@ -52,4 +55,42 @@ func TestSSHPortTakenByAddon(t *testing.T) {
 	if errs := validateSSH(d); len(errs) != 0 {
 		t.Fatalf("disabled add-on: %+v", errs)
 	}
+}
+
+// testSSHKey is an ed25519 public key from seed, as authorized_keys writes it, without a comment.
+func testSSHKey(t *testing.T, seed byte) string {
+	t.Helper()
+	pk, err := ssh.NewPublicKey(ed25519.NewKeyFromSeed(append(make([]byte, 31), seed)).Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSuffix(string(ssh.MarshalAuthorizedKey(pk)), "\n")
+}
+
+// Admin's keys are OpenSSH public keys, each once and without options, whether SSH is on or off.
+func TestSSHKeys(t *testing.T) {
+	a, b := testSSHKey(t, 1), testSSHKey(t, 2)
+	withKeys := func(keys ...string) map[string]any {
+		d := withSSH(fixtureMap(t), false, 22)
+		d["management"].(map[string]any)["ssh"].(map[string]any)["keys"] = keys
+		return d
+	}
+	accepted(t, withKeys("  "+a+"  alice@laptop ", strings.Replace(b, " ", "\t", 1)))
+	for name, keys := range map[string][]string{
+		"options":     {b, `command="/bin/true" ` + a},
+		"garbage":     {b, "ssh-ed25519 not-base64"},
+		"two in one":  {b, a + "\n" + b},
+		"twice":       {a + " one", a + " two"},
+		"mislabelled": {b, "ssh-rsa " + strings.Fields(a)[1]},
+	} {
+		t.Run(name, func(t *testing.T) { refusedAt(t, withKeys(keys...), "/management/ssh/keys/1") })
+	}
+	// The schema refuses an empty key, one too long and too many keys.
+	refusedAt(t, withKeys(""), "/management/ssh")
+	refusedAt(t, withKeys(a+" "+strings.Repeat("x", 4096)), "/management/ssh")
+	many := make([]string, 17)
+	for i := range many {
+		many[i] = testSSHKey(t, byte(i+1))
+	}
+	refusedAt(t, withKeys(many...), "/management/ssh")
 }
