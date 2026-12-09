@@ -623,16 +623,19 @@ func TestActivateWaitsForReload(t *testing.T) {
 
 // Without carrier networkd holds a link configuring (#576, #580). A link there passes when it is up without carrier and
 // had none before the change, and not with carrier, link down, link missing, a link that lost carrier, or a failed
-// link. Its static addresses must be in place when its file configures it without carrier, as networkd sets them then;
-// otherwise networkd sets none before carrier. An uplink that had IPv4 or the default route before still fails. A pure
+// link. Its static addresses must be in place when its file configures it without carrier, as networkd sets them then,
+// or when it has a global address or is configured; otherwise networkd sets no address and no DNS server before
+// carrier. An uplink that had IPv4 or the default route before still fails. A pure
 // check of one observation: nothing here waits for a deadline.
 func TestUnmetAcceptsAnUnpluggedLink(t *testing.T) {
 	const file = "/run/systemd/network/50-andaru-eth0.network"
 	const flagged = "[Match]\nName=eth0\n\n[Network]\nAddress=198.51.100.1/24\nConfigureWithoutCarrier=yes\nIgnoreCarrierLoss=no\n"
 	const static = "[Match]\nName=eth0\n\n[Network]\nAddress=192.0.2.1/24\nGateway=192.0.2.254\n"
+	const withDNS = "[Match]\nName=eth0\n\n[Network]\nDHCP=ipv4\nDNS=192.0.2.53\n"
 	unplugged := []string{"NO-CARRIER", "UP"}
 	address := []host.AddressStatus{{Address: "198.51.100.1", PrefixLength: 24}}
 	bare := []host.LinkStatus{{Name: "eth0", Flags: unplugged}}
+	leftover := []host.LinkStatus{{Name: "eth0", Flags: unplugged, Addresses: []host.AddressStatus{{Family: "ipv4", Address: "203.0.113.7", PrefixLength: 24, Scope: "global"}}}}
 	for _, c := range []struct {
 		name    string
 		data    string
@@ -647,6 +650,9 @@ func TestUnmetAcceptsAnUnpluggedLink(t *testing.T) {
 		{"configured without carrier, address missing", flagged, "configuring", bare, nil, false, nil, verifyAddressMissing},
 		{"static uplink already unplugged", static, "configuring", bare, nil, false, nil, ""},
 		{"DHCP uplink already unplugged", uplinkDHCP, "configuring", bare, nil, false, nil, ""},
+		{"DNS uplink already unplugged", withDNS, "configuring", bare, nil, false, nil, ""},
+		{"static uplink with a leftover address", static, "configuring", leftover, nil, false, nil, verifyAddressMissing},
+		{"static uplink configured without its address", static, "configured", bare, nil, false, nil, verifyAddressMissing},
 		{"IPv4 lost", uplinkDHCP, "configuring", bare, []string{"eth0"}, false, nil, verifyLostIPv4},
 		{"default route lost", uplinkDHCP, "configuring", bare, nil, true, nil, verifyRouteGone},
 		{"carrier lost", flagged, "configuring", []host.LinkStatus{{Name: "eth0", Flags: unplugged, Addresses: address}}, nil, false, []string{"eth0"}, verifyLinkState},
@@ -656,7 +662,7 @@ func TestUnmetAcceptsAnUnpluggedLink(t *testing.T) {
 		{"missing", flagged, "configuring", nil, nil, false, nil, verifyLinkState},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			o := observation{links: c.links, managed: []host.Managed{{Name: "eth0", NetworkFile: file, State: c.state}}}
+			o := observation{links: c.links, managed: []host.Managed{{Name: "eth0", NetworkFile: file, State: c.state}}, dns: map[string][]netip.Addr{}}
 			reason := o.unmet([]placed{{path: file, data: []byte(c.data)}}, c.names, c.route, c.carried)
 			if (reason == nil) != (c.want == "") || (reason != nil && reason.Key != c.want) {
 				t.Fatalf("unmet = %v, want %q", reason, c.want)

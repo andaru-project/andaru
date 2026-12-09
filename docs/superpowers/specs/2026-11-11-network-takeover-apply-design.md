@@ -126,7 +126,7 @@ The request is synchronous. If the client disconnects, the work continues and `G
 4. `networkctl delete` each virtual device that the live generation created and this one does not.
 5. Verify within 30 seconds, from `networkctl list --json`, `ip -j address show` and `ip -j route show default`:
    - every interface this generation renders is bound to its Andaru `.network` file;
-   - each is `configured`, or `configuring` while it is up without carrier and had none before, as networkd holds it until a cable is plugged in (a link that lost carrier was cut off); its static addresses are set, except on a link without carrier whose file does not set `ConfigureWithoutCarrier=yes`, where networkd sets none before carrier;
+   - each is `configured`, or `configuring` while it is up without carrier and had none before, as networkd holds it until a cable is plugged in (a link that lost carrier was cut off); its static addresses are set and its declared DNS servers are in use, except on a link configuring without carrier and with no global address whose file does not set `ConfigureWithoutCarrier=yes`, where networkd sets neither before carrier;
    - every managed interface that had a global IPv4 address still has one;
    - if there was an IPv4 default route through a managed interface, there is one now.
 6. Set `live` to this generation.

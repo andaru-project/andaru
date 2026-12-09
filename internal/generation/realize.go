@@ -778,20 +778,24 @@ func (o observation) unmet(set []placed, names []string, route bool, carried []s
 		if m.State != "configured" && (m.State != "configuring" || !unplugged) {
 			return msg.New(verifyLinkState).With(map[string]any{"interface": m.Name, "state": m.State})
 		}
-		// The path alone cannot tell a rewritten file from the old one; its static addresses can, where networkd sets them
-		// without carrier. The flag is matched as the renderer writes it.
-		if !unplugged || strings.Contains(string(f.data), "\nConfigureWithoutCarrier=yes\n") {
-			for line := range strings.SplitSeq(string(f.data), "\n") {
-				value, ok := strings.CutPrefix(line, "Address=")
-				want, err := netip.ParsePrefix(value)
-				if !ok || err != nil {
-					continue
-				}
-				if !slices.ContainsFunc(l.Addresses, func(a host.AddressStatus) bool {
-					return a.Address == want.Addr().String() && a.PrefixLength == want.Bits()
-				}) {
-					return msg.New(verifyAddressMissing).With(map[string]any{"interface": m.Name, "address": value})
-				}
+		// networkd sets no address and hands no DNS server before carrier on a file not configured without it: a link
+		// still configuring there with no global address is waiting for a cable, so there is nothing more to check.
+		// The flag is matched as the renderer writes it.
+		if unplugged && m.State == "configuring" && !strings.Contains(string(f.data), "\nConfigureWithoutCarrier=yes\n") &&
+			!slices.ContainsFunc(l.Addresses, func(a host.AddressStatus) bool { return a.Scope == "global" }) {
+			continue
+		}
+		// The path alone cannot tell a rewritten file from the old one; its static addresses can.
+		for line := range strings.SplitSeq(string(f.data), "\n") {
+			value, ok := strings.CutPrefix(line, "Address=")
+			want, err := netip.ParsePrefix(value)
+			if !ok || err != nil {
+				continue
+			}
+			if !slices.ContainsFunc(l.Addresses, func(a host.AddressStatus) bool {
+				return a.Address == want.Addr().String() && a.PrefixLength == want.Bits()
+			}) {
+				return msg.New(verifyAddressMissing).With(map[string]any{"interface": m.Name, "address": value})
 			}
 		}
 		// Exactly the declared servers, in order: leftover offered ones mean the change did not take effect.
