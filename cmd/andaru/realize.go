@@ -87,7 +87,7 @@ func runTool(ctx context.Context, limit time.Duration, name string, args ...stri
 		cmd.Stderr = &stderr
 		out, err := cmd.Output()
 		interrupted := filepath.Base(name) == "ip" && bytes.Contains(stderr, []byte("Dump was interrupted"))
-		if interrupted && attempt < 3 {
+		if interrupted && attempt < 3 && ctx.Err() == nil {
 			continue
 		}
 		if errors.As(err, new(*exec.ExitError)) {
@@ -100,7 +100,7 @@ func runTool(ctx context.Context, limit time.Duration, name string, args ...stri
 	}
 }
 
-// toolStderr keeps the first 64 KiB a tool writes to standard error, as much as exec's Output keeps.
+// toolStderr keeps the first 64 KiB a tool writes to standard error.
 type toolStderr []byte
 
 func (b *toolStderr) Write(p []byte) (int, error) {
