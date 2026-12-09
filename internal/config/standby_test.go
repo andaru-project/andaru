@@ -75,6 +75,7 @@ func standbyFixture(t *testing.T, cert bool) map[string]any {
 	v4(d, 1)["addresses"] = []any{"192.0.2.7/24", "192.0.2.8/24"}
 	m := d["management"].(map[string]any)
 	m["standby"] = map[string]any{"address": "192.0.2.8/24", "gateway": "192.0.2.7"}
+	m["ssh"] = map[string]any{"enabled": true, "port": 2222, "passwords": false}
 	if cert {
 		m["certificate"] = ipsCrt
 	}
@@ -120,7 +121,8 @@ func TestStandbyDeclaration(t *testing.T) {
 			d.NAT.Outbound.Mode != "automatic" || !reflect.DeepEqual(d.DNS, defaultDNS(lan)) {
 			t.Fatalf("defaults = %s", raw)
 		}
-		if d.Management.Standby == nil || *d.Management.Standby != *saved.Management.Standby {
+		if d.Management.Standby == nil || *d.Management.Standby != *saved.Management.Standby ||
+			d.Management.SSH == nil || *d.Management.SSH != *saved.Management.SSH {
 			t.Fatalf("management = %+v", d.Management)
 		}
 		if cert {

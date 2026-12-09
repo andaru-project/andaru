@@ -11,7 +11,7 @@ var ErrNoStandby = errors.New("the management settings name no standby address")
 
 // StandbyDeclaration is the standby configuration of a saved declaration (value), which a settings sync standby runs:
 // the management segment as the kept LAN takes it (managementLAN), at the standby address only, a default route through
-// the standby gateway, the box's defaults (boxDefaults) and the web interface's certificate. Nothing else comes along:
+// the standby gateway, the box's defaults (boxDefaults), the node's SSH and the web interface's certificate. Nothing else comes along:
 // no DHCP server, virtual address, other segment, VPN, add-on or port forward. It is validated and canonical.
 func StandbyDeclaration(value []byte) ([]byte, error) {
 	var saved declaration
@@ -31,6 +31,7 @@ func StandbyDeclaration(value []byte) ([]byte, error) {
 	}
 	d := doc.declaration()
 	standby := d.Management.Standby
+	d.Management.SSH = saved.Management.SSH
 	// The other static addresses are the ones the node takes over with; the management segment carries no gateway.
 	seg := &d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
 	seg.Addressing.IPv4 = ipv4{Mode: "static", Addresses: []string{standby.Address}}

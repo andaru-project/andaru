@@ -426,6 +426,8 @@ func runCtl(ctx context.Context, socket string, args []string, stdin io.Reader, 
 		return runFactoryReset(ctx, socket, args[1:], stdout, stderr)
 	case "management":
 		return runManagement(ctx, socket, args[1:], stdout, stderr)
+	case "ssh":
+		return runSSH(ctx, socket, args[1:], stdout, stderr)
 	case "users", "tokens", "audit":
 		return runIdentity(ctx, socket, args, stdout, stderr)
 	}

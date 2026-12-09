@@ -161,9 +161,12 @@ func validateOpenVPN(d *declaration) []FieldError {
 			seen[fmt.Sprintf("listen:udp:%d", w.ListenPort)] = true
 		}
 	}
-	// The host's own services listen on every address: SSH, DNS, and DHCP for IPv4 and IPv6.
-	for _, port := range []string{"tcp:22", "tcp:53", "udp:53", "udp:67", "udp:547"} {
+	// The host's own services listen on every address: DNS, DHCP for IPv4 and IPv6, and SSH while it is on.
+	for _, port := range []string{"tcp:53", "udp:53", "udp:67", "udp:547"} {
 		seen["listen:"+port] = true
+	}
+	if port, ok := d.Management.sshPort(); ok {
+		seen[fmt.Sprintf("listen:tcp:%d", port)] = true
 	}
 	// strongSwan binds IKE and NAT-T while any connection is enabled.
 	if slices.ContainsFunc(d.VPN.IPsec, func(c ipsecConnection) bool { return c.Enabled }) {

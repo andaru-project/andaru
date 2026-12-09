@@ -165,7 +165,7 @@ func TestOpenVPNValidation(t *testing.T) {
 		"default route":         {ovpnServer(map[string]any{"pushRoutes": []any{"0.0.0.0/0"}}), p + "/pushRoutes/0"},
 		"multicast route":       {ovpnServer(map[string]any{"pushRoutes": []any{"224.0.0.0/4"}}), p + "/pushRoutes/0"},
 		"dns twice":             {ovpnServer(map[string]any{"pushDns": []any{"2001:DB8::53", "2001:db8::53"}}), p + "/pushDns/1"},
-		"ssh port":              {ovpnServer(map[string]any{"protocol": "tcp", "port": 22}), p + "/port"},
+		"dns port":              {ovpnServer(map[string]any{"protocol": "tcp", "port": 53}), p + "/port"},
 		"client username nl":    {ovpnClient(map[string]any{"username": "a\nb"}), p + "/username"},
 		"server name control":   {ovpnClient(map[string]any{"serverName": "vpn\x01"}), p + "/serverName"},
 		"server name non-ASCII": {ovpnClient(map[string]any{"serverName": "vpn-ü"}), p + "/serverName"},

@@ -182,6 +182,8 @@ func TestDocumentedCtlFormsParse(t *testing.T) {
 		"tokens create --account-id " + uuid + " --name ci --scope a --expires-at 2030-01-02T03:04:05Z --revoke-on-password-change true",
 		"tokens list --account-id " + uuid, "tokens list --account-id " + uuid + " --cursor c --limit 5", "tokens revoke AAAAAAAAAAAAAAAAAAAAAA",
 		"audit list", "audit list --cursor c --limit 5",
+		"users update " + uuid + " --revision 1 --ssh-allowed true --ssh-keys /dev/null",
+		"ssh", "ssh enable", "ssh disable", "ssh port 2222", "ssh passwords on", "ssh passwords off",
 		"management", "factory-reset run", "factory-reset abort", "factory-reset status",
 	}
 	socket := filepath.Join(t.TempDir(), "absent.sock")

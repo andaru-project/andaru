@@ -45,7 +45,7 @@ const baseConfig: Snapshot['value'] = {
     { id: 'zon_lan', name: 'LAN', color: 'green' },
     { id: 'zon_dmz', name: 'DMZ', color: 'violet' },
   ],
-  management: { segment: 'seg_lan', allowedSources: ['adr_admin'] },
+  management: { segment: 'seg_lan', allowedSources: ['adr_admin'], ssh: { enabled: true, port: 22, passwords: false } },
   dhcp: [{ id: 'dhp_lan', name: 'LAN DHCP', segment: 'seg_lan', ranges: [{ first: '192.168.1.100', last: '192.168.1.200' }] }],
   dhcp6: [{ id: 'dh6_lan', name: 'LAN DHCPv6', segment: 'seg_lan', ranges: [{ first: 'fd00:1::100', last: 'fd00:1::200' }] }],
   virtualAddresses: [{ id: 'vip_dns', name: 'DNS VIP', address: '172.16.53.53' }],
@@ -1418,7 +1418,7 @@ describe('simulateTrafficFlow', () => {
   it('matches inline literal addresses and ports in management SSH sources and firewall rules', () => {
     const withLiterals: Snapshot['value'] = {
       ...baseConfig,
-      management: { segment: 'seg_lan', allowedSources: ['192.168.1.99'] },
+      management: { segment: 'seg_lan', allowedSources: ['192.168.1.99'], ssh: { enabled: true, port: 2222, passwords: false } },
       rules: [
         {
           id: 'rul_lit',
@@ -1434,14 +1434,20 @@ describe('simulateTrafficFlow', () => {
     };
 
     const sshAllowed = simulateTrafficFlow(
-      { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.99', dstIp: '192.168.1.1', dstPort: 22 },
+      { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.99', dstIp: '192.168.1.1', dstPort: 2222 },
       withLiterals,
     );
     expect(sshAllowed.verdict).toBe('accept');
     expect(sshAllowed.decidedBy?.label).toBe('Management access (LAN)');
+    // SSH listens on 2222: port 22 is no management port, nor is SSH's port while SSH is off.
+    const sshOff = { ...withLiterals, management: { ...withLiterals.management!, ssh: { enabled: false, port: 2222, passwords: false } } };
+    for (const [config, dstPort] of [[withLiterals, 22], [sshOff, 2222]] as const) {
+      const other = simulateTrafficFlow({ ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.100', dstIp: '192.168.1.1', dstPort }, config);
+      expect(other.decidedBy?.label).not.toBe('Management access (LAN)');
+    }
 
     const sshDenied = simulateTrafficFlow(
-      { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.100', dstIp: '192.168.1.1', dstPort: 22 },
+      { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.100', dstIp: '192.168.1.1', dstPort: 2222 },
       withLiterals,
     );
     expect(sshDenied.verdict).toBe('drop');

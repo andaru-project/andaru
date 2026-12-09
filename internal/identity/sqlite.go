@@ -29,7 +29,9 @@ CREATE TABLE accounts (
  kind TEXT NOT NULL CHECK(kind IN ('human','service')),
  enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
  created_at INTEGER NOT NULL,
- updated_at INTEGER NOT NULL
+ updated_at INTEGER NOT NULL,
+ ssh_allowed INTEGER NOT NULL DEFAULT 0 CHECK(ssh_allowed IN (0,1)),
+ ssh_keys TEXT NOT NULL DEFAULT '' CHECK(length(ssh_keys)<=65551)
 ) STRICT;
 CREATE TABLE tombstones (account_id TEXT PRIMARY KEY, deleted_at INTEGER NOT NULL) STRICT;
 CREATE TABLE account_roles (

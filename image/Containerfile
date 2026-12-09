@@ -68,6 +68,7 @@ COPY packaging/systemd/unbound.service.d/ /usr/lib/systemd/system/unbound.servic
 COPY packaging/systemd/strongswan.service.d/ /usr/lib/systemd/system/strongswan.service.d/
 COPY packaging/systemd/prometheus-node-exporter.service.d/ /usr/lib/systemd/system/prometheus-node-exporter.service.d/
 COPY packaging/systemd/rsyslog.service.d/ /usr/lib/systemd/system/rsyslog.service.d/
+COPY packaging/systemd/sshd.service.d/ /usr/lib/systemd/system/sshd.service.d/
 COPY packaging/systemd/networkd.conf.d/ /usr/lib/systemd/networkd.conf.d/
 COPY packaging/systemd/journald.conf.d/ /usr/lib/systemd/journald.conf.d/
 COPY packaging/iproute2/andaru.conf /usr/share/iproute2/rt_protos.d/andaru.conf

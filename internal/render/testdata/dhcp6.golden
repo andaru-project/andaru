@@ -219,7 +219,7 @@ DNS=127.0.0.1 ::1
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:afb9c040dc8260d7d4be40206f0fa4569dc85590503b245cc49863ffb04d3398"
+	comment "sha256:33b537a2a1292107ce968bd97121f33fd4f42e0b6be05a47f94bdb305c438f33"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
 	set uplinks { type ifname; elements = { "ens18" }; }
@@ -260,7 +260,7 @@ table inet andaru {
 		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
 		iifname "ens19" ip6 saddr fe80::/10 udp sport 546 udp dport 547 accept
-		iifname "ens19" tcp dport { 22, 8443 } accept
+		iifname "ens19" tcp dport 8443 accept
 		iifname @zon_00000002_0000_4000_8000_000000000002 icmp type { echo-request } counter ct mark set ct mark & 0xf800ffff | 0x01fc0000 accept comment "rul_00000001-0000-4000-8000-000000000001"
 		iifname @zon_00000002_0000_4000_8000_000000000002 udp dport { 53 } counter ct mark set ct mark & 0xf800ffff | 0x06b90000 accept comment "rul_00000002-0000-4000-8000-000000000002"
 		iifname @zon_00000002_0000_4000_8000_000000000002 tcp dport { 53 } counter ct mark set ct mark & 0xf800ffff | 0x06b90000 accept comment "rul_00000002-0000-4000-8000-000000000002"

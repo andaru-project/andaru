@@ -54,6 +54,7 @@ const (
 	identityQueryNotSupported          msg.Key = "api.identity.queryNotSupported"
 	identityQueryParameterInvalid      msg.Key = "api.identity.queryParameterInvalid"
 	identityReauthNeedsBrowserSession  msg.Key = "api.identity.reauthNeedsBrowserSession"
+	identitySSHNeedsBrowserSession     msg.Key = "api.identity.sshNeedsBrowserSession"
 	identityRequestInvalid             msg.Key = "api.identity.requestInvalid"
 	identityRevisionChanged            msg.Key = "api.identity.revisionChanged"
 	identityRootResetNoCurrentPassword msg.Key = "api.identity.rootResetNoCurrentPassword"
@@ -64,9 +65,13 @@ const (
 	identityTokensRevokeOwnOnly        msg.Key = "api.identity.tokensRevokeOwnOnly"
 	identityUserCreateInvalid          msg.Key = "api.identity.userCreateInvalid"
 	identityUserUpdateInvalid          msg.Key = "api.identity.userUpdateInvalid"
+	identitySSHKeyInvalid              msg.Key = "api.identity.sshKeyInvalid"
 )
 
 const identityBodyLimit = 16 << 10
+
+// userUpdateBodyLimit holds an account's SSH keys too (identity.MaxSSHKeys).
+const userUpdateBodyLimit = 96 << 10
 
 var idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._:@%/-]{1,128}$`)
 
@@ -109,6 +114,8 @@ type userView struct {
 	Revision    int64    `json:"revision"`
 	CreatedAt   int64    `json:"createdAt"`
 	UpdatedAt   int64    `json:"updatedAt"`
+	SSHAllowed  bool     `json:"sshAllowed"`
+	SSHKeys     []string `json:"sshKeys"`
 }
 
 type roleView struct {
@@ -148,6 +155,8 @@ type updateUserRequest struct {
 	Kind             *identity.AccountKind `json:"kind"`
 	Enabled          *bool                 `json:"enabled"`
 	RoleIDs          *[]string             `json:"roleIds"`
+	SSHAllowed       *bool                 `json:"sshAllowed"`
+	SSHKeys          *[]string             `json:"sshKeys"`
 	ExpectedRevision *int64                `json:"expectedRevision"`
 }
 
@@ -457,20 +466,53 @@ func (h *identityAPI) createUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *identityAPI) updateUser(w http.ResponseWriter, r *http.Request, id string) {
-	raw, request, ok := decodeIdentityBody[updateUserRequest](w, r, identityBodyLimit, "login", "displayName", "kind", "enabled", "roleIds", "expectedRevision")
+	raw, request, ok := decodeIdentityBody[updateUserRequest](w, r, userUpdateBodyLimit, "login", "displayName", "kind", "enabled", "roleIds", "sshAllowed", "sshKeys", "expectedRevision")
 	if !ok {
 		return
 	}
 	if !noQuery(w, r) {
 		return
 	}
-	if request.ExpectedRevision == nil || *request.ExpectedRevision < 0 || request.Login == nil && request.DisplayName == nil && request.Kind == nil && request.Enabled == nil && request.RoleIDs == nil {
+	if request.ExpectedRevision == nil || *request.ExpectedRevision < 0 || request.Login == nil && request.DisplayName == nil && request.Kind == nil && request.Enabled == nil && request.RoleIDs == nil && request.SSHAllowed == nil && request.SSHKeys == nil {
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(identityUserUpdateInvalid))
 		return
 	}
 	actor, ok := mutationActor(w, r)
 	if !ok {
 		return
+	}
+	ssh := request.SSHAllowed != nil || request.SSHKeys != nil
+	// SSH access is a shell on the box: a token, which outlives who issued it, can neither change it nor give it back
+	// by enabling an account or granting it the administrator role.
+	if !actor.Root && actor.Actor.Kind != authz.ActorAccount {
+		// The account is read at the revision the change expects, so the state checked is the state changed.
+		revision, err := h.identities.Revision(r.Context())
+		before, accountErr := h.identities.GetAccount(r.Context(), id)
+		after, revisionErr := h.identities.Revision(r.Context())
+		if err = errors.Join(err, accountErr, revisionErr); err == nil && (revision != *request.ExpectedRevision || after != revision) {
+			err = identity.ErrConflict
+		}
+		if err != nil {
+			writeIdentityError(w, r, err)
+			return
+		}
+		changed := before
+		if request.Enabled != nil {
+			changed.Enabled = *request.Enabled
+		}
+		if request.RoleIDs != nil {
+			changed.RoleIDs = *request.RoleIDs
+		}
+		if request.SSHAllowed != nil {
+			changed.SSHAllowed = *request.SSHAllowed
+		}
+		if request.SSHKeys != nil {
+			changed.SSHKeys = *request.SSHKeys
+		}
+		if ssh || changed.SignsInOverSSH() && !before.SignsInOverSSH() {
+			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identitySSHNeedsBrowserSession))
+			return
+		}
 	}
 	if request.RoleIDs != nil {
 		if err := h.validateRoleAssignments(r.Context(), *request.RoleIDs, actor.Root); err != nil {
@@ -483,12 +525,12 @@ func (h *identityAPI) updateUser(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	action := audit.ActionAccountUpdated
-	if request.RoleIDs != nil && request.Login == nil && request.DisplayName == nil && request.Kind == nil && request.Enabled == nil {
+	if request.RoleIDs != nil && request.Login == nil && request.DisplayName == nil && request.Kind == nil && request.Enabled == nil && !ssh {
 		action = audit.ActionRoleChanged
-	} else if request.Enabled != nil && !*request.Enabled && request.Login == nil && request.DisplayName == nil && request.Kind == nil && request.RoleIDs == nil {
+	} else if request.Enabled != nil && !*request.Enabled && request.Login == nil && request.DisplayName == nil && request.Kind == nil && request.RoleIDs == nil && !ssh {
 		action = audit.ActionAccountDisabled
 	}
-	input := identity.UpdateAccountInput{Login: request.Login, DisplayName: request.DisplayName, Kind: request.Kind, Enabled: request.Enabled, RoleIDs: request.RoleIDs}
+	input := identity.UpdateAccountInput{Login: request.Login, DisplayName: request.DisplayName, Kind: request.Kind, Enabled: request.Enabled, RoleIDs: request.RoleIDs, SSHAllowed: request.SSHAllowed, SSHKeys: request.SSHKeys}
 	execution, ok := h.executeMutation(w, r, actor, operationID, raw, action, audit.CategoryProtected, id, func(ctx context.Context) (string, any, error) {
 		_, _, err := h.identities.UpdateAccount(ctx, id, *request.ExpectedRevision, input)
 		return id, nil, err
@@ -1088,7 +1130,8 @@ func viewUser(account identity.Account, revision int64) userView {
 		roles = []string{}
 	}
 	return userView{ID: account.ID, Login: account.Login, DisplayName: account.DisplayName, Kind: string(account.Kind), Enabled: account.Enabled,
-		RoleIDs: slices.Clone(roles), Revision: revision, CreatedAt: account.CreatedAt, UpdatedAt: account.UpdatedAt}
+		RoleIDs: slices.Clone(roles), Revision: revision, CreatedAt: account.CreatedAt, UpdatedAt: account.UpdatedAt,
+		SSHAllowed: account.SSHAllowed, SSHKeys: append([]string{}, account.SSHKeys...)}
 }
 
 func restrictCapabilities(scope, current []authz.Capability) []authz.Capability {
@@ -1134,6 +1177,8 @@ func writeSecurityError(w http.ResponseWriter, r *http.Request, err error) {
 
 func writeIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, identity.ErrSSHKey):
+		writeMessage(w, r, http.StatusBadRequest, "INVALID_SSH_KEY", msg.New(identitySSHKeyInvalid))
 	case errors.Is(err, identity.ErrInvalid):
 		writeMessage(w, r, http.StatusBadRequest, "INVALID_REQUEST", msg.New(identityRequestInvalid))
 	case errors.Is(err, identity.ErrPasswordPolicy):

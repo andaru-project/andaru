@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, MultiSelect, Paper, Select, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, MultiSelect, NumberInput, Paper, Select, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useInRouterContext } from 'react-router';
 import { isAddressLiteral } from '../aliasLiteral';
@@ -22,7 +22,7 @@ interface ManagementPanelProps {
   onSessionLost(): void;
 }
 
-const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|zones|certificate|standby\/(?:address|gateway))(?:\/|$)/;
+const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|zones|certificate|standby\/(?:address|gateway)|ssh\/port)(?:\/|$)/;
 
 function SectionLink({ to, children }: { to: string; children: string }) {
   const inRouter = useInRouterContext();
@@ -69,6 +69,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
   const [certificateId, setCertificateId] = useState(initial?.value.certificate ?? '');
   const [standbyAddress, setStandbyAddress] = useState(initial?.value.standby?.address ?? '');
   const [standbyGateway, setStandbyGateway] = useState(initial?.value.standby?.gateway ?? '');
+  const [ssh, setSsh] = useState(initial?.value.ssh ?? { enabled: false, port: 22, passwords: false });
   const [errors, setErrors] = useState(new Map<string, string>());
   const [errorFocusTick, setErrorFocusTick] = useState(0);
   const [failure, setFailure] = useState('');
@@ -140,6 +141,8 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
     setErrors(new Map());
     setFailure('');
     const uniqueSources = Array.from(new Set(allowedSources));
+    // An invalid port, under a field that is disabled while SSH is off, is not saved: the stored one stays.
+    const sshPayload = ssh.enabled || (ssh.port >= 1 && ssh.port <= 65535) ? ssh : { ...ssh, port: initial?.value.ssh?.port ?? 22 };
     const payload: ManagementConfig = {
       segment: segmentId,
       ...(uniqueSources.length > 0 ? { allowedSources: uniqueSources } : {}),
@@ -148,6 +151,8 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
       ...(certificateId ? { certificate: certificateId } : {}),
       // Without its address there is no standby block; the engine refuses one without its gateway.
       ...(standbyAddress ? { standby: { address: standbyAddress, gateway: standbyGateway.trim() } } : {}),
+      // Kept while off, so the port and password choice come back with it.
+      ...(ssh.enabled || initial?.value.ssh ? { ssh: sshPayload } : {}),
     };
     try {
       await api.saveManagement(payload, initial?.version ?? '0');
@@ -300,6 +305,26 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                     error={errors.get('standby/gateway')}
                     onChange={(event) => setStandbyGateway(event.currentTarget.value)}
                   />
+                </Stack>
+              </Fieldset>
+              <Fieldset legend={t('management.ssh.label')} variant="filled">
+                <Stack gap="xs">
+                  <Text size="xs" c="dimmed">{t('management.ssh.description')}</Text>
+                  <Switch label={t('management.ssh.enable')} checked={ssh.enabled}
+                    onChange={(event) => { const enabled = event.currentTarget.checked; setSsh((s) => ({ ...s, enabled })); }} />
+                  <NumberInput
+                    label={t('management.ssh.port')}
+                    min={1}
+                    max={65535}
+                    allowDecimal={false}
+                    allowNegative={false}
+                    disabled={!ssh.enabled}
+                    value={ssh.port}
+                    error={errors.get('ssh/port')}
+                    onChange={(value) => setSsh((s) => ({ ...s, port: typeof value === 'number' ? value : Number(value) || 0 }))}
+                  />
+                  <Switch label={t('management.ssh.passwords')} description={t('management.ssh.passwordsHelp')} checked={ssh.passwords} disabled={!ssh.enabled}
+                    onChange={(event) => { const passwords = event.currentTarget.checked; setSsh((s) => ({ ...s, passwords })); }} />
                 </Stack>
               </Fieldset>
             </Stack>
@@ -461,6 +486,14 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
                     <Text size="sm" className="error-text" ff="monospace">{t('management.missing', { id: mgmt.certificate })}</Text>
                   )}
                   <SectionLink to="/system/certificates">{t('management.summary.manageCertificates')}</SectionLink>
+                </Group>
+                <Group gap="xs" wrap="wrap">
+                  <Text size="sm" c="dimmed">{t('management.summary.ssh')}</Text>
+                  <Text size="sm">
+                    {!mgmt.ssh?.enabled ? t('management.summary.sshOff')
+                      : t(mgmt.ssh.passwords ? 'management.summary.sshPasswords' : 'management.summary.sshKeys', { port: mgmt.ssh.port })}
+                  </Text>
+                  <SectionLink to="/system/users">{t('management.summary.manageSshKeys')}</SectionLink>
                 </Group>
                 <Group gap="xs" wrap="wrap">
                   <Text size="sm" c="dimmed">{t('management.summary.standby')}</Text>

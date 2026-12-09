@@ -136,7 +136,7 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:74b02f1c6d9fd40ceda2879f15457a93c7db224b3d722bd5fa4a4782d915dda4"
+	comment "sha256:1de4de8e84764633d1e49dcbd5c0e356e19ff51fd94b8338708e74e70d7a78d1"
 	set adr_00000007_0000_4000_8000_000000000007_4 { type ipv4_addr; flags interval; auto-merge; elements = { 198.51.100.7 }; }
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
@@ -178,7 +178,7 @@ table inet andaru {
 		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert } accept
 		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
-		iifname "ens19" tcp dport { 22, 8443 } accept
+		iifname "ens19" tcp dport 8443 accept
 		iifname { "ens19" } udp dport 1900 accept
 		iifname { "ens19" } tcp dport 2869 accept
 		iifname { "ens19" } udp dport 5351 accept

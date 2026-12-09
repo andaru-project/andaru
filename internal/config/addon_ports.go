@@ -165,13 +165,17 @@ type hostListener struct {
 const (
 	webListener  = "the web interface"
 	acmeListener = "the ACME HTTP-01 responder"
+	sshListener  = "SSH"
 )
 
 // hostListeners are the ports the firewall's own services take. Like OpenVPN's check, the services that listen on
 // every address count as taking the port everywhere.
 func hostListeners(d *declaration) []hostListener {
 	every := func(protocol string, port int, what string) hostListener { return hostListener{protocol, port, what, nil} }
-	out := []hostListener{every("tcp", 22, "SSH"), every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6")}
+	out := []hostListener{every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6")}
+	if port, ok := d.Management.sshPort(); ok {
+		out = append(out, every("tcp", port, sshListener))
+	}
 	// The web interface listens on the management segment's addresses only, or everywhere when it has none; in
 	// management recovery, on a recovery segment's.
 	web := hostListener{"tcp", 8443, webListener, nil}

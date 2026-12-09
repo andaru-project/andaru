@@ -52,7 +52,6 @@ func TestMetricsValidation(t *testing.T) {
 		"virtual address missing": {map[string]any{"virtualAddresses": []any{"vip_00000000-0000-4000-8000-0000000000ff"}}, p + "/virtualAddresses/0"},
 		"nothing to listen on":    {map[string]any{"segments": []any{}}, p + "/segments"},
 		"node_exporter's port":    {map[string]any{"port": 9199}, p + "/port"},
-		"SSH's port":              {map[string]any{"port": 22}, p + "/port"},
 		"the web interface's":     {map[string]any{"port": 8443}, p + "/port"},
 		"port zero":               {map[string]any{"port": 0}, p + "/port"},
 		"unknown certificate":     {map[string]any{"certificate": "crt_00000000-0000-4000-8000-0000000000ff"}, p + "/certificate"},
@@ -65,6 +64,9 @@ func TestMetricsValidation(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { refusedAt(t, metricsFixture(t, c.fields), c.path) })
 	}
+	t.Run("SSH's port", func(t *testing.T) {
+		refusedAt(t, withSSH(metricsFixture(t, map[string]any{"port": 2222}), true, 2222), p+"/port")
+	})
 }
 
 // The listener takes its port on every address, and node_exporter 9199 on loopback, so an add-on may take neither.

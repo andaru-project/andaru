@@ -122,7 +122,8 @@ func TestKeptLANDropsIPv6(t *testing.T) {
 			d := policyFixture(t)
 			lan := item(segmentsOf(d), 1)
 			lan["addressing"].(map[string]any)["ipv6"] = v6addr
-			d["management"] = map[string]any{"segment": lan["id"], "allowedSources": []any{adrHost, adrNet6}}
+			d["management"] = map[string]any{"segment": lan["id"], "allowedSources": []any{adrHost, adrNet6},
+				"ssh": map[string]any{"enabled": true, "port": 2222, "passwords": true}}
 			decl := accepted(t, d)
 			raw, err := managementLAN(decl)
 			if err != nil {
@@ -143,6 +144,10 @@ func TestKeptLANDropsIPv6(t *testing.T) {
 			// An IPv6 allowed source stays: it narrows who may manage once IPv6 is given back.
 			if !slices.Equal(kept.Management.AllowedSources, []string{adrHost, adrNet6}) {
 				t.Fatalf("allowed sources = %v", kept.Management.AllowedSources)
+			}
+			// A factory reset turns SSH off.
+			if kept.Management.SSH != nil {
+				t.Fatalf("SSH came along: %+v", kept.Management.SSH)
 			}
 		})
 	}

@@ -80,6 +80,7 @@ func managementLAN(d declaration) ([]byte, error) {
 	keptSegment.Addressing.IPv6 = ipv6{Mode: "none"}
 	kept := *d.Management
 	kept.RecoverySegments, kept.Zones = nil, nil // the closure holds the management segment only
+	kept.SSH = nil                               // a factory reset turns SSH off; a standby takes it back
 	// The segment's DHCP range, which a factory reset offers again (#541); a reset never restores it unasked.
 	var dhcp *ManagementDHCP
 	if i := slices.IndexFunc(d.DHCP, func(e dhcpEntry) bool { return e.Segment == seg.ID }); i >= 0 && len(d.DHCP[i].Ranges) > 0 {

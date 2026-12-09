@@ -82,4 +82,23 @@ func TestManagementChangesSave(t *testing.T) {
 	if s.mac() != "52:54:00:aa:bb:03" || s.address().String() != "10.0.0.1/24" || !strings.Contains(string(s.DHCP.Value), `"first":"10.0.0.100"`) {
 		t.Fatalf("saved %s %s %s", s.mac(), s.address(), s.DHCP.Value)
 	}
+	// andaru ctl ssh's batch, on the same management singleton: SSH on another port, then a port the web interface
+	// takes, which the engine refuses.
+	var management config.ObjectView
+	if err = ctlRead(context.Background(), socket, &management, "config", "get", "management"); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = json.Marshal(sshChanges(management, sshSettings{Enabled: true, Port: 2222}))
+	ctl(raw, "config", "changes")
+	if err = ctlRead(context.Background(), socket, &management, "config", "get", "management"); err != nil {
+		t.Fatal(err)
+	}
+	if got := sshOf(objectMap(management)); got != (sshSettings{Enabled: true, Port: 2222}) {
+		t.Fatalf("saved SSH %+v", got)
+	}
+	raw, _ = json.Marshal(sshChanges(management, sshSettings{Enabled: true, Port: 8443}))
+	var out, diag bytes.Buffer
+	if runCtl(context.Background(), socket, []string{"config", "changes"}, bytes.NewReader(raw), &out, &diag) == 0 || !strings.Contains(diag.String(), "config.addonPorts.portTakenByWeb") {
+		t.Fatalf("the web interface's port saved: %s %s", out.String(), diag.String())
+	}
 }

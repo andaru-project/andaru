@@ -80,6 +80,8 @@ type backupAccount struct {
 	RoleIDs     []string    `json:"roleIds"`
 	CreatedAt   int64       `json:"createdAt"`
 	UpdatedAt   int64       `json:"updatedAt"`
+	SSHAllowed  bool        `json:"sshAllowed"`
+	SSHKeys     []string    `json:"sshKeys,omitempty"`
 }
 
 type backupTombstone struct {
@@ -183,18 +185,19 @@ func ValidateBackupDocuments(input RestoreDocuments) error {
 
 func readUsersBackup(ctx context.Context, q accountQueryer, revision int64) (usersBackupDocument, error) {
 	document := usersBackupDocument{SchemaVersion: 1, IdentityRevision: revision, Accounts: []backupAccount{}, Tombstones: []backupTombstone{}}
-	rows, err := q.QueryContext(ctx, "SELECT id,login,display_name,kind,enabled,created_at,updated_at FROM accounts ORDER BY id")
+	rows, err := q.QueryContext(ctx, "SELECT id,login,display_name,kind,enabled,created_at,updated_at,ssh_allowed,ssh_keys FROM accounts ORDER BY id")
 	if err != nil {
 		return document, err
 	}
 	for rows.Next() {
 		var account backupAccount
-		var enabled int
-		if err = rows.Scan(&account.ID, &account.Login, &account.DisplayName, &account.Kind, &enabled, &account.CreatedAt, &account.UpdatedAt); err != nil {
+		var enabled, sshAllowed int
+		var keys string
+		if err = rows.Scan(&account.ID, &account.Login, &account.DisplayName, &account.Kind, &enabled, &account.CreatedAt, &account.UpdatedAt, &sshAllowed, &keys); err != nil {
 			rows.Close()
 			return document, err
 		}
-		account.Enabled = enabled == 1
+		account.Enabled, account.SSHAllowed, account.SSHKeys = enabled == 1, sshAllowed == 1, decodeSSHKeys(keys)
 		account.RoleIDs, err = accountRoleIDs(ctx, q, account.ID)
 		if err != nil {
 			rows.Close()

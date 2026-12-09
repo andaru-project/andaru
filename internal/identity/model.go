@@ -54,6 +54,10 @@ type Account struct {
 	RoleIDs     []string
 	CreatedAt   int64
 	UpdatedAt   int64
+	// SSHAllowed lets the account sign in over SSH, as the console account admin, while it holds the administrator
+	// role; SSHKeys are its OpenSSH public keys (CanonicalSSHKeys).
+	SSHAllowed bool
+	SSHKeys    []string
 }
 type AccountPage struct {
 	Items      []Account
@@ -78,6 +82,8 @@ type UpdateAccountInput struct {
 	Kind        *AccountKind
 	Enabled     *bool
 	RoleIDs     *[]string
+	SSHAllowed  *bool
+	SSHKeys     *[]string
 }
 
 type CredentialInput struct{ Password []byte }

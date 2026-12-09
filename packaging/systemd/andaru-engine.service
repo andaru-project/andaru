@@ -32,6 +32,8 @@ ReadWritePaths=-/run/andaru-web -/run/andaru-services -/run/andaru-outbound -/ru
 ReadWritePaths=-/run/andaru-script
 # The settings repository's local repository and restore inbox, from tmpfiles.d.
 ReadWritePaths=-/var/lib/andaru-sync
+# The keys of the administrators allowed SSH (tmpfiles.d), which sshd reads.
+ReadWritePaths=-/etc/ssh/andaru
 # The console's text above its login prompt (tmpfiles.d's /run/issue.d), and agetty's request to draw it again.
 ReadWritePaths=-/run/issue.d -/run/agetty.reload
 AmbientCapabilities=

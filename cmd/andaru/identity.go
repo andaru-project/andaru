@@ -22,7 +22,9 @@ import (
 	"github.com/google/uuid"
 )
 
-const identityResponseLimit = 1 << 20
+// identityResponseLimit holds a full page of accounts (identity.MaxAccountPageSize) with their SSH keys at their
+// limits: 100 accounts of 16 keys of 4096 bytes are 6.4 MiB.
+const identityResponseLimit = 8 << 20
 
 var identityEUID = os.Geteuid
 
@@ -42,6 +44,8 @@ type identityUser struct {
 	Revision    int64    `json:"revision"`
 	CreatedAt   int64    `json:"createdAt"`
 	UpdatedAt   int64    `json:"updatedAt"`
+	SSHAllowed  bool     `json:"sshAllowed"`
+	SSHKeys     []string `json:"sshKeys"`
 }
 
 type identityToken struct {
@@ -250,6 +254,8 @@ func parseUserUpdate(args []string) (identityRequestSpec, error) {
 	kind := fs.String("kind", "", "")
 	roles := fs.String("roles", "", "")
 	enabled := fs.String("enabled", "", "")
+	sshAllowed := fs.String("ssh-allowed", "", "")
+	sshKeys := fs.String("ssh-keys", "", "")
 	revision := fs.Int64("revision", -1, "")
 	if err = fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || !present["revision"] || *revision < 0 {
 		return identityRequestSpec{}, errors.New("invalid update options")
@@ -286,6 +292,20 @@ func parseUserUpdate(args []string) (identityRequestSpec, error) {
 			return identityRequestSpec{}, errors.New("invalid enabled value")
 		}
 		body["enabled"] = value
+	}
+	if present["ssh-allowed"] {
+		value, parseErr := strconv.ParseBool(*sshAllowed)
+		if parseErr != nil || strconv.FormatBool(value) != *sshAllowed {
+			return identityRequestSpec{}, errors.New("invalid ssh-allowed value")
+		}
+		body["sshAllowed"] = value
+	}
+	if present["ssh-keys"] {
+		keys, readErr := readSSHKeys(*sshKeys)
+		if readErr != nil {
+			return identityRequestSpec{}, readErr
+		}
+		body["sshKeys"] = keys
 	}
 	if len(body) == 1 {
 		return identityRequestSpec{}, errors.New("empty update")
@@ -685,4 +705,25 @@ func validIdentityToken(token identityToken) bool {
 
 func validIdentityOperation(operation identityOperation) bool {
 	return operation.OperationID != "" && len(operation.OperationID) <= 128 && operation.Result == "success" && operation.Target != "" && operation.Metadata != nil
+}
+
+// readSSHKeys reads an account's SSH keys from path, one OpenSSH public key a line; blank lines and # comments are
+// skipped. The engine checks the keys.
+func readSSHKeys(path string) ([]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, errors.New("the SSH keys file could not be read")
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, 80<<10+1))
+	if err != nil || len(raw) > 80<<10 {
+		return nil, errors.New("the SSH keys file could not be read within its size limit")
+	}
+	keys := []string{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			keys = append(keys, line)
+		}
+	}
+	return keys, nil
 }

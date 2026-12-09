@@ -1,3 +1,15 @@
+### /run/andaru-ssh/sshd_config 0644 secret=false sources=/management/ssh
+# Rendered by Andaru from the management settings. sshd.service runs on this file.
+Port 22
+PermitRootLogin no
+AllowUsers admin
+AuthorizedKeysFile /etc/ssh/andaru/authorized_keys
+AuthorizedKeysCommand none
+AuthorizedPrincipalsFile none
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+Include /etc/ssh/sshd_config
+
 ### /run/systemd/network/50-andaru-ens18.link 0644 secret=false sources=/links/0
 [Match]
 PermanentMACAddress=52:54:00:aa:bb:01

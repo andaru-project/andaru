@@ -292,7 +292,7 @@ NoNewPrivileges=yes
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:c5f6a55609e55ab24b51f90dfa162fee02b5e52e08f2783c1135825ae1cfbb03"
+	comment "sha256:57effb2191cae956394644b044a893aaf4aad31cb7a90f6544a0a5f3974ea3fb"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
 	set zon_00000003_0000_4000_8000_000000000003 { type ifname; elements = { "ovpn0" }; }
@@ -334,7 +334,7 @@ table inet andaru {
 		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert } accept
 		ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
 		ip6 saddr fe80::/10 icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
-		iifname "ens19" tcp dport { 22, 8443 } accept
+		iifname "ens19" tcp dport 8443 accept
 		iifname @uplinks udp dport 1194 accept
 		iifname @zon_00000004_0000_4000_8000_000000000004 icmp type { echo-request } counter ct mark set ct mark & 0xf800ffff | 0x02ee0000 accept comment "rul_00000003-0000-4000-8000-000000000003"
 		counter meta mark set meta mark & 0xf800ffff | 0x07ff0000 goto block_drop comment "policy:input"

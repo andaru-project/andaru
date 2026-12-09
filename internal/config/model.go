@@ -291,6 +291,24 @@ type management struct {
 	// Standby is what the node runs on the management segment as a settings sync standby: one of its static IPv4
 	// addresses, and the gateway it sends its own traffic through. Without it a node cannot be switched to standby.
 	Standby *managementStandby `json:"standby,omitempty"`
+	// SSH is the node's SSH server; without it SSH is off.
+	SSH *managementSSH `json:"ssh,omitempty"`
+}
+
+// managementSSH runs sshd on Port, for the console account admin only: with the keys of the administrators allowed
+// SSH (the identity store's), and with admin's password when Passwords is on.
+type managementSSH struct {
+	Enabled   bool `json:"enabled"`
+	Port      int  `json:"port"`
+	Passwords bool `json:"passwords"`
+}
+
+// sshPort is the port SSH listens on, and false while SSH is off.
+func (m *management) sshPort() (int, bool) {
+	if m == nil || m.SSH == nil || !m.SSH.Enabled {
+		return 0, false
+	}
+	return m.SSH.Port, true
 }
 
 // managementStandby is the standby configuration's addressing (config.StandbyDeclaration).

@@ -363,31 +363,52 @@ func runManagement(ctx context.Context, socket string, args []string, stdout, st
 	case dhcp != nil:
 		fmt.Fprintln(stdout, "Its DHCP server is deleted, with its reservations and options.")
 	}
-	answer, err := readTerminalLine(ctx, "Save and apply? Saved changes not yet applied go live too. [y/N]: ", false)
-	if err != nil {
+	if err := confirmApply(ctx); err != nil {
 		return cancelled(err)
 	}
-	if a := strings.TrimSpace(answer); a != "y" && a != "Y" {
-		return cancelled(errors.New("not confirmed"))
-	}
-	batch, err := json.Marshal(changes)
-	if err != nil {
-		return cancelled(err)
-	}
-	var saved, errs bytes.Buffer
-	if runCtl(ctx, socket, []string{"config", "changes"}, bytes.NewReader(batch), &saved, &errs) != 0 {
-		return cancelled(errors.New(strings.TrimSpace(errs.String())))
-	}
-	var result config.SaveResult
-	if err := json.Unmarshal(saved.Bytes(), &result); err != nil {
-		return cancelled(err)
-	}
-	if _, err := engineApply(ctx, socket, string(result.SavedVersion)); err != nil {
-		fmt.Fprintf(stderr, "saved as version %s but not applied: %v\n", result.SavedVersion, err)
+	if !saveAndApply(ctx, socket, changes, stderr) {
 		return 1
 	}
 	fmt.Fprintf(stdout, "applied: the management LAN is on %s\n", where)
 	return 0
+}
+
+// confirmApply asks whether to save and apply.
+func confirmApply(ctx context.Context) error {
+	answer, err := readTerminalLine(ctx, "Save and apply? Saved changes not yet applied go live too. [y/N]: ", false)
+	if err != nil {
+		return err
+	}
+	if a := strings.TrimSpace(answer); a != "y" && a != "Y" {
+		return errors.New("not confirmed")
+	}
+	return nil
+}
+
+// saveAndApply saves changes as one batch and applies the version saved. It says on stderr what failed, and returns
+// false then.
+func saveAndApply(ctx context.Context, socket string, changes config.Changes, stderr io.Writer) bool {
+	failed := func(err error) bool {
+		fmt.Fprintln(stderr, "nothing changed:", err)
+		return false
+	}
+	batch, err := json.Marshal(changes)
+	if err != nil {
+		return failed(err)
+	}
+	var saved, errs bytes.Buffer
+	if runCtl(ctx, socket, []string{"config", "changes"}, bytes.NewReader(batch), &saved, &errs) != 0 {
+		return failed(errors.New(strings.TrimSpace(errs.String())))
+	}
+	var result config.SaveResult
+	if err := json.Unmarshal(saved.Bytes(), &result); err != nil {
+		return failed(err)
+	}
+	if _, err := engineApply(ctx, socket, string(result.SavedVersion)); err != nil {
+		fmt.Fprintf(stderr, "saved as version %s but not applied: %v\n", result.SavedVersion, err)
+		return false
+	}
+	return true
 }
 
 // portName names the chosen port: the kernel's name and address, or the management link's name when it is kept and

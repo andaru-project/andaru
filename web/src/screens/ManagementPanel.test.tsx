@@ -101,6 +101,43 @@ describe('ManagementPanel', () => {
     expect(savedBody).toEqual({ segment: 'seg_off', allowedSources: ['adr_admin'] });
   });
 
+  it('turns SSH on with its port and keeps it with the other settings', async () => {
+    const user = userEvent.setup();
+    let savedBody: unknown;
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: { segment: 'seg_lan' } }),
+      '/api/v1/config': () => jsonResponse(200, { ...baseSnapshot, value: { ...baseSnapshot.value, management: { segment: 'seg_lan' } } }),
+      'PUT /api/v1/config/management': (init) => {
+        savedBody = JSON.parse(String(init?.body ?? '{}'));
+        return jsonResponse(200, { state: 'saved', savedVersion: '11', version: '4', value: savedBody });
+      },
+    });
+    const onSaved = vi.fn();
+    const { rerender } = render(
+      <MemoryRouter>
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={{ ...baseSnapshot, value: { ...baseSnapshot.value, management: { segment: 'seg_lan' } } }} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('SSH:').nextSibling).toHaveTextContent('Off');
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    expect(within(dialog).getByLabelText('Port')).toBeDisabled();
+    await user.click(within(dialog).getByLabelText('Enable SSH'));
+    const port = within(dialog).getByLabelText('Port');
+    await user.clear(port);
+    await user.type(port, '2222');
+    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(savedBody).toEqual({ segment: 'seg_lan', ssh: { enabled: true, port: 2222, passwords: false } });
+
+    rerender(
+      <MemoryRouter>
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={{ ...baseSnapshot, value: { ...baseSnapshot.value, management: { segment: 'seg_lan', ssh: { enabled: true, port: 2222, passwords: true } } } }} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('SSH:').nextSibling).toHaveTextContent('Port 2222 · keys and admin password');
+  });
+
   it('offers a segment with delegated IPv6, says which segments are listed when a search finds none, and shows the IPv4-source refusal under the sources field', async () => {
     const user = userEvent.setup();
     const snapshot: Snapshot = {

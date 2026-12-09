@@ -185,6 +185,7 @@
     }
   },
   "management": {
+    "ssh": { "enabled": true, "port": 22, "passwords": false },
     "segment": "seg_00000002-0000-4000-8000-000000000002",
     "allowedSources": [
       "192.0.2.0/24",

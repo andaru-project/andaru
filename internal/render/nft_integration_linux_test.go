@@ -314,6 +314,8 @@ func (l *lab) namedCounters() map[string]uint64 {
 func TestPortForwardsInNamespace(t *testing.T) {
 	l := newLab(t)
 	in := change(t, fixture(t, "nat-port-forwards"), func(d map[string]any) {
+		// The forwards below reach the firewall's SSH, which answers while it is on.
+		d["management"].(map[string]any)["ssh"] = map[string]any{"enabled": true, "port": 22, "passwords": false}
 		for _, f := range d["nat"].(map[string]any)["portForwards"].([]any) {
 			if target, ok := f.(map[string]any)["target"].(map[string]any); ok && target["address"] != nil {
 				target["address"] = "10.2.0.2"

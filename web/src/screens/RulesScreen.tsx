@@ -220,6 +220,16 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           const shown = items.map((item, index) => ({ item, position: index + 1 })).filter(({ item }) => matches(item.value));
           const management = snapshot.value.segments.find((segment) => segment.id === snapshot.value.management?.segment);
           const sources = (snapshot.value.management?.allowedSources ?? []).map((id) => formatAddressRef(id, known.addresses));
+          // The anti-lockout rule takes SSH's port only while SSH is on.
+          const ssh = snapshot.value.management?.ssh;
+          const sshPort = ssh?.enabled ? String(ssh.port) : '';
+          const sourceList = new Intl.ListFormat(locale).format(sources);
+          function antiLockout(segment: string) {
+            if (sources.length > 0) {
+              return sshPort ? t('rules.fixed.managementSources', { segment, sources: sourceList, port: sshPort }) : t('rules.fixed.managementSourcesWeb', { segment, sources: sourceList });
+            }
+            return sshPort ? t('rules.fixed.management', { segment, port: sshPort }) : t('rules.fixed.managementWeb', { segment });
+          }
           // The forwards the filter lets in by itself: enabled ones that translate and keep their own rule.
           const forwards = (snapshot.value.nat?.portForwards ?? []).filter((forward) => forward.enabled && !forward.noRedirect && forward.filterRule === 'auto').length;
 
@@ -254,7 +264,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
                   <ul className="fixed-rules">
                     <li>{t('rules.fixed.established')}</li>
                     <li>{t('rules.fixed.local')}</li>
-                    <li><strong>{t('rules.fixed.antiLockout')}</strong> {sources.length > 0 ? t('rules.fixed.managementSources', { segment: management.name, sources: new Intl.ListFormat(locale).format(sources) }) : t('rules.fixed.management', { segment: management.name })}</li>
+                    <li><strong>{t('rules.fixed.antiLockout')}</strong> {antiLockout(management.name)}</li>
                     {forwards > 0 && <li>{t('rules.fixed.forwards', { forwards })}</li>}
                   </ul>
                 </Paper>

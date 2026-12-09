@@ -4472,6 +4472,28 @@
           "minItems": 0,
           "maxItems": 16
         },
+        "ssh": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "passwords": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled",
+            "port",
+            "passwords"
+          ],
+          "additionalProperties": false
+        },
         "standby": {
           "type": "object",
           "properties": {

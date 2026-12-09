@@ -4,7 +4,7 @@ import { ApiClient, ApiError, apiErrorMessage } from '../api';
 import { t } from '../i18n';
 import type { Role, Session, User } from '../types';
 import { PasswordDialog } from './PasswordDialog';
-import { UserDialog } from './UserDialog';
+import { UserDialog, type UserInput } from './UserDialog';
 
 interface UsersScreenProps {
   api: ApiClient;
@@ -56,7 +56,7 @@ export function UsersScreen({ api, session, onSessionLost }: UsersScreenProps) {
     }
   }
 
-  async function saveUser(input: { login: string; displayName: string; kind: User['kind']; enabled: boolean; roleIds: string[]; expectedRevision: number }) {
+  async function saveUser(input: UserInput) {
     if (editing === 'new') await api.createUser(input);
     else if (editing) await api.updateUser(editing.id, input);
     await load();
@@ -90,7 +90,7 @@ export function UsersScreen({ api, session, onSessionLost }: UsersScreenProps) {
               <Table.Tr key={user.id}>
                 <Table.Td data-label={t('users.column.account')}><Text fw={600}>{user.displayName || user.login}</Text><Text c="dimmed" size="sm">{user.login}</Text></Table.Td>
                 <Table.Td data-label={t('users.column.kind')}>{user.kind === 'service' ? t('users.kind.service') : t('users.kind.human')}</Table.Td>
-                <Table.Td data-label={t('users.column.status')}><Badge color={user.enabled ? 'green' : 'gray'}>{user.enabled ? t('common.enabled') : t('common.disabled')}</Badge></Table.Td>
+                <Table.Td data-label={t('users.column.status')}><Group gap={4}><Badge color={user.enabled ? 'green' : 'gray'}>{user.enabled ? t('common.enabled') : t('common.disabled')}</Badge>{user.sshAllowed && <Badge variant="light">{t('users.sshBadge', { count: user.sshKeys.length })}</Badge>}</Group></Table.Td>
                 <Table.Td data-label={t('users.column.roles')}>{user.roleIds.map((id) => roles.find((role) => role.id === id)?.name ?? t('users.missingRole', { id })).join(', ') || t('common.none')}</Table.Td>
                 {(canManage || user.id === session.account.id) && <Table.Td data-label={t('common.actions')}><Group gap="xs" wrap="nowrap">{canManage && <Button aria-label={t('users.editLabel', { login: user.login })} size="xs" variant="default" onClick={() => setEditing(user)}>{t('common.edit')}</Button>}{user.kind === 'human' && <Button aria-label={t('users.password.title', { login: user.login })} size="xs" variant="default" onClick={() => setPasswordUser(user)}>{t('users.password.button')}</Button>}{canManage && <Button aria-label={t('users.deleteLabel', { login: user.login })} color="red" size="xs" variant="subtle" onClick={() => setDeleting(user)}>{t('common.delete')}</Button>}</Group></Table.Td>}
               </Table.Tr>

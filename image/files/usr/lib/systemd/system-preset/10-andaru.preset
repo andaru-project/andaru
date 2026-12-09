@@ -1,5 +1,6 @@
 # On first boot systemd applies presets and would enable sshd and zincati again, as Fedora's 90-default.preset and
-# CoreOS's own presets say. These lines sort first, so they win. Setup decides when SSH is enabled; Andaru drives updates.
+# CoreOS's own presets say. These lines sort first, so they win. The management settings decide when SSH runs;
+# Andaru drives updates.
 enable systemd-networkd.service
 enable andaru-engine.service
 enable andaru-outbound.service
@@ -26,6 +27,7 @@ disable miniupnpd.service
 disable prometheus-node-exporter.service
 # Started by andaru realize only while a generation forwards logs to a syslog server.
 disable rsyslog.service
+# Started by andaru realize only while the management settings turn SSH on.
 disable sshd.service
 disable zincati.service
 disable NetworkManager.service
