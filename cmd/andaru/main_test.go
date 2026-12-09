@@ -471,6 +471,8 @@ func TestCtlSyncRole(t *testing.T) {
 		{"standby without an apply", `{"enabled":true,"role":"standby"}`, `{"role":"standby"}`, "reported no apply of the standby configuration\n", []string{"sync", "role", "standby"}, 1},
 		{"standby failed", strings.Replace(standby, `"state":"awaiting_confirmation"`, `"state":"failed","reason":{"message":"The network was not verified in time.","key":"generation.verify.timeout"}`, 1),
 			`{"role":"standby"}`, "apply failed: The network was not verified in time.\n", []string{"sync", "role", "standby"}, 1},
+		{"standby still activating", strings.Replace(strings.Replace(standby, `"state":"awaiting_confirmation"`, `"state":"activating"`, 1), `"deadline":"2026-12-08T12:02:00Z",`, "", 1),
+			`{"role":"standby"}`, "Apply 4 is still activating, and the engine may restart meanwhile. Once it answers, run: andaru ctl applies get 4;", []string{"sync", "role", "standby"}, 1},
 		{"invalid role", `{"role":"leader"}`, `{"role":"active"}`, "invalid", []string{"sync", "role", "active"}, 1},
 		{"invalid apply", `{"role":"standby","apply":{"id":"0"}}`, `{"role":"standby"}`, "invalid", []string{"sync", "role", "standby"}, 1},
 	} {

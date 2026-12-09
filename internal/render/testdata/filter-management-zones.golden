@@ -85,6 +85,8 @@ IPv4Forwarding=yes
 IPv6Forwarding=yes
 Address=10.2.0.1/24
 Address=fd00:2::1/64
+ConfigureWithoutCarrier=yes
+IgnoreCarrierLoss=no
 IPv6AcceptRA=no
 
 ### /run/systemd/network/50-andaru-ens20.link 0644 secret=false sources=/links/2
@@ -108,6 +110,8 @@ IPv4Forwarding=yes
 IPv6Forwarding=yes
 Address=10.3.0.1/24
 Address=fd00:3::1/64
+ConfigureWithoutCarrier=yes
+IgnoreCarrierLoss=no
 IPv6AcceptRA=no
 
 ### /run/systemd/network/51-andaru-unclassified.network 0644 secret=false sources=

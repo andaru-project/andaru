@@ -28,6 +28,11 @@ type Observation struct {
 // Observe captures generation provenance and invokes capture while the generation lock is held.
 // It initializes only the private generation directory and lock file when they do not yet exist.
 func Observe(ctx context.Context, dir string, capture func(Observation) error) error {
+	return ObserveWithin(ctx, dir, observationLockWait, capture)
+}
+
+// ObserveWithin is Observe waiting up to wait for the generation lock, which an activation holds while it runs.
+func ObserveWithin(ctx context.Context, dir string, wait time.Duration, capture func(Observation) error) error {
 	if capture == nil {
 		return errors.New("generation capture is required")
 	}
@@ -44,7 +49,7 @@ func Observe(ctx context.Context, dir string, capture func(Observation) error) e
 	if err != nil || !info.IsDir() || !securefs.RootOwned(info) || info.Mode().Perm() != 0o700 {
 		return errors.New("generation directory must be root-owned 0700 without symlinks")
 	}
-	unlock, err := observeLock(ctx, dir)
+	unlock, err := observeLock(ctx, dir, wait)
 	if err != nil {
 		return err
 	}
@@ -78,7 +83,7 @@ func cloneInt(value *int) *int {
 	return &copy
 }
 
-func observeLock(ctx context.Context, dir string) (func(), error) {
+func observeLock(ctx context.Context, dir string, limit time.Duration) (func(), error) {
 	fd, err := unix.Open(filepath.Join(dir, "lock"), unix.O_RDWR|unix.O_CREAT|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, err
@@ -94,7 +99,7 @@ func observeLock(ctx context.Context, dir string) (func(), error) {
 		file.Close()
 		return nil, errors.New("unsafe generation lock")
 	}
-	wait, cancel := context.WithTimeout(ctx, observationLockWait)
+	wait, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	for {
 		if err = unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err == nil {

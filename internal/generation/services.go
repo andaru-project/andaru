@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -174,7 +175,10 @@ func (r Realizer) keaStatus(ctx context.Context, socket string) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	var args struct {
-		Sockets struct{ Status string } `json:"sockets"`
+		Sockets struct {
+			Status string
+			Errors []string
+		} `json:"sockets"`
 	}
 	result, text, err := r.keaCommand(ctx, socket, `{"command":"status-get"}`, &args)
 	if err != nil {
@@ -183,7 +187,14 @@ func (r Realizer) keaStatus(ctx context.Context, socket string) error {
 	if result != 0 {
 		return fmt.Errorf("%d: %s", result, text)
 	}
-	// Kea answers while it still retries, or has failed, to bind its DHCP sockets.
+	// Kea answers while it still retries, or has failed, to bind its DHCP sockets. An interface without carrier binds
+	// once a cable is plugged in within Kea's retries, which nothing here waits for (#576).
+	other := func(e string) bool {
+		return !strings.HasPrefix(e, "the interface ") || !strings.HasSuffix(e, " is not running")
+	}
+	if args.Sockets.Status == "retrying" && len(args.Sockets.Errors) > 0 && !slices.ContainsFunc(args.Sockets.Errors, other) {
+		return nil
+	}
 	if s := args.Sockets.Status; s != "ready" {
 		return fmt.Errorf("its DHCP sockets are %s", cmp.Or(s, "unknown"))
 	}

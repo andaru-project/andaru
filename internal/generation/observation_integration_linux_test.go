@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -104,6 +105,41 @@ func TestObserveCancellationReleasesLock(t *testing.T) {
 	if err := Observe(context.Background(), dir, func(Observation) error { return nil }); err != nil {
 		t.Fatalf("lock remained held after cancellation: %v", err)
 	}
+}
+
+// The engine waits at start for an activation that restarted it to release the lock, beyond Observe's own wait.
+func TestObserveWithinWaitsPastObserveWait(t *testing.T) {
+	dir := rootGenerationDir(t)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		done := make(chan error, 1)
+		go func() {
+			done <- ObserveWithin(context.Background(), dir, time.Hour, func(Observation) error { return nil })
+		}()
+		time.Sleep(2 * observationLockWait) // the bubble's clock: the activation outlasts Observe's wait
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("observation ended while the lock was held: %v", err)
+		default:
+		}
+		if err := syscall.Flock(int(file.Fd()), syscall.LOCK_UN); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("observation after the lock was released = %v", err)
+		}
+	})
 }
 
 func TestObserveRejectsMalformedPointerWithoutCapture(t *testing.T) {

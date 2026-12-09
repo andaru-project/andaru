@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/host"
 )
 
 // fakeNetworkd models what the real tools report: a reload binds each
@@ -379,7 +380,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 	case command == "ip -d -j address show":
 		var links []map[string]any
 		for i, device := range slices.Sorted(maps.Keys(f.devices)) {
-			link := map[string]any{"ifindex": i + 2, "ifname": device, "link_type": "ether", "operstate": "UP", "mtu": 1500, "flags": []string{}, "address": "02:00:00:00:00:01", "permaddr": "02:00:00:00:00:01"}
+			link := map[string]any{"ifindex": i + 2, "ifname": device, "link_type": "ether", "operstate": "UP", "mtu": 1500, "flags": []string{"UP", "LOWER_UP"}, "address": "02:00:00:00:00:01", "permaddr": "02:00:00:00:00:01"}
 			if _, ok := f.ppp[device]; ok {
 				link["linkinfo"] = map[string]string{"info_kind": "ppp"}
 			} else if device != "eth0" && device != "eth1" {
@@ -613,6 +614,38 @@ func TestActivateWaitsForReload(t *testing.T) {
 	b.wantDisk(one)
 	if g := b.read(id); g.State.State != Failed {
 		t.Fatalf("state = %+v", g.State)
+	}
+}
+
+// Without carrier networkd holds a link with a static IPv6 address configuring; its addresses in place are enough when
+// its file configures it without carrier (#576), and not otherwise: not without the flag, with carrier, link down, or
+// link missing. A pure check of one observation: nothing here waits for a deadline.
+func TestUnmetAcceptsAnUnpluggedLink(t *testing.T) {
+	const file = "/run/systemd/network/50-andaru-vl0.network"
+	const flagged = "[Match]\nName=vl0\n\n[Network]\nAddress=198.51.100.1/24\nConfigureWithoutCarrier=yes\nIgnoreCarrierLoss=no\n"
+	unplugged := []string{"NO-CARRIER", "UP"}
+	for _, c := range []struct {
+		name  string
+		data  string
+		links []host.LinkStatus
+		ok    bool
+	}{
+		{"configured without carrier", flagged, []host.LinkStatus{{Name: "vl0", Flags: unplugged}}, true},
+		{"not configured without carrier", vlanNetwork, []host.LinkStatus{{Name: "vl0", Flags: unplugged}}, false},
+		{"carrier", flagged, []host.LinkStatus{{Name: "vl0", Flags: []string{"UP", "LOWER_UP"}}}, false},
+		{"down", flagged, []host.LinkStatus{{Name: "vl0", Flags: []string{"NO-CARRIER"}}}, false},
+		{"missing", flagged, nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for i := range c.links {
+				c.links[i].Addresses = []host.AddressStatus{{Address: "198.51.100.1", PrefixLength: 24}}
+			}
+			o := observation{links: c.links, managed: []host.Managed{{Name: "vl0", NetworkFile: file, State: "configuring"}}}
+			reason := o.unmet([]placed{{path: file, data: []byte(c.data)}}, nil, false)
+			if (reason == nil) != c.ok || (reason != nil && reason.Key != verifyLinkState) {
+				t.Fatalf("unmet = %v, want ok %v", reason, c.ok)
+			}
+		})
 	}
 }
 

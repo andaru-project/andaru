@@ -6,11 +6,17 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 )
+
+// startLockWait is how long the engine waits at start for an activation, which restarts it when the web interface's
+// addresses change, to release the generation lock: realizeRuntime's RuntimeMaxSec (180 s), which that activation,
+// started before the engine, cannot outlast, and systemd's default 90 s for it to stop.
+const startLockWait = 5 * time.Minute
 
 var errLiveAuthorizationUnavailable = errors.New("live authorization is unavailable")
 
@@ -18,7 +24,7 @@ func initializeAuthorizationState(ctx context.Context, stateDir string) error {
 	if os.Geteuid() != 0 {
 		return nil
 	}
-	return generation.Observe(ctx, generation.Dir(stateDir), func(observed generation.Observation) error {
+	return generation.ObserveWithin(ctx, generation.Dir(stateDir), startLockWait, func(observed generation.Observation) error {
 		digest := ""
 		if observed.Live != nil {
 			live, err := generation.Read(generation.Dir(stateDir), *observed.Live)
