@@ -75,15 +75,14 @@ func newRealizer(stateDir, busSocket string) (realizeVerbs, error) {
 	}, nil
 }
 
-// runTool runs a host tool for the realizer within limit. A listing by ip that warns on standard error fails: ip
-// exits 0 on a dump the kernel interrupted, whose output may lack links that verification compares with it.
+// runTool runs a host tool for the realizer within limit. ip exits 0 on a dump the kernel interrupted, whose output
+// may lack links that verification compares with it, and says so on standard error: that fails.
 func runTool(ctx context.Context, limit time.Duration, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	var warning bytes.Buffer
-	listing := filepath.Base(name) == "ip" && slices.Contains(args, "show")
-	if listing {
+	if filepath.Base(name) == "ip" {
 		cmd.Stderr = &warning
 	}
 	out, err := cmd.Output()
@@ -91,7 +90,7 @@ func runTool(ctx context.Context, limit time.Duration, name string, args ...stri
 	if errors.As(err, &exit) {
 		return out, fmt.Errorf("%s %v: %w: %s", name, args, err, append(exit.Stderr, warning.Bytes()...))
 	}
-	if err == nil && warning.Len() > 0 {
+	if err == nil && bytes.Contains(warning.Bytes(), []byte("Dump was interrupted")) {
 		return out, fmt.Errorf("%s %v: %s", name, args, warning.Bytes())
 	}
 	return out, err
