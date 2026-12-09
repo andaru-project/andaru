@@ -886,6 +886,39 @@ func TestRollbackFallsBack(t *testing.T) {
 	}
 }
 
+// An apply killed before it went live leaves the live pointer on the previous generation: when that record cannot be
+// read, the rollback still reaches last-known-good (#592).
+func TestRollbackPastAnUnreadableLiveRecord(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	lkg := b.gen(map[string]string{"50-andaru-eth0.network": uplinkStatic})
+	id := b.gen(two)
+	killed := errors.New("killed")
+	b.r.failAt = func(at string) error {
+		if at == "activate:state-awaiting" {
+			return killed
+		}
+		return nil
+	}
+	if err := b.r.Activate(t.Context(), id); !errors.Is(err, killed) {
+		t.Fatalf("activate = %v", err)
+	}
+	b.r.failAt = nil
+	p := b.pointers()
+	p.LastKnownGood = &lkg
+	if err := writeJSON(filepath.Join(b.dir, "pointers.json"), p); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(b.dir, "1", "manifest.json"), "{")
+	if err := b.timerFires(id); err != nil {
+		t.Fatal(err)
+	}
+	b.wantDisk(map[string]string{"50-andaru-eth0.network": uplinkStatic})
+	if p := b.pointers(); deref(p.Live) != lkg || p.Pending != nil {
+		t.Fatalf("pointers = %+v", p)
+	}
+}
+
 func TestRollbackWithNothingUsableLeavesFiles(t *testing.T) {
 	b := newBench(t)
 	b.live(one)

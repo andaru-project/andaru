@@ -1099,11 +1099,10 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	if err != nil {
 		return err
 	}
-	currentDigest, err := generationAuthorizationDigest(dir, p, p.Live)
-	if err != nil {
-		return err
-	}
-	if authorization != nil {
+	// A live record that cannot be read leaves its digest unknown: fallback passes it for last-known-good, whose digest
+	// the rollback then advances to.
+	currentDigest, currentErr := generationAuthorizationDigest(dir, p, p.Live)
+	if currentErr == nil {
 		if err = advanceAuthorization(authorization, currentDigest); err != nil {
 			return err
 		}
@@ -1171,8 +1170,10 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	}
 	p.Pending, p.Live = nil, live
 	if err := r.writePointers("rollback:pointers", p); err != nil {
-		restoreErr := advanceAuthorization(authorization, currentDigest)
-		return errors.Join(err, restoreErr)
+		if currentErr != nil {
+			return err
+		}
+		return errors.Join(err, advanceAuthorization(authorization, currentDigest))
 	}
 	return r.writeState("rollback:state", id, State{State: RolledBack, Previous: g.Previous, Reason: rollbackReasons[reason][what]})
 }
