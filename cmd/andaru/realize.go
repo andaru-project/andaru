@@ -77,7 +77,8 @@ func newRealizer(stateDir, busSocket string) (realizeVerbs, error) {
 
 // runTool runs a host tool for the realizer within limit. ip says on standard error when the kernel interrupted a
 // dump, whose output may lack links; the kernel interrupts one only when a change lands during it, so the command runs
-// again at once, and fails only when every attempt was interrupted. Other warnings are left alone.
+// again at once, and fails only when every attempt was interrupted. ip address show also exits 0 with an empty listing
+// when a dump failed ("Dump terminated"), which is retried the same way. Other warnings are left alone.
 func runTool(ctx context.Context, limit time.Duration, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -86,7 +87,8 @@ func runTool(ctx context.Context, limit time.Duration, name string, args ...stri
 		var stderr toolStderr
 		cmd.Stderr = &stderr
 		out, err := cmd.Output()
-		interrupted := filepath.Base(name) == "ip" && bytes.Contains(stderr, []byte("Dump was interrupted"))
+		interrupted := filepath.Base(name) == "ip" && (bytes.Contains(stderr, []byte("Dump was interrupted")) ||
+			bytes.Contains(stderr, []byte("Dump terminated")))
 		if interrupted && attempt < 3 && ctx.Err() == nil {
 			continue
 		}

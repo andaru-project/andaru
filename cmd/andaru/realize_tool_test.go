@@ -30,6 +30,7 @@ func TestRunToolRetriesAnInterruptedDump(t *testing.T) {
 	// Every script is written before any runs: a write still open in a forked child makes exec fail (ETXTBSY).
 	once, always, failed := tool("ip", interrupted, 2, 0), tool("ip", interrupted, 9, 0), tool("ip", interrupted, 9, 1)
 	warning, other, failing := tool("ip", "Warning: something", 9, 0), tool("other", interrupted, 9, 0), tool("ip", "Cannot find device", 9, 1)
+	terminated := tool("ip", "Dump terminated", 9, 0)
 	loud := filepath.Join(t.TempDir(), "loud")
 	if err := os.WriteFile(loud, []byte("#!/bin/sh\nhead -c 1000000 /dev/zero >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
@@ -43,6 +44,10 @@ func TestRunToolRetriesAnInterruptedDump(t *testing.T) {
 	// An ip that exits non-zero on an interrupted dump runs again as well.
 	if _, err := runTool(t.Context(), time.Minute, failed, "-j", "link", "show"); err == nil || !strings.Contains(err.Error(), "interrupted") || runs(failed) != "3" {
 		t.Fatalf("failing interrupted dump = %v after %s runs; want an error after 3", err, runs(failed))
+	}
+	// ip address show exits 0 with an empty listing when a dump failed.
+	if out, err := runTool(t.Context(), time.Minute, terminated, "-j", "address", "show"); err == nil || out != nil || runs(terminated) != "3" {
+		t.Fatalf("terminated dump = %q, %v after %s runs; want an error after 3", out, err, runs(terminated))
 	}
 	if out, err := runTool(t.Context(), time.Minute, warning, "-j", "link", "show"); err != nil || string(out) != "run 1\n" {
 		t.Fatalf("other warning = %q, %v", out, err)
