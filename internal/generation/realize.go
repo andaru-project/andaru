@@ -613,8 +613,13 @@ type observation struct {
 
 func (r Realizer) observe(ctx context.Context, withDNS bool) (observation, error) {
 	o := observation{managed: []host.Managed{}}
-	// networkctl fails outright while networkd is stopped.
-	if _, err := r.Run(ctx, "/usr/bin/systemctl", "is-active", "--quiet", "systemd-networkd.service"); err == nil {
+	// networkctl fails outright while networkd is stopped. is-active exits non-zero for anything but active, and prints
+	// the state it found; with no state printed, systemd did not answer, and nothing says what networkd manages.
+	state, err := r.Run(ctx, "/usr/bin/systemctl", "is-active", "systemd-networkd.service")
+	if err != nil && strings.TrimSpace(string(state)) == "" {
+		return o, fmt.Errorf("ask systemd whether networkd runs: %w", err)
+	}
+	if err == nil {
 		data, err := r.Run(ctx, "/usr/bin/networkctl", "list", "--json=short")
 		if err == nil {
 			o.managed, err = host.ParseManaged(data)
@@ -639,8 +644,13 @@ func (r Realizer) observe(ctx context.Context, withDNS bool) (observation, error
 	if err := json.Unmarshal(data, &routes); err != nil {
 		return o, fmt.Errorf("decode default routes: %w", err)
 	}
-	if len(routes) > 0 {
-		o.route = routes[0].Dev
+	// The first default route a link with carrier holds, else the first: connected holds an apply only to a route that
+	// reached something (#592).
+	carried := o.carried()
+	for _, route := range routes {
+		if o.route == "" || !slices.Contains(carried, o.route) && slices.Contains(carried, route.Dev) {
+			o.route = route.Dev
+		}
 	}
 	if withDNS {
 		if data, err = r.Run(ctx, "/usr/bin/resolvectl", "dns"); err == nil {
@@ -665,10 +675,15 @@ func globalIPv4(l host.LinkStatus) bool {
 	return slices.ContainsFunc(l.Addresses, func(a host.AddressStatus) bool { return a.Family == "ipv4" && a.Scope == "global" })
 }
 
-// connected lists the physical interfaces and PPPoE sessions networkd manages with a global IPv4 address, and whether
-// one carries the default route: each must still have one after a change.
+// connected lists the physical interfaces and PPPoE sessions networkd manages with carrier and a global IPv4 address,
+// and whether one carries the default route: each must still have one after a change. A link without carrier reaches
+// nothing, and a change may leave it waiting for a cable (#592).
 func (o observation) connected() (names []string, route bool) {
+	carried := o.carried()
 	for _, m := range o.managed {
+		if !slices.Contains(carried, m.Name) {
+			continue
+		}
 		if l, ok := o.link(m.Name); ok && (l.Kind == "" || l.Kind == "ppp") && globalIPv4(l) {
 			names = append(names, m.Name)
 		}
@@ -769,7 +784,11 @@ func (o observation) unmet(set []placed, names []string, route bool, carried []s
 			return msg.New(verifyUnbound).With(map[string]any{"file": f.path})
 		}
 		m := o.managed[i]
-		l, _ := o.link(m.Name) // a missing link has no flags, so no UP
+		l, ok := o.link(m.Name)
+		if !ok {
+			// networkd binds the file to a link the listing does not show: nothing there runs it.
+			return msg.New(verifyUnbound).With(map[string]any{"file": f.path})
+		}
 		// networkd holds a link without carrier configuring until a cable is plugged in: a file configured without carrier
 		// leaves a static IPv6 address tentative (#576), and any other file its addresses unset and its DHCP or SLAAC
 		// waiting (#580). Nothing is reachable there meanwhile. Only a link that had no carrier before the change gets
@@ -1085,11 +1104,10 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	if err != nil {
 		return err
 	}
-	currentDigest, err := generationAuthorizationDigest(dir, p, p.Live)
-	if err != nil {
-		return err
-	}
-	if authorization != nil {
+	// A live record that cannot be read leaves its digest unknown: fallback passes it for last-known-good, whose digest
+	// the rollback then advances to.
+	currentDigest, currentErr := generationAuthorizationDigest(dir, p, p.Live)
+	if currentErr == nil {
 		if err = advanceAuthorization(authorization, currentDigest); err != nil {
 			return err
 		}
@@ -1157,8 +1175,10 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	}
 	p.Pending, p.Live = nil, live
 	if err := r.writePointers("rollback:pointers", p); err != nil {
-		restoreErr := advanceAuthorization(authorization, currentDigest)
-		return errors.Join(err, restoreErr)
+		if currentErr != nil {
+			return err
+		}
+		return errors.Join(err, advanceAuthorization(authorization, currentDigest))
 	}
 	return r.writeState("rollback:state", id, State{State: RolledBack, Previous: g.Previous, Reason: rollbackReasons[reason][what]})
 }
