@@ -2957,6 +2957,7 @@
   "engine.config.secrets.valueOrVersionInvalid": "Invalid secret value or version.",
   "engine.config.secrets.versionInvalid": "Invalid secret version.",
   "engine.config.ssh.keyInvalid": "SSH key {index} must be one OpenSSH public key, without options, that no other key repeats.",
+  "engine.config.ssh.portForwarded": "Port forward \"{name}\" takes this port from SSH on a management zone.",
   "engine.config.store.actorInvalid": "Invalid verified actor.",
   "engine.config.store.unavailable": "Configuration storage is unavailable; inspect the engine journal.",
   "engine.config.sync.addonPropertyNodeSide": "The shared settings hold the property {property} of the add-on {addon}, which this node keeps as its own. Upgrade the add-on on this node first.",

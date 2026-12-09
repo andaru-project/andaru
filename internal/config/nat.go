@@ -148,6 +148,8 @@ func validateNAT(d *declaration) []FieldError {
 		first, last, ok := portSpan(f.Ports)
 		if !ok {
 			bad(p+"/ports", msg.New(fieldPortRangeExpected))
+		} else if l, taken := managementTaken(d, f); taken {
+			bad(p+"/ports", portTaken(l, "tcp"))
 		}
 		spans[i] = span{first, last}
 		switch {
@@ -342,6 +344,55 @@ func validateNAT(d *declaration) []FieldError {
 		}
 	}
 	return out
+}
+
+// managementTaken is the management listener (SSH, the web interface) whose TCP port the enabled forward f diverts,
+// and whether it diverts one. Destination NAT runs before the input chain, so a forward on a management zone
+// (the management segment's, a recovery segment's, or one of management.zones) whose destination can be the
+// firewall takes the port from the anti-lockout rule.
+func managementTaken(d *declaration, f portForward) (hostListener, bool) {
+	first, last, ok := portSpan(f.Ports)
+	if d.Management == nil || !f.Enabled || f.NoRedirect || f.Protocol == "udp" || !ok {
+		return hostListener{}, false
+	}
+	m := d.Management
+	managed := func(s segment) bool { return s.ID == m.Segment || slices.Contains(m.RecoverySegments, s.ID) }
+	// management.zones' addresses are learnt at runtime; the management and recovery segments' IPv4 ones are static.
+	runtime := slices.ContainsFunc(f.IngressZones, func(z string) bool { return slices.Contains(m.Zones, z) })
+	on := runtime || slices.ContainsFunc(d.Segments, func(s segment) bool { return managed(s) && slices.Contains(f.IngressZones, s.Zone) })
+	// Only a single IPv4 address that is none of the firewall's static ones (a segment's, a WireGuard interface's, a held
+	// virtual address) is clearly another host's; an uplink's address from DHCP or PPP is left out, as the management
+	// segment's own address stays reachable.
+	// This firewall (negated too: fib's local is the incoming interface's), a negated address, an alias, a network, a
+	// range and an IPv6 address (SLAAC, delegated and link-local ones are learnt at runtime) can all be the firewall's.
+	a, err := netip.ParseAddr(f.To.Address)
+	reaches := on && (f.ToNegated || runtime || err != nil || !a.Is4() || newListenIndex(d).own[a] || firewallHolds(d, a))
+	// A reflected forward catches connections on the internal segments too, the management segment among them, to its
+	// destination: an alias, or a literal holding a management or recovery address. With self, render keeps the
+	// internal segments' own addresses out.
+	if lit, ok := parseAddressLiteral(f.To.Address); f.Reflection && !f.To.Self && !reaches {
+		reaches = !ok || slices.ContainsFunc(d.Segments, func(s segment) bool {
+			return managed(s) && slices.ContainsFunc(staticPrefixes(s), func(p netip.Prefix) bool {
+				a := p.Addr()
+				switch lit.kind {
+				case "network":
+					return lit.prefix.Contains(a)
+				case "range":
+					return lit.first.Compare(a) <= 0 && a.Compare(lit.last) <= 0
+				}
+				return lit.canonical == a.String()
+			})
+		})
+	}
+	if !reaches {
+		return hostListener{}, false
+	}
+	for _, l := range hostListeners(d) {
+		if (l.what == sshListener || l.what == webListener) && first <= l.port && l.port <= last {
+			return l, true
+		}
+	}
+	return hostListener{}, false
 }
 
 // portSpan parses "port" or "first-last" within 1-65535.
