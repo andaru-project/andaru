@@ -117,7 +117,7 @@ done
 for f in /run/andaru-unbound/andaru.conf /run/andaru-leases/leases.conf; do
 	matchpathcon "$f" | grep -q ":named_conf_t:" || fail "$f would not be readable by Unbound: $(matchpathcon "$f")"
 done
-# sshd (sshd_t) reads its configuration and admin's keys as etc_t.
+# sshd (sshd_t) reads its configuration and the admin keys as etc_t.
 for f in /run/andaru-ssh/sshd_config /run/andaru-ssh/authorized_keys; do
 	matchpathcon "$f" | grep -q ":etc_t:" || fail "$f would not be readable by sshd: $(matchpathcon "$f")"
 done
