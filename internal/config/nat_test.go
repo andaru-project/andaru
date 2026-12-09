@@ -253,6 +253,18 @@ func TestOneToOneTakesManagementAddress(t *testing.T) {
 				d["zones"] = append(d["zones"].([]any), map[string]any{"id": tunnelZone, "name": "tunnel"})
 				d["management"].(map[string]any)["zones"] = []any{tunnelZone}
 			}},
+		"WireGuard address": {fields: map[string]any{"external": "10.200.0.1", "zone": tunnelZone}, key: natRangeHoldsManagement,
+			setup: func(d map[string]any) {
+				d["zones"] = append(d["zones"].([]any), map[string]any{"id": tunnelZone, "name": "tunnel"})
+				d["management"].(map[string]any)["zones"] = []any{tunnelZone}
+				d["vpn"] = map[string]any{"wireguard": []any{wgIface(map[string]any{"zone": tunnelZone})}}
+			}},
+		"disabled WireGuard": {fields: map[string]any{"external": "10.200.0.1", "zone": tunnelZone},
+			setup: func(d map[string]any) {
+				d["zones"] = append(d["zones"].([]any), map[string]any{"id": tunnelZone, "name": "tunnel"})
+				d["management"].(map[string]any)["zones"] = []any{tunnelZone}
+				d["vpn"] = map[string]any{"wireguard": []any{wgIface(map[string]any{"zone": tunnelZone, "enabled": false})}}
+			}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := withSSH(natFixture(t), false, 22)

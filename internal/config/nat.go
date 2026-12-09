@@ -287,6 +287,16 @@ func validateNAT(d *declaration) []FieldError {
 				}
 			}
 		}
+		// The web interface and SSH also answer on a WireGuard interface's own addresses in a management zone.
+		for _, w := range d.VPN.WireGuard {
+			if w.Enabled && managementZone(d, w.Zone) {
+				for _, raw := range w.Addresses {
+					if p, err := netip.ParsePrefix(raw); err == nil && p.Addr().Is4() {
+						managed = append(managed, p.Addr())
+					}
+				}
+			}
+		}
 	}
 	holdsManaged := func(p netip.Prefix) bool { return slices.ContainsFunc(managed, p.Contains) }
 	externals := make([]netip.Prefix, len(d.NAT.OneToOne))
