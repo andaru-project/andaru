@@ -262,7 +262,10 @@ func TestKeaRebindTakesTheLock(t *testing.T) {
 	if err == nil || len(sent) != 0 {
 		t.Fatalf("Kea was sent %q while an apply held the lock: %v", sent, err)
 	}
-	if err := b.r.SyncPrefixes(t.Context()); err != nil || !slices.Contains(b.net.keaCommands, "kea4-ctrl-socket config-reload") {
+	err = b.r.SyncPrefixes(t.Context())
+	b.net.mu.Lock()
+	defer b.net.mu.Unlock()
+	if err != nil || !slices.Contains(b.net.keaCommands, "kea4-ctrl-socket config-reload") {
 		t.Fatalf("not reloaded once the lock was free: %v %q", err, b.net.keaCommands)
 	}
 }
