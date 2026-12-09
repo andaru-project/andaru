@@ -182,8 +182,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	crls := newCRLRenewer(store, events)
 	// Each saved version, and each change of the users, becomes a commit of the settings repository.
 	settingsRepository := newSyncCoordinator(stateDir, store, identities, events.Publish)
-	keys := newSSHKeys(systemRoot, identities)
-	identities.OnChange(func() { settingsRepository.nudge(); keys.nudge() })
+	identities.OnChange(settingsRepository.nudge)
 	secrets := &secretsFile{path: delivery.SecretsFile, read: store.OutboundSecrets}
 	dynamicDNS.secrets = secrets
 	// ACME orders run through andaru-outbound, which has the network; the engine keeps each order's key.
@@ -344,9 +343,6 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	certSynced := make(chan struct{})
 	go func() { defer close(certSynced); certs.run(lifetime, initialCertErr != nil) }()
 	defer func() { cancel(context.Canceled); <-certSynced }()
-	keysWritten := make(chan struct{})
-	go func() { defer close(keysWritten); keys.run(lifetime) }()
-	defer func() { cancel(context.Canceled); <-keysWritten }()
 	crlsRenewed := make(chan struct{})
 	go func() { defer close(crlsRenewed); crls.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-crlsRenewed }()

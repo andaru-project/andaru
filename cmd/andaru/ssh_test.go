@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,7 +15,7 @@ import (
 
 func TestSSHArgs(t *testing.T) {
 	off := sshOf(map[string]any{"segment": "x"})
-	if off != (sshSettings{Port: 22}) || off.String() != "SSH is off" {
+	if !off.equal(sshSettings{Port: 22}) || off.String() != "SSH is off; admin has no keys" {
 		t.Fatalf("unset: %+v %q", off, off)
 	}
 	s := off
@@ -19,13 +23,13 @@ func TestSSHArgs(t *testing.T) {
 		args []string
 		want sshSettings
 	}{
-		{[]string{"enable"}, sshSettings{true, 22, false}},
-		{[]string{"port", "2222"}, sshSettings{true, 2222, false}},
-		{[]string{"passwords", "on"}, sshSettings{true, 2222, true}},
-		{[]string{"disable"}, sshSettings{false, 2222, true}},
+		{[]string{"enable"}, sshSettings{true, 22, false, nil}},
+		{[]string{"port", "2222"}, sshSettings{true, 2222, false, nil}},
+		{[]string{"passwords", "on"}, sshSettings{true, 2222, true, nil}},
+		{[]string{"disable"}, sshSettings{false, 2222, true, nil}},
 	} {
 		var err error
-		if s, err = sshArgs(s, step.args); err != nil || s != step.want {
+		if s, err = sshArgs(s, step.args); err != nil || !s.equal(step.want) {
 			t.Fatalf("%v: %+v, %v", step.args, s, err)
 		}
 	}
@@ -39,17 +43,17 @@ func TestSSHArgs(t *testing.T) {
 			t.Errorf("port %s: %v", port, err)
 		}
 	}
-	if got := (sshSettings{true, 2222, true}).String(); got != "SSH is on, port 2222, keys and admin's password" {
+	if got := (sshSettings{true, 2222, true, []string{"ssh-ed25519 AAAA a@b", "ssh-rsa BBBB"}}).String(); got != "SSH is on, port 2222, keys and admin's password; admin's keys:\n  ssh-ed25519 AAAA a@b\n  ssh-rsa BBBB" {
 		t.Fatal(got)
 	}
 }
 
 // The batch replaces the management singleton at the version read, with its other fields as they were.
 func TestSSHChanges(t *testing.T) {
-	changes := sshChanges(view("7", `{"segment":"`+mgmtSeg+`","allowedSources":["192.0.2.0/24"]}`), sshSettings{true, 2222, false})
+	changes := sshChanges(view("7", `{"segment":"`+mgmtSeg+`","allowedSources":["192.0.2.0/24"]}`), sshSettings{true, 2222, false, []string{"ssh-ed25519 AAAA a@b"}})
 	op := changes.Operations[0]
 	if len(changes.Operations) != 1 || op.Op != "replace" || op.Collection != "management" || *op.ExpectedVersion != "7" ||
-		string(op.Value) != `{"allowedSources":["192.0.2.0/24"],"segment":"`+mgmtSeg+`","ssh":{"enabled":true,"port":2222,"passwords":false}}` {
+		string(op.Value) != `{"allowedSources":["192.0.2.0/24"],"segment":"`+mgmtSeg+`","ssh":{"enabled":true,"port":2222,"passwords":false,"keys":["ssh-ed25519 AAAA a@b"]}}` {
 		t.Fatalf("%+v %s", changes, op.Value)
 	}
 }
@@ -65,32 +69,46 @@ func TestYesNo(t *testing.T) {
 	}
 }
 
-// --ssh-keys reads one key a line, skipping blank lines and comments; --ssh-allowed takes true or false.
-func TestUserUpdateSSH(t *testing.T) {
+// keys FILE reads one key a line, skipping blank lines and comments; an empty file removes the keys.
+func TestSSHKeysArgs(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "keys")
 	if err := os.WriteFile(file, []byte("# laptop\nssh-ed25519 AAAA a@b\n\n  ssh-rsa BBBB  \n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	id := "8f1c2a4e-6b3d-4c5e-9f7a-1b2c3d4e5f60"
-	spec, err := parseUserUpdate([]string{id, "--revision", "3", "--ssh-allowed", "true", "--ssh-keys", file})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var body struct {
-		SSHAllowed bool     `json:"sshAllowed"`
-		SSHKeys    []string `json:"sshKeys"`
-	}
-	if err = json.Unmarshal(spec.payload, &body); err != nil || !body.SSHAllowed || !slices.Equal(body.SSHKeys, []string{"ssh-ed25519 AAAA a@b", "ssh-rsa BBBB"}) {
-		t.Fatalf("%s, %v", spec.payload, err)
+	s, err := sshArgs(sshSettings{Port: 22}, []string{"keys", file})
+	if err != nil || !slices.Equal(s.Keys, []string{"ssh-ed25519 AAAA a@b", "ssh-rsa BBBB"}) {
+		t.Fatalf("%+v, %v", s, err)
 	}
 	empty := filepath.Join(t.TempDir(), "none")
 	_ = os.WriteFile(empty, nil, 0o600)
-	if spec, err = parseUserUpdate([]string{id, "--revision", "3", "--ssh-keys", empty}); err != nil || string(spec.payload) != `{"expectedRevision":3,"sshKeys":[]}` {
-		t.Fatalf("no keys: %s, %v", spec.payload, err)
+	if s, err = sshArgs(s, []string{"keys", empty}); err != nil || len(s.Keys) != 0 {
+		t.Fatalf("no keys: %+v, %v", s, err)
 	}
-	for _, bad := range [][]string{{"--ssh-allowed", "yes"}, {"--ssh-keys", filepath.Join(t.TempDir(), "missing")}} {
-		if _, err = parseUserUpdate(append([]string{id, "--revision", "3"}, bad...)); err == nil {
-			t.Errorf("%v accepted", bad)
-		}
+	if raw, _ := json.Marshal(s); string(raw) != `{"enabled":false,"port":22,"passwords":false}` {
+		t.Fatalf("no keys: %s", raw)
+	}
+	if _, err = sshArgs(s, []string{"keys", filepath.Join(t.TempDir(), "missing")}); err == nil || errors.Is(err, errUsage) {
+		t.Fatalf("missing file: %v", err)
+	}
+}
+
+// keys FILE is read once, after the engine is reached: piped keys are not spent on a run that changes nothing.
+func TestSSHKeysPipeReadOnce(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if _, err = w.WriteString("ssh-ed25519 AAAA a@b\n"); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	var out, diag bytes.Buffer
+	socket := filepath.Join(t.TempDir(), "absent.sock")
+	if code := runSSH(context.Background(), socket, []string{"keys", fmt.Sprintf("/dev/fd/%d", r.Fd())}, &out, &diag); code != 1 {
+		t.Fatalf("exit %d: %s", code, diag.String())
+	}
+	if rest, _ := io.ReadAll(r); string(rest) != "ssh-ed25519 AAAA a@b\n" {
+		t.Fatalf("the pipe was read: %q left", rest)
 	}
 }

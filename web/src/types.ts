@@ -34,9 +34,6 @@ export interface User {
   revision: number;
   createdAt: number;
   updatedAt: number;
-  // Signs in over SSH, as the console account admin, while an enabled administrator and SSH is on.
-  sshAllowed: boolean;
-  sshKeys: string[];
 }
 
 export interface Role {
@@ -759,8 +756,8 @@ export interface ManagementConfig {
   certificate?: string;
   // The settings sync standby's addressing: one of the segment's static IPv4 addresses, and the active node's address.
   standby?: { address: string; gateway: string };
-  // This node's SSH server: off when absent. It signs in as the console account admin.
-  ssh?: { enabled: boolean; port: number; passwords: boolean };
+  // This node's SSH server: off when absent. It signs in as the console account admin, with keys (OpenSSH public keys).
+  ssh?: { enabled: boolean; port: number; passwords: boolean; keys?: string[] };
 }
 
 export type PkiKeyAlgorithm = 'ecdsa-p256' | 'ecdsa-p384' | 'rsa-2048' | 'rsa-4096';

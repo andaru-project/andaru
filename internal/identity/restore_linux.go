@@ -229,8 +229,7 @@ func validateUsersBackup(document usersBackupDocument) error {
 	for _, account := range document.Accounts {
 		parsed, err := uuid.Parse(account.ID)
 		roles, roleErr := canonicalRoleIDs(account.RoleIDs)
-		keys, keysErr := CanonicalSSHKeys(account.SSHKeys)
-		if err != nil || keysErr != nil || !slices.Equal(keys, account.SSHKeys) || parsed.Version() != 4 || parsed.String() != account.ID || account.ID <= last || ids[account.ID] || logins[account.Login] || account.RoleIDs == nil || roleErr != nil || !slices.Equal(roles, account.RoleIDs) || validateAccountFields(account.Login, account.DisplayName, account.Kind) != nil || account.CreatedAt < 0 || account.UpdatedAt < account.CreatedAt {
+		if err != nil || parsed.Version() != 4 || parsed.String() != account.ID || account.ID <= last || ids[account.ID] || logins[account.Login] || account.RoleIDs == nil || roleErr != nil || !slices.Equal(roles, account.RoleIDs) || validateAccountFields(account.Login, account.DisplayName, account.Kind) != nil || account.CreatedAt < 0 || account.UpdatedAt < account.CreatedAt {
 			return ErrInvalid
 		}
 		last, ids[account.ID], logins[account.Login] = account.ID, true, true
@@ -418,8 +417,6 @@ func accountChanges(before, after []backupAccount, beforePasswords, afterPasswor
 			{"login", previous.Login != account.Login},
 			{"password", oldPasswords[account.ID] != newPasswords[account.ID]},
 			{"roleIds", !slices.Equal(previous.RoleIDs, account.RoleIDs)},
-			{"sshAllowed", previous.SSHAllowed != account.SSHAllowed},
-			{"sshKeys", !slices.Equal(previous.SSHKeys, account.SSHKeys)},
 			{"updatedAt", previous.UpdatedAt != account.UpdatedAt}, // what accountCounts counts, so no update goes unlisted
 		} {
 			if f.changed {
@@ -457,8 +454,7 @@ func accountCounts(before, after []backupAccount) RestoreCounts {
 }
 
 func accountEqual(a, b backupAccount) bool {
-	return a.ID == b.ID && a.Login == b.Login && a.DisplayName == b.DisplayName && a.Kind == b.Kind && a.Enabled == b.Enabled && a.CreatedAt == b.CreatedAt && a.UpdatedAt == b.UpdatedAt && slices.Equal(a.RoleIDs, b.RoleIDs) &&
-		a.SSHAllowed == b.SSHAllowed && slices.Equal(a.SSHKeys, b.SSHKeys)
+	return a.ID == b.ID && a.Login == b.Login && a.DisplayName == b.DisplayName && a.Kind == b.Kind && a.Enabled == b.Enabled && a.CreatedAt == b.CreatedAt && a.UpdatedAt == b.UpdatedAt && slices.Equal(a.RoleIDs, b.RoleIDs)
 }
 
 func credentialCounts(before, after credentialsBackupDocument) RestoreCounts {
@@ -603,7 +599,7 @@ func applyRestore(ctx context.Context, tx *sql.Tx, users usersBackupDocument, cr
 			}
 		}
 		for _, value := range users.Accounts {
-			account := Account{ID: value.ID, Login: value.Login, DisplayName: value.DisplayName, Kind: value.Kind, Enabled: value.Enabled, RoleIDs: value.RoleIDs, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt, SSHAllowed: value.SSHAllowed, SSHKeys: value.SSHKeys}
+			account := Account{ID: value.ID, Login: value.Login, DisplayName: value.DisplayName, Kind: value.Kind, Enabled: value.Enabled, RoleIDs: value.RoleIDs, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt}
 			if err = insertAccount(ctx, tx, account); err != nil {
 				return accountWriteError(err)
 			}

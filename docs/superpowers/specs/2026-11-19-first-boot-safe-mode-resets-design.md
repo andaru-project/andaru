@@ -7,7 +7,7 @@ Status: owner decisions from 2026-11-19 below, revised by [#423](https://github.
 Andaru ships as its own image ([appliance image design](2026-11-18-appliance-image-design.md)). This document designs how a box gets from an install medium to a working first configuration, and how an operator gets a misbehaving box back. It covers four things:
 
 - an offline installer that asks for the management interface and carries it into the installed box;
-- console and SSH access, with SSH keys owned by Andaru accounts;
+- console and SSH access, with the SSH keys of `admin` in Andaru's settings;
 - a safe-mode boot that runs no add-ons;
 - a soft reset beside the existing full factory reset.
 
@@ -22,12 +22,12 @@ From the 2026-11-19 conversation:
 - **Disk choice:** the installer prompts for the disk, unless a kernel argument presets it.
 - **First access is the local console and the web interface** (#423). The administrator is `admin`, with the password given to the installer. There is no default password and no forced change (#489).
 - **Console:** tty1 and the serial console log in automatically to Andaru's console. Once setup is complete, its root shell and both resets ask for an administrator's password.
-- **Andaru owns SSH keys.** The keys an administrator logs in with belong to that Andaru account, not to the operating system.
+- **Andaru owns SSH keys.** The keys `admin` signs in with are in Andaru's settings (`management.ssh.keys`, [SSH settings](2026-12-08-ssh-settings-design.md)), not in the operating system.
 - **Safe mode:** a boot that enables no add-ons at all, to recover from an add-on that broke the box.
 - **Soft reset:**
   - It wipes everything except each interface's own network settings.
   - Every link stays with its own settings: physical links, VLANs, bonds, bridges and PPPoE links. On fibre the WAN is often a VLAN, and an uplink may be a bond. (This revises the first ruling that VLANs go.)
-  - It keeps only the administrator performing the reset, with their password and SSH keys.
+  - It keeps only the administrator performing the reset, with their password.
   - It keeps DHCP and DNS on the management LAN, and the audit log.
 - **Full factory reset:** the existing one ([2026-11-17 design](2026-11-17-factory-reset-data-design.md)). It keeps only the management interface's settings and wipes everything else, the audit log, accounts, passwords and SSH keys included. It asks for the new password of `admin`; its hash travels in the reset journal, and the box comes back with `admin` and that password (#489).
 - **Release rebuilds on a newer Fedora CoreOS wait for slice 5** (updates).

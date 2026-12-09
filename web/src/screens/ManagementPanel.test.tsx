@@ -78,9 +78,9 @@ describe('ManagementPanel', () => {
     );
 
     expect(screen.getByText('Admin workstation')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    expect(await screen.findByRole('dialog', { name: 'Edit management access' })).toBeInTheDocument();
-    expect(screen.getByText('Verify management access before applying')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    expect(await screen.findByRole('dialog', { name: 'Edit admin access' })).toBeInTheDocument();
+    expect(screen.getByText('Verify admin access before applying')).toBeInTheDocument();
 
     // Management is reached at a static IPv4 address and never reaches out: the DHCP DMZ, the static WAN with its
     // gateway and the segment taking IPv6 by SLAAC are not offered; a static IPv6 address beside the IPv4 one is.
@@ -95,7 +95,7 @@ describe('ManagementPanel', () => {
     expect(await screen.findByText('Selected link is disabled')).toBeInTheDocument();
     expect(screen.getByText('Moving management segment')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Save management access' }));
+    await user.click(screen.getByRole('button', { name: 'Save admin access' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(ifMatch).toBe('"management.3"');
     expect(savedBody).toEqual({ segment: 'seg_off', allowedSources: ['adr_admin'] });
@@ -119,16 +119,17 @@ describe('ManagementPanel', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('SSH:').nextSibling).toHaveTextContent('Off');
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit admin access' });
     expect(within(dialog).getByLabelText('Port')).toBeDisabled();
     await user.click(within(dialog).getByLabelText('Enable SSH'));
     const port = within(dialog).getByLabelText('Port');
     await user.clear(port);
     await user.type(port, '2222');
-    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await user.type(within(dialog).getByLabelText('Keys'), '# laptop{enter} ssh-ed25519 AAAA admin@laptop {enter}{enter}');
+    await user.click(within(dialog).getByRole('button', { name: 'Save admin access' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
-    expect(savedBody).toEqual({ segment: 'seg_lan', ssh: { enabled: true, port: 2222, passwords: false } });
+    expect(savedBody).toEqual({ segment: 'seg_lan', ssh: { enabled: true, port: 2222, passwords: false, keys: ['ssh-ed25519 AAAA admin@laptop'] } });
 
     rerender(
       <MemoryRouter>
@@ -136,6 +137,30 @@ describe('ManagementPanel', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('SSH:').nextSibling).toHaveTextContent('Port 2222 · keys and admin password');
+  });
+
+  it('keeps admin\'s keys when saving other settings, and shows a refused key under the keys field', async () => {
+    const user = userEvent.setup();
+    const management = { segment: 'seg_lan', ssh: { enabled: true, port: 22, passwords: false, keys: ['ssh-ed25519 AAAA admin@laptop'] } };
+    const bodies: unknown[] = [];
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: management }),
+      '/api/v1/config': () => jsonResponse(200, { ...baseSnapshot, value: { ...baseSnapshot.value, management } }),
+      'PUT /api/v1/config/management': (init) => {
+        bodies.push(JSON.parse(String(init?.body ?? '{}')));
+        return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'configuration validation failed', details: [{ path: '/management/ssh/keys/0', key: 'config.ssh.keyInvalid', params: { index: 1 }, message: 'Bad key.' }] } });
+      },
+    });
+    render(
+      <MemoryRouter>
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={{ ...baseSnapshot, value: { ...baseSnapshot.value, management } }} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit admin access' });
+    await user.click(within(dialog).getByRole('button', { name: 'Save admin access' }));
+    await waitFor(() => expect(within(dialog).getByLabelText('Keys')).toHaveAccessibleDescription(expect.stringContaining('SSH key 1 must be one OpenSSH public key')));
+    expect(bodies).toEqual([management]);
   });
 
   it('offers a segment with delegated IPv6, says which segments are listed when a search finds none, and shows the IPv4-source refusal under the sources field', async () => {
@@ -162,8 +187,8 @@ describe('ManagementPanel', () => {
       }),
     });
     render(<ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit admin access' });
 
     const picker = within(dialog).getByLabelText(/^Management segment/, { selector: 'input' });
     await user.click(picker);
@@ -173,7 +198,7 @@ describe('ManagementPanel', () => {
     expect(await screen.findByText('No match. Only internal segments with a static IPv4 address are listed.')).toBeInTheDocument();
     await user.keyboard('{Escape}');
 
-    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save admin access' }));
     const message = await within(dialog).findByText('Management allowed sources need at least one IPv4 address: the web interface listens on the management segment\'s static IPv4 address, the only one a factory reset keeps.');
     const sources = within(dialog).getByLabelText(/^Allowed management sources/, { selector: 'input' });
     expect(sources).toHaveAttribute('aria-invalid', 'true');
@@ -196,12 +221,12 @@ describe('ManagementPanel', () => {
       <ManagementPanel api={new ApiClient('csrf')} snapshot={unsetSnapshot} canWrite={false} canManageCertificates={false} onSaved={onSaved} onSessionLost={vi.fn()} />,
     );
     expect(screen.getByText('No management segment is set')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /management access/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /admin access/i })).not.toBeInTheDocument();
 
     rerender(
       <ManagementPanel api={new ApiClient('csrf')} snapshot={emptySegmentsSnapshot} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} />,
     );
-    expect(screen.queryByRole('button', { name: /management access/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /admin access/i })).not.toBeInTheDocument();
 
     let ifMatch: string | null = null;
     let savedBody: unknown;
@@ -218,16 +243,16 @@ describe('ManagementPanel', () => {
     rerender(
       <ManagementPanel api={new ApiClient('csrf')} snapshot={unsetSnapshot} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} />,
     );
-    await user.click(screen.getByRole('button', { name: 'Configure management access' }));
+    await user.click(screen.getByRole('button', { name: 'Configure admin access' }));
 
     // Submitting without choosing a segment fails client validation instead of auto-selecting segments[0].
-    await user.click(await screen.findByRole('button', { name: 'Save management access' }));
+    await user.click(await screen.findByRole('button', { name: 'Save admin access' }));
     expect(await screen.findByText('Choose a management segment.')).toBeInTheDocument();
     expect(onSaved).not.toHaveBeenCalled();
 
     await user.click(screen.getByLabelText(/^Management segment/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: /^LAN \(/ }));
-    await user.click(screen.getByRole('button', { name: 'Save management access' }));
+    await user.click(screen.getByRole('button', { name: 'Save admin access' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(ifMatch).toBe('"management.0"');
     expect(savedBody).toEqual({ segment: 'seg_lan' });
@@ -280,25 +305,25 @@ describe('ManagementPanel', () => {
     expect(screen.getByText('adr_gone (missing)')).toBeInTheDocument();
 
     // Open error surfaces inline.
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
     expect(await screen.findByText('Store unavailable.')).toBeInTheDocument();
 
     // Retry open -> succeeds, then 422 maps unprefixed /segment and /allowedSources/0.
     getMode = 'ok';
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    await user.click(await screen.findByRole('button', { name: 'Save management access' }));
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    await user.click(await screen.findByRole('button', { name: 'Save admin access' }));
     expect(await screen.findByText('Segment must be enabled.')).toBeInTheDocument();
     expect(screen.getByText('Alias does not exist.')).toBeInTheDocument();
 
     // 412 conflict calls onRefresh so parent snapshot reloads and keeps the conflict alert visible.
     putMode = 'conflict';
-    await user.click(screen.getByRole('button', { name: 'Save management access' }));
+    await user.click(screen.getByRole('button', { name: 'Save admin access' }));
     await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
     expect(await screen.findByText(/changed by someone else/i)).toBeInTheDocument();
 
     // 401 signs out.
     putMode = 'unauth';
-    await user.click(screen.getByRole('button', { name: 'Save management access' }));
+    await user.click(screen.getByRole('button', { name: 'Save admin access' }));
     await waitFor(() => expect(onSessionLost).toHaveBeenCalledTimes(1));
   });
 
@@ -319,8 +344,8 @@ describe('ManagementPanel', () => {
       <ManagementPanel api={api} snapshot={baseSnapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    await screen.findByRole('dialog', { name: 'Edit admin access' });
     const segmentSelect = screen.getByLabelText(/^Management segment/, { selector: 'input' });
     await user.click(segmentSelect);
     await user.click(await screen.findByRole('option', { name: /Mgmt VLAN/ }));
@@ -328,7 +353,7 @@ describe('ManagementPanel', () => {
 
     // Transient poll failure clears parent snapshot; drawer and unsaved edits must stay mounted.
     rerender(<ManagementPanel api={api} snapshot={undefined} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />);
-    expect(screen.getByRole('dialog', { name: 'Edit management access' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Edit admin access' })).toBeInTheDocument();
     expect(screen.getByText('Moving management segment')).toBeInTheDocument();
   });
 
@@ -359,8 +384,8 @@ describe('ManagementPanel', () => {
     });
 
     render(<ManagementPanel api={new ApiClient('csrf')} snapshot={snapWithDynamic} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit admin access' });
     const sourcesInput = within(dialog).getByLabelText(/^Allowed management sources/, { selector: 'input' });
     await user.click(sourcesInput);
     const listbox = document.getElementById(sourcesInput.getAttribute('aria-controls')!)!;
@@ -412,12 +437,12 @@ describe('ManagementPanel', () => {
     expect(screen.queryByText('10.0.0.1 (missing)')).not.toBeInTheDocument();
 
     // Typing a literal IP and saving sends it directly without creating any alias.
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit admin access' });
     const sourcesInput = within(dialog).getByLabelText(/^Allowed management sources/, { selector: 'input' });
     await user.type(sourcesInput, '10.0.0.1{Enter}');
     await user.type(sourcesInput, '10.0.0.0/24');
-    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save admin access' }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(aliasCreateCalls).toBe(0);
@@ -473,11 +498,11 @@ describe('ManagementPanel', () => {
     );
 
     expect(screen.getByText('Built-in bootstrap certificate')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit admin access' });
     await user.click(within(dialog).getByLabelText(/^HTTPS certificate/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: /Gateway HTTPS/ }));
-    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save admin access' }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(savedBody).toEqual({ segment: 'seg_lan', certificate: 'crt_web' });
@@ -517,8 +542,8 @@ describe('ManagementPanel', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('Recovery segments:')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    await screen.findByRole('dialog', { name: 'Edit admin access' });
     await user.click(screen.getByLabelText(/^Recovery segments/, { selector: 'input' }));
     const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
     // Not the management segment (LAN), not the DHCP uplink (DMZ).
@@ -526,7 +551,7 @@ describe('ManagementPanel', () => {
     expect(options.some((o) => o?.startsWith('DMZ'))).toBe(false);
     await user.click(screen.getByRole('option', { name: /IoT/ }));
     await user.click(screen.getByRole('option', { name: /Mgmt VLAN/ }));
-    await user.click(screen.getByRole('button', { name: 'Save management access' }));
+    await user.click(screen.getByRole('button', { name: 'Save admin access' }));
     await waitFor(() => expect(savedBody).toEqual({ segment: 'seg_lan', recoverySegments: ['seg_iot', 'seg_off'] }));
   });
 
@@ -547,11 +572,11 @@ describe('ManagementPanel', () => {
         <ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />
       </MemoryRouter>,
     );
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    await screen.findByRole('dialog', { name: 'Edit admin access' });
     await user.click(screen.getByLabelText(/^Management segment/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: /Mgmt VLAN/ }));
-    await user.click(screen.getByRole('button', { name: 'Save management access' }));
+    await user.click(screen.getByRole('button', { name: 'Save admin access' }));
     await waitFor(() => expect(savedBody).toEqual({ segment: 'seg_off' }));
   });
 
@@ -566,8 +591,8 @@ describe('ManagementPanel', () => {
         <ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} />
       </MemoryRouter>,
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Edit management access' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    await userEvent.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit admin access' });
     expect(within(dialog).getAllByText('seg_gone (missing)').length).toBeGreaterThan(0);
   });
   it('offers only zones without a segment or an uplink as management zones, shows them, and saves them once each', async () => {
@@ -597,14 +622,14 @@ describe('ManagementPanel', () => {
     );
     expect(screen.getByText('Management zones:')).toBeInTheDocument();
     expect(screen.getAllByText('Tunnel')).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    await screen.findByRole('dialog', { name: 'Edit admin access' });
     await user.click(screen.getByLabelText(/^Management zones/, { selector: 'input' }));
     const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
     // Not LAN or DMZ, which hold segments, nor the zone of the OpenVPN client used as an uplink.
     expect(options).toEqual(['Tailnet', 'Tunnel']);
     await user.click(screen.getByRole('option', { name: 'Tailnet' }));
-    await user.click(screen.getByRole('button', { name: 'Save management access' }));
+    await user.click(screen.getByRole('button', { name: 'Save admin access' }));
     await waitFor(() => expect(savedBody).toEqual({ segment: 'seg_lan', zones: ['zon_wg', 'zon_tailnet'] }));
   });
 
@@ -615,8 +640,8 @@ describe('ManagementPanel', () => {
       '/api/v1/config': () => jsonResponse(200, baseSnapshot),
     });
     render(<MemoryRouter><ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    await screen.findByRole('dialog', { name: 'Edit admin access' });
     await user.click(screen.getByLabelText(/^Management zones/, { selector: 'input' }));
     expect(await screen.findByText(/^No zone can be a management zone\./)).toBeInTheDocument();
   });
@@ -638,10 +663,10 @@ describe('ManagementPanel', () => {
     render(<MemoryRouter><ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
     expect(screen.getByText('zon_gone (missing)')).toBeInTheDocument();
     expect(screen.getByText('Any address on the management segment or in the management zones')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit admin access' });
     expect(within(dialog).getAllByText('zon_gone (missing)').length).toBeGreaterThan(0);
-    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save admin access' }));
     const zones = within(dialog).getByLabelText(/^Management zones/, { selector: 'input' });
     await waitFor(() => expect(zones).toHaveAttribute('aria-invalid', 'true'));
   });
@@ -667,21 +692,21 @@ describe('ManagementPanel', () => {
     const onSaved = vi.fn();
     render(<MemoryRouter><ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
     expect(screen.getByText('Settings sync standby:').nextElementSibling).toHaveTextContent('None');
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit admin access' });
     expect(within(dialog).getByText(/the gateway it reaches the repository through: the active node's address/)).toBeInTheDocument();
 
     await user.click(within(dialog).getByLabelText('Standby address', { selector: 'input' }));
     expect(screen.getByRole('option', { name: '192.168.1.1/24' })).toBeInTheDocument();
     await user.click(screen.getByRole('option', { name: '192.168.1.2/24' }));
     await user.type(within(dialog).getByLabelText('Standby gateway'), '192.168.1.2');
-    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save admin access' }));
     expect(await within(dialog).findByText('The standby gateway must be a host address in the standby address\'s subnet, other than the standby address.')).toBeInTheDocument();
     expect(within(dialog).getByLabelText('Standby gateway')).toHaveAttribute('aria-invalid', 'true');
 
     await user.clear(within(dialog).getByLabelText('Standby gateway'));
     await user.type(within(dialog).getByLabelText('Standby gateway'), '192.168.1.1');
-    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save admin access' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(bodies.at(-1)).toEqual({ segment: 'seg_lan', allowedSources: ['adr_admin'], standby: { address: '192.168.1.2/24', gateway: '192.168.1.1' } });
   });
@@ -702,14 +727,14 @@ describe('ManagementPanel', () => {
     const onSaved = vi.fn();
     render(<MemoryRouter><ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
     expect(screen.getByText('192.168.1.1/24 via 192.168.1.254')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Edit admin access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit admin access' });
     expect(within(dialog).getByLabelText('Standby address', { selector: 'input' })).toHaveValue('192.168.1.1/24');
     await user.click(within(dialog).getByLabelText('Standby address', { selector: 'input' }));
     await user.click(screen.getByRole('option', { name: '192.168.1.1/24' }));
     // The gateway left as it was does not keep half a standby block.
     expect(within(dialog).getByLabelText('Standby gateway')).toHaveValue('192.168.1.254');
-    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save admin access' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(saved).toEqual({ segment: 'seg_lan' });
   });

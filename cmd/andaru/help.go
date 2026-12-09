@@ -375,8 +375,6 @@ Example:
        andaru ctl users update ID --revision N [--login LOGIN]
                                [--display-name NAME] [--kind KIND]
                                [--roles ID,...] [--enabled true|false]
-                               [--ssh-allowed true|false]
-                               [--ssh-keys FILE]
        andaru ctl users disable|delete|password-reset ID --revision N
        andaru ctl users admin-password
 `, `
@@ -404,15 +402,6 @@ Options:
   --roles ID,...       role IDs, comma-separated
   --disabled           create the account disabled
   --enabled BOOL       true enables the account, false disables it
-  --ssh-allowed BOOL   true lets the account sign in over SSH, as the console
-                       account admin, while it is an enabled administrator
-                       and SSH is on (andaru ctl ssh)
-  --ssh-keys FILE      replace the account's SSH keys with FILE's OpenSSH
-                       public keys, one per line (authorized_keys lines
-                       without options; blank lines and # comments are
-                       skipped; at most 16); an empty file removes them,
-                       /dev/stdin reads standard input. users get lists
-                       them
   --revision N         identity revision your last read returned
   --cursor CURSOR      continue from a previous page's nextCursor
   --limit N            maximum accounts, 1-100 (default 50)
@@ -461,21 +450,21 @@ change not yet applied. Run it on the console: a session over the management
 LAN drops, and only an apply that fails rolls back, not a port or address
 that cannot be reached. Interactive; requires root.
 `},
-	{"ssh", "Turn SSH on or off; set its port and password sign-in",
+	{"ssh", "Turn SSH on or off; set its port, password sign-in and keys",
 		`usage: andaru ctl ssh
        andaru ctl ssh enable|disable
        andaru ctl ssh port N
        andaru ctl ssh passwords on|off
+       andaru ctl ssh keys FILE
 `, `
-SSH signs in as the console account admin, with the keys of the enabled
-administrators allowed SSH (andaru ctl users update --ssh-allowed,
---ssh-keys) and, when passwords are on, admin's password. Root cannot sign
-in. SSH answers where the web interface does: on the management LAN, under
-its allowed sources. These settings are this node's own; settings sync does
-not share them, and a factory reset turns SSH off.
+SSH signs in as the console account admin, with admin's keys and, when
+passwords are on, admin's password. Root cannot sign in. SSH answers where
+the web interface does: on the management LAN, under its allowed sources.
+These settings are this node's own; settings sync does not share them, and a
+factory reset turns SSH off.
 
-Without arguments, shows SSH's state and asks whether to turn it on, its
-port and whether it accepts admin's password, then saves the change and
+Without arguments, shows SSH's state and keys and asks whether to turn it on,
+its port and whether it accepts admin's password, then saves the change and
 applies it, with any saved change not yet applied. With arguments, it
 changes the one setting and saves and applies it without asking, again with
 any saved change not yet applied. Requires root.
@@ -487,6 +476,10 @@ Commands:
                   refused
   passwords on|off
                   Accept admin's password, besides keys, or keys only
+  keys FILE       Replace admin's keys with FILE's OpenSSH public keys, one
+                  per line (authorized_keys lines without options; blank
+                  lines and # comments are skipped; at most 16); an empty
+                  file removes them, /dev/stdin reads standard input
 `},
 	{"factory-reset", "Erase Andaru's state and start over",
 		"usage: andaru ctl factory-reset run|abort|status\n", `

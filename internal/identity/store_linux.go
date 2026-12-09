@@ -543,14 +543,6 @@ func (s *store) UpdateAccount(ctx context.Context, id string, expectedRevision i
 	if input.Enabled != nil {
 		account.Enabled = *input.Enabled
 	}
-	if input.SSHAllowed != nil {
-		account.SSHAllowed = *input.SSHAllowed
-	}
-	if input.SSHKeys != nil {
-		if account.SSHKeys, err = CanonicalSSHKeys(*input.SSHKeys); err != nil {
-			return Account{}, 0, err
-		}
-	}
 	rolesChanged := false
 	if input.RoleIDs != nil {
 		roleIDs, err := canonicalRoleIDs(*input.RoleIDs)
@@ -581,7 +573,7 @@ func (s *store) UpdateAccount(ctx context.Context, id string, expectedRevision i
 		}
 	}
 	account.UpdatedAt = time.Now().Unix()
-	if _, err = tx.ExecContext(ctx, "UPDATE accounts SET login=?,display_name=?,kind=?,enabled=?,updated_at=?,ssh_allowed=?,ssh_keys=? WHERE id=?", account.Login, account.DisplayName, account.Kind, account.Enabled, account.UpdatedAt, account.SSHAllowed, encodeSSHKeys(account.SSHKeys), id); err != nil {
+	if _, err = tx.ExecContext(ctx, "UPDATE accounts SET login=?,display_name=?,kind=?,enabled=?,updated_at=? WHERE id=?", account.Login, account.DisplayName, account.Kind, account.Enabled, account.UpdatedAt, id); err != nil {
 		return Account{}, 0, accountWriteError(err)
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE metadata SET value=value+1 WHERE key=?", "account_epoch:"+id); err != nil {
@@ -671,20 +663,19 @@ func (s *store) ListAccounts(ctx context.Context, afterLogin string, limit int) 
 			return AccountPage{}, err
 		}
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,login,display_name,kind,enabled,created_at,updated_at,ssh_allowed,ssh_keys FROM accounts WHERE login>? ORDER BY login LIMIT ?", cursor, limit+1)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,login,display_name,kind,enabled,created_at,updated_at FROM accounts WHERE login>? ORDER BY login LIMIT ?", cursor, limit+1)
 	if err != nil {
 		return AccountPage{}, err
 	}
 	accounts := make([]Account, 0, limit+1)
 	for rows.Next() {
 		var account Account
-		var enabled, sshAllowed int
-		var keys string
-		if err = rows.Scan(&account.ID, &account.Login, &account.DisplayName, &account.Kind, &enabled, &account.CreatedAt, &account.UpdatedAt, &sshAllowed, &keys); err != nil {
+		var enabled int
+		if err = rows.Scan(&account.ID, &account.Login, &account.DisplayName, &account.Kind, &enabled, &account.CreatedAt, &account.UpdatedAt); err != nil {
 			rows.Close()
 			return AccountPage{}, err
 		}
-		account.Enabled, account.SSHAllowed, account.SSHKeys = enabled == 1, sshAllowed == 1, decodeSSHKeys(keys)
+		account.Enabled = enabled == 1
 		accounts = append(accounts, account)
 	}
 	err = rows.Err()
@@ -900,7 +891,7 @@ func insertAccount(ctx context.Context, tx *sql.Tx, a Account) error {
 	if a.Enabled {
 		enabled = 1
 	}
-	_, err := tx.ExecContext(ctx, "INSERT INTO accounts(id,login,display_name,kind,enabled,created_at,updated_at,ssh_allowed,ssh_keys) VALUES(?,?,?,?,?,?,?,?,?)", a.ID, a.Login, a.DisplayName, a.Kind, enabled, a.CreatedAt, a.UpdatedAt, a.SSHAllowed, encodeSSHKeys(a.SSHKeys))
+	_, err := tx.ExecContext(ctx, "INSERT INTO accounts(id,login,display_name,kind,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?)", a.ID, a.Login, a.DisplayName, a.Kind, enabled, a.CreatedAt, a.UpdatedAt)
 	return err
 }
 
@@ -911,16 +902,15 @@ type accountQueryer interface {
 
 func accountByID(ctx context.Context, q accountQueryer, id string) (Account, error) {
 	var a Account
-	var enabled, sshAllowed int
-	var keys string
-	err := q.QueryRowContext(ctx, "SELECT id,login,display_name,kind,enabled,created_at,updated_at,ssh_allowed,ssh_keys FROM accounts WHERE id=?", id).Scan(&a.ID, &a.Login, &a.DisplayName, &a.Kind, &enabled, &a.CreatedAt, &a.UpdatedAt, &sshAllowed, &keys)
+	var enabled int
+	err := q.QueryRowContext(ctx, "SELECT id,login,display_name,kind,enabled,created_at,updated_at FROM accounts WHERE id=?", id).Scan(&a.ID, &a.Login, &a.DisplayName, &a.Kind, &enabled, &a.CreatedAt, &a.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return Account{}, ErrNotFound
 	}
 	if err != nil {
 		return Account{}, err
 	}
-	a.Enabled, a.SSHAllowed, a.SSHKeys = enabled == 1, sshAllowed == 1, decodeSSHKeys(keys)
+	a.Enabled = enabled == 1
 	a.RoleIDs, err = accountRoleIDs(ctx, q, id)
 	return a, err
 }

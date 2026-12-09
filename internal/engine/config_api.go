@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
@@ -49,6 +51,7 @@ const (
 	configRequestTooLarge                 msg.Key = "api.config.requestTooLarge"
 	configSavedResponseUnavailable        msg.Key = "api.config.savedResponseUnavailable"
 	configSavedVersionInvalid             msg.Key = "api.config.savedVersionInvalid"
+	configSSHKeysForbidden                msg.Key = "api.config.sshKeysForbidden"
 	configStorageUnavailable              msg.Key = "api.config.storageUnavailable"
 	configUpgradePending                  msg.Key = "api.config.upgradePending"
 	configVersionRequired                 msg.Key = "api.config.versionRequired"
@@ -356,6 +359,31 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		if slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return strings.HasPrefix(o.Collection, "acme.") }) && !hasCapability(actor, authz.CertificatesManage) {
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configAcmeForbidden))
 			return
+		}
+		// Admin's SSH keys open a shell on the box: adding one takes root or a signed-in session with users.manage,
+		// never an API token, which outlives who issued it. The change must replace the very value read here, which the
+		// save checks again, so a key removed meanwhile cannot come back.
+		if !actor.Root && (actor.Actor.Kind != authz.ActorAccount || !hasCapability(actor, authz.UsersManage)) &&
+			slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == "management" && len(o.Value) > 0 }) {
+			current, _, err := store.Get(r.Context(), "management", "management")
+			if err != nil {
+				writeMessage(w, r, 503, "STORE_UNAVAILABLE", msg.New(configStorageUnavailable))
+				return
+			}
+			for _, o := range changes.Operations {
+				if o.Collection == "management" && o.ExpectedVersion == nil {
+					writeMessage(w, r, 428, "PRECONDITION_REQUIRED", msg.New(configVersionRequired))
+					return
+				}
+				if o.Collection == "management" && *o.ExpectedVersion != current.Version {
+					writeMessage(w, r, 412, "PRECONDITION_FAILED", msg.New(configChangedSinceRead))
+					return
+				}
+			}
+			if addsSSHKey(changes, current.Value) {
+				writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configSSHKeysForbidden))
+				return
+			}
 		}
 		var pkiFinishes []func(audit.Result)
 		var replacedCertIDs []string
@@ -683,4 +711,37 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, *apiFail
 		out.Limit = n
 	}
 	return out, nil
+}
+
+// addsSSHKey reports whether changes give management.ssh a key that current, the saved management value, lacks.
+// Keys compare by their key material, so whitespace or a comment changed on a saved key adds nothing.
+func addsSSHKey(changes config.Changes, current json.RawMessage) bool {
+	material := func(line string) string {
+		if key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(line)); err == nil {
+			return string(key.Marshal())
+		}
+		return line
+	}
+	keys := func(raw json.RawMessage) []string {
+		var m struct {
+			SSH *struct {
+				Keys []string `json:"keys"`
+			} `json:"ssh"`
+		}
+		if json.Unmarshal(raw, &m) != nil || m.SSH == nil {
+			return nil
+		}
+		out := make([]string, len(m.SSH.Keys))
+		for i, k := range m.SSH.Keys {
+			out[i] = material(k)
+		}
+		return out
+	}
+	have := keys(current)
+	for _, o := range changes.Operations {
+		if o.Collection == "management" && slices.ContainsFunc(keys(o.Value), func(k string) bool { return !slices.Contains(have, k) }) {
+			return true
+		}
+	}
+	return false
 }

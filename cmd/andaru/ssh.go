@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -14,20 +16,29 @@ import (
 
 // sshSettings is management.ssh: off, on port 22 and keys only until set.
 type sshSettings struct {
-	Enabled   bool `json:"enabled"`
-	Port      int  `json:"port"`
-	Passwords bool `json:"passwords"`
+	Enabled   bool     `json:"enabled"`
+	Port      int      `json:"port"`
+	Passwords bool     `json:"passwords"`
+	Keys      []string `json:"keys,omitempty"`
 }
 
 func (s sshSettings) String() string {
-	if !s.Enabled {
-		return "SSH is off"
+	state := "SSH is off"
+	if s.Enabled {
+		accepts := "keys only"
+		if s.Passwords {
+			accepts = "keys and admin's password"
+		}
+		state = fmt.Sprintf("SSH is on, port %d, %s", s.Port, accepts)
 	}
-	accepts := "keys only"
-	if s.Passwords {
-		accepts = "keys and admin's password"
+	if len(s.Keys) == 0 {
+		return state + "; admin has no keys"
 	}
-	return fmt.Sprintf("SSH is on, port %d, %s", s.Port, accepts)
+	return state + "; admin's keys:\n  " + strings.Join(s.Keys, "\n  ")
+}
+
+func (s sshSettings) equal(o sshSettings) bool {
+	return s.Enabled == o.Enabled && s.Port == o.Port && s.Passwords == o.Passwords && slices.Equal(s.Keys, o.Keys)
 }
 
 // sshOf reads management.ssh from the management singleton's value.
@@ -39,7 +50,7 @@ func sshOf(management map[string]any) sshSettings {
 	return s
 }
 
-// sshArgs applies andaru ctl ssh's non-interactive form to s: enable, disable, port N, passwords on|off.
+// sshArgs applies andaru ctl ssh's non-interactive form to s: enable, disable, port N, passwords on|off, keys FILE.
 func sshArgs(s sshSettings, args []string) (sshSettings, error) {
 	switch {
 	case len(args) == 1 && args[0] == "enable":
@@ -54,6 +65,12 @@ func sshArgs(s sshSettings, args []string) (sshSettings, error) {
 		s.Port = port
 	case len(args) == 2 && args[0] == "passwords" && (args[1] == "on" || args[1] == "off"):
 		s.Passwords = args[1] == "on"
+	case len(args) == 2 && args[0] == "keys":
+		keys, err := readSSHKeys(args[1])
+		if err != nil {
+			return s, err
+		}
+		s.Keys = keys
 	default:
 		return s, errUsage
 	}
@@ -131,11 +148,14 @@ func sshChanges(view config.ObjectView, s sshSettings) config.Changes {
 	return config.Changes{Operations: []config.Operation{{Op: "replace", Collection: "management", ExpectedVersion: &version, Value: value}}}
 }
 
-// runSSH is andaru ctl ssh: it turns SSH on or off, and sets its port and whether it accepts passwords, then saves
+// runSSH is andaru ctl ssh: it turns SSH on or off, and sets its port, whether it accepts passwords and admin's keys, then saves
 // and applies the change as andaru ctl management does. Without arguments it asks.
 func runSSH(ctx context.Context, socket string, args []string, stdout, stderr io.Writer) int {
-	if _, err := sshArgs(sshSettings{}, args); len(args) > 0 && errors.Is(err, errUsage) {
-		return ctlUsageError(stderr, "ssh")
+	// keys FILE is read once, below: FILE may be standard input.
+	if len(args) > 0 && !(len(args) == 2 && args[0] == "keys") {
+		if _, err := sshArgs(sshSettings{}, args); errors.Is(err, errUsage) {
+			return ctlUsageError(stderr, "ssh")
+		}
 	}
 	if resetEUID() != 0 {
 		fmt.Fprintln(stderr, "andaru ctl ssh requires root")
@@ -160,7 +180,7 @@ func runSSH(ctx context.Context, socket string, args []string, stdout, stderr io
 	} else if next, err = sshArgs(current, args); err != nil {
 		return cancelled(err)
 	}
-	if next == current {
+	if next.equal(current) {
 		fmt.Fprintln(stdout, "nothing to change")
 		return 0
 	}
@@ -175,4 +195,25 @@ func runSSH(ctx context.Context, socket string, args []string, stdout, stderr io
 	}
 	fmt.Fprintf(stdout, "applied: %s\n", next)
 	return 0
+}
+
+// readSSHKeys reads admin's SSH keys from path, one OpenSSH public key a line; blank lines and # comments are
+// skipped. The engine checks the keys.
+func readSSHKeys(path string) ([]string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, errors.New("the SSH keys file could not be read")
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, 80<<10+1))
+	if err != nil || len(raw) > 80<<10 {
+		return nil, errors.New("the SSH keys file could not be read within its size limit")
+	}
+	keys := []string{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			keys = append(keys, line)
+		}
+	}
+	return keys, nil
 }

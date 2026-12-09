@@ -699,7 +699,7 @@ describe('SyncPanel', () => {
     renderPanel(standbyCaps);
     await user.click(await screen.findByRole('radio', { name: 'Standby' }));
     const explained = screen.getByText('Switching to standby applies the standby configuration').closest('[role="status"]');
-    expect(explained).toHaveTextContent(/Management access then answers on the standby address only/);
+    expect(explained).toHaveTextContent(/Admin access then answers on the standby address only/);
     expect(explained).toHaveTextContent(/Confirm the apply before its deadline, or it rolls back to the previous configuration and role/);
     await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
@@ -896,8 +896,8 @@ describe('SyncPanel', () => {
     await user.click(await screen.findByRole('radio', { name: 'Standby' }));
     await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
-    expect(await screen.findByText('Set this node\'s standby address and gateway in the management settings before switching it to standby: a standby runs on them alone.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open the management access settings' })).toHaveAttribute('href', '/network/interfaces');
+    expect(await screen.findByText('Set this node\'s standby address and gateway in the admin access settings before switching it to standby: a standby runs on them alone.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the admin access settings' })).toHaveAttribute('href', '/network/interfaces');
     // The pick stays, to switch again once they are set.
     expect(screen.getByRole('radio', { name: 'Standby' })).toBeChecked();
   });
