@@ -79,6 +79,12 @@ func TestSSHKeysNeedASessionWithUsersManage(t *testing.T) {
 	if code := put(authz.ActorSystem, management(keyA), "0"); code != http.StatusOK {
 		t.Fatalf("root: %d", code)
 	}
+	if code := call(authz.ActorToken, http.MethodPut, "/api/v1/config/management", management(keyA), "").Code; code != http.StatusPreconditionRequired {
+		t.Errorf("put without a version: %d", code)
+	}
+	if code := call(authz.ActorToken, http.MethodPost, "/api/v1/config/changes", `{"operations":[{"op":"replace","collection":"management","value":`+management(keyA)+`}]}`, "").Code; code != http.StatusPreconditionRequired {
+		t.Errorf("batch without a version: %d", code)
+	}
 	for name, send := range map[string]func(authz.ActorKind, string, string, ...authz.Capability) int{"put": put, "batch": batch} {
 		if code := send(authz.ActorToken, management(keyA, keyB), version(), authz.UsersManage); code != http.StatusForbidden {
 			t.Errorf("%s: token adds a key: %d", name, code)
