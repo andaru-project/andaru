@@ -356,17 +356,33 @@ func managementTaken(d *declaration, f portForward) (hostListener, bool) {
 		return hostListener{}, false
 	}
 	m := d.Management
+	managed := func(s segment) bool { return s.ID == m.Segment || slices.Contains(m.RecoverySegments, s.ID) }
 	// management.zones' addresses are learnt at runtime; the management and recovery segments' IPv4 ones are static.
 	runtime := slices.ContainsFunc(f.IngressZones, func(z string) bool { return slices.Contains(m.Zones, z) })
-	// A reflected forward catches connections on the internal segments too, the management segment among them.
-	on := runtime || slices.ContainsFunc(d.Segments, func(s segment) bool {
-		return (s.ID == m.Segment || slices.Contains(m.RecoverySegments, s.ID)) && (f.Reflection || slices.Contains(f.IngressZones, s.Zone))
-	})
+	on := runtime || slices.ContainsFunc(d.Segments, func(s segment) bool { return managed(s) && slices.Contains(f.IngressZones, s.Zone) })
 	// Only a single IPv4 address the firewall does not own is clearly another host's. This firewall (negated too: fib's
 	// local is the incoming interface's), a negated address, an alias, a network, a range and an IPv6 address (SLAAC,
 	// delegated and link-local ones are learnt at runtime) can all be the firewall's.
 	a, err := netip.ParseAddr(f.To.Address)
-	if !on || (!f.ToNegated && !runtime && err == nil && a.Is4() && !newListenIndex(d).own[a] && !firewallHolds(d, a)) {
+	reaches := on && (f.ToNegated || runtime || err != nil || !a.Is4() || newListenIndex(d).own[a] || firewallHolds(d, a))
+	// A reflected forward catches connections on the internal segments too, the management segment among them, to its
+	// destination: an alias, or a literal holding a management or recovery address. With self, render keeps the
+	// internal segments' own addresses out.
+	if lit, ok := parseAddressLiteral(f.To.Address); f.Reflection && !f.To.Self && !reaches {
+		reaches = !ok || slices.ContainsFunc(d.Segments, func(s segment) bool {
+			return managed(s) && slices.ContainsFunc(staticPrefixes(s), func(p netip.Prefix) bool {
+				a := p.Addr()
+				switch lit.kind {
+				case "network":
+					return lit.prefix.Contains(a)
+				case "range":
+					return lit.first.Compare(a) <= 0 && a.Compare(lit.last) <= 0
+				}
+				return lit.canonical == a.String()
+			})
+		})
+	}
+	if !reaches {
 		return hostListener{}, false
 	}
 	for _, l := range hostListeners(d) {

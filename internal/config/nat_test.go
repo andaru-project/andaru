@@ -407,7 +407,14 @@ func TestPortForwardTakesManagementPort(t *testing.T) {
 			}},
 		"management zones": {fields: map[string]any{"ports": "8443", "to": to("203.0.113.1"), "ingressZones": nil}, refused: []string{ports},
 			setup: func(d map[string]any) { d["management"].(map[string]any)["zones"] = []any{wanZone(d)} }},
-		"reflected": {fields: map[string]any{"ports": "8443", "to": to("192.0.2.7"), "ingressZones": nil, "reflection": true}, refused: []string{ports}},
+		"reflected":        {fields: map[string]any{"ports": "8443", "to": to("192.0.2.0/24"), "ingressZones": nil, "reflection": true}, refused: []string{ports}},
+		"reflected alias":  {fields: map[string]any{"ports": "8443", "to": to(natPeer), "ingressZones": nil, "reflection": true}, refused: []string{ports}},
+		"reflected public": {fields: map[string]any{"ports": "8443", "to": to("203.0.113.0/24"), "ingressZones": nil, "reflection": true}},
+		"reflected DMZ address": {fields: map[string]any{"ports": "8443", "to": to("198.51.100.1"), "ingressZones": nil, "reflection": true},
+			setup: func(d map[string]any) { withDMZ(d) }},
+		"reflected self":     {fields: map[string]any{"ports": "8443", "ingressZones": nil, "reflection": true}},
+		"reflected range":    {ssh: true, fields: map[string]any{"ports": "2222", "to": to("192.0.2.1-192.0.2.9"), "ingressZones": nil, "reflection": true}, refused: []string{ports, sshPort}},
+		"reflected other IP": {fields: map[string]any{"ports": "8443", "to": to("192.0.2.8"), "ingressZones": nil, "reflection": true}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := withSSH(natFixture(t), tc.ssh, 2222)
@@ -428,6 +435,9 @@ func TestPortForwardTakesManagementPort(t *testing.T) {
 			}
 			if slices.Contains(tc.refused, sshPort) {
 				refusedWith(t, d, sshPort, `Port forward "web" takes this port from SSH`)
+				refusedWith(t, d, ports, "is taken by SSH")
+			} else if len(tc.refused) > 0 {
+				refusedWith(t, d, ports, "is taken by the web interface")
 			}
 		})
 	}
