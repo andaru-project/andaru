@@ -700,7 +700,7 @@ describe('SyncPanel', () => {
     await user.click(await screen.findByRole('radio', { name: 'Standby' }));
     const explained = screen.getByText('Switching to standby applies the standby configuration').closest('[role="status"]');
     expect(explained).toHaveTextContent(/Management access then answers on the standby address only/);
-    expect(explained).toHaveTextContent(/Confirm the apply before its deadline, or it rolls back to the previous configuration and role/);
+    expect(explained).toHaveTextContent(/Confirm the apply before its deadline, or it rolls back to the previous configuration, and to the previous role unless that configuration is a standby one/);
     await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
     const awaiting = (await screen.findByText('Confirm the standby configuration')).closest('[role="status"]') as HTMLElement;
