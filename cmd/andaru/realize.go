@@ -68,18 +68,33 @@ func newRealizer(stateDir, busSocket string) (realizeVerbs, error) {
 				strings.HasPrefix(args[len(args)-1], "andaru-addon-") {
 				limit = 25 * time.Second
 			}
-			ctx, cancel := context.WithTimeout(ctx, limit)
-			defer cancel()
-			out, err := exec.CommandContext(ctx, name, args...).Output()
-			var exit *exec.ExitError
-			if errors.As(err, &exit) {
-				return out, fmt.Errorf("%s %v: %w: %s", name, args, err, exit.Stderr)
-			}
-			return out, err
+			return runTool(ctx, limit, name, args...)
 		},
 		Chown: os.Chown, Now: time.Now,
 		VerifyWait: 30 * time.Second, Poll: time.Second, LockWait: 70 * time.Second, LeaseSettle: time.Second, DeprecateAfter: 5 * time.Second,
 	}, nil
+}
+
+// runTool runs a host tool for the realizer within limit. A listing by ip that warns on standard error fails: ip
+// exits 0 on a dump the kernel interrupted, whose output may lack links that verification compares with it.
+func runTool(ctx context.Context, limit time.Duration, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	var warning bytes.Buffer
+	listing := filepath.Base(name) == "ip" && slices.Contains(args, "show")
+	if listing {
+		cmd.Stderr = &warning
+	}
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return out, fmt.Errorf("%s %v: %w: %s", name, args, err, append(exit.Stderr, warning.Bytes()...))
+	}
+	if err == nil && warning.Len() > 0 {
+		return out, fmt.Errorf("%s %v: %s", name, args, warning.Bytes())
+	}
+	return out, err
 }
 
 // serialArg reports a non-negative decimal add-on catalog serial, written without leading zeros.
