@@ -2795,6 +2795,7 @@
   "engine.config.nat.proxied": "This address is answered by proxy ARP and held by no host.",
   "engine.config.nat.rangeHoldsFirewallAddress": "This range holds one of the firewall's own addresses.",
   "engine.config.nat.rangeHoldsGateway": "This range holds a segment's first address, which the firewall's own traffic uses and 1:1 NAT would take over.",
+  "engine.config.nat.rangeHoldsManagement": "This range holds a management address, and this 1:1 NAT would divert connections to the firewall's management services there.",
   "engine.config.nat.rangeHoldsVirtualAddress": "This range holds a virtual address, which belongs to a service on the firewall.",
   "engine.config.nat.shiftPastEnd": "The shifted range would end past port 65535.",
   "engine.config.nat.shiftTooManyEntries.one": "Shifted port ranges render more than {count} map entry in all. Keep the ports, or shift fewer.",

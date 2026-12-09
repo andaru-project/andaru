@@ -41,6 +41,7 @@ const (
 	natProxied                     msg.Key = "config.nat.proxied"
 	natRangeHoldsFirewallAddress   msg.Key = "config.nat.rangeHoldsFirewallAddress"
 	natRangeHoldsGateway           msg.Key = "config.nat.rangeHoldsGateway"
+	natRangeHoldsManagement        msg.Key = "config.nat.rangeHoldsManagement"
 	natRangeHoldsVirtualAddress    msg.Key = "config.nat.rangeHoldsVirtualAddress"
 	natShiftPastEnd                msg.Key = "config.nat.shiftPastEnd"
 	natShiftTooManyEntries         msg.Key = "config.nat.shiftTooManyEntries"
@@ -275,6 +276,29 @@ func validateNAT(d *declaration) []FieldError {
 	overlapsVirtual := func(p netip.Prefix) bool { return slices.ContainsFunc(virtual, p.Overlaps) }
 	holdsOwn := func(p netip.Prefix) bool { return slices.ContainsFunc(own, p.Contains) || overlapsVirtual(p) }
 	holdsPrimary := func(p netip.Prefix) bool { return slices.ContainsFunc(primary, p.Contains) }
+	// A 1:1 entry on a management zone, or a reflected one, catches new connections to its external range before the
+	// anti-lockout rule does, as a forward does (managementTaken): it may take no management or recovery address.
+	var managed []netip.Addr
+	if m := d.Management; m != nil {
+		for _, s := range d.Segments {
+			if managedSegment(m, s) {
+				for _, p := range staticPrefixes(s) {
+					managed = append(managed, p.Addr())
+				}
+			}
+		}
+		// The web interface and SSH also answer on a WireGuard interface's own addresses in a management zone.
+		for _, w := range d.VPN.WireGuard {
+			if w.Enabled && managementZone(d, w.Zone) {
+				for _, raw := range w.Addresses {
+					if p, err := netip.ParsePrefix(raw); err == nil && p.Addr().Is4() {
+						managed = append(managed, p.Addr())
+					}
+				}
+			}
+		}
+	}
+	holdsManaged := func(p netip.Prefix) bool { return slices.ContainsFunc(managed, p.Contains) }
 	externals := make([]netip.Prefix, len(d.NAT.OneToOne))
 	seen = map[string]bool{}
 	for i, o := range d.NAT.OneToOne {
@@ -329,6 +353,8 @@ func validateNAT(d *declaration) []FieldError {
 			bad(p+"/external", msg.New(natRangeHoldsVirtualAddress))
 		case holdsPrimary(external):
 			bad(p+"/external", msg.New(natRangeHoldsGateway))
+		case o.Enabled && (o.Reflection || managementZone(d, o.Zone)) && holdsManaged(external):
+			bad(p+"/external", msg.New(natRangeHoldsManagement))
 		case ok && external.Bits() != internal.Bits():
 			bad(p+"/internal", msg.New(natInternalLengthMismatch))
 		}
@@ -356,10 +382,9 @@ func managementTaken(d *declaration, f portForward) (hostListener, bool) {
 		return hostListener{}, false
 	}
 	m := d.Management
-	managed := func(s segment) bool { return s.ID == m.Segment || slices.Contains(m.RecoverySegments, s.ID) }
 	// management.zones' addresses are learnt at runtime; the management and recovery segments' IPv4 ones are static.
 	runtime := slices.ContainsFunc(f.IngressZones, func(z string) bool { return slices.Contains(m.Zones, z) })
-	on := runtime || slices.ContainsFunc(d.Segments, func(s segment) bool { return managed(s) && slices.Contains(f.IngressZones, s.Zone) })
+	on := slices.ContainsFunc(f.IngressZones, func(z string) bool { return managementZone(d, z) })
 	// Only a single IPv4 address that is none of the firewall's static ones (a segment's, a WireGuard interface's, a held
 	// virtual address) is clearly another host's; an uplink's address from DHCP or PPP is left out, as the management
 	// segment's own address stays reachable.
@@ -372,7 +397,7 @@ func managementTaken(d *declaration, f portForward) (hostListener, bool) {
 	// internal segments' own addresses out.
 	if lit, ok := parseAddressLiteral(f.To.Address); f.Reflection && !f.To.Self && !reaches {
 		reaches = !ok || slices.ContainsFunc(d.Segments, func(s segment) bool {
-			return managed(s) && slices.ContainsFunc(staticPrefixes(s), func(p netip.Prefix) bool {
+			return managedSegment(m, s) && slices.ContainsFunc(staticPrefixes(s), func(p netip.Prefix) bool {
 				a := p.Addr()
 				switch lit.kind {
 				case "network":
@@ -393,6 +418,18 @@ func managementTaken(d *declaration, f portForward) (hostListener, bool) {
 		}
 	}
 	return hostListener{}, false
+}
+
+// managedSegment reports whether s is the management segment or a recovery segment.
+func managedSegment(m *management, s segment) bool {
+	return s.ID == m.Segment || slices.Contains(m.RecoverySegments, s.ID)
+}
+
+// managementZone reports whether z is a management zone: the management segment's, a recovery segment's or one of
+// management.zones.
+func managementZone(d *declaration, z string) bool {
+	m := d.Management
+	return m != nil && (slices.Contains(m.Zones, z) || slices.ContainsFunc(d.Segments, func(s segment) bool { return managedSegment(m, s) && s.Zone == z }))
 }
 
 // portSpan parses "port" or "first-last" within 1-65535.
