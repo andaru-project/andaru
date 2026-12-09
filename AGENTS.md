@@ -2,8 +2,8 @@
 
 ## Pull request reviews
 
-Leveret (`leveret-ai[bot]`) reviews eligible PRs automatically. Check its review against the current head and
-triage its findings like Codex findings. No review request or quota check is needed.
+Once CI is green, request Leveret by posting a top-level comment containing only `@leveret-ai review`.
+Check the reviewed commit against the current head and triage findings like Codex findings.
 
 ## Localization
 
