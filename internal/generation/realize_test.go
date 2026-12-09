@@ -65,6 +65,7 @@ type fakeNetworkd struct {
 	keaCommands         []string                // "<socket> <command>" of every command Kea was sent
 	keaRefuse           string                  // a command Kea answers with result 1
 	noCarrier           map[string]bool         // devices without carrier: no LOWER_UP, operstate UNKNOWN
+	firstRoute          string                  // a device whose default route ip lists before eth0's
 	keaBy               map[string]net.Listener // by control socket name
 	routes              map[string]string       // protocol 77 routes: prefix to "via dev"
 	pd                  []string                // networkd's unreachable routes for the prefixes the WAN holds
@@ -434,6 +435,9 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			return []byte("[]"), nil
 		}
 		if len(f.address["eth0"]) > 0 && (!f.leaseRoute || slices.Contains(f.address["eth0"], "10.0.1.19/20")) {
+			if f.firstRoute != "" {
+				return []byte(`[{"dst":"default","dev":"` + f.firstRoute + `"},{"dst":"default","gateway":"10.0.0.1","dev":"eth0"}]`), nil
+			}
 			return []byte(`[{"dst":"default","gateway":"10.0.0.1","dev":"eth0"}]`), nil
 		}
 		for _, device := range slices.Sorted(maps.Keys(f.ppp)) {
@@ -891,11 +895,18 @@ func TestRollbackFallsBack(t *testing.T) {
 func TestRollbackPastAnUnreadableLiveRecord(t *testing.T) {
 	b := newBench(t)
 	b.live(one)
-	lkg := b.gen(map[string]string{"50-andaru-eth0.network": uplinkStatic})
+	root := os.Geteuid() == 0 // only root holds the authorization store
+	var initial authz.State
+	if root {
+		initial = initializeAuthorization(t, b.r.StateDir, b.read(1).AuthorizationDigest)
+	}
+	other := strings.Repeat("c", 64)
+	lkg := create(t, b.dir, Manifest{SavedVersion: "8", AuthorizationDigest: other, ConfirmTimeoutSeconds: 120}, map[string]string{"50-andaru-eth0.network": uplinkStatic})
 	id := b.gen(two)
 	killed := errors.New("killed")
+	step := "activate:state-awaiting"
 	b.r.failAt = func(at string) error {
-		if at == "activate:state-awaiting" {
+		if at == step {
 			return killed
 		}
 		return nil
@@ -903,19 +914,34 @@ func TestRollbackPastAnUnreadableLiveRecord(t *testing.T) {
 	if err := b.r.Activate(t.Context(), id); !errors.Is(err, killed) {
 		t.Fatalf("activate = %v", err)
 	}
-	b.r.failAt = nil
 	p := b.pointers()
 	p.LastKnownGood = &lkg
 	if err := writeJSON(filepath.Join(b.dir, "pointers.json"), p); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(b.dir, "1", "manifest.json"), "{")
+	// A kill before the pointers move leaves the authorization on what was restored: the live digest is unknown.
+	step = "rollback:pointers"
+	if err := b.timerFires(id); !errors.Is(err, killed) {
+		t.Fatalf("rollback = %v", err)
+	}
+	if root {
+		if state := authorizationState(t, b.r.StateDir); state.LiveDigest != other || state.AuthorizationEpoch != initial.AuthorizationEpoch+1 {
+			t.Fatalf("killed rollback's authorization state = %+v", state)
+		}
+	}
+	b.r.failAt = nil
 	if err := b.timerFires(id); err != nil {
 		t.Fatal(err)
 	}
 	b.wantDisk(map[string]string{"50-andaru-eth0.network": uplinkStatic})
 	if p := b.pointers(); deref(p.Live) != lkg || p.Pending != nil {
 		t.Fatalf("pointers = %+v", p)
+	}
+	if root {
+		if state := authorizationState(t, b.r.StateDir); state.LiveDigest != other || state.AuthorizationEpoch != initial.AuthorizationEpoch+1 {
+			t.Fatalf("rolled-back authorization state = %+v", state)
+		}
 	}
 }
 
@@ -1239,6 +1265,21 @@ func TestObserveWithoutNetworkd(t *testing.T) {
 	b.net.stopped, b.net.fail = false, "systemctl is-active systemd-networkd.service"
 	if o, err = b.r.observe(context.Background(), false); err == nil {
 		t.Fatalf("observation %+v without systemd's answer", o)
+	}
+}
+
+// A default route on a link without carrier reaches nothing: the one a link with carrier holds is the apply's to keep,
+// wherever ip lists it (#592).
+func TestObservePrefersARouteWithCarrier(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	b.net.devices["eth1"], b.net.noCarrier, b.net.firstRoute = true, map[string]bool{"eth1": true}, "eth1"
+	o, err := b.r.observe(t.Context(), false)
+	if err != nil || o.route != "eth0" {
+		t.Fatalf("route %q, %v; want eth0", o.route, err)
+	}
+	if _, route := o.connected(); !route {
+		t.Fatal("the route over eth0 is no obligation")
 	}
 }
 

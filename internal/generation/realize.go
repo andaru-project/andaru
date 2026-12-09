@@ -644,8 +644,13 @@ func (r Realizer) observe(ctx context.Context, withDNS bool) (observation, error
 	if err := json.Unmarshal(data, &routes); err != nil {
 		return o, fmt.Errorf("decode default routes: %w", err)
 	}
-	if len(routes) > 0 {
-		o.route = routes[0].Dev
+	// The first default route a link with carrier holds, else the first: connected holds an apply only to a route that
+	// reached something (#592).
+	carried := o.carried()
+	for _, route := range routes {
+		if o.route == "" || !slices.Contains(carried, o.route) && slices.Contains(carried, route.Dev) {
+			o.route = route.Dev
+		}
 	}
 	if withDNS {
 		if data, err = r.Run(ctx, "/usr/bin/resolvectl", "dns"); err == nil {

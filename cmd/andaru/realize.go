@@ -75,28 +75,37 @@ func newRealizer(stateDir, busSocket string) (realizeVerbs, error) {
 	}, nil
 }
 
-// runTool runs a host tool for the realizer within limit. ip exits 0 on a dump the kernel interrupted, whose output may
-// lack links, and says so on standard error; the kernel interrupts one only when a change lands during it, so the
-// listing is run again at once, and fails only when every attempt was interrupted. Other warnings are left alone.
+// runTool runs a host tool for the realizer within limit. ip says on standard error when the kernel interrupted a
+// dump, whose output may lack links; the kernel interrupts one only when a change lands during it, so the command runs
+// again at once, and fails only when every attempt was interrupted. Other warnings are left alone.
 func runTool(ctx context.Context, limit time.Duration, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	for attempt := 1; ; attempt++ {
 		cmd := exec.CommandContext(ctx, name, args...)
-		var stderr bytes.Buffer
+		var stderr toolStderr
 		cmd.Stderr = &stderr
 		out, err := cmd.Output()
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			return out, fmt.Errorf("%s %v: %w: %s", name, args, err, stderr.Bytes())
+		interrupted := filepath.Base(name) == "ip" && bytes.Contains(stderr, []byte("Dump was interrupted"))
+		if interrupted && attempt < 3 {
+			continue
 		}
-		if err != nil || filepath.Base(name) != "ip" || !bytes.Contains(stderr.Bytes(), []byte("Dump was interrupted")) {
-			return out, err
+		if errors.As(err, new(*exec.ExitError)) {
+			return out, fmt.Errorf("%s %v: %w: %s", name, args, err, stderr)
 		}
-		if attempt == 3 {
-			return nil, fmt.Errorf("%s %v: every dump of %d was interrupted: %s", name, args, attempt, stderr.Bytes())
+		if err == nil && interrupted {
+			return nil, fmt.Errorf("%s %v: every dump of %d was interrupted: %s", name, args, attempt, stderr)
 		}
+		return out, err
 	}
+}
+
+// toolStderr keeps the first 64 KiB a tool writes to standard error, as much as exec's Output keeps.
+type toolStderr []byte
+
+func (b *toolStderr) Write(p []byte) (int, error) {
+	*b = append(*b, p[:min(len(p), max(0, 64<<10-len(*b)))]...)
+	return len(p), nil
 }
 
 // serialArg reports a non-negative decimal add-on catalog serial, written without leading zeros.
