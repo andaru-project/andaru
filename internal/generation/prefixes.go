@@ -333,9 +333,7 @@ func (r Realizer) rebindKea(ctx context.Context) error {
 
 // rebindKeaServer reloads the Kea daemon on socket when it is past its retries on a port gained names.
 func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, gained []string) error {
-	// Short: this runs under the generations' lock, which a confirmation waits for before it checks its deadline. A
-	// local Kea answers in milliseconds; one that does not is asked again at the next sync.
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var status struct {
 		Sockets struct {
