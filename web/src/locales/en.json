@@ -816,7 +816,7 @@
   "backups.sync.join.modeJoin": "Join as a new node",
   "backups.sync.join.modeRestore": "Restore a lost node",
   "backups.sync.join.preview": "Preview join",
-  "backups.sync.join.text": "Adds this node to the repository as node {node}: it takes the repository's shared settings, secrets and users, including the aliases, zones and certificate its management access uses, and keeps its own interfaces, addresses and management access settings on the segments the repository has. Its settings for segments, tunnels and add-ons the repository lacks are dropped, except management segments, which move onto repository segments you choose. Add this node's signing key, above, to the other nodes' allowed signers first, and to those of the server's pre-receive hook if it checks signers.",
+  "backups.sync.join.text": "Adds this node to the repository as node {node}: it takes the repository's shared settings, secrets and users, including the aliases, zones and certificate its management access uses, and keeps its own interfaces, addresses and management access settings on the segments the repository has. Its settings for segments, tunnels and add-ons the repository lacks are dropped, except the link and addresses of its management and recovery segments, which move onto repository segments you choose. Add this node's signing key, above, to the other nodes' allowed signers first, and to those of the server's pre-receive hook if it checks signers.",
   "backups.sync.join.title": "Join the repository",
   "backups.sync.keys.copy": "Copy: {key}",
   "backups.sync.keys.deploy": "Deploy key",
