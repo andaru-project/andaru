@@ -62,7 +62,7 @@ type fakeNetworkd struct {
 	keaErrors           []string                // the socket errors Kea reports with them
 	keaCommands         []string                // "<socket> <command>" of every command Kea was sent
 	keaRefuse           string                  // a command Kea answers with result 1
-	noCarrier           map[string]bool         // devices without carrier, as ip -j link show reports them
+	noCarrier           map[string]bool         // devices without carrier: no LOWER_UP, operstate UNKNOWN
 	keaBy               map[string]net.Listener // by control socket name
 	routes              map[string]string       // protocol 77 routes: prefix to "via dev"
 	pd                  []string                // networkd's unreachable routes for the prefixes the WAN holds
@@ -418,7 +418,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		for _, device := range slices.Sorted(maps.Keys(f.devices)) {
 			link := map[string]any{"ifname": device, "flags": []string{"BROADCAST", "UP", "LOWER_UP"}, "operstate": "UP"}
 			if f.noCarrier[device] {
-				link["flags"], link["operstate"] = []string{"NO-CARRIER", "BROADCAST", "UP"}, "DOWN"
+				link["flags"], link["operstate"] = []string{"NO-CARRIER", "BROADCAST", "UP"}, "UNKNOWN" // as a virtual link without carrier reports it
 			}
 			links = append(links, link)
 		}
