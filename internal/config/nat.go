@@ -148,6 +148,8 @@ func validateNAT(d *declaration) []FieldError {
 		first, last, ok := portSpan(f.Ports)
 		if !ok {
 			bad(p+"/ports", msg.New(fieldPortRangeExpected))
+		} else if l, taken := managementTaken(d, f); taken {
+			bad(p+"/ports", portTaken(l, "tcp"))
 		}
 		spans[i] = span{first, last}
 		switch {
@@ -342,6 +344,68 @@ func validateNAT(d *declaration) []FieldError {
 		}
 	}
 	return out
+}
+
+// managementTaken is the management listener (SSH, the web interface) whose TCP port the enabled forward f diverts,
+// and whether it diverts one. Destination NAT runs before the input chain, so a forward on a management zone
+// (the management segment's, a recovery segment's, or one of management.zones) whose destination can be the
+// firewall takes the port from the anti-lockout rule.
+func managementTaken(d *declaration, f portForward) (hostListener, bool) {
+	first, last, ok := portSpan(f.Ports)
+	if d.Management == nil || !f.Enabled || f.NoRedirect || f.Protocol == "udp" || !ok {
+		return hostListener{}, false
+	}
+	zones := slices.Clone(d.Management.Zones)
+	for _, s := range d.Segments {
+		if s.ID == d.Management.Segment || slices.Contains(d.Management.RecoverySegments, s.ID) {
+			zones = append(zones, s.Zone)
+		}
+	}
+	if !slices.ContainsFunc(f.IngressZones, func(z string) bool { return slices.Contains(zones, z) }) {
+		return hostListener{}, false
+	}
+	// management.zones' addresses are learnt at runtime, so any literal on them can be the firewall's.
+	runtime := slices.ContainsFunc(f.IngressZones, func(z string) bool { return slices.Contains(d.Management.Zones, z) })
+	if !forwardReachesFirewall(d, f, runtime) {
+		return hostListener{}, false
+	}
+	for _, l := range hostListeners(d) {
+		if (l.what == sshListener || l.what == webListener) && first <= l.port && l.port <= last {
+			return l, true
+		}
+	}
+	return hostListener{}, false
+}
+
+// forwardReachesFirewall says whether f's destination can be one of the firewall's addresses: this firewall, a
+// negated address, an alias or, with runtime, any literal can; a literal can when it takes in a static or held
+// virtual address of the firewall.
+func forwardReachesFirewall(d *declaration, f portForward, runtime bool) bool {
+	lit, isLiteral := parseAddressLiteral(f.To.Address)
+	switch {
+	case f.To.Self:
+		return !f.ToNegated
+	case f.ToNegated || !isLiteral || runtime:
+		return true
+	}
+	start, _ := netip.ParseAddr(lit.canonical)
+	in := func(a netip.Addr) bool { return lit.canonical == a.String() }
+	switch lit.kind {
+	case "network":
+		start, in = lit.prefix.Addr(), lit.prefix.Contains
+	case "range":
+		start, in = lit.first, func(a netip.Addr) bool { return lit.first.Compare(a) <= 0 && a.Compare(lit.last) <= 0 }
+	}
+	for _, s := range d.Segments {
+		if slices.ContainsFunc(staticPrefixes(s), func(p netip.Prefix) bool { return in(p.Addr()) }) {
+			return true
+		}
+	}
+	// Two spans overlap when one holds the other's start.
+	return slices.ContainsFunc(d.VirtualAddresses, func(v virtualAddress) bool {
+		p, ok := vipPrefix(v)
+		return v.held() && ok && (in(p.Masked().Addr()) || p.Contains(start))
+	})
 }
 
 // portSpan parses "port" or "first-last" within 1-65535.

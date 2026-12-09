@@ -15,8 +15,15 @@ Issue: [#574](https://github.com/andaru-project/andaru/issues/574). Andaru had n
   standby configuration (`config.StandbyDeclaration`) keeps it, so a standby answers SSH as its own settings say, on
   its standby address. A factory reset drops it (the kept LAN closure clears `ssh`): SSH is off after a reset.
 - **Port.** SSH counts among the firewall's own listeners (`hostListeners`) only while it is on. A port another of the
-  firewall's services or an enabled add-on takes (DNS, the web interface, the metrics listener and so on) is refused
-  at `/management/ssh/port`, and those services and add-ons are refused SSH's port. Port forwards are not checked, as for the web interface.
+  firewall's services or an enabled add-on takes (DNS, the web interface, the metrics listener and so on) is refused at
+  `/management/ssh/port`, and those services and add-ons are refused SSH's port. A port forward on a management zone
+  (the management segment's, a recovery segment's or one of `management.zones`) whose destination can be the firewall
+  itself is refused SSH's port and the web interface's ([#582](https://github.com/andaru-project/andaru/issues/582)):
+  destination NAT runs before the input chain, so the forward would take the port from the anti-lockout rule. Only
+  enabled forwards that translate TCP count. A destination of this firewall, an alias or a negated address can be the
+  firewall, and so can any literal on a `management.zones` zone, whose addresses are learnt at runtime; another literal
+  can when it takes in a static or held virtual address of the firewall. The forward is refused at its ports and, for
+  SSH, `/management/ssh/port` too.
 - **Anti-lockout rule.** The fixed management accept, the recovery accept and the allowed-sources drop take SSH's port
   while SSH is on, and drop the SSH half while it is off. The Rules screen's "Before any rule" texts follow.
 - **Root login** stays off (`PermitRootLogin no`), with no field. SSH answers where it did before: on the management
