@@ -212,7 +212,7 @@ describe('simulateTrafficFlow', () => {
     // SSH from a LAN host the allowed sources leave out: the fixed rule drops it before the rule to the firewall.
     const ssh = simulateTrafficFlow({ ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.50', dstIp: '192.168.1.1', dstPort: 22 }, config);
     expect(ssh.verdict).toBe('drop');
-    expect(ssh.decidedBy).toEqual({ label: 'Admin access (LAN)', to: '/network/interfaces' });
+    expect(ssh.decidedBy).toEqual({ label: 'Management access (LAN)', to: '/network/interfaces' });
     const admin = simulateTrafficFlow({ ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.10', dstIp: '192.168.1.1', dstPort: 22 }, config);
     expect(admin.verdict).toBe('accept');
   });
@@ -391,7 +391,7 @@ describe('simulateTrafficFlow', () => {
       baseConfig,
     );
     expect(mgmtAllowed.verdict).toBe('accept');
-    expect(mgmtAllowed.decidedBy?.label).toBe('Admin access (LAN)');
+    expect(mgmtAllowed.decidedBy?.label).toBe('Management access (LAN)');
 
     // The renderer accepts the web interface on management as it does SSH, within the allowed sources.
     const webAllowed = simulateTrafficFlow(
@@ -399,7 +399,7 @@ describe('simulateTrafficFlow', () => {
       baseConfig,
     );
     expect(webAllowed.verdict).toBe('accept');
-    expect(webAllowed.decidedBy?.label).toBe('Admin access (LAN)');
+    expect(webAllowed.decidedBy?.label).toBe('Management access (LAN)');
     expect(webAllowed.steps.find((s) => s.stage === 'filter')?.summary).toContain('TCP/8443');
     expect(simulateTrafficFlow(
       { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.99', dstIp: '192.168.1.1', dstPort: 8443 },
@@ -1379,7 +1379,7 @@ describe('simulateTrafficFlow', () => {
     for (const [dstIp, dstPort] of [['192.168.1.1', 22], ['10.20.0.1', 22], ['192.168.1.1', 8443]] as const) {
       const refused = probe(dstIp, dstPort, dmzToFirewall);
       expect(refused.verdict).toBe('drop');
-      expect(refused.decidedBy?.label).toBe('Admin access (LAN)');
+      expect(refused.decidedBy?.label).toBe('Management access (LAN)');
     }
     // 8443 on an address the web interface does not listen on is the rules' to open, as an add-on's.
     expect(probe('10.20.0.1', 8443, dmzToFirewall).decidedBy?.label).toBe('Rule #1 (DMZ to firewall)');
@@ -1387,7 +1387,7 @@ describe('simulateTrafficFlow', () => {
     const recovery = { ...dmzToFirewall, management: { ...dmzToFirewall.management!, recoverySegments: ['seg_dmz'] } };
     const toRecovery = probe('10.20.0.1', 8443, recovery);
     expect(toRecovery.verdict).toBe('drop');
-    expect(toRecovery.decidedBy?.label).toBe('Admin access (LAN)');
+    expect(toRecovery.decidedBy?.label).toBe('Management access (LAN)');
     // An allowed source elsewhere still needs a rule.
     const allowedElsewhere = { ...dmzToFirewall, management: { segment: 'seg_lan', allowedSources: ['10.20.0.5'] } };
     expect(probe('192.168.1.1', 22, allowedElsewhere).decidedBy?.label).toBe('Rule #1 (DMZ to firewall)');
@@ -1402,7 +1402,7 @@ describe('simulateTrafficFlow', () => {
       { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.100', dstIp: '10.20.0.1', dstPort: 8443 },
       dmzToFirewall,
     );
-    expect(lanTo.decidedBy?.label).not.toBe('Admin access (LAN)');
+    expect(lanTo.decidedBy?.label).not.toBe('Management access (LAN)');
     // Without a static IPv4 address the web interface listens nowhere, so the fixed rule leaves 8443 alone.
     const dhcpManagement = {
       ...dmzToFirewall,
@@ -1412,7 +1412,7 @@ describe('simulateTrafficFlow', () => {
       { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.10', dstIp: '10.20.0.1', dstPort: 8443 },
       dhcpManagement,
     );
-    expect(noWeb.decidedBy?.label).not.toBe('Admin access (LAN)');
+    expect(noWeb.decidedBy?.label).not.toBe('Management access (LAN)');
   });
 
   it('matches inline literal addresses and ports in management SSH sources and firewall rules', () => {
@@ -1438,12 +1438,12 @@ describe('simulateTrafficFlow', () => {
       withLiterals,
     );
     expect(sshAllowed.verdict).toBe('accept');
-    expect(sshAllowed.decidedBy?.label).toBe('Admin access (LAN)');
+    expect(sshAllowed.decidedBy?.label).toBe('Management access (LAN)');
     // SSH listens on 2222: port 22 is no management port, nor is SSH's port while SSH is off.
     const sshOff = { ...withLiterals, management: { ...withLiterals.management!, ssh: { enabled: false, port: 2222, passwords: false } } };
     for (const [config, dstPort] of [[withLiterals, 22], [sshOff, 2222]] as const) {
       const other = simulateTrafficFlow({ ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.100', dstIp: '192.168.1.1', dstPort }, config);
-      expect(other.decidedBy?.label).not.toBe('Admin access (LAN)');
+      expect(other.decidedBy?.label).not.toBe('Management access (LAN)');
     }
 
     const sshDenied = simulateTrafficFlow(

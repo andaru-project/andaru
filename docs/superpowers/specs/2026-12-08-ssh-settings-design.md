@@ -78,5 +78,5 @@ does not take on.
 
 ## Web UI
 
-- Network, Interfaces, Admin access (the management settings): an SSH block (enable, port, accept the admin
+- Network, Interfaces, Management access: an SSH block (enable, port, accept the admin
   password, admin's keys one per line) and a summary line.
