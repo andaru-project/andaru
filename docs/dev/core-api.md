@@ -13,7 +13,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$BUILD_DIR/andaru-arm64" ./cm
 go test ./...
 ```
 
-CI targets native Linux amd64 and arm64 on Ubuntu 24.04; the appliance image is qualified separately on lab boxes. Native CI does not establish ARM appliance boot. Go selects the required patched toolchain through its normal verified toolchain mechanism if the installed compiler is older. Build in a task-owned worktree; do not write binaries into tracked source directories.
+CI targets native Linux amd64 on Ubuntu 24.04; arm64 is built only by the release workflow, and the appliance image is qualified separately on lab boxes. Native CI does not establish ARM appliance boot. Go selects the required patched toolchain through its normal verified toolchain mechanism if the installed compiler is older. Build in a task-owned worktree; do not write binaries into tracked source directories.
 
 ## Installing
 
@@ -891,9 +891,9 @@ SIGINT/SIGTERM cancels request contexts, gives HTTP shutdown up to 3 seconds, th
 
 ## Verification
 
-GitHub Actions runs the same native test job concurrently on `ubuntu-24.04`
-(amd64) and `ubuntu-24.04-arm` (arm64) for pull requests targeting `main` and
-pushes to `main`.
+GitHub Actions runs the native test job on `ubuntu-24.04` (amd64) for pull
+requests targeting `main` and pushes to `main`. CI runs no arm64 job: arm64 is
+built only by the release workflow.
 The workflow verifies the native architecture, runs `go vet`, ordinary and race
 suites without elevated privileges, then builds the CGO-disabled program and
 executes all three integration binaries as root. The engine fault test receives
@@ -1018,7 +1018,7 @@ Executed as root on that VM:
 
 After the adversarial review, code commit `1ec0a3aa91a29fe34cba5ee6569049544abb7acf` (`vcs.modified=false`, SHA-256 `909f9822d6e1b809f14d4f775c02ec517ca5211853647608d9df50312566daa2`) replaced that binary. The tagged engine and render suites passed again on the VM, including the private networkd load of the changed SLAAC output, and the installed CLI previewed the empty saved topology with only the two netplan findings. After the bot review, code commit `5ebcebbe9f828b23f384a357db9d8755f7e4a900` (SHA-256 `6791d4927bec7fcfe984edc0413b2cc522c9b702915cdef57deea033bfda1b24`) replaced it in turn; the tagged CLI and engine suites passed on the VM and `--saved-version ""` exited 2.
 
-The three tool proofs run on this lab, **not in CI**: the hosted runners are Ubuntu 24.04, whose pppd and systemd are not the Debian 13 versions these files target. CI runs the golden-file, findings, redaction, API and CLI tests on amd64 and arm64. Linux arm64 was cross-built, not run on Debian. No PPPoE discovery packet was sent and no session was established; a real line remains the owner's test. The engine is active and still not boot-enabled.
+The three tool proofs run on this lab, **not in CI**: the hosted runners are Ubuntu 24.04, whose pppd and systemd are not the Debian 13 versions these files target. CI then ran the golden-file, findings, redaction, API and CLI tests on amd64 and arm64. Linux arm64 was cross-built, not run on Debian. No PPPoE discovery packet was sent and no session was established; a real line remains the owner's test. The engine is active and still not boot-enabled.
 
 ### Static host DNS Debian lab qualification
 
