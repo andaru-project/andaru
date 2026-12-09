@@ -1036,9 +1036,6 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		return empty, boundaryFault(e)
 	}
 	d = validated
-	if errs := validateManagementForwards(&d); len(errs) > 0 {
-		return empty, rebaseValidation(validationError(errs), &d, origins, input)
-	}
 	if errs := validateAddonTrustRefs(catalog, &d, writes); len(errs) > 0 {
 		return empty, rebaseValidation(validationError(errs), &d, origins, input)
 	}

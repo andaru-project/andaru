@@ -15,7 +15,7 @@ const (
 )
 
 // validateSSH refuses an SSH key that is not one (invalidSSHKey), and an SSH port another of the firewall's own
-// services or an enabled add-on takes; a save refuses one a port forward takes (validateManagementForwards).
+// services, an enabled add-on, or a port forward on a management zone (managementTaken) takes.
 func validateSSH(d *declaration) []FieldError {
 	if d.Management != nil && d.Management.SSH != nil {
 		if i := invalidSSHKey(d.Management.SSH.Keys); i >= 0 {
@@ -40,6 +40,11 @@ func validateSSH(d *declaration) []FieldError {
 			if p.Protocol == "tcp" && p.Port <= port && port <= p.last() {
 				return []FieldError{fieldError("/management/ssh/port", portTaken(hostListener{what: a.ID, port: port}, "tcp"))}
 			}
+		}
+	}
+	for _, f := range d.NAT.PortForwards {
+		if l, ok := managementTaken(d, f); ok && l.what == sshListener {
+			return []FieldError{fieldError("/management/ssh/port", msg.New(sshPortForwarded).With(map[string]any{"name": f.Name}))}
 		}
 	}
 	return nil
