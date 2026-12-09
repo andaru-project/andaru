@@ -1,5 +1,10 @@
 # Repository rules
 
+## Pull request reviews
+
+Leveret (`leveret-ai[bot]`) reviews eligible PRs automatically. Check its review against the current head and
+triage its findings like Codex findings. No review request or quota check is needed.
+
 ## Localization
 
 Every text a person reads is translatable ([design](docs/superpowers/specs/2026-12-01-localization-design.md)).
