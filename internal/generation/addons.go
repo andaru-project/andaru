@@ -538,6 +538,10 @@ func (r Realizer) probeHealthURL(ctx context.Context, rawURL string, timeout tim
 		return 0, err
 	}
 	resp, err := addonHealthClient.Do(req)
+	if ue := (*url.Error)(nil); errors.As(err, &ue) {
+		// The detail reaches notifications: leave out the add-on's URL, whose query may carry a credential.
+		return 0, fmt.Errorf("%s: %w", ue.Op, ue.Err)
+	}
 	if err != nil {
 		return 0, err
 	}
