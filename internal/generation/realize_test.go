@@ -94,6 +94,8 @@ type fakeNetworkd struct {
 	upnp bool
 	// unboundState is what systemctl is-active says of an unbound.service that is not active; empty when it is.
 	unboundState string
+	// unboundMute makes unbound-control status exit 0 without an answer.
+	unboundMute bool
 	// metrics says which of andaru-metrics.service and prometheus-node-exporter.service run.
 	metrics map[string]bool
 	// failed are the units systemd left failed at their start limit: they start only after reset-failed.
@@ -265,6 +267,11 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		if !f.upnp {
 			return []byte("inactive\n"), errors.New("exit status 3")
 		}
+	case command == "unbound-control status":
+		if f.unboundMute {
+			return nil, nil // Unbound closed the connection before it answered
+		}
+		return []byte("version: 1.24.2\nunbound (pid 1) is running...\n"), nil
 	case command == "systemctl is-active unbound.service":
 		if f.unboundState != "" {
 			return []byte(f.unboundState + "\n"), errors.New("exit status 3")

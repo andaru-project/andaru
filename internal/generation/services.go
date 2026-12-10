@@ -194,7 +194,11 @@ func (r Realizer) serviceDirs() error {
 
 // unboundStatus asks Unbound over its control socket whether it runs.
 func (r Realizer) unboundStatus(ctx context.Context) error {
-	_, err := r.Run(ctx, "/usr/sbin/unbound-control", "status")
+	out, err := r.Run(ctx, "/usr/sbin/unbound-control", "status")
+	if err == nil && !strings.Contains(string(out), " is running") {
+		// unbound-control exits 0 when Unbound closes the connection before it answers.
+		err = errors.New("the DNS service did not say it runs")
+	}
 	return err
 }
 
@@ -221,8 +225,20 @@ func (r Realizer) keaStatus(ctx context.Context, socket string) error {
 	other := func(e string) bool {
 		return !strings.HasPrefix(e, "the interface ") || !strings.HasSuffix(e, " is not running")
 	}
-	if (args.Sockets.Status == "retrying" || args.Sockets.Status == "failed") && len(args.Sockets.Errors) > 0 && !slices.ContainsFunc(args.Sockets.Errors, other) {
-		return nil
+	if len(args.Sockets.Errors) > 0 && !slices.ContainsFunc(args.Sockets.Errors, other) {
+		switch args.Sockets.Status {
+		case "retrying":
+			return nil
+		case "failed":
+			// Past its retries, Kea binds a port again only once rebindKea sees it gain carrier. A port that runs
+			// already had its gain missed (it came back between two samples): Kea is restarted for it.
+			running, err := r.runningLinks(ctx)
+			if err == nil && !slices.ContainsFunc(args.Sockets.Errors, func(e string) bool {
+				return slices.Contains(running, strings.TrimSuffix(strings.TrimPrefix(e, "the interface "), " is not running"))
+			}) {
+				return nil
+			}
+		}
 	}
 	if s := args.Sockets.Status; s != "ready" {
 		return fmt.Errorf("its DHCP sockets are %s", cmp.Or(s, "unknown"))

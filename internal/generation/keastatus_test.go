@@ -25,6 +25,8 @@ func TestKeaStatusAcceptsOnlyUnpluggedRetries(t *testing.T) {
 		{"down", map[string]any{"status": "retrying", "errors": []string{"the interface ens19 is down"}}, false},
 		{"no errors", map[string]any{"status": "retrying"}, false},
 		{"failed unplugged", map[string]any{"status": "failed", "errors": []string{"the interface ens19 is not running"}}, true}, // rebindKea binds it
+		// Running again since, with its gain missed between two samples: only a restart binds it.
+		{"failed and running again", map[string]any{"status": "failed", "errors": []string{"the interface ens20 is not running"}}, false},
 		{"failed down", map[string]any{"status": "failed", "errors": []string{"the interface ens19 is down"}}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -55,7 +57,10 @@ func TestKeaStatusAcceptsOnlyUnpluggedRetries(t *testing.T) {
 					_ = conn.Close()
 				}
 			}()
-			err = Realizer{Root: root}.keaStatus(context.Background(), keaSocket)
+			links := func(context.Context, string, ...string) ([]byte, error) {
+				return []byte(`[{"ifname":"ens20","flags":["UP","LOWER_UP"],"operstate":"UP"}]`), nil
+			}
+			err = Realizer{Root: root, Run: links}.keaStatus(context.Background(), keaSocket)
 			if (err == nil) != c.ok {
 				t.Fatalf("keaStatus = %v, want ok %v", err, c.ok)
 			}

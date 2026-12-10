@@ -493,10 +493,10 @@ func TestUnchangedServicesRestartWhenNotRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.net.keaBy["kea4-ctrl-socket"].Close()
-	b.net.argv, b.net.fail = nil, "unbound-control status" // Unbound's unit may run while Unbound does not answer
+	b.net.argv, b.net.unboundMute = nil, true // Unbound's unit may run while Unbound does not answer
 	b.net.onRun = func(command string) {
 		if command == "systemctl restart unbound.service" {
-			b.net.fail = ""
+			b.net.unboundMute = false
 		}
 	}
 	files[journaldDropIn] = "[Journal]\n" // something else changes
@@ -551,6 +551,22 @@ func TestUnchangedKeaPastItsRetriesOnAnUnpluggedPortStays(t *testing.T) {
 	}
 	if b.net.ran("systemctl restart kea-dhcp4.service") != 0 {
 		t.Fatalf("Kea restarted for an unplugged port: %q", b.net.argv)
+	}
+	// The port runs again, and rebindKea missed it between two samples: only a restart binds it.
+	b.net.mu.Lock()
+	b.net.argv, b.net.devices["eth1"] = nil, true
+	b.net.mu.Unlock()
+	b.net.onRun = func(command string) {
+		if command == "systemctl restart kea-dhcp4.service" {
+			b.net.keaSockets, b.net.keaErrors = "", nil
+		}
+	}
+	files[journaldDropIn] = "[Journal]\n#\n"
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("systemctl restart kea-dhcp4.service") != 1 {
+		t.Fatalf("Kea kept a running port unbound: %q", b.net.argv)
 	}
 }
 
