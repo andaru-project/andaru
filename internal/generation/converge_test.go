@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -307,4 +308,89 @@ func TestLandedPointersAreCommitted(t *testing.T) {
 			t.Fatalf("state = %+v", g.State)
 		}
 	})
+}
+
+// Last-known-good that is the previous generation is not tried twice, and a generation a later try may restore is
+// never given up for the bare set: the rollback stays pending.
+func TestRollbackRetriesWhatMayStillBeRestored(t *testing.T) {
+	t.Run("last-known-good is the previous", func(t *testing.T) {
+		b := newBench(t)
+		b.live(one)
+		previous := *b.pointers().Live
+		if err := writeJSON(filepath.Join(b.dir, "pointers.json"), Pointers{Confirmed: &previous, Live: &previous, LastKnownGood: &previous}); err != nil {
+			t.Fatal(err)
+		}
+		rejected := b.gen(two)
+		if err := b.r.Activate(t.Context(), rejected); err != nil {
+			t.Fatal(err)
+		}
+		b.failReloads(1)
+		b.net.argv = nil
+		if err := b.timerFires(rejected); err == nil || !is(b.pointers().Pending, rejected) {
+			t.Fatalf("rollback = %v, pointers %+v", err, b.pointers())
+		}
+		if n := b.net.ran("networkctl reload"); n != 1 {
+			t.Fatalf("restored the same generation %d times", n)
+		}
+	})
+	t.Run("no previous", func(t *testing.T) {
+		b := newBench(t)
+		b.net.apply()
+		lkg := b.gen(one)
+		if err := writeJSON(filepath.Join(b.dir, "pointers.json"), Pointers{LastKnownGood: &lkg}); err != nil {
+			t.Fatal(err)
+		}
+		rejected := b.gen(one)
+		if err := b.r.Activate(t.Context(), rejected); err != nil {
+			t.Fatal(err)
+		}
+		b.failReloads(1)
+		if err := b.timerFires(rejected); err == nil || !is(b.pointers().Pending, rejected) {
+			t.Fatalf("rollback = %v, pointers %+v: gave up on last-known-good", err, b.pointers())
+		}
+		b.net.onRun, b.net.fail = nil, ""
+		if err := b.timerFires(rejected); err != nil || !is(b.pointers().Live, lkg) {
+			t.Fatalf("rollback = %v, pointers %+v", err, b.pointers())
+		}
+	})
+}
+
+// An unreadable unsettled record leaves nothing held settled: every daemon is told again.
+func TestUnreadableUnsettledRecordChangesEverything(t *testing.T) {
+	b := newBench(t)
+	files := withUPnP("ext_ifname=eth0\n")
+	b.live(files)
+	b.net.upnp = true
+	writeFile(t, filepath.Join(b.net.root, unsettledPath), "{garbage")
+	if err := b.r.converge(t.Context(), b.target(files)); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("systemctl restart --no-block andaru-upnp.service") != 1 {
+		t.Fatalf("miniupnpd not restarted: %q", b.net.argv)
+	}
+}
+
+// What an add-on's user can put in its runtime directory neither stops nor stalls held: a tree too deep for any
+// allowed file is not walked, and a file larger than any generation writes counts as changed unread.
+func TestHeldBoundsWhatItReads(t *testing.T) {
+	b := newBench(t)
+	deep := filepath.Join(b.net.root, addonRuntimeDir, "evil", "settings")
+	for range 40 {
+		deep = filepath.Join(deep, strings.Repeat("d", 200))
+	}
+	if err := os.MkdirAll(deep[:4000], 0o755); err != nil && !errors.Is(err, syscall.ENAMETOOLONG) {
+		t.Fatal(err)
+	}
+	big := filepath.Join(b.net.root, addonRuntimeDir, "evil", "settings", "big")
+	writeFile(t, big, "")
+	if err := os.Truncate(big, heldLimit+1); err != nil {
+		t.Fatal(err)
+	}
+	held, err := b.r.held()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(held, func(f placed) bool { return f.path == addonRuntimeDir+"evil/settings/big" }); i < 0 || placedDigest(held[i]) != "" {
+		t.Fatalf("held %+v", held)
+	}
 }

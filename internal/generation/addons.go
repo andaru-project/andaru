@@ -157,8 +157,8 @@ func addonSlugs(set []placed) []string {
 	return slices.Sorted(maps.Keys(seen))
 }
 
-// addonSum identifies slug's files in set by their paths and digests, so a set being replaced, which holds no content,
-// has one too.
+// addonSum identifies slug's files in set by their paths and digests, so what the box holds, read without its
+// content, has one too.
 func addonSum(slug string, set []placed) string {
 	return addonSumOf(slug, set, false)
 }

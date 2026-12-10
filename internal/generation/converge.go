@@ -25,7 +25,7 @@ var heldRoots = []string{"/run/systemd/network", "/run/systemd/system", "/run/sy
 const unsettledPath = "/run/andaru-unsettled.json"
 
 // held is what the box holds of Andaru's files now, as the set a converge replaces: each file allowed names with its
-// digest (and its content, for IPsec's), and each file an unfinished converge left unsettled with neither, so every
+// digest (and its content, for swanctl.conf and the CRLs), and each file an unfinished converge left unsettled with neither, so every
 // step counts it as changed, present or gone.
 func (r Realizer) held() ([]placed, error) {
 	var unsettled []string
@@ -38,30 +38,46 @@ func (r Realizer) held() ([]placed, error) {
 		dirs = append(dirs, r.Root+dir)
 	}
 	var out []placed
-	for _, root := range dirs {
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	for _, dir := range dirs {
+		// Opened as a root, so a link an add-on's user put in its runtime directory never leads out of it.
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+			continue // a file or link beside the directories, or a root not there
+		}
+		root, err := os.OpenRoot(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return nil, fmt.Errorf("read what the box holds: %w", err)
+		}
+		err = fs.WalkDir(root.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			}
 			if err != nil {
 				return err
 			}
-			name := strings.TrimPrefix(path, r.Root)
-			if !d.Type().IsRegular() || !allowed(name) || has(out, name) {
+			name := strings.TrimPrefix(dir, r.Root) + "/" + rel
+			if d.IsDir() && strings.Count(rel, "/") >= heldDepth-1 {
+				return fs.SkipDir // allowed names no file this deep
+			}
+			if !d.Type().IsRegular() || !allowed(name) {
 				return nil
 			}
-			f, err := r.heldFile(name)
+			// IPsec tells changed connections apart by swanctl.conf's and the CRLs' content; nothing else needs it.
+			f, err := heldFile(root, rel, name == ipsecConf || isIPsecFile(name) && strings.HasSuffix(name, ".crl"))
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			} else if err != nil {
 				return err
 			}
+			f.path = name
 			if unreadable != nil || slices.Contains(unsettled, name) {
 				f = placed{path: name}
 			}
 			out = append(out, f)
 			return nil
 		})
+		_ = root.Close()
 		if err != nil {
 			return nil, fmt.Errorf("read what the box holds: %w", err)
 		}
@@ -74,29 +90,39 @@ func (r Realizer) held() ([]placed, error) {
 	return out, nil
 }
 
+const (
+	// heldDepth is how deep below its root an allowed file lies at most: an add-on's settings/<file>, an OpenVPN
+	// instance's ccd/<file>.
+	heldDepth = 3
+	// heldLimit bounds what held hashes: a larger file, which no generation writes, counts as changed unread.
+	heldLimit = 16 << 20
+)
+
 // heldFile reads one held file's digest without following a link or waiting on a FIFO an add-on put in its place.
-func (r Realizer) heldFile(name string) (placed, error) {
-	file, err := os.OpenFile(r.Root+name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+func heldFile(root *os.Root, rel string, content bool) (placed, error) {
+	file, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if errors.Is(err, syscall.ELOOP) {
 		return placed{}, fs.ErrNotExist // a link, swapped in since the walk: not Andaru's
 	} else if err != nil {
 		return placed{}, err
 	}
 	defer file.Close()
-	if info, err := file.Stat(); err != nil {
+	info, err := file.Stat()
+	if err != nil {
 		return placed{}, err
 	} else if !info.Mode().IsRegular() {
 		return placed{}, fs.ErrNotExist // not Andaru's: it writes regular files only
+	} else if info.Size() > heldLimit {
+		return placed{}, nil
 	}
 	h := sha256.New()
-	f := placed{path: name}
-	if strings.HasPrefix(name, ipsecDir+"/") {
-		// IPsec tells changed connections apart by their content; its directory is root's alone.
-		if f.data, err = io.ReadAll(file); err != nil {
+	var f placed
+	if content {
+		if f.data, err = io.ReadAll(io.LimitReader(file, heldLimit)); err != nil {
 			return placed{}, err
 		}
 		h.Write(f.data)
-	} else if _, err := io.Copy(h, file); err != nil {
+	} else if _, err := io.Copy(h, io.LimitReader(file, heldLimit)); err != nil {
 		return placed{}, err
 	}
 	f.sha256 = hex.EncodeToString(h.Sum(nil))
