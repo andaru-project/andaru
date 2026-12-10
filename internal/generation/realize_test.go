@@ -819,6 +819,35 @@ func TestActivateFailsVerificationAndRestores(t *testing.T) {
 	}
 }
 
+// Only the timer's rollback of an activation that could not restore what ran before takes its reason: one asked for
+// says it was asked for (#604).
+func TestAskedRollbackOfAnUnrestoredActivationKeepsItsReason(t *testing.T) {
+	for reason, want := range map[string]msg.Key{"requested": ReasonRequested, "factory-reset": ReasonFactoryReset} {
+		t.Run(reason, func(t *testing.T) {
+			b := newBench(t)
+			b.live(one)
+			b.r.VerifyWait = 60 * time.Millisecond
+			id := b.gen(two)
+			b.r.failAt = func(step string) error {
+				if step == "activate:pointers-pending" {
+					b.net.fail = "networkctl reload"
+				}
+				return nil
+			}
+			if err := b.r.Activate(t.Context(), id); err == nil || b.pointers().Pending == nil {
+				t.Fatalf("activate = %v, pointers %+v", err, b.pointers())
+			}
+			b.net.fail = ""
+			if err := b.r.Rollback(t.Context(), id, reason); err != nil {
+				t.Fatal(err)
+			}
+			if g := b.read(id); g.State.State != RolledBack || !g.ReasonIs(want) {
+				t.Fatalf("state = %+v", g.State)
+			}
+		})
+	}
+}
+
 func TestActivateRefusals(t *testing.T) {
 	b := newBench(t)
 	b.live(one)

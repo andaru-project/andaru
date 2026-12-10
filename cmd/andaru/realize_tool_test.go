@@ -112,11 +112,16 @@ func TestToolLimit(t *testing.T) {
 		{"/usr/bin/systemctl", []string{"start", "andaru-addon-x.service"}, true},
 		{"/usr/bin/systemctl", []string{"try-restart", "andaru-web.service"}, true},
 		{"/usr/bin/systemctl", []string{"try-reload-or-restart", "andaru-web.service"}, true},
+		{"/usr/bin/systemctl", []string{"reload", "systemd-journald.service"}, true},
 		{"/usr/bin/systemctl", []string{"is-active", "rsyslog.service"}, false},
 		{"/usr/bin/systemctl", nil, false},
 		{"/usr/sbin/ip", []string{"stop"}, false},
 	} {
-		if got := toolLimit(c.name, c.args); (got > 10*time.Second) != c.long {
+		want := 10 * time.Second
+		if c.long {
+			want = time.Minute
+		}
+		if got := toolLimit(c.name, c.args); got != want {
 			t.Errorf("toolLimit(%s %q) = %s", c.name, c.args, got)
 		}
 	}

@@ -94,7 +94,10 @@ func TestAddonActivateHealthFailureRollbackAndSafeMode(t *testing.T) {
 			defer mu.Unlock()
 			return healthCode, nil
 		},
-		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if _, ok := ctx.Deadline(); !ok && filepath.Base(name) == "systemctl" && args[0] == "restart" {
+				t.Errorf("%q ran without a limit", args)
+			}
 			mu.Lock()
 			cmds = append(cmds, filepath.Base(name)+" "+strings.Join(args, " "))
 			st := unitState

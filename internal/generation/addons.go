@@ -829,6 +829,9 @@ func (r Realizer) AddonControl(ctx context.Context, action, slug string) error {
 	if !slices.ContainsFunc(g.Files, func(f FileEntry) bool { s, ok := AddonUnit(f.Path); return ok && s == slug }) {
 		return ErrAddonNotApplied
 	}
+	// Within the engine's wait for this verb: an add-on unit stops within 20 s (its manifest's stop timeout plus 10 s).
+	ctx, cancel := context.WithTimeout(ctx, addonControlLimit)
+	defer cancel()
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", action, addonUnitName(slug)); err != nil {
 		return fmt.Errorf("%s add-on %s: %w", action, slug, err)
 	}

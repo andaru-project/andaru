@@ -32,6 +32,9 @@ const (
 	activateLimit = 45 * time.Second
 	verbLimit     = 60 * time.Second
 	restoreLimit  = 20 * time.Second
+	// Verbs that restart units, which a tool otherwise waits on for a minute (#604).
+	certSyncLimit     = 20 * time.Second
+	addonControlLimit = 25 * time.Second
 )
 
 // Realizer runs the privileged verbs. Everything it touches outside StateDir
