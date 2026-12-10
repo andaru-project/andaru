@@ -471,7 +471,7 @@ func TestDHCPv6RestartsOnlyOnAChangedFilledFile(t *testing.T) {
 		restart bool
 	}{{"2001:db8:aa00::/48", false}, {"2001:db8:bb00::/48", true}} {
 		b.prefix(step.prefix, 3600, 7200)
-		files["50-andaru-eth0.network"] = uplinkDHCP + "\n# " + step.prefix + "\n" // something else changes
+		files[journaldDropIn] = "[Journal]\n# " + step.prefix + "\n" // something else changes
 		b.net.argv = nil
 		if err := b.applyConfirmed(files); err != nil {
 			t.Fatal(err)
@@ -501,5 +501,26 @@ func TestUnchangedServicesRestartWhenNotRunning(t *testing.T) {
 	}
 	if b.net.ran("systemctl try-reload-or-restart systemd-resolved.service") != 0 {
 		t.Fatalf("the host resolver reloaded on an unchanged file: %q", b.net.argv)
+	}
+}
+
+// Kea learns its interfaces' addresses only when it starts: a changed network file restarts it under an unchanged
+// configuration, which names an address only through its subnet when the segment has its own gateway and servers.
+func TestChangedNetworkRestartsKea(t *testing.T) {
+	b := newBench(t)
+	files := served(`{"Dhcp4":{}}`)
+	files[kea6File] = `{"Dhcp6":{}}`
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	b.net.argv = nil
+	files["50-andaru-eth0.network"] = uplinkStatic
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	for c, want := range map[string]int{"systemctl restart kea-dhcp4.service": 1, "systemctl restart kea-dhcp6.service": 1, "systemctl restart unbound.service": 0} {
+		if b.net.ran(c) != want {
+			t.Fatalf("%q not run %d times: %q", c, want, b.net.argv)
+		}
 	}
 }

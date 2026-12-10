@@ -33,14 +33,6 @@ func find(set []placed, path string) (placed, bool) {
 	return placed{}, false
 }
 
-// changed reports a file the box did not hold as the new set has it: added, dropped or rewritten. A held file
-// without a digest is one a recovering converge cannot vouch for.
-func changed(from, to []placed, path string) bool {
-	prev, was := find(from, path)
-	next, is := find(to, path)
-	return was != is || was && (placedDigest(prev) == "" || placedDigest(prev) != placedDigest(next))
-}
-
 // waitFor polls check until it succeeds or VerifyWait passes.
 func (r Realizer) waitFor(ctx context.Context, check func() error) error {
 	verify, cancel := context.WithTimeout(ctx, r.VerifyWait)
@@ -90,13 +82,18 @@ func (r Realizer) services(ctx context.Context, from, to []placed) error {
 	_, hadKea6 := find(from, kea6File)
 	_, unbound := find(to, unboundFile)
 	_, hadUnbound := find(from, unboundFile)
-	if !kea && !hadKea && !kea6 && !hadKea6 && !unbound && !hadUnbound && !changed(from, to, resolvedFile) {
+	if !kea && !hadKea && !kea6 && !hadKea6 && !unbound && !hadUnbound && !differs(from, to, resolvedFile) {
 		return nil
 	}
 	// Unbound refuses an include glob over a directory that does not exist.
 	if err := os.MkdirAll(r.Root+leasesDir, 0o755); err != nil {
 		return err
 	}
+	// Kea learns its interfaces' addresses only when it starts.
+	network := slices.ContainsFunc(append(slices.Clone(from), to...), func(f placed) bool {
+		return strings.HasSuffix(f.path, ".network") && differs(from, to, f.path)
+	})
+	kea6Changed := differs(from, to, kea6File)
 	if _, ok := find(to, kea6Template); ok {
 		// Kea checks and starts on the file filled with the prefix the WAN holds now.
 		if err := r.syncPrefixes(ctx, false); err != nil {
@@ -110,14 +107,11 @@ func (r Realizer) services(ctx context.Context, from, to []placed) error {
 		if err != nil {
 			return err
 		}
-		to = slices.Clone(to)
-		if i := slices.IndexFunc(to, func(f placed) bool { return f.path == kea6File }); i >= 0 {
-			to[i] = placed{path: kea6File, data: filled}
-		}
+		kea6Changed = differs(from, []placed{{path: kea6File, data: filled}}, kea6File)
 	}
 	for _, s := range []keaServer{
-		{keaFile, "/usr/sbin/kea-dhcp4", "kea-dhcp4.service", keaSocket, "DHCP server", kea, hadKea, changed(from, to, keaFile)},
-		{kea6File, "/usr/sbin/kea-dhcp6", "kea-dhcp6.service", kea6Socket, "DHCPv6 server", kea6, hadKea6, changed(from, to, kea6File)},
+		{keaFile, "/usr/sbin/kea-dhcp4", "kea-dhcp4.service", keaSocket, "DHCP server", kea, hadKea, network || differs(from, to, keaFile)},
+		{kea6File, "/usr/sbin/kea-dhcp6", "kea-dhcp6.service", kea6Socket, "DHCPv6 server", kea6, hadKea6, network || kea6Changed},
 	} {
 		if err := r.keaServe(ctx, s); err != nil {
 			return err
@@ -149,8 +143,8 @@ func (r Realizer) services(ctx context.Context, from, to []placed) error {
 			}
 		}
 	}
-	// Unbound reads the lease names only when it starts.
-	if changed(from, to, unboundFile) || unbound && (dropped || !r.runs(ctx, "unbound.service")) {
+	// No sync publishes a dropped server's names again: Unbound restarts on the cleared file.
+	if differs(from, to, unboundFile) || unbound && (dropped || !r.runs(ctx, "unbound.service")) {
 		if unbound {
 			// Fedora's config names root.key, which only unbound-anchor.service creates. Its exit status does not say
 			// whether the file exists (an update is not a failure), so the file decides.
@@ -175,7 +169,7 @@ func (r Realizer) services(ctx context.Context, from, to []placed) error {
 			}
 		}
 	}
-	if changed(from, to, resolvedFile) {
+	if differs(from, to, resolvedFile) {
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-reload-or-restart", "systemd-resolved.service"); err != nil {
 			return fmt.Errorf("reload the host resolver: %w", err)
 		}
@@ -247,7 +241,8 @@ func (r Realizer) keaCheck(ctx context.Context, tool, file, what string) error {
 	return nil
 }
 
-// keaServer is one of Kea's two daemons, whether the generations carry its file and whether that changed.
+// keaServer is one of Kea's two daemons, whether the generations carry its file, and whether that or a network
+// file changed.
 type keaServer struct {
 	file, tool, unit, socket, what string
 	serve, served, changed         bool
