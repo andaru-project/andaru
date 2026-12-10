@@ -805,6 +805,10 @@ func TestActivateFailsVerificationAndRestores(t *testing.T) {
 					t.Fatal(err)
 				}
 				b.wantPointers(1, 0, 0, 1)
+				// The rollback that completes it records why the apply failed, not a missed confirmation (#604).
+				if g := b.read(id); g.State.State != Failed || !g.ReasonIs(activateFailed) {
+					t.Fatalf("state = %+v", g.State)
+				}
 				return
 			}
 			b.wantPointers(1, 0, 0, 1)

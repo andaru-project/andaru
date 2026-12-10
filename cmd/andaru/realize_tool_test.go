@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -83,5 +84,38 @@ func TestRunToolLeavesAnInheritedPipe(t *testing.T) {
 	})
 	if out, err := runTool(t.Context(), time.Hour, tool); !errors.Is(err, exec.ErrWaitDelay) || string(out) != "done\n" {
 		t.Fatalf("runTool = %q, %v; want the output and exec.ErrWaitDelay", out, err)
+	}
+}
+
+// A tool killed at its limit says so, and leaves no empty standard error behind its error (#604).
+func TestRunToolSaysItWasKilledAtItsLimit(t *testing.T) {
+	tool := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\nexec sleep 600\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The tool never ends on its own, so the limit only decides when, not whether, it is killed.
+	_, err := runTool(t.Context(), 50*time.Millisecond, tool)
+	if !errors.Is(err, context.DeadlineExceeded) || strings.HasSuffix(err.Error(), ": ") {
+		t.Fatalf("runTool = %v; want the context's error and no empty standard error", err)
+	}
+}
+
+// A systemctl that starts or stops a unit outlasts systemd's own stop timeout; other tools keep the short limit (#604).
+func TestToolLimit(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		args []string
+		long bool
+	}{
+		{"/usr/bin/systemctl", []string{"stop", "rsyslog.service"}, true},
+		{"/usr/bin/systemctl", []string{"restart", "andaru-web.service"}, true},
+		{"/usr/bin/systemctl", []string{"start", "andaru-addon-x.service"}, true},
+		{"/usr/bin/systemctl", []string{"is-active", "rsyslog.service"}, false},
+		{"/usr/bin/systemctl", nil, false},
+		{"/usr/sbin/ip", []string{"stop"}, false},
+	} {
+		if got := toolLimit(c.name, c.args); (got > 90*time.Second) != c.long {
+			t.Errorf("toolLimit(%s %q) = %s", c.name, c.args, got)
+		}
 	}
 }
