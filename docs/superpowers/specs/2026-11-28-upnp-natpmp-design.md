@@ -146,12 +146,15 @@ unrelated saves.
   only, and refuses a public one.
 - When enabled: at least one listen segment, at least one of `upnp` and `natpmp`, and at least one `allow` line whose
   network overlaps a listen segment's subnet; without one, every request is refused.
-- `externalAddress` must be a public unicast IPv4 address: miniupnpd refuses a private one. There is no STUN setting:
+- `externalAddress` must be a public unicast IPv4 address: miniupnpd refuses a private one. It cannot be one an enabled
+  1:1 NAT entry on the uplink's zone maps, whose destination NAT runs ahead of miniupnpd's. There is no STUN setting:
   miniupnpd's STUN test asks for replies from another address and port, which Andaru's input filter drops, and it then
   turns port mapping off.
 - An external segment whose static IPv4 addresses are all private, without `externalAddress`, is
   refused: miniupnpd disables port mapping on a private external address. When a static uplink holds a public address beside
-  private ones, it is rendered as `ext_ip`, since miniupnpd would otherwise take the interface's first address.
+  private ones, it is rendered as `ext_ip`, since miniupnpd would otherwise take the interface's first address. An
+  address an enabled 1:1 entry on the uplink's zone maps is skipped, and an uplink whose every public address such
+  an entry maps is refused without `externalAddress`.
 - A rule that opens every port on the firewall from the uplink (any network, no sources, no ports) leaves miniupnpd no
   port to map; rendering warns `UPNP_NO_PORTS`.
 - ACL addresses are canonical IPv4 networks; ports are 1..65535 with first ≤ last.

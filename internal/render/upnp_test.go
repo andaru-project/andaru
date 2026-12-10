@@ -82,6 +82,30 @@ func TestUPnPPublicAddressOfAStaticUplink(t *testing.T) {
 	}
 }
 
+// A public address a 1:1 entry on the uplink's zone maps is never offered: its destination NAT runs ahead of
+// miniupnpd's chain, so a mapping there would never see its traffic (#595). One on another zone, or disabled, does
+// not take it.
+func TestUPnPSkipsOneToOneAddresses(t *testing.T) {
+	const wan, lan = "zon_00000001-0000-4000-8000-000000000001", "zon_00000002-0000-4000-8000-000000000002"
+	for _, c := range []struct {
+		zone    string
+		enabled bool
+		want    string
+	}{{wan, true, "ext_ip=81.2.69.4\n"}, {lan, true, "ext_ip=81.2.69.3\n"}, {wan, false, "ext_ip=81.2.69.3\n"}} {
+		conf := upnpConf(t, render(t, change(t, fixture(t, "wireguard"), func(d map[string]any) {
+			withUPnP(d)
+			d["segments"].([]any)[0].(map[string]any)["addressing"].(map[string]any)["ipv4"] = map[string]any{"mode": "static", "addresses": []any{"192.168.100.2/24", "81.2.69.3/29", "81.2.69.4/29"}, "gateway": "81.2.69.1"}
+			d["nat"].(map[string]any)["oneToOne"] = []any{map[string]any{
+				"id": "oto_00000001-0000-4000-8000-000000000001", "name": "server", "enabled": c.enabled,
+				"zone": c.zone, "internal": "10.0.2.40/31", "external": "81.2.69.2/31", "destination": []any{},
+			}}
+		})))
+		if !strings.Contains(conf, c.want) {
+			t.Errorf("%+v:\n%s", c, conf)
+		}
+	}
+}
+
 // A rule opening every port from any network takes every port, sources named or not: the render says why nothing
 // maps. One narrowed to an inside zone takes none.
 func TestUPnPRuleTakingEveryPort(t *testing.T) {

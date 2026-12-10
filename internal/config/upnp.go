@@ -10,19 +10,21 @@ import (
 
 // Message keys of UPnP.
 const (
-	upnpAclAddressInvalid      msg.Key = "config.upnp.aclAddressInvalid"
-	upnpAclAllowRequired       msg.Key = "config.upnp.aclAllowRequired"
-	upnpAclPortsInvalid        msg.Key = "config.upnp.aclPortsInvalid"
-	upnpExternalAddressPrivate msg.Key = "config.upnp.externalAddressPrivate"
-	upnpExternalNotUplink      msg.Key = "config.upnp.externalNotUplink"
-	upnpExternalPrivate        msg.Key = "config.upnp.externalPrivate"
-	upnpListenExternal         msg.Key = "config.upnp.listenExternal"
-	upnpListenNotStatic        msg.Key = "config.upnp.listenNotStatic"
-	upnpListenOneNetwork       msg.Key = "config.upnp.listenOneNetwork"
-	upnpListenPublic           msg.Key = "config.upnp.listenPublic"
-	upnpListenRequired         msg.Key = "config.upnp.listenRequired"
-	upnpListenUplink           msg.Key = "config.upnp.listenUplink"
-	upnpProtocolRequired       msg.Key = "config.upnp.protocolRequired"
+	upnpAclAddressInvalid       msg.Key = "config.upnp.aclAddressInvalid"
+	upnpAclAllowRequired        msg.Key = "config.upnp.aclAllowRequired"
+	upnpAclPortsInvalid         msg.Key = "config.upnp.aclPortsInvalid"
+	upnpExternalAddressOneToOne msg.Key = "config.upnp.externalAddressOneToOne"
+	upnpExternalAddressPrivate  msg.Key = "config.upnp.externalAddressPrivate"
+	upnpExternalOneToOne        msg.Key = "config.upnp.externalOneToOne"
+	upnpExternalNotUplink       msg.Key = "config.upnp.externalNotUplink"
+	upnpExternalPrivate         msg.Key = "config.upnp.externalPrivate"
+	upnpListenExternal          msg.Key = "config.upnp.listenExternal"
+	upnpListenNotStatic         msg.Key = "config.upnp.listenNotStatic"
+	upnpListenOneNetwork        msg.Key = "config.upnp.listenOneNetwork"
+	upnpListenPublic            msg.Key = "config.upnp.listenPublic"
+	upnpListenRequired          msg.Key = "config.upnp.listenRequired"
+	upnpListenUplink            msg.Key = "config.upnp.listenUplink"
+	upnpProtocolRequired        msg.Key = "config.upnp.protocolRequired"
 )
 
 // upnpService is the UPnP IGD and NAT-PMP/PCP service: clients on the listen segments open their own IPv4 port
@@ -82,6 +84,13 @@ func validateUPnP(d *declaration) []FieldError {
 		return d.Segments[i], true
 	}
 	ext, extOK := segmentByID(u.ExternalSegment)
+	// A 1:1 entry's destination NAT runs ahead of miniupnpd's: a mapping on an address it maps never sees traffic.
+	mapped := func(a netip.Addr) bool {
+		return slices.ContainsFunc(d.NAT.OneToOne, func(o oneToOne) bool {
+			x, ok := prefix4(o.External)
+			return o.Enabled && o.Zone == ext.Zone && ok && x.Contains(a)
+		})
+	}
 	switch {
 	case !extOK:
 		bad("/upnp/externalSegment", msg.New(objectSegmentMissing))
@@ -90,8 +99,13 @@ func validateUPnP(d *declaration) []FieldError {
 		bad("/upnp/externalSegment", msg.New(upnpExternalNotUplink))
 	case u.ExternalAddress == "":
 		// miniupnpd turns port mapping off on a private external address; a dynamic one is only known at runtime.
-		if own := ownAddresses(d, ext.ID); len(own) > 0 && !slices.ContainsFunc(own, func(p netip.Prefix) bool { return publicIPv4(p.Addr()) }) {
+		own := ownAddresses(d, ext.ID)
+		switch {
+		case len(own) == 0:
+		case !slices.ContainsFunc(own, func(p netip.Prefix) bool { return publicIPv4(p.Addr()) }):
 			bad("/upnp/externalSegment", msg.New(upnpExternalPrivate))
+		case !slices.ContainsFunc(own, func(p netip.Prefix) bool { return publicIPv4(p.Addr()) && !mapped(p.Addr()) }):
+			bad("/upnp/externalSegment", msg.New(upnpExternalOneToOne))
 		}
 	}
 	var listen []netip.Prefix
@@ -125,8 +139,12 @@ func validateUPnP(d *declaration) []FieldError {
 		}
 	}
 	if u.ExternalAddress != "" {
-		if a, err := netip.ParseAddr(u.ExternalAddress); err != nil || !publicIPv4(a) {
+		a, err := netip.ParseAddr(u.ExternalAddress)
+		switch {
+		case err != nil || !publicIPv4(a):
 			bad("/upnp/externalAddress", msg.New(upnpExternalAddressPrivate))
+		case u.Enabled && extOK && mapped(a):
+			bad("/upnp/externalAddress", msg.New(upnpExternalAddressOneToOne))
 		}
 	}
 	allows := false
