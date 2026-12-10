@@ -194,6 +194,18 @@ func TestIPsecStartFailureRollsBack(t *testing.T) {
 	}
 }
 
+// systemd that does not answer says nothing of strongSwan: a running charon loads swanctl.conf only when told, so the
+// activation fails rather than start one that may run (#596).
+func TestIPsecUnansweredQueryFails(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	b.net.fail = "systemctl is-active strongswan.service"
+	id := b.gen(withIPsec(swanctlConf(ipsA)))
+	if err := b.r.Activate(t.Context(), id); err == nil || b.net.ran("systemctl start strongswan.service") != 0 {
+		t.Fatalf("activate = %v, argv %q", err, b.net.argv)
+	}
+}
+
 // A reset's teardown stops strongSwan, removes its files and deletes the XFRM device.
 func TestIPsecTeardown(t *testing.T) {
 	b := newBench(t)

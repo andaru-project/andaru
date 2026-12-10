@@ -296,7 +296,10 @@ func (r Realizer) ipsec(ctx context.Context, from, to []placed) error {
 	if err := r.removeStrayIPsecCredentials(to); err != nil {
 		return err
 	}
-	if _, err := r.Run(ctx, "/usr/bin/systemctl", "is-active", "--quiet", strongswanUnit); err != nil {
+	// A charon that runs only loads swanctl.conf when told: an unanswered query must not pass for a stopped one (#596).
+	if running, err := r.active(ctx, strongswanUnit); err != nil {
+		return err
+	} else if !running {
 		// Its drop-in loads swanctl.conf once charon runs.
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", strongswanUnit); err != nil {
 			return fmt.Errorf("start strongSwan: %w", err)

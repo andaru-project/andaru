@@ -57,9 +57,20 @@ func (r Realizer) waitFor(ctx context.Context, check func() error) error {
 	}
 }
 
-func (r Realizer) active(ctx context.Context, unit string) bool {
-	_, err := r.Run(ctx, "/usr/bin/systemctl", "is-active", "--quiet", unit)
-	return err == nil
+// active says whether a unit runs. is-active exits non-zero for anything but active, and prints the state it found;
+// with no state printed, systemd did not answer, which is no stopped unit (#596).
+func (r Realizer) active(ctx context.Context, unit string) (bool, error) {
+	out, err := r.Run(ctx, "/usr/bin/systemctl", "is-active", unit)
+	if err != nil && strings.TrimSpace(string(out)) == "" {
+		return false, fmt.Errorf("ask systemd whether %s runs: %w", unit, err)
+	}
+	return err == nil, nil
+}
+
+// runs is active for a unit a restart is harmless to: one systemd does not answer for is restarted.
+func (r Realizer) runs(ctx context.Context, unit string) bool {
+	ok, err := r.active(ctx, unit)
+	return ok && err == nil
 }
 
 // services moves the DHCP server, the DNS service and the host resolver from one set of files to the other,

@@ -88,6 +88,8 @@ type fakeNetworkd struct {
 	sasErr     error // fails swanctl --list-sas
 	// upnp says andaru-upnp.service runs.
 	upnp bool
+	// unboundStopped says unbound.service does not run.
+	unboundStopped bool
 	// metrics says which of andaru-metrics.service and prometheus-node-exporter.service run.
 	metrics map[string]bool
 	// failed are the units systemd left failed at their start limit: they start only after reset-failed.
@@ -225,17 +227,21 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		return []byte(out.String()), nil
 	case strings.HasPrefix(command, "systemctl show -p LoadState --value andaru-pppoe-"):
 		return []byte(map[bool]string{false: "not-found\n", true: "loaded\n"}[f.pppLoaded]), nil
-	case command == "systemctl is-active --quiet strongswan.service":
+	case command == "systemctl is-active strongswan.service":
 		if !f.strongswan {
-			return nil, errors.New("inactive")
+			return []byte("inactive\n"), errors.New("exit status 3")
 		}
 	case command == "systemctl start strongswan.service":
 		f.strongswan = true
 	case command == "systemctl stop strongswan.service":
 		f.strongswan, f.sas = false, ""
-	case command == "systemctl is-active --quiet andaru-upnp.service":
+	case command == "systemctl is-active andaru-upnp.service":
 		if !f.upnp {
-			return nil, errors.New("inactive")
+			return []byte("inactive\n"), errors.New("exit status 3")
+		}
+	case command == "systemctl is-active unbound.service":
+		if f.unboundStopped {
+			return []byte("inactive\n"), errors.New("exit status 3")
 		}
 	case command == "systemctl start --no-block andaru-upnp.service" || command == "systemctl restart --no-block andaru-upnp.service":
 		f.upnp = true
@@ -249,7 +255,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		switch args[0] {
 		case "is-active":
 			if !f.metrics[unit] {
-				return nil, errors.New("inactive")
+				return []byte("inactive\n"), errors.New("exit status 3")
 			}
 		case "is-failed":
 			if !f.failed[unit] {
