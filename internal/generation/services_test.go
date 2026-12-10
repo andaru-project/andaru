@@ -25,7 +25,7 @@ func TestActivateStartsServicesAfterNetworkd(t *testing.T) {
 	order := []string{"networkctl reload", "kea-dhcp4 -t " + keaFile, "systemctl restart kea-dhcp4.service", "systemctl start unbound-anchor.service", "unbound-checkconf", "systemctl restart unbound.service", "systemctl try-reload-or-restart systemd-resolved.service"}
 	last := -1
 	for _, c := range order {
-		i := b.index(c)
+		i := b.lastIndex(c) // the checks before the apply place anything come first
 		if i <= last {
 			t.Fatalf("%q out of order in %q", c, b.net.argv)
 		}
@@ -56,7 +56,7 @@ func TestMissingAnchorFailsTheApply(t *testing.T) {
 	if err := b.r.Activate(t.Context(), id); err == nil || !strings.Contains(err.Error(), "root trust anchor") {
 		t.Fatalf("activated without a root trust anchor: %v", err)
 	}
-	if b.index("unbound-checkconf") >= 0 || b.read(id).State.State != Failed {
+	if slices.Contains(b.net.argv, "unbound-checkconf ") || b.read(id).State.State != Failed {
 		t.Fatalf("Unbound was checked or the generation stayed: %q %+v", b.net.argv, b.read(id).State)
 	}
 }
@@ -325,7 +325,7 @@ func TestRemovingDHCPClearsLeaseNames(t *testing.T) {
 
 func TestBadKeaConfigFailsWithoutWaiting(t *testing.T) {
 	b := newBench(t)
-	b.net.fail = "kea-dhcp4 -t"
+	b.net.fail = "kea-dhcp4 -t " + keaFile // settle's check, after the preflight one passed
 	checks := 0
 	b.net.onRun = func(command string) {
 		if command == "kea-dhcp4 -t "+keaFile {
@@ -371,7 +371,7 @@ func TestDHCPv6CheckWaitsForLateInterfaces(t *testing.T) {
 
 func TestBadDHCPv6ConfigFailsWithoutWaiting(t *testing.T) {
 	b := newBench(t)
-	b.net.fail = "kea-dhcp6 -t"
+	b.net.fail = "kea-dhcp6 -t " + kea6File
 	checks := 0
 	b.net.onRun = func(command string) {
 		if command == "kea-dhcp6 -t "+kea6File {

@@ -536,12 +536,7 @@ const kea6Check = "/run/andaru-kea/kea-dhcp6.check.conf"
 // checkTemplate fills the delegated subnets under 2001:db8::/<requested length> and has Kea's checker judge them,
 // so a template Kea refuses fails the apply even before any prefix is known.
 func (r Realizer) checkTemplate(ctx context.Context) error {
-	links, hints, _ := r.readDelegatedLinks()
-	doc := map[string]delegation.Held{}
-	for _, l := range links {
-		doc[l.Uplink] = delegation.Held{Prefix: netip.PrefixFrom(netip.MustParseAddr("2001:db8::"), cmp.Or(hints[l.Uplink], 48))}
-	}
-	data, ok, err := r.fillKea6(doc)
+	data, ok, err := r.documentationFill()
 	if err != nil || !ok {
 		return err
 	}
@@ -550,4 +545,15 @@ func (r Realizer) checkTemplate(ctx context.Context) error {
 	}
 	defer os.Remove(r.Root + kea6Check)
 	return r.keaCheck(ctx, "/usr/sbin/kea-dhcp6", kea6Check, "DHCPv6 server")
+}
+
+// documentationFill is the DHCPv6 configuration with its delegated subnets filled under 2001:db8::/<requested length>,
+// for Kea's checker to judge; ok is false without a template.
+func (r Realizer) documentationFill() ([]byte, bool, error) {
+	links, hints, _ := r.readDelegatedLinks()
+	doc := map[string]delegation.Held{}
+	for _, l := range links {
+		doc[l.Uplink] = delegation.Held{Prefix: netip.PrefixFrom(netip.MustParseAddr("2001:db8::"), cmp.Or(hints[l.Uplink], 48))}
+	}
+	return r.fillKea6(doc)
 }

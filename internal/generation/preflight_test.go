@@ -1,0 +1,153 @@
+package generation
+
+import (
+	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Every service's checker judges the file the generation would place, as it would place it, before anything is placed;
+// the copies and the staging directory are gone afterwards.
+func TestPreflightChecksEachServicesFile(t *testing.T) {
+	b := newBench(t)
+	files := filtered(map[string]string{
+		"50-andaru-ens18.network":            wanNetwork,
+		"50-andaru-ens19.network":            lanNetwork,
+		keaFile:                              `{"Dhcp4":{}}`,
+		kea6File:                             kea6Base,
+		kea6Template:                         templateBody,
+		unboundFile:                          "server:\n",
+		sshConf:                              "Port 2222\n",
+		syslogConf:                           "global()\n",
+		pppUnitPrefix + "pp0.service":        "[Service]\nExecStart=/usr/sbin/pppd\n",
+		addonServicePrefix + "demo.service":  "[Service]\nExecStart=/usr/bin/podman\n",
+		addonServicePrefix + "demo.socket":   "[Socket]\nListenStream=8080\n",
+		addonQuadletPrefix + "box.container": "[Container]\nImage=example\n",
+		openvpnUnitPrefix + "ovpn0.service":  "[Service]\nExecStart=/usr/sbin/openvpn\n",
+		sshKeys:                              "",
+	}, "aa")
+	g := b.read(b.gen(files))
+	next, err := b.r.files(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := map[string]string{} // tool and flags: the file it was given
+	var units []string
+	b.net.onRun = func(command string) {
+		fields := strings.Fields(command)
+		switch fields[0] {
+		case "systemd-analyze":
+			for _, unit := range fields[3:] {
+				data, _ := os.ReadFile(unit)
+				units = append(units, filepath.Base(unit)+" "+string(data))
+			}
+		case "env":
+			dir, _ := strings.CutPrefix(fields[1], "QUADLET_UNIT_DIRS=")
+			data, _ := os.ReadFile(filepath.Join(dir, "andaru-addon-box.container"))
+			checked[strings.Join(fields[2:], " ")] = string(data)
+		default:
+			data, _ := os.ReadFile(fields[len(fields)-1])
+			checked[strings.Join(fields[:len(fields)-1], " ")] = string(data)
+		}
+	}
+	if err := b.r.preflight(t.Context(), g, next); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"nft -c -f":                           script("aa"),
+		"kea-dhcp4 -t":                        `{"Dhcp4":{}}`,
+		"unbound-checkconf":                   "server:\n",
+		"sshd -G -f":                          "Port 2222\n",
+		"rsyslogd -N1 -f":                     "global()\n",
+		"/usr/libexec/podman/quadlet -dryrun": "[Container]\nImage=example\n",
+	}
+	kea6 := checked["kea-dhcp6 -t"]
+	delete(checked, "kea-dhcp6 -t")
+	if !maps.Equal(checked, want) {
+		t.Fatalf("checked %q\nwant %q", checked, want)
+	}
+	// The template is filled from the generation's own network files, not the live ones.
+	if !strings.Contains(kea6, `"subnet": "2001:db8:0:1::/64"`) {
+		t.Fatalf("DHCPv6 checked without its delegated subnets: %q", kea6)
+	}
+	slices.Sort(units)
+	if wantUnits := []string{
+		"andaru-addon-demo.service [Service]\nExecStart=/usr/bin/podman\n",
+		"andaru-addon-demo.socket [Socket]\nListenStream=8080\n",
+		"andaru-openvpn-ovpn0.service [Service]\nExecStart=/usr/sbin/openvpn\n",
+		"andaru-pppoe-pp0.service [Service]\nExecStart=/usr/sbin/pppd\n",
+	}; !slices.Equal(units, wantUnits) {
+		t.Fatalf("systemd verified %q", units)
+	}
+	// Each copy sits beside the live file, where the service's SELinux type applies, and is gone afterwards.
+	for _, command := range b.net.argv {
+		fields := strings.Fields(command)
+		path := fields[len(fields)-1]
+		if fields[0] == "nft" || fields[0] == "systemd-analyze" || fields[0] == "env" {
+			continue
+		}
+		if dir := strings.TrimPrefix(filepath.Dir(path), b.net.root); !slices.Contains([]string{"/run/andaru-kea", "/run/andaru-unbound", "/run/andaru-ssh", "/run/andaru-syslog"}, dir) || !strings.HasSuffix(path, ".preflight") {
+			t.Fatalf("%q checked a copy elsewhere", command)
+		}
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s left behind: %v", path, err)
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(b.net.root, "run", "andaru-preflight-*")); len(left) > 0 {
+		t.Fatalf("staging left behind: %q", left)
+	}
+}
+
+// A refusal fails the apply before anything changes: the files, networkd and the pointers stay, and the reason names the
+// service and carries its checker's words. Kea's refusal of an interface networkd has not created yet is no refusal.
+func TestPreflightRefusalChangesNothing(t *testing.T) {
+	for _, c := range []struct {
+		fail, service string
+		files         map[string]string
+	}{
+		{"nft -c", "nftables", filtered(two, "bb")},
+		{"kea-dhcp4 -t", "Kea", served(`{"Dhcp4":{}}`)},
+		{"unbound-checkconf", "Unbound", served(`{"Dhcp4":{}}`)},
+		{"sshd -G", "OpenSSH", map[string]string{sshConf: "Port 2222\n"}},
+		{"rsyslogd -N1", "rsyslog", map[string]string{syslogConf: "global()\n"}},
+		{"systemd-analyze verify", "systemd", map[string]string{pppUnitPrefix + "pp0.service": "[Service]\n"}},
+		{"env QUADLET_UNIT_DIRS", "Podman", map[string]string{addonQuadletPrefix + "box.container": "[Container]\n"}},
+	} {
+		t.Run(c.service, func(t *testing.T) {
+			b := newBench(t)
+			b.live(one)
+			files := maps.Clone(c.files)
+			maps.Copy(files, one)
+			id := b.gen(files)
+			b.net.fail, b.net.failWith = c.fail, "line 3: bad option"
+			err := b.r.Activate(t.Context(), id)
+			reason := b.read(id).Reason
+			if err == nil || reason == nil || reason.Key != preflightRefused || reason.Params["service"] != c.service {
+				t.Fatalf("activation %v, reason %+v", err, reason)
+			}
+			if detail, _ := reason.Params["detail"].(string); !strings.Contains(detail, "line 3: bad option") || strings.Contains(detail, "andaru-preflight-") {
+				t.Fatalf("detail %q", detail)
+			}
+			b.wantDisk(one)
+			b.wantPointers(1, 0, 0, 1)
+			if b.index("networkctl reload") >= 0 || b.index("systemctl") >= 0 {
+				t.Fatalf("a refused generation touched the box: %q", b.net.argv)
+			}
+		})
+	}
+
+	b := newBench(t)
+	b.net.fail, b.net.failWith = "kea-dhcp4 -t", "interface 'vlan99' doesn't exist in the system"
+	b.net.onRun = func(command string) {
+		if command == "kea-dhcp4 -t "+keaFile {
+			b.net.fail = "" // networkd has made it by settle's check
+		}
+	}
+	if err := b.r.Activate(t.Context(), b.gen(served(`{"Dhcp4":{}}`))); err != nil {
+		t.Fatalf("a missing interface refused the apply before networkd could make it: %v", err)
+	}
+}
