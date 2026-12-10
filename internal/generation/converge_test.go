@@ -195,3 +195,67 @@ func TestEveryStepTellsWhatAnUnfinishedConvergeChanged(t *testing.T) {
 		})
 	}
 }
+
+// failReloads fails the next n networkctl reloads.
+func (b *bench) failReloads(n int) {
+	b.net.onRun = func(command string) {
+		b.net.fail = ""
+		if command == "networkctl reload" && n > 0 {
+			n--
+			b.net.fail = command
+		}
+	}
+}
+
+// A rollback whose previous generation cannot be restored falls back to last-known-good, converging from what the box
+// holds: what only the rejected generation ran stops, even though the previous generation's try already removed its
+// file (#596). A last-known-good try that fails too leaves nothing behind for the next try of the previous one.
+func TestRollbackFallsBackToLastKnownGoodWhenThePreviousCannotBeRestored(t *testing.T) {
+	for _, lkgFails := range []bool{false, true} {
+		b := newBench(t)
+		lkgFiles := map[string]string{"50-andaru-eth0.network": uplinkDHCP, sshConf: "Port 22\n"}
+		lkg := b.gen(lkgFiles)
+		b.live(one)
+		previous := *b.pointers().Live
+		if err := writeJSON(filepath.Join(b.dir, "pointers.json"), Pointers{Confirmed: &previous, Live: &previous, LastKnownGood: &lkg}); err != nil {
+			t.Fatal(err)
+		}
+		rejected := b.gen(withUPnP("ext_ifname=eth0\nlistening_ip=eth1\n"))
+		if err := b.r.Activate(t.Context(), rejected); err != nil || !b.net.upnp {
+			t.Fatalf("activate = %v, miniupnpd %v", err, b.net.upnp)
+		}
+		if !lkgFails {
+			b.failReloads(1)
+			if err := b.timerFires(rejected); err != nil {
+				t.Fatal(err)
+			}
+			if p := b.pointers(); !is(p.Live, lkg) || p.Pending != nil {
+				t.Fatalf("pointers %+v, want last-known-good %d live", p, lkg)
+			}
+			if g := b.read(rejected); g.State.State != RolledBack || !g.ReasonIs(ReasonDeadlineLastKnownGood) {
+				t.Fatalf("state %+v", g.State)
+			}
+			if b.net.upnp {
+				t.Fatalf("miniupnpd kept running the rejected file: %q", b.net.argv)
+			}
+			if got, want := b.heldPaths(), paths(b.target(lkgFiles)); !slices.Equal(got, want) {
+				t.Fatalf("held %q, want %q", got, want)
+			}
+			continue
+		}
+		b.failReloads(2)
+		if err := b.timerFires(rejected); err == nil || !is(b.pointers().Pending, rejected) {
+			t.Fatalf("rollback = %v with neither restorable, pointers %+v", err, b.pointers())
+		}
+		b.net.onRun, b.net.fail = nil, ""
+		if err := b.timerFires(rejected); err != nil {
+			t.Fatal(err)
+		}
+		if p := b.pointers(); !is(p.Live, previous) || p.Pending != nil {
+			t.Fatalf("pointers %+v, want %d live", p, previous)
+		}
+		if got, want := b.heldPaths(), paths(b.target(one)); !slices.Equal(got, want) || b.net.upnp {
+			t.Fatalf("held %q, want %q; miniupnpd %v", got, want, b.net.upnp)
+		}
+	}
+}
