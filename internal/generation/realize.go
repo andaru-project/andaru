@@ -375,8 +375,8 @@ func placedDigest(f placed) string {
 }
 
 // changedWireGuard returns the sorted names of WireGuard devices present in both from and to whose .netdev, .key, or
-// .psk files differ. A recovering converge holds every file without a digest, so it recreates the device even after
-// a converge that stopped part-way already placed its files.
+// .psk files differ. A recovering converge holds a file the chain has otherwise without a digest, so it recreates the
+// device even after a converge that stopped part-way already placed its files.
 func (r Realizer) changedWireGuard(from, to []placed) []string {
 	toNetdev := map[string]bool{}
 	toFiles := map[string]map[string]string{}
