@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
 )
@@ -85,11 +87,17 @@ func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {
 	return errors.Join(errs...)
 }
 
-// notRunning names the first of confUnits that set runs on a file but systemd does not report running: one that cannot
-// start, as sshd on a port another service holds (#605), fails the apply.
+// notRunning names the first unit runOn runs on one of set's files (confUnits and andaru-web) that systemd does not
+// report running with no job pending: one that cannot start, as sshd on a port another service holds, fails the apply,
+// and an old instance whose restart is still queued does not pass for the new one (#605).
 func (r Realizer) notRunning(ctx context.Context, set []placed) *msg.Error {
-	for _, u := range confUnits {
-		if _, ok := find(set, u[1]); ok && !r.runs(ctx, u[0]) {
+	for _, u := range append(slices.Clip(confUnits), [2]string{webUnit, webConf}) {
+		if _, ok := find(set, u[1]); !ok {
+			continue
+		}
+		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "-p", "Job", u[0])
+		lines := strings.Split(string(out), "\n")
+		if err != nil || !slices.Contains(lines, "ActiveState=active") || !slices.Contains(lines, "Job=") {
 			return msg.New(verifyNotRunning).With(map[string]any{"unit": u[0]})
 		}
 	}

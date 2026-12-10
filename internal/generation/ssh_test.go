@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
+	"testing/synctest"
 )
 
 // sshd starts with its configuration, keeps running across an apply that leaves it alone or changes only admin's keys,
@@ -36,7 +36,7 @@ func TestSSHLifecycle(t *testing.T) {
 		}
 	}
 	touched := func() bool {
-		return slices.ContainsFunc(b.net.argv, func(a string) bool { return strings.Contains(a, sshUnit) && !strings.Contains(a, "is-active") })
+		return slices.ContainsFunc(b.net.argv, func(a string) bool { return strings.Contains(a, sshUnit) && !strings.Contains(a, "is-active") && !strings.Contains(a, "show -p ActiveState") })
 	}
 	step("Port 22\n")
 	if b.net.ran("systemctl restart --no-block "+sshUnit) != 1 {
@@ -69,17 +69,42 @@ func TestSSHLifecycle(t *testing.T) {
 	}
 }
 
-// An sshd that cannot run on its configuration, as on a port another service holds, fails the apply (#605).
-func TestSSHThatDoesNotRunFailsTheApply(t *testing.T) {
-	b := newBench(t)
-	b.live(one)
-	b.net.crashes = map[string]bool{sshUnit: true}
-	b.r.VerifyWait = 100 * time.Millisecond
-	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, sshConf: "Port 5355\n", sshKeys: "ssh-ed25519 AAAA a@b\n"})
-	if err := b.r.Activate(t.Context(), id); err == nil {
-		t.Fatal("activation succeeded although sshd does not run")
-	}
-	if g := b.read(id); g.State.State != Failed || g.Reason == nil || g.Reason.Key != verifyNotRunning || g.Reason.Params["unit"] != sshUnit {
-		t.Fatalf("state = %+v", g.State)
+// An sshd that cannot run on its configuration, as on a port another service holds, fails the apply (#605), and so
+// does one whose restart systemd has not yet run, while the old sshd still reads active. So does andaru-web.
+func TestUnitThatDoesNotRunFailsTheApply(t *testing.T) {
+	for name, tc := range map[string]struct {
+		unit string
+		set  func(*fakeNetworkd)
+	}{
+		"sshd crashes": {sshUnit, func(f *fakeNetworkd) { f.crashes = map[string]bool{sshUnit: true} }},
+		"sshd queued":  {sshUnit, func(f *fakeNetworkd) { f.queued = map[string]bool{sshUnit: true} }},
+		"web crashes":  {webUnit, func(f *fakeNetworkd) { f.crashes = map[string]bool{webUnit: true} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := newBench(t)
+				b.live(one)
+				tc.set(b.net)
+				set := map[string]string{"50-andaru-eth0.network": uplinkDHCP}
+				if tc.unit == sshUnit {
+					set[sshConf], set[sshKeys] = "Port 5355\n", "ssh-ed25519 AAAA a@b\n"
+				} else {
+					saved := lookupWebUser
+					lookupWebUser = func() (int, int, error) { return os.Getuid(), os.Getgid(), nil }
+					t.Cleanup(func() { lookupWebUser = saved })
+					if err := os.MkdirAll(b.net.root+"/run/andaru-web", 0o710); err != nil {
+						t.Fatal(err)
+					}
+					set[webConf] = "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443\n"
+				}
+				id := b.gen(set)
+				if err := b.r.Activate(t.Context(), id); err == nil {
+					t.Fatalf("activation succeeded although %s does not run", tc.unit)
+				}
+				if g := b.read(id); g.State.State != Failed || g.Reason == nil || g.Reason.Key != verifyNotRunning || g.Reason.Params["unit"] != tc.unit {
+					t.Fatalf("state = %+v", g.State)
+				}
+			})
+		})
 	}
 }

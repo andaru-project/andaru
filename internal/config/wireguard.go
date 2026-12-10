@@ -265,6 +265,13 @@ func validateWireGuard(d *declaration) []FieldError {
 				bad(p+"/listenPort", msg.New(wireguardListenPortTaken))
 			}
 			seen[portKey] = true
+			// The kernel cannot bind a port the firewall's own services hold (#605).
+			for _, l := range hostListeners(d) {
+				if l.protocol == "udp" && l.port == w.ListenPort && l.what != "WireGuard" {
+					bad(p+"/listenPort", portTaken(l, "udp"))
+					break
+				}
+			}
 		}
 		seen[w.ID], seen["name:"+w.Name], seen["if:"+w.Ifname] = true, true, true
 		if w.Zone != "" && !zones[w.Zone] {
