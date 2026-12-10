@@ -100,7 +100,7 @@ func TestRunToolSaysItWasKilledAtItsLimit(t *testing.T) {
 	}
 }
 
-// A systemctl that starts or stops a unit outlasts systemd's own stop timeout; other tools keep the short limit (#604).
+// A systemctl that starts or stops a unit gets as long as a verb may take; other tools keep the short limit (#604).
 func TestToolLimit(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -110,11 +110,13 @@ func TestToolLimit(t *testing.T) {
 		{"/usr/bin/systemctl", []string{"stop", "rsyslog.service"}, true},
 		{"/usr/bin/systemctl", []string{"restart", "andaru-web.service"}, true},
 		{"/usr/bin/systemctl", []string{"start", "andaru-addon-x.service"}, true},
+		{"/usr/bin/systemctl", []string{"try-restart", "andaru-web.service"}, true},
+		{"/usr/bin/systemctl", []string{"try-reload-or-restart", "andaru-web.service"}, true},
 		{"/usr/bin/systemctl", []string{"is-active", "rsyslog.service"}, false},
 		{"/usr/bin/systemctl", nil, false},
 		{"/usr/sbin/ip", []string{"stop"}, false},
 	} {
-		if got := toolLimit(c.name, c.args); (got > 90*time.Second) != c.long {
+		if got := toolLimit(c.name, c.args); (got > 10*time.Second) != c.long {
 			t.Errorf("toolLimit(%s %q) = %s", c.name, c.args, got)
 		}
 	}

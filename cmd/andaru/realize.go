@@ -66,13 +66,14 @@ func newRealizer(stateDir, busSocket string) (realizeVerbs, error) {
 	}, nil
 }
 
-// toolLimit is how long one tool may run: one stuck tool must not hold the generations lock. A systemctl that starts or
-// stops a unit waits for its job, which systemd itself ends within the unit's own timeouts (90 s by default): killed
-// before then, it leaves the job running, and the next stop of the unit waits on it and fails too (#604). The verb's own
-// limit still bounds it.
+// toolLimit is how long one tool may run: one stuck tool must not hold the generations lock. A systemctl that starts,
+// stops or reloads a unit waits for its job, which systemd ends within the unit's own timeouts: killed first, it leaves
+// the job running, and the next stop of the unit waits on it and fails too (#604). Such a call gets as long as a verb
+// may take; the verb's own limit, shorter during a restore, still bounds it, and a lock holder stays under LockWait.
 func toolLimit(name string, args []string) time.Duration {
-	if name == "/usr/bin/systemctl" && len(args) > 0 && slices.Contains([]string{"start", "stop", "restart", "try-restart", "try-reload-or-restart"}, args[0]) {
-		return 2 * time.Minute
+	if name == "/usr/bin/systemctl" && len(args) > 0 &&
+		slices.Contains([]string{"start", "stop", "restart", "try-restart", "reload", "try-reload-or-restart"}, args[0]) {
+		return time.Minute
 	}
 	return 10 * time.Second
 }
@@ -101,10 +102,10 @@ func runTool(ctx context.Context, limit time.Duration, name string, args ...stri
 			if ctx.Err() != nil {
 				err = fmt.Errorf("%w: %w", err, ctx.Err())
 			}
-			if len(stderr) == 0 {
-				return out, fmt.Errorf("%s %v: %w", name, args, err)
+			if len(stderr) > 0 {
+				err = fmt.Errorf("%w: %s", err, stderr)
 			}
-			return out, fmt.Errorf("%s %v: %w: %s", name, args, err, stderr)
+			return out, fmt.Errorf("%s %v: %w", name, args, err)
 		}
 		if err == nil && interrupted {
 			return nil, fmt.Errorf("%s %v: every dump of %d was interrupted: %s", name, args, attempt, stderr)

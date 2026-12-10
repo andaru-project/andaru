@@ -1011,8 +1011,8 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	if err != nil {
 		// What was live could not be fully restored; the armed timer still owns this generation, and records why it
 		// failed once a rollback completes it.
-		failure := fmt.Errorf("activate %d: %s; restoring what ran before failed: %w", id, reason, err)
-		return errors.Join(failure, r.writeState("activate:state-unrestored", id, State{State: Activating, Previous: p.Live, Reason: reason}))
+		return errors.Join(fmt.Errorf("activate %d: %s; restoring what ran before failed: %w", id, reason, err),
+			r.writeState("activate:state-unrestored", id, State{State: Activating, Previous: p.Live, Reason: reason}))
 	}
 	return r.failed(id, p, reason)
 }
@@ -1196,11 +1196,13 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 		}
 		return errors.Join(err, advanceAuthorization(authorization, currentDigest))
 	}
-	// An activation that failed and could not restore what ran before is a failed apply, whatever completes it.
-	if g.State.State == Activating && g.Reason != nil {
-		return r.writeState("rollback:state", id, State{State: Failed, Previous: g.Previous, Reason: g.Reason})
+	why := rollbackReasons[reason][what]
+	// The timer completing an activation that failed and could not restore what ran before says why it failed, not that
+	// nobody confirmed it (#604).
+	if reason == "deadline" && g.State.State == Activating && g.Reason != nil {
+		why = g.Reason
 	}
-	return r.writeState("rollback:state", id, State{State: RolledBack, Previous: g.Previous, Reason: rollbackReasons[reason][what]})
+	return r.writeState("rollback:state", id, State{State: RolledBack, Previous: g.Previous, Reason: why})
 }
 
 // fallback restores the previous generation, else last-known-good, else the bare set. A generation is tried only once its
