@@ -218,11 +218,6 @@ func (r Realizer) Teardown(ctx context.Context) error {
 		}
 		return r.cleanupAddonsOnTeardownIfPresent(ctx)
 	}
-	// Paths only, so a live generation whose stored files are damaged still comes off.
-	set, err := r.live(p)
-	if err != nil {
-		return err
-	}
 	// Fenced first: if the teardown stops half-way, the host is behind deny-all for the retry.
 	if err := r.DenyAll(ctx); err != nil {
 		return err
@@ -230,11 +225,8 @@ func (r Realizer) Teardown(ctx context.Context) error {
 	// The catch-all stays: the reset ends behind deny-all, where WAN must not take a lease either.
 	keep := []placed{catchAll}
 	r.noteOffloadDefaults(ctx)
-	recreateWG := r.changedWireGuard(set, keep)
-	if err := r.place(set, keep); err != nil {
-		return err
-	}
-	if err := r.settle(ctx, set, keep, recreateWG); err != nil {
+	// From what the box holds, so a live generation whose stored files are damaged still comes off.
+	if err := r.converge(ctx, keep, r.chain(p, p.Pending, p.Live, p.LastKnownGood)); err != nil {
 		return err
 	}
 	return r.cleanupAddonsOnTeardown(ctx)

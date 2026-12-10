@@ -46,7 +46,7 @@ func (r Realizer) runOn(ctx context.Context, unit string, from, to []placed, pat
 		for _, p := range paths {
 			prev, ok1 := find(from, p)
 			next, ok2 := find(to, p)
-			// A digest the old generation did not record says nothing: restart.
+			// A file without a digest is one a recovering converge cannot vouch for: restart.
 			if ok1 != ok2 || ok1 && placedDigest(prev) == "" || placedDigest(prev) != placedDigest(next) {
 				action = "restart"
 				break

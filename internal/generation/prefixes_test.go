@@ -278,9 +278,8 @@ func TestActivateFillsDelegatedSubnets(t *testing.T) {
 			filled = strings.Contains(string(data), "2001:db8:aa00:1::/64")
 		}
 	}
-	writeFile(t, filepath.Join(b.net.root, netDir, "50-andaru-ens18.network"), wanNetwork)
-	writeFile(t, filepath.Join(b.net.root, netDir, "50-andaru-ens19.network"), lanNetwork)
-	id := b.gen(map[string]string{kea6File: kea6Base, kea6Template: templateBody})
+	b.net.devices["ens18"], b.net.devices["ens19"] = true, true
+	id := b.gen(map[string]string{"50-andaru-ens18.network": "[Match]\nName=ens18\n\n" + wanNetwork, "50-andaru-ens19.network": "[Match]\nName=ens19\n\n" + lanNetwork, kea6File: kea6Base, kea6Template: templateBody})
 	if err := b.r.Activate(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
@@ -536,7 +535,7 @@ func TestBootFillsDelegatedSubnets(t *testing.T) {
 	if err := b.r.SyncPrefixes(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	b.live(map[string]string{"50-andaru-ens18.network": wanNetwork, "50-andaru-ens19.network": lanNetwork, kea6File: kea6Base, kea6Template: templateBody})
+	b.live(map[string]string{"50-andaru-ens18.network": "[Match]\nName=ens18\n\n" + wanNetwork, "50-andaru-ens19.network": "[Match]\nName=ens19\n\n" + lanNetwork, kea6File: kea6Base, kea6Template: templateBody})
 	b.prefix("", 0, 0)
 	if err := os.Remove(filepath.Join(b.net.root, kea6File)); err != nil {
 		t.Fatal(err)
@@ -552,8 +551,7 @@ func TestBootFillsDelegatedSubnets(t *testing.T) {
 // The apply checks the delegated subnets with Kea's checker, filled with a documentation prefix.
 func TestActivateChecksTemplate(t *testing.T) {
 	b := newBench(t)
-	writeFile(t, filepath.Join(b.net.root, netDir, "50-andaru-ens18.network"), wanNetwork)
-	writeFile(t, filepath.Join(b.net.root, netDir, "50-andaru-ens19.network"), lanNetwork)
+	b.net.devices["ens18"], b.net.devices["ens19"] = true, true
 	var checked string
 	b.net.onRun = func(command string) {
 		if command == "kea-dhcp6 -t "+kea6Check {
@@ -561,7 +559,7 @@ func TestActivateChecksTemplate(t *testing.T) {
 			checked = string(data)
 		}
 	}
-	if err := b.r.Activate(t.Context(), b.gen(map[string]string{kea6File: kea6Base, kea6Template: templateBody})); err != nil {
+	if err := b.r.Activate(t.Context(), b.gen(map[string]string{"50-andaru-ens18.network": "[Match]\nName=ens18\n\n" + wanNetwork, "50-andaru-ens19.network": "[Match]\nName=ens19\n\n" + lanNetwork, kea6File: kea6Base, kea6Template: templateBody})); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(checked, `"subnet": "2001:db8:0:1::/64"`) {

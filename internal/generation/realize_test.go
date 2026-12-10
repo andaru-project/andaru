@@ -563,7 +563,13 @@ func (b *bench) live(files map[string]string) {
 	b.t.Helper()
 	id := b.gen(files)
 	for name, body := range files {
-		writeFile(b.t, filepath.Join(b.net.root, netDir, name), body)
+		if name == filterEntry {
+			continue
+		}
+		if !filepath.IsAbs(name) {
+			name = filepath.Join(netDir, name)
+		}
+		writeFile(b.t, filepath.Join(b.net.root, name), body)
 	}
 	writeFile(b.t, filepath.Join(b.dir, itoa(id), "state.json"), `{"state":"confirmed","previous":null}`)
 	if err := writeJSON(filepath.Join(b.dir, "pointers.json"), Pointers{Confirmed: &id, Live: &id}); err != nil {

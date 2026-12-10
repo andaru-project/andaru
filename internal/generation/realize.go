@@ -143,12 +143,19 @@ func requireAuthorizationTransition(lock *authz.StateLock, g Generation, id int,
 	return nil
 }
 
+// writePointers is the commit point. A write whose rename landed but whose directory sync failed did commit: the
+// pointers name p, so the verb goes on as if it succeeded (#596).
 func (r Realizer) writePointers(step string, p Pointers) error {
-	if err := r.at(step); err != nil {
-		return err
-	}
 	p.Takeover = nil // read from older trees, never written
-	return writeJSON(filepath.Join(r.dir(), "pointers.json"), p)
+	err := r.at(step)
+	if err == nil {
+		err = writeJSON(filepath.Join(r.dir(), "pointers.json"), p)
+	}
+	if err != nil && r.landed(p) {
+		slog.Warn("the pointers moved, but their directory was not synced", "step", step, "error", err)
+		return nil
+	}
+	return err
 }
 
 // landed says whether pointers.json reads as p after a write of it failed: one whose directory sync failed after the
@@ -156,7 +163,6 @@ func (r Realizer) writePointers(step string, p Pointers) error {
 func (r Realizer) landed(p Pointers) bool {
 	var got Pointers
 	found, err := readJSON(filepath.Join(r.dir(), "pointers.json"), &got)
-	p.Takeover = nil
 	return found && err == nil && reflect.DeepEqual(got, p)
 }
 
@@ -173,6 +179,14 @@ func (r Realizer) authorization(ctx context.Context) (*authz.StateLock, error) {
 		return nil, nil
 	}
 	return authz.Acquire(ctx, r.StateDir)
+}
+
+// authorizationPending is lock's staged transition; there is none without a lock.
+func authorizationPending(lock *authz.StateLock) (authz.PendingTransition, bool, error) {
+	if lock == nil {
+		return authz.PendingTransition{}, false, nil
+	}
+	return lock.Pending()
 }
 
 func advanceAuthorization(lock *authz.StateLock, digest string) error {
@@ -238,36 +252,6 @@ func (r Realizer) networkGroup() (int, error) {
 		}
 	}
 	return 0, errors.New("the systemd-network group, which reads WireGuard keys, is unknown")
-}
-
-// live is what the pointers say is in /run now: a generation's files, or the catch-all once set up.
-func (r Realizer) live(p Pointers) ([]placed, error) {
-	if p.Live == nil {
-		return r.bare(), nil
-	}
-	g, err := read(r.dir(), *p.Live, p)
-	if err != nil {
-		return nil, err
-	}
-	return r.replaced(g), nil
-}
-
-// replaced is what a generation placed, as the set being replaced: paths and hashes, plus swanctl.conf's and the CRLs'
-// content so IPsec can tell which connections changed. Only the paths matter otherwise, so a corrupt generation is no obstacle.
-func (r Realizer) replaced(g Generation) []placed {
-	out := make([]placed, 0, len(g.Files))
-	for _, f := range g.Files {
-		if allowed(f.Path) && f.Path != filterEntry {
-			p := placed{path: f.Path, sha256: f.SHA256}
-			if f.Path == ipsecConf || strings.HasPrefix(f.Path, ipsecDir+"/x509crl/") {
-				if data, err := g.content(r.dir(), f); err == nil {
-					p.data = data
-				}
-			}
-			out = append(out, p)
-		}
-	}
-	return out
 }
 
 func has(set []placed, path string) bool {
@@ -398,9 +382,9 @@ func placedDigest(f placed) string {
 	return ""
 }
 
-// changedWireGuard returns the sorted names of WireGuard devices present in both from and to whose generation
-// .netdev, .key, or .psk files differ. Comparing the source and target generations (rather than /run) preserves
-// recreation across interrupted rollbacks where place() already restored the files before settle() completed.
+// changedWireGuard returns the sorted names of WireGuard devices present in both from and to whose .netdev, .key, or
+// .psk files differ. A recovering converge holds every file without a digest, so it recreates the device even after a
+// converge that stopped part-way already placed its files.
 func (r Realizer) changedWireGuard(from, to []placed) []string {
 	toNetdev := map[string]bool{}
 	toFiles := map[string]map[string]string{}
@@ -459,7 +443,8 @@ func (r Realizer) changedWireGuard(from, to []placed) []string {
 	return changed
 }
 
-// settle makes networkd read the files and removes the devices only from had (plus changed WireGuard devices).
+// settle makes networkd read the files and removes the devices only from holds (plus changed WireGuard devices). from is
+// what the box held before place, never an assumed generation.
 func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []string) error {
 	for _, name := range recreateWG {
 		// networkctl reload keeps an existing WireGuard netdev's stale peers/keys; delete it so reload recreates it.
@@ -481,12 +466,15 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	for _, f := range from {
 		name, isDevice := strings.CutSuffix(filepath.Base(f.path), ".netdev")
 		name, own := strings.CutPrefix(name, "50-andaru-")
-		if !isDevice || !own || has(to, f.path) {
+		if !isDevice || !own || filepath.Dir(f.path) != "/run/systemd/network" || has(to, f.path) {
 			continue
 		}
-		// networkd keeps a device whose .netdev is gone; one never created is not an error worth stopping for.
+		// networkd keeps a device whose .netdev is gone; one never created is not an error worth stopping for, but one
+		// still there would keep running what the target dropped.
 		if _, err := r.Run(ctx, "/usr/bin/networkctl", "delete", name); err != nil {
-			slog.Warn("delete network device", "device", name, "error", err)
+			if _, statErr := os.Stat("/sys/class/net/" + name); r.Root != "" || !errors.Is(statErr, fs.ErrNotExist) {
+				return fmt.Errorf("delete network device %s: %w", name, err)
+			}
 		}
 	}
 	r.dropStaleIPv6(ctx, to)
@@ -913,10 +901,6 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	if err != nil {
 		return err
 	}
-	previous, err := r.live(p)
-	if err != nil {
-		return err
-	}
 	// Each service's own checker judges the new files before anything changes (#600).
 	if err := r.preflight(ctx, g, next); err != nil {
 		if refused, ok := errors.AsType[*msg.Error](err); ok {
@@ -979,7 +963,7 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	// The filter goes in before anything forwards or listens on the new files; the reason is why it did not.
 	var reason *msg.Error
 	if err := r.toward(ctx, &g, func() error {
-		if why := r.swapAndVerify(ctx, previous, next, names, route, before.carried()); why != nil {
+		if why := r.swapAndVerify(ctx, next, names, route, before.carried()); why != nil {
 			return why
 		}
 		return nil
@@ -996,11 +980,6 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 		}
 		p.Live = &id
 		if err := r.writePointers("activate:pointers-live", p); err != nil {
-			if r.landed(p) {
-				// The generation runs live, awaiting confirmation: its digest stays, and the apply did not fail.
-				slog.Warn("the live pointer moved, but its directory was not synced", "generation", id, "error", err)
-				return nil
-			}
 			restoreErr := advanceAuthorization(authorization, previousDigest)
 			return errors.Join(err, restoreErr)
 		}
@@ -1010,22 +989,22 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	restore, stop := context.WithTimeout(context.WithoutCancel(ctx), restoreLimit)
 	defer stop()
 	var earlier *Generation
+	restored := r.bare()
+	err = nil
 	if p.Live != nil {
-		if g, err := read(dir, *p.Live, p); err == nil {
-			earlier = &g
+		var ran Generation
+		if ran, err = read(dir, *p.Live, p); err == nil {
+			earlier = &ran
+			restored, err = r.files(ran)
 		}
 	}
-	restored, err := r.restorable(previous, p)
 	if err == nil {
 		err = r.toward(restore, earlier, func() error {
-			recreateWG := r.changedWireGuard(next, restored)
-			if err := r.place(next, restored); err != nil {
-				return err
-			}
 			back := r
 			back.restoring = true
-			// Until a reload succeeds networkd may still run the new files: the timer keeps this generation.
-			return back.settle(restore, next, restored, recreateWG)
+			// Until a reload succeeds networkd may still run the new files: the timer keeps this generation. Only the
+			// new generation and the live one can have run since the last settled converge.
+			return back.converge(restore, restored, r.chain(p, p.Pending, p.Live))
 		})
 	}
 	if err != nil {
@@ -1048,18 +1027,6 @@ func (r Realizer) failed(id int, p Pointers, reason *msg.Error) error {
 	return fmt.Errorf("activate %d: %s", id, reason)
 }
 
-// restorable returns the content of what was live before an activation.
-func (r Realizer) restorable(previous []placed, p Pointers) ([]placed, error) {
-	if p.Live == nil {
-		return previous, nil // the bare set already carries its content
-	}
-	g, err := read(r.dir(), *p.Live, p)
-	if err != nil {
-		return nil, err
-	}
-	return r.files(g)
-}
-
 // DeclaredDNS returns the servers a .network file names, in order.
 func DeclaredDNS(data []byte) []netip.Addr {
 	var servers []netip.Addr
@@ -1078,12 +1045,8 @@ func DeclaredDNS(data []byte) []netip.Addr {
 	return servers
 }
 
-func (r Realizer) swapAndVerify(ctx context.Context, previous, next []placed, names []string, route bool, carried []string) *msg.Error {
-	recreateWG := r.changedWireGuard(previous, next)
-	if err := r.place(previous, next); err != nil {
-		return msg.Wrap(activateFailed, err)
-	}
-	if err := r.settle(ctx, previous, next, recreateWG); err != nil {
+func (r Realizer) swapAndVerify(ctx context.Context, next []placed, names []string, route bool, carried []string) *msg.Error {
+	if err := r.converge(ctx, next, nil); err != nil {
 		return msg.Wrap(activateFailed, err)
 	}
 	// networkd hands DNS servers to systemd-resolved only; where resolved does not manage resolv.conf there is nothing to check.
@@ -1130,7 +1093,9 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 			defer func() { result = errors.Join(result, authorization.ClearPending(id, "")) }()
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, verbLimit)
+	// Each candidate fallback tries has a verb's time of its own: a slow previous generation leaves last-known-good
+	// its chance. Both fit in realize's RuntimeMaxSec.
+	ctx, cancel := context.WithTimeout(ctx, 2*verbLimit)
 	defer cancel()
 	dir := r.dir()
 	p, err := readPointers(dir)
@@ -1156,13 +1121,53 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	if reason == "deadline" && g.State.State == Awaiting && g.Deadline != nil && r.Now().Before(*g.Deadline) {
 		return fmt.Errorf("roll back %d: the confirmation deadline has not passed", id)
 	}
-	// from is this generation whatever the live pointer says: a kill may have left the pointer behind the files.
-	from := r.replaced(g)
-	target, live, what, loaded, err := r.fallback(ctx, p, g.Previous)
+	// Once a try may have changed what runs, Confirm, which needs the deadline, is refused: the box could keep a daemon
+	// a try left running.
+	if g.Deadline != nil {
+		started := g.State
+		started.Deadline = nil
+		if err := r.writeState("rollback:started", id, started); err != nil {
+			return err
+		}
+	}
+	r.noteOffloadDefaults(ctx)
+	// Files first: once they are back, any later reload or boot is correct. But only a reload makes networkd stop
+	// running the unconfirmed files, so until one succeeds the generation stays pending and the timer retries.
+	// fallback already loaded the restored generation's filter; going back to none, the bare filter goes first.
+	// Each try converges from what the box holds, so one that fails leaves nothing the next must know of.
+	chain := r.chain(p, p.Pending, p.Live, p.LastKnownGood, g.Previous)
+	restore := func(ctx context.Context, set []placed, restored *Generation, loaded bool) error {
+		converge := func() error {
+			back := r
+			back.restoring = true
+			return back.converge(ctx, set, chain)
+		}
+		var err error
+		if loaded {
+			err = converge()
+		} else {
+			// A restored generation without a filter runs without the table; only no generation at all (nil) gets the
+			// bare filter.
+			err = r.toward(ctx, restored, converge)
+		}
+		if err == nil {
+			// systemd takes an add-on's start before it runs: one that then fails is not restored, and the next
+			// candidate is tried. Only when none is restored does the rollback stay pending for a later try.
+			if why := r.verifyAddons(ctx, set); why != nil {
+				err = why
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("%w: %w", errNotRestored, err)
+		}
+		return nil
+	}
+	live, what, err := r.fallback(ctx, p, g.Previous, restore)
 	if err != nil {
-		if errors.Is(err, errFilterLoad) {
+		if errors.Is(err, errFilterLoad) || errors.Is(err, errNotRestored) {
 			return fmt.Errorf("roll back %d: %w", id, err) // still pending: the timer tries again
 		}
+		// What runs now stays as it is: no generation is known to have run on the box as it stands.
 		p.Pending = nil
 		if e := r.writePointers("rollback:pointers", p); e != nil {
 			return e
@@ -1171,40 +1176,6 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 			return e
 		}
 		return fmt.Errorf("roll back %d: nothing to restore: %w", id, err)
-	}
-	r.noteOffloadDefaults(ctx)
-	// Files first: once they are back, any later reload or boot is correct. But only a reload makes networkd stop
-	// running the unconfirmed files, so until one succeeds the generation stays pending and the timer retries.
-	// fallback already loaded the restored generation's filter; going back to none, the bare filter goes first.
-	restore := func() error {
-		recreateWG := r.changedWireGuard(from, target)
-		if err := r.place(from, target); err != nil {
-			return err
-		}
-		back := r
-		back.restoring = true
-		if err := back.settle(ctx, from, target, recreateWG); err != nil {
-			return fmt.Errorf("files restored, reload failed: %w", err)
-		}
-		return nil
-	}
-	if loaded {
-		err = restore()
-	} else {
-		// A restored generation without a filter runs without the table; only no generation at all gets the bare filter.
-		var restored *Generation
-		if live != nil {
-			// Unreadable now, it cannot be told apart from no generation: refuse rather than fence its files.
-			g, readErr := read(dir, *live, p)
-			if readErr != nil {
-				return fmt.Errorf("roll back %d: read generation %d: %w", id, *live, readErr)
-			}
-			restored = &g
-		}
-		err = r.toward(ctx, restored, restore)
-	}
-	if err != nil {
-		return fmt.Errorf("roll back %d: %w", id, err)
 	}
 	targetDigest, err := generationAuthorizationDigest(dir, p, live)
 	if err != nil {
@@ -1215,31 +1186,29 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	}
 	p.Pending, p.Live = nil, live
 	if err := r.writePointers("rollback:pointers", p); err != nil {
-		if !r.landed(p) {
-			if currentErr != nil {
-				return err
-			}
-			return errors.Join(err, advanceAuthorization(authorization, currentDigest))
+		if currentErr != nil {
+			return err
 		}
-		// What was restored runs live: its digest stays, and the rollback is recorded.
-		slog.Warn("the rollback's pointers moved, but their directory was not synced", "generation", id, "error", err)
+		return errors.Join(err, advanceAuthorization(authorization, currentDigest))
 	}
 	return r.writeState("rollback:state", id, State{State: RolledBack, Previous: g.Previous, Reason: rollbackReasons[reason][what]})
 }
 
-// fallback picks what to restore: the previous generation, else last-known-good, else the bare set.
-// A generation is chosen only once its filter has loaded (loaded true), so one whose filter fails gives way to the next.
+// fallback restores the previous generation, else last-known-good, else the bare set. A generation is tried only once its
+// filter has loaded (loaded true), so one whose filter fails gives way to the next, as does one restore cannot settle.
 // what is empty when the choice is the one the generation recorded.
-func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int) (set []placed, live *int, what string, loaded bool, err error) {
+func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int, restore func(ctx context.Context, set []placed, g *Generation, loaded bool) error) (live *int, what string, err error) {
 	var failures []error
 	for _, candidate := range []struct {
 		id   *int
 		what string
 	}{{previous, ""}, {p.LastKnownGood, "last-known-good"}} {
-		if candidate.id == nil {
+		// Last-known-good is often the previous generation itself: one failed try is enough.
+		if candidate.id == nil || candidate.what != "" && previous != nil && *candidate.id == *previous {
 			continue
 		}
 		g, err := read(r.dir(), *candidate.id, p)
+		var set []placed
 		if err == nil {
 			set, err = r.files(g)
 		}
@@ -1248,26 +1217,42 @@ func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int) (set 
 		if err == nil {
 			path, comment, ok, err = r.filter(g)
 		}
+		try, cancel := context.WithTimeout(ctx, verbLimit)
 		if err == nil && ok {
-			if err = r.loadFilter(ctx, path, comment); err != nil {
+			if err = r.loadFilter(try, path, comment); err != nil {
 				err = fmt.Errorf("%w: %w", errFilterLoad, err)
 			}
 		}
 		if err == nil {
-			return set, candidate.id, candidate.what, ok, nil
+			err = restore(try, set, &g, ok)
 		}
-		failures = append(failures, err)
+		cancel()
+		if err == nil {
+			return candidate.id, candidate.what, nil
+		}
+		failures = append(failures, fmt.Errorf("generation %d: %w", *candidate.id, err))
 	}
-	if previous == nil {
-		return r.bare(), nil, "", false, nil // the rollback of the first apply goes back to no generation
+	if previous != nil {
+		if !r.resetTree() {
+			// Removing every file would take the host off the network; what runs now at least works.
+			return nil, "", errors.Join(failures...)
+		}
+		what = "baseline" // a reset tree has no generation to fall back to but its fenced bare set
 	}
-	if !r.resetTree() {
-		// Removing every file would take the host off the network; what runs now at least works.
-		return nil, nil, "", false, errors.Join(failures...)
+	// A generation a later try may restore is no reason to give up on it for the bare set: the rollback stays pending.
+	if err := errors.Join(failures...); errors.Is(err, errNotRestored) {
+		return nil, "", err
 	}
-	// A reset tree has no generation to fall back to but its fenced bare set.
-	return r.bare(), nil, "baseline", false, nil
+	// The rollback of the first apply goes back to no generation.
+	if err := restore(ctx, r.bare(), nil, false); err != nil {
+		return nil, "", errors.Join(append(failures, err)...)
+	}
+	return nil, what, nil
 }
 
 // errFilterLoad marks a generation whose filter nft did not take, which a later try may: rollback stays pending.
 var errFilterLoad = errors.New("its packet filter does not load")
+
+// errNotRestored marks a generation whose files, filter or services a restore could not bring back, which a later try
+// may: rollback stays pending.
+var errNotRestored = errors.New("it could not be restored")
