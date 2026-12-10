@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -27,6 +28,7 @@ func TestKeaStatusAcceptsOnlyUnpluggedRetries(t *testing.T) {
 		{"failed unplugged", map[string]any{"status": "failed", "errors": []string{"the interface ens19 is not running"}}, true}, // rebindKea binds it
 		// Running again since, with its gain missed between two samples: only a restart binds it.
 		{"failed and running again", map[string]any{"status": "failed", "errors": []string{"the interface ens20 is not running"}}, false},
+		{"failed and links unknown", map[string]any{"status": "failed", "errors": []string{"the interface ens19 is not running"}}, false},
 		{"failed down", map[string]any{"status": "failed", "errors": []string{"the interface ens19 is down"}}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -58,6 +60,9 @@ func TestKeaStatusAcceptsOnlyUnpluggedRetries(t *testing.T) {
 				}
 			}()
 			links := func(context.Context, string, ...string) ([]byte, error) {
+				if c.name == "failed and links unknown" {
+					return nil, errors.New("ip failed")
+				}
 				return []byte(`[{"ifname":"ens20","flags":["UP","LOWER_UP"],"operstate":"UP"}]`), nil
 			}
 			err = Realizer{Root: root, Run: links}.keaStatus(context.Background(), keaSocket)
