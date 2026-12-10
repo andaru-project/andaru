@@ -160,6 +160,7 @@ func TestRollbackToGenerationLoadsItsFilterFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.net.argv = nil
+	b.net.fail = "nft -c" // a rollback's target ran before: no checker may hold it back
 	if err := b.r.Rollback(t.Context(), second, "requested"); err != nil {
 		t.Fatal(err)
 	}

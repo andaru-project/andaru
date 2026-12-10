@@ -1,12 +1,14 @@
 package generation
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -24,9 +26,9 @@ type preflightCheck struct {
 // refusal fails the apply with nothing on the box changed. A service's file is checked as a copy beside the live one,
 // under a name the service never reads, so it carries the SELinux type the service's checker may read. The units and
 // what only Andaru reads (networkd's files, from which Kea's DHCPv6 template is filled) go to a private directory. No
-// checked file holds a secret's value, so a checker's output is the refusal's detail, except systemd's: it loads the
-// units the staged ones depend on, and a warning about one of those may quote any of its values, so only its lines
-// about a staged unit are kept. A checker that did not run to its end (missing, killed, timed out) judged nothing: its
+// checker's words stay out of the refusal, which the API and notifications carry: they may quote files the generation
+// does not hold (sshd's Include, the units systemd loads beside the staged ones), and any value in them. They go to the
+// journal, through the redacting logger, and the refusal names the checker. A checker that did not run to its end (missing, killed, timed out) judged nothing: its
 // error fails the apply without recording the generation as refused. All of it is under the generations lock, so the
 // fixed paths are this run's, and what a killed run left is removed first.
 //
@@ -128,17 +130,18 @@ func (r Realizer) preflight(ctx context.Context, g Generation, next []placed) er
 		_, err := r.Run(ctx, c.tool, c.args...)
 		var exit *exec.ExitError
 		switch {
-		case err == nil, c.service == "Kea" && absentInterface(err):
+		case err == nil:
 		// A signal (a deadline's kill) reads as -1, and 126 and 127 are a command env could not run; sshd refuses with 255.
 		case ctx.Err() != nil || !errors.As(err, &exit) || exit.ExitCode() <= 0 || exit.ExitCode() == 126 || exit.ExitCode() == 127:
-			return err
-		default:
-			detail := err.Error()
-			if c.service == "systemd" {
-				detail = aboutUnits(detail, units, exit)
+			slog.Warn("a checker did not finish with the new configuration", "checker", c.service, "report", report(err, stage))
+			if exit != nil {
+				err = exit // its words stay in the journal
 			}
-			detail = strings.TrimSpace(strings.ReplaceAll(detail, stage, ""))
-			return msg.New(preflightRefused).With(map[string]any{"service": c.service, "detail": detail})
+			return fmt.Errorf("the %s check of the new configuration did not finish: %w", c.service, cmp.Or(ctx.Err(), err))
+		case c.service == "Kea" && absentInterface(err):
+		default:
+			slog.Warn("a checker refused the new configuration", "checker", c.service, "report", report(err, stage))
+			return msg.New(preflightRefused).With(map[string]any{"service": c.service})
 		}
 	}
 	return nil
@@ -160,23 +163,9 @@ func (r Realizer) stagedFill(stage string, next []placed, staged func(placed) (s
 	return data, err
 }
 
-// aboutUnits keeps the lines of systemd-analyze's output that are about one of units, which it names followed by a colon,
-// at the start of the line or after its directory (the command line names them too, followed by a space or a bracket);
-// with none, the exit status alone.
-func aboutUnits(out string, units []string, exit *exec.ExitError) string {
-	var kept []string
-	for line := range strings.SplitSeq(out, "\n") {
-		if slices.ContainsFunc(units, func(unit string) bool {
-			name := filepath.Base(unit) + ":"
-			return strings.HasPrefix(line, name) || strings.Contains(line, "/"+name)
-		}) {
-			kept = append(kept, line)
-		}
-	}
-	if len(kept) == 0 {
-		return exit.String()
-	}
-	return strings.Join(kept, "\n")
+// report is a checker's words, with its staged paths read as the live ones.
+func report(err error, stage string) string {
+	return strings.TrimSpace(strings.ReplaceAll(err.Error(), stage, ""))
 }
 
 // absentInterface says Kea refused an interface the system does not have.

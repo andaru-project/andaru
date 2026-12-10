@@ -3,7 +3,6 @@ package generation
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -136,17 +135,14 @@ func TestPreflightRefusalChangesNothing(t *testing.T) {
 				// Only Kea's refusal of a missing interface waits for settle's check.
 				b.net.failWith += ": interface 'vlan99' doesn't exist in the system"
 			}
-			// systemd also warns of the units the staged ones depend on, quoting any value of theirs.
+			// A checker may quote files the generation does not hold, as systemd quotes the units it loads beside it.
 			b.net.failWith += "\nother.service:2: Invalid environment assignment, ignoring: TOKEN=hunter2-not-in-the-store"
 			err := b.r.Activate(t.Context(), id)
 			reason := b.read(id).Reason
-			if err == nil || reason == nil || reason.Key != preflightRefused || reason.Params["service"] != c.service {
+			// The refusal names the checker; its words stay in the journal.
+			if err == nil || reason == nil || reason.Key != preflightRefused || !maps.Equal(reason.Params, map[string]any{"service": c.service}) ||
+				strings.Contains(err.Error(), "hunter2") {
 				t.Fatalf("activation %v, reason %+v", err, reason)
-			}
-			detail, _ := reason.Params["detail"].(string)
-			if !strings.Contains(detail, "line 3: bad option") || strings.Contains(detail, "/andaru-preflight/") ||
-				c.service == "systemd" && strings.Contains(detail, "hunter2") {
-				t.Fatalf("detail %q", detail)
 			}
 			if g := b.read(id); g.State.State != Failed || deref(g.Previous) != 1 {
 				t.Fatalf("state = %+v", g.State)
@@ -157,8 +153,19 @@ func TestPreflightRefusalChangesNothing(t *testing.T) {
 			}
 			b.wantDisk(one)
 			b.wantPointers(1, 0, 0, 1)
-			if b.index("networkctl reload") >= 0 || b.index("systemctl") >= 0 {
-				t.Fatalf("a refused generation touched the box: %q", b.net.argv)
+			// Only the checkers ran: no filter loaded, no daemon or unit touched, and no file placed.
+			for _, command := range b.net.argv {
+				if !slices.ContainsFunc([]string{"nft -c ", "kea-dhcp4 -t ", "unbound-checkconf ", "sshd -G ", "rsyslogd -N1 ", "systemd-analyze verify ", "env QUADLET_UNIT_DIRS="},
+					func(checker string) bool { return strings.HasPrefix(command, checker) }) {
+					t.Fatalf("a refused generation ran %q", command)
+				}
+			}
+			for path := range c.files {
+				if strings.HasPrefix(path, "/") {
+					if _, err := os.Stat(filepath.Join(b.net.root, path)); !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("%s placed: %v", path, err)
+					}
+				}
 			}
 		})
 	}
@@ -192,8 +199,9 @@ func TestPreflightCheckerThatDidNotRunRefusesNothing(t *testing.T) {
 		b := newBench(t)
 		b.live(one)
 		breakIt(b.net)
+		b.net.failWith = "TOKEN=hunter2"
 		id := b.gen(filtered(two, "bb"))
-		if err := b.r.Activate(t.Context(), id); err == nil || errors.As(err, new(*msg.Error)) {
+		if err := b.r.Activate(t.Context(), id); err == nil || errors.As(err, new(*msg.Error)) || strings.Contains(err.Error(), "hunter2") {
 			t.Fatalf("%s: activation %v", name, err)
 		}
 		if _, err := os.Stat(filepath.Join(b.dir, itoa(id), "state.json")); !errors.Is(err, os.ErrNotExist) {
@@ -234,33 +242,6 @@ func TestPreflightReclaimsAKilledRunsLeftovers(t *testing.T) {
 	for _, path := range stale {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s kept: %v", path, err)
-		}
-	}
-}
-
-// systemd-analyze also warns of the live units the staged ones depend on, quoting their values: only its lines about a
-// staged unit reach the refusal, and with none, its exit status. Its error reads as runTool reports it.
-func TestPreflightKeepsOnlySystemdsLinesAboutStagedUnits(t *testing.T) {
-	const own = "andaru-pppoe-pp0.service: Command /usr/bin/nosuch is not executable: No such file or directory"
-	for stderr, want := range map[string]string{
-		"/run/systemd/system/dep.service:3: Invalid syntax, ignoring: \"TOKEN=hunter2\"\n" + own:        own,
-		"/run/systemd/system/x-andaru-pppoe-pp0.service:3: Invalid syntax, ignoring: \"TOKEN=hunter2\"": "exit status 1",
-	} {
-		b := newBench(t)
-		b.r.Run = func(_ context.Context, name string, args ...string) ([]byte, error) {
-			if filepath.Base(name) != "systemd-analyze" {
-				return nil, nil
-			}
-			return nil, fmt.Errorf("%s %v: %w: %s", name, args, exitOne(), stderr)
-		}
-		g := b.read(b.gen(map[string]string{pppUnitPrefix + "pp0.service": "[Service]\n"}))
-		next, err := b.r.files(g)
-		if err != nil {
-			t.Fatal(err)
-		}
-		err = b.r.preflight(t.Context(), g, next)
-		if refused, ok := errors.AsType[*msg.Error](err); !ok || refused.Params["detail"] != want {
-			t.Fatalf("refusal %v, want the detail %q", err, want)
 		}
 	}
 }
