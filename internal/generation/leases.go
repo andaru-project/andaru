@@ -228,12 +228,19 @@ func (r Realizer) syncLeases(ctx context.Context) error {
 		body += "\t" + line + "\n"
 	}
 	path := r.Root + leasesDir + "/leases.conf"
-	if old, err := os.ReadFile(path); err == nil && string(old) == body {
+	old, oldErr := os.ReadFile(path)
+	if oldErr == nil && string(old) == body {
 		return failed
 	}
-	// Whether Unbound runs is known before the file changes: when systemd cannot say, the old file stays, so the next
-	// sync still differs from it and asks again. An Unbound starting may or may not have read the file: it is asked
-	// again until it settles (#596).
+	if err := os.MkdirAll(r.Root+leasesDir, 0o755); err != nil {
+		return errors.Join(failed, err)
+	}
+	if err := writeAtomic(path, []byte(body), 0o644); err != nil {
+		return errors.Join(failed, err)
+	}
+	// Asked after the write, an Unbound that starts meanwhile has read the new file. An Unbound starting may or may not
+	// have read it: it is asked again until it settles. When systemd cannot say, the old file goes back, so the next
+	// sync still differs from it and asks again, and a failed Kea family's names are still there to recover (#596).
 	var running bool
 	_ = r.waitFor(ctx, func() error {
 		if running, err = r.active(ctx, "unbound.service"); errors.Is(err, errUnsettled) {
@@ -242,13 +249,11 @@ func (r Realizer) syncLeases(ctx context.Context) error {
 		return nil
 	})
 	if err != nil {
-		return errors.Join(failed, err)
-	}
-	if err := os.MkdirAll(r.Root+leasesDir, 0o755); err != nil {
-		return errors.Join(failed, err)
-	}
-	if err := writeAtomic(path, []byte(body), 0o644); err != nil {
-		return errors.Join(failed, err)
+		undo := os.Remove(path)
+		if oldErr == nil {
+			undo = writeAtomic(path, old, 0o644)
+		}
+		return errors.Join(failed, err, undo)
 	}
 	if !running {
 		return failed // Unbound reads the file when it starts

@@ -1212,6 +1212,10 @@ func TestMissingPointersAreNotALandedRollback(t *testing.T) {
 	if err := b.timerFires(id); err == nil {
 		t.Fatal("a missing pointers file passed for a landed rollback")
 	}
+	// Read synthesizes a rollback for a generation no longer pending: the record itself must not claim one.
+	if data, _ := os.ReadFile(filepath.Join(b.dir, itoa(id), "state.json")); strings.Contains(string(data), string(RolledBack)) {
+		t.Fatalf("state.json = %s", data)
+	}
 }
 
 func TestLockSerialises(t *testing.T) {

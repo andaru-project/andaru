@@ -302,8 +302,8 @@ func (r Realizer) ipsec(ctx context.Context, from, to []placed) error {
 	running, err := r.active(ctx, strongswanUnit)
 	if err != nil || !running {
 		// Its drop-in loads swanctl.conf once charon runs.
-		if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", strongswanUnit); err != nil {
-			return fmt.Errorf("start strongSwan: %w", err)
+		if _, startErr := r.Run(ctx, "/usr/bin/systemctl", "start", strongswanUnit); startErr != nil {
+			return fmt.Errorf("start strongSwan: %w", errors.Join(startErr, err))
 		}
 	}
 	if err == nil && !running {

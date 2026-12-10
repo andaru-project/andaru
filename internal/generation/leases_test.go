@@ -271,14 +271,18 @@ func TestStoppedUnboundIsNotReloaded(t *testing.T) {
 	}
 }
 
-// systemd that does not answer says nothing of Unbound: the sync fails before it changes the file, so the next one
-// writes it and reloads a running Unbound (#596).
+// systemd that does not answer says nothing of Unbound: the sync puts the old file back, so the next one writes it
+// again and reloads a running Unbound (#596).
 func TestUnansweredUnboundQueryKeepsTheReloadDue(t *testing.T) {
 	b := newBench(t)
 	b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100})
+	writeFile(t, filepath.Join(b.net.root, leasesDir, "leases.conf"), "server:\n\told\n")
 	b.net.fail = "systemctl is-active unbound.service"
-	if err := b.r.SyncLeases(t.Context()); err == nil || b.exists(leasesDir[1:]+"/leases.conf") || b.index("unbound-control") >= 0 {
+	if err := b.r.SyncLeases(t.Context()); err == nil || b.index("unbound-control") >= 0 {
 		t.Fatalf("sync = %v with systemd silent, argv %q", err, b.net.argv)
+	}
+	if data, _ := os.ReadFile(filepath.Join(b.net.root, leasesDir, "leases.conf")); string(data) != "server:\n\told\n" {
+		t.Fatalf("leases.conf = %q, want the old file back", data)
 	}
 	b.net.fail, b.net.argv = "", nil
 	if err := b.r.SyncLeases(t.Context()); err != nil || b.index("unbound-control") < 0 {
