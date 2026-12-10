@@ -11,7 +11,7 @@ import (
 )
 
 // Kea serves once its sockets bind; an interface it retries only for want of carrier binds when a cable is plugged in,
-// which an apply must not wait for (#576). Anything else it retries is still a failure.
+// which an apply must not wait for (#576), nor restart Kea for. Anything else is still a failure.
 func TestKeaStatusAcceptsOnlyUnpluggedRetries(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -24,7 +24,8 @@ func TestKeaStatusAcceptsOnlyUnpluggedRetries(t *testing.T) {
 			"the interface ens19 is not running", "the interface ens20 has no usable IPv4 addresses configured"}}, false},
 		{"down", map[string]any{"status": "retrying", "errors": []string{"the interface ens19 is down"}}, false},
 		{"no errors", map[string]any{"status": "retrying"}, false},
-		{"failed", map[string]any{"status": "failed", "errors": []string{"the interface ens19 is not running"}}, false},
+		{"failed unplugged", map[string]any{"status": "failed", "errors": []string{"the interface ens19 is not running"}}, true}, // rebindKea binds it
+		{"failed down", map[string]any{"status": "failed", "errors": []string{"the interface ens19 is down"}}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// A short root: a unix socket path is limited to 108 bytes, and t.TempDir carries the test's name.

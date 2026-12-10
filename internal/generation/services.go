@@ -90,7 +90,9 @@ func (r Realizer) services(ctx context.Context, from, to []placed) error {
 		return err
 	}
 	// Kea learns its interfaces' addresses only when it starts.
-	networkChanged := func(f placed) bool { return strings.HasSuffix(f.path, ".network") && differs(from, to, f.path) }
+	networkChanged := func(f placed) bool {
+		return filepath.Dir(f.path) == "/run/systemd/network" && strings.HasSuffix(f.path, ".network") && differs(from, to, f.path)
+	}
 	network := slices.ContainsFunc(from, networkChanged) || slices.ContainsFunc(to, networkChanged)
 	kea6Changed := differs(from, to, kea6File)
 	if _, ok := find(to, kea6Template); ok {
@@ -143,7 +145,7 @@ func (r Realizer) services(ctx context.Context, from, to []placed) error {
 		}
 	}
 	// No sync publishes a dropped server's names again: Unbound restarts on the cleared file.
-	if differs(from, to, unboundFile) || unbound && (dropped || !r.runs(ctx, "unbound.service")) {
+	if differs(from, to, unboundFile) || unbound && (dropped || r.unboundStatus(ctx) != nil) {
 		if unbound {
 			// Fedora's config names root.key, which only unbound-anchor.service creates. Its exit status does not say
 			// whether the file exists (an update is not a failure), so the file decides.
@@ -160,10 +162,7 @@ func (r Realizer) services(ctx context.Context, from, to []placed) error {
 			return fmt.Errorf("reload the DNS service: %w", err)
 		}
 		if unbound {
-			if err := r.waitFor(ctx, func() error {
-				_, err := r.Run(ctx, "/usr/sbin/unbound-control", "status")
-				return err
-			}); err != nil {
+			if err := r.waitFor(ctx, func() error { return r.unboundStatus(ctx) }); err != nil {
 				return fmt.Errorf("the DNS service is not answering: %w", err)
 			}
 		}
@@ -193,6 +192,12 @@ func (r Realizer) serviceDirs() error {
 	return nil
 }
 
+// unboundStatus asks Unbound over its control socket whether it runs.
+func (r Realizer) unboundStatus(ctx context.Context) error {
+	_, err := r.Run(ctx, "/usr/sbin/unbound-control", "status")
+	return err
+}
+
 // keaStatus asks Kea over its control socket whether it runs.
 func (r Realizer) keaStatus(ctx context.Context, socket string) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -211,11 +216,12 @@ func (r Realizer) keaStatus(ctx context.Context, socket string) error {
 		return fmt.Errorf("%d: %s", result, text)
 	}
 	// Kea answers while it still retries, or has failed, to bind its DHCP sockets. An interface without carrier binds
-	// once a cable is plugged in within Kea's retries, which nothing here waits for (#576).
+	// once a cable is plugged in, within Kea's retries or past them through rebindKea, which nothing here waits for
+	// (#576).
 	other := func(e string) bool {
 		return !strings.HasPrefix(e, "the interface ") || !strings.HasSuffix(e, " is not running")
 	}
-	if args.Sockets.Status == "retrying" && len(args.Sockets.Errors) > 0 && !slices.ContainsFunc(args.Sockets.Errors, other) {
+	if (args.Sockets.Status == "retrying" || args.Sockets.Status == "failed") && len(args.Sockets.Errors) > 0 && !slices.ContainsFunc(args.Sockets.Errors, other) {
 		return nil
 	}
 	if s := args.Sockets.Status; s != "ready" {

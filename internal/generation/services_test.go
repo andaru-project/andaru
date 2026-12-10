@@ -485,8 +485,7 @@ func TestDHCPv6RestartsOnlyOnAChangedFilledFile(t *testing.T) {
 	}
 }
 
-// An apply that leaves the files alone still restarts Kea when it does not serve, and Unbound when systemd does not
-// say it runs.
+// An apply that leaves the files alone still restarts Kea and Unbound when they do not answer.
 func TestUnchangedServicesRestartWhenNotRunning(t *testing.T) {
 	b := newBench(t)
 	files := served(`{"Dhcp4":{}}`)
@@ -494,7 +493,12 @@ func TestUnchangedServicesRestartWhenNotRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.net.keaBy["kea4-ctrl-socket"].Close()
-	b.net.argv, b.net.unboundState = nil, "inactive"
+	b.net.argv, b.net.fail = nil, "unbound-control status" // Unbound's unit may run while Unbound does not answer
+	b.net.onRun = func(command string) {
+		if command == "systemctl restart unbound.service" {
+			b.net.fail = ""
+		}
+	}
 	files[journaldDropIn] = "[Journal]\n" // something else changes
 	if err := b.applyConfirmed(files); err != nil {
 		t.Fatal(err)
@@ -526,6 +530,48 @@ func TestChangedNetworkRestartsKea(t *testing.T) {
 	for c, want := range map[string]int{"systemctl restart kea-dhcp4.service": 1, "systemctl restart kea-dhcp6.service": 1, "systemctl restart unbound.service": 0} {
 		if b.net.ran(c) != want {
 			t.Fatalf("%q not run %d times: %q", c, want, b.net.argv)
+		}
+	}
+}
+
+// A Kea past its retries on an unplugged port serves the others: an apply that leaves its files alone keeps it, and
+// rebindKea binds the port once it runs.
+func TestUnchangedKeaPastItsRetriesOnAnUnpluggedPortStays(t *testing.T) {
+	b := newBench(t)
+	files := served(`{"Dhcp4":{}}`)
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	b.net.mu.Lock()
+	b.net.argv, b.net.keaSockets, b.net.keaErrors = nil, "failed", []string{"the interface eth1 is not running"}
+	b.net.mu.Unlock()
+	files[journaldDropIn] = "[Journal]\n" // something else changes
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("systemctl restart kea-dhcp4.service") != 0 {
+		t.Fatalf("Kea restarted for an unplugged port: %q", b.net.argv)
+	}
+}
+
+// Only networkd's files say where Kea serves: an add-on's settings file of that name does not restart it.
+func TestAddonNetworkNamedFileKeepsKea(t *testing.T) {
+	b := newBench(t)
+	if _, err := b.r.Run(t.Context(), "/usr/bin/systemctl", "restart", "kea-dhcp4.service"); err != nil { // Kea serves
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		path    string
+		restart int
+	}{{"/run/andaru-addons/x/settings/site.network", 0}, {netDir + "50-andaru-eth0.network", 1}} {
+		b.net.argv = nil
+		from := []placed{{path: keaFile, sha256: "aa"}, {path: c.path, sha256: "aa"}}
+		to := []placed{{path: keaFile, sha256: "aa"}, {path: c.path, sha256: "bb"}}
+		if err := b.r.services(t.Context(), from, to); err != nil {
+			t.Fatal(err)
+		}
+		if b.net.ran("systemctl restart kea-dhcp4.service") != c.restart {
+			t.Fatalf("%s: %q", c.path, b.net.argv)
 		}
 	}
 }
