@@ -226,7 +226,7 @@ func (r Realizer) Teardown(ctx context.Context) error {
 	keep := []placed{catchAll}
 	r.noteOffloadDefaults(ctx)
 	// From what the box holds, so a live generation whose stored files are damaged still comes off.
-	if err := r.converge(ctx, keep, true); err != nil {
+	if err := r.converge(ctx, keep, r.chain(p)); err != nil {
 		return err
 	}
 	return r.cleanupAddonsOnTeardown(ctx)

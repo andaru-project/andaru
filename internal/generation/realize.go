@@ -992,7 +992,7 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 			back := r
 			back.restoring = true
 			// Until a reload succeeds networkd may still run the new files: the timer keeps this generation.
-			return back.converge(restore, restored, true)
+			return back.converge(restore, restored, r.chain(p))
 		})
 	}
 	if err != nil {
@@ -1034,7 +1034,7 @@ func DeclaredDNS(data []byte) []netip.Addr {
 }
 
 func (r Realizer) swapAndVerify(ctx context.Context, next []placed, names []string, route bool, carried []string) *msg.Error {
-	if err := r.converge(ctx, next, false); err != nil {
+	if err := r.converge(ctx, next, nil); err != nil {
 		return msg.Wrap(activateFailed, err)
 	}
 	// networkd hands DNS servers to systemd-resolved only; where resolved does not manage resolv.conf there is nothing to check.
@@ -1112,11 +1112,12 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	// running the unconfirmed files, so until one succeeds the generation stays pending and the timer retries.
 	// fallback already loaded the restored generation's filter; going back to none, the bare filter goes first.
 	// Each try converges from what the box holds, so one that fails leaves nothing the next must know of.
+	chain := r.chain(p, g.Previous)
 	restore := func(set []placed, restored *Generation, loaded bool) error {
 		converge := func() error {
 			back := r
 			back.restoring = true
-			return back.converge(ctx, set, true)
+			return back.converge(ctx, set, chain)
 		}
 		var err error
 		if loaded {
@@ -1135,6 +1136,13 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	if err != nil {
 		if errors.Is(err, errFilterLoad) || errors.Is(err, errNotRestored) {
 			return fmt.Errorf("roll back %d: %w", id, err) // still pending: the timer tries again
+		}
+		// What runs now stays, settled on its own files whatever a converge that stopped part-way left: the next apply
+		// then finds the box as its files say.
+		if set, filesErr := r.files(g); filesErr == nil {
+			if err := r.converge(ctx, set, chain); err != nil {
+				return fmt.Errorf("roll back %d: %w: %w", id, errNotRestored, err) // still pending: the timer tries again
+			}
 		}
 		p.Pending = nil
 		if e := r.writePointers("rollback:pointers", p); e != nil {

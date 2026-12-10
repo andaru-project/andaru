@@ -62,7 +62,7 @@ func TestConvergeLeavesExactlyTheTargetsFiles(t *testing.T) {
 	} {
 		writeFile(t, filepath.Join(b.net.root, path), body)
 	}
-	if err := b.r.converge(t.Context(), target, false); err != nil {
+	if err := b.r.converge(t.Context(), target, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := b.heldPaths(), paths(target); !slices.Equal(got, want) {
@@ -82,23 +82,25 @@ func TestConvergeLeavesExactlyTheTargetsFiles(t *testing.T) {
 }
 
 // A converge that recovers from one that stopped part-way stops what only the rejected generation ran, though its
-// file is already gone: it asks systemd what runs.
+// file is already gone: the generation names it.
 func TestRecoveringConvergeStopsWhatRunsWithoutAFile(t *testing.T) {
 	b := newBench(t)
 	b.live(one)
 	base := b.target(one)
-	if err := b.r.converge(t.Context(), b.target(withUPnP("ext_ifname=eth0\nlistening_ip=eth1\n")), false); err != nil {
+	rejected := b.target(withUPnP("ext_ifname=eth0\nlistening_ip=eth1\n"))
+	if err := b.r.converge(t.Context(), rejected, nil); err != nil {
 		t.Fatal(err)
 	}
+	chain := [][]placed{rejected, base}
 	b.net.fail = "networkctl reload"
-	if err := b.r.converge(t.Context(), base, true); err == nil {
+	if err := b.r.converge(t.Context(), base, chain); err == nil {
 		t.Fatal("a converge whose reload failed succeeded")
 	}
 	if b.exists(upnpConf[1:]) || !b.net.upnp {
 		t.Fatalf("upnp file there %v, miniupnpd running %v", b.exists(upnpConf[1:]), b.net.upnp)
 	}
 	b.net.fail, b.net.argv = "", nil
-	if err := b.r.converge(t.Context(), base, true); err != nil {
+	if err := b.r.converge(t.Context(), base, chain); err != nil {
 		t.Fatal(err)
 	}
 	if b.net.upnp || b.net.ran("systemctl stop andaru-upnp.service") != 1 {
@@ -106,35 +108,36 @@ func TestRecoveringConvergeStopsWhatRunsWithoutAFile(t *testing.T) {
 	}
 }
 
-// Every settle step, recovering, stops what runs though no file names it any more.
-func TestEveryStepStopsWhatRunsWithoutAFile(t *testing.T) {
+// Every settle step, recovering, stops what a generation of the chain ran though its file is gone.
+func TestEveryStepStopsWhatTheChainRan(t *testing.T) {
 	for _, c := range []struct {
-		name string
-		runs func(f *fakeNetworkd)
-		want string
+		name  string
+		paths []string
+		want  string
 	}{
-		{"device", func(f *fakeNetworkd) {
-			f.devices["br9"], f.netdevs = true, map[string]string{"br9": netDir + "50-andaru-br9.netdev"}
-		}, "networkctl delete br9"},
-		{"sessions", func(f *fakeNetworkd) { f.units = map[string]bool{pppUnit0: true} }, "systemctl stop " + pppUnit0},
-		{"openvpn", func(f *fakeNetworkd) { f.units = map[string]bool{"andaru-openvpn-ovpn0.service": true} }, "systemctl stop andaru-openvpn-ovpn0.service"},
-		{"dhcp", func(f *fakeNetworkd) { f.units = map[string]bool{"kea-dhcp4.service": true} }, "systemctl stop kea-dhcp4.service"},
-		{"dns", func(f *fakeNetworkd) { f.units = map[string]bool{"unbound.service": true} }, "systemctl restart unbound.service"},
-		{"resolver", func(*fakeNetworkd) {}, "systemctl try-reload-or-restart systemd-resolved.service"},
-		{"ipsec", func(f *fakeNetworkd) { f.strongswan = true }, "systemctl stop strongswan.service"},
-		{"upnp", func(f *fakeNetworkd) { f.upnp = true }, "systemctl stop andaru-upnp.service"},
-		{"metrics", func(f *fakeNetworkd) { f.metrics = map[string]bool{metricsUnit: true} }, "systemctl stop andaru-metrics.service"},
-		{"ssh", func(f *fakeNetworkd) { f.metrics = map[string]bool{sshUnit: true} }, "systemctl stop sshd.service"},
-		{"journal", func(*fakeNetworkd) {}, "systemctl reload systemd-journald.service"},
-		{"syslog", func(f *fakeNetworkd) { f.metrics = map[string]bool{syslogUnit: true} }, "systemctl stop rsyslog.service"},
-		{"addons", func(f *fakeNetworkd) { f.units = map[string]bool{"andaru-addon-x.service": true} }, "systemctl stop andaru-addon-x.service"},
-		{"web", func(f *fakeNetworkd) { f.metrics = map[string]bool{webUnit: true} }, "systemctl stop andaru-web.service"},
+		{"device", []string{netDir + "50-andaru-br9.netdev"}, "networkctl delete br9"},
+		{"sessions", []string{pppUnitPath, pppOptionsPath}, "systemctl stop " + pppUnit0},
+		{"openvpn", []string{openvpnUnitPrefix + "ovpn0.service", openvpnDir + "ovpn0/openvpn.conf"}, "systemctl stop andaru-openvpn-ovpn0.service"},
+		{"dhcp", []string{keaFile}, "systemctl stop kea-dhcp4.service"},
+		{"dns", []string{unboundFile}, "systemctl restart unbound.service"},
+		{"resolver", []string{resolvedFile}, "systemctl try-reload-or-restart systemd-resolved.service"},
+		{"ipsec", []string{ipsecConf}, "systemctl stop strongswan.service"},
+		{"upnp", []string{upnpConf}, "systemctl stop andaru-upnp.service"},
+		{"metrics", []string{metricsConf}, "systemctl stop andaru-metrics.service"},
+		{"ssh", []string{sshConf}, "systemctl stop sshd.service"},
+		{"journal", []string{journaldDropIn}, "systemctl reload systemd-journald.service"},
+		{"syslog", []string{syslogConf}, "systemctl stop rsyslog.service"},
+		{"addons", []string{addonQuadletPrefix + "x.container"}, "systemctl stop andaru-addon-x.service"},
+		{"web", []string{webConf}, "systemctl stop andaru-web.service"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := newBench(t)
 			b.live(one)
-			c.runs(b.net)
-			if err := b.r.converge(t.Context(), b.target(one), true); err != nil {
+			var rejected []placed
+			for _, path := range c.paths {
+				rejected = append(rejected, placed{path: path, sha256: "aa"})
+			}
+			if err := b.r.converge(t.Context(), b.target(one), [][]placed{rejected}); err != nil {
 				t.Fatal(err)
 			}
 			if b.net.ran(c.want) != 1 {
@@ -144,9 +147,10 @@ func TestEveryStepStopsWhatRunsWithoutAFile(t *testing.T) {
 	}
 }
 
-// A converge that recovers treats every file as changed, one already placed as the target has it included: the
-// daemon may not have read it. It restarts or reloads it, or recreates its device.
-func TestEveryStepRestartsWhatARecoveringConvergeRuns(t *testing.T) {
+// Recovering, a file already placed as the target has it is still changed where a generation of the chain has it
+// otherwise: its daemon may run that one. It is restarted or reloaded, or its device recreated; a file every
+// generation of the chain has as the target does leaves its daemon alone.
+func TestEveryStepRestartsWhatTheChainChanged(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		files map[string]string
@@ -170,13 +174,17 @@ func TestEveryStepRestartsWhatARecoveringConvergeRuns(t *testing.T) {
 			b.net.upnp, b.net.devices["wg0"] = true, true
 			b.net.metrics = map[string]bool{metricsUnit: true, nodeExporterUnit: true, sshUnit: true, syslogUnit: true}
 			target := b.target(files)
-			if err := b.r.converge(t.Context(), target, false); err != nil {
+			if err := b.r.converge(t.Context(), target, [][]placed{target}); err != nil {
 				t.Fatal(err)
 			}
 			if b.net.ran(c.want) != 0 {
-				t.Fatalf("the normal path ran %s on unchanged files: %q", c.want, b.net.argv)
+				t.Fatalf("a chain that has the target's files ran %s: %q", c.want, b.net.argv)
 			}
-			if err := b.r.converge(t.Context(), target, true); err != nil {
+			other := slices.Clone(target)
+			for i := range other {
+				other[i] = placed{path: other[i].path, sha256: "aa"}
+			}
+			if err := b.r.converge(t.Context(), target, [][]placed{target, other}); err != nil {
 				t.Fatal(err)
 			}
 			if b.net.ran(c.want) != 1 {
@@ -406,5 +414,30 @@ func TestHeldFileRefusesWhatWasSwappedIn(t *testing.T) {
 		}
 		_ = root.Close()
 		_ = os.Remove(path)
+	}
+}
+
+// An apply that stopped part-way and that nothing can be restored for still leaves the box settled on the files it
+// keeps running: a daemon the apply never reached reads its new file before the failure is recorded, so the next
+// apply finds the box as its files say.
+func TestNothingToRestoreSettlesWhatRuns(t *testing.T) {
+	b := newBench(t)
+	b.live(withUPnP("ext_ifname=eth0\nlistening_ip=eth1\n"))
+	b.net.upnp = true
+	writeFile(t, filepath.Join(b.dir, "1", "files", storedName(netDir+"50-andaru-eth0.network")), "evil")
+	id := b.gen(withUPnP("ext_ifname=eth0\nlistening_ip=eth2\n"))
+	b.net.fail = "networkctl reload"
+	if err := b.r.Activate(t.Context(), id); err == nil || !is(b.pointers().Pending, id) {
+		t.Fatalf("activate = %v, pointers %+v", err, b.pointers())
+	}
+	b.net.fail, b.net.argv = "", nil
+	if err := b.timerFires(id); err == nil || !strings.Contains(err.Error(), "nothing to restore") {
+		t.Fatalf("rollback = %v", err)
+	}
+	if b.net.ran("systemctl restart --no-block andaru-upnp.service") != 1 {
+		t.Fatalf("miniupnpd kept the file it read before: %q", b.net.argv)
+	}
+	if g := b.read(id); g.State.State != Failed {
+		t.Fatalf("state = %+v", g.State)
 	}
 }

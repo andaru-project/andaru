@@ -98,9 +98,6 @@ type fakeNetworkd struct {
 	metrics map[string]bool
 	// failed are the units systemd left failed at their start limit: they start only after reset-failed.
 	failed map[string]bool
-	// units are other units list-units reports running; netdevs the .netdev each device networkd made came from.
-	units   map[string]bool
-	netdevs map[string]string
 }
 
 // exited makes an injected failure read as a tool that ran and exited 1, as runTool reports one.
@@ -135,12 +132,7 @@ func (f *fakeNetworkd) apply() {
 	f.bound, f.address = map[string]string{}, map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if device, ok := strings.CutSuffix(name, ".netdev"); ok {
-			device = strings.TrimPrefix(device, "50-andaru-")
-			f.devices[device] = true
-			if f.netdevs == nil {
-				f.netdevs = map[string]string{}
-			}
-			f.netdevs[device] = netDir + name
+			f.devices[strings.TrimPrefix(device, "50-andaru-")] = true
 		}
 	}
 	for device, a := range f.ppp {
@@ -395,33 +387,16 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 	case strings.HasPrefix(command, "networkctl delete "):
 		delete(f.devices, args[1])
 		delete(f.bound, args[1])
-		delete(f.netdevs, args[1])
-	case strings.HasPrefix(command, "systemctl list-units "):
-		var out strings.Builder
-		running := maps.Clone(f.units)
-		if running == nil {
-			running = map[string]bool{}
-		}
-		running[upnpUnit], running[strongswanUnit] = f.upnp, f.strongswan
-		for unit, on := range f.metrics {
-			running[unit] = on
-		}
-		for _, unit := range slices.Sorted(maps.Keys(running)) {
-			if running[unit] {
-				out.WriteString(unit + " loaded active running x\n")
-			}
-		}
-		return []byte(out.String()), nil
 	case command == "networkctl list --json=short":
 		if f.waiting > 0 {
 			if f.waiting--; f.waiting == 0 {
 				f.apply()
 			}
 		}
-		type iface struct{ Name, AdministrativeState, NetworkFile, NetDevFile string }
+		type iface struct{ Name, AdministrativeState, NetworkFile string }
 		reply := struct{ Interfaces []iface }{[]iface{{Name: "lo", AdministrativeState: "unmanaged"}}}
 		for _, device := range slices.Sorted(maps.Keys(f.devices)) {
-			reply.Interfaces = append(reply.Interfaces, iface{device, f.state, f.bound[device], f.netdevs[device]})
+			reply.Interfaces = append(reply.Interfaces, iface{device, f.state, f.bound[device]})
 		}
 		return json.Marshal(reply)
 	case command == "ip -j address show":

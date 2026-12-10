@@ -4,13 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"log/slog"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,76 +109,60 @@ func heldFile(root *os.Root, rel string, content bool) (placed, error) {
 	return f, nil
 }
 
-// unitFiles maps the units Andaru runs to the file each runs on, as held names it.
-var unitFiles = map[string]string{
-	upnpUnit: upnpConf, metricsUnit: metricsConf, nodeExporterUnit: nodeExporterEnv, sshUnit: sshConf, syslogUnit: syslogConf,
-	webUnit: webConf, "kea-dhcp4.service": keaFile, "kea-dhcp6.service": kea6File, "unbound.service": unboundFile,
-	strongswanUnit: ipsecConf,
-}
-
-// running is what the box runs of Andaru's, named by the files it runs on: each unit that is not stopped, and each
-// device networkd made from an Andaru .netdev. A converge that stopped part-way may have removed a file whose daemon
-// or device still runs; this finds them. The journald and resolved drop-ins count too: nothing says whether their
-// daemons read the files there now.
-func (r Realizer) running(ctx context.Context) []placed {
-	set := []placed{{path: journaldDropIn}, {path: resolvedFile}}
-	// What cannot be listed is not found: the files go back regardless, which any later reload or boot runs on.
-	args := []string{"list-units", "--plain", "--no-legend", "--state=active,activating,deactivating,reloading,refreshing",
-		"andaru-pppoe-*.service", "andaru-openvpn-*.service", "andaru-addon-*.service"}
-	args = append(args, slices.Sorted(maps.Keys(unitFiles))...)
-	out, err := r.Run(ctx, "/usr/bin/systemctl", args...)
-	if err != nil {
-		slog.Warn("list the units Andaru runs", "error", err)
-	}
-	for line := range strings.Lines(string(out)) {
-		unit, _, _ := strings.Cut(strings.TrimSpace(line), " ")
-		path, ok := unitFiles[unit]
-		if name, cut := strings.CutPrefix(unit, "andaru-addon-"); !ok && cut {
-			name, ok = strings.CutSuffix(name, ".service")
-			path = addonQuadletPrefix + name + ".container"
-		} else if !ok && (strings.HasPrefix(unit, "andaru-pppoe-") || strings.HasPrefix(unit, "andaru-openvpn-")) {
-			path, ok = "/run/systemd/system/"+unit, true
+// chain is what a converge recovering from a failed one may find run: the files each stored generation the pointers
+// name (pending, live and last-known-good) and those in more placed, by path and digest. A rollback and its retries try
+// the same generations, so whatever an earlier try placed and started was named by one of them. A generation that
+// cannot be read names nothing.
+func (r Realizer) chain(p Pointers, more ...*int) [][]placed {
+	var out [][]placed
+	var seen []int
+	for _, id := range append([]*int{p.Pending, p.Live, p.LastKnownGood}, more...) {
+		if id == nil || slices.Contains(seen, *id) {
+			continue
 		}
-		if ok && allowed(path) {
-			set = append(set, placed{path: path})
+		seen = append(seen, *id)
+		g, err := read(r.dir(), *id, p)
+		if err != nil {
+			continue
 		}
-	}
-	var reply struct{ Interfaces []struct{ NetDevFile string } }
-	if links, err := r.Run(ctx, "/usr/bin/networkctl", "list", "--json=short"); err != nil || json.Unmarshal(links, &reply) != nil {
-		slog.Warn("list the devices networkd runs", "error", err)
-	}
-	for _, l := range reply.Interfaces {
-		if ownPath.MatchString(l.NetDevFile) && strings.HasSuffix(l.NetDevFile, ".netdev") {
-			set = append(set, placed{path: l.NetDevFile})
+		var set []placed
+		for _, f := range g.Files {
+			if allowed(f.Path) && f.Path != filterEntry {
+				set = append(set, placed{path: f.Path, sha256: f.SHA256})
+			}
 		}
+		out = append(out, set)
 	}
-	return set
+	return out
 }
 
 // converge makes the box run target from whatever it holds. Andaru's files become exactly target's, and every step
-// moves its daemons and devices from what the box holds to what target names. On the normal path, which follows a
-// converge that finished, the files on the box are what runs: unchanged files leave their daemons alone. recovering is
-// any other path (undoing a failed apply, a rollback or its retry, a teardown), where an earlier converge may have
-// stopped part-way: every file then counts as changed, so all that target runs is restarted, and what runs without a
-// file is found by running and stopped. A failed apply is an error, and the interruption is its cost. Add-ons, whose
-// stamps record what each runs, keep their digests, so one whose settings alone changed is still reloaded.
-func (r Realizer) converge(ctx context.Context, target []placed, recovering bool) error {
+// moves its daemons and devices from what the box holds to what target names; an unchanged file leaves its daemon
+// alone. On the apply path the box has settled, so the files it holds are what runs. Recovering from a failed converge
+// (undoing an apply, a rollback or its retry, a teardown), the box may run what chain names instead: a file also
+// counts as changed where any generation of chain has it otherwise than target, and a file only chain names counts as
+// held, so its daemon or device is stopped. Add-ons go by their stamps, which record what each runs.
+func (r Realizer) converge(ctx context.Context, target []placed, chain [][]placed) error {
 	held, err := r.held()
 	if err != nil {
 		return err
 	}
-	if recovering {
-		for i, f := range held {
-			// An add-on's stamp records what it started or reloaded on, which place and addons go by.
-			if _, ok := addonSlugFromPath(f.path); !ok {
-				held[i] = placed{path: f.path}
+	for _, set := range chain {
+		for _, f := range set {
+			if !has(held, f.path) && !has(target, f.path) {
+				held = append(held, placed{path: f.path})
 			}
 		}
-		slugs := addonSlugs(held)
-		for _, f := range r.running(ctx) {
-			// A rootless add-on's held unit already names it.
-			if slug, ok := AddonUnit(f.path); !has(held, f.path) && !(ok && slices.Contains(slugs, slug)) {
-				held = append(held, f)
+	}
+	for i, f := range held {
+		if _, addon := addonSlugFromPath(f.path); addon {
+			continue
+		}
+		t, _ := find(target, f.path)
+		for _, set := range chain {
+			if c, ok := find(set, f.path); ok != has(target, f.path) || ok && placedDigest(c) != placedDigest(t) {
+				held[i] = placed{path: f.path}
+				break
 			}
 		}
 	}
