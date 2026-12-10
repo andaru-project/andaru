@@ -25,12 +25,14 @@ type preflightCheck struct {
 // preflight has each service's own checker judge the files a generation would place, before any is placed (#600): a
 // refusal fails the apply with nothing on the box changed. A service's file is checked as a copy beside the live one,
 // under a name the service never reads, so it carries the SELinux type the service's checker may read. The units and
-// what only Andaru reads (networkd's files, from which Kea's DHCPv6 template is filled) go to a private directory. No
-// checker's words stay out of the refusal, which the API and notifications carry: they may quote files the generation
+// what only Andaru reads (networkd's files, from which Kea's DHCPv6 template is filled) go to a private directory.
+//
+// A checker's words stay out of the refusal, which the API and notifications carry: they may quote files the generation
 // does not hold (sshd's Include, the units systemd loads beside the staged ones), and any value in them. They go to the
-// journal, through the redacting logger, and the refusal names the checker. A checker that did not run to its end (missing, killed, timed out) judged nothing: its
-// error fails the apply without recording the generation as refused. All of it is under the generations lock, so the
-// fixed paths are this run's, and what a killed run left is removed first.
+// journal, through the redacting logger, and the refusal names the checker. A checker that did not run to its end
+// (missing, killed, timed out) judged nothing: its exit status fails the apply without recording the generation as
+// refused. All of it is under the generations lock, so the fixed paths are this run's, and what a killed run left is
+// removed first.
 //
 // Kea refuses an interface networkd has not created yet: that refusal passes here, and Kea's check in settle, which
 // waits for the interface, judges the file again.

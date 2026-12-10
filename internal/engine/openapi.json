@@ -2306,7 +2306,7 @@
       "post": {
         "operationId": "applyNetwork",
         "summary": "Activate the saved head's network configuration behind a rollback timer",
-        "description": "Synchronous: returns once the change is live and awaiting confirmation, or has failed and been undone. The work continues if the client disconnects. Confirm over a new connection; a session that survived the change does not show that a new one can be opened. On a standby, an account or token is refused with 409 STANDBY (api.apply.standby) before anything renders; root over the socket is not.",
+        "description": "Synchronous: returns once the change is live and awaiting confirmation, or has failed: refused by a service's checker before anything changed, or undone. The work continues if the client disconnects. Confirm over a new connection; a session that survived the change does not show that a new one can be opened. On a standby, an account or token is refused with 409 STANDBY (api.apply.standby) before anything renders; root over the socket is not.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2319,7 +2319,7 @@
         },
         "responses": {
           "200": {
-            "description": "The apply: awaiting_confirmation when live; failed with the previous configuration restored; or activating when the previous files could not be restored and the armed rollback timer still owns the change",
+            "description": "The apply: awaiting_confirmation when live; failed with the previous configuration restored, or refused by a service's checker before anything changed (generation.preflight.refused); or activating when the previous files could not be restored and the armed rollback timer still owns the change",
             "content": {
               "application/json": {
                 "schema": {
