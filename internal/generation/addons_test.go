@@ -3,12 +3,14 @@ package generation
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -562,4 +564,118 @@ func TestRollbackFallsBackToLastKnownGoodWhenAnAddOnFails(t *testing.T) {
 	if g, err := Read(Dir(dir), ids[2]); err != nil || !g.ReasonIs(ReasonRequestedLastKnownGood) {
 		t.Fatalf("state %+v, %v", g.State, err)
 	}
+}
+
+// An apply removes the add-on files the live generation placed and the new one drops, though held never walks the
+// add-on's directory.
+func TestApplyRemovesTheAddOnFilesItDrops(t *testing.T) {
+	dir, root := t.TempDir(), t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	r := Realizer{
+		StateDir: dir, Root: root, Now: func() time.Time { return now }, VerifyWait: 10 * time.Second,
+		Poll: time.Millisecond, LockWait: 10 * time.Second, Chown: func(string, int, int) error { return nil },
+		HealthGet: func(context.Context, string) (int, error) { return 200, nil },
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			switch {
+			case filepath.Base(name) == "systemctl" && len(args) >= 4 && args[0] == "show" && args[2] == "ActiveState":
+				return []byte("active\n"), nil
+			case filepath.Base(name) == "networkctl" && len(args) >= 1 && args[0] == "list":
+				return []byte(`{"Interfaces":[]}`), nil
+			case filepath.Base(name) == "ip":
+				return []byte(`[]`), nil
+			}
+			return nil, nil
+		},
+	}
+	routes := "/run/andaru-addons/tailscale/settings/routes.json"
+	for i, drop := range []bool{false, true} {
+		m, files := testAddonFiles("http://127.0.0.1:9002/healthz", "TS_HOSTNAME=gw1\n")
+		m.SavedVersion = []string{"1", "2"}[i]
+		if drop {
+			delete(files, routes)
+			m.Files = slices.DeleteFunc(m.Files, func(f FileEntry) bool { return f.Path == routes })
+		}
+		id, err := Create(Dir(dir), m, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Activate(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Confirm(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(root + routes); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the dropped settings file stayed: %v", err)
+	}
+}
+
+// Each candidate has a verb's time of its own: a previous generation whose add-on hangs until its time is up still
+// leaves last-known-good its chance.
+func TestASlowPreviousGenerationLeavesLastKnownGoodItsTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir, root := t.TempDir(), t.TempDir()
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		var mu sync.Mutex
+		broken := false
+		r := Realizer{
+			StateDir: dir, Root: root, Now: time.Now, VerifyWait: 10 * time.Second,
+			Poll: time.Second, LockWait: 10 * time.Second, Chown: func(string, int, int) error { return nil },
+			HealthGet: func(context.Context, string) (int, error) { return 200, nil },
+			Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+				if err := ctx.Err(); err != nil {
+					return nil, err // as a command started out of time is killed
+				}
+				mu.Lock()
+				env, _ := os.ReadFile(root + "/run/andaru-addons/tailscale/andaru-addon-tailscale.env")
+				hangs := broken && strings.Contains(string(env), "gw2")
+				mu.Unlock()
+				switch {
+				case hangs && filepath.Base(name) == "systemctl" && len(args) > 0 && args[0] == "start":
+					<-ctx.Done() // the previous generation's add-on never answers
+					return nil, ctx.Err()
+				case filepath.Base(name) == "systemctl" && len(args) >= 4 && args[0] == "show" && args[2] == "ActiveState":
+					return []byte("active\n"), nil
+				case filepath.Base(name) == "networkctl" && len(args) >= 1 && args[0] == "list":
+					return []byte(`{"Interfaces":[]}`), nil
+				case filepath.Base(name) == "ip":
+					return []byte(`[]`), nil
+				}
+				return nil, nil
+			},
+		}
+		var ids []int
+		for _, host := range []string{"gw1", "gw2", "gw3"} {
+			m, files := testAddonFiles("http://127.0.0.1:9002/healthz", "TS_HOSTNAME="+host+"\n")
+			m.SavedVersion = host
+			id, err := Create(Dir(dir), m, files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Activate(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+			if host != "gw3" {
+				if err := r.Confirm(t.Context(), id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ids = append(ids, id)
+		}
+		mu.Lock()
+		broken = true
+		mu.Unlock()
+		if err := r.Rollback(t.Context(), ids[2], "requested"); err != nil {
+			t.Fatal(err)
+		}
+		if p, err := readPointers(Dir(dir)); err != nil || !is(p.Live, ids[0]) {
+			t.Fatalf("pointers %+v, %v", p, err)
+		}
+	})
 }

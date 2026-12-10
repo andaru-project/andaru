@@ -181,6 +181,14 @@ func (r Realizer) authorization(ctx context.Context) (*authz.StateLock, error) {
 	return authz.Acquire(ctx, r.StateDir)
 }
 
+// authorizationPending is lock's staged transition; there is none without a lock.
+func authorizationPending(lock *authz.StateLock) (authz.PendingTransition, bool, error) {
+	if lock == nil {
+		return authz.PendingTransition{}, false, nil
+	}
+	return lock.Pending()
+}
+
 func advanceAuthorization(lock *authz.StateLock, digest string) error {
 	if lock == nil {
 		return nil
@@ -458,7 +466,7 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	for _, f := range from {
 		name, isDevice := strings.CutSuffix(filepath.Base(f.path), ".netdev")
 		name, own := strings.CutPrefix(name, "50-andaru-")
-		if !isDevice || !own || has(to, f.path) {
+		if !isDevice || !own || filepath.Dir(f.path) != "/run/systemd/network" || has(to, f.path) {
 			continue
 		}
 		// networkd keeps a device whose .netdev is gone; one never created is not an error worth stopping for, but one
@@ -994,8 +1002,9 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 		err = r.toward(restore, earlier, func() error {
 			back := r
 			back.restoring = true
-			// Until a reload succeeds networkd may still run the new files: the timer keeps this generation.
-			return back.converge(restore, restored, r.chain(p, p.Pending, p.Live, p.LastKnownGood))
+			// Until a reload succeeds networkd may still run the new files: the timer keeps this generation. Only the
+			// new generation and the live one can have run since the last settled converge.
+			return back.converge(restore, restored, r.chain(p, p.Pending, p.Live))
 		})
 	}
 	if err != nil {
@@ -1084,7 +1093,9 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 			defer func() { result = errors.Join(result, authorization.ClearPending(id, "")) }()
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, verbLimit)
+	// Each candidate fallback tries has a verb's time of its own: a slow previous generation leaves last-known-good
+	// its chance. Both fit in realize's RuntimeMaxSec.
+	ctx, cancel := context.WithTimeout(ctx, 2*verbLimit)
 	defer cancel()
 	dir := r.dir()
 	p, err := readPointers(dir)
@@ -1125,7 +1136,7 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	// fallback already loaded the restored generation's filter; going back to none, the bare filter goes first.
 	// Each try converges from what the box holds, so one that fails leaves nothing the next must know of.
 	chain := r.chain(p, p.Pending, p.Live, p.LastKnownGood, g.Previous)
-	restore := func(set []placed, restored *Generation, loaded bool) error {
+	restore := func(ctx context.Context, set []placed, restored *Generation, loaded bool) error {
 		converge := func() error {
 			back := r
 			back.restoring = true
@@ -1156,14 +1167,7 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 		if errors.Is(err, errFilterLoad) || errors.Is(err, errNotRestored) {
 			return fmt.Errorf("roll back %d: %w", id, err) // still pending: the timer tries again
 		}
-		// What runs now stays, settled on its own files whatever a converge that stopped part-way left: the next apply
-		// then finds the box as its files say.
-		// Best effort: this generation already failed, and a retry would fail as it did.
-		if set, filesErr := r.files(g); filesErr != nil {
-			slog.Warn("what runs cannot be settled: its files are unreadable", "generation", id, "error", filesErr)
-		} else if err := r.converge(ctx, set, chain); err != nil {
-			slog.Warn("what runs did not settle", "generation", id, "error", err)
-		}
+		// What runs now stays as it is: no generation is known to have run on the box as it stands.
 		p.Pending = nil
 		if e := r.writePointers("rollback:pointers", p); e != nil {
 			return e
@@ -1193,7 +1197,7 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 // fallback restores the previous generation, else last-known-good, else the bare set. A generation is tried only once its
 // filter has loaded (loaded true), so one whose filter fails gives way to the next, as does one restore cannot settle.
 // what is empty when the choice is the one the generation recorded.
-func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int, restore func(set []placed, g *Generation, loaded bool) error) (live *int, what string, err error) {
+func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int, restore func(ctx context.Context, set []placed, g *Generation, loaded bool) error) (live *int, what string, err error) {
 	var failures []error
 	for _, candidate := range []struct {
 		id   *int
@@ -1213,15 +1217,18 @@ func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int, resto
 		if err == nil {
 			path, comment, ok, err = r.filter(g)
 		}
+		try, cancel := context.WithTimeout(ctx, verbLimit)
 		if err == nil && ok {
-			if err = r.loadFilter(ctx, path, comment); err != nil {
+			if err = r.loadFilter(try, path, comment); err != nil {
 				err = fmt.Errorf("%w: %w", errFilterLoad, err)
 			}
 		}
 		if err == nil {
-			if err = restore(set, &g, ok); err == nil {
-				return candidate.id, candidate.what, nil
-			}
+			err = restore(try, set, &g, ok)
+		}
+		cancel()
+		if err == nil {
+			return candidate.id, candidate.what, nil
 		}
 		failures = append(failures, fmt.Errorf("generation %d: %w", *candidate.id, err))
 	}
@@ -1237,7 +1244,7 @@ func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int, resto
 		return nil, "", err
 	}
 	// The rollback of the first apply goes back to no generation.
-	if err := restore(r.bare(), nil, false); err != nil {
+	if err := restore(ctx, r.bare(), nil, false); err != nil {
 		return nil, "", errors.Join(append(failures, err)...)
 	}
 	return nil, what, nil

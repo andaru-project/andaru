@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/authz"
 )
 
 // target is a stored generation's files, as a converge takes them.
@@ -162,7 +164,7 @@ func TestRecoveringConvergeRestartsEverythingTheTargetRuns(t *testing.T) {
 		{"metrics", map[string]string{metricsConf: "{}\n"}, "systemctl restart --no-block andaru-metrics.service"},
 		{"ssh", map[string]string{sshConf: "Port 22\n"}, "systemctl restart --no-block sshd.service"},
 		{"journal", map[string]string{journaldDropIn: "[Journal]\n"}, "systemctl reload systemd-journald.service"},
-		{"syslog", map[string]string{syslogConf: "x\n"}, "systemctl stop rsyslog.service"},
+		{"syslog", map[string]string{syslogConf: "x\n"}, "systemctl restart --no-block rsyslog.service"},
 		{"engine", map[string]string{engineWebConf: "ANDARU_ENGINE_ARGS=\n"}, "systemctl try-restart --no-block andaru-engine.service"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -176,11 +178,17 @@ func TestRecoveringConvergeRestartsEverythingTheTargetRuns(t *testing.T) {
 			for i := range other {
 				other[i] = placed{path: other[i].path, sha256: "aa"}
 			}
+			// A generation without the file ran without it: the engine on no web arguments.
+			without := slices.DeleteFunc(slices.Clone(target), func(f placed) bool {
+				_, abs := c.files[f.path]
+				_, rel := c.files[strings.TrimPrefix(f.path, netDir)]
+				return abs || rel
+			})
 			engine := c.name == "engine"
 			for _, step := range []struct {
 				chain [][]placed
 				runs  bool
-			}{{nil, false}, {[][]placed{target}, !engine}, {[][]placed{target, other}, true}} {
+			}{{nil, false}, {[][]placed{target}, !engine}, {[][]placed{target, other}, true}, {[][]placed{target, without}, true}} {
 				// Every daemon runs on what it read before, and wg0 exists.
 				b.net.argv, b.net.upnp, b.net.devices["wg0"] = nil, true, true
 				b.net.metrics = map[string]bool{metricsUnit: true, nodeExporterUnit: true, sshUnit: true, syslogUnit: true}
@@ -400,21 +408,26 @@ func TestRollbackRetriesWhatMayStillBeRestored(t *testing.T) {
 	})
 }
 
-// A file larger than any generation writes, as an add-on's user may put in its runtime directory, counts as changed
-// unread: hashing it would stall every converge.
+// An add-on's user owns its runtime directory: held reads there only the files a generation names, and one larger
+// than any generation writes counts as changed unread. Whatever else the user puts there is never walked or hashed.
 func TestHeldBoundsWhatItReads(t *testing.T) {
 	b := newBench(t)
-	big := filepath.Join(b.net.root, addonRuntimeDir, "evil", "settings", "big")
-	writeFile(t, big, "")
-	if err := os.Truncate(big, heldLimit+1); err != nil {
+	dir := filepath.Join(b.net.root, addonRuntimeDir, "evil", "settings")
+	writeFile(t, filepath.Join(dir, "other"), "x")
+	writeFile(t, filepath.Join(dir, "big"), "")
+	if err := os.Truncate(filepath.Join(dir, "big"), heldLimit+1); err != nil {
 		t.Fatal(err)
 	}
-	held, err := b.r.held()
+	big := addonRuntimeDir + "evil/settings/big"
+	held, err := b.r.held([]placed{{path: big}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if i := slices.IndexFunc(held, func(f placed) bool { return f.path == addonRuntimeDir+"evil/settings/big" }); i < 0 || placedDigest(held[i]) != "" {
+	if i := slices.IndexFunc(held, func(f placed) bool { return f.path == big }); i < 0 || placedDigest(held[i]) != "" {
 		t.Fatalf("held %+v", held)
+	}
+	if slices.ContainsFunc(held, func(f placed) bool { return f.path == addonRuntimeDir+"evil/settings/other" }) {
+		t.Fatalf("held walked the add-on's directory: %+v", held)
 	}
 }
 
@@ -468,13 +481,11 @@ func TestHeldFileRefusesWhatWasSwappedIn(t *testing.T) {
 	}
 }
 
-// An apply that stopped part-way and that nothing can be restored for still leaves the box settled on the files it
-// keeps running: a daemon the apply never reached reads its new file before the failure is recorded, so the next
-// apply finds the box as its files say.
-func TestNothingToRestoreSettlesWhatRuns(t *testing.T) {
+// A rollback that nothing can be restored for leaves the box as it is: converging the rejected generation would
+// install files that may never have run.
+func TestNothingToRestoreLeavesTheBox(t *testing.T) {
 	b := newBench(t)
 	b.live(withUPnP("ext_ifname=eth0\nlistening_ip=eth1\n"))
-	b.net.upnp = true
 	writeFile(t, filepath.Join(b.dir, "1", "files", storedName(netDir+"50-andaru-eth0.network")), "evil")
 	id := b.gen(withUPnP("ext_ifname=eth0\nlistening_ip=eth2\n"))
 	b.net.fail = "networkctl reload"
@@ -485,27 +496,8 @@ func TestNothingToRestoreSettlesWhatRuns(t *testing.T) {
 	if err := b.timerFires(id); err == nil || !strings.Contains(err.Error(), "nothing to restore") {
 		t.Fatalf("rollback = %v", err)
 	}
-	if b.net.ran("systemctl restart --no-block andaru-upnp.service") != 1 {
-		t.Fatalf("miniupnpd kept the file it read before: %q", b.net.argv)
-	}
-	if g := b.read(id); g.State.State != Failed {
-		t.Fatalf("state = %+v", g.State)
-	}
-}
-
-// Settling what runs is best effort: a generation nothing can be restored for is recorded failed, not kept pending
-// for a timer that would fail the same way.
-func TestNothingToRestoreFailsWhatDoesNotSettle(t *testing.T) {
-	b := newBench(t)
-	b.live(one)
-	writeFile(t, filepath.Join(b.dir, "1", "files", storedName(netDir+"50-andaru-eth0.network")), "evil")
-	id := b.gen(withUPnP("ext_ifname=eth0\n"))
-	b.net.fail = "networkctl reload"
-	if err := b.r.Activate(t.Context(), id); err == nil {
-		t.Fatal("activate succeeded")
-	}
-	if err := b.timerFires(id); err == nil || !strings.Contains(err.Error(), "nothing to restore") {
-		t.Fatalf("rollback = %v", err)
+	if b.net.ran("networkctl reload") != 0 || b.net.ran("systemctl restart --no-block andaru-upnp.service") != 0 {
+		t.Fatalf("the rollback changed what runs: %q", b.net.argv)
 	}
 	if g := b.read(id); g.State.State != Failed || b.pointers().Pending != nil {
 		t.Fatalf("state = %+v, pointers %+v", g.State, b.pointers())
@@ -549,6 +541,10 @@ func TestApplyEndsOnlyTheConnectionsThatChange(t *testing.T) {
 func TestConfirmIsRefusedOnceARollbackStarted(t *testing.T) {
 	b := newBench(t)
 	b.live(one)
+	staged := os.Geteuid() == 0
+	if staged {
+		initializeAuthorization(t, b.r.StateDir, b.read(1).AuthorizationDigest)
+	}
 	id := b.gen(two)
 	if err := b.r.Activate(t.Context(), id); err != nil {
 		t.Fatal(err)
@@ -558,8 +554,31 @@ func TestConfirmIsRefusedOnceARollbackStarted(t *testing.T) {
 		t.Fatalf("rollback = %v, pointers %+v", err, b.pointers())
 	}
 	b.net.fail = ""
+	// The API stages an authorization transition before it asks: a refused confirmation takes it away.
+	if staged {
+		lock, err := authz.Acquire(t.Context(), b.r.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = lock.SetPending(authz.PendingTransition{GenerationID: id, Phase: authz.TransitionConfirm, AuthorizationDigest: b.read(id).AuthorizationDigest})
+		_ = lock.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := b.r.Confirm(t.Context(), id); !errors.Is(err, ErrWrongState) {
 		t.Fatalf("confirm = %v", err)
+	}
+	if staged {
+		lock, err := authz.Acquire(t.Context(), b.r.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, found, err := lock.Pending()
+		_ = lock.Close()
+		if err != nil || found {
+			t.Fatalf("the staged transition stayed: %v", err)
+		}
 	}
 	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 		t.Fatal(err)
@@ -602,5 +621,72 @@ func TestAnInterruptedSessionRestartLeavesNoStamp(t *testing.T) {
 	}
 	if b.net.ran("systemctl stop "+pppUnit0) != 1 {
 		t.Fatalf("the session was not restarted: %q", b.net.argv)
+	}
+}
+
+// An apply undone recovers from what can have run since the last settled converge, the new generation and the live
+// one: a last-known-good with other engine arguments does not restart the engine answering for the apply.
+func TestUndoLeavesTheEngineToTheGenerationsThatRan(t *testing.T) {
+	b := newBench(t)
+	files := map[string]string{"50-andaru-eth0.network": uplinkDHCP, engineWebConf: "ANDARU_ENGINE_ARGS=--web\n"}
+	older := maps.Clone(files)
+	older[engineWebConf] = "ANDARU_ENGINE_ARGS=\n"
+	lkg := b.gen(older)
+	b.live(files)
+	p := b.pointers()
+	p.LastKnownGood = &lkg
+	if err := b.r.writePointers("test", p); err != nil {
+		t.Fatal(err)
+	}
+	next := maps.Clone(files)
+	next[upnpConf] = "ext_ifname=eth0\n"
+	id := b.gen(next)
+	b.failReloads(1)
+	b.net.argv = nil
+	if err := b.r.Activate(t.Context(), id); err == nil {
+		t.Fatal("an apply whose reload failed succeeded")
+	}
+	if b.net.ran("systemctl try-restart --no-block andaru-engine.service") != 0 {
+		t.Fatalf("the engine restarted: %q", b.net.argv)
+	}
+}
+
+// A session may restart on files placed after its stamp was written, so a recovering converge restarts every session
+// the target runs; an apply restarts only a changed one.
+func TestRecoveringConvergeRestartsSessions(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	b.dialer()
+	files := session("password \"one\"\n")
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	target := b.target(files)
+	for _, step := range []struct {
+		chain [][]placed
+		stops int
+	}{{nil, 0}, {[][]placed{target}, 1}} {
+		b.net.argv = nil
+		if err := b.r.converge(t.Context(), target, step.chain); err != nil {
+			t.Fatal(err)
+		}
+		if got := b.net.ran("systemctl stop " + pppUnit0); got != step.stops {
+			t.Fatalf("chain of %d: %d stops: %q", len(step.chain), got, b.net.argv)
+		}
+	}
+}
+
+// An add-on's settings file spelled as an Andaru .netdev names no device.
+func TestAnAddOnsSettingsNameNoDevice(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	settings := addonRuntimeDir + "x/settings/50-andaru-br9.netdev"
+	writeFile(t, filepath.Join(b.net.root, settings), "[NetDev]\nName=br9\n")
+	b.net.devices["br9"], b.net.argv = true, nil
+	if err := b.r.converge(t.Context(), b.target(one), [][]placed{{{path: settings}}}); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("networkctl delete br9") != 0 {
+		t.Fatalf("deleted br9: %q", b.net.argv)
 	}
 }

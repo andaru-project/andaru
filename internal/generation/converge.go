@@ -21,16 +21,21 @@ var heldRoots = []string{"/run/systemd/network", "/run/systemd/system", "/run/sy
 	"/run/systemd/journald.conf.d", "/run/containers/systemd"}
 
 // held is what the box holds of Andaru's files now, as the set a converge replaces: each file allowed names with its
-// digest, and its content for swanctl.conf and the CRLs.
-func (r Realizer) held() ([]placed, error) {
+// digest, and its content for swanctl.conf and the CRLs. A rootless add-on's user owns its runtime directory, so that
+// is never walked: of it, held reads only the files a generation of sets names.
+func (r Realizer) held(sets ...[]placed) ([]placed, error) {
 	dirs, err := filepath.Glob(r.Root + "/run/andaru-*")
 	if err != nil {
 		return nil, err
 	}
+	dirs = slices.DeleteFunc(dirs, func(dir string) bool { return dir+"/" == r.Root+addonRuntimeDir })
 	for _, dir := range heldRoots {
 		dirs = append(dirs, r.Root+dir)
 	}
-	var out []placed
+	out, err := r.heldAddonFiles(sets)
+	if err != nil {
+		return nil, err
+	}
 	for _, dir := range dirs {
 		// Opened as a root, so a link an add-on's user put in its runtime directory never leads out of it.
 		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
@@ -67,6 +72,35 @@ func (r Realizer) held() ([]placed, error) {
 		_ = root.Close()
 		if err != nil {
 			return nil, fmt.Errorf("read what the box holds: %w", err)
+		}
+	}
+	return out, nil
+}
+
+// heldAddonFiles reads each add-on runtime file sets name, in its add-on's directory opened as a root.
+func (r Realizer) heldAddonFiles(sets [][]placed) ([]placed, error) {
+	var out []placed
+	for _, set := range sets {
+		for _, f := range set {
+			slug, rel, ok := addonRuntimePath(f.path)
+			if !ok || !allowed(f.path) || has(out, f.path) {
+				continue
+			}
+			root, err := os.OpenRoot(r.Root + addonRuntimeDir + slug)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return nil, fmt.Errorf("read what the box holds: %w", err)
+			}
+			got, err := heldFile(root, rel, false)
+			_ = root.Close()
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return nil, fmt.Errorf("read what the box holds: %w", err)
+			}
+			got.path = f.path
+			out = append(out, got)
 		}
 	}
 	return out, nil
@@ -143,18 +177,26 @@ func (r Realizer) chain(p Pointers, ids ...*int) [][]placed {
 // settled, so its files are what runs, and an unchanged file leaves its daemon alone. Recovering from a failed
 // converge (undoing an apply, a rollback or its retry, a teardown), chain names what the box may run instead, and
 // nothing says which: every file counts as changed, so all target runs is restarted or recreated, and a file only
-// chain names counts as held, so what runs it is stopped. Add-ons go by their stamps, which record what each runs;
-// andaru-engine, which answers for the converge, restarts only where its file is otherwise in the box or the chain.
+// chain names counts as held, so what runs it is stopped. Sessions lose their stamps and restart. Add-ons go by their
+// stamps, which record what each runs; andaru-engine, which answers for the converge, restarts only where its file is
+// otherwise in the box or the chain.
 func (r Realizer) converge(ctx context.Context, target []placed, chain [][]placed) error {
-	held, err := r.held()
+	// An apply's add-on files that the target drops are the live generation's.
+	sets := append(slices.Clone(chain), target)
+	if chain == nil {
+		if p, err := readPointers(r.dir()); err == nil {
+			sets = append(sets, r.chain(p, p.Live)...)
+		}
+	}
+	held, err := r.held(sets...)
 	if err != nil {
 		return err
 	}
 	if chain != nil {
-		t, _ := find(target, engineWebConf)
+		t, inTarget := find(target, engineWebConf)
 		engine := false
 		for _, set := range chain {
-			if c, ok := find(set, engineWebConf); ok && placedDigest(c) != placedDigest(t) {
+			if c, ok := find(set, engineWebConf); ok != inTarget || ok && placedDigest(c) != placedDigest(t) {
 				engine = true
 			}
 		}
@@ -173,6 +215,15 @@ func (r Realizer) converge(ctx context.Context, target []placed, chain [][]place
 		for i, f := range held {
 			if !keeps(f.path) {
 				held[i] = placed{path: f.path}
+			}
+		}
+		// A session may have restarted on files placed since its stamp: without one, each is restarted.
+		for _, stamp := range []string{pppStamp("*"), openvpnStamp("*")} {
+			matches, _ := filepath.Glob(r.Root + stamp)
+			for _, m := range matches {
+				if err := os.Remove(m); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return err
+				}
 			}
 		}
 	}
