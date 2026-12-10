@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -60,5 +62,26 @@ func TestRunToolRetriesAnInterruptedDump(t *testing.T) {
 	}
 	if _, err := runTool(t.Context(), time.Minute, loud); err == nil || len(err.Error()) > 65<<10 {
 		t.Fatalf("a tool's standard error is kept whole: %d bytes", len(err.Error()))
+	}
+}
+
+// A descendant that inherits a tool's output does not hold the call once the tool has exited (#596).
+func TestRunToolLeavesAnInheritedPipe(t *testing.T) {
+	dir := t.TempDir()
+	tool, pid := filepath.Join(dir, "tool"), filepath.Join(dir, "pid")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\nsleep 600 &\necho $! > \""+pid+"\"\necho done\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if data, err := os.ReadFile(pid); err == nil {
+			if n, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+				if p, err := os.FindProcess(n); err == nil {
+					_ = p.Kill()
+				}
+			}
+		}
+	})
+	if out, err := runTool(t.Context(), time.Hour, tool); !errors.Is(err, exec.ErrWaitDelay) || string(out) != "done\n" {
+		t.Fatalf("runTool = %q, %v; want the output and exec.ErrWaitDelay", out, err)
 	}
 }
