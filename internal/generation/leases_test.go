@@ -240,6 +240,24 @@ func TestLeaseSyncWaitsForGenerationChanges(t *testing.T) {
 	})
 }
 
+// An Unbound starting may or may not have read the file: the sync waits for it to settle, then reloads it (#596).
+func TestStartingUnboundIsReloadedOnceStarted(t *testing.T) {
+	b := newBench(t)
+	b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100})
+	b.net.unboundState = "activating"
+	asked := 0
+	b.net.onRun = func(command string) { // the fake's lock is held
+		if command == "systemctl is-active unbound.service" {
+			if asked++; asked == 2 {
+				b.net.unboundState = ""
+			}
+		}
+	}
+	if err := b.r.SyncLeases(t.Context()); err != nil || b.index("unbound-control") < 0 {
+		t.Fatalf("sync = %v, argv %q", err, b.net.argv)
+	}
+}
+
 // A stopped Unbound reads the file when it starts; the sync writes it and asks nothing of Unbound.
 func TestStoppedUnboundIsNotReloaded(t *testing.T) {
 	b := newBench(t)
@@ -253,25 +271,18 @@ func TestStoppedUnboundIsNotReloaded(t *testing.T) {
 	}
 }
 
-// systemd that does not answer, or an Unbound starting, says nothing of whether Unbound read the file: the sync fails
-// and leaves no file, so the next one writes it and reloads a running Unbound (#596).
+// systemd that does not answer says nothing of Unbound: the sync fails and leaves no file, so the next one writes it
+// and reloads a running Unbound (#596).
 func TestUnansweredUnboundQueryKeepsTheReloadDue(t *testing.T) {
-	for name, set := range map[string]func(*fakeNetworkd){
-		"silent":     func(f *fakeNetworkd) { f.fail = "systemctl is-active unbound.service" },
-		"activating": func(f *fakeNetworkd) { f.unboundState = "activating" },
-	} {
-		t.Run(name, func(t *testing.T) {
-			b := newBench(t)
-			b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100})
-			set(b.net)
-			if err := b.r.SyncLeases(t.Context()); err == nil || b.exists(leasesDir[1:]+"/leases.conf") {
-				t.Fatalf("sync = %v", err)
-			}
-			b.net.fail, b.net.unboundState = "", ""
-			if err := b.r.SyncLeases(t.Context()); err != nil || b.index("unbound-control") < 0 {
-				t.Fatalf("sync = %v, argv %q", err, b.net.argv)
-			}
-		})
+	b := newBench(t)
+	b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100})
+	b.net.fail = "systemctl is-active unbound.service"
+	if err := b.r.SyncLeases(t.Context()); err == nil || b.exists(leasesDir[1:]+"/leases.conf") {
+		t.Fatalf("sync = %v with systemd silent", err)
+	}
+	b.net.fail = ""
+	if err := b.r.SyncLeases(t.Context()); err != nil || b.index("unbound-control") < 0 {
+		t.Fatalf("sync = %v, argv %q", err, b.net.argv)
 	}
 }
 

@@ -3,6 +3,7 @@ package generation
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -58,15 +59,21 @@ func (r Realizer) waitFor(ctx context.Context, check func() error) error {
 }
 
 // active says whether a unit runs. is-active exits non-zero for anything but active, and prints the state it found;
-// with no state printed, systemd did not answer, and a unit starting, stopping or reloading is neither running nor
-// stopped: both are errors, never a stopped unit (#596).
+// with no state printed, systemd did not answer. Neither that nor a unit starting, stopping or reloading
+// (errUnsettled) is a stopped unit: both are errors (#596).
 func (r Realizer) active(ctx context.Context, unit string) (bool, error) {
 	out, err := r.Run(ctx, "/usr/bin/systemctl", "is-active", unit)
-	if state := strings.TrimSpace(string(out)); err != nil && state != "inactive" && state != "failed" {
-		return false, fmt.Errorf("ask systemd whether %s runs (%s): %w", unit, state, err)
+	state := strings.TrimSpace(string(out))
+	switch {
+	case err == nil || state == "inactive" || state == "failed":
+		return err == nil, nil
+	case state == "":
+		return false, fmt.Errorf("ask systemd whether %s runs: %w", unit, err)
 	}
-	return err == nil, nil
+	return false, fmt.Errorf("%s is %s: %w", unit, state, errUnsettled)
 }
+
+var errUnsettled = errors.New("neither running nor stopped")
 
 // runs is active for a unit a restart is harmless to: one systemd cannot say runs is restarted.
 func (r Realizer) runs(ctx context.Context, unit string) bool {

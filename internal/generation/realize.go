@@ -916,8 +916,9 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	if err != nil {
 		return err
 	}
-	before, err := r.observe(ctx, false)
-	if err != nil {
+	// A networkd starting or stopping says nothing of what it manages until it settles (#596).
+	var before observation
+	if err := r.waitFor(ctx, func() (err error) { before, err = r.observe(ctx, false); return err }); err != nil {
 		return err
 	}
 	names, routes := before.connected()
@@ -987,7 +988,9 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 		p.Live = &id
 		if err := r.writePointers("activate:pointers-live", p); err != nil {
 			if r.landed(p) {
-				return err // the generation runs live: its digest stays
+				// The generation runs live, awaiting confirmation: its digest stays, and the apply did not fail.
+				slog.Warn("the live pointer moved, but its directory was not synced", "generation", id, "error", err)
+				return nil
 			}
 			restoreErr := advanceAuthorization(authorization, previousDigest)
 			return errors.Join(err, restoreErr)
@@ -1203,10 +1206,14 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	}
 	p.Pending, p.Live = nil, live
 	if err := r.writePointers("rollback:pointers", p); err != nil {
-		if currentErr != nil || r.landed(p) {
-			return err
+		if !r.landed(p) {
+			if currentErr != nil {
+				return err
+			}
+			return errors.Join(err, advanceAuthorization(authorization, currentDigest))
 		}
-		return errors.Join(err, advanceAuthorization(authorization, currentDigest))
+		// What was restored runs live: its digest stays, and the rollback is recorded.
+		slog.Warn("the rollback's pointers moved, but their directory was not synced", "generation", id, "error", err)
 	}
 	return r.writeState("rollback:state", id, State{State: RolledBack, Previous: g.Previous, Reason: rollbackReasons[reason][what]})
 }

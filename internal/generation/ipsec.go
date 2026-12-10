@@ -297,7 +297,8 @@ func (r Realizer) ipsec(ctx context.Context, from, to []placed) error {
 		return err
 	}
 	// A charon that runs only loads swanctl.conf when told: an unanswered query must not pass for a stopped one (#596).
-	if running, err := r.active(ctx, strongswanUnit); err != nil {
+	// One starting or stopping loads it once it starts, which start waits for.
+	if running, err := r.active(ctx, strongswanUnit); err != nil && !errors.Is(err, errUnsettled) {
 		return err
 	} else if !running {
 		// Its drop-in loads swanctl.conf once charon runs.

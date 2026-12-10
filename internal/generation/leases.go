@@ -237,7 +237,9 @@ func (r Realizer) syncLeases(ctx context.Context) error {
 	if err := writeAtomic(path, []byte(body), 0o644); err != nil {
 		return errors.Join(failed, err)
 	}
-	if running, err := r.active(ctx, "unbound.service"); err != nil {
+	// An Unbound starting may or may not have read the file: it is asked again until it settles (#596).
+	var running bool
+	if err := r.waitFor(ctx, func() (err error) { running, err = r.active(ctx, "unbound.service"); return err }); err != nil {
 		// Unbound may run the old names; without the file the next sync writes it and asks again.
 		return errors.Join(failed, err, os.Remove(path))
 	} else if !running {

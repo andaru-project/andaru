@@ -206,6 +206,17 @@ func TestIPsecUnansweredQueryFails(t *testing.T) {
 	}
 }
 
+// A strongSwan starting or stopping loads swanctl.conf once it starts: the activation starts it, as it would a stopped
+// one (#596).
+func TestIPsecStartsAnUnsettledStrongSwan(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	b.net.strongswanState = "activating"
+	if err := b.r.Activate(t.Context(), b.gen(withIPsec(swanctlConf(ipsA)))); err != nil || b.net.ran("systemctl start strongswan.service") != 1 {
+		t.Fatalf("activate = %v, argv %q", err, b.net.argv)
+	}
+}
+
 // A reset's teardown stops strongSwan, removes its files and deletes the XFRM device.
 func TestIPsecTeardown(t *testing.T) {
 	b := newBench(t)

@@ -84,8 +84,10 @@ type fakeNetworkd struct {
 	offloadSets []string
 	// strongswan says strongswan.service runs; sas is what swanctl --list-sas --pretty prints.
 	strongswan bool
-	sas        string
-	sasErr     error // fails swanctl --list-sas
+	// strongswanState is what is-active says of a strongswan.service neither running nor stopped.
+	strongswanState string
+	sas             string
+	sasErr          error // fails swanctl --list-sas
 	// upnp says andaru-upnp.service runs.
 	upnp bool
 	// unboundState is what systemctl is-active says of an unbound.service that is not active; empty when it is.
@@ -228,6 +230,9 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 	case strings.HasPrefix(command, "systemctl show -p LoadState --value andaru-pppoe-"):
 		return []byte(map[bool]string{false: "not-found\n", true: "loaded\n"}[f.pppLoaded]), nil
 	case command == "systemctl is-active strongswan.service":
+		if f.strongswanState != "" {
+			return []byte(f.strongswanState + "\n"), errors.New("exit status 3")
+		}
 		if !f.strongswan {
 			return []byte("inactive\n"), errors.New("exit status 3")
 		}
@@ -1143,8 +1148,9 @@ func TestLivePointerSyncFailureKeepsTheNewDigest(t *testing.T) {
 		}
 		return errors.New("sync the directory: input/output error")
 	}
-	if err := b.r.Activate(t.Context(), id); err == nil {
-		t.Fatal("activation hid the failed sync")
+	// It runs live, awaiting confirmation: the apply did not fail.
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
 	}
 	b.wantPointers(1, 0, id, id)
 	if state := authorizationState(t, b.r.StateDir); state.LiveDigest != changed {
@@ -1174,8 +1180,11 @@ func TestRollbackPointerSyncFailureKeepsTheRestoredDigest(t *testing.T) {
 		}
 		return errors.New("sync the directory: input/output error")
 	}
-	if err := b.timerFires(id); err == nil {
-		t.Fatal("rollback hid the failed sync")
+	if err := b.timerFires(id); err != nil {
+		t.Fatal(err)
+	}
+	if g := b.read(id); g.State.State != RolledBack {
+		t.Fatalf("state = %+v", g.State)
 	}
 	b.wantPointers(1, 0, 0, 1)
 	if state := authorizationState(t, b.r.StateDir); state.LiveDigest != live {
@@ -1390,6 +1399,21 @@ func TestObserveWhileNetworkdRestarts(t *testing.T) {
 		if o, err := b.r.observe(t.Context(), false); err == nil {
 			t.Fatalf("observation %+v while networkd is %s", o, state)
 		}
+	}
+	// An apply waits for it to settle before it takes the baseline.
+	b := newBench(t)
+	b.live(one)
+	b.net.networkdState = "activating"
+	asked := 0
+	b.net.onRun = func(command string) { // the fake's lock is held
+		if command == "systemctl is-active systemd-networkd.service" {
+			if asked++; asked == 2 {
+				b.net.networkdState = ""
+			}
+		}
+	}
+	if err := b.r.Activate(t.Context(), b.gen(two)); err != nil {
+		t.Fatal(err)
 	}
 }
 
