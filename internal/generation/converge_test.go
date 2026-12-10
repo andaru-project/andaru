@@ -1,10 +1,12 @@
 package generation
 
 import (
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -258,4 +260,51 @@ func TestRollbackFallsBackToLastKnownGoodWhenThePreviousCannotBeRestored(t *test
 			t.Fatalf("held %q, want %q; miniupnpd %v", got, want, b.net.upnp)
 		}
 	}
+}
+
+// landsThenFails makes the pointers write at step land as change makes it, then fail as a directory sync does.
+func (b *bench) landsThenFails(step string, change func(*Pointers)) {
+	b.r.failAt = func(at string) error {
+		if at != step {
+			return nil
+		}
+		p := b.pointers()
+		change(&p)
+		if err := writeJSON(filepath.Join(b.dir, "pointers.json"), p); err != nil {
+			b.t.Fatal(err)
+		}
+		return errors.New("sync the directory: input/output error")
+	}
+}
+
+// A pointers write whose rename landed committed, wherever it happens: the verb records what it did (#596).
+func TestLandedPointersAreCommitted(t *testing.T) {
+	t.Run("nothing to restore", func(t *testing.T) {
+		b := newBench(t)
+		b.live(one)
+		id := b.gen(two)
+		if err := b.r.Activate(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(b.dir, "1", "files", storedName(netDir+"50-andaru-eth0.network")), "evil")
+		b.landsThenFails("rollback:pointers", func(p *Pointers) { p.Pending = nil })
+		if err := b.timerFires(id); err == nil || !strings.Contains(err.Error(), "nothing to restore") {
+			t.Fatalf("rollback = %v", err)
+		}
+		if g := b.read(id); g.State.State != Failed {
+			t.Fatalf("state = %+v", g.State)
+		}
+	})
+	t.Run("boot", func(t *testing.T) {
+		b := newBench(t)
+		id := b.first()
+		b.reboot()
+		b.landsThenFails("boot:pointers-pending", func(p *Pointers) { p.Pending = nil })
+		if err := b.r.Boot(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if g := b.read(id); g.State.State != RolledBack || !g.ReasonIs(ReasonReboot) {
+			t.Fatalf("state = %+v", g.State)
+		}
+	})
 }

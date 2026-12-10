@@ -143,12 +143,19 @@ func requireAuthorizationTransition(lock *authz.StateLock, g Generation, id int,
 	return nil
 }
 
+// writePointers is the commit point. A write whose rename landed but whose directory sync failed did commit: the
+// pointers name p, so the verb goes on as if it succeeded (#596).
 func (r Realizer) writePointers(step string, p Pointers) error {
-	if err := r.at(step); err != nil {
-		return err
-	}
 	p.Takeover = nil // read from older trees, never written
-	return writeJSON(filepath.Join(r.dir(), "pointers.json"), p)
+	err := r.at(step)
+	if err == nil {
+		err = writeJSON(filepath.Join(r.dir(), "pointers.json"), p)
+	}
+	if err != nil && r.landed(p) {
+		slog.Warn("the pointers moved, but their directory was not synced", "step", step, "error", err)
+		return nil
+	}
+	return err
 }
 
 // landed says whether pointers.json reads as p after a write of it failed: one whose directory sync failed after the
@@ -963,11 +970,6 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 		}
 		p.Live = &id
 		if err := r.writePointers("activate:pointers-live", p); err != nil {
-			if r.landed(p) {
-				// The generation runs live, awaiting confirmation: its digest stays, and the apply did not fail.
-				slog.Warn("the live pointer moved, but its directory was not synced", "generation", id, "error", err)
-				return nil
-			}
 			restoreErr := advanceAuthorization(authorization, previousDigest)
 			return errors.Join(err, restoreErr)
 		}
@@ -1171,14 +1173,10 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	}
 	p.Pending, p.Live = nil, live
 	if err := r.writePointers("rollback:pointers", p); err != nil {
-		if !r.landed(p) {
-			if currentErr != nil {
-				return err
-			}
-			return errors.Join(err, advanceAuthorization(authorization, currentDigest))
+		if currentErr != nil {
+			return err
 		}
-		// What was restored runs live: its digest stays, and the rollback is recorded.
-		slog.Warn("the rollback's pointers moved, but their directory was not synced", "generation", id, "error", err)
+		return errors.Join(err, advanceAuthorization(authorization, currentDigest))
 	}
 	return r.writeState("rollback:state", id, State{State: RolledBack, Previous: g.Previous, Reason: rollbackReasons[reason][what]})
 }
