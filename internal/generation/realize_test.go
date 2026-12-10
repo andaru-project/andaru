@@ -900,6 +900,32 @@ func TestRollbackFallsBack(t *testing.T) {
 	}
 }
 
+// A previous generation whose services no longer start gives way to last-known-good at once: a retry would place it
+// again and fail the same way (#596).
+func TestRollbackPastAPreviousThatDoesNotSettle(t *testing.T) {
+	b := newBench(t)
+	b.live(map[string]string{"50-andaru-eth0.network": uplinkDHCP, metricsConf: `{"port":9100}`})
+	lkg := b.gen(map[string]string{"50-andaru-eth0.network": uplinkStatic})
+	id := b.gen(two)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	p := b.pointers()
+	p.LastKnownGood = &lkg
+	if err := writeJSON(filepath.Join(b.dir, "pointers.json"), p); err != nil {
+		t.Fatal(err)
+	}
+	b.net.fail = "systemctl restart --no-block " + metricsUnit
+	if err := b.timerFires(id); err != nil {
+		t.Fatal(err)
+	}
+	b.wantDisk(map[string]string{"50-andaru-eth0.network": uplinkStatic})
+	if g := b.read(id); g.State.State != RolledBack || !g.ReasonIs(ReasonDeadlineLastKnownGood) {
+		t.Fatalf("state = %+v", g.State)
+	}
+	b.wantPointers(1, lkg, 0, lkg)
+}
+
 // An apply killed before it went live leaves the live pointer on the previous generation: when that record cannot be
 // read, the rollback still reaches last-known-good (#592).
 func TestRollbackPastAnUnreadableLiveRecord(t *testing.T) {

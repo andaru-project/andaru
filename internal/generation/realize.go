@@ -1164,11 +1164,13 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	// Files first: once they are back, any later reload or boot is correct. But only a reload makes networkd stop
 	// running the unconfirmed files, so until one succeeds the generation stays pending and the timer retries.
 	// fallback already loaded the restored generation's filter; going back to none, the bare filter goes first.
+	placed := false
 	restore := func() error {
 		recreateWG := r.changedWireGuard(from, target)
 		if err := r.place(from, target); err != nil {
 			return err
 		}
+		placed = true
 		back := r
 		back.restoring = true
 		if err := back.settle(ctx, from, target, recreateWG); err != nil {
@@ -1176,20 +1178,35 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 		}
 		return nil
 	}
-	if loaded {
-		err = restore()
-	} else {
+	put := func() error {
+		placed = false
+		if loaded {
+			return restore()
+		}
 		// A restored generation without a filter runs without the table; only no generation at all gets the bare filter.
 		var restored *Generation
 		if live != nil {
 			// Unreadable now, it cannot be told apart from no generation: refuse rather than fence its files.
 			g, readErr := read(dir, *live, p)
 			if readErr != nil {
-				return fmt.Errorf("roll back %d: read generation %d: %w", id, *live, readErr)
+				return fmt.Errorf("read generation %d: %w", *live, readErr)
 			}
 			restored = &g
 		}
-		err = r.toward(ctx, restored, restore)
+		return r.toward(ctx, restored, restore)
+	}
+	err = put()
+	if lkg := p.LastKnownGood; err != nil && placed && what == "" && lkg != nil && !is(live, *lkg) {
+		// What ran before no longer settles, and nothing would tell a retry so: last-known-good goes in now (#596).
+		set, ok, lkgErr := r.candidate(ctx, p, *lkg)
+		if lkgErr != nil {
+			return fmt.Errorf("roll back %d: %w; last-known-good: %w", id, err, lkgErr)
+		}
+		from, target, live, what, loaded = target, set, lkg, "last-known-good", ok
+		if lkgErr = put(); lkgErr != nil {
+			return fmt.Errorf("roll back %d: %w; last-known-good: %w", id, err, lkgErr)
+		}
+		err = nil
 	}
 	if err != nil {
 		return fmt.Errorf("roll back %d: %w", id, err)
@@ -1223,20 +1240,7 @@ func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int) (set 
 		if candidate.id == nil {
 			continue
 		}
-		g, err := read(r.dir(), *candidate.id, p)
-		if err == nil {
-			set, err = r.files(g)
-		}
-		var path, comment string
-		var ok bool
-		if err == nil {
-			path, comment, ok, err = r.filter(g)
-		}
-		if err == nil && ok {
-			if err = r.loadFilter(ctx, path, comment); err != nil {
-				err = fmt.Errorf("%w: %w", errFilterLoad, err)
-			}
-		}
+		set, ok, err := r.candidate(ctx, p, *candidate.id)
 		if err == nil {
 			return set, candidate.id, candidate.what, ok, nil
 		}
@@ -1251,6 +1255,24 @@ func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int) (set 
 	}
 	// A reset tree has no generation to fall back to but its fenced bare set.
 	return r.bare(), nil, "baseline", false, nil
+}
+
+// candidate reads a generation to restore and loads its filter, if it has one (loaded true).
+func (r Realizer) candidate(ctx context.Context, p Pointers, id int) (set []placed, loaded bool, err error) {
+	g, err := read(r.dir(), id, p)
+	if err == nil {
+		set, err = r.files(g)
+	}
+	var path, comment string
+	if err == nil {
+		path, comment, loaded, err = r.filter(g)
+	}
+	if err == nil && loaded {
+		if err = r.loadFilter(ctx, path, comment); err != nil {
+			err = fmt.Errorf("%w: %w", errFilterLoad, err)
+		}
+	}
+	return set, loaded, err
 }
 
 // errFilterLoad marks a generation whose filter nft did not take, which a later try may: rollback stays pending.
