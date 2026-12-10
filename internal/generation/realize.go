@@ -1140,8 +1140,8 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 			err = r.toward(ctx, restored, converge)
 		}
 		if err == nil {
-			// systemd takes an add-on's start before it runs: one that then fails is not restored. A later try may
-			// find it up.
+			// systemd takes an add-on's start before it runs: one that then fails is not restored, and the next
+			// candidate is tried. Only when none is restored does the rollback stay pending for a later try.
 			if why := r.verifyAddons(ctx, set); why != nil {
 				err = why
 			}

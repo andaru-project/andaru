@@ -497,3 +497,69 @@ func TestRollbackWaitsForTheAddOnsItRestores(t *testing.T) {
 		t.Fatalf("pointers %+v, %v", p, err)
 	}
 }
+
+// An add-on the previous generation names that fails, as when its image is gone, gives way to last-known-good, as a
+// converge that fails does.
+func TestRollbackFallsBackToLastKnownGoodWhenAnAddOnFails(t *testing.T) {
+	dir, root := t.TempDir(), t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	broken := false
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	r := Realizer{
+		StateDir: dir, Root: root, Now: func() time.Time { return now }, VerifyWait: 10 * time.Second,
+		Poll: time.Millisecond, LockWait: 10 * time.Second, Chown: func(string, int, int) error { return nil },
+		HealthGet: func(context.Context, string) (int, error) { return 200, nil },
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case filepath.Base(name) == "systemctl" && len(args) >= 4 && args[0] == "show" && args[2] == "ActiveState":
+				// The previous generation's add-on no longer starts.
+				env, _ := os.ReadFile(root + "/run/andaru-addons/tailscale/andaru-addon-tailscale.env")
+				if broken && strings.Contains(string(env), "gw2") {
+					return []byte("failed\n"), nil
+				}
+				return []byte("active\n"), nil
+			case filepath.Base(name) == "networkctl" && len(args) >= 1 && args[0] == "list":
+				return []byte(`{"Interfaces":[]}`), nil
+			case filepath.Base(name) == "ip":
+				return []byte(`[]`), nil
+			}
+			return nil, nil
+		},
+	}
+	var ids []int
+	for _, host := range []string{"gw1", "gw2", "gw3"} {
+		m, files := testAddonFiles("http://127.0.0.1:9002/healthz", "TS_HOSTNAME="+host+"\n")
+		m.SavedVersion = host
+		id, err := Create(Dir(dir), m, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Activate(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		if host != "gw3" {
+			if err := r.Confirm(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ids = append(ids, id)
+	}
+	mu.Lock()
+	broken = true
+	mu.Unlock()
+	if err := r.Rollback(t.Context(), ids[2], "requested"); err != nil {
+		t.Fatal(err)
+	}
+	p, err := readPointers(Dir(dir))
+	if err != nil || p.Pending != nil || !is(p.Live, ids[0]) {
+		t.Fatalf("pointers %+v, %v", p, err)
+	}
+	if g, err := Read(Dir(dir), ids[2]); err != nil || !g.ReasonIs(ReasonRequestedLastKnownGood) {
+		t.Fatalf("state %+v, %v", g.State, err)
+	}
+}
