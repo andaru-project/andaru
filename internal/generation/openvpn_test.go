@@ -33,7 +33,7 @@ func (b *bench) openvpnCommands(from int) []string {
 	b.net.mu.Lock()
 	defer b.net.mu.Unlock()
 	return slices.DeleteFunc(slices.Clone(b.net.argv[from:]), func(c string) bool {
-		return !strings.Contains(c, "andaru-openvpn-") && c != "systemctl daemon-reload"
+		return !strings.HasPrefix(c, "systemctl ") || !strings.Contains(c, "andaru-openvpn-") && c != "systemctl daemon-reload"
 	})
 }
 

@@ -3191,6 +3191,7 @@
   "engine.generation.interrupted": "The apply was interrupted before it was confirmed, so it was rolled back.",
   "engine.generation.neverStarted": "The apply never started.",
   "engine.generation.nothingToRestore": "The apply was not rolled back: there is nothing to restore: {detail}.",
+  "engine.generation.preflight.refused": "{service} refused the new configuration, so it was not applied. Its checker's report is in the system log.",
   "engine.generation.reboot": "The firewall restarted before the apply was confirmed, so it was rolled back.",
   "engine.generation.requested": "The apply was rolled back on request.",
   "engine.generation.requestedBaseline": "The apply was rolled back on request, to the baseline network.",

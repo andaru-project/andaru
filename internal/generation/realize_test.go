@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -43,6 +44,7 @@ type fakeNetworkd struct {
 	staleRoutes []string            // "<interface> <prefix>" of each IPv6 route removed
 	state       string
 	fail        string // commands starting with this fail
+	exit        error  // how they fail, as runTool wraps it; nil: exit status 1
 	failWith    string // the failure's text, "injected failure" when empty
 	chowns      []string
 	onRun       func(command string) // called with every command, the lock held
@@ -96,6 +98,21 @@ type fakeNetworkd struct {
 	metrics map[string]bool
 	// failed are the units systemd left failed at their start limit: they start only after reset-failed.
 	failed map[string]bool
+}
+
+// exited makes an injected failure read as a tool that ran and exited 1, as runTool reports one.
+type exited struct{}
+
+func (exited) Error() string { return "" }
+
+var exitOne = sync.OnceValue(func() error { return exec.Command("/bin/sh", "-c", "exit 1").Run() })
+
+func (exited) As(target any) bool {
+	p, ok := target.(**exec.ExitError)
+	if ok {
+		*p = exitOne().(*exec.ExitError)
+	}
+	return ok
 }
 
 func (f *fakeNetworkd) netFiles() map[string]string {
@@ -166,7 +183,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		f.onRun(command)
 	}
 	if f.fail != "" && strings.HasPrefix(command, f.fail) {
-		return nil, errors.New(command + ": " + cmp.Or(f.failWith, "injected failure"))
+		return nil, fmt.Errorf("%s: %s%w", command, cmp.Or(f.failWith, "injected failure"), cmp.Or[error](f.exit, exited{}))
 	}
 	switch {
 	case filepath.Base(name) == "ethtool" && len(args) == 3 && args[0] == "--json":

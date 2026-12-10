@@ -917,6 +917,13 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	if err != nil {
 		return err
 	}
+	// Each service's own checker judges the new files before anything changes (#600).
+	if err := r.preflight(ctx, g, next); err != nil {
+		if refused, ok := errors.AsType[*msg.Error](err); ok {
+			return r.failed(id, p, refused)
+		}
+		return err
+	}
 	// A networkd starting or stopping says nothing of what it manages: the apply is refused before it changes anything,
 	// rather than wait out a restart within its own time limit (#596).
 	before, err := r.observe(ctx, false)
