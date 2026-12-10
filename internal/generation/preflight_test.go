@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -233,6 +234,33 @@ func TestPreflightReclaimsAKilledRunsLeftovers(t *testing.T) {
 	for _, path := range stale {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s kept: %v", path, err)
+		}
+	}
+}
+
+// systemd-analyze also warns of the live units the staged ones depend on, quoting their values: only its lines about a
+// staged unit reach the refusal, and with none, its exit status. Its error reads as runTool reports it.
+func TestPreflightKeepsOnlySystemdsLinesAboutStagedUnits(t *testing.T) {
+	const own = "andaru-pppoe-pp0.service: Command /usr/bin/nosuch is not executable: No such file or directory"
+	for stderr, want := range map[string]string{
+		"/run/systemd/system/dep.service:3: Invalid syntax, ignoring: \"TOKEN=hunter2\"\n" + own:        own,
+		"/run/systemd/system/x-andaru-pppoe-pp0.service:3: Invalid syntax, ignoring: \"TOKEN=hunter2\"": "exit status 1",
+	} {
+		b := newBench(t)
+		b.r.Run = func(_ context.Context, name string, args ...string) ([]byte, error) {
+			if filepath.Base(name) != "systemd-analyze" {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("%s %v: %w: %s", name, args, exitOne(), stderr)
+		}
+		g := b.read(b.gen(map[string]string{pppUnitPrefix + "pp0.service": "[Service]\n"}))
+		next, err := b.r.files(g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = b.r.preflight(t.Context(), g, next)
+		if refused, ok := errors.AsType[*msg.Error](err); !ok || refused.Params["detail"] != want {
+			t.Fatalf("refusal %v, want the detail %q", err, want)
 		}
 	}
 }

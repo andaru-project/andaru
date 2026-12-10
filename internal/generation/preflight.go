@@ -37,14 +37,14 @@ func (r Realizer) preflight(ctx context.Context, g Generation, next []placed) er
 		return err
 	}
 	stage := r.Root + "/run/andaru-preflight"
-	clear := func() {
+	sweep := func() {
 		_ = os.RemoveAll(stage)
 		for _, path := range []string{keaFile, kea6File, unboundFile, sshConf, syslogConf} {
 			_ = os.Remove(r.Root + path + ".preflight")
 		}
 	}
-	clear()
-	defer clear()
+	sweep()
+	defer sweep()
 	if err := os.Mkdir(stage, 0o700); err != nil {
 		return err
 	}
@@ -160,12 +160,16 @@ func (r Realizer) stagedFill(stage string, next []placed, staged func(placed) (s
 	return data, err
 }
 
-// aboutUnits keeps the lines of systemd-analyze's output that are about one of units, which it names followed by a colon
-// (the command line names them too, followed by a space or a bracket); with none, the exit status alone.
+// aboutUnits keeps the lines of systemd-analyze's output that are about one of units, which it names followed by a colon,
+// at the start of the line or after its directory (the command line names them too, followed by a space or a bracket);
+// with none, the exit status alone.
 func aboutUnits(out string, units []string, exit *exec.ExitError) string {
 	var kept []string
 	for line := range strings.SplitSeq(out, "\n") {
-		if slices.ContainsFunc(units, func(unit string) bool { return strings.Contains(line, filepath.Base(unit)+":") }) {
+		if slices.ContainsFunc(units, func(unit string) bool {
+			name := filepath.Base(unit) + ":"
+			return strings.HasPrefix(line, name) || strings.Contains(line, "/"+name)
+		}) {
 			kept = append(kept, line)
 		}
 	}
