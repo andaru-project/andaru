@@ -17,7 +17,9 @@ const (
 	metricsConf = "/run/andaru-metrics/listener/metrics.json"
 	metricsCert = "/run/andaru-metrics/listener/metrics.crt"
 	metricsKey  = "/run/andaru-metrics/listener/metrics.key"
-	metricsUnit = "andaru-metrics.service"
+	// metricsRestartPending keeps a restart due that could not be asked for; outside listener/, which the unit loads.
+	metricsRestartPending = "/run/andaru-metrics/.restart-pending"
+	metricsUnit           = "andaru-metrics.service"
 	// nodeExporterEnv holds node_exporter's arguments; its unit's Andaru drop-in reads it and runs only while it exists.
 	nodeExporterEnv  = "/run/andaru-metrics/node-exporter.env"
 	nodeExporterUnit = "prometheus-node-exporter.service"
@@ -106,7 +108,9 @@ func (r Realizer) notRunning(ctx context.Context, set []placed) *msg.Error {
 }
 
 // syncMetricsCertificate rewrites the listener's certificate and key when they changed and restarts it, which loads
-// them again as credentials. A listener the live generation does not serve over HTTPS has no files to rewrite.
+// them again as credentials. A listener the live generation does not serve over HTTPS has no files to rewrite. A
+// marker written before the files keeps the restart due until it is asked for, so a failed request (cert-sync's shared
+// limit spent by earlier reloads) is retried though the files already match.
 func (r Realizer) syncMetricsCertificate(ctx context.Context, pair *CertPair) error {
 	if pair == nil {
 		return nil
@@ -116,18 +120,25 @@ func (r Realizer) syncMetricsCertificate(ctx context.Context, pair *CertPair) er
 	} else if err != nil {
 		return err
 	}
-	if sameRegularFile(r.Root+metricsCert, []byte(pair.Cert), 0o644) && sameRegularFile(r.Root+metricsKey, []byte(pair.Key), 0o400) {
+	_, pendingErr := os.Lstat(r.Root + metricsRestartPending)
+	same := sameRegularFile(r.Root+metricsCert, []byte(pair.Cert), 0o644) && sameRegularFile(r.Root+metricsKey, []byte(pair.Key), 0o400)
+	if same && pendingErr != nil {
 		return nil
 	}
-	if err := writeAtomic(r.Root+metricsKey, []byte(pair.Key), 0o400); err != nil {
-		return fmt.Errorf("place the metrics listener's key: %w", err)
-	}
-	if err := writeAtomic(r.Root+metricsCert, []byte(pair.Cert), 0o644); err != nil {
-		return fmt.Errorf("place the metrics listener's certificate: %w", err)
+	if !same {
+		if err := writeAtomic(r.Root+metricsRestartPending, []byte("1\n"), 0o600); err != nil {
+			return fmt.Errorf("mark the metrics listener's restart pending: %w", err)
+		}
+		if err := writeAtomic(r.Root+metricsKey, []byte(pair.Key), 0o400); err != nil {
+			return fmt.Errorf("place the metrics listener's key: %w", err)
+		}
+		if err := writeAtomic(r.Root+metricsCert, []byte(pair.Cert), 0o644); err != nil {
+			return fmt.Errorf("place the metrics listener's certificate: %w", err)
+		}
 	}
 	// try-restart leaves a stopped listener stopped: it loads the files when it next starts.
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", metricsUnit); err != nil {
 		return fmt.Errorf("restart %s: %w", metricsUnit, err)
 	}
-	return nil
+	return os.Remove(r.Root + metricsRestartPending)
 }
