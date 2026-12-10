@@ -166,6 +166,10 @@ func TestRecoveringConvergeRestartsEverythingTheTargetRuns(t *testing.T) {
 		{"journal", map[string]string{journaldDropIn: "[Journal]\n"}, "systemctl reload systemd-journald.service"},
 		{"syslog", map[string]string{syslogConf: "x\n"}, "systemctl restart --no-block rsyslog.service"},
 		{"engine", map[string]string{engineWebConf: "ANDARU_ENGINE_ARGS=\n"}, "systemctl try-restart --no-block andaru-engine.service"},
+		{"dhcp", map[string]string{keaFile: `{"Dhcp4":{}}`}, "systemctl restart kea-dhcp4.service"},
+		{"dhcpv6", map[string]string{kea6File: `{"Dhcp6":{}}`}, "systemctl restart kea-dhcp6.service"},
+		{"dns", map[string]string{unboundFile: "server:\n"}, "systemctl restart unbound.service"},
+		{"resolver", map[string]string{resolvedFile: "[Resolve]\n"}, "systemctl try-reload-or-restart systemd-resolved.service"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := newBench(t)

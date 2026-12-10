@@ -33,12 +33,12 @@ func find(set []placed, path string) (placed, bool) {
 	return placed{}, false
 }
 
-// changed reports a file that the new set carries or the old one did: what ran before is known only by its
-// paths, so a daemon whose file is present is always given the new one.
+// changed reports a file the box did not hold as the new set has it: added, dropped or rewritten. A held file
+// without a digest is one a recovering converge cannot vouch for.
 func changed(from, to []placed, path string) bool {
-	_, was := find(from, path)
-	_, is := find(to, path)
-	return was || is
+	prev, was := find(from, path)
+	next, is := find(to, path)
+	return was != is || was && (placedDigest(prev) == "" || placedDigest(prev) != placedDigest(next))
 }
 
 // waitFor polls check until it succeeds or VerifyWait passes.
@@ -105,16 +105,26 @@ func (r Realizer) services(ctx context.Context, from, to []placed) error {
 		if err := r.checkTemplate(ctx); err != nil {
 			return err
 		}
+		// Kea runs the filled file, as it ran the one the box held: that is what changed or not.
+		filled, err := os.ReadFile(r.Root + kea6File)
+		if err != nil {
+			return err
+		}
+		to = slices.Clone(to)
+		if i := slices.IndexFunc(to, func(f placed) bool { return f.path == kea6File }); i >= 0 {
+			to[i] = placed{path: kea6File, data: filled}
+		}
 	}
 	for _, s := range []keaServer{
-		{keaFile, "/usr/sbin/kea-dhcp4", "kea-dhcp4.service", keaSocket, "DHCP server", kea, hadKea},
-		{kea6File, "/usr/sbin/kea-dhcp6", "kea-dhcp6.service", kea6Socket, "DHCPv6 server", kea6, hadKea6},
+		{keaFile, "/usr/sbin/kea-dhcp4", "kea-dhcp4.service", keaSocket, "DHCP server", kea, hadKea, changed(from, to, keaFile)},
+		{kea6File, "/usr/sbin/kea-dhcp6", "kea-dhcp6.service", kea6Socket, "DHCPv6 server", kea6, hadKea6, changed(from, to, kea6File)},
 	} {
 		if err := r.keaServe(ctx, s); err != nil {
 			return err
 		}
 	}
-	if !kea && hadKea || !kea6 && hadKea6 {
+	dropped := !kea && hadKea || !kea6 && hadKea6
+	if dropped {
 		// No sync answers for a server that is gone, so its clients' names go now, before Unbound starts again.
 		if err := writeAtomic(r.Root+leasesDir+"/leases.conf", []byte("server:\n"), 0o644); err != nil {
 			return err
@@ -139,7 +149,8 @@ func (r Realizer) services(ctx context.Context, from, to []placed) error {
 			}
 		}
 	}
-	if unbound || hadUnbound {
+	// Unbound reads the lease names only when it starts.
+	if changed(from, to, unboundFile) || unbound && (dropped || !r.runs(ctx, "unbound.service")) {
 		if unbound {
 			// Fedora's config names root.key, which only unbound-anchor.service creates. Its exit status does not say
 			// whether the file exists (an update is not a failure), so the file decides.
@@ -236,16 +247,17 @@ func (r Realizer) keaCheck(ctx context.Context, tool, file, what string) error {
 	return nil
 }
 
-// keaServer is one of Kea's two daemons and whether the generations carry its file.
+// keaServer is one of Kea's two daemons, whether the generations carry its file and whether that changed.
 type keaServer struct {
 	file, tool, unit, socket, what string
-	serve, served                  bool
+	serve, served, changed         bool
 }
 
-// keaServe checks and restarts a Kea daemon whose file the new generation carries, or stops one it dropped.
+// keaServe checks and restarts a Kea daemon whose file changed or that does not run, or stops one the new generation
+// dropped.
 func (r Realizer) keaServe(ctx context.Context, s keaServer) error {
 	switch {
-	case s.serve:
+	case s.serve && (s.changed || !r.runs(ctx, s.unit)):
 		// Kea refuses an interface that does not exist, and networkctl reload returns before networkd has
 		// created every VLAN and bridge.
 		if err := r.keaCheck(ctx, s.tool, s.file, s.what); err != nil {
@@ -258,7 +270,7 @@ func (r Realizer) keaServe(ctx context.Context, s keaServer) error {
 		if err := r.waitFor(ctx, func() error { return r.keaStatus(ctx, s.socket) }); err != nil {
 			return fmt.Errorf("the %s is not answering: %w", s.what, err)
 		}
-	case s.served:
+	case !s.serve && s.served:
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "stop", s.unit); err != nil {
 			return fmt.Errorf("stop the %s: %w", s.what, err)
 		}

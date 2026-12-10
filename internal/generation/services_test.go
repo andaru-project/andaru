@@ -326,6 +326,9 @@ func TestRemovingDHCPClearsLeaseNames(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(b.net.root, leasesDir, "leases.conf")); string(data) != "server:\n" {
 		t.Fatalf("old names kept: %q", data)
 	}
+	if b.net.ran("systemctl restart unbound.service") != 2 {
+		t.Fatalf("Unbound kept the old names: %q", b.net.argv)
+	}
 }
 
 func TestBadKeaConfigFailsWithoutWaiting(t *testing.T) {
@@ -450,5 +453,53 @@ func TestVirtualAddressDevice(t *testing.T) {
 	}
 	if b.index("networkctl delete andaru-vip") < b.index("networkctl reload") || b.index("networkctl delete andaru-vip") < 0 {
 		t.Fatalf("the dummy device was not deleted: %q", b.net.argv)
+	}
+}
+
+// Kea's DHCPv6 file is filled from the WAN's prefix once placed: an apply restarts Kea only when the filled file
+// differs from the one it runs, so on a new prefix but not on a change elsewhere.
+func TestDHCPv6RestartsOnlyOnAChangedFilledFile(t *testing.T) {
+	b := newBench(t)
+	b.prefix("2001:db8:aa00::/48", 3600, 7200)
+	b.net.devices["ens18"], b.net.devices["ens19"] = true, true
+	files := map[string]string{"50-andaru-ens18.network": "[Match]\nName=ens18\n\n" + wanNetwork, "50-andaru-ens19.network": "[Match]\nName=ens19\n\n" + lanNetwork, kea6File: kea6Base, kea6Template: templateBody}
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		prefix  string
+		restart bool
+	}{{"2001:db8:aa00::/48", false}, {"2001:db8:bb00::/48", true}} {
+		b.prefix(step.prefix, 3600, 7200)
+		files["50-andaru-eth0.network"] = uplinkDHCP + "\n# " + step.prefix + "\n" // something else changes
+		b.net.argv = nil
+		if err := b.applyConfirmed(files); err != nil {
+			t.Fatal(err)
+		}
+		if restarted := b.net.ran("systemctl restart kea-dhcp6.service") == 1; restarted != step.restart {
+			t.Fatalf("%s: restarted %v: %q", step.prefix, restarted, b.net.argv)
+		}
+	}
+}
+
+// An apply that leaves the files alone still starts a daemon that does not run, or that systemd cannot vouch for.
+func TestUnchangedServicesRestartWhenNotRunning(t *testing.T) {
+	b := newBench(t)
+	files := served(`{"Dhcp4":{}}`)
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	b.net.argv, b.net.unboundState, b.net.fail = nil, "inactive", "systemctl is-active kea-dhcp4.service"
+	files[journaldDropIn] = "[Journal]\n" // something else changes
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"systemctl restart kea-dhcp4.service", "systemctl restart unbound.service"} {
+		if b.net.ran(c) != 1 {
+			t.Fatalf("%q not run: %q", c, b.net.argv)
+		}
+	}
+	if b.net.ran("systemctl try-reload-or-restart systemd-resolved.service") != 0 {
+		t.Fatalf("the host resolver reloaded on an unchanged file: %q", b.net.argv)
 	}
 }
