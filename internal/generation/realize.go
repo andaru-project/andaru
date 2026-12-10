@@ -154,9 +154,10 @@ func (r Realizer) writePointers(step string, p Pointers) error {
 // landed says whether pointers.json reads as p after a write of it failed: one whose directory sync failed after the
 // rename did land (#596).
 func (r Realizer) landed(p Pointers) bool {
-	got, err := readPointers(r.dir())
+	var got Pointers
+	found, err := readJSON(filepath.Join(r.dir(), "pointers.json"), &got)
 	p.Takeover = nil
-	return err == nil && reflect.DeepEqual(got, p)
+	return found && err == nil && reflect.DeepEqual(got, p)
 }
 
 func (r Realizer) writeState(step string, id int, s State) error {

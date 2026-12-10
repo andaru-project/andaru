@@ -296,15 +296,17 @@ func (r Realizer) ipsec(ctx context.Context, from, to []placed) error {
 	if err := r.removeStrayIPsecCredentials(to); err != nil {
 		return err
 	}
-	// A charon that runs only loads swanctl.conf when told: an unanswered query must not pass for a stopped one (#596).
-	// One starting or stopping loads it once it starts, which start waits for.
-	if running, err := r.active(ctx, strongswanUnit); err != nil && !errors.Is(err, errUnsettled) {
-		return err
-	} else if !running {
+	// A charon that runs only loads swanctl.conf when told. One systemd cannot place, starting, stopping or not
+	// answered for, may have read the old file already: it is started, which waits for a start under way, and then
+	// told as a running one is (#596).
+	running, err := r.active(ctx, strongswanUnit)
+	if err != nil || !running {
 		// Its drop-in loads swanctl.conf once charon runs.
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", strongswanUnit); err != nil {
 			return fmt.Errorf("start strongSwan: %w", err)
 		}
+	}
+	if err == nil && !running {
 		_ = os.Remove(r.Root + ipsecReloadPending)
 		_ = os.Remove(r.Root + ipsecTerminatePending)
 		return nil

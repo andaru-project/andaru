@@ -1192,6 +1192,28 @@ func TestRollbackPointerSyncFailureKeepsTheRestoredDigest(t *testing.T) {
 	}
 }
 
+// A pointers file the failed write left missing is no landed rollback to no generation, whose pointers are all empty.
+func TestMissingPointersAreNotALandedRollback(t *testing.T) {
+	b := newBench(t)
+	b.net.apply()
+	id := b.gen(one)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.r.failAt = func(step string) error {
+		if step != "rollback:pointers" {
+			return nil
+		}
+		if err := os.Remove(filepath.Join(b.dir, "pointers.json")); err != nil {
+			t.Fatal(err)
+		}
+		return errors.New("sync the directory: input/output error")
+	}
+	if err := b.timerFires(id); err == nil {
+		t.Fatal("a missing pointers file passed for a landed rollback")
+	}
+}
+
 func TestLockSerialises(t *testing.T) {
 	b := newBench(t)
 	b.live(one)

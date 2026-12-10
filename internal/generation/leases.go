@@ -231,13 +231,9 @@ func (r Realizer) syncLeases(ctx context.Context) error {
 	if old, err := os.ReadFile(path); err == nil && string(old) == body {
 		return failed
 	}
-	if err := os.MkdirAll(r.Root+leasesDir, 0o755); err != nil {
-		return errors.Join(failed, err)
-	}
-	if err := writeAtomic(path, []byte(body), 0o644); err != nil {
-		return errors.Join(failed, err)
-	}
-	// An Unbound starting may or may not have read the file: it is asked again until it settles (#596).
+	// Whether Unbound runs is known before the file changes: when systemd cannot say, the old file stays, so the next
+	// sync still differs from it and asks again. An Unbound starting may or may not have read the file: it is asked
+	// again until it settles (#596).
 	var running bool
 	_ = r.waitFor(ctx, func() error {
 		if running, err = r.active(ctx, "unbound.service"); errors.Is(err, errUnsettled) {
@@ -246,9 +242,15 @@ func (r Realizer) syncLeases(ctx context.Context) error {
 		return nil
 	})
 	if err != nil {
-		// Unbound may run the old names; without the file the next sync writes it and asks again.
-		return errors.Join(failed, err, os.Remove(path))
-	} else if !running {
+		return errors.Join(failed, err)
+	}
+	if err := os.MkdirAll(r.Root+leasesDir, 0o755); err != nil {
+		return errors.Join(failed, err)
+	}
+	if err := writeAtomic(path, []byte(body), 0o644); err != nil {
+		return errors.Join(failed, err)
+	}
+	if !running {
 		return failed // Unbound reads the file when it starts
 	}
 	if _, err = r.Run(ctx, "/usr/sbin/unbound-control", "reload_keep_cache"); err != nil {

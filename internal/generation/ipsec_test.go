@@ -194,28 +194,25 @@ func TestIPsecStartFailureRollsBack(t *testing.T) {
 	}
 }
 
-// systemd that does not answer says nothing of strongSwan: a running charon loads swanctl.conf only when told, so the
-// activation fails rather than start one that may run (#596).
-func TestIPsecUnansweredQueryFails(t *testing.T) {
-	b := newBench(t)
-	b.live(one)
-	b.net.fail = "systemctl is-active strongswan.service"
-	id := b.gen(withIPsec(swanctlConf(ipsA)))
-	if err := b.r.Activate(t.Context(), id); err == nil || b.net.ran("systemctl start strongswan.service") != 0 {
-		t.Fatalf("activate = %v, argv %q", err, b.net.argv)
-	}
-}
-
-// A strongSwan starting or stopping loads swanctl.conf once it starts: the activation starts it, as it would a stopped
-// one (#596).
-func TestIPsecStartsAnUnsettledStrongSwan(t *testing.T) {
-	for _, state := range []string{"activating", "deactivating"} {
-		b := newBench(t)
-		b.live(one)
-		b.net.strongswanState = state
-		if err := b.r.Activate(t.Context(), b.gen(withIPsec(swanctlConf(ipsA)))); err != nil || b.net.ran("systemctl start strongswan.service") != 1 {
-			t.Fatalf("%s: activate = %v, argv %q", state, err, b.net.argv)
-		}
+// A strongSwan systemd cannot place, not answered for, starting or stopping, may have read the old swanctl.conf: the
+// activation starts it, which waits for a start under way, and then loads the file as for a running one (#596).
+func TestIPsecLoadsIntoAnUnplacedStrongSwan(t *testing.T) {
+	for name, set := range map[string]func(*fakeNetworkd){
+		"silent":       func(f *fakeNetworkd) { f.fail = "systemctl is-active strongswan.service" },
+		"activating":   func(f *fakeNetworkd) { f.strongswanState = "activating" },
+		"deactivating": func(f *fakeNetworkd) { f.strongswanState = "deactivating" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.live(one)
+			set(b.net)
+			if err := b.r.Activate(t.Context(), b.gen(withIPsec(swanctlConf(ipsA)))); err != nil {
+				t.Fatal(err)
+			}
+			if start, load := b.index("systemctl start strongswan.service"), b.index("swanctl --load-all --clear --file "+ipsecConf); start < 0 || load < start {
+				t.Fatalf("not started, then loaded: %q", b.net.argv)
+			}
+		})
 	}
 }
 
