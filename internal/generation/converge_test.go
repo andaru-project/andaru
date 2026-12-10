@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -107,5 +108,90 @@ func TestConvergeAfterAnUnfinishedOneSettlesWhatItChanged(t *testing.T) {
 	}
 	if b.exists(unsettledPath[1:]) {
 		t.Fatal("the unsettled record stayed")
+	}
+}
+
+// Every settle step stops what only an unfinished converge left running: the rejected generation's files are gone
+// again, and only the unsettled record names them.
+func TestEveryStepStopsWhatAnUnfinishedConvergeStarted(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		paths []string
+		want  string
+	}{
+		{"device", []string{netDir + "50-andaru-br9.netdev"}, "networkctl delete br9"},
+		{"sessions", []string{pppUnitPath, pppOptionsPath}, "systemctl stop " + pppUnit0},
+		{"openvpn", []string{openvpnUnitPrefix + "ovpn0.service", openvpnDir + "ovpn0/openvpn.conf"}, "systemctl stop andaru-openvpn-ovpn0.service"},
+		{"dhcp", []string{keaFile}, "systemctl stop kea-dhcp4.service"},
+		{"dns", []string{unboundFile}, "systemctl restart unbound.service"},
+		{"resolver", []string{resolvedFile}, "systemctl try-reload-or-restart systemd-resolved.service"},
+		{"ipsec", []string{ipsecConf}, "systemctl stop strongswan.service"},
+		{"upnp", []string{upnpConf}, "systemctl stop andaru-upnp.service"},
+		{"metrics", []string{metricsConf}, "systemctl stop andaru-metrics.service"},
+		{"ssh", []string{sshConf}, "systemctl stop sshd.service"},
+		{"journal", []string{journaldDropIn}, "systemctl reload systemd-journald.service"},
+		{"syslog", []string{syslogConf}, "systemctl stop rsyslog.service"},
+		{"addons", []string{addonQuadletPrefix + "x.container"}, "systemctl stop andaru-addon-x.service"},
+		{"web", []string{webConf}, "systemctl stop andaru-web.service"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBench(t)
+			b.live(one)
+			if err := writeJSON(filepath.Join(b.net.root, unsettledPath), c.paths); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.r.converge(t.Context(), b.target(one)); err != nil {
+				t.Fatal(err)
+			}
+			if b.net.ran(c.want) != 1 {
+				t.Fatalf("%s did not run: %q", c.want, b.net.argv)
+			}
+		})
+	}
+}
+
+// A file an unfinished converge already placed as the target has it is still changed for the daemon that has not
+// read it: the next converge restarts or reloads it, or recreates its device.
+func TestEveryStepTellsWhatAnUnfinishedConvergeChanged(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+		want  string
+	}{
+		{"wireguard", withWireGuard, "networkctl delete wg0"},
+		{"upnp", map[string]string{upnpConf: "ext_ifname=eth0\n"}, "systemctl restart --no-block andaru-upnp.service"},
+		{"metrics", map[string]string{metricsConf: "{}\n"}, "systemctl restart --no-block andaru-metrics.service"},
+		{"ssh", map[string]string{sshConf: "Port 22\n"}, "systemctl restart --no-block sshd.service"},
+		{"journal", map[string]string{journaldDropIn: "[Journal]\n"}, "systemctl reload systemd-journald.service"},
+		{"syslog", map[string]string{syslogConf: "x\n"}, "systemctl stop rsyslog.service"},
+		{"engine", map[string]string{engineWebConf: "ANDARU_ENGINE_ARGS=\n"}, "systemctl try-restart --no-block andaru-engine.service"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newBench(t)
+			b.r.networkGID = func() (int, error) { return 998, nil }
+			files := maps.Clone(c.files)
+			files["50-andaru-eth0.network"] = uplinkDHCP
+			b.live(files)
+			// Every daemon runs on what it read before, and wg0 exists.
+			b.net.upnp, b.net.devices["wg0"] = true, true
+			b.net.metrics = map[string]bool{metricsUnit: true, nodeExporterUnit: true, sshUnit: true, syslogUnit: true}
+			var unsettled []string
+			for path := range files {
+				if filepath.IsAbs(path) {
+					unsettled = append(unsettled, path)
+				} else {
+					unsettled = append(unsettled, netDir+path)
+				}
+			}
+			if err := writeJSON(filepath.Join(b.net.root, unsettledPath), unsettled); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.r.converge(t.Context(), b.target(files)); err != nil {
+				t.Fatal(err)
+			}
+			if b.net.ran(c.want) != 1 {
+				t.Fatalf("%s did not run: %q", c.want, b.net.argv)
+			}
+		})
 	}
 }
