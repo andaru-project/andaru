@@ -90,9 +90,8 @@ func (r Realizer) services(ctx context.Context, from, to []placed) error {
 		return err
 	}
 	// Kea learns its interfaces' addresses only when it starts.
-	network := slices.ContainsFunc(append(slices.Clone(from), to...), func(f placed) bool {
-		return strings.HasSuffix(f.path, ".network") && differs(from, to, f.path)
-	})
+	networkChanged := func(f placed) bool { return strings.HasSuffix(f.path, ".network") && differs(from, to, f.path) }
+	network := slices.ContainsFunc(from, networkChanged) || slices.ContainsFunc(to, networkChanged)
 	kea6Changed := differs(from, to, kea6File)
 	if _, ok := find(to, kea6Template); ok {
 		// Kea checks and starts on the file filled with the prefix the WAN holds now.

@@ -479,6 +479,9 @@ func TestDHCPv6RestartsOnlyOnAChangedFilledFile(t *testing.T) {
 		if restarts := b.net.ran("systemctl restart kea-dhcp6.service"); restarts != map[bool]int{true: 1}[step.restart] {
 			t.Fatalf("%s: restarted %d times: %q", step.prefix, restarts, b.net.argv)
 		}
+		if b.net.ran("systemctl stop kea-dhcp6.service") != 0 {
+			t.Fatalf("%s: a served Kea was stopped: %q", step.prefix, b.net.argv)
+		}
 	}
 }
 
