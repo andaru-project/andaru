@@ -272,7 +272,7 @@ func TestReadManagedWithoutNetworkd(t *testing.T) {
 	run := func(_ context.Context, name string, args ...string) ([]byte, error) {
 		asked = append(asked, name+" "+strings.Join(args, " "))
 		if name == "/usr/bin/systemctl" {
-			return nil, fmt.Errorf("inactive: %w", &exec.ExitError{})
+			return nil, fmt.Errorf("inactive: %w", exec.Command("sh", "-c", "exit 3").Run())
 		}
 		return nil, errors.New("networkctl must not be asked")
 	}
@@ -288,6 +288,16 @@ func TestReadManagedWithoutNetworkd(t *testing.T) {
 	}
 	if _, err := readManaged(context.Background(), run); err == nil {
 		t.Fatal("a broken systemctl read as networkd stopped")
+	}
+	// systemctl exits 1 when it cannot reach the system bus (#596).
+	run = func(_ context.Context, name string, _ ...string) ([]byte, error) {
+		if name == "/usr/bin/systemctl" {
+			return nil, fmt.Errorf("bus timeout: %w", exec.Command("sh", "-c", "exit 1").Run())
+		}
+		return nil, nil
+	}
+	if _, err := readManaged(context.Background(), run); err == nil {
+		t.Fatal("systemctl failing to reach the bus read as networkd stopped")
 	}
 }
 

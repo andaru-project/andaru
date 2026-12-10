@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -184,7 +185,20 @@ func (b *boundedStderr) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// readCommand runs a read-only tool. ip warns when the kernel interrupted a dump, which it does only when a change lands
+// during one: the tool runs again, and fails only when every attempt was interrupted (#596).
 func readCommand(ctx context.Context, executable string, args ...string) ([]byte, error) {
+	for attempt := 1; ; attempt++ {
+		data, err := readOnce(ctx, executable, args...)
+		if attempt == 3 || !errors.Is(err, errInterrupted) {
+			return data, err
+		}
+	}
+}
+
+var errInterrupted = errors.New("dump interrupted")
+
+func readOnce(ctx context.Context, executable string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, executable, args...)
 	var stderr boundedStderr
 	cmd.Stderr = &stderr
@@ -212,6 +226,9 @@ func readCommand(ctx context.Context, executable string, args ...string) ([]byte
 	}
 	if waitErr != nil {
 		return nil, fmt.Errorf("interface inventory command: %w: %s", waitErr, stderr.data)
+	}
+	if bytes.Contains(stderr.data, []byte("Dump was interrupted")) || bytes.Contains(stderr.data, []byte("Dump terminated")) {
+		return nil, fmt.Errorf("interface inventory command warning: %w: %s", errInterrupted, stderr.data)
 	}
 	if len(stderr.data) != 0 {
 		return nil, fmt.Errorf("interface inventory command warning: %s", stderr.data)

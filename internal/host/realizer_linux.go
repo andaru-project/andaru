@@ -218,10 +218,11 @@ func ReadManaged(ctx context.Context) ([]Managed, error) {
 }
 
 func readManaged(ctx context.Context, run func(context.Context, string, ...string) ([]byte, error)) ([]Managed, error) {
-	// networkctl fails outright while networkd is stopped.
+	// networkctl fails outright while networkd is stopped (LSB exit 3=inactive, 4=no such unit); any other failure, as
+	// a system bus that times out, says nothing of networkd (#596).
 	if _, err := run(ctx, "/usr/bin/systemctl", "is-active", "--quiet", "systemd-networkd.service"); err != nil {
 		var exit *exec.ExitError
-		if errors.As(err, &exit) {
+		if errors.As(err, &exit) && (exit.ExitCode() == 3 || exit.ExitCode() == 4) {
 			return []Managed{}, nil
 		}
 		return nil, err
