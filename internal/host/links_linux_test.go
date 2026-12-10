@@ -39,11 +39,18 @@ func TestMain(m *testing.M) {
 		case "interrupted":
 			_, _ = io.WriteString(os.Stdout, "[]")
 			_, _ = io.WriteString(os.Stderr, "Dump was interrupted and may be inconsistent.\n")
-		case "interrupted-once":
+		case "interrupted-once", "interrupted-once-failing", "terminated-once":
 			_, _ = io.WriteString(os.Stdout, "[]")
 			if _, err := os.Stat(os.Args[i+2] + ".seen"); err != nil {
 				_ = os.WriteFile(os.Args[i+2]+".seen", nil, 0o600)
-				_, _ = io.WriteString(os.Stderr, "Dump was interrupted and may be inconsistent.\n")
+				warning := "Dump was interrupted and may be inconsistent.\n"
+				if mode == "terminated-once" {
+					warning = "Dump terminated\n"
+				}
+				_, _ = io.WriteString(os.Stderr, warning)
+				if mode == "interrupted-once-failing" {
+					os.Exit(1)
+				}
 			}
 		case "stderr":
 			_, _ = io.WriteString(os.Stderr, "stderr-proof:"+strings.Repeat("x", 8192)+":stderr-proof")
@@ -214,9 +221,11 @@ func TestReadCommandBoundsAndCancellation(t *testing.T) {
 	})
 	// The kernel interrupts a dump only when a change lands during it: the next one is normally whole (#596).
 	t.Run("an interrupted dump runs again", func(t *testing.T) {
-		body, err := readCommand(context.Background(), executable, "--inventory-helper", "interrupted-once", filepath.Join(t.TempDir(), "pid"))
-		if err != nil || string(body) != "[]" {
-			t.Fatalf("interrupted once: %q, %v", body, err)
+		for _, mode := range []string{"interrupted-once", "interrupted-once-failing", "terminated-once"} {
+			body, err := readCommand(context.Background(), executable, "--inventory-helper", mode, filepath.Join(t.TempDir(), "pid"))
+			if err != nil || string(body) != "[]" {
+				t.Fatalf("%s: %q, %v", mode, body, err)
+			}
 		}
 	})
 	t.Run("stderr retained but bounded", func(t *testing.T) {

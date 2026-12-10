@@ -88,8 +88,8 @@ type fakeNetworkd struct {
 	sasErr     error // fails swanctl --list-sas
 	// upnp says andaru-upnp.service runs.
 	upnp bool
-	// unboundStopped says unbound.service does not run.
-	unboundStopped bool
+	// unboundState is what systemctl is-active says of an unbound.service that is not active; empty when it is.
+	unboundState string
 	// metrics says which of andaru-metrics.service and prometheus-node-exporter.service run.
 	metrics map[string]bool
 	// failed are the units systemd left failed at their start limit: they start only after reset-failed.
@@ -240,8 +240,8 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			return []byte("inactive\n"), errors.New("exit status 3")
 		}
 	case command == "systemctl is-active unbound.service":
-		if f.unboundStopped {
-			return []byte("inactive\n"), errors.New("exit status 3")
+		if f.unboundState != "" {
+			return []byte(f.unboundState + "\n"), errors.New("exit status 3")
 		}
 	case command == "systemctl start --no-block andaru-upnp.service" || command == "systemctl restart --no-block andaru-upnp.service":
 		f.upnp = true
@@ -1363,6 +1363,14 @@ func TestObservePrefersARouteWithCarrier(t *testing.T) {
 	}
 }
 
+// Only a default route over a link with carrier meets the route obligation (#596).
+func TestUnmetRefusesARouteWithoutCarrier(t *testing.T) {
+	o := observation{links: []host.LinkStatus{{Name: "eth0", Flags: []string{"NO-CARRIER", "UP"}}}, routes: []string{"eth0"}}
+	if reason := o.unmet(nil, nil, true, nil); reason == nil || reason.Key != verifyRouteGone {
+		t.Fatalf("unmet = %v, want %q", reason, verifyRouteGone)
+	}
+}
+
 // A multipath default route lists its links under nexthops, without a dev of its own (#596).
 func TestObserveReadsMultipathRoutes(t *testing.T) {
 	b := newBench(t)
@@ -1376,10 +1384,12 @@ func TestObserveReadsMultipathRoutes(t *testing.T) {
 
 // A networkd starting or stopping is not stopped: its links are not unmanaged, and observe says it cannot tell (#596).
 func TestObserveWhileNetworkdRestarts(t *testing.T) {
-	b := newBench(t)
-	b.net.networkdState = "activating"
-	if o, err := b.r.observe(t.Context(), false); err == nil {
-		t.Fatalf("observation %+v while networkd restarts", o)
+	for _, state := range []string{"activating", "deactivating"} {
+		b := newBench(t)
+		b.net.networkdState = state
+		if o, err := b.r.observe(t.Context(), false); err == nil {
+			t.Fatalf("observation %+v while networkd is %s", o, state)
+		}
 	}
 }
 

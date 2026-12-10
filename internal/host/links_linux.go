@@ -224,11 +224,12 @@ func readOnce(ctx context.Context, executable string, args ...string) ([]byte, e
 	if readErr != nil {
 		return nil, fmt.Errorf("read interface inventory output: %w", readErr)
 	}
-	if waitErr != nil {
-		return nil, fmt.Errorf("interface inventory command: %w: %s", waitErr, stderr.data)
-	}
+	// ip may exit non-zero on an interrupted dump too.
 	if bytes.Contains(stderr.data, []byte("Dump was interrupted")) || bytes.Contains(stderr.data, []byte("Dump terminated")) {
 		return nil, fmt.Errorf("interface inventory command warning: %w: %s", errInterrupted, stderr.data)
+	}
+	if waitErr != nil {
+		return nil, fmt.Errorf("interface inventory command: %w: %s", waitErr, stderr.data)
 	}
 	if len(stderr.data) != 0 {
 		return nil, fmt.Errorf("interface inventory command warning: %s", stderr.data)

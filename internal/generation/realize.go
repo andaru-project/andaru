@@ -622,14 +622,13 @@ type observation struct {
 
 func (r Realizer) observe(ctx context.Context, withDNS bool) (observation, error) {
 	o := observation{managed: []host.Managed{}}
-	// networkctl fails outright while networkd is stopped. is-active exits non-zero for anything but active, and prints
-	// the state it found; with no state printed, systemd did not answer, and nothing says what networkd manages. Nor
-	// does a networkd starting or stopping, which is not stopped (#596).
-	state, err := r.Run(ctx, "/usr/bin/systemctl", "is-active", "systemd-networkd.service")
-	if s := strings.TrimSpace(string(state)); err != nil && s != "inactive" && s != "failed" {
-		return o, fmt.Errorf("ask systemd whether networkd runs (%s): %w", s, err)
+	// networkctl fails outright while networkd is stopped. A systemd that does not answer, or a networkd starting or
+	// stopping, says nothing of what networkd manages (#592, #596).
+	running, err := r.active(ctx, "systemd-networkd.service")
+	if err != nil {
+		return o, err
 	}
-	if err == nil {
+	if running {
 		data, err := r.Run(ctx, "/usr/bin/networkctl", "list", "--json=short")
 		if err == nil {
 			o.managed, err = host.ParseManaged(data)
@@ -946,10 +945,11 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	// Nor is a default route the factory network's DHCP gave, on any link, when the new set gives none: the seed carries
 	// no gateway and makes the management port static, so the route its lease gave goes too (#559). A default route on
 	// any other link with carrier still holds the apply to one (#596).
+	gives := givesRoute(next)
 	routes = slices.DeleteFunc(routes, func(name string) bool {
-		return leftOut(name) || !givesRoute(next) && slices.ContainsFunc(before.managed, func(m host.Managed) bool {
+		return leftOut(name) || (!gives && slices.ContainsFunc(before.managed, func(m host.Managed) bool {
 			return m.Name == name && m.NetworkFile == FactoryNetwork
-		})
+		}))
 	})
 	route := len(routes) > 0
 
