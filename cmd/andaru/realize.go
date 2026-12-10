@@ -69,7 +69,7 @@ func newRealizer(stateDir, busSocket string) (realizeVerbs, error) {
 // toolLimit is how long one tool may run: one stuck tool must not hold the generations lock. A systemctl that starts,
 // stops or reloads a unit waits for its job, which systemd ends within the unit's own timeouts: killed first, it leaves
 // the job running, and the next stop of the unit waits on it and fails too (#604). Such a call gets as long as a verb
-// may take; the verb's own limit, shorter during a restore, still bounds it, and a lock holder stays under LockWait.
+// may take; the verb's own limit, shorter during a restore, still bounds it, and one such call stays under LockWait.
 func toolLimit(name string, args []string) time.Duration {
 	if name == "/usr/bin/systemctl" && len(args) > 0 &&
 		slices.Contains([]string{"start", "stop", "restart", "try-restart", "reload", "try-reload-or-restart"}, args[0]) {
