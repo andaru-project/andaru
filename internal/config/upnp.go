@@ -15,6 +15,7 @@ const (
 	upnpAclPortsInvalid         msg.Key = "config.upnp.aclPortsInvalid"
 	upnpExternalAddressOneToOne msg.Key = "config.upnp.externalAddressOneToOne"
 	upnpExternalAddressPrivate  msg.Key = "config.upnp.externalAddressPrivate"
+	upnpExternalOneToOne        msg.Key = "config.upnp.externalOneToOne"
 	upnpExternalNotUplink       msg.Key = "config.upnp.externalNotUplink"
 	upnpExternalPrivate         msg.Key = "config.upnp.externalPrivate"
 	upnpListenExternal          msg.Key = "config.upnp.listenExternal"
@@ -83,6 +84,13 @@ func validateUPnP(d *declaration) []FieldError {
 		return d.Segments[i], true
 	}
 	ext, extOK := segmentByID(u.ExternalSegment)
+	// A 1:1 entry's destination NAT runs ahead of miniupnpd's: a mapping on an address it maps never sees traffic.
+	mapped := func(a netip.Addr) bool {
+		return slices.ContainsFunc(d.NAT.OneToOne, func(o oneToOne) bool {
+			x, ok := prefix4(o.External)
+			return o.Enabled && o.Zone == ext.Zone && ok && x.Contains(a)
+		})
+	}
 	switch {
 	case !extOK:
 		bad("/upnp/externalSegment", msg.New(objectSegmentMissing))
@@ -91,8 +99,13 @@ func validateUPnP(d *declaration) []FieldError {
 		bad("/upnp/externalSegment", msg.New(upnpExternalNotUplink))
 	case u.ExternalAddress == "":
 		// miniupnpd turns port mapping off on a private external address; a dynamic one is only known at runtime.
-		if own := ownAddresses(d, ext.ID); len(own) > 0 && !slices.ContainsFunc(own, func(p netip.Prefix) bool { return publicIPv4(p.Addr()) }) {
+		own := ownAddresses(d, ext.ID)
+		switch {
+		case len(own) == 0:
+		case !slices.ContainsFunc(own, func(p netip.Prefix) bool { return publicIPv4(p.Addr()) }):
 			bad("/upnp/externalSegment", msg.New(upnpExternalPrivate))
+		case !slices.ContainsFunc(own, func(p netip.Prefix) bool { return publicIPv4(p.Addr()) && !mapped(p.Addr()) }):
+			bad("/upnp/externalSegment", msg.New(upnpExternalOneToOne))
 		}
 	}
 	var listen []netip.Prefix
@@ -130,11 +143,7 @@ func validateUPnP(d *declaration) []FieldError {
 		switch {
 		case err != nil || !publicIPv4(a):
 			bad("/upnp/externalAddress", msg.New(upnpExternalAddressPrivate))
-		// A 1:1 entry's destination NAT runs ahead of miniupnpd's: a mapping on its address would never see traffic.
-		case u.Enabled && extOK && slices.ContainsFunc(d.NAT.OneToOne, func(o oneToOne) bool {
-			x, ok := prefix4(o.External)
-			return o.Enabled && o.Zone == ext.Zone && ok && x.Contains(a)
-		}):
+		case u.Enabled && extOK && mapped(a):
 			bad("/upnp/externalAddress", msg.New(upnpExternalAddressOneToOne))
 		}
 	}

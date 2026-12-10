@@ -153,7 +153,8 @@ unrelated saves.
 - An external segment whose static IPv4 addresses are all private, without `externalAddress`, is
   refused: miniupnpd disables port mapping on a private external address. When a static uplink holds a public address beside
   private ones, it is rendered as `ext_ip`, since miniupnpd would otherwise take the interface's first address. An
-  address an enabled 1:1 entry on the uplink's zone maps is skipped.
+  address an enabled 1:1 entry on the uplink's zone maps is skipped, and an uplink whose every public address such
+  an entry maps is refused without `externalAddress`.
 - A rule that opens every port on the firewall from the uplink (any network, no sources, no ports) leaves miniupnpd no
   port to map; rendering warns `UPNP_NO_PORTS`.
 - ACL addresses are canonical IPv4 networks; ports are 1..65535 with first ≤ last.

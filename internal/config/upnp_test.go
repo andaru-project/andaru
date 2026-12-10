@@ -148,8 +148,24 @@ func TestUPnPExternalAddressMappedOneToOne(t *testing.T) {
 	d = upnpFixture(t, map[string]any{"externalAddress": "81.2.69.2"})
 	accepted(t, entry(d, wanZone(d), false))
 	accepted(t, entry(upnpFixture(t, map[string]any{"externalAddress": "81.2.69.2"}), lanZone, true))
-	accepted(t, entry(upnpFixture(t, map[string]any{"externalAddress": "81.2.69.9"}), wanZone(d), true))
+	d = upnpFixture(t, map[string]any{"externalAddress": "81.2.69.9"})
+	accepted(t, entry(d, wanZone(d), true))
 	// A disabled service never blocks other saves.
 	d = upnpFixture(t, map[string]any{"externalAddress": "81.2.69.2", "enabled": false})
 	accepted(t, entry(d, wanZone(d), true))
+}
+
+// A static uplink whose every public address 1:1 NAT maps leaves miniupnpd no address to offer (#595).
+func TestUPnPUplinkPublicAddressesMappedOneToOne(t *testing.T) {
+	d := upnpFixture(t, nil)
+	v4(d, 1)["gateway"] = "192.0.2.1"
+	v4(d, 1)["addresses"] = []any{"192.0.2.7/24", "81.2.69.2/29"}
+	d["upnp"].(map[string]any)["externalSegment"] = lanSeg
+	setNAT(d, "oneToOne", map[string]any{"id": otoA, "name": "map", "enabled": true, "zone": lanZone, "external": "81.2.69.2", "internal": "10.9.9.2", "destination": []any{}})
+	refusedWith(t, d, "/upnp/externalSegment", "1:1")
+	v4(d, 1)["addresses"] = []any{"192.0.2.7/24", "81.2.69.2/29", "81.2.69.3/29"}
+	_, e := decodeMap(t, d)
+	if ve, _ := e.(validationError); slices.ContainsFunc(ve, func(f FieldError) bool { return f.Path == "/upnp/externalSegment" }) {
+		t.Fatalf("refused an uplink with an unmapped public address: %+v", ve)
+	}
 }
