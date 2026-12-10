@@ -189,6 +189,9 @@ func TestRecoveringConvergeRestartsEverythingTheTargetRuns(t *testing.T) {
 				return abs || rel
 			})
 			engine := c.name == "engine"
+			for _, unit := range []string{"kea-dhcp4.service", "kea-dhcp6.service"} {
+				_, _ = b.r.Run(t.Context(), "/usr/bin/systemctl", "restart", unit) // Kea serves
+			}
 			for _, step := range []struct {
 				chain [][]placed
 				runs  bool

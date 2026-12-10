@@ -476,20 +476,22 @@ func TestDHCPv6RestartsOnlyOnAChangedFilledFile(t *testing.T) {
 		if err := b.applyConfirmed(files); err != nil {
 			t.Fatal(err)
 		}
-		if restarted := b.net.ran("systemctl restart kea-dhcp6.service") == 1; restarted != step.restart {
-			t.Fatalf("%s: restarted %v: %q", step.prefix, restarted, b.net.argv)
+		if restarts := b.net.ran("systemctl restart kea-dhcp6.service"); restarts != map[bool]int{true: 1}[step.restart] {
+			t.Fatalf("%s: restarted %d times: %q", step.prefix, restarts, b.net.argv)
 		}
 	}
 }
 
-// An apply that leaves the files alone still starts a daemon that does not run, or that systemd cannot vouch for.
+// An apply that leaves the files alone still restarts Kea when it does not serve, and Unbound when systemd does not
+// say it runs.
 func TestUnchangedServicesRestartWhenNotRunning(t *testing.T) {
 	b := newBench(t)
 	files := served(`{"Dhcp4":{}}`)
 	if err := b.applyConfirmed(files); err != nil {
 		t.Fatal(err)
 	}
-	b.net.argv, b.net.unboundState, b.net.fail = nil, "inactive", "systemctl is-active kea-dhcp4.service"
+	b.net.keaBy["kea4-ctrl-socket"].Close()
+	b.net.argv, b.net.unboundState = nil, "inactive"
 	files[journaldDropIn] = "[Journal]\n" // something else changes
 	if err := b.applyConfirmed(files); err != nil {
 		t.Fatal(err)

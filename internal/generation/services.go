@@ -248,11 +248,11 @@ type keaServer struct {
 	serve, served, changed         bool
 }
 
-// keaServe checks and restarts a Kea daemon whose file changed or that does not run, or stops one the new generation
+// keaServe checks and restarts a Kea daemon whose file changed or that does not serve, or stops one the new generation
 // dropped.
 func (r Realizer) keaServe(ctx context.Context, s keaServer) error {
 	switch {
-	case s.serve && (s.changed || !r.runs(ctx, s.unit)):
+	case s.serve && (s.changed || r.keaStatus(ctx, s.socket) != nil):
 		// Kea refuses an interface that does not exist, and networkctl reload returns before networkd has
 		// created every VLAN and bridge.
 		if err := r.keaCheck(ctx, s.tool, s.file, s.what); err != nil {
