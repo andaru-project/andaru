@@ -243,7 +243,7 @@ func validateWireGuard(d *declaration) []FieldError {
 	for _, s := range d.Segments {
 		segments[s.ID] = true
 	}
-	seen := map[string]bool{}
+	seen, listeners := map[string]bool{}, hostListeners(d)
 	for i := range d.VPN.WireGuard {
 		w := &d.VPN.WireGuard[i]
 		p := fmt.Sprintf("/vpn/wireguard/%d", i)
@@ -266,7 +266,7 @@ func validateWireGuard(d *declaration) []FieldError {
 			}
 			seen[portKey] = true
 			// The kernel cannot bind a port the firewall's own services hold (#605).
-			for _, l := range hostListeners(d) {
+			for _, l := range listeners {
 				if l.protocol == "udp" && l.port == w.ListenPort && l.what != "WireGuard" {
 					bad(p+"/listenPort", portTaken(l, "udp"))
 					break

@@ -87,11 +87,12 @@ func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {
 	return errors.Join(errs...)
 }
 
-// notRunning names the first unit runOn runs on one of set's files (confUnits and andaru-web) that systemd does not
-// report running with no job pending: one that cannot start, as sshd on a port another service holds, fails the apply,
-// and an old instance whose restart is still queued does not pass for the new one (#605).
+// notRunning names the first of confUnits that set runs on a file but systemd does not report running with no job
+// pending: one that cannot start, as sshd on a port another service holds, fails the apply, and an old instance whose
+// restart is still queued does not pass for the new one (#605). andaru-web is left out: it may wait for its addresses
+// (startFailedWeb), and an engine restart queues a job on it.
 func (r Realizer) notRunning(ctx context.Context, set []placed) *msg.Error {
-	for _, u := range append(slices.Clip(confUnits), [2]string{webUnit, webConf}) {
+	for _, u := range confUnits {
 		if _, ok := find(set, u[1]); !ok {
 			continue
 		}
