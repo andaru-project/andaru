@@ -62,7 +62,7 @@ func TestConvergeLeavesExactlyTheTargetsFiles(t *testing.T) {
 	} {
 		writeFile(t, filepath.Join(b.net.root, path), body)
 	}
-	if err := b.r.converge(t.Context(), target); err != nil {
+	if err := b.r.converge(t.Context(), target, false); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := b.heldPaths(), paths(target); !slices.Equal(got, want) {
@@ -79,71 +79,62 @@ func TestConvergeLeavesExactlyTheTargetsFiles(t *testing.T) {
 			t.Fatalf("%s did not run: %q", want, b.net.argv)
 		}
 	}
-	if b.exists(unsettledPath[1:]) {
-		t.Fatal("a converge that settled kept its unsettled record")
-	}
 }
 
-// A converge that stops before its services settle records what it changed, so the next one, to any target, tells
-// those services again: stopping what only the rejected generation ran though its file is gone, and restarting what
-// runs a file now back as it was.
-func TestConvergeAfterAnUnfinishedOneSettlesWhatItChanged(t *testing.T) {
+// A converge that recovers from one that stopped part-way stops what only the rejected generation ran, though its
+// file is already gone: it asks systemd what runs.
+func TestRecoveringConvergeStopsWhatRunsWithoutAFile(t *testing.T) {
 	b := newBench(t)
 	b.live(one)
 	base := b.target(one)
-	rejected := b.target(withUPnP("ext_ifname=eth0\nlistening_ip=eth1\n"))
-	if err := b.r.converge(t.Context(), rejected); err != nil {
+	if err := b.r.converge(t.Context(), b.target(withUPnP("ext_ifname=eth0\nlistening_ip=eth1\n")), false); err != nil {
 		t.Fatal(err)
 	}
 	b.net.fail = "networkctl reload"
-	if err := b.r.converge(t.Context(), base); err == nil {
+	if err := b.r.converge(t.Context(), base, true); err == nil {
 		t.Fatal("a converge whose reload failed succeeded")
 	}
-	if b.exists(upnpConf[1:]) || !b.exists(unsettledPath[1:]) {
-		t.Fatalf("upnp file there %v, unsettled record there %v", b.exists(upnpConf[1:]), b.exists(unsettledPath[1:]))
+	if b.exists(upnpConf[1:]) || !b.net.upnp {
+		t.Fatalf("upnp file there %v, miniupnpd running %v", b.exists(upnpConf[1:]), b.net.upnp)
 	}
 	b.net.fail, b.net.argv = "", nil
-	if err := b.r.converge(t.Context(), base); err != nil {
+	if err := b.r.converge(t.Context(), base, true); err != nil {
 		t.Fatal(err)
 	}
 	if b.net.upnp || b.net.ran("systemctl stop andaru-upnp.service") != 1 {
 		t.Fatalf("miniupnpd kept running the rejected file: %q", b.net.argv)
 	}
-	if b.exists(unsettledPath[1:]) {
-		t.Fatal("the unsettled record stayed")
-	}
 }
 
-// Every settle step stops what only an unfinished converge left running: the rejected generation's files are gone
-// again, and only the unsettled record names them.
-func TestEveryStepStopsWhatAnUnfinishedConvergeStarted(t *testing.T) {
+// Every settle step, recovering, stops what runs though no file names it any more.
+func TestEveryStepStopsWhatRunsWithoutAFile(t *testing.T) {
 	for _, c := range []struct {
-		name  string
-		paths []string
-		want  string
+		name string
+		runs func(f *fakeNetworkd)
+		want string
 	}{
-		{"device", []string{netDir + "50-andaru-br9.netdev"}, "networkctl delete br9"},
-		{"sessions", []string{pppUnitPath, pppOptionsPath}, "systemctl stop " + pppUnit0},
-		{"openvpn", []string{openvpnUnitPrefix + "ovpn0.service", openvpnDir + "ovpn0/openvpn.conf"}, "systemctl stop andaru-openvpn-ovpn0.service"},
-		{"dhcp", []string{keaFile}, "systemctl stop kea-dhcp4.service"},
-		{"dns", []string{unboundFile}, "systemctl restart unbound.service"},
-		{"resolver", []string{resolvedFile}, "systemctl try-reload-or-restart systemd-resolved.service"},
-		{"ipsec", []string{ipsecConf}, "systemctl stop strongswan.service"},
-		{"upnp", []string{upnpConf}, "systemctl stop andaru-upnp.service"},
-		{"metrics", []string{metricsConf}, "systemctl stop andaru-metrics.service"},
-		{"ssh", []string{sshConf}, "systemctl stop sshd.service"},
-		{"journal", []string{journaldDropIn}, "systemctl reload systemd-journald.service"},
-		{"syslog", []string{syslogConf}, "systemctl stop rsyslog.service"},
-		{"addons", []string{addonQuadletPrefix + "x.container"}, "systemctl stop andaru-addon-x.service"},
-		{"web", []string{webConf}, "systemctl stop andaru-web.service"},
+		{"device", func(f *fakeNetworkd) {
+			f.devices["br9"], f.netdevs = true, map[string]string{"br9": netDir + "50-andaru-br9.netdev"}
+		}, "networkctl delete br9"},
+		{"sessions", func(f *fakeNetworkd) { f.units = map[string]bool{pppUnit0: true} }, "systemctl stop " + pppUnit0},
+		{"openvpn", func(f *fakeNetworkd) { f.units = map[string]bool{"andaru-openvpn-ovpn0.service": true} }, "systemctl stop andaru-openvpn-ovpn0.service"},
+		{"dhcp", func(f *fakeNetworkd) { f.units = map[string]bool{"kea-dhcp4.service": true} }, "systemctl stop kea-dhcp4.service"},
+		{"dns", func(f *fakeNetworkd) { f.units = map[string]bool{"unbound.service": true} }, "systemctl restart unbound.service"},
+		{"resolver", func(*fakeNetworkd) {}, "systemctl try-reload-or-restart systemd-resolved.service"},
+		{"ipsec", func(f *fakeNetworkd) { f.strongswan = true }, "systemctl stop strongswan.service"},
+		{"upnp", func(f *fakeNetworkd) { f.upnp = true }, "systemctl stop andaru-upnp.service"},
+		{"metrics", func(f *fakeNetworkd) { f.metrics = map[string]bool{metricsUnit: true} }, "systemctl stop andaru-metrics.service"},
+		{"ssh", func(f *fakeNetworkd) { f.metrics = map[string]bool{sshUnit: true} }, "systemctl stop sshd.service"},
+		{"journal", func(*fakeNetworkd) {}, "systemctl reload systemd-journald.service"},
+		{"syslog", func(f *fakeNetworkd) { f.metrics = map[string]bool{syslogUnit: true} }, "systemctl stop rsyslog.service"},
+		{"addons", func(f *fakeNetworkd) { f.units = map[string]bool{"andaru-addon-x.service": true} }, "systemctl stop andaru-addon-x.service"},
+		{"web", func(f *fakeNetworkd) { f.metrics = map[string]bool{webUnit: true} }, "systemctl stop andaru-web.service"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := newBench(t)
 			b.live(one)
-			if err := writeJSON(filepath.Join(b.net.root, unsettledPath), c.paths); err != nil {
-				t.Fatal(err)
-			}
-			if err := b.r.converge(t.Context(), b.target(one)); err != nil {
+			c.runs(b.net)
+			if err := b.r.converge(t.Context(), b.target(one), true); err != nil {
 				t.Fatal(err)
 			}
 			if b.net.ran(c.want) != 1 {
@@ -153,9 +144,9 @@ func TestEveryStepStopsWhatAnUnfinishedConvergeStarted(t *testing.T) {
 	}
 }
 
-// A file an unfinished converge already placed as the target has it is still changed for the daemon that has not
-// read it: the next converge restarts or reloads it, or recreates its device.
-func TestEveryStepTellsWhatAnUnfinishedConvergeChanged(t *testing.T) {
+// A converge that recovers treats every file as changed, one already placed as the target has it included: the
+// daemon may not have read it. It restarts or reloads it, or recreates its device.
+func TestEveryStepRestartsWhatARecoveringConvergeRuns(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		files map[string]string
@@ -178,18 +169,14 @@ func TestEveryStepTellsWhatAnUnfinishedConvergeChanged(t *testing.T) {
 			// Every daemon runs on what it read before, and wg0 exists.
 			b.net.upnp, b.net.devices["wg0"] = true, true
 			b.net.metrics = map[string]bool{metricsUnit: true, nodeExporterUnit: true, sshUnit: true, syslogUnit: true}
-			var unsettled []string
-			for path := range files {
-				if filepath.IsAbs(path) {
-					unsettled = append(unsettled, path)
-				} else {
-					unsettled = append(unsettled, netDir+path)
-				}
-			}
-			if err := writeJSON(filepath.Join(b.net.root, unsettledPath), unsettled); err != nil {
+			target := b.target(files)
+			if err := b.r.converge(t.Context(), target, false); err != nil {
 				t.Fatal(err)
 			}
-			if err := b.r.converge(t.Context(), b.target(files)); err != nil {
+			if b.net.ran(c.want) != 0 {
+				t.Fatalf("the normal path ran %s on unchanged files: %q", c.want, b.net.argv)
+			}
+			if err := b.r.converge(t.Context(), target, true); err != nil {
 				t.Fatal(err)
 			}
 			if b.net.ran(c.want) != 1 {
@@ -353,21 +340,6 @@ func TestRollbackRetriesWhatMayStillBeRestored(t *testing.T) {
 			t.Fatalf("rollback = %v, pointers %+v", err, b.pointers())
 		}
 	})
-}
-
-// An unreadable unsettled record leaves nothing held settled: every daemon is told again.
-func TestUnreadableUnsettledRecordChangesEverything(t *testing.T) {
-	b := newBench(t)
-	files := withUPnP("ext_ifname=eth0\n")
-	b.live(files)
-	b.net.upnp = true
-	writeFile(t, filepath.Join(b.net.root, unsettledPath), "{garbage")
-	if err := b.r.converge(t.Context(), b.target(files)); err != nil {
-		t.Fatal(err)
-	}
-	if b.net.ran("systemctl restart --no-block andaru-upnp.service") != 1 {
-		t.Fatalf("miniupnpd not restarted: %q", b.net.argv)
-	}
 }
 
 // A file larger than any generation writes, as an add-on's user may put in its runtime directory, counts as changed

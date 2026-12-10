@@ -12,7 +12,7 @@ const journaldDropIn = "/run/systemd/journald.conf.d/50-andaru.conf"
 func (r Realizer) journal(ctx context.Context, from, to []placed) error {
 	prev, had := find(from, journaldDropIn)
 	next, has := find(to, journaldDropIn)
-	// A file without a digest is unsettled: reload.
+	// A file without a digest counts as changed (a recovering converge): reload.
 	if had == has && (!had || placedDigest(prev) != "" && placedDigest(prev) == placedDigest(next)) {
 		return nil
 	}

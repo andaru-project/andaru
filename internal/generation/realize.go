@@ -375,8 +375,8 @@ func placedDigest(f placed) string {
 }
 
 // changedWireGuard returns the sorted names of WireGuard devices present in both from and to whose .netdev, .key, or
-// .psk files differ. A converge that stopped before settling left its files unsettled, without a digest, so the retry
-// still recreates the device after place() already restored them.
+// .psk files differ. A recovering converge holds every file without a digest, so it recreates the device even after
+// a converge that stopped part-way already placed its files.
 func (r Realizer) changedWireGuard(from, to []placed) []string {
 	toNetdev := map[string]bool{}
 	toFiles := map[string]map[string]string{}
@@ -992,7 +992,7 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 			back := r
 			back.restoring = true
 			// Until a reload succeeds networkd may still run the new files: the timer keeps this generation.
-			return back.converge(restore, restored)
+			return back.converge(restore, restored, true)
 		})
 	}
 	if err != nil {
@@ -1034,7 +1034,7 @@ func DeclaredDNS(data []byte) []netip.Addr {
 }
 
 func (r Realizer) swapAndVerify(ctx context.Context, next []placed, names []string, route bool, carried []string) *msg.Error {
-	if err := r.converge(ctx, next); err != nil {
+	if err := r.converge(ctx, next, false); err != nil {
 		return msg.Wrap(activateFailed, err)
 	}
 	// networkd hands DNS servers to systemd-resolved only; where resolved does not manage resolv.conf there is nothing to check.
@@ -1116,7 +1116,7 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 		converge := func() error {
 			back := r
 			back.restoring = true
-			return back.converge(ctx, set)
+			return back.converge(ctx, set, true)
 		}
 		var err error
 		if loaded {

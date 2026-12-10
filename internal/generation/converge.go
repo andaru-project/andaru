@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,17 +21,9 @@ import (
 var heldRoots = []string{"/run/systemd/network", "/run/systemd/system", "/run/systemd/resolved.conf.d",
 	"/run/systemd/journald.conf.d", "/run/containers/systemd"}
 
-// unsettledPath lists the files a converge changed whose daemons and devices it has not yet told: one that stopped
-// part-way leaves it, so the next converge, whatever its target, treats them as changed. /run empties at boot, as do
-// the daemons it speaks of.
-const unsettledPath = "/run/andaru-unsettled.json"
-
 // held is what the box holds of Andaru's files now, as the set a converge replaces: each file allowed names with its
-// digest (and its content, for swanctl.conf and the CRLs), and each file an unfinished converge left unsettled with neither, so every
-// step counts it as changed, present or gone.
+// digest, and its content for swanctl.conf and the CRLs.
 func (r Realizer) held() ([]placed, error) {
-	var unsettled []string
-	_, unreadable := readJSON(r.Root+unsettledPath, &unsettled)
 	dirs, err := filepath.Glob(r.Root + "/run/andaru-*")
 	if err != nil {
 		return nil, err
@@ -68,20 +62,12 @@ func (r Realizer) held() ([]placed, error) {
 				return err
 			}
 			f.path = name
-			if unreadable != nil || slices.Contains(unsettled, name) {
-				f = placed{path: name}
-			}
 			out = append(out, f)
 			return nil
 		})
 		_ = root.Close()
 		if err != nil {
 			return nil, fmt.Errorf("read what the box holds: %w", err)
-		}
-	}
-	for _, name := range unsettled {
-		if allowed(name) && !has(out, name) {
-			out = append(out, placed{path: name})
 		}
 	}
 	return out, nil
@@ -125,42 +111,86 @@ func heldFile(root *os.Root, rel string, content bool) (placed, error) {
 	return f, nil
 }
 
-// converge makes the box run target from whatever it holds: an apply, a rollback, or a retry of either after one that
-// stopped part-way. Andaru's files become exactly target's, and every step moves its daemons and devices from what the
-// box holds to what target names. Unchanged files leave their daemons alone.
-func (r Realizer) converge(ctx context.Context, target []placed) error {
+// unitFiles maps the units Andaru runs to the file each runs on, as held names it.
+var unitFiles = map[string]string{
+	upnpUnit: upnpConf, metricsUnit: metricsConf, nodeExporterUnit: nodeExporterEnv, sshUnit: sshConf, syslogUnit: syslogConf,
+	webUnit: webConf, "kea-dhcp4.service": keaFile, "kea-dhcp6.service": kea6File, "unbound.service": unboundFile,
+	strongswanUnit: ipsecConf,
+}
+
+// running is what the box runs of Andaru's, named by the files it runs on: each unit that is not stopped, and each
+// device networkd made from an Andaru .netdev. A converge that stopped part-way may have removed a file whose daemon
+// or device still runs; this finds them. The journald and resolved drop-ins count too: nothing says whether their
+// daemons read the files there now.
+func (r Realizer) running(ctx context.Context) ([]placed, error) {
+	args := []string{"list-units", "--plain", "--no-legend", "--state=active,activating,deactivating,reloading",
+		"andaru-pppoe-*.service", "andaru-openvpn-*.service", "andaru-addon-*.service"}
+	args = append(args, slices.Sorted(maps.Keys(unitFiles))...)
+	out, err := r.Run(ctx, "/usr/bin/systemctl", args...)
+	if err != nil {
+		return nil, fmt.Errorf("list the units Andaru runs: %w", err)
+	}
+	set := []placed{{path: journaldDropIn}, {path: resolvedFile}}
+	for line := range strings.Lines(string(out)) {
+		unit, _, _ := strings.Cut(strings.TrimSpace(line), " ")
+		path, ok := unitFiles[unit]
+		if name, cut := strings.CutPrefix(unit, "andaru-addon-"); !ok && cut {
+			path, ok = addonQuadletPrefix+name[:len(name)-len(".service")]+".container", strings.HasSuffix(name, ".service")
+		} else if !ok && (strings.HasPrefix(unit, "andaru-pppoe-") || strings.HasPrefix(unit, "andaru-openvpn-")) {
+			path, ok = "/run/systemd/system/"+unit, true
+		}
+		if ok && allowed(path) {
+			set = append(set, placed{path: path})
+		}
+	}
+	links, err := r.Run(ctx, "/usr/bin/networkctl", "list", "--json=short")
+	if err != nil {
+		return nil, fmt.Errorf("list the devices networkd runs: %w", err)
+	}
+	var reply struct{ Interfaces []struct{ NetDevFile string } }
+	if err := json.Unmarshal(links, &reply); err != nil {
+		return nil, fmt.Errorf("list the devices networkd runs: %w", err)
+	}
+	for _, l := range reply.Interfaces {
+		if ownPath.MatchString(l.NetDevFile) && strings.HasSuffix(l.NetDevFile, ".netdev") {
+			set = append(set, placed{path: l.NetDevFile})
+		}
+	}
+	return set, nil
+}
+
+// converge makes the box run target from whatever it holds. Andaru's files become exactly target's, and every step
+// moves its daemons and devices from what the box holds to what target names. On the normal path, which follows a
+// converge that finished, the files on the box are what runs: unchanged files leave their daemons alone. recovering is
+// any other path (undoing a failed apply, a rollback or its retry, a teardown), where an earlier converge may have
+// stopped part-way: every file then counts as changed, so all that target runs is restarted, and what runs without a
+// file is found by running and stopped. A failed apply is an error, and the interruption is its cost. Add-ons, whose
+// stamps record what each runs, keep their digests, so one whose settings alone changed is still reloaded.
+func (r Realizer) converge(ctx context.Context, target []placed, recovering bool) error {
 	held, err := r.held()
 	if err != nil {
 		return err
 	}
-	var unsettled []string
-	for _, f := range held {
-		if t, ok := find(target, f.path); !ok || placedDigest(f) == "" || placedDigest(f) != placedDigest(t) {
-			unsettled = append(unsettled, f.path)
-		}
-	}
-	for _, f := range target {
-		if !has(held, f.path) {
-			unsettled = append(unsettled, f.path)
-		}
-	}
-	if len(unsettled) > 0 {
-		if err := os.MkdirAll(r.Root+filepath.Dir(unsettledPath), 0o755); err != nil {
+	if recovering {
+		runs, err := r.running(ctx)
+		if err != nil {
 			return err
 		}
-		if err := writeJSON(r.Root+unsettledPath, unsettled); err != nil {
-			return err
+		for i, f := range held {
+			// An add-on's stamp records what it started or reloaded on, which place and addons go by.
+			if _, ok := addonSlugFromPath(f.path); !ok {
+				held[i] = placed{path: f.path}
+			}
+		}
+		for _, f := range runs {
+			if !has(held, f.path) {
+				held = append(held, f)
+			}
 		}
 	}
 	recreateWG := r.changedWireGuard(held, target)
 	if err := r.place(held, target); err != nil {
 		return err
 	}
-	if err := r.settle(ctx, held, target, recreateWG); err != nil {
-		return err
-	}
-	if err := os.Remove(r.Root + unsettledPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
+	return r.settle(ctx, held, target, recreateWG)
 }
