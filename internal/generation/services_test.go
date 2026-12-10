@@ -41,7 +41,7 @@ func TestActivateStartsServicesAfterNetworkd(t *testing.T) {
 func TestAnchorUnitFailureWithAnAnchorLeavesTheCheckToUnbound(t *testing.T) {
 	b := newBench(t)
 	b.net.fail = "systemctl start unbound-anchor.service"
-	if err := b.r.Activate(t.Context(), b.gen(served(`{"Dhcp4":{}}`))); err != nil || b.index("unbound-checkconf") < 0 {
+	if err := b.r.Activate(t.Context(), b.gen(served(`{"Dhcp4":{}}`))); err != nil || !slices.Contains(b.net.argv, "unbound-checkconf ") {
 		t.Fatalf("%v; the check did not run after the anchor unit failed: %q", err, b.net.argv)
 	}
 }
@@ -63,7 +63,7 @@ func TestMissingAnchorFailsTheApply(t *testing.T) {
 
 func TestInvalidServiceConfigRestoresThePrevious(t *testing.T) {
 	b := newBench(t)
-	b.net.fail = "kea-dhcp4 -t"
+	b.net.fail = "kea-dhcp4 -t " + keaFile // settle's check, after the preflight one passed
 	id := b.gen(served(`{"Dhcp4":{}}`))
 	if err := b.r.Activate(t.Context(), id); err == nil {
 		t.Fatal("activated a configuration Kea refuses")
@@ -170,7 +170,12 @@ func TestBootCreatesServiceDirectories(t *testing.T) {
 
 func TestUnboundRefusalRestoresThePrevious(t *testing.T) {
 	b := newBench(t)
-	b.net.fail = "unbound-checkconf"
+	// Settle's check, after the preflight one passed: the anchor's start comes just before it.
+	b.net.onRun = func(command string) {
+		if command == "systemctl start unbound-anchor.service" {
+			b.net.fail = "unbound-checkconf "
+		}
+	}
 	id := b.gen(served(`{"Dhcp4":{}}`))
 	if err := b.r.Activate(t.Context(), id); err == nil || b.read(id).State.State != Failed || b.exists(unboundFile[1:]) {
 		t.Fatalf("activated a configuration Unbound refuses: %v", err)

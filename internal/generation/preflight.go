@@ -2,7 +2,9 @@ package generation
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -57,6 +59,7 @@ func (r Realizer) preflight(ctx context.Context, g Generation, next []placed) er
 	}
 
 	var checks []preflightCheck
+	// The script as stored: the alias and recovery sets loadFilter fills in are not judged here.
 	if script, _, ok, err := r.filter(g); err != nil {
 		return err
 	} else if ok {
@@ -116,11 +119,14 @@ func (r Realizer) preflight(ctx context.Context, g Generation, next []placed) er
 			[]string{"QUADLET_UNIT_DIRS=" + stage + filepath.Dir(addonQuadletPrefix), "/usr/libexec/podman/quadlet", "-dryrun"}})
 	}
 	for _, c := range checks {
-		if _, err := r.Run(ctx, c.tool, c.args...); err != nil {
-			if c.service == "Kea" && absentInterface(err) {
-				continue
-			}
-			return msg.New(preflightRefused).With(map[string]any{"service": c.service, "detail": strings.ReplaceAll(err.Error(), stage, "")})
+		_, err := r.Run(ctx, c.tool, c.args...)
+		switch {
+		case err == nil, c.service == "Kea" && absentInterface(err):
+		case ctx.Err() != nil || !errors.As(err, new(*exec.ExitError)):
+			return err // the checker did not run to its end: no judgement of the files, which a retry may still pass
+		default:
+			detail := strings.TrimSpace(strings.ReplaceAll(err.Error(), stage, ""))
+			return msg.New(preflightRefused).With(map[string]any{"service": c.service, "detail": detail})
 		}
 	}
 	return nil

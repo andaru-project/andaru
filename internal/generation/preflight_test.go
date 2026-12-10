@@ -124,6 +124,10 @@ func TestPreflightRefusalChangesNothing(t *testing.T) {
 			maps.Copy(files, one)
 			id := b.gen(files)
 			b.net.fail, b.net.failWith = c.fail, "line 3: bad option"
+			if c.service != "Kea" {
+				// Only Kea's refusal of a missing interface waits for settle's check.
+				b.net.failWith += ": interface 'vlan99' doesn't exist in the system"
+			}
 			err := b.r.Activate(t.Context(), id)
 			reason := b.read(id).Reason
 			if err == nil || reason == nil || reason.Key != preflightRefused || reason.Params["service"] != c.service {
@@ -140,14 +144,36 @@ func TestPreflightRefusalChangesNothing(t *testing.T) {
 		})
 	}
 
-	b := newBench(t)
-	b.net.fail, b.net.failWith = "kea-dhcp4 -t", "interface 'vlan99' doesn't exist in the system"
-	b.net.onRun = func(command string) {
-		if command == "kea-dhcp4 -t "+keaFile {
-			b.net.fail = "" // networkd has made it by settle's check
+	for _, c := range []struct{ file, tool, refusal string }{
+		{keaFile, "kea-dhcp4", "interface 'vlan99' doesn't exist in the system"},
+		{kea6File, "kea-dhcp6", "interface 'vlan99' is not present in the system"},
+	} {
+		b := newBench(t)
+		b.net.fail, b.net.failWith = c.tool+" -t", c.refusal
+		b.net.onRun = func(command string) {
+			if command == c.tool+" -t "+c.file {
+				b.net.fail = "" // networkd has made it by settle's check
+			}
+		}
+		if err := b.r.Activate(t.Context(), b.gen(map[string]string{c.file: "{}"})); err != nil {
+			t.Fatalf("%s: a missing interface refused the apply before networkd could make it: %v", c.tool, err)
 		}
 	}
-	if err := b.r.Activate(t.Context(), b.gen(served(`{"Dhcp4":{}}`))); err != nil {
-		t.Fatalf("a missing interface refused the apply before networkd could make it: %v", err)
+}
+
+// A checker that could not run judged nothing: the apply fails, but the generation is not recorded as refused, so it
+// may be applied again.
+func TestPreflightCheckerThatDidNotRunRefusesNothing(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	b.net.noNft = true
+	id := b.gen(filtered(two, "bb"))
+	if err := b.r.Activate(t.Context(), id); err == nil || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("activation %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(b.dir, itoa(id), "state.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the generation was given a state: %v", err)
+	}
+	b.wantDisk(one)
+	b.wantPointers(1, 0, 0, 1)
 }

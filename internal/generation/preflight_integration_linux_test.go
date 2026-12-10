@@ -43,9 +43,9 @@ if $programname == "andaru" then {
 			`{"Dhcp6":{"interfaces-config":{"interfaces":["lo"]},"lease-database":{"type":"nowhere"}}}`},
 		{"Unbound", unboundFile, "server:\n\tinterface: 127.0.0.1\n", "server:\n\tinterface: 127.0.0.1\n\tno-such-option: yes\n"},
 		{"OpenSSH", sshConf, "Port 2222\nAllowUsers admin\nInclude /etc/ssh/sshd_config\n", "Port 70000\nInclude /etc/ssh/sshd_config\n"},
-		{"rsyslog", syslogConf, syslog, syslog + "action(type=\"omfwd\" no_such_parameter=\"1\")\n"},
+		{"rsyslog", syslogConf, syslog, syslog + "action(type=\"omfwd\" target=\"192.0.2.1\" no_such_parameter=\"1\")\n"},
 		{"systemd", pppUnitPrefix + "pp0.service", "[Service]\nExecStart=/usr/bin/true\n", "[Service]\nExecStart=/usr/bin/no-such-command\n"},
-		{"Podman", addonQuadletPrefix + "box.container", "[Container]\nImage=example.com/box:1\nNetwork=host\n", "[Container]\nNoSuchKey=1\n"},
+		{"Podman", addonQuadletPrefix + "box.container", "[Container]\nImage=example.com/box:1\nNetwork=host\n", "[Container]\nImage=example.com/box:1\nNoSuchKey=1\n"},
 	} {
 		t.Run(c.service+" "+c.path, func(t *testing.T) {
 			b := newBench(t)
