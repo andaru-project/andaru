@@ -184,11 +184,20 @@ func TestEveryStepRestartsWhatTheChainChanged(t *testing.T) {
 			for i := range other {
 				other[i] = placed{path: other[i].path, sha256: "aa"}
 			}
-			if err := b.r.converge(t.Context(), target, [][]placed{target, other}); err != nil {
-				t.Fatal(err)
-			}
-			if b.net.ran(c.want) != 1 {
-				t.Fatalf("%s did not run: %q", c.want, b.net.argv)
+			// A generation that has the file otherwise, or has none, ran something else there.
+			without := slices.DeleteFunc(slices.Clone(target), func(f placed) bool {
+				_, abs := c.files[f.path]
+				_, rel := c.files[strings.TrimPrefix(f.path, netDir)]
+				return abs || rel
+			})
+			for _, chain := range [][][]placed{{target, other}, {target, without}} {
+				b.net.argv, b.net.upnp, b.net.devices["wg0"] = nil, true, true
+				if err := b.r.converge(t.Context(), target, chain); err != nil {
+					t.Fatal(err)
+				}
+				if b.net.ran(c.want) != 1 {
+					t.Fatalf("%s did not run: %q", c.want, b.net.argv)
+				}
 			}
 		})
 	}
@@ -439,5 +448,75 @@ func TestNothingToRestoreSettlesWhatRuns(t *testing.T) {
 	}
 	if g := b.read(id); g.State.State != Failed {
 		t.Fatalf("state = %+v", g.State)
+	}
+}
+
+// Settling what runs is best effort: a generation nothing can be restored for is recorded failed, not kept pending
+// for a timer that would fail the same way.
+func TestNothingToRestoreFailsWhatDoesNotSettle(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	writeFile(t, filepath.Join(b.dir, "1", "files", storedName(netDir+"50-andaru-eth0.network")), "evil")
+	id := b.gen(withUPnP("ext_ifname=eth0\n"))
+	b.net.fail = "networkctl reload"
+	if err := b.r.Activate(t.Context(), id); err == nil {
+		t.Fatal("activate succeeded")
+	}
+	if err := b.timerFires(id); err == nil || !strings.Contains(err.Error(), "nothing to restore") {
+		t.Fatalf("rollback = %v", err)
+	}
+	if g := b.read(id); g.State.State != Failed || b.pointers().Pending != nil {
+		t.Fatalf("state = %+v, pointers %+v", g.State, b.pointers())
+	}
+}
+
+// An apply converges from the live generation as well as from what the box holds: a rollback that stopped part-way
+// and was then confirmed after all can leave a daemon running the live generation's file without it.
+func TestApplyStopsWhatTheLiveGenerationRanWithoutItsFile(t *testing.T) {
+	b := newBench(t)
+	b.live(withUPnP("ext_ifname=eth0\n"))
+	b.net.upnp = true
+	if err := os.Remove(filepath.Join(b.net.root, upnpConf)); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.Activate(t.Context(), b.gen(one)); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.upnp || b.net.ran("systemctl stop andaru-upnp.service") != 1 {
+		t.Fatalf("miniupnpd kept running: %q", b.net.argv)
+	}
+}
+
+// A teardown after a rollback that stopped part-way stops what the pending generation ran, though its file is gone.
+func TestTeardownStopsWhatThePendingGenerationRan(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	id := b.gen(withUPnP("ext_ifname=eth0\n"))
+	p := b.pointers()
+	p.Pending = &id
+	if err := b.r.writePointers("test", p); err != nil {
+		t.Fatal(err)
+	}
+	b.net.upnp = true
+	if err := b.r.Teardown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.upnp || b.net.ran("systemctl stop andaru-upnp.service") != 1 {
+		t.Fatalf("miniupnpd kept running: %q", b.net.argv)
+	}
+}
+
+// A generation of the chain that has a file as the target does is no reason to forget what the box holds: strongSwan
+// still reloads only the connections that change.
+func TestChainAsTheTargetKeepsWhatTheBoxHolds(t *testing.T) {
+	b := newBench(t)
+	b.live(withIPsec(swanctlConf(ipsA, ipsB)))
+	b.net.strongswan, b.net.sas, b.net.argv = true, sasOf(ipsA, ipsB), nil
+	target := b.target(withIPsec(swanctlConf(ipsA)))
+	if err := b.r.converge(t.Context(), target, [][]placed{target}); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("swanctl --terminate --ike "+ipsB) != 1 || b.net.ran("swanctl --terminate --ike "+ipsA) != 0 {
+		t.Fatalf("reload: %q", b.net.argv)
 	}
 }

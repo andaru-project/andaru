@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -109,20 +110,21 @@ func heldFile(root *os.Root, rel string, content bool) (placed, error) {
 	return f, nil
 }
 
-// chain is what a converge recovering from a failed one may find run: the files each stored generation the pointers
-// name (pending, live and last-known-good) and those in more placed, by path and digest. A rollback and its retries try
-// the same generations, so whatever an earlier try placed and started was named by one of them. A generation that
-// cannot be read names nothing.
-func (r Realizer) chain(p Pointers, more ...*int) [][]placed {
+// chain is what a converge may find run besides the files the box holds: the files of the stored generations ids
+// name, by path and digest. Recovering from a failed converge, they are the generations the pointers name (pending,
+// live, last-known-good): a rollback and its retries try the same ones, so whatever an earlier try placed or started
+// was named by one of them. A generation whose record cannot be read names nothing.
+func (r Realizer) chain(p Pointers, ids ...*int) [][]placed {
 	var out [][]placed
 	var seen []int
-	for _, id := range append([]*int{p.Pending, p.Live, p.LastKnownGood}, more...) {
+	for _, id := range ids {
 		if id == nil || slices.Contains(seen, *id) {
 			continue
 		}
 		seen = append(seen, *id)
 		g, err := read(r.dir(), *id, p)
 		if err != nil {
+			slog.Warn("a generation that may run is unreadable: what only it names is not stopped", "generation", *id, "error", err)
 			continue
 		}
 		var set []placed
@@ -138,10 +140,11 @@ func (r Realizer) chain(p Pointers, more ...*int) [][]placed {
 
 // converge makes the box run target from whatever it holds. Andaru's files become exactly target's, and every step
 // moves its daemons and devices from what the box holds to what target names; an unchanged file leaves its daemon
-// alone. On the apply path the box has settled, so the files it holds are what runs. Recovering from a failed converge
-// (undoing an apply, a rollback or its retry, a teardown), the box may run what chain names instead: a file also
-// counts as changed where any generation of chain has it otherwise than target, and a file only chain names counts as
-// held, so its daemon or device is stopped. Add-ons go by their stamps, which record what each runs.
+// alone. An apply passes the live generation, which the box runs once it has settled, as it has unless a rollback
+// stopped part-way and the apply was confirmed after all. Recovering from a failed converge (undoing an apply, a
+// rollback or its retry, a teardown), the box may run what any generation of chain names instead: a file also
+// counts as changed where any generation of chain has it otherwise than both target and the box, and a file only chain
+// names counts as held, so its daemon or device is stopped. Add-ons go by their stamps, which record what each runs.
 func (r Realizer) converge(ctx context.Context, target []placed, chain [][]placed) error {
 	held, err := r.held()
 	if err != nil {
@@ -158,9 +161,13 @@ func (r Realizer) converge(ctx context.Context, target []placed, chain [][]place
 		if _, addon := addonSlugFromPath(f.path); addon {
 			continue
 		}
-		t, _ := find(target, f.path)
+		t, inTarget := find(target, f.path)
 		for _, set := range chain {
-			if c, ok := find(set, f.path); ok != has(target, f.path) || ok && placedDigest(c) != placedDigest(t) {
+			c, ok := find(set, f.path)
+			// Where the generation has the file as the box holds it, comparing the held file with the target's
+			// already says what changes, with the content a step reads to change only part of what runs.
+			otherwise := func(present bool, digest string) bool { return ok != present || ok && placedDigest(c) != digest }
+			if otherwise(inTarget, placedDigest(t)) && otherwise(true, placedDigest(f)) {
 				held[i] = placed{path: f.path}
 				break
 			}
