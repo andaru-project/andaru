@@ -1,13 +1,17 @@
 package generation
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 // Every service's checker judges the file the generation would place, as it would place it, before anything is placed;
@@ -97,7 +101,7 @@ func TestPreflightChecksEachServicesFile(t *testing.T) {
 			t.Fatalf("%s left behind: %v", path, err)
 		}
 	}
-	if left, _ := filepath.Glob(filepath.Join(b.net.root, "run", "andaru-preflight-*")); len(left) > 0 {
+	if left, _ := filepath.Glob(filepath.Join(b.net.root, "run", "andaru-preflight*")); len(left) > 0 {
 		t.Fatalf("staging left behind: %q", left)
 	}
 }
@@ -124,17 +128,31 @@ func TestPreflightRefusalChangesNothing(t *testing.T) {
 			maps.Copy(files, one)
 			id := b.gen(files)
 			b.net.fail, b.net.failWith = c.fail, "line 3: bad option"
+			if c.service == "OpenSSH" {
+				b.net.exit = exec.Command("/bin/sh", "-c", "exit 255").Run() // as sshd refuses
+			}
 			if c.service != "Kea" {
 				// Only Kea's refusal of a missing interface waits for settle's check.
 				b.net.failWith += ": interface 'vlan99' doesn't exist in the system"
 			}
+			// systemd also warns of the units the staged ones depend on, quoting any value of theirs.
+			b.net.failWith += "\nother.service:2: Invalid environment assignment, ignoring: TOKEN=hunter2-not-in-the-store"
 			err := b.r.Activate(t.Context(), id)
 			reason := b.read(id).Reason
 			if err == nil || reason == nil || reason.Key != preflightRefused || reason.Params["service"] != c.service {
 				t.Fatalf("activation %v, reason %+v", err, reason)
 			}
-			if detail, _ := reason.Params["detail"].(string); !strings.Contains(detail, "line 3: bad option") || strings.Contains(detail, "andaru-preflight-") {
+			detail, _ := reason.Params["detail"].(string)
+			if !strings.Contains(detail, "line 3: bad option") || strings.Contains(detail, "/andaru-preflight/") ||
+				c.service == "systemd" && strings.Contains(detail, "hunter2") {
 				t.Fatalf("detail %q", detail)
+			}
+			if g := b.read(id); g.State.State != Failed || deref(g.Previous) != 1 {
+				t.Fatalf("state = %+v", g.State)
+			}
+			left, _ := filepath.Glob(filepath.Join(b.net.root, "run", "*", "*.preflight"))
+			if staging, _ := filepath.Glob(filepath.Join(b.net.root, "run", "andaru-preflight*")); len(left)+len(staging) > 0 {
+				t.Fatalf("left behind: %q %q", left, staging)
 			}
 			b.wantDisk(one)
 			b.wantPointers(1, 0, 0, 1)
@@ -164,16 +182,57 @@ func TestPreflightRefusalChangesNothing(t *testing.T) {
 // A checker that could not run judged nothing: the apply fails, but the generation is not recorded as refused, so it
 // may be applied again.
 func TestPreflightCheckerThatDidNotRunRefusesNothing(t *testing.T) {
+	killed := exec.Command("/bin/sh", "-c", "kill -KILL $$").Run() // as runTool's deadline ends a checker
+	for name, breakIt := range map[string]func(*fakeNetworkd){
+		"missing":   func(f *fakeNetworkd) { f.noNft = true },
+		"killed":    func(f *fakeNetworkd) { f.fail, f.exit = "nft -c", killed },
+		"env's 127": func(f *fakeNetworkd) { f.fail, f.exit = "nft -c", exec.Command("/bin/sh", "-c", "exit 127").Run() },
+	} {
+		b := newBench(t)
+		b.live(one)
+		breakIt(b.net)
+		id := b.gen(filtered(two, "bb"))
+		if err := b.r.Activate(t.Context(), id); err == nil || errors.As(err, new(*msg.Error)) {
+			t.Fatalf("%s: activation %v", name, err)
+		}
+		if _, err := os.Stat(filepath.Join(b.dir, itoa(id), "state.json")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s: the generation was given a state: %v", name, err)
+		}
+		b.wantDisk(one)
+		b.wantPointers(1, 0, 0, 1)
+	}
+
+	// Nor did one the apply's own deadline or cancellation ended, whatever it exited with.
 	b := newBench(t)
-	b.live(one)
-	b.net.noNft = true
+	ctx, cancel := context.WithCancel(t.Context())
+	b.net.fail = "nft -c"
+	b.net.onRun = func(command string) {
+		if strings.HasPrefix(command, "nft -c") {
+			cancel()
+		}
+	}
 	id := b.gen(filtered(two, "bb"))
-	if err := b.r.Activate(t.Context(), id); err == nil || !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("activation %v", err)
+	if err := b.r.Activate(ctx, id); err == nil || errors.As(err, new(*msg.Error)) {
+		t.Fatalf("cancelled: activation %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(b.dir, itoa(id), "state.json")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the generation was given a state: %v", err)
+		t.Fatalf("cancelled: the generation was given a state: %v", err)
 	}
-	b.wantDisk(one)
-	b.wantPointers(1, 0, 0, 1)
+}
+
+// What a killed apply left (its staging, a copy) goes with the next preflight.
+func TestPreflightReclaimsAKilledRunsLeftovers(t *testing.T) {
+	b := newBench(t)
+	stale := []string{filepath.Join(b.net.root, sshConf+".preflight"), filepath.Join(b.net.root, "run", "andaru-preflight", "run", "x")}
+	for _, path := range stale {
+		writeFile(t, path, "left")
+	}
+	if err := b.r.Activate(t.Context(), b.gen(one)); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range stale {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s kept: %v", path, err)
+		}
+	}
 }

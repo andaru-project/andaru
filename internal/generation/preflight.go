@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -23,7 +24,11 @@ type preflightCheck struct {
 // refusal fails the apply with nothing on the box changed. A service's file is checked as a copy beside the live one,
 // under a name the service never reads, so it carries the SELinux type the service's checker may read. The units and
 // what only Andaru reads (networkd's files, from which Kea's DHCPv6 template is filled) go to a private directory. No
-// checked file holds a secret's value, so a checker's output is the refusal's detail as it is.
+// checked file holds a secret's value, so a checker's output is the refusal's detail, except systemd's: it loads the
+// units the staged ones depend on, and a warning about one of those may quote any of its values, so only its lines
+// about a staged unit are kept. A checker that did not run to its end (missing, killed, timed out) judged nothing: its
+// error fails the apply without recording the generation as refused. All of it is under the generations lock, so the
+// fixed paths are this run's, and what a killed run left is removed first.
 //
 // Kea refuses an interface networkd has not created yet: that refusal passes here, and Kea's check in settle, which
 // waits for the interface, judges the file again.
@@ -31,20 +36,20 @@ func (r Realizer) preflight(ctx context.Context, g Generation, next []placed) er
 	if err := os.MkdirAll(r.Root+"/run", 0o755); err != nil {
 		return err
 	}
-	stage, err := os.MkdirTemp(r.Root+"/run", "andaru-preflight-")
-	if err != nil {
+	stage := r.Root + "/run/andaru-preflight"
+	clear := func() {
+		_ = os.RemoveAll(stage)
+		for _, path := range []string{keaFile, kea6File, unboundFile, sshConf, syslogConf} {
+			_ = os.Remove(r.Root + path + ".preflight")
+		}
+	}
+	clear()
+	defer clear()
+	if err := os.Mkdir(stage, 0o700); err != nil {
 		return err
 	}
-	defer os.RemoveAll(stage)
-	var copies []string
-	defer func() {
-		for _, p := range copies {
-			_ = os.Remove(p)
-		}
-	}()
 	beside := func(path string, data []byte) (string, error) {
 		check := r.Root + path + ".preflight"
-		copies = append(copies, check)
 		if err := os.MkdirAll(filepath.Dir(check), 0o755); err != nil {
 			return "", err
 		}
@@ -66,6 +71,7 @@ func (r Realizer) preflight(ctx context.Context, g Generation, next []placed) er
 		checks = append(checks, preflightCheck{"nftables", "/usr/sbin/nft", []string{"-c", "-f", script}})
 	}
 	var units []string
+	var err error
 	quadlets := false
 	for _, f := range next {
 		var check preflightCheck
@@ -120,12 +126,18 @@ func (r Realizer) preflight(ctx context.Context, g Generation, next []placed) er
 	}
 	for _, c := range checks {
 		_, err := r.Run(ctx, c.tool, c.args...)
+		var exit *exec.ExitError
 		switch {
 		case err == nil, c.service == "Kea" && absentInterface(err):
-		case ctx.Err() != nil || !errors.As(err, new(*exec.ExitError)):
-			return err // the checker did not run to its end: no judgement of the files, which a retry may still pass
+		// A signal (a deadline's kill) reads as -1, and 126 and 127 are a command env could not run; sshd refuses with 255.
+		case ctx.Err() != nil || !errors.As(err, &exit) || exit.ExitCode() <= 0 || exit.ExitCode() == 126 || exit.ExitCode() == 127:
+			return err
 		default:
-			detail := strings.TrimSpace(strings.ReplaceAll(err.Error(), stage, ""))
+			detail := err.Error()
+			if c.service == "systemd" {
+				detail = aboutUnits(detail, units, exit)
+			}
+			detail = strings.TrimSpace(strings.ReplaceAll(detail, stage, ""))
 			return msg.New(preflightRefused).With(map[string]any{"service": c.service, "detail": detail})
 		}
 	}
@@ -146,6 +158,21 @@ func (r Realizer) stagedFill(stage string, next []placed, staged func(placed) (s
 	in.Root = stage
 	data, _, err := in.documentationFill()
 	return data, err
+}
+
+// aboutUnits keeps the lines of systemd-analyze's output that are about one of units, which it names followed by a colon
+// (the command line names them too, followed by a space or a bracket); with none, the exit status alone.
+func aboutUnits(out string, units []string, exit *exec.ExitError) string {
+	var kept []string
+	for line := range strings.SplitSeq(out, "\n") {
+		if slices.ContainsFunc(units, func(unit string) bool { return strings.Contains(line, filepath.Base(unit)+":") }) {
+			kept = append(kept, line)
+		}
+	}
+	if len(kept) == 0 {
+		return exit.String()
+	}
+	return strings.Join(kept, "\n")
 }
 
 // absentInterface says Kea refused an interface the system does not have.
