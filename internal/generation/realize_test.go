@@ -66,6 +66,8 @@ type fakeNetworkd struct {
 	keaRefuse           string                  // a command Kea answers with result 1
 	noCarrier           map[string]bool         // devices without carrier: no LOWER_UP, operstate UNKNOWN
 	firstRoute          string                  // a device whose default route ip lists before eth0's
+	multipath           bool                    // eth0's default route is a multipath one over eth0 and eth1
+	networkdState       string                  // what systemctl is-active says of a networkd neither active nor stopped
 	keaBy               map[string]net.Listener // by control socket name
 	routes              map[string]string       // protocol 77 routes: prefix to "via dev"
 	pd                  []string                // networkd's unreachable routes for the prefixes the WAN holds
@@ -266,6 +268,9 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 	case command == "swanctl --list-sas --pretty":
 		return []byte(f.sas), f.sasErr
 	case command == "systemctl is-active systemd-networkd.service":
+		if f.networkdState != "" {
+			return []byte(f.networkdState + "\n"), errors.New("exit status 3")
+		}
 		if f.stopped {
 			return []byte("inactive\n"), errors.New("exit status 3")
 		}
@@ -435,6 +440,9 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			return []byte("[]"), nil
 		}
 		if len(f.address["eth0"]) > 0 && (!f.leaseRoute || slices.Contains(f.address["eth0"], "10.0.1.19/20")) {
+			if f.multipath {
+				return []byte(`[{"dst":"default","flags":[],"nexthops":[{"gateway":"10.0.0.1","dev":"eth0","weight":1,"flags":[]},{"gateway":"10.0.2.1","dev":"eth1","weight":1,"flags":[]}]}]`), nil
+			}
 			if f.firstRoute != "" {
 				return []byte(`[{"dst":"default","dev":"` + f.firstRoute + `"},{"dst":"default","gateway":"10.0.0.1","dev":"eth0"}]`), nil
 			}
@@ -660,6 +668,8 @@ func TestUnmetAcceptsAnUnpluggedLink(t *testing.T) {
 		{"static uplink configured without its address", static, "configured", bare, nil, false, nil, verifyAddressMissing},
 		{"IPv4 lost", uplinkDHCP, "configuring", bare, []string{"eth0"}, false, nil, verifyLostIPv4},
 		{"default route lost", uplinkDHCP, "configuring", bare, nil, true, nil, verifyRouteGone},
+		// An address kept on a link that lost carrier reaches nothing (#596).
+		{"IPv4 kept without carrier", uplinkDHCP, "configured", leftover, []string{"eth0"}, false, nil, verifyLostIPv4},
 		{"carrier lost", flagged, "configuring", []host.LinkStatus{{Name: "eth0", Flags: unplugged, Addresses: address}}, nil, false, []string{"eth0"}, verifyLinkState},
 		{"failed", uplinkDHCP, "failed", bare, nil, false, nil, verifyLinkState},
 		{"carrier", flagged, "configuring", []host.LinkStatus{{Name: "eth0", Flags: []string{"UP", "LOWER_UP"}, Addresses: address}}, nil, false, nil, verifyLinkState},
@@ -1275,11 +1285,48 @@ func TestObservePrefersARouteWithCarrier(t *testing.T) {
 	b.live(one)
 	b.net.devices["eth1"], b.net.noCarrier, b.net.firstRoute = true, map[string]bool{"eth1": true}, "eth1"
 	o, err := b.r.observe(t.Context(), false)
-	if err != nil || o.route != "eth0" {
-		t.Fatalf("route %q, %v; want eth0", o.route, err)
+	if err != nil || !slices.Equal(o.routes, []string{"eth1", "eth0"}) {
+		t.Fatalf("routes %q, %v", o.routes, err)
 	}
-	if _, route := o.connected(); !route {
-		t.Fatal("the route over eth0 is no obligation")
+	if _, routes := o.connected(); !slices.Equal(routes, []string{"eth0"}) {
+		t.Fatalf("routes held = %q, want the one over eth0", routes)
+	}
+	// Only a route over a link with carrier meets the obligation after a change (#596).
+	o.routes = []string{"eth1"}
+	if o.routed() {
+		t.Fatal("a route over the unplugged eth1 counted")
+	}
+}
+
+// A multipath default route lists its links under nexthops, without a dev of its own (#596).
+func TestObserveReadsMultipathRoutes(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	b.net.multipath = true
+	o, err := b.r.observe(t.Context(), false)
+	if err != nil || !slices.Equal(o.routes, []string{"eth0", "eth1"}) {
+		t.Fatalf("routes %q, %v", o.routes, err)
+	}
+}
+
+// A networkd starting or stopping is not stopped: its links are not unmanaged, and observe says it cannot tell (#596).
+func TestObserveWhileNetworkdRestarts(t *testing.T) {
+	b := newBench(t)
+	b.net.networkdState = "activating"
+	if o, err := b.r.observe(t.Context(), false); err == nil {
+		t.Fatalf("observation %+v while networkd restarts", o)
+	}
+}
+
+// Every default route on a link with carrier the apply keeps holds it to one: a first route on a link the new set
+// leaves out does not drop the obligation the second one, over eth0, gives (#596).
+func TestActivateHoldsASecondDefaultRoute(t *testing.T) {
+	b := newBench(t)
+	b.net.devices["eth1"], b.net.factory, b.net.leaseRoute, b.net.firstRoute = true, true, true, "eth1"
+	b.live(one)
+	id := b.gen(map[string]string{"50-andaru-eth0.network": "[Match]\nName=eth0\n\n[Network]\nAddress=192.168.1.1/24\n"})
+	if err := b.r.Activate(t.Context(), id); err == nil || !strings.Contains(err.Error(), "the IPv4 default route is gone") {
+		t.Fatalf("activate = %v", err)
 	}
 }
 

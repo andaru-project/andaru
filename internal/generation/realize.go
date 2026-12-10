@@ -606,7 +606,7 @@ func takesDynamicIPv6(data []byte) bool {
 type observation struct {
 	links   []host.LinkStatus
 	managed []host.Managed
-	route   string // interface of the IPv4 default route, if any
+	routes  []string // interfaces the IPv4 default routes leave by, a multipath route's every hop
 	// dns is what systemd-resolved reports per interface; nil when it was not asked.
 	dns map[string][]netip.Addr
 }
@@ -614,10 +614,11 @@ type observation struct {
 func (r Realizer) observe(ctx context.Context, withDNS bool) (observation, error) {
 	o := observation{managed: []host.Managed{}}
 	// networkctl fails outright while networkd is stopped. is-active exits non-zero for anything but active, and prints
-	// the state it found; with no state printed, systemd did not answer, and nothing says what networkd manages.
+	// the state it found; with no state printed, systemd did not answer, and nothing says what networkd manages. Nor
+	// does a networkd starting or stopping, which is not stopped (#596).
 	state, err := r.Run(ctx, "/usr/bin/systemctl", "is-active", "systemd-networkd.service")
-	if err != nil && strings.TrimSpace(string(state)) == "" {
-		return o, fmt.Errorf("ask systemd whether networkd runs: %w", err)
+	if s := strings.TrimSpace(string(state)); err != nil && s != "inactive" && s != "failed" {
+		return o, fmt.Errorf("ask systemd whether networkd runs (%s): %w", s, err)
 	}
 	if err == nil {
 		data, err := r.Run(ctx, "/usr/bin/networkctl", "list", "--json=short")
@@ -639,19 +640,21 @@ func (r Realizer) observe(ctx context.Context, withDNS bool) (observation, error
 		return o, err
 	}
 	var routes []struct {
-		Dev string `json:"dev"`
+		Dev      string `json:"dev"`
+		Nexthops []struct {
+			Dev string `json:"dev"`
+		} `json:"nexthops"`
 	}
 	if err := json.Unmarshal(data, &routes); err != nil {
 		return o, fmt.Errorf("decode default routes: %w", err)
 	}
-	// The first default route a link with carrier holds, else the first: connected holds an apply only to a route that
-	// reached something (#592).
-	carried := o.carried()
 	for _, route := range routes {
-		if o.route == "" || !slices.Contains(carried, o.route) && slices.Contains(carried, route.Dev) {
-			o.route = route.Dev
+		o.routes = append(o.routes, route.Dev)
+		for _, hop := range route.Nexthops {
+			o.routes = append(o.routes, hop.Dev)
 		}
 	}
+	o.routes = slices.DeleteFunc(o.routes, func(dev string) bool { return dev == "" })
 	if withDNS {
 		if data, err = r.Run(ctx, "/usr/bin/resolvectl", "dns"); err == nil {
 			o.dns, err = host.ParseResolvedDNS(data)
@@ -676,9 +679,10 @@ func globalIPv4(l host.LinkStatus) bool {
 }
 
 // connected lists the physical interfaces and PPPoE sessions networkd manages with carrier and a global IPv4 address,
-// and whether one carries the default route: each must still have one after a change. A link without carrier reaches
-// nothing, and a change may leave it waiting for a cable (#592).
-func (o observation) connected() (names []string, route bool) {
+// and the links it manages with carrier that a default route leaves by: each must still have its address, and some
+// link with carrier a default route, after a change. A link without carrier reaches nothing, and a change may leave
+// it waiting for a cable (#592).
+func (o observation) connected() (names, routes []string) {
 	carried := o.carried()
 	for _, m := range o.managed {
 		if !slices.Contains(carried, m.Name) {
@@ -687,9 +691,17 @@ func (o observation) connected() (names []string, route bool) {
 		if l, ok := o.link(m.Name); ok && (l.Kind == "" || l.Kind == "ppp") && globalIPv4(l) {
 			names = append(names, m.Name)
 		}
-		route = route || (o.route != "" && o.route == m.Name)
+		if slices.Contains(o.routes, m.Name) {
+			routes = append(routes, m.Name)
+		}
 	}
-	return names, route
+	return names, routes
+}
+
+// routed says whether a default route leaves by a link with carrier: one on an unplugged link reaches nothing (#596).
+func (o observation) routed() bool {
+	carried := o.carried()
+	return slices.ContainsFunc(o.routes, func(dev string) bool { return slices.Contains(carried, dev) })
 }
 
 // carried lists the links with carrier: one that loses it in a change is cut off, not waiting for a cable.
@@ -822,12 +834,13 @@ func (o observation) unmet(set []placed, names []string, route bool, carried []s
 			return msg.New(verifyDNS).With(map[string]any{"interface": m.Name, "servers": addrList(o.dns[m.Name]), "declared": addrList(want)})
 		}
 	}
+	// An address kept on a link that lost carrier reaches nothing (#596).
 	for _, name := range names {
-		if l, ok := o.link(name); !ok || !globalIPv4(l) {
+		if l, ok := o.link(name); !ok || !globalIPv4(l) || !slices.Contains(l.Flags, "LOWER_UP") {
 			return msg.New(verifyLostIPv4).With(map[string]any{"interface": name})
 		}
 	}
-	if route && o.route == "" {
+	if route && !o.routed() {
 		// The PPPoE sessions that are down say why.
 		var down []string
 		for _, name := range pppSessions(set) {
@@ -899,7 +912,7 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	if err != nil {
 		return err
 	}
-	names, route := before.connected()
+	names, routes := before.connected()
 	names = slices.DeleteFunc(names, func(name string) bool {
 		// A session the new set drops is stopped: its interface is not expected back.
 		if l, _ := before.link(name); l.Kind == "ppp" {
@@ -922,11 +935,14 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	}
 	names = slices.DeleteFunc(names, leftOut)
 	// Nor is a default route the factory network's DHCP gave, on any link, when the new set gives none: the seed carries
-	// no gateway and makes the management port static, so the route its lease gave goes too (#559).
-	factory := slices.ContainsFunc(before.managed, func(m host.Managed) bool {
-		return m.Name == before.route && m.NetworkFile == FactoryNetwork
+	// no gateway and makes the management port static, so the route its lease gave goes too (#559). A default route on
+	// any other link with carrier still holds the apply to one (#596).
+	routes = slices.DeleteFunc(routes, func(name string) bool {
+		return leftOut(name) || !givesRoute(next) && slices.ContainsFunc(before.managed, func(m host.Managed) bool {
+			return m.Name == name && m.NetworkFile == FactoryNetwork
+		})
 	})
-	route = route && !leftOut(before.route) && !(factory && !givesRoute(next))
+	route := len(routes) > 0
 
 	// State first: a kill before the pointer moves leaves a generation that was never pending.
 	if err := r.writeState("activate:state-activating", id, State{State: Activating, Previous: p.Live}); err != nil {
