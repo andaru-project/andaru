@@ -194,6 +194,28 @@ func TestIPsecStartFailureRollsBack(t *testing.T) {
 	}
 }
 
+// A strongSwan systemd cannot place, not answered for, starting or stopping, may have read the old swanctl.conf: the
+// activation starts it, which waits for a start under way, and then loads the file as for a running one (#596).
+func TestIPsecLoadsIntoAnUnplacedStrongSwan(t *testing.T) {
+	for name, set := range map[string]func(*fakeNetworkd){
+		"silent":       func(f *fakeNetworkd) { f.fail = "systemctl is-active strongswan.service" },
+		"activating":   func(f *fakeNetworkd) { f.strongswanState = "activating" },
+		"deactivating": func(f *fakeNetworkd) { f.strongswanState = "deactivating" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.live(one)
+			set(b.net)
+			if err := b.r.Activate(t.Context(), b.gen(withIPsec(swanctlConf(ipsA)))); err != nil {
+				t.Fatal(err)
+			}
+			if start, load := b.index("systemctl start strongswan.service"), b.index("swanctl --load-all --clear --file "+ipsecConf); start < 0 || load < start {
+				t.Fatalf("not started, then loaded: %q", b.net.argv)
+			}
+		})
+	}
+}
+
 // A reset's teardown stops strongSwan, removes its files and deletes the XFRM device.
 func TestIPsecTeardown(t *testing.T) {
 	b := newBench(t)

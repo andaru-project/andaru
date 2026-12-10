@@ -40,7 +40,7 @@ func (r Realizer) runOn(ctx context.Context, unit string, from, to []placed, pat
 	switch {
 	case !want:
 		action = "stop"
-	case !had || !r.active(ctx, unit):
+	case !had || !r.runs(ctx, unit):
 		action = "restart"
 	default:
 		for _, p := range paths {

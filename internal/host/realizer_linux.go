@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -219,18 +218,34 @@ func ReadManaged(ctx context.Context) ([]Managed, error) {
 
 func readManaged(ctx context.Context, run func(context.Context, string, ...string) ([]byte, error)) ([]Managed, error) {
 	// networkctl fails outright while networkd is stopped.
-	if _, err := run(ctx, "/usr/bin/systemctl", "is-active", "--quiet", "systemd-networkd.service"); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			return []Managed{}, nil
-		}
+	if runs, err := networkdRuns(ctx, run); err != nil {
 		return nil, err
+	} else if !runs {
+		return []Managed{}, nil
 	}
 	data, err := run(ctx, "/usr/bin/networkctl", "list", "--json=short")
 	if err != nil {
 		return nil, err
 	}
 	return ParseManaged(data)
+}
+
+// networkdRuns asks systemd whether networkd runs. A networkd starting or stopping is neither running nor stopped, and
+// is-active reports it as stopped (exit 3): ActiveState names it, and it is an error, as is a systemd that does not
+// answer (#596). A unit that does not exist is inactive.
+func networkdRuns(ctx context.Context, run func(context.Context, string, ...string) ([]byte, error)) (bool, error) {
+	out, err := run(ctx, "/usr/bin/systemctl", "show", "--property=ActiveState", "--value", "systemd-networkd.service")
+	if err != nil {
+		return false, err
+	}
+	switch state := strings.TrimSpace(string(out)); state {
+	case "active", "reloading":
+		return true, nil
+	case "inactive", "failed":
+		return false, nil
+	default:
+		return false, fmt.Errorf("systemd-networkd is %q", state)
+	}
 }
 
 // ReadBootUnit reports that andaru-network-boot.service, which puts the confirmed generation into /run at boot, is enabled.

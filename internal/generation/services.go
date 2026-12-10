@@ -3,6 +3,7 @@ package generation
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -57,9 +58,27 @@ func (r Realizer) waitFor(ctx context.Context, check func() error) error {
 	}
 }
 
-func (r Realizer) active(ctx context.Context, unit string) bool {
-	_, err := r.Run(ctx, "/usr/bin/systemctl", "is-active", "--quiet", unit)
-	return err == nil
+// active says whether a unit runs. is-active exits non-zero for anything but active, and prints the state it found;
+// with no state printed, systemd did not answer. Neither that nor a unit starting or stopping (errUnsettled) is a
+// stopped unit: both are errors (#596). A unit reloading is active.
+func (r Realizer) active(ctx context.Context, unit string) (bool, error) {
+	out, err := r.Run(ctx, "/usr/bin/systemctl", "is-active", unit)
+	state := strings.TrimSpace(string(out))
+	switch {
+	case err == nil || state == "inactive" || state == "failed":
+		return err == nil, nil
+	case state == "":
+		return false, fmt.Errorf("ask systemd whether %s runs: %w", unit, err)
+	}
+	return false, fmt.Errorf("%s is %s: %w", unit, state, errUnsettled)
+}
+
+var errUnsettled = errors.New("neither running nor stopped")
+
+// runs is active for a unit a restart is harmless to: one systemd cannot say runs is restarted.
+func (r Realizer) runs(ctx context.Context, unit string) bool {
+	ok, _ := r.active(ctx, unit)
+	return ok
 }
 
 // services moves the DHCP server, the DNS service and the host resolver from one set of files to the other,

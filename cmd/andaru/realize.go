@@ -84,6 +84,9 @@ func runTool(ctx context.Context, limit time.Duration, name string, args ...stri
 	defer cancel()
 	for attempt := 1; ; attempt++ {
 		cmd := exec.CommandContext(ctx, name, args...)
+		// A descendant that keeps the tool's output open must not hold the call, and the generations lock, past the
+		// tool: none of the tools run leaves one behind, so the wait is bounded rather than tuned (#596).
+		cmd.WaitDelay = time.Second
 		var stderr toolStderr
 		cmd.Stderr = &stderr
 		out, err := cmd.Output()

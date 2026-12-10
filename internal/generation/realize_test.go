@@ -66,6 +66,8 @@ type fakeNetworkd struct {
 	keaRefuse           string                  // a command Kea answers with result 1
 	noCarrier           map[string]bool         // devices without carrier: no LOWER_UP, operstate UNKNOWN
 	firstRoute          string                  // a device whose default route ip lists before eth0's
+	multipath           bool                    // eth0's default route is a multipath one over eth0 and eth1
+	networkdState       string                  // what systemctl is-active says of a networkd neither active nor stopped
 	keaBy               map[string]net.Listener // by control socket name
 	routes              map[string]string       // protocol 77 routes: prefix to "via dev"
 	pd                  []string                // networkd's unreachable routes for the prefixes the WAN holds
@@ -82,10 +84,14 @@ type fakeNetworkd struct {
 	offloadSets []string
 	// strongswan says strongswan.service runs; sas is what swanctl --list-sas --pretty prints.
 	strongswan bool
-	sas        string
-	sasErr     error // fails swanctl --list-sas
+	// strongswanState is what is-active says of a strongswan.service neither running nor stopped.
+	strongswanState string
+	sas             string
+	sasErr          error // fails swanctl --list-sas
 	// upnp says andaru-upnp.service runs.
 	upnp bool
+	// unboundState is what systemctl is-active says of an unbound.service that is not active; empty when it is.
+	unboundState string
 	// metrics says which of andaru-metrics.service and prometheus-node-exporter.service run.
 	metrics map[string]bool
 	// failed are the units systemd left failed at their start limit: they start only after reset-failed.
@@ -223,17 +229,24 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		return []byte(out.String()), nil
 	case strings.HasPrefix(command, "systemctl show -p LoadState --value andaru-pppoe-"):
 		return []byte(map[bool]string{false: "not-found\n", true: "loaded\n"}[f.pppLoaded]), nil
-	case command == "systemctl is-active --quiet strongswan.service":
+	case command == "systemctl is-active strongswan.service":
+		if f.strongswanState != "" {
+			return []byte(f.strongswanState + "\n"), errors.New("exit status 3")
+		}
 		if !f.strongswan {
-			return nil, errors.New("inactive")
+			return []byte("inactive\n"), errors.New("exit status 3")
 		}
 	case command == "systemctl start strongswan.service":
 		f.strongswan = true
 	case command == "systemctl stop strongswan.service":
 		f.strongswan, f.sas = false, ""
-	case command == "systemctl is-active --quiet andaru-upnp.service":
+	case command == "systemctl is-active andaru-upnp.service":
 		if !f.upnp {
-			return nil, errors.New("inactive")
+			return []byte("inactive\n"), errors.New("exit status 3")
+		}
+	case command == "systemctl is-active unbound.service":
+		if f.unboundState != "" {
+			return []byte(f.unboundState + "\n"), errors.New("exit status 3")
 		}
 	case command == "systemctl start --no-block andaru-upnp.service" || command == "systemctl restart --no-block andaru-upnp.service":
 		f.upnp = true
@@ -247,7 +260,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		switch args[0] {
 		case "is-active":
 			if !f.metrics[unit] {
-				return nil, errors.New("inactive")
+				return []byte("inactive\n"), errors.New("exit status 3")
 			}
 		case "is-failed":
 			if !f.failed[unit] {
@@ -266,6 +279,9 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 	case command == "swanctl --list-sas --pretty":
 		return []byte(f.sas), f.sasErr
 	case command == "systemctl is-active systemd-networkd.service":
+		if f.networkdState != "" {
+			return []byte(f.networkdState + "\n"), errors.New("exit status 3")
+		}
 		if f.stopped {
 			return []byte("inactive\n"), errors.New("exit status 3")
 		}
@@ -435,6 +451,9 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			return []byte("[]"), nil
 		}
 		if len(f.address["eth0"]) > 0 && (!f.leaseRoute || slices.Contains(f.address["eth0"], "10.0.1.19/20")) {
+			if f.multipath {
+				return []byte(`[{"dst":"default","flags":[],"nexthops":[{"gateway":"10.0.0.1","dev":"eth0","weight":1,"flags":[]},{"gateway":"10.0.2.1","dev":"eth1","weight":1,"flags":[]}]}]`), nil
+			}
 			if f.firstRoute != "" {
 				return []byte(`[{"dst":"default","dev":"` + f.firstRoute + `"},{"dst":"default","gateway":"10.0.0.1","dev":"eth0"}]`), nil
 			}
@@ -660,6 +679,8 @@ func TestUnmetAcceptsAnUnpluggedLink(t *testing.T) {
 		{"static uplink configured without its address", static, "configured", bare, nil, false, nil, verifyAddressMissing},
 		{"IPv4 lost", uplinkDHCP, "configuring", bare, []string{"eth0"}, false, nil, verifyLostIPv4},
 		{"default route lost", uplinkDHCP, "configuring", bare, nil, true, nil, verifyRouteGone},
+		// An address kept on a link that lost carrier reaches nothing (#596).
+		{"IPv4 kept without carrier", uplinkDHCP, "configured", leftover, []string{"eth0"}, false, nil, verifyLostIPv4},
 		{"carrier lost", flagged, "configuring", []host.LinkStatus{{Name: "eth0", Flags: unplugged, Addresses: address}}, nil, false, []string{"eth0"}, verifyLinkState},
 		{"failed", uplinkDHCP, "failed", bare, nil, false, nil, verifyLinkState},
 		{"carrier", flagged, "configuring", []host.LinkStatus{{Name: "eth0", Flags: []string{"UP", "LOWER_UP"}, Addresses: address}}, nil, false, nil, verifyLinkState},
@@ -1108,6 +1129,95 @@ func TestFailedAuthorizationPublicationRestoresPriorDigest(t *testing.T) {
 	}
 }
 
+// A directory sync that fails after the live pointer's rename leaves the generation live: its digest stays (#596).
+func TestLivePointerSyncFailureKeepsTheNewDigest(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	live := b.read(1).AuthorizationDigest
+	initializeAuthorization(t, b.r.StateDir, live)
+	changed := "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	id := create(t, b.dir, Manifest{SavedVersion: "8", AuthorizationDigest: changed, ConfirmTimeoutSeconds: 120}, two)
+	b.r.failAt = func(step string) error {
+		if step != "activate:pointers-live" {
+			return nil
+		}
+		p := b.pointers()
+		p.Live = &id
+		if err := writeJSON(filepath.Join(b.dir, "pointers.json"), p); err != nil {
+			t.Fatal(err)
+		}
+		return errors.New("sync the directory: input/output error")
+	}
+	// It runs live, awaiting confirmation: the apply did not fail.
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.wantPointers(1, 0, id, id)
+	if state := authorizationState(t, b.r.StateDir); state.LiveDigest != changed {
+		t.Fatalf("authorization state = %+v, want the live generation's digest", state)
+	}
+}
+
+// The same holds for a rollback: pointers that landed name what was restored, whose digest stays (#596).
+func TestRollbackPointerSyncFailureKeepsTheRestoredDigest(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	live := b.read(1).AuthorizationDigest
+	initializeAuthorization(t, b.r.StateDir, live)
+	changed := "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	id := create(t, b.dir, Manifest{SavedVersion: "8", AuthorizationDigest: changed, ConfirmTimeoutSeconds: 120}, two)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.r.failAt = func(step string) error {
+		if step != "rollback:pointers" {
+			return nil
+		}
+		p := b.pointers()
+		p.Pending, p.Live = nil, p.Confirmed
+		if err := writeJSON(filepath.Join(b.dir, "pointers.json"), p); err != nil {
+			t.Fatal(err)
+		}
+		return errors.New("sync the directory: input/output error")
+	}
+	if err := b.timerFires(id); err != nil {
+		t.Fatal(err)
+	}
+	if g := b.read(id); g.State.State != RolledBack {
+		t.Fatalf("state = %+v", g.State)
+	}
+	b.wantPointers(1, 0, 0, 1)
+	if state := authorizationState(t, b.r.StateDir); state.LiveDigest != live {
+		t.Fatalf("authorization state = %+v, want the restored generation's digest", state)
+	}
+}
+
+// A pointers file the failed write left missing is no landed rollback to no generation, whose pointers are all empty.
+func TestMissingPointersAreNotALandedRollback(t *testing.T) {
+	b := newBench(t)
+	b.net.apply()
+	id := b.gen(one)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.r.failAt = func(step string) error {
+		if step != "rollback:pointers" {
+			return nil
+		}
+		if err := os.Remove(filepath.Join(b.dir, "pointers.json")); err != nil {
+			t.Fatal(err)
+		}
+		return errors.New("sync the directory: input/output error")
+	}
+	if err := b.timerFires(id); err == nil {
+		t.Fatal("a missing pointers file passed for a landed rollback")
+	}
+	// Read synthesizes a rollback for a generation no longer pending: the record itself must not claim one.
+	if data, _ := os.ReadFile(filepath.Join(b.dir, itoa(id), "state.json")); strings.Contains(string(data), string(RolledBack)) {
+		t.Fatalf("state.json = %s", data)
+	}
+}
+
 func TestLockSerialises(t *testing.T) {
 	b := newBench(t)
 	b.live(one)
@@ -1275,11 +1385,68 @@ func TestObservePrefersARouteWithCarrier(t *testing.T) {
 	b.live(one)
 	b.net.devices["eth1"], b.net.noCarrier, b.net.firstRoute = true, map[string]bool{"eth1": true}, "eth1"
 	o, err := b.r.observe(t.Context(), false)
-	if err != nil || o.route != "eth0" {
-		t.Fatalf("route %q, %v; want eth0", o.route, err)
+	if err != nil || !slices.Equal(o.routes, []string{"eth1", "eth0"}) {
+		t.Fatalf("routes %q, %v", o.routes, err)
 	}
-	if _, route := o.connected(); !route {
-		t.Fatal("the route over eth0 is no obligation")
+	if _, routes := o.connected(); !slices.Equal(routes, []string{"eth0"}) {
+		t.Fatalf("routes held = %q, want the one over eth0", routes)
+	}
+	// Only a route over a link with carrier meets the obligation after a change (#596).
+	o.routes = []string{"eth1"}
+	if o.routed() {
+		t.Fatal("a route over the unplugged eth1 counted")
+	}
+}
+
+// Only a default route over a link with carrier meets the route obligation (#596).
+func TestUnmetRefusesARouteWithoutCarrier(t *testing.T) {
+	o := observation{links: []host.LinkStatus{{Name: "eth0", Flags: []string{"NO-CARRIER", "UP"}}}, routes: []string{"eth0"}}
+	if reason := o.unmet(nil, nil, true, nil); reason == nil || reason.Key != verifyRouteGone {
+		t.Fatalf("unmet = %v, want %q", reason, verifyRouteGone)
+	}
+}
+
+// A multipath default route lists its links under nexthops, without a dev of its own (#596).
+func TestObserveReadsMultipathRoutes(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	b.net.multipath = true
+	o, err := b.r.observe(t.Context(), false)
+	if err != nil || !slices.Equal(o.routes, []string{"eth0", "eth1"}) {
+		t.Fatalf("routes %q, %v", o.routes, err)
+	}
+}
+
+// A networkd starting or stopping is not stopped: its links are not unmanaged, and observe says it cannot tell (#596).
+func TestObserveWhileNetworkdRestarts(t *testing.T) {
+	for _, state := range []string{"activating", "deactivating"} {
+		b := newBench(t)
+		b.net.networkdState = state
+		if o, err := b.r.observe(t.Context(), false); err == nil {
+			t.Fatalf("observation %+v while networkd is %s", o, state)
+		}
+	}
+	// An apply is refused before it changes anything.
+	b := newBench(t)
+	b.live(one)
+	b.net.networkdState = "activating"
+	id := b.gen(two)
+	if err := b.r.Activate(t.Context(), id); err == nil {
+		t.Fatal("an apply took networkd starting for a baseline")
+	}
+	b.wantDisk(one)
+	b.wantPointers(1, 0, 0, 1)
+}
+
+// Every default route on a link with carrier the apply keeps holds it to one: a first route on a link the new set
+// leaves out does not drop the obligation the second one, over eth0, gives (#596).
+func TestActivateHoldsASecondDefaultRoute(t *testing.T) {
+	b := newBench(t)
+	b.net.devices["eth1"], b.net.factory, b.net.leaseRoute, b.net.firstRoute = true, true, true, "eth1"
+	b.live(one)
+	id := b.gen(map[string]string{"50-andaru-eth0.network": "[Match]\nName=eth0\n\n[Network]\nAddress=192.168.1.1/24\n"})
+	if err := b.r.Activate(t.Context(), id); err == nil || !strings.Contains(err.Error(), "the IPv4 default route is gone") {
+		t.Fatalf("activate = %v", err)
 	}
 }
 

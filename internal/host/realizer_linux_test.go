@@ -8,10 +8,8 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"fmt"
 	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -272,12 +270,12 @@ func TestReadManagedWithoutNetworkd(t *testing.T) {
 	run := func(_ context.Context, name string, args ...string) ([]byte, error) {
 		asked = append(asked, name+" "+strings.Join(args, " "))
 		if name == "/usr/bin/systemctl" {
-			return nil, fmt.Errorf("inactive: %w", &exec.ExitError{})
+			return []byte("inactive\n"), nil
 		}
 		return nil, errors.New("networkctl must not be asked")
 	}
 	got, err := readManaged(context.Background(), run)
-	if err != nil || got == nil || len(got) != 0 || len(asked) != 1 || asked[0] != "/usr/bin/systemctl is-active --quiet systemd-networkd.service" {
+	if err != nil || got == nil || len(got) != 0 || len(asked) != 1 || asked[0] != "/usr/bin/systemctl show --property=ActiveState --value systemd-networkd.service" {
 		t.Fatalf("got %v, %v after %q", got, err, asked)
 	}
 	run = func(_ context.Context, name string, _ ...string) ([]byte, error) {
@@ -288,6 +286,18 @@ func TestReadManagedWithoutNetworkd(t *testing.T) {
 	}
 	if _, err := readManaged(context.Background(), run); err == nil {
 		t.Fatal("a broken systemctl read as networkd stopped")
+	}
+	// A networkd starting or stopping is not stopped, though is-active says 3 for it (#596).
+	for _, state := range []string{"activating\n", "deactivating\n", ""} {
+		run = func(_ context.Context, name string, _ ...string) ([]byte, error) {
+			if name == "/usr/bin/systemctl" {
+				return []byte(state), nil
+			}
+			return nil, errors.New("networkctl must not be asked")
+		}
+		if got, err := readManaged(context.Background(), run); err == nil {
+			t.Fatalf("networkd %q read as %v", state, got)
+		}
 	}
 }
 

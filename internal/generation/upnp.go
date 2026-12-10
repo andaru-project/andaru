@@ -36,7 +36,7 @@ func (r Realizer) upnp(ctx context.Context, from, to []placed) error {
 		return nil
 	case !want:
 		action = "stop"
-	case !had || placedDigest(prev) == "" || placedDigest(prev) != placedDigest(next) || !r.active(ctx, upnpUnit):
+	case !had || placedDigest(prev) == "" || placedDigest(prev) != placedDigest(next) || !r.runs(ctx, upnpUnit):
 		// restart, never start: start merges into a queued or retrying start that may have read the old file.
 		action = "restart"
 	default:

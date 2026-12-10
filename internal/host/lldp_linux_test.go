@@ -96,10 +96,9 @@ func TestParseLLDPNeighborsPopulatedSanitizedAndFallbacks(t *testing.T) {
 }
 
 func TestReadLLDPNeighborsWhenNetworkdStopped(t *testing.T) {
-	inactiveErr := exec.Command("sh", "-c", "exit 3").Run()
 	got, err := readLLDPNeighbors(context.Background(), func(_ context.Context, name string, _ ...string) ([]byte, error) {
 		if name == "/usr/bin/systemctl" {
-			return nil, inactiveErr
+			return []byte("inactive\n"), nil
 		}
 		t.Fatalf("networkctl must not run when networkd is stopped, got %s", name)
 		return nil, nil
