@@ -1400,21 +1400,16 @@ func TestObserveWhileNetworkdRestarts(t *testing.T) {
 			t.Fatalf("observation %+v while networkd is %s", o, state)
 		}
 	}
-	// An apply waits for it to settle before it takes the baseline.
+	// An apply is refused before it changes anything.
 	b := newBench(t)
 	b.live(one)
 	b.net.networkdState = "activating"
-	asked := 0
-	b.net.onRun = func(command string) { // the fake's lock is held
-		if command == "systemctl is-active systemd-networkd.service" {
-			if asked++; asked == 2 {
-				b.net.networkdState = ""
-			}
-		}
+	id := b.gen(two)
+	if err := b.r.Activate(t.Context(), id); err == nil {
+		t.Fatal("an apply took networkd starting for a baseline")
 	}
-	if err := b.r.Activate(t.Context(), b.gen(two)); err != nil {
-		t.Fatal(err)
-	}
+	b.wantDisk(one)
+	b.wantPointers(1, 0, 0, 1)
 }
 
 // Every default route on a link with carrier the apply keeps holds it to one: a first route on a link the new set

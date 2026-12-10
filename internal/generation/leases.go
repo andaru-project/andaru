@@ -239,7 +239,13 @@ func (r Realizer) syncLeases(ctx context.Context) error {
 	}
 	// An Unbound starting may or may not have read the file: it is asked again until it settles (#596).
 	var running bool
-	if err := r.waitFor(ctx, func() (err error) { running, err = r.active(ctx, "unbound.service"); return err }); err != nil {
+	_ = r.waitFor(ctx, func() error {
+		if running, err = r.active(ctx, "unbound.service"); errors.Is(err, errUnsettled) {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
 		// Unbound may run the old names; without the file the next sync writes it and asks again.
 		return errors.Join(failed, err, os.Remove(path))
 	} else if !running {

@@ -916,9 +916,10 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	if err != nil {
 		return err
 	}
-	// A networkd starting or stopping says nothing of what it manages until it settles (#596).
-	var before observation
-	if err := r.waitFor(ctx, func() (err error) { before, err = r.observe(ctx, false); return err }); err != nil {
+	// A networkd starting or stopping says nothing of what it manages: the apply is refused before it changes anything,
+	// rather than wait out a restart within its own time limit (#596).
+	before, err := r.observe(ctx, false)
+	if err != nil {
 		return err
 	}
 	names, routes := before.connected()
