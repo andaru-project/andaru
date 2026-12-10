@@ -172,7 +172,9 @@ const (
 // every address count as taking the port everywhere.
 func hostListeners(d *declaration) []hostListener {
 	every := func(protocol string, port int, what string) hostListener { return hostListener{protocol, port, what, nil} }
-	out := []hostListener{every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6")}
+	out := []hostListener{every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6"),
+		// systemd-resolved, as Fedora configures it: Andaru leaves its LLMNR on (#605).
+		every("tcp", 5355, "LLMNR"), every("udp", 5355, "LLMNR")}
 	if port, ok := d.Management.sshPort(); ok {
 		out = append(out, every("tcp", port, sshListener))
 	}

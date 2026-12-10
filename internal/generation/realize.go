@@ -769,6 +769,7 @@ const (
 	verifyLostIPv4          msg.Key = "generation.verify.lostIPv4"
 	verifyRouteGone         msg.Key = "generation.verify.routeGone"
 	verifyRouteGoneSessions msg.Key = "generation.verify.routeGoneSessions"
+	verifyNotRunning        msg.Key = "generation.verify.notRunning"
 )
 
 // addrList is addresses as text: a, b.
@@ -1058,9 +1059,11 @@ func (r Realizer) swapAndVerify(ctx context.Context, next []placed, names []stri
 		if o, err := r.observe(verify, withDNS); err != nil {
 			reason = msg.Wrap(verifyObserveFailed, err)
 		} else if reason = o.unmet(next, names, route, carried); reason == nil {
-			// Pass the outer activate ctx so slow networkd convergence does not starve add-on readiness;
-			// verifyAddons applies its own bounded timeout within ctx.
-			return r.verifyAddons(ctx, next)
+			if reason = r.notRunning(verify, next); reason == nil {
+				// Pass the outer activate ctx so slow networkd convergence does not starve add-on readiness;
+				// verifyAddons applies its own bounded timeout within ctx.
+				return r.verifyAddons(ctx, next)
+			}
 		}
 		select {
 		case <-verify.Done():

@@ -98,6 +98,10 @@ type fakeNetworkd struct {
 	metrics map[string]bool
 	// failed are the units systemd left failed at their start limit: they start only after reset-failed.
 	failed map[string]bool
+	// crashes are the units that start and exit at once, as sshd on a port another service holds (#605).
+	crashes map[string]bool
+	// queued are the units whose restart systemd has queued but not yet run: the old instance still reads active.
+	queued map[string]bool
 }
 
 // exited makes an injected failure read as a tool that ran and exited 1, as runTool reports one.
@@ -279,6 +283,12 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			if !f.metrics[unit] {
 				return []byte("inactive\n"), errors.New("exit status 3")
 			}
+		case "show":
+			state, job := map[bool]string{false: "inactive", true: "active"}[f.metrics[unit] || f.queued[unit]], ""
+			if f.queued[unit] {
+				job = "7"
+			}
+			return []byte("ActiveState=" + state + "\nJob=" + job + "\n"), nil
 		case "is-failed":
 			if !f.failed[unit] {
 				return nil, errors.New("active")
@@ -289,7 +299,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			if f.failed[unit] {
 				return nil, errors.New("start-limit-hit")
 			}
-			f.metrics[unit] = true
+			f.metrics[unit] = !f.crashes[unit]
 		case "stop":
 			f.metrics[unit] = false
 		}
