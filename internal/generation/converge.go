@@ -57,9 +57,6 @@ func (r Realizer) held() ([]placed, error) {
 				return err
 			}
 			name := strings.TrimPrefix(dir, r.Root) + "/" + rel
-			if d.IsDir() && strings.Count(rel, "/") >= heldDepth-1 {
-				return fs.SkipDir // allowed names no file this deep
-			}
 			if !d.Type().IsRegular() || !allowed(name) {
 				return nil
 			}
@@ -90,28 +87,27 @@ func (r Realizer) held() ([]placed, error) {
 	return out, nil
 }
 
-const (
-	// heldDepth is how deep below its root an allowed file lies at most: an add-on's settings/<file>, an OpenVPN
-	// instance's ccd/<file>.
-	heldDepth = 3
-	// heldLimit bounds what held hashes: a larger file, which no generation writes, counts as changed unread.
-	heldLimit = 16 << 20
-)
+// heldLimit bounds what held hashes: a larger file, which no generation writes, counts as changed unread.
+const heldLimit = 16 << 20
 
-// heldFile reads one held file's digest without following a link or waiting on a FIFO an add-on put in its place.
+// heldFile reads the digest of the regular file at rel. What an add-on's user may swap in since the walk (a link, in
+// or out of the root, or a FIFO) is not Andaru's, and reads as gone.
 func heldFile(root *os.Root, rel string, content bool) (placed, error) {
-	file, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if errors.Is(err, syscall.ELOOP) {
-		return placed{}, fs.ErrNotExist // a link, swapped in since the walk: not Andaru's
-	} else if err != nil {
+	file, err := root.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		if there, lerr := root.Lstat(rel); lerr != nil || !there.Mode().IsRegular() {
+			return placed{}, fs.ErrNotExist
+		}
 		return placed{}, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
 		return placed{}, err
-	} else if !info.Mode().IsRegular() {
-		return placed{}, fs.ErrNotExist // not Andaru's: it writes regular files only
+	}
+	// os.Root follows a link inside it: what was opened must be the regular file at rel itself.
+	if there, err := root.Lstat(rel); err != nil || !info.Mode().IsRegular() || !os.SameFile(info, there) {
+		return placed{}, fs.ErrNotExist
 	} else if info.Size() > heldLimit {
 		return placed{}, nil
 	}

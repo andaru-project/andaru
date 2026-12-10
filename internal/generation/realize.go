@@ -981,10 +981,10 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	restored := r.bare()
 	err = nil
 	if p.Live != nil {
-		var g Generation
-		if g, err = read(dir, *p.Live, p); err == nil {
-			earlier = &g
-			restored, err = r.files(g)
+		var ran Generation
+		if ran, err = read(dir, *p.Live, p); err == nil {
+			earlier = &ran
+			restored, err = r.files(ran)
 		}
 	}
 	if err == nil {

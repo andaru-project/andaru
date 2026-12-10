@@ -2,12 +2,12 @@ package generation
 
 import (
 	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -370,17 +370,10 @@ func TestUnreadableUnsettledRecordChangesEverything(t *testing.T) {
 	}
 }
 
-// What an add-on's user can put in its runtime directory neither stops nor stalls held: a tree too deep for any
-// allowed file is not walked, and a file larger than any generation writes counts as changed unread.
+// A file larger than any generation writes, as an add-on's user may put in its runtime directory, counts as changed
+// unread: hashing it would stall every converge.
 func TestHeldBoundsWhatItReads(t *testing.T) {
 	b := newBench(t)
-	deep := filepath.Join(b.net.root, addonRuntimeDir, "evil", "settings")
-	for range 40 {
-		deep = filepath.Join(deep, strings.Repeat("d", 200))
-	}
-	if err := os.MkdirAll(deep[:4000], 0o755); err != nil && !errors.Is(err, syscall.ENAMETOOLONG) {
-		t.Fatal(err)
-	}
 	big := filepath.Join(b.net.root, addonRuntimeDir, "evil", "settings", "big")
 	writeFile(t, big, "")
 	if err := os.Truncate(big, heldLimit+1); err != nil {
@@ -392,5 +385,54 @@ func TestHeldBoundsWhatItReads(t *testing.T) {
 	}
 	if i := slices.IndexFunc(held, func(f placed) bool { return f.path == addonRuntimeDir+"evil/settings/big" }); i < 0 || placedDigest(held[i]) != "" {
 		t.Fatalf("held %+v", held)
+	}
+}
+
+// held keeps a CRL's content: a CRL issued again with the same revocations ends no SA.
+func TestHeldKeepsTheCRLsContent(t *testing.T) {
+	b := newBench(t)
+	ca := ipsecDir + "/x509ca/ca_00000001-0000-4000-8000-000000000001"
+	crl := ipsecDir + "/x509crl/ca_00000001-0000-4000-8000-000000000001.crl"
+	conf := "connections {\n\t" + ipsA + " {\n\t\tremote {\n\t\t\tcacerts = " + ca + ".pem\n\t\t}\n\t}\n}\n"
+	writeFile(t, filepath.Join(b.net.root, ipsecConf), conf)
+	writeFile(t, filepath.Join(b.net.root, ca+".pem"), "CA\n")
+	writeFile(t, filepath.Join(b.net.root, crl), testCRL(t, 1, 7))
+	held, err := b.r.held()
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, _ := ipsecConnectionFingerprints(held)
+	is, _ := ipsecConnectionFingerprints([]placed{{path: ipsecConf, data: []byte(conf)}, {path: ca + ".pem", data: []byte("CA\n")}, {path: crl, data: []byte(testCRL(t, 2, 7))}})
+	if was[ipsA] == "" || was[ipsA] != is[ipsA] {
+		t.Fatalf("held %q, target %q", was[ipsA], is[ipsA])
+	}
+}
+
+// A file swapped since the walk saw it for a link, out of the root or in it, reads as gone.
+func TestHeldFileRefusesWhatWasSwappedIn(t *testing.T) {
+	dir, outside := t.TempDir(), filepath.Join(t.TempDir(), "secret")
+	writeFile(t, outside, "secret\n")
+	writeFile(t, filepath.Join(dir, "other"), "other\n")
+	for _, swap := range []func(path string) error{
+		func(path string) error { return os.Symlink(outside, path) },
+		func(path string) error { return os.Symlink("other", path) },
+	} {
+		path := filepath.Join(dir, "x")
+		writeFile(t, path, "walked\n")
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := swap(path); err != nil {
+			t.Fatal(err)
+		}
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := heldFile(root, "x", false); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("heldFile = %v", err)
+		}
+		_ = root.Close()
+		_ = os.Remove(path)
 	}
 }
