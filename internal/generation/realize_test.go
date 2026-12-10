@@ -1118,6 +1118,65 @@ func TestFailedAuthorizationPublicationRestoresPriorDigest(t *testing.T) {
 	}
 }
 
+// A directory sync that fails after the live pointer's rename leaves the generation live: its digest stays (#596).
+func TestLivePointerSyncFailureKeepsTheNewDigest(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	live := b.read(1).AuthorizationDigest
+	initializeAuthorization(t, b.r.StateDir, live)
+	changed := "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	id := create(t, b.dir, Manifest{SavedVersion: "8", AuthorizationDigest: changed, ConfirmTimeoutSeconds: 120}, two)
+	b.r.failAt = func(step string) error {
+		if step != "activate:pointers-live" {
+			return nil
+		}
+		p := b.pointers()
+		p.Live = &id
+		if err := writeJSON(filepath.Join(b.dir, "pointers.json"), p); err != nil {
+			t.Fatal(err)
+		}
+		return errors.New("sync the directory: input/output error")
+	}
+	if err := b.r.Activate(t.Context(), id); err == nil {
+		t.Fatal("activation hid the failed sync")
+	}
+	b.wantPointers(1, 0, id, id)
+	if state := authorizationState(t, b.r.StateDir); state.LiveDigest != changed {
+		t.Fatalf("authorization state = %+v, want the live generation's digest", state)
+	}
+}
+
+// The same holds for a rollback: pointers that landed name what was restored, whose digest stays (#596).
+func TestRollbackPointerSyncFailureKeepsTheRestoredDigest(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	live := b.read(1).AuthorizationDigest
+	initializeAuthorization(t, b.r.StateDir, live)
+	changed := "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	id := create(t, b.dir, Manifest{SavedVersion: "8", AuthorizationDigest: changed, ConfirmTimeoutSeconds: 120}, two)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.r.failAt = func(step string) error {
+		if step != "rollback:pointers" {
+			return nil
+		}
+		p := b.pointers()
+		p.Pending, p.Live = nil, p.Confirmed
+		if err := writeJSON(filepath.Join(b.dir, "pointers.json"), p); err != nil {
+			t.Fatal(err)
+		}
+		return errors.New("sync the directory: input/output error")
+	}
+	if err := b.timerFires(id); err == nil {
+		t.Fatal("rollback hid the failed sync")
+	}
+	b.wantPointers(1, 0, 0, 1)
+	if state := authorizationState(t, b.r.StateDir); state.LiveDigest != live {
+		t.Fatalf("authorization state = %+v, want the restored generation's digest", state)
+	}
+}
+
 func TestLockSerialises(t *testing.T) {
 	b := newBench(t)
 	b.live(one)

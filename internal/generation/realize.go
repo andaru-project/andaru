@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -148,6 +149,14 @@ func (r Realizer) writePointers(step string, p Pointers) error {
 	}
 	p.Takeover = nil // read from older trees, never written
 	return writeJSON(filepath.Join(r.dir(), "pointers.json"), p)
+}
+
+// landed says whether pointers.json reads as p after a write of it failed: one whose directory sync failed after the
+// rename did land (#596).
+func (r Realizer) landed(p Pointers) bool {
+	got, err := readPointers(r.dir())
+	p.Takeover = nil
+	return err == nil && reflect.DeepEqual(got, p)
 }
 
 func (r Realizer) writeState(step string, id int, s State) error {
@@ -977,6 +986,9 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 		}
 		p.Live = &id
 		if err := r.writePointers("activate:pointers-live", p); err != nil {
+			if r.landed(p) {
+				return err // the generation runs live: its digest stays
+			}
 			restoreErr := advanceAuthorization(authorization, previousDigest)
 			return errors.Join(err, restoreErr)
 		}
@@ -1191,7 +1203,7 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	}
 	p.Pending, p.Live = nil, live
 	if err := r.writePointers("rollback:pointers", p); err != nil {
-		if currentErr != nil {
+		if currentErr != nil || r.landed(p) {
 			return err
 		}
 		return errors.Join(err, advanceAuthorization(authorization, currentDigest))
