@@ -263,14 +263,20 @@ func (r *renderer) upnpTaken() []string {
 	return out
 }
 
-// upnpPublicAddress is the uplink's first static public IPv4 address, if it holds one.
+// upnpPublicAddress is the uplink's first static public IPv4 address that no 1:1 entry on its zone maps, if it holds
+// one. A 1:1 entry's destination NAT runs ahead of miniupnpd's chain, so a mapping on its address never sees traffic.
 func (r *renderer) upnpPublicAddress() string {
 	ext, _ := r.segmentByID(r.d.UPnP.ExternalSegment)
 	if ext.Addressing.IPv4.Mode != "static" {
 		return ""
 	}
+	mapped := func(a netip.Addr) bool {
+		return slices.ContainsFunc(r.d.NAT.OneToOne, func(o oneToOne) bool {
+			return o.Enabled && o.Zone == ext.Zone && prefixOf(o.External).Contains(a)
+		})
+	}
 	for _, raw := range ext.Addressing.IPv4.Addresses {
-		if p, err := netip.ParsePrefix(raw); err == nil && publicIPv4(p.Addr()) {
+		if p, err := netip.ParsePrefix(raw); err == nil && publicIPv4(p.Addr()) && !mapped(p.Addr()) {
 			return p.Addr().String()
 		}
 	}

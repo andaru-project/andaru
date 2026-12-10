@@ -3025,6 +3025,7 @@
   "engine.config.upnp.aclAddressInvalid": "Expected an IPv4 network in CIDR notation, such as 192.168.1.0/24.",
   "engine.config.upnp.aclAllowRequired": "Add an allow rule for a network on a listen segment: anything the ACL does not allow is denied.",
   "engine.config.upnp.aclPortsInvalid": "Expected a port or a range, such as 1024-65535.",
+  "engine.config.upnp.externalAddressOneToOne": "A 1:1 NAT entry on this uplink maps this address, so no UPnP mapping on it would receive traffic. Set an address no 1:1 entry maps.",
   "engine.config.upnp.externalAddressPrivate": "Expected a public IPv4 address: miniupnpd maps no port on a private one.",
   "engine.config.upnp.externalNotUplink": "Expected an IPv4 uplink: a segment with an IPv4 gateway, DHCPv4 or a PPPoE link.",
   "engine.config.upnp.externalPrivate": "This uplink's address is private, on which miniupnpd maps no port. Set the public address it is reached on.",
