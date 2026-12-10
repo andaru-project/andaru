@@ -36,6 +36,8 @@ func TestSSHPortIsAHostListener(t *testing.T) {
 func TestSSHPortTaken(t *testing.T) {
 	refusedAt(t, withSSH(fixtureMap(t), true, 8443), "/management/ssh/port")
 	refusedAt(t, withSSH(fixtureMap(t), true, 53), "/management/ssh/port")
+	// systemd-resolved answers LLMNR on every address (#605).
+	refusedAt(t, withSSH(fixtureMap(t), true, 5355), "/management/ssh/port")
 	// Off, it takes nothing.
 	accepted(t, withSSH(fixtureMap(t), false, 8443))
 	for _, port := range []int{0, 65536} {

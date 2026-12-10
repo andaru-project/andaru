@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // sshd starts with its configuration, keeps running across an apply that leaves it alone or changes only admin's keys,
@@ -65,5 +66,20 @@ func TestSSHLifecycle(t *testing.T) {
 	step("")
 	if b.net.ran("systemctl stop "+sshUnit) != 1 || b.exists(sshConf[1:]) || b.exists(sshKeys[1:]) {
 		t.Fatalf("not stopped: %q", b.net.argv)
+	}
+}
+
+// An sshd that cannot run on its configuration, as on a port another service holds, fails the apply (#605).
+func TestSSHThatDoesNotRunFailsTheApply(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	b.net.crashes = map[string]bool{sshUnit: true}
+	b.r.VerifyWait = 100 * time.Millisecond
+	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, sshConf: "Port 5355\n", sshKeys: "ssh-ed25519 AAAA a@b\n"})
+	if err := b.r.Activate(t.Context(), id); err == nil {
+		t.Fatal("activation succeeded although sshd does not run")
+	}
+	if g := b.read(id); g.State.State != Failed || g.Reason == nil || g.Reason.Key != verifyNotRunning || g.Reason.Params["unit"] != sshUnit {
+		t.Fatalf("state = %+v", g.State)
 	}
 }

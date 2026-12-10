@@ -3206,6 +3206,7 @@
   "engine.generation.verify.linkState": "The network was not verified in time: {interface} is {state}.",
   "engine.generation.verify.lostIPv4": "The network was not verified in time: {interface} lost its IPv4 address.",
   "engine.generation.verify.notObserved": "The network was not verified in time: networkd was not observed.",
+  "engine.generation.verify.notRunning": "The apply was not verified in time: {unit} is not running.",
   "engine.generation.verify.observeFailed": "The network was not verified in time: {detail}.",
   "engine.generation.verify.routeGone": "The network was not verified in time: the IPv4 default route is gone.",
   "engine.generation.verify.routeGoneSessions": "The network was not verified in time: the IPv4 default route is gone, and these PPPoE sessions are not up or have no IPv4 address: {sessions}.",

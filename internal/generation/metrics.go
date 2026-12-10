@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 const (
@@ -67,10 +69,13 @@ func (r Realizer) runOn(ctx context.Context, unit string, from, to []placed, pat
 	return nil
 }
 
-// bootMetrics queues the listener, node_exporter, rsyslog and sshd behind the boot that placed their files.
+// confUnits are the listener, node_exporter, rsyslog and sshd, each with the file runOn runs it on.
+var confUnits = [][2]string{{metricsUnit, metricsConf}, {nodeExporterUnit, nodeExporterEnv}, {syslogUnit, syslogConf}, {sshUnit, sshConf}}
+
+// bootMetrics queues confUnits behind the boot that placed their files.
 func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {
 	var errs []error
-	for _, u := range [][2]string{{metricsUnit, metricsConf}, {nodeExporterUnit, nodeExporterEnv}, {syslogUnit, syslogConf}, {sshUnit, sshConf}} {
+	for _, u := range confUnits {
 		if _, ok := find(set, u[1]); ok {
 			if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", u[0]); err != nil {
 				errs = append(errs, err)
@@ -78,6 +83,17 @@ func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// notRunning names the first of confUnits that set runs on a file but systemd does not report running: one that cannot
+// start, as sshd on a port another service holds (#605), fails the apply.
+func (r Realizer) notRunning(ctx context.Context, set []placed) *msg.Error {
+	for _, u := range confUnits {
+		if _, ok := find(set, u[1]); ok && !r.runs(ctx, u[0]) {
+			return msg.New(verifyNotRunning).With(map[string]any{"unit": u[0]})
+		}
+	}
+	return nil
 }
 
 // syncMetricsCertificate rewrites the listener's certificate and key when they changed and restarts it, which loads
