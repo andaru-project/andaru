@@ -140,6 +140,10 @@ func resetBench(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// As a reset does, before it wipes the tree.
+	if err = b.r.Teardown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	fresh(t, b)
 	if err = b.r.WriteOwnership(o); err != nil {
 		t.Fatal(err)
