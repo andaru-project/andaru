@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -122,20 +123,22 @@ var unitFiles = map[string]string{
 // device networkd made from an Andaru .netdev. A converge that stopped part-way may have removed a file whose daemon
 // or device still runs; this finds them. The journald and resolved drop-ins count too: nothing says whether their
 // daemons read the files there now.
-func (r Realizer) running(ctx context.Context) ([]placed, error) {
-	args := []string{"list-units", "--plain", "--no-legend", "--state=active,activating,deactivating,reloading",
+func (r Realizer) running(ctx context.Context) []placed {
+	set := []placed{{path: journaldDropIn}, {path: resolvedFile}}
+	// What cannot be listed is not found: the files go back regardless, which any later reload or boot runs on.
+	args := []string{"list-units", "--plain", "--no-legend", "--state=active,activating,deactivating,reloading,refreshing",
 		"andaru-pppoe-*.service", "andaru-openvpn-*.service", "andaru-addon-*.service"}
 	args = append(args, slices.Sorted(maps.Keys(unitFiles))...)
 	out, err := r.Run(ctx, "/usr/bin/systemctl", args...)
 	if err != nil {
-		return nil, fmt.Errorf("list the units Andaru runs: %w", err)
+		slog.Warn("list the units Andaru runs", "error", err)
 	}
-	set := []placed{{path: journaldDropIn}, {path: resolvedFile}}
 	for line := range strings.Lines(string(out)) {
 		unit, _, _ := strings.Cut(strings.TrimSpace(line), " ")
 		path, ok := unitFiles[unit]
 		if name, cut := strings.CutPrefix(unit, "andaru-addon-"); !ok && cut {
-			path, ok = addonQuadletPrefix+name[:len(name)-len(".service")]+".container", strings.HasSuffix(name, ".service")
+			name, ok = strings.CutSuffix(name, ".service")
+			path = addonQuadletPrefix + name + ".container"
 		} else if !ok && (strings.HasPrefix(unit, "andaru-pppoe-") || strings.HasPrefix(unit, "andaru-openvpn-")) {
 			path, ok = "/run/systemd/system/"+unit, true
 		}
@@ -143,20 +146,16 @@ func (r Realizer) running(ctx context.Context) ([]placed, error) {
 			set = append(set, placed{path: path})
 		}
 	}
-	links, err := r.Run(ctx, "/usr/bin/networkctl", "list", "--json=short")
-	if err != nil {
-		return nil, fmt.Errorf("list the devices networkd runs: %w", err)
-	}
 	var reply struct{ Interfaces []struct{ NetDevFile string } }
-	if err := json.Unmarshal(links, &reply); err != nil {
-		return nil, fmt.Errorf("list the devices networkd runs: %w", err)
+	if links, err := r.Run(ctx, "/usr/bin/networkctl", "list", "--json=short"); err != nil || json.Unmarshal(links, &reply) != nil {
+		slog.Warn("list the devices networkd runs", "error", err)
 	}
 	for _, l := range reply.Interfaces {
 		if ownPath.MatchString(l.NetDevFile) && strings.HasSuffix(l.NetDevFile, ".netdev") {
 			set = append(set, placed{path: l.NetDevFile})
 		}
 	}
-	return set, nil
+	return set
 }
 
 // converge makes the box run target from whatever it holds. Andaru's files become exactly target's, and every step
@@ -172,18 +171,16 @@ func (r Realizer) converge(ctx context.Context, target []placed, recovering bool
 		return err
 	}
 	if recovering {
-		runs, err := r.running(ctx)
-		if err != nil {
-			return err
-		}
 		for i, f := range held {
 			// An add-on's stamp records what it started or reloaded on, which place and addons go by.
 			if _, ok := addonSlugFromPath(f.path); !ok {
 				held[i] = placed{path: f.path}
 			}
 		}
-		for _, f := range runs {
-			if !has(held, f.path) {
+		slugs := addonSlugs(held)
+		for _, f := range r.running(ctx) {
+			// A rootless add-on's held unit already names it.
+			if slug, ok := AddonUnit(f.path); !has(held, f.path) && !(ok && slices.Contains(slugs, slug)) {
 				held = append(held, f)
 			}
 		}
