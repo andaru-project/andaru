@@ -534,8 +534,8 @@ func TestChangedNetworkRestartsKea(t *testing.T) {
 	}
 }
 
-// A Kea past its retries on an unplugged port serves the others: an apply that leaves its files alone keeps it, and
-// rebindKea binds the port once it runs.
+// A Kea past its retries on an unplugged port serves the others: an apply that leaves its files alone keeps it
+// (rebindKea binds the port once it runs: TestPrefixSyncReloadsKeaOnLateCarrier).
 func TestUnchangedKeaPastItsRetriesOnAnUnpluggedPortStays(t *testing.T) {
 	b := newBench(t)
 	files := served(`{"Dhcp4":{}}`)
