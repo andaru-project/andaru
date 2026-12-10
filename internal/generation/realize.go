@@ -375,8 +375,8 @@ func placedDigest(f placed) string {
 }
 
 // changedWireGuard returns the sorted names of WireGuard devices present in both from and to whose .netdev, .key, or
-// .psk files differ. A recovering converge holds a file the chain has otherwise without a digest, so it recreates the
-// device even after a converge that stopped part-way already placed its files.
+// .psk files differ. A recovering converge holds every file without a digest, so it recreates the device even after a
+// converge that stopped part-way already placed its files.
 func (r Realizer) changedWireGuard(from, to []placed) []string {
 	toNetdev := map[string]bool{}
 	toFiles := map[string]map[string]string{}
@@ -461,9 +461,12 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 		if !isDevice || !own || has(to, f.path) {
 			continue
 		}
-		// networkd keeps a device whose .netdev is gone; one never created is not an error worth stopping for.
+		// networkd keeps a device whose .netdev is gone; one never created is not an error worth stopping for, but one
+		// still there would keep running what the target dropped.
 		if _, err := r.Run(ctx, "/usr/bin/networkctl", "delete", name); err != nil {
-			slog.Warn("delete network device", "device", name, "error", err)
+			if _, statErr := os.Stat("/sys/class/net/" + name); r.Root != "" || !errors.Is(statErr, fs.ErrNotExist) {
+				return fmt.Errorf("delete network device %s: %w", name, err)
+			}
 		}
 	}
 	r.dropStaleIPv6(ctx, to)
@@ -952,7 +955,7 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	// The filter goes in before anything forwards or listens on the new files; the reason is why it did not.
 	var reason *msg.Error
 	if err := r.toward(ctx, &g, func() error {
-		if why := r.swapAndVerify(ctx, next, r.chain(p, p.Live), names, route, before.carried()); why != nil {
+		if why := r.swapAndVerify(ctx, next, names, route, before.carried()); why != nil {
 			return why
 		}
 		return nil
@@ -1033,8 +1036,8 @@ func DeclaredDNS(data []byte) []netip.Addr {
 	return servers
 }
 
-func (r Realizer) swapAndVerify(ctx context.Context, next []placed, chain [][]placed, names []string, route bool, carried []string) *msg.Error {
-	if err := r.converge(ctx, next, chain); err != nil {
+func (r Realizer) swapAndVerify(ctx context.Context, next []placed, names []string, route bool, carried []string) *msg.Error {
+	if err := r.converge(ctx, next, nil); err != nil {
 		return msg.Wrap(activateFailed, err)
 	}
 	// networkd hands DNS servers to systemd-resolved only; where resolved does not manage resolv.conf there is nothing to check.
@@ -1107,6 +1110,15 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	if reason == "deadline" && g.State.State == Awaiting && g.Deadline != nil && r.Now().Before(*g.Deadline) {
 		return fmt.Errorf("roll back %d: the confirmation deadline has not passed", id)
 	}
+	// Once a try may have changed what runs, Confirm, which needs the deadline, is refused: the box could keep a daemon
+	// a try left running.
+	if g.Deadline != nil {
+		started := g.State
+		started.Deadline = nil
+		if err := r.writeState("rollback:started", id, started); err != nil {
+			return err
+		}
+	}
 	r.noteOffloadDefaults(ctx)
 	// Files first: once they are back, any later reload or boot is correct. But only a reload makes networkd stop
 	// running the unconfirmed files, so until one succeeds the generation stays pending and the timer retries.
@@ -1126,6 +1138,13 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 			// A restored generation without a filter runs without the table; only no generation at all (nil) gets the
 			// bare filter.
 			err = r.toward(ctx, restored, converge)
+		}
+		if err == nil {
+			// systemd takes an add-on's start before it runs: one that then fails is not restored. A later try may
+			// find it up.
+			if why := r.verifyAddons(ctx, set); why != nil {
+				err = why
+			}
 		}
 		if err != nil {
 			return fmt.Errorf("%w: %w", errNotRestored, err)

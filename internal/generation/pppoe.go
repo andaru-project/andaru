@@ -119,6 +119,10 @@ func (r Realizer) cycleUnits(ctx context.Context, had, has []string, unit, stamp
 		}
 		// Unchanged, a running unit stays up and a stopped or failed one is started again.
 		if started, err := os.ReadFile(r.Root + stamp(name)); err != nil || string(started) != digest {
+			// Gone first: interrupted before the new stamp, the unit may run either file, and the next converge restarts it.
+			if err := os.Remove(r.Root + stamp(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
 			if err := stop(name); err != nil {
 				return err
 			}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -147,10 +148,10 @@ func TestEveryStepStopsWhatTheChainRan(t *testing.T) {
 	}
 }
 
-// Recovering, a file already placed as the target has it is still changed where a generation of the chain has it
-// otherwise: its daemon may run that one. It is restarted or reloaded, or its device recreated; a file every
-// generation of the chain has as the target does leaves its daemon alone.
-func TestEveryStepRestartsWhatTheChainChanged(t *testing.T) {
+// An apply leaves the daemon of an unchanged file alone. A recovering converge cannot tell what runs, so it restarts
+// or reloads every daemon the target runs and recreates its devices, whatever the chain: only andaru-engine, which
+// answers for the converge, waits for a generation that has its file otherwise.
+func TestRecoveringConvergeRestartsEverythingTheTargetRuns(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		files map[string]string
@@ -170,37 +171,77 @@ func TestEveryStepRestartsWhatTheChainChanged(t *testing.T) {
 			files := maps.Clone(c.files)
 			files["50-andaru-eth0.network"] = uplinkDHCP
 			b.live(files)
-			// Every daemon runs on what it read before, and wg0 exists.
-			b.net.upnp, b.net.devices["wg0"] = true, true
-			b.net.metrics = map[string]bool{metricsUnit: true, nodeExporterUnit: true, sshUnit: true, syslogUnit: true}
 			target := b.target(files)
-			if err := b.r.converge(t.Context(), target, [][]placed{target}); err != nil {
-				t.Fatal(err)
-			}
-			if b.net.ran(c.want) != 0 {
-				t.Fatalf("a chain that has the target's files ran %s: %q", c.want, b.net.argv)
-			}
 			other := slices.Clone(target)
 			for i := range other {
 				other[i] = placed{path: other[i].path, sha256: "aa"}
 			}
-			// A generation that has the file otherwise, or has none, ran something else there.
-			without := slices.DeleteFunc(slices.Clone(target), func(f placed) bool {
-				_, abs := c.files[f.path]
-				_, rel := c.files[strings.TrimPrefix(f.path, netDir)]
-				return abs || rel
-			})
-			for _, chain := range [][][]placed{{target, other}, {target, without}} {
+			engine := c.name == "engine"
+			for _, step := range []struct {
+				chain [][]placed
+				runs  bool
+			}{{nil, false}, {[][]placed{target}, !engine}, {[][]placed{target, other}, true}} {
+				// Every daemon runs on what it read before, and wg0 exists.
 				b.net.argv, b.net.upnp, b.net.devices["wg0"] = nil, true, true
-				if err := b.r.converge(t.Context(), target, chain); err != nil {
+				b.net.metrics = map[string]bool{metricsUnit: true, nodeExporterUnit: true, sshUnit: true, syslogUnit: true}
+				if err := b.r.converge(t.Context(), target, step.chain); err != nil {
 					t.Fatal(err)
 				}
-				if b.net.ran(c.want) != 1 {
-					t.Fatalf("%s did not run: %q", c.want, b.net.argv)
+				if runs := b.net.ran(c.want) == 1; runs != step.runs {
+					t.Fatalf("chain of %d: %s ran %v: %q", len(step.chain), c.want, runs, b.net.argv)
 				}
 			}
 		})
 	}
+}
+
+// Recovering, a tunnel whose files the box no longer holds may still run what a generation of the chain had: the
+// WireGuard device is recreated and every IPsec SA ended, though the target's files are placed anew.
+func TestRecoveringConvergeRecreatesTunnelsWithoutFiles(t *testing.T) {
+	t.Run("wireguard", func(t *testing.T) {
+		b := newBench(t)
+		b.r.networkGID = func() (int, error) { return 998, nil }
+		files := maps.Clone(withWireGuard)
+		b.live(files)
+		target := b.target(files)
+		rejected := maps.Clone(files)
+		rejected["50-andaru-wg0.key"] = "OTHER\n"
+		// The rejected generation, or none readable: what ran the device is unknown.
+		for _, chain := range [][][]placed{{b.target(rejected), target}, {}} {
+			for path := range withWireGuard {
+				if strings.Contains(path, "wg") {
+					if err := os.Remove(filepath.Join(b.net.root, netDir, path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+						t.Fatal(err)
+					}
+				}
+			}
+			b.net.devices["wg0"], b.net.argv = true, nil
+			if err := b.r.converge(t.Context(), target, chain); err != nil {
+				t.Fatal(err)
+			}
+			if b.net.ran("networkctl delete wg0") != 1 {
+				t.Fatalf("chain of %d: wg0 kept the rejected key: %q", len(chain), b.net.argv)
+			}
+		}
+	})
+	t.Run("ipsec", func(t *testing.T) {
+		b := newBench(t)
+		files := withIPsec(swanctlConf(ipsA))
+		b.live(files)
+		target := b.target(files)
+		rejected := withIPsec(strings.Replace(swanctlConf(ipsA), "version = 2", "version = 2\n\t\tproposals = aes128-sha256-modp2048", 1))
+		chain := [][]placed{b.target(rejected), target}
+		if err := os.Remove(filepath.Join(b.net.root, ipsecConf)); err != nil {
+			t.Fatal(err)
+		}
+		b.net.strongswan, b.net.sas, b.net.argv = true, sasOf(ipsA), nil
+		if err := b.r.converge(t.Context(), target, chain); err != nil {
+			t.Fatal(err)
+		}
+		if b.net.ran("swanctl --terminate --ike "+ipsA) != 1 {
+			t.Fatalf("the SA kept the rejected proposals: %q", b.net.argv)
+		}
+	})
 }
 
 // failReloads fails the next n networkctl reloads.
@@ -397,7 +438,7 @@ func TestHeldKeepsTheCRLsContent(t *testing.T) {
 	}
 }
 
-// A file swapped since the walk saw it for a link, out of the root or in it, reads as gone.
+// A file swapped since the walk saw it for a link, out of the root or in it, or for a FIFO, reads as gone.
 func TestHeldFileRefusesWhatWasSwappedIn(t *testing.T) {
 	dir, outside := t.TempDir(), filepath.Join(t.TempDir(), "secret")
 	writeFile(t, outside, "secret\n")
@@ -405,6 +446,7 @@ func TestHeldFileRefusesWhatWasSwappedIn(t *testing.T) {
 	for _, swap := range []func(path string) error{
 		func(path string) error { return os.Symlink(outside, path) },
 		func(path string) error { return os.Symlink("other", path) },
+		func(path string) error { return syscall.Mkfifo(path, 0o600) },
 	} {
 		path := filepath.Join(dir, "x")
 		writeFile(t, path, "walked\n")
@@ -470,23 +512,6 @@ func TestNothingToRestoreFailsWhatDoesNotSettle(t *testing.T) {
 	}
 }
 
-// An apply converges from the live generation as well as from what the box holds: a rollback that stopped part-way
-// and was then confirmed after all can leave a daemon running the live generation's file without it.
-func TestApplyStopsWhatTheLiveGenerationRanWithoutItsFile(t *testing.T) {
-	b := newBench(t)
-	b.live(withUPnP("ext_ifname=eth0\n"))
-	b.net.upnp = true
-	if err := os.Remove(filepath.Join(b.net.root, upnpConf)); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.r.Activate(t.Context(), b.gen(one)); err != nil {
-		t.Fatal(err)
-	}
-	if b.net.upnp || b.net.ran("systemctl stop andaru-upnp.service") != 1 {
-		t.Fatalf("miniupnpd kept running: %q", b.net.argv)
-	}
-}
-
 // A teardown after a rollback that stopped part-way stops what the pending generation ran, though its file is gone.
 func TestTeardownStopsWhatThePendingGenerationRan(t *testing.T) {
 	b := newBench(t)
@@ -506,17 +531,76 @@ func TestTeardownStopsWhatThePendingGenerationRan(t *testing.T) {
 	}
 }
 
-// A generation of the chain that has a file as the target does is no reason to forget what the box holds: strongSwan
-// still reloads only the connections that change.
-func TestChainAsTheTargetKeepsWhatTheBoxHolds(t *testing.T) {
+// An apply goes by what the box holds: strongSwan reloads and ends only the connection that goes.
+func TestApplyEndsOnlyTheConnectionsThatChange(t *testing.T) {
 	b := newBench(t)
 	b.live(withIPsec(swanctlConf(ipsA, ipsB)))
 	b.net.strongswan, b.net.sas, b.net.argv = true, sasOf(ipsA, ipsB), nil
-	target := b.target(withIPsec(swanctlConf(ipsA)))
-	if err := b.r.converge(t.Context(), target, [][]placed{target}); err != nil {
+	if err := b.r.converge(t.Context(), b.target(withIPsec(swanctlConf(ipsA))), nil); err != nil {
 		t.Fatal(err)
 	}
 	if b.net.ran("swanctl --terminate --ike "+ipsB) != 1 || b.net.ran("swanctl --terminate --ike "+ipsA) != 0 {
 		t.Fatalf("reload: %q", b.net.argv)
+	}
+}
+
+// A rollback whose try stopped part-way may leave what the box runs between generations: the generation can no longer
+// be confirmed, only rolled back.
+func TestConfirmIsRefusedOnceARollbackStarted(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	id := b.gen(two)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.net.fail = "networkctl reload"
+	if err := b.r.Rollback(t.Context(), id, "requested"); err == nil || !is(b.pointers().Pending, id) {
+		t.Fatalf("rollback = %v, pointers %+v", err, b.pointers())
+	}
+	b.net.fail = ""
+	if err := b.r.Confirm(t.Context(), id); !errors.Is(err, ErrWrongState) {
+		t.Fatalf("confirm = %v", err)
+	}
+	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A device the restored generation drops that networkd will not delete still runs: the rollback stays pending.
+func TestRollbackStaysPendingWhileADroppedDeviceRemains(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	id := b.gen(two)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.net.fail = "networkctl delete vl0"
+	if err := b.timerFires(id); err == nil || !is(b.pointers().Pending, id) {
+		t.Fatalf("rollback = %v, pointers %+v", err, b.pointers())
+	}
+}
+
+// A session restart that stops part-way leaves no stamp: the session may run either file, so the next converge
+// restarts it whichever it goes back to.
+func TestAnInterruptedSessionRestartLeavesNoStamp(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	b.dialer()
+	if err := b.applyConfirmed(session("password \"one\"\n")); err != nil {
+		t.Fatal(err)
+	}
+	b.net.fail = "systemctl start --no-block " + pppUnit0
+	if err := b.r.converge(t.Context(), b.target(session("password \"two\"\n")), nil); err == nil {
+		t.Fatalf("a converge whose start failed succeeded: %q", b.net.argv)
+	}
+	if b.exists(pppStamp("pp0")[1:]) {
+		t.Fatal("the old stamp outlived the restart")
+	}
+	b.net.fail, b.net.argv = "", nil
+	if err := b.r.converge(t.Context(), b.target(session("password \"one\"\n")), nil); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("systemctl stop "+pppUnit0) != 1 {
+		t.Fatalf("the session was not restarted: %q", b.net.argv)
 	}
 }

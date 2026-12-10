@@ -440,3 +440,60 @@ func TestSyncAddonBusTokens(t *testing.T) {
 		t.Fatal("expected error for newline in token")
 	}
 }
+
+// systemd takes an add-on's start before it runs: a rollback whose add-on then fails has not restored it, and stays
+// pending for the timer to try again.
+func TestRollbackWaitsForTheAddOnsItRestores(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	unitState := "active"
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	r := Realizer{
+		StateDir: dir, Root: t.TempDir(), Now: func() time.Time { return now }, VerifyWait: 10 * time.Second,
+		Poll: time.Millisecond, LockWait: 10 * time.Second, Chown: func(string, int, int) error { return nil },
+		HealthGet: func(context.Context, string) (int, error) { return 200, nil },
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case filepath.Base(name) == "systemctl" && len(args) >= 4 && args[0] == "show" && args[2] == "ActiveState":
+				return []byte(unitState + "\n"), nil
+			case filepath.Base(name) == "networkctl" && len(args) >= 1 && args[0] == "list":
+				return []byte(`{"Interfaces":[]}`), nil
+			case filepath.Base(name) == "ip":
+				return []byte(`[]`), nil
+			}
+			return nil, nil
+		},
+	}
+	var ids []int
+	for _, host := range []string{"gw1", "gw2"} {
+		m, files := testAddonFiles("http://127.0.0.1:9002/healthz", "TS_HOSTNAME="+host+"\n")
+		m.SavedVersion = host
+		id, err := Create(Dir(dir), m, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Activate(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		if host == "gw1" {
+			if err := r.Confirm(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ids = append(ids, id)
+	}
+	mu.Lock()
+	unitState = "failed"
+	mu.Unlock()
+	if err := r.Rollback(t.Context(), ids[1], "requested"); err == nil {
+		t.Fatal("a rollback whose add-on failed succeeded")
+	}
+	if p, err := readPointers(Dir(dir)); err != nil || !is(p.Pending, ids[1]) {
+		t.Fatalf("pointers %+v, %v", p, err)
+	}
+}
