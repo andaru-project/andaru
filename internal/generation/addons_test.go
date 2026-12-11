@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -685,12 +683,19 @@ func TestASlowPreviousGenerationLeavesLastKnownGoodItsTime(t *testing.T) {
 	})
 }
 
-// A failed health probe's detail, which a notification carries, leaves out the URL and its query.
-func TestProbeHealthURLLeavesOutItsURL(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
-	defer srv.Close()
-	_, err := Realizer{}.probeHealthURL(t.Context(), srv.URL+"/health?token=probe-credential", 10*time.Second)
-	if err == nil || strings.Contains(err.Error(), "probe-credential") || strings.Contains(err.Error(), "/health") {
-		t.Fatalf("detail %v", err)
+// A failed health probe's error, which may quote the add-on's URL and its query, stays out of the reason.
+func TestHealthCheckReasonLeavesOutTheError(t *testing.T) {
+	r := Realizer{
+		Run: func(context.Context, string, ...string) ([]byte, error) { return []byte("active\n"), nil },
+		HealthGet: func(context.Context, string) (int, error) {
+			return 0, errors.New(`Get "http://127.0.0.1:9002/healthz?token=probe-credential": invalid Location "/%zz?token=probe-credential"`)
+		},
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	reason := r.waitAddonReady(ctx, addonHealthSpec{slug: "tailscale", url: "http://127.0.0.1:9002/healthz?token=probe-credential", expectedStatus: 200}, time.Second)
+	b, _ := reason.MarshalJSON()
+	if reason == nil || reason.Key != addonHealthCheckFailed || strings.Contains(string(b), "probe-credential") {
+		t.Fatalf("reason %s", b)
 	}
 }

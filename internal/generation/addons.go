@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
@@ -538,10 +539,6 @@ func (r Realizer) probeHealthURL(ctx context.Context, rawURL string, timeout tim
 		return 0, err
 	}
 	resp, err := addonHealthClient.Do(req)
-	if ue := (*url.Error)(nil); errors.As(err, &ue) {
-		// The detail reaches notifications: leave out the add-on's URL, whose query may carry a credential.
-		return 0, fmt.Errorf("%s: %w", ue.Op, ue.Err)
-	}
 	if err != nil {
 		return 0, err
 	}
@@ -658,7 +655,10 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 						return nil
 					}
 					if herr != nil {
-						lastReason = msg.New(addonHealthCheckFailed).With(with("detail", herr.Error()))
+						// Its error may quote the add-on's URL, whose query can hold a credential the scrub does not
+						// know: the reason, which notifications carry, leaves it out, and the journal keeps it.
+						slog.Warn("add-on health check failed", "addon", spec.slug, "error", herr)
+						lastReason = msg.New(addonHealthCheckFailed).With(addon)
 					} else {
 						lastReason = msg.New(addonHealthCheckStatus).With(map[string]any{"addon": spec.slug, "code": code, "want": spec.expectedStatus})
 					}
