@@ -161,9 +161,8 @@ func validateOpenVPN(d *declaration) []FieldError {
 			seen[fmt.Sprintf("listen:udp:%d", w.ListenPort)] = true
 		}
 	}
-	// The host's own services listen on every address: DNS, DHCP for IPv4 and IPv6, systemd-resolved's LLMNR, and SSH
-	// while it is on.
-	for _, port := range []string{"tcp:53", "udp:53", "udp:67", "udp:547", "tcp:5355", "udp:5355"} {
+	// The host's own services listen on every address: DNS, DHCP for IPv4 and IPv6, and SSH while it is on.
+	for _, port := range []string{"tcp:53", "udp:53", "udp:67", "udp:547"} {
 		seen["listen:"+port] = true
 	}
 	if port, ok := d.Management.sshPort(); ok {

@@ -81,7 +81,7 @@ func TestSSHThatDoesNotRunFailsTheApply(t *testing.T) {
 				b := newBench(t)
 				b.live(one)
 				set(b.net)
-				id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, sshConf: "Port 5355\n", sshKeys: "ssh-ed25519 AAAA a@b\n"})
+				id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, sshConf: "Port 2222\n", sshKeys: "ssh-ed25519 AAAA a@b\n"})
 				if err := b.r.Activate(t.Context(), id); err == nil {
 					t.Fatal("activation succeeded although sshd does not run")
 				}

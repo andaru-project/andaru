@@ -78,7 +78,6 @@ func TestAddonPortsRefused(t *testing.T) {
 		{"place twice", func(d *declaration) { d.Addons[0].Ports[1].Listen[1] = "seg_wan" }, "/addons/0/ports/1/listen/1: This place is listed twice."},
 		{"web interface", func(d *declaration) { d.Addons[0].Ports[0].Port, d.Addons[0].Ports[0].Listen = 8443, []string{"192.168.1.1"} }, "/addons/0/ports/0/port: Port 8443/tcp is taken by the web interface."},
 		{"DNS", func(d *declaration) { d.Addons[1].Ports[0].Port, d.Addons[1].Ports[0].LastPort = 53, 60 }, "/addons/1/ports/0/port: Port 53/udp is taken by DNS."},
-		{"LLMNR", func(d *declaration) { d.Addons[1].Ports[0].Port, d.Addons[1].Ports[0].LastPort = 5355, 5355 }, "/addons/1/ports/0/port: Port 5355/udp is taken by LLMNR."},
 		{"WireGuard", func(d *declaration) { d.Addons[0].Ports[1].Port = 51820 }, "/addons/0/ports/1/port: Port 51820/udp is taken by WireGuard."},
 		{"too many descriptors", func(d *declaration) {
 			for _, name := range []string{"a", "b", "c"} {
