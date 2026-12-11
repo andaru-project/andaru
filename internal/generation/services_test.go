@@ -326,6 +326,9 @@ func TestRemovingDHCPClearsLeaseNames(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(b.net.root, leasesDir, "leases.conf")); string(data) != "server:\n" {
 		t.Fatalf("old names kept: %q", data)
 	}
+	if b.net.ran("systemctl restart unbound.service") != 2 {
+		t.Fatalf("Unbound kept the old names: %q", b.net.argv)
+	}
 }
 
 func TestBadKeaConfigFailsWithoutWaiting(t *testing.T) {
@@ -450,5 +453,141 @@ func TestVirtualAddressDevice(t *testing.T) {
 	}
 	if b.index("networkctl delete andaru-vip") < b.index("networkctl reload") || b.index("networkctl delete andaru-vip") < 0 {
 		t.Fatalf("the dummy device was not deleted: %q", b.net.argv)
+	}
+}
+
+// Kea's DHCPv6 file is filled from the WAN's prefix once placed: an apply restarts Kea only when the filled file
+// differs from the one it runs, so on a new prefix but not on a change elsewhere.
+func TestDHCPv6RestartsOnlyOnAChangedFilledFile(t *testing.T) {
+	b := newBench(t)
+	b.prefix("2001:db8:aa00::/48", 3600, 7200)
+	b.net.devices["ens18"], b.net.devices["ens19"] = true, true
+	files := map[string]string{"50-andaru-ens18.network": "[Match]\nName=ens18\n\n" + wanNetwork, "50-andaru-ens19.network": "[Match]\nName=ens19\n\n" + lanNetwork, kea6File: kea6Base, kea6Template: templateBody}
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		prefix  string
+		restart bool
+	}{{"2001:db8:aa00::/48", false}, {"2001:db8:bb00::/48", true}} {
+		b.prefix(step.prefix, 3600, 7200)
+		files[journaldDropIn] = "[Journal]\n# " + step.prefix + "\n" // something else changes
+		b.net.argv = nil
+		if err := b.applyConfirmed(files); err != nil {
+			t.Fatal(err)
+		}
+		if restarts := b.net.ran("systemctl restart kea-dhcp6.service"); restarts != map[bool]int{true: 1}[step.restart] {
+			t.Fatalf("%s: restarted %d times: %q", step.prefix, restarts, b.net.argv)
+		}
+		if b.net.ran("systemctl stop kea-dhcp6.service") != 0 {
+			t.Fatalf("%s: a served Kea was stopped: %q", step.prefix, b.net.argv)
+		}
+	}
+}
+
+// An apply that leaves the files alone still restarts Kea and Unbound when they do not answer.
+func TestUnchangedServicesRestartWhenNotRunning(t *testing.T) {
+	b := newBench(t)
+	files := served(`{"Dhcp4":{}}`)
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	b.net.keaBy["kea4-ctrl-socket"].Close()
+	b.net.argv, b.net.unboundMute = nil, true // Unbound's unit may run while Unbound does not answer
+	b.net.onRun = func(command string) {
+		if command == "systemctl restart unbound.service" {
+			b.net.unboundMute = false
+		}
+	}
+	files[journaldDropIn] = "[Journal]\n" // something else changes
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"systemctl restart kea-dhcp4.service", "systemctl restart unbound.service"} {
+		if b.net.ran(c) != 1 {
+			t.Fatalf("%q not run: %q", c, b.net.argv)
+		}
+	}
+	if b.net.ran("systemctl try-reload-or-restart systemd-resolved.service") != 0 {
+		t.Fatalf("the host resolver reloaded on an unchanged file: %q", b.net.argv)
+	}
+}
+
+// Kea learns its interfaces' addresses only when it starts: a changed network file restarts it under an unchanged
+// configuration, which names an address only through its subnet when the segment has its own gateway and servers.
+func TestChangedNetworkRestartsKea(t *testing.T) {
+	b := newBench(t)
+	files := served(`{"Dhcp4":{}}`)
+	files[kea6File] = `{"Dhcp6":{}}`
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	b.net.argv = nil
+	files["50-andaru-eth0.network"] = uplinkStatic
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	for c, want := range map[string]int{"systemctl restart kea-dhcp4.service": 1, "systemctl restart kea-dhcp6.service": 1, "systemctl restart unbound.service": 0} {
+		if b.net.ran(c) != want {
+			t.Fatalf("%q not run %d times: %q", c, want, b.net.argv)
+		}
+	}
+}
+
+// A Kea past its retries on an unplugged port serves the others: an apply that leaves its files alone keeps it
+// (rebindKea binds the port once it runs: TestPrefixSyncReloadsKeaOnLateCarrier).
+func TestUnchangedKeaPastItsRetriesOnAnUnpluggedPortStays(t *testing.T) {
+	b := newBench(t)
+	files := served(`{"Dhcp4":{}}`)
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	b.net.mu.Lock()
+	b.net.argv, b.net.keaSockets, b.net.keaErrors = nil, "failed", []string{"the interface eth1 is not running"}
+	b.net.mu.Unlock()
+	files[journaldDropIn] = "[Journal]\n" // something else changes
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("systemctl restart kea-dhcp4.service") != 0 {
+		t.Fatalf("Kea restarted for an unplugged port: %q", b.net.argv)
+	}
+	// The port runs again, and rebindKea missed it between two samples: only a restart binds it.
+	b.net.mu.Lock()
+	b.net.argv, b.net.devices["eth1"] = nil, true
+	b.net.mu.Unlock()
+	b.net.onRun = func(command string) {
+		if command == "systemctl restart kea-dhcp4.service" {
+			b.net.keaSockets, b.net.keaErrors = "", nil
+		}
+	}
+	files[journaldDropIn] = "[Journal]\n#\n"
+	if err := b.applyConfirmed(files); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.ran("systemctl restart kea-dhcp4.service") != 1 {
+		t.Fatalf("Kea kept a running port unbound: %q", b.net.argv)
+	}
+}
+
+// Only networkd's files say where Kea serves: an add-on's settings file of that name does not restart it.
+func TestAddonNetworkNamedFileKeepsKea(t *testing.T) {
+	b := newBench(t)
+	if _, err := b.r.Run(t.Context(), "/usr/bin/systemctl", "restart", "kea-dhcp4.service"); err != nil { // Kea serves
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		path    string
+		restart int
+	}{{"/run/andaru-addons/x/settings/site.network", 0}, {netDir + "50-andaru-eth0.network", 1}} {
+		b.net.argv = nil
+		from := []placed{{path: keaFile, sha256: "aa"}, {path: c.path, sha256: "aa"}}
+		to := []placed{{path: keaFile, sha256: "aa"}, {path: c.path, sha256: "bb"}}
+		if err := b.r.services(t.Context(), from, to); err != nil {
+			t.Fatal(err)
+		}
+		if b.net.ran("systemctl restart kea-dhcp4.service") != c.restart {
+			t.Fatalf("%s: %q", c.path, b.net.argv)
+		}
 	}
 }
