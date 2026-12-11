@@ -3172,7 +3172,7 @@
   "engine.generation.activateFailed": "The apply failed: {detail}.",
   "engine.generation.addon.cannotListen": "Add-on {addon} could not listen: {detail}.",
   "engine.generation.addon.failedToStart": "Add-on {addon} failed to start.",
-  "engine.generation.addon.healthCheckFailed": "Add-on {addon} was not verified in time: its health check failed: {detail}.",
+  "engine.generation.addon.healthCheckFailed": "Add-on {addon} was not verified in time: its health check got no answer.",
   "engine.generation.addon.healthCheckStatus": "Add-on {addon} was not verified in time: its health check returned HTTP {code}, not {want}.",
   "engine.generation.addon.healthStatus": "Add-on {addon} was not verified in time: its health status is \"{status}\".",
   "engine.generation.addon.inspectFailed": "Add-on {addon} was not verified in time: its health could not be inspected: {detail}.",

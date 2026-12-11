@@ -15,7 +15,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -60,19 +59,23 @@ func newRealizer(stateDir, busSocket string) (realizeVerbs, error) {
 	return generation.Realizer{
 		StateDir: stateDir, RenderDisaster: renderDisaster(""), Activating: activating,
 		Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
-			// One stuck tool must not hold the generations lock; add-on systemctl stop/start/restart
-			// gets 25s to cover manifests with TimeoutStopSec up to 10s plus container cleanup.
-			limit := 10 * time.Second
-			if name == "/usr/bin/systemctl" && len(args) >= 2 &&
-				(args[0] == "stop" || args[0] == "start" || args[0] == "restart") &&
-				strings.HasPrefix(args[len(args)-1], "andaru-addon-") {
-				limit = 25 * time.Second
-			}
-			return runTool(ctx, limit, name, args...)
+			return runTool(ctx, toolLimit(name, args), name, args...)
 		},
 		Chown: os.Chown, Now: time.Now,
 		VerifyWait: 30 * time.Second, Poll: time.Second, LockWait: 70 * time.Second, LeaseSettle: time.Second, DeprecateAfter: 5 * time.Second,
 	}, nil
+}
+
+// toolLimit is how long one tool may run: one stuck tool must not hold the generations lock. A systemctl that starts,
+// stops or reloads a unit waits for its job, which systemd ends within the unit's own timeouts: killed first, it leaves
+// the job running, and the next stop of the unit waits on it and fails too (#604). Such a call gets as long as a verb
+// may take; the verb's own limit, shorter during a restore, still bounds it, and one such call stays under LockWait.
+func toolLimit(name string, args []string) time.Duration {
+	if name == "/usr/bin/systemctl" && len(args) > 0 &&
+		slices.Contains([]string{"start", "stop", "restart", "try-restart", "reload", "try-reload-or-restart"}, args[0]) {
+		return time.Minute
+	}
+	return 10 * time.Second
 }
 
 // runTool runs a host tool for the realizer within limit. ip says on standard error when the kernel interrupted a
@@ -96,7 +99,13 @@ func runTool(ctx context.Context, limit time.Duration, name string, args ...stri
 			continue
 		}
 		if errors.As(err, new(*exec.ExitError)) {
-			return out, fmt.Errorf("%s %v: %w: %s", name, args, err, stderr)
+			if ctx.Err() != nil {
+				err = fmt.Errorf("%w: %w", err, ctx.Err())
+			}
+			if len(stderr) > 0 {
+				err = fmt.Errorf("%w: %s", err, stderr)
+			}
+			return out, fmt.Errorf("%s %v: %w", name, args, err)
 		}
 		if err == nil && interrupted {
 			return nil, fmt.Errorf("%s %v: every dump of %d was interrupted: %s", name, args, attempt, stderr)

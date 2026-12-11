@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/url"
@@ -654,7 +655,10 @@ func (r Realizer) waitAddonReady(ctx context.Context, spec addonHealthSpec, poll
 						return nil
 					}
 					if herr != nil {
-						lastReason = msg.New(addonHealthCheckFailed).With(with("detail", herr.Error()))
+						// Its error may quote the add-on's URL, whose query can hold a credential the scrub does not
+						// know: the reason, which notifications carry, leaves it out, and the journal keeps it.
+						slog.Warn("add-on health check failed", "addon", spec.slug, "error", herr)
+						lastReason = msg.New(addonHealthCheckFailed).With(addon)
 					} else {
 						lastReason = msg.New(addonHealthCheckStatus).With(map[string]any{"addon": spec.slug, "code": code, "want": spec.expectedStatus})
 					}
@@ -829,6 +833,9 @@ func (r Realizer) AddonControl(ctx context.Context, action, slug string) error {
 	if !slices.ContainsFunc(g.Files, func(f FileEntry) bool { s, ok := AddonUnit(f.Path); return ok && s == slug }) {
 		return ErrAddonNotApplied
 	}
+	// Within the engine's wait for this verb: an add-on unit stops within 20 s (its manifest's stop timeout plus 10 s).
+	ctx, cancel := context.WithTimeout(ctx, addonControlLimit)
+	defer cancel()
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", action, addonUnitName(slug)); err != nil {
 		return fmt.Errorf("%s add-on %s: %w", action, slug, err)
 	}

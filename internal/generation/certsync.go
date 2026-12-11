@@ -137,6 +137,9 @@ func (r Realizer) SyncCertificates(ctx context.Context, s CertSync) error {
 			return err
 		}
 	}
+	// One limit for every reload and restart, within the engine's wait for this verb and the lock's other waiters.
+	ctx, cancel := context.WithTimeout(ctx, certSyncLimit)
+	defer cancel()
 	return errors.Join(r.syncWebCertificate(ctx, s.Web, s.KeepWeb), r.syncAddonCertificates(s.Addons), r.syncIPsecCertificates(ctx, s.IPsec), r.syncOpenVPNCertificates(ctx, s.OpenVPN), r.syncMetricsCertificate(ctx, s.Metrics), r.syncSyslogCA(ctx, s.SyslogCA))
 }
 

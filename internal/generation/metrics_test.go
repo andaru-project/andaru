@@ -118,6 +118,16 @@ func TestMetricsCertificateSync(t *testing.T) {
 	if err := b.r.syncMetricsCertificate(t.Context(), pair); err != nil || b.net.ran("systemctl try-restart --no-block "+metricsUnit) != 0 {
 		t.Fatalf("an unchanged certificate restarted it: %v %q", err, b.net.argv)
 	}
+	// A restart that could not be asked for is asked for again, though the files already match.
+	newer := &CertPair{Cert: "NEWER CERT\n", Key: "NEWER KEY\n"}
+	b.net.fail = "systemctl try-restart"
+	if err := b.r.syncMetricsCertificate(t.Context(), newer); err == nil || !b.exists(metricsRestartPending[1:]) {
+		t.Fatalf("a failed restart: %v", err)
+	}
+	b.net.fail, b.net.argv = "", nil
+	if err := b.r.syncMetricsCertificate(t.Context(), newer); err != nil || b.net.ran("systemctl try-restart --no-block "+metricsUnit) != 1 || b.exists(metricsRestartPending[1:]) {
+		t.Fatalf("pending restart not retried: %v %q", err, b.net.argv)
+	}
 }
 
 // rsyslog starts with forwarding, restarts when its configuration or CA changed, stops when forwarding goes, and is

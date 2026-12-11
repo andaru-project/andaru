@@ -28,7 +28,10 @@ func TestSyncCertificates(t *testing.T) {
 	lookupWebUser = func() (int, int, error) { return os.Getuid(), os.Getgid(), nil }
 	defer func() { lookupWebUser = saved }()
 	var ran []string
-	r := Realizer{Root: root, Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+	r := Realizer{Root: root, Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Errorf("%s %q ran without the sync's limit", name, args)
+		}
 		ran = append(ran, filepath.Base(name)+" "+strings.Join(args, " "))
 		return nil, nil
 	}}

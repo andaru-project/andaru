@@ -32,6 +32,9 @@ const (
 	activateLimit = 45 * time.Second
 	verbLimit     = 60 * time.Second
 	restoreLimit  = 20 * time.Second
+	// Verbs that restart units, which a tool otherwise waits on for a minute (#604).
+	certSyncLimit     = 20 * time.Second
+	addonControlLimit = 25 * time.Second
 )
 
 // Realizer runs the privileged verbs. Everything it touches outside StateDir
@@ -1009,8 +1012,10 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 		})
 	}
 	if err != nil {
-		// What was live could not be fully restored; the armed timer still owns this generation.
-		return fmt.Errorf("activate %d: %s; restoring what ran before failed: %w", id, reason, err)
+		// What was live could not be fully restored; the armed timer still owns this generation, and records why it
+		// failed once a rollback completes it.
+		return errors.Join(fmt.Errorf("activate %d: %s; restoring what ran before failed: %w", id, reason, err),
+			r.writeState("activate:state-unrestored", id, State{State: Activating, Previous: p.Live, Reason: reason}))
 	}
 	return r.failed(id, p, reason)
 }
@@ -1194,7 +1199,13 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 		}
 		return errors.Join(err, advanceAuthorization(authorization, currentDigest))
 	}
-	return r.writeState("rollback:state", id, State{State: RolledBack, Previous: g.Previous, Reason: rollbackReasons[reason][what]})
+	why := rollbackReasons[reason][what]
+	// The timer completing an activation that failed and could not restore what ran before says why it failed, not that
+	// nobody confirmed it (#604).
+	if reason == "deadline" && g.State.State == Activating && g.Reason != nil {
+		why = g.Reason
+	}
+	return r.writeState("rollback:state", id, State{State: RolledBack, Previous: g.Previous, Reason: why})
 }
 
 // fallback restores the previous generation, else last-known-good, else the bare set. A generation is tried only once its
@@ -1234,6 +1245,7 @@ func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int, resto
 			return candidate.id, candidate.what, nil
 		}
 		failures = append(failures, fmt.Errorf("generation %d: %w", *candidate.id, err))
+		slog.Warn("rollback could not restore a generation", "generation", *candidate.id, "error", err)
 	}
 	if previous != nil {
 		if !r.resetTree() {

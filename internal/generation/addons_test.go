@@ -94,7 +94,10 @@ func TestAddonActivateHealthFailureRollbackAndSafeMode(t *testing.T) {
 			defer mu.Unlock()
 			return healthCode, nil
 		},
-		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			if _, ok := ctx.Deadline(); !ok && filepath.Base(name) == "systemctl" && args[0] == "restart" {
+				t.Errorf("%q ran without a limit", args)
+			}
 			mu.Lock()
 			cmds = append(cmds, filepath.Base(name)+" "+strings.Join(args, " "))
 			st := unitState
@@ -678,4 +681,21 @@ func TestASlowPreviousGenerationLeavesLastKnownGoodItsTime(t *testing.T) {
 			t.Fatalf("pointers %+v, %v", p, err)
 		}
 	})
+}
+
+// A failed health probe's error, which may quote the add-on's URL and its query, stays out of the reason.
+func TestHealthCheckReasonLeavesOutTheError(t *testing.T) {
+	r := Realizer{
+		Run: func(context.Context, string, ...string) ([]byte, error) { return []byte("active\n"), nil },
+		HealthGet: func(context.Context, string) (int, error) {
+			return 0, errors.New(`Get "http://127.0.0.1:9002/healthz?token=probe-credential": invalid Location "/%zz?token=probe-credential"`)
+		},
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	reason := r.waitAddonReady(ctx, addonHealthSpec{slug: "tailscale", url: "http://127.0.0.1:9002/healthz?token=probe-credential", expectedStatus: 200}, time.Second)
+	b, _ := reason.MarshalJSON()
+	if reason == nil || reason.Key != addonHealthCheckFailed || strings.Contains(string(b), "probe-credential") {
+		t.Fatalf("reason %s", b)
+	}
 }
