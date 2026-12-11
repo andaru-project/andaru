@@ -122,7 +122,7 @@ func (r Realizer) syncMetricsCertificate(ctx context.Context, pair *CertPair) er
 	}
 	_, pendingErr := os.Lstat(r.Root + metricsRestartPending)
 	same := sameRegularFile(r.Root+metricsCert, []byte(pair.Cert), 0o644) && sameRegularFile(r.Root+metricsKey, []byte(pair.Key), 0o400)
-	if same && pendingErr != nil {
+	if same && errors.Is(pendingErr, fs.ErrNotExist) {
 		return nil
 	}
 	if !same {
