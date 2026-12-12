@@ -126,6 +126,7 @@ func TestOpenVPNValidation(t *testing.T) {
 		"unknown tls-crypt":     {ovpnServer(map[string]any{"tlsCryptKeyId": "tck_00000000-0000-4000-8000-0000000000ff"}), p + "/tlsCryptKeyId"},
 		"no tunnel":             {ovpnServer(map[string]any{"tunnelNetwork4": nil}), p + "/tunnelNetwork4"},
 		"tunnel too small":      {ovpnServer(map[string]any{"tunnelNetwork4": "10.8.0.0/30"}), p + "/tunnelNetwork4"},
+		"tunnel too large":      {ovpnServer(map[string]any{"tunnelNetwork4": "10.8.0.0/15"}), p + "/tunnelNetwork4"},
 		"tunnel v6 as v4":       {ovpnServer(map[string]any{"tunnelNetwork4": "fd00::/64"}), p + "/tunnelNetwork4"},
 		"tunnel reserved":       {ovpnServer(map[string]any{"tunnelNetwork4": "127.0.0.0/24"}), p + "/tunnelNetwork4"},
 		"tunnel6 length":        {ovpnServer(map[string]any{"tunnelNetwork6": "fd00::/48"}), p + "/tunnelNetwork6"},
@@ -147,6 +148,7 @@ func TestOpenVPNValidation(t *testing.T) {
 		"subnet twice":          {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "a", "remoteSubnets": []any{"10.50.0.0/24"}}, map[string]any{"commonName": "b", "remoteSubnets": []any{"10.50.0.0/16"}}}}), p + "/clientOverrides/1/remoteSubnets/0"},
 		"subnet in tunnel":      {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "a", "remoteSubnets": []any{"10.8.0.0/25"}}}}), p + "/clientOverrides/0/remoteSubnets/0"},
 		"no pool left":          {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "a", "staticIp4": "10.8.0.254"}}}), p + "/clientOverrides"},
+		"pool of one":           {ovpnServer(map[string]any{"clientOverrides": []any{map[string]any{"commonName": "a", "staticIp4": "10.8.0.253"}}}), p + "/clientOverrides"},
 		"server remote host":    {ovpnServer(map[string]any{"remoteHost": "a.example.com"}), p + "/remoteHost"},
 		"server uplink nat":     {ovpnServer(map[string]any{"uplinkNat": true}), p + "/uplinkNat"},
 		"server password":       {ovpnServer(map[string]any{"passwordRef": map[string]any{"secret": "OVPN_B"}}), p + "/passwordRef"},
@@ -253,7 +255,7 @@ func TestOpenVPNValidation(t *testing.T) {
 	// So are the firewall's other services' ports (#610), the web interface's too though it listens on some addresses only.
 	for name, fields := range map[string]map[string]any{
 		"web interface": {"protocol": "tcp", "port": 8443}, "SSH": {"protocol": "tcp", "port": 2222},
-		"DHCP client": {"port": 68}, "DHCPv6 client": {"port": 546}, "UPnP": {"port": 1900}, "NAT-PMP": {"port": 5351},
+		"DHCP client": {"port": 68}, "DHCPv6 client": {"port": 546}, "chrony": {"port": 323}, "UPnP": {"port": 1900}, "NAT-PMP": {"port": 5351},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, vpn := withSSH(upnpFixture(t, nil), true, 2222), openvpnFixture(t, ovpnServer(fields))
@@ -284,6 +286,9 @@ func TestOpenVPNValidation(t *testing.T) {
 			accepted(t, d)
 		})
 	}
+	// The largest network, and the smallest pool: two addresses above the highest fixed one (#615).
+	accepted(t, openvpnFixture(t, ovpnServer(map[string]any{"tunnelNetwork4": "10.8.0.0/16"})))
+	accepted(t, openvpnFixture(t, ovpnServer(map[string]any{"tunnelNetwork4": "10.8.0.0/29", "clientOverrides": []any{map[string]any{"commonName": "a", "staticIp4": "10.8.0.4"}}})))
 	// Routes go through a client, without a gateway; a server learns its clients' subnets from their overrides.
 	d = openvpnFixture(t, ovpnServer(nil), ovpnClient(nil))
 	d["routes"] = []any{routeTo(map[string]any{"target": map[string]any{"kind": "openvpn", "id": ovpB}, "gateway": nil})}

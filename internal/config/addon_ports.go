@@ -174,7 +174,9 @@ func hostListeners(d *declaration) []hostListener {
 	every := func(protocol string, port int, what string) hostListener { return hostListener{protocol, port, what, nil} }
 	out := []hostListener{every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6"),
 		// networkd's DHCP clients bind these on addresses known only at runtime. Reserved whether or not a client runs.
-		every("udp", 68, "DHCP"), every("udp", 546, "DHCPv6")}
+		every("udp", 68, "DHCP"), every("udp", 546, "DHCPv6"),
+		// chronyd's command port, on loopback (#615).
+		{"udp", 323, "chrony", []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()}}}
 	if port, ok := d.Management.sshPort(); ok {
 		out = append(out, every("tcp", port, sshListener))
 	}

@@ -249,8 +249,8 @@ func validateOpenVPN(d *declaration) []FieldError {
 		}
 		pool4, pool6 := netip.Prefix{}, netip.Prefix{}
 		if server {
-			// OpenVPN's server directive needs a pool of at least a /29; server-ipv6 a /64 to /112.
-			if x, err := netip.ParsePrefix(o.TunnelNetwork4); err != nil || !x.Addr().Is4() || x.Bits() < 8 || x.Bits() > 29 || overlapsReservedPool(x.Masked()) {
+			// OpenVPN's server directive takes a /16 to a /29; server-ipv6 a /64 to /112.
+			if x, err := netip.ParsePrefix(o.TunnelNetwork4); err != nil || !x.Addr().Is4() || x.Bits() < 16 || x.Bits() > 29 || overlapsReservedPool(x.Masked()) {
 				bad(p+"/tunnelNetwork4", msg.New(openvpnTunnel4Expected))
 			} else {
 				pool4 = x.Masked()
@@ -377,8 +377,8 @@ func validateOpenVPN(d *declaration) []FieldError {
 			}
 			prefixes(fmt.Sprintf("clientOverrides/%d/remoteSubnets", j), c.RemoteSubnets, true)
 		}
-		// The dynamic pool starts after the highest fixed address, so they never collide; it must keep one address.
-		if highest := highestStatic(o); highest.IsValid() && pool4.IsValid() && pool4.Contains(highest) && highest.Next() == lastOf(pool4) {
+		// The dynamic pool starts after the highest fixed address, so they never collide; OpenVPN needs two addresses in it.
+		if highest := highestStatic(o); highest.IsValid() && pool4.IsValid() && pool4.Contains(highest) && (highest.Next() == lastOf(pool4) || highest.Next().Next() == lastOf(pool4)) {
 			bad(p+"/clientOverrides", msg.New(openvpnPoolExhausted))
 		}
 	}

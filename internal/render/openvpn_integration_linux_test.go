@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"os"
@@ -303,5 +304,115 @@ func TestOpenVPNHandshakeCRL(t *testing.T) {
 		if accepted, log := handshake(t, ca, "", server, c.client, verify(c.crl)); accepted != c.accepted {
 			t.Errorf("%s: accepted %v, want %v:\n%s", name, accepted, c.accepted, log)
 		}
+	}
+}
+
+// A real OpenVPN server runs on what render writes, whatever its tunnel networks and fixed addresses (#615). A client
+// with a fixed address gets it, with the IPv6 address beside it, though the clients that connected before it have the
+// whole pool where that is two addresses.
+func TestOpenVPNHandshakeFixedAddress(t *testing.T) {
+	if _, err := exec.LookPath("openvpn"); err != nil {
+		skipMissingTool(t, "openvpn not installed")
+	}
+	if os.Geteuid() != 0 {
+		t.Skip("a tunnel device and network namespaces need root")
+	}
+	root := testCertificate(t, "root", nil, 0)
+	server := testCertificate(t, "server", &root, x509.ExtKeyUsageServerAuth)
+	clients := map[string]pki.Issued{}
+	for _, cn := range []string{"a", "b", "branch-1"} {
+		clients[cn] = testCertificate(t, cn, &root, x509.ExtKeyUsageClientAuth)
+	}
+	for name, c := range map[string]struct {
+		net4, net6, fixed string
+		pool              []string // what a and b get, in either order
+		want              string   // what branch-1 gets
+	}{
+		"IPv6":                        {"10.8.0.0/24", "fd00:8::/64", "", []string{"10.8.0.2 fd00:8::1000/64", "10.8.0.3 fd00:8::1001/64"}, "10.8.0.4 fd00:8::1002/64"},
+		"fixed":                       {"10.8.0.0/29", "", "10.8.0.4", []string{"10.8.0.5 ", "10.8.0.6 "}, "10.8.0.4 "},
+		"fixed and IPv6":              {"10.8.0.0/29", "fd00:8::/64", "10.8.0.4", []string{"10.8.0.5 fd00:8::5/64", "10.8.0.6 fd00:8::6/64"}, "10.8.0.4 fd00:8::4/64"},
+		"fixed and IPv6, the largest": {"10.8.0.0/16", "fd00:8::/112", "10.8.255.252", []string{"10.8.255.253 fd00:8::fffd/112", "10.8.255.254 fd00:8::fffe/112"}, "10.8.255.252 fd00:8::fffc/112"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := render(t, change(t, fixture(t, "openvpn"), func(d map[string]any) {
+				o := item(d["vpn"].(map[string]any), "openvpn", 0)
+				delete(o, "tlsCryptKeyId")
+				delete(o, "pushRoutes")
+				o["tunnelNetwork4"], o["tunnelNetwork6"] = c.net4, c.net6
+				override := map[string]any{"commonName": "branch-1"}
+				if c.fixed != "" {
+					override["staticIp4"] = c.fixed
+				}
+				o["clientOverrides"] = []any{override}
+			}))
+			dir := workDir(t)
+			for _, path := range []string{"run", "ovpn0/ccd"} {
+				if err := os.MkdirAll(filepath.Join(dir, path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const base = "/run/andaru-openvpn/"
+			for _, f := range r.Files {
+				if path, ok := strings.CutPrefix(f.Path, base); ok && strings.HasPrefix(path, "ovpn0/") {
+					write(t, filepath.Join(dir, path), strings.ReplaceAll(f.Real(), base, dir+"/"))
+				}
+			}
+			write(t, filepath.Join(dir, "ovpn0/ca.crt"), string(root.CertPEM))
+			write(t, filepath.Join(dir, "ovpn0/cert.crt"), string(server.CertPEM))
+			write(t, filepath.Join(dir, "ovpn0/cert.key"), string(server.KeyPEM))
+			ns := namespace(t)
+			ip(t, "-n", ns, "link", "set", "lo", "up")
+			// until runs OpenVPN in the namespace, where it stays, and returns its first line that contains text.
+			until := func(conf, text string) string {
+				cmd := exec.Command("ip", "netns", "exec", ns, "openvpn", "--config", conf)
+				out, err := cmd.StdoutPipe()
+				if err != nil {
+					t.Fatal(err)
+				}
+				cmd.Stderr = cmd.Stdout
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				hung := time.AfterFunc(60*time.Second, func() { cmd.Process.Kill() }) // fails a wait that never ends
+				t.Cleanup(func() { hung.Stop(); cmd.Process.Kill(); cmd.Wait() })
+				var log strings.Builder
+				for scanner := bufio.NewScanner(out); scanner.Scan(); {
+					log.WriteString(scanner.Text() + "\n")
+					if strings.Contains(scanner.Text(), text) {
+						hung.Stop()
+						go io.Copy(io.Discard, out)
+						return scanner.Text()
+					}
+				}
+				t.Fatalf("%s ended without %q:\n%s", conf, text, log.String())
+				return ""
+			}
+			until(filepath.Join(dir, "ovpn0/openvpn.conf"), "Initialization Sequence Completed")
+			connect := func(cn string) string {
+				cert, key, conf := filepath.Join(dir, cn+".crt"), filepath.Join(dir, cn+".key"), filepath.Join(dir, cn+".conf")
+				write(t, cert, string(clients[cn].CertPEM))
+				write(t, key, string(clients[cn].KeyPEM))
+				write(t, conf, strings.Join([]string{"client", "dev null", "nobind", "verb 3", "remote 127.0.0.1 1194 udp4", "ca " + dir + "/ovpn0/ca.crt", "cert " + cert, "key " + key}, "\n")+"\n")
+				reply := until(conf, "PUSH_REPLY")
+				var ip4, ip6 string
+				for option := range strings.SplitSeq(reply, ",") {
+					switch f := strings.Fields(option); {
+					case len(f) > 1 && f[0] == "ifconfig":
+						ip4 = f[1]
+					case len(f) > 1 && f[0] == "ifconfig-ipv6":
+						ip6 = f[1]
+					}
+				}
+				return ip4 + " " + ip6
+			}
+			pool := []string{connect("a"), connect("b")}
+			slices.Sort(pool)
+			if !slices.Equal(pool, c.pool) {
+				t.Errorf("clients without a fixed address got %q, want %q", pool, c.pool)
+			}
+			if got := connect("branch-1"); got != c.want {
+				t.Errorf("branch-1 got %q, want %q", got, c.want)
+			}
+		})
 	}
 }
