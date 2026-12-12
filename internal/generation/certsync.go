@@ -277,8 +277,8 @@ func writeOwned(path string, data []byte, mode fs.FileMode, uid, gid int) error 
 // syncIPsecCertificates rewrites IPsec leaf certs, intermediate chains, CAs, and private keys that changed while a
 // generation runs strongSwan, persists a reload-pending marker across transient failures, and reloads strongSwan with
 // swanctl --load-all --clear so updated local.certs and CA chains take effect without dropping live SAs. Only a CRL
-// that revokes another certificate ends them, those an apply of it would: the next apply finds the CRL in place, and an
-// SA is not checked again while it lives (#603).
+// that revokes another certificate ends them, as an apply of it would: the next apply finds the CRL in place, and an SA
+// is not checked again while it lives (#603).
 func (r Realizer) syncIPsecCertificates(ctx context.Context, files map[string]string) error {
 	if len(files) == 0 {
 		return nil
