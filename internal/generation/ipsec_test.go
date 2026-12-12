@@ -582,10 +582,10 @@ func TestIPsecChangedConnectionTerminatesAndReinitiates(t *testing.T) {
 	if err := b.r.Activate(t.Context(), id2); err != nil {
 		t.Fatal(err)
 	}
-	if b.net.ran("swanctl --terminate --ike "+ipsA+" --force --timeout 5") != 1 {
+	if b.net.ran("swanctl --terminate --ike "+ipsA+" --force --timeout -1") != 1 {
 		t.Fatalf("changed connection SA not terminated: %q", b.net.argv)
 	}
-	if b.net.ran("swanctl --initiate --child "+ipsA+" --timeout 1") != 1 {
+	if b.net.ran("swanctl --initiate --child "+ipsA+" --timeout -1") != 1 {
 		t.Fatalf("changed start_action=start connection not re-initiated: %q", b.net.argv)
 	}
 }
@@ -643,7 +643,7 @@ func TestIPsecMalformedPendingTerminationsEndEverySA(t *testing.T) {
 	if err := b.r.Activate(t.Context(), b.gen(withIPsec(conf))); err != nil {
 		t.Fatal(err)
 	}
-	if b.net.ran("swanctl --terminate --ike "+ipsA+" --force --timeout 5") != 1 || b.exists(ipsecTerminatePending[1:]) {
+	if b.net.ran("swanctl --terminate --ike "+ipsA+" --force --timeout -1") != 1 || b.exists(ipsecTerminatePending[1:]) {
 		t.Fatalf("unreadable marker: SA not ended or marker kept: %q", b.net.argv)
 	}
 }
@@ -670,7 +670,7 @@ func TestIPsecRollbackTerminatesRejectedGenerationSA(t *testing.T) {
 	if err := b.r.Rollback(t.Context(), id2, "requested"); err != nil {
 		t.Fatal(err)
 	}
-	if b.net.ran("swanctl --terminate --ike "+ipsA+" --force --timeout 5") != 1 {
+	if b.net.ran("swanctl --terminate --ike "+ipsA+" --force --timeout -1") != 1 {
 		t.Fatalf("rejected generation's SA not terminated on rollback: %q", b.net.argv)
 	}
 }
@@ -687,7 +687,7 @@ func TestIPsecUnreadableReplacedConfigEndsEverySA(t *testing.T) {
 	if err := b.r.ipsec(t.Context(), from, to); err != nil {
 		t.Fatal(err)
 	}
-	if b.net.ran("swanctl --terminate --ike "+ipsA+" --force --timeout 5") != 1 {
+	if b.net.ran("swanctl --terminate --ike "+ipsA+" --force --timeout -1") != 1 {
 		t.Fatalf("SA of a connection whose old config is unknown kept: %q", b.net.argv)
 	}
 }

@@ -373,35 +373,31 @@ func (r Realizer) endSAs(ctx context.Context, changed []string, endAll bool, new
 		}
 	}
 	var ended []string
-	var reinit []string
 	failedOwners := map[string]bool{}
 	var termErr error
 	for _, sa := range sas {
 		_, kept := newFP[sa.Name]
 		if (!kept || endAll || pendingSet[sa.Name]) && !slices.Contains(ended, sa.Name) {
 			ended = append(ended, sa.Name)
-			// --force deletes the SA locally without waiting on the peer, so a dead peer cannot fail the apply.
-			if _, err := r.Run(ctx, swanctl, "--terminate", "--ike", sa.Name, "--force", "--timeout", "5"); err != nil {
+			// --force with no wait (-1) tells the peer and deletes the SA at once: after a wait, swanctl reports the SA of
+			// a dead peer as not ended, though charon deleted it.
+			if _, err := r.Run(ctx, swanctl, "--terminate", "--ike", sa.Name, "--force", "--timeout", "-1"); err != nil {
 				failedOwners[sa.Name] = true
 				if termErr == nil {
 					termErr = fmt.Errorf("end the SAs of IPsec connection %s: %w", sa.Name, err)
 				}
-				continue
 			}
+			// Also after a failure, which an SA that went away by itself is too: a retry finds no SA to start again. charon
+			// connects by itself, so peers that do not answer use up none of the caller's limit.
 			if kept && newStart[sa.Name] == "start" {
-				reinit = append(reinit, sa.Name)
+				if _, err := r.Run(ctx, swanctl, "--initiate", "--child", sa.Name, "--timeout", "-1"); err != nil {
+					slog.Warn("initiate the IPsec connection again", "connection", sa.Name, "error", err)
+				}
 			}
 		}
 	}
 	if err := r.writePendingTerminations(slices.Sorted(maps.Keys(failedOwners))); err != nil && termErr == nil {
 		termErr = err
-	}
-	// Also when another's SAs did not end: a retry finds no SA of these. charon goes on past the timeout, so many peers
-	// that do not answer do not use up the caller's limit.
-	for _, id := range reinit {
-		if _, err := r.Run(ctx, swanctl, "--initiate", "--child", id, "--timeout", "1"); err != nil {
-			slog.Warn("a re-initiated IPsec connection is not up yet", "connection", id, "error", err)
-		}
 	}
 	return termErr
 }

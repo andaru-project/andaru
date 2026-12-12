@@ -472,8 +472,14 @@ func (r Realizer) serveKea6(ctx context.Context, prefixes map[string]delegation.
 	if err != nil {
 		return err
 	}
-	old, readErr := os.ReadFile(r.Root + kea6File)
-	if !ok || readErr == nil && bytes.Equal(old, data) {
+	if !ok {
+		return nil
+	}
+	old, err := os.ReadFile(r.Root + kea6File)
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(old, data) {
 		return nil
 	}
 	var listening bool

@@ -198,7 +198,7 @@ func (r Realizer) syncWebCertificate(ctx context.Context, pair *CertPair, keepWe
 			}
 		}
 	}
-	if _, err := os.Lstat(pendingMarker); err != nil {
+	if _, err := os.Lstat(pendingMarker); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	// Only a running andaru-web is told; one that starts later reads the files itself.
@@ -402,7 +402,7 @@ func (r Realizer) syncIPsecCertificates(ctx context.Context, files map[string]st
 	if _, err := r.Run(ctx, swanctl, "--load-all", "--clear", "--file", ipsecConf, "--noprompt"); err != nil {
 		return fmt.Errorf("reload the IPsec credentials: %w", err)
 	}
-	if _, err := os.Lstat(r.Root + ipsecTerminatePending); err == nil {
+	if _, err := os.Lstat(r.Root + ipsecTerminatePending); !errors.Is(err, fs.ErrNotExist) {
 		if err := r.endSAs(ctx, nil, false, kept, starts); err != nil {
 			return err
 		}
@@ -429,6 +429,10 @@ func (r Realizer) revokedConnections(files map[string]string) (revoked []string,
 		}
 		path := ipsecDir + "/" + name
 		if old, err := os.ReadFile(r.Root + path); err == nil {
+			// One that only drops revocations, as after its CA's key is replaced, refuses no peer it did not before.
+			if !revokesMore(old, []byte(body)) {
+				old = []byte(body)
+			}
 			before = append(before, placed{path: path, data: old})
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return nil, nil, nil, err
@@ -443,4 +447,15 @@ func (r Realizer) revokedConnections(files map[string]string) (revoked []string,
 		}
 	}
 	return revoked, kept, starts, nil
+}
+
+// revokesMore says whether the CRLs in next revoke a certificate those in old do not.
+func revokesMore(old, next []byte) bool {
+	had := strings.Split(string(crlRevocations(old)), "\n")
+	for entry := range strings.SplitSeq(string(crlRevocations(next)), "\n") {
+		if entry != "" && !slices.Contains(had, entry) {
+			return true
+		}
+	}
+	return false
 }

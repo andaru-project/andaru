@@ -94,7 +94,8 @@ func TestOpenVPNCRLSync(t *testing.T) {
 }
 
 // A CRL cert-sync places ends the SAs of the connections that trust its CA when it revokes another certificate, which
-// the next apply, finding it in place, would not (#603). One issued again ends none, nor does a renewed certificate.
+// the next apply, finding it in place, would not (#603). One that revokes no other ends none, nor does a renewed
+// certificate.
 func TestIPsecCRLSyncEndsRevokedSAs(t *testing.T) {
 	const ca = "ca_00000001-0000-4000-8000-000000000001"
 	crl := ipsecDir + "/x509crl/" + ca + ".crl"
@@ -108,7 +109,7 @@ func TestIPsecCRLSyncEndsRevokedSAs(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.net.sas = sasOf(ipsA, ipsB)
-	end := "swanctl --terminate --ike " + ipsA + " --force --timeout 5"
+	end := "swanctl --terminate --ike " + ipsA + " --force --timeout -1"
 	sync := func(files map[string]string) error {
 		b.net.argv = nil
 		return b.r.SyncCertificates(t.Context(), CertSync{IPsec: files})
@@ -116,7 +117,11 @@ func TestIPsecCRLSyncEndsRevokedSAs(t *testing.T) {
 	if err := sync(map[string]string{"x509crl/" + ca + ".crl": testCRL(t, 2, 7), "x509/" + ipsCrt + ".pem": "RENEWED\n"}); err != nil || b.net.ran("swanctl --load-all") != 1 || b.net.ran("swanctl --terminate") != 0 {
 		t.Fatalf("a renewed CRL and certificate: %v %q", err, b.net.argv)
 	}
-	revoking := map[string]string{"x509crl/" + ca + ".crl": testCRL(t, 3, 7, 9)}
+	// A CRL issued after its CA's key was replaced starts empty: it refuses no peer.
+	if err := sync(map[string]string{"x509crl/" + ca + ".crl": testCRL(t, 3)}); err != nil || b.net.ran("swanctl --load-all") != 1 || b.net.ran("swanctl --terminate") != 0 {
+		t.Fatalf("a CRL that drops a revocation: %v %q", err, b.net.argv)
+	}
+	revoking := map[string]string{"x509crl/" + ca + ".crl": testCRL(t, 4, 7, 9)}
 	// An apply could not end ipsB's SA: a revocation does not forget it.
 	if err := b.r.writePendingTerminations([]string{ipsB}); err != nil {
 		t.Fatal(err)
@@ -128,7 +133,11 @@ func TestIPsecCRLSyncEndsRevokedSAs(t *testing.T) {
 			t.Fatalf("%s: the failure went unreported", fail)
 		}
 	}
-	// One that ended starts again though another's did not: the retry finds no SA of it.
+	// One whose end failed starts again too: its SA may have gone by itself, and the retry would find none.
+	if b.net.ran("swanctl --initiate --child "+ipsA) != 1 {
+		t.Fatalf("the connection stays down: %q", b.net.argv)
+	}
+	// So does one that ended while another's did not.
 	b.net.fail = "swanctl --terminate --ike " + ipsB
 	if err := sync(revoking); err == nil || b.net.ran(end) != 1 || b.net.ran("swanctl --initiate --child "+ipsA) != 1 {
 		t.Fatalf("a revocation with an SA left: %v %q", err, b.net.argv)
@@ -145,7 +154,7 @@ func TestIPsecCRLSyncEndsRevokedSAs(t *testing.T) {
 	}
 	// A stopped strongSwan holds no SA to end once it starts.
 	b.net.strongswan = false
-	if err := sync(map[string]string{"x509crl/" + ca + ".crl": testCRL(t, 4, 7, 9, 11)}); err != nil || b.exists(ipsecTerminatePending) {
+	if err := sync(map[string]string{"x509crl/" + ca + ".crl": testCRL(t, 5, 7, 9, 11)}); err != nil || b.exists(ipsecTerminatePending) {
 		t.Fatalf("stopped: %v, or a marker stayed", err)
 	}
 }

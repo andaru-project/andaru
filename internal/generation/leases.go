@@ -157,6 +157,9 @@ func (r Realizer) publishedNames(v6 bool) []string {
 	return out
 }
 
+// leasesUnread starts a leases.conf that Unbound may not serve.
+const leasesUnread = "# not loaded\n"
+
 func (r Realizer) syncLeases(ctx context.Context) error {
 	// One snapshot of configuration and leases, never published across a generation change that removed them.
 	unlock, err := r.lock()
@@ -246,24 +249,18 @@ func (r Realizer) syncLeases(ctx context.Context) error {
 		return errors.Join(failed, err)
 	}
 	// Asked after the write, an Unbound that starts meanwhile has read the new file. An Unbound starting may or may not
-	// have read it. Then, as when systemd cannot say, the old file goes back, so the next try still differs from it and
-	// asks again, and a failed Kea family's names are still there to recover (#596).
+	// have read it.
 	running, err := r.active(ctx, "unbound.service")
+	if err == nil && running {
+		_, err = r.Run(ctx, "/usr/sbin/unbound-control", "reload_keep_cache")
+	}
 	if err != nil {
-		undo := os.Remove(path)
-		if oldErr == nil {
-			undo = writeAtomic(path, old, 0o644)
-		}
+		// What Unbound serves is not known. The old names go back, for a failed Kea family to recover (#596), behind a
+		// comment no new file holds: the next try differs whatever its names, and reloads again.
+		undo := writeAtomic(path, []byte(leasesUnread+strings.TrimPrefix(string(old), leasesUnread)), 0o644)
 		return errors.Join(failed, err, undo)
 	}
-	if !running {
-		return failed // Unbound reads the file when it starts
-	}
-	if _, err = r.Run(ctx, "/usr/sbin/unbound-control", "reload_keep_cache"); err != nil {
-		// Unbound still serves the old names; without the file the next sync writes it and reloads again.
-		return errors.Join(failed, err, os.Remove(path))
-	}
-	return failed
+	return failed // a stopped Unbound reads the file when it starts
 }
 
 // staticNames4 are the DHCPv4 reserved names.
