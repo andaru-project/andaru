@@ -187,6 +187,9 @@ func TestPrefixesChange(t *testing.T) {
 	if k.count() != 2 || !strings.Contains(k.last(), `"2001:db8:bb00:1::/64"`) || !strings.Contains(k.last(), `"id": 7`) {
 		t.Fatalf("config-set %v", k.sent)
 	}
+	if b.net.ran("systemctl try-restart") != 0 {
+		t.Fatalf("a Kea handed the prefix restarted: %q", b.net.argv)
+	}
 	if w := b.prefixState().WANs["ens18"]; len(w.Replaced) != 1 || w.Replaced[0].Prefix != mustPrefix("2001:db8:aa00::/48") {
 		t.Fatalf("state %+v", w)
 	}
@@ -255,7 +258,8 @@ func TestPrefixesRefusedConfigSet(t *testing.T) {
 	}
 }
 
-// Kea not running yet: the file is written, and Kea's start reads it.
+// Kea not listening yet: the file is written, and a Kea already starting, which may have read the old one, restarts on
+// it. Only a try-restart: a stopped one stays stopped (#603).
 func TestPrefixesKeaNotRunning(t *testing.T) {
 	b := newBench(t)
 	b.delegatedLAN("2001:db8:aa00::/48", -1)
@@ -264,6 +268,9 @@ func TestPrefixesKeaNotRunning(t *testing.T) {
 	}
 	if !strings.Contains(b.keaFile(), "2001:db8:aa00:1::/64") {
 		t.Fatalf("not filled:\n%s", b.keaFile())
+	}
+	if b.net.ran("systemctl try-restart --no-block kea-dhcp6.service") != 1 {
+		t.Fatalf("a starting Kea keeps the old file: %q", b.net.argv)
 	}
 }
 
