@@ -119,13 +119,14 @@ func (r Realizer) markerStamp() string {
 }
 
 // SyncLeases publishes the names DHCP clients gave in the DNS service, from Kea's leases and its live
-// configuration only. It runs again when Kea signalled while it worked: the path unit does not restart it.
+// configuration only. It runs again when Kea signalled while it worked: the path unit does not restart it. Nor does
+// anything after a failure, as of a Kea that signals before it answers, so it tries again for a while (#603).
 func (r Realizer) SyncLeases(ctx context.Context) error {
 	for {
 		// A burst of lease events becomes one update.
 		time.Sleep(r.LeaseSettle)
 		stamp := r.markerStamp()
-		if err := r.syncLeases(ctx); err != nil {
+		if err := r.waitFor(ctx, func() error { return r.syncLeases(ctx) }); err != nil {
 			return err
 		}
 		if r.markerStamp() == stamp {
@@ -181,6 +182,8 @@ func (r Realizer) syncLeases(ctx context.Context) error {
 	k6, err6 := r.syncKea6(ctx, staticNames4(cfg))
 	if err6 != nil {
 		k6.records, failed = r.publishedNames(true), err6
+	} else if !k6.ok {
+		failed = errors.New("the DHCPv6 server did not give its leases")
 	}
 	records := []string{}
 	var view4 []Lease4View

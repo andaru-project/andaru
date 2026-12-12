@@ -215,6 +215,41 @@ func TestFailedReloadIsRetried(t *testing.T) {
 	}
 }
 
+// Kea signals a start before it answers on its socket, and signals no more until a lease changes: one sync waits for
+// either server to answer (#603).
+func TestLeaseSyncWaitsForKea(t *testing.T) {
+	t.Run("DHCPv4", func(t *testing.T) {
+		b := newBench(t)
+		b.r.VerifyWait = time.Minute
+		writeFile(t, filepath.Join(b.net.root, keaFile), leaseKea)
+		var asked *int
+		b.net.onRun = func(command string) { // the routes are listed after DHCPv4 was asked
+			if command == "ip -6 route show proto 77" && asked == nil {
+				asked = b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100})
+			}
+		}
+		if err := b.r.SyncLeases(t.Context()); err != nil || !strings.Contains(b.leaseNames(), "laptop-1.home.arpa.") {
+			t.Fatalf("sync = %v, leases file %q", err, b.leaseNames())
+		}
+	})
+	t.Run("DHCPv6", func(t *testing.T) {
+		b := newBench(t)
+		b.r.VerifyWait = time.Minute
+		b.kea()
+		writeFile(t, filepath.Join(b.net.root, kea6File), kea6Served)
+		started := false
+		b.r.afterLeaseRead = func() { // after DHCPv6 was asked
+			if !started {
+				started = true
+				b.kea6(lease6{Address: "fd00:1::1002", Type: "IA_NA", Hostname: "phone", Subnet: 1, Valid: 4000, Cltt: 100})
+			}
+		}
+		if err := b.r.SyncLeases(t.Context()); err != nil || !strings.Contains(b.leaseNames(), "phone.home.arpa.") {
+			t.Fatalf("sync = %v, leases file %q", err, b.leaseNames())
+		}
+	})
+}
+
 // A sync waits for a generation change in progress, so it never publishes names that change just removed.
 func TestLeaseSyncWaitsForGenerationChanges(t *testing.T) {
 	b := newBench(t)
@@ -333,8 +368,8 @@ func TestConfigSetToStoppedKea(t *testing.T) {
 	}
 	l.(*net.UnixListener).SetUnlinkOnClose(false)
 	l.Close()
-	if err := b.r.keaConfigSet(t.Context(), []byte(`{}`)); err != nil {
-		t.Fatalf("a stopped Kea counted as a failure: %v", err)
+	if listening, err := b.r.keaConfigSet(t.Context(), []byte(`{}`)); listening || err != nil {
+		t.Fatalf("a stopped Kea listens or counted as a failure: %v %v", listening, err)
 	}
 }
 

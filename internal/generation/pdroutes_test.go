@@ -298,8 +298,8 @@ func TestDHCPv4NamesSurviveADeadDHCPv6(t *testing.T) {
 	writeFile(t, filepath.Join(b.net.root, kea6File), kea6Served)
 	old := "server:\n\tlocal-data: \"nas.home.arpa. 1333 IN AAAA fd00:1::1002\"\n\tlocal-data-ptr: \"fd00:1::1002 1333 nas.home.arpa.\"\n"
 	writeFile(t, filepath.Join(b.net.root, leasesDir, "leases.conf"), old)
-	if err := b.r.SyncLeases(t.Context()); err != nil {
-		t.Fatal(err)
+	if err := b.r.SyncLeases(t.Context()); err == nil {
+		t.Fatal("a dead DHCPv6 server went unreported")
 	}
 	if !strings.Contains(b.leaseNames(), "laptop.home.arpa.") {
 		t.Fatalf("DHCPv4 names lost:\n%s", b.leaseNames())
@@ -523,8 +523,8 @@ func TestPDEventsSurviveADeadDHCPv6(t *testing.T) {
 		t.Fatal("Kea's directory")
 	}
 	b.events("add fd00:beef:1:100::/56 fe80::1 ens19")
-	if err := b.r.SyncLeases(t.Context()); err != nil {
-		t.Fatal(err)
+	if err := b.r.SyncLeases(t.Context()); err == nil {
+		t.Fatal("a dead DHCPv6 server went unreported")
 	}
 	b.kea6(pd("fd00:beef:1:100::/56"))
 	if err := b.r.SyncLeases(t.Context()); err != nil {
