@@ -119,17 +119,22 @@ func (r Realizer) markerStamp() string {
 }
 
 // SyncLeases publishes the names DHCP clients gave in the DNS service, from Kea's leases and its live
-// configuration only. It runs again when Kea signalled while it worked: the path unit does not restart it.
+// configuration only. It runs again when Kea signalled while it worked: the path unit does not restart it. Nor does
+// anything after a failure, as of a Kea that signals before it answers, so it tries again for a while (#603).
 func (r Realizer) SyncLeases(ctx context.Context) error {
 	for {
 		// A burst of lease events becomes one update.
 		time.Sleep(r.LeaseSettle)
-		stamp := r.markerStamp()
-		if err := r.syncLeases(ctx); err != nil {
+		var stamp string
+		err := r.waitFor(ctx, func() error {
+			stamp = r.markerStamp()
+			return r.syncLeases(ctx)
+		})
+		if r.markerStamp() == stamp {
 			return err
 		}
-		if r.markerStamp() == stamp {
-			return nil
+		if err != nil {
+			slog.Warn("sync the lease names again after a new lease event", "error", err)
 		}
 	}
 }
@@ -151,6 +156,9 @@ func (r Realizer) publishedNames(v6 bool) []string {
 	}
 	return out
 }
+
+// leasesUnread starts a leases.conf that Unbound may not serve.
+const leasesUnread = "# not loaded\n"
 
 func (r Realizer) syncLeases(ctx context.Context) error {
 	// One snapshot of configuration and leases, never published across a generation change that removed them.
@@ -181,6 +189,8 @@ func (r Realizer) syncLeases(ctx context.Context) error {
 	k6, err6 := r.syncKea6(ctx, staticNames4(cfg))
 	if err6 != nil {
 		k6.records, failed = r.publishedNames(true), err6
+	} else {
+		failed = k6.silent
 	}
 	records := []string{}
 	var view4 []Lease4View
@@ -239,30 +249,18 @@ func (r Realizer) syncLeases(ctx context.Context) error {
 		return errors.Join(failed, err)
 	}
 	// Asked after the write, an Unbound that starts meanwhile has read the new file. An Unbound starting may or may not
-	// have read it: it is asked again until it settles. When systemd cannot say, the old file goes back, so the next
-	// sync still differs from it and asks again, and a failed Kea family's names are still there to recover (#596).
-	var running bool
-	_ = r.waitFor(ctx, func() error {
-		if running, err = r.active(ctx, "unbound.service"); errors.Is(err, errUnsettled) {
-			return err
-		}
-		return nil
-	})
+	// have read it.
+	running, err := r.active(ctx, "unbound.service")
+	if err == nil && running {
+		_, err = r.Run(ctx, "/usr/sbin/unbound-control", "reload_keep_cache")
+	}
 	if err != nil {
-		undo := os.Remove(path)
-		if oldErr == nil {
-			undo = writeAtomic(path, old, 0o644)
-		}
+		// What Unbound serves is not known. The old names go back, for a failed Kea family to recover (#596), behind a
+		// comment no new file holds: the next try differs whatever its names, and reloads again.
+		undo := writeAtomic(path, []byte(leasesUnread+strings.TrimPrefix(string(old), leasesUnread)), 0o644)
 		return errors.Join(failed, err, undo)
 	}
-	if !running {
-		return failed // Unbound reads the file when it starts
-	}
-	if _, err = r.Run(ctx, "/usr/sbin/unbound-control", "reload_keep_cache"); err != nil {
-		// Unbound still serves the old names; without the file the next sync writes it and reloads again.
-		return errors.Join(failed, err, os.Remove(path))
-	}
-	return failed
+	return failed // a stopped Unbound reads the file when it starts
 }
 
 // staticNames4 are the DHCPv4 reserved names.

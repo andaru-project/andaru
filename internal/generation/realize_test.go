@@ -259,6 +259,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		if !f.strongswan {
 			return []byte("inactive\n"), errors.New("exit status 3")
 		}
+		return []byte("active\n"), nil
 	case command == "systemctl start strongswan.service":
 		f.strongswan = true
 	case command == "systemctl stop strongswan.service":
@@ -438,7 +439,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 				link["flags"] = []string{"NO-CARRIER", "UP"}
 			}
 			if _, ok := f.ppp[device]; ok {
-				link["linkinfo"] = map[string]string{"info_kind": "ppp"}
+				link["link_type"], link["linkinfo"] = "ppp", map[string]string{"info_kind": "ppp"}
 			} else if device != "eth0" && device != "eth1" {
 				link["linkinfo"] = map[string]string{"info_kind": "vlan"}
 			}
@@ -1569,6 +1570,23 @@ func TestActivateSeedLeavesFactoryLinkOut(t *testing.T) {
 				t.Fatalf("activate = %v, want %q", err, c.want)
 			}
 		})
+	}
+}
+
+// The default route of a link left out on purpose is not waited for either, though the new set asks for one elsewhere:
+// its uplink may have no cable yet.
+func TestActivateSeedLeavesFactoryLinksRouteOut(t *testing.T) {
+	b := newBench(t)
+	b.net.devices["eth1"], b.net.devices["eth2"], b.net.factory, b.net.noLease = true, true, true, true
+	b.net.noCarrier = map[string]bool{"eth2": true}
+	b.net.apply()
+	id := b.gen(map[string]string{
+		"50-andaru-eth1.network":         "[Match]\nName=eth1\n\n[Network]\nAddress=192.168.1.1/24\n",
+		"50-andaru-eth2.network":         "[Match]\nName=eth2\n\n[Network]\nDHCP=ipv4\n",
+		"51-andaru-unclassified.network": "[Match]\nName=eth0\n\n[Link]\nActivationPolicy=down\n",
+	})
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
 	}
 }
 

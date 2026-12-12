@@ -941,13 +941,15 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	}
 	names = slices.DeleteFunc(names, leftOut)
 	// Nor is a default route the factory network's DHCP gave, on any link, when the new set gives none: the seed carries
-	// no gateway and makes the management port static, so the route its lease gave goes too (#559). A default route on
-	// any other link with carrier still holds the apply to one (#596).
+	// no gateway and makes the management port static, so the route its lease gave goes too (#559). Nor is that of a
+	// PPPoE session, which such a set stops (#603). A default route on any other link with carrier still holds the
+	// apply to one (#596).
 	gives := givesRoute(next)
 	routes = slices.DeleteFunc(routes, func(name string) bool {
-		return leftOut(name) || (!gives && slices.ContainsFunc(before.managed, func(m host.Managed) bool {
+		l, _ := before.link(name)
+		return leftOut(name) || (!gives && (l.Kind == "ppp" || slices.ContainsFunc(before.managed, func(m host.Managed) bool {
 			return m.Name == name && m.NetworkFile == FactoryNetwork
-		}))
+		})))
 	})
 	route := len(routes) > 0
 

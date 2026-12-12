@@ -429,7 +429,10 @@ func (r Realizer) syncDelegated(ctx context.Context) error {
 	if delegated {
 		err = r.syncPrefixes(ctx, true)
 		// Only the routes matter here: the lease sync publishes the names.
-		_, routes = r.syncKea6(ctx, nil)
+		var k6 kea6Sync
+		if k6, routes = r.syncKea6(ctx, nil); k6.silent != nil {
+			slog.Warn("reconcile the delegated-prefix routes", "error", k6.silent)
+		}
 	}
 	return errors.Join(err, routes, r.rebindKea(ctx))
 }
@@ -461,18 +464,27 @@ func (r Realizer) syncPrefixes(ctx context.Context, reconfigure bool) error {
 }
 
 // serveKea6 fills Kea's file with prefixes. A running Kea is handed the new configuration first, and the file
-// written only once Kea took it, so a refused one is offered again on the next run; the apply passes reconfigure
-// false, since it restarts Kea on the file itself.
+// written only once Kea took it, so a refused one is offered again on the next run. One that does not listen yet may
+// have read the old file already, as when the prefix changes at boot: unless it is stopped, it restarts on the new
+// file (#603). The apply passes reconfigure false, since it restarts Kea on the file itself.
 func (r Realizer) serveKea6(ctx context.Context, prefixes map[string]delegation.Held, reconfigure bool) error {
 	data, ok, err := r.fillKea6(prefixes)
 	if err != nil {
 		return err
 	}
-	if old, err := os.ReadFile(r.Root + kea6File); !ok || err == nil && bytes.Equal(old, data) {
+	if !ok {
 		return nil
 	}
+	old, err := os.ReadFile(r.Root + kea6File)
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(old, data) {
+		return nil
+	}
+	var listening bool
 	if reconfigure {
-		if err := r.keaConfigSet(ctx, data); err != nil {
+		if listening, err = r.keaConfigSet(ctx, data); err != nil {
 			return err
 		}
 	}
@@ -480,6 +492,12 @@ func (r Realizer) serveKea6(ctx context.Context, prefixes map[string]delegation.
 		return err
 	}
 	if reconfigure {
+		if !listening {
+			if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", "kea-dhcp6.service"); err != nil {
+				// With the old file back, the next run finds the change again.
+				return errors.Join(fmt.Errorf("restart the DHCPv6 server: %w", err), writeAtomic(r.Root+kea6File, old, 0o644))
+			}
+		}
 		// Names and pool routes follow the new prefix; Kea's reconfiguration fires no lease event.
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", "andaru-leases.service"); err != nil {
 			slog.Warn("start the lease sync", "error", err)
@@ -513,21 +531,21 @@ func (r Realizer) saveState(before, s delegation.State) error {
 	return writeAtomic(r.Root+delegatedState, data, 0o644)
 }
 
-// keaConfigSet hands a running Kea its new configuration. A Kea not running yet reads the file when it starts.
-func (r Realizer) keaConfigSet(ctx context.Context, conf []byte) error {
+// keaConfigSet hands Kea its new configuration, and says whether it listens for one.
+func (r Realizer) keaConfigSet(ctx context.Context, conf []byte) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	result, text, err := r.keaCommand(ctx, kea6Socket, `{"command":"config-set","arguments":`+string(conf)+`}`, nil)
 	if errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) {
-		return nil // not running: it reads the file when it starts
+		return false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("reconfigure the DHCPv6 server: %w", err)
+		return true, fmt.Errorf("reconfigure the DHCPv6 server: %w", err)
 	}
 	if result != 0 {
-		return fmt.Errorf("the DHCPv6 server refused the new prefix's configuration (%d): %s", result, text)
+		return true, fmt.Errorf("the DHCPv6 server refused the new prefix's configuration (%d): %s", result, text)
 	}
-	return nil
+	return true, nil
 }
 
 // kea6Check is where the apply has Kea's checker judge the delegated subnets, filled with a documentation prefix.

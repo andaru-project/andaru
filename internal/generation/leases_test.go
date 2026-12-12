@@ -215,6 +215,60 @@ func TestFailedReloadIsRetried(t *testing.T) {
 	}
 }
 
+// Kea signals a start before it answers on its socket, and signals no more until a lease changes: one sync waits for
+// either server to answer (#603).
+func TestLeaseSyncWaitsForKea(t *testing.T) {
+	t.Run("DHCPv4", func(t *testing.T) {
+		b := newBench(t)
+		b.r.VerifyWait = time.Minute
+		writeFile(t, filepath.Join(b.net.root, keaFile), leaseKea)
+		var asked *int
+		b.net.onRun = func(command string) { // the routes are listed after DHCPv4 was asked
+			if command == "ip -6 route show proto 77" && asked == nil {
+				asked = b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100})
+			}
+		}
+		if err := b.r.SyncLeases(t.Context()); err != nil || !strings.Contains(b.leaseNames(), "laptop-1.home.arpa.") {
+			t.Fatalf("sync = %v, leases file %q", err, b.leaseNames())
+		}
+	})
+	t.Run("DHCPv6", func(t *testing.T) {
+		b := newBench(t)
+		b.r.VerifyWait = time.Minute
+		b.kea()
+		writeFile(t, filepath.Join(b.net.root, kea6File), kea6Served)
+		started := false
+		b.r.afterLeaseRead = func() { // after DHCPv6 was asked
+			if !started {
+				started = true
+				b.kea6(lease6{Address: "fd00:1::1002", Type: "IA_NA", Hostname: "phone", Subnet: 1, Valid: 4000, Cltt: 100})
+			}
+		}
+		if err := b.r.SyncLeases(t.Context()); err != nil || !strings.Contains(b.leaseNames(), "phone.home.arpa.") {
+			t.Fatalf("sync = %v, leases file %q", err, b.leaseNames())
+		}
+	})
+}
+
+// A lease event after a failing sync's last try is not lost with it: the path unit does not restart a running sync.
+func TestMarkerMovedDuringAFailingSyncRunsAgain(t *testing.T) {
+	b := newBench(t)
+	b.r.VerifyWait, b.r.Poll = 0, time.Hour // one try per sync
+	b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100})
+	writeFile(t, filepath.Join(b.net.root, kea6File), kea6Served)
+	marker := filepath.Join(b.net.root, leaseMarker)
+	writeFile(t, marker, "")
+	reads := 0
+	b.r.afterLeaseRead = func() {
+		if reads++; reads == 1 {
+			writeFile(t, marker, "x")
+		}
+	}
+	if err := b.r.SyncLeases(t.Context()); err == nil || reads != 2 {
+		t.Fatalf("sync = %v after %d reads", err, reads)
+	}
+}
+
 // A sync waits for a generation change in progress, so it never publishes names that change just removed.
 func TestLeaseSyncWaitsForGenerationChanges(t *testing.T) {
 	b := newBench(t)
@@ -271,22 +325,29 @@ func TestStoppedUnboundIsNotReloaded(t *testing.T) {
 	}
 }
 
-// systemd that does not answer says nothing of Unbound: the sync puts the old file back, so the next one writes it
-// again and reloads a running Unbound (#596).
-func TestUnansweredUnboundQueryKeepsTheReloadDue(t *testing.T) {
-	b := newBench(t)
-	b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100})
-	writeFile(t, filepath.Join(b.net.root, leasesDir, "leases.conf"), "server:\n\told\n")
-	b.net.fail = "systemctl is-active unbound.service"
-	if err := b.r.SyncLeases(t.Context()); err == nil || b.index("unbound-control") >= 0 {
-		t.Fatalf("sync = %v with systemd silent, argv %q", err, b.net.argv)
-	}
-	if data, _ := os.ReadFile(filepath.Join(b.net.root, leasesDir, "leases.conf")); string(data) != "server:\n\told\n" {
-		t.Fatalf("leases.conf = %q, want the old file back", data)
-	}
-	b.net.fail, b.net.argv = "", nil
-	if err := b.r.SyncLeases(t.Context()); err != nil || b.index("unbound-control") < 0 {
-		t.Fatalf("sync = %v, argv %q", err, b.net.argv)
+// Neither systemd that does not answer nor a failed reload says what Unbound serves: the old names go back, a silent
+// DHCPv6 server's among them, and the next sync reloads a running Unbound even when its names are the old ones (#596).
+func TestUnansweredUnboundKeepsTheReloadDue(t *testing.T) {
+	for _, fail := range []string{"systemctl is-active unbound.service", "unbound-control reload_keep_cache"} {
+		t.Run(fail, func(t *testing.T) {
+			b := newBench(t)
+			b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100})
+			writeFile(t, filepath.Join(b.net.root, kea6File), kea6Served)
+			old := "server:\n\tlocal-data: \"nas.home.arpa. 1333 IN AAAA fd00:1::1002\"\n"
+			writeFile(t, filepath.Join(b.net.root, leasesDir, "leases.conf"), old)
+			b.net.fail = fail
+			if err := b.r.SyncLeases(t.Context()); err == nil || b.leaseNames() != leasesUnread+old {
+				t.Fatalf("sync = %v, leases.conf = %q, want the old names back", err, b.leaseNames())
+			}
+			if err := os.Remove(filepath.Join(b.net.root, keaFile)); err != nil {
+				t.Fatal(err)
+			}
+			b.net.fail, b.net.argv = "", nil
+			_ = b.r.SyncLeases(t.Context()) // the silent DHCPv6 server's error
+			if b.leaseNames() != old || b.net.ran("unbound-control reload_keep_cache") != 1 {
+				t.Fatalf("leases.conf = %q, argv %q", b.leaseNames(), b.net.argv)
+			}
+		})
 	}
 }
 
@@ -333,8 +394,8 @@ func TestConfigSetToStoppedKea(t *testing.T) {
 	}
 	l.(*net.UnixListener).SetUnlinkOnClose(false)
 	l.Close()
-	if err := b.r.keaConfigSet(t.Context(), []byte(`{}`)); err != nil {
-		t.Fatalf("a stopped Kea counted as a failure: %v", err)
+	if listening, err := b.r.keaConfigSet(t.Context(), []byte(`{}`)); listening || err != nil {
+		t.Fatalf("a stopped Kea listens or counted as a failure: %v %v", listening, err)
 	}
 }
 

@@ -311,13 +311,8 @@ func (r Realizer) ipsec(ctx context.Context, from, to []placed) error {
 		_ = os.Remove(r.Root + ipsecTerminatePending)
 		return nil
 	}
-	// An unreadable marker may hide SAs that must end; ending every SA is safe, failing every apply is not.
-	pending, err := r.readPendingTerminations()
-	endAll := err != nil
-	if endAll {
-		slog.Warn("end every IPsec SA: the pending terminations are unreadable", "error", err)
-	}
 	// Without the replaced swanctl.conf's content no change is provable, so none is assumed absent.
+	endAll := false
 	if old, ok := find(from, ipsecConf); ok && old.data == nil {
 		endAll = true
 		slog.Warn("end every IPsec SA: the replaced connections are unreadable")
@@ -329,14 +324,31 @@ func (r Realizer) ipsec(ctx context.Context, from, to []placed) error {
 	// (including on stale xfrmIfId, shifted reqid, or rotated secrets) until they are ended.
 	oldFP, _ := ipsecConnectionFingerprints(from)
 	newFP, newStart := ipsecConnectionFingerprints(to)
-	pendingSet := map[string]bool{}
-	for _, id := range pending {
-		pendingSet[id] = true
-	}
+	var changed []string
 	for id, oldDigest := range oldFP {
 		if newDigest, kept := newFP[id]; !kept || newDigest != oldDigest {
-			pendingSet[id] = true
+			changed = append(changed, id)
 		}
+	}
+	if err := r.endSAs(ctx, changed, endAll, newFP, newStart); err != nil {
+		return err
+	}
+	_ = os.Remove(r.Root + ipsecReloadPending)
+	return nil
+}
+
+// endSAs ends the live SAs of the connections changed names, of those an earlier run left pending, and of any newFP does
+// not hold, or every SA under endAll. It initiates again those of newFP that start by themselves.
+func (r Realizer) endSAs(ctx context.Context, changed []string, endAll bool, newFP, newStart map[string]string) error {
+	// An unreadable marker may hide SAs that must end; ending every SA is safe, failing every apply is not.
+	pending, err := r.readPendingTerminations()
+	if err != nil {
+		endAll = true
+		slog.Warn("end every IPsec SA: the pending terminations are unreadable", "error", err)
+	}
+	pendingSet := map[string]bool{}
+	for _, id := range append(pending, changed...) {
+		pendingSet[id] = true
 	}
 	// Under endAll a partial record would replace the unreadable marker and lose the intent before the SAs are known.
 	if len(pendingSet) > 0 && !endAll {
@@ -361,39 +373,33 @@ func (r Realizer) ipsec(ctx context.Context, from, to []placed) error {
 		}
 	}
 	var ended []string
-	var reinit []string
 	failedOwners := map[string]bool{}
 	var termErr error
 	for _, sa := range sas {
 		_, kept := newFP[sa.Name]
 		if (!kept || endAll || pendingSet[sa.Name]) && !slices.Contains(ended, sa.Name) {
 			ended = append(ended, sa.Name)
-			// --force deletes the SA locally without waiting on the peer, so a dead peer cannot fail the apply.
-			if _, err := r.Run(ctx, swanctl, "--terminate", "--ike", sa.Name, "--force", "--timeout", "5"); err != nil {
+			// --force with no wait (-1) tells the peer and deletes the SA at once: after a wait, swanctl reports the SA of
+			// a dead peer as not ended, though charon deleted it.
+			if _, err := r.Run(ctx, swanctl, "--terminate", "--ike", sa.Name, "--force", "--timeout", "-1"); err != nil {
 				failedOwners[sa.Name] = true
 				if termErr == nil {
 					termErr = fmt.Errorf("end the SAs of IPsec connection %s: %w", sa.Name, err)
 				}
-				continue
 			}
+			// Also after a failure, which an SA that went away by itself is too: a retry finds no SA to start again. charon
+			// connects by itself, so peers that do not answer use up none of the caller's limit.
 			if kept && newStart[sa.Name] == "start" {
-				reinit = append(reinit, sa.Name)
+				if _, err := r.Run(ctx, swanctl, "--initiate", "--child", sa.Name, "--timeout", "-1"); err != nil {
+					slog.Warn("initiate the IPsec connection again", "connection", sa.Name, "error", err)
+				}
 			}
 		}
 	}
 	if err := r.writePendingTerminations(slices.Sorted(maps.Keys(failedOwners))); err != nil && termErr == nil {
 		termErr = err
 	}
-	if termErr != nil {
-		return termErr
-	}
-	_ = os.Remove(r.Root + ipsecReloadPending)
-	for _, id := range reinit {
-		if _, err := r.Run(ctx, swanctl, "--initiate", "--child", id, "--timeout", "5"); err != nil {
-			slog.Warn("re-initiate a changed IPsec connection", "connection", id, "error", err)
-		}
-	}
-	return nil
+	return termErr
 }
 
 // bootIPsec starts strongSwan behind the boot that placed its files: strongswan.service is ordered after
