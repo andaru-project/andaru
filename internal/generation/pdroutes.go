@@ -74,6 +74,7 @@ type kea6Sync struct {
 	static  map[string]bool
 	view    []Lease6View
 	ok      bool
+	silent  error // why a server that should run did not give its leases
 }
 
 // syncKea6 returns the DHCPv6 lease names, its static names, and its lease view (with ok false when Kea could
@@ -106,8 +107,7 @@ func (r Realizer) syncKea6(ctx context.Context, static4 map[string]bool) (kea6Sy
 	if running {
 		if leases, err = r.askLeases(ctx, kea6Socket, "lease6-get-all"); err != nil {
 			// Its own names and routes wait for it; the DHCPv4 names do not.
-			slog.Warn("ask the DHCPv6 server for its leases", "error", err)
-			return kea6Sync{records: r.publishedNames(true), static: static6}, nil
+			return kea6Sync{records: r.publishedNames(true), static: static6, silent: fmt.Errorf("ask the DHCPv6 server for its leases: %w", err)}, nil
 		}
 	}
 	pools := delegatedPools(cfg)

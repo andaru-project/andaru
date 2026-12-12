@@ -127,6 +127,32 @@ func TestSessionThatWasUpMayBeDropped(t *testing.T) {
 	}
 }
 
+// The default route goes with the session on purpose when the new set gives none (#603); one it gives still has to come.
+func TestDroppedSessionTakesItsDefaultRoute(t *testing.T) {
+	static := "[Match]\nName=eth0\n\n[Network]\nAddress=192.168.1.1/24\n"
+	for name, c := range map[string]struct{ next, want string }{
+		"no route next": {static, ""},
+		"a lease next":  {uplinkDHCP, "the IPv4 default route is gone"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.r.VerifyWait = 100 * b.r.Poll
+			files := session("password \"one\"\n")
+			files["50-andaru-eth0.network"] = "[Match]\nName=eth0\n\n[Network]\nLLDP=no\n"
+			b.live(files)
+			b.dialer()
+			b.net.leaseRoute, b.net.noLease = true, true
+			if got, err := b.r.observe(t.Context(), false); err != nil || !slices.Equal(got.routes, []string{"pp0"}) {
+				t.Fatalf("routes before = %v %v", got.routes, err)
+			}
+			err := b.applyConfirmed(map[string]string{"50-andaru-eth0.network": c.next})
+			if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+				t.Fatalf("apply = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
 // A unit systemd never loaded cannot be stopped, and is not running: as after a crash between placing the files and
 // the reload, or a reset run again after one.
 func TestStoppingAnUnloadedSessionIsNoError(t *testing.T) {

@@ -938,17 +938,6 @@ func (r Realizer) writeAddonBusToken(slug, tok string) error {
 	return nil
 }
 
-// copySELinuxLabel copies the security.selinux xattr (including any Podman :Z MCS category pair) from src to dst
-// when SELinux xattrs are active on the host, silently ignoring ENODATA/EOPNOTSUPP on hosts without SELinux.
-func copySELinuxLabel(src, dst string) {
-	buf := make([]byte, 256)
-	n, err := syscall.Getxattr(src, "security.selinux", buf)
-	if err != nil || n <= 0 {
-		return
-	}
-	_ = syscall.Setxattr(dst, "security.selinux", buf[:n], 0)
-}
-
 func sameRegularFile(path string, want []byte, mode fs.FileMode) bool {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != mode || info.Size() != int64(len(want)) {

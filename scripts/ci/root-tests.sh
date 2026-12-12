@@ -4,14 +4,14 @@
 set -eu
 
 art=${1:?directory of test binaries}
-dnf -yq install openvpn nftables kea kea-hooks unbound iproute iputils traceroute procps-ng python3 ppp rp-pppoe systemd git-core openssh openssh-server rsyslog podman >/dev/null
+dnf -yq install openvpn nftables kea kea-hooks unbound iproute iputils traceroute procps-ng python3 ppp rp-pppoe systemd git-core openssh openssh-server rsyslog strongswan podman >/dev/null
 # Fedora's Unbound configuration names a trust anchor that unbound-checkconf requires.
 unbound-anchor -a /var/lib/unbound/root.key || test -s /var/lib/unbound/root.key
 export ANDARU_TEST_REQUIRE_TOOLS=1
 "$art/config.test" -test.v -test.timeout=120s
 # The timeout only stops a hang: the suite takes about 4 minutes on a runner, more on a slow one.
 ANDARU_TEST_BINARY="$art/andaru" "$art/engine.test" -test.v -test.timeout=600s
-"$art/generation.test" -test.v -test.timeout=120s
+"$art/generation.test" -test.v -test.timeout=300s
 "$art/identity.test" -test.v -test.timeout=120s
 "$art/audit.test" -test.v -test.timeout=120s
 "$art/ctl.test" -test.v -test.timeout=120s

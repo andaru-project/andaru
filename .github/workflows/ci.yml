@@ -206,8 +206,8 @@ jobs:
             "$build/audit.test" "$build/ctl.test" "$build/render.test" "$build/reset.test"
           sudo install -o root -g root -m 0644 -t "$art" packaging/sysctl.d/50-andaru-proxy-arp.conf packaging/miniupnpd/upnp.nft
           # They run where the image's packages are: Fedora's nftables, Kea and Unbound. A missing tool fails.
-          # The PPPoE session test needs the kernel's PPP; a container cannot load modules.
-          sudo modprobe -a ppp_generic pppoe
+          # The PPPoE session test needs the kernel's PPP, the IPsec one its ESP; a container cannot load modules.
+          sudo modprobe -a ppp_generic pppoe esp4 xfrm_user
           sudo podman run --rm --privileged --network host -v "$art:$art" -v "$PWD/scripts/ci:/ci:ro" \
             registry.fedoraproject.org/fedora:44 sh /ci/root-tests.sh "$art"
 
