@@ -133,6 +133,9 @@ func (r Realizer) SyncLeases(ctx context.Context) error {
 		if r.markerStamp() == stamp {
 			return err
 		}
+		if err != nil {
+			slog.Warn("sync the lease names again after a new lease event", "error", err)
+		}
 	}
 }
 

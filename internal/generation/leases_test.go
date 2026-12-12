@@ -253,7 +253,7 @@ func TestLeaseSyncWaitsForKea(t *testing.T) {
 // A lease event after a failing sync's last try is not lost with it: the path unit does not restart a running sync.
 func TestMarkerMovedDuringAFailingSyncRunsAgain(t *testing.T) {
 	b := newBench(t)
-	b.r.VerifyWait = 0 // one try per sync
+	b.r.VerifyWait, b.r.Poll = 0, time.Hour // one try per sync
 	b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100})
 	writeFile(t, filepath.Join(b.net.root, kea6File), kea6Served)
 	marker := filepath.Join(b.net.root, leaseMarker)

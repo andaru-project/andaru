@@ -400,7 +400,7 @@ func (r Realizer) endSAs(ctx context.Context, changed []string, endAll bool, new
 	// that do not answer do not use up the caller's limit.
 	for _, id := range reinit {
 		if _, err := r.Run(ctx, swanctl, "--initiate", "--child", id, "--timeout", "1"); err != nil {
-			slog.Warn("re-initiate a changed IPsec connection", "connection", id, "error", err)
+			slog.Warn("a re-initiated IPsec connection is not up yet", "connection", id, "error", err)
 		}
 	}
 	return termErr
