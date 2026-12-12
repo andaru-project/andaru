@@ -15,6 +15,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/ddns"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/render"
 )
 
 // Message keys of dynamic DNS entries.
@@ -319,15 +320,16 @@ type DDNSEntry struct {
 	Unresolved []string
 }
 
-// DDNSFamily is a family's source, with the segment's link and, for a host source, the segment's addressing.
+// DDNSFamily is a family's source, with the segment's link (a virtual one by the kernel name the renderer gives it)
+// and, for a host source, the segment's addressing.
 type DDNSFamily struct {
-	Publish                        bool
-	Source, Service, InterfaceID   string
-	ULA                            bool
-	Segment                        string
-	LinkID, LinkKind, PermanentMAC string
-	Delegated                      bool
-	Static64                       []netip.Prefix
+	Publish                          bool
+	Source, Service, InterfaceID     string
+	ULA                              bool
+	Segment                          string
+	LinkName, LinkKind, PermanentMAC string
+	Delegated                        bool
+	Static64                         []netip.Prefix
 }
 
 // DDNS returns the saved head's dynamic DNS entries.
@@ -347,14 +349,17 @@ func ddnsEntriesOf(state *savedState) []DDNSEntry {
 		segments[s.ID] = s
 	}
 	links := map[string]link{}
+	var named []render.NamedLink
 	for _, l := range d.Links {
 		links[l.ID] = l
+		named = append(named, render.NamedLink{ID: l.ID, Kind: l.Kind, PermanentMAC: l.PermanentMAC, Parent: l.Parent, VLANID: l.VLANID})
 	}
+	names := render.KernelNames(named)
 	family := func(f ddnsFamily) DDNSFamily {
 		out := DDNSFamily{Publish: f.Publish, Source: f.Source, Service: f.Service, InterfaceID: f.InterfaceID, ULA: f.ULA, Segment: f.Segment}
 		if s, ok := segments[f.Segment]; ok {
 			l := links[s.Link]
-			out.LinkID, out.LinkKind, out.PermanentMAC = l.ID, l.Kind, l.PermanentMAC
+			out.LinkName, out.LinkKind, out.PermanentMAC = names[l.ID], l.Kind, l.PermanentMAC
 			out.Delegated, out.Static64 = s.Addressing.IPv6.Mode == "delegated", ddnsStatic64(s)
 		}
 		return out

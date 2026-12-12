@@ -14,6 +14,8 @@ type SavedLink struct {
 	Name         string `json:"name"`
 	Kind         string `json:"kind"`
 	PermanentMAC string `json:"permanentMac"`
+	Parent       string `json:"parent"`
+	VLANID       *int   `json:"vlanId"`
 }
 
 // Observed is a box's interfaces as the renderer binds saved links to them.
@@ -41,27 +43,33 @@ func (o Observed) Add(name, linkType, kind, permanent string) {
 	o.nics[m] = name
 }
 
-// IfName returns the interface the renderer gives the link, or "" when it gives none: a physical
-// Ethernet link is the one NIC with its permanent MAC, a virtual link its kernel name unless an
-// interface of another kind holds that name.
-func (l SavedLink) IfName(o Observed) string {
-	if l.Kind == "ethernet" {
-		return o.nics[strings.ToLower(strings.TrimSpace(l.PermanentMAC))]
+// IfNames returns the interface the renderer gives each saved link, by link ID, "" or nothing for one
+// it gives none: a physical Ethernet link is the one NIC with its permanent MAC, a virtual link its kernel
+// name unless an interface of another kind holds that name.
+func IfNames(saved []SavedLink, o Observed) map[string]string {
+	named := make([]render.NamedLink, len(saved))
+	for i, l := range saved {
+		named[i] = render.NamedLink{ID: l.ID, Kind: l.Kind, PermanentMAC: l.PermanentMAC, Parent: l.Parent, VLANID: l.VLANID}
 	}
-	name := render.KernelName(l.Kind, l.ID)
-	if kind, ok := o.kinds[name]; ok && kind != render.KernelKind(l.Kind) {
-		return ""
+	names := render.KernelNames(named)
+	for _, l := range saved {
+		if l.Kind == "ethernet" {
+			names[l.ID] = o.nics[strings.ToLower(strings.TrimSpace(l.PermanentMAC))]
+		} else if kind, ok := o.kinds[names[l.ID]]; ok && kind != render.KernelKind(l.Kind) {
+			delete(names, l.ID)
+		}
 	}
-	return name
+	return names
 }
 
 // Label names each observed link after the saved link the renderer gives that interface; an interface
 // two saved links claim is one the renderer gives neither.
 func Label(links []model.Link, saved []SavedLink, o Observed) {
+	ifNames := IfNames(saved, o)
 	names := make(map[string]string, len(saved))
 	claims := make(map[string]int, len(saved))
 	for _, l := range saved {
-		if n := l.IfName(o); n != "" {
+		if n := ifNames[l.ID]; n != "" {
 			names[n] = l.Name
 			claims[n]++
 		}

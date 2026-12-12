@@ -33,8 +33,6 @@ type localDeclaration struct {
 		andaru.SavedLink
 		MTU     int       `json:"mtu"`
 		Enabled bool      `json:"enabled"`
-		Parent  string    `json:"parent"`
-		VLANID  *int      `json:"vlanId"`
 		Members *[]string `json:"members"`
 	} `json:"links"`
 	Segments []struct {
@@ -164,14 +162,17 @@ func buildLocalSnapshot(ctx context.Context, src localHostSource, now time.Time)
 		snap.MarkUnavailable(npdriver.SectionFirewalls)
 	} else {
 		// Map declared link IDs to OS interface names by the renderer's rules:
-		// physical Ethernet links match kindless hardware MACs; virtual links use render.KernelName.
+		// physical Ethernet links match kindless hardware MACs; virtual links use render.KernelNames.
 		linkIfName := make(map[string]string, len(decl.Links))
 		linkByID := make(map[string]int, len(decl.Links))
 		savedLinks := make([]andaru.SavedLink, 0, len(decl.Links))
 		for i, dl := range decl.Links {
 			linkByID[dl.ID] = i
 			savedLinks = append(savedLinks, dl.SavedLink)
-			ifName := dl.IfName(nics)
+		}
+		ifNames := andaru.IfNames(savedLinks, nics)
+		for _, dl := range decl.Links {
+			ifName := ifNames[dl.ID]
 			if ifName == "" {
 				ifName = dl.Name
 			}

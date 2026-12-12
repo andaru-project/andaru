@@ -1,6 +1,6 @@
 ### /run/andaru-ppp/pp000000030000.options 0600 secret=true sources=/links/2,/segments/0
 plugin pppoe.so
-nic-vl000000020000
+nic-vlc4829344dc28
 ifname pp000000030000
 linkname pp000000030000
 user "TEST_ONLY"
@@ -22,7 +22,7 @@ ipv6cp-use-persistent
 
 ### /run/andaru-ppp/pp000000030000.options (as shown)
 plugin pppoe.so
-nic-vl000000020000
+nic-vlc4829344dc28
 ifname pp000000030000
 linkname pp000000030000
 user "TEST_ONLY"
@@ -95,8 +95,8 @@ MTUBytes=1500
 
 [Network]
 LLDP=no
-VLAN=vl000000020000
-VLAN=vl000000040000
+VLAN=vlc31dd781eea4
+VLAN=vlc4829344dc28
 LinkLocalAddressing=no
 IPv6AcceptRA=no
 
@@ -127,38 +127,17 @@ UseDNS=yes
 UseDomains=no
 DHCPv6Client=always
 
-### /run/systemd/network/50-andaru-vl000000020000.netdev 0644 secret=false sources=/links/1
+### /run/systemd/network/50-andaru-vlc31dd781eea4.netdev 0644 secret=false sources=/links/3
 [NetDev]
-Name=vl000000020000
-Kind=vlan
-
-[VLAN]
-Id=6
-
-### /run/systemd/network/50-andaru-vl000000020000.network 0644 secret=false sources=/links/1
-[Match]
-Name=vl000000020000
-
-[Link]
-RequiredForOnline=no
-MTUBytes=1500
-
-[Network]
-LLDP=no
-LinkLocalAddressing=no
-IPv6AcceptRA=no
-
-### /run/systemd/network/50-andaru-vl000000040000.netdev 0644 secret=false sources=/links/3
-[NetDev]
-Name=vl000000040000
+Name=vlc31dd781eea4
 Kind=vlan
 
 [VLAN]
 Id=10
 
-### /run/systemd/network/50-andaru-vl000000040000.network 0644 secret=false sources=/links/3
+### /run/systemd/network/50-andaru-vlc31dd781eea4.network 0644 secret=false sources=/links/3
 [Match]
-Name=vl000000040000
+Name=vlc31dd781eea4
 
 [Link]
 RequiredForOnline=no
@@ -167,6 +146,27 @@ MTUBytes=1500
 [Network]
 LLDP=no
 Bridge=br000000050000
+LinkLocalAddressing=no
+IPv6AcceptRA=no
+
+### /run/systemd/network/50-andaru-vlc4829344dc28.netdev 0644 secret=false sources=/links/1
+[NetDev]
+Name=vlc4829344dc28
+Kind=vlan
+
+[VLAN]
+Id=6
+
+### /run/systemd/network/50-andaru-vlc4829344dc28.network 0644 secret=false sources=/links/1
+[Match]
+Name=vlc4829344dc28
+
+[Link]
+RequiredForOnline=no
+MTUBytes=1500
+
+[Network]
+LLDP=no
 LinkLocalAddressing=no
 IPv6AcceptRA=no
 
@@ -186,13 +186,13 @@ IPv6AcceptRA=no
 ### /run/systemd/system/andaru-pppoe-pp000000030000.service 0644 secret=false sources=/links/2,/segments/0
 [Unit]
 Description=Andaru PPPoE session pp000000030000
-BindsTo=sys-subsystem-net-devices-vl000000020000.device
+BindsTo=sys-subsystem-net-devices-vlc4829344dc28.device
 Wants=systemd-networkd.service
-After=sys-subsystem-net-devices-vl000000020000.device systemd-networkd.service
+After=sys-subsystem-net-devices-vlc4829344dc28.device systemd-networkd.service
 
 [Service]
 Type=notify
-ExecStartPre=/usr/lib/systemd/systemd-networkd-wait-online --interface=vl000000020000:carrier --timeout=60
+ExecStartPre=/usr/lib/systemd/systemd-networkd-wait-online --interface=vlc4829344dc28:carrier --timeout=60
 ExecStart=/usr/sbin/pppd file /run/andaru-ppp/pp000000030000.options nodetach up_sdnotify
 ExecReload=/bin/kill -HUP $MAINPID
 SuccessExitStatus=5

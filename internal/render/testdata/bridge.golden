@@ -78,21 +78,21 @@ MTUBytes=1500
 
 [Network]
 LLDP=no
-VLAN=vl000000030000
+VLAN=vl76172674c12a
 LinkLocalAddressing=no
 IPv6AcceptRA=no
 
-### /run/systemd/network/50-andaru-vl000000030000.netdev 0644 secret=false sources=/links/2
+### /run/systemd/network/50-andaru-vl76172674c12a.netdev 0644 secret=false sources=/links/2
 [NetDev]
-Name=vl000000030000
+Name=vl76172674c12a
 Kind=vlan
 
 [VLAN]
 Id=10
 
-### /run/systemd/network/50-andaru-vl000000030000.network 0644 secret=false sources=/links/2
+### /run/systemd/network/50-andaru-vl76172674c12a.network 0644 secret=false sources=/links/2
 [Match]
-Name=vl000000030000
+Name=vl76172674c12a
 
 [Link]
 RequiredForOnline=no

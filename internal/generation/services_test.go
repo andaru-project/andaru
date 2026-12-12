@@ -451,7 +451,7 @@ func TestVirtualAddressDevice(t *testing.T) {
 	if err := b.r.Activate(t.Context(), b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP})); err != nil {
 		t.Fatal(err)
 	}
-	if b.index("networkctl delete andaru-vip") < b.index("networkctl reload") || b.index("networkctl delete andaru-vip") < 0 {
+	if b.net.ran("networkctl delete andaru-vip") != 1 {
 		t.Fatalf("the dummy device was not deleted: %q", b.net.argv)
 	}
 }

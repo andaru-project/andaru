@@ -917,6 +917,29 @@ func TestRollbackRestoresPreviousAndDeletesDevices(t *testing.T) {
 	}
 }
 
+// A parent port holds one VLAN device per tag, so a device the new generation drops goes before networkd reads the
+// files of the one that takes its tag over, on the way there and back (#614).
+func TestADroppedDeviceGoesBeforeTheReload(t *testing.T) {
+	b := newBench(t)
+	b.live(two)
+	renamed := strings.NewReplacer("vl0", "vl1")
+	id := b.gen(map[string]string{"50-andaru-eth0.network": renamed.Replace(uplinkStatic), "50-andaru-vl1.netdev": renamed.Replace(vlanDevice), "50-andaru-vl1.network": renamed.Replace(vlanNetwork)})
+	b.net.argv = nil
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if del, reload := b.index("networkctl delete vl0"), b.index("networkctl reload"); del < 0 || del > reload || b.net.devices["vl0"] || !b.net.devices["vl1"] {
+		t.Fatalf("devices %v, argv = %q", b.net.devices, b.net.argv)
+	}
+	b.net.argv = nil
+	if err := b.timerFires(id); err != nil {
+		t.Fatal(err)
+	}
+	if del, reload := b.index("networkctl delete vl1"), b.index("networkctl reload"); del < 0 || del > reload || b.net.devices["vl1"] || !b.net.devices["vl0"] {
+		t.Fatalf("rolled back: devices %v, argv = %q", b.net.devices, b.net.argv)
+	}
+}
+
 func TestRollbackStaysPendingUntilNetworkdReloads(t *testing.T) {
 	b := newBench(t)
 	b.live(one)

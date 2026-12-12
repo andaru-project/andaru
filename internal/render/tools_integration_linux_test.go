@@ -80,8 +80,8 @@ func TestPppdAcceptsRenderedOptions(t *testing.T) {
 	}
 	hostile := "a \"q\" \\ # b\nc"
 	cases := []struct{ fixture, parent, user, wantUser, mtu string }{
-		{"owner", "vl000000020000", "kpn@internet", "user kpn@internet\t", "1500"},
-		{"owner", "vl000000020000", hostile, `user a \"q\" \\ # b\nc` + "\t", "1500"},
+		{"owner", "vlc4829344dc28", "kpn@internet", "user kpn@internet\t", "1500"},
+		{"owner", "vlc4829344dc28", hostile, `user a \"q\" \\ # b\nc` + "\t", "1500"},
 		{"pppoe-ethernet", "enx-1.2", "kpn@internet", "user kpn@internet\t", "1492"},
 	}
 	for _, tc := range cases {
@@ -111,7 +111,7 @@ func TestPppdAcceptsRenderedOptions(t *testing.T) {
 
 func TestSystemdAcceptsRenderedUnit(t *testing.T) {
 	tool(t, "/usr/bin/systemd-analyze", "/usr/bin/systemd-escape", "/usr/sbin/pppd", "/usr/lib/systemd/systemd-networkd-wait-online")
-	for fixtureName, parent := range map[string]string{"owner": "vl000000020000", "pppoe-ethernet": "enx-1.2"} {
+	for fixtureName, parent := range map[string]string{"owner": "vlc4829344dc28", "pppoe-ethernet": "enx-1.2"} {
 		unit := fileEnding(t, render(t, fixture(t, fixtureName)), ".service")
 		path := filepath.Join(workDir(t), filepath.Base(unit.Path))
 		if err := os.WriteFile(path, []byte(unit.Content), 0o644); err != nil {

@@ -304,7 +304,7 @@ function DdnsEditor({ api, saved, snapshot, index, liveLinks, onClose, onSaved, 
   const uplinkV4 = segments.find((s) => s.id === draft.ipv4.segment);
   const uplinkAddresses = uplinkV4 ? [
     ...(uplinkV4.addressing.ipv4.addresses ?? []),
-    ...(findLiveLink(links.find((l) => l.id === uplinkV4.link), liveLinks)?.addresses ?? [])
+    ...(findLiveLink(links.find((l) => l.id === uplinkV4.link), links, liveLinks)?.addresses ?? [])
       .filter((a) => a.family === 'ipv4' && a.scope === 'global').map((a) => a.address),
   ] : [];
   const privateV4 = draft.ipv4.publish && draft.ipv4.source === 'interface' && uplinkAddresses.some(isPrivateIPv4);

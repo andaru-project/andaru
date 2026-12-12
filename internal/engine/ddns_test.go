@@ -25,10 +25,9 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
-	"github.com/andaru-project/andaru/internal/render"
 )
 
-const ddnsLink = "lnk_00000000-0000-4000-8000-0000000000aa"
+const ddnsLink = "pp000000000000" // the uplink session's kernel name
 
 type ddnsBench struct {
 	t       *testing.T
@@ -50,7 +49,7 @@ func newDDNSBench(t *testing.T) *ddnsBench {
 	return &ddnsBench{t: t, dir: t.TempDir(), now: time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC), v4: "8.8.8.8",
 		entries: []config.DDNSEntry{{ID: "ddn_a", Name: "home", Provider: "cloudflare", Hostname: "home.example.com", Enabled: true, Hash: "h1",
 			Secrets: map[string]string{"apiToken": "tok"},
-			IPv4:    config.DDNSFamily{Publish: true, Source: "interface", LinkID: ddnsLink, LinkKind: "pppoe"}}}}
+			IPv4:    config.DDNSFamily{Publish: true, Source: "interface", LinkName: ddnsLink, LinkKind: "pppoe"}}}}
 }
 
 // coordinator is a fresh coordinator over the bench's state directory, as after a restart.
@@ -330,8 +329,8 @@ func TestDDNSSources(t *testing.T) {
 	}
 	e := &b.entries[0]
 	e.Provider = "duckdns"
-	e.IPv4 = config.DDNSFamily{Publish: true, Source: "check", LinkID: ddnsLink, LinkKind: "pppoe"}
-	e.IPv6 = config.DDNSFamily{Publish: true, Source: "interface", LinkID: ddnsLink, LinkKind: "pppoe"}
+	e.IPv4 = config.DDNSFamily{Publish: true, Source: "check", LinkName: ddnsLink, LinkKind: "pppoe"}
+	e.IPv6 = config.DDNSFamily{Publish: true, Source: "interface", LinkName: ddnsLink, LinkKind: "pppoe"}
 	c := b.coordinator()
 	c.schedule(context.Background())
 	jobs := b.take()
@@ -357,7 +356,7 @@ func TestDDNSSources(t *testing.T) {
 	if got, why := a.host(lan, true); got.String() != "2001:4860:1:2:1234::10" || why != nil {
 		t.Fatalf("host %s %q", got, why)
 	}
-	lan = config.DDNSFamily{Publish: true, Source: "host", InterfaceID: "::1:2:3:4", Delegated: true, LinkID: "lnk_00000000-0000-4000-8000-0000000000bb", LinkKind: "bridge"}
+	lan = config.DDNSFamily{Publish: true, Source: "host", InterfaceID: "::1:2:3:4", Delegated: true, LinkName: "br000000000000", LinkKind: "bridge"}
 	a = ddnsAddresses{links: []host.LinkStatus{{Name: "br000000000000"}}, delegated: map[string]netip.Prefix{"br000000000000": netip.MustParsePrefix("2001:4860:5:ab::/64")}}
 	if got, why := a.host(lan, true); got.String() != "2001:4860:5:ab:1:2:3:4" || why != nil {
 		t.Fatalf("delegated host %s %q", got, why)
@@ -410,8 +409,8 @@ func TestDDNSUplinkULA(t *testing.T) {
 		!ddnsPrivateZone(config.DDNSEntry{Provider: "custom", Settings: []byte(`{"url":"http://10.0.0.2/","allowPrivateAddress":true}`)}) {
 		t.Fatal("private zones")
 	}
-	f := config.DDNSFamily{Publish: true, Source: "interface", LinkID: ddnsLink, LinkKind: "pppoe"}
-	a := ddnsAddresses{links: []host.LinkStatus{{Name: render.KernelName("pppoe", ddnsLink), Addresses: []host.AddressStatus{
+	f := config.DDNSFamily{Publish: true, Source: "interface", LinkName: ddnsLink, LinkKind: "pppoe"}
+	a := ddnsAddresses{links: []host.LinkStatus{{Name: ddnsLink, Addresses: []host.AddressStatus{
 		{Family: "ipv6", Address: "fc00::1", Scope: "global", PrefixLength: 128, ValidLifetime: 600},
 		{Family: "ipv6", Address: "fd31:ad:0:1::100", Scope: "global", PrefixLength: 128, ValidLifetime: 600},
 	}}}}
@@ -489,7 +488,7 @@ func TestDDNSKeepsThePublishedIPv6Address(t *testing.T) {
 		{Family: "ipv6", Address: "2001:4860::a", Scope: "global", DADFailed: true, ValidLifetime: 9000},
 	}
 	b.entries[0].IPv4.Publish = false
-	b.entries[0].IPv6 = config.DDNSFamily{Publish: true, Source: "interface", LinkID: ddnsLink, LinkKind: "pppoe"}
+	b.entries[0].IPv6 = config.DDNSFamily{Publish: true, Source: "interface", LinkName: ddnsLink, LinkKind: "pppoe"}
 	c := b.coordinator()
 	c.schedule(context.Background())
 	jobs := b.take()
@@ -515,7 +514,7 @@ func TestDDNSKeepsThePublishedIPv6Address(t *testing.T) {
 // An Ethernet uplink is its NIC, by permanent MAC; with the NIC gone, the family waits.
 func TestDDNSEthernetUplinkByPermanentMAC(t *testing.T) {
 	b := newDDNSBench(t)
-	b.entries[0].IPv4 = config.DDNSFamily{Publish: true, Source: "interface", LinkID: ddnsLink, LinkKind: "ethernet", PermanentMAC: "AA:BB:CC:00:00:01"}
+	b.entries[0].IPv4 = config.DDNSFamily{Publish: true, Source: "interface", LinkKind: "ethernet", PermanentMAC: "AA:BB:CC:00:00:01"}
 	b.nics = []host.LinkStatus{
 		{Name: "vlan7", Kind: "vlan", PermanentAddress: "aa:bb:cc:00:00:01", Addresses: []host.AddressStatus{{Family: "ipv4", Address: "9.9.9.7", Scope: "global"}}},
 		{Name: "enp1s0", PermanentAddress: "aa:bb:cc:00:00:01", Addresses: []host.AddressStatus{{Family: "ipv4", Address: "9.9.9.9", Scope: "global"}}},
@@ -688,7 +687,7 @@ func TestDDNSPrefersTheDHCPv6Address(t *testing.T) {
 	dhcp := host.AddressStatus{Family: "ipv6", Address: "2001:4860::1", PrefixLength: 128, Scope: "global", ValidLifetime: 7000}
 	b.v6 = []host.AddressStatus{slaac} // the router advertisement comes first
 	b.entries[0].IPv4.Publish = false
-	b.entries[0].IPv6 = config.DDNSFamily{Publish: true, Source: "interface", LinkID: ddnsLink, LinkKind: "pppoe"}
+	b.entries[0].IPv6 = config.DDNSFamily{Publish: true, Source: "interface", LinkName: ddnsLink, LinkKind: "pppoe"}
 	c := b.coordinator()
 	c.schedule(context.Background())
 	jobs := b.take()
@@ -719,8 +718,8 @@ func TestDDNSIPv6Check(t *testing.T) {
 	b := newDDNSBench(t)
 	b.v6 = []host.AddressStatus{{Family: "ipv6", Address: "2001:4860::1", PrefixLength: 128, Scope: "global", ValidLifetime: 7000}}
 	e := &b.entries[0]
-	e.IPv4 = config.DDNSFamily{Publish: true, Source: "check", Service: "dyndns", LinkID: ddnsLink, LinkKind: "pppoe"}
-	e.IPv6 = config.DDNSFamily{Publish: true, Source: "check", LinkID: ddnsLink, LinkKind: "pppoe"}
+	e.IPv4 = config.DDNSFamily{Publish: true, Source: "check", Service: "dyndns", LinkName: ddnsLink, LinkKind: "pppoe"}
+	e.IPv6 = config.DDNSFamily{Publish: true, Source: "check", LinkName: ddnsLink, LinkKind: "pppoe"}
 	c := b.coordinator()
 	c.schedule(context.Background())
 	jobs := b.take()
@@ -860,7 +859,7 @@ func TestDDNSWaitingSources(t *testing.T) {
 		t.Fatalf("status %+v", st.Entries[0].IPv4)
 	}
 	b.entries[0].IPv4 = config.DDNSFamily{Publish: false}
-	b.entries[0].IPv6 = config.DDNSFamily{Publish: true, Source: "host", LinkID: ddnsLink, LinkKind: "pppoe", Delegated: true, InterfaceID: "::1"}
+	b.entries[0].IPv6 = config.DDNSFamily{Publish: true, Source: "host", LinkName: ddnsLink, LinkKind: "pppoe", Delegated: true, InterfaceID: "::1"}
 	c.links = func(context.Context) ([]host.LinkStatus, error) { return nil, errors.New("ip failed") }
 	c.schedule(context.Background())
 	if st, _ := c.status(context.Background()); st.Entries[0].IPv6.Waiting == nil || st.Entries[0].IPv6.Waiting.Key != ddnsWaitingLinks {

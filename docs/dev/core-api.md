@@ -502,7 +502,7 @@ The response has `state: "preview"`, the `savedVersion` rendered, `realizable` (
 
 What is rendered:
 
-- **Ethernet, VLAN, bridge, bond:** `/run/systemd/network/50-andaru-<name>.netdev` and `.network`. Physical NICs are matched by `PermanentMACAddress=`, and a `.link` file keeps the name each has now across reboots: the boot service has udev apply Andaru's before networkd starts. Virtual links get a derived name: `vl`, `br`, `bo` or `pp` plus the first 12 hex digits of the link ID. Your own `name` and `description` never appear in a rendered file.
+- **Ethernet, VLAN, bridge, bond:** `/run/systemd/network/50-andaru-<name>.netdev` and `.network`. Physical NICs are matched by `PermanentMACAddress=`, and a `.link` file keeps the name each has now across reboots: the boot service has udev apply Andaru's before networkd starts. Virtual links get a derived name: `vl`, `br`, `bo` or `pp` plus the first 12 hex digits of the link ID; a VLAN's 12 digits are a hash of its tag, its parent and its link ID, so a VLAN whose tag or parent changes is a new device and the old one is deleted. Your own `name` and `description` never appear in a rendered file.
 - **PPPoE:** pppd runs the session and owns IPv4; networkd keeps IPv6 (router discovery, DHCPv6, prefix delegation) on the PPP interface. Three files: `/run/andaru-ppp/<pp-name>.options` (mode `0600`, secret), `/run/systemd/system/andaru-pppoe-<pp-name>.service`, and a `.network` with `KeepConfiguration=yes` so networkd leaves pppd's address and default route alone. The split follows [systemd#481](https://github.com/systemd/systemd/issues/481).
 - Provider-offered DNS, NTP, hostname and search domains are ignored on purpose; those are later areas.
 
@@ -567,7 +567,7 @@ Boot needs `andaru-network-boot.service` ([unit](../../packaging/systemd/andaru-
 | `DHCP_WITHOUT_DNS` | (warning) A DHCP server hands out no DNS server: the DNS service does not serve its segment and `dnsServers` is empty. |
 | `FOREIGN_FILTER` | `nftables.service`, `firewalld` or `ufw` is enabled and would replace or override Andaru's filter. |
 | `APPLY_UNSUPPORTED` | Router advertisement modes `managed`, `assisted` and `stateless` need a `dhcp6` entry for the segment; advertisements, delegated prefixes and proxy ARP entries need the packet filter, so a management segment, since forwarding stays off without it. |
-| `NETDEV_CHANGE_UNSUPPORTED` | An existing VLAN, bridge or bond would change (a WireGuard or IPsec device is recreated instead). Remove it in one apply and add it again in the next. |
+| `NETDEV_CHANGE_UNSUPPORTED` | An existing bridge or bond would change (a VLAN with another tag or parent is a new device, and a WireGuard or IPsec device is recreated). Remove it in one apply and add it again in the next. |
 | `BOOT_UNIT_DISABLED` | `andaru-network-boot.service` is not enabled, so a confirmed configuration would not return after a reboot. |
 
 ### Packet filter

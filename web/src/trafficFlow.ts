@@ -202,7 +202,7 @@ export function isIpv6Uplink(segment: Segment): boolean {
 const virtualKernelKind: Record<string, string> = { vlan: 'vlan', bridge: 'bridge', bond: 'bond', pppoe: 'ppp' };
 
 // Match a saved link to its live LinkStatus by unique permanent MAC (Ethernet) or derived kernel name + kind (virtual links).
-export function findLiveLink(link: SavedLink | undefined, liveLinks: LinkStatus[]): LinkStatus | undefined {
+export function findLiveLink(link: SavedLink | undefined, links: SavedLink[], liveLinks: LinkStatus[]): LinkStatus | undefined {
   if (!link) return undefined;
   if (link.kind === 'ethernet') {
     if (link.permanentMac) {
@@ -212,7 +212,7 @@ export function findLiveLink(link: SavedLink | undefined, liveLinks: LinkStatus[
     }
     return liveLinks.find((l) => l.name === link.name);
   }
-  const derived = kernelName(link, new Map());
+  const derived = kernelName(link, links);
   const expectedKind = virtualKernelKind[link.kind];
   return derived ? liveLinks.find((l) => l.name === derived && (!expectedKind || l.kind === expectedKind)) : undefined;
 }
@@ -710,7 +710,7 @@ export function simulateTrafficFlow(
     }
 
     // Merge live addresses only for dynamic addressing modes (plus link-local on ingress for DHCPv6/NDP/MLD).
-    const live = findLiveLink(link, liveLinks);
+    const live = findLiveLink(link, snapshot.links, liveLinks);
     if (!live) continue;
     const dynamicV4 = seg.addressing.ipv4.mode === 'dhcp' || link?.kind === 'pppoe';
     const dynamicV6 = seg.addressing.ipv6.mode === 'slaac' || seg.addressing.ipv6.mode === 'dhcp6' || seg.addressing.ipv6.mode === 'delegated';
@@ -1097,8 +1097,8 @@ export function simulateTrafficFlow(
           if (!isLinkUsable(seg.link, linksById)) continue;
           if (seg.addressing.ipv6.mode !== 'dhcp6' && seg.addressing.ipv6.requestPrefixLength === undefined) continue;
           const link = linksById.get(seg.link);
-          const iface = findLiveLink(link, liveLinks)?.name
-            ?? (link && link.kind !== 'ethernet' ? kernelName(link, new Map()) : undefined);
+          const iface = findLiveLink(link, snapshot.links, liveLinks)?.name
+            ?? (link ? kernelName(link, snapshot.links) : undefined);
           const wanView = iface ? options.livePrefixes.wans.find((w) => w.interface === iface) : undefined;
           const held = wanView?.current?.prefix ? parsePrefix(wanView.current.prefix) : null;
           if (held && held.family === 6 && prefixContains(held, effectiveDstIp) && (!bestUnreachable || held.bits > bestUnreachable.prefix.bits)) {
@@ -1128,8 +1128,8 @@ export function simulateTrafficFlow(
           ? segmentsById.get(seg.addressing.ipv6.from)
           : undefined;
         const wanLink = wanSeg ? linksById.get(wanSeg.link) : undefined;
-        const wanIface = findLiveLink(wanLink, liveLinks)?.name
-          ?? (wanLink && wanLink.kind !== 'ethernet' ? kernelName(wanLink, new Map()) : undefined);
+        const wanIface = findLiveLink(wanLink, snapshot.links, liveLinks)?.name
+          ?? (wanLink ? kernelName(wanLink, snapshot.links) : undefined);
         const wanView = wanIface ? options.livePrefixes?.wans.find((w) => w.interface === wanIface) : undefined;
         const base = wanView?.current?.prefix ? parsePrefix(wanView.current.prefix) : null;
         const rawSubnetId = e.prefixDelegation.subnetId?.trim() ?? '';

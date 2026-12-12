@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatIp, parseIp, parsePrefix, simulateTrafficFlow, validateProbe } from './trafficFlow';
 import { firewallZone, type LinkStatus, type Snapshot } from './types';
+import { kernelName } from './zones';
 
 const baseConfig: Snapshot['value'] = {
   links: [
@@ -883,7 +884,7 @@ describe('simulateTrafficFlow', () => {
     const dummyCollision = simulateTrafficFlow(
       { ingressSegmentId: 'seg_lan', protocol: 'tcp', srcIp: '192.168.1.50', dstIp: '1.1.1.1', dstPort: 443 },
       vlanWan,
-      [{ ifIndex: 9, name: 'vl112233445566', kind: 'dummy', linkType: 'ether', mtu: 1500, operState: 'UP', flags: ['UP'], addresses: [{ family: 'ipv4', address: '198.51.100.99', prefixLength: 24, scope: 'global' }] }],
+      [{ ifIndex: 9, name: kernelName(vlanWan.links.at(-1)!, vlanWan.links)!, kind: 'dummy', linkType: 'ether', mtu: 1500, operState: 'UP', flags: ['UP'], addresses: [{ family: 'ipv4', address: '198.51.100.99', prefixLength: 24, scope: 'global' }] }],
     );
     expect(dummyCollision.finalTuple).not.toContain('198.51.100.99');
 

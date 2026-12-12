@@ -446,40 +446,36 @@ func (r Realizer) changedWireGuard(from, to []placed) []string {
 	return changed
 }
 
-// settle makes networkd read the files and removes the devices only from holds (plus changed WireGuard devices). from is
+// settle removes the devices only from holds (plus changed WireGuard devices) and makes networkd read the files. from is
 // what the box held before place, never an assumed generation.
 func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []string) error {
-	for _, name := range recreateWG {
-		// networkctl reload keeps an existing WireGuard netdev's stale peers/keys; delete it so reload recreates it.
+	// networkctl reload keeps an existing WireGuard netdev's stale peers/keys; delete it so reload recreates it.
+	gone := slices.Clone(recreateWG)
+	for _, f := range from {
+		name, isDevice := strings.CutSuffix(filepath.Base(f.path), ".netdev")
+		name, own := strings.CutPrefix(name, "50-andaru-")
+		if isDevice && own && filepath.Dir(f.path) == "/run/systemd/network" && !has(to, f.path) {
+			gone = append(gone, name) // networkd keeps a device whose .netdev is gone
+		}
+	}
+	// Before the reload: a parent port holds one VLAN device per tag, so while a dropped VLAN still has the tag a new
+	// one takes over, networkd cannot create that one and gives up on the port (#614).
+	for _, name := range gone {
 		if _, err := r.Run(ctx, "/usr/bin/networkctl", "delete", name); err != nil {
-			if r.Root == "" {
-				if _, statErr := os.Stat("/sys/class/net/" + name); errors.Is(statErr, fs.ErrNotExist) {
-					continue
-				}
+			// One never created is not an error worth stopping for, but one still there would keep running what the
+			// target dropped.
+			if _, statErr := os.Stat("/sys/class/net/" + name); r.Root == "" && errors.Is(statErr, fs.ErrNotExist) {
+				continue
 			}
-			// The devices deleted before it come back from their files; the error fails the activation.
+			// The WireGuard devices deleted before it come back from their files; the error fails the activation.
 			_, _ = r.Run(ctx, "/usr/bin/networkctl", "reload")
-			return fmt.Errorf("recreate tunnel device %s: %w", name, err)
+			return fmt.Errorf("delete network device %s: %w", name, err)
 		}
 	}
 	if _, err := r.Run(ctx, "/usr/bin/networkctl", "reload"); err != nil {
 		return err
 	}
 	r.applyOffloads(ctx, to)
-	for _, f := range from {
-		name, isDevice := strings.CutSuffix(filepath.Base(f.path), ".netdev")
-		name, own := strings.CutPrefix(name, "50-andaru-")
-		if !isDevice || !own || filepath.Dir(f.path) != "/run/systemd/network" || has(to, f.path) {
-			continue
-		}
-		// networkd keeps a device whose .netdev is gone; one never created is not an error worth stopping for, but one
-		// still there would keep running what the target dropped.
-		if _, err := r.Run(ctx, "/usr/bin/networkctl", "delete", name); err != nil {
-			if _, statErr := os.Stat("/sys/class/net/" + name); r.Root != "" || !errors.Is(statErr, fs.ErrNotExist) {
-				return fmt.Errorf("delete network device %s: %w", name, err)
-			}
-		}
-	}
 	r.dropStaleIPv6(ctx, to)
 	if err := r.sessions(ctx, from, to); err != nil {
 		return err

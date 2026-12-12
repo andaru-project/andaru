@@ -27,7 +27,6 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
-	"github.com/andaru-project/andaru/internal/render"
 )
 
 const (
@@ -234,13 +233,13 @@ const (
 )
 
 // link is the observed link a family's segment runs on, mapped as the renderer names it: an Ethernet link by its
-// permanent MAC, any other by render.KernelName. why is ddnsWaitingLinks when the links cannot be read,
+// permanent MAC, any other by its kernel name. why is ddnsWaitingLinks when the links cannot be read,
 // ddnsWaitingNoHardware for an Ethernet link whose NIC is missing, and ddnsWaitingUplinkDown for another link not up.
 func (a ddnsAddresses) link(f config.DDNSFamily) (l host.LinkStatus, why *msg.Error) {
 	if a.linksErr != nil {
 		return host.LinkStatus{}, msg.New(ddnsWaitingLinks)
 	}
-	match := func(l host.LinkStatus) bool { return l.Name == render.KernelName(f.LinkKind, f.LinkID) && l.Name != "" }
+	match := func(l host.LinkStatus) bool { return l.Name == f.LinkName && l.Name != "" }
 	if f.LinkKind == "ethernet" {
 		match = func(l host.LinkStatus) bool {
 			return l.Kind == "" && f.PermanentMAC != "" && strings.EqualFold(l.PermanentAddress, strings.TrimSpace(f.PermanentMAC))

@@ -37,7 +37,7 @@ function join(links: LinkStatus[], snapshot: Snapshot, preview: Preview): Row[] 
   const unbound: Row[] = [];
   snapshot.value.links.forEach((link, index) => {
     const finding = findings.get(index);
-    const name = finding ? undefined : kernelName(link, resolved);
+    const name = finding ? undefined : kernelName(link, snapshot.value.links, resolved);
     if (name && links.some((live) => live.name === name)) onDevice.set(name, [...(onDevice.get(name) ?? []), link]);
     else unbound.push({ key: link.id, saved: link, state: !link.enabled ? disabled : finding ? unboundLabel[finding.code] ?? t('interfaces.state.notRealized') : link.kind === 'ethernet' ? unresolved : missing, finding: finding?.message });
   });
