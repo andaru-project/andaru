@@ -43,8 +43,8 @@ func (o Observed) Add(name, linkType, kind, permanent string) {
 	o.nics[m] = name
 }
 
-// IfNames returns the interface the renderer gives each saved link, by link ID, and nothing for one it
-// gives none: a physical Ethernet link is the one NIC with its permanent MAC, a virtual link its kernel
+// IfNames returns the interface the renderer gives each saved link, by link ID, "" or nothing for one
+// it gives none: a physical Ethernet link is the one NIC with its permanent MAC, a virtual link its kernel
 // name unless an interface of another kind holds that name.
 func IfNames(saved []SavedLink, o Observed) map[string]string {
 	named := make([]render.NamedLink, len(saved))

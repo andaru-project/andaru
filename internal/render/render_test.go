@@ -362,12 +362,11 @@ func TestDeclaredLinksDerivingOneNameCollide(t *testing.T) {
 func TestAVLANsNameFollowsItsTagAndParent(t *testing.T) {
 	const port, other, bridge = "lnk_11111111-1111-4111-8111-111111111111", "lnk_55555555-5555-4555-8555-555555555555", "lnk_33333333-3333-4333-8333-333333333333"
 	const a, b, inner = "lnk_22222222-2222-4222-8222-222222222222", "lnk_44444444-4444-4444-8444-444444444444", "lnk_66666666-6666-4666-8666-666666666666"
-	tag := func(n int) *int { return &n }
 	names := func(edit func(map[string]*NamedLink)) map[string]string {
 		links := map[string]*NamedLink{}
 		var out []NamedLink
 		for _, l := range []NamedLink{{ID: port, Kind: "ethernet", PermanentMAC: "52:54:00:AA:BB:01"}, {ID: other, Kind: "ethernet", PermanentMAC: "52:54:00:aa:bb:02"}, {ID: bridge, Kind: "bridge"},
-			{ID: a, Kind: "vlan", Parent: port, VLANID: tag(10)}, {ID: b, Kind: "vlan", Parent: port, VLANID: tag(20)}, {ID: inner, Kind: "vlan", Parent: a, VLANID: tag(30)}} {
+			{ID: a, Kind: "vlan", Parent: port, VLANID: new(10)}, {ID: b, Kind: "vlan", Parent: port, VLANID: new(20)}, {ID: inner, Kind: "vlan", Parent: a, VLANID: new(30)}} {
 			links[l.ID] = &l
 		}
 		edit(links)
@@ -384,7 +383,7 @@ func TestAVLANsNameFollowsItsTagAndParent(t *testing.T) {
 		edit    func(map[string]*NamedLink)
 		changed []string
 	}{
-		"tag":                          {func(l map[string]*NamedLink) { l[a].VLANID = tag(11) }, []string{a, inner}},
+		"tag":                          {func(l map[string]*NamedLink) { l[a].VLANID = new(11) }, []string{a, inner}},
 		"parent":                       {func(l map[string]*NamedLink) { l[a].Parent = other }, []string{a, inner}},
 		"parent of another kind":       {func(l map[string]*NamedLink) { l[a].Parent = bridge }, []string{a, inner}},
 		"another card behind the port": {func(l map[string]*NamedLink) { l[port].PermanentMAC = "52:54:00:aa:bb:03" }, []string{a, b, inner}},
@@ -408,6 +407,14 @@ func TestAVLANsNameFollowsItsTagAndParent(t *testing.T) {
 			}
 			seen[got[id]] = true
 		}
+	}
+}
+
+// A fleet device's configuration is not validated here: VLANs that are each other's parent must not recurse for ever.
+func TestACycleOfVLANParentsEnds(t *testing.T) {
+	names := KernelNames([]NamedLink{{ID: "lnk_a", Kind: "vlan", Parent: "lnk_b"}, {ID: "lnk_b", Kind: "vlan", Parent: "lnk_a"}, {ID: "lnk_c", Kind: "vlan", Parent: "lnk_c"}})
+	if len(names) != 3 {
+		t.Fatalf("names %v", names)
 	}
 }
 

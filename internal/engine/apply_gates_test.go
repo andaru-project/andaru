@@ -176,10 +176,11 @@ func TestApplyFindings(t *testing.T) {
 		}, []want{{"APPLY_UNSUPPORTED", "/segments/0/addressing/ipv6/ra/mode"}, {"APPLY_UNSUPPORTED", "/segments/1/addressing/ipv6/ra/mode"}, {"APPLY_UNSUPPORTED", "/segments/2/addressing/ipv6/ra/mode"}, {"APPLY_UNSUPPORTED", "/segments/3/addressing/ipv6/ra/mode"}, {"APPLY_UNSUPPORTED", "/segments/4/addressing/ipv6/ra/mode"}}},
 		"existing device would change": {func() gateInput {
 			in := taken()
-			in.LiveFiles[vlanNetdev] = []byte("[NetDev]\nKind=vlan\n\n[VLAN]\nId=6\n")
-			in.Result.Files = append(in.Result.Files, render.File{Path: vlanNetdev, Content: "[NetDev]\nKind=vlan\n\n[VLAN]\nId=7\n"})
+			const bridge = "/run/systemd/network/50-andaru-br000000050000.netdev"
+			in.LiveFiles[bridge] = []byte("[NetDev]\nKind=bridge\n\n[Bridge]\nSTP=no\n")
+			in.Result.Files = append(in.Result.Files, render.File{Path: bridge, Content: "[NetDev]\nKind=bridge\n\n[Bridge]\nSTP=yes\n"})
 			return in
-		}, []want{{"NETDEV_CHANGE_UNSUPPORTED", vlanNetdev}}},
+		}, []want{{"NETDEV_CHANGE_UNSUPPORTED", "/run/systemd/network/50-andaru-br000000050000.netdev"}}},
 		"tunnel device changes, as realize recreates it": {func() gateInput {
 			in := taken()
 			const wg, xfrm = "/run/systemd/network/50-andaru-wg0.netdev", "/run/systemd/network/50-andaru-ipsec0.netdev"

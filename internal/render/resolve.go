@@ -95,12 +95,14 @@ func KernelNames(links []NamedLink) map[string]string {
 	for _, l := range links {
 		byID[l.ID] = l
 	}
+	names := make(map[string]string, len(links))
 	var name func(l NamedLink) string
 	name = func(l NamedLink) string {
 		prefix, ok := namePrefix[l.Kind]
-		if !ok {
-			return ""
+		if n, seen := names[l.ID]; seen || !ok {
+			return n
 		}
+		names[l.ID] = "" // a cycle of parents ends here: no saved configuration has one, but a fleet device may send one
 		hex := strings.ReplaceAll(l.ID[strings.IndexByte(l.ID, '_')+1:], "-", "")
 		if l.Kind == "vlan" {
 			parent := byID[l.Parent]
@@ -108,13 +110,11 @@ func KernelNames(links []NamedLink) map[string]string {
 			fmt.Fprintf(h, "%d/%s/%s", deref(l.VLANID, 0), cmp.Or(name(parent), strings.ToLower(parent.PermanentMAC)), hex)
 			hex = fmt.Sprintf("%016x", h.Sum64())
 		}
-		return prefix + hex[:min(12, len(hex))]
+		names[l.ID] = prefix + hex[:min(12, len(hex))]
+		return names[l.ID]
 	}
-	names := make(map[string]string, len(links))
 	for _, l := range links {
-		if n := name(l); n != "" {
-			names[l.ID] = n
-		}
+		name(l)
 	}
 	return names
 }
@@ -122,7 +122,7 @@ func KernelNames(links []NamedLink) map[string]string {
 func (r *renderer) assignNames() {
 	declared := make([]NamedLink, len(r.d.Links))
 	for i, l := range r.d.Links {
-		declared[i] = NamedLink{l.ID, l.Kind, l.PermanentMac, l.Parent, l.VLANID}
+		declared[i] = NamedLink{ID: l.ID, Kind: l.Kind, PermanentMAC: l.PermanentMac, Parent: l.Parent, VLANID: l.VLANID}
 	}
 	names := KernelNames(declared)
 	derived := map[string][]int{}

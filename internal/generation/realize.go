@@ -462,14 +462,12 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	// one takes over, networkd cannot create that one and gives up on the port (#614).
 	for _, name := range gone {
 		if _, err := r.Run(ctx, "/usr/bin/networkctl", "delete", name); err != nil {
-			if r.Root == "" {
-				if _, statErr := os.Stat("/sys/class/net/" + name); errors.Is(statErr, fs.ErrNotExist) {
-					continue
-				}
-			}
 			// One never created is not an error worth stopping for, but one still there would keep running what the
-			// target dropped. The WireGuard devices deleted before it come back from their files; the error fails the
-			// activation.
+			// target dropped.
+			if _, statErr := os.Stat("/sys/class/net/" + name); r.Root == "" && errors.Is(statErr, fs.ErrNotExist) {
+				continue
+			}
+			// The WireGuard devices deleted before it come back from their files; the error fails the activation.
 			_, _ = r.Run(ctx, "/usr/bin/networkctl", "reload")
 			return fmt.Errorf("delete network device %s: %w", name, err)
 		}
