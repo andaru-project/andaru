@@ -406,7 +406,10 @@ func TestWireGuardReviewRegressions(t *testing.T) {
 		wgIface(map[string]any{"id": wgB, "name": "b", "ifname": "wg1", "listenPort": 51820, "enabled": false, "peers": []any{wgPeer(map[string]any{"id": wgpB})}}),
 	)
 	accepted(t, disabledPort)
-	// Nor a port the firewall's own services hold (#605).
+	// Nor a port the firewall's own services hold (#605), networkd's DHCP clients among them (#603).
+	for _, port := range []int{53, 68, 546} {
+		refusedWith(t, wgFixture(t, wgIface(map[string]any{"listenPort": port})), "/vpn/wireguard/0/listenPort", "is taken by")
+	}
 
 	// Strict validEndpoint checks.
 	for _, bad := range []string{
