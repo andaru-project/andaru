@@ -156,21 +156,11 @@ func validateOpenVPN(d *declaration) []FieldError {
 	}
 	certs := certificateIndex(d)
 	seen := map[string]bool{}
-	for _, w := range d.VPN.WireGuard {
-		if w.Enabled {
-			seen[fmt.Sprintf("listen:udp:%d", w.ListenPort)] = true
+	// A server listens on every address, so it collides with a service on any of them (#610).
+	for _, l := range hostListeners(d) {
+		if l.what != "OpenVPN" {
+			seen[fmt.Sprintf("listen:%s:%d", l.protocol, l.port)] = true
 		}
-	}
-	// The host's own services listen on every address: DNS, DHCP for IPv4 and IPv6, and SSH while it is on.
-	for _, port := range []string{"tcp:53", "udp:53", "udp:67", "udp:547"} {
-		seen["listen:"+port] = true
-	}
-	if port, ok := d.Management.sshPort(); ok {
-		seen[fmt.Sprintf("listen:tcp:%d", port)] = true
-	}
-	// strongSwan binds IKE and NAT-T while any connection is enabled.
-	if slices.ContainsFunc(d.VPN.IPsec, func(c ipsecConnection) bool { return c.Enabled }) {
-		seen["listen:udp:500"], seen["listen:udp:4500"] = true, true
 	}
 	var subnets []netip.Prefix
 	for _, seg := range d.Segments {

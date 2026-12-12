@@ -168,11 +168,13 @@ const (
 	sshListener  = "SSH"
 )
 
-// hostListeners are the ports the firewall's own services take. Like OpenVPN's check, the services that listen on
-// every address count as taking the port everywhere.
+// hostListeners are the ports the firewall's own services take. The services that listen on every address count
+// as taking the port everywhere.
 func hostListeners(d *declaration) []hostListener {
 	every := func(protocol string, port int, what string) hostListener { return hostListener{protocol, port, what, nil} }
-	out := []hostListener{every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6")}
+	out := []hostListener{every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6"),
+		// networkd's DHCP clients: on the leased address and on the uplink's link-local one, known only at runtime.
+		every("udp", 68, "DHCP"), every("udp", 546, "DHCPv6")}
 	if port, ok := d.Management.sshPort(); ok {
 		out = append(out, every("tcp", port, sshListener))
 	}
