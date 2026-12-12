@@ -273,6 +273,7 @@ func (r *renderer) openvpnServer(o openvpnInstance, dir string, sources []string
 	if err != nil || !pool.Addr().Is4() {
 		return conf // validation refuses a server without one
 	}
+	pool6, _ := netip.ParsePrefix(o.TunnelNetwork6) // invalid when there is none
 	// OpenVPN does not keep fixed client addresses out of its pool: the pool starts above the highest one.
 	var highest netip.Addr
 	for _, c := range o.ClientOverrides {
@@ -288,11 +289,16 @@ func (r *renderer) openvpnServer(o openvpnInstance, dir string, sources []string
 		last := netip.AddrFrom4(b) // the broadcast address
 		conf = append(conf, fmt.Sprintf("server %s %s nopool", pool.Addr(), mask(pool)),
 			fmt.Sprintf("ifconfig-pool %s %s %s", highest.Next(), last.Prev(), mask(pool)))
+		if pool6.IsValid() {
+			// server-ipv6 refuses nopool (#615): what it stands for, its pool too above the fixed addresses.
+			server := pool6.Masked().Addr().Next()
+			conf = append(conf, fmt.Sprintf("ifconfig-ipv6 %s/%d %s", server, pool6.Bits(), server.Next()), "ifconfig-ipv6-pool "+tunnel6(pool6, highest.Next()))
+		}
 	} else {
 		conf = append(conf, fmt.Sprintf("server %s %s", pool.Addr(), mask(pool)))
-	}
-	if o.TunnelNetwork6 != "" {
-		conf = append(conf, "server-ipv6 "+o.TunnelNetwork6)
+		if pool6.IsValid() {
+			conf = append(conf, "server-ipv6 "+pool6.String())
+		}
 	}
 	for _, p := range o.PushRoutes {
 		conf = append(conf, fmt.Sprintf("push %q", ovpnRoute("route", p)))
@@ -312,8 +318,12 @@ func (r *renderer) openvpnServer(o openvpnInstance, dir string, sources []string
 	}
 	for _, c := range o.ClientOverrides {
 		var ccd []string
-		if c.StaticIP4 != "" {
-			ccd = append(ccd, fmt.Sprintf("ifconfig-push %s %s", c.StaticIP4, mask(pool)))
+		if a, err := netip.ParseAddr(c.StaticIP4); err == nil {
+			ccd = append(ccd, fmt.Sprintf("ifconfig-push %s %s", a, mask(pool)))
+			if pool6.IsValid() {
+				// OpenVPN gives a client with a fixed IPv4 address none of its IPv6 pool.
+				ccd = append(ccd, "ifconfig-ipv6-push "+tunnel6(pool6, a))
+			}
 		}
 		for _, s := range c.RemoteSubnets {
 			// iroute tells OpenVPN which client a subnet is behind; route sends it to OpenVPN.
@@ -323,6 +333,14 @@ func (r *renderer) openvpnServer(o openvpnInstance, dir string, sources []string
 		r.file(dir+"ccd/"+c.CommonName, "0644", strings.Join(ccd, "\n")+"\n", sources)
 	}
 	return conf
+}
+
+// tunnel6 is the address in pool6, with its prefix length, that ends in the last 16 bits of tunnel address a: unique,
+// since validation holds the IPv4 tunnel network to a /16 and the IPv6 one to a /112.
+func tunnel6(pool6 netip.Prefix, a netip.Addr) string {
+	b, v4 := pool6.Masked().Addr().As16(), a.As4()
+	copy(b[14:], v4[2:])
+	return netip.PrefixFrom(netip.AddrFrom16(b), pool6.Bits()).String()
 }
 
 // secret renders a credential readable by root alone, shown redacted.

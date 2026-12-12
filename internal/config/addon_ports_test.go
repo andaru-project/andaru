@@ -115,6 +115,17 @@ func TestAddonPortsBesideTheWebInterface(t *testing.T) {
 	}
 }
 
+// chronyd listens on UDP 323 on loopback only (#615), where no add-on does: one may take the port, on an address and on
+// an interface alike.
+func TestAddonPortsBesideChrony(t *testing.T) {
+	d := portsDeclaration()
+	quic := &d.Addons[0].Ports[1]
+	quic.Port, quic.Listen = 323, []string{"203.0.113.5", "seg_lan"}
+	if got := portErrors(d); got != "" {
+		t.Fatalf("323 refused:\n%s", got)
+	}
+}
+
 // TCP ports of add-ons that clash with each other are the kernel's to refuse when the apply binds them; a disabled
 // add-on may keep a port on a disabled WireGuard interface; a name with a leading zero is no range's variable.
 func TestAddonPortsLeftToTheKernel(t *testing.T) {

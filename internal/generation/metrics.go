@@ -91,17 +91,28 @@ func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {
 
 // notRunning names the first of confUnits that set runs on a file but systemd does not report running with no job
 // pending: one that cannot start, as sshd on a port another service holds, fails the apply, and an old instance whose
-// restart is still queued does not pass for the new one (#605). andaru-web is left out: it may wait for its addresses
-// (startFailedWeb), and an engine restart queues a job on it.
+// restart is still queued does not pass for the new one (#605). So does an OpenVPN server (#615), but not a client, which
+// may wait for its server. andaru-web is left out: it may wait for its addresses (startFailedWeb), and an engine
+// restart queues a job on it.
 func (r Realizer) notRunning(ctx context.Context, set []placed) *msg.Error {
+	var units []string
 	for _, u := range confUnits {
-		if _, ok := find(set, u[1]); !ok {
-			continue
+		if _, ok := find(set, u[1]); ok {
+			units = append(units, u[0])
 		}
-		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "-p", "Job", u[0])
+	}
+	for _, name := range openvpnInstances(set) {
+		if conf, ok := find(set, openvpnDir+name+"/openvpn.conf"); ok && !openvpnClient(conf.data) {
+			units = append(units, openvpnUnitName(name))
+		}
+	}
+	for _, unit := range units {
+		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "-p", "Job", "-p", "StatusText", unit)
 		lines := strings.Split(string(out), "\n")
-		if err != nil || !slices.Contains(lines, "ActiveState=active") || !slices.Contains(lines, "Job=") {
-			return msg.New(verifyNotRunning).With(map[string]any{"unit": u[0]})
+		// OpenVPN tells systemd it is ready before it binds its port; its status says when it runs.
+		starting := strings.HasPrefix(unit, "andaru-openvpn-") && !slices.Contains(lines, "StatusText=Initialization Sequence Completed")
+		if err != nil || starting || !slices.Contains(lines, "ActiveState=active") || !slices.Contains(lines, "Job=") {
+			return msg.New(verifyNotRunning).With(map[string]any{"unit": unit})
 		}
 	}
 	return nil

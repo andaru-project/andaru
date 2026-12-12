@@ -174,7 +174,9 @@ func hostListeners(d *declaration) []hostListener {
 	every := func(protocol string, port int, what string) hostListener { return hostListener{protocol, port, what, nil} }
 	out := []hostListener{every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6"),
 		// networkd's DHCP clients bind these on addresses known only at runtime. Reserved whether or not a client runs.
-		every("udp", 68, "DHCP"), every("udp", 546, "DHCPv6")}
+		every("udp", 68, "DHCP"), every("udp", 546, "DHCPv6"),
+		// chronyd's command port, on loopback (#615): an add-on's port binds beside it.
+		{"udp", 323, "chrony", []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()}}}
 	if port, ok := d.Management.sshPort(); ok {
 		out = append(out, every("tcp", port, sshListener))
 	}
@@ -248,8 +250,9 @@ func portTaken(l hostListener, protocol string) *msg.Error {
 }
 
 // hostConflict is the firewall's own service a port collides with, and whether there is one. A socket bound to an
-// interface takes the port on every address, so it collides with any of them; one on an address, with a service on
-// every address or on that one.
+// interface takes the port on every address, so it collides with any of them, but for a UDP service on an address: the
+// kernel lets both bind (SO_REUSEADDR) and gives that address's datagrams to the service. One on an address collides
+// with a service on every address or on that one.
 func hostConflict(listeners []hostListener, port addonPort, places listenIndex) (hostListener, bool) {
 	for _, l := range listeners {
 		if l.protocol != port.Protocol || l.port < port.Port || l.port > port.last() {
@@ -257,7 +260,7 @@ func hostConflict(listeners []hostListener, port addonPort, places listenIndex) 
 		}
 		if l.addrs == nil || slices.ContainsFunc(port.Listen, func(place string) bool {
 			b, ok := places.bind(place)
-			return ok && (b.iface != "" || slices.Contains(l.addrs, b.addr))
+			return ok && (b.iface != "" && l.protocol == "tcp" || slices.Contains(l.addrs, b.addr))
 		}) {
 			return l, true
 		}

@@ -46,6 +46,11 @@ func openvpnSecret(path string) bool {
 
 func openvpnUnitName(name string) string { return "andaru-openvpn-" + name + ".service" }
 
+// openvpnClient says an openvpn.conf is a client's.
+func openvpnClient(conf []byte) bool {
+	return slices.Contains(strings.Split(string(conf), "\n"), "client")
+}
+
 func openvpnStamp(name string) string { return openvpnDir + name + ".started" }
 
 // openvpnInstances lists the OpenVPN instances a set carries, by interface name.
@@ -210,10 +215,11 @@ func (r Realizer) syncOpenVPNCertificates(ctx context.Context, instances map[str
 			continue
 		}
 		// try-restart leaves a stopped instance stopped: it reads the files when it next starts.
-		// A server is ready once it listens, so its restart is waited for and a failed one kept for the next sync. A
+		// A server's restart is waited for and a failed one kept for the next sync; one that fails after OpenVPN reports
+		// ready, as it does before it binds its port, is systemd's to retry. A
 		// client is ready only once connected, which may never be while this holds the lock: its restart is queued.
 		args := []string{"try-restart", openvpnUnitName(name)}
-		if conf, err := os.ReadFile(dir + "openvpn.conf"); err == nil && slices.Contains(strings.Split(string(conf), "\n"), "client") {
+		if conf, err := os.ReadFile(dir + "openvpn.conf"); err == nil && openvpnClient(conf) {
 			args = []string{"try-restart", "--no-block", openvpnUnitName(name)}
 		}
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", args...); err != nil {

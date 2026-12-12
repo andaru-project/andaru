@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 const (
@@ -33,7 +34,7 @@ func (b *bench) openvpnCommands(from int) []string {
 	b.net.mu.Lock()
 	defer b.net.mu.Unlock()
 	return slices.DeleteFunc(slices.Clone(b.net.argv[from:]), func(c string) bool {
-		return !strings.HasPrefix(c, "systemctl ") || !strings.Contains(c, "andaru-openvpn-") && c != "systemctl daemon-reload"
+		return !strings.HasPrefix(c, "systemctl ") || strings.HasPrefix(c, "systemctl show ") || !strings.Contains(c, "andaru-openvpn-") && c != "systemctl daemon-reload"
 	})
 }
 
@@ -75,6 +76,39 @@ func TestOpenVPNRestartsOnlyWhenItsFilesChange(t *testing.T) {
 		if b.exists(path) {
 			t.Fatalf("%s is still there after the instance was dropped", path)
 		}
+	}
+}
+
+// A server that does not start fails the apply (#615), also while it reads active before it binds its port; a client,
+// which may wait for its server, does not.
+func TestOpenVPNServerThatDoesNotRunFailsTheApply(t *testing.T) {
+	for name, c := range map[string]struct {
+		conf  string
+		set   func(*fakeNetworkd)
+		fails bool
+	}{
+		"server":            {"dev ovpn0\nserver 10.8.0.0 255.255.255.0\n", func(f *fakeNetworkd) { f.crashes = map[string]bool{ovpnUnit0: true} }, true},
+		"server, not bound": {"dev ovpn0\nserver 10.8.0.0 255.255.255.0\n", func(f *fakeNetworkd) { f.preparing = map[string]bool{ovpnUnit0: true} }, true},
+		"client":            {"dev ovpn0\nclient\n", func(f *fakeNetworkd) { f.crashes = map[string]bool{ovpnUnit0: true} }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				b := newBench(t)
+				b.live(one)
+				c.set(b.net)
+				id := b.gen(instance(c.conf))
+				err := b.r.Activate(t.Context(), id)
+				if !c.fails {
+					if err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				if g := b.read(id); err == nil || g.State.State != Failed || g.Reason == nil || g.Reason.Key != verifyNotRunning || g.Reason.Params["unit"] != ovpnUnit0 {
+					t.Fatalf("err %v, state = %+v", err, g.State)
+				}
+			})
+		})
 	}
 }
 

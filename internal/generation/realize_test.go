@@ -104,6 +104,8 @@ type fakeNetworkd struct {
 	crashes map[string]bool
 	// queued are the units whose restart systemd has queued but not yet run: the old instance still reads active.
 	queued map[string]bool
+	// preparing are the OpenVPN units that read active but have not yet bound their port.
+	preparing map[string]bool
 }
 
 // exited makes an injected failure read as a tool that ran and exited 1, as runTool reports one.
@@ -280,7 +282,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		f.upnp = true
 	case command == "systemctl stop andaru-upnp.service":
 		f.upnp = false
-	case len(args) >= 2 && (args[len(args)-1] == metricsUnit || args[len(args)-1] == nodeExporterUnit || args[len(args)-1] == syslogUnit || args[len(args)-1] == webUnit || args[len(args)-1] == sshUnit):
+	case len(args) >= 2 && (args[len(args)-1] == metricsUnit || args[len(args)-1] == nodeExporterUnit || args[len(args)-1] == syslogUnit || args[len(args)-1] == webUnit || args[len(args)-1] == sshUnit || strings.HasPrefix(args[len(args)-1], "andaru-openvpn-")):
 		unit := args[len(args)-1]
 		if f.metrics == nil {
 			f.metrics = map[string]bool{}
@@ -295,7 +297,15 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			if f.queued[unit] {
 				job = "7"
 			}
-			return []byte("ActiveState=" + state + "\nJob=" + job + "\n"), nil
+			out := "ActiveState=" + state + "\nJob=" + job + "\n"
+			switch {
+			case !slices.Contains(args, "StatusText"):
+			case f.preparing[unit]:
+				out += "StatusText=Pre-connection initialization successful\n"
+			default:
+				out += "StatusText=Initialization Sequence Completed\n"
+			}
+			return []byte(out), nil
 		case "is-failed":
 			if !f.failed[unit] {
 				return nil, errors.New("active")
