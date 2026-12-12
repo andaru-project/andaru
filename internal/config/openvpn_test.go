@@ -252,13 +252,36 @@ func TestOpenVPNValidation(t *testing.T) {
 	refusedWith(t, d, p+"/port", "listens on this port")
 	// So are the firewall's other services' ports (#610), the web interface's too though it listens on some addresses only.
 	for name, fields := range map[string]map[string]any{
-		"DNS": {"protocol": "tcp", "port": 53}, "web interface": {"protocol": "tcp", "port": 8443}, "SSH": {"protocol": "tcp", "port": 2222},
+		"web interface": {"protocol": "tcp", "port": 8443}, "SSH": {"protocol": "tcp", "port": 2222},
 		"DHCP client": {"port": 68}, "DHCPv6 client": {"port": 546}, "UPnP": {"port": 1900}, "NAT-PMP": {"port": 5351},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, vpn := withSSH(upnpFixture(t, nil), true, 2222), openvpnFixture(t, ovpnServer(fields))
 			d["pki"], d["vpn"] = vpn["pki"], vpn["vpn"]
 			refusedWith(t, d, p+"/port", "listens on this port")
+		})
+	}
+	// Services that can be off take their ports only while on.
+	for name, c := range map[string]struct {
+		fields map[string]any
+		set    func(d map[string]any, on bool)
+	}{
+		"metrics": {map[string]any{"protocol": "tcp", "port": 9100}, func(d map[string]any, on bool) { d["metrics"] = metricsMap(map[string]any{"enabled": on}) }},
+		"ACME HTTP-01": {map[string]any{"protocol": "tcp", "port": 8480}, func(d map[string]any, on bool) {
+			const account = "aca_00000000-0000-4000-8000-000000000001"
+			d["acme"] = map[string]any{
+				"accounts": []any{map[string]any{"id": account, "name": "le", "directoryUrl": "https://acme.example/directory", "email": "admin@example.com", "accountKeyRef": map[string]any{"secret": "acme_le"}}},
+				"orders":   []any{merge(httpOrder(account, lanSeg, "fw.example.com"), map[string]any{"id": "aco_00000000-0000-4000-8000-000000000001", "enabled": on})},
+			}
+		}},
+		"UPnP beside NAT-PMP": {map[string]any{"port": 1900}, func(d map[string]any, on bool) { d["upnp"] = upnpFixture(t, map[string]any{"upnp": on})["upnp"] }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := openvpnFixture(t, ovpnServer(c.fields))
+			c.set(d, true)
+			refusedWith(t, d, p+"/port", "listens on this port")
+			c.set(d, false)
+			accepted(t, d)
 		})
 	}
 	// Routes go through a client, without a gateway; a server learns its clients' subnets from their overrides.

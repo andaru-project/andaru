@@ -173,7 +173,7 @@ const (
 func hostListeners(d *declaration) []hostListener {
 	every := func(protocol string, port int, what string) hostListener { return hostListener{protocol, port, what, nil} }
 	out := []hostListener{every("tcp", 53, "DNS"), every("udp", 53, "DNS"), every("udp", 67, "DHCP"), every("udp", 547, "DHCPv6"),
-		// networkd's DHCP clients: on the leased address and on the uplink's link-local one, known only at runtime.
+		// networkd's DHCP clients bind these on addresses known only at runtime. Reserved whether or not a client runs.
 		every("udp", 68, "DHCP"), every("udp", 546, "DHCPv6")}
 	if port, ok := d.Management.sshPort(); ok {
 		out = append(out, every("tcp", port, sshListener))
@@ -212,7 +212,9 @@ func hostListeners(d *declaration) []hostListener {
 		}
 	}
 	if d.UPnP != nil && d.UPnP.Enabled {
-		out = append(out, every("tcp", 2869, "UPnP"), every("udp", 1900, "UPnP"))
+		if d.UPnP.UPnP {
+			out = append(out, every("tcp", 2869, "UPnP"), every("udp", 1900, "UPnP"))
+		}
 		if d.UPnP.NATPMP {
 			out = append(out, every("udp", 5351, "NAT-PMP"))
 		}
@@ -224,7 +226,7 @@ func hostListeners(d *declaration) []hostListener {
 			out = append(out, hostListener{"tcp", MetricsNodeExporterPort, nodeExporterListener, []netip.Addr{netip.AddrFrom4([4]byte{127, 0, 0, 1})}})
 		}
 	}
-	if slices.ContainsFunc(d.ACME.Orders, func(o acmeOrder) bool { return o.Challenge.HTTP01 != nil }) {
+	if slices.ContainsFunc(d.ACME.Orders, func(o acmeOrder) bool { return o.Enabled && o.Challenge.HTTP01 != nil }) {
 		out = append(out, every("tcp", 8480, acmeListener))
 	}
 	return out

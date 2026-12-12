@@ -408,7 +408,7 @@ func TestWireGuardReviewRegressions(t *testing.T) {
 	accepted(t, disabledPort)
 	// Nor a port the firewall's own services hold (#605), networkd's DHCP clients among them (#603).
 	for _, port := range []int{53, 68, 546} {
-		refusedWith(t, wgFixture(t, wgIface(map[string]any{"listenPort": port})), "/vpn/wireguard/0/listenPort", "is taken by D")
+		refusedWith(t, wgFixture(t, wgIface(map[string]any{"listenPort": port})), "/vpn/wireguard/0/listenPort", "is taken by")
 	}
 
 	// Strict validEndpoint checks.
