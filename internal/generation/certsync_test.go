@@ -131,3 +131,42 @@ func TestAddonSettingsFiles(t *testing.T) {
 		t.Fatal("a settings change leaves the add-on's sum unchanged")
 	}
 }
+
+// The reload's marker comes before the files: one that cannot be written leaves them, so a retry still finds the change
+// and reloads (#603).
+func TestWebCertificateMarkedBeforeItChanges(t *testing.T) {
+	saved := lookupWebUser
+	lookupWebUser = func() (int, int, error) { return os.Getuid(), os.Getgid(), nil }
+	defer func() { lookupWebUser = saved }()
+	b := newBench(t)
+	writeFile(t, b.r.Root+"/run/andaru-web/x", "")
+	sync := func(pair *CertPair) error { return b.r.SyncCertificates(t.Context(), CertSync{Web: pair}) }
+	reloads := func() int { return b.net.ran("systemctl try-reload-or-restart " + webUnit) }
+	if err := sync(&CertPair{Cert: "ONE", Key: "ONE"}); err != nil || reloads() != 1 {
+		t.Fatalf("placed: %v %q", err, b.net.argv)
+	}
+	for _, next := range []*CertPair{{Cert: "TWO", Key: "TWO"}, nil} {
+		before, _ := os.ReadFile(b.r.Root + WebKey)
+		blocked := b.r.Root + webReloadPending
+		if err := os.Mkdir(blocked, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := sync(next); err == nil {
+			t.Fatal("an unwritten marker went unreported")
+		}
+		if got, _ := os.ReadFile(b.r.Root + WebKey); string(got) != string(before) {
+			t.Fatalf("the key changed to %q without its marker", got)
+		}
+		if err := os.Remove(blocked); err != nil {
+			t.Fatal(err)
+		}
+		b.net.argv, b.net.fail = nil, "systemctl try-reload-or-restart"
+		if err := sync(next); err == nil {
+			t.Fatal("a failed reload went unreported")
+		}
+		b.net.argv, b.net.fail = nil, ""
+		if err := sync(next); err != nil || reloads() != 1 {
+			t.Fatalf("reload not retried: %v %q", err, b.net.argv)
+		}
+	}
+}

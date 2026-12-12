@@ -155,12 +155,24 @@ func (r Realizer) syncWebCertificate(ctx context.Context, pair *CertPair, keepWe
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("stat managed web certificate directory: %w", err)
 	}
-	changed := false
+	// Written before the files change, the marker keeps the reload due until it is asked for, though a retry finds them
+	// matching.
+	pendingMarker := r.Root + webReloadPending
+	mark := func() error {
+		if err := writeAtomic(pendingMarker, []byte("1\n"), 0o600); err != nil {
+			return fmt.Errorf("mark %s's reload pending: %w", webUnit, err)
+		}
+		return nil
+	}
 	if pair == nil {
 		for _, path := range []string{WebCertificate, WebKey} {
-			if err := os.Remove(r.Root + path); err == nil {
-				changed = true
-			} else if !errors.Is(err, fs.ErrNotExist) {
+			if _, err := os.Lstat(r.Root + path); errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err := mark(); err != nil {
+				return err
+			}
+			if err := os.Remove(r.Root + path); err != nil {
 				return fmt.Errorf("remove the managed web certificate: %w", err)
 			}
 		}
@@ -175,22 +187,19 @@ func (r Realizer) syncWebCertificate(ctx context.Context, pair *CertPair, keepWe
 			path, data string
 			mode       fs.FileMode
 		}{{WebKey, pair.Key, 0o400}, {WebCertificate, pair.Cert, 0o444}} {
-			wrote, err := writeOwned(r.Root+f.path, []byte(f.data), f.mode, uid, gid, "")
-			if err != nil {
+			if sameOwnedRegularFile(r.Root+f.path, []byte(f.data), f.mode, uid, gid, "") {
+				continue
+			}
+			if err := mark(); err != nil {
+				return err
+			}
+			if err := writeOwned(r.Root+f.path, []byte(f.data), f.mode, uid, gid, ""); err != nil {
 				return fmt.Errorf("place the managed web certificate: %w", err)
 			}
-			changed = changed || wrote
 		}
 	}
-	pendingMarker := r.Root + webReloadPending
-	_, markerErr := os.Lstat(pendingMarker)
-	reloadPending := markerErr == nil
-	if !changed && !reloadPending {
+	if _, err := os.Lstat(pendingMarker); err != nil {
 		return nil
-	}
-	if changed {
-		// Record a reload marker so if systemctl fails, a subsequent retry still reloads andaru-web even though the files match.
-		_ = os.WriteFile(pendingMarker, []byte("1\n"), 0o600)
 	}
 	// Only a running andaru-web is told; one that starts later reads the files itself.
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-reload-or-restart", webUnit); err != nil {
@@ -270,15 +279,11 @@ func sameOwnedRegularFile(path string, want []byte, mode fs.FileMode, uid, gid i
 	return true
 }
 
-// writeOwned atomically replaces path with data, mode mode, owned by uid:gid and labelled as labelFrom when set. A
-// file that already holds matching data, mode, owner, and SELinux label is left alone.
-func writeOwned(path string, data []byte, mode fs.FileMode, uid, gid int, labelFrom string) (bool, error) {
-	if sameOwnedRegularFile(path, data, mode, uid, gid, labelFrom) {
-		return false, nil
-	}
+// writeOwned atomically replaces path with data, mode mode, owned by uid:gid and labelled as labelFrom when set.
+func writeOwned(path string, data []byte, mode fs.FileMode, uid, gid int, labelFrom string) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".cert-*")
 	if err != nil {
-		return false, err
+		return err
 	}
 	tmp := f.Name()
 	defer os.Remove(tmp)
@@ -295,20 +300,22 @@ func writeOwned(path string, data []byte, mode fs.FileMode, uid, gid int, labelF
 		err = cerr
 	}
 	if err != nil {
-		return false, err
+		return err
 	}
 	if labelFrom != "" {
 		copySELinuxLabel(labelFrom, tmp)
 	}
 	if err = os.Rename(tmp, path); err != nil {
-		return false, err
+		return err
 	}
-	return true, syncDir(filepath.Dir(path))
+	return syncDir(filepath.Dir(path))
 }
 
 // syncIPsecCertificates rewrites IPsec leaf certs, intermediate chains, CAs, and private keys that changed while a
 // generation runs strongSwan, persists a reload-pending marker across transient failures, and reloads strongSwan with
-// swanctl --load-all --clear so updated local.certs and CA chains take effect without dropping live SAs.
+// swanctl --load-all --clear so updated local.certs and CA chains take effect without dropping live SAs. Only a CRL
+// that revokes another certificate ends them, those an apply of it would: the next apply finds the CRL in place, and an
+// SA is not checked again while it lives (#603).
 func (r Realizer) syncIPsecCertificates(ctx context.Context, files map[string]string) error {
 	if len(files) == 0 {
 		return nil
@@ -375,6 +382,18 @@ func (r Realizer) syncIPsecCertificates(ctx context.Context, files map[string]st
 	if err := writeAtomic(pendingPath, []byte("1\n"), 0o600); err != nil {
 		return fmt.Errorf("mark IPsec reload pending: %w", err)
 	}
+	revoked, kept, starts, err := r.revokedConnections(files)
+	if err != nil {
+		return err
+	}
+	if len(revoked) > 0 {
+		// Before the CRL, as the reload's marker; an unreadable one ends every SA as it is.
+		if pending, err := r.readPendingTerminations(); err == nil {
+			if err := r.writePendingTerminations(append(pending, revoked...)); err != nil {
+				return fmt.Errorf("mark the IPsec SAs to end: %w", err)
+			}
+		}
+	}
 	for _, name := range toWrite {
 		path, mode := r.Root+ipsecDir+"/"+name, fs.FileMode(0o644)
 		if strings.HasPrefix(name, "private/") {
@@ -399,7 +418,10 @@ func (r Realizer) syncIPsecCertificates(ctx context.Context, files map[string]st
 	state := strings.TrimSpace(string(stateOut))
 	switch state {
 	case "inactive", "dead", "deactivating", "failed", "unknown":
-		// Confirmed inactive: charon will load the updated credentials when next started.
+		// Confirmed inactive: charon will load the updated credentials when next started, and holds no SA.
+		if err := r.writePendingTerminations(nil); err != nil {
+			return err
+		}
 		if err := os.Remove(pendingPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
@@ -417,8 +439,45 @@ func (r Realizer) syncIPsecCertificates(ctx context.Context, files map[string]st
 	if _, err := r.Run(ctx, swanctl, "--load-all", "--clear", "--file", ipsecConf, "--noprompt"); err != nil {
 		return fmt.Errorf("reload the IPsec credentials: %w", err)
 	}
+	if _, err := os.Lstat(r.Root + ipsecTerminatePending); err == nil {
+		if err := r.endSAs(ctx, nil, false, kept, starts); err != nil {
+			return err
+		}
+	}
 	if err := os.Remove(pendingPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
+}
+
+// revokedConnections names the connections whose peers a CRL among files newly revokes, with the fingerprints and start
+// actions of all of them once files are in place.
+func (r Realizer) revokedConnections(files map[string]string) (revoked []string, kept, starts map[string]string, err error) {
+	conf, err := os.ReadFile(r.Root + ipsecConf)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	// The CRLs alone: a renewed certificate or chain ends no SA.
+	before := []placed{{path: ipsecConf, data: conf}}
+	after := slices.Clone(before)
+	for name, body := range files {
+		if !strings.HasPrefix(name, "x509crl/") {
+			continue
+		}
+		path := ipsecDir + "/" + name
+		if old, err := os.ReadFile(r.Root + path); err == nil {
+			before = append(before, placed{path: path, data: old})
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, nil, nil, err
+		}
+		after = append(after, placed{path: path, data: []byte(body)})
+	}
+	old, _ := ipsecConnectionFingerprints(before)
+	kept, starts = ipsecConnectionFingerprints(after)
+	for id, digest := range kept {
+		if old[id] != digest {
+			revoked = append(revoked, id)
+		}
+	}
+	return revoked, kept, starts, nil
 }

@@ -311,13 +311,8 @@ func (r Realizer) ipsec(ctx context.Context, from, to []placed) error {
 		_ = os.Remove(r.Root + ipsecTerminatePending)
 		return nil
 	}
-	// An unreadable marker may hide SAs that must end; ending every SA is safe, failing every apply is not.
-	pending, err := r.readPendingTerminations()
-	endAll := err != nil
-	if endAll {
-		slog.Warn("end every IPsec SA: the pending terminations are unreadable", "error", err)
-	}
 	// Without the replaced swanctl.conf's content no change is provable, so none is assumed absent.
+	endAll := false
 	if old, ok := find(from, ipsecConf); ok && old.data == nil {
 		endAll = true
 		slog.Warn("end every IPsec SA: the replaced connections are unreadable")
@@ -329,14 +324,31 @@ func (r Realizer) ipsec(ctx context.Context, from, to []placed) error {
 	// (including on stale xfrmIfId, shifted reqid, or rotated secrets) until they are ended.
 	oldFP, _ := ipsecConnectionFingerprints(from)
 	newFP, newStart := ipsecConnectionFingerprints(to)
-	pendingSet := map[string]bool{}
-	for _, id := range pending {
-		pendingSet[id] = true
-	}
+	var changed []string
 	for id, oldDigest := range oldFP {
 		if newDigest, kept := newFP[id]; !kept || newDigest != oldDigest {
-			pendingSet[id] = true
+			changed = append(changed, id)
 		}
+	}
+	if err := r.endSAs(ctx, changed, endAll, newFP, newStart); err != nil {
+		return err
+	}
+	_ = os.Remove(r.Root + ipsecReloadPending)
+	return nil
+}
+
+// endSAs ends the live SAs of the connections changed names, of those an earlier run left pending, and of any newFP does
+// not hold, or every SA under endAll. It initiates again those of newFP that start by themselves.
+func (r Realizer) endSAs(ctx context.Context, changed []string, endAll bool, newFP, newStart map[string]string) error {
+	// An unreadable marker may hide SAs that must end; ending every SA is safe, failing every apply is not.
+	pending, err := r.readPendingTerminations()
+	if err != nil {
+		endAll = true
+		slog.Warn("end every IPsec SA: the pending terminations are unreadable", "error", err)
+	}
+	pendingSet := map[string]bool{}
+	for _, id := range append(pending, changed...) {
+		pendingSet[id] = true
 	}
 	// Under endAll a partial record would replace the unreadable marker and lose the intent before the SAs are known.
 	if len(pendingSet) > 0 && !endAll {
@@ -387,7 +399,6 @@ func (r Realizer) ipsec(ctx context.Context, from, to []placed) error {
 	if termErr != nil {
 		return termErr
 	}
-	_ = os.Remove(r.Root + ipsecReloadPending)
 	for _, id := range reinit {
 		if _, err := r.Run(ctx, swanctl, "--initiate", "--child", id, "--timeout", "5"); err != nil {
 			slog.Warn("re-initiate a changed IPsec connection", "connection", id, "error", err)

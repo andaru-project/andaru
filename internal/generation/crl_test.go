@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -89,5 +90,52 @@ func TestOpenVPNCRLSync(t *testing.T) {
 	}
 	if got := b.openvpnCommands(from); !slices.Equal(got, []string{"systemctl try-restart " + ovpnUnit0}) {
 		t.Fatalf("a revocation did not restart the instance: %q", got)
+	}
+}
+
+// A CRL cert-sync places ends the SAs of the connections that trust its CA when it revokes another certificate, which
+// the next apply, finding it in place, would not (#603). One issued again ends none, nor does a renewed certificate.
+func TestIPsecCRLSyncEndsRevokedSAs(t *testing.T) {
+	const ca = "ca_00000001-0000-4000-8000-000000000001"
+	crl := ipsecDir + "/x509crl/" + ca + ".crl"
+	conf := strings.Replace(swanctlConf(ipsA, ipsB), "\t"+ipsA+" {\n", "\t"+ipsA+" {\n\t\tcacerts = "+ipsecDir+"/x509ca/"+ca+".pem\n", 1)
+	b := newBench(t)
+	b.live(one)
+	first := withIPsec(conf)
+	first[ipsecDir+"/x509ca/"+ca+".pem"], first[crl] = "CA\n", testCRL(t, 1, 7)
+	if err := b.applyConfirmed(first); err != nil {
+		t.Fatal(err)
+	}
+	b.net.sas = sasOf(ipsA, ipsB)
+	end := "swanctl --terminate --ike " + ipsA + " --force --timeout 5"
+	sync := func(files map[string]string) error {
+		b.net.argv = nil
+		return b.r.SyncCertificates(t.Context(), CertSync{IPsec: files})
+	}
+	if err := sync(map[string]string{"x509crl/" + ca + ".crl": testCRL(t, 2, 7), "x509/" + ipsCrt + ".pem": "RENEWED\n"}); err != nil || b.net.ran("swanctl --load-all") != 1 || b.net.ran("swanctl --terminate") != 0 {
+		t.Fatalf("a renewed CRL and certificate: %v %q", err, b.net.argv)
+	}
+	revoking := map[string]string{"x509crl/" + ca + ".crl": testCRL(t, 3, 7, 9)}
+	// Neither a reload nor an end that fails forgets the SA, though a retry finds the CRL in place.
+	for _, fail := range []string{"swanctl --load-all", "swanctl --terminate"} {
+		b.net.fail = fail
+		if err := sync(revoking); err == nil {
+			t.Fatalf("%s: the failure went unreported", fail)
+		}
+	}
+	b.net.fail = ""
+	if err := sync(revoking); err != nil || b.net.ran(end) != 1 || b.net.ran("swanctl --terminate") != 1 {
+		t.Fatalf("a revocation: %v %q", err, b.net.argv)
+	}
+	if b.exists(ipsecTerminatePending) || b.exists(ipsecReloadPending) {
+		t.Fatal("a marker stayed")
+	}
+	if err := sync(revoking); err != nil || len(b.net.argv) != 0 {
+		t.Fatalf("nothing changed: %v %q", err, b.net.argv)
+	}
+	// A stopped strongSwan holds no SA to end once it starts.
+	b.net.strongswan = false
+	if err := sync(map[string]string{"x509crl/" + ca + ".crl": testCRL(t, 4, 7, 9, 11)}); err != nil || b.exists(ipsecTerminatePending) {
+		t.Fatalf("stopped: %v, or a marker stayed", err)
 	}
 }
