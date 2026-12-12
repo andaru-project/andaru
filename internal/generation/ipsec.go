@@ -387,17 +387,20 @@ func (r Realizer) endSAs(ctx context.Context, changed []string, endAll bool, new
 					termErr = fmt.Errorf("end the SAs of IPsec connection %s: %w", sa.Name, err)
 				}
 			}
-			// Also after a failure, which an SA that went away by itself is too: a retry finds no SA to start again. charon
-			// connects by itself, so peers that do not answer use up none of the caller's limit.
-			if kept && newStart[sa.Name] == "start" {
-				if _, err := r.Run(ctx, swanctl, "--initiate", "--child", sa.Name, "--timeout", "-1"); err != nil {
-					slog.Warn("initiate the IPsec connection again", "connection", sa.Name, "error", err)
-				}
-			}
 		}
 	}
 	if err := r.writePendingTerminations(slices.Sorted(maps.Keys(failedOwners))); err != nil && termErr == nil {
 		termErr = err
+	}
+	// Once every SA is ended: charon looks a peer's name up before it answers, which must not hold up a revoked peer's
+	// end. Also after a failure, which an SA that went away by itself is too: a retry finds no SA to start again. charon
+	// connects by itself, so peers that do not answer use up none of the caller's limit.
+	for _, name := range ended {
+		if newStart[name] == "start" {
+			if _, err := r.Run(ctx, swanctl, "--initiate", "--child", name, "--timeout", "-1"); err != nil {
+				slog.Warn("initiate the IPsec connection again", "connection", name, "error", err)
+			}
+		}
 	}
 	return termErr
 }

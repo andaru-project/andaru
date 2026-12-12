@@ -138,10 +138,13 @@ func TestIPsecCRLSyncEndsRevokedSAs(t *testing.T) {
 	if b.net.ran("swanctl --initiate --child "+ipsA) != 1 {
 		t.Fatalf("the connection stays down: %q", b.net.argv)
 	}
-	// So does one that ended while another's did not.
+	// So does one that ended while another's did not, and only after that end was tried: a start can wait for DNS.
 	b.net.fail = "swanctl --terminate --ike " + ipsB
 	if err := sync(revoking); err == nil || b.net.ran(end) != 1 || b.net.ran("swanctl --initiate --child "+ipsA) != 1 {
 		t.Fatalf("a revocation with an SA left: %v %q", err, b.net.argv)
+	}
+	if last := b.net.argv[len(b.net.argv)-1]; !strings.HasPrefix(last, "swanctl --initiate") {
+		t.Fatalf("a start held up the end of another SA: %q", b.net.argv)
 	}
 	b.net.fail, b.net.sas = "", sasOf(ipsA, ipsB)
 	if err := sync(revoking); err != nil || b.net.ran("swanctl --terminate --ike "+ipsB) != 1 || b.net.ran("swanctl --terminate") != 1 {
