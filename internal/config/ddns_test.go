@@ -71,8 +71,13 @@ func TestDDNSAccepted(t *testing.T) {
 	// An uplink's family names its link, and the entry its days between forced updates.
 	got = accepted(t, ddnsFixture(t, map[string]any{"forceAfter": 30, "ipv4": map[string]any{"publish": true, "source": "interface", "segment": wanSeg}}))
 	if e := ddnsEntriesOf(&savedState{Config: got}); e[0].ForceAfterDays != 30 || e[0].IPv4.LinkKind != "pppoe" ||
-		e[0].IPv4.LinkID != "lnk_00000000-0000-4000-8000-000000000003" || e[0].IPv4.Delegated {
+		e[0].IPv4.LinkName != "pp000000000000" || e[0].IPv4.Delegated {
 		t.Fatalf("engine view %+v", e[0])
+	}
+	// A VLAN's name counts its tag and parent, so the engine is told it as the renderer gives it.
+	got.Segments[0].Link = got.Links[1].ID
+	if e := ddnsEntriesOf(&savedState{Config: got}); e[0].IPv4.LinkName != "vl29986ded6380" {
+		t.Fatalf("a VLAN uplink is %s", e[0].IPv4.LinkName)
 	}
 }
 

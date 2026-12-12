@@ -21,7 +21,7 @@ function routes({ links, findings = [missingFinding], resolved = [{ link: lanPor
     '/api/v1/status/links': { items: [
       live(2, 'enp1s0', '52:54:00:aa:bb:01', ['192.168.1.1']),
       live(3, 'enp2s0', '52:54:00:aa:bb:02'),
-      live(4, 'vl222222222222', '52:54:00:aa:bb:01', [], 'vlan'),
+      live(4, 'vl65f551993282', '52:54:00:aa:bb:01', [], 'vlan'),
       live(5, 'docker0', '02:42:ac:11:00:01', [], 'bridge'),
     ] },
     '/api/v1/config': config ?? { state: 'saved', savedVersion: '7', unusedSecrets: [], value: {
@@ -74,7 +74,7 @@ it('joins live links with the saved links, segments and zones on them', async ()
   expect(lan).toHaveTextContent('Segment LAN');
 
   const guest = row('Guest VLAN');
-  expect(guest).toHaveTextContent('vl222222222222');
+  expect(guest).toHaveTextContent('vl65f551993282');
   expect(guest).toHaveTextContent('Guests');
   expect(guest).toHaveTextContent('VLAN 20 on LAN port');
   expect(guest).toHaveTextContent('IPv4 · DHCP');
@@ -97,10 +97,10 @@ it('lists a saved link with no live device as missing and an unused live device 
 });
 
 it('does not join a link the preview will not realize to the device with its name', async () => {
-  routes({ findings: [missingFinding, { severity: 'error', code: 'NAME_COLLISION', path: '/links/1', message: 'The interface name vl222222222222 derived for this link is already taken.' }] });
+  routes({ findings: [missingFinding, { severity: 'error', code: 'NAME_COLLISION', path: '/links/1', message: 'The interface name vl65f551993282 derived for this link is already taken.' }] });
   await showInterfaces();
 
-  expect(row('vl222222222222').closest('table')).not.toBe(row('Guest VLAN').closest('table'));
+  expect(row('vl65f551993282').closest('table')).not.toBe(row('Guest VLAN').closest('table'));
   const guest = row('Guest VLAN');
   expect(within(guest).getByText('Not realized')).toBeInTheDocument();
   expect(guest).toHaveTextContent('already taken');

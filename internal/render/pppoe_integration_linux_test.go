@@ -40,7 +40,7 @@ func TestPPPoESessionInNamespaces(t *testing.T) {
 	}{
 		{"pppoe-ethernet", "enx-1.2", 1492},
 		// RFC 4638: a 1500-byte session needs 1508 on the parent.
-		{"owner", "vl000000020000", 1500},
+		{"owner", "vlc4829344dc28", 1500},
 	}
 	for _, tc := range cases {
 		t.Run(tc.fixture, func(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -325,7 +326,7 @@ func TestOutputOrderIsCanonical(t *testing.T) {
 	parent := fileEnding(t, result, "ens18.network").Content
 	bridge := fileEnding(t, result, "br000000050000.network").Content
 	for content, ordered := range map[string][]string{
-		parent: {"VLAN=vl000000020000", "VLAN=vl000000040000"},
+		parent: {"VLAN=vlc31dd781eea4", "VLAN=vlc4829344dc28"},
 		bridge: {"Address=192.0.2.1/24", "Address=192.0.2.9/24", "Address=2001:db8:0:1::1/64", "Address=2001:db8:0:9::1/64", "Prefix=2001:db8:0:1::/64", "Prefix=2001:db8:0:9::/64"},
 	} {
 		last := -1
@@ -347,11 +348,66 @@ func TestOutputOrderIsCanonical(t *testing.T) {
 
 func TestDeclaredLinksDerivingOneNameCollide(t *testing.T) {
 	in := change(t, fixture(t, "bridge"), func(d map[string]any) {
-		d["links"] = append(d["links"].([]any), map[string]any{"id": "lnk_00000003-0000-4000-9000-000000000009", "name": "twin", "kind": "vlan", "mtu": 1500, "enabled": true, "parent": item(d, "links", 1)["id"], "vlanId": 11})
+		d["links"] = append(d["links"].([]any), map[string]any{"id": "lnk_00000004-0000-4000-9000-000000000009", "name": "twin", "kind": "bridge", "mtu": 1500, "enabled": true, "members": []any{}})
 	})
 	result := render(t, in)
-	if !hasFinding(result, "error", "NAME_COLLISION", "/links/2") || !hasFinding(result, "error", "NAME_COLLISION", "/links/4") || hasFile(result, "vl000000030000.netdev") {
-		t.Fatalf("two links deriving vl000000030000 must both be refused: %s", golden(result))
+	if !hasFinding(result, "error", "NAME_COLLISION", "/links/3") || !hasFinding(result, "error", "NAME_COLLISION", "/links/4") || hasFile(result, "br000000040000.netdev") {
+		t.Fatalf("two links deriving br000000040000 must both be refused: %s", golden(result))
+	}
+}
+
+// Nothing changes an existing VLAN device's tag or parent, so a VLAN with another tag, parent or parent port is
+// another device, and so is what is stacked on it (#614). Anything else about it keeps the device. web/src/zones.test.ts
+// holds the same names.
+func TestAVLANsNameFollowsItsTagAndParent(t *testing.T) {
+	const port, other, bridge = "lnk_11111111-1111-4111-8111-111111111111", "lnk_55555555-5555-4555-8555-555555555555", "lnk_33333333-3333-4333-8333-333333333333"
+	const a, b, inner = "lnk_22222222-2222-4222-8222-222222222222", "lnk_44444444-4444-4444-8444-444444444444", "lnk_66666666-6666-4666-8666-666666666666"
+	tag := func(n int) *int { return &n }
+	names := func(edit func(map[string]*NamedLink)) map[string]string {
+		links := map[string]*NamedLink{}
+		var out []NamedLink
+		for _, l := range []NamedLink{{ID: port, Kind: "ethernet", PermanentMAC: "52:54:00:AA:BB:01"}, {ID: other, Kind: "ethernet", PermanentMAC: "52:54:00:aa:bb:02"}, {ID: bridge, Kind: "bridge"},
+			{ID: a, Kind: "vlan", Parent: port, VLANID: tag(10)}, {ID: b, Kind: "vlan", Parent: port, VLANID: tag(20)}, {ID: inner, Kind: "vlan", Parent: a, VLANID: tag(30)}} {
+			links[l.ID] = &l
+		}
+		edit(links)
+		for _, l := range links {
+			out = append(out, *l)
+		}
+		return KernelNames(out)
+	}
+	base := names(func(map[string]*NamedLink) {})
+	if want := map[string]string{a: "vl98d497fa57f3", b: "vl54084b672103", inner: "vl71f3215f2463", bridge: "br333333333333"}; !maps.Equal(base, want) {
+		t.Fatalf("names %v, want %v", base, want)
+	}
+	for name, c := range map[string]struct {
+		edit    func(map[string]*NamedLink)
+		changed []string
+	}{
+		"tag":                          {func(l map[string]*NamedLink) { l[a].VLANID = tag(11) }, []string{a, inner}},
+		"parent":                       {func(l map[string]*NamedLink) { l[a].Parent = other }, []string{a, inner}},
+		"parent of another kind":       {func(l map[string]*NamedLink) { l[a].Parent = bridge }, []string{a, inner}},
+		"another card behind the port": {func(l map[string]*NamedLink) { l[port].PermanentMAC = "52:54:00:aa:bb:03" }, []string{a, b, inner}},
+		"swapped tags":                 {func(l map[string]*NamedLink) { l[a].VLANID, l[b].VLANID = l[b].VLANID, l[a].VLANID }, []string{a, b, inner}},
+		"the MAC's case":               {func(l map[string]*NamedLink) { l[port].PermanentMAC = "52:54:00:aa:bb:01" }, nil},
+	} {
+		got := names(c.edit)
+		seen := map[string]bool{}
+		for id, was := range base {
+			if changed := got[id] != was; changed != slices.Contains(c.changed, id) {
+				t.Errorf("%s: %s was %s, is %s", name, id, was, got[id])
+			}
+			// Every device is new at once: none may take a name that one being replaced still holds.
+			for old, was := range base {
+				if old != id && got[id] == was {
+					t.Errorf("%s: %s takes %s's name %s", name, id, old, was)
+				}
+			}
+			if seen[got[id]] || len(got[id]) != 14 {
+				t.Errorf("%s: name %q", name, got[id])
+			}
+			seen[got[id]] = true
+		}
 	}
 }
 

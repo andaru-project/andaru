@@ -1,8 +1,10 @@
 package render
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"slices"
 	"strings"
 
@@ -77,27 +79,56 @@ var namePrefix = map[string]string{"vlan": "vl", "bridge": "br", "bond": "bo", "
 // KernelKind returns the kernel link kind Andaru creates for a virtual link kind, or "".
 func KernelKind(kind string) string { return kernelKind[kind] }
 
-// KernelName returns the deterministic kernel interface name Andaru assigns to a virtual link
-// (vlan, bridge, bond, pppoe), or "" for physical/unknown kinds.
-func KernelName(kind, id string) string {
-	prefix, ok := namePrefix[kind]
-	if !ok {
-		return ""
-	}
-	hex := strings.ReplaceAll(id[strings.IndexByte(id, '_')+1:], "-", "")
-	return prefix + hex[:min(12, len(hex))]
+// NamedLink is what of a declared link decides its kernel name.
+type NamedLink struct {
+	ID, Kind, PermanentMAC, Parent string
+	VLANID                         *int
 }
 
-// derivedName is at most 14 bytes: user names may be 128 code points, kernel names 15 bytes.
-func derivedName(l link) string {
-	return KernelName(l.Kind, l.ID)
+// KernelNames returns the kernel interface name Andaru gives each virtual link (vlan, bridge, bond, pppoe), by link
+// ID. A name is 14 bytes: user names may be 128 code points, kernel names 15 bytes. It is the link ID's first 12 hex
+// digits, except a VLAN's: neither networkd nor the kernel changes an existing device's tag or parent, so its 12 hex
+// digits are a hash of both and the ID, and a changed VLAN is a new device (#614). The parent counts by its own name,
+// a physical port by its permanent MAC. web/src/zones.ts mirrors this.
+func KernelNames(links []NamedLink) map[string]string {
+	byID := make(map[string]NamedLink, len(links))
+	for _, l := range links {
+		byID[l.ID] = l
+	}
+	var name func(l NamedLink) string
+	name = func(l NamedLink) string {
+		prefix, ok := namePrefix[l.Kind]
+		if !ok {
+			return ""
+		}
+		hex := strings.ReplaceAll(l.ID[strings.IndexByte(l.ID, '_')+1:], "-", "")
+		if l.Kind == "vlan" {
+			parent := byID[l.Parent]
+			h := fnv.New64a()
+			fmt.Fprintf(h, "%d/%s/%s", deref(l.VLANID, 0), cmp.Or(name(parent), strings.ToLower(parent.PermanentMAC)), hex)
+			hex = fmt.Sprintf("%016x", h.Sum64())
+		}
+		return prefix + hex[:min(12, len(hex))]
+	}
+	names := make(map[string]string, len(links))
+	for _, l := range links {
+		if n := name(l); n != "" {
+			names[l.ID] = n
+		}
+	}
+	return names
 }
 
 func (r *renderer) assignNames() {
+	declared := make([]NamedLink, len(r.d.Links))
+	for i, l := range r.d.Links {
+		declared[i] = NamedLink{l.ID, l.Kind, l.PermanentMac, l.Parent, l.VLANID}
+	}
+	names := KernelNames(declared)
 	derived := map[string][]int{}
 	for i, l := range r.d.Links {
 		if l.Kind != "ethernet" {
-			name := derivedName(l)
+			name := names[l.ID]
 			derived[name] = append(derived[name], i)
 			continue
 		}

@@ -2,11 +2,20 @@ import type { Finding, Preview, SavedLink, Snapshot, Zone, ZoneColor } from './t
 
 const namePrefix: Record<string, string> = { vlan: 'vl', bridge: 'br', bond: 'bo', pppoe: 'pp' };
 
-// kernelName mirrors internal/render: a virtual link's interface name derives from its ID, and an
-// Ethernet link is the interface the preview resolved from its permanent MAC.
-export function kernelName(link: SavedLink, resolved: Map<string, string>) {
-  if (link.kind === 'ethernet') return resolved.get(link.id);
-  return namePrefix[link.kind] + link.id.slice(link.id.indexOf('_') + 1).replaceAll('-', '').slice(0, 12);
+// kernelName mirrors internal/render (KernelNames): a virtual link's interface name derives from its ID, a VLAN's
+// also from its tag and parent, which links holds. An Ethernet link is the interface the preview resolved from its
+// permanent MAC.
+export function kernelName(link: SavedLink, links: SavedLink[], resolved?: Map<string, string>): string | undefined {
+  if (link.kind === 'ethernet') return resolved?.get(link.id);
+  let hex = link.id.slice(link.id.indexOf('_') + 1).replaceAll('-', '');
+  if (link.kind === 'vlan') {
+    const parent = links.find((item) => item.id === link.parent);
+    const on = parent && (kernelName(parent, links) ?? parent.permanentMac?.toLowerCase());
+    let hash = 0xcbf29ce484222325n; // FNV-1a, 64 bits
+    for (const character of `${link.vlanId ?? 0}/${on ?? ''}/${hex}`) hash = BigInt.asUintN(64, (hash ^ BigInt(character.charCodeAt(0))) * 0x100000001b3n);
+    hex = hash.toString(16).padStart(16, '0');
+  }
+  return namePrefix[link.kind] + hex.slice(0, 12);
 }
 
 // These findings mean the renderer will not put the link on any device, whatever its name matches.
@@ -44,7 +53,7 @@ function linksByInterface(snapshot: Snapshot, preview: Preview) {
   const links = new Map<string, SavedLink>();
   const contested = new Set<string>();
   snapshot.value.links.forEach((link, index) => {
-    const name = findings.has(index) ? undefined : kernelName(link, resolved);
+    const name = findings.has(index) ? undefined : kernelName(link, snapshot.value.links, resolved);
     if (!name) return;
     if (links.has(name)) contested.add(name);
     links.set(name, link);
