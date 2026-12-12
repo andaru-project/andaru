@@ -21,6 +21,6 @@ ANDARU_TEST_BINARY="$art/andaru" "$art/engine.test" -test.v -test.timeout=600s
 # which needs the host's ppp_generic and pppoe modules. The proxy ARP probe applies the image's sysctl.d file, which
 # the workflow puts beside the binaries. The routed block probe applies the rendered local routes, and the proxy NDP
 # probe the rendered proxy entries and routes. The UPnP probe loads miniupnpd's table from the image's file.
-# The OpenVPN handshake runs a server and a client on the loopback, without a tunnel device.
+# The OpenVPN handshakes run on the loopback, the fixed addresses' in a namespace with a tunnel device.
 ANDARU_TEST_PROXY_ARP_SYSCTL="$art/50-andaru-proxy-arp.conf" ANDARU_TEST_UPNP_NFT="$art/upnp.nft" "$art/render.test" -test.v -test.timeout=180s \
   -test.run "InNamespace|FilterLoads|LeftOutCapLoads|InlineLiteralsLoad|ForwardRuleAdmitsOnlyItsOwnTranslations|NftScriptIsValid|ServiceGoldensPassTheirTools|DHCPv6GoldensPassKea|OpenVPNHandshake"
