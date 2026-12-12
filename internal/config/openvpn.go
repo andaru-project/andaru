@@ -378,7 +378,7 @@ func validateOpenVPN(d *declaration) []FieldError {
 			prefixes(fmt.Sprintf("clientOverrides/%d/remoteSubnets", j), c.RemoteSubnets, true)
 		}
 		// The dynamic pool starts after the highest fixed address, so they never collide; OpenVPN needs two addresses in it.
-		if highest := highestStatic(o); highest.IsValid() && pool4.IsValid() && pool4.Contains(highest) && (highest.Next() == lastOf(pool4) || highest.Next().Next() == lastOf(pool4)) {
+		if highest, last := highestStatic(o), lastOf(pool4); pool4.IsValid() && (highest == last.Prev() || highest == last.Prev().Prev()) {
 			bad(p+"/clientOverrides", msg.New(openvpnPoolExhausted))
 		}
 	}

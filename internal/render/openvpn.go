@@ -318,9 +318,9 @@ func (r *renderer) openvpnServer(o openvpnInstance, dir string, sources []string
 	}
 	for _, c := range o.ClientOverrides {
 		var ccd []string
-		if c.StaticIP4 != "" {
-			ccd = append(ccd, fmt.Sprintf("ifconfig-push %s %s", c.StaticIP4, mask(pool)))
-			if a, err := netip.ParseAddr(c.StaticIP4); err == nil && pool6.IsValid() {
+		if a, err := netip.ParseAddr(c.StaticIP4); err == nil {
+			ccd = append(ccd, fmt.Sprintf("ifconfig-push %s %s", a, mask(pool)))
+			if pool6.IsValid() {
 				// OpenVPN gives a client with a fixed IPv4 address none of its IPv6 pool.
 				ccd = append(ccd, "ifconfig-ipv6-push "+tunnel6(pool6, a))
 			}

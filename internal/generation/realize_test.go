@@ -297,11 +297,15 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			if f.queued[unit] {
 				job = "7"
 			}
-			status := "Initialization Sequence Completed"
-			if f.preparing[unit] {
-				status = "Pre-connection initialization successful"
+			out := "ActiveState=" + state + "\nJob=" + job + "\n"
+			switch {
+			case !slices.Contains(args, "StatusText"):
+			case f.preparing[unit]:
+				out += "StatusText=Pre-connection initialization successful\n"
+			default:
+				out += "StatusText=Initialization Sequence Completed\n"
 			}
-			return []byte("ActiveState=" + state + "\nJob=" + job + "\nStatusText=" + status + "\n"), nil
+			return []byte(out), nil
 		case "is-failed":
 			if !f.failed[unit] {
 				return nil, errors.New("active")

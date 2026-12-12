@@ -115,17 +115,14 @@ func TestAddonPortsBesideTheWebInterface(t *testing.T) {
 	}
 }
 
-// chronyd listens on loopback (#615): an add-on may take its port on an address, but not on an interface.
+// chronyd listens on UDP 323 on loopback only (#615), where no add-on does: one may take the port, on an address and on
+// an interface alike.
 func TestAddonPortsBesideChrony(t *testing.T) {
 	d := portsDeclaration()
 	quic := &d.Addons[0].Ports[1]
-	quic.Port, quic.Listen = 323, []string{"203.0.113.5"}
+	quic.Port, quic.Listen = 323, []string{"203.0.113.5", "seg_lan"}
 	if got := portErrors(d); got != "" {
-		t.Fatalf("323 on an address refused:\n%s", got)
-	}
-	quic.Listen = []string{"seg_wan"}
-	if got := portErrors(d); !strings.Contains(got, "/addons/0/ports/1/port: Port 323/udp is taken by chrony.") {
-		t.Fatalf("errors:\n%s", got)
+		t.Fatalf("323 refused:\n%s", got)
 	}
 }
 
