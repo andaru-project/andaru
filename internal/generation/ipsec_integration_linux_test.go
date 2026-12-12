@@ -58,6 +58,8 @@ func startCharon(t *testing.T, ns string, files map[string]string) *charonPeer {
 			t.Logf("%s:\n%s", ns, out[max(0, len(out)-8000):])
 		}
 	})
+	// Its own socket first: until the bind, swanctl would reach a strongSwan of the host.
+	p.wait("charon listens", func() bool { _, err := os.Lstat(p.root + "/run/strongswan/charon.vici"); return err == nil })
 	p.wait("charon answers", func() bool { _, err := p.run(t.Context(), swanctl, "--stats"); return err == nil })
 	if out, err := p.run(t.Context(), swanctl, "--load-all", "--clear", "--file", ipsecConf, "--noprompt"); err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -112,11 +114,13 @@ func TestIPsecEndsSAsOnStrongSwan(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("a network namespace needs root")
 	}
-	if _, err := exec.LookPath("charon-systemd"); err != nil {
-		if os.Getenv("ANDARU_TEST_REQUIRE_TOOLS") != "" {
-			t.Fatal(err)
+	for _, tool := range []string{"charon-systemd", swanctl, "ip", "nft", "nsenter"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			if os.Getenv("ANDARU_TEST_REQUIRE_TOOLS") != "" {
+				t.Fatal(err)
+			}
+			t.Skip(err)
 		}
-		t.Skip(err)
 	}
 	must := func(args ...string) {
 		t.Helper()
