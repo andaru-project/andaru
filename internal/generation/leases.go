@@ -125,12 +125,13 @@ func (r Realizer) SyncLeases(ctx context.Context) error {
 	for {
 		// A burst of lease events becomes one update.
 		time.Sleep(r.LeaseSettle)
-		stamp := r.markerStamp()
-		if err := r.waitFor(ctx, func() error { return r.syncLeases(ctx) }); err != nil {
-			return err
-		}
+		var stamp string
+		err := r.waitFor(ctx, func() error {
+			stamp = r.markerStamp()
+			return r.syncLeases(ctx)
+		})
 		if r.markerStamp() == stamp {
-			return nil
+			return err
 		}
 	}
 }
@@ -182,8 +183,8 @@ func (r Realizer) syncLeases(ctx context.Context) error {
 	k6, err6 := r.syncKea6(ctx, staticNames4(cfg))
 	if err6 != nil {
 		k6.records, failed = r.publishedNames(true), err6
-	} else if !k6.ok {
-		failed = errors.New("the DHCPv6 server did not give its leases")
+	} else {
+		failed = k6.silent
 	}
 	records := []string{}
 	var view4 []Lease4View
@@ -242,15 +243,9 @@ func (r Realizer) syncLeases(ctx context.Context) error {
 		return errors.Join(failed, err)
 	}
 	// Asked after the write, an Unbound that starts meanwhile has read the new file. An Unbound starting may or may not
-	// have read it: it is asked again until it settles. When systemd cannot say, the old file goes back, so the next
-	// sync still differs from it and asks again, and a failed Kea family's names are still there to recover (#596).
-	var running bool
-	_ = r.waitFor(ctx, func() error {
-		if running, err = r.active(ctx, "unbound.service"); errors.Is(err, errUnsettled) {
-			return err
-		}
-		return nil
-	})
+	// have read it. Then, as when systemd cannot say, the old file goes back, so the next try still differs from it and
+	// asks again, and a failed Kea family's names are still there to recover (#596).
+	running, err := r.active(ctx, "unbound.service")
 	if err != nil {
 		undo := os.Remove(path)
 		if oldErr == nil {

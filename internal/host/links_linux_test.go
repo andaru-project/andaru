@@ -354,7 +354,7 @@ func TestParseLinksReadsUnknownWithCarrierAsUp(t *testing.T) {
 		{"ifindex":1,"ifname":"lo","link_type":"loopback","mtu":65536,"operstate":"UNKNOWN","flags":["LOOPBACK","UP","LOWER_UP"],"addr_info":[]},
 		{"ifindex":4,"ifname":"tailscale0","link_type":"none","mtu":1280,"operstate":"UNKNOWN","flags":["POINTOPOINT","MULTICAST","NOARP","UP","LOWER_UP"],"linkinfo":{"info_kind":"tun"},"addr_info":[]},
 		{"ifindex":5,"ifname":"wg0","link_type":"none","mtu":1420,"operstate":"UNKNOWN","flags":["POINTOPOINT","NOARP","UP","LOWER_UP"],"linkinfo":{"info_kind":"wireguard"},"addr_info":[]},
-		{"ifindex":6,"ifname":"ppp0","link_type":"ppp","mtu":1492,"operstate":"UNKNOWN","flags":["POINTOPOINT","MULTICAST","NOARP","UP","LOWER_UP"],"addr_info":[]},
+		{"ifindex":6,"ifname":"ppp0","link_type":"ppp","linkinfo":{"info_kind":"ppp"},"mtu":1492,"operstate":"UNKNOWN","flags":["POINTOPOINT","MULTICAST","NOARP","UP","LOWER_UP"],"addr_info":[]},
 		{"ifindex":7,"ifname":"d0","link_type":"ether","mtu":1500,"operstate":"UNKNOWN","flags":["BROADCAST","NOARP","UP","LOWER_UP"],"linkinfo":{"info_kind":"dummy"},"addr_info":[]},
 		{"ifindex":8,"ifname":"wg1","link_type":"none","mtu":1420,"operstate":"UNKNOWN","flags":["POINTOPOINT","NOARP","UP"],"linkinfo":{"info_kind":"wireguard"},"addr_info":[]},
 		{"ifindex":9,"ifname":"tun1","link_type":"none","mtu":1500,"operstate":"DORMANT","flags":["POINTOPOINT","NOARP","UP","LOWER_UP","DORMANT"],"linkinfo":{"info_kind":"tun"},"addr_info":[]},

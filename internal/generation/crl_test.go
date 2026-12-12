@@ -98,7 +98,8 @@ func TestOpenVPNCRLSync(t *testing.T) {
 func TestIPsecCRLSyncEndsRevokedSAs(t *testing.T) {
 	const ca = "ca_00000001-0000-4000-8000-000000000001"
 	crl := ipsecDir + "/x509crl/" + ca + ".crl"
-	conf := strings.Replace(swanctlConf(ipsA, ipsB), "\t"+ipsA+" {\n", "\t"+ipsA+" {\n\t\tcacerts = "+ipsecDir+"/x509ca/"+ca+".pem\n", 1)
+	conf := strings.Replace(swanctlConf(ipsA, ipsB), "\t"+ipsA+" {\n", "\t"+ipsA+" {\n\t\tcerts = "+ipsCertPEM+"\n\t\tcacerts = "+ipsecDir+"/x509ca/"+ca+".pem\n", 1)
+	conf = strings.Replace(conf, "\t\t\t"+ipsA+" {\n", "\t\t\t"+ipsA+" {\n\t\t\t\tstart_action = start\n", 1)
 	b := newBench(t)
 	b.live(one)
 	first := withIPsec(conf)
@@ -116,6 +117,10 @@ func TestIPsecCRLSyncEndsRevokedSAs(t *testing.T) {
 		t.Fatalf("a renewed CRL and certificate: %v %q", err, b.net.argv)
 	}
 	revoking := map[string]string{"x509crl/" + ca + ".crl": testCRL(t, 3, 7, 9)}
+	// An apply could not end ipsB's SA: a revocation does not forget it.
+	if err := b.r.writePendingTerminations([]string{ipsB}); err != nil {
+		t.Fatal(err)
+	}
 	// Neither a reload nor an end that fails forgets the SA, though a retry finds the CRL in place.
 	for _, fail := range []string{"swanctl --load-all", "swanctl --terminate"} {
 		b.net.fail = fail
@@ -123,9 +128,14 @@ func TestIPsecCRLSyncEndsRevokedSAs(t *testing.T) {
 			t.Fatalf("%s: the failure went unreported", fail)
 		}
 	}
-	b.net.fail = ""
-	if err := sync(revoking); err != nil || b.net.ran(end) != 1 || b.net.ran("swanctl --terminate") != 1 {
-		t.Fatalf("a revocation: %v %q", err, b.net.argv)
+	// One that ended starts again though another's did not: the retry finds no SA of it.
+	b.net.fail = "swanctl --terminate --ike " + ipsB
+	if err := sync(revoking); err == nil || b.net.ran(end) != 1 || b.net.ran("swanctl --initiate --child "+ipsA) != 1 {
+		t.Fatalf("a revocation with an SA left: %v %q", err, b.net.argv)
+	}
+	b.net.fail, b.net.sas = "", sasOf(ipsA, ipsB)
+	if err := sync(revoking); err != nil || b.net.ran("swanctl --terminate --ike "+ipsB) != 1 || b.net.ran("swanctl --terminate") != 1 {
+		t.Fatalf("the SA left: %v %q", err, b.net.argv)
 	}
 	if b.exists(ipsecTerminatePending) || b.exists(ipsecReloadPending) {
 		t.Fatal("a marker stayed")

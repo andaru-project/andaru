@@ -585,7 +585,7 @@ func TestIPsecChangedConnectionTerminatesAndReinitiates(t *testing.T) {
 	if b.net.ran("swanctl --terminate --ike "+ipsA+" --force --timeout 5") != 1 {
 		t.Fatalf("changed connection SA not terminated: %q", b.net.argv)
 	}
-	if b.net.ran("swanctl --initiate --child "+ipsA+" --timeout 5") != 1 {
+	if b.net.ran("swanctl --initiate --child "+ipsA+" --timeout 1") != 1 {
 		t.Fatalf("changed start_action=start connection not re-initiated: %q", b.net.argv)
 	}
 }

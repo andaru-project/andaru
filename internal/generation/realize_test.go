@@ -439,7 +439,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 				link["flags"] = []string{"NO-CARRIER", "UP"}
 			}
 			if _, ok := f.ppp[device]; ok {
-				link["linkinfo"] = map[string]string{"info_kind": "ppp"}
+				link["link_type"], link["linkinfo"] = "ppp", map[string]string{"info_kind": "ppp"}
 			} else if device != "eth0" && device != "eth1" {
 				link["linkinfo"] = map[string]string{"info_kind": "vlan"}
 			}

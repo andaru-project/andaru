@@ -429,7 +429,10 @@ func (r Realizer) syncDelegated(ctx context.Context) error {
 	if delegated {
 		err = r.syncPrefixes(ctx, true)
 		// Only the routes matter here: the lease sync publishes the names.
-		_, routes = r.syncKea6(ctx, nil)
+		var k6 kea6Sync
+		if k6, routes = r.syncKea6(ctx, nil); k6.silent != nil {
+			slog.Warn("reconcile the delegated-prefix routes", "error", k6.silent)
+		}
 	}
 	return errors.Join(err, routes, r.rebindKea(ctx))
 }
@@ -469,10 +472,11 @@ func (r Realizer) serveKea6(ctx context.Context, prefixes map[string]delegation.
 	if err != nil {
 		return err
 	}
-	if old, err := os.ReadFile(r.Root + kea6File); !ok || err == nil && bytes.Equal(old, data) {
+	old, readErr := os.ReadFile(r.Root + kea6File)
+	if !ok || readErr == nil && bytes.Equal(old, data) {
 		return nil
 	}
-	listening := true
+	var listening bool
 	if reconfigure {
 		if listening, err = r.keaConfigSet(ctx, data); err != nil {
 			return err
@@ -481,12 +485,13 @@ func (r Realizer) serveKea6(ctx context.Context, prefixes map[string]delegation.
 	if err := writeAtomic(r.Root+kea6File, data, 0o644); err != nil {
 		return err
 	}
-	if !listening {
-		if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", "kea-dhcp6.service"); err != nil {
-			return fmt.Errorf("restart the DHCPv6 server: %w", err)
-		}
-	}
 	if reconfigure {
+		if !listening {
+			if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", "kea-dhcp6.service"); err != nil {
+				// With the old file back, the next run finds the change again.
+				return errors.Join(fmt.Errorf("restart the DHCPv6 server: %w", err), writeAtomic(r.Root+kea6File, old, 0o644))
+			}
+		}
 		// Names and pool routes follow the new prefix; Kea's reconfiguration fires no lease event.
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", "andaru-leases.service"); err != nil {
 			slog.Warn("start the lease sync", "error", err)

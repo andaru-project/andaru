@@ -396,15 +396,14 @@ func (r Realizer) endSAs(ctx context.Context, changed []string, endAll bool, new
 	if err := r.writePendingTerminations(slices.Sorted(maps.Keys(failedOwners))); err != nil && termErr == nil {
 		termErr = err
 	}
-	if termErr != nil {
-		return termErr
-	}
+	// Also when another's SAs did not end: a retry finds no SA of these. charon goes on past the timeout, so many peers
+	// that do not answer do not use up the caller's limit.
 	for _, id := range reinit {
-		if _, err := r.Run(ctx, swanctl, "--initiate", "--child", id, "--timeout", "5"); err != nil {
+		if _, err := r.Run(ctx, swanctl, "--initiate", "--child", id, "--timeout", "1"); err != nil {
 			slog.Warn("re-initiate a changed IPsec connection", "connection", id, "error", err)
 		}
 	}
-	return nil
+	return termErr
 }
 
 // bootIPsec starts strongSwan behind the boot that placed its files: strongswan.service is ordered after

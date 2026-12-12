@@ -263,6 +263,16 @@ func TestPrefixesRefusedConfigSet(t *testing.T) {
 func TestPrefixesKeaNotRunning(t *testing.T) {
 	b := newBench(t)
 	b.delegatedLAN("2001:db8:aa00::/48", -1)
+	b.net.fail = "systemctl try-restart"
+	if err := b.r.SyncPrefixes(t.Context()); err == nil || b.keaFile() != kea6Base {
+		t.Fatalf("a restart not asked for is forgotten: %v", err)
+	}
+	b.net.fail, b.net.argv = "", nil
+	b.net.onRun = func(command string) {
+		if strings.HasPrefix(command, "systemctl try-restart") && !strings.Contains(b.keaFile(), "2001:db8:aa00:1::/64") {
+			t.Error("Kea restarts on the old file")
+		}
+	}
 	if err := b.r.SyncPrefixes(t.Context()); err != nil {
 		t.Fatal(err)
 	}

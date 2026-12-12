@@ -145,8 +145,8 @@ func TestWebCertificateMarkedBeforeItChanges(t *testing.T) {
 	if err := sync(&CertPair{Cert: "ONE", Key: "ONE"}); err != nil || reloads() != 1 {
 		t.Fatalf("placed: %v %q", err, b.net.argv)
 	}
+	held := "ONE"
 	for _, next := range []*CertPair{{Cert: "TWO", Key: "TWO"}, nil} {
-		before, _ := os.ReadFile(b.r.Root + WebKey)
 		blocked := b.r.Root + webReloadPending
 		if err := os.Mkdir(blocked, 0o700); err != nil {
 			t.Fatal(err)
@@ -154,8 +154,10 @@ func TestWebCertificateMarkedBeforeItChanges(t *testing.T) {
 		if err := sync(next); err == nil {
 			t.Fatal("an unwritten marker went unreported")
 		}
-		if got, _ := os.ReadFile(b.r.Root + WebKey); string(got) != string(before) {
-			t.Fatalf("the key changed to %q without its marker", got)
+		for _, path := range []string{WebKey, WebCertificate} {
+			if got, _ := os.ReadFile(b.r.Root + path); string(got) != held {
+				t.Fatalf("%s changed to %q without its marker", path, got)
+			}
 		}
 		if err := os.Remove(blocked); err != nil {
 			t.Fatal(err)
@@ -168,5 +170,6 @@ func TestWebCertificateMarkedBeforeItChanges(t *testing.T) {
 		if err := sync(next); err != nil || reloads() != 1 {
 			t.Fatalf("reload not retried: %v %q", err, b.net.argv)
 		}
+		held = "TWO"
 	}
 }

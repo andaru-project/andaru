@@ -250,6 +250,25 @@ func TestLeaseSyncWaitsForKea(t *testing.T) {
 	})
 }
 
+// A lease event after a failing sync's last try is not lost with it: the path unit does not restart a running sync.
+func TestMarkerMovedDuringAFailingSyncRunsAgain(t *testing.T) {
+	b := newBench(t)
+	b.r.VerifyWait = 0 // one try per sync
+	b.kea(lease{"192.168.40.130", "laptop-1", 0, 1, 7200, 100})
+	writeFile(t, filepath.Join(b.net.root, kea6File), kea6Served)
+	marker := filepath.Join(b.net.root, leaseMarker)
+	writeFile(t, marker, "")
+	reads := 0
+	b.r.afterLeaseRead = func() {
+		if reads++; reads == 1 {
+			writeFile(t, marker, "x")
+		}
+	}
+	if err := b.r.SyncLeases(t.Context()); err == nil || reads != 2 {
+		t.Fatalf("sync = %v after %d reads", err, reads)
+	}
+}
+
 // A sync waits for a generation change in progress, so it never publishes names that change just removed.
 func TestLeaseSyncWaitsForGenerationChanges(t *testing.T) {
 	b := newBench(t)

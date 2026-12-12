@@ -187,13 +187,13 @@ func (r Realizer) syncWebCertificate(ctx context.Context, pair *CertPair, keepWe
 			path, data string
 			mode       fs.FileMode
 		}{{WebKey, pair.Key, 0o400}, {WebCertificate, pair.Cert, 0o444}} {
-			if sameOwnedRegularFile(r.Root+f.path, []byte(f.data), f.mode, uid, gid, "") {
+			if sameOwnedRegularFile(r.Root+f.path, []byte(f.data), f.mode, uid, gid) {
 				continue
 			}
 			if err := mark(); err != nil {
 				return err
 			}
-			if err := writeOwned(r.Root+f.path, []byte(f.data), f.mode, uid, gid, ""); err != nil {
+			if err := writeOwned(r.Root+f.path, []byte(f.data), f.mode, uid, gid); err != nil {
 				return fmt.Errorf("place the managed web certificate: %w", err)
 			}
 		}
@@ -253,7 +253,7 @@ func (r Realizer) syncAddonCertificatesOf(slug string, files map[string]string) 
 	return errors.Join(errs...)
 }
 
-func sameOwnedRegularFile(path string, want []byte, mode fs.FileMode, uid, gid int, labelFrom string) bool {
+func sameOwnedRegularFile(path string, want []byte, mode fs.FileMode, uid, gid int) bool {
 	if !sameRegularFile(path, want, mode) {
 		return false
 	}
@@ -266,49 +266,12 @@ func sameOwnedRegularFile(path string, want []byte, mode fs.FileMode, uid, gid i
 			return false
 		}
 	}
-	if labelFrom != "" {
-		wantBuf := make([]byte, 256)
-		if wn, err := syscall.Getxattr(labelFrom, "security.selinux", wantBuf); err == nil && wn > 0 {
-			gotBuf := make([]byte, 256)
-			gn, err := syscall.Getxattr(path, "security.selinux", gotBuf)
-			if err != nil || gn != wn || string(gotBuf[:gn]) != string(wantBuf[:wn]) {
-				return false
-			}
-		}
-	}
 	return true
 }
 
-// writeOwned atomically replaces path with data, mode mode, owned by uid:gid and labelled as labelFrom when set.
-func writeOwned(path string, data []byte, mode fs.FileMode, uid, gid int, labelFrom string) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".cert-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp)
-	if _, err = f.Write(data); err == nil {
-		err = f.Chmod(mode)
-	}
-	if err == nil {
-		err = f.Chown(uid, gid)
-	}
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	if labelFrom != "" {
-		copySELinuxLabel(labelFrom, tmp)
-	}
-	if err = os.Rename(tmp, path); err != nil {
-		return err
-	}
-	return syncDir(filepath.Dir(path))
+// writeOwned is writeAtomic for a file owned by uid:gid.
+func writeOwned(path string, data []byte, mode fs.FileMode, uid, gid int) error {
+	return writeAtomicOwned(path, data, mode, func(tmp string) error { return os.Chown(tmp, uid, gid) })
 }
 
 // syncIPsecCertificates rewrites IPsec leaf certs, intermediate chains, CAs, and private keys that changed while a

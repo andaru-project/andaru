@@ -154,7 +154,7 @@ func (r Realizer) webCertificate(addrs []netip.Addr) (bool, error) {
 		return false, err
 	}
 	// The key first: andaru-web, restarted after this, never finds a certificate without its key.
-	if err = writeOwned(r.Root+webTLSKey, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0o400, uid, gid, ""); err != nil {
+	if err = writeOwned(r.Root+webTLSKey, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), 0o400, uid, gid); err != nil {
 		return false, err
 	}
 	return true, writeAtomic(r.Root+webTLSCertificate, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
