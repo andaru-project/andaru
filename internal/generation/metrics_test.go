@@ -212,6 +212,56 @@ func TestSyslogLifecycle(t *testing.T) {
 	}
 }
 
+// A change of destination keeps the confirmed destination's queue until it is confirmed: a rollback finds its entries,
+// and the abandoned destination's queue goes.
+func TestSyslogQueueKeptUntilConfirmed(t *testing.T) {
+	b := newBench(t)
+	forward := func(queue string) map[string]string {
+		return map[string]string{"50-andaru-eth0.network": uplinkDHCP, syslogConf: `action(queue.filename="` + queue + `")`}
+	}
+	b.live(forward("forward-aa"))
+	queues := func(names ...string) {
+		t.Helper()
+		if err := os.MkdirAll(b.r.Root+syslogState, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range names {
+			if err := os.WriteFile(b.r.Root+syslogState+n+".qi", nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	held := func(want ...string) {
+		t.Helper()
+		for _, n := range []string{"forward-aa", "forward-bb", "forward-cc"} {
+			if b.exists(syslogState[1:]+n+".qi") != slices.Contains(want, n) {
+				t.Fatalf("%s: held %v, want only %q", n, b.exists(syslogState[1:]+n+".qi"), want)
+			}
+		}
+	}
+	queues("forward-aa")
+	id := b.gen(forward("forward-bb"))
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	queues("forward-bb")
+	held("forward-aa", "forward-bb")
+	if err := b.r.Confirm(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	held("forward-bb")
+	id = b.gen(forward("forward-cc"))
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	queues("forward-cc")
+	held("forward-bb", "forward-cc")
+	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+		t.Fatal(err)
+	}
+	held("forward-bb")
+}
+
 // cert-sync rewrites a forwarding's renewed CA and restarts rsyslog; one forwarding without a CA file is left alone.
 func TestSyslogCASync(t *testing.T) {
 	b := newBench(t)
