@@ -334,14 +334,14 @@ type DDNSFamily struct {
 }
 
 // DDNS returns the saved head's dynamic DNS entries, their segments as the head holds them. A family's link is named as
-// the saved version live (the applied one) names the same link: a VLAN tag or parent saved but not applied is not the
-// device the box runs. A link live does not hold, no live version, or one that does not read, is named as the head
-// names it; a read that fails is logged, not returned.
+// the saved version live (the applied one) names it when live binds the same segment to the same link: a VLAN tag or
+// parent saved but not applied is not the device the box runs. A segment live binds elsewhere or not at all, no live
+// version, or one that does not read, is named as the head names it; a read that fails is logged, not returned.
 func (s *Store) DDNS(ctx context.Context, live Version) (result []DDNSEntry, err error) {
-	var running map[string]ddnsLink
+	var running map[string]ddnsBound
 	if live != "" {
 		if e := s.read(ctx, live, nil, func(state savedState, _ VersionInfo) error {
-			running = ddnsLinks(&state.Config)
+			running = ddnsBindings(&state.Config)
 			return nil
 		}); e != nil {
 			slog.Warn("dynamic DNS names links as saved: the live version does not read", "component", "ddns", "version", live, "error", e)
@@ -370,8 +370,26 @@ func ddnsLinks(d *declaration) map[string]ddnsLink {
 	return out
 }
 
-// ddnsEntriesOf are state's entries; a link running holds is named as running names it.
-func ddnsEntriesOf(state *savedState, running map[string]ddnsLink) []DDNSEntry {
+// ddnsBound is the link a segment is bound to, by ID, and that link's identity.
+type ddnsBound struct {
+	link string
+	ddnsLink
+}
+
+// ddnsBindings are d's segments, by ID, with the links they are bound to.
+func ddnsBindings(d *declaration) map[string]ddnsBound {
+	links := ddnsLinks(d)
+	out := map[string]ddnsBound{}
+	for _, s := range d.Segments {
+		if l, ok := links[s.Link]; ok {
+			out[s.ID] = ddnsBound{s.Link, l}
+		}
+	}
+	return out
+}
+
+// ddnsEntriesOf are state's entries; a segment running binds to the same link is named as running names that link.
+func ddnsEntriesOf(state *savedState, running map[string]ddnsBound) []DDNSEntry {
 	d := &state.Config
 	core := state.Secrets.Scopes["core"]
 	segments := map[string]segment{}
@@ -382,9 +400,9 @@ func ddnsEntriesOf(state *savedState, running map[string]ddnsLink) []DDNSEntry {
 	family := func(f ddnsFamily) DDNSFamily {
 		out := DDNSFamily{Publish: f.Publish, Source: f.Source, Service: f.Service, InterfaceID: f.InterfaceID, ULA: f.ULA, Segment: f.Segment}
 		if s, ok := segments[f.Segment]; ok {
-			l, live := running[s.Link]
-			if !live {
-				l = links[s.Link]
+			l := links[s.Link]
+			if r, ok := running[s.ID]; ok && r.link == s.Link {
+				l = r.ddnsLink
 			}
 			out.LinkName, out.LinkKind, out.PermanentMAC = l.name, l.kind, l.mac
 			out.Delegated, out.Static64 = s.Addressing.IPv6.Mode == "delegated", ddnsStatic64(s)
