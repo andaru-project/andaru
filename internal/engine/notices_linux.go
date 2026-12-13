@@ -41,6 +41,7 @@ const (
 	upnpKey     = "upnp/listen"
 	adaptersKey = "hardware/adapters"
 	recoveryKey = "management/recovery"
+	openvpnKey  = "openvpn/servers"
 )
 
 // busPatience is how long an event may wait for a durable consumer before the consumer is raised: one enabled but
@@ -51,10 +52,14 @@ const busPatience = time.Hour
 // changes one leaves networkd a moment to put it up.
 const upnpPatience = 30 * time.Second
 
+// openvpnPatience is how long an OpenVPN server may not run before it is raised: an apply, a rollback or a boot queues
+// its start, and a restart leaves it down for a moment.
+const openvpnPatience = 30 * time.Second
+
 // notices states the engine's notifications: the last apply, when it failed or was rolled back after the last
 // confirmed one, saved settings that wait for upgrade decisions, a filling disk, and a stopped miniupnpd kept from
-// starting by a listen interface without its addresses, adapters the running configuration names and the host lacks,
-// and management recovery. Each run works all of them out
+// starting by a listen interface without its addresses, OpenVPN servers that do not run, adapters the running
+// configuration names and the host lacks, and management recovery. Each run works all of them out
 // again and publishes what changed since the last. The first publishes them all, so one lost to a crash comes back,
 // and clears every one that may be raised and is not, since what the layer shows at start may still be behind.
 type notices struct {
@@ -63,7 +68,9 @@ type notices struct {
 	upgrade  func(context.Context) (bool, error)
 	disk     func() (float64, error)
 	upnpWait func(context.Context) ([]*msg.Error, error)
-	behind   func() ([]string, error)
+	// openvpnDown are the units of the placed OpenVPN servers that do not run.
+	openvpnDown func(context.Context) ([]string, error)
+	behind      func() ([]string, error)
 	// adapters are the lines of the adapters the live generation names and the host lacks or cannot tell apart.
 	adapters func(context.Context) ([]*msg.Error, error)
 	recovery func() generation.RecoveryStatus
@@ -72,6 +79,8 @@ type notices struct {
 	lagging map[string]bool
 	// upnpSince is when the runs began to find miniupnpd waiting, zero while it is not.
 	upnpSince time.Time
+	// openvpnSince is when the runs began to find an OpenVPN server down, zero while none is.
+	openvpnSince time.Time
 	// sent is what the engine last said of each of its notifications that is raised. One with no subject is one that
 	// may be raised from before this start: it is said again, or cleared, once its part is read and the publish works.
 	sent map[string]notify.Raise
@@ -92,13 +101,14 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 		upgrade:  upgrade,
 		disk:     func() (float64, error) { return diskUsed(stateDir) },
 		upnpWait: func(ctx context.Context) ([]*msg.Error, error) {
-			// A stalled systemd holds up no other notification for long.
-			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			ctx, cancel := context.WithTimeout(ctx, systemdWait)
 			defer cancel()
-			return generation.UPnPWaiting(ctx, func(ctx context.Context, name string, args ...string) ([]byte, error) {
-				out, err := exec.CommandContext(ctx, name, args...).Output()
-				return out, ended(ctx, err)
-			})
+			return generation.UPnPWaiting(ctx, runCommand)
+		},
+		openvpnDown: func(ctx context.Context) ([]string, error) {
+			ctx, cancel := context.WithTimeout(ctx, systemdWait)
+			defer cancel()
+			return generation.OpenVPNNotRunning(ctx, systemRoot, runCommand)
 		},
 		behind:   func() ([]string, error) { return events.Behind(busPatience) },
 		adapters: func(context.Context) ([]*msg.Error, error) { return nil, nil },
@@ -108,6 +118,15 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 		failing:  map[string]string{},
 		poke:     make(chan struct{}, 1),
 	}
+}
+
+// systemdWait bounds each part that asks systemd: a stalled systemd holds up no other notification for long.
+const systemdWait = 10 * time.Second
+
+// runCommand runs a command for a part, its output its answer.
+func runCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+	out, err := exec.CommandContext(ctx, name, args...).Output()
+	return out, ended(ctx, err)
 }
 
 // nudge asks for a run soon: something one of the notifications depends on changed.
@@ -139,10 +158,14 @@ func (n *notices) run(ctx context.Context, active []notify.Notification) {
 // begin marks what may be raised from before this start.
 func (n *notices) begin(active []notify.Notification) {
 	n.sent, n.restated, n.interrupted = map[string]notify.Raise{upgradeKey: {Key: upgradeKey}, diskKey: {Key: diskKey}, upnpKey: {Key: upnpKey},
-		adaptersKey: {Key: adaptersKey}, recoveryKey: {Key: recoveryKey}}, false, ""
+		openvpnKey: {Key: openvpnKey}, adaptersKey: {Key: adaptersKey}, recoveryKey: {Key: recoveryKey}}, false, ""
 	for _, a := range active {
 		if a.Source == noticeSource {
 			n.sent[a.Key] = notify.Raise{Key: a.Key, Severity: a.Severity} // the severity keeps the disk's steps
+			if a.Key == openvpnKey && a.Severity != "" {
+				// The outage it reports outlasted its patience before this start: one still found is said again at once.
+				n.openvpnSince = n.now().Add(-openvpnPatience)
+			}
 		}
 	}
 }
@@ -186,24 +209,31 @@ func (n *notices) state(ctx context.Context) {
 		}
 	}
 	if wait, err := n.upnpWait(ctx); read("UPnP listen addresses", err, func(k string) bool { return k == upnpKey }) {
-		if len(wait) == 0 {
-			n.upnpSince = time.Time{}
-		} else {
-			now := n.now()
-			if n.upnpSince.IsZero() {
-				// Looked at again once the patience is up, so two short waits never add up to a long one.
-				n.upnpSince = now
-				time.AfterFunc(upnpPatience, n.nudge)
+		if n.lasting(&n.upnpSince, len(wait) > 0, upnpPatience) {
+			lines := make([]*msg.Error, len(wait))
+			for i, w := range wait {
+				lines[i] = notify.Clip(w)
 			}
-			if now.Sub(n.upnpSince) >= upnpPatience {
-				lines := make([]*msg.Error, len(wait))
-				for i, w := range wait {
-					lines[i] = notify.Clip(w)
-				}
-				want[upnpKey] = notify.Raise{Key: upnpKey, Severity: notify.Warning,
-					Subject: msg.New(noticeUPnPSubject), Detail: msg.New(noticeUPnPDetail), Lines: lines,
-					Link: "/services/upnp", Requires: string(authz.ConfigurationRead)}
+			want[upnpKey] = notify.Raise{Key: upnpKey, Severity: notify.Warning,
+				Subject: msg.New(noticeUPnPSubject), Detail: msg.New(noticeUPnPDetail), Lines: lines,
+				Link: "/services/upnp", Requires: string(authz.ConfigurationRead)}
+		}
+	}
+	// Rollback and boot do not wait for a server to start: a rollback must not refuse its own fallback, and boot runs
+	// before networkd, which the servers follow (#622). A server found down is said even when another cannot be read.
+	if down, err := n.openvpnDown(ctx); read("OpenVPN servers", err, func(k string) bool { return k == openvpnKey }) || len(down) > 0 {
+		if n.lasting(&n.openvpnSince, len(down) > 0, openvpnPatience) {
+			down = down[:min(len(down), notify.LinesMax)]
+			lines := make([]*msg.Error, len(down))
+			for i, unit := range down {
+				lines[i] = msg.New(noticeOpenVPNDown).With(map[string]any{"unit": unit})
 			}
+			if n.sent[openvpnKey].Severity == "" {
+				slog.Warn("OpenVPN servers are not running", "units", down)
+			}
+			want[openvpnKey] = notify.Raise{Key: openvpnKey, Severity: notify.Warning,
+				Subject: msg.New(noticeOpenVPNSubject), Detail: msg.New(noticeOpenVPNDetail), Lines: lines,
+				Link: "/vpn/openvpn", Requires: string(authz.VPNRead)}
 		}
 	}
 	if lines, err := n.adapters(ctx); read("adapters", err, func(k string) bool { return k == adaptersKey }) && len(lines) > 0 {
@@ -241,6 +271,21 @@ func (n *notices) state(ctx context.Context) {
 			delete(n.sent, k)
 		}
 	}
+}
+
+// lasting says whether what the runs find, when found, has lasted patience; since is when they began to find it, zero
+// while they do not. It is looked at again once the patience is up, so two short spells never add up to a long one.
+func (n *notices) lasting(since *time.Time, found bool, patience time.Duration) bool {
+	if !found {
+		*since = time.Time{}
+		return false
+	}
+	now := n.now()
+	if since.IsZero() {
+		*since = now
+		time.AfterFunc(patience, n.nudge)
+	}
+	return now.Sub(*since) >= patience
 }
 
 // say publishes r, a clear when it has no severity. A failure is tried again at the next run.

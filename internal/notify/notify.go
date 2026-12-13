@@ -56,10 +56,10 @@ const (
 	historySize = 500
 )
 
-// detailMax is the longest {detail} of a detail message, in bytes; linesMax the most lines a detail may add.
+// detailMax is the longest {detail} of a detail message, in bytes; LinesMax the most lines a detail may add.
 const (
 	detailMax = 4096
-	linesMax  = 32
+	LinesMax  = 32
 )
 
 // Raise is what a source says about one of its notifications: data of a notification.raised.v1 event. Subject and
@@ -571,7 +571,7 @@ func validate(topic string, e bus.Event, r Raise) error {
 		return fmt.Errorf("unknown severity %q", r.Severity)
 	case r.Subject == nil || r.Subject.Error() == "" || !message(r.Subject, false):
 		return errors.New("invalid subject")
-	case r.Detail != nil && !message(r.Detail, true) || len(r.Lines) > linesMax || slices.ContainsFunc(r.Lines, func(m *msg.Error) bool { return m == nil || !message(m, true) }):
+	case r.Detail != nil && !message(r.Detail, true) || len(r.Lines) > LinesMax || slices.ContainsFunc(r.Lines, func(m *msg.Error) bool { return m == nil || !message(m, true) }):
 		return errors.New("invalid detail")
 	case isAddon && slices.ContainsFunc(append([]*msg.Error{r.Subject, r.Detail}, r.Lines...), func(m *msg.Error) bool { return m != nil && m.Key != msg.Detail }):
 		return errors.New("an add-on's texts are plain text or its own messages") // as addonTexts reads them

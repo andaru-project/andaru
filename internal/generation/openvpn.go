@@ -64,6 +64,46 @@ func openvpnInstances(set []placed) []string {
 	return names
 }
 
+// OpenVPNNotRunning lists the units of the OpenVPN servers placed under root that systemd does not report running, as
+// activation checks them (notRunning). A disabled instance is not placed, and a client may wait for its server. An
+// instance that cannot be read or asked about is left out and named in err, so it hides no other server's outage.
+func OpenVPNNotRunning(ctx context.Context, root string, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (down []string, err error) {
+	unitDir := filepath.Dir(openvpnUnitPrefix)
+	entries, err := os.ReadDir(filepath.Join(root, unitDir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var set []placed
+	for _, e := range entries {
+		set = append(set, placed{path: filepath.Join(unitDir, e.Name())})
+	}
+	var errs []error
+	for _, name := range openvpnInstances(set) {
+		conf := openvpnDir + name + "/openvpn.conf"
+		data, err := os.ReadFile(filepath.Join(root, conf))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // an apply is taking the instance away
+		}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		set = append(set, placed{path: conf, data: data})
+	}
+	for _, unit := range openvpnServerUnits(set) {
+		ok, err := unitRunning(ctx, run, unit)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("ask systemd about %s: %w", unit, err))
+		} else if !ok {
+			down = append(down, unit)
+		}
+	}
+	return down, errors.Join(errs...)
+}
+
 // openvpnSum digests an instance's unit and files as they are on disk, so a certificate cert-sync placed counts as
 // what the instance runs on.
 func (r Realizer) openvpnSum(name string) (string, error) {
