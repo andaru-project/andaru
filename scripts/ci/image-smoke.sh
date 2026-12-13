@@ -146,6 +146,9 @@ for r in "(typetransition initrc_domain dhcpd_exec_t process dhcpd_t)" "(allow i
 	"(allow dhcpd_t dhcpd_var_run_t (sock_file (create getattr unlink)))"; do
 	cat /tmp/dhcp.cil /tmp/andaru.cil | grep -qF "$r" || fail "the policy lacks $r: Kea would not run confined"
 done
+# The OpenVPN units set NoNewPrivileges too (#620): without this openvpn runs as init_t and cannot open its TUN device.
+grep -qF "(allow init_t openvpn_t (process2 (nnp_transition)))" /tmp/andaru.cil ||
+	fail "the policy lacks the nnp_transition into openvpn_t: OpenVPN would not start"
 # The daemons facing the LAN run sandboxed (#543): their units load, and each scores at most 3.0 in
 # systemd-analyze security, where the Fedora units alone score over 9.
 # --recursive-errors=no fails on a misspelled directive too, which plain verify only warns about.
