@@ -78,7 +78,7 @@ func (r Realizer) Confirm(ctx context.Context, id int) (result error) {
 	}
 	r.copyKeptFirst(ctx, id)
 	// The destination this generation replaced will not come back: its queue goes.
-	if err := r.clearSyslogState(slices.ContainsFunc(g.Files, func(f FileEntry) bool { return f.Path == syslogConf })); err != nil {
+	if err := r.clearSyslogState(slices.ContainsFunc(g.Files, func(f FileEntry) bool { return f.Path == syslogConf }), nil); err != nil {
 		slog.Warn("remove rsyslog's stale state", "error", err)
 	}
 	return nil

@@ -259,7 +259,12 @@ func TestSyslogQueueKeptUntilConfirmed(t *testing.T) {
 	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 		t.Fatal(err)
 	}
+	// A rollback keeps only the restored destination's queue, and a reset none.
 	held("forward-bb")
+	if err := b.r.Teardown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	held()
 }
 
 // cert-sync rewrites a forwarding's renewed CA and restarts rsyslog; one forwarding without a CA file is left alone.
