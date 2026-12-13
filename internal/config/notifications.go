@@ -122,7 +122,7 @@ func (s *Store) SecretValues(ctx context.Context) (values []secret.SecretValue, 
 }
 
 func outboundSecretsOf(state *savedState) Outbound {
-	out := Outbound{Channels: notificationChannels(*state), Entries: ddnsEntriesOf(state), Orders: acmeSettingsOf(state).Orders,
+	out := Outbound{Channels: notificationChannels(*state), Entries: ddnsEntriesOf(state, nil), Orders: acmeSettingsOf(state).Orders,
 		Values: map[string]secret.SecretValue{}}
 	var names []string
 	for _, c := range state.Config.Notifications.Channels {

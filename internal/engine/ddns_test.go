@@ -997,3 +997,42 @@ func TestDDNSLateFailureWhileWaiting(t *testing.T) {
 		t.Fatalf("status %+v", st.Entries[0].IPv4)
 	}
 }
+
+// Dynamic DNS names links as the live generation's saved version does, and as the head does before the first apply
+// or when the live generation does not read: never an error of its own.
+func TestLiveDDNSVersion(t *testing.T) {
+	ctx := context.Background()
+	stateDir := t.TempDir()
+	dir := generation.Dir(stateDir)
+	var asked []config.Version
+	read := liveDDNS(stateDir, func(_ context.Context, v config.Version) ([]config.DDNSEntry, error) {
+		asked = append(asked, v)
+		return nil, nil
+	})
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step := func() {
+		t.Helper()
+		if _, err := read(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	step() // no generation yet
+	write("pointers.json", `{"confirmed":1,"lastKnownGood":1,"pending":null,"live":1}`)
+	write("1/manifest.json", `{"id":1,"savedVersion":"7","files":[]}`)
+	step() // live at version 7
+	write("1/manifest.json", `{not json`)
+	step() // a live generation that does not read
+	write("pointers.json", `{not json`)
+	step() // pointers that do not read
+	if want := []config.Version{"", "7", "", ""}; !slices.Equal(asked, want) {
+		t.Fatalf("asked %q, want %q", asked, want)
+	}
+}
