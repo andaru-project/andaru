@@ -6,8 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/netip"
 	"regexp"
@@ -333,20 +333,18 @@ type DDNSFamily struct {
 	Static64                         []netip.Prefix
 }
 
-// DDNS returns the saved head's dynamic DNS entries, each family's segment and link as the saved version live (the
-// applied one) holds them: a link saved but not applied is not the device the box runs. With no live version, or one
-// no longer kept, they are the head's.
+// DDNS returns the saved head's dynamic DNS entries, their segments as the head holds them. A family's link is named as
+// the saved version live (the applied one) names the same link: a VLAN tag or parent saved but not applied is not the
+// device the box runs. A link live does not hold, no live version, or one that does not read, is named as the head
+// names it; a read that fails is logged, not returned.
 func (s *Store) DDNS(ctx context.Context, live Version) (result []DDNSEntry, err error) {
-	var running *declaration
+	var running map[string]ddnsLink
 	if live != "" {
-		err = s.read(ctx, live, nil, func(state savedState, _ VersionInfo) error {
-			running = &state.Config
+		if e := s.read(ctx, live, nil, func(state savedState, _ VersionInfo) error {
+			running = ddnsLinks(&state.Config)
 			return nil
-		})
-		if fault := (*Fault)(nil); errors.As(err, &fault) && fault.Code == "NOT_FOUND" {
-			err = nil
-		} else if err != nil {
-			return nil, err
+		}); e != nil {
+			slog.Warn("dynamic DNS names links as saved: the live version does not read", "component", "ddns", "version", live, "error", e)
 		}
 	}
 	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
@@ -356,29 +354,39 @@ func (s *Store) DDNS(ctx context.Context, live Version) (result []DDNSEntry, err
 	return
 }
 
-// ddnsEntriesOf are state's entries, their segments and links resolved in running, or in state when running is nil.
-func ddnsEntriesOf(state *savedState, running *declaration) []DDNSEntry {
-	d := &state.Config
-	if running == nil {
-		running = d
-	}
-	core := state.Secrets.Scopes["core"]
-	segments := map[string]segment{}
-	for _, s := range running.Segments {
-		segments[s.ID] = s
-	}
-	links := map[string]link{}
+// ddnsLink is a link's identity on the box: the kernel name the renderer gives it, its kind and its permanent MAC.
+type ddnsLink struct{ name, kind, mac string }
+
+func ddnsLinks(d *declaration) map[string]ddnsLink {
 	var named []render.NamedLink
-	for _, l := range running.Links {
-		links[l.ID] = l
+	for _, l := range d.Links {
 		named = append(named, render.NamedLink{ID: l.ID, Kind: l.Kind, PermanentMAC: l.PermanentMAC, Parent: l.Parent, VLANID: l.VLANID})
 	}
 	names := render.KernelNames(named)
+	out := map[string]ddnsLink{}
+	for _, l := range d.Links {
+		out[l.ID] = ddnsLink{names[l.ID], l.Kind, l.PermanentMAC}
+	}
+	return out
+}
+
+// ddnsEntriesOf are state's entries; a link running holds is named as running names it.
+func ddnsEntriesOf(state *savedState, running map[string]ddnsLink) []DDNSEntry {
+	d := &state.Config
+	core := state.Secrets.Scopes["core"]
+	segments := map[string]segment{}
+	for _, s := range d.Segments {
+		segments[s.ID] = s
+	}
+	links := ddnsLinks(d)
 	family := func(f ddnsFamily) DDNSFamily {
 		out := DDNSFamily{Publish: f.Publish, Source: f.Source, Service: f.Service, InterfaceID: f.InterfaceID, ULA: f.ULA, Segment: f.Segment}
 		if s, ok := segments[f.Segment]; ok {
-			l := links[s.Link]
-			out.LinkName, out.LinkKind, out.PermanentMAC = names[l.ID], l.Kind, l.PermanentMAC
+			l, live := running[s.Link]
+			if !live {
+				l = links[s.Link]
+			}
+			out.LinkName, out.LinkKind, out.PermanentMAC = l.name, l.kind, l.mac
 			out.Delegated, out.Static64 = s.Addressing.IPv6.Mode == "delegated", ddnsStatic64(s)
 		}
 		return out

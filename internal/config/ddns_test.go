@@ -80,16 +80,42 @@ func TestDDNSAccepted(t *testing.T) {
 	if e := ddnsEntriesOf(&savedState{Config: got}, nil); e[0].IPv4.LinkName != "vl29986ded6380" {
 		t.Fatalf("a VLAN uplink is %s", e[0].IPv4.LinkName)
 	}
-	// A VLAN tag saved but not applied: the engine is told the device the box runs, by the live version's links.
+}
+
+// A family's link is named as the running version names the same link; everything else is the head's.
+func TestDDNSRunningLinks(t *testing.T) {
+	got := accepted(t, ddnsFixture(t, map[string]any{"ipv4": map[string]any{"publish": true, "source": "interface", "segment": wanSeg}}))
+	got.Segments[0].Link = got.Links[1].ID
 	running := got
 	running.Links = slices.Clone(got.Links)
+	// A VLAN tag saved but not applied: the device the box runs.
 	tag := *got.Links[1].VLANID + 1
 	got.Links[1].VLANID = &tag
-	if e := ddnsEntriesOf(&savedState{Config: got}, &running); e[0].IPv4.LinkName != "vl29986ded6380" {
-		t.Fatalf("a VLAN uplink not yet applied is %s", e[0].IPv4.LinkName)
+	if e := ddnsEntriesOf(&savedState{Config: got}, ddnsLinks(&running)); e[0].IPv4.LinkName != "vl29986ded6380" {
+		t.Fatalf("a VLAN tag not yet applied names %s", e[0].IPv4.LinkName)
 	}
-	if e := ddnsEntriesOf(&savedState{Config: got}, nil); e[0].IPv4.LinkName == "vl29986ded6380" {
-		t.Fatalf("the saved VLAN kept the live name %s", e[0].IPv4.LinkName)
+	if e := ddnsEntriesOf(&savedState{Config: got}, nil); e[0].IPv4.LinkName == "vl29986ded6380" || e[0].IPv4.LinkName == "" {
+		t.Fatalf("the saved VLAN is named %q", e[0].IPv4.LinkName)
+	}
+	// A link only the head holds keeps the head's name.
+	added := got.Links[1]
+	added.ID = "l-added"
+	got.Links = append(got.Links, added)
+	got.Segments[0].Link = added.ID
+	if e, want := ddnsEntriesOf(&savedState{Config: got}, ddnsLinks(&running)), ddnsLinks(&got)[added.ID]; e[0].IPv4.LinkName != want.name || want.name == "" || e[0].IPv4.LinkKind != "vlan" {
+		t.Fatalf("a link only saved is %+v, want %+v", e[0].IPv4, want)
+	}
+	// Segments and their addressing are the head's: a segment the running version holds otherwise lends nothing.
+	d := ddnsFixture(t, map[string]any{"ipv6": map[string]any{"publish": true, "source": "host", "segment": lanSeg, "interfaceId": "::10"}})
+	d["segments"].([]any)[1].(map[string]any)["addressing"].(map[string]any)["ipv6"].(map[string]any)["addresses"] = []any{"fd00:1::1/64"}
+	head := accepted(t, d)
+	old := head
+	old.Segments = slices.Clone(head.Segments)
+	old.Segments[1].Addressing.IPv6.Addresses = []string{"fd00:2::1/64"}
+	old.Segments[1].Link = head.Segments[0].Link
+	e := ddnsEntriesOf(&savedState{Config: head}, ddnsLinks(&old))
+	if fmt.Sprint(e[0].IPv6.Static64) != "[fd00:1::/64]" || !e[0].IPv6.Delegated || e[0].IPv6.LinkName != ddnsLinks(&head)[head.Segments[1].Link].name {
+		t.Fatalf("a segment saved otherwise than it runs: %+v", e[0].IPv6)
 	}
 }
 
