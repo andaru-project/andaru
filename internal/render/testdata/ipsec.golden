@@ -40,6 +40,7 @@ connections {
 		remote_addrs = branch.example.net
 		proposals = aes256gcm16-prfsha384-ecp384,aes256gcm16-prfsha256-curve25519,aes256-sha256-modp2048
 		mobike = no
+		keyingtries = 0
 		local {
 			auth = pubkey
 			id = "CN=gw.example.com"
@@ -147,6 +148,7 @@ connections {
 		remote_addrs = branch.example.net
 		proposals = aes256gcm16-prfsha384-ecp384,aes256gcm16-prfsha256-curve25519,aes256-sha256-modp2048
 		mobike = no
+		keyingtries = 0
 		local {
 			auth = pubkey
 			id = "CN=gw.example.com"
