@@ -42,8 +42,8 @@ var logSources = map[string][]string{
 	"dhcp":     {"--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"},
 	"dns":      {"--unit=unbound.service"},
 	// By its programs' identifiers from root or from their services' units (render.AndaruRootIdentifiers), not by a
-	// unit glob: the helpers run in a transient unit each (andaru-realize-<verb>-<n>), which it would expand to thousands
-	// of matches. A field's values are alternatives, different fields must all match, and "+" joins such sets
+	// unit glob: the helpers run in a transient unit each (andaru-realize-<verb>-<n>, cert-sync in
+	// andaru-realize-cert-sync), which it would expand to thousands of matches. A field's values are alternatives, different fields must all match, and "+" joins such sets
 	// (journalctl(1)).
 	"andaru": andaruMatches(),
 }

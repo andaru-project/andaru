@@ -469,18 +469,14 @@ func TestCertSyncStagesMetricsCertificate(t *testing.T) {
 // one: the next run is refused while it runs, and retried once it has ended, with the payload as it is then.
 func TestCertSyncNeverPlacesAnOlderPayloadLast(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		stateDir, runtimeDir := t.TempDir(), t.TempDir()
-		dir := generation.Dir(stateDir)
-		id, err := generation.Create(dir, generation.Manifest{SavedVersion: "5"}, map[string][]byte{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		raw, _ := json.Marshal(map[string]any{"confirmed": id, "lastKnownGood": nil, "pending": nil, "live": id})
-		if err := os.WriteFile(filepath.Join(dir, "pointers.json"), raw, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		stateDir := t.TempDir()
+		seedLiveFiles(t, stateDir, 1, "5", nil)
+		var keyMu sync.Mutex
 		key := "OLD"
+		setKey := func(k string) { keyMu.Lock(); key = k; keyMu.Unlock() }
 		bindings := func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
+			keyMu.Lock()
+			defer keyMu.Unlock()
 			return []config.CertificateConsumer{{Kind: "management", CertificateID: "crt_a"}}, map[string]config.CertificateMaterial{"crt_a": {CertPEM: "CERT\n", Key: key}}, nil
 		}
 		// systemd, as systemd-run --wait sees it: a unit outlives the client the engine kills, and a second start of a
@@ -490,24 +486,28 @@ func TestCertSyncNeverPlacesAnOlderPayloadLast(t *testing.T) {
 		var placed []string
 		refused, runs := 0, 0
 		release := make(chan struct{})
-		runner := systemdRunner{stateDir: stateDir, busSocket: "/run/andaru/bus.sock", exec: func(ctx context.Context, _ string, args ...string) error {
-			unit := args[slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "--unit=") })]
+		runner := systemdRunner{exec: func(ctx context.Context, _ string, args ...string) error {
+			i := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "--unit=") })
+			if i < 0 {
+				t.Errorf("no --unit= in %q", args)
+				return errors.New("no unit")
+			}
+			unit := args[i]
 			mu.Lock()
 			if active[unit] {
 				refused++
 				mu.Unlock()
-				return errors.New("Unit " + unit + ".service was already loaded")
+				return errors.New("unit already loaded")
 			}
 			active[unit] = true
 			runs++
 			first := runs == 1
 			mu.Unlock()
-			b, err := os.ReadFile(args[len(args)-1])
-			if err != nil {
-				t.Error(err)
-			}
 			var p generation.CertSync
-			_ = json.Unmarshal(b, &p)
+			if b, err := os.ReadFile(args[len(args)-1]); err != nil || json.Unmarshal(b, &p) != nil || p.Web == nil {
+				t.Errorf("staged payload unreadable: %v %+v", err, p)
+				p.Web = &generation.CertPair{}
+			}
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
@@ -526,7 +526,7 @@ func TestCertSyncNeverPlacesAnOlderPayloadLast(t *testing.T) {
 				return ctx.Err()
 			}
 		}}
-		c := newCertSync(stateDir, runtimeDir, staticCatalog(addon.EmptyCatalog()), bindings, func(ctx context.Context, file string) error {
+		c := newCertSync(stateDir, t.TempDir(), staticCatalog(addon.EmptyCatalog()), bindings, func(ctx context.Context, file string) error {
 			return runner.Realize(ctx, "cert-sync", 0, file)
 		})
 		ctx, cancel := context.WithCancel(t.Context())
@@ -536,24 +536,24 @@ func TestCertSyncNeverPlacesAnOlderPayloadLast(t *testing.T) {
 		synctest.Wait()
 		time.Sleep(certSyncTimeout) // the engine gives up on the first run, which goes on
 		synctest.Wait()
-		c.mu.Lock()
-		key = "NEW" // renewed: the newer payload
-		c.mu.Unlock()
-		c.invalidate()
+		setKey("NEW") // renewed, as a save nudges
+		c.nudge()
 		synctest.Wait()
 		mu.Lock()
 		if refused == 0 || runs != 1 {
 			t.Errorf("a second cert-sync ran beside the first: runs=%d refused=%d", runs, refused)
 		}
 		mu.Unlock()
+		// Renewed again while refused: the retry stages the payload as it is then, not the one it was refused.
+		setKey("NEWER")
 		close(release)
 		synctest.Wait()
 		time.Sleep(certSyncRetryDelay) // the engine retries the refused run
 		synctest.Wait()
 		mu.Lock()
 		defer mu.Unlock()
-		if !slices.Equal(placed, []string{"OLD", "NEW"}) {
-			t.Fatalf("placed %q, want the newer payload last", placed)
+		if !slices.Equal(placed, []string{"OLD", "NEWER"}) {
+			t.Fatalf("placed %q, want the newest payload last", placed)
 		}
 	})
 }

@@ -723,6 +723,18 @@ func TestSystemdRunnerUnitNamesAreDistinct(t *testing.T) {
 	if ok, _ := path.Match("andaru-realize-*.service", first[1]+".service"); !ok {
 		t.Fatalf("%s escapes the reset's idle check", first[1])
 	}
+	// cert-sync's unit is one, collected when it ends however it ends: while a run the engine gave up on is loaded,
+	// the next is refused rather than run beside it, and a wedged one is killed in time.
+	for range 2 {
+		if err := runner.Realize(t.Context(), "cert-sync", 0, "/run/andaru/cert-sync-1.json"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, call := range argv[7:9] {
+		if got := strings.Join(call, " "); got != "/usr/bin/systemd-run --quiet --wait --collect --unit=andaru-realize-cert-sync -p RuntimeMaxSec=180 /usr/bin/andaru realize --state-dir /srv/state --bus-socket /run/andaru/bus.sock cert-sync /run/andaru/cert-sync-1.json" {
+			t.Fatalf("cert-sync = %q", got)
+		}
+	}
 }
 
 func TestOpenAPIDescribesApplies(t *testing.T) {
