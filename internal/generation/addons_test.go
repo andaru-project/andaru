@@ -92,6 +92,10 @@ func TestAddonActivateHealthFailureRollbackAndSafeMode(t *testing.T) {
 		HealthGet: func(_ context.Context, _ string) (int, error) {
 			mu.Lock()
 			defer mu.Unlock()
+			// Gen 1's add-on stays healthy: gen 2's failure restores it, and the restore checks it too.
+			if env, _ := os.ReadFile(root + "/run/andaru-addons/tailscale/andaru-addon-tailscale.env"); strings.Contains(string(env), "TS_HOSTNAME=gw1") {
+				return 200, nil
+			}
 			return healthCode, nil
 		},
 		Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
@@ -500,6 +504,64 @@ func TestRollbackWaitsForTheAddOnsItRestores(t *testing.T) {
 	}
 	if p, err := readPointers(Dir(dir)); err != nil || !is(p.Pending, ids[1]) {
 		t.Fatalf("pointers %+v, %v", p, err)
+	}
+}
+
+// The restore after a failed activation checks the add-ons it restores too: one that fails leaves the generation
+// pending for the timer's rollback, as a converge that fails does (#603).
+func TestFailedActivationWaitsForTheAddOnsItRestores(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	unitState := "active"
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	r := Realizer{
+		StateDir: dir, Root: t.TempDir(), Now: func() time.Time { return now }, VerifyWait: 10 * time.Second,
+		Poll: time.Millisecond, LockWait: 10 * time.Second, Chown: func(string, int, int) error { return nil },
+		HealthGet: func(context.Context, string) (int, error) { return 200, nil },
+		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case filepath.Base(name) == "systemctl" && len(args) >= 4 && args[0] == "show" && args[2] == "ActiveState":
+				return []byte(unitState + "\n"), nil
+			case filepath.Base(name) == "networkctl" && len(args) >= 1 && args[0] == "list":
+				return []byte(`{"Interfaces":[]}`), nil
+			case filepath.Base(name) == "ip":
+				return []byte(`[]`), nil
+			}
+			return nil, nil
+		},
+	}
+	var ids []int
+	for _, host := range []string{"gw1", "gw2"} {
+		m, files := testAddonFiles("http://127.0.0.1:9002/healthz", "TS_HOSTNAME="+host+"\n")
+		m.SavedVersion = host
+		id, err := Create(Dir(dir), m, files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := r.Activate(t.Context(), ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Confirm(t.Context(), ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	unitState = "failed"
+	mu.Unlock()
+	if err := r.Activate(t.Context(), ids[1]); err == nil || !strings.Contains(err.Error(), "restoring what ran before failed") {
+		t.Fatalf("activate = %v, want a failed restore", err)
+	}
+	if p, err := readPointers(Dir(dir)); err != nil || !is(p.Pending, ids[1]) {
+		t.Fatalf("pointers %+v, %v", p, err)
+	}
+	if g, err := Read(Dir(dir), ids[1]); err != nil || g.State.State != Activating {
+		t.Fatalf("state %+v, %v", g.State, err)
 	}
 }
 

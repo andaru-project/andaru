@@ -225,6 +225,11 @@ func (r *renderer) ipsec() {
 			}
 		}
 		child = append(child, "start_action = "+startAction, "dpd_action = "+map[string]string{"trap": "trap", "start": "restart", "none": "clear"}[startAction])
+		if startAction == "start" {
+			// strongSwan gives up an initiation after one retransmission sequence (about 165 s): a tunnel that starts
+			// keeps trying until its peer answers (#603).
+			conn = append(conn, "keyingtries = 0")
+		}
 		if c.Auth.RemoteType == "eap-mschapv2" {
 			// Local EAP secrets have no per-connection scope in strongSwan, and a fixed eap_id skips the
 			// EAP-Identity exchange; validation therefore allows a single eap-mschapv2 connection.

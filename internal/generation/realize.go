@@ -726,12 +726,16 @@ func asksIPv4(data []byte) bool {
 }
 
 // givesRoute says whether a set gives the host an IPv4 default route: a DHCPv4 lease, an IPv4 gateway, a declared
-// 0.0.0.0/0 route or a PPPoE session.
+// 0.0.0.0/0 route, a PPPoE session that negotiates IPv4 or an OpenVPN client that takes the routes its server pushes.
 func givesRoute(set []placed) bool {
-	if len(pppSessions(set)) > 0 {
+	if len(pppIPv4(set)) > 0 {
 		return true
 	}
 	for _, f := range set {
+		if openvpnFile.MatchString(f.path) && strings.HasSuffix(f.path, "/openvpn.conf") && openvpnClient(f.data) &&
+			!slices.Contains(strings.Split(string(f.data), "\n"), "route-nopull") {
+			return true
+		}
 		section := ""
 		for line := range strings.SplitSeq(string(f.data), "\n") {
 			if strings.HasPrefix(line, "[") {
@@ -840,7 +844,7 @@ func (o observation) unmet(set []placed, names []string, route bool, carried []s
 	if route && !o.routed() {
 		// The PPPoE sessions that are down say why.
 		var down []string
-		for _, name := range pppSessions(set) {
+		for _, name := range pppIPv4(set) {
 			if l, ok := o.link(name); !ok || !globalIPv4(l) {
 				down = append(down, name)
 			}
@@ -916,9 +920,10 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	}
 	names, routes := before.connected()
 	names = slices.DeleteFunc(names, func(name string) bool {
-		// A session the new set drops is stopped: its interface is not expected back.
+		// A session the new set drops is stopped, and one it makes IPv6-only negotiates no IPv4: neither address is
+		// expected back.
 		if l, _ := before.link(name); l.Kind == "ppp" {
-			return !slices.Contains(pppSessions(next), name)
+			return !slices.Contains(pppIPv4(next), name)
 		}
 		// Nor is the address of an interface a session now runs over, unless its own file still asks for one.
 		if !slices.Contains(pppParents(next), name) {
@@ -930,20 +935,22 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	// A link only the factory network ran, for which the new set has no file of its kernel name, goes down on purpose
 	// once the catch-all takes it: the install seed's first apply does that (#454), and a standby configuration, which
 	// keeps the management segment's link alone: the only applies the gates let leave a connected link out.
+	hasFile := func(name string) bool {
+		return slices.ContainsFunc(next, func(f placed) bool { return filepath.Base(f.path) == "50-andaru-"+name+".network" })
+	}
 	leftOut := func(name string) bool {
 		i := slices.IndexFunc(before.managed, func(m host.Managed) bool { return m.Name == name })
-		return i >= 0 && (before.managed[i].NetworkFile == FactoryNetwork || g.Standby) &&
-			!slices.ContainsFunc(next, func(f placed) bool { return filepath.Base(f.path) == "50-andaru-"+name+".network" })
+		return i >= 0 && (before.managed[i].NetworkFile == FactoryNetwork || g.Standby) && !hasFile(name)
 	}
 	names = slices.DeleteFunc(names, leftOut)
 	// Nor is a default route the factory network's DHCP gave, on any link, when the new set gives none: the seed carries
 	// no gateway and makes the management port static, so the route its lease gave goes too (#559). Nor is that of a
-	// PPPoE session, which such a set stops (#603). A default route on any other link with carrier still holds the
-	// apply to one (#596).
+	// PPPoE session, which such a set stops, or of a link the set has no file for, as a tunnel it removes (#603). A
+	// default route on any other link with carrier still holds the apply to one (#596).
 	gives := givesRoute(next)
 	routes = slices.DeleteFunc(routes, func(name string) bool {
 		l, _ := before.link(name)
-		return leftOut(name) || (!gives && (l.Kind == "ppp" || slices.ContainsFunc(before.managed, func(m host.Managed) bool {
+		return leftOut(name) || (!gives && (l.Kind == "ppp" || !hasFile(name) || slices.ContainsFunc(before.managed, func(m host.Managed) bool {
 			return m.Name == name && m.NetworkFile == FactoryNetwork
 		})))
 	})
@@ -1008,6 +1015,12 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 			// new generation and the live one can have run since the last settled converge.
 			return back.converge(restore, restored, r.chain(p, p.Pending, p.Live))
 		})
+	}
+	if err == nil {
+		// An add-on restored that then fails is not restored either, as in a rollback.
+		if why := r.verifyAddons(restore, restored); why != nil {
+			err = why
+		}
 	}
 	if err != nil {
 		// What was live could not be fully restored; the armed timer still owns this generation, and records why it

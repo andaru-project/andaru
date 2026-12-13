@@ -30,6 +30,18 @@ func pppSessions(set []placed) []string {
 	return names
 }
 
+// pppIPv4 lists the PPPoE sessions of a set that negotiate IPv4: one rendered with noip gets no IPv4 address or
+// route (#603).
+func pppIPv4(set []placed) []string {
+	var names []string
+	for _, f := range set {
+		if pppOptions.MatchString(f.path) && !slices.Contains(strings.Split(string(f.data), "\n"), "noip") {
+			names = append(names, strings.TrimSuffix(strings.TrimPrefix(f.path, pppDir), ".options"))
+		}
+	}
+	return names
+}
+
 // pppParents lists the interfaces a set's PPPoE sessions run over.
 func pppParents(set []placed) []string {
 	var names []string
