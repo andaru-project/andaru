@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
@@ -1572,21 +1573,24 @@ func TestRemovedTunnelTakesItsDefaultRoute(t *testing.T) {
 		"no route next":  {static, ""},
 		"a gateway next": {static + "Gateway=192.168.1.254\n", "the IPv4 default route is gone"},
 	} {
+		// In a bubble, so the failing case's route wait passes on the fake clock.
 		t.Run(name, func(t *testing.T) {
-			b := newBench(t)
-			b.r.networkGID = func() (int, error) { return 998, nil }
-			b.net.tunnelRoute = "wg0"
-			files := maps.Clone(withWireGuard)
-			files["50-andaru-eth0.network"] = static
-			b.live(files)
-			if got, err := b.r.observe(t.Context(), false); err != nil || !slices.Equal(got.routes, []string{"wg0"}) {
-				t.Fatalf("routes before = %v %v", got.routes, err)
-			}
-			id := b.gen(map[string]string{"50-andaru-eth0.network": c.next})
-			err := b.r.Activate(t.Context(), id)
-			if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
-				t.Fatalf("activate = %v, want %q", err, c.want)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				b := newBench(t)
+				b.r.networkGID = func() (int, error) { return 998, nil }
+				b.net.tunnelRoute = "wg0"
+				files := maps.Clone(withWireGuard)
+				files["50-andaru-eth0.network"] = static
+				b.live(files)
+				if got, err := b.r.observe(t.Context(), false); err != nil || !slices.Equal(got.routes, []string{"wg0"}) {
+					t.Fatalf("routes before = %v %v", got.routes, err)
+				}
+				id := b.gen(map[string]string{"50-andaru-eth0.network": c.next})
+				err := b.r.Activate(t.Context(), id)
+				if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+					t.Fatalf("activate = %v, want %q", err, c.want)
+				}
+			})
 		})
 	}
 }
