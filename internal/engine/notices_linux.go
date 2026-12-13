@@ -101,21 +101,14 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 		upgrade:  upgrade,
 		disk:     func() (float64, error) { return diskUsed(stateDir) },
 		upnpWait: func(ctx context.Context) ([]*msg.Error, error) {
-			// A stalled systemd holds up no other notification for long.
-			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			ctx, cancel := context.WithTimeout(ctx, systemdWait)
 			defer cancel()
-			return generation.UPnPWaiting(ctx, func(ctx context.Context, name string, args ...string) ([]byte, error) {
-				out, err := exec.CommandContext(ctx, name, args...).Output()
-				return out, ended(ctx, err)
-			})
+			return generation.UPnPWaiting(ctx, runCommand)
 		},
 		openvpnDown: func(ctx context.Context) ([]string, error) {
-			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			ctx, cancel := context.WithTimeout(ctx, systemdWait)
 			defer cancel()
-			return generation.OpenVPNNotRunning(ctx, systemRoot, func(ctx context.Context, name string, args ...string) ([]byte, error) {
-				out, err := exec.CommandContext(ctx, name, args...).Output()
-				return out, ended(ctx, err)
-			})
+			return generation.OpenVPNNotRunning(ctx, systemRoot, runCommand)
 		},
 		behind:   func() ([]string, error) { return events.Behind(busPatience) },
 		adapters: func(context.Context) ([]*msg.Error, error) { return nil, nil },
@@ -125,6 +118,15 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 		failing:  map[string]string{},
 		poke:     make(chan struct{}, 1),
 	}
+}
+
+// systemdWait bounds each part that asks systemd: a stalled systemd holds up no other notification for long.
+const systemdWait = 10 * time.Second
+
+// runCommand runs a command for a part, its output its answer.
+func runCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+	out, err := exec.CommandContext(ctx, name, args...).Output()
+	return out, ended(ctx, err)
 }
 
 // nudge asks for a run soon: something one of the notifications depends on changed.
@@ -160,6 +162,10 @@ func (n *notices) begin(active []notify.Notification) {
 	for _, a := range active {
 		if a.Source == noticeSource {
 			n.sent[a.Key] = notify.Raise{Key: a.Key, Severity: a.Severity} // the severity keeps the disk's steps
+			if a.Key == openvpnKey && a.Severity != "" {
+				// The outage it reports outlasted its patience before this start: one still found is said again at once.
+				n.openvpnSince = n.now().Add(-openvpnPatience)
+			}
 		}
 	}
 }
@@ -213,9 +219,11 @@ func (n *notices) state(ctx context.Context) {
 				Link: "/services/upnp", Requires: string(authz.ConfigurationRead)}
 		}
 	}
-	// Rollback and boot cannot wait for a server to start: boot runs before networkd, which the servers follow (#622).
-	if down, err := n.openvpnDown(ctx); read("OpenVPN servers", err, func(k string) bool { return k == openvpnKey }) {
+	// Rollback and boot do not wait for a server to start: a rollback must not refuse its own fallback, and boot runs
+	// before networkd, which the servers follow (#622). A server found down is said even when another cannot be read.
+	if down, err := n.openvpnDown(ctx); read("OpenVPN servers", err, func(k string) bool { return k == openvpnKey }) || len(down) > 0 {
 		if n.lasting(&n.openvpnSince, len(down) > 0, openvpnPatience) {
+			down = down[:min(len(down), notify.LinesMax)]
 			lines := make([]*msg.Error, len(down))
 			for i, unit := range down {
 				lines[i] = msg.New(noticeOpenVPNDown).With(map[string]any{"unit": unit})
@@ -225,7 +233,7 @@ func (n *notices) state(ctx context.Context) {
 			}
 			want[openvpnKey] = notify.Raise{Key: openvpnKey, Severity: notify.Warning,
 				Subject: msg.New(noticeOpenVPNSubject), Detail: msg.New(noticeOpenVPNDetail), Lines: lines,
-				Link: "/vpn/openvpn", Requires: string(authz.ConfigurationRead)}
+				Link: "/vpn/openvpn", Requires: string(authz.VPNRead)}
 		}
 	}
 	if lines, err := n.adapters(ctx); read("adapters", err, func(k string) bool { return k == adaptersKey }) && len(lines) > 0 {

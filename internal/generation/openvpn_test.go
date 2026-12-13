@@ -278,31 +278,54 @@ func TestDisconnectOpenVPNClient(t *testing.T) {
 }
 
 // OpenVPNNotRunning names the placed servers systemd does not report running, as activation checks them; a client,
-// which may wait for its server, is left out (#622).
+// which may wait for its server, is not asked about, and a server that cannot be read or asked about hides no other's
+// outage (#622).
 func TestOpenVPNNotRunning(t *testing.T) {
-	root := t.TempDir()
-	for name, conf := range map[string]string{"ovpn0": "dev ovpn0\nserver 10.8.0.0 255.255.255.0\n", "ovpn1": "dev ovpn1\nclient\n", "ovpn2": "dev ovpn2\nserver 10.9.0.0 255.255.255.0\n"} {
-		for path, body := range map[string]string{openvpnUnitPrefix + name + ".service": "[Service]\n", openvpnDir + name + "/openvpn.conf": conf} {
-			if err := os.MkdirAll(filepath.Dir(root+path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(root+path, []byte(body), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
+	root := t.TempDir() + "/"
+	if down, err := OpenVPNNotRunning(t.Context(), root, nil); down != nil || err != nil {
+		t.Fatalf("no units: down %v, err %v", down, err)
 	}
-	running := map[string]bool{"andaru-openvpn-ovpn2.service": true}
+	for name, conf := range map[string]string{"ovpn0": "dev ovpn0\nserver 10.8.0.0 255.255.255.0\n", "ovpn1": "dev ovpn1\nclient\n",
+		"ovpn2": "dev ovpn2\nserver 10.9.0.0 255.255.255.0\n", "ovpn3": "dev ovpn3\nserver 10.10.0.0 255.255.255.0\n"} {
+		writeFile(t, root+openvpnUnitPrefix+name+".service", "[Service]\n")
+		writeFile(t, root+openvpnDir+name+"/openvpn.conf", conf)
+	}
+	running := map[string]bool{"andaru-openvpn-ovpn2.service": true, "andaru-openvpn-ovpn3.service": true}
+	var asked []string
+	var fails string
 	run := func(_ context.Context, _ string, args ...string) ([]byte, error) {
-		if running[args[len(args)-1]] {
+		unit := args[len(args)-1]
+		asked = append(asked, unit)
+		if unit == fails {
+			return nil, os.ErrDeadlineExceeded
+		}
+		if running[unit] {
 			return []byte("ActiveState=active\nJob=\nStatusText=Initialization Sequence Completed\n"), nil
 		}
 		return []byte("ActiveState=failed\nJob=\nStatusText=\n"), nil
 	}
-	if down, err := OpenVPNNotRunning(t.Context(), root, run); err != nil || !slices.Equal(down, []string{ovpnUnit0}) {
+	if down, err := OpenVPNNotRunning(t.Context(), root, run); err != nil || !slices.Equal(down, []string{ovpnUnit0}) || slices.Contains(asked, "andaru-openvpn-ovpn1.service") {
+		t.Fatalf("down %v, err %v, asked %v", down, err, asked)
+	}
+	// A server systemd does not answer for leaves the other's outage named.
+	fails = "andaru-openvpn-ovpn2.service"
+	if down, err := OpenVPNNotRunning(t.Context(), root, run); err == nil || !slices.Equal(down, []string{ovpnUnit0}) {
 		t.Fatalf("down %v, err %v", down, err)
 	}
+	fails = ""
 	running[ovpnUnit0] = true
 	if down, err := OpenVPNNotRunning(t.Context(), root, run); err != nil || len(down) != 0 {
+		t.Fatalf("down %v, err %v", down, err)
+	}
+	// So does one whose file cannot be read.
+	running[ovpnUnit0] = false
+	if err := os.Chmod(root+openvpnDir+"ovpn3/openvpn.conf", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(root + openvpnDir + "ovpn3/openvpn.conf"); err == nil {
+		t.Skip("running as root: an unreadable file cannot be made")
+	}
+	if down, err := OpenVPNNotRunning(t.Context(), root, run); err == nil || !slices.Equal(down, []string{ovpnUnit0}) {
 		t.Fatalf("down %v, err %v", down, err)
 	}
 }

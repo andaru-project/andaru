@@ -25,12 +25,14 @@ type noticeBench struct {
 	used    float64
 	upnp    []*msg.Error
 	openvpn []string
-	behind  []string
-	lacking []*msg.Error
-	lost    bool
-	clock   time.Time
-	fail    error
-	said    []notify.Raise
+	// openvpnFail is what the OpenVPN part fails with besides fail: a server it could not read.
+	openvpnFail error
+	behind      []string
+	lacking     []*msg.Error
+	lost        bool
+	clock       time.Time
+	fail        error
+	said        []notify.Raise
 }
 
 func newNoticeBench(t *testing.T) *noticeBench {
@@ -39,7 +41,7 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
 	b.disk = func() (float64, error) { return b.used, b.fail }
 	b.upnpWait = func(context.Context) ([]*msg.Error, error) { return b.upnp, b.fail }
-	b.openvpnDown = func(context.Context) ([]string, error) { return b.openvpn, b.fail }
+	b.openvpnDown = func(context.Context) ([]string, error) { return b.openvpn, errors.Join(b.fail, b.openvpnFail) }
 	b.notices.behind = func() ([]string, error) { return b.behind, b.fail }
 	b.adapters = func(context.Context) ([]*msg.Error, error) { return b.lacking, b.fail }
 	b.recovery = func() generation.RecoveryStatus { return generation.RecoveryStatus{Active: b.lost} }
@@ -265,7 +267,7 @@ func TestNoticesOpenVPNDown(t *testing.T) {
 	}
 	b.clock = b.clock.Add(openvpnPatience)
 	said := b.run(false)
-	if r := said[openvpnKey]; len(said) != 1 || r.Severity != notify.Warning || r.Link != "/vpn/openvpn" || r.Requires != "configuration.read" ||
+	if r := said[openvpnKey]; len(said) != 1 || r.Severity != notify.Warning || r.Link != "/vpn/openvpn" || r.Requires != "vpn.read" ||
 		r.Subject.In("en") != "OpenVPN servers are not running" ||
 		r.Body("en") != "These servers of the running configuration have not started, or have stopped. The system log of each unit says why.\n"+
 			"andaru-openvpn-ovpn0.service is not running\nandaru-openvpn-ovpn2.service is not running" {
@@ -276,7 +278,7 @@ func TestNoticesOpenVPNDown(t *testing.T) {
 	}
 	// One server runs again: the notification names the other only.
 	b.openvpn = b.openvpn[1:]
-	if said := b.run(false); len(said[openvpnKey].Lines) != 1 || said[openvpnKey].Severity != notify.Warning {
+	if said := b.run(false); len(said[openvpnKey].Lines) != 1 || said[openvpnKey].Lines[0].In("en") != "andaru-openvpn-ovpn2.service is not running" {
 		t.Fatalf("not narrowed: %v", said)
 	}
 	b.openvpn = nil
@@ -287,6 +289,40 @@ func TestNoticesOpenVPNDown(t *testing.T) {
 	b.openvpn = []string{"andaru-openvpn-ovpn0.service"}
 	if said := b.run(false); len(said) != 0 {
 		t.Fatalf("raised at once after a clear: %v", said)
+	}
+	// A server that cannot be read hides no other's outage, and alone clears nothing.
+	b.openvpnFail = errors.New("ask systemd about andaru-openvpn-ovpn1.service: timeout")
+	b.clock = b.clock.Add(openvpnPatience)
+	if said := b.run(false); said[openvpnKey].Severity != notify.Warning {
+		t.Fatalf("not raised beside an unreadable server: %v", said)
+	}
+	b.openvpn = nil
+	if said := b.run(false); len(said) != 0 {
+		t.Fatalf("an unreadable server cleared it: %v", said)
+	}
+	// More servers than a notification holds lines name the first it holds.
+	b.openvpnFail = nil
+	for i := range notify.LinesMax + 1 {
+		b.openvpn = append(b.openvpn, fmt.Sprintf("andaru-openvpn-ovpn%d.service", i))
+	}
+	if said := b.run(false); len(said[openvpnKey].Lines) != notify.LinesMax {
+		t.Fatalf("lines not capped: %v", said)
+	}
+}
+
+// An engine restart while a server stays down keeps its notification, rather than clearing it for a new patience.
+func TestNoticesOpenVPNDownAcrossRestart(t *testing.T) {
+	b := newNoticeBench(t)
+	b.clock = time.Unix(1000, 0)
+	b.openvpn = []string{"andaru-openvpn-ovpn0.service"}
+	said := b.run(true, notify.Notification{Source: noticeSource, Raise: notify.Raise{Key: openvpnKey, Severity: notify.Warning}})
+	if r := said[openvpnKey]; r.Severity != notify.Warning || len(r.Lines) != 1 {
+		t.Fatalf("not said again: %v", said)
+	}
+	// One no longer down is cleared at once.
+	b.openvpn = nil
+	if said := b.run(true, notify.Notification{Source: noticeSource, Raise: notify.Raise{Key: openvpnKey, Severity: notify.Warning}}); said[openvpnKey].Key == "" || said[openvpnKey].Severity != "" {
+		t.Fatalf("not cleared: %v", said)
 	}
 }
 
