@@ -1011,6 +1011,12 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 			return back.converge(restore, restored, r.chain(p, p.Pending, p.Live))
 		})
 	}
+	if err == nil {
+		// An add-on restored that then fails is not restored either, as in a rollback.
+		if why := r.verifyAddons(restore, restored); why != nil {
+			err = why
+		}
+	}
 	if err != nil {
 		// What was live could not be fully restored; the armed timer still owns this generation, and records why it
 		// failed once a rollback completes it.
