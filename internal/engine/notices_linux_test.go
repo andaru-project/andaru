@@ -24,6 +24,7 @@ type noticeBench struct {
 	waiting bool
 	used    float64
 	upnp    []*msg.Error
+	openvpn []string
 	behind  []string
 	lacking []*msg.Error
 	lost    bool
@@ -38,6 +39,7 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
 	b.disk = func() (float64, error) { return b.used, b.fail }
 	b.upnpWait = func(context.Context) ([]*msg.Error, error) { return b.upnp, b.fail }
+	b.openvpnDown = func(context.Context) ([]string, error) { return b.openvpn, b.fail }
 	b.notices.behind = func() ([]string, error) { return b.behind, b.fail }
 	b.adapters = func(context.Context) ([]*msg.Error, error) { return b.lacking, b.fail }
 	b.recovery = func() generation.RecoveryStatus { return generation.RecoveryStatus{Active: b.lost} }
@@ -101,7 +103,7 @@ func TestNoticesApplies(t *testing.T) {
 	b.generation(t, 2, generation.Failed, "networkctl: exit 1:\tbad\x1b[0m", "1")
 	b.generation(t, 3, "", "", "1") // created, not started yet
 	said := b.run(true)
-	if len(said) != 6 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail.Error() != "networkctl: exit 1: bad [0m" ||
+	if len(said) != 7 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail.Error() != "networkctl: exit 1: bad [0m" ||
 		said["apply/2"].Requires != "configuration.read" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
@@ -191,8 +193,9 @@ func TestNoticesStartClearsRetry(t *testing.T) {
 	b.publish = func(notify.Raise) error { return errors.New("bus closed") }
 	b.run(true)
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
-	// The publish works again, the applies cannot be read yet: the upgrade, the disk, UPnP, the adapters and recovery are cleared.
-	if said := b.run(false); len(said) != 5 || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Key == "" || said[upnpKey].Severity != "" {
+	// The publish works again, the applies cannot be read yet: the upgrade, the disk, UPnP, OpenVPN, the adapters and recovery are
+	// cleared.
+	if said := b.run(false); len(said) != 6 || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Key == "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
 	b.generation(t, 2, generation.Confirmed, "", "2")
@@ -213,7 +216,7 @@ func TestNoticesStartWaitsForUnreadable(t *testing.T) {
 		t.Fatalf("said %+v", said)
 	}
 	b.fail, b.used = nil, 0.88
-	if said := b.run(false); len(said) != 4 || said[diskKey].Severity != notify.Warning || said[upgradeKey].Severity != "" || said[upnpKey].Severity != "" {
+	if said := b.run(false); len(said) != 5 || said[diskKey].Severity != notify.Warning || said[upgradeKey].Severity != "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
 }
@@ -244,6 +247,44 @@ func TestNoticesUPnPWait(t *testing.T) {
 	}
 	// A new wait starts its patience again.
 	b.upnp = []*msg.Error{plainMsg("ens19 has no IPv4 address yet, expected 192.0.2.1/24")}
+	if said := b.run(false); len(said) != 0 {
+		t.Fatalf("raised at once after a clear: %v", said)
+	}
+}
+
+// An OpenVPN server that does not run, after a rollback or a boot that queued its start, is raised once it lasts, in one
+// notification naming each unit, and cleared once every server runs (#622).
+func TestNoticesOpenVPNDown(t *testing.T) {
+	b := newNoticeBench(t)
+	b.clock = time.Unix(1000, 0)
+	b.run(true)
+	b.openvpn = []string{"andaru-openvpn-ovpn0.service", "andaru-openvpn-ovpn2.service"}
+	// A queued start or a restart leaves a server down for a moment.
+	if said := b.run(false); len(said) != 0 {
+		t.Fatalf("raised at once: %v", said)
+	}
+	b.clock = b.clock.Add(openvpnPatience)
+	said := b.run(false)
+	if r := said[openvpnKey]; len(said) != 1 || r.Severity != notify.Warning || r.Link != "/vpn/openvpn" || r.Requires != "configuration.read" ||
+		r.Subject.In("en") != "OpenVPN servers are not running" ||
+		r.Body("en") != "These servers of the running configuration have not started, or have stopped. The system log of each unit says why.\n"+
+			"andaru-openvpn-ovpn0.service is not running\nandaru-openvpn-ovpn2.service is not running" {
+		t.Fatalf("not raised: %v", said)
+	}
+	if said := b.run(false); len(said) != 0 {
+		t.Fatalf("said again: %v", said)
+	}
+	// One server runs again: the notification names the other only.
+	b.openvpn = b.openvpn[1:]
+	if said := b.run(false); len(said[openvpnKey].Lines) != 1 || said[openvpnKey].Severity != notify.Warning {
+		t.Fatalf("not narrowed: %v", said)
+	}
+	b.openvpn = nil
+	if said := b.run(false); len(said) != 1 || said[openvpnKey].Key == "" || said[openvpnKey].Severity != "" {
+		t.Fatalf("not cleared: %v", said)
+	}
+	// A server down again starts its patience again.
+	b.openvpn = []string{"andaru-openvpn-ovpn0.service"}
 	if said := b.run(false); len(said) != 0 {
 		t.Fatalf("raised at once after a clear: %v", said)
 	}

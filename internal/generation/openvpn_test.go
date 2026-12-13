@@ -276,3 +276,33 @@ func TestDisconnectOpenVPNClient(t *testing.T) {
 		}
 	}
 }
+
+// OpenVPNNotRunning names the placed servers systemd does not report running, as activation checks them; a client,
+// which may wait for its server, is left out (#622).
+func TestOpenVPNNotRunning(t *testing.T) {
+	root := t.TempDir()
+	for name, conf := range map[string]string{"ovpn0": "dev ovpn0\nserver 10.8.0.0 255.255.255.0\n", "ovpn1": "dev ovpn1\nclient\n", "ovpn2": "dev ovpn2\nserver 10.9.0.0 255.255.255.0\n"} {
+		for path, body := range map[string]string{openvpnUnitPrefix + name + ".service": "[Service]\n", openvpnDir + name + "/openvpn.conf": conf} {
+			if err := os.MkdirAll(filepath.Dir(root+path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(root+path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	running := map[string]bool{"andaru-openvpn-ovpn2.service": true}
+	run := func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if running[args[len(args)-1]] {
+			return []byte("ActiveState=active\nJob=\nStatusText=Initialization Sequence Completed\n"), nil
+		}
+		return []byte("ActiveState=failed\nJob=\nStatusText=\n"), nil
+	}
+	if down, err := OpenVPNNotRunning(t.Context(), root, run); err != nil || !slices.Equal(down, []string{ovpnUnit0}) {
+		t.Fatalf("down %v, err %v", down, err)
+	}
+	running[ovpnUnit0] = true
+	if down, err := OpenVPNNotRunning(t.Context(), root, run); err != nil || len(down) != 0 {
+		t.Fatalf("down %v, err %v", down, err)
+	}
+}

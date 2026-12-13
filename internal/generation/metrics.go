@@ -101,21 +101,36 @@ func (r Realizer) notRunning(ctx context.Context, set []placed) *msg.Error {
 			units = append(units, u[0])
 		}
 	}
+	units = append(units, openvpnServerUnits(set)...)
+	for _, unit := range units {
+		if ok, _ := unitRunning(ctx, r.Run, unit); !ok {
+			return msg.New(verifyNotRunning).With(map[string]any{"unit": unit})
+		}
+	}
+	return nil
+}
+
+// openvpnServerUnits are the units of the OpenVPN servers set carries; a client is left out, as it may wait for its server.
+func openvpnServerUnits(set []placed) []string {
+	var units []string
 	for _, name := range openvpnInstances(set) {
 		if conf, ok := find(set, openvpnDir+name+"/openvpn.conf"); ok && !openvpnClient(conf.data) {
 			units = append(units, openvpnUnitName(name))
 		}
 	}
-	for _, unit := range units {
-		out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "-p", "Job", "-p", "StatusText", unit)
-		lines := strings.Split(string(out), "\n")
-		// OpenVPN tells systemd it is ready before it binds its port; its status says when it runs.
-		starting := strings.HasPrefix(unit, "andaru-openvpn-") && !slices.Contains(lines, "StatusText=Initialization Sequence Completed")
-		if err != nil || starting || !slices.Contains(lines, "ActiveState=active") || !slices.Contains(lines, "Job=") {
-			return msg.New(verifyNotRunning).With(map[string]any{"unit": unit})
-		}
+	return units
+}
+
+// unitRunning says whether systemd reports unit running with no job pending.
+func unitRunning(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error), unit string) (bool, error) {
+	out, err := run(ctx, "/usr/bin/systemctl", "show", "-p", "ActiveState", "-p", "Job", "-p", "StatusText", unit)
+	if err != nil {
+		return false, err
 	}
-	return nil
+	lines := strings.Split(string(out), "\n")
+	// OpenVPN tells systemd it is ready before it binds its port; its status says when it runs.
+	starting := strings.HasPrefix(unit, "andaru-openvpn-") && !slices.Contains(lines, "StatusText=Initialization Sequence Completed")
+	return !starting && slices.Contains(lines, "ActiveState=active") && slices.Contains(lines, "Job="), nil
 }
 
 // syncMetricsCertificate rewrites the listener's certificate and key when they changed and restarts it, which loads
