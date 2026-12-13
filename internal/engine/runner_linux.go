@@ -112,10 +112,17 @@ func (s systemdRunner) Realize(ctx context.Context, verb string, id int, extra .
 		return errors.New("realize needs a verb")
 	}
 	// The name differs from the timer's service: systemd refuses a transient unit whose name is already loaded.
-	// A verb on no generation is named for its run: one that hangs does not block the next.
-	unit := "andaru-realize-" + verb + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if id != 0 {
+	var unit string
+	switch {
+	case verb == "cert-sync":
+		// Fixed, so that while a run the engine gave up on still waits or writes, the next is refused (and retried)
+		// rather than run before it: an older payload must never be placed after a newer one.
+		unit = "andaru-realize-cert-sync"
+	case id != 0:
 		unit = "andaru-realize-" + verb + "-" + strconv.Itoa(id)
+	default:
+		// Any other verb on no generation is named for its run: one that hangs does not block the next.
+		unit = "andaru-realize-" + verb + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	}
 	runtime := realizeRuntime
 	if verb == "addon-stage" || verb == "addon-catalog-fetch" {

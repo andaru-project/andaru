@@ -7,11 +7,15 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -459,4 +463,97 @@ func TestCertSyncStagesMetricsCertificate(t *testing.T) {
 	if got.Metrics == nil || got.Metrics.Cert != leafPEM || got.Metrics.Key != "KEY\n" || got.Validate() != nil {
 		t.Fatalf("staged %+v", got.Metrics)
 	}
+}
+
+// A cert-sync the engine gave up on keeps running in its unit, and must not place its older payload after a newer
+// one: the next run is refused while it runs, and retried once it has ended, with the payload as it is then.
+func TestCertSyncNeverPlacesAnOlderPayloadLast(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stateDir := t.TempDir()
+		seedLiveFiles(t, stateDir, 1, "5", nil)
+		var keyMu sync.Mutex
+		key := "OLD"
+		setKey := func(k string) { keyMu.Lock(); key = k; keyMu.Unlock() }
+		bindings := func(context.Context, config.Version) ([]config.CertificateConsumer, map[string]config.CertificateMaterial, error) {
+			keyMu.Lock()
+			defer keyMu.Unlock()
+			return []config.CertificateConsumer{{Kind: "management", CertificateID: "crt_a"}}, map[string]config.CertificateMaterial{"crt_a": {CertPEM: "CERT\n", Key: key}}, nil
+		}
+		// systemd, as systemd-run --wait sees it: a unit outlives the client the engine kills, and a second start of a
+		// unit still loaded fails. The first run reads its payload, then waits (for the generations lock) until released.
+		var mu sync.Mutex
+		active := map[string]bool{}
+		var placed []string
+		refused, runs := 0, 0
+		release := make(chan struct{})
+		runner := systemdRunner{exec: func(ctx context.Context, _ string, args ...string) error {
+			i := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "--unit=") })
+			if i < 0 {
+				t.Errorf("no --unit= in %q", args)
+				return errors.New("no unit")
+			}
+			unit := args[i]
+			mu.Lock()
+			if active[unit] {
+				refused++
+				mu.Unlock()
+				return errors.New("unit already loaded")
+			}
+			active[unit] = true
+			runs++
+			first := runs == 1
+			mu.Unlock()
+			var p generation.CertSync
+			if b, err := os.ReadFile(args[len(args)-1]); err != nil || json.Unmarshal(b, &p) != nil || p.Web == nil {
+				t.Errorf("staged payload unreadable: %v %+v", err, p)
+				p.Web = &generation.CertPair{}
+			}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				if first {
+					<-release
+				}
+				mu.Lock()
+				placed = append(placed, p.Web.Key)
+				delete(active, unit)
+				mu.Unlock()
+			}()
+			select {
+			case <-done:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}}
+		c := newCertSync(stateDir, t.TempDir(), staticCatalog(addon.EmptyCatalog()), bindings, func(ctx context.Context, file string) error {
+			return runner.Realize(ctx, "cert-sync", 0, file)
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go c.run(ctx, false)
+		c.nudge()
+		synctest.Wait()
+		time.Sleep(certSyncTimeout) // the engine gives up on the first run, which goes on
+		synctest.Wait()
+		setKey("NEW") // renewed, as a save nudges
+		c.nudge()
+		synctest.Wait()
+		mu.Lock()
+		if refused == 0 || runs != 1 {
+			t.Errorf("a second cert-sync ran beside the first: runs=%d refused=%d", runs, refused)
+		}
+		mu.Unlock()
+		// Renewed again while refused: the retry stages the payload as it is then, not the one it was refused.
+		setKey("NEWER")
+		close(release)
+		synctest.Wait()
+		time.Sleep(certSyncRetryDelay) // the engine retries the refused run
+		synctest.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		if !slices.Equal(placed, []string{"OLD", "NEWER"}) {
+			t.Fatalf("placed %q, want the newest payload last", placed)
+		}
+	})
 }
