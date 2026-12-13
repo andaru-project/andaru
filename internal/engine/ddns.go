@@ -120,6 +120,23 @@ type ddnsCoordinator struct {
 	standby func() bool
 }
 
+// liveDDNS returns the saved head's dynamic DNS entries, their links as the generation that is live runs them, by the
+// saved version it was applied from: the head's before the first apply.
+func liveDDNS(stateDir string, store *config.Store) func(context.Context) ([]config.DDNSEntry, error) {
+	return func(ctx context.Context) ([]config.DDNSEntry, error) {
+		dir := generation.Dir(stateDir)
+		p, err := generation.ReadPointers(dir)
+		if err != nil || p.Live == nil {
+			return store.DDNS(ctx, "")
+		}
+		g, err := generation.Read(dir, *p.Live)
+		if err != nil {
+			return store.DDNS(ctx, "")
+		}
+		return store.DDNS(ctx, config.Version(g.SavedVersion))
+	}
+}
+
 func newDDNSCoordinator(stateDir string, events *bus.Bus, entries func(context.Context) ([]config.DDNSEntry, error)) *ddnsCoordinator {
 	return &ddnsCoordinator{path: filepath.Join(stateDir, "ddns-state.json"), entries: entries, links: host.ReadLinks,
 		prefixes: func() (generation.PrefixView, error) { return generation.ReadPrefixView(prefixesRoot) },

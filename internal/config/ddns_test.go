@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,19 +66,30 @@ func TestDDNSAccepted(t *testing.T) {
 		t.Fatalf("ULA entry %+v, /64s %v", got.DDNS[0].IPv6, ddnsStatic64(got.Segments[1]))
 	}
 	// The engine's view carries the choice and the static /64 beside the delegated prefix.
-	if e := ddnsEntriesOf(&savedState{Config: got}); !e[0].IPv6.ULA || !e[0].IPv6.Delegated || fmt.Sprint(e[0].IPv6.Static64) != "[fd00:1::/64]" {
+	if e := ddnsEntriesOf(&savedState{Config: got}, nil); !e[0].IPv6.ULA || !e[0].IPv6.Delegated || fmt.Sprint(e[0].IPv6.Static64) != "[fd00:1::/64]" {
 		t.Fatalf("engine view %+v", e[0].IPv6)
 	}
 	// An uplink's family names its link, and the entry its days between forced updates.
 	got = accepted(t, ddnsFixture(t, map[string]any{"forceAfter": 30, "ipv4": map[string]any{"publish": true, "source": "interface", "segment": wanSeg}}))
-	if e := ddnsEntriesOf(&savedState{Config: got}); e[0].ForceAfterDays != 30 || e[0].IPv4.LinkKind != "pppoe" ||
+	if e := ddnsEntriesOf(&savedState{Config: got}, nil); e[0].ForceAfterDays != 30 || e[0].IPv4.LinkKind != "pppoe" ||
 		e[0].IPv4.LinkName != "pp000000000000" || e[0].IPv4.Delegated {
 		t.Fatalf("engine view %+v", e[0])
 	}
 	// A VLAN's name counts its tag and parent, so the engine is told it as the renderer gives it.
 	got.Segments[0].Link = got.Links[1].ID
-	if e := ddnsEntriesOf(&savedState{Config: got}); e[0].IPv4.LinkName != "vl29986ded6380" {
+	if e := ddnsEntriesOf(&savedState{Config: got}, nil); e[0].IPv4.LinkName != "vl29986ded6380" {
 		t.Fatalf("a VLAN uplink is %s", e[0].IPv4.LinkName)
+	}
+	// A VLAN tag saved but not applied: the engine is told the device the box runs, by the live version's links.
+	running := got
+	running.Links = slices.Clone(got.Links)
+	tag := *got.Links[1].VLANID + 1
+	got.Links[1].VLANID = &tag
+	if e := ddnsEntriesOf(&savedState{Config: got}, &running); e[0].IPv4.LinkName != "vl29986ded6380" {
+		t.Fatalf("a VLAN uplink not yet applied is %s", e[0].IPv4.LinkName)
+	}
+	if e := ddnsEntriesOf(&savedState{Config: got}, nil); e[0].IPv4.LinkName == "vl29986ded6380" {
+		t.Fatalf("the saved VLAN kept the live name %s", e[0].IPv4.LinkName)
 	}
 }
 
@@ -151,7 +163,7 @@ func TestDDNSSecrets(t *testing.T) {
 	if err != nil || bytes.Contains(snap.Value, []byte("cf-token")) || !bytes.Contains(snap.Value, []byte(`"apiToken":{"secret":"ddns_cf","isSet":true`)) {
 		t.Fatalf("snapshot %s %v", snap.Value, err)
 	}
-	entries := ddnsEntriesOf(&s)
+	entries := ddnsEntriesOf(&s, nil)
 	if len(entries) != 1 || entries[0].Secrets["apiToken"] != "ddns_cf" || entries[0].Hash == "" {
 		t.Fatalf("entries %+v", entries)
 	}
@@ -164,20 +176,20 @@ func TestDDNSSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("replace keeping the secret: %s", faultText(err))
 	}
-	if got := ddnsEntriesOf(&s)[0]; got.Secrets["apiToken"] != "ddns_cf" || s.Secrets.Scopes["core"]["ddns_cf"].Value != "cf-token" || got.Hash != hash {
+	if got := ddnsEntriesOf(&s, nil)[0]; got.Secrets["apiToken"] != "ddns_cf" || s.Secrets.Scopes["core"]["ddns_cf"].Value != "cf-token" || got.Hash != hash {
 		t.Fatalf("kept: %+v (hash %s)", got, hash)
 	}
 	// The hash follows the entry itself, not only its secrets.
 	renamed := body(map[string]any{"apiToken": map[string]any{}})
 	renamed["hostname"] = "other.example.com"
-	if r, err := acmeReplace(t, s, "ddns", id, renamed, "9"); err != nil || ddnsEntriesOf(&r)[0].Hash == hash {
+	if r, err := acmeReplace(t, s, "ddns", id, renamed, "9"); err != nil || ddnsEntriesOf(&r, nil)[0].Hash == hash {
 		t.Fatalf("renamed: %v", err)
 	}
 	s, err = acmeReplace(t, s, "ddns", id, body(map[string]any{"apiToken": map[string]any{"secret": "ddns_cf", "set": "new-token", "expectedVersion": "8"}}), "10")
 	if err != nil {
 		t.Fatalf("replace setting the secret: %s", faultText(err))
 	}
-	if got := ddnsEntriesOf(&s)[0]; got.Secrets["apiToken"] != "ddns_cf" || s.Secrets.Scopes["core"]["ddns_cf"].Value != "new-token" || got.Hash == hash {
+	if got := ddnsEntriesOf(&s, nil)[0]; got.Secrets["apiToken"] != "ddns_cf" || s.Secrets.Scopes["core"]["ddns_cf"].Value != "new-token" || got.Hash == hash {
 		t.Fatalf("set: %+v", got)
 	}
 	if _, err = acmeReplace(t, s, "ddns", id, body(nil), "11"); !strings.Contains(faultText(err), "/secrets/apiToken") {
@@ -314,7 +326,7 @@ func TestDDNSCustomSecretLeftOut(t *testing.T) {
 	if s, err = acmeReplace(t, s, "ddns", id, body(map[string]any{"a": map[string]any{}}), "9"); err != nil {
 		t.Fatalf("replace: %s", faultText(err))
 	}
-	if _, ok := s.Secrets.Scopes["core"]["ddns_b"]; ok || ddnsEntriesOf(&s)[0].Secrets["b"] != "" || s.Secrets.Scopes["core"]["ddns_a"].Value != "va" {
-		t.Fatalf("secrets %+v, entry %+v", s.Secrets.Scopes["core"], ddnsEntriesOf(&s)[0].Secrets)
+	if _, ok := s.Secrets.Scopes["core"]["ddns_b"]; ok || ddnsEntriesOf(&s, nil)[0].Secrets["b"] != "" || s.Secrets.Scopes["core"]["ddns_a"].Value != "va" {
+		t.Fatalf("secrets %+v, entry %+v", s.Secrets.Scopes["core"], ddnsEntriesOf(&s, nil)[0].Secrets)
 	}
 }
