@@ -726,12 +726,16 @@ func asksIPv4(data []byte) bool {
 }
 
 // givesRoute says whether a set gives the host an IPv4 default route: a DHCPv4 lease, an IPv4 gateway, a declared
-// 0.0.0.0/0 route or a PPPoE session that negotiates IPv4.
+// 0.0.0.0/0 route, a PPPoE session that negotiates IPv4 or an OpenVPN client that takes the routes its server pushes.
 func givesRoute(set []placed) bool {
 	if len(pppIPv4(set)) > 0 {
 		return true
 	}
 	for _, f := range set {
+		if openvpnFile.MatchString(f.path) && strings.HasSuffix(f.path, "/openvpn.conf") && openvpnClient(f.data) &&
+			!slices.Contains(strings.Split(string(f.data), "\n"), "route-nopull") {
+			return true
+		}
 		section := ""
 		for line := range strings.SplitSeq(string(f.data), "\n") {
 			if strings.HasPrefix(line, "[") {
@@ -916,7 +920,8 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	}
 	names, routes := before.connected()
 	names = slices.DeleteFunc(names, func(name string) bool {
-		// A session the new set drops is stopped: its interface is not expected back.
+		// A session the new set drops is stopped, and one it makes IPv6-only negotiates no IPv4: neither address is
+		// expected back.
 		if l, _ := before.link(name); l.Kind == "ppp" {
 			return !slices.Contains(pppIPv4(next), name)
 		}

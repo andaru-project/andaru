@@ -1566,12 +1566,24 @@ func TestActivateHoldsASecondDefaultRoute(t *testing.T) {
 }
 
 // A tunnel that holds the only default route may be removed when the new set gives none: the route goes with it
-// (#603). A set that gives one must still bring it.
+// (#603). A set that gives one must still bring it, as an OpenVPN client that takes its server's routes may.
 func TestRemovedTunnelTakesItsDefaultRoute(t *testing.T) {
 	static := "[Match]\nName=eth0\n\n[Network]\nAddress=192.168.1.1/24\n"
-	for name, c := range map[string]struct{ next, want string }{
-		"no route next":  {static, ""},
-		"a gateway next": {static + "Gateway=192.168.1.254\n", "the IPv4 default route is gone"},
+	client := func(conf string) map[string]string {
+		return map[string]string{
+			"50-andaru-eth0.network": static, ovpnConf: conf,
+			ovpnUnitPath:              "[Service]\nExecStart=/usr/sbin/openvpn --config " + ovpnConf + "\n",
+			"50-andaru-ovpn0.network": "[Match]\nName=ovpn0\n\n[Network]\nKeepConfiguration=yes\n",
+		}
+	}
+	for name, c := range map[string]struct {
+		next map[string]string
+		want string
+	}{
+		"no route next":                 {map[string]string{"50-andaru-eth0.network": static}, ""},
+		"a gateway next":                {map[string]string{"50-andaru-eth0.network": static + "Gateway=192.168.1.254\n"}, "the IPv4 default route is gone"},
+		"a client taking routes next":   {client("client\ndev ovpn0\n"), "the IPv4 default route is gone"},
+		"a client refusing routes next": {client("client\ndev ovpn0\nroute-nopull\n"), ""},
 	} {
 		// In a bubble, so the failing case's route wait passes on the fake clock.
 		t.Run(name, func(t *testing.T) {
@@ -1585,7 +1597,7 @@ func TestRemovedTunnelTakesItsDefaultRoute(t *testing.T) {
 				if got, err := b.r.observe(t.Context(), false); err != nil || !slices.Equal(got.routes, []string{"wg0"}) {
 					t.Fatalf("routes before = %v %v", got.routes, err)
 				}
-				id := b.gen(map[string]string{"50-andaru-eth0.network": c.next})
+				id := b.gen(c.next)
 				err := b.r.Activate(t.Context(), id)
 				if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
 					t.Fatalf("activate = %v, want %q", err, c.want)
