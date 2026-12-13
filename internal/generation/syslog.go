@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -28,10 +29,12 @@ var syslogQueue = regexp.MustCompile(`queue\.filename="(forward-[0-9a-f]+)"`)
 
 // syslog runs rsyslog on the generation's configuration as metrics runs its units: restarted when a file changed or it
 // is not active, stopped when forwarding is off. Stopped, it forgets its journal position, so forwarding enabled again
-// starts at the journal's end rather than sending what was logged while it was off; the queues of destinations it no
-// longer sends to go, so their entries never reach another server. A changed configuration stops rsyslog before it
-// starts again, so the old one has written its queue before the queue goes. Leftovers are only stale files: failing to
-// remove them fails nothing.
+// starts at the journal's end rather than sending what was logged while it was off. Each destination has a queue of its
+// own, so its entries never reach another server. The queue of the destination an apply replaces stays until Confirm,
+// so a rollback finds the entries it still holds; other destinations' queues go. A rollback or a reset converges from
+// what the box holds without its content, so it keeps only the queue of the destination it runs, if any. A changed
+// configuration stops rsyslog before it starts again, so the old one has written its queue before the queue is kept or
+// goes. Leftovers are only stale files: failing to remove them fails nothing.
 func (r Realizer) syslog(ctx context.Context, from, to []placed) error {
 	next, want := find(to, syslogConf)
 	prev, had := find(from, syslogConf)
@@ -46,24 +49,31 @@ func (r Realizer) syslog(ctx context.Context, from, to []placed) error {
 	if err := r.runOn(ctx, syslogUnit, from, to, syslogConf, syslogCA); err != nil {
 		return err
 	}
-	if err := r.clearSyslogState(want); err != nil {
+	if err := r.clearSyslogState(want, prev.data); err != nil {
 		slog.Warn("remove rsyslog's stale state", "error", err)
 	}
 	return nil
 }
 
-// clearSyslogState removes the queues of destinations rsyslog no longer sends to and, when it no longer runs, its
-// journal position.
-func (r Realizer) clearSyslogState(want bool) error {
-	keep := ""
+// clearSyslogState removes the queues of destinations neither rsyslog nor the configuration replaced names and, when
+// rsyslog no longer runs, its journal position.
+func (r Realizer) clearSyslogState(want bool, replaced []byte) error {
+	confs := [][]byte{replaced}
 	if want {
 		conf, err := os.ReadFile(r.Root + syslogConf)
 		if err != nil {
 			return err
 		}
+		confs = append(confs, conf)
+	}
+	var keep []string
+	for _, conf := range confs {
 		if m := syslogQueue.FindSubmatch(conf); m != nil {
-			keep = string(m[1]) + "."
+			keep = append(keep, string(m[1])+".")
 		}
+	}
+	kept := func(n string) bool {
+		return slices.ContainsFunc(keep, func(k string) bool { return strings.HasPrefix(n, k) })
 	}
 	entries, err := os.ReadDir(r.Root + syslogState)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -74,7 +84,7 @@ func (r Realizer) clearSyslogState(want bool) error {
 	var errs []error
 	for _, e := range entries {
 		n := e.Name()
-		if !want && n == "imjournal.state" || strings.HasPrefix(n, "forward-") && (keep == "" || !strings.HasPrefix(n, keep)) {
+		if !want && n == "imjournal.state" || strings.HasPrefix(n, "forward-") && !kept(n) {
 			if err := os.Remove(filepath.Join(r.Root+syslogState, n)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				errs = append(errs, err)
 			}
