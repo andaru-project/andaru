@@ -726,9 +726,9 @@ func asksIPv4(data []byte) bool {
 }
 
 // givesRoute says whether a set gives the host an IPv4 default route: a DHCPv4 lease, an IPv4 gateway, a declared
-// 0.0.0.0/0 route or a PPPoE session.
+// 0.0.0.0/0 route or a PPPoE session that negotiates IPv4.
 func givesRoute(set []placed) bool {
-	if len(pppSessions(set)) > 0 {
+	if len(pppIPv4(set)) > 0 {
 		return true
 	}
 	for _, f := range set {
@@ -840,7 +840,7 @@ func (o observation) unmet(set []placed, names []string, route bool, carried []s
 	if route && !o.routed() {
 		// The PPPoE sessions that are down say why.
 		var down []string
-		for _, name := range pppSessions(set) {
+		for _, name := range pppIPv4(set) {
 			if l, ok := o.link(name); !ok || !globalIPv4(l) {
 				down = append(down, name)
 			}
@@ -918,7 +918,7 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	names = slices.DeleteFunc(names, func(name string) bool {
 		// A session the new set drops is stopped: its interface is not expected back.
 		if l, _ := before.link(name); l.Kind == "ppp" {
-			return !slices.Contains(pppSessions(next), name)
+			return !slices.Contains(pppIPv4(next), name)
 		}
 		// Nor is the address of an interface a session now runs over, unless its own file still asks for one.
 		if !slices.Contains(pppParents(next), name) {
@@ -930,20 +930,22 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	// A link only the factory network ran, for which the new set has no file of its kernel name, goes down on purpose
 	// once the catch-all takes it: the install seed's first apply does that (#454), and a standby configuration, which
 	// keeps the management segment's link alone: the only applies the gates let leave a connected link out.
+	hasFile := func(name string) bool {
+		return slices.ContainsFunc(next, func(f placed) bool { return filepath.Base(f.path) == "50-andaru-"+name+".network" })
+	}
 	leftOut := func(name string) bool {
 		i := slices.IndexFunc(before.managed, func(m host.Managed) bool { return m.Name == name })
-		return i >= 0 && (before.managed[i].NetworkFile == FactoryNetwork || g.Standby) &&
-			!slices.ContainsFunc(next, func(f placed) bool { return filepath.Base(f.path) == "50-andaru-"+name+".network" })
+		return i >= 0 && (before.managed[i].NetworkFile == FactoryNetwork || g.Standby) && !hasFile(name)
 	}
 	names = slices.DeleteFunc(names, leftOut)
 	// Nor is a default route the factory network's DHCP gave, on any link, when the new set gives none: the seed carries
 	// no gateway and makes the management port static, so the route its lease gave goes too (#559). Nor is that of a
-	// PPPoE session, which such a set stops (#603). A default route on any other link with carrier still holds the
-	// apply to one (#596).
+	// PPPoE session, which such a set stops, or of a link the set has no file for, as a tunnel it removes (#603). A
+	// default route on any other link with carrier still holds the apply to one (#596).
 	gives := givesRoute(next)
 	routes = slices.DeleteFunc(routes, func(name string) bool {
 		l, _ := before.link(name)
-		return leftOut(name) || (!gives && (l.Kind == "ppp" || slices.ContainsFunc(before.managed, func(m host.Managed) bool {
+		return leftOut(name) || (!gives && (l.Kind == "ppp" || !hasFile(name) || slices.ContainsFunc(before.managed, func(m host.Managed) bool {
 			return m.Name == name && m.NetworkFile == FactoryNetwork
 		})))
 	})

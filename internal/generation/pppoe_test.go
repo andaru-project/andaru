@@ -43,7 +43,9 @@ func (b *bench) dialer() {
 			delete(b.net.devices, "pp0")
 			delete(b.net.address, "pp0")
 		case "systemctl start --no-block " + pppUnit0:
-			if data, _ := os.ReadFile(filepath.Join(b.net.root, pppOptionsPath)); strings.Contains(string(data), `"one"`) {
+			// A session rendered with noip negotiates no IPv4: the fake never brings it up.
+			if data, _ := os.ReadFile(filepath.Join(b.net.root, pppOptionsPath)); strings.Contains(string(data), `"one"`) &&
+				!strings.Contains(string(data), "\nnoip\n") {
 				b.net.devices["pp0"] = true
 				b.net.ppp["pp0"] = "203.0.113.7/32"
 				b.net.address["pp0"] = []string{"203.0.113.7/32"}
@@ -150,6 +152,25 @@ func TestDroppedSessionTakesItsDefaultRoute(t *testing.T) {
 				t.Fatalf("apply = %v, want %q", err, c.want)
 			}
 		})
+	}
+}
+
+// An IPv6-only session negotiates no IPv4: it gives no IPv4 default route, nor an address to wait for (#603).
+func TestIPv6OnlySessionGivesNoIPv4Route(t *testing.T) {
+	b := newBench(t)
+	b.r.VerifyWait = 100 * b.r.Poll
+	files := session("password \"one\"\n")
+	files["50-andaru-eth0.network"] = "[Match]\nName=eth0\n\n[Network]\nLLDP=no\n"
+	b.live(files)
+	b.dialer()
+	b.net.leaseRoute, b.net.noLease = true, true
+	if got, err := b.r.observe(t.Context(), false); err != nil || !slices.Equal(got.routes, []string{"pp0"}) {
+		t.Fatalf("routes before = %v %v", got.routes, err)
+	}
+	next := session("password \"one\"\nnoip\n")
+	next["50-andaru-eth0.network"] = files["50-andaru-eth0.network"]
+	if err := b.applyConfirmed(next); err != nil {
+		t.Fatalf("apply = %v", err)
 	}
 }
 

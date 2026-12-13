@@ -68,6 +68,7 @@ type fakeNetworkd struct {
 	keaRefuse           string                  // a command Kea answers with result 1
 	noCarrier           map[string]bool         // devices without carrier: no LOWER_UP, operstate UNKNOWN
 	firstRoute          string                  // a device whose default route ip lists before eth0's
+	tunnelRoute         string                  // a device that holds the only default route while a file binds it
 	multipath           bool                    // eth0's default route is a multipath one over eth0 and eth1
 	networkdState       string                  // what systemctl is-active says of a networkd neither active nor stopped
 	keaBy               map[string]net.Listener // by control socket name
@@ -494,6 +495,12 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 	case command == "ip -j route show default":
 		if f.noRoute || f.noAddress {
 			return []byte("[]"), nil
+		}
+		if f.tunnelRoute != "" {
+			if f.bound[f.tunnelRoute] == "" {
+				return []byte("[]"), nil
+			}
+			return []byte(`[{"dst":"default","dev":"` + f.tunnelRoute + `"}]`), nil
 		}
 		if len(f.address["eth0"]) > 0 && (!f.leaseRoute || slices.Contains(f.address["eth0"], "10.0.1.19/20")) {
 			if f.multipath {
@@ -1554,6 +1561,33 @@ func TestActivateHoldsASecondDefaultRoute(t *testing.T) {
 	id := b.gen(map[string]string{"50-andaru-eth0.network": "[Match]\nName=eth0\n\n[Network]\nAddress=192.168.1.1/24\n"})
 	if err := b.r.Activate(t.Context(), id); err == nil || !strings.Contains(err.Error(), "the IPv4 default route is gone") {
 		t.Fatalf("activate = %v", err)
+	}
+}
+
+// A tunnel that holds the only default route may be removed when the new set gives none: the route goes with it
+// (#603). A set that gives one must still bring it.
+func TestRemovedTunnelTakesItsDefaultRoute(t *testing.T) {
+	static := "[Match]\nName=eth0\n\n[Network]\nAddress=192.168.1.1/24\n"
+	for name, c := range map[string]struct{ next, want string }{
+		"no route next":  {static, ""},
+		"a gateway next": {static + "Gateway=192.168.1.254\n", "the IPv4 default route is gone"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.r.networkGID = func() (int, error) { return 998, nil }
+			b.net.tunnelRoute = "wg0"
+			files := maps.Clone(withWireGuard)
+			files["50-andaru-eth0.network"] = static
+			b.live(files)
+			if got, err := b.r.observe(t.Context(), false); err != nil || !slices.Equal(got.routes, []string{"wg0"}) {
+				t.Fatalf("routes before = %v %v", got.routes, err)
+			}
+			id := b.gen(map[string]string{"50-andaru-eth0.network": c.next})
+			err := b.r.Activate(t.Context(), id)
+			if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+				t.Fatalf("activate = %v, want %q", err, c.want)
+			}
+		})
 	}
 }
 
