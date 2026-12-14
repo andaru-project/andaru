@@ -154,7 +154,7 @@ func Encode(ctx context.Context, source Source, docs Documents, passphrase strin
 		format = 2
 	}
 	source.Realized = source.Realized && format == 2 && source.Network.Live != nil && source.Network.LiveSavedVersion != source.SavedVersion
-	source.Standby = source.Standby && format == 2 && source.Network.Live != nil && source.Network.LiveSavedVersion == source.SavedVersion
+	source.Standby = source.Standby && format == 2 && source.Network.LiveSavedVersion == source.SavedVersion // equal versions mean a live generation (validSource)
 	if source.Realized {
 		format = 3
 	} else if source.Standby {
@@ -275,7 +275,8 @@ func decodeManifest(raw []byte) (Manifest, error) {
 		// Formats 3 and 4 each say one finding of the engine's, which only it could check, and are accepted only in the
 		// one shape written in them: format 3 that a live generation realizes a newer saved version, format 4 that the
 		// live generation is a standby configuration derived from the saved version itself.
-		manifest.FormatVersion >= 3 && (source.Network.Live == nil || (source.Network.LiveSavedVersion == source.SavedVersion) != source.Standby) {
+		manifest.FormatVersion == 3 && (source.Network.Live == nil || source.Network.LiveSavedVersion == source.SavedVersion) ||
+		manifest.FormatVersion == 4 && (source.Network.Live == nil || source.Network.LiveSavedVersion != source.SavedVersion) {
 		return Manifest{}, invalid
 	}
 	maxScopes := 2

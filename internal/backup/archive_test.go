@@ -327,7 +327,7 @@ func TestV1ArchiveRemainsReadableWithoutIdentityMembers(t *testing.T) {
 // Format 4 holds another: the live generation is a standby configuration of the saved version itself, so the network
 // is unapplied at an equal version (#566). Format 2 keeps the areas derived from the versions, and a later format is
 // unsupported (#233).
-func TestFormat3UnappliedAreas(t *testing.T) {
+func TestFindingFormatsUnappliedAreas(t *testing.T) {
 	archive := func(format int, live any, liveSaved string, areas []string) []byte {
 		config, users := []byte(configJSON), []byte(usersJSON)
 		cd, ud := sha256.Sum256(config), sha256.Sum256(users)
