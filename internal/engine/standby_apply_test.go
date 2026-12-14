@@ -411,6 +411,26 @@ func TestStandbyKeptOnLiveStandby(t *testing.T) {
 	}
 }
 
+// A switch to standby that fails at once keeps the standby role when the live generation cannot be read: the node
+// never claims to be active on a configuration it cannot name.
+func TestStandbyKeptOnUnreadableLive(t *testing.T) {
+	b, role := standbyBench(t)
+	if g, _, err := b.toStandby(role); err != nil || g == nil {
+		t.Fatalf("switch: %+v %v", g, err)
+	}
+	b.decode(b.call(http.MethodPost, appliesPath+"/1/confirmation", ""), http.StatusOK)
+	if err := role.setRole(syncRoleActive); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(b.applies.dir, "1", "manifest.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.armErr = errors.New("no timer")
+	if g, w, err := b.toStandby(role); err != nil || g != nil || w.Code != http.StatusServiceUnavailable || !role.standby() {
+		t.Fatalf("failed at once: %+v %v %d, standby %v", g, err, w.Code, role.standby())
+	}
+}
+
 // The standby configuration leaves the node's other ports out on purpose, connected or not: neither the gate nor
 // realize's verification holds it to keep their addresses. eth1, a second port, holds its address while a file of its
 // own configures it.
