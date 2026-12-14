@@ -184,28 +184,3 @@ func (s *store) LookupOperation(ctx context.Context, operationID string) (Operat
 	}
 	return record, true, nil
 }
-
-func migrateIdentityV1(ctx context.Context, db *sql.DB) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var count int
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM operations").Scan(&count); err != nil {
-		return err
-	}
-	if count != 0 {
-		return errors.New("cannot migrate identity operations without authoritative outcomes")
-	}
-	if _, err = tx.ExecContext(ctx, "DROP TABLE operations"); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, operationTableDDL); err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", LayoutVersion)); err != nil {
-		return err
-	}
-	return tx.Commit()
-}

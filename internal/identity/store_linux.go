@@ -130,10 +130,6 @@ func openStore(ctx context.Context, stateDir string, beforeInitCommit, beforeChe
 		}
 	} else if app != applicationID {
 		return fail(errors.New("identity database application mismatch"))
-	} else if version == 1 {
-		if err = migrateIdentityV1(ctx, db); err != nil {
-			return fail(err)
-		}
 	} else if version != LayoutVersion {
 		return fail(errors.New("identity database layout mismatch"))
 	}
@@ -617,9 +613,6 @@ func (s *store) SetPassword(ctx context.Context, id string, expectedRevision int
 	if err != nil {
 		return 0, err
 	}
-	if (console != nil) != consoleAccount(account.Login, account.Kind) || console != nil && !ValidConsoleHash(console) {
-		return 0, ErrInvalid
-	}
 	tx, err := s.beginMutation(ctx, expectedRevision)
 	if err != nil {
 		return 0, err
@@ -634,6 +627,9 @@ func (s *store) SetPassword(ctx context.Context, id string, expectedRevision int
 	}
 	if current.Login != account.Login || current.DisplayName != account.DisplayName {
 		return 0, ErrConflict
+	}
+	if (console != nil) != consoleAccount(current.Login, current.Kind) || console != nil && !ValidConsoleHash(console) {
+		return 0, ErrInvalid
 	}
 	now := time.Now().Unix()
 	if err = insertCredential(ctx, tx, id, encoded, console, now); err != nil {

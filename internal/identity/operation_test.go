@@ -77,32 +77,6 @@ func TestOperationRequestHashIsStableAndKeyed(t *testing.T) {
 		t.Fatalf("different request hashes matched: %q %q %v", one, other, err)
 	}
 }
-func TestIdentityOperationSchemaMigratesV1(t *testing.T) {
-	store, stateDir := openTestStore(t)
-	if _, err := store.db.Exec(`DROP TABLE operations;
-		CREATE TABLE operations (
-			operation_id TEXT PRIMARY KEY,
-			idempotency_key TEXT NOT NULL UNIQUE,
-			request_hash BLOB NOT NULL CHECK(length(request_hash)=32),
-			revision INTEGER NOT NULL REFERENCES revisions(revision),
-			created_at INTEGER NOT NULL
-		) STRICT;
-		PRAGMA user_version=1;`); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
-	migrated, err := Open(context.Background(), stateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer migrated.Close()
-	var version int
-	if err = migrated.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != LayoutVersion {
-		t.Fatalf("migrated layout=%d err=%v", version, err)
-	}
-}
 func TestIssueTokenAtRevisionEnforcesTargetSnapshot(t *testing.T) {
 	store, _ := openTestStore(t)
 	ctx := context.Background()

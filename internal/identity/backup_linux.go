@@ -239,7 +239,6 @@ func readCredentialsBackup(ctx context.Context, q accountQueryer, revision int64
 			rows.Close()
 			return document, err
 		}
-
 		document.Passwords = append(document.Passwords, password)
 	}
 	if err = rows.Err(); err != nil {

@@ -151,7 +151,9 @@ func TestConsoleHashTravelsWithBackups(t *testing.T) {
 	if !refused(func(u *usersBackupDocument, _ *credentialsBackupDocument) { u.Accounts[0].Login = "notadmin" }) {
 		t.Fatal("a console hash on another account is accepted")
 	}
-	if !refused(func(_ *usersBackupDocument, c *credentialsBackupDocument) { c.Passwords[0].ConsoleHash = []byte("$1$weak$hash") }) {
+	if !refused(func(_ *usersBackupDocument, c *credentialsBackupDocument) {
+		c.Passwords[0].ConsoleHash = []byte("$1$weak$hash")
+	}) {
 		t.Fatal("a console hash of another form is accepted")
 	}
 }
