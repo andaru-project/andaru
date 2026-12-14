@@ -320,13 +320,13 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   }
 
   function fetchHead() {
-    const lines = signers.split('\n').map((line) => line.trim()).filter(Boolean);
+    const lines = signerLines(signers);
     if (lines.length === 0) return refuse('signers', t('backups.sync.restore.signersRequired'));
     forgetFetched();
     void run('fetch', async () => {
       await api.fetchSyncRestore(lines, join);
       // A refused fetch leaves the engine's last one, verified with the signers before.
-      setFetchSigners(signers);
+      setFetchSigners(lines.join('\n'));
     });
   }
 
@@ -406,7 +406,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const keyFor = { repositoryUrl: status.repositoryUrl, nodeName: status.nodeName, hostKey: offered };
   const passphraseErr = passphrase ? validateNewBackupPassphrase(passphrase) : undefined;
   // A verified head to restore from; a preview holds only while it is the head fetched.
-  const fetched = Boolean(status.fetch && !status.fetch.pending && !status.fetch.error && status.fetch.join === join && status.fetch.head && signers.trim() === fetchSigners.trim());
+  const fetched = Boolean(status.fetch && !status.fetch.pending && !status.fetch.error && status.fetch.join === join && status.fetch.head && signerLines(signers).join('\n') === fetchSigners);
   // A fetch made again, by another session too, is another fetch: what was read from the last one goes.
   const shown = fetched && preview?.data.fetch === status.fetch?.id ? preview?.data : undefined;
   // A join's segments to map, while the head they were read from is the one fetched.
@@ -868,4 +868,9 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
       )}
     </Stack>
   );
+}
+
+// signerLines are the allowed signers' lines as the engine takes them: trimmed, blank ones left out.
+function signerLines(text: string) {
+  return text.split('\n').map((line) => line.trim()).filter(Boolean);
 }

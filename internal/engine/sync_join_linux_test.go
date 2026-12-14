@@ -435,8 +435,9 @@ func TestSyncJoinInterruptedAfterItsCommit(t *testing.T) {
 		}
 		return nil
 	}
-	if code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan}); code == http.StatusOK {
-		t.Fatalf("the crashed join succeeded: %s", body)
+	// The answer says how to finish: a join run again is refused for the commit.
+	if code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan}); code != http.StatusServiceUnavailable || !strings.Contains(body, `"key":"api.sync.restoreEnable"`) {
+		t.Fatalf("the crashed join: %d %s", code, body)
 	}
 	f.b.sync.crash, f.b.sync.fetch = nil, nil // the restart
 	if st := f.b.state(t); st.Enabled || st.Accepted != fetched.Head {

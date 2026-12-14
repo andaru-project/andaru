@@ -592,8 +592,9 @@ const standbyTimeout = 120
 // with a confirmation deadline standbyTimeout seconds away, all under the applies lock. It returns an error, and writes
 // nothing, when it refuses before set ran or set fails: errApplyAwaiting, config.ErrNoStandby or set's error.
 // Otherwise it returns the apply made, or nil once it has written why none was. A standby configuration that did not
-// start (none stored, realize failed it, or it reads rolled back) puts the role back as it was; only one whose outcome
-// cannot be read keeps the standby role, until revertStandby finds it failed.
+// start (none stored, realize failed it, or it reads rolled back) puts the role back as it was, unless the generation
+// live is a standby configuration or cannot be read (liveStandby); one whose outcome cannot be read keeps the standby
+// role, until revertStandby finds it failed.
 func (h *appliesHandler) applyStandby(w http.ResponseWriter, r *http.Request, set func() error) (*generation.Generation, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -664,7 +665,7 @@ func (h *appliesHandler) revertStandby(ctx context.Context) {
 	if h.standby == nil || h.setActive == nil || !h.standby() {
 		return
 	}
-	p, items, err := generation.List(h.dir)
+	_, items, err := generation.List(h.dir)
 	if err != nil {
 		slog.WarnContext(ctx, "read generations for the node's role", "error", err)
 		return
@@ -674,7 +675,7 @@ func (h *appliesHandler) revertStandby(ctx context.Context) {
 		items[0].State.State != generation.RolledBack && items[0].State.State != generation.Failed {
 		return
 	}
-	if standbyLive(p, items) {
+	if h.liveStandby(ctx) {
 		return // a standby configuration applied again and rolled back or failed leaves the earlier one live
 	}
 	if err = h.setActive(); err != nil {
@@ -687,21 +688,19 @@ func (h *appliesHandler) revertStandby(ctx context.Context) {
 // liveStandby says whether the live generation is a standby configuration, or cannot be read: either way the node
 // keeps the standby role rather than run as an active node on it.
 func (h *appliesHandler) liveStandby(ctx context.Context) bool {
-	p, items, err := generation.List(h.dir)
-	if err != nil {
-		slog.WarnContext(ctx, "read generations for the node's role", "error", err)
-		return true
-	}
-	return standbyLive(p, items)
-}
-
-// standbyLive says whether the live generation of items is a standby configuration, or one whose manifest is missing.
-func standbyLive(p generation.Pointers, items []generation.Generation) bool {
-	if p.Live == nil {
+	p, err := generation.ReadPointers(h.dir)
+	if err == nil && p.Live == nil {
 		return false
 	}
-	i := slices.IndexFunc(items, func(g generation.Generation) bool { return g.ID == *p.Live })
-	return i < 0 || items[i].Standby
+	var g generation.Generation
+	if err == nil {
+		g, err = generation.Read(h.dir, *p.Live)
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "read the live generation for the node's role", "error", err)
+		return true
+	}
+	return g.Standby
 }
 
 // followApplies returns the apply events' handler: it follows a rollback realize made on its own, at a deadline, and

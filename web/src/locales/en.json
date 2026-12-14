@@ -2408,6 +2408,7 @@
   "engine.api.sync.repositoryInvalid": "The repository must be an SSH URL, such as ssh://git@example.com/settings.git or git@example.com:settings.git.",
   "engine.api.sync.repositoryOccupied": "The repository already holds another node's history: join it, or restore this node from it, instead of enabling settings sync.",
   "engine.api.sync.restoreCommits": "This node's local repository already holds commits: restoring from the repository is for a new node only.",
+  "engine.api.sync.restoreEnable": "This node's settings were restored from the repository, but settings sync could not be enabled. Enable settings sync to finish.",
   "engine.api.sync.restoreInterrupted": "Finish the restore from the repository first, or change the repository or the node name to abandon it.",
   "engine.api.sync.restoreRunning": "A restore from the repository is finishing; try again once it has.",
   "engine.api.sync.restoreUnfinished": "This node's settings were restored from the repository, but settings sync could not be enabled. Fetch the repository again and restore or join again to finish.",
