@@ -327,6 +327,32 @@ describe('SyncPanel', () => {
     expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedHead: head, fetch: 'f1', mapping: { s9: 'r1', s8: 'r2' } });
   });
 
+  it('drops a fetch once its allowed signers are edited, until the repository is fetched with them', async () => {
+    const user = userEvent.setup();
+    const head = 'fedcba9876543210fedcba9876543210fedcba98';
+    const fetches: Array<Record<string, unknown>> = [];
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, syncStatus({
+        repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw2', hostKey, hostKeyFingerprint: fingerprint,
+        probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+        fetch: { id: 'f1', pending: false, join: true, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' },
+      })),
+      'POST /api/v1/sync/restore/fetch': (init) => {
+        fetches.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return jsonResponse(202, {});
+      },
+    });
+    renderPanel([...allCaps, 'backups.restore']);
+    await user.click(await screen.findByRole('radio', { name: 'Join as a new node' }));
+    expect(await screen.findByRole('button', { name: 'Preview join' })).toBeInTheDocument();
+    // The engine verifies with the fetch's signers: an edit since leaves nothing to preview until it is fetched again.
+    await user.type(screen.getByLabelText(/^Allowed signers/), 'admin:ops ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample');
+    expect(screen.queryByRole('button', { name: 'Preview join' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Fetch' }));
+    await vi.waitFor(() => expect(fetches).toEqual([{ allowedSigners: ['admin:ops ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample'], join: true }]));
+    expect(await screen.findByRole('button', { name: 'Preview join' })).toBeInTheDocument();
+  });
+
   it('forgets a join mapping once the repository is fetched again', async () => {
     const user = userEvent.setup();
     const head = 'fedcba9876543210fedcba9876543210fedcba98';
