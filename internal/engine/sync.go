@@ -548,6 +548,8 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 		if err = c.crashAt("sync-abandoned"); err != nil {
 			return err
 		}
+	} else if moved || node != st.NodeName {
+		st.BeforeRestore = nil // a restore that stopped before its branch moved: given up for another repository or node
 	}
 	if moved {
 		c.probe = nil // its answer is another repository's, or was learned under another pin

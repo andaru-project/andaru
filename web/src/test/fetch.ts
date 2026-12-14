@@ -31,8 +31,9 @@ export function fetchRoutes(routes: Record<string, Route>) {
   const mock = vi.fn<typeof fetch>(async (input, init) => {
     const request = `${init?.method ?? 'GET'} ${String(input)}`;
     const normal = (route: string) => (route.includes(' ') ? route : `GET ${route}`);
+    const whole = (route: string) => route.endsWith('/') || route.includes('?') || /^([/?]|$)/.test(request.slice(normal(route).length));
     const key = Object.keys(routes)
-      .filter((route) => request.startsWith(normal(route)) && (route.endsWith('/') || route.includes('?') || /^([/?]|$)/.test(request.slice(normal(route).length))))
+      .filter((route) => request.startsWith(normal(route)) && whole(route))
       .sort((a, b) => normal(b).length - normal(a).length)[0];
     if (key === undefined && singletons.includes(request)) return unsetSingleton();
     if (key === undefined) return jsonResponse(404, { error: { code: 'NOT_FOUND', message: `No test route for ${request}.` } });

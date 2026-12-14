@@ -179,8 +179,8 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const awaitedId = standbyAwaiting ? standbyApply.id : '';
   const awaitedDeadline = standbyAwaiting ? standbyApply.deadline : undefined;
   const followStandbyApply = useCallback(() => {
-    // No later switch is offered while the apply awaits confirmation: the one followed is the one shown.
-    const done = () => setStandbyApply(null);
+    // A poll answered late, after another found the apply done and a later switch made another, clears only its own.
+    const done = () => setStandbyApply((current) => (current?.id === awaitedId ? null : current));
     void api.listApplies().then((applies) => {
       if (applies.pointers.pending === awaitedId) return;
       done();
@@ -663,7 +663,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
                     <>
                       <Text size="sm">{t('backups.sync.restore.fetchSigners')}</Text>
                       <List size="sm">
-                        {status.fetch.allowedSigners.map((s) => <List.Item key={s.key}><Text span ff="monospace" inherit style={{ overflowWrap: 'anywhere' }}>{`${s.principal} ${s.fingerprint}`}</Text></List.Item>)}
+                        {status.fetch.allowedSigners.map((s) => <List.Item key={`${s.principal} ${s.key}`}><Text span ff="monospace" inherit style={{ overflowWrap: 'anywhere' }}>{`${s.principal} ${s.fingerprint}`}</Text></List.Item>)}
                       </List>
                     </>
                   )}

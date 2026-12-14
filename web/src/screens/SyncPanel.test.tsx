@@ -851,7 +851,8 @@ describe('SyncPanel', () => {
     let st: SyncStatus = syncStatus();
     fetchRoutes({
       '/api/v1/sync': () => jsonResponse(200, st),
-      '/api/v1/applies': () => jsonResponse(403, { error: { code: 'FORBIDDEN', message: 'Forbidden.' } }),
+      // A poll finds it still awaiting, however late the test runs.
+      '/api/v1/applies': () => jsonResponse(200, { pointers: { ...pointers, pending: '7' }, unapplied: true, items: [] }),
       'PUT /api/v1/sync/role': () => {
         st = { ...st, role: 'standby' };
         return jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'awaiting_confirmation', deadline: '2026-12-08T10:02:00Z' }) });
@@ -964,6 +965,42 @@ describe('SyncPanel', () => {
     expect(screen.getByRole('radio', { name: 'Active' })).toBeDisabled();
     expect(screen.getByRole('radio', { name: 'Standby' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Apply the standby configuration again' })).not.toBeInTheDocument();
+  });
+
+  it('keeps a later apply when an overlapping poll for an earlier one answers late', async () => {
+    const { polled } = fakePolls();
+    const user = userEvent.setup();
+    const st: SyncStatus = syncStatus({ role: 'standby' });
+    let id = 6;
+    const held: Array<(pending: string | null) => void> = [];
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      '/api/v1/applies': () => new Promise<Response>((resolve) => {
+        held.push((pending) => resolve(jsonResponse(200, { pointers: { ...pointers, pending }, unapplied: true, items: [] })));
+      }),
+      'PUT /api/v1/sync/role': () => {
+        id++;
+        return jsonResponse(200, { ...st, apply: apply({ id: String(id), state: 'awaiting_confirmation', deadline: '2026-12-08T10:02:00Z' }) });
+      },
+    });
+    const listed = vi.spyOn(ApiClient.prototype, 'listApplies');
+    renderPanel(standbyCaps);
+    const again = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Apply the standby configuration again' }));
+      await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
+      await user.click(screen.getByRole('button', { name: 'Apply the standby configuration again' }));
+    };
+    await again();
+    expect(await screen.findByText(/Apply 7 runs the standby configuration/)).toBeInTheDocument();
+    // Two polls for apply 7 in flight; the second finds it done, and apply 8 follows before the first answers.
+    await polled(5_000, () => expect(held).toHaveLength(1));
+    await polled(5_000, () => expect(held).toHaveLength(2));
+    held[1](null);
+    await vi.waitFor(() => expect(screen.queryByText(/Apply 7 runs the standby configuration/)).not.toBeInTheDocument());
+    await again();
+    expect(await screen.findByText(/Apply 8 runs the standby configuration/)).toBeInTheDocument();
+    await act(async () => { held[0]('8'); await listed.mock.results[0]?.value; });
+    expect(screen.getByText(/Apply 8 runs the standby configuration/)).toBeInTheDocument();
   });
 
   it('follows the role through the status until the margin of the rollback timer has passed, when the applies cannot be read', async () => {

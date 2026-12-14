@@ -351,3 +351,36 @@ func TestSyncResetThenJoin(t *testing.T) {
 		t.Fatalf("the joined node's LAN segment is %s, not the repository's %s", lan, f.lan)
 	}
 }
+
+// A restore that saved the stores and stopped before its branch moved is reported until it is given up: by a move
+// to another repository, or a reset.
+func TestSyncStoppedRestoreForgottenOnMoveAndReset(t *testing.T) {
+	for _, step := range []string{"move", "reset"} {
+		t.Run(step, func(t *testing.T) {
+			f := newSyncFixture(t)
+			if err := f.sync.configure(t.Context(), "git@example.com:settings.git", syncTestHostKey, "a"); err != nil {
+				t.Fatal(err)
+			}
+			st := f.state(t)
+			st.BeforeRestore = &syncBeforeRestore{AllowedSigners: st.AllowedSigners}
+			if err := f.sync.save(st); err != nil {
+				t.Fatal(err)
+			}
+			if status, err := f.sync.status(t.Context()); err != nil || status.Unfinished == nil || status.Unfinished.Key != syncRestoreUnfinished {
+				t.Fatalf("status of the stopped restore: %+v, %v", status.Unfinished, err)
+			}
+			var err error
+			if step == "move" {
+				err = f.sync.configure(t.Context(), "git@example.com:moved.git", syncTestHostKey, "a")
+			} else {
+				err = f.sync.reset(t.Context())
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status, err := f.sync.status(t.Context()); err != nil || status.Unfinished != nil {
+				t.Fatalf("status after the %s: %+v, %v", step, status.Unfinished, err)
+			}
+		})
+	}
+}
