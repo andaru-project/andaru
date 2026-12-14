@@ -350,20 +350,28 @@ func (s *installSeed) consoleText() string {
 			lines = append(lines, msg.New(consoleFingerprint).With(map[string]any{"fingerprint": sum}).Error())
 		}
 	}
+	// The flags and the generation are read together: the seed's apply cannot start, or end, between them.
 	s.mu.Lock()
 	refused, confirmed, applying := s.refused, s.confirmed, s.applying
+	var g *generation.Generation
+	_, err := os.Lstat(s.record())
+	recorded := err == nil
+	if recorded && !confirmed && refused == nil {
+		g, _ = s.first()
+	}
 	s.mu.Unlock()
 	if confirmed {
 		lines = append(lines, msg.New(consoleSeedConfirmed).Error())
 	} else if refused != nil {
 		lines = append(lines, msg.New(consoleSeedRefused).With(map[string]any{"detail": refused.Error()}).Error())
-	} else if _, err := os.Lstat(s.record()); err == nil {
-		if g, _ := s.first(); g != nil && (g.State.State == generation.Awaiting || g.State.State == generation.Activating) && g.Deadline != nil {
+	} else if recorded {
+		if g != nil && (g.State.State == generation.Awaiting || g.State.State == generation.Activating) && g.Deadline != nil {
 			lines = append(lines, msg.New(consoleSeedPending).With(map[string]any{"id": g.ID, "deadline": g.Deadline.UTC().Format("15:04 UTC")}).Error())
 		} else if g != nil && g.State.State == generation.RolledBack {
 			lines = append(lines, msg.New(consoleSeedReturned).Error())
-		} else if g != nil && g.State.State == generation.Failed && !(applying && g.ReasonIs(generation.ReasonNeverStarted)) {
-			// A failed apply may have changed nothing (its checks refused it, or it never started): nothing returned.
+		} else if g != nil && g.State.State == generation.Failed && !applying {
+			// While the seed's apply request runs, its generation reads as never started until its checks pass, and a
+			// refusal is recorded before the request answers. A failed apply may have changed nothing: nothing returned.
 			lines = append(lines, msg.New(consoleSeedFailed).Error())
 		}
 	}

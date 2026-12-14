@@ -189,6 +189,9 @@ it('disables Apply while the apply runs', async () => {
   rerender({ applies: { ...live, items: [apply({ id: '2', savedVersion: '5', state: 'activating' }), apply({})] }, head: '5' });
   expect(screen.getByRole('status', { name: 'Applying' })).toBeInTheDocument();
   expect(screen.queryByRole('status', { name: 'Activating' })).not.toBeInTheDocument();
+  // Another session's apply of another version, which this one waits behind, still shows.
+  rerender({ applies: { ...live, items: [apply({ id: '2', savedVersion: '4', state: 'activating' }), apply({})] }, head: '5' });
+  expect(screen.getByRole('status', { name: 'Activating' })).toHaveTextContent('Applying saved version 4');
 });
 
 it('blocks the apply on a preview error and lists its path', async () => {

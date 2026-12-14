@@ -445,6 +445,23 @@ func TestInstallSeedConsoleWhileItsApplyRuns(t *testing.T) {
 	}
 }
 
+// A refusal by the checks is recorded as a failed generation before the seed's apply request answers: while it runs,
+// the console does not call it failed.
+func TestInstallSeedConsoleWhileItsRefusedApplyAnswers(t *testing.T) {
+	b := newSeedBench(t, "management.json")
+	b.applied = ""
+	b.start(t.Context())
+	seedGeneration(t, b.seed.stateDir, generation.Failed)
+	b.seed.applying = true
+	if text := b.seed.consoleText(); strings.Contains(text, "apply failed") {
+		t.Fatalf("while applying: console %q", text)
+	}
+	b.seed.applying = false
+	if text := b.seed.consoleText(); !strings.Contains(text, "are not live: the apply failed.") {
+		t.Fatalf("after: console %q", text)
+	}
+}
+
 // A refused apply records its refusal as it stops applying: the console never shows the apply as failed in between.
 func TestInstallSeedRefusalEndsApplying(t *testing.T) {
 	b := newSeedBench(t, "management.json")
