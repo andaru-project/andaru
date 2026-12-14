@@ -222,7 +222,7 @@ func TestTokenScopeExpiryRevocationAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.SetPassword(ctx, admin.ID, revision, []byte("changed-admin-password-2026")); err != nil {
+	if _, err = s.SetPassword(ctx, admin.ID, revision, []byte("changed-admin-password-2026"), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.AuthenticateToken(ctx, issued.Selector, issued.Secret, roles); !errors.Is(err, ErrAuthentication) {
@@ -292,7 +292,7 @@ func TestSessionEpochsTimeoutEvictionCSRFAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	revision, err = s.SetPassword(ctx, user.ID, revision, []byte("violet-lemur-session-key-2026"))
+	revision, err = s.SetPassword(ctx, user.ID, revision, []byte("violet-lemur-session-key-2026"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +439,7 @@ func TestSessionEpochsTimeoutEvictionCSRFAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.SetPassword(ctx, user.ID, revision, []byte("violet-lemur-changed-key-2026")); err != nil {
+	if _, err = s.SetPassword(ctx, user.ID, revision, []byte("violet-lemur-changed-key-2026"), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.AuthenticateSession(ctx, passwordChangeSelector, passwordChangeSecret, 7, true); !errors.Is(err, ErrAuthentication) {

@@ -334,3 +334,135 @@ func TestSettledRestoreJournalDropsItsPayload(t *testing.T) {
 		}
 	}
 }
+
+// A restore that brings back the main administrator's password gives the console its hash too (#538).
+func TestRestoreGivesTheConsoleTheRestoredPassword(t *testing.T) {
+	requireRoot(t)
+	ctx := context.Background()
+	root := privateTestDir(t)
+	stateDir := filepath.Join(root, "state")
+	source, err := identity.Open(ctx, filepath.Join(root, "source"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	hashes, err := identity.HashAdminPassword(ctx, []byte("restored-console-secret-2026"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err = source.ResetAdminPassword(ctx, hashes); err != nil {
+		t.Fatal(err)
+	}
+	documents, err := source.ExportBackup(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configuration, err := config.Open(ctx, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer configuration.Close()
+	identities, err := identity.Open(ctx, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer identities.Close()
+	audits, err := audit.Open(ctx, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer audits.Close()
+	revision, err := identities.Revision(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	coordinator := newRestoreCoordinator(configuration, identities, newSecurityCoordinator(identities, audits, stateDir), stateDir)
+	var given [][]byte
+	coordinator.consolePassword = func(_ context.Context, hash []byte) error {
+		given = append(given, hash)
+		return nil
+	}
+	if _, err = coordinator.Execute(ctx, coordinatedRestoreRequest{
+		OperationID: "restore-console-operation", Fingerprint: []byte("console-restore-request"), Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "unix:uid:0", Target: "0123456789abcdef0123456789abcdef",
+		ExpectedIdentityRevision: revision,
+		Identity:                 identity.RestoreDocuments{Users: documents.Users, UserCredentials: documents.UserCredentials},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(given) != 1 || !identity.MatchConsoleHash(given[0], []byte("restored-console-secret-2026")) {
+		t.Fatalf("the console was given %d hashes", len(given))
+	}
+}
+
+// A restore interrupted before its identity documents were published gives the console the hash once the start's
+// reconciliation publishes them (#538).
+func TestReconciledRestoreGivesTheConsoleTheRestoredPassword(t *testing.T) {
+	requireRoot(t)
+	ctx := context.Background()
+	root := privateTestDir(t)
+	stateDir := filepath.Join(root, "state")
+	source, err := identity.Open(ctx, filepath.Join(root, "source"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	hashes, err := identity.HashAdminPassword(ctx, []byte("reconciled-console-secret-2026"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err = source.ResetAdminPassword(ctx, hashes); err != nil {
+		t.Fatal(err)
+	}
+	documents, err := source.ExportBackup(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	configuration, err := config.Open(ctx, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer configuration.Close()
+	identities, err := identity.Open(ctx, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer identities.Close()
+	audits, err := audit.Open(ctx, stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer audits.Close()
+	revision, err := identities.Revision(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var given [][]byte
+	consolePassword := func(_ context.Context, hash []byte) error {
+		given = append(given, hash)
+		return nil
+	}
+	interrupted := errors.New("interrupted")
+	coordinator := newRestoreCoordinator(configuration, identities, newSecurityCoordinator(identities, audits, stateDir), stateDir)
+	coordinator.consolePassword = consolePassword
+	coordinator.crash = func(point string) error {
+		if point == "before-identity-publication" {
+			return interrupted
+		}
+		return nil
+	}
+	if _, err = coordinator.Execute(ctx, coordinatedRestoreRequest{
+		OperationID: "restore-console-reconciled", Fingerprint: []byte("console-restore-reconciled"), Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "unix:uid:0", Target: "0123456789abcdef0123456789abcdef",
+		ExpectedIdentityRevision: revision,
+		Identity:                 identity.RestoreDocuments{Users: documents.Users, UserCredentials: documents.UserCredentials},
+	}); !errors.Is(err, interrupted) || len(given) != 0 {
+		t.Fatalf("interrupted restore: %v, %d hashes given", err, len(given))
+	}
+	coordinator = newRestoreCoordinator(configuration, identities, newSecurityCoordinator(identities, audits, stateDir), stateDir)
+	coordinator.consolePassword = consolePassword
+	if err = coordinator.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(given) != 1 || !identity.MatchConsoleHash(given[0], []byte("reconciled-console-secret-2026")) {
+		t.Fatalf("the console was given %d hashes", len(given))
+	}
+}

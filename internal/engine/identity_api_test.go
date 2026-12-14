@@ -479,10 +479,18 @@ func TestAdminPasswordFollowsToTheConsole(t *testing.T) {
 	if _, revision, err = identities.UpdateAccount(ctx, result.Target, revision, identity.UpdateAccountInput{Login: &alice}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = identities.UpdateAccount(ctx, worker.ID, revision, identity.UpdateAccountInput{Login: &admin}); err != nil {
+	// An account with a password cannot take the login, which has no console hash for it (#538); one without can.
+	if _, _, err = identities.UpdateAccount(ctx, worker.ID, revision, identity.UpdateAccountInput{Login: &admin}); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatalf("an account with a password took the login admin: %v", err)
+	}
+	spare, revision, err := identities.CreateAccount(ctx, identity.CreateAccountInput{Login: "spare", DisplayName: "Spare", Kind: identity.Human, Enabled: true, RoleIDs: []string{"read-only"}}, revision)
+	if err != nil {
 		t.Fatal(err)
 	}
-	change(worker.ID, "taken-login-river-2028", "console-4")
+	if _, _, err = identities.UpdateAccount(ctx, spare.ID, revision, identity.UpdateAccountInput{Login: &admin}); err != nil {
+		t.Fatal(err)
+	}
+	change(spare.ID, "taken-login-river-2028", "console-4")
 	given(2, "", "an account that took the login admin")
 }
 

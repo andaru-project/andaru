@@ -234,10 +234,10 @@ func TestOnChangeFollowsRevisions(t *testing.T) {
 	if err != nil || changes != 1 {
 		t.Fatalf("bootstrap: changes=%d err=%v", changes, err)
 	}
-	if _, err = s.SetPassword(ctx, admin.ID, revision-1, []byte("another-unique-password-42")); err == nil || changes != 1 {
+	if _, err = s.SetPassword(ctx, admin.ID, revision-1, []byte("another-unique-password-42"), nil); err == nil || changes != 1 {
 		t.Fatalf("stale revision: changes=%d err=%v", changes, err)
 	}
-	if _, err = s.SetPassword(ctx, admin.ID, revision, []byte("another-unique-password-42")); err != nil || changes != 2 {
+	if _, err = s.SetPassword(ctx, admin.ID, revision, []byte("another-unique-password-42"), nil); err != nil || changes != 2 {
 		t.Fatalf("set password: changes=%d err=%v", changes, err)
 	}
 	read := []authz.Capability{authz.StatusRead}

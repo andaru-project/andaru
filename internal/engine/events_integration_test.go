@@ -56,14 +56,14 @@ func TestEventStreamFollowsTheSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if revision, err = store.SetPassword(ctx, nobody.ID, revision, []byte(password)); err != nil {
+	if revision, err = store.SetPassword(ctx, nobody.ID, revision, []byte(password), nil); err != nil {
 		t.Fatal(err)
 	}
 	reader, revision, err := store.CreateAccount(ctx, identity.CreateAccountInput{Login: "reader", DisplayName: "Reader", Kind: identity.Human, Enabled: true, RoleIDs: []string{authz.ReadOnlyRoleID}}, revision)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if revision, err = store.SetPassword(ctx, reader.ID, revision, []byte(password)); err != nil {
+	if revision, err = store.SetPassword(ctx, reader.ID, revision, []byte(password), nil); err != nil {
 		t.Fatal(err)
 	}
 	liveGenerationFixture(t, ctx, stateDir, configuration)

@@ -251,7 +251,7 @@ func validateCredentialsBackup(document credentialsBackupDocument) error {
 	}
 	last := ""
 	for _, password := range document.Passwords {
-		if password.AccountID <= last || len(password.Salt) != 16 || len(password.Hash) != 32 || password.AlgorithmVersion != argonVersion || password.MemoryKiB < 8192 || password.MemoryKiB > 262144 || password.TimeCost < 1 || password.TimeCost > 10 || password.Parallelism < 1 || password.Parallelism > 8 || password.UpdatedAt < 0 {
+		if password.AccountID <= last || len(password.Salt) != 16 || len(password.Hash) != 32 || password.AlgorithmVersion != argonVersion || password.MemoryKiB < 8192 || password.MemoryKiB > 262144 || password.TimeCost < 1 || password.TimeCost > 10 || password.Parallelism < 1 || password.Parallelism > 8 || password.UpdatedAt < 0 || password.ConsoleHash != nil && !ValidConsoleHash(password.ConsoleHash) {
 			return ErrInvalid
 		}
 		last = password.AccountID
@@ -337,7 +337,7 @@ func validateCredentialBindings(users usersBackupDocument, credentials credentia
 		if !exists {
 			return ErrNotFound
 		}
-		if account.Kind != Human {
+		if account.Kind != Human || (password.ConsoleHash != nil) != consoleAccount(account.Login, account.Kind) {
 			return ErrInvalid
 		}
 	}
@@ -379,6 +379,7 @@ func accountChanges(before, after []backupAccount, beforePasswords, afterPasswor
 	passwords := func(rows []backupPassword) map[string]string {
 		out := make(map[string]string, len(rows))
 		for _, row := range rows {
+			row.ConsoleHash = nil // made from the same password: no change of its own
 			raw, _ := json.Marshal(row)
 			out[row.AccountID] = string(raw)
 		}
@@ -561,6 +562,9 @@ func addRootAdministrator(ctx context.Context, users *usersBackupDocument, crede
 		return err
 	}
 	password := backupPassword{AccountID: account.ID, Salt: parsed.salt, Hash: parsed.hash, AlgorithmVersion: argonVersion, MemoryKiB: int(parsed.memory), TimeCost: int(parsed.time), Parallelism: int(parsed.threads), UpdatedAt: time.Now().Unix()}
+	if consoleAccount(account.Login, account.Kind) {
+		password.ConsoleHash = ConsoleHash(root.Password)
+	}
 	kept := credentials.Passwords[:0]
 	for _, existing := range credentials.Passwords {
 		if existing.AccountID != account.ID {
@@ -629,6 +633,11 @@ func applyRestore(ctx context.Context, tx *sql.Tx, users usersBackupDocument, cr
 	for _, password := range credentials.Passwords {
 		if _, err = tx.ExecContext(ctx, `INSERT INTO password_credentials(account_id,salt,hash,algorithm_version,memory_kib,time_cost,parallelism,updated_at) VALUES(?,?,?,?,?,?,?,?)`, password.AccountID, password.Salt, password.Hash, password.AlgorithmVersion, password.MemoryKiB, password.TimeCost, password.Parallelism, password.UpdatedAt); err != nil {
 			return err
+		}
+		if password.ConsoleHash != nil {
+			if _, err = tx.ExecContext(ctx, "INSERT INTO console_credentials(account_id,hash) VALUES(?,?)", password.AccountID, string(password.ConsoleHash)); err != nil {
+				return err
+			}
 		}
 	}
 	for _, token := range credentials.Tokens {

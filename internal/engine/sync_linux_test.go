@@ -33,7 +33,7 @@ type syncFixture struct {
 	store      *config.Store
 	identities interface {
 		syncIdentities
-		SetPassword(context.Context, string, int64, []byte) (int64, error)
+		SetPassword(context.Context, string, int64, []byte, []byte) (int64, error)
 		VerifyPassword(context.Context, string, []byte) (bool, error)
 	}
 	stateDir  string
@@ -241,7 +241,7 @@ func (f *syncFixture) lastNotice(t *testing.T) notify.Raise {
 // changePassword changes the administrator's password, which changes the users documents.
 func (f *syncFixture) changePassword(t *testing.T) {
 	t.Helper()
-	if _, err := f.identities.SetPassword(t.Context(), f.admin.ID, f.revision, []byte("another-unique-password-42")); err != nil {
+	if _, err := f.identities.SetPassword(t.Context(), f.admin.ID, f.revision, []byte("another-unique-password-42"), nil); err != nil {
 		t.Fatal(err)
 	}
 }

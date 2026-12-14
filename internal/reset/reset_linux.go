@@ -319,7 +319,7 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 	if err != nil {
 		return err
 	}
-	_, _, _, err = ids.ResetAdminPassword(ctx, op.Admin.Verifier)
+	_, _, _, err = ids.ResetAdminPassword(ctx, op.Admin)
 	if err = errors.Join(err, ids.Close()); err != nil {
 		return err
 	}

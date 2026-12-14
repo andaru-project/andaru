@@ -359,7 +359,11 @@ func (s *store) BootstrapAdmin(ctx context.Context, login, displayName string, p
 	if err != nil {
 		return Account{}, 0, err
 	}
-	return s.bootstrap(ctx, login, displayName, encoded)
+	var console []byte
+	if login == AdminLogin {
+		console = ConsoleHash(password)
+	}
+	return s.bootstrap(ctx, login, displayName, encoded, console)
 }
 
 // AdminLogin is the first administrator's login, on a new or factory reset box.
@@ -369,8 +373,8 @@ const AdminLogin = "admin"
 // creates admin, the first administrator; otherwise it sets admin's password, enables it, gives it the administrator
 // role if it lost it, and ends its sessions and revokes every API token of its own. It recreates admin if no account
 // has that login. created says which.
-func (s *store) ResetAdminPassword(ctx context.Context, verifier []byte) (account Account, created bool, revision int64, err error) {
-	if _, err = parsePasswordHash(verifier); err != nil {
+func (s *store) ResetAdminPassword(ctx context.Context, hashes AdminHashes) (account Account, created bool, revision int64, err error) {
+	if _, err = parsePasswordHash(hashes.Verifier); err != nil || !ValidConsoleHash(hashes.Console) {
 		return Account{}, false, 0, ErrInvalid
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -418,7 +422,7 @@ func (s *store) ResetAdminPassword(ctx context.Context, verifier []byte) (accoun
 			return Account{}, false, 0, err
 		}
 	}
-	if err = insertCredential(ctx, tx, account.ID, verifier, now); err != nil {
+	if err = insertCredential(ctx, tx, account.ID, hashes.Verifier, hashes.Console, now); err != nil {
 		return Account{}, false, 0, err
 	}
 	setOperationTarget(ctx, account.ID)
@@ -428,7 +432,7 @@ func (s *store) ResetAdminPassword(ctx context.Context, verifier []byte) (accoun
 	return account, created, revision, nil
 }
 
-func (s *store) bootstrap(ctx context.Context, login, displayName string, encoded []byte) (Account, int64, error) {
+func (s *store) bootstrap(ctx context.Context, login, displayName string, encoded, console []byte) (Account, int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Account{}, 0, err
@@ -453,7 +457,7 @@ func (s *store) bootstrap(ctx context.Context, login, displayName string, encode
 	if err = insertAccountRoles(ctx, tx, account.ID, account.RoleIDs); err != nil {
 		return Account{}, 0, err
 	}
-	if err = insertCredential(ctx, tx, account.ID, encoded, now); err != nil {
+	if err = insertCredential(ctx, tx, account.ID, encoded, console, now); err != nil {
 		return Account{}, 0, err
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO metadata(key,value) VALUES(?,0)", "password_epoch:"+account.ID); err != nil {
@@ -572,6 +576,9 @@ func (s *store) UpdateAccount(ctx context.Context, id string, expectedRevision i
 			return Account{}, 0, ErrInvalid
 		}
 	}
+	if err = keepConsoleBinding(ctx, tx, account); err != nil {
+		return Account{}, 0, err
+	}
 	account.UpdatedAt = time.Now().Unix()
 	if _, err = tx.ExecContext(ctx, "UPDATE accounts SET login=?,display_name=?,kind=?,enabled=?,updated_at=? WHERE id=?", account.Login, account.DisplayName, account.Kind, account.Enabled, account.UpdatedAt, id); err != nil {
 		return Account{}, 0, accountWriteError(err)
@@ -596,7 +603,9 @@ func (s *store) UpdateAccount(ctx context.Context, id string, expectedRevision i
 	return account, revision, nil
 }
 
-func (s *store) SetPassword(ctx context.Context, id string, expectedRevision int64, password []byte) (int64, error) {
+// SetPassword sets an account's password, with console, its ConsoleHash, which the account admin's password needs and
+// no other's takes (#538, consoleAccount). The caller hashes console outside the authorization lock.
+func (s *store) SetPassword(ctx context.Context, id string, expectedRevision int64, password, console []byte) (int64, error) {
 	account, err := s.GetAccount(ctx, id)
 	if err != nil {
 		return 0, err
@@ -607,6 +616,9 @@ func (s *store) SetPassword(ctx context.Context, id string, expectedRevision int
 	encoded, err := hashPasswordWithPolicy(ctx, password, account.Login, account.DisplayName)
 	if err != nil {
 		return 0, err
+	}
+	if (console != nil) != consoleAccount(account.Login, account.Kind) || console != nil && !ValidConsoleHash(console) {
+		return 0, ErrInvalid
 	}
 	tx, err := s.beginMutation(ctx, expectedRevision)
 	if err != nil {
@@ -624,7 +636,7 @@ func (s *store) SetPassword(ctx context.Context, id string, expectedRevision int
 		return 0, ErrConflict
 	}
 	now := time.Now().Unix()
-	if err = insertCredential(ctx, tx, id, encoded, now); err != nil {
+	if err = insertCredential(ctx, tx, id, encoded, console, now); err != nil {
 		return 0, err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE accounts SET updated_at=? WHERE id=?", now, id); err != nil {
@@ -1037,8 +1049,9 @@ func (s *store) changed() {
 	}
 }
 
-// insertCredential sets an account's password.
-func insertCredential(ctx context.Context, tx *sql.Tx, id string, encoded []byte, now int64) error {
+// insertCredential sets an account's password, and its console hash: console, or none when nil, so a hash never
+// outlives the password it was made from.
+func insertCredential(ctx context.Context, tx *sql.Tx, id string, encoded, console []byte, now int64) error {
 	p, err := parsePasswordHash(encoded)
 	if err != nil {
 		return err
@@ -1046,7 +1059,58 @@ func insertCredential(ctx context.Context, tx *sql.Tx, id string, encoded []byte
 	_, err = tx.ExecContext(ctx, `INSERT INTO password_credentials(account_id,salt,hash,algorithm_version,memory_kib,time_cost,parallelism,updated_at)
 		VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET salt=excluded.salt,hash=excluded.hash,algorithm_version=excluded.algorithm_version,memory_kib=excluded.memory_kib,time_cost=excluded.time_cost,parallelism=excluded.parallelism,updated_at=excluded.updated_at`,
 		id, p.salt, p.hash, argonVersion, p.memory, p.time, p.threads, now)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM console_credentials WHERE account_id=?", id); err != nil || console == nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO console_credentials(account_id,hash) VALUES(?,?)", id, string(console))
 	return err
+}
+
+// consoleAccount reports the account whose password carries a console hash (#538): the human account admin, whatever
+// its roles, so taking its administrator role away and giving it back keeps the hash its password needs.
+func consoleAccount(login string, kind AccountKind) bool { return login == AdminLogin && kind == Human }
+
+// keepConsoleBinding keeps account's console hash where consoleAccount needs it: an account that gives up the login
+// admin drops its hash, and one with a password cannot take the login without one, which only a new password makes.
+func keepConsoleBinding(ctx context.Context, tx *sql.Tx, account Account) error {
+	if !consoleAccount(account.Login, account.Kind) {
+		_, err := tx.ExecContext(ctx, "DELETE FROM console_credentials WHERE account_id=?", account.ID)
+		return err
+	}
+	var missing int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM password_credentials p WHERE p.account_id=? AND NOT EXISTS (SELECT 1 FROM console_credentials k WHERE k.account_id=p.account_id)", account.ID).Scan(&missing); err != nil {
+		return err
+	}
+	if missing != 0 {
+		return ErrInvalid
+	}
+	return nil
+}
+
+// MainAdmin reports the web interface's main administrator, whose password is also the console account admin's
+// (#535): the human account with the login admin, while it holds the administrator role. Any other account, even one
+// that took the login, never reaches the console.
+func MainAdmin(account Account) bool {
+	return account.Login == AdminLogin && account.Kind == Human && slices.Contains(account.RoleIDs, authz.AdministratorRoleID)
+}
+
+func (s *store) ConsolePasswordHash(ctx context.Context) ([]byte, error) {
+	account, err := accountByLogin(ctx, s.db, AdminLogin)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil || !MainAdmin(account) {
+		return nil, err
+	}
+	var hash []byte
+	err = s.db.QueryRowContext(ctx, "SELECT hash FROM console_credentials WHERE account_id=?", account.ID).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return hash, err
 }
 
 func revokeAccountAuth(ctx context.Context, tx *sql.Tx, id string, now int64, passwordOnly bool) error {

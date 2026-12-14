@@ -131,6 +131,8 @@ type restoreCoordinator struct {
 	security      *securityCoordinator
 	stateDir      string
 	crash         func(string) error
+	// consolePassword gives the console account admin a password hash (identity.ConsoleHash); nil gives none.
+	consolePassword func(ctx context.Context, hash []byte) error
 }
 
 func newRestoreCoordinator(configuration *config.Store, identities coordinatedIdentityStore, security *securityCoordinator, stateDir string) *restoreCoordinator {
@@ -284,6 +286,8 @@ func (c *restoreCoordinator) executeLocked(ctx context.Context, request coordina
 		if published.IdentityRevision != journal.TargetIdentityRevision {
 			return result, errRestoreStateConflict
 		}
+		// The console follows the restored main administrator's password when the restore carried its hash (#538).
+		followStoredConsole(ctx, c.identities, c.consolePassword)
 		if err = c.atCrashPoint("after-identity-publication"); err != nil {
 			return result, err
 		}
@@ -428,6 +432,8 @@ func (c *restoreCoordinator) reconcileLocked(ctx context.Context, journal *resto
 				return errRestoreStateConflict
 			}
 		}
+		// Published before a crash or now, the console may not have followed it yet (#538).
+		followStoredConsole(ctx, c.identities, c.consolePassword)
 	}
 	*journal = journal.settled("committed")
 	return c.writeJournal(*journal)

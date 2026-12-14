@@ -164,14 +164,14 @@ func TestAccountValidationTombstoneCASAndInvariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.SetPassword(ctx, service.ID, rev, []byte("unique-service-password-41")); err == nil {
+	if _, err = s.SetPassword(ctx, service.ID, rev, []byte("unique-service-password-41"), nil); err == nil {
 		t.Fatal("service account accepted password")
 	}
 	human, rev, err := s.CreateAccount(ctx, CreateAccountInput{Login: "operator1", DisplayName: "Operator", Kind: Human, Enabled: true}, rev)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rev, err = s.SetPassword(ctx, human.ID, rev, []byte("unique-account-secret-2026")); err != nil {
+	if rev, err = s.SetPassword(ctx, human.ID, rev, []byte("unique-account-secret-2026"), nil); err != nil {
 		t.Fatal(err)
 	}
 	serviceKind := Service
@@ -419,7 +419,7 @@ func TestPasswordMutationEpochAndTransactionalRevocationHooks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rev, err = s.SetPassword(ctx, user.ID, rev, []byte("changed-passphrase-2026"))
+	rev, err = s.SetPassword(ctx, user.ID, rev, []byte("changed-passphrase-2026"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

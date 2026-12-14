@@ -26,7 +26,7 @@ func TestIdentityBackupSelectionAndRestoreSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if revision, err = source.SetPassword(ctx, user.ID, revision, []byte("restored-user-password-2026")); err != nil {
+	if revision, err = source.SetPassword(ctx, user.ID, revision, []byte("restored-user-password-2026"), nil); err != nil {
 		t.Fatal(err)
 	}
 	deleted, revision, err := source.CreateAccount(ctx, CreateAccountInput{Login: "deleteduser", Kind: Human}, revision)
@@ -352,7 +352,7 @@ func TestIdentityRestorePreviewListsAccountChanges(t *testing.T) {
 	if err != nil || len(unchanged.Accounts) != 0 {
 		t.Fatalf("unchanged %+v %v", unchanged.Accounts, err)
 	}
-	if _, err = store.SetPassword(ctx, admin.ID, revision, []byte("unique-account-secret-2026")); err != nil {
+	if _, err = store.SetPassword(ctx, admin.ID, revision, []byte("unique-account-secret-2026"), nil); err != nil {
 		t.Fatal(err)
 	}
 	preview, err := store.PreviewRestore(ctx, RestoreDocuments{Users: before.Users, UserCredentials: before.UserCredentials})

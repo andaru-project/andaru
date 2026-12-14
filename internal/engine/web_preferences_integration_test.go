@@ -40,7 +40,7 @@ func TestWebPreferencesBelongToTheSignedInAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.SetPassword(ctx, second.ID, revision, []byte(password)); err != nil {
+	if _, err = store.SetPassword(ctx, second.ID, revision, []byte(password), nil); err != nil {
 		t.Fatal(err)
 	}
 	// A session needs a live generation to take its authorization from.

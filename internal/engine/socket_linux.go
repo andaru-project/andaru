@@ -262,6 +262,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	identityAPI := newIdentityAPI(identities, store, coordinator, runConsolePasswordUnit)
 	auditAPI := newAuditAPI(coordinator)
 	backups := newBackupHandler(store, identities, coordinator, stateDir, host.ReadLinks)
+	backups.restores.consolePassword = runConsolePasswordUnit
 	if err = backups.restores.Reconcile(ctx); err != nil {
 		return fmt.Errorf("reconcile portable restores: %w", err)
 	}

@@ -103,6 +103,9 @@ type backupPassword struct {
 	TimeCost         int    `json:"timeCost"`
 	Parallelism      int    `json:"parallelism"`
 	UpdatedAt        int64  `json:"updatedAt"`
+	// ConsoleHash is the console account admin's crypt(3) hash of the same password (#538): the account admin's
+	// password has one, and no other's. A restore gives it to the console.
+	ConsoleHash []byte `json:"consoleHash,omitempty"`
 }
 
 type backupToken struct {
@@ -226,16 +229,17 @@ func readUsersBackup(ctx context.Context, q accountQueryer, revision int64) (use
 
 func readCredentialsBackup(ctx context.Context, q accountQueryer, revision int64) (credentialsBackupDocument, error) {
 	document := credentialsBackupDocument{SchemaVersion: 1, IdentityRevision: revision, Passwords: []backupPassword{}, Tokens: []backupToken{}}
-	rows, err := q.QueryContext(ctx, `SELECT account_id,salt,hash,algorithm_version,memory_kib,time_cost,parallelism,updated_at FROM password_credentials ORDER BY account_id`)
+	rows, err := q.QueryContext(ctx, `SELECT c.account_id,c.salt,c.hash,c.algorithm_version,c.memory_kib,c.time_cost,c.parallelism,c.updated_at,k.hash FROM password_credentials c LEFT JOIN console_credentials k ON k.account_id=c.account_id ORDER BY c.account_id`)
 	if err != nil {
 		return document, err
 	}
 	for rows.Next() {
 		var password backupPassword
-		if err = rows.Scan(&password.AccountID, &password.Salt, &password.Hash, &password.AlgorithmVersion, &password.MemoryKiB, &password.TimeCost, &password.Parallelism, &password.UpdatedAt); err != nil {
+		if err = rows.Scan(&password.AccountID, &password.Salt, &password.Hash, &password.AlgorithmVersion, &password.MemoryKiB, &password.TimeCost, &password.Parallelism, &password.UpdatedAt, &password.ConsoleHash); err != nil {
 			rows.Close()
 			return document, err
 		}
+
 		document.Passwords = append(document.Passwords, password)
 	}
 	if err = rows.Err(); err != nil {
