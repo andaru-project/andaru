@@ -49,7 +49,8 @@ saved versions.
 1. Enter the **Repository URL**, such as `git@github.com:example/firewall-settings.git`, and the **Node name**, which
    names this node's folder under `nodes/`. Choose **Save and probe**. The panel now shows the node's **Deploy key**
    and **Signing key**.
-2. Add the **Deploy key** to the repository, with write access.
+2. Add the **Deploy key** to the repository, with write access. If the server runs a `pre-receive` hook that checks
+   signers, add the **Signing key** to its allowed signers too: it refuses the node's pushes until then.
 3. The panel shows the SSH host key the server offered. Compare its fingerprint with the one your Git host publishes
    (GitHub lists its fingerprints in its documentation), then choose **Confirm host key**. Every push checks the server
    against it. The node then probes the repository with the deploy key; if the probe fails because the key was not
@@ -284,6 +285,10 @@ token is refused. A restore from a backup archive follows the same rule, whateve
 8. Open **Review and apply**, apply the restored saved version, and confirm it. An apply that is not confirmed in time
    rolls back. If the restored settings change the roles, the apply ends your session: sign in again as an
    administrator to confirm it before its deadline.
+
+A restore that stopped after saving the settings, before sync was enabled, says so on the panel until it is finished,
+and how: once its commit exists, enable sync, as an account with `backups.create` and `backups.exportSecrets` (an API
+token cannot); otherwise fetch the repository again and restore again.
 
 The restore saves the repository's settings as a new saved version but does not apply them: the node keeps running
 its current network configuration (interfaces, addresses, firewall rules, DHCP, DNS, VPNs and add-ons) until you
