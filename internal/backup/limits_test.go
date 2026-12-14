@@ -18,6 +18,7 @@ func TestZIPPreflightRejectsEmbeddedEndRecordWithTrailingData(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			raw := fixtureZIP(t, []archiveEntry{
 				{name: "manifest.json", body: fixtureManifest(t, []byte(configJSON))},
+				usersEntry,
 				{name: "config.json", body: []byte(configJSON)},
 			})
 			end := len(raw) - 22
@@ -55,7 +56,7 @@ func TestZIPPreflightRejectsEmbeddedEndRecordWithTrailingData(t *testing.T) {
 }
 
 func TestUnknownUnixMemberTypeRejected(t *testing.T) {
-	raw := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: fixtureManifest(t, []byte(configJSON))}, {name: "config.json", body: []byte(configJSON)}})
+	raw := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: fixtureManifest(t, []byte(configJSON))}, usersEntry, {name: "config.json", body: []byte(configJSON)}})
 	directory := bytes.LastIndex(raw, []byte("PK\x01\x02"))
 	if directory < 0 || directory+46 > len(raw) {
 		t.Fatal("invalid independent fixture")
@@ -73,7 +74,7 @@ func TestArchiveSizeMustMatchActualRead(t *testing.T) {
 	}
 	manifest["payloads"].(map[string]any)["config.json"].(map[string]any)["size"] = len(configJSON) + 1
 	metadata, _ := json.Marshal(manifest)
-	raw := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: metadata}, {name: "config.json", body: []byte(configJSON)}})
+	raw := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: metadata}, usersEntry, {name: "config.json", body: []byte(configJSON)}})
 	directory := bytes.LastIndex(raw, []byte("PK\x01\x02"))
 	if directory < 0 || directory+46 > len(raw) {
 		t.Fatal("invalid independent fixture")
@@ -109,7 +110,7 @@ func TestDecryptedZIPSizeBound(t *testing.T) {
 }
 
 func TestProductionEncryptionWorkFactor(t *testing.T) {
-	raw, err := Encode(context.Background(), sourceFixture(), Documents{Configuration: json.RawMessage(configJSON), ConfigurationSecrets: json.RawMessage(secretsJSON)}, "TEST_ONLY_STRENGTH")
+	raw, err := Encode(context.Background(), sourceFixture(), Documents{Configuration: json.RawMessage(configJSON), Users: json.RawMessage(usersJSON), ConfigurationSecrets: json.RawMessage(secretsJSON)}, "TEST_ONLY_STRENGTH")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +131,7 @@ func TestLocalZIPHeaderMustAgreeWithDirectory(t *testing.T) {
 	base := func() []byte {
 		return fixtureZIP(t, []archiveEntry{
 			{name: "manifest.json", body: fixtureManifest(t, []byte(configJSON))},
+			usersEntry,
 			{name: "config.json", body: []byte(configJSON)},
 		})
 	}
@@ -205,6 +207,7 @@ func TestLocalZIPHeaderIntegrityMustAgreeWithoutDescriptor(t *testing.T) {
 	base := func() []byte {
 		return fixtureZIPWithoutDescriptors(t, []archiveEntry{
 			{name: "manifest.json", body: fixtureManifest(t, []byte(configJSON))},
+			usersEntry,
 			{name: "config.json", body: []byte(configJSON)},
 		})
 	}

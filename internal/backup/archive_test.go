@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"io/fs"
 	"slices"
@@ -27,7 +26,7 @@ func sourceFixture() Source {
 }
 
 func TestPlainArchiveContainsOnlyDeclaredData(t *testing.T) {
-	raw, err := Encode(context.Background(), sourceFixture(), Documents{Configuration: json.RawMessage(configJSON)}, "")
+	raw, err := Encode(context.Background(), sourceFixture(), Documents{Configuration: json.RawMessage(configJSON), Users: json.RawMessage(usersJSON)}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +41,7 @@ func TestPlainArchiveContainsOnlyDeclaredData(t *testing.T) {
 			t.Fatal("writer emitted executable, special or compressed content")
 		}
 	}
-	if !slices.Equal(names, []string{"manifest.json", "config.json"}) {
+	if !slices.Equal(names, []string{"manifest.json", "config.json", "users.json"}) {
 		t.Fatalf("unexpected members: %v", names)
 	}
 	reader, err := z.File[0].Open()
@@ -75,7 +74,7 @@ func TestPlainArchiveContainsOnlyDeclaredData(t *testing.T) {
 	if manifest.FormatVersion != 1 || len(manifest.BackupID) != 32 || manifest.SavedVersion != "7" || manifest.AndaruVersion != "0.4.0~dev-1" || !manifest.CreatedAt.Equal(sourceFixture().CapturedAt) || payload.SchemaVersion != 1 || payload.Size != int64(len(configJSON)) || payload.SHA256 != hex.EncodeToString(digest[:]) {
 		t.Fatal("manifest lost source identity or payload integrity")
 	}
-	if !slices.Equal(manifest.Scopes, []string{"configuration"}) || !slices.Equal(manifest.SavedButUnappliedAreas, []string{"network"}) {
+	if !slices.Equal(manifest.Scopes, []string{"configuration", "users"}) || !slices.Equal(manifest.SavedButUnappliedAreas, []string{"network"}) {
 		t.Fatal("wrong scope or saved-vs-live provenance")
 	}
 	if bytes.Contains(raw, []byte("TEST_ONLY_SECRET_VALUE")) {
@@ -123,14 +122,21 @@ func fixtureZIP(t *testing.T, entries []archiveEntry) []byte {
 	return buffer.Bytes()
 }
 
+// usersEntry is the users member every archive holds, as fixtureManifest declares it.
+var usersEntry = archiveEntry{name: "users.json", body: []byte(usersJSON)}
+
 func fixtureManifest(t *testing.T, payload []byte) []byte {
 	t.Helper()
-	digest := sha256.Sum256(payload)
+	digest, users := sha256.Sum256(payload), sha256.Sum256([]byte(usersJSON))
 	manifest := map[string]any{
 		"formatVersion": 1, "backupId": strings.Repeat("1", 32), "createdAt": "2026-11-15T09:00:00Z", "andaruVersion": "0.4.0~dev-1", "savedVersion": "7",
-		"scopes":   []string{"configuration"},
-		"payloads": map[string]any{"config.json": map[string]any{"schemaVersion": 1, "size": len(payload), "sha256": hex.EncodeToString(digest[:])}},
-		"network":  map[string]any{"live": 3, "pending": nil, "liveSavedVersion": "7"}, "savedButUnappliedAreas": []string{},
+		"scopes": []string{"configuration", "users"},
+		"payloads": map[string]any{
+			"config.json": map[string]any{"schemaVersion": 1, "size": len(payload), "sha256": hex.EncodeToString(digest[:])},
+			"users.json":  map[string]any{"schemaVersion": 1, "size": len(usersJSON), "sha256": hex.EncodeToString(users[:])},
+		},
+		"network":                map[string]any{"live": 3, "pending": nil, "liveSavedVersion": "7", "liveStandby": false, "liveRealizesSaved": false},
+		"savedButUnappliedAreas": []string{},
 	}
 	raw, err := json.Marshal(manifest)
 	if err != nil {
@@ -140,7 +146,7 @@ func fixtureManifest(t *testing.T, payload []byte) []byte {
 }
 
 func TestArchiveReaderAcceptsIndependentFixture(t *testing.T) {
-	raw := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: fixtureManifest(t, []byte(configJSON))}, {name: "config.json", body: []byte(configJSON)}})
+	raw := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: fixtureManifest(t, []byte(configJSON))}, {name: "config.json", body: []byte(configJSON)}, usersEntry})
 	decoded, err := Decode(context.Background(), raw, "")
 	if err != nil || string(decoded.Documents.Configuration) != configJSON || decoded.Documents.ConfigurationSecrets != nil {
 		t.Fatal("independent archive rejected or changed", err)
@@ -153,6 +159,7 @@ func TestArchiveReaderAcceptsStoredAndDeflatedDataDescriptors(t *testing.T) {
 			raw := fixtureZIP(t, []archiveEntry{
 				{name: "manifest.json", body: fixtureManifest(t, []byte(configJSON)), method: method},
 				{name: "config.json", body: []byte(configJSON), method: method},
+				{name: "users.json", body: []byte(usersJSON), method: method},
 			})
 			reader, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 			if err != nil {
@@ -173,14 +180,14 @@ func TestArchiveReaderAcceptsStoredAndDeflatedDataDescriptors(t *testing.T) {
 
 func TestHostileArchiveRejected(t *testing.T) {
 	basic := func() []archiveEntry {
-		return []archiveEntry{{name: "manifest.json", body: fixtureManifest(t, []byte(configJSON))}, {name: "config.json", body: []byte(configJSON)}}
+		return []archiveEntry{{name: "manifest.json", body: fixtureManifest(t, []byte(configJSON))}, {name: "config.json", body: []byte(configJSON)}, usersEntry}
 	}
 	mutations := map[string]func([]archiveEntry) []archiveEntry{}
 	for _, name := range []string{"/config.json", "../config.json", "a/../config.json", "a\\config.json", "config.json\x00", "./config.json", "config.json/", "unknown.json"} {
 		mutations[name] = func(entries []archiveEntry) []archiveEntry { entries[1].name = name; return entries }
 	}
 	mutations["duplicate"] = func(entries []archiveEntry) []archiveEntry { return append(entries, entries[1]) }
-	mutations["four-members"] = func(entries []archiveEntry) []archiveEntry { return append(entries, entries[1], entries[1]) }
+	mutations["five-members"] = func(entries []archiveEntry) []archiveEntry { return append(entries, entries[1], entries[1]) }
 	mutations["symlink"] = func(entries []archiveEntry) []archiveEntry { entries[1].mode = fs.ModeSymlink | 0600; return entries }
 	mutations["device"] = func(entries []archiveEntry) []archiveEntry { entries[1].mode = fs.ModeDevice | 0600; return entries }
 	mutations["directory"] = func(entries []archiveEntry) []archiveEntry { entries[1].mode = fs.ModeDir | 0700; return entries }
@@ -191,6 +198,7 @@ func TestHostileArchiveRejected(t *testing.T) {
 		return entries
 	}
 	mutations["missing-payload"] = func(entries []archiveEntry) []archiveEntry { return entries[:1] }
+	mutations["missing-users"] = func(entries []archiveEntry) []archiveEntry { return entries[:2] }
 	mutations["oversize-manifest"] = func(entries []archiveEntry) []archiveEntry {
 		entries[0].body = bytes.Repeat([]byte(" "), 64*1024+1)
 		return entries
@@ -248,9 +256,21 @@ func TestManifestStrictness(t *testing.T) {
 		}
 		delete(manifest, member)
 		raw, _ := json.Marshal(manifest)
-		zipBytes := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: raw}, {name: "config.json", body: []byte(configJSON)}})
+		zipBytes := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: raw}, {name: "config.json", body: []byte(configJSON)}, usersEntry})
 		if _, err := Decode(context.Background(), zipBytes, ""); err == nil {
 			t.Fatalf("accepted missing manifest field %s", member)
+		}
+	}
+	for _, member := range []string{"live", "pending", "liveSavedVersion", "liveStandby", "liveRealizesSaved"} {
+		var manifest map[string]any
+		if err := json.Unmarshal(fixtureManifest(t, []byte(configJSON)), &manifest); err != nil {
+			t.Fatal(err)
+		}
+		delete(manifest["network"].(map[string]any), member)
+		raw, _ := json.Marshal(manifest)
+		zipBytes := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: raw}, {name: "config.json", body: []byte(configJSON)}, usersEntry})
+		if _, err := Decode(context.Background(), zipBytes, ""); err == nil {
+			t.Fatalf("accepted missing network field %s", member)
 		}
 	}
 }
@@ -258,7 +278,7 @@ func TestManifestStrictness(t *testing.T) {
 func TestArchiveCRCChecksActualPayload(t *testing.T) {
 	original := []byte(configJSON + " ")
 	changed := []byte(configJSON + "\n")
-	raw := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: fixtureManifest(t, changed)}, {name: "config.json", body: original}})
+	raw := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: fixtureManifest(t, changed)}, {name: "config.json", body: original}, usersEntry})
 	reader, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
 		t.Fatal(err)
@@ -274,7 +294,7 @@ func TestArchiveCRCChecksActualPayload(t *testing.T) {
 	}
 }
 
-func TestIdentityDocumentsRequireV2AndCredentialEncryption(t *testing.T) {
+func TestArchiveHoldsUsersAndEncryptsCredentials(t *testing.T) {
 	source := sourceFixture()
 	plain, err := Encode(context.Background(), source, Documents{
 		Configuration: []byte(`{"schemaVersion":3,"links":[],"roles":[],"segments":[],"zones":[]}`),
@@ -284,13 +304,16 @@ func TestIdentityDocumentsRequireV2AndCredentialEncryption(t *testing.T) {
 		t.Fatal(err)
 	}
 	decoded, err := Decode(context.Background(), plain, "")
-	if err != nil || decoded.Manifest.FormatVersion != 2 || !bytes.Equal(decoded.Documents.Users, []byte(usersJSON)) {
+	if err != nil || decoded.Manifest.FormatVersion != 1 || !bytes.Equal(decoded.Documents.Users, []byte(usersJSON)) {
 		t.Fatalf("plain identity archive: %+v %v", decoded.Manifest, err)
 	}
 	if slices.Contains(decoded.Manifest.Scopes, "userCredentials") {
 		t.Fatal("default archive declared credentials")
 	}
 
+	if _, err = Encode(context.Background(), source, Documents{Configuration: []byte(configJSON)}, ""); err == nil {
+		t.Fatal("an archive without users was written")
+	}
 	if _, err = Encode(context.Background(), source, Documents{
 		Configuration:   []byte(configJSON),
 		Users:           []byte(usersJSON),
@@ -312,95 +335,81 @@ func TestIdentityDocumentsRequireV2AndCredentialEncryption(t *testing.T) {
 	}
 }
 
-func TestV1ArchiveRemainsReadableWithoutIdentityMembers(t *testing.T) {
-	raw := fixtureZIP(t, []archiveEntry{
-		{name: "manifest.json", body: fixtureManifest(t, []byte(configJSON))},
-		{name: "config.json", body: []byte(configJSON)},
-	})
-	decoded, err := Decode(context.Background(), raw, "")
-	if err != nil || decoded.Manifest.FormatVersion != 1 || decoded.Documents.Users != nil || decoded.Documents.UserCredentials != nil {
-		t.Fatalf("v1 archive: %+v %v", decoded, err)
-	}
-}
-
-// Format 3 holds one finding of the engine's: a live generation realizes a newer saved version, nothing is unapplied.
-// Format 4 holds another: the live generation is a standby configuration of the saved version itself, so the network
-// is unapplied at an equal version (#566). Format 2 keeps the areas derived from the versions, and a later format is
-// unsupported (#233).
-func TestFindingFormatsUnappliedAreas(t *testing.T) {
-	archive := func(format int, live any, liveSaved string, areas []string) []byte {
+// The areas follow from the manifest's network observation: the network is unapplied with no live generation, under
+// a standby configuration even of the saved version itself (#566), and over an older saved version unless the engine
+// found that the live generation realizes the saved one (#233). A manifest whose areas say otherwise is refused.
+func TestUnappliedAreasFollowTheNetworkObservation(t *testing.T) {
+	archive := func(live any, liveSaved string, standby, realizes bool, areas []string) []byte {
 		config, users := []byte(configJSON), []byte(usersJSON)
 		cd, ud := sha256.Sum256(config), sha256.Sum256(users)
 		raw, err := json.Marshal(map[string]any{
-			"formatVersion": format, "backupId": strings.Repeat("1", 32), "createdAt": "2026-11-15T09:00:00Z", "andaruVersion": "0.4.0~dev-1", "savedVersion": "7",
+			"formatVersion": 1, "backupId": strings.Repeat("1", 32), "createdAt": "2026-11-15T09:00:00Z", "andaruVersion": "0.4.0~dev-1", "savedVersion": "7",
 			"scopes": []string{"configuration", "users"},
 			"payloads": map[string]any{
 				"config.json": map[string]any{"schemaVersion": 1, "size": len(config), "sha256": hex.EncodeToString(cd[:])},
 				"users.json":  map[string]any{"schemaVersion": 1, "size": len(users), "sha256": hex.EncodeToString(ud[:])},
 			},
-			"network": map[string]any{"live": live, "pending": nil, "liveSavedVersion": liveSaved}, "savedButUnappliedAreas": areas,
+			"network":                map[string]any{"live": live, "pending": nil, "liveSavedVersion": liveSaved, "liveStandby": standby, "liveRealizesSaved": realizes},
+			"savedButUnappliedAreas": areas,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: raw}, {name: "config.json", body: config}, {name: "users.json", body: users}})
 	}
+	network := []string{"network"}
 	for _, c := range []struct {
-		format    int
-		live      any
-		liveSaved string
-		areas     []string
-		code      string // "" accepted
+		live              any
+		liveSaved         string
+		standby, realizes bool
+		areas             []string // nil: refused
 	}{
-		{2, 3, "6", []string{"network"}, ""},
-		{2, 3, "6", []string{}, "INVALID_ARCHIVE"},
-		{2, 3, "7", []string{}, ""},
-		{3, 3, "6", []string{}, ""},
-		{3, 3, "6", []string{"network"}, "INVALID_ARCHIVE"},
-		{3, 3, "7", []string{}, "INVALID_ARCHIVE"},
-		{3, 3, "7", []string{"network"}, "INVALID_ARCHIVE"},
-		{3, nil, "", []string{}, "INVALID_ARCHIVE"},
-		{3, nil, "", []string{"network"}, "INVALID_ARCHIVE"},
-		{4, 3, "7", []string{"network"}, ""},
-		{4, 3, "7", []string{}, "INVALID_ARCHIVE"},
-		{4, 3, "6", []string{"network"}, "INVALID_ARCHIVE"},
-		{4, nil, "", []string{"network"}, "INVALID_ARCHIVE"},
-		{5, 3, "7", []string{"network"}, "UNSUPPORTED_SCHEMA"},
+		{3, "7", false, false, []string{}},
+		{3, "6", false, false, network},
+		{3, "6", false, true, []string{}},
+		{3, "7", true, false, network},
+		{3, "6", true, false, network},
+		{nil, "", false, false, network},
+		{3, "7", false, true, nil}, // the same version needs no finding
+		{3, "6", true, true, nil},  // a standby configuration realizes nothing
+		{nil, "", true, false, nil},
+		{nil, "", false, true, nil},
 	} {
-		_, err := Decode(context.Background(), archive(c.format, c.live, c.liveSaved, c.areas), "")
-		var e *Error
-		if c.code == "" && err != nil || c.code != "" && (!errors.As(err, &e) || e.Code != c.code) {
-			t.Errorf("format %d, live %v from %q, areas %q: %v", c.format, c.live, c.liveSaved, c.areas, err)
+		if c.areas == nil {
+			for _, areas := range [][]string{{}, network} {
+				if _, err := Decode(context.Background(), archive(c.live, c.liveSaved, c.standby, c.realizes, areas), ""); err == nil {
+					t.Errorf("accepted %+v with areas %q", c, areas)
+				}
+			}
+			continue
 		}
-	}
-
-	// The engine's findings take formats 3 and 4 only when they change the areas; a format 1 archive cannot carry
-	// them, and every other archive stays readable by older releases.
-	for _, c := range []struct {
-		realized  bool
-		standby   bool
-		users     []byte
-		liveSaved string
-		format    int
-		areas     []string
-	}{
-		{true, false, []byte(usersJSON), "6", 3, []string{}},
-		{true, false, nil, "6", 1, []string{"network"}},
-		{true, false, []byte(usersJSON), "7", 2, []string{}},
-		{false, false, []byte(usersJSON), "6", 2, []string{"network"}},
-		{false, true, []byte(usersJSON), "7", 4, []string{"network"}},
-		{false, true, []byte(usersJSON), "6", 2, []string{"network"}},
-		{false, true, nil, "7", 1, []string{}},
-	} {
+		wrong := []string{}
+		if len(c.areas) == 0 {
+			wrong = network
+		}
+		if _, err := Decode(context.Background(), archive(c.live, c.liveSaved, c.standby, c.realizes, wrong), ""); err == nil {
+			t.Errorf("accepted %+v with areas %q", c, wrong)
+		}
+		if _, err := Decode(context.Background(), archive(c.live, c.liveSaved, c.standby, c.realizes, c.areas), ""); err != nil {
+			t.Errorf("refused %+v with areas %q: %v", c, c.areas, err)
+		}
 		source := sourceFixture()
-		source.Realized, source.Standby, source.Network.LiveSavedVersion = c.realized, c.standby, c.liveSaved
-		raw, err := Encode(context.Background(), source, Documents{Configuration: json.RawMessage(configJSON), Users: c.users}, "")
+		source.Network.LiveSavedVersion, source.Network.LiveStandby, source.Network.LiveRealizesSaved = c.liveSaved, c.standby, c.realizes
+		if c.live == nil {
+			source.Network.Live = nil
+		}
+		raw, err := Encode(context.Background(), source, Documents{Configuration: json.RawMessage(configJSON), Users: json.RawMessage(usersJSON)}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		decoded, err := Decode(context.Background(), raw, "")
-		if err != nil || decoded.Manifest.FormatVersion != c.format || !slices.Equal(decoded.Manifest.SavedButUnappliedAreas, c.areas) {
-			t.Errorf("%+v: %+v %v", c, decoded.Manifest, err)
+		if decoded, err := Decode(context.Background(), raw, ""); err != nil || !slices.Equal(decoded.Manifest.SavedButUnappliedAreas, c.areas) {
+			t.Errorf("%+v: wrote %q, %v", c, decoded.Manifest.SavedButUnappliedAreas, err)
+		}
+	}
+	for from, to := range map[string]string{`"formatVersion":1`: `"formatVersion":2`, `"liveStandby":false`: `"liveStandby":null`, `"liveRealizesSaved":false`: `"liveRealizesSaved":null`} {
+		manifest := bytes.Replace(fixtureManifest(t, []byte(configJSON)), []byte(from), []byte(to), 1)
+		if _, err := Decode(context.Background(), fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: manifest}, {name: "config.json", body: []byte(configJSON)}, usersEntry}), ""); err == nil {
+			t.Errorf("accepted %s", to)
 		}
 	}
 }

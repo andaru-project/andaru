@@ -16,7 +16,7 @@ import (
 )
 
 func TestSecretArchiveRequiresEncryption(t *testing.T) {
-	docs := Documents{Configuration: json.RawMessage(configJSON), ConfigurationSecrets: json.RawMessage(secretsJSON)}
+	docs := Documents{Configuration: json.RawMessage(configJSON), Users: json.RawMessage(usersJSON), ConfigurationSecrets: json.RawMessage(secretsJSON)}
 	for _, password := range []string{"", "bad\x00password", string([]byte{0xff}), strings.Repeat("x", 1025), "elevenchars"} {
 		if raw, err := Encode(context.Background(), sourceFixture(), docs, password); err == nil || raw != nil {
 			t.Fatal("invalid passphrase produced a secret-bearing artifact")
@@ -27,10 +27,10 @@ func TestSecretArchiveRequiresEncryption(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256([]byte(secretsJSON))
-	manifest["scopes"] = []string{"configuration", "configurationSecrets"}
+	manifest["scopes"] = []string{"configuration", "users", "configurationSecrets"}
 	manifest["payloads"].(map[string]any)["configuration-secrets.json"] = map[string]any{"schemaVersion": 1, "size": len(secretsJSON), "sha256": hex.EncodeToString(digest[:])}
 	rawManifest, _ := json.Marshal(manifest)
-	plain := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: rawManifest}, {name: "config.json", body: []byte(configJSON)}, {name: "configuration-secrets.json", body: []byte(secretsJSON)}})
+	plain := fixtureZIP(t, []archiveEntry{{name: "manifest.json", body: rawManifest}, {name: "config.json", body: []byte(configJSON)}, usersEntry, {name: "configuration-secrets.json", body: []byte(secretsJSON)}})
 	if decoded, err := Decode(context.Background(), plain, ""); err == nil || decoded.Documents.ConfigurationSecrets != nil {
 		t.Fatal("unencrypted secret scope was accepted")
 	}
@@ -59,7 +59,7 @@ func TestEncryptedArchiveAuthenticatesToEOF(t *testing.T) {
 		zones[i] = map[string]any{"id": fmt.Sprintf("zon_00000000-0000-4000-8000-%012x", i+1), "name": fmt.Sprintf("zone-%d", i), "description": strings.Repeat("x", 1000)}
 	}
 	config, _ := json.Marshal(map[string]any{"schemaVersion": 1, "links": []any{}, "segments": []any{}, "zones": zones})
-	docs := Documents{Configuration: config, ConfigurationSecrets: json.RawMessage(secretsJSON)}
+	docs := Documents{Configuration: config, Users: json.RawMessage(usersJSON), ConfigurationSecrets: json.RawMessage(secretsJSON)}
 	raw, err := Encode(context.Background(), sourceFixture(), docs, "TEST_ONLY_PASSPHRASE")
 	if err != nil {
 		t.Fatal(err)

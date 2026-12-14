@@ -9422,7 +9422,7 @@
         "additionalProperties": false,
         "required": ["formatVersion", "backupId", "createdAt", "andaruVersion", "savedVersion", "scopes", "payloads", "network", "savedButUnappliedAreas"],
         "properties": {
-          "formatVersion": {"type": "integer", "enum": [1, 2, 3, 4]},
+          "formatVersion": {"type": "integer", "enum": [1]},
           "backupId": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
           "createdAt": {"type": "string", "format": "date-time"},
           "andaruVersion": {"type": "string"},
@@ -9431,8 +9431,10 @@
           "payloads": {"type": "object", "additionalProperties": {"type": "object", "required": ["schemaVersion", "size", "sha256"], "properties": {
             "schemaVersion": {"type": "integer"}, "size": {"type": "integer"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
           }}},
-          "network": {"type": "object", "additionalProperties": false, "required": ["live", "pending", "liveSavedVersion"], "properties": {
-            "live": {"type": ["integer", "null"]}, "pending": {"type": ["integer", "null"]}, "liveSavedVersion": {"type": "string"}
+          "network": {"type": "object", "additionalProperties": false, "required": ["live", "pending", "liveSavedVersion", "liveStandby", "liveRealizesSaved"], "properties": {
+            "live": {"type": ["integer", "null"]}, "pending": {"type": ["integer", "null"]}, "liveSavedVersion": {"type": "string"},
+            "liveStandby": {"type": "boolean", "description": "The live generation is a standby configuration: it realizes no saved version"},
+            "liveRealizesSaved": {"type": "boolean", "description": "The live generation, made from an older saved version, realizes the saved one: nothing would change on apply"}
           }},
           "savedButUnappliedAreas": {"type": "array", "items": {"type": "string"}}
         }

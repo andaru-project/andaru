@@ -92,7 +92,7 @@ needs one.
   then offers the saved version it was derived from as well as newer ones, so a takeover with an unchanged head is
   one apply away; the traffic simulator evaluates only the saved configuration. The adapter notices and the LAN a
   factory reset keeps read the generation's own LAN closure. A backup taken while a standby configuration derived
-  from the saved head runs reports the network unapplied in manifest format 4 (#566).
+  from the saved head runs reports the network unapplied: the manifest's network observation carries `liveStandby` (#566).
 
 ### Console
 
