@@ -234,8 +234,7 @@ func (r Realizer) keaStatus(ctx context.Context, socket string) error {
 			// already had its gain missed (it came back between two samples): Kea is restarted for it.
 			running, err := r.runningLinks(ctx)
 			if err == nil && !slices.ContainsFunc(args.Sockets.Errors, func(e string) bool {
-				_, ok := running[strings.TrimSuffix(strings.TrimPrefix(e, "the interface "), " is not running")]
-				return ok
+				return running[strings.TrimSuffix(strings.TrimPrefix(e, "the interface "), " is not running")].running
 			}) {
 				return nil
 			}

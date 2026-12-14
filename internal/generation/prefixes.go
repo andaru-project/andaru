@@ -309,17 +309,29 @@ type keaLink struct {
 // after it starts. A daemon still retrying binds the port itself, so for a gain only one past its retries reloads,
 // and a flapping port reloads it at most once per retry window. A port removed and added again under its name (a USB
 // adapter re-enumerating, a VM's NIC detached and attached) gets a new ifindex, and Kea keeps its socket on the old
-// one while it reports it ready (#619): that reloads it whatever its status. The list is saved only once Kea
-// answered, so a port Kea missed is asked again next run.
+// one while it reports it ready (#619): a port Kea serves that does so reloads it whatever its status, once the port
+// has the addresses Kea binds to (else Kea opens no socket on it); a port it does not serve only has its ifindex saved.
+// Kea refuses a configuration naming a missing interface, so while a port it serves is missing nothing reloads it.
+// A port that waits keeps what was saved of it, and the list is saved only once Kea answered, so a port Kea missed is
+// asked again next run.
 func (r Realizer) rebindKea(ctx context.Context) error {
 	_, err4 := os.Stat(r.Root + keaFile)
 	_, err6 := os.Stat(r.Root + kea6File)
 	if err4 != nil && err6 != nil {
 		return nil // no DHCP server
 	}
-	running, err := r.runningLinks(ctx)
+	links, err := r.runningLinks(ctx)
 	if err != nil {
 		return err
+	}
+	served, err := r.keaServed()
+	if err != nil {
+		return err
+	}
+	missing := false
+	for name := range served {
+		_, ok := links[name]
+		missing = missing || !ok
 	}
 	old, _ := os.ReadFile(r.Root + keaCarrier)
 	was := map[string]keaLink{}
@@ -337,14 +349,27 @@ func (r Realizer) rebindKea(ctx context.Context) error {
 		now[name] = keaLink{index: l.index} // the index it last ran on, kept until it runs again
 	}
 	var gained, recreated []string
-	for name, index := range running {
+	for name, p := range links {
+		if !p.running {
+			continue
+		}
+		s, serves := served[name]
 		switch l := was[name]; {
-		case l.index != 0 && l.index != index:
+		case l.index != 0 && l.index != p.index && !serves:
+			// Kea has no socket on it (a tunnel restarting): only its ifindex is saved.
+		case l.index != 0 && l.index != p.index:
+			if missing || p.tentative || s.v4 && !p.v4 || s.v6 && !p.linkLocal {
+				now[name] = l // not ready to bind yet: the old ifindex makes a later sync see it again
+				continue
+			}
 			recreated = append(recreated, name)
 		case !l.running:
+			if missing {
+				continue // what was saved of it is kept, so a later sync sees the gain again
+			}
 			gained = append(gained, name)
 		}
-		now[name] = keaLink{index: index, running: true}
+		now[name] = keaLink{index: p.index, running: true}
 	}
 	if len(gained)+len(recreated) > 0 {
 		if err := errors.Join(r.rebindKeaServer(ctx, keaSocket, "DHCP server", gained, len(recreated) > 0), r.rebindKeaServer(ctx, kea6Socket, "DHCPv6 server", gained, len(recreated) > 0)); err != nil {
@@ -415,9 +440,17 @@ func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, gain
 	return nil
 }
 
-// runningLinks gives the ifindex of each link up with carrier, as Kea needs to bind one.
-func (r Realizer) runningLinks(ctx context.Context) (map[string]int, error) {
-	out, err := r.Run(ctx, "/usr/sbin/ip", "-j", "link", "show")
+// keaPort is what ip reports of a link for Kea: its ifindex, whether it runs (up with carrier, as Kea needs to bind
+// it), and the addresses Kea binds to: an IPv4 one for DHCPv4, a link-local IPv6 one for DHCPv6, and whether one is
+// still tentative.
+type keaPort struct {
+	index                             int
+	running, v4, linkLocal, tentative bool
+}
+
+// runningLinks gives every link, by name, and what Kea needs of it.
+func (r Realizer) runningLinks(ctx context.Context) (map[string]keaPort, error) {
+	out, err := r.Run(ctx, "/usr/sbin/ip", "-j", "addr", "show")
 	if err != nil {
 		return nil, err
 	}
@@ -426,17 +459,59 @@ func (r Realizer) runningLinks(ctx context.Context) (map[string]int, error) {
 		Name      string   `json:"ifname"`
 		Flags     []string `json:"flags"`
 		OperState string   `json:"operstate"`
+		Addresses []struct {
+			Family    string `json:"family"`
+			Scope     string `json:"scope"`
+			Tentative bool   `json:"tentative"`
+		} `json:"addr_info"`
 	}
 	if err := json.Unmarshal(out, &links); err != nil {
 		return nil, fmt.Errorf("read the links: %w", err)
 	}
-	running := map[string]int{}
+	ports := map[string]keaPort{}
 	for _, l := range links {
-		if slices.Contains(l.Flags, "LOWER_UP") && (l.OperState == "UP" || l.OperState == "UNKNOWN") {
-			running[l.Name] = l.Index
+		p := keaPort{index: l.Index, running: slices.Contains(l.Flags, "LOWER_UP") && (l.OperState == "UP" || l.OperState == "UNKNOWN")}
+		for _, a := range l.Addresses {
+			p.v4 = p.v4 || a.Family == "inet"
+			p.linkLocal = p.linkLocal || a.Family == "inet6" && a.Scope == "link"
+			p.tentative = p.tentative || a.Tentative
+		}
+		ports[l.Name] = p
+	}
+	return ports, nil
+}
+
+// keaServed names the interfaces Kea's files serve, with the families each serves there.
+func (r Realizer) keaServed() (map[string]struct{ v4, v6 bool }, error) {
+	served := map[string]struct{ v4, v6 bool }{}
+	for _, f := range []struct{ file, key, what string }{{keaFile, "Dhcp4", "DHCP server"}, {kea6File, "Dhcp6", "DHCPv6 server"}} {
+		raw, err := os.ReadFile(r.Root + f.file)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var conf map[string]struct {
+			Config struct {
+				Interfaces []string `json:"interfaces"`
+			} `json:"interfaces-config"`
+		}
+		if err := json.Unmarshal(raw, &conf); err != nil {
+			return nil, fmt.Errorf("read the %s's configuration: %w", f.what, err)
+		}
+		for _, name := range conf[f.key].Config.Interfaces {
+			name, _, _ = strings.Cut(name, "/") // name/address binds one address of it
+			s := served[name]
+			if f.key == "Dhcp4" {
+				s.v4 = true
+			} else {
+				s.v6 = true
+			}
+			served[name] = s
 		}
 	}
-	return running, nil
+	return served, nil
 }
 
 // startFailedWeb starts andaru-web again when its unit failed while web.conf exists, as after a bind that failed until

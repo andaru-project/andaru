@@ -244,11 +244,19 @@ func TestPrefixSyncReloadsKeaOnLateCarrier(t *testing.T) {
 
 // A port removed and added again under its name runs on a new ifindex, and Kea keeps its socket on the old one while
 // it reports it ready: Kea reloads, also when the port was gone at a sync in between, and again when it refused
-// (#619). A port on the same ifindex does not reload it, nor one a carrier file from before ifindexes names only.
+// (#619). A port on the same ifindex does not reload it, nor one a carrier file from before ifindexes names only, nor
+// one Kea does not serve. A port without the addresses Kea binds to, or while a port Kea serves is missing, reloads it
+// later: the port keeps its old ifindex, and a gain is kept too.
 func TestPrefixSyncReloadsKeaOnRecreatedPort(t *testing.T) {
-	for _, kea := range []struct{ file, unit, socket string }{
-		{keaFile, "kea-dhcp4.service", "kea4-ctrl-socket"},
-		{kea6File, "kea-dhcp6.service", "kea6-ctrl-socket"},
+	v4 := map[string]any{"family": "inet", "local": "192.0.2.1", "scope": "global"}
+	linkLocal := map[string]any{"family": "inet6", "local": "fe80::1", "scope": "link"}
+	tentative := map[string]any{"family": "inet6", "local": "fe80::1", "scope": "link", "tentative": true}
+	for _, kea := range []struct {
+		file, key, unit, socket string
+		other                   []any // only the address the other family binds to
+	}{
+		{keaFile, "Dhcp4", "kea-dhcp4.service", "kea4-ctrl-socket", []any{linkLocal}},
+		{kea6File, "Dhcp6", "kea-dhcp6.service", "kea6-ctrl-socket", []any{v4}},
 	} {
 		t.Run(kea.unit, func(t *testing.T) {
 			b := newBench(t)
@@ -260,25 +268,43 @@ func TestPrefixSyncReloadsKeaOnRecreatedPort(t *testing.T) {
 			for _, step := range []struct {
 				name    string
 				old     string // the carrier file before the sync, when set
+				served  string // the interfaces Kea's file serves
+				addr    []any  // eth1's addresses, when set
 				index   int
 				carrier bool
 				refuse  string
 				sent    []string
 				saved   string
 			}{
-				{"first sync", "", 2, true, "", []string{"status-get"}, "eth0 2\neth1 2\n"},
-				{"same ifindex", "", 2, true, "", nil, "eth0 2\neth1 2\n"},
-				{"re-created", "", 6, true, "", []string{"status-get", "config-reload"}, "eth0 2\neth1 6\n"},
-				{"gone", "", 6, false, "", nil, "eth0 2\neth1 6 stopped\n"},
-				{"back, refused", "", 7, true, "config-reload", []string{"status-get", "config-reload"}, "eth0 2\neth1 6 stopped\n"},
-				{"asked again", "", 7, true, "", []string{"status-get", "config-reload"}, "eth0 2\neth1 7\n"},
-				{"names only", "eth0\neth1\n", 9, true, "", nil, "eth0 2\neth1 9\n"},
+				{"first sync", "", `"eth1"`, nil, 2, true, "", []string{"status-get"}, "eth0 2\neth1 2\n"},
+				{"same ifindex", "", `"eth1"`, nil, 2, true, "", nil, "eth0 2\neth1 2\n"},
+				{"re-created", "", `"eth1"`, nil, 6, true, "", []string{"status-get", "config-reload"}, "eth0 2\neth1 6\n"},
+				{"gone", "", `"eth1"`, nil, 6, false, "", nil, "eth0 2\neth1 6 stopped\n"},
+				{"back, refused", "", `"eth1"`, nil, 7, true, "config-reload", []string{"status-get", "config-reload"}, "eth0 2\neth1 6 stopped\n"},
+				{"asked again", "", `"eth1"`, nil, 7, true, "", []string{"status-get", "config-reload"}, "eth0 2\neth1 7\n"},
+				{"names only", "eth0\neth1\n", `"eth1"`, nil, 9, true, "", nil, "eth0 2\neth1 9\n"},
+				{"not served", "", `"eth0"`, nil, 10, true, "", nil, "eth0 2\neth1 10\n"},
+				{"served by address", "", `"eth1/192.0.2.1"`, nil, 11, true, "", []string{"status-get", "config-reload"}, "eth0 2\neth1 11\n"},
+				{"no address", "", `"eth1"`, []any{}, 12, true, "", nil, "eth0 2\neth1 11\n"},
+				{"tentative", "", `"eth1"`, []any{v4, tentative}, 12, true, "", nil, "eth0 2\neth1 11\n"},
+				{"other family only", "", `"eth1"`, kea.other, 12, true, "", nil, "eth0 2\neth1 11\n"},
+				{"ready", "", `"eth1"`, nil, 12, true, "", []string{"status-get", "config-reload"}, "eth0 2\neth1 12\n"},
+				{"another port missing", "", `"eth1", "eth2"`, nil, 13, true, "", nil, "eth0 2\neth1 12\n"},
+				{"none missing", "", `"eth1"`, nil, 13, true, "", []string{"status-get", "config-reload"}, "eth0 2\neth1 13\n"},
+				{"gone again", "", `"eth1", "eth2"`, nil, 13, false, "", nil, "eth0 2\neth1 13 stopped\n"},
+				{"gained, another missing", "", `"eth1", "eth2"`, nil, 13, true, "", nil, "eth0 2\neth1 13 stopped\n"},
+				{"gained", "", `"eth1"`, nil, 13, true, "", []string{"status-get"}, "eth0 2\neth1 13\n"},
 			} {
 				if step.old != "" {
 					writeFile(t, filepath.Join(b.net.root, keaCarrier), step.old)
 				}
+				writeFile(t, filepath.Join(b.net.root, kea.file), `{"`+kea.key+`":{"interfaces-config":{"interfaces":[`+step.served+`]}}}`)
 				b.net.mu.Lock()
 				b.net.keaRefuse, b.net.noCarrier, b.net.ifindex, b.net.keaCommands = step.refuse, map[string]bool{"eth1": !step.carrier}, map[string]int{"eth1": step.index}, nil
+				b.net.addrInfo = map[string][]any{}
+				if step.addr != nil {
+					b.net.addrInfo["eth1"] = step.addr
+				}
 				b.net.mu.Unlock()
 				if err := b.r.SyncPrefixes(t.Context()); (err != nil) != (step.refuse != "") {
 					t.Fatalf("%s: %v", step.name, err)
