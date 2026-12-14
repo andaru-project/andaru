@@ -14,14 +14,18 @@ afterEach(() => {
   cleanup();
   FakeEventSource.opened = [];
   vi.useRealTimers();
+  // A test's stand-ins (fetch's route table, user-event's clipboard) go with it, so no later test answers from them.
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, 'clipboard');
 });
-vi.stubGlobal('EventSource', FakeEventSource);
+// Set for every test, not stubbed: unstubAllGlobals keeps them.
+globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
 class ResizeObserverStub {
   observe() {}
   unobserve() {}
   disconnect() {}
 }
-vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+globalThis.ResizeObserver = ResizeObserverStub;
 Element.prototype.scrollIntoView ??= () => {};
 Object.defineProperty(document, 'fonts', {
   configurable: true,
