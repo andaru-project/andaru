@@ -624,7 +624,7 @@ func (h *appliesHandler) applyStandby(w http.ResponseWriter, r *http.Request, se
 		from = syncRoleStandby
 	}
 	g, ok, uncertain := h.activate(ctx, w, r, input, value, standbyTimeout, from)
-	if !was && !uncertain && (!ok || g.State.State == generation.Failed || g.State.State == generation.RolledBack) && h.setActive != nil {
+	if !was && !uncertain && (!ok || g.State.State == generation.Failed || g.State.State == generation.RolledBack) && h.setActive != nil && !h.liveStandby(ctx) {
 		if err = h.setActive(); err != nil {
 			slog.ErrorContext(ctx, "the standby configuration did not start, but the node stays a standby", "error", err)
 		}
@@ -664,7 +664,7 @@ func (h *appliesHandler) revertStandby(ctx context.Context) {
 	if h.standby == nil || h.setActive == nil || !h.standby() {
 		return
 	}
-	p, items, err := generation.List(h.dir)
+	_, items, err := generation.List(h.dir)
 	if err != nil {
 		slog.WarnContext(ctx, "read generations for the node's role", "error", err)
 		return
@@ -674,7 +674,7 @@ func (h *appliesHandler) revertStandby(ctx context.Context) {
 		items[0].State.State != generation.RolledBack && items[0].State.State != generation.Failed {
 		return
 	}
-	if i := slices.IndexFunc(items, func(g generation.Generation) bool { return p.Live != nil && g.ID == *p.Live }); i >= 0 && items[i].Standby {
+	if h.liveStandby(ctx) {
 		return // a standby configuration applied again and rolled back or failed leaves the earlier one live
 	}
 	if err = h.setActive(); err != nil {
@@ -682,6 +682,18 @@ func (h *appliesHandler) revertStandby(ctx context.Context) {
 		return
 	}
 	slog.InfoContext(ctx, "the standby configuration did not stay; the node is active again", "generation", items[0].ID)
+}
+
+// liveStandby says whether the live generation is a standby configuration, or cannot be read: either way the node
+// keeps the standby role rather than run as an active node on it.
+func (h *appliesHandler) liveStandby(ctx context.Context) bool {
+	p, items, err := generation.List(h.dir)
+	if err != nil {
+		slog.WarnContext(ctx, "read generations for the node's role", "error", err)
+		return true
+	}
+	i := slices.IndexFunc(items, func(g generation.Generation) bool { return p.Live != nil && g.ID == *p.Live })
+	return i >= 0 && items[i].Standby
 }
 
 // followApplies returns the apply events' handler: it follows a rollback realize made on its own, at a deadline, and
