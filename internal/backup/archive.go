@@ -40,15 +40,18 @@ type NetworkObservation struct {
 	Live             *int   `json:"live"`
 	Pending          *int   `json:"pending"`
 	LiveSavedVersion string `json:"liveSavedVersion"`
+	// LiveStandby says the live generation is a standby configuration (#565): it realizes no saved version, not
+	// even the one it was derived from (#566).
+	LiveStandby bool `json:"liveStandby"`
+	// LiveRealizesSaved says the live generation, made from an older saved version, realizes the saved one: what
+	// changed since takes effect when saved, as notifications do (#233). It is the engine's finding.
+	LiveRealizesSaved bool `json:"liveRealizesSaved"`
 }
 
 type Source struct {
 	AndaruVersion, SavedVersion string
 	CapturedAt                  time.Time
 	Network                     NetworkObservation
-	// Realized says the live generation realizes the saved version although it was made from an older one: what
-	// changed since takes effect when saved, as notifications do. Only format 3 can say so (#233).
-	Realized bool
 }
 
 type Payload struct {
@@ -91,14 +94,17 @@ func validSource(source Source) bool {
 	if source.Network.Pending != nil && *source.Network.Pending <= 0 {
 		return false
 	}
-	if source.Network.Live == nil {
-		return source.Network.LiveSavedVersion == ""
+	network := source.Network
+	if network.Live == nil {
+		return network.LiveSavedVersion == "" && !network.LiveStandby && !network.LiveRealizesSaved
 	}
-	return *source.Network.Live > 0 && validVersion(source.Network.LiveSavedVersion)
+	return *network.Live > 0 && validVersion(network.LiveSavedVersion) &&
+		!(network.LiveRealizesSaved && (network.LiveStandby || network.LiveSavedVersion == source.SavedVersion))
 }
 
 func unapplied(source Source) []string {
-	if source.Network.Live == nil || source.Network.LiveSavedVersion != source.SavedVersion && !source.Realized {
+	network := source.Network
+	if network.Live == nil || network.LiveStandby || network.LiveSavedVersion != source.SavedVersion && !network.LiveRealizesSaved {
 		return []string{"network"}
 	}
 	return []string{}
@@ -131,7 +137,7 @@ func Encode(ctx context.Context, source Source, docs Documents, passphrase strin
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !validSource(source) || docs.Configuration == nil || docs.UserCredentials != nil && docs.Users == nil {
+	if !validSource(source) || docs.Configuration == nil || docs.Users == nil {
 		return nil, &Error{Code: "INVALID_ARCHIVE"}
 	}
 	secret := docs.ConfigurationSecrets != nil || docs.UserCredentials != nil
@@ -142,18 +148,7 @@ func Encode(ctx context.Context, source Source, docs Documents, passphrase strin
 	} else if passphrase != "" {
 		return nil, &Error{Code: "PASSPHRASE_INVALID"}
 	}
-	// Format 1 holds the configuration alone, format 2 the users too. Format 3 holds what format 2 does, and is
-	// written only when its areas say what format 2 cannot: a live generation that realizes a newer saved version.
-	// Older releases refuse it as unsupported rather than read those areas as a lie; format 1 cannot carry it.
-	format := 1
-	if docs.Users != nil {
-		format = 2
-	}
-	source.Realized = source.Realized && format == 2 && source.Network.Live != nil && source.Network.LiveSavedVersion != source.SavedVersion
-	if source.Realized {
-		format = 3
-	}
-	manifest := Manifest{FormatVersion: format, CreatedAt: source.CapturedAt.UTC(), AndaruVersion: source.AndaruVersion, SavedVersion: source.SavedVersion, Scopes: []string{}, Payloads: map[string]Payload{}, Network: source.Network, SavedButUnappliedAreas: unapplied(source)}
+	manifest := Manifest{FormatVersion: 1, CreatedAt: source.CapturedAt.UTC(), AndaruVersion: source.AndaruVersion, SavedVersion: source.SavedVersion, Scopes: []string{}, Payloads: map[string]Payload{}, Network: source.Network, SavedButUnappliedAreas: unapplied(source)}
 	var identity [16]byte
 	if _, err := rand.Read(identity[:]); err != nil {
 		return nil, &Error{Code: "ENCRYPTION_FAILED"}
@@ -164,10 +159,7 @@ func Encode(ctx context.Context, source Source, docs Documents, passphrase strin
 		data        json.RawMessage
 		maximum     int
 	}
-	documents := []document{{"config.json", "configuration", docs.Configuration, MaximumConfigSchema}}
-	if docs.Users != nil {
-		documents = append(documents, document{"users.json", "users", docs.Users, 1})
-	}
+	documents := []document{{"config.json", "configuration", docs.Configuration, MaximumConfigSchema}, {"users.json", "users", docs.Users, 1}}
 	if docs.ConfigurationSecrets != nil {
 		documents = append(documents, document{"configuration-secrets.json", "configurationSecrets", docs.ConfigurationSecrets, 1})
 	}
@@ -246,35 +238,32 @@ func decodeManifest(raw []byte) (Manifest, error) {
 	if !ok {
 		return manifest, invalid
 	}
-	network, ok := exactObject(fields["network"], "live", "pending", "liveSavedVersion")
-	if !ok || bytes.Equal(bytes.TrimSpace(network["liveSavedVersion"]), []byte("null")) {
+	network, ok := exactObject(fields["network"], "live", "pending", "liveSavedVersion", "liveStandby", "liveRealizesSaved")
+	if !ok {
 		return manifest, invalid
+	}
+	for _, name := range []string{"liveSavedVersion", "liveStandby", "liveRealizesSaved"} {
+		if bytes.Equal(bytes.TrimSpace(network[name]), []byte("null")) {
+			return manifest, invalid
+		}
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&manifest) != nil {
 		return Manifest{}, invalid
 	}
-	if manifest.FormatVersion < 1 || manifest.FormatVersion > 3 {
+	if manifest.FormatVersion != 1 {
 		return Manifest{}, &Error{Code: "UNSUPPORTED_SCHEMA"}
 	}
-	shape := min(manifest.FormatVersion, 2) // format 3 holds what format 2 does
 	id, err := hex.DecodeString(manifest.BackupID)
 	source := Source{AndaruVersion: manifest.AndaruVersion, SavedVersion: manifest.SavedVersion, CapturedAt: manifest.CreatedAt, Network: manifest.Network}
 	_, offset := manifest.CreatedAt.Zone()
 	if err != nil || len(id) != 16 || !validSource(source) || offset != 0 || manifest.Scopes == nil || manifest.SavedButUnappliedAreas == nil ||
-		!slices.Equal(manifest.SavedButUnappliedAreas, unapplied(source)) && manifest.FormatVersion != 3 ||
-		// Format 3 says only that a live generation realizes a newer saved version: the engine's finding, which only it
-		// could check, and the one archive written in it.
-		manifest.FormatVersion == 3 && (source.Network.Live == nil || source.Network.LiveSavedVersion == source.SavedVersion || len(manifest.SavedButUnappliedAreas) != 0) {
+		!slices.Equal(manifest.SavedButUnappliedAreas, unapplied(source)) {
 		return Manifest{}, invalid
 	}
-	maxScopes := 2
-	if shape == 2 {
-		maxScopes = 4
-	}
-	if len(manifest.Scopes) < shape || len(manifest.Scopes) > maxScopes || len(manifest.Payloads) != len(manifest.Scopes) ||
-		manifest.Scopes[0] != "configuration" || shape == 2 && manifest.Scopes[1] != "users" {
+	if len(manifest.Scopes) < 2 || len(manifest.Scopes) > 4 || len(manifest.Payloads) != len(manifest.Scopes) ||
+		manifest.Scopes[0] != "configuration" || manifest.Scopes[1] != "users" {
 		return Manifest{}, invalid
 	}
 	var rawPayloads map[string]json.RawMessage
@@ -286,7 +275,7 @@ func decodeManifest(raw []byte) (Manifest, error) {
 	last := -1
 	for _, scope := range manifest.Scopes {
 		position, known := order[scope]
-		if !known || position <= last || seen[scope] || shape == 1 && position != 0 && position != 2 {
+		if !known || position <= last || seen[scope] {
 			return Manifest{}, &Error{Code: "UNSUPPORTED_SCHEMA"}
 		}
 		last, seen[scope] = position, true

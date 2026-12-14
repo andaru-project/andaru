@@ -11,7 +11,7 @@ The owner approved this prerequisite order after mapping the code:
 - Build manual backup/restore for the existing configuration and configuration-secret stores, through the root-local engine API and CLI.
 - For this console-only stage, verified OS-root access authorizes secret export instead of re-entering an Andaru account password: no Andaru account/credential store or password authentication exists yet.
 - Future network/web secret export still requires the approved administrator permission, fresh password reauthentication and auditing. This exception does not authorize a network listener or a password-bypass endpoint.
-- Extension manifests/data/secrets, remote destinations and scheduled jobs remain separate planned stages. Users and user credentials came later, in manifest format 2. They are not represented by fake empty stores, stub backends or claims of full issue completion.
+- Extension manifests/data/secrets, remote destinations and scheduled jobs remain separate planned stages. Users and user credentials came later, and every archive now holds the users. They are not represented by fake empty stores, stub backends or claims of full issue completion.
 
 This is not the cold local package-recovery set from PR #56. Portable backups contain logical documents, not database copies, executables, rendered generations, runtime sessions, audit logs, usage statistics or local configuration history. They do not revert Debian packages or install extensions.
 
@@ -40,16 +40,17 @@ Mapped against main `4463aa2`; recent changes affect configuration history/recov
 The writer creates a ZIP containing only:
 
 - `manifest.json`;
-- `config.json` when the configuration scope is included;
+- `config.json`, always;
+- `users.json`, always;
 - `configuration-secrets.json` when the configuration-secret scope is included;
-- `users.json` and `user-credentials.json` when the users scope is included (format 2, amended 2026-12-06 to match
+- `user-credentials.json` when the user-credential scope is included (amended 2026-12-14 to match
   `internal/backup/archive.go`, which writes five members at most).
 
-Normal creation includes configuration. `--include-secrets` adds configuration secrets and makes the entire ZIP an age-encrypted `.zip.age` file. Creation without that flag produces a secret-free `.zip`; do not add a separate encryption-options framework in this stage. Restore can select either included store or both.
+Every archive includes the configuration and the users. `--include-secrets` adds configuration secrets and `--include-credentials` user credentials; either makes the entire ZIP an age-encrypted `.zip.age` file. Creation without them produces a secret-free `.zip`; do not add a separate encryption-options framework in this stage. Restore selects any of the included stores.
 
-The manifest has its own integer `formatVersion` (1, or 2 and 3 below), a random backup ID, creation time in UTC, source Andaru version, source saved version, included scopes, each document's schema version, and each payload member's exact size and SHA-256 digest. Payload metadata is an allowlisted mapping, not a list of extraction paths. The manifest does not checksum itself. It records the captured live/pending network generation identity, when present, and `savedButUnappliedAreas`. Format 2 adds the users. Format 3 (#233) holds what format 2 does and is written only when the engine finds that the live generation realizes a newer saved version: an apply would change nothing, as after a save that takes effect at once (a notification channel). Its `savedButUnappliedAreas` is then empty, which a reader accepts in format 3 while a generation is live; every other case is checked as below. Releases that know only formats 1 and 2 refuse format 3 as `UNSUPPORTED_SCHEMA`, and read every other new archive as before.
+The manifest has an integer `formatVersion`, always 1 (one format: Andaru has no released archives to read), a random backup ID, creation time in UTC, source Andaru version, source saved version, included scopes, each document's schema version, and each payload member's exact size and SHA-256 digest. Payload metadata is an allowlisted mapping, not a list of extraction paths. The manifest does not checksum itself. It records the captured network observation and `savedButUnappliedAreas`. The observation holds the live and pending generations, when present, the saved version the live one was made from, `liveStandby` (the live generation is a standby configuration, which realizes no saved version, not even its own, #566) and `liveRealizesSaved` (the engine found that the live generation, made from another saved version, realizes the exported one: an apply would change nothing, as after a save that takes effect at once, such as a notification channel, #233). A reader recomputes the areas from the observation (`network` with no live generation, under a standby configuration, or over another saved version unless `liveRealizesSaved`; none otherwise) and refuses a manifest whose areas differ, or whose observation contradicts itself (a finding without a live generation, `liveRealizesSaved` with `liveStandby` or over the same saved version).
 
-Currently network realization is the only apply domain. Mark that area saved-but-unapplied when its live generation does not identify the exported saved version; report absent/live-baseline and pending states explicitly. In formats 1 and 2 this is conservative version-level information, not a claim of field-level semantic diffs or a portable rendered generation; format 3 above carries the engine's own comparison for the one case where the versions differ and nothing would change.
+Currently network realization is the only apply domain. Mark that area saved-but-unapplied when its live generation does not identify the exported saved version; report absent/live-baseline and pending states explicitly. This is conservative version-level information, not a claim of field-level semantic diffs or a portable rendered generation; `liveRealizesSaved` carries the engine's own comparison for the one case where the versions differ and nothing would change, and `liveStandby` the case where they are equal and the network is still unapplied.
 
 `config.json` is a schema-versioned logical declaration with stable object IDs and references, rule/list order and explicit unresolved-reference state when present. It contains no secret values, object-history records, local concurrency tokens or runtime generation files. Source saved-version provenance belongs in the manifest, not in the destination's numbering.
 
@@ -116,7 +117,7 @@ Administrator-mounted filesystems can be used as local paths; Andaru does not mo
 The CLI reads the bounded archive once and keeps the same immutable bytes through inspection, preview and commit. It obtains any decryption passphrase without echo. The engine parses/decrypts/validates the entire archive before planning a mutation.
 
 1. Inspect manifest/scopes/provenance and show that restoring saved configuration does not apply it.
-2. Select `configuration`, `configurationSecrets`, or both, explicitly. A selected scope must exist in the archive.
+2. Select any of `configuration`, `configurationSecrets`, `users` and `userCredentials`, explicitly. A selected scope must exist in the archive.
 3. Preview replacement/deletion counts, unresolved secret references, present-day hardware mismatches, source/target schema compatibility and the current destination saved version. Never reveal secret values or infer that matching names imply consent to reuse secrets.
 4. Require a typed `RESTORE` confirmation in the CLI. Keep archive bytes, selected scopes and destination precondition fixed during that confirmation.
 5. Submit the same archive and selection with the expected destination saved version. Revalidate and commit atomically; a changed saved head returns a precondition conflict and requires a new preview. No silent retry against a newer head.
@@ -185,11 +186,11 @@ Use failing consumer-visible tests for uncertain edges and focused real round tr
 - Real root-local CLI/API tests verify non-root denial, no passphrase/secret logging, no generic extraction, no destination overwrite, no archive mode/owner restoration and no plaintext scratch files. Do not claim secure memory erasure.
 - Package-level smoke and both Debian baseline VMs verify export, altered saved configuration, inspect/restore, engine restart, unresolved-secret repair and ordinary reviewed apply/rollback. Capture evidence that backup and saved-only restore do not restart network services or mutate live rules. Do not execute a management-disrupting apply without the established VM safety snapshot/console procedure.
 
-Before calling this stage complete: update OpenAPI, CLI help, backup/restore and release-compatibility docs, include the new dependency in normal security review, and run the affected suites plus existing required gates. Do not claim extensions, schedules, remote retention or full issue #13 completion; users and their credentials are in format 2.
+Before calling this stage complete: update OpenAPI, CLI help, backup/restore and release-compatibility docs, include the new dependency in normal security review, and run the affected suites plus existing required gates. Do not claim extensions, schedules, remote retention or full issue #13 completion; users and their credentials are in every archive's format.
 
 ## Remaining issue stages, not part of this implementation
 
-The approved roadmap still includes extension restoration (users and their credentials came in format 2), filesystem/S3/SFTP/FTPS destinations, disabled-until-configured daily jobs, visible failures and per-job default retention of 30 successful backups. Their secret, trust, reauthentication and backup-password recovery policies remain in force. This foundation must not pretend those capabilities exist or lock in fake empty representations for them.
+The approved roadmap still includes extension restoration (users and their credentials are already in), filesystem/S3/SFTP/FTPS destinations, disabled-until-configured daily jobs, visible failures and per-job default retention of 30 successful backups. Their secret, trust, reauthentication and backup-password recovery policies remain in force. This foundation must not pretend those capabilities exist or lock in fake empty representations for them.
 
 ## Author calls for approval
 

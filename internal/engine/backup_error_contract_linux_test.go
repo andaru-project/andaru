@@ -128,7 +128,8 @@ func TestBackupRequestErrorContract(t *testing.T) {
 		})
 	}
 	source := backup.Source{AndaruVersion: "test", SavedVersion: "0", CapturedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	archive, err := backup.Encode(context.Background(), source, backup.Documents{Configuration: json.RawMessage(`{"schemaVersion":1,"links":[],"segments":[],"zones":[]}`)}, "")
+	archive, err := backup.Encode(context.Background(), source, backup.Documents{Configuration: json.RawMessage(`{"schemaVersion":1,"links":[],"segments":[],"zones":[]}`),
+		Users: json.RawMessage(`{"schemaVersion":1,"identityRevision":1,"accounts":[],"tombstones":[]}`)}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

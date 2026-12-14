@@ -303,8 +303,8 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	realized := false // over the factory network, a backup always says network
-	// A standby configuration realizes no saved version.
-	if observed.Live != nil && !observed.LiveStandby {
+	// A standby configuration realizes no saved version; an equal one is realized.
+	if observed.Live != nil && !observed.LiveStandby && config.Version(observed.LiveSavedVersion) != documents.SavedVersion {
 		if realized, err = realizes(r.Context(), h.store.RealizationInput, &documents.SavedVersion, config.Version(observed.LiveSavedVersion)); err != nil {
 			slog.WarnContext(r.Context(), "compare the saved version with the live generation for the backup", "error", err)
 		}
@@ -313,8 +313,8 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 		AndaruVersion: buildVersion,
 		SavedVersion:  string(documents.SavedVersion),
 		CapturedAt:    captured,
-		Network:       backup.NetworkObservation{Live: observed.Live, Pending: observed.Pending, LiveSavedVersion: observed.LiveSavedVersion},
-		Realized:      realized,
+		Network: backup.NetworkObservation{Live: observed.Live, Pending: observed.Pending, LiveSavedVersion: observed.LiveSavedVersion,
+			LiveStandby: observed.LiveStandby, LiveRealizesSaved: realized},
 	}, backup.Documents{Configuration: documents.Configuration, ConfigurationSecrets: documents.ConfigurationSecrets, Users: identityDocuments.Users, UserCredentials: identityDocuments.UserCredentials}, options.Passphrase)
 	if err != nil {
 		writeBackupError(w, r, err)
@@ -632,10 +632,7 @@ func selectDocuments(documents backup.Documents, stores []string) (backup.Docume
 	var selected backup.Documents
 	for _, store := range stores {
 		switch store {
-		case "configuration":
-			if documents.Configuration == nil {
-				return backup.Documents{}, false
-			}
+		case "configuration": // every archive holds the configuration and the users
 			selected.Configuration = documents.Configuration
 		case "configurationSecrets":
 			if documents.ConfigurationSecrets == nil {
@@ -643,9 +640,6 @@ func selectDocuments(documents backup.Documents, stores []string) (backup.Docume
 			}
 			selected.ConfigurationSecrets = documents.ConfigurationSecrets
 		case "users":
-			if documents.Users == nil {
-				return backup.Documents{}, false
-			}
 			selected.Users = documents.Users
 		case "userCredentials":
 			if documents.UserCredentials == nil {

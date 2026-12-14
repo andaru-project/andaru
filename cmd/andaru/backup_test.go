@@ -65,8 +65,8 @@ func TestBackupErrorEnvelopeMustBeStructured(t *testing.T) {
 	}
 }
 
-// The CLI reads manifest formats 1 to 3: format 3 holds what format 2 does, users second (#233).
-func TestValidManifestFormats(t *testing.T) {
+// The CLI reads the one manifest format: the configuration first, the users second.
+func TestValidManifestFormat(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	payload := backup.Payload{SchemaVersion: 1, Size: 10, SHA256: digest}
 	live := 3
@@ -77,19 +77,16 @@ func TestValidManifestFormats(t *testing.T) {
 		}
 		return backup.Manifest{FormatVersion: format, BackupID: strings.Repeat("1", 32), CreatedAt: time.Date(2026, 11, 27, 0, 0, 0, 0, time.UTC),
 			AndaruVersion: "1.0.0", SavedVersion: "7", Scopes: scopes, Payloads: payloads,
-			Network: backup.NetworkObservation{Live: &live, LiveSavedVersion: "6"}, SavedButUnappliedAreas: []string{}}
+			Network: backup.NetworkObservation{Live: &live, LiveSavedVersion: "6"}, SavedButUnappliedAreas: []string{"network"}}
 	}
 	for _, c := range []struct {
 		m    backup.Manifest
 		want bool
 	}{
-		{manifest(1, "configuration"), true},
-		{manifest(1, "configuration", "users"), false},
-		{manifest(2, "configuration", "users"), true},
-		{manifest(2, "configuration"), false},
-		{manifest(3, "configuration", "users"), true},
-		{manifest(3, "configuration"), false},
-		{manifest(4, "configuration", "users"), false},
+		{manifest(1, "configuration", "users"), true},
+		{manifest(1, "configuration"), false},
+		{manifest(1, "users", "configuration"), false},
+		{manifest(2, "configuration", "users"), false},
 	} {
 		if got := validManifest(c.m); got != c.want {
 			t.Errorf("format %d, scopes %q: %v", c.m.FormatVersion, c.m.Scopes, got)
