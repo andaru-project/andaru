@@ -158,8 +158,9 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const [passphrase, setPassphrase] = useState('');
   const [passphraseConfirm, setPassphraseConfirm] = useState('');
   const [signers, setSigners] = useState('');
-  // The signers the shown fetch verified with: edited since, it no longer holds, as the engine keeps the fetch's own.
-  const [fetchSigners, setFetchSigners] = useState('');
+  // The fetch this panel made and the signers it verified with: edited since, it no longer holds, as the engine keeps
+  // the fetch's own; until the status shows that fetch, the one it shows is an older one. No ID: none made here.
+  const [ownFetch, setOwnFetch] = useState<{ id?: string; signers: string }>({ signers: '' });
   const [identityFile, setIdentityFile] = useState<File | null>(null);
   const [restorePassphrase, setRestorePassphrase] = useState('');
   // The role picked, null until it differs from the node's, and the password its change takes.
@@ -324,9 +325,9 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
     if (lines.length === 0) return refuse('signers', t('backups.sync.restore.signersRequired'));
     forgetFetched();
     void run('fetch', async () => {
-      await api.fetchSyncRestore(lines, join);
+      const { id } = await api.fetchSyncRestore(lines, join);
       // A refused fetch leaves the engine's last one, verified with the signers before.
-      setFetchSigners(lines.join('\n'));
+      setOwnFetch({ id, signers: lines.join('\n') });
     });
   }
 
@@ -406,7 +407,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const keyFor = { repositoryUrl: status.repositoryUrl, nodeName: status.nodeName, hostKey: offered };
   const passphraseErr = passphrase ? validateNewBackupPassphrase(passphrase) : undefined;
   // A verified head to restore from; a preview holds only while it is the head fetched.
-  const fetched = Boolean(status.fetch && !status.fetch.pending && !status.fetch.error && status.fetch.join === join && status.fetch.head && signerLines(signers).join('\n') === fetchSigners);
+  const fetched = Boolean(status.fetch && !status.fetch.pending && !status.fetch.error && status.fetch.join === join && status.fetch.head && signerLines(signers).join('\n') === ownFetch.signers && (!ownFetch.id || status.fetch.id === ownFetch.id));
   // A fetch made again, by another session too, is another fetch: what was read from the last one goes.
   const shown = fetched && preview?.data.fetch === status.fetch?.id ? preview?.data : undefined;
   // A join's segments to map, while the head they were read from is the one fetched.
