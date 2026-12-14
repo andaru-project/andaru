@@ -165,7 +165,8 @@ dependency), to the sync identity's X25519 recipient. No other cryptography is a
   place by hand; it authenticates nothing, since the recipient is public. Signed commits protect the values.
 - An unchanged secret keeps its ciphertext, so a commit shows only the secrets that changed. Before writing, the node
   decrypts the value already committed for that secret and reuses it when the plaintext is equal.
-- User password hashes in `user-credentials.json` are encrypted the same way.
+- User password hashes in `user-credentials.json` are encrypted the same way, as is the console account `admin`'s
+  crypt(3) hash that sits beside the main administrator's (`consoleHash`, kind `consoleHash`, #538).
 
 ### The sync identity
 

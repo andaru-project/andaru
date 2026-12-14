@@ -54,7 +54,7 @@ sudo "$BUILD_DIR/andaru" ctl links
 sudo "$BUILD_DIR/andaru" ctl openapi
 ```
 
-There is no default password ([#489](https://github.com/andaru-project/andaru/issues/489)). On an installed box, the engine creates the first administrator, `admin`, from the hash of the password the installer asked for, which the install seed carries. A development engine started on an empty state directory has no seed and so no administrator: the web interface signs nobody in until the password is set as root with `sudo "$BUILD_DIR/andaru" ctl users admin-password`. The administrator then configures everything else in the web interface's usual pages; there is no setup assistant. The installed box's console account `admin` has the same password, and follows each change of it ([#535](https://github.com/andaru-project/andaru/issues/535), [the install seed](install-seed.md)).
+There is no default password ([#489](https://github.com/andaru-project/andaru/issues/489)). On an installed box, the engine creates the first administrator, `admin`, from the hash of the password the installer asked for, which the install seed carries. A development engine started on an empty state directory has no seed and so no administrator: the web interface signs nobody in until the password is set as root with `sudo "$BUILD_DIR/andaru" ctl users admin-password`. The administrator then configures everything else in the web interface's usual pages; there is no setup assistant. The installed box's console account `admin` has the same password, and follows each change of it ([#535](https://github.com/andaru-project/andaru/issues/535), [the install seed](install-seed.md)). The identity store keeps the console's crypt(3) hash beside the password it was made from, and backups with credentials and the settings repository carry it, so a restore or a standby's settings sync that brings back `admin`'s password gives the console the same one ([#538](https://github.com/andaru-project/andaru/issues/538)). The account `admin`'s password always carries that hash, and no other account's does: a restore refuses documents that break this, and an account with a password cannot take the login `admin`.
 
 The default endpoint is `/run/andaru/engine.sock`. An explicitly selected endpoint is supported on both commands; flags precede the CLI operation:
 
@@ -272,6 +272,13 @@ documents remain schema 1 unless unresolved references require schema 2, the
 import is already schema 2, or the destination declaration is already schema 2.
 Supported older archive documents are validated and converted only when their
 configuration store is selected.
+
+Backing up and restoring belong to the built-in Administrator role alone: a
+custom role cannot hold `backups.create`, `backups.exportSecrets` or
+`backups.restore`, and saving one that does is refused
+(`config.roles.administratorOnly`). A backup carries every secret and account,
+and a restore replaces them, the password of `admin`, and so the console's,
+included ([#538](https://github.com/andaru-project/andaru/issues/538)).
 
 A restore, and its preview, is an administrator's whatever stores it selects:
 even the configuration alone carries custom roles and settings that take effect

@@ -66,7 +66,7 @@ func busy(err error) error { return busyError{err} }
 // Plan checks that a reset may start, then writes the marker and the planned journal. It stops and deletes nothing.
 // A refusal that a later retry may pass is ErrBusy. The caller checked dhcp against the kept copy (config.CheckKeptDHCP).
 func Plan(ctx context.Context, e Env, admin identity.AdminHashes, dhcp config.ManagementDHCP, backup, reboot bool, by Starter) (Operation, error) {
-	if len(admin.Verifier) == 0 || !identity.ValidConsoleHash(admin.Console) {
+	if !admin.Valid() {
 		return Operation{}, errors.New("the reset needs the new admin password's hashes")
 	}
 	if err := privateDir(e.Dir); err != nil {
@@ -138,6 +138,8 @@ func waitIdle(ctx context.Context, e Env) error {
 	}
 }
 
+var errInvalidAdmin = errors.New("the reset journal's administrator password hashes are not valid")
+
 // Abort drops a reset that has not stopped anything yet.
 func Abort(e Env) error {
 	fence, err := lockFile(filepath.Join(e.Dir, "lock"))
@@ -179,6 +181,11 @@ func Resume(ctx context.Context, e Env) (Operation, error) {
 	op, err := readJournal(e.Dir)
 	if err != nil {
 		return Operation{}, err
+	}
+	// Before anything is wiped: a reset that cannot give admin its password must not go on (#538). Abort still
+	// reads such a journal, so a planned reset can be dropped.
+	if !op.Admin.Valid() {
+		return op, errInvalidAdmin
 	}
 	if err = checkMarker(e.StateDir, op.ID); err != nil {
 		return op, err
@@ -319,7 +326,7 @@ func (e Env) fresh(ctx context.Context, op Operation) error {
 	if err != nil {
 		return err
 	}
-	_, _, _, err = ids.ResetAdminPassword(ctx, op.Admin.Verifier)
+	_, _, _, err = ids.ResetAdminPassword(ctx, op.Admin)
 	if err = errors.Join(err, ids.Close()); err != nil {
 		return err
 	}

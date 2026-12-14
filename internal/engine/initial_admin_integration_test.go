@@ -84,9 +84,9 @@ func TestInitialAdminComesFromTheInstallSeed(t *testing.T) {
 		t.Fatalf("sign-in with no administrator: %d %s", response.Code, response.Body)
 	}
 
-	writeSeed := func(hash string) {
+	writeSeed := func(hash, console string) {
 		t.Helper()
-		seed, _ := json.Marshal(map[string]any{"version": 1, "management": map[string]string{"mac": "52:54:00:aa:bb:01", "address": "192.168.1.1/24"}, "adminPasswordHash": hash})
+		seed, _ := json.Marshal(map[string]any{"version": 1, "management": map[string]string{"mac": "52:54:00:aa:bb:01", "address": "192.168.1.1/24"}, "dhcp": map[string]any{"enabled": true, "first": "192.168.1.100", "last": "192.168.1.199"}, "adminPasswordHash": hash, "adminConsoleHash": console})
 		if err := os.WriteFile(filepath.Join(stateDir, seedFile), seed, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +102,7 @@ func TestInitialAdminComesFromTheInstallSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A broken hash leaves the box with no administrator, but starting: the console sets the password.
-	writeSeed("$argon2id$v=19$broken")
+	writeSeed("$argon2id$v=19$broken", "")
 	if err := ensureInitialAdmin(ctx, stateDir, store, audits); err != nil {
 		t.Fatalf("a broken seed hash stopped the start: %v", err)
 	}
@@ -113,7 +113,16 @@ func TestInitialAdminComesFromTheInstallSeed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeSeed(string(hashes.Verifier))
+	// A seed the boot path refused, here for want of a console hash, gave the console nothing: the engine takes
+	// nothing from it either (#538).
+	writeSeed(string(hashes.Verifier), "")
+	if err := ensureInitialAdmin(ctx, stateDir, store, audits); err != nil {
+		t.Fatalf("a refused seed stopped the start: %v", err)
+	}
+	if revision, err := store.Revision(ctx); err != nil || revision != 0 {
+		t.Fatalf("an administrator from a refused seed: revision %d, %v", revision, err)
+	}
+	writeSeed(string(hashes.Verifier), string(hashes.Console))
 	for range 2 {
 		if err := ensureInitialAdmin(ctx, stateDir, store, audits); err != nil {
 			t.Fatal(err)

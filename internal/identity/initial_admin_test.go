@@ -11,13 +11,13 @@ import (
 
 const adminTestPassword = "violet-lemur-session-key-2026"
 
-func adminVerifier(t *testing.T, password string) []byte {
+func adminHashes(t *testing.T, password string) AdminHashes {
 	t.Helper()
-	verifier, err := HashAdminPassword(context.Background(), []byte(password))
+	hashes, err := HashAdminPassword(context.Background(), []byte(password))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return verifier.Verifier
+	return hashes
 }
 
 // The verifier is the password's hash under the policy for admin: the password itself never appears in it.
@@ -32,7 +32,7 @@ func TestHashAdminPasswordAppliesThePolicy(t *testing.T) {
 	if err != nil || !MatchConsoleHash(hashes.Console, []byte(adminTestPassword)) {
 		t.Fatalf("console hash %q: %v", hashes.Console, err)
 	}
-	verifier := adminVerifier(t, adminTestPassword)
+	verifier := adminHashes(t, adminTestPassword).Verifier
 	if _, err := parsePasswordHash(verifier); err != nil || slices.Contains([]string{adminTestPassword}, string(verifier)) {
 		t.Fatalf("verifier %q: %v", verifier, err)
 	}
@@ -42,7 +42,7 @@ func TestHashAdminPasswordAppliesThePolicy(t *testing.T) {
 func TestResetAdminPasswordCreatesTheFirstAdministrator(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openTestStore(t)
-	admin, created, revision, err := s.ResetAdminPassword(ctx, adminVerifier(t, adminTestPassword))
+	admin, created, revision, err := s.ResetAdminPassword(ctx, adminHashes(t, adminTestPassword))
 	if err != nil || !created {
 		t.Fatalf("created=%v err=%v", created, err)
 	}
@@ -55,7 +55,7 @@ func TestResetAdminPasswordCreatesTheFirstAdministrator(t *testing.T) {
 	if _, err = s.AuthenticatePassword(ctx, AdminLogin, adminTestPassword, "192.0.2.10", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err = s.ResetAdminPassword(ctx, []byte("not a verifier")); !errors.Is(err, ErrInvalid) {
+	if _, _, _, err = s.ResetAdminPassword(ctx, AdminHashes{Verifier: []byte("not a verifier")}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a malformed verifier: %v", err)
 	}
 }
@@ -73,7 +73,7 @@ func TestResetAdminPasswordRecoversAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if revision, err = s.SetPassword(ctx, admin.ID, revision, []byte("forgotten-password-2026")); err != nil {
+	if revision, err = s.SetPassword(ctx, admin.ID, revision, []byte("forgotten-password-2026"), ConsoleHash([]byte("forgotten-password-2026"))); err != nil {
 		t.Fatal(err)
 	}
 	login, err := s.AuthenticatePassword(ctx, AdminLogin, "forgotten-password-2026", "192.0.2.10", 0)
@@ -91,7 +91,7 @@ func TestResetAdminPasswordRecoversAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	// On an enabled administrator, so only the reset can end its session and token.
-	if _, _, _, err = s.ResetAdminPassword(ctx, adminVerifier(t, "replaced-password-2026")); err != nil {
+	if _, _, _, err = s.ResetAdminPassword(ctx, adminHashes(t, "replaced-password-2026")); err != nil {
 		t.Fatal(err)
 	}
 	selector, secret := splitCredential(t, login.SessionCookie)
@@ -113,7 +113,7 @@ func TestResetAdminPasswordRecoversAdmin(t *testing.T) {
 	if _, revision, err = s.UpdateAccount(ctx, admin.ID, revision, UpdateAccountInput{Enabled: &disabled, RoleIDs: &readOnly}); err != nil {
 		t.Fatal(err)
 	}
-	reset, created, _, err := s.ResetAdminPassword(ctx, adminVerifier(t, adminTestPassword))
+	reset, created, _, err := s.ResetAdminPassword(ctx, adminHashes(t, adminTestPassword))
 	if err != nil || created || reset.ID != admin.ID || !reset.Enabled || !slices.Equal(reset.RoleIDs, []string{authz.AdministratorRoleID, authz.ReadOnlyRoleID}) {
 		t.Fatalf("reset=%+v created=%v err=%v", reset, created, err)
 	}
@@ -132,7 +132,7 @@ func TestResetAdminPasswordRecreatesAdmin(t *testing.T) {
 	if _, _, err := s.BootstrapAdmin(ctx, "rootadmin", "", []byte("unique-admin-password-41")); err != nil {
 		t.Fatal(err)
 	}
-	admin, created, _, err := s.ResetAdminPassword(ctx, adminVerifier(t, adminTestPassword))
+	admin, created, _, err := s.ResetAdminPassword(ctx, adminHashes(t, adminTestPassword))
 	if err != nil || !created || admin.Login != AdminLogin || !slices.Equal(admin.RoleIDs, []string{authz.AdministratorRoleID}) {
 		t.Fatalf("admin=%+v created=%v err=%v", admin, created, err)
 	}
@@ -149,7 +149,7 @@ func TestResetAdminPasswordRefusesServiceAdmin(t *testing.T) {
 	if _, revision, err = s.CreateAccount(ctx, CreateAccountInput{Login: AdminLogin, Kind: Service, Enabled: true}, revision); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err = s.ResetAdminPassword(ctx, adminVerifier(t, adminTestPassword)); !errors.Is(err, ErrInvalid) {
+	if _, _, _, err = s.ResetAdminPassword(ctx, adminHashes(t, adminTestPassword)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("service admin: %v", err)
 	}
 	if after, err := s.Revision(ctx); err != nil || after != revision {
@@ -171,7 +171,7 @@ func TestAdminStillRefusedElsewhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.SetPassword(ctx, named.ID, revision, []byte("admin")); !errors.Is(err, ErrPasswordPolicy) {
+	if _, err = s.SetPassword(ctx, named.ID, revision, []byte("admin"), nil); !errors.Is(err, ErrPasswordPolicy) {
 		t.Fatalf("set password: %v", err)
 	}
 }

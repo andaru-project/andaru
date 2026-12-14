@@ -44,6 +44,7 @@ func TestRoleRefusesBuiltInsAndUnknownCapabilities(t *testing.T) {
 		"built-in id":   `{"id":"administrator","name":"Custom","capabilities":["status.read"]}`,
 		"built-in name": `{"id":"rol_00000000-0000-4000-8000-000000000002","name":"Administrator","capabilities":["status.read"]}`,
 		"unknown":       `{"id":"rol_00000000-0000-4000-8000-000000000003","name":"Custom","capabilities":["unknown.read"]}`,
+		"backups":       `{"id":"rol_00000000-0000-4000-8000-000000000004","name":"Custom","capabilities":["backups.restore"]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw := []byte(`{"schemaVersion":4,"links":[],"segments":[],"zones":[],"roles":[` + role + `]}`)
@@ -105,5 +106,15 @@ func TestRoleViewsAndChanges(t *testing.T) {
 	bad, _ := ObjectChange("create", "roles", "", nil, []byte(`{"name":"Read-only","capabilities":["status.read"]}`))
 	if _, err = prepareChanges(&state, bad, "1", fixedTime); err == nil {
 		t.Fatal("change API allowed a built-in role shadow")
+	}
+}
+
+// A custom role cannot hold backup or restore capabilities: they are the Administrator role's alone (#538).
+func TestRoleRefusesAdministratorOnlyCapabilities(t *testing.T) {
+	for _, capability := range authz.AdministratorOnly {
+		role := authz.Role{ID: "rol_00000000-0000-4000-8000-000000000001", Name: "Backups", Capabilities: []authz.Capability{authz.StatusRead, capability}}
+		if errs := validateRoles(&declaration{Roles: []authz.Role{role}}); len(errs) != 1 || errs[0].Key != string(rolesAdministratorOnly) {
+			t.Fatalf("a custom role with %s: %+v", capability, errs)
+		}
 	}
 }

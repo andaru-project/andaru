@@ -56,6 +56,10 @@ CREATE TABLE password_credentials (
  parallelism INTEGER NOT NULL CHECK(parallelism BETWEEN 1 AND 8),
  updated_at INTEGER NOT NULL
 ) STRICT;
+CREATE TABLE console_credentials (
+ account_id TEXT PRIMARY KEY REFERENCES password_credentials(account_id) ON DELETE CASCADE,
+ hash TEXT NOT NULL CHECK(length(hash) BETWEEN 1 AND 256)
+) STRICT;
 CREATE TABLE api_tokens (
  selector BLOB PRIMARY KEY CHECK(length(selector)=16),
  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

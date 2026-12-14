@@ -152,6 +152,12 @@ type AdminHashes struct {
 	Console  []byte `json:"console"`
 }
 
+// Valid reports hashes a reset can give admin: a verifier the store reads and a console hash of ConsoleHash's form.
+func (h AdminHashes) Valid() bool {
+	_, err := parsePasswordHash(h.Verifier)
+	return err == nil && ValidConsoleHash(h.Console)
+}
+
 // HashAdminPassword hashes a new password for admin under the password policy. The installer's seed and a factory
 // reset's journal carry only these hashes, never the password.
 func HashAdminPassword(ctx context.Context, password []byte) (AdminHashes, error) {

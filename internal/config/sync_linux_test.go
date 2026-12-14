@@ -264,7 +264,7 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	credentials := []byte(`{"schemaVersion":1,"passwords":[{"accountId":"a1","salt":"c2FsdA==","hash":"aGFzaA==","updatedAt":1}]}`)
+	credentials := []byte(`{"schemaVersion":1,"passwords":[{"accountId":"a1","salt":"c2FsdA==","hash":"aGFzaA==","updatedAt":1,"consoleHash":"Y29uc29sZQ=="}]}`)
 	write := func(edit func(d map[string]any), previous SyncTree) SyncTree {
 		t.Helper()
 		tree, err := SplitForSync(syncBackup(t, edit), nil, "fw1")
@@ -281,7 +281,7 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 	}
 	first := write(nil, nil)
 	for _, p := range []string{"shared/secrets.json", "nodes/fw1/secrets.json", "shared/user-credentials.json"} {
-		if bytes.Contains(first[p], []byte(`"wan"`)) || bytes.Contains(first[p], []byte(`"aGFzaA=="`)) || !bytes.Contains(first[p], []byte(`"ENC[age:`)) {
+		if bytes.Contains(first[p], []byte(`"wan"`)) || bytes.Contains(first[p], []byte(`"aGFzaA=="`)) || bytes.Contains(first[p], []byte(`"Y29uc29sZQ=="`)) || !bytes.Contains(first[p], []byte(`"ENC[age:`)) {
 			t.Errorf("%s not encrypted:\n%s", p, first[p])
 		}
 	}
@@ -338,7 +338,7 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(plain["shared/user-credentials.json"], []byte(`"hash": "aGFzaA=="`)) {
+	if !bytes.Contains(plain["shared/user-credentials.json"], []byte(`"hash": "aGFzaA=="`)) || !bytes.Contains(plain["shared/user-credentials.json"], []byte(`"consoleHash": "Y29uc29sZQ=="`)) {
 		t.Errorf("credentials %s", plain["shared/user-credentials.json"])
 	}
 	joined, err := JoinFromSync(plain, nil, "fw1")

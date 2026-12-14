@@ -131,6 +131,10 @@ type restoreCoordinator struct {
 	security      *securityCoordinator
 	stateDir      string
 	crash         func(string) error
+	// consolePassword gives the console account admin a password hash (identity.ConsoleHash); nil gives none.
+	consolePassword func(ctx context.Context, hash []byte) error
+	// consolePending records a console change pending before the identity documents commit (pendingConsole).
+	consolePending func() (func(), error)
 }
 
 func newRestoreCoordinator(configuration *config.Store, identities coordinatedIdentityStore, security *securityCoordinator, stateDir string) *restoreCoordinator {
@@ -228,6 +232,7 @@ func (c *restoreCoordinator) executeLocked(ctx context.Context, request coordina
 		defer func() { err = errors.Join(err, preparedConfig.Close()) }()
 	}
 	var preparedIdentity *identity.PreparedRestore
+	identityPublished := false
 	if request.Identity.Users != nil || request.Identity.UserCredentials != nil {
 		preparedIdentity, err = c.identities.PrepareRestore(ctx, request.ExpectedIdentityRevision, request.Identity, request.RootAdministrator)
 		if err != nil {
@@ -251,6 +256,19 @@ func (c *restoreCoordinator) executeLocked(ctx context.Context, request coordina
 	}
 	if journal.Result.UnresolvedSecrets == nil {
 		journal.Result.UnresolvedSecrets = []string{}
+	}
+	if preparedIdentity != nil {
+		undo, markErr := markConsole(c.consolePending)
+		if markErr != nil {
+			return result, markErr
+		}
+		// A restore that fails before its identity documents commit takes the record back; one that committed them, or
+		// whose journal the next start finishes, gives the console the hash itself (reconcileLocked).
+		defer func() {
+			if err != nil && !identityPublished {
+				undo()
+			}
+		}()
 	}
 	if err = c.writeJournal(journal); err != nil {
 		return result, err
@@ -281,9 +299,12 @@ func (c *restoreCoordinator) executeLocked(ctx context.Context, request coordina
 		if publishErr != nil {
 			return result, publishErr
 		}
+		identityPublished = true
 		if published.IdentityRevision != journal.TargetIdentityRevision {
 			return result, errRestoreStateConflict
 		}
+		// The console follows the restored main administrator's password when the restore carried its hash (#538).
+		followStoredConsole(ctx, c.identities, c.consolePassword)
 		if err = c.atCrashPoint("after-identity-publication"); err != nil {
 			return result, err
 		}
@@ -428,6 +449,8 @@ func (c *restoreCoordinator) reconcileLocked(ctx context.Context, journal *resto
 				return errRestoreStateConflict
 			}
 		}
+		// Published before a crash or now, the console may not have followed it yet (#538).
+		followStoredConsole(ctx, c.identities, c.consolePassword)
 	}
 	*journal = journal.settled("committed")
 	return c.writeJournal(*journal)

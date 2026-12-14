@@ -16,7 +16,9 @@ const consoleRounds = 500_000
 
 const cryptAlphabet = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
-var consoleHashForm = regexp.MustCompile(`^\$6\$rounds=[1-9][0-9]{3,8}\$[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$`)
+// consoleHashForm is exactly what ConsoleHash writes: its rounds, a 16-character salt, and a checksum whose last
+// character holds two bits. A restored hash of any other form is refused: its rounds would be the console login's cost.
+var consoleHashForm = regexp.MustCompile(`^\$6\$rounds=500000\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{85}[./01]$`)
 
 // ConsoleHash is password's SHA-512 crypt(3) hash for /etc/shadow, with a random salt. It applies no policy: callers
 // hash a password the identity store or HashAdminPassword already accepted.

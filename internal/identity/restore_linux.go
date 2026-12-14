@@ -214,10 +214,45 @@ func decodeBackupJSON(raw []byte, target any) error {
 	if err := decoder.Decode(target); err != nil {
 		return err
 	}
-	if decoder.Decode(&struct{}{}) != io.EOF {
+	if decoder.Decode(&struct{}{}) != io.EOF || !exactMembers(raw, target) {
 		return ErrInvalid
 	}
 	return nil
+}
+
+// exactMembers reports whether every member of raw is spelled as decoded's own field takes it. encoding/json matches
+// member names case-insensitively, while the settings repository encrypts its secret members by their exact names: a
+// case variant would carry a secret past that encryption, and a document both read differently (#538).
+func exactMembers(raw []byte, decoded any) bool {
+	var in, out any
+	again, err := json.Marshal(decoded)
+	return err == nil && json.Unmarshal(raw, &in) == nil && json.Unmarshal(again, &out) == nil && membersWithin(in, out)
+}
+
+func membersWithin(in, out any) bool {
+	switch a := in.(type) {
+	case map[string]any:
+		b, ok := out.(map[string]any)
+		if !ok {
+			return false
+		}
+		for name, value := range a {
+			if kept, ok := b[name]; !ok || !membersWithin(value, kept) {
+				return false
+			}
+		}
+	case []any:
+		b, ok := out.([]any)
+		if !ok || len(a) != len(b) {
+			return false
+		}
+		for i := range a {
+			if !membersWithin(a[i], b[i]) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func validateUsersBackup(document usersBackupDocument) error {
@@ -251,7 +286,7 @@ func validateCredentialsBackup(document credentialsBackupDocument) error {
 	}
 	last := ""
 	for _, password := range document.Passwords {
-		if password.AccountID <= last || len(password.Salt) != 16 || len(password.Hash) != 32 || password.AlgorithmVersion != argonVersion || password.MemoryKiB < 8192 || password.MemoryKiB > 262144 || password.TimeCost < 1 || password.TimeCost > 10 || password.Parallelism < 1 || password.Parallelism > 8 || password.UpdatedAt < 0 {
+		if password.AccountID <= last || len(password.Salt) != 16 || len(password.Hash) != 32 || password.AlgorithmVersion != argonVersion || password.MemoryKiB < 8192 || password.MemoryKiB > 262144 || password.TimeCost < 1 || password.TimeCost > 10 || password.Parallelism < 1 || password.Parallelism > 8 || password.UpdatedAt < 0 || password.ConsoleHash != nil && !ValidConsoleHash(password.ConsoleHash) {
 			return ErrInvalid
 		}
 		last = password.AccountID
@@ -337,7 +372,7 @@ func validateCredentialBindings(users usersBackupDocument, credentials credentia
 		if !exists {
 			return ErrNotFound
 		}
-		if account.Kind != Human {
+		if account.Kind != Human || (password.ConsoleHash != nil) != consoleAccount(account.Login, account.Kind) {
 			return ErrInvalid
 		}
 	}
@@ -561,6 +596,9 @@ func addRootAdministrator(ctx context.Context, users *usersBackupDocument, crede
 		return err
 	}
 	password := backupPassword{AccountID: account.ID, Salt: parsed.salt, Hash: parsed.hash, AlgorithmVersion: argonVersion, MemoryKiB: int(parsed.memory), TimeCost: int(parsed.time), Parallelism: int(parsed.threads), UpdatedAt: time.Now().Unix()}
+	if consoleAccount(account.Login, account.Kind) {
+		password.ConsoleHash = ConsoleHash(root.Password)
+	}
 	kept := credentials.Passwords[:0]
 	for _, existing := range credentials.Passwords {
 		if existing.AccountID != account.ID {
@@ -629,6 +667,11 @@ func applyRestore(ctx context.Context, tx *sql.Tx, users usersBackupDocument, cr
 	for _, password := range credentials.Passwords {
 		if _, err = tx.ExecContext(ctx, `INSERT INTO password_credentials(account_id,salt,hash,algorithm_version,memory_kib,time_cost,parallelism,updated_at) VALUES(?,?,?,?,?,?,?,?)`, password.AccountID, password.Salt, password.Hash, password.AlgorithmVersion, password.MemoryKiB, password.TimeCost, password.Parallelism, password.UpdatedAt); err != nil {
 			return err
+		}
+		if password.ConsoleHash != nil {
+			if _, err = tx.ExecContext(ctx, "INSERT INTO console_credentials(account_id,hash) VALUES(?,?)", password.AccountID, string(password.ConsoleHash)); err != nil {
+				return err
+			}
 		}
 	}
 	for _, token := range credentials.Tokens {

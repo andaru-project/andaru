@@ -992,7 +992,7 @@ type syncSecret struct {
 }
 
 // eachSyncSecret calls fn with the place and value of each secret value of the document at p, replacing the value
-// with fn's result: the secrets documents' values and the password hashes of user-credentials.json.
+// with fn's result: the secrets documents' values and the password and console hashes of user-credentials.json.
 func eachSyncSecret(p string, doc any, fn func(place syncSecret) (string, error)) error {
 	dir, file := path.Split(p)
 	scope := strings.TrimSuffix(dir, "/")
@@ -1043,6 +1043,12 @@ func eachSyncSecret(p string, doc any, fn func(place syncSecret) (string, error)
 			}
 			if err := replace(entry, "hash", syncSecret{Store: syncIdentityStore, Name: account, Kind: "passwordHash"}); err != nil {
 				return err
+			}
+			// The console's hash of the same password, which only the account admin's has (#538).
+			if _, ok := entry["consoleHash"]; ok {
+				if err := replace(entry, "consoleHash", syncSecret{Store: syncIdentityStore, Name: account, Kind: "consoleHash"}); err != nil {
+					return err
+				}
 			}
 		}
 	}

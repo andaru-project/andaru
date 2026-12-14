@@ -3700,6 +3700,7 @@ export interface CatalogArgs {
   "roles.deleteLabel": { name: string | number };
   "roles.description": Record<never, never>;
   "roles.dialog.capabilities": Record<never, never>;
+  "roles.dialog.capabilitiesHelp": Record<never, never>;
   "roles.dialog.description": Record<never, never>;
   "roles.dialog.failed": Record<never, never>;
   "roles.dialog.name": Record<never, never>;
