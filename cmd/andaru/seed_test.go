@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/engine"
 	"github.com/andaru-project/andaru/internal/reset"
 )
 
@@ -32,6 +33,12 @@ func TestSetConsolePasswordRefusesWhatIsNoHash(t *testing.T) {
 	}
 }
 
+// installerFixture is the installer's fixture (image/iso/testdata/management.json), here: the integration binaries run
+// without the tree.
+var installerFixture = []byte(`{"version":1,"management":{"mac":"52:54:00:aa:bb:01","address":"192.168.1.1/24"},"dhcp":{"enabled":true,"first":"192.168.1.100","last":"192.168.1.199"},` +
+	`"adminPasswordHash":"$argon2id$v=19$m=65536,t=3,p=1$fgKoxi0znklwPs3MOg7xMQ$ivchNjfh9HjMrBaRY2xhfn48o24Z/6K5PGXp8jZXZa0",` +
+	`"adminConsoleHash":"$6$rounds=500000$qTzkW4jn36Xn2mkG$xI3oXgqsi0A6Culc2zf/DhK4pxs9KqSfuedg/V2fTxxp0W0gjkyvr843kLHTA1guzbLmx97aUkXSBH9sZreb2/"}`)
+
 // consolePasswords records the hashes setConsolePassword is given until the test ends.
 func consolePasswords(t *testing.T) *[]string {
 	t.Helper()
@@ -47,10 +54,7 @@ func consolePasswords(t *testing.T) *[]string {
 
 // The seed's console hash goes to the console's admin before the move, and only on a move (#535).
 func TestBootGivesTheConsoleItsPassword(t *testing.T) {
-	// The installer's fixture (image/iso/testdata/management.json), here: the integration binaries run without the tree.
-	fixture := []byte(`{"version":1,"management":{"mac":"52:54:00:aa:bb:01","address":"192.168.1.1/24"},"dhcp":{"enabled":true,"first":"192.168.1.100","last":"192.168.1.199"},` +
-		`"adminPasswordHash":"$argon2id$v=19$m=65536,t=3,p=1$fgKoxi0znklwPs3MOg7xMQ$ivchNjfh9HjMrBaRY2xhfn48o24Z/6K5PGXp8jZXZa0",` +
-		`"adminConsoleHash":"$6$rounds=500000$qTzkW4jn36Xn2mkG$xI3oXgqsi0A6Culc2zf/DhK4pxs9KqSfuedg/V2fTxxp0W0gjkyvr843kLHTA1guzbLmx97aUkXSBH9sZreb2/"}`)
+	fixture := installerFixture
 	seed, refused := config.ReadInstallSeed(fixture)
 	if refused != nil {
 		t.Fatal(refused)
@@ -62,6 +66,10 @@ func TestBootGivesTheConsoleItsPassword(t *testing.T) {
 	if !slices.Equal(*got, []string{seed.AdminConsoleHash}) {
 		t.Fatalf("console passwords %q", *got)
 	}
+	// A console that took the password leaves no change pending for the engine.
+	if _, err := os.Lstat(filepath.Join(stateDir, engine.ConsolePendingName)); !os.IsNotExist(err) {
+		t.Fatalf("a console that took the password left its change pending: %v", err)
+	}
 	// A stale staged copy beside a moved seed is discarded, its password with it.
 	seedBench(t, string(fixture))
 	realizeWith(t, stateDir, "boot")
@@ -70,6 +78,26 @@ func TestBootGivesTheConsoleItsPassword(t *testing.T) {
 	realizeWith(t, filepath.Join(t.TempDir(), "andaru"), "boot")
 	if len(*got) != 1 {
 		t.Fatalf("console passwords %q", *got)
+	}
+}
+
+// A console write that fails at first boot leaves the change pending, before the seed's move, so the engine's start
+// gives the console the seed's hash once it has imported the administrator (#637).
+func TestBootLeavesAFailedConsolePasswordPending(t *testing.T) {
+	staged := seedBench(t, string(installerFixture))
+	old := setConsolePassword
+	setConsolePassword = func(context.Context, []byte) error { return errors.New("chpasswd failed") }
+	t.Cleanup(func() { setConsolePassword = old })
+	stateDir := filepath.Join(t.TempDir(), "andaru")
+	realizeWith(t, stateDir, "boot")
+	if _, err := os.Stat(filepath.Join(stateDir, engine.ConsolePendingName)); err != nil {
+		t.Fatalf("the failed console write is not pending: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(stateDir, "install-seed.json")); err != nil {
+		t.Fatalf("the seed was not moved: %v", err)
+	}
+	if _, err := os.Lstat(staged); !os.IsNotExist(err) {
+		t.Fatalf("the staged copy stayed: %v", err)
 	}
 }
 

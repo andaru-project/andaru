@@ -26,7 +26,7 @@ func (s consoleHashStore) ConsolePasswordHash(context.Context) ([]byte, error) {
 func TestPendingConsoleIsGivenAgainOnlyAfterAFailure(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	marker := filepath.Join(dir, consolePendingName)
+	marker := filepath.Join(dir, ConsolePendingName)
 	pending := func() bool {
 		_, err := os.Stat(marker)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
