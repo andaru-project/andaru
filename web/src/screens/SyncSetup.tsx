@@ -322,15 +322,21 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   function fetchHead() {
     const lines = signers.split('\n').map((line) => line.trim()).filter(Boolean);
     if (lines.length === 0) return refuse('signers', t('backups.sync.restore.signersRequired'));
-    setPreview(null);
-    setJoinPlan(null);
-    setMapping({});
-    setFetchSigners(signers);
-    void run('fetch', () => api.fetchSyncRestore(lines, join));
+    forgetFetched();
+    void run('fetch', async () => {
+      await api.fetchSyncRestore(lines, join);
+      // A refused fetch leaves the engine's last one, verified with the signers before.
+      setFetchSigners(signers);
+    });
   }
 
   function pickMode(next: boolean) {
     setJoin(next);
+    forgetFetched();
+  }
+
+  // What was read from the fetch shown: a new fetch, mode or signers make it another's.
+  function forgetFetched() {
     setPreview(null);
     setJoinPlan(null);
     setMapping({});
@@ -620,7 +626,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
             ref={signersRef}
             error={fieldErrorOf('signers')}
             value={signers}
-            onChange={(event) => { setSigners(event.currentTarget.value); setPreview(null); setJoinPlan(null); setMapping({}); typed('signers'); }}
+            onChange={(event) => { setSigners(event.currentTarget.value); forgetFetched(); typed('signers'); }}
           />
           <Group>
             <Button variant={fetched ? 'default' : 'filled'} loading={busy === 'fetch'} disabled={locked || edited} onClick={fetchHead}>

@@ -705,8 +705,9 @@ func TestSyncJoinStoppedAfterSaveSaysSo(t *testing.T) {
 	if code != http.StatusServiceUnavailable || !strings.Contains(body, `"key":"api.sync.restoreUnfinished"`) {
 		t.Fatalf("join: %d %s", code, body)
 	}
-	f.b.sync.crash, f.b.sync.fetch = nil, nil // the restart
-	f.b.admin = f.a.syncFixture.admin         // node b's accounts are node a's now
+	// Retried as the answer says, without a restart.
+	f.b.sync.crash = nil
+	f.b.admin = f.a.syncFixture.admin // node b's accounts are node a's now
 	f.fetch(t)
 	if code, body = f.join(t, "join-2", map[string]string{f.mgmt: f.lan}); code != http.StatusOK {
 		t.Fatalf("the retried join: %d %s", code, body)

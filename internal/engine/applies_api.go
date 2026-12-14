@@ -664,7 +664,7 @@ func (h *appliesHandler) revertStandby(ctx context.Context) {
 	if h.standby == nil || h.setActive == nil || !h.standby() {
 		return
 	}
-	_, items, err := generation.List(h.dir)
+	p, items, err := generation.List(h.dir)
 	if err != nil {
 		slog.WarnContext(ctx, "read generations for the node's role", "error", err)
 		return
@@ -674,7 +674,7 @@ func (h *appliesHandler) revertStandby(ctx context.Context) {
 		items[0].State.State != generation.RolledBack && items[0].State.State != generation.Failed {
 		return
 	}
-	if h.liveStandby(ctx) {
+	if standbyLive(p, items) {
 		return // a standby configuration applied again and rolled back or failed leaves the earlier one live
 	}
 	if err = h.setActive(); err != nil {
@@ -692,8 +692,16 @@ func (h *appliesHandler) liveStandby(ctx context.Context) bool {
 		slog.WarnContext(ctx, "read generations for the node's role", "error", err)
 		return true
 	}
-	i := slices.IndexFunc(items, func(g generation.Generation) bool { return p.Live != nil && g.ID == *p.Live })
-	return i >= 0 && items[i].Standby
+	return standbyLive(p, items)
+}
+
+// standbyLive says whether the live generation of items is a standby configuration, or one whose manifest is missing.
+func standbyLive(p generation.Pointers, items []generation.Generation) bool {
+	if p.Live == nil {
+		return false
+	}
+	i := slices.IndexFunc(items, func(g generation.Generation) bool { return g.ID == *p.Live })
+	return i < 0 || items[i].Standby
 }
 
 // followApplies returns the apply events' handler: it follows a rollback realize made on its own, at a deadline, and

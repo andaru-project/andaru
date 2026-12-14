@@ -339,7 +339,8 @@ describe('SyncPanel', () => {
       })),
       'POST /api/v1/sync/restore/fetch': (init) => {
         fetches.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-        return jsonResponse(202, {});
+        // The first is refused, as a malformed line is: the engine keeps f1, verified with the signers before.
+        return fetches.length === 1 ? jsonResponse(422, { error: { code: 'INVALID', message: 'Not an allowed signer.' } }) : jsonResponse(202, {});
       },
     });
     renderPanel([...allCaps, 'backups.restore']);
@@ -349,7 +350,11 @@ describe('SyncPanel', () => {
     await user.type(screen.getByLabelText(/^Allowed signers/), 'admin:ops ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample');
     expect(screen.queryByRole('button', { name: 'Preview join' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Fetch' }));
-    await vi.waitFor(() => expect(fetches).toEqual([{ allowedSigners: ['admin:ops ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample'], join: true }]));
+    expect(await screen.findByText('Not an allowed signer.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Preview join' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Fetch' }));
+    await vi.waitFor(() => expect(fetches).toHaveLength(2));
+    expect(fetches[1]).toEqual({ allowedSigners: ['admin:ops ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample'], join: true });
     expect(await screen.findByRole('button', { name: 'Preview join' })).toBeInTheDocument();
   });
 

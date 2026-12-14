@@ -328,9 +328,10 @@ depends on them, are dropped. It needs what a restore needs, except the lost nod
 signing key: the allowed signers you enter are the other nodes' and administrators' keys.
 
 As with a restore, the join saves the repository's settings without applying them, and the settings that take
-effect once saved change at once. Among them, the web interface serves the repository's version of its management
-certificate as soon as the join is saved: a browser or client that trusts only this node's old certificate asks
-again. Trust the repository's certificate first, or expect the warning.
+effect once saved change at once. The web interface keeps this node's management certificate until the join is
+applied, unless the repository holds that same certificate, as it does for a node restored from it or from its backup
+before: then new connections get the repository's version of it once the join is saved, as a renewal would give
+them, and a browser or client that trusts only the old version asks again.
 
 1. To join as a standby, set the new node's standby address and gateway in its management settings, then switch it to
    standby and confirm its standby configuration (see "Two nodes"). Its default route through the standby gateway

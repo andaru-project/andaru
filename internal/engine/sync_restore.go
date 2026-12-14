@@ -719,10 +719,6 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 	}
 	if err = a.sync.finishRestore(r.Context(), src, result.SavedVersion); err != nil {
 		// The stores are saved: whatever stopped sync's part, the answer says the settings changed and how to finish.
-		if refusal := (*msg.Error)(nil); errors.As(err, &refusal) && refusal.Key == syncFetchReplaced {
-			a.restoreFail(w, r, err)
-			return
-		}
 		slog.ErrorContext(r.Context(), "settings sync: the restored settings were saved, but sync was not enabled", "error", err)
 		writeMessage(w, r, http.StatusServiceUnavailable, "SYNC_UNAVAILABLE", msg.New(syncRestoreUnfinished))
 		return
