@@ -706,11 +706,27 @@ func TestResumeRefusesBrokenAdminHashesBeforeTheWipe(t *testing.T) {
 	if err := writeJournal(b.env.Dir, op); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Resume(context.Background(), b.env); err == nil {
-		t.Fatal("resumed a reset with a broken console hash")
+	if _, err := Resume(context.Background(), b.env); !errors.Is(err, errInvalidAdmin) {
+		t.Fatalf("resumed a reset with a broken console hash: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(b.env.StateDir, "addons", "plugin", "settings.json")); err != nil {
 		t.Fatalf("the old state was wiped: %v", err)
+	}
+}
+
+// A planned reset whose admin hashes are broken can still be aborted.
+func TestAbortDropsAPlannedResetWithBrokenAdminHashes(t *testing.T) {
+	b := newBox(t)
+	op := b.plan()
+	op.Admin.Console = []byte("$6$rounds=5000$broken")
+	if err := writeJournal(b.env.Dir, op); err != nil {
+		t.Fatal(err)
+	}
+	if err := Abort(b.env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(journalPath(b.env.Dir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the journal stayed: %v", err)
 	}
 }
 

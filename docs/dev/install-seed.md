@@ -41,10 +41,13 @@ interface, where the administrator signs in as `admin` with the password given t
 `admin`'s web password, and backups and the settings repository carry it, so a backup restore that brings back
 `admin`'s password, and a standby's settings sync, give the console the same one too
 ([#538](https://github.com/andaru-project/andaru/issues/538)). A console that fails to take it keeps its old password,
-which still logs in; the engine logs the failure and gives the hash again at its next start. The helper leaves a hash
-the console already has alone. Only the account with the login `admin` that holds the administrator role is followed:
-another account never sets the console's password, and only root or `admin` itself changes `admin`'s password. Other
-accounts of the web interface have no console login.
+which still logs in; the engine logs the failure and gives the hash again at its next start. Otherwise a start leaves
+the console's password alone, so one set on the console outside Andaru stays until the next change. The helper leaves a
+hash the console already has alone. Only the human account that has the login `admin` and holds the administrator role
+is followed, whichever account that is: after a rename, the account that takes the login gives the console its password
+once it has the role. In the web interface's password page, only root or `admin` itself changes `admin`'s password; a
+restore by an account allowed to restore backups with their secrets brings back the backup's. Other accounts of the web
+interface have no console login.
 On its first start, the
 engine creates `admin` from the seed's hash, before it saves the seed; a failure to create it stops that start, so the
 next one tries again with the seed still there. A hash the store refuses leaves the box with no administrator until

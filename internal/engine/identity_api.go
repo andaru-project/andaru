@@ -194,7 +194,8 @@ func builtinPassword(account identity.Account) bool {
 
 // followConsole gives the console account admin hash, the web interface admin's new password's (#535). It runs in a
 // mutation, under the authorization lock, so the console ends with the last password set. The web's change stands
-// either way: on a failure, logged, the console keeps its old password, which still logs in, until the next change.
+// either way: on a failure, logged, the console keeps its old password, which still logs in, until the next start
+// gives it again (pendingConsole).
 func followConsole(ctx context.Context, consolePassword func(context.Context, []byte) error, hash []byte) {
 	if consolePassword == nil || hash == nil {
 		return
