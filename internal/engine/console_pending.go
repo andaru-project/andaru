@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/identity"
 )
@@ -91,4 +92,28 @@ func followPendingConsole(ctx context.Context, stateDir string, identities ident
 		return
 	}
 	followConsole(ctx, give, hash)
+}
+
+// consolePasswordUnit gives the console account admin a hash with andaru realize console-password, in a transient
+// unit that reads the hash from a root-only file in dir, the engine's runtime directory, never from a command line.
+// Not systemd-run --pipe: it hands its pipes to PID 1 over D-Bus, and SELinux denies dbus-broker reading them
+// (fifo_file, dontaudit'ed), so the unit never started on an enforcing box (#635, as #468). run is runHelper: a failed
+// helper fails with its exit status.
+func consolePasswordUnit(dir string, run func(ctx context.Context, name string, args ...string) error) func(context.Context, []byte) error {
+	return func(ctx context.Context, hash []byte) error {
+		// It runs under the authorization lock, which keeps the console's password the last one set: briefly.
+		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		f, err := os.CreateTemp(dir, "console-password-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(f.Name())
+		_, err = f.Write(hash)
+		if err = errors.Join(err, f.Close()); err != nil {
+			return err
+		}
+		return run(ctx, "/usr/bin/systemd-run", "--quiet", "--collect", "--wait", "--unit=andaru-realize-console-password",
+			"-p", "RuntimeMaxSec=15", "-p", "StandardInput=file:"+f.Name(), andaruBinary, "realize", "console-password")
+	}
 }

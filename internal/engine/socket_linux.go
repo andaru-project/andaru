@@ -259,7 +259,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	nudgeCoordinators := settingsRepository.roleChanged
 	settingsRepository.roleChanged = func() { nudgeCoordinators(); crls.nudge() }
 	collector.applies = &applies.mu
-	consolePending, consolePassword := pendingConsole(stateDir, runConsolePasswordUnit)
+	consolePending, consolePassword := pendingConsole(stateDir, consolePasswordUnit(filepath.Dir(socketPath), runHelper))
 	identityAPI := newIdentityAPI(identities, store, coordinator, consolePending, consolePassword)
 	auditAPI := newAuditAPI(coordinator)
 	backups := newBackupHandler(store, identities, coordinator, stateDir, host.ReadLinks)
