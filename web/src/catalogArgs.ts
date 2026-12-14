@@ -851,6 +851,7 @@ export interface CatalogArgs {
   "backups.sync.restore.doneTitle": Record<never, never>;
   "backups.sync.restore.fetch": Record<never, never>;
   "backups.sync.restore.fetchFailed": Record<never, never>;
+  "backups.sync.restore.fetchSigners": Record<never, never>;
   "backups.sync.restore.fetching": Record<never, never>;
   "backups.sync.restore.head": { commit: string | number; date: string | number; principal: string | number };
   "backups.sync.restore.headCheck": Record<never, never>;
@@ -888,11 +889,13 @@ export interface CatalogArgs {
   "backups.sync.role.standby": Record<never, never>;
   "backups.sync.role.standbyApplies.text": Record<never, never>;
   "backups.sync.role.standbyApplies.title": Record<never, never>;
+  "backups.sync.role.standbyAwaiting.ask": { id: string | number };
   "backups.sync.role.standbyAwaiting.review": Record<never, never>;
   "backups.sync.role.standbyAwaiting.text": { id: string | number; time: string | number };
   "backups.sync.role.standbyAwaiting.title": Record<never, never>;
   "backups.sync.role.standbyFailed": Record<never, never>;
   "backups.sync.save": Record<never, never>;
+  "backups.sync.signers.description": Record<never, never>;
   "backups.sync.signers.edit": Record<never, never>;
   "backups.sync.signers.fingerprint": Record<never, never>;
   "backups.sync.signers.none": Record<never, never>;
@@ -914,6 +917,7 @@ export interface CatalogArgs {
   "backups.sync.status.unpushed": { count: number };
   "backups.sync.status.version": { version: string | number };
   "backups.sync.title": Record<never, never>;
+  "backups.sync.unfinished.title": Record<never, never>;
   "backups.sync.what": Record<never, never>;
   "certificates.actionFailed": Record<never, never>;
   "certificates.addTrustedCa": Record<never, never>;

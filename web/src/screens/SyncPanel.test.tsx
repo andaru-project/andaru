@@ -7,6 +7,7 @@ import { apply, plain, pointers, session, syncStatus } from '../test/fixtures';
 import { act, render, screen, waitForElementToBeRemoved, within } from '../test/render';
 import { fakePolls } from '../test/timers';
 import type { SyncStatus } from '../types';
+import { setTimeZone } from '../timezone';
 import { SyncPanel } from './SyncPanel';
 
 const hostKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl';
@@ -15,13 +16,16 @@ const allCaps = ['backups.create', 'backups.exportSecrets'];
 // A switch to standby applies the standby configuration: it takes configuration.apply too.
 const standbyCaps = [...allCaps, 'configuration.apply'];
 
-const origCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+const origURL = { createObjectURL: Object.getOwnPropertyDescriptor(URL, 'createObjectURL'), revokeObjectURL: Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL') };
 
 afterEach(() => {
-  if (origCreateObjectURL) Object.defineProperty(URL, 'createObjectURL', origCreateObjectURL);
-  else delete (URL as unknown as Record<string, unknown>).createObjectURL;
+  for (const [name, orig] of Object.entries(origURL)) {
+    if (orig) Object.defineProperty(URL, name, orig);
+    else Reflect.deleteProperty(URL, name);
+  }
   vi.restoreAllMocks();
   vi.useRealTimers();
+  setTimeZone('local');
 });
 
 function renderPanel(caps = allCaps, onRestored = vi.fn()) {
@@ -660,6 +664,71 @@ describe('SyncPanel', () => {
     await vi.waitFor(() => expect(screen.getByText('Wrong password.').closest('[role="alert"]')).toHaveFocus());
   });
 
+  it('refreshes the app when a restore stopped after saving, and says how to finish it until it is', async () => {
+    const user = userEvent.setup();
+    const head = 'fedcba9876543210fedcba9876543210fedcba98';
+    const occupied = {
+      repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint,
+      probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+    };
+    const finish = { message: 'English fallback', key: 'api.sync.restoreUnfinished', params: {} };
+    let st: SyncStatus = syncStatus({ ...occupied, fetch: { id: 'f1', pending: false, join: false, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z',
+      allowedSigners: [{ principal: 'admin:ops', key: 'ssh-ed25519 AAAAOPS', fingerprint: 'SHA256:ops' }] } });
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      'POST /api/v1/sync/restore/preview': {
+        state: 'restore-preview', manifest: { savedVersion: '412' }, expectedSavedVersion: '3', expectedIdentityRevision: 2,
+        configurationChanges: { created: 0, updated: 0, deleted: 0 }, secretChanges: { created: 0, updated: 0, deleted: 0 },
+        userChanges: { created: 0, updated: 0, deleted: 0 }, credentialChanges: { created: 0, updated: 0, deleted: 0 },
+        unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false, recoveryAdministrators: [], hardwareFindings: [],
+        head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z', historyCount: 0, history: [], fetch: 'f1',
+      },
+      'POST /api/v1/sync/restore': () => {
+        st = { ...syncStatus(occupied), unfinished: finish };
+        return jsonResponse(503, { error: { code: 'SYNC_UNAVAILABLE', ...finish } });
+      },
+    });
+    const onRestored = vi.fn();
+    renderPanel([...allCaps, 'backups.restore'], onRestored);
+    // The fetch shown says which signers the restore keeps, whoever fetched.
+    expect(await screen.findByText('admin:ops SHA256:ops')).toBeInTheDocument();
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File([new Uint8Array([0x61])], 'id.age'));
+    await user.type(screen.getByLabelText(/^Identity file passphrase/), 'correct horse');
+    await user.click(screen.getByRole('button', { name: 'Preview restore' }));
+    await user.type(await screen.findByLabelText(/^Account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Restore and enable sync' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Restore from the repository?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Restore and enable sync' }));
+    const text = /restored from the repository, but settings sync could not be enabled\. Fetch the repository again/;
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    // The settings and users changed: the app reads them again.
+    expect(onRestored).toHaveBeenCalledTimes(1);
+    // Said once, beside the restore; the status says it again for whoever comes next.
+    expect(screen.getAllByText(text)).toHaveLength(1);
+    expect(screen.queryByText('The restore from the repository is not finished')).not.toBeInTheDocument();
+  });
+
+  it('says a restore is not finished from the status', async () => {
+    fetchRoutes({ '/api/v1/sync': syncStatus({ unfinished: { message: 'x', key: 'api.sync.restoreEnable', params: {} } }) });
+    renderPanel();
+    const alert = (await screen.findByText('The restore from the repository is not finished')).closest('[role="alert"]');
+    expect(alert).toHaveTextContent(/To finish, enable settings sync, signed in to an account that may create backups and export secrets/);
+  });
+
+  it('shows a fetch\'s failure only under the mode it was made for', async () => {
+    const user = userEvent.setup();
+    fetchRoutes({ '/api/v1/sync': syncStatus({
+      repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint,
+      probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+      fetch: { id: 'f1', pending: false, join: true, error: plain('the remote hung up'), at: '2026-12-03T10:01:00Z' },
+    }) });
+    renderPanel([...allCaps, 'backups.restore']);
+    await screen.findByRole('radio', { name: 'Join as a new node' });
+    expect(screen.queryByText('the remote hung up')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Join as a new node' }));
+    expect(screen.getByText('the remote hung up')).toBeInTheDocument();
+  });
+
   it('asks for allowed signers on their field', async () => {
     const user = userEvent.setup();
     const fetchMock = fetchRoutes({ '/api/v1/sync': syncStatus({
@@ -754,13 +823,16 @@ describe('SyncPanel', () => {
     const calls: Array<Record<string, string>> = [];
     fetchRoutes({
       '/api/v1/sync': () => jsonResponse(200, st),
+      // A poll finds it still awaiting, however late the test runs.
+      '/api/v1/applies': () => jsonResponse(200, { pointers: { ...pointers, pending: '7' }, unapplied: true, items: [] }),
       'PUT /api/v1/sync/role': (init) => {
         calls.push(body(init));
         st = { ...st, role: 'standby' };
         return jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'awaiting_confirmation', deadline: '2026-12-08T10:02:00Z' }) });
       },
     });
-    renderPanel(standbyCaps);
+    setTimeZone('UTC');
+    renderPanel([...standbyCaps, 'configuration.read', 'configuration.confirm']);
     await user.click(await screen.findByRole('radio', { name: 'Standby' }));
     const explained = screen.getByText('Switching to standby applies the standby configuration').closest('[role="status"]');
     expect(explained).toHaveTextContent(/Management access then answers on the standby address only/);
@@ -768,10 +840,31 @@ describe('SyncPanel', () => {
     await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
     const awaiting = (await screen.findByText('Confirm the standby configuration')).closest('[role="status"]') as HTMLElement;
-    expect(awaiting).toHaveTextContent(/^Confirm the standby configurationApply 7 runs the standby configuration\. Confirm it by .+, or it rolls back/);
+    expect(awaiting).toHaveTextContent(/^Confirm the standby configurationApply 7 runs the standby configuration\. Confirm it by 10:02(:00)?, or it rolls back/);
     expect(within(awaiting).getByRole('link', { name: 'Review and confirm the apply' })).toHaveAttribute('href', '/changes');
     expect(calls).toEqual([{ role: 'standby', password: 'hunter22' }]);
     expect(screen.queryByText('Switching to standby applies the standby configuration')).not.toBeInTheDocument();
+  });
+
+  it('asks for someone who may confirm the standby configuration when the account cannot', async () => {
+    const user = userEvent.setup();
+    let st: SyncStatus = syncStatus();
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      '/api/v1/applies': () => jsonResponse(403, { error: { code: 'FORBIDDEN', message: 'Forbidden.' } }),
+      'PUT /api/v1/sync/role': () => {
+        st = { ...st, role: 'standby' };
+        return jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'awaiting_confirmation', deadline: '2026-12-08T10:02:00Z' }) });
+      },
+    });
+    // configuration.read without configuration.confirm: Review and apply shows no Confirm.
+    renderPanel([...standbyCaps, 'configuration.read']);
+    await user.click(await screen.findByRole('radio', { name: 'Standby' }));
+    await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
+    const awaiting = (await screen.findByText('Confirm the standby configuration')).closest('[role="status"]') as HTMLElement;
+    expect(within(awaiting).queryByRole('link')).not.toBeInTheDocument();
+    expect(awaiting).toHaveTextContent(/Ask someone who may confirm applies .* andaru ctl applies confirm 7\./);
   });
 
   it.each(['failed', 'rolled_back'] as const)('says why the standby configuration did not apply (%s)', async (state) => {
@@ -842,22 +935,22 @@ describe('SyncPanel', () => {
     await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
     expect(await screen.findByText('Confirm the standby configuration')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Apply the standby configuration again' })).toBeInTheDocument();
-    // Rolled back at its deadline: the engine made the node active again.
+    expect(screen.getByRole('radio', { name: 'Standby' })).toBeChecked();
+    // Rolled back at its deadline: the engine made the node active again, and the role may change again.
     st = { ...st, role: 'active' };
     pending = null;
     await polled(5_000, () => expect(screen.getByRole('radio', { name: 'Active' })).toBeChecked());
+    expect(screen.getByRole('radio', { name: 'Standby' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Apply the standby configuration again' })).not.toBeInTheDocument();
   });
 
-  it('keeps the apply awaiting confirmation when a switch to active is refused', async () => {
+  it('offers no switch of the role while the standby configuration awaits confirmation', async () => {
     const user = userEvent.setup();
     let st: SyncStatus = syncStatus();
     fetchRoutes({
       '/api/v1/sync': () => jsonResponse(200, st),
       '/api/v1/applies': () => jsonResponse(200, { pointers: { ...pointers, pending: '7' }, unapplied: true, items: [] }),
-      'PUT /api/v1/sync/role': (init) => {
-        if (body(init).role === 'active') return jsonResponse(409, { error: { code: 'APPLY_IN_PROGRESS', message: 'An apply awaits confirmation.' } });
+      'PUT /api/v1/sync/role': () => {
         st = { ...st, role: 'standby' };
         return jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'awaiting_confirmation', deadline: '2026-12-08T10:02:00Z' }) });
       },
@@ -867,46 +960,10 @@ describe('SyncPanel', () => {
     await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
     expect(await screen.findByText('Confirm the standby configuration')).toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: 'Active' }));
-    await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
-    await user.click(screen.getByRole('button', { name: 'Switch to active' }));
-    expect(await screen.findByText('An apply awaits confirmation.')).toBeInTheDocument();
-    expect(screen.getByText('Confirm the standby configuration')).toBeInTheDocument();
-  });
-
-  it('keeps a later apply when a poll for an earlier one answers late', async () => {
-    const { polled } = fakePolls();
-    const user = userEvent.setup();
-    const st: SyncStatus = syncStatus({ role: 'standby' });
-    let id = 6;
-    let release = () => {};
-    let polls = 0;
-    fetchRoutes({
-      '/api/v1/sync': () => jsonResponse(200, st),
-      // The first poll, for apply 7, answers once released: apply 7 no longer awaits.
-      '/api/v1/applies': () => {
-        polls++;
-        return new Promise<Response>((resolve) => { release = () => resolve(jsonResponse(200, { pointers: { ...pointers, pending: null }, unapplied: true, items: [] })); });
-      },
-      'PUT /api/v1/sync/role': () => {
-        id++;
-        return jsonResponse(200, { ...st, apply: apply({ id: String(id), state: 'awaiting_confirmation', deadline: '2026-12-08T10:02:00Z' }) });
-      },
-    });
-    renderPanel(standbyCaps);
-    const again = async () => {
-      await user.click(await screen.findByRole('button', { name: 'Apply the standby configuration again' }));
-      await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
-      await user.click(screen.getByRole('button', { name: 'Apply the standby configuration again' }));
-    };
-    await again();
-    expect(await screen.findByText(/Apply 7 runs the standby configuration/)).toBeInTheDocument();
-    await polled(5_000, () => expect(polls).toBe(1));
-    const late = release;
-    await again();
-    expect(await screen.findByText(/Apply 8 runs the standby configuration/)).toBeInTheDocument();
-    await act(async () => { late(); await Promise.resolve(); });
-    expect(screen.getByText(/Apply 8 runs the standby configuration/)).toBeInTheDocument();
+    // The engine refuses either switch until the apply is confirmed or rolled back.
+    expect(screen.getByRole('radio', { name: 'Active' })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'Standby' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Apply the standby configuration again' })).not.toBeInTheDocument();
   });
 
   it('follows the role through the status until the margin of the rollback timer has passed, when the applies cannot be read', async () => {

@@ -446,8 +446,15 @@ func TestSyncJoinInterruptedAfterItsCommit(t *testing.T) {
 			if st := f.b.state(t); st.Enabled || st.Accepted != fetched.Head {
 				t.Fatalf("after the crash: enabled %v, accepted %q, want %s", st.Enabled, st.Accepted, fetched.Head)
 			}
+			// The status says it too, for a session signed in again: the join replaced the accounts.
+			if status, err := f.b.sync.status(t.Context()); err != nil || status.Unfinished == nil || status.Unfinished.Key != syncRestoreEnable {
+				t.Fatalf("status after the crash: %+v, %v", status.Unfinished, err)
+			}
 			if err := f.b.sync.setEnabled(t.Context(), true); err != nil {
 				t.Fatal(err)
+			}
+			if status, err := f.b.sync.status(t.Context()); err != nil || status.Unfinished != nil {
+				t.Fatalf("status once enabled: %+v, %v", status.Unfinished, err)
 			}
 			f.a.saveZone(t, "Meanwhile")
 			f.a.pushOut(t)
@@ -693,6 +700,38 @@ func TestSyncJoinAbandonedForgetsItsHead(t *testing.T) {
 	}
 	if st := b.state(t); st.Refused != nil || st.Accepted != pushed {
 		t.Fatalf("after the pull: refused %+v, accepted %q, want %s", st.Refused, st.Accepted, pushed)
+	}
+}
+
+// A join that stopped once its branch moved says so in the status, until it is joined again; the fetch shows the
+// signers it was verified with, which the join keeps.
+func TestSyncJoinUnfinishedInTheStatus(t *testing.T) {
+	f := newJoinFixture(t)
+	f.fetch(t)
+	status, err := f.b.sync.status(t.Context())
+	if err != nil || status.Fetch == nil || len(status.Fetch.Signers) == 0 || status.Fetch.Signers[0].Principal == "" {
+		t.Fatalf("the fetch's signers in the status: %+v, %v", status.Fetch, err)
+	}
+	f.b.sync.crash = func(point string) error {
+		if point == "restore-moved" {
+			return errors.New("crash")
+		}
+		return nil
+	}
+	if code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan}); code != http.StatusServiceUnavailable {
+		t.Fatalf("join: %d %s", code, body)
+	}
+	f.b.sync.crash, f.b.sync.fetch = nil, nil // the restart
+	if status, err = f.b.sync.status(t.Context()); err != nil || status.Unfinished == nil || status.Unfinished.Key != syncRestoreUnfinished {
+		t.Fatalf("status after the crash: %+v, %v", status.Unfinished, err)
+	}
+	f.b.admin = f.a.syncFixture.admin // node b's accounts are node a's now
+	f.fetch(t)
+	if code, body := f.join(t, "join-2", map[string]string{f.mgmt: f.lan}); code != http.StatusOK {
+		t.Fatalf("the retried join: %d %s", code, body)
+	}
+	if status, err = f.b.sync.status(t.Context()); err != nil || status.Unfinished != nil {
+		t.Fatalf("status once joined: %+v, %v", status.Unfinished, err)
 	}
 }
 

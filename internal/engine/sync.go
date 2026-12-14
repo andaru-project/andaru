@@ -676,7 +676,8 @@ func (c *syncCoordinator) reset(ctx context.Context) error {
 		return err
 	}
 	// Disabling already forgot the push and a restore's retry.
-	st.Processed, st.ExportedRecipient, st.Accepted = 0, "", ""
+	// A restore that stopped after its commit is not finished once its history goes.
+	st.Processed, st.ExportedRecipient, st.Accepted, st.BeforeRestore = 0, "", "", nil
 	c.forgetPull(&st)
 	if err = c.save(st); err != nil {
 		return err

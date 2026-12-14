@@ -150,6 +150,8 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const canRestore = canExportSecrets && session.capabilities.includes('backups.restore');
   // A switch to standby applies the standby configuration, as an apply does.
   const canApply = session.capabilities.includes('configuration.apply');
+  // Review and apply shows the apply, and its Confirm, only with both.
+  const canConfirm = session.capabilities.includes('configuration.read') && session.capabilities.includes('configuration.confirm');
 
   // A draft is null until edited, so the saved settings show.
   const [repositoryUrl, setRepositoryUrl] = useState<string | null>(null);
@@ -177,12 +179,12 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const awaitedId = standbyAwaiting ? standbyApply.id : '';
   const awaitedDeadline = standbyAwaiting ? standbyApply.deadline : undefined;
   const followStandbyApply = useCallback(() => {
-    // A poll answered late clears only the apply it followed, not one a later switch made.
-    const done = () => setStandbyApply((current) => (current?.id === awaitedId ? null : current));
+    // No later switch is offered while the apply awaits confirmation: the one followed is the one shown.
+    const done = () => setStandbyApply(null);
     void api.listApplies().then((applies) => {
       if (applies.pointers.pending === awaitedId) return;
       done();
-      void reload(); // a rollback at its deadline made the node active again
+      void reload(); // a rollback at its deadline may have put the role back
     }, () => {
       // Unreadable, as for an account without configuration.read: the status still says the role. The rollback timer
       // fires up to its margin (60 s) after the deadline, so the status is followed until then and a poll beyond it.
@@ -296,8 +298,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
 
   function changeRole(next: SyncRole) {
     if (!rolePassword) return refuse('rolePassword', t('backups.sync.passwordRequired'));
-    // An apply awaiting confirmation stays until an answer replaces it: a refused switch leaves it awaiting.
-    setStandbyApply((current) => (current?.state === 'awaiting_confirmation' || current?.state === 'activating' ? current : null));
+    setStandbyApply(null);
     setStandbyMissing(false);
     void run('role', async () => {
       try {
@@ -383,6 +384,11 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
         expectedHead: preview.data.head,
         fetch: preview.data.fetch,
         mapping: join ? mapping : undefined,
+      }).catch((err: unknown) => {
+        // A restore that stopped after saving the stores still changed the settings and users (the status says how
+        // to finish); the 503 is told apart only from the status, so any one refreshes the app.
+        if (err instanceof ApiError && err.status === 503) onRestored();
+        throw err;
       }).finally(() => { setPassword(''); setConfirmRestore(false); });
       setPreview(null);
       setRestorePassphrase('');
@@ -458,15 +464,20 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
           {t(restored === 'join' ? 'backups.sync.join.done' : 'backups.sync.restore.done')}
         </Alert>
       )}
+      {/* The restore's own failure already says it. */}
+      {status.unfinished && error?.kind !== 'restore' && (
+        <Alert color="orange" role="alert" title={t('backups.sync.unfinished.title')}>{engineText(status.unfinished)}</Alert>
+      )}
 
       <Stack gap="xs">
         <Radio.Group label={t('backups.sync.role.label')} description={t('backups.sync.role.description')} value={picked ?? status.role} onChange={(value) => setRole(value as SyncRole)}>
           <Group mt="xs">
-            <Radio value="active" label={t('backups.sync.role.active')} disabled={locked} />
-            <Radio value="standby" label={t('backups.sync.role.standby')} disabled={locked || !canApply} />
+            {/* Neither switch is made while the apply awaits confirmation. */}
+            <Radio value="active" label={t('backups.sync.role.active')} disabled={locked || standbyAwaiting} />
+            <Radio value="standby" label={t('backups.sync.role.standby')} disabled={locked || standbyAwaiting || !canApply} />
           </Group>
         </Radio.Group>
-        {!picked && status.role === 'standby' && canApply && (
+        {!picked && status.role === 'standby' && canApply && !standbyAwaiting && (
           <Group><Button size="xs" variant="default" disabled={locked} onClick={() => setReapply(true)}>{t('backups.sync.role.reapply')}</Button></Group>
         )}
         {picked && (
@@ -494,7 +505,9 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
           <Alert color="orange" role="status" title={t('backups.sync.role.standbyAwaiting.title')}>
             <Stack gap="xs">
               <Text size="sm">{t('backups.sync.role.standbyAwaiting.text', { id: standbyApply.id, time: standbyApply.deadline ? clock(standbyApply.deadline, timeZone) : t('pending.unknownTime') })}</Text>
-              <Anchor component={Link} to="/changes" size="sm">{t('backups.sync.role.standbyAwaiting.review')}</Anchor>
+              {canConfirm
+                ? <Anchor component={Link} to="/changes" size="sm">{t('backups.sync.role.standbyAwaiting.review')}</Anchor>
+                : <Text size="sm">{t('backups.sync.role.standbyAwaiting.ask', { id: standbyApply.id })}</Text>}
             </Stack>
           </Alert>
         )}
@@ -635,7 +648,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
             </Button>
           </Group>
           {status.fetch?.pending && <Text size="sm" c="dimmed" role="status">{t('backups.sync.restore.fetching')}</Text>}
-          {status.fetch?.error && <Alert color="red" role="alert" title={t('backups.sync.restore.fetchFailed')}>{engineText(status.fetch.error)}</Alert>}
+          {status.fetch?.error && status.fetch.join === join && <Alert color="red" role="alert" title={t('backups.sync.restore.fetchFailed')}>{engineText(status.fetch.error)}</Alert>}
           {fetched && status.fetch?.head && (
             <>
               <Alert color="yellow" role="status" title={t('backups.sync.restore.headTitle')}>
@@ -645,6 +658,15 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
                   </Text>
                   {status.fetch.subject && <Text size="sm">{t('backups.sync.restore.subject', { subject: status.fetch.subject })}</Text>}
                   {status.fetch.version && <Text size="sm">{t('backups.sync.restore.savedVersion', { version: status.fetch.version })}</Text>}
+                  {/* The signers a restore or join keeps: those of this fetch, which another session may have made. */}
+                  {status.fetch.allowedSigners && status.fetch.allowedSigners.length > 0 && (
+                    <>
+                      <Text size="sm">{t('backups.sync.restore.fetchSigners')}</Text>
+                      <List size="sm">
+                        {status.fetch.allowedSigners.map((s) => <List.Item key={s.key}><Text span ff="monospace" inherit style={{ overflowWrap: 'anywhere' }}>{`${s.principal} ${s.fingerprint}`}</Text></List.Item>)}
+                      </List>
+                    </>
+                  )}
                   <Text size="sm">{t('backups.sync.restore.headCheck')}</Text>
                 </Stack>
               </Alert>

@@ -1714,7 +1714,11 @@ export interface SyncStatus {
   probe?: { id: string; pending: boolean; hostKey?: string; fingerprint?: string; empty?: boolean; error?: EngineMessage; at: string };
   // The last fetch of the repository's head for a restore, and the head it verified, with its signer and date.
   // join says the fetch is for this node joining the repository; subject and version describe the head.
-  fetch?: { id: string; pending: boolean; join: boolean; head?: string; principal?: string; date?: string; subject?: string; version?: string; error?: EngineMessage; at: string };
+  // allowedSigners are those it was verified with, which a restore or join from it keeps.
+  fetch?: {
+    id: string; pending: boolean; join: boolean; head?: string; principal?: string; date?: string; subject?: string; version?: string; error?: EngineMessage; at: string;
+    allowedSigners?: Array<{ principal: string; key: string; fingerprint: string }>;
+  };
   // The allowed signers every verification of the repository takes.
   allowedSigners: Array<{ principal: string; key: string; fingerprint: string }>;
   // The last remote head this node took or pushed.
@@ -1733,6 +1737,8 @@ export interface SyncStatus {
   refused?: SyncHead;
   // The last pull, and the remote head it found.
   pull?: { id: string; pending: boolean; at: string; head?: string; error?: EngineMessage };
+  // A restore or join that saved the settings but did not enable sync, and how to finish it.
+  unfinished?: EngineMessage;
 }
 
 // SyncHead is a remote head a pull verified, with its signer and date, the warnings of its earlier commits and,

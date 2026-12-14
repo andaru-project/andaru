@@ -70,6 +70,8 @@ type syncFetchState struct {
 	Join    bool      `json:"join"`
 	At      time.Time `json:"at"`
 	signers []string
+	// Signers are signers as the status shows them, so a panel shows which a restore or join from this fetch keeps.
+	Signers []syncSigner `json:"allowedSigners,omitempty"`
 }
 
 // syncRestore is what a restore reads from the fetched head: the four stores' documents, the head, its signer and

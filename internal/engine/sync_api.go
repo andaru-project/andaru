@@ -104,6 +104,9 @@ type syncStatus struct {
 	Held               *syncHead       `json:"held,omitempty"`
 	Refused            *syncHead       `json:"refused,omitempty"`
 	Pull               *syncPullState  `json:"pull,omitempty"`
+	// Unfinished says a restore or join saved this node's settings but did not enable sync, and how to finish it: kept
+	// here, and not only in the restore's answer, for a session signed in again or another administrator.
+	Unfinished *msg.Error `json:"unfinished,omitempty"`
 }
 
 func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
@@ -118,14 +121,31 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 		return syncStatus{}, err
 	}
 	commitErr := c.commitErr
-	head, err := c.ownHead(ctx) // an interrupted restore's head is not this node's: its restore is still to finish
+	head, interrupted, err := c.restoreHead(ctx)
 	if err != nil {
 		commitErr = msg.Keep(syncCommitFailed, err)
 	}
+	if interrupted {
+		head = "" // an interrupted restore's head is not this node's: its restore is still to finish
+	}
 	out := syncStatus{Enabled: st.Enabled, RepositoryURL: st.RepositoryURL, HostKey: st.HostKey, NodeName: st.NodeName, Role: st.role(),
 		Identity: id != nil, IdentityExported: st.exported(id), DeployKey: c.publicKey("deploy"), SigningKey: c.publicKey("signing"),
-		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe, Fetch: c.fetch, AllowedSigners: signersOf(st.AllowedSigners),
+		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe, AllowedSigners: signersOf(st.AllowedSigners),
 		Accepted: st.Accepted, Held: st.Held, Refused: st.Refused, Pull: c.pull}
+	if c.fetch != nil {
+		fetch := *c.fetch
+		fetch.Signers = signersOf(fetch.signers)
+		out.Fetch = &fetch
+	}
+	// A restore saved the stores once BeforeRestore is set, and finished once sync is enabled: with its commit, Enable
+	// finishes it; without, it is restored again. shortcut: a restore that stopped between saving the stores and
+	// saving BeforeRestore (a crash or a failed settings write) is said only in its answer.
+	if !st.Enabled && (interrupted || st.BeforeRestore != nil) {
+		out.Unfinished = msg.New(syncRestoreUnfinished)
+		if head != "" {
+			out.Unfinished = msg.New(syncRestoreEnable)
+		}
+	}
 	if key, err := parseHostKey(st.HostKey); err == nil {
 		out.HostKeyFingerprint = ssh.FingerprintSHA256(key)
 	}

@@ -93,7 +93,7 @@ export function SyncSigners({ api, signers, canEdit, onSaved, onSessionLost }: S
             <Textarea
               classNames={{ input: 'mono-input' }}
               label={t('backups.sync.restore.signers.label')}
-              description={t('backups.sync.restore.signers.description')}
+              description={t('backups.sync.signers.description')}
               autosize
               minRows={2}
               disabled={busy}
