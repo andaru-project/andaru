@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,6 +30,7 @@ import (
 const (
 	consoleFingerprint   msg.Key = "api.console.fingerprint"
 	consoleSeedConfirmed msg.Key = "api.console.seedConfirmed"
+	consoleSeedFailed    msg.Key = "api.console.seedFailed"
 	consoleSeedPending   msg.Key = "api.console.seedPending"
 	consoleSeedRefused   msg.Key = "api.console.seedRefused"
 	consoleSeedReturned  msg.Key = "api.console.seedRolledBack"
@@ -63,6 +63,8 @@ type installSeed struct {
 	mu        sync.Mutex
 	refused   *msg.Error
 	confirmed bool
+	// applying says the seed's apply request runs: its generation reads as never started until realize's checks pass.
+	applying bool
 	// confirming makes one confirmation at a time; lastRefusal is the last one's refusal, logged once.
 	confirming  sync.Mutex
 	lastRefusal string
@@ -242,10 +244,17 @@ func (s *installSeed) apply(ctx context.Context) {
 		return
 	}
 	request, _ := json.Marshal(map[string]any{"savedVersion": record.SavedVersion, "confirmTimeoutSeconds": seedConfirmSeconds})
-	if code, reply, _ := s.call(ctx, "/api/v1/applies", request); code != http.StatusOK {
-		s.refuse(ctx, msg.Wrap(installSeedNotActive, errors.New(reply)))
+	s.mu.Lock()
+	s.applying = true
+	s.mu.Unlock()
+	code, reply, _ := s.call(ctx, "/api/v1/applies", request)
+	if code != http.StatusOK {
+		s.refuse(ctx, msg.Wrap(installSeedNotActive, errors.New(reply))) // ends applying with the refusal
 		return
 	}
+	s.mu.Lock()
+	s.applying = false
+	s.mu.Unlock()
 	s.confirm(ctx)
 }
 
@@ -298,7 +307,7 @@ func (s *installSeed) confirm(ctx context.Context) {
 func (s *installSeed) refuse(ctx context.Context, why *msg.Error) {
 	slog.ErrorContext(ctx, "the install settings are not applied", "error", why)
 	s.mu.Lock()
-	s.refused = why
+	s.refused, s.applying = why, false
 	s.mu.Unlock()
 }
 
@@ -341,18 +350,29 @@ func (s *installSeed) consoleText() string {
 			lines = append(lines, msg.New(consoleFingerprint).With(map[string]any{"fingerprint": sum}).Error())
 		}
 	}
+	// The flags and the generation are read together: the seed's apply cannot start, or end, between them.
 	s.mu.Lock()
-	refused, confirmed := s.refused, s.confirmed
+	refused, confirmed, applying := s.refused, s.confirmed, s.applying
+	var g *generation.Generation
+	_, err := os.Lstat(s.record())
+	recorded := err == nil
+	if recorded && !confirmed && refused == nil {
+		g, _ = s.first()
+	}
 	s.mu.Unlock()
 	if confirmed {
 		lines = append(lines, msg.New(consoleSeedConfirmed).Error())
 	} else if refused != nil {
 		lines = append(lines, msg.New(consoleSeedRefused).With(map[string]any{"detail": refused.Error()}).Error())
-	} else if _, err := os.Lstat(s.record()); err == nil {
-		if g, _ := s.first(); g != nil && (g.State.State == generation.Awaiting || g.State.State == generation.Activating) && g.Deadline != nil {
+	} else if recorded {
+		if g != nil && (g.State.State == generation.Awaiting || g.State.State == generation.Activating) && g.Deadline != nil {
 			lines = append(lines, msg.New(consoleSeedPending).With(map[string]any{"id": g.ID, "deadline": g.Deadline.UTC().Format("15:04 UTC")}).Error())
-		} else if g != nil && slices.Contains([]string{generation.RolledBack, generation.Failed}, g.State.State) {
+		} else if g != nil && g.State.State == generation.RolledBack {
 			lines = append(lines, msg.New(consoleSeedReturned).Error())
+		} else if g != nil && g.State.State == generation.Failed && !applying {
+			// While the seed's apply request runs, its generation reads as never started until its checks pass, and a
+			// refusal is recorded before the request answers. A failed apply may have changed nothing: nothing returned.
+			lines = append(lines, msg.New(consoleSeedFailed).Error())
 		}
 	}
 	if len(lines) == 0 {

@@ -180,11 +180,32 @@ it('shows only the error when the review cannot load', async () => {
 
 it('disables Apply while the apply runs', async () => {
   routes({ 'POST /api/v1/applies': () => new Promise<Response>(() => {}) });
-  show(unapplied);
+  const { rerender } = show(unapplied);
 
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
   expect(screen.getByRole('button', { name: 'Apply saved version 5' })).toBeDisabled();
   expect(screen.getByRole('status', { name: 'Applying' })).toBeInTheDocument();
+  // The shell hears of the apply while its checks run: the tab that applies keeps one status, its own.
+  rerender({ applies: { ...live, items: [apply({ id: '2', savedVersion: '5', state: 'activating' }), apply({})] }, head: '5' });
+  expect(screen.getByRole('status', { name: 'Applying' })).toBeInTheDocument();
+  expect(screen.queryByRole('status', { name: 'Activating' })).not.toBeInTheDocument();
+  // Another session's apply of another version, which this one waits behind, still shows.
+  rerender({ applies: { ...live, items: [apply({ id: '2', savedVersion: '4', state: 'activating' }), apply({})] }, head: '5' });
+  expect(screen.getByRole('status', { name: 'Activating' })).toHaveTextContent('Applying saved version 4');
+});
+
+it('names the version it sent while the apply runs, after a reload reviews a newer one', async () => {
+  let head = '5';
+  routes({ 'POST /api/v1/applies': () => new Promise<Response>(() => {}), '/api/v1/versions?': () => jsonResponse(200, head === '5' ? history('5', '4', '3', '2') : history('6', '5', '4', '3', '2')) });
+  const { rerender } = show(unapplied);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  head = '6';
+  rerender({ applies: { ...live, items: [apply({ id: '2', savedVersion: '5', state: 'activating' }), apply({})] }, head: '6' });
+  await userEvent.click(within(await screen.findByRole('status', { name: 'Saved version 6 arrived since this review.' })).getByRole('button', { name: 'Reload' }));
+  expect(await screen.findByRole('button', { name: 'Apply saved version 6' })).toBeDisabled();
+  expect(screen.getByRole('status', { name: 'Applying' })).toHaveTextContent('Applying saved version 5.');
+  expect(screen.queryByRole('status', { name: 'Activating' })).not.toBeInTheDocument();
 });
 
 it('blocks the apply on a preview error and lists its path', async () => {
@@ -279,14 +300,30 @@ it('is not stale when the review saw a newer apply than the shell last polled', 
   expect(screen.queryByLabelText('DMZ created')).not.toBeInTheDocument();
 });
 
-it('is stale when the shell saw a newer apply, and Reload refreshes the shell too', async () => {
+it('is stale when the shell saw a newer apply that moved live, and Reload refreshes the shell too', async () => {
   routes();
-  const { onChanged } = show({ applies: { ...live, items: [apply({ id: '2', savedVersion: '3', state: 'rolled_back' }), apply({})] }, head: '5' });
+  const { onChanged } = show({ applies: { ...live, pointers: { ...live.pointers, live: '2' }, items: [apply({ id: '2', savedVersion: '3', state: 'confirmed' }), apply({})] }, head: '5' });
 
   expect(await screen.findByRole('status', { name: 'The live configuration changed since this review.' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Apply saved version 5' })).toBeDisabled();
   await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
   expect(onChanged).toHaveBeenCalled();
+});
+
+it.each(['failed', 'rolled_back'] as const)('is not stale when a newer apply %s and left live as the review read it', async (state) => {
+  routes();
+  show({ applies: { ...live, items: [apply({ id: '2', savedVersion: '3', state }), apply({})] }, head: '5' });
+
+  expect(await screen.findByRole('button', { name: 'Apply saved version 5' })).toBeEnabled();
+  expect(screen.queryByText(/since this review/)).not.toBeInTheDocument();
+});
+
+it('is stale when the apply the review saw live was rolled back', async () => {
+  // The review loaded while apply 2 awaited confirmation; it has since rolled back to apply 1.
+  routes({ '/api/v1/applies': { pointers: { ...pointers, confirmed: '1', pending: '2', live: '2' }, unapplied: true, items: [apply({ id: '2', savedVersion: '4', state: 'awaiting_confirmation' }), apply({})] } });
+  show({ applies: { ...live, items: [apply({ id: '2', savedVersion: '4', state: 'rolled_back' }), apply({})] }, head: '5' });
+
+  expect(await screen.findByRole('status', { name: 'The live configuration changed since this review.' })).toBeInTheDocument();
 });
 
 it('offers a reload when the review cannot load', async () => {

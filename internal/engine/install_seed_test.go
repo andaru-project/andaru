@@ -17,6 +17,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 type seedAudits struct{ events []audit.Event }
@@ -150,7 +151,7 @@ func TestInstallSeedNotConfirmed(t *testing.T) {
 	}
 	b := newSeedBench(t, "management.json")
 	b.applied = generation.Failed
-	if b.start(t.Context()); !strings.Contains(b.seed.consoleText(), "are not live: the firewall returned to its factory network") {
+	if b.start(t.Context()); !strings.Contains(b.seed.consoleText(), "are not live: the apply failed.") {
 		t.Fatalf("failed: console %q", b.seed.consoleText())
 	}
 	b = newSeedBench(t, "management.json")
@@ -425,6 +426,54 @@ func TestInstallSeedConfirmsOnlyItsOwn(t *testing.T) {
 }
 
 // A seed that rolled back goes once a later configuration is confirmed, with no setup recorded for it.
+// While the seed's own apply runs, its generation, which reads as never started until realize's checks pass, is not
+// shown as failed.
+func TestInstallSeedConsoleWhileItsApplyRuns(t *testing.T) {
+	b := newSeedBench(t, "management.json")
+	b.applied = ""
+	b.start(t.Context())
+	if _, err := generation.Create(generation.Dir(b.seed.stateDir), generation.Manifest{SavedVersion: "1", CreatedAt: created, ConfirmTimeoutSeconds: 600}, nil); err != nil {
+		t.Fatal(err)
+	}
+	b.seed.applying = true
+	if text := b.seed.consoleText(); strings.Contains(text, "apply failed") {
+		t.Fatalf("while applying: console %q", text)
+	}
+	b.seed.applying = false
+	if text := b.seed.consoleText(); !strings.Contains(text, "are not live: the apply failed.") {
+		t.Fatalf("after: console %q", text)
+	}
+}
+
+// A refusal by the checks is recorded as a failed generation before the seed's apply request answers: while it runs,
+// the console does not call it failed.
+func TestInstallSeedConsoleWhileItsRefusedApplyAnswers(t *testing.T) {
+	b := newSeedBench(t, "management.json")
+	b.applied = ""
+	b.start(t.Context())
+	seedGeneration(t, b.seed.stateDir, generation.Failed)
+	b.seed.applying = true
+	if text := b.seed.consoleText(); strings.Contains(text, "apply failed") {
+		t.Fatalf("while applying: console %q", text)
+	}
+	b.seed.applying = false
+	if text := b.seed.consoleText(); !strings.Contains(text, "are not live: the apply failed.") {
+		t.Fatalf("after: console %q", text)
+	}
+}
+
+// A refused apply records its refusal as it stops applying: the console never shows the apply as failed in between.
+func TestInstallSeedRefusalEndsApplying(t *testing.T) {
+	b := newSeedBench(t, "management.json")
+	b.applied = ""
+	b.start(t.Context())
+	b.seed.applying = true
+	b.seed.refuse(t.Context(), msg.New(installSeedNotActive))
+	if b.seed.applying {
+		t.Fatal("still applying after the refusal")
+	}
+}
+
 func TestInstallSeedFinishAfterRollback(t *testing.T) {
 	b := newSeedBench(t, "management.json")
 	b.applied = ""
