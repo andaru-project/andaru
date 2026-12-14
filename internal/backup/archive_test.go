@@ -324,7 +324,9 @@ func TestV1ArchiveRemainsReadableWithoutIdentityMembers(t *testing.T) {
 }
 
 // Format 3 holds one finding of the engine's: a live generation realizes a newer saved version, nothing is unapplied.
-// Format 2 keeps the areas derived from the versions, and a later format is unsupported (#233).
+// Format 4 holds another: the live generation is a standby configuration of the saved version itself, so the network
+// is unapplied at an equal version (#566). Format 2 keeps the areas derived from the versions, and a later format is
+// unsupported (#233).
 func TestFormat3UnappliedAreas(t *testing.T) {
 	archive := func(format int, live any, liveSaved string, areas []string) []byte {
 		config, users := []byte(configJSON), []byte(usersJSON)
@@ -359,7 +361,11 @@ func TestFormat3UnappliedAreas(t *testing.T) {
 		{3, 3, "7", []string{"network"}, "INVALID_ARCHIVE"},
 		{3, nil, "", []string{}, "INVALID_ARCHIVE"},
 		{3, nil, "", []string{"network"}, "INVALID_ARCHIVE"},
-		{4, 3, "6", []string{"network"}, "UNSUPPORTED_SCHEMA"},
+		{4, 3, "7", []string{"network"}, ""},
+		{4, 3, "7", []string{}, "INVALID_ARCHIVE"},
+		{4, 3, "6", []string{"network"}, "INVALID_ARCHIVE"},
+		{4, nil, "", []string{"network"}, "INVALID_ARCHIVE"},
+		{5, 3, "7", []string{"network"}, "UNSUPPORTED_SCHEMA"},
 	} {
 		_, err := Decode(context.Background(), archive(c.format, c.live, c.liveSaved, c.areas), "")
 		var e *Error
@@ -368,22 +374,26 @@ func TestFormat3UnappliedAreas(t *testing.T) {
 		}
 	}
 
-	// The engine's finding takes format 3 only when it changes the areas; a format 1 archive cannot carry it, and
-	// every other archive stays readable by older releases.
+	// The engine's findings take formats 3 and 4 only when they change the areas; a format 1 archive cannot carry
+	// them, and every other archive stays readable by older releases.
 	for _, c := range []struct {
 		realized  bool
+		standby   bool
 		users     []byte
 		liveSaved string
 		format    int
 		areas     []string
 	}{
-		{true, []byte(usersJSON), "6", 3, []string{}},
-		{true, nil, "6", 1, []string{"network"}},
-		{true, []byte(usersJSON), "7", 2, []string{}},
-		{false, []byte(usersJSON), "6", 2, []string{"network"}},
+		{true, false, []byte(usersJSON), "6", 3, []string{}},
+		{true, false, nil, "6", 1, []string{"network"}},
+		{true, false, []byte(usersJSON), "7", 2, []string{}},
+		{false, false, []byte(usersJSON), "6", 2, []string{"network"}},
+		{false, true, []byte(usersJSON), "7", 4, []string{"network"}},
+		{false, true, []byte(usersJSON), "6", 2, []string{"network"}},
+		{false, true, nil, "7", 1, []string{}},
 	} {
 		source := sourceFixture()
-		source.Realized, source.Network.LiveSavedVersion = c.realized, c.liveSaved
+		source.Realized, source.Standby, source.Network.LiveSavedVersion = c.realized, c.standby, c.liveSaved
 		raw, err := Encode(context.Background(), source, Documents{Configuration: json.RawMessage(configJSON), Users: c.users}, "")
 		if err != nil {
 			t.Fatal(err)

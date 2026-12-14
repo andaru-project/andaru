@@ -470,7 +470,8 @@ func TestCredentialBackupRequiresHumanReauthenticationAndEncryption(t *testing.T
 }
 
 // A backup taken after only a notification channel was saved over the live generation's version reports nothing
-// unapplied, unless that generation is a standby configuration; one taken after a zone was saved reports the network.
+// unapplied, unless that generation is a standby configuration, even of the saved version itself (#566); one taken
+// after a zone was saved reports the network.
 func TestBackupUnappliedIgnoresSavedChannels(t *testing.T) {
 	requireRoot(t)
 	stateDir := filepath.Join(privateTestDir(t), "state")
@@ -547,5 +548,15 @@ func TestBackupUnappliedIgnoresSavedChannels(t *testing.T) {
 	}
 	if got := areas(2); !slices.Equal(got, []string{"network"}) {
 		t.Fatalf("a saved zone left %q unapplied", got)
+	}
+	// A standby configuration derived from the saved head realizes it no more.
+	if _, err := generation.Create(generationDir, generation.Manifest{SavedVersion: "3", Standby: true, CreatedAt: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)}, map[string][]byte{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(generationDir, "pointers.json"), []byte(`{"confirmed":3,"lastKnownGood":null,"pending":null,"live":3}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := areas(4); !slices.Equal(got, []string{"network"}) {
+		t.Fatalf("a standby configuration of the saved head left %q unapplied", got)
 	}
 }

@@ -551,8 +551,8 @@ func validOperationID(value string) bool {
 }
 
 func validManifest(m backup.Manifest) bool {
-	shape := min(m.FormatVersion, 2) // format 3 holds what format 2 does
-	if m.FormatVersion < 1 || m.FormatVersion > 3 || len(m.BackupID) != 32 || m.AndaruVersion == "" || len(m.AndaruVersion) > 128 || !validVersion(config.Version(m.SavedVersion)) || m.CreatedAt.IsZero() || m.CreatedAt.Location() != time.UTC || len(m.Scopes) < shape || m.Payloads == nil || m.SavedButUnappliedAreas == nil {
+	shape := min(m.FormatVersion, 2) // formats 3 and 4 hold what format 2 does
+	if m.FormatVersion < 1 || m.FormatVersion > 4 || len(m.BackupID) != 32 || m.AndaruVersion == "" || len(m.AndaruVersion) > 128 || !validVersion(config.Version(m.SavedVersion)) || m.CreatedAt.IsZero() || m.CreatedAt.Location() != time.UTC || len(m.Scopes) < shape || m.Payloads == nil || m.SavedButUnappliedAreas == nil {
 		return false
 	}
 	if _, err := hex.DecodeString(m.BackupID); err != nil {

@@ -49,6 +49,9 @@ type Source struct {
 	// Realized says the live generation realizes the saved version although it was made from an older one: what
 	// changed since takes effect when saved, as notifications do. Only format 3 can say so (#233).
 	Realized bool
+	// Standby says the live generation is a standby configuration derived from the saved version: it realizes
+	// none of it, though their versions are equal. Only format 4 can say so (#566).
+	Standby bool
 }
 
 type Payload struct {
@@ -98,7 +101,7 @@ func validSource(source Source) bool {
 }
 
 func unapplied(source Source) []string {
-	if source.Network.Live == nil || source.Network.LiveSavedVersion != source.SavedVersion && !source.Realized {
+	if source.Network.Live == nil || source.Standby || source.Network.LiveSavedVersion != source.SavedVersion && !source.Realized {
 		return []string{"network"}
 	}
 	return []string{}
@@ -144,14 +147,18 @@ func Encode(ctx context.Context, source Source, docs Documents, passphrase strin
 	}
 	// Format 1 holds the configuration alone, format 2 the users too. Format 3 holds what format 2 does, and is
 	// written only when its areas say what format 2 cannot: a live generation that realizes a newer saved version.
-	// Older releases refuse it as unsupported rather than read those areas as a lie; format 1 cannot carry it.
+	// Format 4 is format 3's counterpart: a live standby configuration derived from the saved version itself.
+	// Older releases refuse them as unsupported rather than read those areas as a lie; format 1 cannot carry them.
 	format := 1
 	if docs.Users != nil {
 		format = 2
 	}
 	source.Realized = source.Realized && format == 2 && source.Network.Live != nil && source.Network.LiveSavedVersion != source.SavedVersion
+	source.Standby = source.Standby && format == 2 && source.Network.Live != nil && source.Network.LiveSavedVersion == source.SavedVersion
 	if source.Realized {
 		format = 3
+	} else if source.Standby {
+		format = 4
 	}
 	manifest := Manifest{FormatVersion: format, CreatedAt: source.CapturedAt.UTC(), AndaruVersion: source.AndaruVersion, SavedVersion: source.SavedVersion, Scopes: []string{}, Payloads: map[string]Payload{}, Network: source.Network, SavedButUnappliedAreas: unapplied(source)}
 	var identity [16]byte
@@ -255,18 +262,20 @@ func decodeManifest(raw []byte) (Manifest, error) {
 	if decoder.Decode(&manifest) != nil {
 		return Manifest{}, invalid
 	}
-	if manifest.FormatVersion < 1 || manifest.FormatVersion > 3 {
+	if manifest.FormatVersion < 1 || manifest.FormatVersion > 4 {
 		return Manifest{}, &Error{Code: "UNSUPPORTED_SCHEMA"}
 	}
-	shape := min(manifest.FormatVersion, 2) // format 3 holds what format 2 does
+	shape := min(manifest.FormatVersion, 2) // formats 3 and 4 hold what format 2 does
 	id, err := hex.DecodeString(manifest.BackupID)
-	source := Source{AndaruVersion: manifest.AndaruVersion, SavedVersion: manifest.SavedVersion, CapturedAt: manifest.CreatedAt, Network: manifest.Network}
+	source := Source{AndaruVersion: manifest.AndaruVersion, SavedVersion: manifest.SavedVersion, CapturedAt: manifest.CreatedAt, Network: manifest.Network,
+		Realized: manifest.FormatVersion == 3, Standby: manifest.FormatVersion == 4}
 	_, offset := manifest.CreatedAt.Zone()
 	if err != nil || len(id) != 16 || !validSource(source) || offset != 0 || manifest.Scopes == nil || manifest.SavedButUnappliedAreas == nil ||
-		!slices.Equal(manifest.SavedButUnappliedAreas, unapplied(source)) && manifest.FormatVersion != 3 ||
-		// Format 3 says only that a live generation realizes a newer saved version: the engine's finding, which only it
-		// could check, and the one archive written in it.
-		manifest.FormatVersion == 3 && (source.Network.Live == nil || source.Network.LiveSavedVersion == source.SavedVersion || len(manifest.SavedButUnappliedAreas) != 0) {
+		!slices.Equal(manifest.SavedButUnappliedAreas, unapplied(source)) ||
+		// Formats 3 and 4 each say one finding of the engine's, which only it could check, and are accepted only in the
+		// one shape written in them: format 3 that a live generation realizes a newer saved version, format 4 that the
+		// live generation is a standby configuration derived from the saved version itself.
+		manifest.FormatVersion >= 3 && (source.Network.Live == nil || (source.Network.LiveSavedVersion == source.SavedVersion) != source.Standby) {
 		return Manifest{}, invalid
 	}
 	maxScopes := 2

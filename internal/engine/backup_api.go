@@ -315,6 +315,7 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 		CapturedAt:    captured,
 		Network:       backup.NetworkObservation{Live: observed.Live, Pending: observed.Pending, LiveSavedVersion: observed.LiveSavedVersion},
 		Realized:      realized,
+		Standby:       observed.LiveStandby,
 	}, backup.Documents{Configuration: documents.Configuration, ConfigurationSecrets: documents.ConfigurationSecrets, Users: identityDocuments.Users, UserCredentials: identityDocuments.UserCredentials}, options.Passphrase)
 	if err != nil {
 		writeBackupError(w, r, err)

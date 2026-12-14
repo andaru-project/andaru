@@ -91,10 +91,8 @@ needs one.
 - **What reads the live generation.** The applies list marks a standby generation (`standby: true`). Review and apply
   then offers the saved version it was derived from as well as newer ones, so a takeover with an unchanged head is
   one apply away; the traffic simulator evaluates only the saved configuration. The adapter notices and the LAN a
-  factory reset keeps read the generation's own LAN closure. `shortcut:` a backup taken while a standby configuration
-  derived from the saved head runs still reports the network as applied: saying otherwise needs a new archive format,
-  as formats 1 and 2 tie the unapplied areas to the live saved version and format 3 to a newer one; add it with the
-  next format change.
+  factory reset keeps read the generation's own LAN closure. A backup taken while a standby configuration derived
+  from the saved head runs reports the network unapplied in manifest format 4 (#566).
 
 ### Console
 

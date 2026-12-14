@@ -65,7 +65,7 @@ func TestBackupErrorEnvelopeMustBeStructured(t *testing.T) {
 	}
 }
 
-// The CLI reads manifest formats 1 to 3: format 3 holds what format 2 does, users second (#233).
+// The CLI reads manifest formats 1 to 4: formats 3 and 4 hold what format 2 does, users second (#233, #566).
 func TestValidManifestFormats(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	payload := backup.Payload{SchemaVersion: 1, Size: 10, SHA256: digest}
@@ -89,7 +89,9 @@ func TestValidManifestFormats(t *testing.T) {
 		{manifest(2, "configuration"), false},
 		{manifest(3, "configuration", "users"), true},
 		{manifest(3, "configuration"), false},
-		{manifest(4, "configuration", "users"), false},
+		{manifest(4, "configuration", "users"), true},
+		{manifest(4, "configuration"), false},
+		{manifest(5, "configuration", "users"), false},
 	} {
 		if got := validManifest(c.m); got != c.want {
 			t.Errorf("format %d, scopes %q: %v", c.m.FormatVersion, c.m.Scopes, got)
