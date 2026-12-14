@@ -1714,7 +1714,7 @@ export interface SyncStatus {
   probe?: { id: string; pending: boolean; hostKey?: string; fingerprint?: string; empty?: boolean; error?: EngineMessage; at: string };
   // The last fetch of the repository's head for a restore, and the head it verified, with its signer and date.
   // join says the fetch is for this node joining the repository; subject and version describe the head.
-  // allowedSigners are those it verifies with: a join from it keeps them, and a restore all but other keys under this
+  // allowedSigners are those it verifies with, which a restore or join from it keeps but for other keys under this
   // node's own name.
   fetch?: {
     id: string; pending: boolean; join: boolean; head?: string; principal?: string; date?: string; subject?: string; version?: string; error?: EngineMessage; at: string;

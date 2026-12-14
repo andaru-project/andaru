@@ -286,8 +286,9 @@ token is refused. A restore from a backup archive follows the same rule, whateve
    rolls back. If the restored settings change the roles, the apply ends your session: sign in again as an
    administrator to confirm it before its deadline.
 
-A restore that stopped after saving the settings, before sync was enabled, says so in its answer and, unless it
-stopped before it noted the restore, on the panel until it is finished, and how: once its commit exists, enable sync, as an account with `backups.create` and `backups.exportSecrets` (an API
+A restore that stopped after saving the settings, before sync was enabled, says so in its answer, unless the engine
+itself stopped, and, unless it stopped before it noted the restore, on the panel until it is finished or given up (by
+a reset, or a move to another repository or node before its commit), and how: once its commit exists, enable sync, as an account with `backups.create` and `backups.exportSecrets` (an API
 token cannot); otherwise fetch the repository again and restore again.
 
 The restore saves the repository's settings as a new saved version but does not apply them: the node keeps running

@@ -416,8 +416,9 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const offered = probe?.hostKey !== status.hostKey ? probe?.hostKey : undefined;
   // Only a probe made with the pinned key says whether the repository is empty.
   const probed = Boolean(probe && !probe.pending && !probe.error && probe.empty !== undefined);
-  // A node with a history of its own continues it: only one without asks whether the repository is empty.
-  const ready = Boolean(status.hostKey) && status.identityExported && (status.head ? true : probed && !occupied);
+  // A node with a history of its own continues it: only one without asks whether the repository is empty. A host key
+  // the repository offers in place of the pinned one is replaced first.
+  const ready = Boolean(status.hostKey) && !offered && status.identityExported && (status.head ? true : probed && !occupied);
   const edited = (repositoryUrl ?? status.repositoryUrl) !== status.repositoryUrl || (nodeName ?? status.nodeName) !== status.nodeName;
   const keyFor = { repositoryUrl: status.repositoryUrl, nodeName: status.nodeName, hostKey: offered };
   const passphraseErr = passphrase ? validateNewBackupPassphrase(passphrase) : undefined;
@@ -472,12 +473,15 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
         <Alert color="green" role="status" title={t(restored === 'join' ? 'backups.sync.join.doneTitle' : 'backups.sync.restore.doneTitle')}>
           <Stack gap="xs">
             <Text size="sm">{t(restored === 'join' ? 'backups.sync.join.done' : 'backups.sync.restore.done')}</Text>
-            <Text size="sm">
-              {t('backups.sync.restore.notApplied')}{' '}
-              {canReadConfig
-                ? <><Anchor component={Link} to="/changes">{t('backups.restore.openChanges')}</Anchor>{' '}{t('backups.sync.restore.toActivate')}</>
-                : t('backups.sync.restore.needsOperator')}
-            </Text>
+            {/* A standby accepts no apply: it applies the saved version when it takes over. */}
+            {status.role === 'standby' ? <Text size="sm">{t('backups.sync.restore.standby')}</Text> : (
+              <Text size="sm">
+                {t('backups.sync.restore.notApplied')}{' '}
+                {canReadConfig
+                  ? <><Anchor component={Link} to="/changes">{t('backups.restore.openChanges')}</Anchor>{' '}{t('backups.sync.restore.toActivate')}</>
+                  : t('backups.sync.restore.needsOperator')}
+              </Text>
+            )}
           </Stack>
         </Alert>
       )}
@@ -675,7 +679,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
                   </Text>
                   {status.fetch.subject && <Text size="sm">{t('backups.sync.restore.subject', { subject: status.fetch.subject })}</Text>}
                   {status.fetch.version && <Text size="sm">{t('backups.sync.restore.savedVersion', { version: status.fetch.version })}</Text>}
-                  {/* The signers a restore or join keeps: those of this fetch, which another session may have made. */}
+                  {/* The signers this fetch verifies with, which another session may have made: a restore or join keeps them but for other keys under this node's own name. */}
                   {status.fetch.allowedSigners && status.fetch.allowedSigners.length > 0 && (
                     <>
                       <Text size="sm">{t('backups.sync.restore.fetchSigners')}</Text>

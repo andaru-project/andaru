@@ -70,8 +70,8 @@ type syncFetchState struct {
 	Join    bool      `json:"join"`
 	At      time.Time `json:"at"`
 	signers []string
-	// Signers are signers as the status shows them: those the fetch verifies with, which a join from it keeps, and a
-	// restore but for other keys under this node's own name (withoutLostKeys).
+	// Signers are signers as the status shows them: those the fetch verifies with, which a restore or join from it keeps
+	// but for other keys under this node's own name (withoutLostKeys).
 	Signers []syncSigner `json:"allowedSigners,omitempty"`
 }
 

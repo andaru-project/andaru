@@ -548,8 +548,10 @@ func (c *syncCoordinator) configure(ctx context.Context, repository, hostKey, no
 		if err = c.crashAt("sync-abandoned"); err != nil {
 			return err
 		}
-	} else if moved || node != st.NodeName {
-		st.BeforeRestore = nil // a restore that stopped before its branch moved: given up for another repository or node
+	} else if head == "" && (repository != st.RepositoryURL || node != st.NodeName) {
+		// A restore that stopped before its branch moved: given up for another repository or node. A new pin keeps
+		// it, and so does a move once its commit exists, which enabling still finishes.
+		st.BeforeRestore = nil
 	}
 	if moved {
 		c.probe = nil // its answer is another repository's, or was learned under another pin

@@ -245,7 +245,7 @@ describe('SyncPanel', () => {
     dialog = await screen.findByRole('dialog', { name: 'Restore from the repository?' });
     await user.click(within(dialog).getByRole('button', { name: 'Restore and enable sync' }));
     expect(await screen.findByText(/settings sync is enabled/)).toBeInTheDocument();
-    expect(screen.getByText(/That saved version is not applied yet: download the images of any add-ons it enables/)).toHaveTextContent(/Someone who can apply the configuration applies and confirms it/);
+    expect(screen.getByText(/That saved version is not applied yet: download the images of any add-ons it enables/)).toHaveTextContent(/Someone who can apply and confirm the configuration does so on Review and apply/);
     expect(onRestored).toHaveBeenCalledTimes(1);
     const restore = calls.find(([kind]) => kind === 'restore')?.[1] as Record<string, unknown>;
     expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedSavedVersion: '3', expectedIdentityRevision: 2, expectedHead: head, fetch: 'f1' });
@@ -528,6 +528,14 @@ describe('SyncPanel', () => {
     expect(screen.queryByText(/Compare its fingerprint/)).not.toBeInTheDocument();
   });
 
+  it('keeps enabling off while the host key the server offers is not the pinned one, history or none', async () => {
+    fetchRoutes({ '/api/v1/sync': pinned({ head: '0123456789abcdef0123456789abcdef01234567',
+      probe: { id: '1', pending: false, hostKey: otherKey, fingerprint: otherFingerprint, at: '2026-12-03T10:00:00Z' } }) });
+    renderPanel();
+    expect(await screen.findByRole('button', { name: 'Enable settings sync' })).toBeDisabled();
+    expect(screen.getByText('Replace the pinned host key, once you have checked the new one.')).toBeInTheDocument();
+  });
+
   it('keeps enabling off until a probe after the pin finds the repository empty', async () => {
     fetchRoutes({ '/api/v1/sync': pinned({ probe: { id: '1', pending: false, error: { message: 'x', key: 'outbound.sync.probeFailed', params: { detail: 'refused' } }, at: '2026-12-03T10:00:00Z' } }) });
     const { unmount } = renderPanel();
@@ -667,6 +675,42 @@ describe('SyncPanel', () => {
     // The closed dialog does not take the focus back from the error.
     await vi.waitFor(() => expect(screen.getByText('Wrong password.').closest('[role="alert"]')).toHaveFocus());
     expect(screen.getByText('The restore or join from the repository is not finished')).toBeInTheDocument();
+  });
+
+  it('tells a standby, which accepts no apply, to take over before it applies the restored version', async () => {
+    const user = userEvent.setup();
+    const head = 'fedcba9876543210fedcba9876543210fedcba98';
+    const occupied = {
+      repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint, role: 'standby' as const,
+      probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+    };
+    let st: SyncStatus = syncStatus({ ...occupied, fetch: { id: 'f1', pending: false, join: false, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' } });
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      'POST /api/v1/sync/restore/preview': {
+        state: 'restore-preview', manifest: { savedVersion: '412' }, expectedSavedVersion: '3', expectedIdentityRevision: 2,
+        configurationChanges: { created: 0, updated: 0, deleted: 0 }, secretChanges: { created: 0, updated: 0, deleted: 0 },
+        userChanges: { created: 0, updated: 0, deleted: 0 }, credentialChanges: { created: 0, updated: 0, deleted: 0 },
+        unresolvedSecrets: [], blockingSecrets: [], missingRoleIds: [], requiresRootAdministrator: false, recoveryAdministrators: [], hardwareFindings: [],
+        head, principal: 'admin:ops', date: '2026-11-30T08:00:00Z', historyCount: 0, history: [], fetch: 'f1',
+      },
+      'POST /api/v1/sync/restore': () => {
+        st = { ...syncStatus(occupied), enabled: true, head: '0123456789abcdef0123456789abcdef01234567', identity: true, identityExported: true };
+        return jsonResponse(200, { state: 'saved', savedVersion: '3', identityRevision: 3, unresolvedSecrets: [], replayed: false });
+      },
+    });
+    renderPanel([...allCaps, 'backups.restore', 'configuration.read']);
+    await screen.findByRole('button', { name: 'Preview restore' });
+    await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File([new Uint8Array([0x61])], 'id.age'));
+    await user.type(screen.getByLabelText(/^Identity file passphrase/), 'correct horse');
+    await user.click(screen.getByRole('button', { name: 'Preview restore' }));
+    await user.type(await screen.findByLabelText(/^Account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Restore and enable sync' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Restore from the repository?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Restore and enable sync' }));
+    expect(await screen.findByText(/This node is a standby, which accepts no apply: to take over, switch it to active/)).toBeInTheDocument();
+    expect(screen.queryByText(/That saved version is not applied yet/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Review and apply' })).not.toBeInTheDocument();
   });
 
   it('refreshes the app when a restore stopped after saving, and says how to finish it until it is', async () => {
