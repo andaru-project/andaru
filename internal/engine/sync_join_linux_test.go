@@ -690,6 +690,32 @@ func TestSyncJoinAbandonedForgetsItsHead(t *testing.T) {
 	}
 }
 
+// A join that saved the stores and stopped before its branch moved says that the settings changed and sync is off; the
+// repository fetched again, the same join finishes it.
+func TestSyncJoinStoppedAfterSaveSaysSo(t *testing.T) {
+	f := newJoinFixture(t)
+	f.fetch(t)
+	f.b.sync.crash = func(point string) error {
+		if point == "restore-saved" {
+			return errors.New("crash")
+		}
+		return nil
+	}
+	code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan})
+	if code != http.StatusServiceUnavailable || !strings.Contains(body, `"key":"api.sync.restoreUnfinished"`) {
+		t.Fatalf("join: %d %s", code, body)
+	}
+	f.b.sync.crash, f.b.sync.fetch = nil, nil // the restart
+	f.b.admin = f.a.syncFixture.admin         // node b's accounts are node a's now
+	f.fetch(t)
+	if code, body = f.join(t, "join-2", map[string]string{f.mgmt: f.lan}); code != http.StatusOK {
+		t.Fatalf("the retried join: %d %s", code, body)
+	}
+	if st := f.b.state(t); !st.Enabled {
+		t.Fatal("the retried join left sync disabled")
+	}
+}
+
 // A retried join that moved the branch and stopped before its save leaves Accepted at the first join's head: the
 // abandon forgets it all the same.
 func TestSyncJoinAbandonedForgetsAnEarlierAttemptsHead(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -39,6 +40,7 @@ const (
 	syncFetchRequired       msg.Key = "api.sync.fetchRequired"
 	syncFetchChanged        msg.Key = "api.sync.fetchChanged"
 	syncFetchReplaced       msg.Key = "api.sync.fetchReplaced"
+	syncRestoreUnfinished   msg.Key = "api.sync.restoreUnfinished"
 	syncSignersInvalid      msg.Key = "api.sync.signersInvalid"
 	syncIdentityFileInvalid msg.Key = "api.sync.identityFileInvalid"
 	syncBundleUnreadable    msg.Key = "api.sync.bundleUnreadable"
@@ -716,7 +718,13 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		return
 	}
 	if err = a.sync.finishRestore(r.Context(), src, result.SavedVersion); err != nil {
-		a.restoreFail(w, r, err)
+		// The stores are saved: whatever stopped sync's part, the answer says the settings changed and how to finish.
+		if refusal := (*msg.Error)(nil); errors.As(err, &refusal) && refusal.Key == syncFetchReplaced {
+			a.restoreFail(w, r, err)
+			return
+		}
+		slog.ErrorContext(r.Context(), "settings sync: the restored settings were saved, but sync was not enabled", "error", err)
+		writeMessage(w, r, http.StatusServiceUnavailable, "SYNC_UNAVAILABLE", msg.New(syncRestoreUnfinished))
 		return
 	}
 	writeJSON(w, r, http.StatusOK, restoreSavedResponse{State: "saved", SavedVersion: result.SavedVersion, IdentityRevision: result.IdentityRevision,

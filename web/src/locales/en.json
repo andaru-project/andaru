@@ -2410,6 +2410,7 @@
   "engine.api.sync.restoreCommits": "This node's local repository already holds commits: restoring from the repository is for a new node only.",
   "engine.api.sync.restoreInterrupted": "Finish the restore from the repository first, or change the repository or the node name to abandon it.",
   "engine.api.sync.restoreRunning": "A restore from the repository is finishing; try again once it has.",
+  "engine.api.sync.restoreUnfinished": "This node's settings were restored from the repository, but settings sync could not be enabled. Fetch the repository again and restore or join again to finish.",
   "engine.api.sync.roleApplyForbidden": "You need permission to apply the configuration to switch this node to standby: it applies the standby configuration.",
   "engine.api.sync.roleApplyPending": "An apply awaits confirmation: confirm it or roll it back before switching this node's role.",
   "engine.api.sync.roleInvalid": "The role must be active or standby.",
