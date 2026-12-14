@@ -279,14 +279,22 @@ it('is not stale when the review saw a newer apply than the shell last polled', 
   expect(screen.queryByLabelText('DMZ created')).not.toBeInTheDocument();
 });
 
-it('is stale when the shell saw a newer apply, and Reload refreshes the shell too', async () => {
+it('is stale when the shell saw a newer apply that moved live, and Reload refreshes the shell too', async () => {
   routes();
-  const { onChanged } = show({ applies: { ...live, items: [apply({ id: '2', savedVersion: '3', state: 'rolled_back' }), apply({})] }, head: '5' });
+  const { onChanged } = show({ applies: { ...live, pointers: { ...live.pointers, live: '2' }, items: [apply({ id: '2', savedVersion: '3', state: 'confirmed' }), apply({})] }, head: '5' });
 
   expect(await screen.findByRole('status', { name: 'The live configuration changed since this review.' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Apply saved version 5' })).toBeDisabled();
   await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
   expect(onChanged).toHaveBeenCalled();
+});
+
+it.each(['failed', 'rolled_back'] as const)('is not stale when a newer apply %s and left live as the review read it', async (state) => {
+  routes();
+  show({ applies: { ...live, items: [apply({ id: '2', savedVersion: '3', state }), apply({})] }, head: '5' });
+
+  expect(await screen.findByRole('button', { name: 'Apply saved version 5' })).toBeEnabled();
+  expect(screen.queryByText(/since this review/)).not.toBeInTheDocument();
 });
 
 it('offers a reload when the review cannot load', async () => {
