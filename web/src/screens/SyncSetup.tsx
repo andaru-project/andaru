@@ -417,8 +417,8 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   // Only a probe made with the pinned key says whether the repository is empty.
   const probed = Boolean(probe && !probe.pending && !probe.error && probe.empty !== undefined);
   // A node with a history of its own continues it: only one without asks whether the repository is empty. A host key
-  // the repository offers in place of the pinned one is replaced first.
-  const ready = Boolean(status.hostKey) && !offered && status.identityExported && (status.head ? true : probed && !occupied);
+  // the repository offers in place of the pinned one is replaced first, and a check still running answers first.
+  const ready = Boolean(status.hostKey) && !offered && !probe?.pending && status.identityExported && (status.head ? true : probed && !occupied);
   const edited = (repositoryUrl ?? status.repositoryUrl) !== status.repositoryUrl || (nodeName ?? status.nodeName) !== status.nodeName;
   const keyFor = { repositoryUrl: status.repositoryUrl, nodeName: status.nodeName, hostKey: offered };
   const passphraseErr = passphrase ? validateNewBackupPassphrase(passphrase) : undefined;
@@ -474,7 +474,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
           <Stack gap="xs">
             <Text size="sm">{t(restored === 'join' ? 'backups.sync.join.done' : 'backups.sync.restore.done')}</Text>
             {/* A standby accepts no apply: it takes over first. Only an account that can apply and confirm is sent to do it. */}
-            {status.role === 'standby' ? <Text size="sm">{t('backups.sync.restore.standby')}</Text> : (
+            {status.role === 'standby' ? <Text size="sm">{t(canConfirm && canApply ? 'backups.sync.restore.standby' : 'backups.sync.restore.standbyNeedsOperator')}</Text> : (
               <Text size="sm">
                 {t('backups.sync.restore.notApplied')}{' '}
                 {canConfirm && canApply

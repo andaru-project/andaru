@@ -890,6 +890,7 @@
   "backups.sync.restore.signers.label": "Allowed signers",
   "backups.sync.restore.signersRequired": "Enter at least one allowed signer.",
   "backups.sync.restore.standby": "This node is a standby, which accepts no apply: to take over, switch it to active, then apply and confirm that saved version.",
+  "backups.sync.restore.standbyNeedsOperator": "This node is a standby, which accepts no apply: to take over, switch it to active; then someone who can apply and confirm the configuration applies and confirms that saved version on Review and apply.",
   "backups.sync.restore.subject": "Message: {subject}",
   "backups.sync.restore.text": "Takes over the folder of node {node} with the repository's shared settings, replacing this node's settings, secrets and users, then enables settings sync. The node name above names the folder. Add this node's signing key, above, to the other nodes' allowed signers first, and to those of the server's pre-receive hook if it checks signers: until then, they refuse its commits.",
   "backups.sync.restore.title": "Restore from the repository",

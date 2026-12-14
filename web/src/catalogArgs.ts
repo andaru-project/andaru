@@ -878,6 +878,7 @@ export interface CatalogArgs {
   "backups.sync.restore.signers.label": Record<never, never>;
   "backups.sync.restore.signersRequired": Record<never, never>;
   "backups.sync.restore.standby": Record<never, never>;
+  "backups.sync.restore.standbyNeedsOperator": Record<never, never>;
   "backups.sync.restore.subject": { subject: string | number };
   "backups.sync.restore.text": { node: string | number };
   "backups.sync.restore.title": Record<never, never>;

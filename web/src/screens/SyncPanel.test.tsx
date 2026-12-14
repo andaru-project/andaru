@@ -536,6 +536,12 @@ describe('SyncPanel', () => {
     expect(screen.getByText('Replace the pinned host key, once you have checked the new one.')).toBeInTheDocument();
   });
 
+  it('keeps enabling off while a connection check runs, history or none', async () => {
+    fetchRoutes({ '/api/v1/sync': pinned({ head: '0123456789abcdef0123456789abcdef01234567', probe: { id: '2', pending: true, at: '2026-12-03T10:00:00Z' } }) });
+    renderPanel();
+    expect(await screen.findByRole('button', { name: 'Enable settings sync' })).toBeDisabled();
+  });
+
   it('keeps enabling off until a probe after the pin finds the repository empty', async () => {
     fetchRoutes({ '/api/v1/sync': pinned({ probe: { id: '1', pending: false, error: { message: 'x', key: 'outbound.sync.probeFailed', params: { detail: 'refused' } }, at: '2026-12-03T10:00:00Z' } }) });
     const { unmount } = renderPanel();
@@ -677,7 +683,10 @@ describe('SyncPanel', () => {
     expect(screen.getByText('The restore or join from the repository is not finished')).toBeInTheDocument();
   });
 
-  it('tells a standby, which accepts no apply, to take over before it applies the restored version', async () => {
+  it.each([
+    { who: 'an account that can apply and confirm', caps: ['configuration.read', 'configuration.apply', 'configuration.confirm'], text: /switch it to active, then apply and confirm that saved version\.$/ },
+    { who: 'an account that cannot confirm', caps: ['configuration.read', 'configuration.apply'], text: /switch it to active; then someone who can apply and confirm the configuration applies and confirms/ },
+  ])('tells a standby, which accepts no apply, to take over before it applies the restored version: $who', async ({ caps, text }) => {
     const user = userEvent.setup();
     const head = 'fedcba9876543210fedcba9876543210fedcba98';
     const occupied = {
@@ -699,7 +708,7 @@ describe('SyncPanel', () => {
         return jsonResponse(200, { state: 'saved', savedVersion: '3', identityRevision: 3, unresolvedSecrets: [], replayed: false });
       },
     });
-    renderPanel([...allCaps, 'backups.restore', 'configuration.read', 'configuration.apply', 'configuration.confirm']);
+    renderPanel([...allCaps, 'backups.restore', ...caps]);
     await screen.findByRole('button', { name: 'Preview restore' });
     await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File([new Uint8Array([0x61])], 'id.age'));
     await user.type(screen.getByLabelText(/^Identity file passphrase/), 'correct horse');
@@ -708,7 +717,7 @@ describe('SyncPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Restore and enable sync' }));
     const dialog = await screen.findByRole('dialog', { name: 'Restore from the repository?' });
     await user.click(within(dialog).getByRole('button', { name: 'Restore and enable sync' }));
-    expect(await screen.findByText(/This node is a standby, which accepts no apply: to take over, switch it to active/)).toBeInTheDocument();
+    expect(await screen.findByText(/This node is a standby, which accepts no apply: to take over, switch it to active/)).toHaveTextContent(text);
     expect(screen.queryByText(/That saved version is not applied yet/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open Review and apply' })).not.toBeInTheDocument();
   });
