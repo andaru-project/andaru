@@ -585,6 +585,19 @@ func TestApplyStartingGenerationReadsActivating(t *testing.T) {
 	}
 }
 
+// Only a generation that still reads as never started reads as activating while it starts: one realize has written
+// a state for shows that state.
+func TestStartingGenerationKeepsTheStateRealizeWrote(t *testing.T) {
+	h := &appliesHandler{}
+	h.starting.Store(3)
+	for _, state := range []generation.State{{State: generation.Awaiting}, {State: generation.Failed, Reason: msg.New(generation.ReasonNeverStarted)}} {
+		got := h.view(generation.Generation{Manifest: generation.Manifest{ID: 3}, State: state}).State
+		if want := map[string]string{generation.Awaiting: generation.Awaiting, generation.Failed: generation.Activating}[state.State]; got != want {
+			t.Fatalf("%s reads %s, want %s", state.State, got, want)
+		}
+	}
+}
+
 // An apply that stops before realize runs tells clients again, so none keeps showing it as activating.
 func TestApplyStoppedBeforeRealizeIsAnnouncedAgain(t *testing.T) {
 	b := newApplyBench(t)
