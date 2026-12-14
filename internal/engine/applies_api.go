@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/addon"
@@ -148,6 +149,14 @@ func idString(id *int) *string {
 	return new(strconv.Itoa(*id))
 }
 
+// view is g as the API shows it: the generation this engine is starting reads as activating, not as never started.
+func (h *appliesHandler) view(g generation.Generation) applyView {
+	if int64(g.ID) == h.starting.Load() && g.ReasonIs(generation.ReasonNeverStarted) {
+		g.State = generation.State{State: generation.Activating}
+	}
+	return viewApply(g)
+}
+
 func viewApply(g generation.Generation) applyView {
 	v := applyView{
 		ID: strconv.Itoa(g.ID), SavedVersion: g.SavedVersion, Standby: g.Standby, State: g.State.State, Previous: idString(g.Previous),
@@ -188,6 +197,9 @@ type appliesHandler struct {
 	setActive func() error
 	// mu keeps two requests from preparing generations against the same host state.
 	mu sync.Mutex
+	// starting is the generation this engine stored and has not heard back from realize on, 0 when none. Until realize
+	// writes its state, which it does only once the checks have passed, the store reads it as never started (#600).
+	starting atomic.Int64
 }
 
 // newAppliesHandler serves applies: the engine renders, gates and stores; realize, run by PID 1, changes the host.
@@ -252,7 +264,7 @@ func (h *appliesHandler) list(w http.ResponseWriter, r *http.Request) {
 	view := appliesView{Items: []applyView{}}
 	view.Pointers.Confirmed, view.Pointers.LastKnownGood, view.Pointers.Pending, view.Pointers.Live = idString(p.Confirmed), idString(p.LastKnownGood), idString(p.Pending), idString(p.Live)
 	for _, g := range items {
-		view.Items = append(view.Items, viewApply(g))
+		view.Items = append(view.Items, h.view(g))
 	}
 	live, found := "", p.Live == nil
 	standby := false
@@ -305,7 +317,7 @@ func (h *appliesHandler) show(w http.ResponseWriter, r *http.Request, id int) {
 		h.unavailable(w, r, "read generation", err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, viewApply(g))
+	writeJSON(w, r, http.StatusOK, h.view(g))
 }
 
 func sameGenerationPointer(a, b *int) bool {
@@ -523,6 +535,8 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		h.unavailable(w, r, "store generation", err)
 		return generation.Generation{}, false, false
 	}
+	h.starting.Store(int64(id))
+	defer h.starting.Store(0)
 	h.stored(id)
 	if closure, cerr := config.LANClosure(value); cerr == nil {
 		if werr := os.WriteFile(generation.LANClosurePath(h.dir, id), closure, 0o600); werr != nil && manifest.Standby {
@@ -568,6 +582,7 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 	if finishAddonBus != nil {
 		finishAddonBus(ctx)
 	}
+	h.starting.Store(0)
 	h.stored(id)
 	g, err = generation.Read(h.dir, id)
 	if err != nil || (g.State.State == generation.Failed && g.ReasonIs(generation.ReasonNeverStarted)) {

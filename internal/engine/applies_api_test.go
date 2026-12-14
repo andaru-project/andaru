@@ -560,6 +560,31 @@ func TestApplyFailedActivationDisarms(t *testing.T) {
 	}
 }
 
+// While realize checks a generation, before it writes the generation's state, the generation reads as activating, not as
+// one that never started (#600).
+func TestApplyStartingGenerationReadsActivating(t *testing.T) {
+	b := newApplyBench(t)
+	var shown, listed string
+	b.beforeVerb = func() {
+		shown = b.decode(b.call(http.MethodGet, "/api/v1/applies/1", ""), http.StatusOK).State
+		var list struct {
+			Items []applyReply `json:"items"`
+		}
+		if err := json.Unmarshal(b.call(http.MethodGet, "/api/v1/applies", "").Body.Bytes(), &list); err != nil || len(list.Items) != 1 {
+			t.Fatalf("list = %v, %v", list, err)
+		}
+		listed = list.Items[0].State
+	}
+	b.skip = true // the unit never runs: afterwards the generation never started
+	assertAPIError(t, b.call(http.MethodPost, "/api/v1/applies", applyBody), http.StatusServiceUnavailable, "REALIZE_UNAVAILABLE")
+	if shown != generation.Activating || listed != generation.Activating {
+		t.Fatalf("while starting: shown %q, listed %q", shown, listed)
+	}
+	if got := b.decode(b.call(http.MethodGet, "/api/v1/applies/1", ""), http.StatusOK); got.State != generation.Failed {
+		t.Fatalf("after = %+v", got)
+	}
+}
+
 func TestApplySurvivesClientDisconnect(t *testing.T) {
 	b := newApplyBench(t)
 	b.block = make(chan struct{})
