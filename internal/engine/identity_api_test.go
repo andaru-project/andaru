@@ -41,7 +41,7 @@ func identityTestServicesWith(t *testing.T, consolePassword func(context.Context
 	}
 	t.Cleanup(func() { _ = audits.Close() })
 	coordinator := newSecurityCoordinator(identities, audits, stateDir)
-	identityAPI := newIdentityAPI(identities, nil, coordinator, consolePassword)
+	identityAPI := newIdentityAPI(identities, nil, coordinator, nil, consolePassword)
 	auditAPI := newAuditAPI(coordinator)
 	handler := newHandlerWithAPIs(func(context.Context) ([]host.LinkStatus, error) { return []host.LinkStatus{}, nil }, http.NotFoundHandler(), identityAPI, auditAPI)
 	return identities, audits, coordinator, handler

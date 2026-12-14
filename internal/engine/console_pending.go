@@ -11,18 +11,18 @@ import (
 )
 
 // consolePendingName is the state directory's file that says a console password change may not have reached the
-// console (#538). It is written before the helper runs and removed once the helper succeeds. The engine's start gives
-// the console the stored hash only while it exists, so a console password changed outside Andaru otherwise stays.
+// console (#538). It is written before the identity change that carries the console's hash commits, and removed once
+// the helper succeeds, so a crash after the commit, a failed hash lookup and a failed helper all leave it. The engine's
+// start gives the console the stored hash only while it exists, so a console password changed outside Andaru otherwise
+// stays.
 const consolePendingName = "console-password.pending"
 
-// pendingConsole wraps run, the console helper, so a change that does not reach the console is given again at the
-// next start.
-func pendingConsole(stateDir string, run func(context.Context, []byte) error) func(context.Context, []byte) error {
+// pendingConsole is mark, which records a console change pending before its identity change commits, and give, which
+// wraps run, the console helper, to clear the record once the console took the hash.
+func pendingConsole(stateDir string, run func(context.Context, []byte) error) (mark func() error, give func(context.Context, []byte) error) {
 	path := filepath.Join(stateDir, consolePendingName)
-	return func(ctx context.Context, hash []byte) error {
-		if err := markConsolePending(path); err != nil {
-			slog.WarnContext(ctx, "mark the console password change pending", "error", err)
-		}
+	mark = func() error { return markConsolePending(path) }
+	give = func(ctx context.Context, hash []byte) error {
 		if err := run(ctx, hash); err != nil {
 			return err
 		}
@@ -31,6 +31,15 @@ func pendingConsole(stateDir string, run func(context.Context, []byte) error) fu
 		}
 		return nil
 	}
+	return mark, give
+}
+
+// markConsole runs mark, if any: a change that cannot be recorded pending fails before it commits.
+func markConsole(mark func() error) error {
+	if mark == nil {
+		return nil
+	}
+	return mark()
 }
 
 func markConsolePending(path string) error {
@@ -45,7 +54,8 @@ func markConsolePending(path string) error {
 }
 
 // followPendingConsole gives the console the stored hash at the engine's start, when a change may not have reached it.
-func followPendingConsole(ctx context.Context, stateDir string, identities identity.Store, run func(context.Context, []byte) error) {
+// give is pendingConsole's.
+func followPendingConsole(ctx context.Context, stateDir string, identities identity.Store, give func(context.Context, []byte) error) {
 	path := filepath.Join(stateDir, consolePendingName)
 	if _, err := os.Stat(path); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -65,5 +75,5 @@ func followPendingConsole(ctx context.Context, stateDir string, identities ident
 		}
 		return
 	}
-	followConsole(ctx, pendingConsole(stateDir, run), hash)
+	followConsole(ctx, give, hash)
 }

@@ -259,17 +259,17 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	nudgeCoordinators := settingsRepository.roleChanged
 	settingsRepository.roleChanged = func() { nudgeCoordinators(); crls.nudge() }
 	collector.applies = &applies.mu
-	consolePassword := pendingConsole(stateDir, runConsolePasswordUnit)
-	identityAPI := newIdentityAPI(identities, store, coordinator, consolePassword)
+	consolePending, consolePassword := pendingConsole(stateDir, runConsolePasswordUnit)
+	identityAPI := newIdentityAPI(identities, store, coordinator, consolePending, consolePassword)
 	auditAPI := newAuditAPI(coordinator)
 	backups := newBackupHandler(store, identities, coordinator, stateDir, host.ReadLinks)
-	backups.restores.consolePassword = consolePassword
+	backups.restores.consolePending, backups.restores.consolePassword = consolePending, consolePassword
 	if err = backups.restores.Reconcile(ctx); err != nil {
 		return fmt.Errorf("reconcile portable restores: %w", err)
 	}
 	// A console change that may not have reached the console, after its identity change committed, is given again
 	// (#538). Without one pending, the console keeps a password set outside Andaru.
-	followPendingConsole(ctx, stateDir, identities, runConsolePasswordUnit)
+	followPendingConsole(ctx, stateDir, identities, consolePassword)
 	// An accepted import whose client went away is finished or cleared from its restore's journal, once a crash's
 	// locks on the local repository are gone.
 	settingsRepository.removeStaleLocks()

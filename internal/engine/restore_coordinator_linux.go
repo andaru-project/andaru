@@ -133,6 +133,8 @@ type restoreCoordinator struct {
 	crash         func(string) error
 	// consolePassword gives the console account admin a password hash (identity.ConsoleHash); nil gives none.
 	consolePassword func(ctx context.Context, hash []byte) error
+	// consolePending records a console change pending before the identity documents commit (pendingConsole).
+	consolePending func() error
 }
 
 func newRestoreCoordinator(configuration *config.Store, identities coordinatedIdentityStore, security *securityCoordinator, stateDir string) *restoreCoordinator {
@@ -253,6 +255,11 @@ func (c *restoreCoordinator) executeLocked(ctx context.Context, request coordina
 	}
 	if journal.Result.UnresolvedSecrets == nil {
 		journal.Result.UnresolvedSecrets = []string{}
+	}
+	if preparedIdentity != nil {
+		if err = markConsole(c.consolePending); err != nil {
+			return result, err
+		}
 	}
 	if err = c.writeJournal(journal); err != nil {
 		return result, err

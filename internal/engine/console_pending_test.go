@@ -13,63 +13,81 @@ import (
 type consoleHashStore struct {
 	identity.Store
 	hash []byte
+	err  error
 }
 
-func (s consoleHashStore) ConsolePasswordHash(context.Context) ([]byte, error) { return s.hash, nil }
+func (s consoleHashStore) ConsolePasswordHash(context.Context) ([]byte, error) { return s.hash, s.err }
 
-// The engine's start gives the console the stored hash only after a change that did not reach it (#538).
+// The engine's start gives the console the stored hash only after a change that may not have reached it (#538). A
+// change records itself pending before its identity change commits, so a crash after the commit, a failed lookup and
+// a failed helper all leave the record.
 func TestPendingConsoleIsGivenAgainOnlyAfterAFailure(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	marker := filepath.Join(dir, consolePendingName)
 	pending := func() bool {
 		_, err := os.Stat(marker)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
 		return err == nil
 	}
 	var given []string
 	fail := true
-	run := func(_ context.Context, hash []byte) error {
+	mark, give := pendingConsole(dir, func(_ context.Context, hash []byte) error {
 		given = append(given, string(hash))
 		if fail {
 			return errors.New("chpasswd failed")
 		}
 		return nil
-	}
+	})
 	store := consoleHashStore{hash: []byte("stored")}
 
 	// Nothing pending: a start leaves the console alone.
-	followPendingConsole(ctx, dir, store, run)
+	followPendingConsole(ctx, dir, store, give)
 	if len(given) != 0 {
 		t.Fatalf("a start with nothing pending gave the console %q", given)
 	}
 
-	// A change that fails stays pending, and the next start gives the stored hash.
-	if err := pendingConsole(dir, run)(ctx, []byte("new")); err == nil || !pending() {
+	// Recorded before the commit: a crash right after it leaves the change pending.
+	if err := mark(); err != nil || !pending() {
+		t.Fatalf("the change is not pending before its commit: %v", err)
+	}
+	// A failed lookup at start keeps it pending.
+	followPendingConsole(ctx, dir, consoleHashStore{err: errors.New("locked")}, give)
+	if len(given) != 0 || !pending() {
+		t.Fatalf("a failed lookup gave %q, pending %v", given, pending())
+	}
+	// A failed helper keeps it pending.
+	if err := give(ctx, []byte("new")); err == nil || !pending() {
 		t.Fatalf("a failed change is not pending: %v", err)
 	}
+	// The next start gives the stored hash and clears the record.
 	fail = false
-	followPendingConsole(ctx, dir, store, run)
+	followPendingConsole(ctx, dir, store, give)
 	if len(given) != 2 || given[1] != "stored" || pending() {
 		t.Fatalf("the start gave %q, pending %v", given, pending())
 	}
-
 	// Once given, the next start leaves the console alone.
-	followPendingConsole(ctx, dir, store, run)
+	followPendingConsole(ctx, dir, store, give)
 	if len(given) != 2 {
 		t.Fatalf("a start after the change reached the console gave it %q", given[2:])
 	}
 
-	// A change that reaches the console leaves nothing pending.
-	if err := pendingConsole(dir, run)(ctx, []byte("next")); err != nil || pending() {
-		t.Fatalf("a change that reached the console is pending: %v", err)
-	}
-
 	// Pending without a main administrator: nothing to give, and nothing left pending.
-	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+	if err := mark(); err != nil {
 		t.Fatal(err)
 	}
-	followPendingConsole(ctx, dir, consoleHashStore{}, run)
-	if len(given) != 3 || pending() {
+	followPendingConsole(ctx, dir, consoleHashStore{}, give)
+	if len(given) != 2 || pending() {
 		t.Fatalf("gave %q, pending %v", given, pending())
+	}
+
+	// A change that cannot be recorded pending fails.
+	if err := os.Mkdir(marker, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := mark(); err == nil {
+		t.Fatal("recorded a change pending where its record cannot be written")
 	}
 }
