@@ -42,6 +42,8 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const latest = state?.applies.items[0];
   const [confirmWindow, setConfirmWindow] = useState('120');
   const [busy, setBusy] = useState('');
+  // applying is the saved version this tab's apply request sent, while it runs: a reload meanwhile reviews another.
+  const [applying, setApplying] = useState('');
   const [message, setMessage] = useState('');
   const [refused, setRefused] = useState<Finding[]>([]);
   // standby says the engine refused the apply because this node is a standby: the message links to its role.
@@ -102,6 +104,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
 
   async function apply(reviewed: string) {
     setBusy('apply');
+    setApplying(reviewed);
     setMessage('');
     setRefused([]);
     setStandby(false);
@@ -123,6 +126,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       }
     } finally {
       setBusy('');
+      setApplying('');
       onChanged();
     }
   }
@@ -170,7 +174,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       {refused.length > 0 && <Alert color="red" title={t('changes.refused')}><FindingsList findings={refused} /></Alert>}
       {!canApply && <Alert color="gray" role="status">{t('changes.reviewOnly')}</Alert>}
 
-      {busy === 'apply' && <Alert color="blue" role="status" title={t('changes.applying.title')}><Group><Loader size="sm" /><Text size="sm">{t('changes.applying.text', { version: detail?.reviewed ?? '' })}</Text></Group></Alert>}
+      {busy === 'apply' && <Alert color="blue" role="status" title={t('changes.applying.title')}><Group><Loader size="sm" /><Text size="sm">{t('changes.applying.text', { version: applying })}</Text></Group></Alert>}
       {latest?.state === 'awaiting_confirmation' && (
         <Alert color={connected ? 'orange' : 'red'} title={connected ? t('changes.state.awaiting_confirmation') : t('changes.connectionLost')}>
           <Stack gap="xs">
@@ -184,7 +188,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
           </Stack>
         </Alert>
       )}
-      {latest?.state === 'activating' && (busy !== 'apply' || latest.savedVersion !== detail?.reviewed || latestReason) && <Alert color="blue" role="status" title={t('changes.state.activating')}>{t('changes.activating', { version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
+      {latest?.state === 'activating' && (latest.savedVersion !== applying || latestReason) && <Alert color="blue" role="status" title={t('changes.state.activating')}>{t('changes.activating', { version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
       {(latest?.state === 'failed' || latest?.state === 'rolled_back') && <Alert color="red" role="status" title={latest.state === 'failed' ? t('pending.failed') : t('pending.rolledBack')}>{t('changes.applyOf', { id: latest.id, version: latest.savedVersion })}{latestReason && ` ${latestReason}`}</Alert>}
       {latest?.state === 'confirmed' && latest.id === live?.id && !state.applies.unapplied && <Alert color="green" role="status" title={t('changes.state.confirmed')}>{t('changes.confirmedText', { id: latest.id, version: latest.savedVersion })}</Alert>}
 

@@ -194,6 +194,20 @@ it('disables Apply while the apply runs', async () => {
   expect(screen.getByRole('status', { name: 'Activating' })).toHaveTextContent('Applying saved version 4');
 });
 
+it('names the version it sent while the apply runs, after a reload reviews a newer one', async () => {
+  let head = '5';
+  routes({ 'POST /api/v1/applies': () => new Promise<Response>(() => {}), '/api/v1/versions?': () => jsonResponse(200, head === '5' ? history('5', '4', '3', '2') : history('6', '5', '4', '3', '2')) });
+  const { rerender } = show(unapplied);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
+  head = '6';
+  rerender({ applies: { ...live, items: [apply({ id: '2', savedVersion: '5', state: 'activating' }), apply({})] }, head: '6' });
+  await userEvent.click(within(await screen.findByRole('status', { name: 'Saved version 6 arrived since this review.' })).getByRole('button', { name: 'Reload' }));
+  expect(await screen.findByRole('button', { name: 'Apply saved version 6' })).toBeDisabled();
+  expect(screen.getByRole('status', { name: 'Applying' })).toHaveTextContent('Applying saved version 5.');
+  expect(screen.queryByRole('status', { name: 'Activating' })).not.toBeInTheDocument();
+});
+
 it('blocks the apply on a preview error and lists its path', async () => {
   routes({ '/api/v1/preview/network': preview([
     { severity: 'error', code: 'HARDWARE_MISSING', path: '/links/0/permanentMac', message: 'No interface with this permanent MAC is present.' },
