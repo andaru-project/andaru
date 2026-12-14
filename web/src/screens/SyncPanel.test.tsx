@@ -699,7 +699,7 @@ describe('SyncPanel', () => {
         return jsonResponse(200, { state: 'saved', savedVersion: '3', identityRevision: 3, unresolvedSecrets: [], replayed: false });
       },
     });
-    renderPanel([...allCaps, 'backups.restore', 'configuration.read']);
+    renderPanel([...allCaps, 'backups.restore', 'configuration.read', 'configuration.apply', 'configuration.confirm']);
     await screen.findByRole('button', { name: 'Preview restore' });
     await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, new File([new Uint8Array([0x61])], 'id.age'));
     await user.type(screen.getByLabelText(/^Identity file passphrase/), 'correct horse');
