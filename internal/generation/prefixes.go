@@ -8,10 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -289,17 +289,24 @@ func (r Realizer) SyncPrefixes(ctx context.Context) error {
 	return errors.Join(r.startFailedWeb(ctx), r.FollowManagementZones(ctx), r.syncDelegated(ctx))
 }
 
-// keaUnbound names the interface in Kea's errors for a port it could not bind.
-var keaUnbound = regexp.MustCompile(`interface ([^\s,:]+)`)
-
-// keaCarrier, beside Kea's files, lists the links that ran at the last prefix sync: only a link that starts running
-// asks Kea, since Kea logs every command it is sent.
+// keaCarrier, beside Kea's files, lists each link that has run since boot with the ifindex it last ran on, and
+// "stopped" after one that runs no longer: only a link that starts running, or runs on a new ifindex, asks Kea, since
+// Kea logs every command it is sent. A line without an ifindex, from a release that kept names only, is unknown.
 const keaCarrier = "/run/andaru-kea/carrier"
 
+// keaLink is what keaCarrier holds of a link: the ifindex it last ran on (0 when unknown), and whether it runs.
+type keaLink struct {
+	index   int
+	running bool
+}
+
 // rebindKea has a Kea daemon reload its configuration, which reopens its sockets, when a port it gave up binding
-// starts running: Kea binds only a running interface, and retries for a minute after it starts. A daemon still
-// retrying binds the port itself, so only one past its retries reloads, and a flapping port reloads it at most once
-// per retry window. The list is saved only once Kea answered, so a gain Kea missed is asked again next run.
+// starts running, or a port runs on a new ifindex. Kea binds only a running interface, and retries for a minute
+// after it starts. A daemon still retrying binds the port itself, so for a gain only one past its retries reloads,
+// and a flapping port reloads it at most once per retry window. A port removed and added again under its name (a USB
+// adapter re-enumerating, a VM's NIC detached and attached) gets a new ifindex, and Kea keeps its socket on the old
+// one while it reports it ready (#619): that reloads it whatever its status. The list is saved only once Kea
+// answered, so a port Kea missed is asked again next run.
 func (r Realizer) rebindKea(ctx context.Context) error {
 	_, err4 := os.Stat(r.Root + keaFile)
 	_, err6 := os.Stat(r.Root + kea6File)
@@ -311,34 +318,71 @@ func (r Realizer) rebindKea(ctx context.Context) error {
 		return err
 	}
 	old, _ := os.ReadFile(r.Root + keaCarrier)
-	was := strings.Fields(string(old))
-	if slices.Equal(was, running) {
-		return nil
+	was := map[string]keaLink{}
+	for line := range strings.Lines(string(old)) {
+		if f := strings.Fields(line); len(f) > 0 {
+			l := keaLink{running: len(f) < 3}
+			if len(f) > 1 {
+				l.index, _ = strconv.Atoi(f[1])
+			}
+			was[f[0]] = l
+		}
 	}
-	var gained []string
-	for _, name := range running {
-		if !slices.Contains(was, name) {
+	now := map[string]keaLink{}
+	for name, l := range was {
+		now[name] = keaLink{index: l.index} // the index it last ran on, kept until it runs again
+	}
+	var gained, recreated []string
+	for name, index := range running {
+		switch l := was[name]; {
+		case l.index != 0 && l.index != index:
+			recreated = append(recreated, name)
+		case !l.running:
 			gained = append(gained, name)
 		}
+		now[name] = keaLink{index: index, running: true}
 	}
-	if len(gained) > 0 {
-		if err := errors.Join(r.rebindKeaServer(ctx, keaSocket, "DHCP server", gained), r.rebindKeaServer(ctx, kea6Socket, "DHCPv6 server", gained)); err != nil {
+	if len(gained)+len(recreated) > 0 {
+		if err := errors.Join(r.rebindKeaServer(ctx, keaSocket, "DHCP server", len(recreated) > 0), r.rebindKeaServer(ctx, kea6Socket, "DHCPv6 server", len(recreated) > 0)); err != nil {
 			// The losses are saved still, so a port that stopped running now is a gain when it runs again.
-			kept := slices.DeleteFunc(was, func(name string) bool { return !slices.Contains(running, name) })
-			return errors.Join(err, writeAtomic(r.Root+keaCarrier, []byte(strings.Join(kept, "\n")+"\n"), 0o644))
+			for _, name := range slices.Concat(gained, recreated) {
+				if l, ok := was[name]; ok {
+					now[name] = l
+				} else {
+					delete(now, name)
+				}
+			}
+			return errors.Join(err, writeKeaCarrier(r.Root, old, now))
 		}
 	}
-	return writeAtomic(r.Root+keaCarrier, []byte(strings.Join(running, "\n")+"\n"), 0o644)
+	return writeKeaCarrier(r.Root, old, now)
 }
 
-// rebindKeaServer reloads the Kea daemon on socket when it is past its retries on a port gained names.
-func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, gained []string) error {
+// writeKeaCarrier saves links in keaCarrier, unless it holds them already.
+func writeKeaCarrier(root string, old []byte, links map[string]keaLink) error {
+	var data []byte
+	for _, name := range slices.Sorted(maps.Keys(links)) {
+		data = fmt.Appendf(data, "%s %d", name, links[name].index)
+		if !links[name].running {
+			data = append(data, " stopped"...)
+		}
+		data = append(data, '\n')
+	}
+	if bytes.Equal(data, old) {
+		return nil
+	}
+	return writeAtomic(root+keaCarrier, data, 0o644)
+}
+
+// rebindKeaServer reloads the Kea daemon on socket when a port runs on a new ifindex (recreated), or else when the
+// daemon is past its retries. Its sockets' status decides, never the text of its errors: a reload for a port it did
+// not miss is harmless.
+func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, recreated bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var status struct {
 		Sockets struct {
-			Status string   `json:"status"`
-			Errors []string `json:"errors"`
+			Status string `json:"status"`
 		} `json:"sockets"`
 	}
 	result, text, err := r.keaCommand(ctx, socket, `{"command":"status-get"}`, &status)
@@ -349,32 +393,27 @@ func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, gain
 		return fmt.Errorf("ask the %s for its sockets: %w", what, err)
 	case result != 0:
 		return fmt.Errorf("the %s refused status-get (%d): %s", what, result, text)
-	case status.Sockets.Status != "failed":
+	case !recreated && status.Sockets.Status != "failed":
 		return nil // bound, or still retrying, which binds the port itself
 	}
-	for _, e := range status.Sockets.Errors {
-		if m := keaUnbound.FindStringSubmatch(e); m == nil || !slices.Contains(gained, m[1]) {
-			continue
-		}
-		result, text, err := r.keaCommand(ctx, socket, `{"command":"config-reload"}`, nil)
-		if err != nil {
-			return fmt.Errorf("reload the %s: %w", what, err)
-		}
-		if result != 0 {
-			return fmt.Errorf("the %s refused to reload (%d): %s", what, result, text)
-		}
-		return nil
+	result, text, err = r.keaCommand(ctx, socket, `{"command":"config-reload"}`, nil)
+	if err != nil {
+		return fmt.Errorf("reload the %s: %w", what, err)
+	}
+	if result != 0 {
+		return fmt.Errorf("the %s refused to reload (%d): %s", what, result, text)
 	}
 	return nil
 }
 
-// runningLinks names the links up with carrier, sorted, as Kea needs to bind one.
-func (r Realizer) runningLinks(ctx context.Context) ([]string, error) {
+// runningLinks gives the ifindex of each link up with carrier, as Kea needs to bind one.
+func (r Realizer) runningLinks(ctx context.Context) (map[string]int, error) {
 	out, err := r.Run(ctx, "/usr/sbin/ip", "-j", "link", "show")
 	if err != nil {
 		return nil, err
 	}
 	var links []struct {
+		Index     int      `json:"ifindex"`
 		Name      string   `json:"ifname"`
 		Flags     []string `json:"flags"`
 		OperState string   `json:"operstate"`
@@ -382,14 +421,13 @@ func (r Realizer) runningLinks(ctx context.Context) ([]string, error) {
 	if err := json.Unmarshal(out, &links); err != nil {
 		return nil, fmt.Errorf("read the links: %w", err)
 	}
-	var names []string
+	running := map[string]int{}
 	for _, l := range links {
 		if slices.Contains(l.Flags, "LOWER_UP") && (l.OperState == "UP" || l.OperState == "UNKNOWN") {
-			names = append(names, l.Name)
+			running[l.Name] = l.Index
 		}
 	}
-	slices.Sort(names)
-	return names, nil
+	return running, nil
 }
 
 // startFailedWeb starts andaru-web again when its unit failed while web.conf exists, as after a bind that failed until

@@ -212,10 +212,10 @@ func TestPrefixSyncReloadsKeaOnLateCarrier(t *testing.T) {
 				carrier         bool
 				sent            []string
 			}{
-				{"failed", "", false, []string{"status-get"}}, // eth0 starts running: no reload while eth1 has none
+				{"failed", "", false, []string{"status-get", "config-reload"}}, // eth0 starts running: its sockets' status decides, not their errors
 				{"failed", "config-reload", true, []string{"status-get", "config-reload"}},
 				{"failed", "", true, []string{"status-get", "config-reload"}}, // the refused gain is asked again
-				{"failed", "", true, nil},                                     // no link started running
+				{"failed", "", true, nil}, // no link started running
 				{"retrying", "", false, nil},
 				{"retrying", "status-get", true, []string{"status-get"}},
 				{"retrying", "", true, []string{"status-get"}}, // asked again: it refused status-get
@@ -236,6 +236,66 @@ func TestPrefixSyncReloadsKeaOnLateCarrier(t *testing.T) {
 				b.net.mu.Unlock()
 				if !slices.Equal(sent, step.sent) {
 					t.Fatalf("%+v: Kea was sent %q", step, sent)
+				}
+			}
+		})
+	}
+}
+
+// A port removed and added again under its name runs on a new ifindex, and Kea keeps its socket on the old one while
+// it reports it ready: Kea reloads, also when the port was gone at a sync in between, and again when it refused
+// (#619). A port on the same ifindex does not reload it, nor one a carrier file from before ifindexes names only.
+func TestPrefixSyncReloadsKeaOnRecreatedPort(t *testing.T) {
+	for _, kea := range []struct{ file, unit, socket string }{
+		{keaFile, "kea-dhcp4.service", "kea4-ctrl-socket"},
+		{kea6File, "kea-dhcp6.service", "kea6-ctrl-socket"},
+	} {
+		t.Run(kea.unit, func(t *testing.T) {
+			b := newBench(t)
+			b.net.devices["eth1"] = true
+			writeFile(t, filepath.Join(b.net.root, kea.file), `{}`)
+			if _, err := b.net.run(t.Context(), "/usr/bin/systemctl", "restart", kea.unit); err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range []struct {
+				name    string
+				old     string // the carrier file before the sync, when set
+				index   int
+				carrier bool
+				refuse  string
+				sent    []string
+				saved   string
+			}{
+				{"first sync", "", 2, true, "", []string{"status-get"}, "eth0 2\neth1 2\n"},
+				{"same ifindex", "", 2, true, "", nil, "eth0 2\neth1 2\n"},
+				{"re-created", "", 6, true, "", []string{"status-get", "config-reload"}, "eth0 2\neth1 6\n"},
+				{"gone", "", 6, false, "", nil, "eth0 2\neth1 6 stopped\n"},
+				{"back, refused", "", 7, true, "config-reload", []string{"status-get", "config-reload"}, "eth0 2\neth1 6 stopped\n"},
+				{"asked again", "", 7, true, "", []string{"status-get", "config-reload"}, "eth0 2\neth1 7\n"},
+				{"names only", "eth0\neth1\n", 9, true, "", nil, "eth0 2\neth1 9\n"},
+			} {
+				if step.old != "" {
+					writeFile(t, filepath.Join(b.net.root, keaCarrier), step.old)
+				}
+				b.net.mu.Lock()
+				b.net.keaRefuse, b.net.noCarrier, b.net.ifindex, b.net.keaCommands = step.refuse, map[string]bool{"eth1": !step.carrier}, map[string]int{"eth1": step.index}, nil
+				b.net.mu.Unlock()
+				if err := b.r.SyncPrefixes(t.Context()); (err != nil) != (step.refuse != "") {
+					t.Fatalf("%s: %v", step.name, err)
+				}
+				b.net.mu.Lock()
+				var sent []string
+				for _, c := range b.net.keaCommands {
+					if c == kea.socket+" status-get" || c == kea.socket+" config-reload" { // the DHCPv6 sync also reads leases
+						sent = append(sent, strings.TrimPrefix(c, kea.socket+" "))
+					}
+				}
+				b.net.mu.Unlock()
+				if !slices.Equal(sent, step.sent) {
+					t.Fatalf("%s: Kea was sent %q", step.name, sent)
+				}
+				if saved, err := os.ReadFile(filepath.Join(b.net.root, keaCarrier)); err != nil || string(saved) != step.saved {
+					t.Fatalf("%s: saved %q: %v", step.name, saved, err)
 				}
 			}
 		})

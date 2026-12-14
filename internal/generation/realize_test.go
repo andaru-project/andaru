@@ -68,6 +68,7 @@ type fakeNetworkd struct {
 	keaCommands         []string                // "<socket> <command>" of every command Kea was sent
 	keaRefuse           string                  // a command Kea answers with result 1
 	noCarrier           map[string]bool         // devices without carrier: no LOWER_UP, operstate UNKNOWN
+	ifindex             map[string]int          // ip link's ifindex of a device; 2 when unset
 	firstRoute          string                  // a device whose default route ip lists before eth0's
 	tunnelRoute         string                  // a device that holds the only default route while a file binds it
 	multipath           bool                    // eth0's default route is a multipath one over eth0 and eth1
@@ -486,7 +487,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 	case command == "ip -j link show":
 		var links []map[string]any
 		for _, device := range slices.Sorted(maps.Keys(f.devices)) {
-			link := map[string]any{"ifname": device, "flags": []string{"BROADCAST", "UP", "LOWER_UP"}, "operstate": "UP"}
+			link := map[string]any{"ifindex": cmp.Or(f.ifindex[device], 2), "ifname": device, "flags": []string{"BROADCAST", "UP", "LOWER_UP"}, "operstate": "UP"}
 			if f.noCarrier[device] {
 				link["flags"], link["operstate"] = []string{"NO-CARRIER", "BROADCAST", "UP"}, "UNKNOWN" // as a virtual link without carrier reports it
 			}
