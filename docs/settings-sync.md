@@ -327,6 +327,11 @@ settings as its folder `nodes/<name>/`, then enables sync. Its other segments th
 depends on them, are dropped. It needs what a restore needs, except the lost node's
 signing key: the allowed signers you enter are the other nodes' and administrators' keys.
 
+As with a restore, the join saves the repository's settings without applying them, and the settings that take
+effect once saved change at once. Among them, the web interface serves the repository's version of its management
+certificate as soon as the join is saved: a browser or client that trusts only this node's old certificate asks
+again. Trust the repository's certificate first, or expect the warning.
+
 1. To join as a standby, set the new node's standby address and gateway in its management settings, then switch it to
    standby and confirm its standby configuration (see "Two nodes"). Its default route through the standby gateway
    reaches the repository.
