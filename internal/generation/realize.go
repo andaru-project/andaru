@@ -1186,12 +1186,13 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 		if errors.Is(err, errFilterLoad) || errors.Is(err, errNotRestored) {
 			return fmt.Errorf("roll back %d: %w", id, err) // still pending: the timer tries again
 		}
-		// What runs now stays as it is: no generation is known to have run on the box as it stands.
-		p.Pending = nil
-		if e := r.writePointers("rollback:pointers", p); e != nil {
+		// What runs now stays as it is: no generation is known to have run on the box as it stands. Failed is written
+		// before the pointer lets go of it: a state left Awaiting off the pointer would read as rolled back.
+		if e := r.writeState("rollback:state-failed", id, State{State: Failed, Previous: g.Previous, Reason: msg.Wrap(nothingToRestore, err)}); e != nil {
 			return e
 		}
-		if e := r.writeState("rollback:state", id, State{State: Failed, Previous: g.Previous, Reason: msg.Wrap(nothingToRestore, err)}); e != nil {
+		p.Pending = nil
+		if e := r.writePointers("rollback:pointers", p); e != nil {
 			return e
 		}
 		return fmt.Errorf("roll back %d: nothing to restore: %w", id, err)
