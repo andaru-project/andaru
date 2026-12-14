@@ -48,7 +48,7 @@ export function RoleDialog({ role, capabilities, onClose, onSessionLost, onSave 
           {error && <Alert color="red" role="alert" title={t('roles.dialog.failed')}>{error}</Alert>}
           <TextInput data-autofocus error={nameError || undefined} label={t('roles.dialog.name')} maxLength={128} required value={name} onChange={(event) => { setName(event.currentTarget.value); setNameError(''); }} />
           <Textarea autosize label={t('roles.dialog.description')} maxLength={4096} maxRows={4} minRows={2} value={description} onChange={(event) => setDescription(event.currentTarget.value)} />
-          <Checkbox.Group label={t('roles.dialog.capabilities')} value={selected} onChange={setSelected}>
+          <Checkbox.Group description={t('roles.dialog.capabilitiesHelp')} label={t('roles.dialog.capabilities')} value={selected} onChange={setSelected}>
             <ScrollArea.Autosize mah={260} mt="xs">
               <Stack gap="xs">{capabilities.map((capability) => <Checkbox key={capability} label={capability} value={capability} />)}</Stack>
             </ScrollArea.Autosize>

@@ -5495,6 +5495,7 @@
   "roles.deleteLabel": "Delete {name}",
   "roles.description": "Versioned capability grants for Andaru accounts.",
   "roles.dialog.capabilities": "Capabilities",
+  "roles.dialog.capabilitiesHelp": "Backup and restore capabilities belong to the built-in Administrator role only.",
   "roles.dialog.description": "Description",
   "roles.dialog.failed": "The role was not saved",
   "roles.dialog.name": "Role name",

@@ -43,6 +43,7 @@ it('does not offer the Administrator-only backup capabilities to a custom role',
 
   await userEvent.click(await screen.findByRole('button', { name: 'Create role' }));
   expect(await screen.findByRole('checkbox', { name: 'status.read' })).toBeInTheDocument();
+  expect(screen.getByText('Backup and restore capabilities belong to the built-in Administrator role only.')).toBeInTheDocument();
   for (const capability of ['backups.create', 'backups.exportSecrets', 'backups.restore']) expect(screen.queryByRole('checkbox', { name: capability })).not.toBeInTheDocument();
 });
 
