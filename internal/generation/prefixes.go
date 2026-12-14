@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -289,6 +290,9 @@ func (r Realizer) SyncPrefixes(ctx context.Context) error {
 	return errors.Join(r.startFailedWeb(ctx), r.FollowManagementZones(ctx), r.syncDelegated(ctx))
 }
 
+// keaUnbound names the interface in Kea's errors for a port it could not bind.
+var keaUnbound = regexp.MustCompile(`interface ([^\s,:]+)`)
+
 // keaCarrier, beside Kea's files, lists each link that has run since boot with the ifindex it last ran on, and
 // "stopped" after one that runs no longer: only a link that starts running, or runs on a new ifindex, asks Kea, since
 // Kea logs every command it is sent. A line without an ifindex, from a release that kept names only, is unknown.
@@ -343,7 +347,7 @@ func (r Realizer) rebindKea(ctx context.Context) error {
 		now[name] = keaLink{index: index, running: true}
 	}
 	if len(gained)+len(recreated) > 0 {
-		if err := errors.Join(r.rebindKeaServer(ctx, keaSocket, "DHCP server", len(recreated) > 0), r.rebindKeaServer(ctx, kea6Socket, "DHCPv6 server", len(recreated) > 0)); err != nil {
+		if err := errors.Join(r.rebindKeaServer(ctx, keaSocket, "DHCP server", gained, len(recreated) > 0), r.rebindKeaServer(ctx, kea6Socket, "DHCPv6 server", gained, len(recreated) > 0)); err != nil {
 			// The losses are saved still, so a port that stopped running now is a gain when it runs again.
 			for _, name := range slices.Concat(gained, recreated) {
 				if l, ok := was[name]; ok {
@@ -374,15 +378,15 @@ func writeKeaCarrier(root string, old []byte, links map[string]keaLink) error {
 	return writeAtomic(root+keaCarrier, data, 0o644)
 }
 
-// rebindKeaServer reloads the Kea daemon on socket when a port runs on a new ifindex (recreated), or else when the
-// daemon is past its retries. Its sockets' status decides, never the text of its errors: a reload for a port it did
-// not miss is harmless.
-func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, recreated bool) error {
+// rebindKeaServer reloads the Kea daemon on socket when a port runs on a new ifindex (recreated), whatever its status,
+// or else when it is past its retries on a port gained names.
+func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, gained []string, recreated bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var status struct {
 		Sockets struct {
-			Status string `json:"status"`
+			Status string   `json:"status"`
+			Errors []string `json:"errors"`
 		} `json:"sockets"`
 	}
 	result, text, err := r.keaCommand(ctx, socket, `{"command":"status-get"}`, &status)
@@ -395,6 +399,11 @@ func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, recr
 		return fmt.Errorf("the %s refused status-get (%d): %s", what, result, text)
 	case !recreated && status.Sockets.Status != "failed":
 		return nil // bound, or still retrying, which binds the port itself
+	case !recreated && !slices.ContainsFunc(status.Sockets.Errors, func(e string) bool {
+		m := keaUnbound.FindStringSubmatch(e)
+		return m != nil && slices.Contains(gained, m[1])
+	}):
+		return nil // it did not fail on a port that started running
 	}
 	result, text, err = r.keaCommand(ctx, socket, `{"command":"config-reload"}`, nil)
 	if err != nil {

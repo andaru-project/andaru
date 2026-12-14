@@ -212,10 +212,10 @@ func TestPrefixSyncReloadsKeaOnLateCarrier(t *testing.T) {
 				carrier         bool
 				sent            []string
 			}{
-				{"failed", "", false, []string{"status-get", "config-reload"}}, // eth0 starts running: its sockets' status decides, not their errors
+				{"failed", "", false, []string{"status-get"}}, // eth0 starts running: no reload while eth1 has none
 				{"failed", "config-reload", true, []string{"status-get", "config-reload"}},
 				{"failed", "", true, []string{"status-get", "config-reload"}}, // the refused gain is asked again
-				{"failed", "", true, nil}, // no link started running
+				{"failed", "", true, nil},                                     // no link started running
 				{"retrying", "", false, nil},
 				{"retrying", "status-get", true, []string{"status-get"}},
 				{"retrying", "", true, []string{"status-get"}}, // asked again: it refused status-get
