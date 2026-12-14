@@ -104,7 +104,7 @@ describe('SyncPanel', () => {
     expect(screen.getByText('ssh-ed25519 DEPLOY')).toBeInTheDocument();
     expect(screen.getByText('ssh-ed25519 SIGNING')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy: Signing key' })).toBeInTheDocument();
-    expect(screen.getByText(/a restore from the repository asks for it/)).toBeInTheDocument();
+    expect(screen.getByText(/Keep a copy to verify commits during a restore/)).toBeInTheDocument();
 
     // Enabling waits for the identity file, and says so.
     const enable = screen.getByRole('button', { name: 'Enable settings sync' });
@@ -245,6 +245,7 @@ describe('SyncPanel', () => {
     dialog = await screen.findByRole('dialog', { name: 'Restore from the repository?' });
     await user.click(within(dialog).getByRole('button', { name: 'Restore and enable sync' }));
     expect(await screen.findByText(/settings sync is enabled/)).toBeInTheDocument();
+    expect(screen.getByText(/That saved version is not applied yet: download the images of any add-ons it enables/)).toHaveTextContent(/Someone who can apply the configuration applies and confirms it/);
     expect(onRestored).toHaveBeenCalledTimes(1);
     const restore = calls.find(([kind]) => kind === 'restore')?.[1] as Record<string, unknown>;
     expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedSavedVersion: '3', expectedIdentityRevision: 2, expectedHead: head, fetch: 'f1' });
@@ -293,7 +294,7 @@ describe('SyncPanel', () => {
       },
     });
     const onRestored = vi.fn();
-    renderPanel([...allCaps, 'backups.restore'], onRestored);
+    renderPanel([...allCaps, 'backups.restore', 'configuration.read'], onRestored);
     // A head fetched to join shows only once the join is picked.
     await user.click(await screen.findByRole('radio', { name: 'Join as a new node' }));
     expect(screen.getByText('Message: Save settings version 7')).toBeInTheDocument();
@@ -326,6 +327,7 @@ describe('SyncPanel', () => {
     expect(dialog).toHaveTextContent(/keeps its own settings for the repository's segments, tunnels and add-ons as node gw2/);
     await user.click(within(dialog).getByRole('button', { name: 'Join and enable sync' }));
     expect(await screen.findByText(/This node now holds the repository's shared settings/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Review and apply' })).toHaveAttribute('href', '/changes');
     expect(onRestored).toHaveBeenCalledTimes(1);
     const restore = calls.find(([kind]) => kind === 'restore')?.[1];
     expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedHead: head, fetch: 'f1', mapping: { s9: 'r1', s8: 'r2' } });
@@ -632,6 +634,8 @@ describe('SyncPanel', () => {
     let answer: (response: Response) => void = () => {};
     fetchRoutes({
       '/api/v1/sync': syncStatus({
+        // An earlier restore stopped after saving: a refusal of another kind leaves its alert on show.
+        unfinished: { message: 'x', key: 'api.sync.restoreUnfinished', params: {} },
         repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw1', hostKey, hostKeyFingerprint: fingerprint,
         probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
         fetch: { id: 'f1', pending: false, join: false, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' },
@@ -662,6 +666,7 @@ describe('SyncPanel', () => {
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     // The closed dialog does not take the focus back from the error.
     await vi.waitFor(() => expect(screen.getByText('Wrong password.').closest('[role="alert"]')).toHaveFocus());
+    expect(screen.getByText('The restore or join from the repository is not finished')).toBeInTheDocument();
   });
 
   it('refreshes the app when a restore stopped after saving, and says how to finish it until it is', async () => {
@@ -711,8 +716,8 @@ describe('SyncPanel', () => {
   it('says a restore is not finished from the status', async () => {
     fetchRoutes({ '/api/v1/sync': syncStatus({ unfinished: { message: 'x', key: 'api.sync.restoreEnable', params: {} } }) });
     renderPanel();
-    const alert = (await screen.findByText('The restore from the repository is not finished')).closest('[role="alert"]');
-    expect(alert).toHaveTextContent(/To finish, enable settings sync, signed in to an account that may create backups and export secrets/);
+    const alert = (await screen.findByText('The restore or join from the repository is not finished')).closest('[role="alert"]');
+    expect(alert).toHaveTextContent(/To finish, enable settings sync signed in to an account that can create backups and export secrets/);
   });
 
   it('shows a fetch\'s failure only under the mode it was made for', async () => {
@@ -865,7 +870,8 @@ describe('SyncPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
     const awaiting = (await screen.findByText('Confirm the standby configuration')).closest('[role="status"]') as HTMLElement;
     expect(within(awaiting).queryByRole('link')).not.toBeInTheDocument();
-    expect(awaiting).toHaveTextContent(/Ask someone who may confirm applies .* andaru ctl applies confirm 7\./);
+    expect(awaiting).toHaveTextContent(/Ask someone who can confirm applies .* run this as root at the console:/);
+    expect(within(awaiting).getByText('andaru ctl applies confirm 7').tagName).toBe('CODE');
   });
 
   it.each(['failed', 'rolled_back'] as const)('says why the standby configuration did not apply (%s)', async (state) => {
@@ -1024,15 +1030,51 @@ describe('SyncPanel', () => {
     // The deadline passes before the rollback timer fires: the status is still followed.
     await polled(5_000, () => expect(screen.getByRole('radio', { name: 'Standby' })).toBeChecked());
     expect(screen.getByText('Confirm the standby configuration')).toBeInTheDocument();
-    // Rolled back by the timer, inside its margin: the engine made the node active again.
-    st = { ...st, role: 'active' };
-    await polled(5_000, () => expect(screen.getByRole('radio', { name: 'Active' })).toBeChecked());
-    expect(screen.getByText('Confirm the standby configuration')).toBeInTheDocument();
-    // Past the timer's margin (10:01:10) the notice goes.
+    // Past the timer's margin (10:01:10) the notice goes, whatever the role.
     for (let poll = 0; poll < 11; poll++) {
       await polled(5_000, () => expect(screen.getByText('Confirm the standby configuration')).toBeInTheDocument());
     }
     await polled(5_000, () => expect(screen.queryByText('Confirm the standby configuration')).not.toBeInTheDocument());
+  });
+
+  it('drops the standby notice once the status reads the role active again, when the applies cannot be read', async () => {
+    const { polled } = fakePolls(['Date'], new Date('2026-12-08T10:00:00Z'));
+    const user = userEvent.setup();
+    let st: SyncStatus = syncStatus();
+    fetchRoutes({
+      '/api/v1/sync': () => jsonResponse(200, st),
+      '/api/v1/applies': () => jsonResponse(403, { error: { code: 'FORBIDDEN', message: 'Forbidden.' } }),
+      'PUT /api/v1/sync/role': () => {
+        st = { ...st, role: 'standby' };
+        return jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'awaiting_confirmation', deadline: '2026-12-08T10:02:00Z' }) });
+      },
+    });
+    renderPanel(standbyCaps);
+    await user.click(await screen.findByRole('radio', { name: 'Standby' }));
+    await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
+    await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
+    expect(await screen.findByText('Confirm the standby configuration')).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.getByRole('radio', { name: 'Standby' })).toBeChecked());
+    // Rolled back before its deadline: the engine made the node active again.
+    st = { ...st, role: 'active' };
+    await polled(5_000, () => expect(screen.queryByText('Confirm the standby configuration')).not.toBeInTheDocument());
+    expect(screen.getByRole('radio', { name: 'Standby' })).toBeEnabled();
+  });
+
+  it('offers the restore again, not a new history, for a restore stopped before its commit, with no probe since', async () => {
+    fetchRoutes({ '/api/v1/sync': pinned({ identity: true, identityExported: true, unfinished: { message: 'x', key: 'api.sync.restoreUnfinished', params: {} } }) });
+    renderPanel([...allCaps, 'backups.restore']);
+    expect(await screen.findByRole('button', { name: 'Fetch' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Enable settings sync' })).not.toBeInTheDocument();
+    expect(screen.queryByText('The repository is not empty')).not.toBeInTheDocument();
+  });
+
+  it('enables a node with a history of its own without a probe, as after a restore stopped once its commit existed', async () => {
+    fetchRoutes({ '/api/v1/sync': pinned({ identity: true, identityExported: true, head: '0123456789abcdef0123456789abcdef01234567',
+      unfinished: { message: 'x', key: 'api.sync.restoreEnable', params: {} } }) });
+    renderPanel();
+    expect(await screen.findByRole('button', { name: 'Enable settings sync' })).toBeEnabled();
+    expect(screen.queryByText(/Check the connection/)).not.toBeInTheDocument();
   });
 
   it('offers the switch to standby and its apply again only with configuration.apply', async () => {

@@ -805,6 +805,7 @@ export interface CatalogArgs {
   "backups.sync.join.modeJoin": Record<never, never>;
   "backups.sync.join.modeRestore": Record<never, never>;
   "backups.sync.join.preview": Record<never, never>;
+  "backups.sync.join.signers.description": Record<never, never>;
   "backups.sync.join.text": { node: string | number };
   "backups.sync.join.title": Record<never, never>;
   "backups.sync.keys.copy": { key: string | number };
@@ -864,7 +865,9 @@ export interface CatalogArgs {
   "backups.sync.restore.identityRequired": Record<never, never>;
   "backups.sync.restore.needsBoth": Record<never, never>;
   "backups.sync.restore.needsExportSecrets": Record<never, never>;
+  "backups.sync.restore.needsOperator": Record<never, never>;
   "backups.sync.restore.needsRestore": Record<never, never>;
+  "backups.sync.restore.notApplied": Record<never, never>;
   "backups.sync.restore.passphrase": Record<never, never>;
   "backups.sync.restore.passphraseRequired": Record<never, never>;
   "backups.sync.restore.passwordDescription": Record<never, never>;
@@ -877,6 +880,7 @@ export interface CatalogArgs {
   "backups.sync.restore.subject": { subject: string | number };
   "backups.sync.restore.text": { node: string | number };
   "backups.sync.restore.title": Record<never, never>;
+  "backups.sync.restore.toActivate": Record<never, never>;
   "backups.sync.restore.verified": { commit: string | number; date: string | number; principal: string | number };
   "backups.sync.role.active": Record<never, never>;
   "backups.sync.role.change.active": Record<never, never>;
@@ -889,7 +893,8 @@ export interface CatalogArgs {
   "backups.sync.role.standby": Record<never, never>;
   "backups.sync.role.standbyApplies.text": Record<never, never>;
   "backups.sync.role.standbyApplies.title": Record<never, never>;
-  "backups.sync.role.standbyAwaiting.ask": { id: string | number };
+  "backups.sync.role.standbyAwaiting.ask": Record<never, never>;
+  "backups.sync.role.standbyAwaiting.command": { id: string | number };
   "backups.sync.role.standbyAwaiting.review": Record<never, never>;
   "backups.sync.role.standbyAwaiting.text": { id: string | number; time: string | number };
   "backups.sync.role.standbyAwaiting.title": Record<never, never>;
