@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/andaru-project/andaru/internal/config"
+	"github.com/andaru-project/andaru/internal/engine"
 )
 
 // stagedSeed is where the ISO's installer leaves the first settings (docs/dev/install-seed.md); tests replace it.
@@ -18,7 +19,8 @@ var stagedSeed = "/var/andaru-install/install-seed.json"
 // renamed, the directories synced, and only then the staged copy removed. A staged copy next to an existing target is
 // stale and discarded. The temporary file is created in the state directory, so it takes that directory's label.
 // Before a move, it gives the console account admin the seed's console password (#535); a power cut before the move
-// gives it again at the next boot. A seed the engine will refuse, or a failure, leaves admin with no console password.
+// gives it again at the next boot. A seed the engine will refuse leaves admin with no console password; a failed write
+// leaves the console change pending for the engine's start to retry.
 func moveSeed(stateDir string) error {
 	body, err := os.ReadFile(stagedSeed)
 	if os.IsNotExist(err) {
@@ -37,7 +39,13 @@ func moveSeed(stateDir string) error {
 		if seed, refused := config.ReadInstallSeed(body); refused != nil {
 			slog.Warn("the install seed is refused; the console account admin gets no password", "error", refused)
 		} else if err = setConsolePassword(context.Background(), []byte(seed.AdminConsoleHash)); err != nil {
-			slog.Warn("the console account admin gets no password", "error", err)
+			slog.Warn("the console account admin gets no password yet: the engine gives it at its start", "error", err)
+			// The engine imports the seed's console hash and, while this marker exists, retries the console at each
+			// start (#637). Durable before the move: a seed moved with no marker would never be retried.
+			marker := filepath.Join(stateDir, engine.ConsolePendingName)
+			if err = errors.Join(os.WriteFile(marker, nil, 0o600), syncDir(stateDir)); err != nil {
+				return err
+			}
 		} else {
 			// On disk before the seed's move is: a power cut must not keep the move and lose the password.
 			syscall.Sync()
