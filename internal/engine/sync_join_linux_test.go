@@ -427,33 +427,38 @@ func TestSyncJoinBoundToItsFetch(t *testing.T) {
 // A join stopped after its commit and before its last save keeps Accepted at the fetched head: enabled again, the
 // node takes what the other node pushed meanwhile.
 func TestSyncJoinInterruptedAfterItsCommit(t *testing.T) {
-	f := newJoinFixture(t)
-	fetched := f.fetch(t)
-	f.b.sync.crash = func(point string) error {
-		if point == "restore-committed" {
-			return errors.New("crash")
-		}
-		return nil
-	}
-	// The answer says how to finish: a join run again is refused for the commit.
-	if code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan}); code != http.StatusServiceUnavailable || !strings.Contains(body, `"key":"api.sync.restoreEnable"`) {
-		t.Fatalf("the crashed join: %d %s", code, body)
-	}
-	f.b.sync.crash, f.b.sync.fetch = nil, nil // the restart
-	if st := f.b.state(t); st.Enabled || st.Accepted != fetched.Head {
-		t.Fatalf("after the crash: enabled %v, accepted %q, want %s", st.Enabled, st.Accepted, fetched.Head)
-	}
-	if err := f.b.sync.setEnabled(t.Context(), true); err != nil {
-		t.Fatal(err)
-	}
-	f.a.saveZone(t, "Meanwhile")
-	f.a.pushOut(t)
-	b := &pullFixture{syncFixture: f.b, remote: f.a.remote}
-	if r := b.pull(t, b.remote, false); r.Error != nil {
-		t.Fatal(r.Error)
-	}
-	if st := b.state(t); st.Refused != nil || st.Held == nil {
-		t.Fatalf("the other node's push after the restart: refused %+v, held %+v", st.Refused, st.Held)
+	// committed is a failure inside the commit's own step, once the commit exists.
+	for _, at := range []string{"committed", "restore-committed"} {
+		t.Run(at, func(t *testing.T) {
+			f := newJoinFixture(t)
+			fetched := f.fetch(t)
+			f.b.sync.crash = func(point string) error {
+				if point == at {
+					return errors.New("crash")
+				}
+				return nil
+			}
+			// The answer says how to finish: a join run again is refused for the commit.
+			if code, body := f.join(t, "join-1", map[string]string{f.mgmt: f.lan}); code != http.StatusServiceUnavailable || !strings.Contains(body, `"key":"api.sync.restoreEnable"`) {
+				t.Fatalf("the crashed join: %d %s", code, body)
+			}
+			f.b.sync.crash, f.b.sync.fetch = nil, nil // the restart
+			if st := f.b.state(t); st.Enabled || st.Accepted != fetched.Head {
+				t.Fatalf("after the crash: enabled %v, accepted %q, want %s", st.Enabled, st.Accepted, fetched.Head)
+			}
+			if err := f.b.sync.setEnabled(t.Context(), true); err != nil {
+				t.Fatal(err)
+			}
+			f.a.saveZone(t, "Meanwhile")
+			f.a.pushOut(t)
+			b := &pullFixture{syncFixture: f.b, remote: f.a.remote}
+			if r := b.pull(t, b.remote, false); r.Error != nil {
+				t.Fatal(r.Error)
+			}
+			if st := b.state(t); st.Refused != nil || st.Held == nil {
+				t.Fatalf("the other node's push after the restart: refused %+v, held %+v", st.Refused, st.Held)
+			}
+		})
 	}
 }
 

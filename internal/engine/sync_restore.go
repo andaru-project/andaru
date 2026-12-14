@@ -58,6 +58,8 @@ var (
 	// errSyncRestoreCommitted is a restore that stopped once its commit existed: Enable finishes it, as it continues
 	// any history, while a restore run again is refused for the commit.
 	errSyncRestoreCommitted = errors.New("the restore's commit exists")
+	// errSyncCommitted is commitVersion failing once its commit exists.
+	errSyncCommitted = errors.New("the commit exists")
 )
 
 // syncFetchState is the last fetch this engine asked for, and its answer once it came, with the allowed signers it
@@ -463,6 +465,9 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore, v
 		restored = msg.New(syncCommitJoin).With(params)
 	}
 	if _, err = c.commitVersion(ctx, src.head, st.NodeName, src.identity, docs, true, false, restored); err != nil {
+		if errors.Is(err, errSyncCommitted) {
+			err = fmt.Errorf("%w: %w", errSyncRestoreCommitted, err)
+		}
 		return err
 	}
 	if err = c.crashAt("restore-committed"); err == nil {
