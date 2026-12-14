@@ -77,7 +77,7 @@ type identityAPI struct {
 	// consolePassword gives the console account admin a password hash (identity.ConsoleHash); nil gives none.
 	consolePassword func(ctx context.Context, hash []byte) error
 	// consolePending records a console change pending before its identity change commits (pendingConsole).
-	consolePending func() error
+	consolePending func() (func(), error)
 }
 
 type operationResponse struct {
@@ -168,7 +168,7 @@ type tokenRequest struct {
 	RevokeOnPasswordChange *bool               `json:"revokeOnPasswordChange"`
 }
 
-func newIdentityAPI(identities identity.Store, configuration *config.Store, coordinator *securityCoordinator, consolePending func() error, consolePassword func(context.Context, []byte) error) http.Handler {
+func newIdentityAPI(identities identity.Store, configuration *config.Store, coordinator *securityCoordinator, consolePending func() (func(), error), consolePassword func(context.Context, []byte) error) http.Handler {
 	return &identityAPI{identities: identities, configuration: configuration, coordinator: coordinator, consolePending: consolePending, consolePassword: consolePassword}
 }
 
@@ -508,18 +508,22 @@ func (h *identityAPI) updateUser(w http.ResponseWriter, r *http.Request, id stri
 	}
 	input := identity.UpdateAccountInput{Login: request.Login, DisplayName: request.DisplayName, Kind: request.Kind, Enabled: request.Enabled, RoleIDs: request.RoleIDs}
 	execution, ok := h.executeMutation(w, r, actor, operationID, raw, action, audit.CategoryProtected, id, func(ctx context.Context) (string, any, error) {
+		undo := func() {}
 		if request.RoleIDs != nil && slices.Contains(*request.RoleIDs, authz.AdministratorRoleID) {
 			current, err := h.identities.GetAccount(ctx, id)
 			if err != nil {
 				return id, nil, err
 			}
 			if current.Login == identity.AdminLogin && current.Kind == identity.Human {
-				if err = markConsole(h.consolePending); err != nil {
+				if undo, err = markConsole(h.consolePending); err != nil {
 					return id, nil, err
 				}
 			}
 		}
 		account, _, err := h.identities.UpdateAccount(ctx, id, *request.ExpectedRevision, input)
+		if err != nil {
+			undo()
+		}
 		if err == nil && request.RoleIDs != nil && identity.MainAdmin(account) {
 			// admin given back the administrator role: the console follows its password again (#538).
 			followStoredConsole(ctx, h.identities, h.consolePassword)
@@ -640,12 +644,16 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 		if builtinPassword(current) && !actor.Root && !self {
 			return id, nil, identity.ErrUnauthorized
 		}
+		undo := func() {}
 		if console != nil {
-			if err = markConsole(h.consolePending); err != nil {
+			if undo, err = markConsole(h.consolePending); err != nil {
 				return id, nil, err
 			}
 		}
 		_, err = h.identities.SetPassword(ctx, id, *request.ExpectedRevision, password, console)
+		if err != nil {
+			undo()
+		}
 		if err == nil && console != nil {
 			followStoredConsole(ctx, h.identities, h.consolePassword)
 		}
@@ -715,10 +723,14 @@ func (h *identityAPI) resetAdminPassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	execution, ok := h.executeMutation(w, r, actor, operationID, raw, action, audit.CategoryProtected, target, func(ctx context.Context) (string, any, error) {
-		if err := markConsole(h.consolePending); err != nil {
+		undo, err := markConsole(h.consolePending)
+		if err != nil {
 			return target, nil, err
 		}
 		account, _, _, err := h.identities.ResetAdminPassword(ctx, hashes)
+		if err != nil {
+			undo()
+		}
 		if err == nil {
 			followConsole(ctx, h.consolePassword, hashes.Console)
 		}

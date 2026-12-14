@@ -18,10 +18,11 @@ import (
 const consolePendingName = "console-password.pending"
 
 // pendingConsole is mark, which records a console change pending before its identity change commits, and give, which
-// wraps run, the console helper, to clear the record once the console took the hash.
-func pendingConsole(stateDir string, run func(context.Context, []byte) error) (mark func() error, give func(context.Context, []byte) error) {
+// wraps run, the console helper, to clear the record once the console took the hash. mark's undo takes the record back
+// when the change does not commit, unless an earlier change left it.
+func pendingConsole(stateDir string, run func(context.Context, []byte) error) (mark func() (undo func(), err error), give func(context.Context, []byte) error) {
 	path := filepath.Join(stateDir, consolePendingName)
-	mark = func() error { return markConsolePending(path) }
+	mark = func() (func(), error) { return markConsolePending(path) }
 	give = func(ctx context.Context, hash []byte) error {
 		if err := run(ctx, hash); err != nil {
 			return err
@@ -34,23 +35,37 @@ func pendingConsole(stateDir string, run func(context.Context, []byte) error) (m
 	return mark, give
 }
 
-// markConsole runs mark, if any: a change that cannot be recorded pending fails before it commits.
-func markConsole(mark func() error) error {
+// markConsole runs mark, if any: a change that cannot be recorded pending fails before it commits. Its undo, for a
+// change that did not commit, is never nil.
+func markConsole(mark func() (func(), error)) (func(), error) {
 	if mark == nil {
-		return nil
+		return func() {}, nil
 	}
 	return mark()
 }
 
-func markConsolePending(path string) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600)
+func markConsolePending(path string) (func(), error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		// An earlier change has not reached the console yet: it stays pending whatever this one does.
+		return func() {}, nil
+	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err = f.Close(); err != nil {
-		return err
+		return nil, err
 	}
-	return syncStateDir(filepath.Dir(path))
+	undo := func() {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("clear the pending console password change", "error", err)
+		}
+	}
+	if err = syncStateDir(filepath.Dir(path)); err != nil {
+		undo()
+		return nil, err
+	}
+	return undo, nil
 }
 
 // followPendingConsole gives the console the stored hash at the engine's start, when a change may not have reached it.
