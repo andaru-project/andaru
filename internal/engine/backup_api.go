@@ -632,10 +632,7 @@ func selectDocuments(documents backup.Documents, stores []string) (backup.Docume
 	var selected backup.Documents
 	for _, store := range stores {
 		switch store {
-		case "configuration":
-			if documents.Configuration == nil {
-				return backup.Documents{}, false
-			}
+		case "configuration": // every archive holds the configuration and the users
 			selected.Configuration = documents.Configuration
 		case "configurationSecrets":
 			if documents.ConfigurationSecrets == nil {
@@ -643,9 +640,6 @@ func selectDocuments(documents backup.Documents, stores []string) (backup.Docume
 			}
 			selected.ConfigurationSecrets = documents.ConfigurationSecrets
 		case "users":
-			if documents.Users == nil {
-				return backup.Documents{}, false
-			}
 			selected.Users = documents.Users
 		case "userCredentials":
 			if documents.UserCredentials == nil {

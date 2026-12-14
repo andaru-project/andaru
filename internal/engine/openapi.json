@@ -9427,7 +9427,7 @@
           "createdAt": {"type": "string", "format": "date-time"},
           "andaruVersion": {"type": "string"},
           "savedVersion": {"type": "string"},
-          "scopes": {"type": "array", "items": {"enum": ["configuration", "configurationSecrets", "users", "userCredentials"]}, "uniqueItems": true},
+          "scopes": {"type": "array", "items": {"enum": ["configuration", "configurationSecrets", "users", "userCredentials"]}, "uniqueItems": true, "minItems": 2, "prefixItems": [{"const": "configuration"}, {"const": "users"}], "description": "Every archive holds the configuration and the users, first and in that order"},
           "payloads": {"type": "object", "additionalProperties": {"type": "object", "required": ["schemaVersion", "size", "sha256"], "properties": {
             "schemaVersion": {"type": "integer"}, "size": {"type": "integer"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
           }}},

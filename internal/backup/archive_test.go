@@ -198,7 +198,14 @@ func TestHostileArchiveRejected(t *testing.T) {
 		return entries
 	}
 	mutations["missing-payload"] = func(entries []archiveEntry) []archiveEntry { return entries[:1] }
-	mutations["missing-users"] = func(entries []archiveEntry) []archiveEntry { return entries[:2] }
+	mutations["no-users-scope"] = func(entries []archiveEntry) []archiveEntry {
+		var manifest map[string]any
+		_ = json.Unmarshal(entries[0].body, &manifest)
+		manifest["scopes"] = []string{"configuration"}
+		delete(manifest["payloads"].(map[string]any), "users.json")
+		entries[0].body, _ = json.Marshal(manifest)
+		return entries[:2]
+	}
 	mutations["oversize-manifest"] = func(entries []archiveEntry) []archiveEntry {
 		entries[0].body = bytes.Repeat([]byte(" "), 64*1024+1)
 		return entries

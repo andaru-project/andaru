@@ -274,8 +274,8 @@ Supported older archive documents are validated and converted only when their
 configuration store is selected.
 
 A restore, and its preview, is an administrator's whatever stores it selects:
-even a configuration-only archive carries custom roles and settings that take
-effect when saved, and its uploader chooses its passphrase. Root over the local
+even the configuration alone carries custom roles and settings that take effect
+when saved, and its uploader chooses its passphrase. Root over the local
 socket needs nothing more. An account session needs `backups.restore` and
 `backups.exportSecrets`, and gives its password again (`password` in the
 options) to restore. An API token is allowed only when its account has the
