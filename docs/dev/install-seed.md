@@ -46,7 +46,7 @@ the console's password alone, so one set on the console outside Andaru stays unt
 hash the console already has alone. Only the human account that has the login `admin` and holds the administrator role
 is followed, whichever account that is: after a rename, the account that takes the login gives the console its password
 once it has the role. In the web interface's password page, only root or `admin` itself changes `admin`'s password; a
-restore by an account allowed to restore backups with their secrets brings back the backup's. Other accounts of the web
+restore, which only the Administrator role and root may run, brings back the backup's. Other accounts of the web
 interface have no console login.
 On its first start, the
 engine creates `admin` from the seed's hash, before it saves the seed; a failure to create it stops that start, so the

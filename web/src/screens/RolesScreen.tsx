@@ -12,6 +12,9 @@ function equivalent(saved: SavedObject<Role>[], live: Role[]) {
   return canonical(saved.map((item) => item.value)) === canonical(live);
 }
 
+
+// Backup and restore belong to the built-in Administrator role alone; the engine refuses them in a custom role (#538).
+const administratorOnly = ['backups.create', 'backups.exportSecrets', 'backups.restore'];
 export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScreenProps) {
   const canReadSaved = session.capabilities.includes('configuration.read');
   const canReadLive = session.capabilities.includes('users.read');
@@ -42,7 +45,7 @@ export function RolesScreen({ api, session, onSaved, onSessionLost }: RolesScree
       setSaved(savedPage?.items ?? []);
       setSavedVersion(savedPage?.savedVersion ?? '');
       setLive(livePage);
-      setCapabilities(capabilityPage.items);
+      setCapabilities(capabilityPage.items.filter((capability) => !administratorOnly.includes(capability)));
     } catch (requestError) {
       handleError(requestError);
     } finally {

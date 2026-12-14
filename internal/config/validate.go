@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -24,6 +25,7 @@ const (
 	dnsServerInvalid             msg.Key = "config.dns.serverInvalid"
 	objectControlChars           msg.Key = "config.object.controlChars"
 	rolesInvalid                 msg.Key = "config.roles.invalid"
+	rolesAdministratorOnly       msg.Key = "config.roles.administratorOnly"
 	topologyAddressInvalid       msg.Key = "config.topology.addressInvalid"
 	topologyAddressTaken         msg.Key = "config.topology.addressTaken"
 	topologyDnsNeedsAddresses    msg.Key = "config.topology.dnsNeedsAddresses"
@@ -68,7 +70,9 @@ const (
 )
 
 func validateRoles(d *declaration) []FieldError {
-	if err := authz.ValidateRoles(d.Roles); err != nil {
+	if err := authz.ValidateRoles(d.Roles); errors.Is(err, authz.ErrAdministratorOnly) {
+		return []FieldError{fieldError("/roles", msg.New(rolesAdministratorOnly))}
+	} else if err != nil {
 		return []FieldError{fieldError("/roles", msg.New(rolesInvalid))}
 	}
 	return nil

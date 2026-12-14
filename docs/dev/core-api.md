@@ -273,6 +273,13 @@ import is already schema 2, or the destination declaration is already schema 2.
 Supported older archive documents are validated and converted only when their
 configuration store is selected.
 
+Backing up and restoring belong to the built-in Administrator role alone: a
+custom role cannot hold `backups.create`, `backups.exportSecrets` or
+`backups.restore`, and saving one that does is refused
+(`config.roles.administratorOnly`). A backup carries every secret and account,
+and a restore replaces them, the password of `admin`, and so the console's,
+included ([#538](https://github.com/andaru-project/andaru/issues/538)).
+
 A restore, and its preview, is an administrator's whatever stores it selects:
 even a configuration-only archive carries custom roles and settings that take
 effect when saved, and its uploader chooses its passphrase. Root over the local

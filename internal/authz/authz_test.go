@@ -3,6 +3,7 @@ package authz
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"slices"
 	"testing"
 )
@@ -147,5 +148,21 @@ func TestSnapshotResolvesBuiltInRoles(t *testing.T) {
 	}
 	if len(snapshot.Roles) != 0 {
 		t.Fatalf("built-in roles leaked into the custom roles: %v", snapshot.Roles)
+	}
+}
+
+// Backup and restore belong to the built-in Administrator role alone: a custom role cannot hold them (#538).
+func TestAdministratorOnlyCapabilities(t *testing.T) {
+	for _, capability := range AdministratorOnly {
+		role := Role{ID: "rol_00000000-0000-4000-8000-000000000001", Name: "Backups", Capabilities: []Capability{StatusRead, capability}}
+		if err := ValidateRoles([]Role{role}); !errors.Is(err, ErrAdministratorOnly) {
+			t.Fatalf("a custom role with %s: %v", capability, err)
+		}
+		if !slices.Contains(BuiltIns()[0].Capabilities, capability) {
+			t.Fatalf("the Administrator role lacks %s", capability)
+		}
+	}
+	if err := ValidateRoles([]Role{{ID: "rol_00000000-0000-4000-8000-000000000001", Name: "Operator", Capabilities: []Capability{StatusRead}}}); err != nil {
+		t.Fatal(err)
 	}
 }

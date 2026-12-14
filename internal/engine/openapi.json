@@ -11718,7 +11718,7 @@
           "id": {"type": "string", "maxLength": 64},
           "name": {"type": "string"},
           "description": {"type": "string"},
-          "capabilities": {"type": "array", "items": {"type": "string"}},
+          "capabilities": {"type": "array", "items": {"type": "string"}, "description": "backups.create, backups.exportSecrets and backups.restore belong to the built-in Administrator role alone: a custom role that holds one is refused (VALIDATION_FAILED, config.roles.administratorOnly)"},
           "builtIn": {"type": "string", "enum": ["administrator", "read-only"]}
         }
       },

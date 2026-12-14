@@ -31,6 +31,13 @@ type Snapshot struct {
 	Capabilities map[string][]Capability
 }
 
+// AdministratorOnly are the capabilities only the built-in Administrator role holds: a backup carries every secret and
+// account, and a restore replaces them, the password of admin, and so the console's, included (#538).
+var AdministratorOnly = []Capability{BackupsCreate, BackupsExportSecrets, BackupsRestore}
+
+// ErrAdministratorOnly is a custom role given one of AdministratorOnly.
+var ErrAdministratorOnly = errors.New("custom role holds an Administrator-only capability")
+
 var roleIDPattern = regexp.MustCompile(`^rol_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func BuiltIns() []Role {
@@ -65,6 +72,9 @@ func ValidateRoles(custom []Role) error {
 		for i, capability := range role.Capabilities {
 			if !slices.Contains(catalog, capability) || slices.Contains(role.Capabilities[:i], capability) {
 				return errors.New("unknown or duplicate capability")
+			}
+			if slices.Contains(AdministratorOnly, capability) {
+				return ErrAdministratorOnly
 			}
 		}
 	}

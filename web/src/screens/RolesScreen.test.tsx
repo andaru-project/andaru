@@ -3,6 +3,7 @@ import { ApiClient } from '../api';
 import type { Session } from '../types';
 import { fetchQueue, jsonResponse } from '../test/fetch';
 import { render, screen } from '../test/render';
+import userEvent from '@testing-library/user-event';
 import { RolesScreen } from './RolesScreen';
 
 const session: Session = {
@@ -35,3 +36,13 @@ it('leaves applying to the Review and apply page', async () => {
   expect(screen.queryByRole('button', { name: /apply/i })).not.toBeInTheDocument();
   expect(globalThis.fetch).toHaveBeenCalledTimes(3);
 });
+
+it('does not offer the Administrator-only backup capabilities to a custom role', async () => {
+  fetchQueue(jsonResponse(200, saved), jsonResponse(200, live), jsonResponse(200, { items: ['status.read', 'backups.create', 'backups.exportSecrets', 'backups.restore'] }));
+  render(<RolesScreen api={new ApiClient('csrf')} session={session} onSessionLost={vi.fn()} />);
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Create role' }));
+  expect(await screen.findByRole('checkbox', { name: 'status.read' })).toBeInTheDocument();
+  for (const capability of ['backups.create', 'backups.exportSecrets', 'backups.restore']) expect(screen.queryByRole('checkbox', { name: capability })).not.toBeInTheDocument();
+});
+
