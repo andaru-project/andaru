@@ -327,6 +327,70 @@ describe('SyncPanel', () => {
     expect(restore).toMatchObject({ identity: 'YWdl/w==', passphrase: 'correct horse', password: 'hunter22', expectedHead: head, fetch: 'f1', mapping: { s9: 'r1', s8: 'r2' } });
   });
 
+  it('drops a fetch once its allowed signers are edited, until the repository is fetched with them', async () => {
+    const user = userEvent.setup();
+    const head = 'fedcba9876543210fedcba9876543210fedcba98';
+    const newer = '0123456789ab0123456789ab0123456789ab0123';
+    const fetches: Array<Record<string, unknown>> = [];
+    fetchRoutes({
+      // An accepted fetch replaces f1 with f2, of the head the new signers verified.
+      '/api/v1/sync': () => jsonResponse(200, syncStatus({
+        repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw2', hostKey, hostKeyFingerprint: fingerprint,
+        probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+        fetch: fetches.length < 2
+          ? { id: 'f1', pending: false, join: true, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' }
+          : { id: 'f2', pending: false, join: true, head: newer, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:02:00Z' },
+      })),
+      'POST /api/v1/sync/restore/fetch': (init) => {
+        fetches.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        // The first is refused, as a malformed line is: the engine keeps f1, verified with the signers before.
+        return fetches.length === 1 ? jsonResponse(422, { error: { code: 'INVALID', message: 'Not an allowed signer.' } }) : jsonResponse(202, { id: 'f2' });
+      },
+    });
+    renderPanel([...allCaps, 'backups.restore']);
+    await user.click(await screen.findByRole('radio', { name: 'Join as a new node' }));
+    expect(await screen.findByRole('button', { name: 'Preview join' })).toBeInTheDocument();
+    // The engine verifies with the fetch's signers: an edit since leaves nothing to preview until it is fetched again.
+    await user.type(screen.getByLabelText(/^Allowed signers/), 'admin:ops ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample');
+    expect(screen.queryByRole('button', { name: 'Preview join' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Fetch' }));
+    expect(await screen.findByText('Not an allowed signer.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Preview join' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Fetch' }));
+    await vi.waitFor(() => expect(fetches).toHaveLength(2));
+    expect(fetches[1]).toEqual({ allowedSigners: ['admin:ops ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample'], join: true });
+    expect(await screen.findByText(/^Latest commit 0123456789ab,/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Preview join' })).toBeInTheDocument();
+  });
+
+  it('offers no preview of an older fetch while the status has yet to show the one just made', async () => {
+    const user = userEvent.setup();
+    const head = 'fedcba9876543210fedcba9876543210fedcba98';
+    let gets = 0;
+    fetchRoutes({
+      // Still f1: the status read before the engine's new fetch shows.
+      '/api/v1/sync': () => {
+        gets++;
+        return jsonResponse(200, syncStatus({
+          repositoryUrl: 'git@example.com:settings.git', nodeName: 'gw2', hostKey, hostKeyFingerprint: fingerprint,
+          probe: { id: '1', pending: false, hostKey, fingerprint, empty: false, at: '2026-12-03T10:00:00Z' },
+          fetch: { id: 'f1', pending: false, join: true, head, principal: 'node:gw1', date: '2026-12-01T09:00:00Z', at: '2026-12-03T10:01:00Z' },
+        }));
+      },
+      'POST /api/v1/sync/restore/fetch': jsonResponse(202, { id: 'f2' }),
+    });
+    renderPanel([...allCaps, 'backups.restore']);
+    await user.click(await screen.findByRole('radio', { name: 'Join as a new node' }));
+    expect(await screen.findByRole('button', { name: 'Preview join' })).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Allowed signers/), 'admin:ops ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample');
+    const before = gets;
+    await user.click(screen.getByRole('button', { name: 'Fetch' }));
+    // The reload after the fetch has answered, still with f1.
+    await vi.waitFor(() => expect(gets).toBeGreaterThan(before));
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Fetch' })).toBeEnabled());
+    expect(screen.queryByRole('button', { name: 'Preview join' })).not.toBeInTheDocument();
+  });
+
   it('forgets a join mapping once the repository is fetched again', async () => {
     const user = userEvent.setup();
     const head = 'fedcba9876543210fedcba9876543210fedcba98';

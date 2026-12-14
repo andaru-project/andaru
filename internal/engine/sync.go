@@ -200,7 +200,7 @@ type syncCoordinator struct {
 	pull     *syncPullState
 	pulledAt time.Time
 	pullNow  bool
-	// crash, in tests, fails finishRestore or configure at the named point, as a crash there would stop it.
+	// crash, in tests, fails finishRestore, configure or commitVersion at the named point, as a crash there would stop it.
 	crash func(point string) error
 	now   func() time.Time // when a probe is asked, and how long it has waited
 }
@@ -1102,7 +1102,14 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 		"commit", "-q", "-S", "--no-verify", "--allow-empty", "-F", "-"); err != nil {
 		return "", err
 	}
-	return c.head(ctx)
+	err = c.crashAt("committed")
+	if err == nil {
+		head, err = c.head(ctx)
+	}
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errSyncCommitted, err)
+	}
+	return head, nil
 }
 
 // objectNames adds the name of each object in the declaration's lists, keyed by its collection path and ID, as

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -39,6 +40,8 @@ const (
 	syncFetchRequired       msg.Key = "api.sync.fetchRequired"
 	syncFetchChanged        msg.Key = "api.sync.fetchChanged"
 	syncFetchReplaced       msg.Key = "api.sync.fetchReplaced"
+	syncRestoreUnfinished   msg.Key = "api.sync.restoreUnfinished"
+	syncRestoreEnable       msg.Key = "api.sync.restoreEnable"
 	syncSignersInvalid      msg.Key = "api.sync.signersInvalid"
 	syncIdentityFileInvalid msg.Key = "api.sync.identityFileInvalid"
 	syncBundleUnreadable    msg.Key = "api.sync.bundleUnreadable"
@@ -52,6 +55,11 @@ const syncRestoreRef = "refs/andaru/restore"
 var (
 	errSyncRestoreCommits = errors.New("the local repository holds commits")
 	errSyncFetchRequired  = errors.New("no verified fetch of the repository")
+	// errSyncRestoreCommitted is a restore that stopped once its commit existed: Enable finishes it, as it continues
+	// any history, while a restore run again is refused for the commit.
+	errSyncRestoreCommitted = errors.New("the restore's commit exists")
+	// errSyncCommitted is commitVersion failing once its commit exists.
+	errSyncCommitted = errors.New("the commit exists")
 )
 
 // syncFetchState is the last fetch this engine asked for, and its answer once it came, with the allowed signers it
@@ -457,19 +465,22 @@ func (c *syncCoordinator) finishRestore(ctx context.Context, src *syncRestore, v
 		restored = msg.New(syncCommitJoin).With(params)
 	}
 	if _, err = c.commitVersion(ctx, src.head, st.NodeName, src.identity, docs, true, false, restored); err != nil {
+		if errors.Is(err, errSyncCommitted) {
+			err = fmt.Errorf("%w: %w", errSyncRestoreCommitted, err)
+		}
 		return err
 	}
-	if err = c.crashAt("restore-committed"); err != nil {
-		return err
+	if err = c.crashAt("restore-committed"); err == nil {
+		st.Processed, err = strconv.ParseInt(string(docs.SavedVersion), 10, 64)
 	}
-	if st.Processed, err = strconv.ParseInt(string(docs.SavedVersion), 10, 64); err != nil {
-		return err
+	if err == nil {
+		st.Enabled, st.RestoredBy, st.BeforeRestore = true, src.operation, nil
+		c.forgetPush(&st)
+		c.forgetPull(&st)
+		err = c.save(st)
 	}
-	st.Enabled, st.RestoredBy, st.BeforeRestore = true, src.operation, nil
-	c.forgetPush(&st)
-	c.forgetPull(&st)
-	if err = c.save(st); err != nil {
-		return err
+	if err != nil {
+		return fmt.Errorf("%w: %w", errSyncRestoreCommitted, err)
 	}
 	c.dropRestore(ctx)
 	c.warnHistory(src.history)
@@ -704,8 +715,7 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		a.restoreFail(w, r, err)
 		return
 	}
-	// finishRestore ends the hold; this ends it for a restore that failed before. One that failed after saving a
-	// store cannot be retried before the next start settles its journal, which drops the fetch anyway.
+	// finishRestore ends the hold; this ends it for a restore that failed before.
 	defer a.sync.releaseRestore()
 	// From here the restore runs to its end whether or not the client stays: saved stores without sync enabled would
 	// wait for a retry that may never come.
@@ -716,7 +726,13 @@ func (a *syncAPI) restore(w http.ResponseWriter, r *http.Request, actor requestA
 		return
 	}
 	if err = a.sync.finishRestore(r.Context(), src, result.SavedVersion); err != nil {
-		a.restoreFail(w, r, err)
+		// The stores are saved: whatever stopped sync's part, the answer says the settings changed and how to finish.
+		slog.ErrorContext(r.Context(), "settings sync: the restored settings were saved, but sync was not enabled", "error", err)
+		if errors.Is(err, errSyncRestoreCommitted) {
+			writeMessage(w, r, http.StatusServiceUnavailable, "SYNC_UNAVAILABLE", msg.New(syncRestoreEnable))
+			return
+		}
+		writeMessage(w, r, http.StatusServiceUnavailable, "SYNC_UNAVAILABLE", msg.New(syncRestoreUnfinished))
 		return
 	}
 	writeJSON(w, r, http.StatusOK, restoreSavedResponse{State: "saved", SavedVersion: result.SavedVersion, IdentityRevision: result.IdentityRevision,

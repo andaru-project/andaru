@@ -185,6 +185,8 @@ func (b *applyBench) tool(_ context.Context, name string, args ...string) ([]byt
 func (b *applyBench) realizer() generation.Realizer {
 	return generation.Realizer{
 		StateDir: b.state, Root: b.root, Run: b.tool, Now: time.Now,
+		// Under the bench's root: a confirm copies its LAN closure there, never to the host's kept store.
+		KeptRoot:   filepath.Join(b.root, "var/lib/andaru-kept"),
 		Chown:      func(string, int, int) error { return nil },
 		VerifyWait: 50 * time.Millisecond, Poll: 5 * time.Millisecond, LockWait: time.Second,
 	}

@@ -1105,6 +1105,38 @@ func TestRollbackWithNothingUsableLeavesFiles(t *testing.T) {
 	}
 }
 
+// A rollback with nothing to restore whose Failed state cannot be written never reads as rolled back: the generation
+// stays pending, so the endpoint and the timer see that nothing was undone.
+func TestRollbackWithNothingUsableNeverReadsRolledBack(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	id := b.gen(two)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(b.dir, "1", "files", storedName(netDir+"50-andaru-eth0.network")), "evil")
+	killed := errors.New("killed")
+	b.r.failAt = func(at string) error {
+		if at == "rollback:state-failed" {
+			return killed
+		}
+		return nil
+	}
+	if err := b.r.Rollback(t.Context(), id, "requested"); !errors.Is(err, killed) {
+		t.Fatalf("rollback = %v", err)
+	}
+	if g := b.read(id); g.State.State == RolledBack || b.pointers().Pending == nil {
+		t.Fatalf("state = %+v, pointers = %+v", g.State, b.pointers())
+	}
+	b.r.failAt = nil
+	if err := b.timerFires(id); err == nil {
+		t.Fatal("rollback reported success with nothing to restore")
+	}
+	if g := b.read(id); g.State.State != Failed || b.pointers().Pending != nil {
+		t.Fatalf("state = %+v, pointers = %+v", g.State, b.pointers())
+	}
+}
+
 func TestFirstApplyWithoutBaselineRollsBackToNothing(t *testing.T) {
 	b := newBench(t)
 	writeFile(t, filepath.Join(b.net.root, netDir, "10-other.network"), "[Match]\nName=eth9\n")

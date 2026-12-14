@@ -290,10 +290,8 @@ func TestStandbyApplyRefusals(t *testing.T) {
 		t.Fatal("a failed standby configuration over a live one made the node active")
 	}
 	// Realize asked and never started it (no state written): it did not start, the role comes back.
-	if err := role.setRole(syncRoleActive); err != nil {
-		t.Fatal(err)
-	}
-	b.addresses, b.skip = []string{"10.0.1.20"}, true
+	b, role = standbyBench(t)
+	b.skip = true
 	if g, w, err := b.toStandby(role); err != nil || g != nil || w.Code != http.StatusServiceUnavailable || role.standby() {
 		t.Fatalf("never started: %+v %v %d, standby %v", g, err, w.Code, role.standby())
 	}
@@ -378,6 +376,58 @@ func TestStandbyRevertsToStandby(t *testing.T) {
 	b.applies.followRollbacks(t.Context())
 	if !role.standby() {
 		t.Fatal("a failed switch made a node that was a standby active")
+	}
+}
+
+// A node on a confirmed standby configuration, switched to active by its role alone, whose next switch to standby is
+// rolled back or fails at once, stays a standby: the standby configuration still live is what it runs.
+func TestStandbyKeptOnLiveStandby(t *testing.T) {
+	b, role := standbyBench(t)
+	if g, _, err := b.toStandby(role); err != nil || g == nil {
+		t.Fatalf("switch: %+v %v", g, err)
+	}
+	b.decode(b.call(http.MethodPost, appliesPath+"/1/confirmation", ""), http.StatusOK)
+	toActive := func() {
+		t.Helper()
+		if err := role.setRole(syncRoleActive); err != nil {
+			t.Fatal(err)
+		}
+	}
+	toActive()
+	g, _, err := b.toStandby(role)
+	if err != nil || g == nil || g.State.Deadline == nil || g.StandbyFrom != "active" {
+		t.Fatalf("again: %+v %v", g, err)
+	}
+	b.decode(b.call(http.MethodPost, appliesPath+"/2/rollback", ""), http.StatusOK)
+	b.applies.followRollbacks(t.Context())
+	if !role.standby() {
+		t.Fatal("a rollback to a live standby configuration made the node active")
+	}
+	// Failed at once, before anything ran: the live standby configuration is still the one that runs.
+	toActive()
+	b.armErr = errors.New("no timer")
+	if g, w, err := b.toStandby(role); err != nil || g != nil || w.Code != http.StatusServiceUnavailable || !role.standby() {
+		t.Fatalf("failed at once: %+v %v %d, standby %v", g, err, w.Code, role.standby())
+	}
+}
+
+// A switch to standby that fails at once keeps the standby role when the live generation cannot be read: the node
+// never claims to be active on a configuration it cannot name.
+func TestStandbyKeptOnUnreadableLive(t *testing.T) {
+	b, role := standbyBench(t)
+	if g, _, err := b.toStandby(role); err != nil || g == nil {
+		t.Fatalf("switch: %+v %v", g, err)
+	}
+	b.decode(b.call(http.MethodPost, appliesPath+"/1/confirmation", ""), http.StatusOK)
+	if err := role.setRole(syncRoleActive); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(b.applies.dir, "1", "manifest.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.armErr = errors.New("no timer")
+	if g, w, err := b.toStandby(role); err != nil || g != nil || w.Code != http.StatusServiceUnavailable || !role.standby() {
+		t.Fatalf("failed at once: %+v %v %d, standby %v", g, err, w.Code, role.standby())
 	}
 }
 
