@@ -130,8 +130,12 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 	}
 	out := syncStatus{Enabled: st.Enabled, RepositoryURL: st.RepositoryURL, HostKey: st.HostKey, NodeName: st.NodeName, Role: st.role(),
 		Identity: id != nil, IdentityExported: st.exported(id), DeployKey: c.publicKey("deploy"), SigningKey: c.publicKey("signing"),
-		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe, Fetch: c.fetch, AllowedSigners: signersOf(st.AllowedSigners),
+		Head: head, CommitError: commitErr, LastPush: st.LastPush, Probe: c.probe, AllowedSigners: signersOf(st.AllowedSigners),
 		Accepted: st.Accepted, Held: st.Held, Refused: st.Refused, Pull: c.pull}
+	if c.fetch != nil {
+		fetch := *c.fetch // readRestore writes the fetch's subject and version, after the status released c.mu
+		out.Fetch = &fetch
+	}
 	// A restore saved the stores once BeforeRestore is set, and finished once sync is enabled: with its commit, Enable
 	// finishes it; without, it is restored again. shortcut: a restore that stopped between saving the stores and
 	// saving BeforeRestore (a crash or a failed settings write) is said only in its answer. With the head unread,
