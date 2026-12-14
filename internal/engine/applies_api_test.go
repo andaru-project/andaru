@@ -585,6 +585,19 @@ func TestApplyStartingGenerationReadsActivating(t *testing.T) {
 	}
 }
 
+// An apply that stops before realize runs tells clients again, so none keeps showing it as activating.
+func TestApplyStoppedBeforeRealizeIsAnnouncedAgain(t *testing.T) {
+	b := newApplyBench(t)
+	b.armErr = errors.New("no timer")
+	assertAPIError(t, b.call(http.MethodPost, "/api/v1/applies", applyBody), http.StatusServiceUnavailable, "REALIZE_UNAVAILABLE")
+	if !slices.Equal(b.stored, []int{1, 1}) {
+		t.Fatalf("announced %v", b.stored)
+	}
+	if got := b.decode(b.call(http.MethodGet, "/api/v1/applies/1", ""), http.StatusOK); got.State != generation.Failed {
+		t.Fatalf("after = %+v", got)
+	}
+}
+
 func TestApplySurvivesClientDisconnect(t *testing.T) {
 	b := newApplyBench(t)
 	b.block = make(chan struct{})

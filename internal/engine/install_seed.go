@@ -63,6 +63,8 @@ type installSeed struct {
 	mu        sync.Mutex
 	refused   *msg.Error
 	confirmed bool
+	// applying says the seed's apply request runs: its generation reads as never started until realize's checks pass.
+	applying bool
 	// confirming makes one confirmation at a time; lastRefusal is the last one's refusal, logged once.
 	confirming  sync.Mutex
 	lastRefusal string
@@ -242,7 +244,14 @@ func (s *installSeed) apply(ctx context.Context) {
 		return
 	}
 	request, _ := json.Marshal(map[string]any{"savedVersion": record.SavedVersion, "confirmTimeoutSeconds": seedConfirmSeconds})
-	if code, reply, _ := s.call(ctx, "/api/v1/applies", request); code != http.StatusOK {
+	s.mu.Lock()
+	s.applying = true
+	s.mu.Unlock()
+	code, reply, _ := s.call(ctx, "/api/v1/applies", request)
+	s.mu.Lock()
+	s.applying = false
+	s.mu.Unlock()
+	if code != http.StatusOK {
 		s.refuse(ctx, msg.Wrap(installSeedNotActive, errors.New(reply)))
 		return
 	}
@@ -342,7 +351,7 @@ func (s *installSeed) consoleText() string {
 		}
 	}
 	s.mu.Lock()
-	refused, confirmed := s.refused, s.confirmed
+	refused, confirmed, applying := s.refused, s.confirmed, s.applying
 	s.mu.Unlock()
 	if confirmed {
 		lines = append(lines, msg.New(consoleSeedConfirmed).Error())
@@ -353,7 +362,7 @@ func (s *installSeed) consoleText() string {
 			lines = append(lines, msg.New(consoleSeedPending).With(map[string]any{"id": g.ID, "deadline": g.Deadline.UTC().Format("15:04 UTC")}).Error())
 		} else if g != nil && g.State.State == generation.RolledBack {
 			lines = append(lines, msg.New(consoleSeedReturned).Error())
-		} else if g != nil && g.State.State == generation.Failed {
+		} else if g != nil && g.State.State == generation.Failed && !(applying && g.ReasonIs(generation.ReasonNeverStarted)) {
 			// A failed apply may have changed nothing (its checks refused it, or it never started): nothing returned.
 			lines = append(lines, msg.New(consoleSeedFailed).Error())
 		}

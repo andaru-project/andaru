@@ -297,6 +297,14 @@ it.each(['failed', 'rolled_back'] as const)('is not stale when a newer apply %s 
   expect(screen.queryByText(/since this review/)).not.toBeInTheDocument();
 });
 
+it('is stale when the apply the review saw live was rolled back', async () => {
+  // The review loaded while apply 2 awaited confirmation; it has since rolled back to apply 1.
+  routes({ '/api/v1/applies': { pointers: { ...pointers, confirmed: '1', pending: '2', live: '2' }, unapplied: true, items: [apply({ id: '2', savedVersion: '4', state: 'awaiting_confirmation' }), apply({})] } });
+  show({ applies: { ...live, items: [apply({ id: '2', savedVersion: '4', state: 'rolled_back' }), apply({})] }, head: '5' });
+
+  expect(await screen.findByRole('status', { name: 'The live configuration changed since this review.' })).toBeInTheDocument();
+});
+
 it('offers a reload when the review cannot load', async () => {
   let reachable = false;
   routes({ '/api/v1/versions?': () => (reachable ? jsonResponse(200, history('5', '4', '3')) : jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'The store is busy.' } })) });

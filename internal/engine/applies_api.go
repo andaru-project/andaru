@@ -536,7 +536,12 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		return generation.Generation{}, false, false
 	}
 	h.starting.Store(int64(id))
-	defer h.starting.Store(0)
+	defer func() {
+		// An apply that returns before realize ran tells clients again, now that the generation reads as it stands.
+		if h.starting.Swap(0) != 0 {
+			h.stored(id)
+		}
+	}()
 	h.stored(id)
 	if closure, cerr := config.LANClosure(value); cerr == nil {
 		if werr := os.WriteFile(generation.LANClosurePath(h.dir, id), closure, 0o600); werr != nil && manifest.Standby {

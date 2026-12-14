@@ -54,14 +54,13 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
     const [applies, first] = await Promise.all([api.listApplies(), api.versions(100)]);
     const liveAtLoad = liveApply(applies);
     const liveSaved = liveAtLoad?.savedVersion ?? '0';
-    // The newest apply the review saw, and the live one: a newer apply in the shell's change state that moved live
-    // makes the review stale; one that failed or was rolled back left live as the review read it.
-    const lastApply = applies.items[0]?.id ?? '0';
-    const liveId = applies.pointers.live ?? '';
+    // The newest apply the review saw, and the live one: live moved in the shell's change state makes the review stale;
+    // an apply that failed or was rolled back to it left live as the review read it.
     const reviewed = first.items[0]?.id ?? '0';
-    if (!applies.unapplied) return { lastApply, liveId, reviewed, unapplied: false, changes: null };
+    const base = { lastApply: applies.items[0]?.id ?? '0', liveId: applies.pointers.live ?? '', reviewed };
+    if (!applies.unapplied) return { ...base, unapplied: false, changes: null };
     // A standby configuration runs, which no saved version describes: nothing to tell the saved one's difference from.
-    if (liveAtLoad?.standby) return { lastApply, liveId, reviewed, unapplied: true, changes: { baseline: null, preview: await api.previewNetwork(reviewed), versions: [] } };
+    if (liveAtLoad?.standby) return { ...base, unapplied: true, changes: { baseline: null, preview: await api.previewNetwork(reviewed), versions: [] } };
     const saved: VersionInfo[] = [];
     let page = first;
     collect: for (;;) {
@@ -72,10 +71,10 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
       if (!page.nextBefore) break;
       page = await api.versions(100, page.nextBefore);
     }
-    if (saved.length === 0) return { lastApply, liveId, reviewed, unapplied: applies.unapplied, changes: null };
+    if (saved.length === 0) return { ...base, unapplied: applies.unapplied, changes: null };
     // shortcut: one request per saved version since the live one; a server-side difference (spec call 10) replaces it.
     const [baseline, preview, ...versions] = await Promise.all([api.version(liveSaved), api.previewNetwork(reviewed), ...saved.map((info) => api.version(info.id))]);
-    return { lastApply, liveId, reviewed, unapplied: applies.unapplied, changes: { baseline, preview, versions } };
+    return { ...base, unapplied: applies.unapplied, changes: { baseline, preview, versions } };
   }, [api]);
   const review = useResource(load, onSessionLost);
   const reloadReview = review.reload;
@@ -149,8 +148,10 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const detail = review.data;
   const changes = detail?.changes;
   // Stale only when the shell has seen something newer than the review; a review newer than the
-  // shell's last read (another session applied meanwhile) is not stale.
-  const stale = !detail ? '' : newer(state.head, detail.reviewed) ? t('changes.stale.newVersion', { version: state.head }) : state.applies.unapplied && !detail.unapplied ? t('changes.stale.unapplied', { version: state.head }) : newer(latest?.id ?? '0', detail.lastApply) && (state.applies.pointers.live ?? '') !== detail.liveId ? t('changes.stale.live') : '';
+  // shell's last read (another session applied meanwhile) is not stale. Live moves with a newer apply, or with a
+  // rollback of the one the review saw.
+  const liveMoved = Boolean(detail) && !newer(detail?.lastApply ?? '0', latest?.id ?? '0') && (state.applies.pointers.live ?? '') !== detail?.liveId;
+  const stale = !detail ? '' : newer(state.head, detail.reviewed) ? t('changes.stale.newVersion', { version: state.head }) : state.applies.unapplied && !detail.unapplied ? t('changes.stale.unapplied', { version: state.head }) : liveMoved ? t('changes.stale.live') : '';
   const changed = changes?.baseline ? differences(changes.baseline.value, changes.versions[0].value, changes.versions.flatMap((version) => version.changes)) : [];
   const names = changes?.baseline ? referenceNames(changes.baseline.value, changes.versions[0].value) : new Map<string, string>();
   const errors = changes?.preview.findings.filter((finding) => finding.severity === 'error') ?? [];

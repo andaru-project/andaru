@@ -150,7 +150,7 @@ func TestInstallSeedNotConfirmed(t *testing.T) {
 	}
 	b := newSeedBench(t, "management.json")
 	b.applied = generation.Failed
-	if b.start(t.Context()); !strings.Contains(b.seed.consoleText(), "are not live: their apply failed, and the firewall runs its factory network") {
+	if b.start(t.Context()); !strings.Contains(b.seed.consoleText(), "are not live: their apply failed.") {
 		t.Fatalf("failed: console %q", b.seed.consoleText())
 	}
 	b = newSeedBench(t, "management.json")
@@ -425,6 +425,25 @@ func TestInstallSeedConfirmsOnlyItsOwn(t *testing.T) {
 }
 
 // A seed that rolled back goes once a later configuration is confirmed, with no setup recorded for it.
+// While the seed's own apply runs, its generation, which reads as never started until realize's checks pass, is not
+// shown as failed.
+func TestInstallSeedConsoleWhileItsApplyRuns(t *testing.T) {
+	b := newSeedBench(t, "management.json")
+	b.applied = ""
+	b.start(t.Context())
+	if _, err := generation.Create(generation.Dir(b.seed.stateDir), generation.Manifest{SavedVersion: "1", CreatedAt: created, ConfirmTimeoutSeconds: 600}, nil); err != nil {
+		t.Fatal(err)
+	}
+	b.seed.applying = true
+	if text := b.seed.consoleText(); strings.Contains(text, "apply failed") {
+		t.Fatalf("while applying: console %q", text)
+	}
+	b.seed.applying = false
+	if text := b.seed.consoleText(); !strings.Contains(text, "are not live: their apply failed.") {
+		t.Fatalf("after: console %q", text)
+	}
+}
+
 func TestInstallSeedFinishAfterRollback(t *testing.T) {
 	b := newSeedBench(t, "management.json")
 	b.applied = ""
