@@ -200,7 +200,7 @@ type syncCoordinator struct {
 	pull     *syncPullState
 	pulledAt time.Time
 	pullNow  bool
-	// crash, in tests, fails finishRestore or configure at the named point, as a crash there would stop it.
+	// crash, in tests, fails finishRestore, configure or commitVersion at the named point, as a crash there would stop it.
 	crash func(point string) error
 	now   func() time.Time // when a probe is asked, and how long it has waited
 }
