@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -292,47 +293,119 @@ func (r Realizer) SyncPrefixes(ctx context.Context) error {
 // keaUnbound names the interface in Kea's errors for a port it could not bind.
 var keaUnbound = regexp.MustCompile(`interface ([^\s,:]+)`)
 
-// keaCarrier, beside Kea's files, lists the links that ran at the last prefix sync: only a link that starts running
-// asks Kea, since Kea logs every command it is sent.
+// keaCarrier, beside Kea's files, lists each link that has run since boot with the ifindex it last ran on, and
+// "stopped" after one that runs no longer: only a link that starts running, or runs on a new ifindex, asks Kea, since
+// Kea logs every command it is sent. A line without an ifindex, from a release that kept names only, is unknown.
 const keaCarrier = "/run/andaru-kea/carrier"
 
+// keaLink is what keaCarrier holds of a link: the ifindex it last ran on (0 when unknown), and whether it runs.
+type keaLink struct {
+	index   int
+	running bool
+}
+
 // rebindKea has a Kea daemon reload its configuration, which reopens its sockets, when a port it gave up binding
-// starts running: Kea binds only a running interface, and retries for a minute after it starts. A daemon still
-// retrying binds the port itself, so only one past its retries reloads, and a flapping port reloads it at most once
-// per retry window. The list is saved only once Kea answered, so a gain Kea missed is asked again next run.
+// starts running, or a port runs on a new ifindex. Kea binds only a running interface, and retries for a minute
+// after it starts. A daemon still retrying binds the port itself, so for a gain only one past its retries reloads,
+// and a flapping port reloads it at most once per retry window. A port removed and added again under its name (a USB
+// adapter re-enumerating, a VM's NIC detached and attached) gets a new ifindex, and Kea keeps its socket on the old
+// one while it reports it ready (#619): a port Kea serves that does so reloads it whatever its status, once the port
+// has the addresses Kea binds to (else Kea opens no socket on it); a port it does not serve only has its ifindex saved.
+// Kea refuses a configuration naming a missing interface, so while a port it serves is missing nothing reloads it.
+// A port that waits keeps what was saved of it, and the list is saved only once Kea answered, so a port Kea missed is
+// asked again next run.
 func (r Realizer) rebindKea(ctx context.Context) error {
 	_, err4 := os.Stat(r.Root + keaFile)
 	_, err6 := os.Stat(r.Root + kea6File)
 	if err4 != nil && err6 != nil {
 		return nil // no DHCP server
 	}
-	running, err := r.runningLinks(ctx)
+	links, err := r.runningLinks(ctx)
 	if err != nil {
 		return err
 	}
-	old, _ := os.ReadFile(r.Root + keaCarrier)
-	was := strings.Fields(string(old))
-	if slices.Equal(was, running) {
-		return nil
+	served, err := r.keaServed()
+	if err != nil {
+		return err
 	}
-	var gained []string
-	for _, name := range running {
-		if !slices.Contains(was, name) {
+	missing := false
+	for name := range served {
+		_, ok := links[name]
+		missing = missing || !ok
+	}
+	old, _ := os.ReadFile(r.Root + keaCarrier)
+	was := map[string]keaLink{}
+	for line := range strings.Lines(string(old)) {
+		if f := strings.Fields(line); len(f) > 0 {
+			l := keaLink{running: len(f) < 3}
+			if len(f) > 1 {
+				l.index, _ = strconv.Atoi(f[1])
+			}
+			was[f[0]] = l
+		}
+	}
+	now := map[string]keaLink{}
+	for name, l := range was {
+		now[name] = keaLink{index: l.index} // the index it last ran on, kept until it runs again
+	}
+	var gained, recreated []string
+	for name, p := range links {
+		if !p.running {
+			continue
+		}
+		s, serves := served[name]
+		switch l := was[name]; {
+		case l.index != 0 && l.index != p.index && !serves:
+			// Kea has no socket on it (a tunnel restarting): only its ifindex is saved.
+		case l.index != 0 && l.index != p.index:
+			if missing || s.v4 && !p.v4 || s.v6 && !p.linkLocal {
+				now[name] = l // not ready to bind yet: the old ifindex makes a later sync see it again
+				continue
+			}
+			recreated = append(recreated, name)
+		case !l.running:
+			if missing {
+				continue // what was saved of it is kept, so a later sync sees the gain again
+			}
 			gained = append(gained, name)
 		}
+		now[name] = keaLink{index: p.index, running: true}
 	}
-	if len(gained) > 0 {
-		if err := errors.Join(r.rebindKeaServer(ctx, keaSocket, "DHCP server", gained), r.rebindKeaServer(ctx, kea6Socket, "DHCPv6 server", gained)); err != nil {
+	if len(gained)+len(recreated) > 0 {
+		if err := errors.Join(r.rebindKeaServer(ctx, keaSocket, "DHCP server", gained, len(recreated) > 0), r.rebindKeaServer(ctx, kea6Socket, "DHCPv6 server", gained, len(recreated) > 0)); err != nil {
 			// The losses are saved still, so a port that stopped running now is a gain when it runs again.
-			kept := slices.DeleteFunc(was, func(name string) bool { return !slices.Contains(running, name) })
-			return errors.Join(err, writeAtomic(r.Root+keaCarrier, []byte(strings.Join(kept, "\n")+"\n"), 0o644))
+			for _, name := range slices.Concat(gained, recreated) {
+				if l, ok := was[name]; ok {
+					now[name] = l
+				} else {
+					delete(now, name)
+				}
+			}
+			return errors.Join(err, writeKeaCarrier(r.Root, old, now))
 		}
 	}
-	return writeAtomic(r.Root+keaCarrier, []byte(strings.Join(running, "\n")+"\n"), 0o644)
+	return writeKeaCarrier(r.Root, old, now)
 }
 
-// rebindKeaServer reloads the Kea daemon on socket when it is past its retries on a port gained names.
-func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, gained []string) error {
+// writeKeaCarrier saves links in keaCarrier, unless it holds them already.
+func writeKeaCarrier(root string, old []byte, links map[string]keaLink) error {
+	var data []byte
+	for _, name := range slices.Sorted(maps.Keys(links)) {
+		data = fmt.Appendf(data, "%s %d", name, links[name].index)
+		if !links[name].running {
+			data = append(data, " stopped"...)
+		}
+		data = append(data, '\n')
+	}
+	if bytes.Equal(data, old) {
+		return nil
+	}
+	return writeAtomic(root+keaCarrier, data, 0o644)
+}
+
+// rebindKeaServer reloads the Kea daemon on socket when a port runs on a new ifindex (recreated), whatever its status,
+// or else when it is past its retries on a port gained names.
+func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, gained []string, recreated bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var status struct {
@@ -349,47 +422,95 @@ func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, gain
 		return fmt.Errorf("ask the %s for its sockets: %w", what, err)
 	case result != 0:
 		return fmt.Errorf("the %s refused status-get (%d): %s", what, result, text)
-	case status.Sockets.Status != "failed":
+	case !recreated && status.Sockets.Status != "failed":
 		return nil // bound, or still retrying, which binds the port itself
+	case !recreated && !slices.ContainsFunc(status.Sockets.Errors, func(e string) bool {
+		m := keaUnbound.FindStringSubmatch(e)
+		return m != nil && slices.Contains(gained, m[1])
+	}):
+		return nil // it did not fail on a port that started running
 	}
-	for _, e := range status.Sockets.Errors {
-		if m := keaUnbound.FindStringSubmatch(e); m == nil || !slices.Contains(gained, m[1]) {
-			continue
-		}
-		result, text, err := r.keaCommand(ctx, socket, `{"command":"config-reload"}`, nil)
-		if err != nil {
-			return fmt.Errorf("reload the %s: %w", what, err)
-		}
-		if result != 0 {
-			return fmt.Errorf("the %s refused to reload (%d): %s", what, result, text)
-		}
-		return nil
+	result, text, err = r.keaCommand(ctx, socket, `{"command":"config-reload"}`, nil)
+	if err != nil {
+		return fmt.Errorf("reload the %s: %w", what, err)
+	}
+	if result != 0 {
+		return fmt.Errorf("the %s refused to reload (%d): %s", what, result, text)
 	}
 	return nil
 }
 
-// runningLinks names the links up with carrier, sorted, as Kea needs to bind one.
-func (r Realizer) runningLinks(ctx context.Context) ([]string, error) {
-	out, err := r.Run(ctx, "/usr/sbin/ip", "-j", "link", "show")
+// keaPort is what ip reports of a link for Kea: its ifindex, whether it runs (up with carrier, as Kea needs to bind
+// it), and the addresses Kea binds to: an IPv4 one for DHCPv4, a link-local IPv6 one past its duplicate address
+// detection for DHCPv6.
+type keaPort struct {
+	index                  int
+	running, v4, linkLocal bool
+}
+
+// runningLinks gives every link, by name, and what Kea needs of it.
+func (r Realizer) runningLinks(ctx context.Context) (map[string]keaPort, error) {
+	out, err := r.Run(ctx, "/usr/sbin/ip", "-j", "addr", "show")
 	if err != nil {
 		return nil, err
 	}
 	var links []struct {
+		Index     int      `json:"ifindex"`
 		Name      string   `json:"ifname"`
 		Flags     []string `json:"flags"`
 		OperState string   `json:"operstate"`
+		Addresses []struct {
+			Family    string `json:"family"`
+			Scope     string `json:"scope"`
+			Tentative bool   `json:"tentative"`
+		} `json:"addr_info"`
 	}
 	if err := json.Unmarshal(out, &links); err != nil {
 		return nil, fmt.Errorf("read the links: %w", err)
 	}
-	var names []string
+	ports := map[string]keaPort{}
 	for _, l := range links {
-		if slices.Contains(l.Flags, "LOWER_UP") && (l.OperState == "UP" || l.OperState == "UNKNOWN") {
-			names = append(names, l.Name)
+		p := keaPort{index: l.Index, running: slices.Contains(l.Flags, "LOWER_UP") && (l.OperState == "UP" || l.OperState == "UNKNOWN")}
+		for _, a := range l.Addresses {
+			p.v4 = p.v4 || a.Family == "inet"
+			p.linkLocal = p.linkLocal || a.Family == "inet6" && a.Scope == "link" && !a.Tentative
+		}
+		ports[l.Name] = p
+	}
+	return ports, nil
+}
+
+// keaServed names the interfaces Kea's files serve, with the families each serves there.
+func (r Realizer) keaServed() (map[string]struct{ v4, v6 bool }, error) {
+	served := map[string]struct{ v4, v6 bool }{}
+	for _, f := range []struct{ file, key, what string }{{keaFile, "Dhcp4", "DHCP server"}, {kea6File, "Dhcp6", "DHCPv6 server"}} {
+		raw, err := os.ReadFile(r.Root + f.file)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var conf map[string]struct {
+			Config struct {
+				Interfaces []string `json:"interfaces"`
+			} `json:"interfaces-config"`
+		}
+		if err := json.Unmarshal(raw, &conf); err != nil {
+			return nil, fmt.Errorf("read the %s's configuration: %w", f.what, err)
+		}
+		for _, name := range conf[f.key].Config.Interfaces {
+			name, _, _ = strings.Cut(name, "/") // name/address binds one address of it
+			s := served[name]
+			if f.key == "Dhcp4" {
+				s.v4 = true
+			} else {
+				s.v6 = true
+			}
+			served[name] = s
 		}
 	}
-	slices.Sort(names)
-	return names, nil
+	return served, nil
 }
 
 // startFailedWeb starts andaru-web again when its unit failed while web.conf exists, as after a bind that failed until
