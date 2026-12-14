@@ -1,4 +1,4 @@
-import { AccordionChevron, Alert, Anchor, Button, Checkbox, Collapse, CopyButton, FileInput, Group, List, Modal, NativeSelect, PasswordInput, Radio, Stack, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
+import { AccordionChevron, Alert, Anchor, Button, Checkbox, Code, Collapse, CopyButton, FileInput, Group, List, Modal, NativeSelect, PasswordInput, Radio, Stack, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
 import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
@@ -150,6 +150,9 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const canRestore = canExportSecrets && session.capabilities.includes('backups.restore');
   // A switch to standby applies the standby configuration, as an apply does.
   const canApply = session.capabilities.includes('configuration.apply');
+  // Review and apply shows the configuration with configuration.read, and an apply's Confirm also with confirm.
+  const canReadConfig = session.capabilities.includes('configuration.read');
+  const canConfirm = canReadConfig && session.capabilities.includes('configuration.confirm');
 
   // A draft is null until edited, so the saved settings show.
   const [repositoryUrl, setRepositoryUrl] = useState<string | null>(null);
@@ -177,12 +180,12 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const awaitedId = standbyAwaiting ? standbyApply.id : '';
   const awaitedDeadline = standbyAwaiting ? standbyApply.deadline : undefined;
   const followStandbyApply = useCallback(() => {
-    // A poll answered late clears only the apply it followed, not one a later switch made.
+    // A poll answered late, after another found the apply done and a later switch made another, clears only its own.
     const done = () => setStandbyApply((current) => (current?.id === awaitedId ? null : current));
     void api.listApplies().then((applies) => {
       if (applies.pointers.pending === awaitedId) return;
       done();
-      void reload(); // a rollback at its deadline made the node active again
+      void reload(); // a rollback at its deadline may have put the role back
     }, () => {
       // Unreadable, as for an account without configuration.read: the status still says the role. The rollback timer
       // fires up to its margin (60 s) after the deadline, so the status is followed until then and a poll beyond it.
@@ -191,6 +194,11 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
     });
   }, [api, awaitedId, awaitedDeadline, reload]);
   useVisiblePoll(followStandbyApply, 5_000, standbyAwaiting);
+  // The status read active again after it read standby: the apply rolled back, as the role says even to an account
+  // that cannot read the applies.
+  const [sawStandby, setSawStandby] = useState(false);
+  if (sawStandby !== (standbyAwaiting && (sawStandby || status.role === 'standby'))) setSawStandby(!sawStandby);
+  if (sawStandby && status.role === 'active') setStandbyApply(null);
   // Start a new history asks for its confirmation, and the password it takes, in a dialog.
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetPassword, setResetPassword] = useState('');
@@ -296,8 +304,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
 
   function changeRole(next: SyncRole) {
     if (!rolePassword) return refuse('rolePassword', t('backups.sync.passwordRequired'));
-    // An apply awaiting confirmation stays until an answer replaces it: a refused switch leaves it awaiting.
-    setStandbyApply((current) => (current?.state === 'awaiting_confirmation' || current?.state === 'activating' ? current : null));
+    setStandbyApply(null);
     setStandbyMissing(false);
     void run('role', async () => {
       try {
@@ -383,6 +390,11 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
         expectedHead: preview.data.head,
         fetch: preview.data.fetch,
         mapping: join ? mapping : undefined,
+      }).catch((err: unknown) => {
+        // A restore that stopped after saving the stores still changed the settings and users (the status says how
+        // to finish); the 503 is told apart only from the status, so any one refreshes the app.
+        if (err instanceof ApiError && err.status === 503) onRestored();
+        throw err;
       }).finally(() => { setPassword(''); setConfirmRestore(false); });
       setPreview(null);
       setRestorePassphrase('');
@@ -399,10 +411,14 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const probe = status.probe;
   // A repository that holds commits before this node's first one belongs to another node: it is restored from.
   const occupied = probe?.empty === false && !status.head;
+  // A restore or join stopped before its commit is restored or joined again, probe or none (the engine needs none).
+  const restoreAgain = occupied || (status.unfinished?.key === 'api.sync.restoreUnfinished' && !status.head);
   const offered = probe?.hostKey !== status.hostKey ? probe?.hostKey : undefined;
   // Only a probe made with the pinned key says whether the repository is empty.
   const probed = Boolean(probe && !probe.pending && !probe.error && probe.empty !== undefined);
-  const ready = Boolean(status.hostKey) && status.identityExported && probed && !occupied;
+  // A node with a history of its own continues it: only one without asks whether the repository is empty. A host key
+  // the repository offers in place of the pinned one is replaced first, and a check still running answers first.
+  const ready = Boolean(status.hostKey) && !offered && !probe?.pending && status.identityExported && (status.head ? true : probed && !occupied);
   const edited = (repositoryUrl ?? status.repositoryUrl) !== status.repositoryUrl || (nodeName ?? status.nodeName) !== status.nodeName;
   const keyFor = { repositoryUrl: status.repositoryUrl, nodeName: status.nodeName, hostKey: offered };
   const passphraseErr = passphrase ? validateNewBackupPassphrase(passphrase) : undefined;
@@ -418,7 +434,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   const missing = [
     edited && t('backups.sync.enable.missing.save'),
     !status.hostKey && t('backups.sync.enable.missing.hostKey'),
-    status.hostKey && (offered ? t('backups.sync.enable.missing.replaceHostKey') : !probed && t('backups.sync.enable.missing.check')),
+    status.hostKey && (offered ? t('backups.sync.enable.missing.replaceHostKey') : !probed && !status.head && t('backups.sync.enable.missing.check')),
     !status.identity && t('backups.sync.enable.missing.generate'),
     !status.identityExported && t('backups.sync.enable.missing.identity'),
   ].filter((item): item is string => Boolean(item));
@@ -433,9 +449,9 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   // at the top.
   const places = {
     settings: !status.enabled,
-    identity: !status.enabled && !occupied && canExportSecrets && Boolean(status.repositoryUrl),
+    identity: !status.enabled && !restoreAgain && canExportSecrets && Boolean(status.repositoryUrl),
     disable: status.enabled,
-    restore: !status.enabled && occupied && canRestore,
+    restore: !status.enabled && restoreAgain && canRestore,
     role: true,
     reset: resettable,
   };
@@ -455,18 +471,34 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
       {error && !places[errorPlace[error.kind]] && <ActionError key={error.n} message={error.message} />}
       {restored && (
         <Alert color="green" role="status" title={t(restored === 'join' ? 'backups.sync.join.doneTitle' : 'backups.sync.restore.doneTitle')}>
-          {t(restored === 'join' ? 'backups.sync.join.done' : 'backups.sync.restore.done')}
+          <Stack gap="xs">
+            <Text size="sm">{t(restored === 'join' ? 'backups.sync.join.done' : 'backups.sync.restore.done')}</Text>
+            {/* A standby accepts no apply: it takes over first. Only an account that can apply and confirm is sent to do it. */}
+            {status.role === 'standby' ? <Text size="sm">{t(canConfirm && canApply ? 'backups.sync.restore.standby' : 'backups.sync.restore.standbyNeedsOperator')}</Text> : (
+              <Text size="sm">
+                {t('backups.sync.restore.notApplied')}{' '}
+                {canConfirm && canApply
+                  ? <><Anchor component={Link} to="/changes">{t('backups.restore.openChanges')}</Anchor>{' '}{t('backups.sync.restore.toActivate')}</>
+                  : t('backups.sync.restore.needsOperator')}
+              </Text>
+            )}
+          </Stack>
         </Alert>
+      )}
+      {/* The restore's own failure already says it. */}
+      {status.unfinished && !(error?.kind === 'restore' && error.message === engineText(status.unfinished)) && (
+        <Alert color="orange" role="alert" title={t('backups.sync.unfinished.title')}>{engineText(status.unfinished)}</Alert>
       )}
 
       <Stack gap="xs">
         <Radio.Group label={t('backups.sync.role.label')} description={t('backups.sync.role.description')} value={picked ?? status.role} onChange={(value) => setRole(value as SyncRole)}>
           <Group mt="xs">
-            <Radio value="active" label={t('backups.sync.role.active')} disabled={locked} />
-            <Radio value="standby" label={t('backups.sync.role.standby')} disabled={locked || !canApply} />
+            {/* Neither switch is made while the apply awaits confirmation. */}
+            <Radio value="active" label={t('backups.sync.role.active')} disabled={locked || standbyAwaiting} />
+            <Radio value="standby" label={t('backups.sync.role.standby')} disabled={locked || standbyAwaiting || !canApply} />
           </Group>
         </Radio.Group>
-        {!picked && status.role === 'standby' && canApply && (
+        {!picked && status.role === 'standby' && canApply && !standbyAwaiting && (
           <Group><Button size="xs" variant="default" disabled={locked} onClick={() => setReapply(true)}>{t('backups.sync.role.reapply')}</Button></Group>
         )}
         {picked && (
@@ -494,7 +526,9 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
           <Alert color="orange" role="status" title={t('backups.sync.role.standbyAwaiting.title')}>
             <Stack gap="xs">
               <Text size="sm">{t('backups.sync.role.standbyAwaiting.text', { id: standbyApply.id, time: standbyApply.deadline ? clock(standbyApply.deadline, timeZone) : t('pending.unknownTime') })}</Text>
-              <Anchor component={Link} to="/changes" size="sm">{t('backups.sync.role.standbyAwaiting.review')}</Anchor>
+              {canConfirm
+                ? <Anchor component={Link} to="/changes" size="sm">{t('backups.sync.role.standbyAwaiting.review')}</Anchor>
+                : <Text size="sm">{t('backups.sync.role.standbyAwaiting.ask')}{' '}<Code>{t('backups.sync.role.standbyAwaiting.command', { id: standbyApply.id })}</Code></Text>}
             </Stack>
           </Alert>
         )}
@@ -593,7 +627,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
         </div>
       ) : keys}
       {/* A repository to restore from asks for its signers in the restore. */}
-      {status.repositoryUrl && !occupied && (
+      {status.repositoryUrl && !restoreAgain && (
         <SyncSigners api={api} signers={status.allowedSigners} canEdit={canExportSecrets} onSaved={() => void reload()} onSessionLost={onSessionLost} />
       )}
 
@@ -607,7 +641,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
           {errorAt('disable')}
         </>
       )}
-      {!status.enabled && occupied && canRestore && (
+      {!status.enabled && restoreAgain && canRestore && (
         <Stack gap="xs">
           <Radio.Group label={t('backups.sync.join.mode')} value={join ? 'join' : 'restore'} onChange={(value) => pickMode(value === 'join')}>
             <Group mt={4}>
@@ -620,7 +654,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
           <Textarea
             classNames={mono}
             label={t('backups.sync.restore.signers.label')}
-            description={t('backups.sync.restore.signers.description')}
+            description={t(join ? 'backups.sync.join.signers.description' : 'backups.sync.restore.signers.description')}
             autosize
             minRows={2}
             disabled={locked}
@@ -634,8 +668,8 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
               {t('backups.sync.restore.fetch')}
             </Button>
           </Group>
-          {status.fetch?.pending && <Text size="sm" c="dimmed" role="status">{t('backups.sync.restore.fetching')}</Text>}
-          {status.fetch?.error && <Alert color="red" role="alert" title={t('backups.sync.restore.fetchFailed')}>{engineText(status.fetch.error)}</Alert>}
+          {status.fetch?.pending && status.fetch.join === join && <Text size="sm" c="dimmed" role="status">{t('backups.sync.restore.fetching')}</Text>}
+          {status.fetch?.error && status.fetch.join === join && <Alert color="red" role="alert" title={t('backups.sync.restore.fetchFailed')}>{engineText(status.fetch.error)}</Alert>}
           {fetched && status.fetch?.head && (
             <>
               <Alert color="yellow" role="status" title={t('backups.sync.restore.headTitle')}>
@@ -645,6 +679,15 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
                   </Text>
                   {status.fetch.subject && <Text size="sm">{t('backups.sync.restore.subject', { subject: status.fetch.subject })}</Text>}
                   {status.fetch.version && <Text size="sm">{t('backups.sync.restore.savedVersion', { version: status.fetch.version })}</Text>}
+                  {/* The signers this fetch verifies with, which another session may have made: a restore or join keeps them but for other keys under this node's own name. */}
+                  {status.fetch.allowedSigners && status.fetch.allowedSigners.length > 0 && (
+                    <>
+                      <Text size="sm">{t('backups.sync.restore.fetchSigners')}</Text>
+                      <List size="sm">
+                        {status.fetch.allowedSigners.map((s) => <List.Item key={`${s.principal} ${s.key}`}><Text span ff="monospace" inherit style={{ overflowWrap: 'anywhere' }}>{`${s.principal} ${s.fingerprint}`}</Text></List.Item>)}
+                      </List>
+                    </>
+                  )}
                   <Text size="sm">{t('backups.sync.restore.headCheck')}</Text>
                 </Stack>
               </Alert>
@@ -769,12 +812,12 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
           </Modal>
         </Stack>
       )}
-      {!status.enabled && occupied && !canRestore && (
+      {!status.enabled && restoreAgain && !canRestore && (
         <Text size="sm" c="dimmed">
           {t(!canExportSecrets && !session.capabilities.includes('backups.restore') ? 'backups.sync.restore.needsBoth' : canExportSecrets ? 'backups.sync.restore.needsRestore' : 'backups.sync.restore.needsExportSecrets')}
         </Text>
       )}
-      {!status.enabled && !occupied && canExportSecrets && status.repositoryUrl && (
+      {!status.enabled && !restoreAgain && canExportSecrets && status.repositoryUrl && (
         <Stack gap="xs">
           <Title order={4} size="h5">{t('backups.sync.identity.title')}</Title>
           <Text size="sm" c="dimmed">{t('backups.sync.identity.text')}</Text>
@@ -841,7 +884,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
           {errorAt('identity')}
         </Stack>
       )}
-      {!status.enabled && !occupied && !canExportSecrets && <Text size="sm" c="dimmed">{t('backups.sync.noExportSecrets')}</Text>}
+      {!status.enabled && !restoreAgain && !canExportSecrets && <Text size="sm" c="dimmed">{t('backups.sync.noExportSecrets')}</Text>}
       {resettable && (
         <Stack gap="xs">
           <Title order={4} size="h5">{t('backups.sync.reset.title')}</Title>

@@ -70,6 +70,9 @@ type syncFetchState struct {
 	Join    bool      `json:"join"`
 	At      time.Time `json:"at"`
 	signers []string
+	// Signers are signers as the status shows them: those the fetch verifies with, which a restore or join from it keeps
+	// but for other keys under this node's own name (withoutLostKeys).
+	Signers []syncSigner `json:"allowedSigners,omitempty"`
 }
 
 // syncRestore is what a restore reads from the fetched head: the four stores' documents, the head, its signer and
@@ -195,7 +198,7 @@ func (c *syncCoordinator) askFetch(ctx context.Context, signers []string, join b
 	if err = c.ask(gitsync.FetchTopic, gitsync.FetchType, gitsync.Fetch{Remote: remote, ID: id, Node: st.NodeName, AllowedSigners: signers, Join: join}); err != nil {
 		return "", err
 	}
-	c.fetch = &syncFetchState{FetchResult: gitsync.FetchResult{ID: id}, Pending: true, Join: join, At: time.Now().UTC(), signers: signers}
+	c.fetch = &syncFetchState{FetchResult: gitsync.FetchResult{ID: id}, Pending: true, Join: join, At: time.Now().UTC(), signers: signers, Signers: signersOf(signers)}
 	return id, nil
 }
 
@@ -212,7 +215,7 @@ func (c *syncCoordinator) fetchResult(ctx context.Context, payload []byte) {
 	case c.fetch != nil && c.fetch.ID == r.ID && c.fetch.Pending:
 		// The head's subject and version are what readRestore reads from the head it verified, not outbound's claim.
 		r.Subject, r.Version = "", ""
-		c.fetch = &syncFetchState{FetchResult: r, Join: c.fetch.Join, At: time.Now().UTC(), signers: c.fetch.signers}
+		c.fetch = &syncFetchState{FetchResult: r, Join: c.fetch.Join, At: time.Now().UTC(), signers: c.fetch.signers, Signers: c.fetch.Signers}
 	case c.pull != nil && c.pull.ID == r.ID && c.pull.Pending:
 		c.pullResult(ctx, r)
 	}

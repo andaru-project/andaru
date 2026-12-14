@@ -23,16 +23,17 @@ const singletons = ['management', 'nat/outbound', 'dns', 'upnp', 'metrics', 'log
 
 type Route = Response | Error | object | ((init: RequestInit | undefined) => Response | Error | Promise<Response>);
 
-// fetchRoutes answers each request by its longest matching "METHOD /path" prefix (GET when no
-// method is given): a plain object is a 200 JSON body; a Response or an Error is used once as is;
-// a function builds the response (or a promise of one, to hold a request open) or an error. A singleton with no route
-// is unset, as on a new box.
+// fetchRoutes answers each request by its longest matching "METHOD /path" prefix (GET when no method is given), which
+// ends where a path segment does, as the engine routes by whole paths, unless it ends in "/" or holds a query. A plain
+// object is a 200 JSON body; a Response or an Error is used once as is; a function builds the response (or a promise
+// of one, to hold a request open) or an error. A singleton with no route is unset, as on a new box.
 export function fetchRoutes(routes: Record<string, Route>) {
   const mock = vi.fn<typeof fetch>(async (input, init) => {
     const request = `${init?.method ?? 'GET'} ${String(input)}`;
     const normal = (route: string) => (route.includes(' ') ? route : `GET ${route}`);
+    const whole = (route: string) => route.endsWith('/') || route.includes('?') || /^([/?]|$)/.test(request.slice(normal(route).length));
     const key = Object.keys(routes)
-      .filter((route) => request.startsWith(normal(route)))
+      .filter((route) => request.startsWith(normal(route)) && whole(route))
       .sort((a, b) => normal(b).length - normal(a).length)[0];
     if (key === undefined && singletons.includes(request)) return unsetSingleton();
     if (key === undefined) return jsonResponse(404, { error: { code: 'NOT_FOUND', message: `No test route for ${request}.` } });
