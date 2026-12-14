@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,6 +30,7 @@ import (
 const (
 	consoleFingerprint   msg.Key = "api.console.fingerprint"
 	consoleSeedConfirmed msg.Key = "api.console.seedConfirmed"
+	consoleSeedFailed    msg.Key = "api.console.seedFailed"
 	consoleSeedPending   msg.Key = "api.console.seedPending"
 	consoleSeedRefused   msg.Key = "api.console.seedRefused"
 	consoleSeedReturned  msg.Key = "api.console.seedRolledBack"
@@ -351,8 +351,11 @@ func (s *installSeed) consoleText() string {
 	} else if _, err := os.Lstat(s.record()); err == nil {
 		if g, _ := s.first(); g != nil && (g.State.State == generation.Awaiting || g.State.State == generation.Activating) && g.Deadline != nil {
 			lines = append(lines, msg.New(consoleSeedPending).With(map[string]any{"id": g.ID, "deadline": g.Deadline.UTC().Format("15:04 UTC")}).Error())
-		} else if g != nil && slices.Contains([]string{generation.RolledBack, generation.Failed}, g.State.State) {
+		} else if g != nil && g.State.State == generation.RolledBack {
 			lines = append(lines, msg.New(consoleSeedReturned).Error())
+		} else if g != nil && g.State.State == generation.Failed {
+			// A failed apply may have changed nothing (its checks refused it, or it never started): nothing returned.
+			lines = append(lines, msg.New(consoleSeedFailed).Error())
 		}
 	}
 	if len(lines) == 0 {

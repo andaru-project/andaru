@@ -150,7 +150,7 @@ func TestInstallSeedNotConfirmed(t *testing.T) {
 	}
 	b := newSeedBench(t, "management.json")
 	b.applied = generation.Failed
-	if b.start(t.Context()); !strings.Contains(b.seed.consoleText(), "are not live: the firewall returned to its factory network") {
+	if b.start(t.Context()); !strings.Contains(b.seed.consoleText(), "are not live: their apply failed, and the firewall runs its factory network") {
 		t.Fatalf("failed: console %q", b.seed.consoleText())
 	}
 	b = newSeedBench(t, "management.json")
