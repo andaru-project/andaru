@@ -17,6 +17,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 type seedAudits struct{ events []audit.Event }
@@ -150,7 +151,7 @@ func TestInstallSeedNotConfirmed(t *testing.T) {
 	}
 	b := newSeedBench(t, "management.json")
 	b.applied = generation.Failed
-	if b.start(t.Context()); !strings.Contains(b.seed.consoleText(), "are not live: their apply failed.") {
+	if b.start(t.Context()); !strings.Contains(b.seed.consoleText(), "are not live: the apply failed.") {
 		t.Fatalf("failed: console %q", b.seed.consoleText())
 	}
 	b = newSeedBench(t, "management.json")
@@ -439,8 +440,20 @@ func TestInstallSeedConsoleWhileItsApplyRuns(t *testing.T) {
 		t.Fatalf("while applying: console %q", text)
 	}
 	b.seed.applying = false
-	if text := b.seed.consoleText(); !strings.Contains(text, "are not live: their apply failed.") {
+	if text := b.seed.consoleText(); !strings.Contains(text, "are not live: the apply failed.") {
 		t.Fatalf("after: console %q", text)
+	}
+}
+
+// A refused apply records its refusal as it stops applying: the console never shows the apply as failed in between.
+func TestInstallSeedRefusalEndsApplying(t *testing.T) {
+	b := newSeedBench(t, "management.json")
+	b.applied = ""
+	b.start(t.Context())
+	b.seed.applying = true
+	b.seed.refuse(t.Context(), msg.New(installSeedNotActive))
+	if b.seed.applying {
+		t.Fatal("still applying after the refusal")
 	}
 }
 

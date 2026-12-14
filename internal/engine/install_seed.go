@@ -248,13 +248,13 @@ func (s *installSeed) apply(ctx context.Context) {
 	s.applying = true
 	s.mu.Unlock()
 	code, reply, _ := s.call(ctx, "/api/v1/applies", request)
+	if code != http.StatusOK {
+		s.refuse(ctx, msg.Wrap(installSeedNotActive, errors.New(reply))) // ends applying with the refusal
+		return
+	}
 	s.mu.Lock()
 	s.applying = false
 	s.mu.Unlock()
-	if code != http.StatusOK {
-		s.refuse(ctx, msg.Wrap(installSeedNotActive, errors.New(reply)))
-		return
-	}
 	s.confirm(ctx)
 }
 
@@ -307,7 +307,7 @@ func (s *installSeed) confirm(ctx context.Context) {
 func (s *installSeed) refuse(ctx context.Context, why *msg.Error) {
 	slog.ErrorContext(ctx, "the install settings are not applied", "error", why)
 	s.mu.Lock()
-	s.refused = why
+	s.refused, s.applying = why, false
 	s.mu.Unlock()
 }
 

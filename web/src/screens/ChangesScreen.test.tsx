@@ -180,11 +180,15 @@ it('shows only the error when the review cannot load', async () => {
 
 it('disables Apply while the apply runs', async () => {
   routes({ 'POST /api/v1/applies': () => new Promise<Response>(() => {}) });
-  show(unapplied);
+  const { rerender } = show(unapplied);
 
   await userEvent.click(await screen.findByRole('button', { name: 'Apply saved version 5' }));
   expect(screen.getByRole('button', { name: 'Apply saved version 5' })).toBeDisabled();
   expect(screen.getByRole('status', { name: 'Applying' })).toBeInTheDocument();
+  // The shell hears of the apply while its checks run: the tab that applies keeps one status, its own.
+  rerender({ applies: { ...live, items: [apply({ id: '2', savedVersion: '5', state: 'activating' }), apply({})] }, head: '5' });
+  expect(screen.getByRole('status', { name: 'Applying' })).toBeInTheDocument();
+  expect(screen.queryByRole('status', { name: 'Activating' })).not.toBeInTheDocument();
 });
 
 it('blocks the apply on a preview error and lists its path', async () => {
