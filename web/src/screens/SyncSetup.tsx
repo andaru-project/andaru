@@ -473,11 +473,11 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
         <Alert color="green" role="status" title={t(restored === 'join' ? 'backups.sync.join.doneTitle' : 'backups.sync.restore.doneTitle')}>
           <Stack gap="xs">
             <Text size="sm">{t(restored === 'join' ? 'backups.sync.join.done' : 'backups.sync.restore.done')}</Text>
-            {/* A standby accepts no apply: it applies the saved version when it takes over. */}
+            {/* A standby accepts no apply: it takes over first. Only an account that can apply and confirm is sent to do it. */}
             {status.role === 'standby' ? <Text size="sm">{t('backups.sync.restore.standby')}</Text> : (
               <Text size="sm">
                 {t('backups.sync.restore.notApplied')}{' '}
-                {canReadConfig
+                {canConfirm && canApply
                   ? <><Anchor component={Link} to="/changes">{t('backups.restore.openChanges')}</Anchor>{' '}{t('backups.sync.restore.toActivate')}</>
                   : t('backups.sync.restore.needsOperator')}
               </Text>

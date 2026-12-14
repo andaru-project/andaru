@@ -141,9 +141,10 @@ func (c *syncCoordinator) status(ctx context.Context) (syncStatus, error) {
 	// saving BeforeRestore (a crash or a failed settings write) is said only in its answer. With the head unread,
 	// which of the two is unknown: the commit error says why.
 	if !st.Enabled && err == nil && (interrupted || st.BeforeRestore != nil) {
-		out.Unfinished = msg.New(syncRestoreUnfinished)
 		if head != "" {
 			out.Unfinished = msg.New(syncRestoreEnable)
+		} else {
+			out.Unfinished = msg.New(syncRestoreUnfinished)
 		}
 	}
 	if key, err := parseHostKey(st.HostKey); err == nil {

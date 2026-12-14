@@ -294,7 +294,7 @@ describe('SyncPanel', () => {
       },
     });
     const onRestored = vi.fn();
-    renderPanel([...allCaps, 'backups.restore', 'configuration.read'], onRestored);
+    renderPanel([...allCaps, 'backups.restore', 'configuration.read', 'configuration.apply', 'configuration.confirm'], onRestored);
     // A head fetched to join shows only once the join is picked.
     await user.click(await screen.findByRole('radio', { name: 'Join as a new node' }));
     expect(screen.getByText('Message: Save settings version 7')).toBeInTheDocument();
@@ -754,7 +754,7 @@ describe('SyncPanel', () => {
     expect(onRestored).toHaveBeenCalledTimes(1);
     // Said once, beside the restore; the status says it again for whoever comes next.
     expect(screen.getAllByText(text)).toHaveLength(1);
-    expect(screen.queryByText('The restore from the repository is not finished')).not.toBeInTheDocument();
+    expect(screen.queryByText('The restore or join from the repository is not finished')).not.toBeInTheDocument();
   });
 
   it('says a restore is not finished from the status', async () => {
