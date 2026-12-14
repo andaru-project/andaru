@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/identity"
@@ -106,5 +108,41 @@ func TestPendingConsoleIsGivenAgainOnlyAfterAFailure(t *testing.T) {
 	unwritable, _ := pendingConsole(filepath.Join(dir, "missing"), nil)
 	if _, err := unwritable(); err == nil {
 		t.Fatal("recorded a change pending where its record cannot be written")
+	}
+}
+
+// The console unit reads the hash from a root-only file, not from systemd-run --pipe, whose pipes SELinux keeps from
+// dbus-broker (#635); the file is gone once the unit ends, and the unit's failure is the helper's.
+func TestConsolePasswordUnitReadsTheHashFromAFile(t *testing.T) {
+	dir := t.TempDir()
+	hash := []byte("$6$rounds=500000$qTzkW4jn36Xn2mkG$x")
+	failed := errors.New("exit status 1")
+	var path string
+	run := func(_ context.Context, name string, args ...string) error {
+		if name != "/usr/bin/systemd-run" || slices.Contains(args, "--pipe") || !slices.Contains(args, "--wait") {
+			t.Fatalf("runs %s %q", name, args)
+		}
+		i := slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "StandardInput=file:") })
+		if i < 0 {
+			t.Fatalf("no file on standard input: %q", args)
+		}
+		path = strings.TrimPrefix(args[i], "StandardInput=file:")
+		if filepath.Dir(path) != dir {
+			t.Fatalf("file %s, not in %s", path, dir)
+		}
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("file %v, %v", info, err)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != string(hash) {
+			t.Fatalf("file holds %q, %v", got, err)
+		}
+		return failed
+	}
+	if err := consolePasswordUnit(dir, run)(context.Background(), hash); !errors.Is(err, failed) {
+		t.Fatalf("err = %v, want the helper's", err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("hash file left: %v", err)
 	}
 }

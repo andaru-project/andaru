@@ -1,14 +1,12 @@
 package engine
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
@@ -170,21 +168,6 @@ type tokenRequest struct {
 
 func newIdentityAPI(identities identity.Store, configuration *config.Store, coordinator *securityCoordinator, consolePending func() (func(), error), consolePassword func(context.Context, []byte) error) http.Handler {
 	return &identityAPI{identities: identities, configuration: configuration, coordinator: coordinator, consolePending: consolePending, consolePassword: consolePassword}
-}
-
-// runConsolePasswordUnit gives the console account admin hash with andaru realize console-password, the hash on its
-// standard input, never on a command line.
-func runConsolePasswordUnit(ctx context.Context, hash []byte) error {
-	// It runs under the authorization lock, which keeps the console's password the last one set: briefly.
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run", "--quiet", "--collect", "--wait", "--pipe",
-		"--unit=andaru-realize-console-password", "-p", "RuntimeMaxSec=15", andaruBinary, "realize", "console-password")
-	cmd.Stdin = bytes.NewReader(hash)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return helperError(ctx, cmd.Path, err, bytes.TrimSpace(out))
-	}
-	return nil
 }
 
 // builtinPassword reports an account whose password only root or the account itself changes: one with the
