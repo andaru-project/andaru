@@ -251,12 +251,15 @@ func TestPrefixSyncReloadsKeaOnRecreatedPort(t *testing.T) {
 	v4 := map[string]any{"family": "inet", "local": "192.0.2.1", "scope": "global"}
 	linkLocal := map[string]any{"family": "inet6", "local": "fe80::1", "scope": "link"}
 	tentative := map[string]any{"family": "inet6", "local": "fe80::1", "scope": "link", "tentative": true}
+	tentativeGlobal := map[string]any{"family": "inet6", "local": "2001:db8::1", "scope": "global", "tentative": true}
 	for _, kea := range []struct {
 		file, key, unit, socket string
 		other                   []any // only the address the other family binds to
+		tentative               []any // the address this family binds to still tentative, or missing
+		otherTentative          []any // the address this family binds to, and another one still tentative
 	}{
-		{keaFile, "Dhcp4", "kea-dhcp4.service", "kea4-ctrl-socket", []any{linkLocal}},
-		{kea6File, "Dhcp6", "kea-dhcp6.service", "kea6-ctrl-socket", []any{v4}},
+		{keaFile, "Dhcp4", "kea-dhcp4.service", "kea4-ctrl-socket", []any{linkLocal}, []any{tentative}, []any{v4, tentative}},
+		{kea6File, "Dhcp6", "kea-dhcp6.service", "kea6-ctrl-socket", []any{v4}, []any{v4, tentative}, []any{v4, linkLocal, tentativeGlobal}},
 	} {
 		t.Run(kea.unit, func(t *testing.T) {
 			b := newBench(t)
@@ -286,7 +289,7 @@ func TestPrefixSyncReloadsKeaOnRecreatedPort(t *testing.T) {
 				{"not served", "", `"eth0"`, nil, 10, true, "", nil, "eth0 2\neth1 10\n"},
 				{"served by address", "", `"eth1/192.0.2.1"`, nil, 11, true, "", []string{"status-get", "config-reload"}, "eth0 2\neth1 11\n"},
 				{"no address", "", `"eth1"`, []any{}, 12, true, "", nil, "eth0 2\neth1 11\n"},
-				{"tentative", "", `"eth1"`, []any{v4, tentative}, 12, true, "", nil, "eth0 2\neth1 11\n"},
+				{"tentative", "", `"eth1"`, kea.tentative, 12, true, "", nil, "eth0 2\neth1 11\n"},
 				{"other family only", "", `"eth1"`, kea.other, 12, true, "", nil, "eth0 2\neth1 11\n"},
 				{"ready", "", `"eth1"`, nil, 12, true, "", []string{"status-get", "config-reload"}, "eth0 2\neth1 12\n"},
 				{"another port missing", "", `"eth1", "eth2"`, nil, 13, true, "", nil, "eth0 2\neth1 12\n"},
@@ -294,6 +297,7 @@ func TestPrefixSyncReloadsKeaOnRecreatedPort(t *testing.T) {
 				{"gone again", "", `"eth1", "eth2"`, nil, 13, false, "", nil, "eth0 2\neth1 13 stopped\n"},
 				{"gained, another missing", "", `"eth1", "eth2"`, nil, 13, true, "", nil, "eth0 2\neth1 13 stopped\n"},
 				{"gained", "", `"eth1"`, nil, 13, true, "", []string{"status-get"}, "eth0 2\neth1 13\n"},
+				{"another address tentative", "", `"eth1"`, kea.otherTentative, 14, true, "", []string{"status-get", "config-reload"}, "eth0 2\neth1 14\n"},
 			} {
 				if step.old != "" {
 					writeFile(t, filepath.Join(b.net.root, keaCarrier), step.old)

@@ -358,7 +358,7 @@ func (r Realizer) rebindKea(ctx context.Context) error {
 		case l.index != 0 && l.index != p.index && !serves:
 			// Kea has no socket on it (a tunnel restarting): only its ifindex is saved.
 		case l.index != 0 && l.index != p.index:
-			if missing || p.tentative || s.v4 && !p.v4 || s.v6 && !p.linkLocal {
+			if missing || s.v4 && !p.v4 || s.v6 && !p.linkLocal {
 				now[name] = l // not ready to bind yet: the old ifindex makes a later sync see it again
 				continue
 			}
@@ -441,11 +441,11 @@ func (r Realizer) rebindKeaServer(ctx context.Context, socket, what string, gain
 }
 
 // keaPort is what ip reports of a link for Kea: its ifindex, whether it runs (up with carrier, as Kea needs to bind
-// it), and the addresses Kea binds to: an IPv4 one for DHCPv4, a link-local IPv6 one for DHCPv6, and whether one is
-// still tentative.
+// it), and the addresses Kea binds to: an IPv4 one for DHCPv4, a link-local IPv6 one past its duplicate address
+// detection for DHCPv6.
 type keaPort struct {
-	index                             int
-	running, v4, linkLocal, tentative bool
+	index                  int
+	running, v4, linkLocal bool
 }
 
 // runningLinks gives every link, by name, and what Kea needs of it.
@@ -473,8 +473,7 @@ func (r Realizer) runningLinks(ctx context.Context) (map[string]keaPort, error) 
 		p := keaPort{index: l.Index, running: slices.Contains(l.Flags, "LOWER_UP") && (l.OperState == "UP" || l.OperState == "UNKNOWN")}
 		for _, a := range l.Addresses {
 			p.v4 = p.v4 || a.Family == "inet"
-			p.linkLocal = p.linkLocal || a.Family == "inet6" && a.Scope == "link"
-			p.tentative = p.tentative || a.Tentative
+			p.linkLocal = p.linkLocal || a.Family == "inet6" && a.Scope == "link" && !a.Tentative
 		}
 		ports[l.Name] = p
 	}
