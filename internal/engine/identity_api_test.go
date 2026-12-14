@@ -492,6 +492,32 @@ func TestAdminPasswordFollowsToTheConsole(t *testing.T) {
 	}
 	change(spare.ID, "taken-login-river-2028", "console-4")
 	given(2, "", "an account that took the login admin")
+	// Whatever its roles, admin's password is changed by root or admin alone: it becomes the console's (#538).
+	if revision, err = identities.Revision(ctx); err != nil {
+		t.Fatal(err)
+	}
+	manager, revision, err := identities.CreateAccount(ctx, identity.CreateAccountInput{Login: "manager", DisplayName: "Manager", Kind: identity.Human, Enabled: true, RoleIDs: []string{"read-only"}}, revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if revision, err = identities.SetPassword(ctx, manager.ID, revision, []byte("cobalt-falcon-river-2029"), nil); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPut, "/api/v1/users/"+spare.ID+"/password", strings.NewReader(`{"currentPassword":"cobalt-falcon-river-2029","newPassword":"planted-falcon-river-2030","expectedRevision":`+strconv.FormatInt(revision, 10)+`}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "console-planted")
+	principal := identity.Principal{Account: manager, Actor: authz.Actor{Kind: authz.ActorAccount, ID: manager.ID}, Capabilities: []authz.Capability{authz.UsersManage}}
+	planted := httptest.NewRecorder()
+	handler.ServeHTTP(planted, request.WithContext(withVerifiedPrincipal(request.Context(), principal, "192.0.2.2")))
+	if planted.Code != http.StatusForbidden {
+		t.Fatalf("a users manager changed admin's password: %d %s", planted.Code, planted.Body)
+	}
+	// Given back the administrator role, admin's password is the console's again.
+	body := `{"enabled":true,"roleIds":["administrator"],"expectedRevision":` + strconv.FormatInt(revision, 10) + `}`
+	if w := identityRequest(handler, http.MethodPatch, "/api/v1/users/"+spare.ID, body, "console-5"); w.Code != http.StatusOK {
+		t.Fatalf("give admin the administrator role: %d %s", w.Code, w.Body)
+	}
+	given(3, "taken-login-river-2028", "admin given back the administrator role")
 }
 
 // An identity operation's stored request hash is keyed by limiter_key, which identity.db also holds: over a password it

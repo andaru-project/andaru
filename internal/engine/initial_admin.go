@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/identity"
 )
 
@@ -54,8 +54,8 @@ func ensureInitialAdmin(ctx context.Context, stateDir string, identities identit
 	return nil
 }
 
-// seedAdminHashes reads the admin password's hashes from the install seed: its verifier is nil when there is no seed
-// or it holds none. The seed's save checks the rest and reports a broken seed. The seed is still there: its save comes
+// seedAdminHashes reads the admin password's hashes from the install seed: its verifier is nil when there is no seed,
+// it holds none, or config.ReadInstallSeed refuses it. The seed's save reports a broken seed. The seed is still there: its save comes
 // after this.
 func seedAdminHashes(stateDir string) (identity.AdminHashes, error) {
 	raw, err := os.ReadFile(filepath.Join(stateDir, seedFile))
@@ -65,11 +65,9 @@ func seedAdminHashes(stateDir string) (identity.AdminHashes, error) {
 	if err != nil {
 		return identity.AdminHashes{}, err
 	}
-	var seed struct {
-		AdminPasswordHash string `json:"adminPasswordHash"`
-		AdminConsoleHash  string `json:"adminConsoleHash"`
-	}
-	if json.Unmarshal(raw, &seed) != nil || seed.AdminPasswordHash == "" {
+	// Only from a seed the boot path took too, which gave the console its password from it (#538).
+	seed, refused := config.ReadInstallSeed(raw)
+	if refused != nil || seed.AdminPasswordHash == "" {
 		return identity.AdminHashes{}, nil
 	}
 	return identity.AdminHashes{Verifier: []byte(seed.AdminPasswordHash), Console: []byte(seed.AdminConsoleHash)}, nil

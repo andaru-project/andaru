@@ -696,6 +696,24 @@ func TestAbortOnlyAtPlanned(t *testing.T) {
 	}
 }
 
+// A journal whose admin hashes the store would refuse is refused before a resume wipes anything (#538): the reset
+// could never give admin its password.
+func TestResumeRefusesBrokenAdminHashesBeforeTheWipe(t *testing.T) {
+	b := newBox(t)
+	op := b.plan()
+	op.Phase = TornDown
+	op.Admin.Console = []byte("$6$rounds=5000$broken")
+	if err := writeJournal(b.env.Dir, op); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Resume(context.Background(), b.env); err == nil {
+		t.Fatal("resumed a reset with a broken console hash")
+	}
+	if _, err := os.Stat(filepath.Join(b.env.StateDir, "addons", "plugin", "settings.json")); err != nil {
+		t.Fatalf("the old state was wiped: %v", err)
+	}
+}
+
 func TestMarkerRequired(t *testing.T) {
 	cases := map[string]func(b *box){
 		"missing mount": func(b *box) { os.RemoveAll(b.env.StateDir) },

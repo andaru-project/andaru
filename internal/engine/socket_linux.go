@@ -266,6 +266,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	if err = backups.restores.Reconcile(ctx); err != nil {
 		return fmt.Errorf("reconcile portable restores: %w", err)
 	}
+	// A console change that failed after its identity change committed is given again at each start (#538); the
+	// helper leaves an unchanged password alone.
+	followStoredConsole(ctx, identities, runConsolePasswordUnit)
 	// An accepted import whose client went away is finished or cleared from its restore's journal, once a crash's
 	// locks on the local repository are gone.
 	settingsRepository.removeStaleLocks()

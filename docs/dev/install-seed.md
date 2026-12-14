@@ -37,11 +37,14 @@ interface, where the administrator signs in as `admin` with the password given t
 `wheel`; root stays locked). The two are one account
 ([#535](https://github.com/andaru-project/andaru/issues/535)): whenever the web interface's `admin` gets a new password
 (a change in the web interface, `andaru ctl users admin-password`, a factory reset), the engine gives the console's
-`admin` the same one, through `andaru realize console-password`. A console that fails to take it keeps its old
-password, which still logs in; the engine logs the failure. Only the account with the login `admin` that holds the
-administrator role is followed: another account that takes that login never sets the console's password. A backup
-restore that brings back `admin`'s web password, and a standby's settings sync, leave the console's as it was: they
-carry only the web interface's hash. Other accounts of the web interface have no console login.
+`admin` the same one, through `andaru realize console-password`. The identity store keeps the console's hash beside
+`admin`'s web password, and backups and the settings repository carry it, so a backup restore that brings back
+`admin`'s password, and a standby's settings sync, give the console the same one too
+([#538](https://github.com/andaru-project/andaru/issues/538)). A console that fails to take it keeps its old password,
+which still logs in; the engine logs the failure and gives the hash again at its next start. The helper leaves a hash
+the console already has alone. Only the account with the login `admin` that holds the administrator role is followed:
+another account never sets the console's password, and only root or `admin` itself changes `admin`'s password. Other
+accounts of the web interface have no console login.
 On its first start, the
 engine creates `admin` from the seed's hash, before it saves the seed; a failure to create it stops that start, so the
 next one tries again with the seed still there. A hash the store refuses leaves the box with no administrator until

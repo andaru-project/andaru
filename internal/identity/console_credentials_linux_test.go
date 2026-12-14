@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/authz"
@@ -155,5 +157,31 @@ func TestConsoleHashTravelsWithBackups(t *testing.T) {
 		c.Passwords[0].ConsoleHash = []byte("$1$weak$hash")
 	}) {
 		t.Fatal("a console hash of another form is accepted")
+	}
+	// encoding/json would read a case variant of a member the settings repository encrypts by its exact name.
+	for _, variant := range []string{"ConsoleHash", "Passwords"} {
+		exact := []byte(`"` + strings.ToLower(variant[:1]) + variant[1:] + `"`)
+		spelled := bytes.Replace(documents.UserCredentials, exact, []byte(`"`+variant+`"`), 1)
+		if bytes.Equal(spelled, documents.UserCredentials) {
+			t.Fatalf("%s: nothing to respell", variant)
+		}
+		if err := ValidateBackupDocuments(RestoreDocuments{Users: documents.Users, UserCredentials: spelled}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s accepted: %v", variant, err)
+		}
+	}
+	// A console hash that changes alone names admin in the preview: its console password changes.
+	other := credentials
+	other.Passwords = append([]backupPassword(nil), credentials.Passwords...)
+	other.Passwords[0].ConsoleHash = ConsoleHash([]byte("another-console-secret-2026"))
+	raw, err := json.Marshal(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, err := destination.PreviewRestore(ctx, RestoreDocuments{Users: documents.Users, UserCredentials: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preview.Accounts) != 1 || preview.Accounts[0].Login != AdminLogin || !slices.Contains(preview.Accounts[0].Fields, "password") {
+		t.Fatalf("preview accounts %+v", preview.Accounts)
 	}
 }

@@ -214,10 +214,45 @@ func decodeBackupJSON(raw []byte, target any) error {
 	if err := decoder.Decode(target); err != nil {
 		return err
 	}
-	if decoder.Decode(&struct{}{}) != io.EOF {
+	if decoder.Decode(&struct{}{}) != io.EOF || !exactMembers(raw, target) {
 		return ErrInvalid
 	}
 	return nil
+}
+
+// exactMembers reports whether every member of raw is spelled as decoded's own field takes it. encoding/json matches
+// member names case-insensitively, while the settings repository encrypts its secret members by their exact names: a
+// case variant would carry a secret past that encryption, and a document both read differently (#538).
+func exactMembers(raw []byte, decoded any) bool {
+	var in, out any
+	again, err := json.Marshal(decoded)
+	return err == nil && json.Unmarshal(raw, &in) == nil && json.Unmarshal(again, &out) == nil && membersWithin(in, out)
+}
+
+func membersWithin(in, out any) bool {
+	switch a := in.(type) {
+	case map[string]any:
+		b, ok := out.(map[string]any)
+		if !ok {
+			return false
+		}
+		for name, value := range a {
+			if kept, ok := b[name]; !ok || !membersWithin(value, kept) {
+				return false
+			}
+		}
+	case []any:
+		b, ok := out.([]any)
+		if !ok || len(a) != len(b) {
+			return false
+		}
+		for i := range a {
+			if !membersWithin(a[i], b[i]) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func validateUsersBackup(document usersBackupDocument) error {
@@ -379,7 +414,6 @@ func accountChanges(before, after []backupAccount, beforePasswords, afterPasswor
 	passwords := func(rows []backupPassword) map[string]string {
 		out := make(map[string]string, len(rows))
 		for _, row := range rows {
-			row.ConsoleHash = nil // made from the same password: no change of its own
 			raw, _ := json.Marshal(row)
 			out[row.AccountID] = string(raw)
 		}

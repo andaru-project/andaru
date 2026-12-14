@@ -185,6 +185,13 @@ func runConsolePasswordUnit(ctx context.Context, hash []byte) error {
 	return nil
 }
 
+// builtinPassword reports an account whose password only root or the account itself changes: one with the
+// administrator role, and the account admin, whatever its roles, since its password becomes the console's (#538).
+func builtinPassword(account identity.Account) bool {
+	return slices.Contains(account.RoleIDs, authz.AdministratorRoleID) ||
+		account.Login == identity.AdminLogin && account.Kind == identity.Human
+}
+
 // followConsole gives the console account admin hash, the web interface admin's new password's (#535). It runs in a
 // mutation, under the authorization lock, so the console ends with the last password set. The web's change stands
 // either way: on a failure, logged, the console keeps its old password, which still logs in, until the next change.
@@ -498,7 +505,11 @@ func (h *identityAPI) updateUser(w http.ResponseWriter, r *http.Request, id stri
 	}
 	input := identity.UpdateAccountInput{Login: request.Login, DisplayName: request.DisplayName, Kind: request.Kind, Enabled: request.Enabled, RoleIDs: request.RoleIDs}
 	execution, ok := h.executeMutation(w, r, actor, operationID, raw, action, audit.CategoryProtected, id, func(ctx context.Context) (string, any, error) {
-		_, _, err := h.identities.UpdateAccount(ctx, id, *request.ExpectedRevision, input)
+		account, _, err := h.identities.UpdateAccount(ctx, id, *request.ExpectedRevision, input)
+		if err == nil && request.RoleIDs != nil && identity.MainAdmin(account) {
+			// admin given back the administrator role: the console follows its password again (#538).
+			followStoredConsole(ctx, h.identities, h.consolePassword)
+		}
 		return id, nil, err
 	})
 	if ok {
@@ -559,7 +570,7 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	self := actor.Actor.Kind == authz.ActorAccount && actor.AccountID == id
-	if slices.Contains(target.RoleIDs, authz.AdministratorRoleID) && !actor.Root && !self {
+	if builtinPassword(target) && !actor.Root && !self {
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityBuiltinPasswordRootOnly))
 		return
 	}
@@ -599,16 +610,23 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 	}
 	password := []byte(request.NewPassword)
 	defer clear(password)
-	// Hashed before the authorization lock, which the console's change then holds only briefly. The account admin's
-	// password carries it (#538). target is still the account SetPassword changes: it refuses the change if any account
-	// changed since the request's revision. A password longer than the policy allows is refused there, so it is not
-	// hashed.
+	// Hashed before the authorization lock, which the console's change then holds only briefly: the account admin's
+	// password carries it (#538), and SetPassword refuses one given for any other account, or none given for admin.
+	// A password longer than the policy allows is refused there, so it is not hashed.
 	var console []byte
 	if target.Login == identity.AdminLogin && target.Kind == identity.Human && len(password) <= 512 {
 		console = identity.ConsoleHash(password)
 	}
 	execution, ok := h.executeMutation(w, r, actor, operationID, raw, audit.ActionPasswordChanged, audit.CategoryProtected, id, func(ctx context.Context) (string, any, error) {
-		_, err := h.identities.SetPassword(ctx, id, *request.ExpectedRevision, password, console)
+		// The account as it is now, under the lock: one that became built-in since the check above refuses too.
+		current, err := h.identities.GetAccount(ctx, id)
+		if err != nil {
+			return id, nil, err
+		}
+		if builtinPassword(current) && !actor.Root && !self {
+			return id, nil, identity.ErrUnauthorized
+		}
+		_, err = h.identities.SetPassword(ctx, id, *request.ExpectedRevision, password, console)
 		if err == nil && console != nil {
 			followStoredConsole(ctx, h.identities, h.consolePassword)
 		}

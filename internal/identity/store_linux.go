@@ -370,7 +370,7 @@ const AdminLogin = "admin"
 // role if it lost it, and ends its sessions and revokes every API token of its own. It recreates admin if no account
 // has that login. created says which.
 func (s *store) ResetAdminPassword(ctx context.Context, hashes AdminHashes) (account Account, created bool, revision int64, err error) {
-	if _, err = parsePasswordHash(hashes.Verifier); err != nil || !ValidConsoleHash(hashes.Console) {
+	if !hashes.Valid() {
 		return Account{}, false, 0, ErrInvalid
 	}
 	tx, err := s.db.BeginTx(ctx, nil)

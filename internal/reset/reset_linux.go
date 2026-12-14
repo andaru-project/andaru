@@ -66,7 +66,7 @@ func busy(err error) error { return busyError{err} }
 // Plan checks that a reset may start, then writes the marker and the planned journal. It stops and deletes nothing.
 // A refusal that a later retry may pass is ErrBusy. The caller checked dhcp against the kept copy (config.CheckKeptDHCP).
 func Plan(ctx context.Context, e Env, admin identity.AdminHashes, dhcp config.ManagementDHCP, backup, reboot bool, by Starter) (Operation, error) {
-	if len(admin.Verifier) == 0 || !identity.ValidConsoleHash(admin.Console) {
+	if !admin.Valid() {
 		return Operation{}, errors.New("the reset needs the new admin password's hashes")
 	}
 	if err := privateDir(e.Dir); err != nil {

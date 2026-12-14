@@ -145,7 +145,8 @@ func readJournal(dir string) (Operation, error) {
 	if err = json.Unmarshal(data, &op); err != nil {
 		return op, fmt.Errorf("read the reset journal: %w", err)
 	}
-	if _, ok := order[op.Phase]; !ok || op.ID == "" {
+	// Its admin hashes too, before a resume wipes anything: a reset that cannot give admin its password must not start.
+	if _, ok := order[op.Phase]; !ok || op.ID == "" || !op.Admin.Valid() {
 		return op, errors.New("the reset journal is not valid")
 	}
 	return op, nil

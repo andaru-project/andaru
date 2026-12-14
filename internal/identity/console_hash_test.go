@@ -42,6 +42,11 @@ func TestConsoleHash(t *testing.T) {
 		"", "!", "*", "$argon2id$v=19$m=65536,t=3,p=1$fgKoxi0znklwPs3MOg7xMQ$ivchNjfh9HjMrBaRY2xhfn48o24Z/6K5PGXp8jZXZa0",
 		"$6$saltstring$svn8UoSVapNtMuq1ukKS4tPQd8iKwSMHWjl/O817G3uBnIFNjnQJuesI68u4OTLiBFdcbYEdFCoEOfaS35inz1",
 		string(a) + "\n", string(a) + ":0", "admin:" + string(a),
+		// Only what ConsoleHash writes (#538): its rounds, a 16-character salt, a final character of two bits.
+		"$6$rounds=10000$saltstringsaltst$OW1/O6BYHV6BcXZu8QVeXbDWra3Oeqh0sbHbbMCVNSnCM/UrjmM0Dp8vOuZeHBy/YTBmSK6H9qs/y3RnOaw5v.",
+		strings.Replace(string(a), "500000", "999999999", 1),
+		"$6$rounds=500000$abc$noBronbzNMcAtG61/dMHzc1H.fuLjHArF9.wCx8LbkVDMMEuChQCPee28tiPcXHL/CMNpCqo6OPTyoEpoCMsY/",
+		string(a[:len(a)-1]) + "Z",
 	} {
 		if ValidConsoleHash([]byte(bad)) {
 			t.Errorf("ValidConsoleHash(%q) = true", bad)
