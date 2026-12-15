@@ -196,3 +196,14 @@ it('lets a custom role that cannot read the roles create a token for its own acc
   expect(await screen.findByLabelText('One-time bearer token')).toHaveValue('selector.one-time-secret');
   expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId: session.account.id, scope: capabilities, password: undefined }));
 });
+
+it('says to wait after too many wrong passwords, and does not mark the password as wrong', async () => {
+  const create = await administratorScreen();
+  create.mockRejectedValue(new ApiError(429, 'AUTHENTICATION_FAILED', 'Too many wrong passwords.', []));
+  const { dialog, submit } = await openDialog(every);
+  await userEvent.type(dialog.getByLabelText(passwordLabel), 'right');
+  await submit();
+  expect(await dialog.findByText('Too many wrong passwords.')).toBeInTheDocument();
+  expect(dialog.getByLabelText(passwordLabel)).toHaveValue('right');
+  expect(dialog.getByLabelText(passwordLabel)).not.toHaveAttribute('aria-invalid', 'true');
+});

@@ -273,7 +273,7 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 		observed = value
 		return h.security.withAuthorizationLock(r.Context(), func() error {
 			if sensitive {
-				if err := verifyExportPassword(r.Context(), h.identities.VerifyPassword, actor, password); err != nil {
+				if err := h.security.checkPassword(r.Context(), actor, password); err != nil {
 					return err
 				}
 				if _, err := h.security.audits.Begin(r.Context(), exportIntent); err != nil {
@@ -292,6 +292,10 @@ func (h *backupHandler) create(w http.ResponseWriter, r *http.Request) {
 	})
 	if errors.Is(err, identity.ErrAuthentication) {
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
+		return
+	}
+	if errors.Is(err, identity.ErrRateLimited) {
+		writeIdentityError(w, r, err)
 		return
 	}
 	if err != nil {
@@ -715,15 +719,17 @@ func scopeReplacesPassword(scope []authz.Capability) bool {
 	return !slices.ContainsFunc(authz.Catalog(), func(c authz.Capability) bool { return !slices.Contains(scope, c) })
 }
 
-// confirmPassword answers whether password is that of actor's account, refusing a wrong one.
+// confirmPassword answers whether password is that of actor's account, refusing a wrong one (checkPassword).
 func (c *securityCoordinator) confirmPassword(w http.ResponseWriter, r *http.Request, actor requestActor, password []byte) bool {
 	err := c.withAuthorizationLock(r.Context(), func() error {
-		return verifyExportPassword(r.Context(), c.identities.VerifyPassword, actor, password)
+		return c.checkPassword(r.Context(), actor, password)
 	})
 	switch {
 	case errors.Is(err, identity.ErrAuthentication):
 		// Allowed, but the password given again is wrong: say so, so the form asks for it again.
 		writeMessage(w, r, http.StatusForbidden, "PASSWORD_INCORRECT", msg.New(backupPasswordIncorrect))
+	case errors.Is(err, identity.ErrRateLimited):
+		writeIdentityError(w, r, err)
 	case err != nil:
 		writeSecurityError(w, r, err)
 	}
@@ -731,20 +737,38 @@ func (c *securityCoordinator) confirmPassword(w http.ResponseWriter, r *http.Req
 }
 
 // mayExportSecrets reports whether actor may export secrets: root over the socket, or an account with
-// backups.exportSecrets that gave its password, which verifyExportPassword then checks.
+// backups.exportSecrets that gave its password, which checkPassword then checks.
 func mayExportSecrets(actor requestActor, password []byte) bool {
 	return actor.Root || actor.Actor.Kind == authz.ActorAccount && hasCapability(actor, authz.BackupsExportSecrets) && len(password) > 0
 }
 
-// verifyExportPassword checks the password of an account exporting secrets; root needs none. A wrong one is
-// identity.ErrAuthentication.
-func verifyExportPassword(ctx context.Context, verify func(context.Context, string, []byte) (bool, error), actor requestActor, password []byte) error {
+// checkPassword checks the password a signed-in account is asked for again; root needs none. A wrong one is
+// identity.ErrAuthentication, and any given while wrong ones limit the account identity.ErrRateLimited. Both are
+// audited here, against the account and repeats into one event, so check it before auditing what it protects. An empty
+// one is identity.ErrAuthentication too, neither counted nor audited.
+func (c *securityCoordinator) checkPassword(ctx context.Context, actor requestActor, password []byte) error {
 	if actor.Root {
 		return nil
 	}
-	valid, err := verify(ctx, actor.AccountID, password)
-	if err == nil && !valid {
+	if len(password) == 0 { // no guess: a request that leaves the password out must not limit the account
+		return identity.ErrAuthentication
+	}
+	valid, err := c.identities.VerifyPassword(ctx, actor.AccountID, password)
+	action, reason := audit.ActionLoginFailure, audit.ReasonInvalidCredentials
+	switch {
+	case errors.Is(err, identity.ErrRateLimited):
+		action, reason = audit.ActionLoginBackoff, audit.ReasonRateLimited
+	case err != nil || valid:
+		return err
+	default:
 		err = identity.ErrAuthentication
+	}
+	if _, auditErr := c.audits.Append(context.WithoutCancel(ctx), audit.Event{
+		Actor: actor.Actor, Source: actor.Source, Action: action,
+		Result: audit.ResultFailure, Category: audit.CategoryGeneral,
+		Metadata: map[string]string{audit.MetadataReasonCode: reason},
+	}); auditErr != nil {
+		return auditErr
 	}
 	return err
 }

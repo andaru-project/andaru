@@ -17,7 +17,6 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/backup"
 	"github.com/andaru-project/andaru/internal/generation"
-	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
@@ -70,8 +69,7 @@ type syncAPI struct {
 	audits *audit.Store
 	// backups restores the stores from the repository, as it restores them from an archive.
 	backups *backupHandler
-	verify  func(ctx context.Context, accountID string, password []byte) (bool, error)
-	// locked runs fn holding the authorization lock, so the capability checked is the one in force.
+	// locked runs fn holding the authorization lock.
 	locked func(ctx context.Context, fn func() error) error
 	// toStandby runs a switch to standby and applies the standby configuration (appliesHandler.applyStandby).
 	toStandby func(w http.ResponseWriter, r *http.Request, set func() error) (*generation.Generation, error)
@@ -328,13 +326,8 @@ func (a *syncAPI) secret(w http.ResponseWriter, r *http.Request, actor requestAc
 		run = func() error { return a.sync.setEnabled(r.Context(), true) }
 		respond = func() { a.writeStatus(w, r) }
 	}
-	if a.audited(w, r, actor, auditAction, target, func() error {
-		return a.locked(r.Context(), func() error {
-			if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
-				return err
-			}
-			return run()
-		})
+	if a.backups.security.confirmPassword(w, r, actor, password) && a.audited(w, r, actor, auditAction, target, func() error {
+		return a.locked(r.Context(), run)
 	}) {
 		respond()
 	}
@@ -351,11 +344,8 @@ func (a *syncAPI) exportIdentity(w http.ResponseWriter, r *http.Request, actor r
 	defer a.backups.expensive.Unlock()
 	var sealed []byte
 	var recipient string
-	if !a.audited(w, r, actor, audit.ActionSecretExported, syncIdentityTarget, func() error {
-		err := a.locked(r.Context(), func() error { return verifyExportPassword(r.Context(), a.verify, actor, password) })
-		if err == nil {
-			sealed, recipient, err = a.sync.exportIdentity(r.Context(), passphrase)
-		}
+	if !a.backups.security.confirmPassword(w, r, actor, password) || !a.audited(w, r, actor, audit.ActionSecretExported, syncIdentityTarget, func() (err error) {
+		sealed, recipient, err = a.sync.exportIdentity(r.Context(), passphrase)
 		return err
 	}) {
 		return
@@ -397,13 +387,8 @@ func (a *syncAPI) confirmHistory(w http.ResponseWriter, r *http.Request, actor r
 		writeMessage(w, r, http.StatusConflict, "SYNC_NOT_READY", msg.New(syncHistoryNotDiverged))
 		return
 	}
-	if a.audited(w, r, actor, audit.ActionSyncSettingsChanged, "history "+in.Head, func() error {
-		return a.locked(r.Context(), func() error {
-			if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
-				return err
-			}
-			return a.sync.confirmHistory(r.Context(), in.Head)
-		})
+	if a.backups.security.confirmPassword(w, r, actor, password) && a.audited(w, r, actor, audit.ActionSyncSettingsChanged, "history "+in.Head, func() error {
+		return a.locked(r.Context(), func() error { return a.sync.confirmHistory(r.Context(), in.Head) })
 	}) {
 		writeJSON(w, r, http.StatusAccepted, struct{}{})
 	}
@@ -456,8 +441,6 @@ func (a *syncAPI) fail(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	switch {
-	case errors.Is(err, identity.ErrAuthentication):
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(backupSecretExportForbidden))
 	case errors.Is(err, authz.ErrTransitionInProgress):
 		writeSecurityError(w, r, err)
 	default:

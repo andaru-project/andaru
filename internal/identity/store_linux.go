@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -26,7 +27,9 @@ import (
 type store struct {
 	db         *sql.DB
 	limiterKey [32]byte
-	onChange   func()
+	// prompts is held while a password prompt's answer is checked and counted (VerifyPassword).
+	prompts  sync.Mutex
+	onChange func()
 }
 
 func Open(ctx context.Context, stateDir string) (*store, error) {
@@ -797,10 +800,25 @@ func (s *store) DisableAccount(ctx context.Context, id string, expectedRevision 
 }
 
 func (s *store) VerifyPassword(ctx context.Context, id string, candidate []byte) (bool, error) {
-	if len(candidate) > 512 {
-		return false, nil // longer than any password the policy stores: wrong, not a policy refusal of a new one
+	// One prompt at a time, so that answers given at once are limited as those given in turn.
+	s.prompts.Lock()
+	defer s.prompts.Unlock()
+	bucket := s.bucketHash("prompt", []byte(id))
+	if err := s.beginPrompt(ctx, bucket, time.Now().Unix()); err != nil {
+		return false, err
 	}
-	return s.verifyPasswordForAccount(ctx, id, nil, candidate)
+	valid := false
+	if len(candidate) <= 512 { // longer than any password the policy stores: wrong, not a policy refusal of a new one
+		var err error
+		if valid, err = s.verifyPasswordForAccount(ctx, id, nil, candidate); err != nil {
+			return false, err
+		}
+	}
+	// An answer checked counts, whether or not its client is still there.
+	if err := s.recordPrompt(context.WithoutCancel(ctx), bucket, valid, time.Now().Unix()); err != nil {
+		return false, err
+	}
+	return valid, nil
 }
 
 func (s *store) verifyPasswordForAccount(ctx context.Context, id string, known *Account, candidate []byte) (bool, error) {

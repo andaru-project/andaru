@@ -45,6 +45,7 @@ const (
 	identityOperationUnavailable       msg.Key = "api.identity.operationUnavailable"
 	identityPageSizeInvalid            msg.Key = "api.identity.pageSizeInvalid"
 	identityPasswordAuthFailed         msg.Key = "api.identity.passwordAuthFailed"
+	identityPasswordLimited            msg.Key = "api.identity.passwordLimited"
 	identityPasswordPolicy             msg.Key = "api.identity.passwordPolicy"
 	identityPasswordChangeInvalid      msg.Key = "api.identity.passwordChangeInvalid"
 	identityPasswordNeedsUsersManage   msg.Key = "api.identity.passwordNeedsUsersManage"
@@ -601,14 +602,10 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 			return
 		}
 		currentPassword := []byte(request.CurrentPassword)
-		valid, verifyErr := h.identities.VerifyPassword(r.Context(), actor.AccountID, currentPassword)
+		err := h.coordinator.checkPassword(r.Context(), actor, currentPassword)
 		clear(currentPassword)
-		if verifyErr != nil {
-			writeIdentityError(w, r, verifyErr)
-			return
-		}
-		if !valid {
-			writeMessage(w, r, http.StatusUnauthorized, "AUTHENTICATION_FAILED", msg.New(identityPasswordAuthFailed))
+		if err != nil {
+			writeIdentityError(w, r, err)
 			return
 		}
 	}
@@ -1230,7 +1227,7 @@ func writeIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, identity.ErrUnauthorized):
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityForbidden))
 	case errors.Is(err, identity.ErrRateLimited):
-		writeMessage(w, r, http.StatusTooManyRequests, "AUTHENTICATION_BUSY", msg.New(identityAuthenticationUnavailable))
+		writeMessage(w, r, http.StatusTooManyRequests, "AUTHENTICATION_FAILED", msg.New(identityPasswordLimited))
 	default:
 		writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(identityStoreUnavailable))
 	}

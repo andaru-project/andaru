@@ -777,8 +777,8 @@ func TestLoginBackoffThresholdCapAndRollingExpiry(t *testing.T) {
 	windowStart := now - 600
 	loginHash := s.loginBucketHash("threshold")
 	initialEncodedTimes := encodeFailureTimes(failureTimes{windowStart, windowStart + 150, windowStart + 300, windowStart + 450})
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO login_limits(bucket_hash,failures,failure_times,window_started_at,expires_at,backoff_level,backoff_until)
-		VALUES(?,4,?,?,?,0,0)`, loginHash[:], initialEncodedTimes, windowStart, now+900); err != nil {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO login_limits(bucket_hash,bucket_kind,failures,failure_times,window_started_at,expires_at,backoff_level,backoff_until)
+		VALUES(?,'login',4,?,?,?,0,0)`, loginHash[:], initialEncodedTimes, windowStart, now+900); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.AuthenticatePassword(ctx, "threshold", "incorrect-password-2026", "203.0.113.11", 1); !errors.Is(err, ErrAuthentication) {
@@ -836,7 +836,7 @@ func TestLimiterRowsExpireSaturateAndSurviveRestart(t *testing.T) {
 	}
 	loginFixtureNow := time.Now().Unix()
 	loginFixtureTimes := encodeFailureTimes(failureTimes{loginFixtureNow})
-	loginInsert, err := tx.PrepareContext(ctx, "INSERT INTO login_limits(bucket_hash,failures,failure_times,window_started_at,expires_at,backoff_level,backoff_until) VALUES(?,1,?,?,?,0,0)")
+	loginInsert, err := tx.PrepareContext(ctx, "INSERT INTO login_limits(bucket_hash,bucket_kind,failures,failure_times,window_started_at,expires_at,backoff_level,backoff_until) VALUES(?,'login',1,?,?,?,0,0)")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,7 +8,6 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
-	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
@@ -100,18 +99,16 @@ func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActo
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(syncRoleApplyForbidden))
 		return
 	}
+	if !a.backups.security.confirmPassword(w, r, actor, password) {
+		return
+	}
 	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionSyncSettingsChanged, in.Role)
 	if err != nil {
 		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
 		return
 	}
 	set := func() error {
-		return a.locked(r.Context(), func() error {
-			if err := verifyExportPassword(r.Context(), a.verify, actor, password); err != nil {
-				return err
-			}
-			return a.sync.setRole(in.Role)
-		})
+		return a.locked(r.Context(), func() error { return a.sync.setRole(in.Role) })
 	}
 	// The applies lock is taken before the authorization lock, as an apply takes them. A switch asked for while an
 	// apply runs waits for it, at most realizeLimit, and is then refused, as that apply awaits confirmation.
@@ -137,9 +134,6 @@ func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActo
 		writeMessage(w, r, http.StatusConflict, "APPLY_IN_PROGRESS", msg.New(syncRoleApplyPending))
 	case errors.Is(err, config.ErrNoStandby):
 		writeMessage(w, r, http.StatusConflict, "STANDBY_MISSING", msg.New(syncStandbyMissing))
-	case errors.Is(err, identity.ErrAuthentication):
-		// 403, not 401, which would sign the web session out.
-		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityPasswordAuthFailed))
 	case err != nil:
 		a.fail(w, r, err)
 	default:

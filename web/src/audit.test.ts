@@ -10,3 +10,10 @@ it('names every action internal/audit records', () => {
   expect(actions.length).toBeGreaterThan(40);
   expect(actions.filter((action) => auditActionLabel(action) === action)).toEqual([]);
 });
+
+it('tells a wrong password of a signed-in account from a failed sign-in', () => {
+  expect(auditActionLabel('login.failure', { kind: 'system', id: 'root' })).toBe('Sign-in failed');
+  expect(auditActionLabel('login.failure', { kind: 'account', id: 'a' })).toBe('Password check failed');
+  expect(auditActionLabel('login.backoff', { kind: 'account', id: 'a' })).toBe('Password checks paused after failures');
+  expect(auditActionLabel('login.success', { kind: 'account', id: 'a' })).toBe('Signed in');
+});

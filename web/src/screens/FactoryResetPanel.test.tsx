@@ -188,3 +188,42 @@ it('asks for both ends of a range before sending', async () => {
   expect(within(dialog).getByText(/Enter where the range starts and ends/)).toBeInTheDocument();
   expect(factoryReset).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['the current password', new ApiError(403, 'PASSWORD_INCORRECT', 'Your password is not correct.', []), /^Your current password/],
+  ['the new password', new ApiError(400, 'PASSWORD_POLICY', 'The password is too common.', []), /^New password for admin/],
+  ['the DHCP range', new ApiError(422, 'VALIDATION_FAILED', 'The request is not valid.', [{ path: '/dhcp/0/ranges/0', message: 'The range is too long.' }]), /^DHCP range start/],
+])('moves the focus to %s the engine refused, once, when its field is enabled again', async (_, refusal, label) => {
+  const api = newApi();
+  let refuse: (error: Error) => void = () => undefined;
+  vi.spyOn(api, 'factoryReset').mockImplementation(() => new Promise<never>((_resolve, reject) => { refuse = reject; }));
+  render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  const dialog = await fill('my-password', 'violet-lemur-session-key-2026');
+  const field = within(dialog).getByLabelText(label, { selector: 'input' });
+  await waitFor(() => expect(field).toBeDisabled());
+  // A frame may come before React enables the field again: focus must not depend on one.
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { queueMicrotask(() => callback(0)); return 0; });
+  refuse(refusal);
+  await waitFor(() => expect(field).toHaveFocus());
+
+  // Refused for another reason next, the field does not take the focus again.
+  await userEvent.type(within(dialog).getByLabelText(/^Your current password/, { selector: 'input' }), 'x');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Erase and reset' }));
+  await waitFor(() => expect(field).toBeDisabled());
+  refuse(new ApiError(409, 'FACTORY_RESET_BUSY', 'A connectivity apply is in progress.', []));
+  await waitFor(() => expect(field).toBeEnabled());
+  expect(field).not.toHaveFocus();
+});
+
+it('says to wait after too many wrong passwords, and does not mark the password as wrong', async () => {
+  const api = newApi();
+  vi.spyOn(api, 'factoryReset').mockRejectedValue(new ApiError(429, 'AUTHENTICATION_FAILED', 'Too many wrong passwords.', []));
+  const onSessionLost = vi.fn();
+  render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={onSessionLost} />);
+  const dialog = await fill('my-password', 'violet-lemur-session-key-2026');
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Too many wrong passwords.');
+  const current = within(dialog).getByLabelText(/^Your current password/, { selector: 'input' });
+  expect(current).toHaveValue('my-password');
+  expect(current).not.toHaveAttribute('aria-invalid', 'true');
+  expect(onSessionLost).not.toHaveBeenCalled();
+});

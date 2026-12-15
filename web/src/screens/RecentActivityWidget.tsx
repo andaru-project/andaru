@@ -25,7 +25,7 @@ export function RecentActivityWidget({ api, onSessionLost }: { api: ApiClient; o
             {events.map((event) => (
               <div key={event.id}>
                 <Group justify="space-between" gap="xs" wrap="nowrap">
-                  <Text size="sm" fw={600}>{auditActionLabel(event.action)}</Text>
+                  <Text size="sm" fw={600}>{auditActionLabel(event.action, event.actor)}</Text>
                   {event.result !== 'success' && <Badge size="sm" color="red" variant="light" tt="none">{event.result}</Badge>}
                 </Group>
                 <Text size="xs" c="dimmed" className="tabular">

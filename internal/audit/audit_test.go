@@ -95,6 +95,7 @@ func TestAuditActorAndTargetIdentifiersAreTyped(t *testing.T) {
 		{"apply target", authz.Actor{Kind: authz.ActorSystem, ID: "root"}, ActionConfigurationApplied, "123456789"},
 		{"backup target", authz.Actor{Kind: authz.ActorSystem, ID: "root"}, ActionBackupRestored, strings.Repeat("a", 32)},
 		{"empty target", authz.Actor{Kind: authz.ActorSystem, ID: "root"}, ActionLoginFailure, ""},
+		{"password prompt", authz.Actor{Kind: authz.ActorAccount, ID: accountID}, ActionLoginFailure, ""},
 	}
 	for _, tc := range validCases {
 		t.Run(tc.name, func(t *testing.T) {

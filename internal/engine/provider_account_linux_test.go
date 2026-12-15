@@ -91,7 +91,7 @@ func TestProviderAccountAPI(t *testing.T) {
 		{"a service account's full token", handler, provider, http.MethodPost, "/api/v1/tokens", token(worker.ID, all, password), http.StatusForbidden, "PASSWORD_INCORRECT"},
 		{"another account's password", handler, provider, http.MethodPut, "/api/v1/users/" + person.ID + "/password", map[string]any{"currentPassword": password, "newPassword": fresh, "expectedRevision": before}, http.StatusUnauthorized, string(identityPasswordAuthFailed)},
 		{"secrets' export", backups.backups, provider, http.MethodPost, backupPath, map[string]any{"includeSecrets": true, "passphrase": syncTestPassphrase, "password": password}, http.StatusForbidden, string(backupSecretExportForbidden)},
-		{"settings sync's identity", backups, provider, http.MethodPost, "/api/v1/sync/identity", map[string]any{"password": password}, http.StatusForbidden, string(backupSecretExportForbidden)},
+		{"settings sync's identity", backups, provider, http.MethodPost, "/api/v1/sync/identity", map[string]any{"password": password}, http.StatusForbidden, "PASSWORD_INCORRECT"},
 		{"settings sync's import", backups, provider, http.MethodPost, "/api/v1/sync/keep", map[string]any{"password": password, "expectedHead": strings.Repeat("a", 40)}, http.StatusForbidden, "PASSWORD_INCORRECT"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

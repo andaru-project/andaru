@@ -52,7 +52,15 @@ const actionKeys = {
   'factory_reset.started': 'audit.action.factory_reset.started',
 } as const;
 
-export function auditActionLabel(action: string): string {
+// The engine records a wrong password as a failed sign-in: the system's when somebody signs in, and an account's when
+// the signed-in account is asked for its own again, which is no sign-in (checkPassword in internal/engine).
+const promptKeys = {
+  'login.failure': 'audit.action.prompt.failure',
+  'login.backoff': 'audit.action.prompt.backoff',
+} as const;
+
+export function auditActionLabel(action: string, actor?: AuditEvent['actor']): string {
+  if (actor?.kind === 'account' && Object.hasOwn(promptKeys, action)) return t(promptKeys[action as keyof typeof promptKeys]);
   return Object.hasOwn(actionKeys, action) ? t(actionKeys[action as keyof typeof actionKeys]) : action || '—';
 }
 
