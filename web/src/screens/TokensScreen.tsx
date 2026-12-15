@@ -65,8 +65,9 @@ export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps)
   }, [roles, session.account.id, session.capabilities, target]);
 
   const everyCapability = roles.find((role) => role.builtIn === 'administrator')?.capabilities ?? [];
-  // Without the administrator role, the dialog could not tell which scope needs the password.
-  const canCreate = !loading && (!canManageAll || everyCapability.length > 0);
+  // Without the administrator role, the dialog could not tell which scope needs the password. Only a session that may
+  // export secrets, which no custom role may, can create a token with that scope; any other need not wait for the role.
+  const canCreate = !loading && (!session.capabilities.includes('backups.exportSecrets') || everyCapability.length > 0);
 
   async function selectAccount(value: string | null) {
     if (!value) return;

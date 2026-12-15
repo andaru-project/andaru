@@ -40,7 +40,8 @@ it('shows the created secret once and removes it when dismissed', async () => {
   expect(screen.queryByText('one-time-secret')).not.toBeInTheDocument();
 });
 
-const every = ['status.read', 'tokens.manageAll', 'tokens.manageSelf'];
+const every = ['backups.exportSecrets', 'status.read', 'tokens.manageAll', 'tokens.manageSelf'];
+const narrower = every.filter((capability) => capability !== 'status.read');
 const other = { id: '1757cce4-d4f9-4d1e-9cae-53a99855bb11', login: 'other', displayName: 'Other', kind: 'human' as const, enabled: true, roleIds: ['administrator'], revision: 1, createdAt: 0, updatedAt: 0 };
 const issued = { operationId: 'op', result: 'success', target: 'selector', metadata: {}, selector: 'selector', secret: 'one-time-secret', secretUnavailable: false };
 const passwordLabel = /^Your current password/;
@@ -67,7 +68,7 @@ async function openDialog(scope: string[]) {
 
 it('asks for the password only for a token scoped to every capability', async () => {
   const create = await administratorScreen();
-  const { dialog, submit } = await openDialog(every.slice(1));
+  const { dialog, submit } = await openDialog(narrower);
   expect(dialog.queryByLabelText(passwordLabel)).not.toBeInTheDocument();
   expect(dialog.queryByRole('status')).not.toBeInTheDocument();
   await userEvent.click(dialog.getByLabelText('status.read'));
@@ -91,7 +92,7 @@ it('asks for the password only for a token scoped to every capability', async ()
   await userEvent.click(dialog.getByLabelText('status.read'));
   await submit();
   expect(await screen.findByLabelText('One-time bearer token')).toHaveValue('selector.one-time-secret');
-  expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scope: every.slice(1), password: undefined }));
+  expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scope: narrower, password: undefined }));
 });
 
 it('asks again after a wrong password and stays open while a request runs', async () => {
@@ -162,4 +163,21 @@ it.each([
   expect(screen.getByRole('button', { name: 'Create token' })).toBeDisabled();
   await screen.findByText('No tokens for this account.');
   expect(screen.getByRole('button', { name: 'Create token' })).toBeDisabled();
+});
+
+it('lets a custom role that cannot read the roles create a token for its own account', async () => {
+  const api = new ApiClient('csrf');
+  const refused = new ApiError(403, 'FORBIDDEN', 'Reading users is not allowed.', []);
+  vi.spyOn(api, 'listUsers').mockRejectedValue(refused);
+  vi.spyOn(api, 'allLiveRoles').mockRejectedValue(refused);
+  vi.spyOn(api, 'listTokens').mockResolvedValue({ items: [] });
+  const create = vi.spyOn(api, 'createToken').mockResolvedValue(issued);
+  const capabilities = ['status.read', 'tokens.manageAll'];
+  render(<TokensScreen api={api} session={{ ...session, capabilities }} onSessionLost={vi.fn()} />);
+  await screen.findByText('Reading users is not allowed.');
+  const { dialog, submit } = await openDialog(capabilities);
+  expect(dialog.queryByLabelText(passwordLabel)).not.toBeInTheDocument();
+  await submit();
+  expect(await screen.findByLabelText('One-time bearer token')).toHaveValue('selector.one-time-secret');
+  expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId: session.account.id, scope: capabilities, password: undefined }));
 });
