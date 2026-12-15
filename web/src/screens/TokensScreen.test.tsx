@@ -98,7 +98,8 @@ it('asks for the password only for a token scoped to every capability', async ()
 it('asks again after a wrong password and stays open while a request runs', async () => {
   const create = await administratorScreen();
   let refuse: (error: Error) => void = () => undefined;
-  create.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject; }));
+  const held = () => new Promise<never>((_, reject) => { refuse = reject; });
+  create.mockImplementationOnce(held).mockImplementationOnce(held);
   const { dialog, submit } = await openDialog(every);
   await userEvent.type(dialog.getByLabelText(passwordLabel), 'wrong');
   await submit();
@@ -110,11 +111,25 @@ it('asks again after a wrong password and stays open while a request runs', asyn
   expect(screen.getByRole('dialog')).toBeInTheDocument();
   expect(create).toHaveBeenCalledTimes(1);
 
-  refuse(new ApiError(403, 'PASSWORD_INCORRECT', 'Your password is not correct.', []));
-  expect(await dialog.findByText('Your password is not correct.')).toBeInTheDocument();
+  // A frame may come before React enables the field again: focus must not depend on one.
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { queueMicrotask(() => callback(0)); return 0; });
   const password = dialog.getByLabelText(passwordLabel);
-  expect(password).toHaveValue('');
-  await waitFor(() => expect(password).toHaveFocus());
+  const refused = async () => {
+    refuse(new ApiError(403, 'PASSWORD_INCORRECT', 'Your password is not correct.', []));
+    expect(await dialog.findByText('Your password is not correct.')).toBeInTheDocument();
+    expect(password).toHaveValue('');
+    await waitFor(() => expect(password).toHaveFocus());
+  };
+  await refused();
+  await userEvent.type(password, 'wrong again');
+  await submit();
+  await refused();
+
+  // Once refused, the field leaves the focus where the user puts it.
+  const name = dialog.getByLabelText(/^Token name/);
+  await userEvent.type(name, ' 2');
+  expect(name).toHaveFocus();
+  expect(name).toHaveValue('automation 2');
 
   await userEvent.type(password, 'right');
   await submit();

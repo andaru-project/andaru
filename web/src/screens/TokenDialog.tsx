@@ -1,5 +1,5 @@
 import { Alert, Button, Checkbox, Group, Modal, PasswordInput, ScrollArea, Stack, TextInput } from '@mantine/core';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, apiErrorMessage } from '../api';
 import { t } from '../i18n';
 import type { TokenIssueResponse, User } from '../types';
@@ -52,6 +52,14 @@ export function TokenDialog({ account, capabilities, everyCapability, onClose, o
   const holdsEvery = (value: string[]) => everyCapability.length > 0 && everyCapability.every((capability) => value.includes(capability));
   const needsPassword = holdsEvery(scope);
 
+  // A refused password is typed again: its field takes the focus, once, when the request's end has enabled it.
+  const refusedRef = useRef(false);
+  useEffect(() => {
+    if (busy || !refusedRef.current) return;
+    refusedRef.current = false;
+    passwordRef.current?.focus();
+  }, [busy]);
+
   function clearFieldError(field: TokenField) {
     if (fieldError?.field === field) setFieldError(null);
   }
@@ -96,7 +104,7 @@ export function TokenDialog({ account, capabilities, everyCapability, onClose, o
       else if (requestError instanceof ApiError && requestError.code === 'PASSWORD_INCORRECT') {
         setPassword('');
         setFieldError({ field: 'password', message: apiErrorMessage(requestError) });
-        requestAnimationFrame(() => passwordRef.current?.focus()); // once the field is enabled again
+        refusedRef.current = true;
       } else setError(apiErrorMessage(requestError));
     } finally {
       setBusy(false);
