@@ -49,15 +49,19 @@ it('says an apply is activating, with nothing to act on', () => {
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });
 
-// The browser's clocks, the wall clock and performance.now(), and the countdown's interval.
-const faked = { toFake: ['Date', 'performance', 'setInterval', 'clearInterval'] as Array<'Date' | 'performance' | 'setInterval' | 'clearInterval'> };
+// The browser's clocks, the wall clock and performance.now(), and the countdown's interval, from a fixed instant.
+const faked = { now: new Date('2026-11-21T10:00:00Z'), toFake: ['Date', 'performance', 'setInterval', 'clearInterval'] as Array<'Date' | 'performance' | 'setInterval' | 'clearInterval'> };
 // The firewall's time of day when its window has 90 seconds left.
 const deadline = '2026-11-21T10:01:30Z';
 
-// answered is the change state as the shell holds it once the engine answered that an apply has remainingSeconds left.
-function answered(remainingSeconds: number) {
+// answered is the change state as the shell holds it once the engine answered that an apply has remainingSeconds left,
+// flight milliseconds after it was asked.
+function answered(remainingSeconds: number, flight = 0) {
   fetchRoutes({
-    '/api/v1/applies': { ...awaiting(deadline).applies, items: [apply({ id: '2', state: 'awaiting_confirmation', deadline, remainingSeconds })] },
+    '/api/v1/applies': () => {
+      if (flight) vi.advanceTimersByTime(flight);
+      return jsonResponse(200, { ...awaiting(deadline).applies, items: [apply({ id: '2', state: 'awaiting_confirmation', deadline, remainingSeconds })] });
+    },
     '/api/v1/versions': { items: [{ id: '3' }] },
   });
   return loadChangeState(new ApiClient('csrf'));
@@ -92,7 +96,13 @@ it('counts down again from each fresh answer, also one that says the same time l
   expect(screen.getByText('1:29 left')).toBeInTheDocument();
 });
 
-it('counts from when the answer arrived, not from when it is shown, and rounds the time left down', async () => {
+it('counts from when the applies were asked for, so a slow answer never shows time that is not left', async () => {
+  vi.useFakeTimers(faked);
+  render(notice(await answered(90, 2000)));
+  expect(screen.getByText('1:28 left')).toBeInTheDocument();
+});
+
+it('counts from when the applies were read, not from when it is shown, and rounds the time left down', async () => {
   vi.useFakeTimers(faked);
   const consoleError = vi.spyOn(console, 'error');
   const state = await answered(90);

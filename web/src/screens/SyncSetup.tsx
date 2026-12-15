@@ -310,7 +310,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
       try {
         const answer = await api.setSyncRole(next, rolePassword).finally(() => setRolePassword(''));
         setStandbyApply(answer.apply ?? null);
-        setStandbyEnd(windowEnd(answer.apply));
+        setStandbyEnd(windowEnd(answer.apply, performance.now()));
         setReapply(false);
       } catch (err) {
         setStandbyMissing(err instanceof ApiError && err.code === 'STANDBY_MISSING');

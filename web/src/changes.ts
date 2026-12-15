@@ -12,18 +12,19 @@ export interface ChangeState {
   windowEnd?: number;
 }
 
-// windowEnd is when the confirmation window of an apply the engine just answered with ends, on performance.now(),
-// which no correction of the browser's clock moves; undefined when it does not await confirmation.
-export function windowEnd(apply: Apply | undefined) {
-  return apply?.remainingSeconds === undefined ? undefined : performance.now() + apply.remainingSeconds * 1000;
+// windowEnd is when the confirmation window of an apply the engine answered with ends, on performance.now(), which no
+// correction of the browser's clock moves; undefined when it does not await confirmation. Its time left counts from
+// since. A read counts from its sending, so a slow answer shows too little time, never time that is not left. The
+// switch to standby (SyncSetup) counts from its answer's arrival: that request lasts as long as the activation, before
+// the window starts, and counting from its sending would stop following the apply too early.
+export function windowEnd(apply: Apply | undefined, since: number) {
+  return apply?.remainingSeconds === undefined ? undefined : since + apply.remainingSeconds * 1000;
 }
 
 export async function loadChangeState(api: ApiClient): Promise<ChangeState> {
-  const [listed, history] = await Promise.all([
-    api.listApplies().then((applies) => ({ applies, windowEnd: windowEnd(applies.items[0]) })),
-    api.versions(1),
-  ]);
-  return { ...listed, head: history.items[0]?.id ?? '0' };
+  const sent = performance.now();
+  const [applies, history] = await Promise.all([api.listApplies(), api.versions(1)]);
+  return { applies, head: history.items[0]?.id ?? '0', windowEnd: windowEnd(applies.items[0], sent) };
 }
 
 // newer compares two saved versions: decimal strings without leading zeros.
