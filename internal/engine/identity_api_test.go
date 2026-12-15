@@ -691,6 +691,9 @@ func TestTokenThatReplacesAPasswordNeedsIt(t *testing.T) {
 		}
 		return &requestActor{Actor: authz.Actor{Kind: authz.ActorToken, ID: issued.Selector}, AccountID: admin.ID, Source: "192.0.2.2", RoleIDs: admin.RoleIDs, TokenScope: scope, Capabilities: scope}
 	}
+	// A session that cannot issue the scope is refused as the store refuses it, whatever its password.
+	narrowSession := *session
+	narrowSession.Capabilities = all[1:]
 	fullToken, narrowToken := tokenActor(all, "root-full"), tokenActor(all[1:], "root-narrow")
 	reversed := slices.Clone(all)
 	slices.Reverse(reversed)
@@ -709,6 +712,8 @@ func TestTokenThatReplacesAPasswordNeedsIt(t *testing.T) {
 		{"another's, no password", other.ID, session, all, "", http.StatusForbidden, "FORBIDDEN"},
 		{"another's, with that account's password", other.ID, session, all, otherPassword, http.StatusForbidden, "PASSWORD_INCORRECT"},
 		{"another's, password", other.ID, session, all, password, http.StatusCreated, ""},
+		{"session without every capability, no password", admin.ID, &narrowSession, all, "", http.StatusForbidden, string(identityForbidden)},
+		{"session without every capability, wrong password", admin.ID, &narrowSession, all, "not the password", http.StatusForbidden, string(identityForbidden)},
 		{"narrower, no password", admin.ID, session, all[1:], "", http.StatusCreated, ""},
 		{"token with every capability", admin.ID, fullToken, all, "", http.StatusCreated, ""},
 		{"narrower token", admin.ID, narrowToken, all, "", http.StatusForbidden, "FORBIDDEN"},

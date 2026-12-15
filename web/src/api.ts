@@ -848,7 +848,7 @@ export class ApiClient {
   }
 
   listTokens(accountId: string, cursor = '') {
-    const query = new URLSearchParams({ accountId, limit: '100' });
+    const query = new URLSearchParams({ accountId, limit: '50' });
     if (cursor) query.set('cursor', cursor);
     return this.request<Page<Token>>(`/api/v1/tokens?${query}`);
   }

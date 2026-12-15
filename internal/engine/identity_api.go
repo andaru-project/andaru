@@ -798,6 +798,10 @@ func (h *identityAPI) createToken(w http.ResponseWriter, r *http.Request) {
 	// Root needs no password, and a token can pass on only a scope it holds, so one
 	// that holds this one came from root or from a password.
 	if actor.Actor.Kind == authz.ActorAccount && scopeReplacesPassword(*request.Scope) {
+		if !scopeReplacesPassword(actor.Capabilities) { // it cannot issue this scope, whatever its password
+			writeIdentityError(w, r, identity.ErrUnauthorized)
+			return
+		}
 		password := []byte(request.Password.SecretValue)
 		defer clear(password)
 		if len(password) == 0 {

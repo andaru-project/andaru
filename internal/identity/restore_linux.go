@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/jsonprofile"
@@ -292,11 +291,11 @@ func validateCredentialsBackup(document credentialsBackupDocument) error {
 		last = password.AccountID
 	}
 	last, perAccount := "", make(map[string]int)
-	catalog := authz.Catalog()
+	catalog, now := authz.Catalog(), time.Now().Unix()
 	for _, token := range document.Tokens {
 		key := token.AccountID + "\x00" + hex.EncodeToString(token.Selector) // hex keeps byte order, as the export sorts selectors
 		canonical, err := canonicalCapabilities(token.Scopes)
-		if key <= last || len(token.Selector) != tokenSelectorBytes || len(token.SecretHash) != sha256.Size || token.Scopes == nil || !utf8.ValidString(token.Name) || len(token.Name) < 1 || len(token.Name) > 128 || strings.IndexByte(token.Name, 0) >= 0 || err != nil || !slices.Equal(canonical, token.Scopes) || token.CreatedAt < 0 || invalidOptionalTime(token.ExpiresAt) || invalidOptionalTime(token.RevokedAt) || invalidOptionalTime(token.LastUsedAt) {
+		if key <= last || len(token.Selector) != tokenSelectorBytes || len(token.SecretHash) != sha256.Size || token.Scopes == nil || !validTokenName(token.Name) || err != nil || !slices.Equal(canonical, token.Scopes) || token.CreatedAt < 0 || invalidOptionalTime(token.ExpiresAt) || invalidOptionalTime(token.RevokedAt) || invalidOptionalTime(token.LastUsedAt) {
 			return ErrInvalid
 		}
 		for _, capability := range token.Scopes {
@@ -304,7 +303,7 @@ func validateCredentialsBackup(document credentialsBackupDocument) error {
 				return ErrInvalid
 			}
 		}
-		if token.RevokedAt == nil { // the limit is on live tokens, as issuing one counts them
+		if token.RevokedAt == nil && (token.ExpiresAt == nil || *token.ExpiresAt > now) { // the limit is on live tokens, as issuing one counts them
 			perAccount[token.AccountID]++
 		}
 		if perAccount[token.AccountID] > MaxTokensPerAccount {
