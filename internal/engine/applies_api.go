@@ -480,7 +480,7 @@ func (h *appliesHandler) activate(ctx context.Context, w http.ResponseWriter, r 
 		}
 	}
 	manifest := generation.Manifest{
-		SavedVersion: string(input.SavedVersion), Standby: standbyFrom != "", StandbyFrom: standbyFrom, AuthorizationDigest: digest,
+		SavedVersion: string(input.SavedVersion), Standby: standbyFrom != "", StandbyFrom: standbyFrom, Seed: gate.Seed, AuthorizationDigest: digest,
 		CreatedAt: time.Now().UTC(), ConfirmTimeoutSeconds: timeout,
 	}
 	contents := map[string][]byte{}

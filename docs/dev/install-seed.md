@@ -18,7 +18,10 @@ with a version applies it if no apply ran yet. A save the store answered never l
 refused seed goes; a store that failed in its commit, which may have saved it, saves nothing more before the next
 start, which finishes the seed; any other failure saved nothing and puts the seed back, so a save someone makes before
 the next start is never taken for the seed's. The apply API refuses a version that is not the saved head, so the seed is never applied over
-settings saved since, and once an apply ran, the seed is never applied again.
+settings saved since, and once an apply ran, the seed is never applied again. The generation the seed's apply stores
+says so in its manifest (`"seed": true`), written as the generation is created, and the engine confirms no other: when
+the seed's apply was refused and an administrator applies the same version, that apply waits for their confirmation
+([#640](https://github.com/andaru-project/andaru/issues/640)).
 A power cut in the moment between the apply going live and its confirmation still rolls the box back to its factory
 network at the next boot, as for any apply awaiting confirmation.
 No answer is written to `/boot` or passes through Ignition.
