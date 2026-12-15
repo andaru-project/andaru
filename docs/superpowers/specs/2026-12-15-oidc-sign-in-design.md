@@ -15,6 +15,8 @@ decide their Andaru roles. Signing in with a local password keeps working whatev
 - An account is created at the first sign-in, only when one of the person's provider groups maps to an Andaru role. It
   is keyed by issuer and subject, never matched by email or login.
 - Provider accounts have no local password. The built-in `admin` and other local accounts keep password sign-in.
+- Operations that ask for the password again are for local accounts only (section 4).
+- Provider accounts have no API tokens. Automation uses service accounts.
 - Andaru trusts the provider's multi-factor policy and checks neither `acr` nor `amr`.
 
 ### Out of scope
@@ -31,6 +33,7 @@ ID tokens, and turning password sign-in off.
 | Flow | Authorization code with PKCE (S256), state and nonce; one attempt per browser, held in engine memory for 10 minutes |
 | Who talks to the provider | The engine, with TLS end to end, through a CONNECT relay in andaru-outbound |
 | Roles | Replaced at every sign-in; never edited by hand |
+| Credentials | A provider account has no password and no API token |
 | Standby | Creates and changes no account; signs in people it already knows with unchanged roles |
 | Back-channel logout | In the first version, as its last pull request |
 | Library | `coreos/go-oidc` v3.22.0 with `golang.org/x/oauth2` |
@@ -100,13 +103,13 @@ engine *reconciles* provider accounts with the saved section:
 - an account of another issuer, or any provider account when the section is gone, loses all its roles;
 - an account loses each role the mapping no longer names.
 
-Losing a role goes through the existing role change, which ends the account's sessions, and the account's API tokens
-shrink with it. The step is idempotent, so a crash between the save and the reconciliation is repaired at the next
-start. It never adds a role. When the mapping still names a role but for another group, the change reaches a person at
+Losing a role goes through the existing role change, which ends the account's sessions. The step is idempotent, so a
+crash between the save and the reconciliation is repaired at the next start. It never adds a role. When the mapping still names a role but for another group, the change reaches a person at
 their next sign-in, at most one session lifetime (12 hours) later.
 
-Reconciliation and the last step of a sign-in both hold the engine's authorization lock, and a sign-in whose attempt began under different
-`oidc` settings is refused as expired. A sign-in can therefore never store roles from a mapping that was just replaced.
+Reconciliation and the last step of a sign-in both hold the engine's authorization lock, and a sign-in whose attempt
+began under different `oidc` settings is refused as expired. A sign-in can therefore never store roles from a mapping
+that was just replaced.
 
 ## 2. The sign-in flow
 
@@ -223,10 +226,10 @@ would only hide a wrong clock. The audit reason (section 8) names an expired tok
 ### Groups and names
 
 Providers differ in where they put groups.
-[Authelia](https://www.authelia.com/integration/openid-connect/openid-connect-1.0-claims/) returns them from UserInfo and not in the ID token by default. VoidAuth's configuration puts scope claims in the ID
-token as well. So the engine uses the ID token's claims, and calls UserInfo only when the token lacks the groups claim
-or `preferred_username`. The UserInfo `sub` must equal the ID token's, or the sign-in fails (Core §5.3.2). A claim in the
-ID token wins.
+[Authelia](https://www.authelia.com/integration/openid-connect/openid-connect-1.0-claims/) returns them from UserInfo
+and not in the ID token by default. VoidAuth's configuration puts scope claims in the ID token as well. So the engine
+uses the ID token's claims, and calls UserInfo only when the token lacks the groups claim or `preferred_username`. The
+UserInfo `sub` must equal the ID token's, or the sign-in fails (Core §5.3.2). A claim in the ID token wins.
 
 The groups claim must be an array of strings. A missing or malformed claim means no groups, hence no access.
 
@@ -300,9 +303,10 @@ CREATE TABLE external_identities (
 -- sessions gains: provider_sid TEXT CHECK(provider_sid IS NULL OR length(provider_sid) BETWEEN 1 AND 255)
 ```
 
-An account with a row here is a *provider account*. Every mutation, restores and imports included, already ends in one
-check of the whole store (`finishMutation`). It gains this rule: a provider account is human, has neither a password
-nor a console credential, and is not named `admin`.
+An account with a row here is a *provider account*, from its creation on: a local account never becomes one, nor the
+other way around. Every mutation, token changes, restores and imports included, already ends in one check of the whole
+store (`validateAdministratorInvariant`). A second rule joins it there: **a provider account is human, is not named
+`admin`, and has no password, no console credential and no API token.**
 
 ### Login names
 
@@ -327,7 +331,7 @@ At each sign-in the account's roles become exactly the mapped roles of the perso
 | Situation | Result |
 | --- | --- |
 | Roles unchanged | Only a session is created. The identity revision does not move, so nothing is committed to the sync repository. |
-| Roles changed | Stored in the sign-in's transaction. The account's other sessions end, and its tokens follow the new roles at once. |
+| Roles changed | Stored in the sign-in's transaction. The account's other sessions end. |
 | No group maps, account exists | Roles are cleared, sessions end, sign-in is refused. The account stays, for its history. |
 | No group maps, no account | Refused. Nothing is created. |
 | Account disabled | Refused. Roles are not touched. |
@@ -336,41 +340,43 @@ An administrator cannot edit a provider account's roles, login, display name, ki
 undo a role edit, and a silent revert is worse than a refusal. The API refuses such changes, and the Users screen shows
 the values read-only. An administrator **can** disable, enable and delete the account.
 
-**Disabled** accounts stay disabled whatever the provider says. Disabling ends sessions and revokes tokens, as today.
+**Disabled** accounts stay disabled whatever the provider says. Disabling ends sessions, as today.
 **Deleted** accounts lose everything, and their ID is never reused. If the person still has a mapped group, the next
 sign-in creates a new account with a new ID. The delete dialog says so and suggests disabling instead.
 
-### Sessions and API tokens between sign-ins
+### Access after removal at the provider
 
-Andaru learns of a change at the provider only at a sign-in, or through back-channel logout:
-
-- **Browser sessions** keep their roles until then, for at most 12 hours.
-- **API tokens** stay as they are, as the issue asks. A token grants at most what its account's current roles grant, so
-  it weakens with them. But someone who is removed at the provider and never signs in again keeps the last roles, and
-  their tokens keep working until they expire or an administrator disables the account. Back-channel logout ends
-  sessions, not tokens. The Users screen and the settings page say this. See the owner decisions.
+Andaru learns of a change at the provider only at a sign-in, or through back-channel logout. Until then a running
+browser session keeps its roles. A provider account has no other credential, so after someone is removed at the provider,
+**a running browser session of at most 12 hours is all that remains of their account's access**, and less with
+back-channel logout. An administrator ends it at once by disabling the account.
 
 ### What a provider account cannot do
 
-Several operations ask for the signed-in account's password again: exporting secrets, restoring a backup, the settings
-sync's administration, a factory reset, and setting another account's password. A provider account has no password, so
-its browser session cannot perform them even as Administrator. The interface says that a local account is needed, in
-place of a password field nobody can fill. Everything else an Administrator does works, including confirming an apply
-that changes authorization.
+**Hold an API token.** The API refuses to create one for a provider account, with its own message, whoever asks: the
+person, an administrator with `tokens.manageAll`, or root. Automation uses a service account. Its tokens belong to that
+account and not to the person who created them, so they are revoked there.
 
-An Administrator's API token scoped to every capability may restore and factory reset without a password today
-(`authorizeAdministrator`), and that includes a provider account's token. See the owner decisions.
+**Give a password again.** Several operations ask for the signed-in account's password: exporting secrets, restoring a
+backup, the settings sync's administration, a factory reset, and setting another account's password. They are for local
+accounts only, so a provider account's session cannot perform them even as Administrator. The interface says that a
+local account is needed, in place of a password field nobody can fill.
+
+Everything else an Administrator does works, including confirming an apply that changes authorization.
 
 ## 5. Backup, restore, sync and standby
 
 - **Documents.** An account in `users.json` gains an optional `external: { "issuer", "subject" }`. Subjects are
   identifiers, not secrets, and stay readable like logins. `validateUsersBackup` applies the rules of section 4 and
-  refuses a duplicate identity, or a password or console credential on a provider account.
+  refuses a duplicate identity, or a password, console credential or API token on a provider account. When only one
+  of `users.json` and `user-credentials.json` is restored, the whole-store check compares it with what stays.
 - **Restore.** Provider accounts come back with their IDs and last roles. A restore ends all sessions, as today. A full
   restore brings the mapping too; after a partial one, reconciliation removes the roles the mapping in force does not
   name.
 - **Settings sync.** The section, its secret and provider accounts are shared. A first sign-in or a role change on the
-  active node is a change of users, so it becomes a commit like any other. An unchanged sign-in does not.
+  active node is a change of users, so it becomes a commit like any other. An unchanged sign-in does not. The
+  repository never holds API tokens, and an import keeps the node's own. One that would put a kept token on a provider
+  account, by marking a local account as one, is refused and stays pending with its error.
 - **Reset.** The section goes with the rest of the configuration, and provider accounts with the other accounts.
 
 ### Signing in on a standby
@@ -402,8 +408,8 @@ affects it: the password form and its rate limits are independent (section 8).
 
 ## 7. Back-channel logout
 
-It belongs in the first version. The issue asks for it, and it is the only way to shorten the 12 hours of section 4.
-It is the last pull request, because sign-in is complete without it.
+It belongs in the first version. The issue asks for it, and without it only an administrator can shorten the 12 hours
+of section 4. It is the last pull request, because sign-in is complete without it.
 
 `POST /api/v1/session/oidc/logout`, with a form field `logout_token`, at most 16 KiB. The provider calls it directly, so
 there is no cookie, session or `Origin`; the signature is the authentication.
@@ -500,8 +506,8 @@ most 10 seconds and the form works. The engine does not probe the provider in th
 **System > Users** gets two tabs:
 
 - **Users.** The existing table. A provider account carries a "Single sign-on" badge. Its dialog shows the issuer, the
-  subject and the roles read-only, with the enabled switch. The password action is absent, and deleting it warns that
-  the person can come back.
+  subject and the roles read-only, with the enabled switch. The password action is absent, the dialog says that the
+  account has no password and no API tokens, and deleting it warns that the person can come back.
 - **Single sign-on.** The settings form: issuer, client ID, secret, and the table of groups and roles. Scopes, groups
   claim and CA certificate are in a collapsed "Advanced" part with their defaults. Below it, "Register at your
   provider" lists the redirect URIs and the back-channel logout URL with copy buttons. Mapping a group to Administrator
@@ -510,8 +516,13 @@ most 10 seconds and the form works. The engine does not probe the provider in th
 There is no "test connection" button. An administrator tests by signing in from a private window, and the audit record
 names the step that failed.
 
-**Password prompts.** The session response says whether the account has a password. Where one is required, a provider
-account sees that a local account is needed. Its own "Change password" entry is hidden.
+**System > Tokens.** For a provider account, its own or one chosen as the owner, the "Create token" button is absent and
+a text takes its place: "Accounts that use single sign-on cannot have API tokens. Use a service account."
+
+**Password prompts.** Where a password is required, a provider account sees that a local account is needed. Its own
+"Change password" entry is hidden.
+
+The session response and the users list say whether an account is a provider account, which these screens go by.
 
 Every text is a catalog key. Issuer, subject, group and role values are shown as text and tolerated when empty.
 
@@ -557,13 +568,19 @@ Deterministic, with no network and no real clock:
 - **Accounts.** Every row of the tables of section 4; `admin` and taken logins; the last local administrator with
   provider Administrators present; a password, the login `admin` or a service kind on a provider account, through each
   of create, update, restore and import.
+- **API tokens.** Creating one for a provider account is refused to the person, to an administrator and to root, and
+  leaves the store unchanged. So is a restore of both documents with such a token, of either document alone that would
+  produce one, and an import that marks a local account holding a token as a provider account. Service accounts still
+  get tokens.
+- **Password asked again.** Each operation of section 4 is refused to a provider Administrator's session.
 - **Standby.** Each case of section 5, asserting that the identity revision did not move.
 - **Relay.** A peer that is not root, a method other than `CONNECT`, and a TLS server with the wrong certificate, which
   must fail in the engine.
 - **Secrets.** A token endpoint that echoes the client secret and a token in its error: neither appears in the logs,
   the answer or the audit record.
 - **Web interface.** Each code and an unknown one, the button with and without the section, the return path with an
-  outside address, and provider accounts' dialogs.
+  outside address, provider accounts' dialogs, and the Tokens screen of a provider account: no button and the reason,
+  as its own and as a chosen owner.
 
 In the lab, before the last pull request closes the issue: one sign-in and one back-channel logout with Authentik and
 VoidAuth, a sign-in with Authelia (UserInfo), and the cookies of section 2 in Firefox, Chromium and Safari.
@@ -573,26 +590,16 @@ VoidAuth, a sign-in with Authelia (UserInfo), and the cookies of section 2 in Fi
 Each pull request leaves main working. Until the fourth, nothing can sign in through a provider.
 
 1. **Provider accounts in the identity store.** The table, the rules of section 4, lookup and creation, roles,
-   `users.json`, restore and sync. The API refuses the edits of section 4.
+   `users.json`, restore and sync. The whole-store check, and the API's refusal of the edits and API tokens of
+   section 4.
 2. **The relay.** The CONNECT service in andaru-outbound, its socket and unit changes, and the engine's HTTP client with
    its limits.
 3. **Settings.** The `oidc` section, its validation, who may change it, sync, and reconciliation.
 4. **Sign-in.** The dependencies, attempts, the three routes, token checks, the standby rule, audit and limits, with
    the fake provider.
-5. **Web interface.** The sign-in button and messages, the settings tab, the Users screen and the password prompts, with
-   screenshots.
+5. **Web interface.** The sign-in button and messages, the settings tab, the Users and Tokens screens and the password
+   prompts, with screenshots.
 6. **Back-channel logout.** The route, `provider_sid`, the URL on the settings page, and the user documentation.
 
 The `sessions` column comes with the sixth, as it is the first to use it; each layout change replaces the last without
 a migration.
-
-## Decisions for the owner
-
-1. **Operations that ask for the password again** (backups, restore, sync administration, factory reset, setting
-   passwords), for a provider account that is Administrator. *Recommendation: local accounts only, as designed.* The
-   alternative sends the person back to the provider with `max_age=0` and checks `auth_time`. It adds a second kind of
-   attempt and depends on the provider honoring it. It can be added later without changing anything here.
-2. **API tokens of provider accounts.** *Recommendation: allow them, as the issue says*, and document that removing
-   someone at the provider does not stop their tokens until an administrator disables the account. This includes a token
-   scoped to every capability, which can restore a backup without a password. The alternative is to refuse tokens for
-   provider accounts, and use service accounts for automation.
