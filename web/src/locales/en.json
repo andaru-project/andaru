@@ -2329,6 +2329,8 @@
   "engine.api.identity.passwordChangeInvalid": "Invalid password change request.",
   "engine.api.identity.passwordNeedsUsersManage": "You need permission to manage users to change another account's password.",
   "engine.api.identity.passwordPolicy": "The new password does not meet the password policy: 8–128 Unicode characters, at most 512 UTF-8 bytes, no NUL, not containing the account's login or display name, and not a blocked common password.",
+  "engine.api.identity.providerAccount": "This account uses single sign-on: the provider decides its login, display name and roles, and it has no password. You can only enable, disable or delete it.",
+  "engine.api.identity.providerAccountToken": "Accounts that use single sign-on cannot have API tokens. Use a service account.",
   "engine.api.identity.queryInvalid": "Invalid query parameters.",
   "engine.api.identity.queryNotSupported": "Query parameters are not supported for this operation.",
   "engine.api.identity.queryParameterInvalid": "Unknown, empty, or repeated query parameter.",

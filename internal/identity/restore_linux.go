@@ -259,12 +259,19 @@ func validateUsersBackup(document usersBackupDocument) error {
 		return ErrInvalid
 	}
 	ids, logins := make(map[string]bool, len(document.Accounts)), make(map[string]bool, len(document.Accounts))
+	externals := make(map[ExternalIdentity]bool)
 	last := ""
 	for _, account := range document.Accounts {
 		parsed, err := uuid.Parse(account.ID)
 		roles, roleErr := canonicalRoleIDs(account.RoleIDs)
 		if err != nil || parsed.Version() != 4 || parsed.String() != account.ID || account.ID <= last || ids[account.ID] || logins[account.Login] || account.RoleIDs == nil || roleErr != nil || !slices.Equal(roles, account.RoleIDs) || validateAccountFields(account.Login, account.DisplayName, account.Kind) != nil || account.CreatedAt < 0 || account.UpdatedAt < account.CreatedAt {
 			return ErrInvalid
+		}
+		if e := account.External; e != nil {
+			if !e.valid() || externals[*e] || account.Kind != Human || account.Login == AdminLogin {
+				return ErrInvalid
+			}
+			externals[*e] = true
 		}
 		last, ids[account.ID], logins[account.Login] = account.ID, true, true
 	}
@@ -371,13 +378,17 @@ func validateCredentialBindings(users usersBackupDocument, credentials credentia
 		if !exists {
 			return ErrNotFound
 		}
-		if account.Kind != Human || (password.ConsoleHash != nil) != consoleAccount(account.Login, account.Kind) {
+		if account.Kind != Human || account.External != nil || (password.ConsoleHash != nil) != consoleAccount(account.Login, account.Kind) {
 			return ErrInvalid
 		}
 	}
 	for _, token := range credentials.Tokens {
-		if _, exists := accounts[token.AccountID]; !exists {
+		account, exists := accounts[token.AccountID]
+		if !exists {
 			return ErrNotFound
+		}
+		if account.External != nil {
+			return ErrInvalid
 		}
 	}
 	return nil
@@ -398,7 +409,7 @@ func identityRestorePreview(revision int64, beforeUsers usersBackupDocument, bef
 	}
 	preview.RequiresRootAdministrator = !hasRecoveryAdministrator(afterUsers, afterCredentials)
 	for _, account := range afterUsers.Accounts {
-		if account.Enabled && account.Kind == Human && slices.Contains(account.RoleIDs, authz.AdministratorRoleID) {
+		if recoverable(account) {
 			preview.RecoveryAdministrators = append(preview.RecoveryAdministrators, RecoveryAdministrator{ID: account.ID, Login: account.Login})
 		}
 	}
@@ -447,6 +458,7 @@ func accountChanges(before, after []backupAccount, beforePasswords, afterPasswor
 			{"createdAt", previous.CreatedAt != account.CreatedAt},
 			{"displayName", previous.DisplayName != account.DisplayName},
 			{"enabled", previous.Enabled != account.Enabled},
+			{"external", !externalEqual(previous.External, account.External)},
 			{"kind", previous.Kind != account.Kind},
 			{"login", previous.Login != account.Login},
 			{"password", oldPasswords[account.ID] != newPasswords[account.ID]},
@@ -488,8 +500,10 @@ func accountCounts(before, after []backupAccount) RestoreCounts {
 }
 
 func accountEqual(a, b backupAccount) bool {
-	return a.ID == b.ID && a.Login == b.Login && a.DisplayName == b.DisplayName && a.Kind == b.Kind && a.Enabled == b.Enabled && a.CreatedAt == b.CreatedAt && a.UpdatedAt == b.UpdatedAt && slices.Equal(a.RoleIDs, b.RoleIDs)
+	return a.ID == b.ID && a.Login == b.Login && a.DisplayName == b.DisplayName && a.Kind == b.Kind && a.Enabled == b.Enabled && a.CreatedAt == b.CreatedAt && a.UpdatedAt == b.UpdatedAt && slices.Equal(a.RoleIDs, b.RoleIDs) && externalEqual(a.External, b.External)
 }
+
+func externalEqual(a, b *ExternalIdentity) bool { return a == b || a != nil && b != nil && *a == *b }
 
 func credentialCounts(before, after credentialsBackupDocument) RestoreCounts {
 	old := make(map[string]string, len(before.Passwords)+len(before.Tokens))
@@ -536,11 +550,16 @@ func hasRecoveryAdministrator(users usersBackupDocument, credentials credentials
 		passwords[password.AccountID] = true
 	}
 	for _, account := range users.Accounts {
-		if account.Enabled && account.Kind == Human && passwords[account.ID] && slices.Contains(account.RoleIDs, authz.AdministratorRoleID) {
+		if recoverable(account) && passwords[account.ID] {
 			return true
 		}
 	}
 	return false
+}
+
+// recoverable reports whether root may give account a password in a restore that leaves no administrator with one.
+func recoverable(account backupAccount) bool {
+	return account.Enabled && account.Kind == Human && account.External == nil && slices.Contains(account.RoleIDs, authz.AdministratorRoleID)
 }
 
 func addRootAdministrator(ctx context.Context, users *usersBackupDocument, credentials *credentialsBackupDocument, root *RootAdministrator) error {
@@ -559,7 +578,7 @@ func addRootAdministrator(ctx context.Context, users *usersBackupDocument, crede
 			return ErrNotFound
 		}
 		account := users.Accounts[index]
-		if !account.Enabled || account.Kind != Human || !slices.Contains(account.RoleIDs, authz.AdministratorRoleID) {
+		if !recoverable(account) {
 			return ErrInvalid
 		}
 	} else {
@@ -636,7 +655,7 @@ func applyRestore(ctx context.Context, tx *sql.Tx, users usersBackupDocument, cr
 			}
 		}
 		for _, value := range users.Accounts {
-			account := Account{ID: value.ID, Login: value.Login, DisplayName: value.DisplayName, Kind: value.Kind, Enabled: value.Enabled, RoleIDs: value.RoleIDs, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt}
+			account := Account(value)
 			if err = insertAccount(ctx, tx, account); err != nil {
 				return accountWriteError(err)
 			}

@@ -488,15 +488,21 @@ func (s *store) CreateAccount(ctx context.Context, input CreateAccountInput, exp
 		return Account{}, 0, err
 	}
 	defer tx.Rollback()
+	return s.createAccount(ctx, tx, Account{Login: input.Login, DisplayName: input.DisplayName, Kind: input.Kind, Enabled: input.Enabled, RoleIDs: input.RoleIDs})
+}
+
+// createAccount gives account its ID and times, stores it and commits tx.
+func (s *store) createAccount(ctx context.Context, tx *sql.Tx, account Account) (Account, int64, error) {
 	var count int
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM accounts").Scan(&count); err != nil {
+	err := tx.QueryRowContext(ctx, "SELECT count(*) FROM accounts").Scan(&count)
+	if err != nil {
 		return Account{}, 0, err
 	}
 	if count >= MaxAccounts {
 		return Account{}, 0, ErrAccountLimit
 	}
-	now := time.Now().Unix()
-	account := Account{ID: uuid.NewString(), Login: input.Login, DisplayName: input.DisplayName, Kind: input.Kind, Enabled: input.Enabled, RoleIDs: input.RoleIDs, CreatedAt: now, UpdatedAt: now}
+	account.ID, account.CreatedAt = uuid.NewString(), time.Now().Unix()
+	account.UpdatedAt = account.CreatedAt
 	if err = insertAccount(ctx, tx, account); err != nil {
 		return Account{}, 0, accountWriteError(err)
 	}
@@ -528,6 +534,29 @@ func (s *store) UpdateAccount(ctx context.Context, id string, expectedRevision i
 	if err != nil {
 		return Account{}, 0, err
 	}
+	if account.External != nil && changesProviderAccount(account, input) {
+		return Account{}, 0, ErrProviderAccount
+	}
+	return s.updateAccount(ctx, tx, account, input)
+}
+
+// changesProviderAccount reports whether input changes what a provider account's sign-ins decide: anything but whether
+// it is enabled.
+func changesProviderAccount(account Account, input UpdateAccountInput) bool {
+	if input.RoleIDs != nil {
+		roleIDs, err := canonicalRoleIDs(*input.RoleIDs)
+		if err != nil || !slices.Equal(roleIDs, account.RoleIDs) {
+			return true
+		}
+	}
+	return input.Login != nil && *input.Login != account.Login || input.DisplayName != nil && *input.DisplayName != account.DisplayName ||
+		input.Kind != nil && *input.Kind != account.Kind
+}
+
+// updateAccount applies input to account, as tx read it, and commits tx.
+func (s *store) updateAccount(ctx context.Context, tx *sql.Tx, account Account, input UpdateAccountInput) (Account, int64, error) {
+	var err error
+	id := account.ID
 	if input.Login != nil {
 		account.Login, err = canonicalLogin(*input.Login)
 		if err != nil {
@@ -606,6 +635,9 @@ func (s *store) SetPassword(ctx context.Context, id string, expectedRevision int
 	if err != nil {
 		return 0, err
 	}
+	if account.External != nil {
+		return 0, ErrProviderAccount
+	}
 	if account.Kind != Human {
 		return 0, ErrInvalid
 	}
@@ -671,19 +703,17 @@ func (s *store) ListAccounts(ctx context.Context, afterLogin string, limit int) 
 			return AccountPage{}, err
 		}
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,login,display_name,kind,enabled,created_at,updated_at FROM accounts WHERE login>? ORDER BY login LIMIT ?", cursor, limit+1)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+accountColumns+" WHERE a.login>? ORDER BY a.login LIMIT ?", cursor, limit+1)
 	if err != nil {
 		return AccountPage{}, err
 	}
 	accounts := make([]Account, 0, limit+1)
 	for rows.Next() {
-		var account Account
-		var enabled int
-		if err = rows.Scan(&account.ID, &account.Login, &account.DisplayName, &account.Kind, &enabled, &account.CreatedAt, &account.UpdatedAt); err != nil {
+		account, err := scanAccount(rows.Scan)
+		if err != nil {
 			rows.Close()
 			return AccountPage{}, err
 		}
-		account.Enabled = enabled == 1
 		accounts = append(accounts, account)
 	}
 	err = rows.Err()
@@ -900,6 +930,10 @@ func insertAccount(ctx context.Context, tx *sql.Tx, a Account) error {
 		enabled = 1
 	}
 	_, err := tx.ExecContext(ctx, "INSERT INTO accounts(id,login,display_name,kind,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?)", a.ID, a.Login, a.DisplayName, a.Kind, enabled, a.CreatedAt, a.UpdatedAt)
+	if err != nil || a.External == nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO external_identities(account_id,issuer,subject) VALUES(?,?,?)", a.ID, a.External.Issuer, a.External.Subject)
 	return err
 }
 
@@ -908,17 +942,29 @@ type accountQueryer interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func accountByID(ctx context.Context, q accountQueryer, id string) (Account, error) {
+// accountColumns are what scanAccount reads, and the tables they come from.
+const accountColumns = `a.id,a.login,a.display_name,a.kind,a.enabled,a.created_at,a.updated_at,e.issuer,e.subject
+	FROM accounts a LEFT JOIN external_identities e ON e.account_id=a.id`
+
+// scanAccount reads an account without its roles.
+func scanAccount(scan func(...any) error) (Account, error) {
 	var a Account
-	var enabled int
-	err := q.QueryRowContext(ctx, "SELECT id,login,display_name,kind,enabled,created_at,updated_at FROM accounts WHERE id=?", id).Scan(&a.ID, &a.Login, &a.DisplayName, &a.Kind, &enabled, &a.CreatedAt, &a.UpdatedAt)
+	var issuer, subject sql.NullString
+	err := scan(&a.ID, &a.Login, &a.DisplayName, &a.Kind, &a.Enabled, &a.CreatedAt, &a.UpdatedAt, &issuer, &subject)
+	if issuer.Valid {
+		a.External = &ExternalIdentity{Issuer: issuer.String, Subject: subject.String}
+	}
+	return a, err
+}
+
+func accountByID(ctx context.Context, q accountQueryer, id string) (Account, error) {
+	a, err := scanAccount(q.QueryRowContext(ctx, "SELECT "+accountColumns+" WHERE a.id=?", id).Scan)
 	if err == sql.ErrNoRows {
 		return Account{}, ErrNotFound
 	}
 	if err != nil {
 		return Account{}, err
 	}
-	a.Enabled = enabled == 1
 	a.RoleIDs, err = accountRoleIDs(ctx, q, id)
 	return a, err
 }
@@ -957,6 +1003,9 @@ func (s *store) beginMutation(ctx context.Context, expected int64) (*sql.Tx, err
 	return tx, nil
 }
 
+// validateAdministratorInvariant is the check of the whole store that every change of accounts, passwords and tokens
+// ends in: an enabled administrator with a password remains, and a provider account is human, is not named admin, and
+// has no password, hence no console credential, and no API token.
 func validateAdministratorInvariant(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }) error {
@@ -968,6 +1017,15 @@ func validateAdministratorInvariant(ctx context.Context, q interface {
 	}
 	if valid < 1 {
 		return ErrInvariant
+	}
+	var broken int
+	err = q.QueryRowContext(ctx, `SELECT count(*) FROM external_identities e JOIN accounts a ON a.id=e.account_id WHERE a.kind<>'human' OR a.login=?
+		OR EXISTS (SELECT 1 FROM password_credentials c WHERE c.account_id=a.id) OR EXISTS (SELECT 1 FROM api_tokens t WHERE t.account_id=a.id)`, AdminLogin).Scan(&broken)
+	if err != nil {
+		return err
+	}
+	if broken != 0 {
+		return ErrInvalid
 	}
 	return nil
 }

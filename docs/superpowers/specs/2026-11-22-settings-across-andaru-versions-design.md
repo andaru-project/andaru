@@ -16,6 +16,8 @@ Status: the owner's rules, 2026-11-22 ([#121](https://github.com/andaru-project/
 
 Releases use semantic versioning; nightlies will be named by their date, as in pfBlockerNG. The settings' schema version, not the Andaru version, decides which migrations and decisions apply, so every breaking change raises it, even one that keeps the document's shape.
 
+**These rules start with Andaru's first release.** There has been none: pre-releases, such as `0.5.0-a.4`, do not count. Until then nothing written so far has to load on a later Andaru, and a new schema, layout or format may replace the last without a migration or a fixture.
+
 Each upgrade is a function of the saved settings and the running Andaru alone, with no further state to keep in step.
 
 ### Defaults and grandfathering
@@ -55,7 +57,7 @@ It tells the user which Andaru saved each version. What an engine can load is de
 
 ## To build
 
-1. **The loading test (rule 1).** One fixture per released schema version of each store (the configuration, the account database, the audit log and the backup formats), loaded by the current engine in a test. A change that raises a schema version adds a fixture of the previous one. The configuration has one for each of its released schemas, 1 to 3, and its database one as `0.5.0-a.4` left it. Archives of format 1 decode, and a restore takes a configuration of schema 1. The account database (layout 2) and the audit log (layout 1) have released no other layout, and each opens as it is.
+1. **The loading test (rule 1).** One fixture per released schema version of each store (the configuration, the account database, the audit log and the backup formats), loaded by the current engine in a test. From the first release on, a change that raises a released schema version adds a fixture of the previous one; none is required before. The configuration already has one for each of its schemas 1 to 3, and its database one as `0.5.0-a.4` left it. Archives of format 1 decode, and a restore takes a configuration of schema 1. The account database opens only its current layout.
 2. **The decision record (rule 3).** Next to the migrations, keyed by the schema version it leaves: the predicate over the settings, the question and its choices, the change each choice makes, and the provisional choice that reads the settings until someone answers. The mechanism is built with safe mode (step 3) and tested with a record that exists only in the tests; the first real record comes with the first breaking change that needs one.
 3. **Safe mode (rule 6).** Designed in [safe mode for settings that need a decision](2026-11-22-settings-safe-mode-design.md): the engine holds the settings, serves sign-in and the questions, and applies nothing new until they are answered. The network keeps its last applied generation. The answers are saved as a new version, and so is an automatic migration alone, on start (the owner, 2026-11-22).
 4. **Downgrades (rule 7)** follow from the architecture: see [downgrades](#downgrades).
@@ -72,6 +74,6 @@ Saved versions are immutable, and an upgrade saves its migrated settings as a ne
 
 Implemented: `Open` does this (`fallBack` in `internal/config/store_linux.go`). Every object and list of the copy is recorded as changed in it, so none reads its version from the newer versions in between. An object only the newer versions hold is deleted in it. The newer versions read as ones this Andaru cannot read, except for their roles: the live generation still names one until the next apply, and its roles are trusted only when they match the digest that generation recorded, so signing in keeps working. Engines up to `0.5.0-a.4` predate it and refuse such a store. A portable restore interrupted under the newer Andaru and not settled before the rollback settles where it can ([#160](https://github.com/andaru-project/andaru/issues/160)): a configuration it already published, and the rollback then set aside, counts as done, and its identities are still restored. One whose configuration must still be published, against a version the rollback set aside or as a document that does not read here without provisional choices, is abandoned: nothing is published, the identities stay as they are, its audit operation ends not committed, and a replay answers `409 RESTORE_ABANDONED`. A journal of a format a newer Andaru wrote is left alone for that Andaru; its audit operation, which this Andaru cannot tell the outcome of, ends not committed here.
 
-## Released engines
+## Pre-release engines
 
 Engines up to `0.5.0-a.4` refuse settings of a form they do not know. Under rule 7 that is expected: going back to one means restoring a backup taken under it.

@@ -46,6 +46,12 @@ CREATE TABLE account_roles (
  ),
  PRIMARY KEY(account_id,role_id)
 ) STRICT;
+CREATE TABLE external_identities (
+ account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+ issuer TEXT NOT NULL CHECK(length(issuer) BETWEEN 1 AND 512),
+ subject TEXT NOT NULL CHECK(length(subject) BETWEEN 1 AND 255),
+ UNIQUE(issuer, subject)
+) STRICT;
 CREATE TABLE password_credentials (
  account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
  salt BLOB NOT NULL CHECK(length(salt)=16),

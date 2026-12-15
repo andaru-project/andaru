@@ -59,6 +59,7 @@ func factoryResetBody(password, newPassword string) string {
 func TestFactoryResetAuthorization(t *testing.T) {
 	f, handler, _, taken, _ := factoryResetFixture(t)
 	session, token := restoreActors(f.admin.ID)
+	providerSession, _ := restoreActors(f.providerAdministrator(t).ID)
 	administrator := []string{authz.AdministratorRoleID}
 	const password = "unique-admin-password-41"
 	for _, tc := range []struct {
@@ -74,6 +75,7 @@ func TestFactoryResetAuthorization(t *testing.T) {
 		{"session without backups.exportSecrets", session(authz.BackupsCreate, authz.BackupsRestore), password, http.StatusForbidden},
 		{"session without its password", session(restoreCaps...), "", http.StatusForbidden},
 		{"session with a wrong password", session(restoreCaps...), "not the password", http.StatusForbidden},
+		{"session with a wrong password, having none", providerSession(authz.Catalog()...), password, http.StatusForbidden},
 		{"session with its password", session(restoreCaps...), password, http.StatusAccepted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -87,7 +89,7 @@ func TestFactoryResetAuthorization(t *testing.T) {
 				t.Fatalf("started = %v", started)
 			}
 			refusal := factoryResetForbidden
-			if tc.name == "session with a wrong password" {
+			if strings.HasPrefix(tc.name, "session with a wrong password") {
 				refusal = backupPasswordIncorrect // allowed, but the password given again is wrong
 			}
 			if tc.want == http.StatusForbidden && !strings.Contains(w.Body.String(), string(refusal)) {

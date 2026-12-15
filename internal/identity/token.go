@@ -198,6 +198,9 @@ func (s *store) issueToken(ctx context.Context, revision int64, actor authz.Acto
 			return IssuedToken{}, ErrUnauthorized
 		}
 	}
+	if target.External != nil {
+		return IssuedToken{}, ErrProviderToken
+	}
 	if !target.Enabled {
 		return IssuedToken{}, ErrUnauthorized
 	}
