@@ -1,6 +1,7 @@
 // Package outbound is andaru-outbound: the unprivileged service that talks to the outside world for the engine,
 // which has no network. It reads delivery jobs from the bus and sends them, fetches the lists of the address
-// aliases fed from a URL or from host names, runs dynamic DNS updates, and pushes the settings repository.
+// aliases fed from a URL or from host names, runs dynamic DNS updates, pushes the settings repository, and relays the
+// engine's connections to the OpenID Connect provider.
 package outbound
 
 import (
@@ -28,6 +29,7 @@ import (
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
 	scrub "github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/relay"
 	"github.com/andaru-project/andaru/internal/secret"
 )
 
@@ -56,6 +58,7 @@ const failuresToRaise = 3
 type Service struct {
 	Socket   string // the bus's services socket
 	CacheDir string // where sent job IDs and jobs waiting for a retry are kept
+	Relay    string // the socket the engine reaches its OpenID Connect provider through (internal/relay); "" serves none
 	HTTP     *http.Client
 	// AliasHTTP fetches alias lists; nil is aliasClient's default.
 	AliasHTTP *http.Client
@@ -154,6 +157,17 @@ func (s *Service) Run(ctx context.Context) error {
 		return fmt.Errorf("make the settings repository's cache: %w", err)
 	}
 	s.failures, s.lastErr, s.sending, s.channelRaised = map[string]int{}, map[string]error{}, map[string]struct{}{}, map[string]bool{}
+	if s.Relay != "" {
+		relayed := make(chan struct{})
+		go func() {
+			defer close(relayed)
+			// Sign-in through the provider is unavailable until a restart; the jobs go on.
+			if err := relay.Serve(ctx, s.Relay); err != nil {
+				s.Log.Error("no relay to the OpenID Connect provider", "socket", s.Relay, "error", err)
+			}
+		}()
+		defer func() { <-relayed }()
+	}
 	for attempt := 0; ; attempt++ {
 		err := s.session(ctx)
 		if ctx.Err() != nil {
