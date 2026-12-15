@@ -211,7 +211,7 @@ func viewObject(v any, version Version, secrets secretDocument) (ObjectView, err
 			view.Kind = pki.TLSCryptKeyKind(coreValue(secrets, x.KeyRef.Secret)).String()
 		}
 		v = view
-	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection, *openvpnInstance, *ddnsEntry, *metricsService:
+	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection, *openvpnInstance, *ddnsEntry, *metricsService, *oidcSettings:
 		if v, e = acmeView(x, secrets); e != nil {
 			return ObjectView{}, e
 		}
@@ -377,6 +377,13 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 			return SnapshotView{}, e
 		}
 		d["metrics"] = v.Value
+	}
+	if s.Config.OIDC != nil {
+		v, e := viewObject(s.Config.OIDC, s.Versions[listKey("oidc")].Version, s.Secrets)
+		if e != nil {
+			return SnapshotView{}, e
+		}
+		d["oidc"] = v.Value
 	}
 	roles := append(authz.BuiltIns(), s.Config.Roles...)
 	if d["roles"], e = json.Marshal(roles); e != nil {

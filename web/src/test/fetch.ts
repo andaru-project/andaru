@@ -19,7 +19,7 @@ export function fetchQueue(...responses: Array<Response | Error>) {
 
 // What the engine answers for a singleton that is not set.
 export const unsetSingleton = () => jsonResponse(200, { value: null, version: '0' });
-const singletons = ['management', 'nat/outbound', 'dns', 'upnp', 'metrics', 'logs', 'system'].map((path) => `GET /api/v1/config/${path}`);
+const singletons = ['management', 'nat/outbound', 'dns', 'upnp', 'metrics', 'logs', 'system', 'oidc'].map((path) => `GET /api/v1/config/${path}`);
 
 type Route = Response | Error | object | ((init: RequestInit | undefined) => Response | Error | Promise<Response>);
 

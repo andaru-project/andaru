@@ -71,6 +71,8 @@ type syncAPI struct {
 	backups *backupHandler
 	// locked runs fn holding the authorization lock.
 	locked func(ctx context.Context, fn func() error) error
+	// reconcile is reconcileProviderAccounts, run holding the authorization lock: nothing on a standby.
+	reconcile func(ctx context.Context) error
 	// toStandby runs a switch to standby and applies the standby configuration (appliesHandler.applyStandby).
 	toStandby func(w http.ResponseWriter, r *http.Request, set func() error) (*generation.Generation, error)
 	// applyView is that apply as the API shows it (appliesHandler.view).

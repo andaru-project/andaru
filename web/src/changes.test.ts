@@ -66,6 +66,10 @@ describe('referenceNames and resolveReferences', () => {
       to: { zones: ['This firewall'] },
       ports: ['HTTPS'],
     });
+    // A mapping's group is the provider's text, even when it reads as an ID.
+    expect(resolveReferences({ roles: [{ group: 'rol_ops', role: 'rol_ops' }] }, new Map([['rol_ops', 'Operator']]), 'oidc')).toEqual({ roles: [{ group: 'rol_ops', role: 'Operator' }] });
+    // The review of a changed field passes the field's value and its path.
+    expect(resolveReferences([{ group: 'rol_ops', role: 'rol_ops' }], new Map([['rol_ops', 'Operator']]), 'oidc', 'roles')).toEqual([{ group: 'rol_ops', role: 'Operator' }]);
     expect(resolveReferences(['rul_1', 'rul_2'], names, 'rules')).toEqual(['Allow (rul_1)', 'Allow (rul_2)']);
     // Non-reference fields (such as PPPoE username or free-text name/description) are never substituted even when matching an ID.
     expect(resolveReferences({ id: 'lnk_1', name: 'zon_lan', username: 'zon_firewall', parent: 'zon_lan' }, names, 'links')).toEqual({

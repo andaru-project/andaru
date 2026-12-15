@@ -311,7 +311,8 @@ func withFetch(api *syncAPI, path, body string) string {
 
 // api is the settings repository's API over the fixture, auditing to audits when it is not nil.
 func (f *syncFixture) api(audits *audit.Store) *syncAPI {
-	return &syncAPI{sync: f.sync, audits: audits, backups: &backupHandler{security: newSecurityCoordinator(f.identities.(identity.Store), audits, f.stateDir)}, locked: func(_ context.Context, fn func() error) error { return fn() }}
+	return &syncAPI{sync: f.sync, audits: audits, backups: &backupHandler{security: newSecurityCoordinator(f.identities.(identity.Store), audits, f.stateDir)}, locked: func(_ context.Context, fn func() error) error { return fn() },
+		reconcile: func(context.Context) error { return nil }}
 }
 
 // pulls counts the pulls asked for.

@@ -61,7 +61,7 @@ func fixedCA(t *testing.T, cn string, parent *pki.Issuer) pki.Issued {
 	return fixedCAUsage(t, cn, parent, x509.KeyUsageCertSign|x509.KeyUsageCRLSign)
 }
 
-// fixedCAUsage is fixedCA with key usage usage.
+// fixedCAUsage is fixedCA with key usage usage. It is valid for a century, as issuing a leaf reads the real clock.
 func fixedCAUsage(t *testing.T, cn string, parent *pki.Issuer, usage x509.KeyUsage) pki.Issued {
 	t.Helper()
 	key, err := pki.GenerateKey("ecdsa-p256")
@@ -69,7 +69,7 @@ func fixedCAUsage(t *testing.T, cn string, parent *pki.Issuer, usage x509.KeyUsa
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: cn}, NotBefore: at, NotAfter: at.AddDate(2, 0, 0),
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: cn}, NotBefore: at, NotAfter: at.AddDate(100, 0, 0),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: usage}
 	issuer, signer := tmpl, key
 	if parent != nil {

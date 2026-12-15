@@ -170,6 +170,14 @@ func normalizeDeclaration(d *declaration) {
 	if d.UPnP != nil {
 		canonicalizeUPnP(d.UPnP)
 	}
+	if o := d.OIDC; o != nil {
+		if o.Scopes == nil {
+			o.Scopes = []string{"openid", "profile", "groups"}
+		}
+		if o.GroupsClaim == "" {
+			o.GroupsClaim = "groups"
+		}
+	}
 	if len(d.Routes) == 0 {
 		d.Routes = nil // absent, so a declaration without routes keeps its form
 	}

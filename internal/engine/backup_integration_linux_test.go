@@ -64,7 +64,12 @@ func init() {
 func startBackupEngine(t *testing.T) (*http.Client, string, context.CancelFunc) {
 	t.Helper()
 	requireRoot(t)
-	root := privateTestDir(t)
+	return startEngineOn(t, privateTestDir(t))
+}
+
+// startEngineOn serves an engine whose state directory is root's state, and waits until it answers.
+func startEngineOn(t *testing.T, root string) (*http.Client, string, context.CancelFunc) {
+	t.Helper()
 	stateDir := filepath.Join(root, "state")
 	socket := filepath.Join(root, "run", "engine.sock")
 	ctx, cancel := context.WithCancel(context.Background())

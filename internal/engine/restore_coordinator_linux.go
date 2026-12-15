@@ -156,8 +156,15 @@ func (c *restoreCoordinator) Execute(ctx context.Context, request coordinatedRes
 	err = generation.Observe(ctx, generation.Dir(c.stateDir), func(generation.Observation) error {
 		return c.security.withAuthorizationLock(ctx, func() error {
 			var executeErr error
-			result, executeErr = c.executeLocked(ctx, request, requestHash)
-			return executeErr
+			if result, executeErr = c.executeLocked(ctx, request, requestHash); executeErr != nil {
+				return executeErr
+			}
+			// Only once the journal is settled: until then, crash recovery expects the identities as the restore left
+			// them. The restore stands when this fails, and the next start reconciles again.
+			if err := c.security.reconcileProviderAccounts(ctx, c.configuration); err != nil {
+				slog.ErrorContext(ctx, "provider accounts may keep roles the restored settings took away", "error", err)
+			}
+			return nil
 		})
 	})
 	if err != nil {

@@ -52,7 +52,7 @@ type RestoreChange struct {
 	Fields     []string `json:"fields"`
 	Secrets    []string `json:"secrets"`
 	// OnSave says the change takes effect once saved (cert-sync, DDNS, ACME on an active node, notifications, alias
-	// feeds, the history's retention), not at the next apply.
+	// feeds, the history's retention, the sign-in provider), not at the next apply.
 	OnSave bool `json:"onSave"`
 }
 
@@ -60,7 +60,7 @@ type RestoreChange struct {
 // what a save nudges (engine/socket_linux.go's OnSave) or the next ACME check reads, an order's account with it.
 func onSave(key objectKey, value any) bool {
 	switch key.Collection {
-	case "ddns", "acme.accounts", "acme.orders", "notifications.channels", "pki.certificates", "system":
+	case "ddns", "acme.accounts", "acme.orders", "notifications.channels", "pki.certificates", "system", "oidc":
 		return true
 	case "aliases.addresses":
 		a, ok := value.(*address)

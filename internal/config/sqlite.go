@@ -19,7 +19,7 @@ import (
 
 const configApp = 0x414e4443
 const secretApp = 0x414e4453
-const additiveDDL = policyDDL + serviceDDL + natDDL + dhcp6DDL + vipDDL + roleDDL + firewallDDL + writerDDL + notificationDDL + addonDDL + pkiDDL + acmeDDL + routeDDL + wireguardDDL + ipsecDDL + upnpDDL + openvpnDDL + ddnsDDL + metricsDDL + logsDDL + systemDDL + pinDDL
+const additiveDDL = policyDDL + serviceDDL + natDDL + dhcp6DDL + vipDDL + roleDDL + firewallDDL + writerDDL + notificationDDL + addonDDL + pkiDDL + acmeDDL + routeDDL + wireguardDDL + ipsecDDL + upnpDDL + openvpnDDL + ddnsDDL + metricsDDL + logsDDL + systemDDL + oidcDDL + pinDDL
 
 const configDDL = `CREATE TABLE documents(sha256 BLOB PRIMARY KEY CHECK(length(sha256)=32),body BLOB NOT NULL);
 CREATE TABLE versions(id INTEGER PRIMARY KEY,parent_id INTEGER REFERENCES versions(id),schema_version INTEGER NOT NULL,config_sha256 BLOB NOT NULL REFERENCES documents(sha256),secrets_sha256 BLOB NOT NULL CHECK(length(secrets_sha256)=32),created_at TEXT NOT NULL,actor TEXT NOT NULL,changed_object_count INTEGER NOT NULL);
@@ -101,6 +101,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS logs_creation_identity ON logs_changes(object_
 const systemDDL = `CREATE TABLE IF NOT EXISTS system_changes(collection TEXT NOT NULL CHECK(collection IN ('system')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS system_creation_identity ON system_changes(object_id) WHERE created=1;`
 
+// oidcDDL holds the versions of the OpenID Connect provider singleton, added beside the others as metricsDDL was.
+const oidcDDL = `CREATE TABLE IF NOT EXISTS oidc_changes(collection TEXT NOT NULL CHECK(collection IN ('oidc')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+CREATE UNIQUE INDEX IF NOT EXISTS oidc_creation_identity ON oidc_changes(object_id) WHERE created=1;`
+
 // openvpnDDL holds the versions of the OpenVPN instances, added beside the others as ipsecDDL was.
 const openvpnDDL = `CREATE TABLE IF NOT EXISTS vpn_openvpn_changes(collection TEXT NOT NULL CHECK(collection IN ('vpn.openvpn')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS vpn_openvpn_creation_identity ON vpn_openvpn_changes(object_id) WHERE created=1;`
@@ -137,7 +141,7 @@ var Writer = "development"
 
 // changeTables are all the tables object versions are recorded in. Their version_id has no foreign key: it is the
 // version an object last changed in, which the pruned history may no longer hold (#402).
-var changeTables = []string{"object_changes", "policy_changes", "service_changes", "nat_changes", "dhcp6_changes", "vip_changes", "role_changes", "firewall_changes", "notification_changes", "addon_changes", "pki_ca_changes", "pki_certificate_changes", "pki_tlscrypt_changes", "acme_account_changes", "acme_order_changes", "route_changes", "vpn_wireguard_changes", "vpn_ipsec_changes", "upnp_changes", "vpn_openvpn_changes", "ddns_changes", "metrics_changes", "logs_changes", "system_changes"}
+var changeTables = []string{"object_changes", "policy_changes", "service_changes", "nat_changes", "dhcp6_changes", "vip_changes", "role_changes", "firewall_changes", "notification_changes", "addon_changes", "pki_ca_changes", "pki_certificate_changes", "pki_tlscrypt_changes", "acme_account_changes", "acme_order_changes", "route_changes", "vpn_wireguard_changes", "vpn_ipsec_changes", "upnp_changes", "vpn_openvpn_changes", "ddns_changes", "metrics_changes", "logs_changes", "system_changes", "oidc_changes"}
 
 // changeTable is where a collection's object versions are recorded.
 func changeTable(collection string) string {
@@ -188,6 +192,9 @@ func changeTable(collection string) string {
 	}
 	if collection == "system" {
 		return "system_changes"
+	}
+	if collection == "oidc" {
+		return "oidc_changes"
 	}
 	if collection == "dhcp6" {
 		return "dhcp6_changes"

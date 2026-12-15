@@ -207,6 +207,7 @@ type Store interface {
 	AccountByLogin(context.Context, string) (Account, error)
 	AccountByExternal(context.Context, ExternalIdentity) (Account, error)
 	SyncProviderAccount(context.Context, ProviderSignIn) (Account, error)
+	RetainProviderRoles(context.Context, string, []string) error
 	ListAccounts(context.Context, string, int) (AccountPage, error)
 	DeleteAccount(context.Context, string, int64) error
 	DisableAccount(context.Context, string, int64) error

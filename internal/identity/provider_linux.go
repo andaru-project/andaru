@@ -76,6 +76,29 @@ func (s *store) SyncProviderAccount(ctx context.Context, in ProviderSignIn) (Acc
 	return account, err
 }
 
+// RetainProviderRoles takes from the provider account id, enabled or not, each role not in keep, which ends its
+// sessions. It never adds one, and writes nothing when the account holds no other.
+func (s *store) RetainProviderRoles(ctx context.Context, id string, keep []string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	account, err := accountByID(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if account.External == nil {
+		return ErrInvalid
+	}
+	roleIDs := slices.DeleteFunc(slices.Clone(account.RoleIDs), func(role string) bool { return !slices.Contains(keep, role) })
+	if len(roleIDs) == len(account.RoleIDs) {
+		return nil
+	}
+	_, _, err = s.updateAccount(ctx, tx, account, UpdateAccountInput{RoleIDs: &roleIDs})
+	return err
+}
+
 // providerLogin is the login of a new provider account: the person's preferred username, or one made from their
 // identity, with a number when it is taken. admin always counts as taken: it is the console account's.
 func providerLogin(ctx context.Context, q accountQueryer, in ProviderSignIn) (string, error) {

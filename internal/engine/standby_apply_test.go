@@ -50,7 +50,7 @@ func standbyBench(t *testing.T) (*applyBench, *syncCoordinator) {
 	}
 	webCertificate(t, b.root, "10.0.1.19", "10.0.1.20")
 	role := newSyncCoordinator(t.TempDir(), nil, nil, nil)
-	followRole(role, newDDNSCoordinator(t.TempDir(), nil, nil), newACMECoordinator(nil, t.TempDir(), t.TempDir(), nil, nil, nil, nil), &aliasFeeds{poke: make(chan struct{}, 1)}, b.applies)
+	followRole(role, newDDNSCoordinator(t.TempDir(), nil, nil), newACMECoordinator(nil, t.TempDir(), t.TempDir(), nil, nil, nil, nil), &aliasFeeds{poke: make(chan struct{}, 1)}, b.applies, func() {})
 	role.roleChanged = nil
 	return b, role
 }

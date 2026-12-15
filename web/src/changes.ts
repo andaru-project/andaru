@@ -202,6 +202,7 @@ const referencePaths: Record<string, Set<string>> = {
   virtualAddresses: new Set(['segment', 'hostSegment']),
   'nat.portForwards': new Set(['', 'ingressZones', 'from', 'to.address', 'ports']),
   'nat.oneToOne': new Set(['', 'zone', 'destination']),
+  oidc: new Set(['roles.role']),
 };
 
 // resolveReferences replaces known object IDs only at schema-defined reference paths for the given collection.
@@ -210,8 +211,7 @@ export function resolveReferences(value: unknown, names: Map<string, string>, co
   if (!allowed) return value;
   if (typeof value === 'string') return allowed.has(path) ? names.get(value) ?? value : value;
   if (Array.isArray(value)) {
-    if (!allowed.has(path)) return value;
-    return value.map((item) => (typeof item === 'string' ? names.get(item) ?? item : item));
+    return value.map((item) => resolveReferences(item, names, collection, path));
   }
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};

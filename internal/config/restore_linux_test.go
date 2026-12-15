@@ -16,6 +16,7 @@ func TestRestoreChangeOnSave(t *testing.T) {
 		{"ddns", nil, true},
 		{"acme.accounts", nil, true},
 		{"system", nil, true},
+		{"oidc", nil, true},
 		{"aliases.addresses", &address{Kind: "url"}, true},
 		{"aliases.addresses", &address{Kind: "host"}, false},
 		{"links", nil, false},

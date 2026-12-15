@@ -65,9 +65,10 @@ func metricsSecretFields(value map[string]any) []secretField {
 	return []secretField{{"/auth/password", auth, "password"}, {"/auth/token", auth, "token"}}
 }
 
-// prepareMetrics keeps a stored secret a client writes as {}.
-func prepareMetrics(value map[string]any, old any) (string, error) {
-	for _, s := range metricsSecretFields(value) {
+// prepareKept keeps old's stored secret in each of fields, of the metrics listener or the sign-in provider, that a
+// client writes as {}.
+func prepareKept(fields []secretField, old any) (string, error) {
+	for _, s := range fields {
 		if m, ok := s.parent[s.name].(map[string]any); !ok || len(m) > 0 {
 			continue
 		}

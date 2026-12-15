@@ -252,7 +252,17 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		seed.finish(lifetime)
 	})
 	applies.addonBus = addonBus
-	followRole(settingsRepository, dynamicDNS, acmeOrders, feeds, applies)
+	coordinator.standby = settingsRepository.standby
+	reconcileAccounts := func(ctx context.Context) error { return coordinator.reconcileProviderAccounts(ctx, store) }
+	// The settings and the role as they are, whose accounts a crash, or a change while this node stood by, left behind.
+	catchUpAccounts := func() {
+		ctx, cancel := context.WithTimeout(lifetime, realizeLimit)
+		defer cancel()
+		if err := coordinator.withAuthorizationLock(ctx, func() error { return reconcileAccounts(ctx) }); err != nil {
+			slog.Error("provider accounts may keep roles the saved settings took away", "error", err)
+		}
+	}
+	followRole(settingsRepository, dynamicDNS, acmeOrders, feeds, applies, catchUpAccounts)
 	crls.standby = settingsRepository.standby
 	crls.begin(active)
 	// A node made active renews at once a CRL that lapsed while it stood by.
@@ -288,6 +298,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	} else if saved != "" {
 		slog.Info("settings saved in the current schema", "version", saved)
 	}
+	catchUpAccounts()
 	// Results are delivered, and may load the lists, once an interrupted restore is settled.
 	stopResults, err := events.Consume(aliasfeed.ResultConsumer, aliasfeed.ResultFilter, feeds.handle)
 	if err != nil {
@@ -426,7 +437,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		aliasesAPI:       aliasesAPI{feeds: feeds},
 		ddnsAPI:          &ddnsAPI{ddns: dynamicDNS, audits: audits},
 		retentionAPI:     pruner,
-		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, locked: coordinator.withAuthorizationLock, toStandby: applies.applyStandby, applyView: applies.view, unlessAwaiting: applies.unlessAwaiting},
+		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, locked: coordinator.withAuthorizationLock, reconcile: reconcileAccounts, toStandby: applies.applyStandby, applyView: applies.view, unlessAwaiting: applies.unlessAwaiting},
 		addonsAPI:        addonsHandler,
 		addonCatalogAPI:  catalogs,
 		pkiAPI:           pkiHandler,

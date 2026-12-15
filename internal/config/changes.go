@@ -36,6 +36,7 @@ const (
 	changesCreateIdAssigned            msg.Key = "config.changes.createIdAssigned"
 	changesDdnsSecretUnresolved        msg.Key = "config.changes.ddnsSecretUnresolved"
 	changesMetricsSecretUnresolved     msg.Key = "config.changes.metricsSecretUnresolved"
+	changesOidcSecretUnresolved        msg.Key = "config.changes.oidcSecretUnresolved"
 	changesDeleteHasBody               msg.Key = "config.changes.deleteHasBody"
 	changesDeleteObjectBody            msg.Key = "config.changes.deleteObjectBody"
 	changesDeleteSingletonBody         msg.Key = "config.changes.deleteSingletonBody"
@@ -293,7 +294,7 @@ func initialState() savedState {
 // Singletons are versioned the same way and written with replace or delete.
 var (
 	orderedCollections = []string{"rules", "nat.portForwards", "nat.oneToOne"}
-	singletons         = []string{"management", "nat.outbound", "dns", "upnp", "metrics", "logs", "system"}
+	singletons         = []string{"management", "nat.outbound", "dns", "upnp", "metrics", "logs", "system", "oidc"}
 	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns"}, append(slices.Clone(orderedCollections), singletons...)...)
 )
 
@@ -405,6 +406,9 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	if d.System != nil {
 		m[listKey("system")] = d.System
+	}
+	if d.OIDC != nil {
+		m[listKey("oidc")] = d.OIDC
 	}
 	for i := range d.PKI.CAs {
 		m[objectKey{"pki.cas", d.PKI.CAs[i].ID}] = &d.PKI.CAs[i]
@@ -774,8 +778,8 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
 			}
 		}
-		if op.Collection == "metrics" {
-			if path, e := prepareMetrics(value, before[key]); path != "" {
+		if op.Collection == "metrics" || op.Collection == "oidc" {
+			if path, e := prepareKept(secretFields(op.Collection, value), before[key]); path != "" {
 				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
 			}
 		}
@@ -1007,6 +1011,15 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid))
 		}
 		d.System = &s
+	}
+	if deleted[listKey("oidc")] {
+		d.OIDC = nil
+	} else if raw, ok := writes[listKey("oidc")]; ok {
+		var s oidcSettings
+		if e := json.Unmarshal(raw, &s); e != nil {
+			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid))
+		}
+		d.OIDC = &s
 	}
 	// A written segment stores its advertisement in the current form; loading keeps old versions byte for byte,
 	// and an untouched segment keeps its bytes so an unchanged batch stays a no-op.
@@ -1283,6 +1296,14 @@ func resolveReferences(v map[string]any, col string, labels map[string]string) {
 	case "metrics":
 		resolveAll(v, "segments")
 		resolveAll(v, "virtualAddresses")
+	case "oidc":
+		if list, ok := v["roles"].([]any); ok {
+			for _, pair := range list {
+				if m, ok := pair.(map[string]any); ok {
+					resolve(m, "role")
+				}
+			}
+		}
 	case "ddns":
 		for _, f := range []string{"ipv4", "ipv6"} {
 			if family, ok := v[f].(map[string]any); ok {
@@ -1340,7 +1361,7 @@ func owner(d *declaration, path string) (objectKey, string) {
 		return "/" + strings.Join(p[from:], "/")
 	}
 	switch p[0] {
-	case "management", "dns", "upnp", "metrics", "logs", "system":
+	case "management", "dns", "upnp", "metrics", "logs", "system", "oidc":
 		return listKey(p[0]), rest(1)
 	case "nat":
 		if len(p) > 1 && p[1] == "outbound" {
@@ -1664,6 +1685,8 @@ func unresolvedSecret(collection, path string) *Fault {
 		return fault("VALIDATION_FAILED", path, msg.New(changesDdnsSecretUnresolved))
 	case collection == "metrics":
 		return fault("VALIDATION_FAILED", path, msg.New(changesMetricsSecretUnresolved))
+	case collection == "oidc":
+		return fault("VALIDATION_FAILED", path, msg.New(changesOidcSecretUnresolved))
 	case slices.Contains(pkiCollections, collection):
 		return fault("VALIDATION_FAILED", path, msg.New(changesPrivateKeyUnresolved))
 	case slices.Contains(acmeCollections, collection):

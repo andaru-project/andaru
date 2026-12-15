@@ -1389,6 +1389,9 @@
           "$ref": "#/$defs/metricsWrite"
         },
         {
+          "$ref": "#/$defs/oidcWrite"
+        },
+        {
           "$ref": "#/$defs/portForwardWrite"
         },
         {
@@ -1615,6 +1618,9 @@
         },
         "metrics": {
           "$ref": "#/$defs/metricsStored"
+        },
+        "oidc": {
+          "$ref": "#/$defs/oidcStored"
         },
         "logs": {
           "$ref": "#/$defs/logSettings"
@@ -1871,6 +1877,9 @@
         },
         "metrics": {
           "$ref": "#/$defs/metricsView"
+        },
+        "oidc": {
+          "$ref": "#/$defs/oidcView"
         },
         "logs": {
           "$ref": "#/$defs/logSettings"
@@ -2610,6 +2619,31 @@
                   },
                   "collection": {
                     "enum": [
+                      "oidc"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/oidcWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
                       "system"
                     ]
                   },
@@ -2641,7 +2675,8 @@
                       "upnp",
                       "metrics",
                       "logs",
-                      "system"
+                      "system",
+                      "oidc"
                     ]
                   },
                   "expectedVersion": {
@@ -4009,6 +4044,9 @@
           "$ref": "#/$defs/metricsView"
         },
         {
+          "$ref": "#/$defs/oidcView"
+        },
+        {
           "$ref": "#/$defs/portForwardStored"
         },
         {
@@ -4993,6 +5031,143 @@
           "properties": {
             "auth": {
               "$ref": "#/$defs/metricsAuthView"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "oidcFields": {
+      "type": "object",
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^[!-~]+$"
+        },
+        "clientId": {
+          "type": "string",
+          "maxLength": 255,
+          "pattern": "^[ -~]+$"
+        },
+        "clientSecret": {
+          "type": "object"
+        },
+        "scopes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 255,
+            "pattern": "^[!#-\\[\\]-~]+$"
+          }
+        },
+        "groupsClaim": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "roles": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "properties": {
+              "group": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "role": {
+                "type": "string",
+                "pattern": "^(administrator|read-only|rol_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
+              }
+            },
+            "required": [
+              "group",
+              "role"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "caCertificate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "issuer",
+        "clientId",
+        "clientSecret",
+        "roles"
+      ]
+    },
+    "oidcStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/oidcFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "clientSecret": {
+              "$ref": "#/$defs/secretRef"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "oidcWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/oidcFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "clientSecret": {
+              "oneOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/secretWrite"
+                    },
+                    {
+                      "properties": {
+                        "set": {
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "object",
+                  "maxProperties": 0
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "oidcView": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/oidcFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "clientSecret": {
+              "$ref": "#/$defs/secretView"
             }
           }
         }

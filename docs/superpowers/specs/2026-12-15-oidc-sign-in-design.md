@@ -44,7 +44,7 @@ ID tokens, and turning password sign-in off.
 "oidc": {
   "issuer": "https://auth.example.net/application/o/andaru/",
   "clientId": "andaru",
-  "clientSecret": { "secret": "oidc-client" },
+  "clientSecret": { "secret": "oidc_client" },
   "scopes": ["openid", "profile", "groups"],
   "groupsClaim": "groups",
   "roles": [
