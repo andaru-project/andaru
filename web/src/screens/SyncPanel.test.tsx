@@ -1062,8 +1062,10 @@ describe('SyncPanel', () => {
     expect(screen.getByText(/Apply 8 runs the standby configuration/)).toBeInTheDocument();
   });
 
-  it('follows the role through the status until the margin of the rollback timer has passed, when the applies cannot be read', async () => {
-    const { polled } = fakePolls(['Date'], new Date('2026-12-08T10:00:00Z'));
+  it.each([
+    ['the same as', '2026-12-08T10:00:00Z'], ['an hour ahead of', '2026-12-08T11:00:00Z'], ['an hour behind', '2026-12-08T09:00:00Z'],
+  ])("follows the role through the status until the margin of the rollback timer has passed, when the applies cannot be read, with the browser's clock %s the firewall's", async (_, browser) => {
+    const { polled } = fakePolls(['Date', 'performance'], new Date(browser));
     const user = userEvent.setup();
     let st: SyncStatus = syncStatus();
     fetchRoutes({
@@ -1072,7 +1074,7 @@ describe('SyncPanel', () => {
       '/api/v1/applies': () => jsonResponse(403, { error: { code: 'FORBIDDEN', message: 'Forbidden.' } }),
       'PUT /api/v1/sync/role': () => {
         st = { ...st, role: 'standby' };
-        return jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'awaiting_confirmation', deadline: '2026-12-08T10:00:05Z' }) });
+        return jsonResponse(200, { ...st, apply: apply({ id: '7', state: 'awaiting_confirmation', deadline: '2026-12-08T10:00:05Z', remainingSeconds: 5 }) });
       },
     });
     renderPanel(standbyCaps);
@@ -1080,14 +1082,19 @@ describe('SyncPanel', () => {
     await user.type(screen.getByLabelText(/^Confirm with your account password/), 'hunter22');
     await user.click(screen.getByRole('button', { name: 'Switch to standby' }));
     expect(await screen.findByText('Confirm the standby configuration')).toBeInTheDocument();
-    // The deadline passes before the rollback timer fires: the status is still followed.
-    await polled(5_000, () => expect(screen.getByRole('radio', { name: 'Standby' })).toBeChecked());
-    expect(screen.getByText('Confirm the standby configuration')).toBeInTheDocument();
-    // Past the timer's margin (10:01:10) the notice goes, whatever the role.
-    for (let poll = 0; poll < 11; poll++) {
-      await polled(5_000, () => expect(screen.getByText('Confirm the standby configuration')).toBeInTheDocument());
+    const listed = vi.spyOn(ApiClient.prototype, 'listApplies');
+    const refused = (poll: number) => act(async () => { await expect(listed.mock.results[poll - 1]?.value).rejects.toThrow(); });
+    await polled(5_000, () => expect(listed).toHaveBeenCalledTimes(1));
+    await refused(1);
+    expect(screen.getByRole('radio', { name: 'Standby' })).toBeChecked();
+    // The window ends before the rollback timer fires: the status is followed until the timer's margin has passed, 70
+    // seconds after the answer. Then the notice goes, whatever the role.
+    for (let poll = 2; poll <= 14; poll++) {
+      expect(screen.getByText('Confirm the standby configuration')).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(5_000); });
+      await refused(poll);
     }
-    await polled(5_000, () => expect(screen.queryByText('Confirm the standby configuration')).not.toBeInTheDocument());
+    expect(screen.queryByText('Confirm the standby configuration')).not.toBeInTheDocument();
   });
 
   it('drops the standby notice once the status reads the role active again, when the applies cannot be read', async () => {

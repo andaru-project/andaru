@@ -241,6 +241,10 @@ func TestUnixAPIRejectsUntrustedPeers(t *testing.T) {
 	e.stop(t)
 }
 
+// refusalLimit stops an engine that serves an endpoint it should refuse. The engine opens its stores before it looks at
+// the endpoint, and one stopped until then returns no error, as if it had accepted it: the limit is far beyond that.
+const refusalLimit = 30 * time.Second
+
 func TestUnixAPISocketLifecycle(t *testing.T) {
 	requireRoot(t)
 	t.Run("existing file", func(t *testing.T) {
@@ -248,7 +252,7 @@ func TestUnixAPISocketLifecycle(t *testing.T) {
 		if err := os.WriteFile(path, []byte("keep"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), refusalLimit)
 		defer cancel()
 		err := Serve(ctx, path, filepath.Join(privateTestDir(t), "state"))
 		body, readErr := os.ReadFile(path)
@@ -266,7 +270,7 @@ func TestUnixAPISocketLifecycle(t *testing.T) {
 		if err := os.Symlink(target, path); err != nil {
 			t.Fatal(err)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), refusalLimit)
 		defer cancel()
 		if err := Serve(ctx, path, filepath.Join(privateTestDir(t), "state")); err == nil {
 			t.Fatal("existing symlink accepted")
@@ -298,7 +302,7 @@ func TestUnixAPISocketLifecycle(t *testing.T) {
 			if stale {
 				listener.Close()
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), refusalLimit)
 			defer cancel()
 			if err := Serve(ctx, path, filepath.Join(privateTestDir(t), "state")); err == nil {
 				t.Fatal("pre-existing endpoint accepted")
@@ -345,7 +349,7 @@ func TestUnixAPISocketLifecycle(t *testing.T) {
 				t.Fatal(err)
 			}
 			path := filepath.Join(parent, "engine.sock")
-			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			ctx, cancel := context.WithTimeout(context.Background(), refusalLimit)
 			defer cancel()
 			if err := Serve(ctx, path, filepath.Join(privateTestDir(t), "state")); err == nil {
 				t.Fatal("untrusted ancestor accepted")
@@ -415,7 +419,7 @@ func TestUnixAPISocketLifecycle(t *testing.T) {
 		}
 		defer os.Chown(ancestor, 0, 0)
 		path := filepath.Join(parent, "engine.sock")
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), refusalLimit)
 		defer cancel()
 		if err := Serve(ctx, path, filepath.Join(privateTestDir(t), "state")); err == nil {
 			t.Fatal("an ancestor could let another user rename the private directory")

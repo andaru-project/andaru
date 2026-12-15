@@ -73,6 +73,8 @@ type syncAPI struct {
 	locked func(ctx context.Context, fn func() error) error
 	// toStandby runs a switch to standby and applies the standby configuration (appliesHandler.applyStandby).
 	toStandby func(w http.ResponseWriter, r *http.Request, set func() error) (*generation.Generation, error)
+	// applyView is that apply as the API shows it (appliesHandler.view).
+	applyView func(generation.Generation) applyView
 	// unlessAwaiting runs a switch to active unless an apply awaits confirmation (appliesHandler.unlessAwaiting).
 	unlessAwaiting func(set func() error) error
 }

@@ -4,15 +4,27 @@ import { engineText, t } from './i18n';
 import { formatTime } from './timezone';
 import { firewallZone, type Applies, type Apply } from './types';
 
-// ChangeState is what the shell follows: every apply, and the saved head's version.
+// ChangeState is what the shell follows: every apply, the saved head's version, and when the window of the apply
+// awaiting confirmation ends (windowEnd).
 export interface ChangeState {
   applies: Applies;
   head: string;
+  windowEnd?: number;
+}
+
+// windowEnd is when the confirmation window of an apply the engine answered with ends, on performance.now(), which no
+// correction of the browser's clock moves; undefined when it does not await confirmation. Its time left counts from
+// since. A read counts from its sending, so a slow answer shows too little time, never time that is not left. The
+// switch to standby (SyncSetup) counts from its answer's arrival: that request lasts as long as the activation, before
+// the window starts, and counting from its sending would stop following the apply too early.
+export function windowEnd(apply: Apply | undefined, since: number) {
+  return apply?.remainingSeconds === undefined ? undefined : since + apply.remainingSeconds * 1000;
 }
 
 export async function loadChangeState(api: ApiClient): Promise<ChangeState> {
+  const sent = performance.now();
   const [applies, history] = await Promise.all([api.listApplies(), api.versions(1)]);
-  return { applies, head: history.items[0]?.id ?? '0' };
+  return { applies, head: history.items[0]?.id ?? '0', windowEnd: windowEnd(applies.items[0], sent) };
 }
 
 // newer compares two saved versions: decimal strings without leading zeros.
@@ -101,28 +113,28 @@ export function differences(live: Declaration, head: Declaration, changes: Array
   return result;
 }
 
-// useCountdown is display only: the server owns the deadline and the rollback. The clock is an
-// external store: its time is taken when a deadline appears and on each tick, so the first render
-// is already right and every snapshot read between ticks returns the same value. Seconds left
-// round down, so a countdown never shows time that is not left.
-export function useCountdown(deadline: string | undefined) {
-  const clock = useRef({ deadline: '', now: 0 });
+// useCountdown shows the time left until end, a windowEnd. It is display only: the server owns the window and the
+// rollback. The clock is an external store: its time is taken when an end appears and on each tick, so the first
+// render is already right and every snapshot read between ticks returns the same value. Seconds left round down, so a
+// countdown never shows time that is not left.
+export function useCountdown(end: number | undefined) {
+  const clock = useRef({ end: NaN, now: 0 });
   const subscribe = useCallback((tick: () => void) => {
-    if (!deadline) return () => {};
+    if (end === undefined) return () => {};
     const timer = setInterval(() => {
-      clock.current = { deadline, now: Date.now() };
+      clock.current = { end, now: performance.now() };
       tick();
     }, 1000);
     return () => clearInterval(timer);
-  }, [deadline]);
+  }, [end]);
   const snapshot = () => {
-    if (!deadline) return 0;
-    if (clock.current.deadline !== deadline) clock.current = { deadline, now: Date.now() };
+    if (end === undefined) return 0;
+    if (clock.current.end !== end) clock.current = { end, now: performance.now() };
     return clock.current.now;
   };
   const now = useSyncExternalStore(subscribe, snapshot);
-  if (!deadline) return '';
-  const seconds = Math.max(0, Math.floor((Date.parse(deadline) - now) / 1000));
+  if (end === undefined) return '';
+  const seconds = Math.max(0, Math.floor((end - now) / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 

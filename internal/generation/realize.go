@@ -196,18 +196,24 @@ func (r Realizer) uptime() (Instant, error) {
 	return Instant{Boot: strings.TrimSpace(string(boot)), Since: time.Duration(now.Nano())}, nil
 }
 
-// windowOpen says whether s's confirmation window has not ended. A window of another boot has, as has one that cannot
-// be judged: the generation is then rolled back, never confirmed.
-func (r Realizer) windowOpen(s State) bool {
+// windowOpen says whether s's confirmation window has not ended.
+func (r Realizer) windowOpen(s State) bool { return r.WindowLeft(s) > 0 }
+
+// WindowLeft is how long s's confirmation window stays open, 0 once it has ended. A window of another boot has, as has
+// one that cannot be judged: the generation is then rolled back, never confirmed.
+func (r Realizer) WindowLeft(s State) time.Duration {
 	if s.WindowEnd == nil {
-		return false
+		return 0
 	}
 	now, err := r.uptime()
 	if err != nil {
 		slog.Error("the confirmation window cannot be judged and counts as ended", "error", err)
-		return false
+		return 0
 	}
-	return now.Boot == s.WindowEnd.Boot && now.Since < s.WindowEnd.Since
+	if now.Boot != s.WindowEnd.Boot {
+		return 0
+	}
+	return max(0, s.WindowEnd.Since-now.Since)
 }
 
 // Non-root unit proofs predate the authorization store. The engine process is root, so production always takes the lock.

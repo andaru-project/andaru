@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
 import { backupStoreOrder, maxPassphraseBytes, minPassphraseChars, restoreBlockers, validateNewBackupPassphrase } from '../backup';
 import { triggerDownload } from '../download';
-import { clock } from '../changes';
+import { clock, windowEnd } from '../changes';
 import { engineText, t, type EngineMessage } from '../i18n';
 import { short } from '../sync';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -169,16 +169,16 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
   // The role picked, null until it differs from the node's, and the password its change takes.
   const [role, setRole] = useState<SyncRole | null>(null);
   const [rolePassword, setRolePassword] = useState('');
-  // The apply of the standby configuration a switch to standby made, and whether a switch was refused for want of the
-  // management settings' standby address and gateway.
+  // The apply of the standby configuration a switch to standby made, when its window ends (windowEnd), and whether a
+  // switch was refused for want of the management settings' standby address and gateway.
   const [standbyApply, setStandbyApply] = useState<Apply | null>(null);
+  const [standbyEnd, setStandbyEnd] = useState<number>();
   const [standbyMissing, setStandbyMissing] = useState(false);
   // A standby asked to apply its standby configuration again.
   const [reapply, setReapply] = useState(false);
-  // The apply awaiting confirmation is followed until it no longer does: confirmed, rolled back or past its deadline.
+  // The apply awaiting confirmation is followed until it no longer does: confirmed, rolled back or past its window (standbyEnd).
   const standbyAwaiting = standbyApply?.state === 'awaiting_confirmation' || standbyApply?.state === 'activating';
   const awaitedId = standbyAwaiting ? standbyApply.id : '';
-  const awaitedDeadline = standbyAwaiting ? standbyApply.deadline : undefined;
   const followStandbyApply = useCallback(() => {
     // A poll answered late, after another found the apply done and a later switch made another, clears only its own.
     const done = () => setStandbyApply((current) => (current?.id === awaitedId ? null : current));
@@ -188,11 +188,11 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
       void reload(); // a rollback at its deadline may have put the role back
     }, () => {
       // Unreadable, as for an account without configuration.read: the status still says the role. The rollback timer
-      // fires up to its margin (60 s) after the deadline, so the status is followed until then and a poll beyond it.
-      if (awaitedDeadline && Date.parse(awaitedDeadline) + 65_000 <= Date.now()) done();
+      // fires up to its margin (60 s) after the window ends, so the status is followed until then and a poll beyond it.
+      if (standbyEnd !== undefined && standbyEnd + 65_000 <= performance.now()) done();
       void reload();
     });
-  }, [api, awaitedId, awaitedDeadline, reload]);
+  }, [api, awaitedId, standbyEnd, reload]);
   useVisiblePoll(followStandbyApply, 5_000, standbyAwaiting);
   // The status read active again after it read standby: the apply rolled back, as the role says even to an account
   // that cannot read the applies.
@@ -310,6 +310,7 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
       try {
         const answer = await api.setSyncRole(next, rolePassword).finally(() => setRolePassword(''));
         setStandbyApply(answer.apply ?? null);
+        setStandbyEnd(windowEnd(answer.apply, performance.now()));
         setReapply(false);
       } catch (err) {
         setStandbyMissing(err instanceof ApiError && err.code === 'STANDBY_MISSING');

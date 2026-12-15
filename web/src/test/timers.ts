@@ -1,7 +1,7 @@
 import { act } from '@testing-library/react';
 import { expect, vi } from 'vitest';
 
-type Faked = 'Date' | 'setTimeout' | 'clearTimeout';
+type Faked = 'Date' | 'performance' | 'setTimeout' | 'clearTimeout';
 
 // fakePolls fakes setInterval and clearInterval, and any of also, and keeps track of the intervals armed.
 export function fakePolls(also: Faked[] = [], now?: Date) {
