@@ -116,7 +116,9 @@ func TestSyncProviderAccountReplacesRoles(t *testing.T) {
 	}
 
 	// The same subject of another issuer is another person, as is a subject in another case.
-	for _, external := range []ExternalIdentity{{"https://other.example.net", providerPerson.External.Subject}, {providerPerson.External.Issuer, "AUTH0|5F7C"}} {
+	// The longest issuer and subject are accepted.
+	for _, external := range []ExternalIdentity{{"https://other.example.net", providerPerson.External.Subject}, {providerPerson.External.Issuer, "AUTH0|5F7C"},
+		{strings.Repeat("a", 512), strings.Repeat("a", 255)}} {
 		in := with(authz.ReadOnlyRoleID)
 		in.External = external
 		if got, err := s.SyncProviderAccount(ctx, in); err != nil || got.ID == alice.ID {
@@ -124,7 +126,8 @@ func TestSyncProviderAccountReplacesRoles(t *testing.T) {
 		}
 	}
 	for _, external := range []ExternalIdentity{{}, {"https://auth.example.net", ""}, {"", "x"}, {"https://auth.example.net", "a\nb"}, {"https://auth.example.net", "é"},
-		{"https://auth.example.net", strings.Repeat("a", 256)}, {strings.Repeat("a", 513), "x"}} {
+		{"https://auth.example.net", strings.Repeat("a", 256)}, {strings.Repeat("a", 513), "x"},
+		{"https://auth.example.net/\n", "x"}, {"https://auth.example.net/é", "x"}} {
 		in := with(authz.ReadOnlyRoleID)
 		in.External = external
 		if _, err := s.SyncProviderAccount(ctx, in); !errors.Is(err, ErrInvalid) {
@@ -437,6 +440,12 @@ func TestProviderAccountsInBackups(t *testing.T) {
 	preview, err = target.PreviewRestore(ctx, RestoreDocuments{Users: moved, UserCredentials: withToken(admin.ID)})
 	if err != nil || preview.UserChanges != (RestoreCounts{Updated: 1}) || len(preview.Accounts) != 1 || !slices.Equal(preview.Accounts[0].Fields, []string{"external"}) {
 		t.Fatalf("preview %+v, %v", preview, err)
+	}
+	// One whose roles alone change keeps its identity.
+	demoted := users(func(_, a *backupAccount) { a.RoleIDs = []string{authz.ReadOnlyRoleID} })
+	preview, err = target.PreviewRestore(ctx, RestoreDocuments{Users: demoted, UserCredentials: withToken(admin.ID)})
+	if err != nil || len(preview.Accounts) != 1 || !slices.Equal(preview.Accounts[0].Fields, []string{"roleIds"}) {
+		t.Fatalf("preview of changed roles %+v, %v", preview, err)
 	}
 }
 

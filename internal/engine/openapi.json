@@ -8191,7 +8191,7 @@
         "x-required-capability": "users.manage",
         "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdateUserRequest"}}}},
-        "responses": {"200": {"description": "Committed account metadata", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationResult"}}}}}
+        "responses": {"200": {"description": "Committed account metadata", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationResult"}}}}, "409": {"description": "The account signs in through the OpenID Connect provider, so only whether it is enabled can change (PROVIDER_ACCOUNT), or the request conflicts with another, a login in use or the last administrator", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}
       },
       "delete": {
         "operationId": "deleteUser",
@@ -8212,7 +8212,7 @@
           {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}}
         ],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PasswordChangeRequest"}}}},
-        "responses": {"200": {"description": "Committed password-change metadata", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationResult"}}}}}
+        "responses": {"200": {"description": "Committed password-change metadata", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationResult"}}}}, "409": {"description": "The account signs in through the OpenID Connect provider, so it has no password (PROVIDER_ACCOUNT), or the request conflicts with another", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}
       }
     },
     "/api/v1/tokens": {

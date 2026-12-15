@@ -91,7 +91,7 @@ func TestProviderAccountAPI(t *testing.T) {
 		{"a service account's full token", handler, provider, http.MethodPost, "/api/v1/tokens", token(worker.ID, all, password), http.StatusForbidden, "PASSWORD_INCORRECT"},
 		{"another account's password", handler, provider, http.MethodPut, "/api/v1/users/" + person.ID + "/password", map[string]any{"currentPassword": password, "newPassword": fresh, "expectedRevision": before}, http.StatusUnauthorized, string(identityPasswordAuthFailed)},
 		{"secrets' export", backups.backups, provider, http.MethodPost, backupPath, map[string]any{"includeSecrets": true, "passphrase": syncTestPassphrase, "password": password}, http.StatusForbidden, string(backupSecretExportForbidden)},
-		{"settings sync's identity", backups, provider, http.MethodPost, "/api/v1/sync/identity", map[string]any{"password": password}, http.StatusForbidden, ""},
+		{"settings sync's identity", backups, provider, http.MethodPost, "/api/v1/sync/identity", map[string]any{"password": password}, http.StatusForbidden, string(backupSecretExportForbidden)},
 		{"settings sync's import", backups, provider, http.MethodPost, "/api/v1/sync/keep", map[string]any{"password": password, "expectedHead": strings.Repeat("a", 40)}, http.StatusForbidden, "PASSWORD_INCORRECT"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -130,9 +130,6 @@ func TestSyncImportRefusesATokenOnAProviderAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = identities.IssueToken(t.Context(), authz.Actor{Kind: authz.ActorSystem, ID: "root"}, nil, nil, identity.TokenIssue{AccountID: worker.ID, Name: "ci"}); err != nil {
-		t.Fatal(err)
-	}
 	head := f.otherSaveTree(t, func(map[string]any) {}, func(tree config.SyncTree) {
 		var users map[string]any
 		if err := json.Unmarshal(tree[syncUsersPath], &users); err != nil {
@@ -150,6 +147,13 @@ func TestSyncImportRefusesATokenOnAProviderAccount(t *testing.T) {
 		tree[syncUsersPath] = raw
 	})
 	f.pull(t, f.remote, false)
+	// Without a token the import can be accepted; the token alone is what refuses it.
+	if p := f.preview(t); len(p.Errors) != 0 || p.Head != head || len(p.Accounts) != 1 || p.Accounts[0].ID != worker.ID {
+		t.Fatalf("preview without a token %+v", p)
+	}
+	if _, err = identities.IssueToken(t.Context(), authz.Actor{Kind: authz.ActorSystem, ID: "root"}, nil, nil, identity.TokenIssue{AccountID: worker.ID, Name: "ci"}); err != nil {
+		t.Fatal(err)
+	}
 	p := f.preview(t)
 	if len(p.Errors) == 0 || p.Head != head {
 		t.Fatalf("preview %+v", p)
