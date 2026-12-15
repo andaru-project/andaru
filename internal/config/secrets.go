@@ -257,6 +257,11 @@ func heldSecrets(d *declaration) []heldSecret {
 			out = append(out, heldSecret{key: listKey("metrics"), scope: "core", path: "/metrics" + s.path, ref: s.ref})
 		}
 	}
+	if o := d.OIDC; o != nil {
+		for _, s := range o.secrets() {
+			out = append(out, heldSecret{key: listKey("oidc"), scope: "core", path: "/oidc" + s.path, ref: s.ref})
+		}
+	}
 	for i := range d.Addons {
 		a := &d.Addons[i]
 		scope := addonSecretScope(a.ID)
@@ -307,6 +312,8 @@ func secretKind(collection string) string {
 		return "ddns"
 	case "metrics":
 		return "metrics"
+	case "oidc":
+		return "oidc"
 	default:
 		return "password"
 	}
@@ -337,6 +344,8 @@ func secretFields(collection string, value map[string]any) []secretField {
 		return ddnsSecretFields(value)
 	case "metrics":
 		return metricsSecretFields(value)
+	case "oidc":
+		return []secretField{{"/clientSecret", value, "clientSecret"}}
 	case "notifications.channels":
 		var out []secretField
 		for _, kind := range []struct {

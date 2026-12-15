@@ -809,6 +809,20 @@ printf '%s\n' '{"enabled":true,"nodeExporter":true,"segments":["'"$LAN"'"],"port
 - **Lookups:** the listener asks the engine, on each request, where an add-on's metric answers, over `/run/andaru-metrics/engine.sock`, which only the user `andaru-metrics` may use. The engine reads the live generation's add-ons, their manifests and settings as it pinned them.
 - **Rendering:** `/run/andaru-metrics/listener/metrics.json` (and `metrics.crt`, `metrics.key` with HTTPS), run by `andaru-metrics.service` as the user `andaru-metrics`, which loads that directory as its credentials; `/run/andaru-metrics/node-exporter.env`, node_exporter's arguments, run by `prometheus-node-exporter.service` through Andaru's drop-in. node_exporter listens on `127.0.0.1:9199`, with the systemd collector for Andaru's units and the textfile directory `/run/andaru-textfile`. An apply that leaves a unit's files unchanged leaves it running.
 
+### OpenID Connect provider
+
+The `oidc` singleton (`/api/v1/config/oidc`, `If-Match: "oidc.<version>"`) names the provider people will sign in through and the roles its groups give. Nobody can sign in through it yet. Design: [Sign-in through an OpenID Connect provider](../superpowers/specs/2026-12-15-oidc-sign-in-design.md).
+
+```sh
+printf '%s\n' '{"issuer":"https://auth.example.net/application/o/andaru/","clientId":"andaru","clientSecret":{"secret":"oidc_client","set":"'"$SECRET"'","expectedVersion":"0"},"roles":[{"group":"network-admins","role":"administrator"}]}' \
+  | sudo andaru ctl config replace --version 0 oidc
+```
+
+- **Fields:** `issuer` (an `https` URL, kept exactly as written), `clientId`, `clientSecret` (a secret of kind `oidc`; `{}` keeps the stored one), `scopes` (default `openid`, `profile`, `groups`; `offline_access` is refused), `groupsClaim` (one top-level claim, default `groups`), `roles` (pairs of a group, compared exactly, and a role's ID; a role named here cannot be deleted) and `caCertificate` (one to ten PEM certificate authorities, trusted for the provider instead of the system's). A save never contacts the provider.
+- **In effect when saved:** it never asks for an apply. Removing the section turns the feature off. Settings sync shares it between the nodes.
+- **Who may change it:** root, or a signed-in session with `configuration.write` and `users.manage`, on every route; never an API token. A restore or an accepted import brings it under its own rules.
+- **Reconciliation:** an account of the provider loses each role the mapping does not name, and one of another issuer, or any when the section is gone, loses all of them, which ends its sessions. It runs after each save of the section, each restore and accepted import, when a node becomes active and at the engine's start, never on a standby, and never adds a role. Each account it changes is audited as `account.updated` by the actor `system`. A save that could not finish it answers `503` with the settings saved: save again.
+
 ### Logs
 
 `GET /api/v1/logs` (`logs.read`) reads the journal of one `source`, newest first: `firewall` (packets matched by rules with `log` on, which nftables logs to the kernel log prefixed `andaru <rule id> `), `dhcp` (Kea), `dns` (Unbound) or `andaru` (Andaru's own programs: its services, applies, rollbacks and upgrades, by their syslog identifiers from a writer journald names: root for those that run as root, and for a service that runs as a user of its own, that service's unit, so an unprivileged program cannot pass as one; not the add-ons' scripts, whose logs `addons.read` guards). `since` and `until` (RFC 3339) bound the time, `limit` (1 to 500, default 100) the page, and a full page's `nextCursor`, passed as `cursor`, reads the next older one. Each entry is `{ "time", "priority", "identifier", "message" }`; a message is scrubbed of the secret store's values and is empty when journald holds it as larger than 4 KiB. The engine runs `journalctl`; 503 `LOGS_UNAVAILABLE` when it fails.

@@ -519,3 +519,46 @@ func TestProviderAccountsInSync(t *testing.T) {
 		}
 	}
 }
+
+// RetainProviderRoles only takes roles away, ends the sessions of the account it changes, and reaches a disabled one.
+func TestRetainProviderRoles(t *testing.T) {
+	ctx := t.Context()
+	s, admin, alice := providerStore(t)
+	both := providerPerson
+	both.RoleIDs = []string{authz.AdministratorRoleID, authz.ReadOnlyRoleID}
+	if _, err := s.SyncProviderAccount(ctx, both); err != nil {
+		t.Fatal(err)
+	}
+	epoch, err := readEpoch(ctx, s.db, "account_epoch:"+alice.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.createSession(ctx, alice.ID, epoch, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	check := func(name string, keep, want []string, moved int64, sessions int) {
+		t.Helper()
+		before := revisionOf(t, s)
+		if err := s.RetainProviderRoles(ctx, alice.ID, keep); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got, err := s.GetAccount(ctx, alice.ID)
+		if err != nil || !slices.Equal(got.RoleIDs, want) || revisionOf(t, s)-before != moved {
+			t.Fatalf("%s: roles %v, revision moved %d, %v", name, got.RoleIDs, revisionOf(t, s)-before, err)
+		}
+		var count int
+		if err = s.db.QueryRowContext(ctx, "SELECT count(*) FROM sessions WHERE account_id=?", alice.ID).Scan(&count); err != nil || count != sessions {
+			t.Fatalf("%s: %d sessions, %v", name, count, err)
+		}
+	}
+	check("all kept", []string{authz.ReadOnlyRoleID, authz.AdministratorRoleID, "rol_other"}, both.RoleIDs, 0, 1)
+	check("one taken", []string{authz.ReadOnlyRoleID}, []string{authz.ReadOnlyRoleID}, 1, 0)
+	check("never added", []string{authz.ReadOnlyRoleID, authz.AdministratorRoleID}, []string{authz.ReadOnlyRoleID}, 0, 0)
+	if err = s.DisableAccount(ctx, alice.ID, revisionOf(t, s)); err != nil {
+		t.Fatal(err)
+	}
+	check("disabled", nil, nil, 1, 0)
+	if err = s.RetainProviderRoles(ctx, admin.ID, nil); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a local account: %v", err)
+	}
+}

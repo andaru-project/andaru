@@ -47,6 +47,8 @@ const (
 	configHistoryQueryInvalid             msg.Key = "api.config.historyQueryInvalid"
 	configIdentityAllocationFailed        msg.Key = "api.config.identityAllocationFailed"
 	configNotificationsForbidden          msg.Key = "api.config.notificationsForbidden"
+	configOidcForbidden                   msg.Key = "api.config.oidcForbidden"
+	configOidcNotReconciled               msg.Key = "api.config.oidcNotReconciled"
 	configPkiForbidden                    msg.Key = "api.config.pkiForbidden"
 	configRequestTooLarge                 msg.Key = "api.config.requestTooLarge"
 	configSavedResponseUnavailable        msg.Key = "api.config.savedResponseUnavailable"
@@ -85,7 +87,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			route = "upgrade-preview"
 			allowed = []string{"POST"}
 		case len(parts) == 3 && parts[0] == "config" && parts[1] == "nat" && parts[2] == "outbound",
-			len(parts) == 2 && parts[0] == "config" && (parts[1] == "management" || parts[1] == "dns" || parts[1] == "upnp" || parts[1] == "metrics" || parts[1] == "logs" || parts[1] == "system"):
+			len(parts) == 2 && parts[0] == "config" && (parts[1] == "management" || parts[1] == "dns" || parts[1] == "upnp" || parts[1] == "metrics" || parts[1] == "logs" || parts[1] == "system" || parts[1] == "oidc"):
 			// A singleton: one object without an ID, version-checked like any other.
 			collection = strings.Join(parts[1:], ".")
 			route, id = "singleton", collection
@@ -360,6 +362,14 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configAcmeForbidden))
 			return
 		}
+		// Whoever sets the sign-in provider or its mapping can make themselves an administrator, as users.manage can:
+		// changing or removing it takes root or a signed-in session with that capability, never an API token, which
+		// outlives who issued it. configuration.write is the routes'.
+		changesOIDC := slices.ContainsFunc(changes.Operations, func(o config.Operation) bool { return o.Collection == "oidc" })
+		if changesOIDC && !actor.Root && (actor.Actor.Kind != authz.ActorAccount || !hasCapability(actor, authz.UsersManage)) {
+			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(configOidcForbidden))
+			return
+		}
 		// Admin's SSH keys open a shell on the box: adding one takes root or a signed-in session with users.manage,
 		// never an API token, which outlives who issued it. The change must replace the very value read here, which the
 		// save checks again, so a key removed meanwhile cannot come back.
@@ -441,7 +451,19 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 				}
 			}
 		}
-		result, e := store.Save(r.Context(), actor.Actor, changes)
+		var result config.SaveResult
+		var reconcileErr error
+		if changesOIDC && pkiHandler != nil {
+			// One lock orders this save, and the roles it takes away, against a sign-in's last step.
+			e = pkiHandler.coordinator.withAuthorizationLock(r.Context(), func() (err error) {
+				if result, err = store.Save(r.Context(), actor.Actor, changes); err == nil {
+					reconcileErr = pkiHandler.coordinator.reconcileProviderAccounts(r.Context(), store)
+				}
+				return err
+			})
+		} else {
+			result, e = store.Save(r.Context(), actor.Actor, changes)
+		}
 		if e != nil {
 			for _, fin := range pkiFinishes {
 				fin(audit.ResultFailure)
@@ -479,6 +501,11 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			slog.Error("record the last LAN", "error", err)
 		}
 		w.Header().Set("Andaru-Saved-Version", string(result.SavedVersion))
+		if reconcileErr != nil {
+			slog.Error("provider accounts may keep roles the saved settings took away", "error", reconcileErr)
+			writeMessage(w, r, http.StatusServiceUnavailable, "STORE_UNAVAILABLE", msg.New(configOidcNotReconciled))
+			return
+		}
 		if route == "changes" {
 			send(200, result, nil)
 			return

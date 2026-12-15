@@ -128,7 +128,13 @@ func TestFollowRole(t *testing.T) {
 	a := newACMECoordinator(nil, t.TempDir(), t.TempDir(), nil, nil, nil, nil)
 	f := &aliasFeeds{poke: make(chan struct{}, 1)}
 	h := &appliesHandler{dir: t.TempDir()}
-	followRole(s, d, a, f, h)
+	activated := 0
+	followRole(s, d, a, f, h, func() {
+		if s.standby() {
+			t.Error("told before the role was set")
+		}
+		activated++
+	})
 	if d.standby() || a.standby() || f.standby() || h.standby() {
 		t.Fatal("a node without a role is not active")
 	}
@@ -137,6 +143,9 @@ func TestFollowRole(t *testing.T) {
 	}
 	if !d.standby() || !a.standby() || !f.standby() || !h.standby() || len(d.poke) != 1 || len(a.poke) != 1 || len(f.poke) != 1 {
 		t.Fatalf("standby %v %v %v %v, nudged %d %d %d", d.standby(), a.standby(), f.standby(), h.standby(), len(d.poke), len(a.poke), len(f.poke))
+	}
+	if err := h.setActive(); err != nil || s.standby() || activated != 1 {
+		t.Fatalf("put back to active: %v, standby %v, told %d times", err, s.standby(), activated)
 	}
 	if err := s.save(syncSettings{Role: "leader"}); err != nil || !s.standby() {
 		t.Fatalf("an unknown role is not a standby: %v", err)

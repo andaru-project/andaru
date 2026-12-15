@@ -426,6 +426,7 @@ type declaration struct {
 	Logs             *logSettings     `json:"logs,omitempty"`
 	System           *systemSettings  `json:"system,omitempty"`
 	DDNS             []ddnsEntry      `json:"ddns,omitzero"`
+	OIDC             *oidcSettings    `json:"oidc,omitempty"`
 }
 
 type addonInterface struct {

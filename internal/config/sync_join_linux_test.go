@@ -229,7 +229,7 @@ func TestJoinNodeChecksTheRepositoryManifest(t *testing.T) {
 	}
 	// So it is in a repository without shared secrets.
 	repo = joinRepository(t, func(d map[string]any) {
-		for _, section := range []string{"notifications", "addons", "pki", "acme", "vpn", "ddns", "metrics"} {
+		for _, section := range []string{"notifications", "addons", "pki", "acme", "vpn", "ddns", "metrics", "oidc"} {
 			delete(d, section)
 		}
 	})
@@ -266,7 +266,7 @@ func TestJoinNodeDropsWhatTheRepositoryLacks(t *testing.T) {
 // schema to differ from the node's.
 func TestJoinNodeWithoutSharedSecrets(t *testing.T) {
 	repo := joinRepository(t, func(d map[string]any) {
-		for _, section := range []string{"notifications", "addons", "pki", "acme", "vpn", "ddns", "metrics"} {
+		for _, section := range []string{"notifications", "addons", "pki", "acme", "vpn", "ddns", "metrics", "oidc"} {
 			delete(d, section)
 		}
 	})

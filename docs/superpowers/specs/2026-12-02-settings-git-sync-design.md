@@ -269,9 +269,9 @@ it with the last commit it accepted:
   import**. Nothing is saved yet.
 
 A pending import is never saved automatically. Several settings take effect the moment they are saved (amended
-2026-12-06 to the full list: DDNS updates and ACME orders on an active node, notification channels, the certificates
+2026-12-06 to the full list, and 2026-12-15 with the OpenID Connect provider: DDNS updates and ACME orders on an active node, notification channels, the certificates
 live services use, dynamic alias feeds (on a standby, only those its live generation uses), the history's retention,
-users and credentials), so saving a pulled change unseen would let one signed commit change passwords, redirect DDNS
+the OpenID Connect provider, whose mapping can take roles away at once, users and credentials), so saving a pulled change unseen would let one signed commit change passwords, redirect DDNS
 names or send notifications elsewhere on every node. The administrator sees a notification and the import's diff and
 validation, then accepts it, which saves it through the parent spec's restore path, all stores, with the current saved
 version as its precondition. Applying stays the ordinary preview, apply and confirm path.

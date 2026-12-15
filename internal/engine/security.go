@@ -150,6 +150,8 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.LogsRead, "/api/v1/logs", read...)
 	add(authz.ConfigurationRead, "/api/v1/config/system", read...)
 	add(authz.ConfigurationWrite, "/api/v1/config/system", http.MethodPut, http.MethodDelete)
+	add(authz.ConfigurationRead, "/api/v1/config/oidc", read...)
+	add(authz.ConfigurationWrite, "/api/v1/config/oidc", http.MethodPut, http.MethodDelete)
 	add(authz.StatusRead, "/api/v1/status/upnp", read...)
 	add(authz.StatusRead, "/api/v1/status/rule-counters", read...)
 	add(authz.ConfigurationApply, "/api/v1/upnp/mappings/clear", http.MethodPost)
@@ -498,6 +500,8 @@ type securityCoordinator struct {
 	identities identity.Store
 	audits     *audit.Store
 	stateDir   string
+	// standby says this node is a standby, which writes no provider account; nil on a node that is always active.
+	standby func() bool
 }
 
 type operationExecution struct {
@@ -553,8 +557,24 @@ func (c *securityCoordinator) LookupOperation(ctx context.Context, operationID s
 	}, true, nil
 }
 
+// execute runs mutate, audited, holding the authorization lock.
 func (c *securityCoordinator) execute(
 	ctx context.Context,
+	actor requestActor,
+	operationID string,
+	fingerprint []byte,
+	action audit.Action,
+	category audit.Category,
+	target string,
+	mutate func(context.Context) (string, any, error),
+) (operationExecution, error) {
+	return c.executeUnder(ctx, c.withAuthorizationLock, actor, operationID, fingerprint, action, category, target, mutate)
+}
+
+// executeUnder is execute with mutate run by lock.
+func (c *securityCoordinator) executeUnder(
+	ctx context.Context,
+	lock func(context.Context, func() error) error,
 	actor requestActor,
 	operationID string,
 	fingerprint []byte,
@@ -603,7 +623,7 @@ func (c *securityCoordinator) execute(
 	var createdTarget string
 	var value any
 	var mutationErr error
-	lockErr := c.withAuthorizationLock(operationCtx, func() error {
+	lockErr := lock(operationCtx, func() error {
 		createdTarget, value, mutationErr = mutate(operationCtx)
 		return mutationErr
 	})

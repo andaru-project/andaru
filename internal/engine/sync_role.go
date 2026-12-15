@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/andaru-project/andaru/internal/audit"
@@ -66,9 +67,16 @@ func (c *syncCoordinator) setRole(role string) error {
 }
 
 // followRole gates the coordinators and applies by the node's role, and nudges the coordinators when it changes.
-func followRole(sync *syncCoordinator, dynamicDNS *ddnsCoordinator, acmeOrders *acmeCoordinator, feeds *aliasFeeds, applies *appliesHandler) {
+// activated is called after applies puts the active role back.
+func followRole(sync *syncCoordinator, dynamicDNS *ddnsCoordinator, acmeOrders *acmeCoordinator, feeds *aliasFeeds, applies *appliesHandler, activated func()) {
 	dynamicDNS.standby, acmeOrders.standby, feeds.standby, applies.standby = sync.standby, sync.standby, sync.standby, sync.standby
-	applies.setActive = func() error { return sync.setRole(syncRoleActive) }
+	applies.setActive = func() error {
+		if err := sync.setRole(syncRoleActive); err != nil {
+			return err
+		}
+		activated()
+		return nil
+	}
 	sync.roleChanged = func() { dynamicDNS.nudge(); acmeOrders.nudge(); feeds.nudge() }
 }
 
@@ -108,7 +116,16 @@ func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActo
 		return
 	}
 	set := func() error {
-		return a.locked(r.Context(), func() error { return a.sync.setRole(in.Role) })
+		return a.locked(r.Context(), func() error {
+			if err := a.sync.setRole(in.Role); err != nil {
+				return err
+			}
+			// As a standby it took no role away from a provider account; made active, it catches up.
+			if err := a.reconcile(r.Context()); err != nil {
+				slog.ErrorContext(r.Context(), "provider accounts may keep roles the saved settings took away", "error", err)
+			}
+			return nil
+		})
 	}
 	// The applies lock is taken before the authorization lock, as an apply takes them. A switch asked for while an
 	// apply runs waits for it, at most realizeLimit, and is then refused, as that apply awaits confirmation.
