@@ -526,13 +526,7 @@ func openDatabase(ctx context.Context, stateDir string) (*sql.DB, error) {
 		if txErr = tx.Commit(); txErr != nil {
 			return fail(txErr)
 		}
-	} else if appID != applicationID {
-		return fail(errors.New("audit database application or layout mismatch"))
-	} else if version >= 1 && version < LayoutVersion {
-		if err = migrateAuditV2(ctx, db); err != nil {
-			return fail(err)
-		}
-	} else if version != LayoutVersion {
+	} else if appID != applicationID || version != LayoutVersion {
 		return fail(errors.New("audit database application or layout mismatch"))
 	}
 	if err = verifySchema(ctx, db); err != nil {
@@ -620,7 +614,7 @@ func probeDatabase(ctx context.Context, path string) error {
 	if err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if appID != applicationID || version < 1 || version > LayoutVersion {
+	if appID != applicationID || version != LayoutVersion {
 		return errors.New("audit database application or layout mismatch")
 	}
 	return nil
@@ -749,11 +743,16 @@ func coalesceFailure(ctx context.Context, tx *sql.Tx, event Event, now time.Time
 	}
 	// A repeat within a minute of the last counts into the event, which keeps its first time and so its place among the
 	// others: IDs follow time. One event takes repeats for a day at most, so retention, by first time, never drops it
-	// while it takes them.
+	// while it takes them. A failure at the sign-in provider counts only into one of the same provider, person and
+	// reason, which the first one's metadata would otherwise hide; one of a password, whatever its reason, never does.
 	var id, at, count int64
 	err := tx.QueryRowContext(ctx, `SELECT id,at,coalesced_count FROM events
 		WHERE action=? AND actor_kind=? AND actor_id=? AND source=? AND result=? AND target=? AND category=? AND operation_id='' AND latest_at>=? AND at>?
-		ORDER BY id DESC LIMIT 1`, event.Action, event.Actor.Kind, event.Actor.ID, event.Source, event.Result, event.Target, event.Category, now.Add(-coalesceWindow).UnixMilli(), now.Add(-coalesceSpan).UnixMilli()).Scan(&id, &at, &count)
+		AND COALESCE((SELECT value FROM event_metadata WHERE event_id=id AND key='issuer'),'')=?
+		AND COALESCE((SELECT value FROM event_metadata WHERE event_id=id AND key='subject'),'')=?
+		AND (?='' OR COALESCE((SELECT value FROM event_metadata WHERE event_id=id AND key='reasonCode'),'')=?)
+		ORDER BY id DESC LIMIT 1`, event.Action, event.Actor.Kind, event.Actor.ID, event.Source, event.Result, event.Target, event.Category, now.Add(-coalesceWindow).UnixMilli(), now.Add(-coalesceSpan).UnixMilli(),
+		event.Metadata[MetadataIssuer], event.Metadata[MetadataSubject], event.Metadata[MetadataIssuer], event.Metadata[MetadataReasonCode]).Scan(&id, &at, &count)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Event{}, false, nil
 	}

@@ -2,7 +2,9 @@ package config
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"slices"
@@ -11,6 +13,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/pki"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of the sign-in through an OpenID Connect provider.
@@ -96,4 +99,54 @@ func (s *Store) ProviderRoles(ctx context.Context) (issuer string, roles []strin
 		return nil
 	})
 	return
+}
+
+// Provider is the saved head's OpenID Connect provider as a sign-in uses it.
+type Provider struct {
+	Issuer   string
+	ClientID string
+	// ClientSecret is empty while a restore or an import has left it unresolved.
+	ClientSecret  secret.SecretValue
+	Scopes        []string
+	GroupsClaim   string
+	CACertificate string
+	// Digest tells these settings from any others: a sign-in begun under another digest is refused.
+	Digest [sha256.Size]byte
+	roles  []oidcMapping
+}
+
+// Roles are the IDs of the roles the mapping gives a member of groups, each once.
+func (p *Provider) Roles(groups []string) (roles []string) {
+	for _, m := range p.roles {
+		if slices.Contains(groups, m.Group) && !slices.Contains(roles, m.Role) {
+			roles = append(roles, m.Role)
+		}
+	}
+	return
+}
+
+// Provider returns the saved head's OpenID Connect provider, nil without one.
+func (s *Store) Provider(ctx context.Context) (provider *Provider, err error) {
+	err = s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
+		provider, err = providerOf(state)
+		return err
+	})
+	return
+}
+
+func providerOf(state savedState) (*Provider, error) {
+	o := state.Config.OIDC
+	if o == nil {
+		return nil, nil
+	}
+	raw, err := json.Marshal(o)
+	if err != nil {
+		return nil, err
+	}
+	var clientSecret secret.SecretValue
+	if !o.ClientSecret.Unresolved { // a local secret of that name is another provider's
+		clientSecret = coreValue(state.Secrets, o.ClientSecret.Secret)
+	}
+	return &Provider{Issuer: o.Issuer, ClientID: o.ClientID, ClientSecret: clientSecret,
+		Scopes: o.Scopes, GroupsClaim: o.GroupsClaim, CACertificate: o.CACertificate, Digest: sha256.Sum256(raw), roles: o.Roles}, nil
 }

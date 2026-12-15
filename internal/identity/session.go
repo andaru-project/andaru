@@ -177,6 +177,31 @@ func (s *store) AuthenticatePasswordWithIntent(ctx context.Context, login, passw
 	return s.createSession(ctx, account.ID, accountEpoch, passwordEpoch, authorizationEpoch)
 }
 
+// StartProviderSession creates a session of the provider account accountID, whom the provider has just authenticated and
+// SyncProviderAccount let in, after beforeSession. ErrAuthentication refuses any other account, and one disabled or
+// without a role.
+func (s *store) StartProviderSession(ctx context.Context, accountID string, authorizationEpoch uint64, beforeSession func() error) (LoginResult, error) {
+	accountEpoch, err := readEpoch(ctx, s.db, "account_epoch:"+accountID)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	passwordEpoch, err := readEpoch(ctx, s.db, "password_epoch:"+accountID) // a restore raises it, password or not
+	if err != nil {
+		return LoginResult{}, err
+	}
+	account, err := accountByID(ctx, s.db, accountID)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	if account.External == nil || !account.Enabled || len(account.RoleIDs) == 0 {
+		return LoginResult{}, ErrAuthentication
+	}
+	if err = beforeSession(); err != nil {
+		return LoginResult{}, err
+	}
+	return s.createSession(ctx, accountID, accountEpoch, passwordEpoch, authorizationEpoch)
+}
+
 func (s *store) createSession(ctx context.Context, accountID string, accountEpoch, passwordEpoch, authorizationEpoch uint64) (LoginResult, error) {
 	credentials, err := createSessionCredentials()
 	if err != nil {

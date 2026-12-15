@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	LayoutVersion       = 4
+	LayoutVersion       = 5
 	MaxAccounts         = 10_000
 	MaxRoleAssignments  = 10_002
 	MaxAccountPageSize  = 100
@@ -208,6 +208,9 @@ type Store interface {
 	AccountByExternal(context.Context, ExternalIdentity) (Account, error)
 	SyncProviderAccount(context.Context, ProviderSignIn) (Account, error)
 	RetainProviderRoles(context.Context, string, []string) error
+	StartProviderSession(ctx context.Context, accountID string, authorizationEpoch uint64, beforeSession func() error) (LoginResult, error)
+	BeginProviderSignIn(ctx context.Context, source string) error
+	ProviderSignInFailed(ctx context.Context, source string) error
 	ListAccounts(context.Context, string, int) (AccountPage, error)
 	DeleteAccount(context.Context, string, int64) error
 	DisableAccount(context.Context, string, int64) error

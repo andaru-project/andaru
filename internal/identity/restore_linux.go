@@ -268,7 +268,7 @@ func validateUsersBackup(document usersBackupDocument) error {
 			return ErrInvalid
 		}
 		if e := account.External; e != nil {
-			if !e.valid() || externals[*e] || account.Kind != Human || account.Login == AdminLogin {
+			if !e.Valid() || externals[*e] || account.Kind != Human || account.Login == AdminLogin {
 				return ErrInvalid
 			}
 			externals[*e] = true

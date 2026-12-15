@@ -218,3 +218,50 @@ func TestOIDCIsNotRealized(t *testing.T) {
 		t.Fatal("oidc is realized")
 	}
 }
+
+// A sign-in reads the settings with the secret's value, and tells them from any others by their digest.
+func TestOIDCProvider(t *testing.T) {
+	s := seededState(t)
+	if p, err := providerOf(s); p != nil || err != nil {
+		t.Fatalf("without the section: %+v %v", p, err)
+	}
+	save := func(fields map[string]any, next Version) *Provider {
+		t.Helper()
+		raw, _ := json.Marshal(oidcMap(fields))
+		v := versionOf(&s, listKey("oidc")).Version
+		c, err := ObjectChange("replace", "oidc", "oidc", &v, raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s = mustSave(t, s, c, next)
+		p, err := providerOf(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	pair := func(group, role string) map[string]any { return map[string]any{"group": group, "role": role} }
+	roles := []any{pair("ops", "read-only"), pair("admins", "administrator"), pair("Ops", "administrator"), pair("all", "read-only")}
+	first := save(map[string]any{"clientSecret": secretSet("oidc_client", "s3cret"), "roles": roles}, "8")
+	if string(first.ClientSecret) != "s3cret" || first.ClientID != "andaru" || first.GroupsClaim != "groups" || !slices.Contains(first.Scopes, "openid") {
+		t.Fatalf("provider %+v", first)
+	}
+	for _, c := range []struct{ groups, want []string }{
+		{nil, nil}, {[]string{"OPS", ""}, nil}, {[]string{"all", "ops"}, []string{"read-only"}}, {[]string{"ops", "Ops"}, []string{"read-only", "administrator"}},
+	} {
+		if got := first.Roles(c.groups); !slices.Equal(got, c.want) {
+			t.Errorf("groups %q map to %q, want %q", c.groups, got, c.want)
+		}
+	}
+	if again, err := providerOf(s); err != nil || again.Digest != first.Digest {
+		t.Fatal("the same settings have two digests")
+	}
+	if other := save(map[string]any{"clientSecret": map[string]any{}, "roles": roles[:3]}, "9"); other.Digest == first.Digest {
+		t.Fatal("another mapping has the same digest")
+	}
+	// A restore that left the secret unresolved keeps a local one of that name, which is not this provider's.
+	s.Config.OIDC.ClientSecret.Unresolved = true
+	if restored, err := providerOf(s); err != nil || restored.ClientSecret != "" {
+		t.Fatalf("an unresolved secret has a value (%v)", err)
+	}
+}

@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -456,7 +457,7 @@ func TestRootOnlyLayoutAndExclusiveOpen(t *testing.T) {
 }
 
 func TestUnsupportedAuditSchemaVersionsFailClosed(t *testing.T) {
-	for _, version := range []int{0, LayoutVersion + 1} {
+	for _, version := range []int{0, 1, LayoutVersion - 1, LayoutVersion + 1} {
 		t.Run(fmt.Sprintf("version-%d", version), func(t *testing.T) {
 			s, dir := openTestStore(t)
 			if _, err := s.db.Exec(fmt.Sprintf("PRAGMA user_version=%d", version)); err != nil {
@@ -465,8 +466,16 @@ func TestUnsupportedAuditSchemaVersionsFailClosed(t *testing.T) {
 			if err := s.Close(); err != nil {
 				t.Fatal(err)
 			}
+			path := filepath.Join(dir, "audit.db")
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if _, err := Open(context.Background(), dir); err == nil {
 				t.Fatalf("opened unsupported schema version %d", version)
+			}
+			if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+				t.Fatalf("refusing schema version %d changed the database (%v)", version, err)
 			}
 		})
 	}
@@ -1295,5 +1304,118 @@ func TestListEventsBeforeReadsNewestFirst(t *testing.T) {
 	}
 	if _, err := s.ListEventsBefore(ctx, 1<<63, 1); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("out of range cursor: %v", err)
+	}
+}
+
+// Failures at the sign-in provider merge only with those of the same provider, person and reason, and never with a
+// password's, which merge whatever their reasons.
+func TestProviderLoginFailuresStayApart(t *testing.T) {
+	synctest.Test(t, testProviderLoginFailuresStayApart)
+}
+
+func testProviderLoginFailuresStayApart(t *testing.T) {
+	s, _ := openTestStore(t)
+	const issuer = "https://auth.example.net/application/o/andaru/"
+	add := func(issuer, subject, reason string) {
+		t.Helper()
+		event := testEvent(ActionLoginFailure, CategoryGeneral, ResultFailure)
+		event.Target, event.Source = "", "192.0.2.10"
+		event.Metadata = map[string]string{MetadataReasonCode: reason}
+		if issuer != "" {
+			event.Metadata[MetadataIssuer] = issuer
+		}
+		if subject != "" {
+			event.Metadata[MetadataSubject] = subject
+		}
+		if _, err := s.Append(t.Context(), event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		add("", "", ReasonInvalidCredentials)
+		add(issuer, "", ReasonProviderRefused)
+		add(issuer, "", ReasonTokenInvalid)
+		add(issuer, "alice", ReasonNoMappedRole)
+		add(issuer, "auth0|5f7c", ReasonNoMappedRole)
+		add(issuer+"x", "alice", ReasonNoMappedRole)
+	}
+	add("", "", ReasonAccountDisabled)
+	got, err := s.ListEvents(t.Context(), 0, 100)
+	if err != nil || len(got) != 6 {
+		t.Fatalf("%d events, want 6: %+v, %v", len(got), got, err)
+	}
+	for i, want := range []uint64{3, 2, 2, 2, 2, 2} {
+		if got[i].Count != want {
+			t.Errorf("event %v counted %d, want %d", got[i].Metadata, got[i].Count, want)
+		}
+	}
+}
+
+func TestProviderMetadataIsPrintableAndBounded(t *testing.T) {
+	long := strings.Repeat("a", 256)
+	for _, c := range []struct {
+		key, value string
+		ok         bool
+	}{
+		{MetadataIssuer, "https://auth.example.net/" + long, true}, {MetadataIssuer, long + long, true}, {MetadataIssuer, long + long + "a", false},
+		{MetadataSubject, long[1:], true}, {MetadataSubject, long, false}, {MetadataSubject, "auth0|5f7c ~", true},
+		{MetadataSubject, "", false}, {MetadataSubject, "a\nb", false}, {MetadataSubject, "é", false}, {MetadataSubject, "a\x7f", false},
+		{MetadataReasonCode, ReasonStandbyAccount, true}, {MetadataReasonCode, "auth0|5f7c", false},
+	} {
+		if err := validateMetadata(map[string]string{c.key: c.value}); (err == nil) != c.ok {
+			t.Errorf("%s %q: %v", c.key, c.value, err)
+		}
+	}
+	s, _ := openTestStore(t) // the database takes the longest of each
+	event := testEvent(ActionLoginFailure, CategoryGeneral, ResultFailure)
+	event.Target, event.Metadata = "", map[string]string{MetadataIssuer: long + long, MetadataSubject: long[1:]}
+	if _, err := s.Append(t.Context(), event); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCertificateActionTargets(t *testing.T) {
+	for _, tc := range []struct {
+		action Action
+		target string
+		ok     bool
+	}{
+		{ActionCertificateCreated, "ca_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
+		{ActionCertificateImported, "crt_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
+		{ActionCertificateDeleted, "tck_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
+		{ActionCertificateDeleted, "aco_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", false},
+		{ActionCertificateCreated, "", false},
+		{ActionACMEOrderTriggered, "aco_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
+		{ActionWireGuardPSKExported, "wg_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", false},
+		{ActionWireGuardPSKExported, "wgp_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
+		{ActionIPsecInitiated, "ips_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
+		{ActionOpenVPNProfileExported, "ovp_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
+		{ActionOpenVPNDisconnected, "ovp_not-a-uuid", false},
+		{ActionUPnPMappingsCleared, "", true},
+		{ActionUPnPMappingsCleared, "seg_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", false},
+		{ActionDDNSUpdate, "ddn_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", true},
+		{ActionDDNSUpdate, "", false},
+		{ActionSecretExported, "", true},
+		{ActionSecretExported, "sync-identity", true},
+		{ActionSecretExported, "ddn_6c1f5d0e-2b3a-4c5d-8e9f-0a1b2c3d4e5f", false},
+		{ActionSyncSettingsChanged, "", true},
+		{ActionSyncSettingsChanged, "standby", true},
+		{ActionSyncSettingsChanged, "active", true},
+		{ActionSyncSettingsChanged, "reset", true},
+		{ActionSyncSettingsChanged, "leader", false},
+		{ActionSyncSettingsChanged, "+node:b SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU", true},
+		{ActionSyncSettingsChanged, "-admin:ops@example SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU", true},
+		{ActionSyncSettingsChanged, "node:b SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU", false},
+		{ActionSyncSettingsChanged, "+node:B SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU", false},
+		{ActionSyncSettingsChanged, "+node:b SHA256:47DEQ", false},
+		{ActionBackupRestored, "0123456789abcdef0123456789abcdef", true},
+		{ActionBackupRestored, "sync:0123456789abcdef0123456789abcdef01234567", true},
+		{ActionBackupRestored, "sync:0123456789ABCDEF0123456789abcdef01234567", false},
+		{ActionBackupRestored, "sync:0123456789abcdef0123456789abcdef", false},
+		{ActionBackupRestored, "sync:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", false}, // SHA-256: the repository is SHA-1
+	} {
+		if got := validTarget(tc.action, tc.target); got != tc.ok {
+			t.Errorf("validTarget(%s, %q) = %v, want %v", tc.action, tc.target, got, tc.ok)
+		}
 	}
 }

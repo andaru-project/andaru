@@ -363,7 +363,7 @@ func validatePublicRequest(next http.Handler, origins, hosts map[string]struct{}
 			writePublicError(w, http.StatusBadRequest, "AMBIGUOUS_CREDENTIALS", "Cookie and bearer credentials cannot be combined.")
 			return
 		}
-		originRequired := r.Method == http.MethodPost && r.URL.Path == "/api/v1/session" || cookie && requestChangesState(r.Method)
+		originRequired := r.Method == http.MethodPost && (r.URL.Path == "/api/v1/session" || r.URL.Path == "/api/v1/session/oidc") || cookie && requestChangesState(r.Method)
 		if originRequired {
 			values := r.Header.Values("Origin")
 			if len(values) != 1 {

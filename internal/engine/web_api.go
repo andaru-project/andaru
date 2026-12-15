@@ -27,6 +27,8 @@ import (
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/oidc"
+	"github.com/andaru-project/andaru/internal/relay"
 )
 
 // Message keys of the web session API.
@@ -80,6 +82,8 @@ type webAPI struct {
 	stateDir      string
 	origins       map[string]struct{}
 	hosts         map[string]struct{}
+	// SignIns are exported because they hold secrets, which fmt reads in an unexported field past their methods.
+	SignIns *oidc.Client
 }
 
 type webLoginRequest struct {
@@ -121,6 +125,7 @@ func newWebAPI(identities identity.Store, configuration *config.Store, coordinat
 	return &webAPI{
 		identities: identities, configuration: configuration, coordinator: coordinator, rootAPI: rootAPI, events: events,
 		stateDir: stateDir, origins: origins, hosts: hosts,
+		SignIns: oidc.New(func(ca string) *http.Client { return relay.Client(relay.Socket, ca) }, time.Now),
 	}, nil
 }
 
@@ -292,6 +297,10 @@ func (h *webAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/api/v1/session" {
 		h.session(w, r, source)
+		return
+	}
+	if r.URL.Path == oidcPath || r.URL.Path == oidcCallbackPath {
+		h.oidc(w, r, source)
 		return
 	}
 	if r.URL.Path == "/api/v1/session/preferences" {
