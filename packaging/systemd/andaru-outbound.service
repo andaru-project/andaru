@@ -1,5 +1,5 @@
 [Unit]
-Description=Andaru outbound service: sends notifications, fetches alias lists, sends dynamic DNS updates and runs ACME orders for the engine
+Description=Andaru outbound service: sends notifications, fetches alias lists, sends dynamic DNS updates, runs ACME orders and relays OpenID Connect traffic for the engine
 After=andaru-engine.service
 Wants=andaru-engine.service
 
@@ -26,6 +26,8 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 ProtectSystem=strict
 # The settings repository's inbox, where a restore's fetch leaves its bundle for the engine.
 ReadWritePaths=-/var/lib/andaru-sync/in
+# The socket the engine reaches the OpenID Connect provider through, from tmpfiles.d's directory.
+ReadWritePaths=-/run/andaru-relay
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
