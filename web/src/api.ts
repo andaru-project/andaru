@@ -853,7 +853,7 @@ export class ApiClient {
     return this.request<Page<Token>>(`/api/v1/tokens?${query}`);
   }
 
-  createToken(input: { accountId: string; name: string; scope: string[]; expiresAt?: string; noExpiry: boolean; revokeOnPasswordChange?: boolean }) {
+  createToken(input: { accountId: string; name: string; scope: string[]; expiresAt?: string; noExpiry: boolean; revokeOnPasswordChange?: boolean; password?: string }) {
     return this.request<TokenIssueResponse>('/api/v1/tokens', {
       method: 'POST', headers: { 'Idempotency-Key': operationID() }, body: JSON.stringify(input),
     }, true);

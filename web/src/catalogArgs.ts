@@ -562,7 +562,6 @@ export interface CatalogArgs {
   "audit.action.password.changed": Record<never, never>;
   "audit.action.permission.denied": Record<never, never>;
   "audit.action.recovery.completed": Record<never, never>;
-  "audit.action.role.changed": Record<never, never>;
   "audit.action.secret.exported": Record<never, never>;
   "audit.action.session.logout": Record<never, never>;
   "audit.action.session.revoked": Record<never, never>;
@@ -3984,6 +3983,7 @@ export interface CatalogArgs {
   "tokens.dialog.nameRequired": Record<never, never>;
   "tokens.dialog.noExpiry": Record<never, never>;
   "tokens.dialog.noExpiryWarning": Record<never, never>;
+  "tokens.dialog.passwordDescription": Record<never, never>;
   "tokens.dialog.revokeOnPasswordChange": Record<never, never>;
   "tokens.dialog.scope": Record<never, never>;
   "tokens.dialog.title": { login: string | number };

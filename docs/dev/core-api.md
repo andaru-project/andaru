@@ -287,7 +287,11 @@ socket needs nothing more. An account session needs `backups.restore` and
 `backups.exportSecrets`, and gives its password again (`password` in the
 options) to restore. An API token is allowed only when its account has the
 built-in Administrator role and its scope holds every capability; it needs no
-password. Every other caller is refused with `403` before the body is read; a
+password here. Creating such a token asks for it instead: an account session gives
+its own password (`password` in `POST /api/v1/tokens`) to create a token scoped
+to every capability, for itself or another account
+([#642](https://github.com/andaru-project/andaru/issues/642)). Root needs none,
+nor does an API token, which can pass on only a scope it holds. Every other caller is refused with `403` before the body is read; a
 wrong password, after it. A restore never reactivates an API token revoked on
 this appliance: it remembers the revocation of every token row it drops, so a
 later restore of an older archive cannot bring the token back either. A token

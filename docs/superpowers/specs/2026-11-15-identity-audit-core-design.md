@@ -238,6 +238,7 @@ Token creation:
 
 - human users may create tokens for themselves with `tokens.manageSelf`, scoped to a subset of current effective capabilities;
 - `tokens.manageAll` may create/revoke a token for another human or service account, but the requested scope must be a subset of **both** the issuer’s effective capabilities and the target account’s effective capabilities. It does not let a restricted operator mint an administrator token;
+- a scope that holds every capability stands in for a password where an administrator's token is accepted (a restore, a factory reset), so a browser session must give its own account's password to create such a token, whoever it is for (#642). Root needs none, nor does a token, which can pass on only a scope it holds;
 - service accounts cannot call login/session/password endpoints; and
 - each account has a bounded token count (author proposal: 50) to limit storage/listing abuse.
 

@@ -696,7 +696,7 @@ func (h *backupHandler) authorizeRestore(w http.ResponseWriter, r *http.Request,
 func (h *backupHandler) authorizeAdministrator(w http.ResponseWriter, r *http.Request, actor requestActor, password []byte, execute bool, forbidden *msg.Error) bool {
 	token := actor.Actor.Kind == authz.ActorToken
 	allowed := actor.Root ||
-		token && slices.Contains(actor.RoleIDs, authz.AdministratorRoleID) && !slices.ContainsFunc(authz.Catalog(), func(c authz.Capability) bool { return !slices.Contains(actor.TokenScope, c) }) ||
+		token && slices.Contains(actor.RoleIDs, authz.AdministratorRoleID) && scopeReplacesPassword(actor.TokenScope) ||
 		actor.Actor.Kind == authz.ActorAccount && hasCapability(actor, authz.BackupsExportSecrets) && (!execute || len(password) > 0)
 	if !allowed {
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", forbidden)
@@ -705,8 +705,20 @@ func (h *backupHandler) authorizeAdministrator(w http.ResponseWriter, r *http.Re
 	if !execute || actor.Root || token {
 		return true
 	}
-	err := h.security.withAuthorizationLock(r.Context(), func() error {
-		return verifyExportPassword(r.Context(), h.identities.VerifyPassword, actor, password)
+	return h.security.confirmPassword(w, r, actor, password)
+}
+
+// scopeReplacesPassword reports whether an API token of this scope stands in for a password, its account being an
+// Administrator: it holds every capability. authorizeAdministrator accepts a token by it, and createToken asks for the
+// password by it, whatever roles the token's account has then, as they may change later (#642).
+func scopeReplacesPassword(scope []authz.Capability) bool {
+	return !slices.ContainsFunc(authz.Catalog(), func(c authz.Capability) bool { return !slices.Contains(scope, c) })
+}
+
+// confirmPassword answers whether password is that of actor's account, refusing a wrong one.
+func (c *securityCoordinator) confirmPassword(w http.ResponseWriter, r *http.Request, actor requestActor, password []byte) bool {
+	err := c.withAuthorizationLock(r.Context(), func() error {
+		return verifyExportPassword(r.Context(), c.identities.VerifyPassword, actor, password)
 	})
 	switch {
 	case errors.Is(err, identity.ErrAuthentication):

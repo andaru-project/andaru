@@ -665,10 +665,10 @@ func keyWrite(id string, key secret.SecretValue) map[string]any {
 	return map[string]any{"secret": config.PKISecretName(id), "set": string(key), "expectedVersion": "0"}
 }
 
-// requestKey is a private key or tls-crypt key a request carries, typed as it is decoded.
-type requestKey struct{ secret.SecretValue }
+// requestSecret is a secret a request carries, a key or a password, typed as it is decoded.
+type requestSecret struct{ secret.SecretValue }
 
-func (k *requestKey) UnmarshalJSON(raw []byte) error {
+func (k *requestSecret) UnmarshalJSON(raw []byte) error {
 	var s string
 	err := json.Unmarshal(raw, &s)
 	k.SecretValue = secret.SecretValue(s)
@@ -818,10 +818,10 @@ func (a *pkiAPI) chain(ctx context.Context, issuer *x509.Certificate) ([]byte, e
 
 func (a *pkiAPI) importCertificate(raw []byte) func(context.Context, string) (map[string]any, *renewal, *apiFailure) {
 	var req struct {
-		Name          string     `json:"name"`
-		CertPEM       string     `json:"certPem"`
-		ChainPEM      string     `json:"chainPem"`
-		PrivateKeyPEM requestKey `json:"privateKeyPem"`
+		Name          string        `json:"name"`
+		CertPEM       string        `json:"certPem"`
+		ChainPEM      string        `json:"chainPem"`
+		PrivateKeyPEM requestSecret `json:"privateKeyPem"`
 	}
 	if !strictJSON(raw, &req, "name", "certPem", "chainPem", "privateKeyPem") {
 		return nil
@@ -904,8 +904,8 @@ func generateTLSCryptKey(raw []byte) func(context.Context, string) (map[string]a
 // Its refusal names no part of it: the key is not yet in the secret store, so nothing would scrub it from an error.
 func importTLSCryptKey(raw []byte) func(context.Context, string) (map[string]any, *renewal, *apiFailure) {
 	var req struct {
-		Name string     `json:"name"`
-		Key  requestKey `json:"key"`
+		Name string        `json:"name"`
+		Key  requestSecret `json:"key"`
 	}
 	if !strictJSON(raw, &req, "name", "key") {
 		return nil

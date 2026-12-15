@@ -8230,9 +8230,10 @@
       "post": {
         "operationId": "createToken",
         "x-required-capability": "tokens.manageSelf",
+        "description": "Issues a token whose scope is within the capabilities of both the caller and the token's account. A token of an Administrator scoped to every capability is accepted where an account session gives its password (a restore, a factory reset), so a session gives its own account's password to create a token scoped to every capability, for any account; also to retry with the same Idempotency-Key. Root over the socket needs none, nor does an API token, which can pass on only a scope it holds.",
         "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 128}}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TokenIssueRequest"}}}},
-        "responses": {"201": {"description": "The only response containing the one-time token secret", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TokenIssueResponse"}}}}, "200": {"description": "Replay metadata; secret unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TokenIssueResponse"}}}}}
+        "responses": {"201": {"description": "The only response containing the one-time token secret", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TokenIssueResponse"}}}}, "200": {"description": "Replay metadata; secret unavailable", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TokenIssueResponse"}}}}, "403": {"description": "The caller may not create this token, or the password it needs is missing (FORBIDDEN) or wrong (PASSWORD_INCORRECT)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}}
       }
     },
     "/api/v1/tokens/{selector}": {
@@ -11910,7 +11911,8 @@
           "scope": {"type": "array", "items": {"type": "string"}},
           "expiresAt": {"type": "string", "format": "date-time"},
           "noExpiry": {"type": "boolean"},
-          "revokeOnPasswordChange": {"type": "boolean"}
+          "revokeOnPasswordChange": {"type": "boolean"},
+          "password": {"type": "string", "minLength": 1, "maxLength": 512, "writeOnly": true, "description": "The signed-in account's own password, whoever the token is for; required of an account session when scope holds every capability, ignored otherwise"}
         }
       }
     },

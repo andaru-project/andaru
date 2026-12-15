@@ -1,6 +1,6 @@
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
-import { ApiClient } from '../api';
+import { ApiClient, ApiError } from '../api';
 import type { Session } from '../types';
 import { fetchQueue, jsonResponse } from '../test/fetch';
 import { render, screen, within } from '../test/render';
@@ -36,4 +36,42 @@ it('shows the created secret once and removes it when dismissed', async () => {
   expect(await screen.findByLabelText('One-time bearer token')).toHaveValue('selector.one-time-secret');
   await userEvent.click(screen.getByRole('button', { name: 'I saved the secret' }));
   expect(screen.queryByText('one-time-secret')).not.toBeInTheDocument();
+});
+
+it('asks for the password only for a token scoped to every capability', async () => {
+  const every = ['status.read', 'tokens.manageAll', 'tokens.manageSelf'];
+  const api = new ApiClient('csrf');
+  vi.spyOn(api, 'listUsers').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'allLiveRoles').mockResolvedValue([{ id: 'administrator', name: 'Administrator', builtIn: 'administrator', capabilities: every }]);
+  vi.spyOn(api, 'listTokens').mockResolvedValue({ items: [] });
+  const create = vi.spyOn(api, 'createToken').mockRejectedValueOnce(new ApiError(403, 'PASSWORD_INCORRECT', 'Your password is not correct.', []))
+    .mockResolvedValue({ operationId: 'op', result: 'success', target: 'selector', metadata: {}, selector: 'selector', secret: 'one-time-secret', secretUnavailable: false });
+  render(<TokensScreen api={api} session={{ ...session, capabilities: every }} onSessionLost={vi.fn()} />);
+
+  await screen.findByText('No tokens for this account.');
+  await userEvent.click(screen.getByRole('button', { name: 'Create token' }));
+  const dialog = within(screen.getByRole('dialog'));
+  await userEvent.type(dialog.getByLabelText(/^Token name/), 'automation');
+  await userEvent.click(dialog.getByLabelText('status.read'));
+  await userEvent.click(dialog.getByLabelText('tokens.manageAll'));
+  expect(dialog.queryByLabelText(/^Your current password/)).not.toBeInTheDocument();
+  await userEvent.click(dialog.getByLabelText('tokens.manageSelf'));
+  const password = dialog.getByLabelText(/^Your current password/);
+  expect(password).toBeRequired();
+
+  // A wrong password is said on its field, which is emptied for another try.
+  await userEvent.type(password, 'wrong');
+  await userEvent.click(dialog.getByRole('button', { name: 'Create token' }));
+  expect(await dialog.findByText('Your password is not correct.')).toBeInTheDocument();
+  expect(password).toHaveValue('');
+  expect(password).toHaveFocus();
+  expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ scope: every, password: 'wrong' }));
+
+  // Narrowed again, the token needs no password, and one typed before is not sent.
+  await userEvent.type(password, 'typed-before');
+  await userEvent.click(dialog.getByLabelText('status.read'));
+  expect(dialog.queryByLabelText(/^Your current password/)).not.toBeInTheDocument();
+  await userEvent.click(dialog.getByRole('button', { name: 'Create token' }));
+  expect(await screen.findByLabelText('One-time bearer token')).toHaveValue('selector.one-time-secret');
+  expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ scope: ['tokens.manageAll', 'tokens.manageSelf'], password: undefined }));
 });
