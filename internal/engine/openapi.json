@@ -9372,6 +9372,16 @@
           "password": {"type": "string", "minLength": 1, "maxLength": 512}
         }
       },
+      "ExternalIdentity": {
+        "type": "object",
+        "description": "Who an account that signs in through the OpenID Connect provider is there. Absent for a local account, which signs in with a password or an API token.",
+        "additionalProperties": false,
+        "required": ["issuer", "subject"],
+        "properties": {
+          "issuer": {"type": "string"},
+          "subject": {"type": "string"}
+        }
+      },
       "WebAccount": {
         "type": "object",
         "additionalProperties": false,
@@ -9379,7 +9389,8 @@
         "properties": {
           "id": {"type": "string", "format": "uuid"},
           "login": {"type": "string"},
-          "displayName": {"type": "string"}
+          "displayName": {"type": "string"},
+          "external": {"$ref": "#/components/schemas/ExternalIdentity"}
         }
       },
       "WebSession": {
@@ -11791,7 +11802,8 @@
           "roleIds": {"type": "array", "items": {"type": "string"}},
           "revision": {"type": "integer", "minimum": 0},
           "createdAt": {"type": "integer", "minimum": 0},
-          "updatedAt": {"type": "integer", "minimum": 0}
+          "updatedAt": {"type": "integer", "minimum": 0},
+          "external": {"$ref": "#/components/schemas/ExternalIdentity"}
         }
       },
       "UserPage": {

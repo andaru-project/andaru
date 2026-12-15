@@ -92,9 +92,10 @@ type webLoginRequest struct {
 }
 
 type webAccountView struct {
-	ID          string `json:"id"`
-	Login       string `json:"login"`
-	DisplayName string `json:"displayName"`
+	ID          string                     `json:"id"`
+	Login       string                     `json:"login"`
+	DisplayName string                     `json:"displayName"`
+	External    *identity.ExternalIdentity `json:"external,omitempty"`
 }
 
 type webSessionResponse struct {
@@ -875,7 +876,7 @@ func sessionResponse(account identity.Account, capabilities []authz.Capability, 
 		capabilities = []authz.Capability{}
 	}
 	return webSessionResponse{
-		Account:      webAccountView{ID: account.ID, Login: account.Login, DisplayName: account.DisplayName},
+		Account:      webAccountView{ID: account.ID, Login: account.Login, DisplayName: account.DisplayName, External: account.External},
 		Capabilities: capabilities, CSRFToken: csrf, ExpiresAt: expires.UTC(), IdleTimeoutSeconds: webSessionIdleSeconds,
 	}
 }

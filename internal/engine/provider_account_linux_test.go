@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -39,7 +40,11 @@ func TestProviderAccountAPI(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := httptest.NewRequest(method, path, strings.NewReader(string(raw)))
-		r.Header.Set("Content-Type", "application/json")
+		if method == http.MethodGet {
+			r = httptest.NewRequest(method, path, nil)
+		} else {
+			r.Header.Set("Content-Type", "application/json")
+		}
 		operations++
 		r.Header.Set("Idempotency-Key", "provider-"+strconv.Itoa(operations))
 		w := httptest.NewRecorder()
@@ -107,6 +112,23 @@ func TestProviderAccountAPI(t *testing.T) {
 
 	if w := call(handler, provider, http.MethodPost, "/api/v1/tokens", token(worker.ID, narrow, "")); w.Code != http.StatusCreated {
 		t.Fatalf("a service account's token: %d %s", w.Code, w.Body)
+	}
+	// The list and the account itself say which accounts are the provider's, and whose.
+	var page struct {
+		Items []map[string]any `json:"items"`
+	}
+	if w := call(handler, admin, http.MethodGet, "/api/v1/users", nil); json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Items) != 4 {
+		t.Fatalf("list: %d %s", w.Code, w.Body)
+	}
+	var one map[string]any
+	if w := call(handler, admin, http.MethodGet, user, nil); json.Unmarshal(w.Body.Bytes(), &one) != nil {
+		t.Fatalf("account: %d %s", w.Code, w.Body)
+	}
+	who := map[string]any{"issuer": "https://auth.example.net", "subject": "alice"}
+	for _, item := range append(page.Items, one) {
+		if external, ok := item["external"]; ok != (item["id"] == alice.ID) || ok && !reflect.DeepEqual(external, who) {
+			t.Fatalf("account %v", item)
+		}
 	}
 	for _, enabled := range []bool{false, true} {
 		if w := call(handler, admin, http.MethodPatch, user, map[string]any{"enabled": enabled, "expectedRevision": revision()}); w.Code != http.StatusOK {

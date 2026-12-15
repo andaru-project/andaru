@@ -113,6 +113,8 @@ type userView struct {
 	Revision    int64    `json:"revision"`
 	CreatedAt   int64    `json:"createdAt"`
 	UpdatedAt   int64    `json:"updatedAt"`
+	// External is who a provider account is at the sign-in provider; absent for a local account.
+	External *identity.ExternalIdentity `json:"external,omitempty"`
 }
 
 type roleView struct {
@@ -1158,7 +1160,7 @@ func viewUser(account identity.Account, revision int64) userView {
 		roles = []string{}
 	}
 	return userView{ID: account.ID, Login: account.Login, DisplayName: account.DisplayName, Kind: string(account.Kind), Enabled: account.Enabled,
-		RoleIDs: slices.Clone(roles), Revision: revision, CreatedAt: account.CreatedAt, UpdatedAt: account.UpdatedAt}
+		RoleIDs: slices.Clone(roles), Revision: revision, CreatedAt: account.CreatedAt, UpdatedAt: account.UpdatedAt, External: account.External}
 }
 
 func restrictCapabilities(scope, current []authz.Capability) []authz.Capability {
