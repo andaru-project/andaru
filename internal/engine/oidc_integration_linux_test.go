@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -17,6 +16,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,13 +34,31 @@ const (
 	signInSource = "192.0.2.20"
 )
 
+// signInInstant is the time at the provider, and for the engine's checks of what it answers.
+var signInInstant = time.Unix(1_800_000_000, 0)
+
+func signInNow() time.Time { return signInInstant }
+
+// countingStore counts the failures counted against a source.
+type countingStore struct {
+	identity.Store
+	counted atomic.Int64
+}
+
+func (s *countingStore) ProviderSignInFailed(ctx context.Context, source string) error {
+	s.counted.Add(1)
+	return s.Store.ProviderSignInFailed(ctx, source)
+}
+
 // signInFixture is the web API with a saved provider, which it reaches through a relay as the engine does. Group g0
 // gives the Administrator role, and g1 the read-only one.
 type signInFixture struct {
 	*providerFixture
 	store identity.Store
-	web   *webAPI
-	fake  *oidctest.Provider
+	// counted is how many failures the web API counted against a source.
+	counted *atomic.Int64
+	web     *webAPI
+	fake    *oidctest.Provider
 }
 
 func newSignInFixture(t *testing.T) *signInFixture {
@@ -58,6 +77,7 @@ func newSignInFixture(t *testing.T) *signInFixture {
 			t.Errorf("relay: %v", err)
 		}
 	})
+	// Serve says nothing when it listens; the deadline only ends a wait for a socket that never comes.
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		if c, err := net.Dial("unix", socket); err == nil {
 			_ = c.Close()
@@ -67,10 +87,12 @@ func newSignInFixture(t *testing.T) *signInFixture {
 		}
 	}
 
-	f := &signInFixture{providerFixture: p, store: p.identities.(identity.Store), fake: oidctest.New(t, "/andaru/", time.Now)}
-	f.web = &webAPI{identities: f.store, configuration: p.syncFixture.store, coordinator: p.coordinator, stateDir: p.stateDir,
+	f := &signInFixture{providerFixture: p, store: p.identities.(identity.Store), fake: oidctest.New(t, "/andaru/", signInNow)}
+	counting := &countingStore{Store: f.store}
+	f.counted = &counting.counted
+	f.web = &webAPI{identities: counting, configuration: p.syncFixture.store, coordinator: p.coordinator, stateDir: p.stateDir,
 		origins: map[string]struct{}{signInOrigin: {}}, hosts: map[string]struct{}{"router.example": {}},
-		SignIns: oidc.New(func(ca string) *http.Client { return relay.Client(socket, ca) }, time.Now)}
+		SignIns: oidc.New(func(ca string) *http.Client { return relay.Client(socket, ca) }, signInNow)}
 	p.save(t, f.settings(authz.AdministratorRoleID, authz.ReadOnlyRoleID))
 	f.groups("g0")
 	return f
@@ -346,9 +368,7 @@ func TestCallbackWithoutAnAttempt(t *testing.T) {
 	}
 	cookie, query := f.start(t)
 	_, other := f.start(t)
-	for range 6 { // more than the limiter takes
-		expired("no cookie", nil, query)
-	}
+	expired("no cookie", nil, query)
 	expired("another cookie", &http.Cookie{Name: webAttemptCookie, Value: "x"}, query)
 	expired("another state", cookie, other)
 	expired("used", cookie, query)
@@ -363,30 +383,86 @@ func TestCallbackWithoutAnAttempt(t *testing.T) {
 			t.Fatalf("recorded %+v", e)
 		}
 	}
-	f.save(t, f.settings(authz.AdministratorRoleID))
-	f.wantCode(t, "")
+	if n := f.counted.Load(); n != 0 {
+		t.Fatalf("%d counted", n)
+	}
 }
 
-// Five refused answers limit a source's sign-ins through the provider, and never its passwords.
+// A limited source starts and finishes no sign-in through the provider, and still signs in with a password.
 func TestProviderSignInFailuresAreLimited(t *testing.T) {
 	f := newSignInFixture(t)
-	f.fake.Set(func(a *oidctest.Answers) { a.Claims["nonce"] = "other" })
-	before := f.last(t)
 	waiting, query := f.start(t)
-	for range 5 {
-		f.wantCode(t, signInFailed)
+	for range 20 { // the longest backoff, a quarter of an hour, which the rest of the test does not outlast
+		if err := f.store.ProviderSignInFailed(t.Context(), signInSource); err != nil {
+			t.Fatal(err)
+		}
 	}
-	f.wantFailure(t, before, audit.ReasonTokenInvalid, "")
-	if code, _ := f.back(t, waiting, query); code != signInFailed || f.fake.Asked("/token") != 5 {
+	before := f.last(t)
+	if code, _ := f.back(t, waiting, query); code != signInFailed || f.fake.Asked("/token") != 0 {
 		t.Fatalf("a limited callback: %q, %d requests", code, f.fake.Asked("/token"))
 	}
 	if w := f.call(http.MethodPost, oidcPath, "", nil); w.Code != http.StatusTooManyRequests || !strings.Contains(w.Body.String(), string(webOidcRateLimited)) {
 		t.Fatalf("start: %d %s", w.Code, w.Body)
 	}
-	if events := f.events(t, before); len(events) < 2 || events[1].Action != audit.ActionLoginBackoff || events[1].Metadata[audit.MetadataReasonCode] != audit.ReasonRateLimited {
-		t.Fatalf("recorded %+v", events)
+	events := f.events(t, before)
+	if len(events) == 0 {
+		t.Fatal("nothing recorded")
+	}
+	for _, e := range events {
+		if e.Action != audit.ActionLoginBackoff || e.Metadata[audit.MetadataReasonCode] != audit.ReasonRateLimited {
+			t.Fatalf("recorded %+v", e)
+		}
 	}
 	f.password(t)
+}
+
+// Which refusals count against the source: those the provider's answer is at fault for, and no other.
+func TestWhatCountsAgainstTheSource(t *testing.T) {
+	for _, tc := range []struct {
+		reason, code string
+		counted      int64
+		change       func(*testing.T, *signInFixture)
+	}{
+		{audit.ReasonProviderRefused, signInFailed, 1, func(_ *testing.T, f *signInFixture) {
+			f.fake.Set(func(a *oidctest.Answers) {
+				a.Handle["/token"] = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }
+			})
+		}},
+		{audit.ReasonTokenExpired, signInFailed, 1, func(_ *testing.T, f *signInFixture) {
+			f.fake.Set(func(a *oidctest.Answers) { a.Claims["exp"] = signInInstant.Unix() - 1 })
+		}},
+		{audit.ReasonTokenInvalid, signInFailed, 1, func(_ *testing.T, f *signInFixture) {
+			f.fake.Set(func(a *oidctest.Answers) { a.Claims["nonce"] = "other" })
+		}},
+		{audit.ReasonNoMappedRole, signInNoAccess, 0, func(_ *testing.T, f *signInFixture) { f.groups("other") }},
+		{audit.ReasonAccountDisabled, signInNoAccess, 0, func(t *testing.T, f *signInFixture) {
+			f.wantCode(t, "")
+			if err := f.store.DisableAccount(t.Context(), f.alice(t).ID, f.revision(t)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{audit.ReasonStandbyAccount, signInStandby, 0, func(t *testing.T, f *signInFixture) {
+			if err := f.sync.setRole(syncRoleStandby); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{audit.ReasonProviderUnreachable, signInUnavailable, 0, func(_ *testing.T, f *signInFixture) {
+			f.fake.Set(func(a *oidctest.Answers) {
+				a.Handle["/token"] = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }
+			})
+		}},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			f := newSignInFixture(t)
+			tc.change(t, f)
+			before := f.last(t)
+			f.wantCode(t, tc.code)
+			events := f.events(t, before)
+			if len(events) != 1 || events[0].Metadata[audit.MetadataReasonCode] != tc.reason || f.counted.Load() != tc.counted {
+				t.Fatalf("recorded %+v, counted %d, want %d", events, f.counted.Load(), tc.counted)
+			}
+		})
+	}
 }
 
 // A provider that cannot be reached is not the person's failure, and passwords work meanwhile.
@@ -404,10 +480,8 @@ func TestProviderUnreachable(t *testing.T) {
 	f.wantFailure(t, before, audit.ReasonProviderUnreachable, "")
 	value := f.settings(authz.ReadOnlyRoleID) // other settings, whose metadata is not in memory
 	f.save(t, value)
-	for range 6 {
-		if w := f.call(http.MethodPost, oidcPath, "", nil); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), string(webOidcUnavailable)) || len(w.Result().Cookies()) != 0 {
-			t.Fatalf("start: %d %s", w.Code, w.Body)
-		}
+	if w := f.call(http.MethodPost, oidcPath, "", nil); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), string(webOidcUnavailable)) || len(w.Result().Cookies()) != 0 || f.counted.Load() != 0 {
+		t.Fatalf("start: %d %s, counted %d", w.Code, w.Body, f.counted.Load())
 	}
 	f.password(t)
 }
@@ -425,6 +499,8 @@ func TestProviderSignInsWaiting(t *testing.T) {
 		browsers = append(browsers, browser{cookie, query})
 	}
 	arrived, release := make(chan struct{}, 8), make(chan struct{})
+	open := sync.OnceFunc(func() { close(release) })
+	defer open()
 	f.fake.Set(func(a *oidctest.Answers) {
 		a.Handle["/token"] = func(w http.ResponseWriter, _ *http.Request) {
 			arrived <- struct{}{}
@@ -443,8 +519,11 @@ func TestProviderSignInsWaiting(t *testing.T) {
 		<-arrived
 	}
 	f.wantCode(t, signInUnavailable)
+	if n := f.fake.Asked("/token"); n != 8 {
+		t.Fatalf("%d requests, the ninth's included", n)
+	}
 	f.password(t)
-	close(release)
+	open()
 	for range 8 {
 		if location := <-codes; location != "/?signIn="+signInUnavailable {
 			t.Fatalf("to %q", location)
@@ -478,12 +557,41 @@ func TestBrowserLeavesDuringASignIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range 5 {
-		f.web.refuseProviderSignIn(ctx, signInSource, provider, &oidc.Error{Reason: audit.ReasonTokenInvalid})
-	}
+	f.web.refuseProviderSignIn(ctx, signInSource, provider, &oidc.Error{Reason: audit.ReasonTokenInvalid})
 	f.wantFailure(t, before, audit.ReasonTokenInvalid, "")
-	if err := f.store.BeginProviderSignIn(t.Context(), signInSource); !errors.Is(err, identity.ErrRateLimited) {
-		t.Fatalf("not counted: %v", err)
+	if n := f.counted.Load(); n != 1 {
+		t.Fatalf("%d counted", n)
+	}
+	before = f.last(t)
+	f.web.refuseProviderSignIn(ctx, signInSource, provider, &oidc.Error{Reason: audit.ReasonProviderUnreachable, Status: http.StatusBadGateway})
+	f.wantFailure(t, before, audit.ReasonProviderUnreachable, "")
+}
+
+// leavingStore is a store during whose write of an account the browser leaves.
+type leavingStore struct {
+	identity.Store
+	leave context.CancelFunc
+}
+
+func (s leavingStore) SyncProviderAccount(ctx context.Context, in identity.ProviderSignIn) (identity.Account, error) {
+	account, err := s.Store.SyncProviderAccount(ctx, in)
+	s.leave()
+	return account, err
+}
+
+// A browser that leaves while its account is written does not leave the operation without an outcome.
+func TestBrowserLeavesDuringTheAccountsWrite(t *testing.T) {
+	f := newSignInFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	f.coordinator.identities = leavingStore{f.coordinator.identities, cancel}
+	cookie, query := f.start(t)
+	before := f.last(t)
+	f.call(http.MethodGet, oidcCallbackPath+"?"+query.Encode(), "", func(r *http.Request) {
+		r.AddCookie(cookie)
+		*r = *r.WithContext(ctx)
+	})
+	if events := f.events(t, before); len(events) != 1 || events[0].Action != audit.ActionAccountCreated || events[0].Result != audit.ResultSuccess || events[0].Target != f.alice(t).ID {
+		t.Fatalf("recorded %+v", events)
 	}
 }
 
@@ -569,7 +677,8 @@ func (s heldStore) StartProviderSession(ctx context.Context, id string, epoch ui
 // then takes away the roles it stored.
 func TestProviderSaveAgainstASignIn(t *testing.T) {
 	f := newSignInFixture(t)
-	held := heldStore{f.store, make(chan struct{}), make(chan struct{})}
+	held := heldStore{f.store, make(chan struct{}, 2), make(chan struct{}, 2)}
+	defer close(held.release) // lets go of what a failed check leaves held
 	cookie, query := f.start(t)
 	codes := make(chan string, 1)
 	back := func() {

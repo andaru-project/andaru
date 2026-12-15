@@ -214,7 +214,8 @@ func (c *securityCoordinator) providerAccount(ctx context.Context, source string
 	if known {
 		action, target, metadata = audit.ActionAccountUpdated, account.ID, map[string]string{audit.MetadataChanged: "true"}
 	}
-	execution, err := c.executeUnder(ctx, lockHeld, requestActor{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: source},
+	// A browser that leaves between the intent and its outcome does not leave the operation open.
+	execution, err := c.executeUnder(context.WithoutCancel(ctx), lockHeld, requestActor{Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: source},
 		"op-"+rand.Text(), []byte("provider-sign-in\x00"+external.Issuer+"\x00"+external.Subject), action, audit.CategoryProtected, target, metadata,
 		func(ctx context.Context) (string, any, error) {
 			var err error
@@ -251,8 +252,8 @@ func (h *webAPI) refuseProviderSignIn(ctx context.Context, source string, provid
 		slog.ErrorContext(ctx, "a sign-in through the provider failed in Andaru", "error", err)
 		return signInFailed
 	}
-	if refused.Reason == audit.ReasonProviderUnreachable && ctx.Err() != nil {
-		return signInUnavailable // the browser left, which says nothing about the provider
+	if refused.Reason == audit.ReasonProviderUnreachable && refused.Status == 0 && ctx.Err() != nil {
+		return signInUnavailable // the browser left a silent provider, which says nothing about it
 	}
 	ctx = context.WithoutCancel(ctx) // a browser that leaves now does not keep the failure from being counted
 	slog.WarnContext(ctx, "a sign-in through the provider was refused", "reason", refused.Reason, "step", refused.Step, "host", refused.Host, "status", refused.Status)

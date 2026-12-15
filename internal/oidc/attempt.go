@@ -41,6 +41,9 @@ func random() secret.SecretValue { return secret.SecretValue(oauth2.GenerateVeri
 // Begin begins a sign-in of the browser at source. It returns the provider's page the person signs in on, and the
 // cookie that ties the attempt to the browser. Its errors are Errors.
 func (c *Client) Begin(ctx context.Context, provider *config.Provider, source, redirectURI string) (authorizationURL string, cookie secret.SecretValue, err error) {
+	if err = ready(provider); err != nil {
+		return "", "", err
+	}
 	m := c.cached(provider)
 	if m == nil {
 		leave, err := c.wait()

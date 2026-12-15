@@ -143,6 +143,10 @@ func providerOf(state savedState) (*Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Provider{Issuer: o.Issuer, ClientID: o.ClientID, ClientSecret: coreValue(state.Secrets, o.ClientSecret.Secret),
+	var clientSecret secret.SecretValue
+	if !o.ClientSecret.Unresolved { // a local secret of that name is another provider's
+		clientSecret = coreValue(state.Secrets, o.ClientSecret.Secret)
+	}
+	return &Provider{Issuer: o.Issuer, ClientID: o.ClientID, ClientSecret: clientSecret,
 		Scopes: o.Scopes, GroupsClaim: o.GroupsClaim, CACertificate: o.CACertificate, Digest: sha256.Sum256(raw), roles: o.Roles}, nil
 }

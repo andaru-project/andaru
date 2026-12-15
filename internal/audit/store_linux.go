@@ -526,13 +526,7 @@ func openDatabase(ctx context.Context, stateDir string) (*sql.DB, error) {
 		if txErr = tx.Commit(); txErr != nil {
 			return fail(txErr)
 		}
-	} else if appID != applicationID {
-		return fail(errors.New("audit database application or layout mismatch"))
-	} else if version >= 1 && version < LayoutVersion {
-		if err = migrateAuditV2(ctx, db); err != nil {
-			return fail(err)
-		}
-	} else if version != LayoutVersion {
+	} else if appID != applicationID || version != LayoutVersion {
 		return fail(errors.New("audit database application or layout mismatch"))
 	}
 	if err = verifySchema(ctx, db); err != nil {
@@ -620,7 +614,7 @@ func probeDatabase(ctx context.Context, path string) error {
 	if err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if appID != applicationID || version < 1 || version > LayoutVersion {
+	if appID != applicationID || version != LayoutVersion {
 		return errors.New("audit database application or layout mismatch")
 	}
 	return nil

@@ -303,8 +303,8 @@ and before the network is up: exactly when people sign in with a password.
 
 ### Schema
 
-The identity database gets one table and one session column. `LayoutVersion` becomes 3. Andaru is unreleased, so there
-is no migration.
+The identity database gets one table and one session column. Its `LayoutVersion` goes up with each change to it, here and
+in section 8. Andaru is unreleased, so there is no migration: the engine refuses a database of another layout.
 
 ```sql
 CREATE TABLE external_identities (
@@ -497,9 +497,10 @@ first, and the second is nobody's failure. Nor is a browser that leaves while th
 fails is recorded like a callback.
 
 `provider_unreachable` is any failure to get the metadata or the keys, whatever is wrong with them, and for the token
-and UserInfo endpoints a connection that fails, an answer cut short or a 5xx status. Their other error statuses, and an
-OAuth error in a 2xx answer, are `provider_refused`. An answer that says success and is not what it should be is
-`token_invalid`, as is missing groups with no UserInfo endpoint to ask.
+and UserInfo endpoints a connection that fails, an answer cut short or a 5xx status. It is also a client secret that a
+restore left unresolved, for which the provider is not asked; the engine's log says so. The endpoints' other error
+statuses, and an OAuth error in a 2xx answer, are `provider_refused`. An answer that says success and is not what it
+should be is `token_invalid`, as is missing groups with no UserInfo endpoint to ask.
 
 ### Messages
 
@@ -601,7 +602,7 @@ reads response bodies without a limit; and its errors contain response bodies.
 
 ## 11. Tests
 
-Deterministic, with no network and no real clock:
+Deterministic, with no network but the loopback and no real clock:
 
 - **Fake provider.** A small test package runs an `httptest` TLS server with discovery, JWKS, token and UserInfo
   endpoints and keys generated in the test. Each test changes one thing: a claim, the algorithm, the key, a status. It

@@ -106,6 +106,7 @@
         "x-andaru-web-auth-route": true,
         "responses": {
           "200": {"description": "Whether a provider is configured, and nothing else about it", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["configured"], "properties": {"configured": {"type": "boolean"}}}}}},
+          "400": {"description": "A query string or a request body"},
           "503": {"description": "The configuration is unavailable"}
         }
       },

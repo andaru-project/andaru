@@ -259,4 +259,9 @@ func TestOIDCProvider(t *testing.T) {
 	if other := save(map[string]any{"clientSecret": map[string]any{}, "roles": roles[:3]}, "9"); other.Digest == first.Digest {
 		t.Fatal("another mapping has the same digest")
 	}
+	// A restore that left the secret unresolved keeps a local one of that name, which is not this provider's.
+	s.Config.OIDC.ClientSecret.Unresolved = true
+	if restored, err := providerOf(s); err != nil || restored.ClientSecret != "" {
+		t.Fatalf("an unresolved secret has a value (%v)", err)
+	}
 }

@@ -1,13 +1,16 @@
 package oidc
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +18,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -139,10 +143,15 @@ func TestClientAuthentication(t *testing.T) {
 func TestIDTokenChecks(t *testing.T) {
 	f := newFixture(t, "")
 	now := f.clock.Unix()
-	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
+	var keys [2]jose.JSONWebKey // the provider's, and another of the same algorithm
+	for i := range keys {
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[i] = jose.JSONWebKey{Key: key, Algorithm: "RS256"}
 	}
+	f.fake.UseKey(keys[0].Key.(*rsa.PrivateKey), jose.RS256)
 	const checked = "its signature, issuer, audience or times"
 	claim := func(name string, value any) func(*oidctest.Answers) {
 		return func(a *oidctest.Answers) { a.Claims[name] = value }
@@ -158,7 +167,7 @@ func TestIDTokenChecks(t *testing.T) {
 	}{
 		{"unchanged", func(*oidctest.Answers) {}, "", ""},
 		{"another key", signed(func(c []byte) string {
-			return oidctest.Sign(jose.JSONWebKey{Key: other, Algorithm: "ES256"}, c)
+			return oidctest.Sign(keys[1], c)
 		}), audit.ReasonTokenInvalid, checked},
 		{"none", signed(func(c []byte) string {
 			return base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none"}`)) + "." + base64.RawURLEncoding.EncodeToString(c) + "."
@@ -168,8 +177,9 @@ func TestIDTokenChecks(t *testing.T) {
 		}), audit.ReasonTokenInvalid, checked},
 		{"no ID token", signed(func([]byte) string { return "" }), audit.ReasonTokenInvalid, checked},
 		{"claims changed after signing", signed(func(c []byte) string {
-			parts := strings.Split(oidctest.Sign(jose.JSONWebKey{Key: other, Algorithm: "ES256"}, c), ".")
-			return parts[0] + "." + base64.RawURLEncoding.EncodeToString([]byte("{}")) + "." + parts[2]
+			parts := strings.Split(oidctest.Sign(keys[0], c), ".")
+			changed := bytes.Replace(c, []byte(oidctest.Subject), []byte("mallory"), 1)
+			return parts[0] + "." + base64.RawURLEncoding.EncodeToString(changed) + "." + parts[2]
 		}), audit.ReasonTokenInvalid, checked},
 		{"iss", claim("iss", "https://other.example.net"), audit.ReasonTokenInvalid, checked},
 		{"iss, a slash more", claim("iss", f.fake.Issuer+"/"), audit.ReasonTokenInvalid, checked},
@@ -186,6 +196,7 @@ func TestIDTokenChecks(t *testing.T) {
 		{"nbf in 5 minutes", claim("nbf", now+300), "", ""},
 		{"nbf a second later", claim("nbf", now+301), audit.ReasonTokenInvalid, checked},
 		{"iat missing", claim("iat", nil), audit.ReasonTokenInvalid, "no time of issue"},
+		{"iat null", claim("iat", json.RawMessage("null")), audit.ReasonTokenInvalid, checked},
 		{"iat long ago", claim("iat", now-86400), "", ""},
 		{"nonce", claim("nonce", "other"), audit.ReasonTokenInvalid, "nonce"},
 		{"nonce missing", claim("nonce", nil), audit.ReasonTokenInvalid, "nonce"},
@@ -412,6 +423,8 @@ func TestMetadataFailures(t *testing.T) {
 		"token":         func(a *oidctest.Answers) { a.Metadata["token_endpoint"] = plain },
 		"keys":          func(a *oidctest.Answers) { a.Metadata["jwks_uri"] = plain },
 		"userinfo":      func(a *oidctest.Answers) { a.Metadata["userinfo_endpoint"] = plain },
+		"no host":       func(a *oidctest.Answers) { a.Metadata["token_endpoint"] = "https://:443/token" },
+		"a wrong type":  func(a *oidctest.Answers) { a.Metadata["token_endpoint_auth_methods_supported"] = "client_secret_post" },
 		"keys missing":  func(a *oidctest.Answers) { a.Metadata["jwks_uri"] = nil },
 	} {
 		f := newFixture(t, "")
@@ -521,6 +534,8 @@ func TestAttempts(t *testing.T) {
 	}
 
 	// The ninth of a source takes the place of its oldest.
+	neighbor, neighborState := must("192.0.2.8")
+	f.clock = f.clock.Add(time.Second)
 	first, firstState := must(source)
 	f.clock = f.clock.Add(time.Second)
 	second, secondState := must(source)
@@ -533,6 +548,9 @@ func TestAttempts(t *testing.T) {
 	}
 	if _, ok = f.Take(second, secondState); !ok {
 		t.Fatal("the second is gone")
+	}
+	if _, ok = f.Take(neighbor, neighborState); !ok {
+		t.Fatal("another source's older attempt made room")
 	}
 	for i := len(f.Attempts); i < maxAttempts; i++ {
 		must(fmt.Sprintf("2001:db8::%x", i))
@@ -557,6 +575,7 @@ func TestWaiting(t *testing.T) {
 	const path = "/.well-known/openid-configuration"
 	f := newFixture(t, "")
 	arrived, release := make(chan struct{}, maxWaiting), make(chan struct{})
+	defer close(release)
 	f.fake.Set(func(a *oidctest.Answers) {
 		a.Handle[path] = func(_ http.ResponseWriter, r *http.Request) {
 			arrived <- struct{}{}
@@ -587,9 +606,77 @@ func TestWaiting(t *testing.T) {
 	for range maxWaiting {
 		refused(t, <-results, audit.ReasonProviderUnreachable, "metadata")
 	}
-	close(release)
 	if n := f.fake.Asked(path); n != 1 {
 		t.Fatalf("%d requests", n)
+	}
+}
+
+// The code's redemption takes a place too.
+func TestRedeemWaits(t *testing.T) {
+	f := newFixture(t, "")
+	attempt, query := f.begin(t)
+	for range maxWaiting {
+		f.waiting <- struct{}{}
+	}
+	_, err := f.Redeem(t.Context(), f.settings, attempt, query)
+	refused(t, err, audit.ReasonProviderUnreachable, "waiting")
+	if n := f.fake.Asked("/token"); n != 0 {
+		t.Fatalf("%d requests", n)
+	}
+}
+
+// The shared request for the metadata outlives the caller that began it.
+func TestDiscoveryOutlivesItsCaller(t *testing.T) {
+	const path = "/.well-known/openid-configuration"
+	f := newFixture(t, "")
+	arrived, release := make(chan struct{}, 2), make(chan struct{})
+	open := sync.OnceFunc(func() { close(release) })
+	defer open()
+	f.fake.Set(func(a *oidctest.Answers) {
+		a.Handle[path] = func(w http.ResponseWriter, _ *http.Request) {
+			arrived <- struct{}{}
+			<-release
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%[2]q,"token_endpoint":%[2]q,"jwks_uri":%[2]q}`, f.fake.Issuer, f.fake.URL+"/x")
+		}
+	})
+	begin := func(ctx context.Context) <-chan error {
+		result := make(chan error, 1)
+		go func() {
+			_, _, err := f.Begin(ctx, f.settings, source, redirect)
+			result <- err
+		}()
+		return result
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	first := begin(ctx)
+	<-arrived
+	second := begin(t.Context())
+	cancel()
+	refused(t, <-first, audit.ReasonProviderUnreachable, "metadata")
+	open()
+	if err := <-second; err != nil || f.fake.Asked(path) != 1 {
+		t.Fatalf("the second caller: %v, %d requests", err, f.fake.Asked(path))
+	}
+}
+
+// Without its secret the provider is not asked, whether its metadata is in memory or not.
+func TestClientSecretMissing(t *testing.T) {
+	f := newFixture(t, "")
+	missing := *f.settings
+	missing.ClientSecret = ""
+	_, _, err := f.Begin(t.Context(), &missing, source, redirect)
+	refused(t, err, audit.ReasonProviderUnreachable, "client secret")
+	if n := f.fake.Asked("/.well-known/openid-configuration"); n != 0 {
+		t.Fatalf("%d requests", n)
+	}
+	attempt, query := f.begin(t)
+	_, _, err = f.Begin(t.Context(), &missing, source, redirect)
+	refused(t, err, audit.ReasonProviderUnreachable, "client secret")
+	_, err = f.Redeem(t.Context(), &missing, attempt, query)
+	refused(t, err, audit.ReasonProviderUnreachable, "client secret")
+	if n := f.fake.Asked("/token"); n != 0 || len(f.Attempts) != 0 {
+		t.Fatalf("%d requests, %d attempts", n, len(f.Attempts))
 	}
 }
 
@@ -601,6 +688,7 @@ func (r roundTrip) RoundTrip(request *http.Request) (*http.Response, error) { re
 func TestSignInLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		end := make(chan struct{})
+		defer close(end)
 		c := New(func(string) *http.Client {
 			return &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
 				<-end
@@ -608,11 +696,10 @@ func TestSignInLimit(t *testing.T) {
 			})}
 		}, time.Now)
 		began := time.Now()
-		_, err := c.Redeem(t.Context(), &config.Provider{Issuer: "https://auth.example.net"}, Attempt{}, url.Values{"code": {"x"}})
+		_, err := c.Redeem(t.Context(), &config.Provider{Issuer: "https://auth.example.net", ClientSecret: "x"}, Attempt{}, url.Values{"code": {"x"}})
 		refused(t, err, audit.ReasonProviderUnreachable, "metadata")
 		if waited := time.Since(began); waited != 20*time.Second || len(c.waiting) != 0 {
 			t.Fatalf("waited %s, %d places still taken", waited, len(c.waiting))
 		}
-		close(end)
 	})
 }

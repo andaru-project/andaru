@@ -169,14 +169,15 @@ func (s *store) beginLogin(ctx context.Context, loginHash [32]byte, sources [2]s
 	if err != nil {
 		return err
 	}
-	sourceLimited, err := sourcesLimited(ctx, tx, passwordSide, sources[:sourceCount], now)
-	if err != nil {
-		return err
+	if !limited { // a refused login says nothing about its source, whose check could close the sources to everyone
+		if limited, err = sourcesLimited(ctx, tx, passwordSide, sources[:sourceCount], now); err != nil {
+			return err
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
-	if limited || sourceLimited {
+	if limited {
 		return ErrRateLimited
 	}
 	return nil

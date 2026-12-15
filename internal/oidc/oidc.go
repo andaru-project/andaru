@@ -42,7 +42,7 @@ const (
 // algorithms are those an ID token may be signed with, if the provider's metadata lists them.
 var algorithms = []string{oidc.RS256, oidc.RS384, oidc.RS512, oidc.PS256, oidc.PS384, oidc.PS512, oidc.ES256, oidc.ES384, oidc.ES512, oidc.EdDSA}
 
-// Error is a sign-in that failed. It never holds text the provider or a library wrote.
+// Error is a sign-in that failed. Subject apart, it never holds text the provider or a library wrote.
 type Error struct {
 	Reason string // an audit.Reason
 	Step   string
@@ -154,6 +154,15 @@ func failed(step, endpoint string, status *atomic.Int64) *Error {
 	return e
 }
 
+// ready refuses a provider whose client secret a restore or an import left to be set: without it no code can be
+// redeemed, so there is nothing to ask the provider.
+func ready(provider *config.Provider) error {
+	if provider.ClientSecret == "" {
+		return &Error{Reason: audit.ReasonProviderUnreachable, Step: "the client secret is not set"}
+	}
+	return nil
+}
+
 // wait takes one of the places to wait for the provider, until leave.
 func (c *Client) wait() (leave func(), err error) {
 	select {
@@ -224,7 +233,7 @@ func (c *Client) fetch(ctx context.Context, provider *config.Provider) (*metadat
 		endpoints = append(endpoints, userInfo)
 	}
 	for _, endpoint := range endpoints {
-		if u, err := url.Parse(endpoint); err != nil || u.Scheme != "https" || u.Host == "" {
+		if u, err := url.Parse(endpoint); err != nil || u.Scheme != "https" || u.Hostname() == "" {
 			return nil, unusable("the provider's metadata names an endpoint that is not https")
 		}
 	}
@@ -273,6 +282,9 @@ func (c *Client) Redeem(ctx context.Context, provider *config.Provider, attempt 
 		return Person{}, &Error{Reason: audit.ReasonProviderRefused, Step: "the provider's answer is an error"}
 	}
 
+	if err := ready(provider); err != nil {
+		return Person{}, err
+	}
 	leave, err := c.wait()
 	if err != nil {
 		return Person{}, err
@@ -366,7 +378,7 @@ func (c *Client) verify(ctx context.Context, provider *config.Provider, m *metad
 		return invalid("another audience")
 	case authorized && all.text("azp") != provider.ClientID:
 		return invalid("its authorized party")
-	case !issued || token.IssuedAt.IsZero():
+	case !issued:
 		return invalid("no time of issue")
 	case subtle.ConstantTimeCompare([]byte(token.Nonce), []byte(attempt.Nonce)) != 1:
 		return invalid("its nonce")
