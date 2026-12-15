@@ -238,6 +238,14 @@ it('confirms an apply awaiting confirmation and reports the server answer', asyn
   expect(onChanged).toHaveBeenCalled();
 });
 
+it('shows the time left to confirm beside the time of day', () => {
+  routes({ '/api/v1/applies': awaitingApplies });
+  vi.spyOn(performance, 'now').mockReturnValue(1000);
+  show({ ...awaiting, windowEnd: 91_000 });
+
+  expect(screen.getByText(/The firewall rolls back at/)).toHaveTextContent(`${clock('2026-11-21T12:05:00Z')} (1:30 left)`);
+});
+
 it('rolls back an apply awaiting confirmation', async () => {
   const fetchMock = routes({ '/api/v1/applies': awaitingApplies, 'POST /api/v1/applies/2/rollback': apply({ id: '2', savedVersion: '5', state: 'rolled_back', reason: { message: 'fallback', key: 'generation.requested' } }) });
   show(awaiting);

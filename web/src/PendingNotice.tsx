@@ -18,7 +18,7 @@ interface PendingNoticeProps {
 export function PendingNotice({ api, session, state, onChanged, onSessionLost }: PendingNoticeProps) {
   const timeZone = useTimeZone();
   const notice = state ? pendingNotice(state) : null;
-  const remaining = useCountdown(notice?.kind === 'awaiting' ? notice.apply.deadline : undefined);
+  const remaining = useCountdown(state?.windowEnd);
   const [busy, setBusy] = useState(false);
   // An error belongs to the apply it was about; another apply's notice does not show it.
   const [error, setError] = useState({ apply: '', message: '' });

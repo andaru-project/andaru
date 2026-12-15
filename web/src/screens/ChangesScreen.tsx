@@ -48,7 +48,7 @@ export function ChangesScreen({ api, session, state, stateError, connected, onCh
   const [refused, setRefused] = useState<Finding[]>([]);
   // standby says the engine refused the apply because this node is a standby: the message links to its role.
   const [standby, setStandby] = useState(false);
-  const remaining = useCountdown(latest?.state === 'awaiting_confirmation' ? latest.deadline : undefined);
+  const remaining = useCountdown(state?.windowEnd);
 
   // The review reads its own live and head versions and keeps them until reloaded, so a save made
   // meanwhile never swaps what Apply sends.

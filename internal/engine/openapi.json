@@ -11531,6 +11531,12 @@
             "format": "date-time",
             "description": "Present while awaiting confirmation: the wall-clock time shown for the end of the confirmation window. The window is elapsed time, so a correction of the clock neither moves this time nor changes when the window ends."
           },
+          "remainingSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600,
+            "description": "Present while awaiting confirmation: the whole seconds left to confirm when the answer was made, by the clock that decides the confirmation; 0 once the window has ended. Count down from it rather than to deadline, whose clock may differ from the client's."
+          },
           "reason": {
             "$ref": "#/components/schemas/EngineMessage",
             "description": "Present when the apply failed or was rolled back: why."

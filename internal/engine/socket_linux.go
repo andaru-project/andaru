@@ -426,7 +426,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		aliasesAPI:       aliasesAPI{feeds: feeds},
 		ddnsAPI:          &ddnsAPI{ddns: dynamicDNS, audits: audits},
 		retentionAPI:     pruner,
-		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, locked: coordinator.withAuthorizationLock, toStandby: applies.applyStandby, unlessAwaiting: applies.unlessAwaiting},
+		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, locked: coordinator.withAuthorizationLock, toStandby: applies.applyStandby, applyView: applies.view, unlessAwaiting: applies.unlessAwaiting},
 		addonsAPI:        addonsHandler,
 		addonCatalogAPI:  catalogs,
 		pkiAPI:           pkiHandler,

@@ -118,10 +118,13 @@ type applyView struct {
 	ID           string `json:"id"`
 	SavedVersion string `json:"savedVersion"`
 	// Standby marks the standby configuration derived from SavedVersion, which does not realize it.
-	Standby               bool        `json:"standby,omitempty"`
-	State                 string      `json:"state"`
-	Previous              *string     `json:"previous"`
-	Deadline              *time.Time  `json:"deadline,omitempty"`
+	Standby  bool       `json:"standby,omitempty"`
+	State    string     `json:"state"`
+	Previous *string    `json:"previous"`
+	Deadline *time.Time `json:"deadline,omitempty"`
+	// RemainingSeconds is the time left to confirm, rounded down, while the apply awaits confirmation. A client counts
+	// down from it: Deadline is a time of this host's wall clock, which neither the client's clock nor the window follows.
+	RemainingSeconds      *int        `json:"remainingSeconds,omitempty"`
 	Reason                *msg.Error  `json:"reason,omitempty"`
 	CreatedAt             time.Time   `json:"createdAt"`
 	ConfirmTimeoutSeconds int         `json:"confirmTimeoutSeconds"`
@@ -154,13 +157,12 @@ func (h *appliesHandler) view(g generation.Generation) applyView {
 	if int64(g.ID) == h.starting.Load() && g.ReasonIs(generation.ReasonNeverStarted) {
 		g.State = generation.State{State: generation.Activating}
 	}
-	return viewApply(g)
-}
-
-func viewApply(g generation.Generation) applyView {
 	v := applyView{
 		ID: strconv.Itoa(g.ID), SavedVersion: g.SavedVersion, Standby: g.Standby, State: g.State.State, Previous: idString(g.Previous),
 		Deadline: g.Deadline, Reason: g.Reason, CreatedAt: g.CreatedAt, ConfirmTimeoutSeconds: g.ConfirmTimeoutSeconds, Files: []applyFile{},
+	}
+	if g.State.State == generation.Awaiting {
+		v.RemainingSeconds = new(int(h.realizer.WindowLeft(g.State) / time.Second))
 	}
 	for _, f := range g.Files {
 		v.Files = append(v.Files, applyFile{Path: f.Path, Mode: f.Mode})
@@ -185,6 +187,8 @@ type appliesHandler struct {
 	stateDir    string
 	identities  applyIdentity
 	coordinator *securityCoordinator
+	// realizer only tells the time left to confirm an apply; runner changes the host. Tests set its clock.
+	realizer generation.Realizer
 	// stored hears of each generation once it is stored, before realize runs it, and again once realize returns;
 	// realize also tells of what it does, but only on a best-effort basis.
 	stored func(id int)
@@ -410,7 +414,7 @@ func (h *appliesHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if g, ok, _ := h.activate(ctx, w, r, input, input.Value, timeout, ""); ok {
-		writeJSON(w, r, http.StatusOK, viewApply(g))
+		writeJSON(w, r, http.StatusOK, h.view(g))
 	}
 }
 
@@ -851,5 +855,5 @@ func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, 
 	if g.Standby && verb == "rollback" {
 		h.revertStandby(ctx)
 	}
-	writeJSON(w, r, http.StatusOK, viewApply(g))
+	writeJSON(w, r, http.StatusOK, h.view(g))
 }

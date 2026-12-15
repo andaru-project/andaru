@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
@@ -54,6 +55,10 @@ func TestSyncRole(t *testing.T) {
 	// The switch to standby is the applies handler's (applyStandby): stood in for here, as it refuses or applies.
 	var refusal error
 	state := generation.Awaiting
+	now := generation.Instant{Boot: "boot-1", Since: time.Minute}
+	end := generation.Instant{Boot: "boot-1", Since: now.Since + 119*time.Second}
+	applies := &appliesHandler{realizer: generation.Realizer{Uptime: func() (generation.Instant, error) { return now, nil }}}
+	api.applyView = applies.view
 	api.toStandby = func(_ http.ResponseWriter, _ *http.Request, set func() error) (*generation.Generation, error) {
 		if refusal != nil {
 			return nil, refusal
@@ -64,7 +69,7 @@ func TestSyncRole(t *testing.T) {
 		if state == "" {
 			return nil, nil // it wrote why the apply was not made
 		}
-		return &generation.Generation{Manifest: generation.Manifest{ID: 4, SavedVersion: "7", Standby: true, ConfirmTimeoutSeconds: standbyTimeout}, State: generation.State{State: state}}, nil
+		return &generation.Generation{Manifest: generation.Manifest{ID: 4, SavedVersion: "7", Standby: true, ConfirmTimeoutSeconds: standbyTimeout}, State: generation.State{State: state, WindowEnd: &end}}, nil
 	}
 	// While an apply awaits confirmation, the node is not switched: no apply is confirmed on a standby, and a node
 	// switched to active would be left on a standby configuration.
@@ -81,7 +86,7 @@ func TestSyncRole(t *testing.T) {
 	}
 	refusal = nil
 	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"unique-admin-password-41","confirmTimeoutSeconds":45}`, both...), http.StatusBadRequest, "")
-	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"unique-admin-password-41"}`, both...), http.StatusOK, `"apply":{"id":"4","savedVersion":"7"`)
+	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"unique-admin-password-41"}`, both...), http.StatusOK, `"apply":{"id":"4","savedVersion":"7","standby":true,"state":"awaiting_confirmation","previous":null,"remainingSeconds":119,`)
 	if !f.sync.standby() || nudged != 1 {
 		t.Fatalf("standby %v, nudged %d", f.sync.standby(), nudged)
 	}

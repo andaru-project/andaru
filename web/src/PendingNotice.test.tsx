@@ -2,7 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ApiClient } from './api';
-import { clock, type ChangeState } from './changes';
+import { clock, loadChangeState, type ChangeState } from './changes';
 import { PendingNotice } from './PendingNotice';
 import { fetchRoutes, jsonResponse } from './test/fetch';
 import { apply, pointers, session } from './test/fixtures';
@@ -49,42 +49,68 @@ it('says an apply is activating, with nothing to act on', () => {
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });
 
-it('counts down to the server deadline and offers Confirm and Roll back', async () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-  vi.setSystemTime(new Date('2026-11-21T10:00:00Z'));
-  const deadline = '2026-11-21T10:01:30Z';
-  const fetchMock = fetchRoutes({ 'POST /api/v1/applies/2/confirmation': apply({ id: '2', state: 'confirmed' }) });
-  const onChanged = vi.fn();
-  render(notice(awaiting(deadline), admin, onChanged));
+// The browser's clocks, the wall clock and performance.now(), and the countdown's interval.
+const faked = { toFake: ['Date', 'performance', 'setInterval', 'clearInterval'] as Array<'Date' | 'performance' | 'setInterval' | 'clearInterval'> };
+// The firewall's time of day when its window has 90 seconds left.
+const deadline = '2026-11-21T10:01:30Z';
+
+// answered is the change state as the shell holds it once the engine answered that an apply has remainingSeconds left.
+function answered(remainingSeconds: number) {
+  fetchRoutes({
+    '/api/v1/applies': { ...awaiting(deadline).applies, items: [apply({ id: '2', state: 'awaiting_confirmation', deadline, remainingSeconds })] },
+    '/api/v1/versions': { items: [{ id: '3' }] },
+  });
+  return loadChangeState(new ApiClient('csrf'));
+}
+
+it.each([
+  ['the same as', '2026-11-21T10:00:00Z'], ['an hour ahead of', '2026-11-21T11:00:00Z'], ['an hour behind', '2026-11-21T09:00:00Z'],
+])("counts down from the engine's time left with the browser's clock %s the firewall's", async (_, browser) => {
+  vi.useFakeTimers({ ...faked, now: new Date(browser) });
+  render(notice(await answered(90)));
 
   expect(screen.getByRole('status')).toHaveTextContent(`Applied, awaiting confirmation: rolls back at ${clock(deadline)}`);
   expect(screen.getByText('1:30 left')).toBeInTheDocument();
   act(() => { vi.advanceTimersByTime(1000); });
   expect(screen.getByText('1:29 left')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Roll back' })).toBeInTheDocument();
+  // The browser's clock is corrected meanwhile.
+  vi.setSystemTime(new Date('2026-11-21T10:30:00Z'));
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(screen.getByText('1:28 left')).toBeInTheDocument();
+  act(() => { vi.advanceTimersByTime(90_000); });
+  expect(screen.getByText('0:00 left')).toBeInTheDocument();
+});
 
-  vi.useRealTimers();
+it('counts down again from each fresh answer, also one that says the same time left', async () => {
+  vi.useFakeTimers(faked);
+  const { rerender } = render(notice(await answered(90)));
+  act(() => { vi.advanceTimersByTime(5000); });
+  expect(screen.getByText('1:25 left')).toBeInTheDocument();
+  rerender(notice(await answered(90)));
+  expect(screen.getByText('1:30 left')).toBeInTheDocument();
+  act(() => { vi.advanceTimersByTime(1000); });
+  expect(screen.getByText('1:29 left')).toBeInTheDocument();
+});
+
+it('counts from when the answer arrived, not from when it is shown, and rounds the time left down', async () => {
+  vi.useFakeTimers(faked);
+  const consoleError = vi.spyOn(console, 'error');
+  const state = await answered(90);
+  vi.advanceTimersByTime(30_001);
+  render(notice(state));
+  expect(screen.getByText('0:59 left')).toBeInTheDocument();
+  expect(consoleError).not.toHaveBeenCalled();
+});
+
+it('offers Confirm and Roll back while an apply awaits confirmation', async () => {
+  const fetchMock = fetchRoutes({ 'POST /api/v1/applies/2/confirmation': apply({ id: '2', state: 'confirmed' }) });
+  const onChanged = vi.fn();
+  render(notice(awaiting(deadline), admin, onChanged));
+
+  expect(screen.getByRole('button', { name: 'Roll back' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   expect(fetchMock).toHaveBeenCalledWith('/api/v1/applies/2/confirmation', expect.objectContaining({ method: 'POST' }));
   expect(onChanged).toHaveBeenCalled();
-});
-
-it('counts down correctly from the first render after a deadline appears', () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-  vi.setSystemTime(new Date('2026-11-21T10:00:00Z'));
-  const { rerender } = render(notice({ applies: { pointers: { ...pointers, live: '1' }, unapplied: false, items: [apply({})] }, head: '3' }));
-  vi.setSystemTime(new Date('2026-11-21T10:05:00Z'));
-  rerender(notice(awaiting('2026-11-21T10:06:00Z')));
-  expect(screen.getByText('1:00 left')).toBeInTheDocument();
-});
-
-it('rounds the time left down and reads a cached clock', () => {
-  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-  const consoleError = vi.spyOn(console, 'error');
-  vi.setSystemTime(new Date('2026-11-21T10:01:29.999Z'));
-  render(notice(awaiting('2026-11-21T10:01:30Z')));
-  expect(screen.getByText('0:00 left')).toBeInTheDocument();
-  expect(consoleError).not.toHaveBeenCalled();
 });
 
 it('disables Confirm and Roll back while a request runs', async () => {

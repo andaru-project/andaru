@@ -144,7 +144,7 @@ func (a *syncAPI) role(w http.ResponseWriter, r *http.Request, actor requestActo
 		}
 		var apply *applyView
 		if applied != nil {
-			v := viewApply(*applied)
+			v := a.applyView(*applied)
 			apply = &v
 		}
 		writeJSON(w, r, http.StatusOK, struct {

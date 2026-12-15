@@ -10,8 +10,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -310,6 +312,7 @@ func newApplyBench(t *testing.T) *applyBench {
 		return config.RealizationInput{SavedVersion: v, Value: json.RawMessage(value)}, nil
 	}
 	applies := newAppliesHandler(input, realization, func(context.Context, config.Version) ([]authz.Role, error) { return nil, nil }, read, b, b.state, b.identities, b.coordinator, func(id int) { b.stored = append(b.stored, id) })
+	applies.realizer = b.realizer()
 	b.applies = applies
 	b.h = newHandler(read.Links, newSavedHandler(nil, read.Links, read.Facts, applies, nil))
 	return b
@@ -321,6 +324,7 @@ type applyReply struct {
 	State                 string     `json:"state"`
 	Previous              *string    `json:"previous"`
 	Deadline              *time.Time `json:"deadline"`
+	RemainingSeconds      *int       `json:"remainingSeconds"`
 	Reason                *msg.Error `json:"reason"`
 	ConfirmTimeoutSeconds int        `json:"confirmTimeoutSeconds"`
 	Files                 []struct {
@@ -404,6 +408,66 @@ func TestApplyHappyPath(t *testing.T) {
 		t.Fatal("HEAD returned a body")
 	}
 	assertAPIError(t, b.call(http.MethodPost, "/api/v1/applies", applyBody), http.StatusConflict, "APPLY_IN_PROGRESS")
+}
+
+// Every answer with an apply that awaits confirmation says how long its window stays open, by the clock and the rule
+// that decide the confirmation; an apply in another state has no window.
+func TestAppliesSayTheTimeLeftToConfirm(t *testing.T) {
+	b := newApplyBench(t)
+	want := func(when string, seconds *int) {
+		t.Helper()
+		var list struct{ Items []applyReply }
+		if w := b.call(http.MethodGet, appliesPath, ""); json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list.Items) == 0 {
+			t.Fatalf("list = %s", w.Body)
+		}
+		one := b.decode(b.call(http.MethodGet, appliesPath+"/"+list.Items[0].ID, ""), http.StatusOK)
+		for from, got := range map[string]*int{"list": list.Items[0].RemainingSeconds, "apply": one.RemainingSeconds} {
+			if !reflect.DeepEqual(got, seconds) {
+				t.Errorf("%s: the %s says %v, want %v", when, from, describeSeconds(got), describeSeconds(seconds))
+			}
+		}
+	}
+	if got := b.decode(b.call(http.MethodPost, appliesPath, applyBody), http.StatusOK); !reflect.DeepEqual(got.RemainingSeconds, new(120)) {
+		t.Fatalf("the answer to the apply says %v", describeSeconds(got.RemainingSeconds))
+	}
+	want("at its start", new(120))
+	start := b.uptime
+	b.uptime.Since = start.Since + 30*time.Second + time.Millisecond
+	want("inside the window", new(89)) // never more than is left
+	b.uptime.Since = start.Since + 120*time.Second - 1
+	want("just before its end", new(0))
+	b.uptime.Since = start.Since + 120*time.Second
+	want("at its end", new(0))
+	b.uptime.Since += time.Hour
+	want("after its end", new(0))
+	b.uptime = generation.Instant{Boot: "boot-2", Since: time.Second}
+	want("on another boot", new(0))
+	b.uptime = start
+	uptime := b.applies.realizer.Uptime
+	b.applies.realizer.Uptime = func() (generation.Instant, error) { return generation.Instant{}, errors.New("no clock") }
+	want("with an unreadable clock", new(0))
+	b.applies.realizer.Uptime = uptime
+	if got := b.decode(b.call(http.MethodPost, appliesPath+"/1/confirmation", ""), http.StatusOK); got.RemainingSeconds != nil {
+		t.Errorf("the answer to the confirmation says %d", *got.RemainingSeconds)
+	}
+	want("confirmed", nil)
+	b.decode(b.call(http.MethodPost, appliesPath, applyBody), http.StatusOK)
+	if got := b.decode(b.call(http.MethodPost, appliesPath+"/2/rollback", ""), http.StatusOK); got.RemainingSeconds != nil {
+		t.Errorf("the answer to the rollback says %d", *got.RemainingSeconds)
+	}
+	want("rolled back", nil)
+	for _, state := range []string{generation.Activating, generation.Failed} {
+		if got := b.applies.view(generation.Generation{State: generation.State{State: state}}).RemainingSeconds; got != nil {
+			t.Errorf("%s: %d", state, *got)
+		}
+	}
+}
+
+func describeSeconds(s *int) string {
+	if s == nil {
+		return "nothing"
+	}
+	return strconv.Itoa(*s)
 }
 
 // The list says the head is unapplied when it differs from the live generation's saved version in something an apply

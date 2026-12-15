@@ -106,7 +106,10 @@ export interface Apply {
   standby?: boolean;
   state: 'activating' | 'awaiting_confirmation' | 'confirmed' | 'rolled_back' | 'failed';
   previous: string | null;
+  /** The firewall's time of day when the confirmation window ends, to show: never compare it with the browser's clock. */
   deadline?: string;
+  /** The seconds left to confirm when the engine answered, while awaiting confirmation. */
+  remainingSeconds?: number;
   /** Why the apply failed or was rolled back. */
   reason?: EngineMessage;
   createdAt: string;
