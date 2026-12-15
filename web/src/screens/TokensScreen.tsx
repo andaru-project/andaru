@@ -65,6 +65,8 @@ export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps)
   }, [roles, session.account.id, session.capabilities, target]);
 
   const everyCapability = roles.find((role) => role.builtIn === 'administrator')?.capabilities ?? [];
+  // Without the administrator role, the dialog could not tell which scope needs the password.
+  const canCreate = !loading && (!canManageAll || everyCapability.length > 0);
 
   async function selectAccount(value: string | null) {
     if (!value) return;
@@ -123,7 +125,7 @@ export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps)
 
   return (
     <Stack>
-      <Group justify="space-between" align="flex-end"><div><Title order={2}>{t('tokens.title')}</Title><Text c="dimmed">{t('tokens.description')}</Text></div><Button onClick={() => setCreating(true)}>{t('tokens.create')}</Button></Group>
+      <Group justify="space-between" align="flex-end"><div><Title order={2}>{t('tokens.title')}</Title><Text c="dimmed">{t('tokens.description')}</Text></div><Button disabled={!canCreate} onClick={() => setCreating(true)}>{t('tokens.create')}</Button></Group>
       {error && <Alert color="red" role="alert" title={t('tokens.failed')}>{error}</Alert>}
       {canManageAll && <Group align="flex-end"><Select data={users.map((user) => ({ value: user.id, label: t('tokens.ownerOption', { name: user.displayName || user.login, login: user.login }) }))} label={t('tokens.owner')} searchable value={accountId} onChange={(value) => void selectAccount(value)} />{nextUsers && <Button variant="default" onClick={() => void loadMoreUsers()}>{t('users.loadMore')}</Button>}</Group>}
       {loading ? <Loader aria-label={t('tokens.loading')} /> : tokens.length === 0 ? <Alert role="status">{t('tokens.empty')}</Alert> : (

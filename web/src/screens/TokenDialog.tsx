@@ -4,6 +4,8 @@ import { ApiError, apiErrorMessage } from '../api';
 import { t } from '../i18n';
 import type { TokenIssueResponse, User } from '../types';
 
+type TokenField = 'name' | 'expiry' | 'password';
+
 interface TokenDialogProps {
   account: Pick<User, 'id' | 'login' | 'kind'>;
   capabilities: string[];
@@ -20,7 +22,8 @@ function expiryLimits(now = Date.now()) {
 	const day = 86400000;
 	return {
 		min: new Date(now).toISOString().slice(0, 10),
-		max: new Date(now + 365 * day).toISOString().slice(0, 10),
+		// The token expires at the end of the day, at most 365 days from now.
+		max: new Date(now + 364 * day).toISOString().slice(0, 10),
 	};
 }
 
@@ -38,31 +41,44 @@ export function TokenDialog({ account, capabilities, everyCapability, onClose, o
   const [noExpiry, setNoExpiry] = useState(false);
   const [revokeOnPasswordChange, setRevokeOnPasswordChange] = useState(true);
   const [password, setPassword] = useState('');
-  const [passwordError, setPasswordError] = useState('');
+  const nameRef = useRef<HTMLInputElement>(null);
+  const expiryRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+  // error is the engine's refusal; fieldError the one a field shows.
   const [error, setError] = useState('');
+  const [fieldError, setFieldError] = useState<{ field: TokenField; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const needsPassword = everyCapability.length > 0 && everyCapability.every((capability) => scope.includes(capability));
+  const holdsEvery = (value: string[]) => everyCapability.length > 0 && everyCapability.every((capability) => value.includes(capability));
+  const needsPassword = holdsEvery(scope);
+
+  function clearFieldError(field: TokenField) {
+    if (fieldError?.field === field) setFieldError(null);
+  }
+
+  // A password typed for the full scope does not come back when a narrowed scope is widened again.
+  function changeScope(next: string[]) {
+    setScope(next);
+    if (!holdsEvery(next)) {
+      setPassword('');
+      clearFieldError('password');
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!name.trim()) {
-      setError(t('tokens.dialog.nameRequired'));
-      return;
-    }
-    if (!noExpiry && !expiry) {
-      setError(t('tokens.dialog.expiryRequired'));
-      return;
-    }
-    if (needsPassword && !password) {
-      setPasswordError(t('backups.sync.passwordRequired'));
-      passwordRef.current?.focus();
+    if (busy) return;
+    setError('');
+    const refused = !name.trim() ? { field: 'name' as const, message: t('tokens.dialog.nameRequired') }
+      : !noExpiry && !expiry ? { field: 'expiry' as const, message: t('tokens.dialog.expiryRequired') }
+      : !noExpiry && (expiry < limits.min || expiry > limits.max) ? { field: 'expiry' as const, message: t('tokens.dialog.expiryRange', limits) }
+      : needsPassword && !password ? { field: 'password' as const, message: t('backups.sync.passwordRequired') } : null;
+    setFieldError(refused);
+    if (refused) {
+      ({ name: nameRef, expiry: expiryRef, password: passwordRef })[refused.field].current?.focus();
       return;
     }
     setBusy(true);
-    setError('');
-    setPasswordError('');
     try {
       const response = await onSave({
         accountId: account.id,
@@ -79,8 +95,8 @@ export function TokenDialog({ account, capabilities, everyCapability, onClose, o
       if (requestError instanceof Error && 'status' in requestError && requestError.status === 401) onSessionLost();
       else if (requestError instanceof ApiError && requestError.code === 'PASSWORD_INCORRECT') {
         setPassword('');
-        setPasswordError(apiErrorMessage(requestError));
-        passwordRef.current?.focus();
+        setFieldError({ field: 'password', message: apiErrorMessage(requestError) });
+        requestAnimationFrame(() => passwordRef.current?.focus()); // once the field is enabled again
       } else setError(apiErrorMessage(requestError));
     } finally {
       setBusy(false);
@@ -88,23 +104,27 @@ export function TokenDialog({ account, capabilities, everyCapability, onClose, o
   }
 
   return (
-    <Modal opened onClose={onClose} title={t('tokens.dialog.title', { login: account.login })} centered size="lg">
-      <form onSubmit={submit}>
+    <Modal opened onClose={() => { if (!busy) onClose(); }} closeOnClickOutside={!busy} closeOnEscape={!busy} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
+      title={t('tokens.dialog.title', { login: account.login })} centered size="lg">
+      <form onSubmit={(event) => void submit(event)} noValidate>
         <Stack>
           {error && <Alert color="red" role="alert">{error}</Alert>}
-          <TextInput data-autofocus error={error || undefined} label={t('tokens.dialog.name')} maxLength={128} required value={name} onChange={(event) => setName(event.currentTarget.value)} />
-          <Checkbox.Group label={t('tokens.dialog.scope')} value={scope} onChange={setScope}>
-            <ScrollArea.Autosize mah={220} mt="xs"><Stack gap="xs">{capabilities.map((capability) => <Checkbox key={capability} label={capability} value={capability} />)}</Stack></ScrollArea.Autosize>
+          <TextInput ref={nameRef} data-autofocus disabled={busy} error={fieldError?.field === 'name' ? fieldError.message : undefined} label={t('tokens.dialog.name')} maxLength={128} required value={name} onChange={(event) => { setName(event.currentTarget.value); clearFieldError('name'); }} />
+          <Checkbox.Group label={t('tokens.dialog.scope')} value={scope} onChange={changeScope}>
+            <ScrollArea.Autosize mah={220} mt="xs"><Stack gap="xs">{capabilities.map((capability) => <Checkbox key={capability} disabled={busy} label={capability} value={capability} />)}</Stack></ScrollArea.Autosize>
           </Checkbox.Group>
-					<TextInput disabled={noExpiry} label={t('tokens.dialog.expiry')} max={limits.max} min={limits.min} required={!noExpiry} type="date" value={expiry} onChange={(event) => setExpiry(event.currentTarget.value)} />
-          <Checkbox checked={noExpiry} label={t('tokens.dialog.noExpiry')} onChange={(event) => setNoExpiry(event.currentTarget.checked)} />
+          <TextInput ref={expiryRef} disabled={busy || noExpiry} error={fieldError?.field === 'expiry' ? fieldError.message : undefined} label={t('tokens.dialog.expiry')} max={limits.max} min={limits.min} required={!noExpiry} type="date" value={expiry} onChange={(event) => { setExpiry(event.currentTarget.value); clearFieldError('expiry'); }} />
+          <Checkbox checked={noExpiry} disabled={busy} label={t('tokens.dialog.noExpiry')} onChange={(event) => { setNoExpiry(event.currentTarget.checked); clearFieldError('expiry'); }} />
           {noExpiry && <Alert color="yellow" role="alert">{t('tokens.dialog.noExpiryWarning')}</Alert>}
-          {account.kind === 'human' && <Checkbox checked={revokeOnPasswordChange} label={t('tokens.dialog.revokeOnPasswordChange')} onChange={(event) => setRevokeOnPasswordChange(event.currentTarget.checked)} />}
+          {account.kind === 'human' && <Checkbox checked={revokeOnPasswordChange} disabled={busy} label={t('tokens.dialog.revokeOnPasswordChange')} onChange={(event) => setRevokeOnPasswordChange(event.currentTarget.checked)} />}
           {needsPassword && (
-            <PasswordInput ref={passwordRef} autoComplete="current-password" label={t('users.password.current')} description={t('tokens.dialog.passwordDescription')} error={passwordError || undefined} maxLength={512} required
-              value={password} onChange={(event) => { setPassword(event.currentTarget.value); setPasswordError(''); }} />
+            <>
+              <Alert color="yellow" role="status">{t('tokens.dialog.passwordNeeded')}</Alert>
+              <PasswordInput ref={passwordRef} autoComplete="current-password" disabled={busy} label={t('users.password.current')} error={fieldError?.field === 'password' ? fieldError.message : undefined} maxLength={512} required
+                value={password} onChange={(event) => { setPassword(event.currentTarget.value); clearFieldError('password'); }} />
+            </>
           )}
-          <Group justify="flex-end"><Button variant="default" onClick={onClose}>{t('common.cancel')}</Button><Button loading={busy} type="submit">{t('tokens.create')}</Button></Group>
+          <Group justify="flex-end"><Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button><Button loading={busy} type="submit">{t('tokens.create')}</Button></Group>
         </Stack>
       </form>
     </Modal>

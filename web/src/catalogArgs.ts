@@ -3978,12 +3978,13 @@ export interface CatalogArgs {
   "tokens.create": Record<never, never>;
   "tokens.description": Record<never, never>;
   "tokens.dialog.expiry": Record<never, never>;
+  "tokens.dialog.expiryRange": { max: string | number; min: string | number };
   "tokens.dialog.expiryRequired": Record<never, never>;
   "tokens.dialog.name": Record<never, never>;
   "tokens.dialog.nameRequired": Record<never, never>;
   "tokens.dialog.noExpiry": Record<never, never>;
   "tokens.dialog.noExpiryWarning": Record<never, never>;
-  "tokens.dialog.passwordDescription": Record<never, never>;
+  "tokens.dialog.passwordNeeded": Record<never, never>;
   "tokens.dialog.revokeOnPasswordChange": Record<never, never>;
   "tokens.dialog.scope": Record<never, never>;
   "tokens.dialog.title": { login: string | number };
