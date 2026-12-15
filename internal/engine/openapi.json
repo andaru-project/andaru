@@ -2678,7 +2678,7 @@
       ],
       "post": {
         "operationId": "rollBackApply",
-        "summary": "Restore what ran before a live apply without waiting for its deadline",
+        "summary": "Restore what ran before a live apply without waiting for its confirmation window to end",
         "responses": {
           "200": {
             "description": "The rolled-back apply",
@@ -11509,7 +11509,7 @@
               "rolled_back",
               "failed"
             ],
-            "description": "awaiting_confirmation is live but will be rolled back at the deadline; only confirmed survives a reboot."
+            "description": "awaiting_confirmation is live but will be rolled back when its confirmation window ends; only confirmed survives a reboot."
           },
           "previous": {
             "oneOf": [
@@ -11526,7 +11526,7 @@
           "deadline": {
             "type": "string",
             "format": "date-time",
-            "description": "Present while awaiting confirmation."
+            "description": "Present while awaiting confirmation: the wall-clock time shown for the end of the confirmation window. The window is elapsed time, so a correction of the clock neither moves this time nor changes when the window ends."
           },
           "reason": {
             "$ref": "#/components/schemas/EngineMessage",

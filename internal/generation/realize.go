@@ -1013,13 +1013,15 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	}); err != nil && !errors.As(err, &reason) {
 		reason = msg.Wrap(activateFailed, err)
 	}
+	var end Instant
+	if reason == nil {
+		if end, err = r.uptime(); err != nil {
+			reason = msg.Wrap(activateFailed, err)
+		}
+	}
 	if reason == nil {
 		window := time.Duration(g.ConfirmTimeoutSeconds) * time.Second
 		deadline := r.Now().Add(window)
-		end, err := r.uptime()
-		if err != nil {
-			return err
-		}
 		end.Since += window
 		if err := r.writeState("activate:state-awaiting", id, State{State: Awaiting, Previous: p.Live, Deadline: &deadline, WindowEnd: &end}); err != nil {
 			return err
@@ -1149,7 +1151,12 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 		if pending, found, pendingErr := authorization.Pending(); pendingErr != nil {
 			return pendingErr
 		} else if found && pending.GenerationID == id {
-			defer func() { result = errors.Join(result, authorization.ClearPending(id, "")) }()
+			defer func() {
+				// A refusal inside the window leaves a confirmation the API has staged to go through.
+				if !errors.Is(result, errWindowOpen) {
+					result = errors.Join(result, authorization.ClearPending(id, ""))
+				}
+			}()
 		}
 	}
 	// Each candidate fallback tries has a verb's time of its own: a slow previous generation leaves last-known-good
@@ -1168,6 +1175,10 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	if err != nil {
 		return err
 	}
+	// The timer is armed before activation, so it can fire inside the window the operator was shown; it retries until the window ends.
+	if reason == "deadline" && g.State.State == Awaiting && r.windowOpen(g.State) {
+		return fmt.Errorf("roll back %d: %w", id, errWindowOpen)
+	}
 	// A live record that cannot be read leaves its digest unknown: fallback passes it for last-known-good, whose digest
 	// the rollback then advances to.
 	currentDigest, currentErr := generationAuthorizationDigest(dir, p, p.Live)
@@ -1175,10 +1186,6 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 		if err = advanceAuthorization(authorization, currentDigest); err != nil {
 			return err
 		}
-	}
-	// The timer is armed before activation, so it can fire inside the window the operator was shown; it retries until the window ends.
-	if reason == "deadline" && g.State.State == Awaiting && r.windowOpen(g.State) {
-		return fmt.Errorf("roll back %d: the confirmation window has not ended", id)
 	}
 	// Once a try may have changed what runs, Confirm, which needs the window, is refused: the box could keep a daemon
 	// a try left running.
@@ -1316,6 +1323,9 @@ func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int, resto
 	}
 	return nil, what, nil
 }
+
+// errWindowOpen refuses the timer's rollback while the generation can still be confirmed; the timer tries again.
+var errWindowOpen = errors.New("the confirmation window has not ended")
 
 // errFilterLoad marks a generation whose filter nft did not take, which a later try may: rollback stays pending.
 var errFilterLoad = errors.New("its packet filter does not load")

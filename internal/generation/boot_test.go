@@ -6,9 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/authz"
 )
 
 // reboot empties /run as a boot does.
@@ -309,17 +312,17 @@ func TestConfirmationWindowIgnoresClockSteps(t *testing.T) {
 
 // Only a window judged to be open admits a confirmation and holds the timer's rollback back.
 func TestConfirmationWindowFailsClosed(t *testing.T) {
-	for name, end := range map[string]func(b *bench, id int){
+	for name, end := range map[string]func(t *testing.T, b *bench, id int){
 		// Boot clears the pending generation; were it not to, the new boot's clock starts below the recorded end.
-		"another boot": func(b *bench, _ int) { b.uptime = Instant{Boot: "boot-2", Since: time.Second} },
-		"no window recorded": func(b *bench, id int) {
+		"another boot": func(_ *testing.T, b *bench, _ int) { b.uptime = Instant{Boot: "boot-2", Since: time.Second} },
+		"no window recorded": func(t *testing.T, b *bench, id int) {
 			s := b.read(id).State
 			s.WindowEnd = nil
 			if err := b.r.writeState("", id, s); err != nil {
 				t.Fatal(err)
 			}
 		},
-		"unreadable clock": func(b *bench, _ int) {
+		"unreadable clock": func(_ *testing.T, b *bench, _ int) {
 			b.r.Uptime = func() (Instant, error) { return Instant{}, errors.New("no clock") }
 		},
 	} {
@@ -330,7 +333,7 @@ func TestConfirmationWindowFailsClosed(t *testing.T) {
 			if err := b.r.Activate(t.Context(), id); err != nil {
 				t.Fatal(err)
 			}
-			end(b, id)
+			end(t, b, id)
 			if err := b.r.Confirm(t.Context(), id); !errors.Is(err, ErrWrongState) {
 				t.Errorf("confirm: %v", err)
 			}
@@ -340,6 +343,60 @@ func TestConfirmationWindowFailsClosed(t *testing.T) {
 			b.wantPointers(1, 0, 0, 1)
 		})
 	}
+}
+
+// Without the clock there is no window to record: the activation fails, and what ran before comes back at once.
+func TestActivateRestoresWhenTheClockIsUnreadable(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	id := b.gen(two)
+	b.r.Uptime = func() (Instant, error) { return Instant{}, errors.New("no clock") }
+	if err := b.r.Activate(t.Context(), id); err == nil {
+		t.Fatal("activated without a confirmation window")
+	}
+	b.wantDisk(one)
+	b.wantPointers(1, 0, 0, 1)
+	if g := b.read(id); g.State.State != Failed || !g.ReasonIs(activateFailed) || !strings.Contains(g.Reason.Error(), "no clock") {
+		t.Fatalf("state = %+v", g.State)
+	}
+}
+
+// A timer that fires inside the window leaves the confirmation the API has staged to go through.
+func TestRollbackInsideTheWindowKeepsAStagedConfirmation(t *testing.T) {
+	b := newBench(t)
+	b.live(one)
+	initializeAuthorization(t, b.r.StateDir, b.read(1).AuthorizationDigest)
+	m := Manifest{SavedVersion: "7", ConfirmTimeoutSeconds: 120, AuthorizationDigest: strings.Repeat("ab", 32), IdentityRevision: 1}
+	id := create(t, b.dir, m, two)
+	stage := func(phase string) {
+		t.Helper()
+		lock, err := authz.Acquire(t.Context(), b.r.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.Close()
+		if err = lock.SetPending(authz.PendingTransition{GenerationID: id, Phase: phase, IdentityRevision: 1, AuthorizationDigest: m.AuthorizationDigest}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stage(authz.TransitionActivate)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	stage(authz.TransitionConfirm)
+	if err := b.r.Rollback(t.Context(), id, "deadline"); err == nil || errors.Is(err, ErrWrongState) {
+		t.Fatalf("the timer rolled back inside the window: %v", err)
+	}
+	if err := b.r.Confirm(t.Context(), id); err != nil {
+		t.Fatalf("confirm after the refused rollback: %v", err)
+	}
+	b.wantPointers(id, 1, 0, id)
+	// One with nothing to roll back still takes a leftover transition away, which would block every other.
+	stage(authz.TransitionConfirm)
+	if err := b.r.Rollback(t.Context(), id, "deadline"); !errors.Is(err, ErrWrongState) {
+		t.Fatalf("the timer after the confirmation: %v", err)
+	}
+	stage(authz.TransitionConfirm)
 }
 
 // The kernel's clock, which every other test replaces, names the boot and runs.
