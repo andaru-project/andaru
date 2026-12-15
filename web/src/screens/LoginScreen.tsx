@@ -1,19 +1,21 @@
-import { PasswordInput, TextInput } from '@mantine/core';
-import { useRef, useState, type FormEvent } from 'react';
-import { ApiError, apiErrorMessage } from '../api';
+import { Button, PasswordInput, TextInput } from '@mantine/core';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ApiError, apiErrorMessage, type ApiClient } from '../api';
 import { chooseLocale, t } from '../i18n';
+import { keepReturnPath } from '../pages';
 import { LanguageSelect } from './LanguageSelect';
 import type { Session } from '../types';
 import { SignInCard } from './SignInCard';
 import { useErrorField } from '../useErrorField';
 
 interface LoginScreenProps {
+  api: ApiClient;
   notice?: string;
   noticeTone?: 'info' | 'warning';
   onLogin(login: string, password: string): Promise<Session>;
 }
 
-export function LoginScreen({ notice, noticeTone, onLogin }: LoginScreenProps) {
+export function LoginScreen({ api, notice, noticeTone, onLogin }: LoginScreenProps) {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -22,6 +24,10 @@ export function LoginScreen({ notice, noticeTone, onLogin }: LoginScreenProps) {
   const [busy, setBusy] = useState(false);
   // The password is marked refused until it is typed again.
   const [invalid, setInvalid] = useState(false);
+  // The button for the OpenID Connect provider shows once the engine says there is one: the form never waits for it.
+  const [singleSignOn, setSingleSignOn] = useState(false);
+  const [starting, setStarting] = useState(false);
+  useEffect(() => { void api.singleSignOn().then(setSingleSignOn, () => {}); }, [api]);
   const passwordRef = useRef<HTMLInputElement>(null);
   useErrorField(passwordRef, invalid);
 
@@ -45,10 +51,27 @@ export function LoginScreen({ notice, noticeTone, onLogin }: LoginScreenProps) {
     }
   }
 
+  async function startSingleSignOn() {
+    setStarting(true);
+    setError('');
+    setConsoleRequired(false);
+    setInvalid(false);
+    try {
+      const page = await api.startSingleSignOn();
+      keepReturnPath();
+      window.location.assign(page);
+    } catch (requestError) {
+      setError(apiErrorMessage(requestError));
+    } finally {
+      setStarting(false);
+    }
+  }
+
   return (
     <SignInCard title="Andaru" description={t('login.description')} notice={notice} noticeTone={noticeTone} error={error}
       errorTitle={consoleRequired ? t('login.consoleRequired') : undefined} busy={busy} onSubmit={submit}
-      corner={<LanguageSelect compact disabled={busy} onChange={(tag) => chooseLocale(tag)} />}>
+      corner={<LanguageSelect compact disabled={busy} onChange={(tag) => chooseLocale(tag)} />}
+      alternative={singleSignOn && <Button variant="default" loading={starting} onClick={() => void startSingleSignOn()}>{t('login.sso')}</Button>}>
       <TextInput
         autoComplete="username"
         autoFocus

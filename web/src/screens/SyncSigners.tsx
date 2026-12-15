@@ -2,7 +2,9 @@ import { Alert, Button, Group, PasswordInput, Stack, Table, Text, Textarea, Titl
 import { useRef, useState } from 'react';
 import { ApiClient, reportError } from '../api';
 import { t } from '../i18n';
+import { useProviderAccount } from '../providerAccount';
 import type { SyncStatus } from '../types';
+import { LocalAccountNeeded } from './LocalAccountNeeded';
 
 interface SyncSignersProps {
   api: ApiClient;
@@ -15,6 +17,7 @@ interface SyncSignersProps {
 
 // SyncSigners lists the allowed signers every verification of the repository takes, and replaces them.
 export function SyncSigners({ api, signers, canEdit, onSaved, onSessionLost }: SyncSignersProps) {
+  const providerAccount = useProviderAccount();
   // The draft is null until Edit, and holds one line per signer.
   const [draft, setDraft] = useState<string | null>(null);
   const [password, setPassword] = useState('');
@@ -80,7 +83,8 @@ export function SyncSigners({ api, signers, canEdit, onSaved, onSessionLost }: S
       ) : (
         <Text size="sm">{t('backups.sync.signers.none')}</Text>
       )}
-      {canEdit && draft === null && (
+      {canEdit && providerAccount && <LocalAccountNeeded />}
+      {canEdit && !providerAccount && draft === null && (
         <Group>
           <Button variant="default" onClick={() => setDraft(signers.map((s) => `${s.principal} ${s.key}`).join('\n'))}>
             {t('backups.sync.signers.edit')}

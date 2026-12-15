@@ -152,7 +152,9 @@ of its management origins or a listener it opened itself, so a forged `Host` nev
 the URI and sends the same one to the token endpoint.
 
 The provider compares redirect URIs exactly ([RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html) §2.1), so the
-administrator registers one per address people use. The settings page lists them, ready to copy. An unregistered
+administrator registers one per address people use. The settings page lists them, ready to copy: one for each static
+IPv4 address of the management segment, which the web interface listens on, and one for the address the page itself is
+open at. An unregistered
 address, such as a recovery listener's, ends on the provider's own error page. Password sign-in works there.
 
 Today these are IP addresses, such as `https://192.168.1.1:8443/…`. If Andaru later serves the web interface under a

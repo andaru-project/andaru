@@ -2,6 +2,7 @@
 
 /** CatalogArgs maps each key of en.json, plural families by their base, to the arguments its text takes. */
 export interface CatalogArgs {
+  "account.localNeeded": Record<never, never>;
   "acme.account.add": Record<never, never>;
   "acme.account.customUrl": Record<never, never>;
   "acme.account.directory": Record<never, never>;
@@ -749,6 +750,7 @@ export interface CatalogArgs {
   "backups.sync.identity.title": Record<never, never>;
   "backups.sync.import.accept": Record<never, never>;
   "backups.sync.import.accepted": Record<never, never>;
+  "backups.sync.import.account.external": Record<never, never>;
   "backups.sync.import.account.password": Record<never, never>;
   "backups.sync.import.account.roles": Record<never, never>;
   "backups.sync.import.accountsTitle": Record<never, never>;
@@ -1155,6 +1157,7 @@ export interface CatalogArgs {
   "common.close": Record<never, never>;
   "common.copied": Record<never, never>;
   "common.copy": Record<never, never>;
+  "common.copyItem": { item: string | number };
   "common.delete": Record<never, never>;
   "common.deleteItem": { name: string | number };
   "common.deleteNamed": { name: string | number };
@@ -2304,6 +2307,12 @@ export interface CatalogArgs {
   "login.description": Record<never, never>;
   "login.login": Record<never, never>;
   "login.password": Record<never, never>;
+  "login.sso": Record<never, never>;
+  "login.sso.expired": Record<never, never>;
+  "login.sso.failed": Record<never, never>;
+  "login.sso.noAccess": Record<never, never>;
+  "login.sso.standby": Record<never, never>;
+  "login.sso.unavailable": Record<never, never>;
   "logs.column.message": Record<never, never>;
   "logs.column.priority": Record<never, never>;
   "logs.column.program": Record<never, never>;
@@ -2515,7 +2524,6 @@ export interface CatalogArgs {
   "metrics.state.enabled": Record<never, never>;
   "metrics.state.off": Record<never, never>;
   "metrics.title": Record<never, never>;
-  "metrics.urls.copy": { url: string | number };
   "metrics.urls.disabled": Record<never, never>;
   "metrics.urls.dynamic": { count: number };
   "metrics.urls.help": Record<never, never>;
@@ -3476,6 +3484,53 @@ export interface CatalogArgs {
   "notifications.toasts.close": { subject: string | number };
   "notifications.toasts.label": Record<never, never>;
   "notifications.what": Record<never, never>;
+  "oidc.advanced": Record<never, never>;
+  "oidc.caCertificate": Record<never, never>;
+  "oidc.caCertificate.help": Record<never, never>;
+  "oidc.changed": Record<never, never>;
+  "oidc.check.clientId": Record<never, never>;
+  "oidc.check.clientSecret": Record<never, never>;
+  "oidc.check.group": Record<never, never>;
+  "oidc.check.issuer": Record<never, never>;
+  "oidc.check.role": Record<never, never>;
+  "oidc.check.roles": Record<never, never>;
+  "oidc.clientId": Record<never, never>;
+  "oidc.clientSecret": Record<never, never>;
+  "oidc.clientSecret.keep": Record<never, never>;
+  "oidc.clientSecret.stored": Record<never, never>;
+  "oidc.clientSecret.unresolved": Record<never, never>;
+  "oidc.clientSecret.unresolvedTitle": Record<never, never>;
+  "oidc.description": Record<never, never>;
+  "oidc.groupsClaim": Record<never, never>;
+  "oidc.groupsClaim.help": Record<never, never>;
+  "oidc.issuer": Record<never, never>;
+  "oidc.issuer.help": Record<never, never>;
+  "oidc.loadFailed": Record<never, never>;
+  "oidc.loading": Record<never, never>;
+  "oidc.off.setUp": Record<never, never>;
+  "oidc.off.text": Record<never, never>;
+  "oidc.off.title": Record<never, never>;
+  "oidc.provider.title": Record<never, never>;
+  "oidc.readOnly": Record<never, never>;
+  "oidc.register.help": Record<never, never>;
+  "oidc.register.title": Record<never, never>;
+  "oidc.remove": Record<never, never>;
+  "oidc.remove.text": Record<never, never>;
+  "oidc.remove.title": Record<never, never>;
+  "oidc.removed": Record<never, never>;
+  "oidc.roles.add": Record<never, never>;
+  "oidc.roles.administrator": Record<never, never>;
+  "oidc.roles.administratorTitle": Record<never, never>;
+  "oidc.roles.group": Record<never, never>;
+  "oidc.roles.groupN": { n: string | number };
+  "oidc.roles.help": Record<never, never>;
+  "oidc.roles.removeN": { n: string | number };
+  "oidc.roles.role": Record<never, never>;
+  "oidc.roles.roleN": { n: string | number };
+  "oidc.roles.title": Record<never, never>;
+  "oidc.saved": Record<never, never>;
+  "oidc.scopes": Record<never, never>;
+  "oidc.scopes.help": Record<never, never>;
   "openvpn.actionFailed": Record<never, never>;
   "openvpn.add": Record<never, never>;
   "openvpn.card.address": Record<never, never>;
@@ -4011,6 +4066,7 @@ export interface CatalogArgs {
   "tokens.revokeLabel": { name: string | number };
   "tokens.revokeTitle": Record<never, never>;
   "tokens.revoked": Record<never, never>;
+  "tokens.singleSignOn": Record<never, never>;
   "tokens.title": Record<never, never>;
   "traffic.decidedBy": Record<never, never>;
   "traffic.endpoint.firewall": { port: string | number };
@@ -4374,6 +4430,7 @@ export interface CatalogArgs {
   "users.create": Record<never, never>;
   "users.delete.after": Record<never, never>;
   "users.delete.before": Record<never, never>;
+  "users.delete.external": Record<never, never>;
   "users.delete.title": Record<never, never>;
   "users.deleteLabel": { login: string | number };
   "users.description": Record<never, never>;
@@ -4386,6 +4443,10 @@ export interface CatalogArgs {
   "users.dialog.save": Record<never, never>;
   "users.editLabel": { login: string | number };
   "users.empty": Record<never, never>;
+  "users.external.description": Record<never, never>;
+  "users.external.issuer": Record<never, never>;
+  "users.external.label": Record<never, never>;
+  "users.external.subject": Record<never, never>;
   "users.failed": Record<never, never>;
   "users.kind.human": Record<never, never>;
   "users.kind.service": Record<never, never>;
@@ -4403,6 +4464,9 @@ export interface CatalogArgs {
   "users.password.rules": Record<never, never>;
   "users.password.submit": Record<never, never>;
   "users.password.title": { login: string | number };
+  "users.singleSignOn": Record<never, never>;
+  "users.tab.singleSignOn": Record<never, never>;
+  "users.tab.users": Record<never, never>;
   "users.title": Record<never, never>;
   "virtualIps.add": Record<never, never>;
   "virtualIps.cancel": Record<never, never>;

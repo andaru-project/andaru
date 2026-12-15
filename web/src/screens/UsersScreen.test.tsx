@@ -2,8 +2,8 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import type { Session } from '../types';
-import { render, screen, within } from '../test/render';
-import { fetchQueue, jsonResponse } from '../test/fetch';
+import { render, screen, waitFor, within } from '../test/render';
+import { fetchQueue, fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { UsersScreen } from './UsersScreen';
 
 const baseSession: Session = {
@@ -103,4 +103,65 @@ it('keeps the password dialog open on a wrong current password', async () => {
   expect(screen.getByLabelText(/^New password/, { selector: 'input' })).toHaveValue('violet-lemur-session-key-2026');
   expect(screen.getByLabelText(/^Confirm new password/, { selector: 'input' })).toHaveValue('violet-lemur-session-key-2026');
   expect(screen.getAllByText('The current password is wrong.')).toHaveLength(1);
+});
+
+const provider = {
+  id: '22222222-2222-4222-8222-222222222222', login: 'casey', displayName: 'Casey Example', kind: 'human', enabled: true, roleIds: ['administrator'], revision: 5, createdAt: 1, updatedAt: 1,
+  external: { issuer: 'https://auth.example.net', subject: 'f7a1c2' },
+};
+const manager = { ...baseSession, capabilities: ['users.read', 'users.manage'] };
+
+it('changes nothing but whether a single sign-on account is enabled', async () => {
+  const patches: unknown[] = [];
+  fetchRoutes({
+    '/api/v1/users': () => jsonResponse(200, { items: [...userPage.items, provider] }), '/api/v1/roles': () => jsonResponse(200, roles),
+    'PATCH /api/v1/users/': (init) => { patches.push(JSON.parse(String(init?.body))); return jsonResponse(200, { ...provider, enabled: false }); },
+  });
+  render(<UsersScreen api={new ApiClient('csrf')} session={manager} onSessionLost={vi.fn()} />);
+
+  const row = (await screen.findByText('Casey Example')).closest('tr')!;
+  expect(within(row).getByText('Single sign-on')).toBeInTheDocument();
+  expect(within(screen.getAllByRole('row')[1]).queryByText('Single sign-on')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /reset password for casey/i })).not.toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: /edit casey/i }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByRole('row', { name: 'Issuer https://auth.example.net' })).toBeInTheDocument();
+  expect(dialog.getByRole('row', { name: 'Subject f7a1c2' })).toBeInTheDocument();
+  expect(dialog.getByRole('row', { name: 'Roles Administrator' })).toBeInTheDocument();
+  expect(dialog.queryByRole('textbox')).not.toBeInTheDocument();
+  await userEvent.click(dialog.getByRole('checkbox'));
+  await userEvent.click(dialog.getByRole('button', { name: 'Save user' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(patches).toEqual([{ enabled: false, expectedRevision: 5 }]);
+});
+
+it('says a deleted single sign-on account can come back, and that a local one cannot', async () => {
+  fetchRoutes({ '/api/v1/users': { items: [...userPage.items, provider] }, '/api/v1/roles': roles });
+  render(<UsersScreen api={new ApiClient('csrf')} session={manager} onSessionLost={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', { name: /delete casey/i }));
+  expect(within(screen.getByRole('dialog')).getByRole('note')).toHaveTextContent(/next sign-in creates a new account\. To keep them out, disable the account instead\.$/);
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await userEvent.click(screen.getByRole('button', { name: /delete admin/i }));
+  expect(within(screen.getByRole('dialog')).queryByRole('note')).not.toBeInTheDocument();
+});
+
+it('shows a single sign-on account whose identity and roles the engine left empty', async () => {
+  fetchRoutes({ '/api/v1/users': { items: [{ ...provider, roleIds: [], external: {} }] }, '/api/v1/roles': roles });
+  render(<UsersScreen api={new ApiClient('csrf')} session={manager} onSessionLost={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', { name: /edit casey/i }));
+  expect(screen.getByRole('row', { name: 'Issuer None' })).toBeInTheDocument();
+  expect(screen.getByRole('row', { name: 'Roles None' })).toBeInTheDocument();
+});
+
+it('has the single sign-on settings on a tab, for an account that may read the configuration', async () => {
+  fetchRoutes({ '/api/v1/users': userPage, '/api/v1/roles': roles, '/api/v1/config': { value: { segments: [] } }, '/api/v1/config/oidc': unsetSingleton, '/api/v1/config/roles': { items: [] } });
+  const { rerender } = render(<UsersScreen api={new ApiClient('csrf')} session={manager} onSessionLost={vi.fn()} />);
+  await screen.findByRole('table');
+  expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+  rerender(<UsersScreen api={new ApiClient('csrf')} session={{ ...manager, capabilities: [...manager.capabilities, 'configuration.read'] }} onSessionLost={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Create user' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('tab', { name: 'Single sign-on' }));
+  expect(await screen.findByRole('heading', { name: 'Single sign-on is off' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Create user' })).not.toBeInTheDocument();
 });

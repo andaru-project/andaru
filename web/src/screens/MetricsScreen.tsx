@@ -2,12 +2,12 @@ import {
   AccordionChevron, Alert, Anchor, Badge, Button, Checkbox, Collapse, CopyButton, Fieldset, Group, List, Loader, Paper, PasswordInput, SegmentedControl,
   Stack, Switch, Text, TextInput, Title, UnstyledButton,
 } from '@mantine/core';
-import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import {
-  addonMetricPath, checkMetrics, metricsDraftOf, metricsErrors, metricsOrigins, metricsPayload, metricsUrls, newMetricsToken, runtimeSegments, segmentHosts, urlParts,
+  addonMetricPath, checkMetrics, metricsDraftOf, metricsErrors, metricsOrigins, metricsPayload, metricsUrls, newMetricsToken, runtimeSegments, segmentHosts,
   storedSecret, type MetricsDraft,
 } from '../metricsEdit';
 import type { AddonSummary, MetricsAuthMethod, MetricsService, SavedObject, Session, Snapshot } from '../types';
@@ -15,6 +15,7 @@ import { useConnected, useResource } from '../useResource';
 import { isSingleVirtualAddress, virtualAddressKind, virtualAddressKindLabel } from '../virtualIps';
 import { zoneColorMap } from '../zones';
 import { CertificateSelect } from './CertificateSelect';
+import { BreakableUrl, UrlRow } from './UrlRow';
 import { ZoneBadge } from './ZoneBadge';
 
 interface MetricsScreenProps {
@@ -25,9 +26,6 @@ interface MetricsScreenProps {
 }
 
 const mono = { input: 'mono-input' };
-
-// breakable is a URL that may break only after its scheme and its path's slashes (urlParts).
-const breakable = (url: string) => urlParts(url).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>);
 
 export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsScreenProps) {
   const connected = useConnected();
@@ -138,17 +136,6 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
     return a.installed && a.slug && metrics.length ? [{ addon: a, metrics }] : [];
   });
   const addonMetricCount = 1 + (addonRows ?? []).reduce((n, r) => n + r.metrics.length, 0);
-  // With no fixed host to name, an add-on row is its path alone.
-  const urlRow = (url: string) => (
-    <Group gap="xs" wrap="nowrap">
-      <Text size="sm" ff="monospace" className="grow metrics-url">{breakable(url)}</Text>
-      <CopyButton value={url}>
-        {({ copied, copy }) => (
-          <Button size="compact-xs" variant="subtle" className="no-shrink" aria-label={copied ? undefined : t('metrics.urls.copy', { url })} onClick={copy}>{copied ? t('common.copied') : t('common.copy')}</Button>
-        )}
-      </CopyButton>
-    </Group>
-  );
 
   const patch = (change: Partial<MetricsDraft>) => {
     setDraft({ ...active, ...change });
@@ -438,7 +425,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
             <Text size="xs" c="dimmed">{t('metrics.urls.help')}</Text>
             {!saved?.enabled ? <Text size="sm" c="dimmed">{t('metrics.urls.disabled')}</Text>
               : !serving ? <Text size="sm" c="dimmed">{t('metrics.urls.nothing')}</Text>
-                : urls.map((url) => <div key={url}>{urlRow(url)}</div>)}
+                : urls.map((url) => <UrlRow key={url} url={url} />)}
             {saved?.enabled && !origin && <Text size="sm" c="dimmed">{t('metrics.urls.none')}</Text>}
             {dynamicSegments.length > 0 && (
               <>
@@ -463,7 +450,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                   <Stack gap="xs" pt="xs">
                     <div>
                       <Text size="sm">{t('metrics.addons.resources')}</Text>
-                      {urlRow(`${origin}/addons/metrics`)}
+                      <UrlRow url={`${origin}/addons/metrics`} />
                     </div>
                     {!addonRows && <Text size="sm" c="dimmed">{canReadAddons ? t('metrics.addons.unavailable') : t('metrics.addons.noAccess')}</Text>}
                     {addonRows?.length === 0 && <Text size="sm" c="dimmed">{t('metrics.addons.none')}</Text>}
@@ -481,7 +468,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                             return (
                               <div key={m.name}>
                                 {title.toLowerCase() !== addonName.toLowerCase() && <Text size="xs" c="dimmed">{title}</Text>}
-                                {urlRow(origin + addonMetricPath(addon.slug, m.name))}
+                                <UrlRow url={origin + addonMetricPath(addon.slug, m.name)} />
                               </div>
                             );
                           })}
@@ -492,7 +479,7 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                       <div>
                         <Text size="xs" c="dimmed">{t('metrics.addons.otherHosts')}</Text>
                         <List size="sm">
-                          {origins.slice(1).map((o) => <List.Item key={o}><Text size="sm" ff="monospace" className="metrics-url">{breakable(o)}</Text></List.Item>)}
+                          {origins.slice(1).map((o) => <List.Item key={o}><Text size="sm" ff="monospace" className="metrics-url"><BreakableUrl url={o} /></Text></List.Item>)}
                         </List>
                       </div>
                     )}

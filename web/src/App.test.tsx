@@ -170,3 +170,35 @@ it('says the user signed out as information, not as a warning', async () => {
   expect(await screen.findByRole('status')).toHaveTextContent('You signed out.');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
+
+const signedOut = () => jsonResponse(401, { error: { code: 'AUTHENTICATION_REQUIRED', message: 'Sign in.', details: [] } });
+
+it.each([
+  ['failed', 'Single sign-on failed. Try again, or use a password.'],
+  ['expired', 'This sign-in expired. Start again.'],
+  ['unavailable', 'The single sign-on service cannot be reached. Use a password.'],
+  ['noAccess', 'Your account has no access to this device. Ask its administrator.'],
+  ['standby', 'This device is on standby. Sign in on the active one first, or use a password.'],
+  ['<b>Call 555</b>', 'Single sign-on failed. Try again, or use a password.'],
+  ['toString', 'Single sign-on failed. Try again, or use a password.'],
+  ['', 'Single sign-on failed. Try again, or use a password.'],
+])('says what stopped a sign-in through the provider for %j, and drops the code from the address', async (code, text) => {
+  fetchRoutes({ '/api/v1/session/oidc': { configured: true }, '/api/v1/session': signedOut });
+  window.history.pushState({}, '', `/?signIn=${encodeURIComponent(code)}`);
+  render(<App />);
+
+  expect((await screen.findByRole('alert')).textContent).toBe(text);
+  expect(window.location.pathname + window.location.search).toBe('/');
+  expect(await screen.findByRole('button', { name: 'Sign in with single sign-on' })).toBeEnabled();
+});
+
+it('opens the page wanted once back from the provider', async () => {
+  const stored = new Map([['andaru.returnPath', '/system/audit']]);
+  vi.stubGlobal('sessionStorage', { getItem: (key: string) => stored.get(key) ?? null, removeItem: (key: string) => { stored.delete(key); } });
+  fetchRoutes({ '/api/v1/session': session(['audit.read']), '/api/v1/audit/events': { items: [] } });
+  render(<App />);
+
+  expect(await screen.findByRole('heading', { name: 'Security audit' })).toBeInTheDocument();
+  expect(window.location.pathname).toBe('/system/audit');
+  expect(stored.size).toBe(0);
+});

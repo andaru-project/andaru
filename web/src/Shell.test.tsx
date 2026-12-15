@@ -647,6 +647,22 @@ it('does not repeat the login in the account menu when displayName matches login
   expect(within(menu).getAllByText('admin')).toHaveLength(1);
 });
 
+it('offers no password change to an account that has no password', async () => {
+  const user = userEvent.setup();
+  routes();
+  const shell = (external?: { issuer: string; subject: string }) => (
+    <MemoryRouter initialEntries={['/system/session']}>
+      <Shell api={new ApiClient('csrf')} session={{ ...reader, capabilities: ['users.read'], account: { ...reader.account, external } }} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
+    </MemoryRouter>
+  );
+  const { rerender } = render(shell());
+  await user.click(screen.getByRole('button', { name: /^Account/ }));
+  expect(await screen.findByRole('menuitem', { name: 'Change password' })).toBeInTheDocument();
+  rerender(shell({ issuer: '', subject: '' }));
+  expect(screen.queryByRole('menuitem', { name: 'Change password' })).not.toBeInTheDocument();
+  expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
+});
+
 const notification = (id: number, severity: 'info' | 'warning' | 'critical', subject = `Notice ${id}`) => ({
   id,
   source: 'disk',

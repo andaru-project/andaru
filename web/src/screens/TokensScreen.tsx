@@ -11,7 +11,7 @@ interface TokensScreenProps { api: ApiClient; session: Session; onSessionLost():
 export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps) {
   const timeZone = useTimeZone();
   const canManageAll = session.capabilities.includes('tokens.manageAll');
-  const ownUser = useMemo<User>(() => ({ id: session.account.id, login: session.account.login, displayName: session.account.displayName, kind: 'human', enabled: true, roleIds: [], revision: 0, createdAt: 0, updatedAt: 0 }), [session.account]);
+  const ownUser = useMemo<User>(() => ({ id: session.account.id, login: session.account.login, displayName: session.account.displayName, kind: 'human', enabled: true, roleIds: [], revision: 0, createdAt: 0, updatedAt: 0, external: session.account.external }), [session.account]);
   const [users, setUsers] = useState<User[]>([ownUser]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [nextUsers, setNextUsers] = useState('');
@@ -126,10 +126,10 @@ export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps)
 
   return (
     <Stack>
-      <Group justify="space-between" align="flex-end"><div><Title order={2}>{t('tokens.title')}</Title><Text c="dimmed">{t('tokens.description')}</Text></div><Button disabled={!canCreate} onClick={() => setCreating(true)}>{t('tokens.create')}</Button></Group>
+      <Group justify="space-between" align="flex-end"><div><Title order={2}>{t('tokens.title')}</Title><Text c="dimmed">{t('tokens.description')}</Text></div>{!target.external && <Button disabled={!canCreate} onClick={() => setCreating(true)}>{t('tokens.create')}</Button>}</Group>
       {error && <Alert color="red" role="alert" title={t('tokens.failed')}>{error}</Alert>}
       {canManageAll && <Group align="flex-end"><Select data={users.map((user) => ({ value: user.id, label: t('tokens.ownerOption', { name: user.displayName || user.login, login: user.login }) }))} label={t('tokens.owner')} searchable value={accountId} onChange={(value) => void selectAccount(value)} />{nextUsers && <Button variant="default" onClick={() => void loadMoreUsers()}>{t('users.loadMore')}</Button>}</Group>}
-      {loading ? <Loader aria-label={t('tokens.loading')} /> : tokens.length === 0 ? <Alert role="status">{t('tokens.empty')}</Alert> : (
+      {loading ? <Loader aria-label={t('tokens.loading')} /> : tokens.length === 0 ? <Alert role="status">{t(target.external ? 'tokens.singleSignOn' : 'tokens.empty')}</Alert> : (
         <ScrollArea><Table className="data-table" striped><Table.Thead><Table.Tr><Table.Th>{t('tokens.column.name')}</Table.Th><Table.Th>{t('tokens.column.scope')}</Table.Th><Table.Th>{t('tokens.column.expiration')}</Table.Th><Table.Th>{t('tokens.column.lastUsed')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead><Table.Tbody>{tokens.map((token) => <Table.Tr key={token.selector}><Table.Td data-label={t('tokens.column.name')}><Text fw={600}>{token.name}</Text><Text c="dimmed" size="xs">{token.selector}</Text></Table.Td><Table.Td data-label={t('tokens.column.scope')}>{token.scope.join(', ') || t('roles.noCapabilities')}</Table.Td><Table.Td data-label={t('tokens.column.expiration')} className="tabular">{token.noExpiry ? <Badge color="yellow">{t('tokens.noExpiry')}</Badge> : token.expiresAt ? formatTimestamp(token.expiresAt, timeZone) : '—'}</Table.Td><Table.Td data-label={t('tokens.column.lastUsed')} className="tabular">{token.lastUsedAt ? formatTimestamp(token.lastUsedAt, timeZone) : t('tokens.never')}</Table.Td><Table.Td data-label={t('common.actions')}>{token.revokedAt ? <Badge color="gray">{t('tokens.revoked')}</Badge> : <Button aria-label={t('tokens.revokeLabel', { name: token.name })} color="red" size="xs" variant="subtle" onClick={() => setRevoke(token)}>{t('tokens.revoke')}</Button>}</Table.Td></Table.Tr>)}</Table.Tbody></Table></ScrollArea>
       )}
       {nextTokens && <Button variant="default" onClick={() => void loadMoreTokens()}>{t('tokens.loadMore')}</Button>}

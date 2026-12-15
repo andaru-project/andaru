@@ -18,11 +18,13 @@ interface SignInCardProps {
   onSubmit(event: FormEvent): void;
   // Shown in the page's top corner, outside the form.
   corner?: ReactNode;
+  // Another way to sign in, after the form's own button.
+  alternative?: ReactNode;
   children: ReactNode;
 }
 
 // The sign-in page Andaru and standalone Netplane share; each brings its own fields.
-export function SignInCard({ title, description, notice, noticeTone = 'warning', error, errorTitle, busy, onSubmit, corner, children }: SignInCardProps) {
+export function SignInCard({ title, description, notice, noticeTone = 'warning', error, errorTitle, busy, onSubmit, corner, alternative, children }: SignInCardProps) {
   return (
     <div className="login-page">
       {corner && <header className="login-corner">{corner}</header>}
@@ -40,6 +42,7 @@ export function SignInCard({ title, description, notice, noticeTone = 'warning',
             {error && <Alert id={signInErrorId} color="red" role="alert" title={errorTitle ?? t('signIn.failed')}>{error}</Alert>}
             {children}
             <Button loading={busy} type="submit">{t('signIn.submit')}</Button>
+            {alternative}
           </Stack>
         </form>
       </Paper>

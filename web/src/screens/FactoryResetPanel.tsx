@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } fr
 import { ApiError, reportError, type ApiClient, type ManagementDhcp } from '../api';
 import { t } from '../i18n';
 import { newPasswordRefusal } from '../password';
+import { useProviderAccount } from '../providerAccount';
+import { LocalAccountNeeded } from './LocalAccountNeeded';
 
 const mono = { input: 'mono-input' };
 
@@ -17,6 +19,7 @@ interface FactoryResetPanelProps {
 // asks it: the box comes back with that account only. The management LAN comes back with the DHCP server chosen here,
 // the one the engine offers unless changed: the LAN's current range, or one derived from its address (#541).
 export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryResetPanelProps) {
+  const providerAccount = useProviderAccount();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -118,9 +121,11 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
       <Stack gap="xs">
         <Title order={3} size="h4">{t('backups.factoryReset.title')}</Title>
         <Text size="sm" c="dimmed">{t('backups.factoryReset.intro')}</Text>
-        <Group>
-          <Button color="red" variant="light" onClick={() => { setOpen(true); void loadOffer(); }}>{t('backups.factoryReset.open')}</Button>
-        </Group>
+        {providerAccount ? <LocalAccountNeeded /> : (
+          <Group>
+            <Button color="red" variant="light" onClick={() => { setOpen(true); void loadOffer(); }}>{t('backups.factoryReset.open')}</Button>
+          </Group>
+        )}
       </Stack>
       <Modal
         opened={open}

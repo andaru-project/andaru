@@ -2,7 +2,9 @@ import { Alert, Button, Checkbox, Group, Modal, PasswordInput, ScrollArea, Stack
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, apiErrorMessage } from '../api';
 import { t } from '../i18n';
+import { useProviderAccount } from '../providerAccount';
 import type { TokenIssueResponse, User } from '../types';
+import { LocalAccountNeeded } from './LocalAccountNeeded';
 
 type TokenField = 'name' | 'expiry' | 'password';
 
@@ -51,6 +53,7 @@ export function TokenDialog({ account, capabilities, everyCapability, onClose, o
 
   const holdsEvery = (value: string[]) => everyCapability.length > 0 && everyCapability.every((capability) => value.includes(capability));
   const needsPassword = holdsEvery(scope);
+  const providerAccount = useProviderAccount();
 
   // A refused password is typed again: its field takes the focus, once, when the request's end has enabled it.
   const refusedRef = useRef(false);
@@ -125,14 +128,15 @@ export function TokenDialog({ account, capabilities, everyCapability, onClose, o
           <Checkbox checked={noExpiry} disabled={busy} label={t('tokens.dialog.noExpiry')} onChange={(event) => { setNoExpiry(event.currentTarget.checked); clearFieldError('expiry'); }} />
           {noExpiry && <Alert color="yellow" role="alert">{t('tokens.dialog.noExpiryWarning')}</Alert>}
           {account.kind === 'human' && <Checkbox checked={revokeOnPasswordChange} disabled={busy} label={t('tokens.dialog.revokeOnPasswordChange')} onChange={(event) => setRevokeOnPasswordChange(event.currentTarget.checked)} />}
-          {needsPassword && (
+          {needsPassword && providerAccount && <LocalAccountNeeded />}
+          {needsPassword && !providerAccount && (
             <>
               <Alert color="yellow" role="status">{t('tokens.dialog.passwordNeeded')}</Alert>
               <PasswordInput ref={passwordRef} autoComplete="current-password" disabled={busy} label={t('users.password.current')} error={fieldError?.field === 'password' ? fieldError.message : undefined} maxLength={512} required
                 value={password} onChange={(event) => { setPassword(event.currentTarget.value); clearFieldError('password'); }} />
             </>
           )}
-          <Group justify="flex-end"><Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button><Button loading={busy} type="submit">{t('tokens.create')}</Button></Group>
+          <Group justify="flex-end"><Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button><Button loading={busy} disabled={needsPassword && providerAccount} type="submit">{t('tokens.create')}</Button></Group>
         </Stack>
       </form>
     </Modal>

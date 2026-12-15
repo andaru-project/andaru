@@ -6,10 +6,12 @@ import { backupStoreOrder, maxPassphraseBytes, minPassphraseChars, restoreBlocke
 import { triggerDownload } from '../download';
 import { clock, windowEnd } from '../changes';
 import { engineText, t, type EngineMessage } from '../i18n';
+import { useProviderAccount } from '../providerAccount';
 import { short } from '../sync';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Apply, Session, SyncJoin, SyncRestorePreview, SyncRole, SyncStatus } from '../types';
 import { useVisiblePoll } from '../useResource';
+import { LocalAccountNeeded } from './LocalAccountNeeded';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
 import { SyncSigners } from './SyncSigners';
 
@@ -77,6 +79,7 @@ interface PasswordConfirmProps {
 
 // PasswordConfirm confirms a destructive sync action with the account's password.
 export function PasswordConfirm({ opened, title, text, submit, locked, loading, password, onPassword, error, inputRef, actionError, onSubmit, onClose }: PasswordConfirmProps) {
+  const providerAccount = useProviderAccount();
   return (
     <Modal
       opened={opened}
@@ -91,19 +94,21 @@ export function PasswordConfirm({ opened, title, text, submit, locked, loading, 
       <form onSubmit={(event) => { event.preventDefault(); onSubmit(); }} noValidate>
         <Stack>
           <Text size="sm">{text}</Text>
-          <PasswordInput
-            label={t('backups.sync.password.label')}
-            autoComplete="current-password"
-            disabled={locked}
-            ref={inputRef}
-            error={error}
-            value={password}
-            onChange={(event) => onPassword(event.currentTarget.value)}
-          />
+          {providerAccount ? <LocalAccountNeeded /> : (
+            <PasswordInput
+              label={t('backups.sync.password.label')}
+              autoComplete="current-password"
+              disabled={locked}
+              ref={inputRef}
+              error={error}
+              value={password}
+              onChange={(event) => onPassword(event.currentTarget.value)}
+            />
+          )}
           {actionError}
           <Group justify="flex-end">
             <Button variant="default" disabled={locked} onClick={onClose}>{t('common.cancel')}</Button>
-            <Button type="submit" color="red" loading={loading} disabled={locked && !loading}>{submit}</Button>
+            <Button type="submit" color="red" loading={loading} disabled={providerAccount || (locked && !loading)}>{submit}</Button>
           </Group>
         </Stack>
       </form>
@@ -146,6 +151,7 @@ function fileBase64(file: File): Promise<string> {
 // to register, the identity file, and enabling; or restores or joins this node from a repository in use.
 export function SyncSetup({ api, session, status, reload, onRestored, onSessionLost }: SyncSetupProps) {
   const timeZone = useTimeZone();
+  const providerAccount = useProviderAccount();
   const canExportSecrets = session.capabilities.includes('backups.exportSecrets');
   const canRestore = canExportSecrets && session.capabilities.includes('backups.restore');
   // A switch to standby applies the standby configuration, as an apply does.
@@ -506,18 +512,22 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
           <form onSubmit={(event) => { event.preventDefault(); changeRole(picked); }} noValidate>
             <Stack gap="xs">
               {picked === 'standby' && <Alert color="yellow" role="status" title={t('backups.sync.role.standbyApplies.title')}>{t('backups.sync.role.standbyApplies.text')}</Alert>}
-              <PasswordInput
-                label={t('backups.sync.role.password')}
-                autoComplete="current-password"
-                disabled={locked}
-                ref={rolePasswordRef}
-                error={fieldErrorOf('rolePassword')}
-                value={rolePassword}
-                onChange={(event) => { setRolePassword(event.currentTarget.value); typed('rolePassword'); }}
-              />
-              <Group>
-                <Button type="submit" loading={busy === 'role'} disabled={locked}>{picked === status.role ? t('backups.sync.role.reapply') : t(`backups.sync.role.change.${picked}`)}</Button>
-              </Group>
+              {providerAccount ? <LocalAccountNeeded /> : (
+                <>
+                  <PasswordInput
+                    label={t('backups.sync.role.password')}
+                    autoComplete="current-password"
+                    disabled={locked}
+                    ref={rolePasswordRef}
+                    error={fieldErrorOf('rolePassword')}
+                    value={rolePassword}
+                    onChange={(event) => { setRolePassword(event.currentTarget.value); typed('rolePassword'); }}
+                  />
+                  <Group>
+                    <Button type="submit" loading={busy === 'role'} disabled={locked}>{picked === status.role ? t('backups.sync.role.reapply') : t(`backups.sync.role.change.${picked}`)}</Button>
+                  </Group>
+                </>
+              )}
             </Stack>
           </form>
         )}
@@ -771,21 +781,25 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
               {restoreBlockers(shown).length === 0 && (
                 <>
                   <Text size="sm" c="dimmed">{`${t('backups.preview.writes')} ${t('backups.signOutWarning')}`}</Text>
-                  <PasswordInput
-                    label={t('backups.sync.password.label')}
-                    description={t('backups.sync.restore.passwordDescription')}
-                    autoComplete="current-password"
-                    disabled={locked}
-                    ref={passwordRef}
-                    error={fieldErrorOf('password')}
-                    value={password}
-                    onChange={(event) => { setPassword(event.currentTarget.value); typed('password'); }}
-                  />
-                  <Group>
-                    <Button color="red" variant="light" disabled={locked || edited || (join && !canSignIn)} onClick={askRestore}>
-                      {t(join ? 'backups.sync.join.join' : 'backups.sync.restore.restore')}
-                    </Button>
-                  </Group>
+                  {providerAccount ? <LocalAccountNeeded /> : (
+                    <>
+                      <PasswordInput
+                        label={t('backups.sync.password.label')}
+                        description={t('backups.sync.restore.passwordDescription')}
+                        autoComplete="current-password"
+                        disabled={locked}
+                        ref={passwordRef}
+                        error={fieldErrorOf('password')}
+                        value={password}
+                        onChange={(event) => { setPassword(event.currentTarget.value); typed('password'); }}
+                      />
+                      <Group>
+                        <Button color="red" variant="light" disabled={locked || edited || (join && !canSignIn)} onClick={askRestore}>
+                          {t(join ? 'backups.sync.join.join' : 'backups.sync.restore.restore')}
+                        </Button>
+                      </Group>
+                    </>
+                  )}
                 </>
               )}
             </>
@@ -822,65 +836,69 @@ export function SyncSetup({ api, session, status, reload, onRestored, onSessionL
         <Stack gap="xs">
           <Title order={4} size="h5">{t('backups.sync.identity.title')}</Title>
           <Text size="sm" c="dimmed">{t('backups.sync.identity.text')}</Text>
-          <PasswordInput
-            label={t('backups.sync.password.label')}
-            description={t('backups.sync.password.description')}
-            autoComplete="current-password"
-            disabled={locked}
-            ref={passwordRef}
-            error={fieldErrorOf('password')}
-            value={password}
-            onChange={(event) => { setPassword(event.currentTarget.value); typed('password'); }}
-          />
-          {status.identity ? (
+          {providerAccount ? <LocalAccountNeeded /> : (
             <>
               <PasswordInput
-                classNames={mono}
-                label={t('backups.sync.identity.passphrase')}
-                description={t('backups.create.passphrase.description', { min: minPassphraseChars, max: maxPassphraseBytes })}
-                autoComplete="new-password"
+                label={t('backups.sync.password.label')}
+                description={t('backups.sync.password.description')}
+                autoComplete="current-password"
                 disabled={locked}
-                ref={passphraseRef}
-                value={passphrase}
-                error={passphraseErr ?? fieldErrorOf('passphrase')}
-                onChange={(event) => { setPassphrase(event.currentTarget.value); typed('passphrase'); }}
+                ref={passwordRef}
+                error={fieldErrorOf('password')}
+                value={password}
+                onChange={(event) => { setPassword(event.currentTarget.value); typed('password'); }}
               />
-              <PasswordInput
-                classNames={mono}
-                label={t('backups.sync.identity.passphraseConfirm')}
-                autoComplete="new-password"
-                disabled={locked}
-                ref={passphraseConfirmRef}
-                value={passphraseConfirm}
-                error={confirmErr ?? fieldErrorOf('passphraseConfirm')}
-                onChange={(event) => { setPassphraseConfirm(event.currentTarget.value); typed('passphraseConfirm'); }}
-              />
-              {status.identityExported && <Text size="sm" role="status">{t('backups.sync.identity.exported')}</Text>}
+              {status.identity ? (
+                <>
+                  <PasswordInput
+                    classNames={mono}
+                    label={t('backups.sync.identity.passphrase')}
+                    description={t('backups.create.passphrase.description', { min: minPassphraseChars, max: maxPassphraseBytes })}
+                    autoComplete="new-password"
+                    disabled={locked}
+                    ref={passphraseRef}
+                    value={passphrase}
+                    error={passphraseErr ?? fieldErrorOf('passphrase')}
+                    onChange={(event) => { setPassphrase(event.currentTarget.value); typed('passphrase'); }}
+                  />
+                  <PasswordInput
+                    classNames={mono}
+                    label={t('backups.sync.identity.passphraseConfirm')}
+                    autoComplete="new-password"
+                    disabled={locked}
+                    ref={passphraseConfirmRef}
+                    value={passphraseConfirm}
+                    error={confirmErr ?? fieldErrorOf('passphraseConfirm')}
+                    onChange={(event) => { setPassphraseConfirm(event.currentTarget.value); typed('passphraseConfirm'); }}
+                  />
+                  {status.identityExported && <Text size="sm" role="status">{t('backups.sync.identity.exported')}</Text>}
+                  <Group>
+                    <Button variant={status.identityExported ? 'default' : 'filled'} loading={busy === 'export'} disabled={locked} onClick={exportIdentity}>
+                      {t('backups.sync.identity.download')}
+                    </Button>
+                  </Group>
+                </>
+              ) : (
+                <Group>
+                  <Button loading={busy === 'identity'} disabled={locked} onClick={generateIdentity}>
+                    {t('backups.sync.identity.generate')}
+                  </Button>
+                </Group>
+              )}
               <Group>
-                <Button variant={status.identityExported ? 'default' : 'filled'} loading={busy === 'export'} disabled={locked} onClick={exportIdentity}>
-                  {t('backups.sync.identity.download')}
+                <Button color="green" loading={busy === 'enable'} disabled={locked || !ready || edited} aria-describedby={missing.length > 0 ? 'sync-enable-missing' : undefined} onClick={enable}>
+                  {t('backups.sync.enable')}
                 </Button>
               </Group>
+              {missing.length > 0 && (
+                <div id="sync-enable-missing">
+                  <Text size="sm" c="dimmed">{t('backups.sync.enable.missing')}</Text>
+                  <List size="sm" c="dimmed">
+                    {missing.map((item) => <List.Item key={item}>{item}</List.Item>)}
+                  </List>
+                </div>
+              )}
             </>
-          ) : (
-            <Group>
-              <Button loading={busy === 'identity'} disabled={locked} onClick={generateIdentity}>
-                {t('backups.sync.identity.generate')}
-              </Button>
-            </Group>
-          )}
-          <Group>
-            <Button color="green" loading={busy === 'enable'} disabled={locked || !ready || edited} aria-describedby={missing.length > 0 ? 'sync-enable-missing' : undefined} onClick={enable}>
-              {t('backups.sync.enable')}
-            </Button>
-          </Group>
-          {missing.length > 0 && (
-            <div id="sync-enable-missing">
-              <Text size="sm" c="dimmed">{t('backups.sync.enable.missing')}</Text>
-              <List size="sm" c="dimmed">
-                {missing.map((item) => <List.Item key={item}>{item}</List.Item>)}
-              </List>
-            </div>
           )}
           {errorAt('identity')}
         </Stack>

@@ -3,7 +3,9 @@ import { useRef, useState, type FormEvent } from 'react';
 import { ApiError, type ApiClient } from '../api';
 import { t } from '../i18n';
 import { newPasswordRefusal, passwordChangeFailed } from '../password';
+import { useProviderAccount } from '../providerAccount';
 import type { User } from '../types';
+import { LocalAccountNeeded } from './LocalAccountNeeded';
 
 interface PasswordDialogProps {
   api: ApiClient;
@@ -16,6 +18,8 @@ interface PasswordDialogProps {
 
 export function PasswordDialog({ api, user, selfAccountId, onClose, onSessionLost, onSave }: PasswordDialogProps) {
   const consoleOnly = user.roleIds.includes('administrator') && user.id !== selfAccountId;
+  // Nobody but the root console changes a consoleOnly password, whichever account is signed in.
+  const localNeeded = useProviderAccount() && !consoleOnly;
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -64,17 +68,21 @@ export function PasswordDialog({ api, user, selfAccountId, onClose, onSessionLos
     >
       <form onSubmit={submit}>
         <Stack>
-          <Text size="sm">{t('users.password.rules')}</Text>
-          {consoleOnly && <Alert color="yellow" role="status">{t('users.password.consoleOnly')}</Alert>}
-          {error && <Alert color="red" role="alert">{error}</Alert>}
-          <PasswordInput ref={currentRef} autoComplete="current-password" disabled={consoleOnly} label={t('users.password.current')} maxLength={512} required={!consoleOnly} value={currentPassword} onChange={(event) => setCurrentPassword(event.currentTarget.value)} />
-          <PasswordInput ref={newRef} autoComplete="new-password" disabled={consoleOnly} label={t('users.password.new')} maxLength={512} required={!consoleOnly} error={fieldError?.field === 'new' ? fieldError.message : undefined}
-            value={newPassword} onChange={(event) => { setNewPassword(event.currentTarget.value); setFieldError(null); }} />
-          <PasswordInput ref={confirmRef} autoComplete="new-password" disabled={consoleOnly} label={t('users.password.confirm')} maxLength={512} required={!consoleOnly} error={fieldError?.field === 'confirm' ? fieldError.message : undefined}
-            value={confirmation} onChange={(event) => { setConfirmation(event.currentTarget.value); setFieldError(null); }} />
+          {localNeeded ? <LocalAccountNeeded /> : (
+            <>
+              <Text size="sm">{t('users.password.rules')}</Text>
+              {consoleOnly && <Alert color="yellow" role="status">{t('users.password.consoleOnly')}</Alert>}
+              {error && <Alert color="red" role="alert">{error}</Alert>}
+              <PasswordInput ref={currentRef} autoComplete="current-password" disabled={consoleOnly} label={t('users.password.current')} maxLength={512} required={!consoleOnly} value={currentPassword} onChange={(event) => setCurrentPassword(event.currentTarget.value)} />
+              <PasswordInput ref={newRef} autoComplete="new-password" disabled={consoleOnly} label={t('users.password.new')} maxLength={512} required={!consoleOnly} error={fieldError?.field === 'new' ? fieldError.message : undefined}
+                value={newPassword} onChange={(event) => { setNewPassword(event.currentTarget.value); setFieldError(null); }} />
+              <PasswordInput ref={confirmRef} autoComplete="new-password" disabled={consoleOnly} label={t('users.password.confirm')} maxLength={512} required={!consoleOnly} error={fieldError?.field === 'confirm' ? fieldError.message : undefined}
+                value={confirmation} onChange={(event) => { setConfirmation(event.currentTarget.value); setFieldError(null); }} />
+            </>
+          )}
           <Group justify="flex-end">
             <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
-            <Button disabled={consoleOnly} loading={busy} type="submit">{t('users.password.submit')}</Button>
+            <Button disabled={consoleOnly || localNeeded} loading={busy} type="submit">{t('users.password.submit')}</Button>
           </Group>
         </Stack>
       </form>

@@ -207,3 +207,25 @@ it('says to wait after too many wrong passwords, and does not mark the password 
   expect(dialog.getByLabelText(passwordLabel)).toHaveValue('right');
   expect(dialog.getByLabelText(passwordLabel)).not.toHaveAttribute('aria-invalid', 'true');
 });
+
+it('says a single sign-on account has no tokens, for the account itself and for a chosen owner', async () => {
+  const api = new ApiClient('csrf');
+  const external = { issuer: 'https://auth.example.net', subject: 'f7a1' };
+  vi.spyOn(api, 'listUsers').mockResolvedValue({ items: [{ ...other, kind: 'service' }, { ...other, id: 'u3', login: 'third', displayName: 'Third', external }] });
+  vi.spyOn(api, 'allLiveRoles').mockResolvedValue([{ id: 'administrator', name: 'Administrator', builtIn: 'administrator', capabilities: every }]);
+  vi.spyOn(api, 'listTokens').mockResolvedValue({ items: [] });
+  render(<TokensScreen api={api} session={{ ...session, account: { ...session.account, external }, capabilities: every }} onSessionLost={vi.fn()} />);
+  const none = 'Accounts that use single sign-on cannot have API tokens. Use a service account.';
+  expect(await screen.findByText(none)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Create token' })).not.toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('combobox', { name: 'Token owner' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Other (other)' }));
+  expect(await screen.findByRole('button', { name: 'Create token' })).toBeInTheDocument();
+  expect(await screen.findByText('No tokens for this account.')).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('combobox', { name: 'Token owner' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Third (third)' }));
+  expect(await screen.findByText(none)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Create token' })).not.toBeInTheDocument();
+});
