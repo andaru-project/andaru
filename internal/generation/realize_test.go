@@ -545,7 +545,9 @@ type bench struct {
 	r   Realizer
 	net *fakeNetworkd
 	dir string
-	now time.Time
+	// now is the wall clock, uptime the monotonic one.
+	now    time.Time
+	uptime Instant
 	// keaRefuse makes the DHCPv6 fake refuse config-set while set.
 	keaRefuse *atomic.Bool
 }
@@ -563,7 +565,7 @@ func newBench(t *testing.T) *bench {
 	if err := os.Chmod(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	b := &bench{t: t, dir: Dir(state), now: time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)}
+	b := &bench{t: t, dir: Dir(state), now: time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC), uptime: Instant{Boot: "boot-1", Since: time.Minute}}
 	b.net = &fakeNetworkd{root: root, devices: map[string]bool{"eth0": true}, state: "configured"}
 	if err := os.MkdirAll(filepath.Join(root, netDir), 0o755); err != nil {
 		t.Fatal(err)
@@ -584,6 +586,7 @@ func newBench(t *testing.T) *bench {
 	}
 	b.r = Realizer{
 		StateDir: state, Root: root, Run: b.net.run, Now: func() time.Time { return b.now },
+		Uptime: func() (Instant, error) { return b.uptime, nil },
 		Chown: func(path string, uid, gid int) error {
 			b.net.chowns = append(b.net.chowns, strings.TrimPrefix(path, root)+" "+strings.Join([]string{itoa(uid), itoa(gid)}, ":"))
 			return nil
@@ -1435,8 +1438,17 @@ func TestConfirmRepairsLivePointer(t *testing.T) {
 
 // timerFires is the rollback timer running after the confirmation deadline.
 func (b *bench) timerFires(id int) error {
-	b.now = b.now.Add(10 * time.Minute)
+	b.pass(10 * time.Minute)
 	return b.r.Rollback(b.t.Context(), id, "deadline")
+}
+
+// fixedUptime is a monotonic clock on which no time passes: a confirmation window never ends by it.
+func fixedUptime() (Instant, error) { return Instant{Boot: "boot-1", Since: time.Minute}, nil }
+
+// pass lets d go by on both clocks; a step of the wall clock moves b.now alone.
+func (b *bench) pass(d time.Duration) {
+	b.now = b.now.Add(d)
+	b.uptime.Since += d
 }
 
 const uplinkDNS = uplinkStatic + "DNS=192.0.2.53\nDNS=2001:db8::53\n"

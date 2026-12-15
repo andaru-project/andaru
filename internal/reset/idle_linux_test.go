@@ -44,21 +44,23 @@ func TestCheckIdleFencesUpdateUnitsAndApplyIdleFencesRealizers(t *testing.T) {
 	}
 }
 
-// An apply's reason is a message now and was plain English before: either reads as a finished apply.
-func TestIdleApplicationsReadsEitherReason(t *testing.T) {
+// An apply's reason is a message now and was plain English before: either reads as a finished apply, as does a record
+// that still has its confirmation window.
+func TestIdleApplicationsReadsFinishedApplies(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("reads only root-owned state files")
 	}
-	for _, reason := range []string{`"requested"`, `{"message":"The apply was rolled back on request.","key":"generation.requested"}`} {
+	for _, rest := range []string{`"reason":"requested"`, `"reason":{"message":"The apply was rolled back on request.","key":"generation.requested"}`,
+		`"deadline":"2026-11-11T12:02:00Z","windowEnd":{"boot":"b","since":1}`} {
 		dir := filepath.Join(t.TempDir(), "generations", "1")
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"state":"rolled_back","previous":null,"reason":`+reason+`}`), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"state":"rolled_back","previous":null,`+rest+`}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if err := CheckPendingApply(filepath.Dir(filepath.Dir(dir))); err != nil {
-			t.Fatalf("%s: %v", reason, err)
+			t.Fatalf("%s: %v", rest, err)
 		}
 	}
 }

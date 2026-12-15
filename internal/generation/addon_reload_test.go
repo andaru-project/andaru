@@ -76,7 +76,7 @@ func newReloadRealizer(t *testing.T) *reloadRealizer {
 	}
 	rr := &reloadRealizer{}
 	rr.Realizer = Realizer{
-		StateDir: dir, Root: root, Now: time.Now, VerifyWait: 250 * time.Millisecond, Poll: 25 * time.Millisecond, LockWait: time.Second,
+		StateDir: dir, Root: root, Now: time.Now, Uptime: fixedUptime, VerifyWait: 250 * time.Millisecond, Poll: 25 * time.Millisecond, LockWait: time.Second,
 		Chown:  func(string, int, int) error { return nil },
 		fchown: func(string, int, int) error { return nil },
 		HealthGet: func(context.Context, string) (int, error) {
@@ -331,7 +331,7 @@ func TestAddonReloadAtTheDeadline(t *testing.T) {
 		rr.mu.Lock()
 		rr.cmds, rr.failReloads = nil, fails
 		rr.mu.Unlock()
-		rr.Now = func() time.Time { return time.Now().Add(time.Hour) }
+		rr.Uptime = func() (Instant, error) { return Instant{Boot: "a later boot"}, nil }
 		if err := rr.Rollback(t.Context(), id, "deadline"); err != nil {
 			t.Fatalf("Rollback: %v", err)
 		}

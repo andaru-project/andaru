@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/host"
@@ -45,6 +47,8 @@ type Realizer struct {
 	Run      func(ctx context.Context, name string, args ...string) ([]byte, error)
 	Chown    func(path string, uid, gid int) error
 	Now      func() time.Time
+	// Uptime reads the clock the confirmation window is measured by; nil reads the kernel's.
+	Uptime func() (Instant, error)
 	// VerifyWait is how long networkd gets to apply a generation; Poll is the interval between looks.
 	VerifyWait, Poll time.Duration
 	LockWait         time.Duration
@@ -174,6 +178,36 @@ func (r Realizer) writeState(step string, id int, s State) error {
 		return err
 	}
 	return writeJSON(filepath.Join(r.dir(), strconv.Itoa(id), "state.json"), s)
+}
+
+// uptime is the present Instant.
+func (r Realizer) uptime() (Instant, error) {
+	if r.Uptime != nil {
+		return r.Uptime()
+	}
+	boot, err := os.ReadFile(bootID)
+	if err != nil {
+		return Instant{}, err
+	}
+	var now unix.Timespec
+	if err = unix.ClockGettime(unix.CLOCK_MONOTONIC, &now); err != nil {
+		return Instant{}, fmt.Errorf("read the monotonic clock: %w", err)
+	}
+	return Instant{Boot: strings.TrimSpace(string(boot)), Since: time.Duration(now.Nano())}, nil
+}
+
+// windowOpen says whether s's confirmation window has not ended. A window of another boot has, as has one that cannot
+// be judged: the generation is then rolled back, never confirmed.
+func (r Realizer) windowOpen(s State) bool {
+	if s.WindowEnd == nil {
+		return false
+	}
+	now, err := r.uptime()
+	if err != nil {
+		slog.Error("the confirmation window cannot be judged and counts as ended", "error", err)
+		return false
+	}
+	return now.Boot == s.WindowEnd.Boot && now.Since < s.WindowEnd.Since
 }
 
 // Non-root unit proofs predate the authorization store. The engine process is root, so production always takes the lock.
@@ -979,9 +1013,17 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 	}); err != nil && !errors.As(err, &reason) {
 		reason = msg.Wrap(activateFailed, err)
 	}
+	var end Instant
 	if reason == nil {
-		deadline := r.Now().Add(time.Duration(g.ConfirmTimeoutSeconds) * time.Second)
-		if err := r.writeState("activate:state-awaiting", id, State{State: Awaiting, Previous: p.Live, Deadline: &deadline}); err != nil {
+		if end, err = r.uptime(); err != nil {
+			reason = msg.Wrap(activateFailed, err)
+		}
+	}
+	if reason == nil {
+		window := time.Duration(g.ConfirmTimeoutSeconds) * time.Second
+		deadline := r.Now().Add(window)
+		end.Since += window
+		if err := r.writeState("activate:state-awaiting", id, State{State: Awaiting, Previous: p.Live, Deadline: &deadline, WindowEnd: &end}); err != nil {
 			return err
 		}
 		if err = advanceAuthorization(authorization, g.AuthorizationDigest); err != nil {
@@ -1109,7 +1151,12 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 		if pending, found, pendingErr := authorization.Pending(); pendingErr != nil {
 			return pendingErr
 		} else if found && pending.GenerationID == id {
-			defer func() { result = errors.Join(result, authorization.ClearPending(id, "")) }()
+			defer func() {
+				// A refusal inside the window leaves a confirmation the API has staged to go through.
+				if !errors.Is(result, errWindowOpen) {
+					result = errors.Join(result, authorization.ClearPending(id, ""))
+				}
+			}()
 		}
 	}
 	// Each candidate fallback tries has a verb's time of its own: a slow previous generation leaves last-known-good
@@ -1128,6 +1175,10 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 	if err != nil {
 		return err
 	}
+	// The timer is armed before activation, so it can fire inside the window the operator was shown; it retries until the window ends.
+	if reason == "deadline" && g.State.State == Awaiting && r.windowOpen(g.State) {
+		return fmt.Errorf("roll back %d: %w", id, errWindowOpen)
+	}
 	// A live record that cannot be read leaves its digest unknown: fallback passes it for last-known-good, whose digest
 	// the rollback then advances to.
 	currentDigest, currentErr := generationAuthorizationDigest(dir, p, p.Live)
@@ -1136,15 +1187,11 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 			return err
 		}
 	}
-	// The timer is armed before activation, so it can fire inside the window the operator was shown; it retries until the deadline.
-	if reason == "deadline" && g.State.State == Awaiting && g.Deadline != nil && r.Now().Before(*g.Deadline) {
-		return fmt.Errorf("roll back %d: the confirmation deadline has not passed", id)
-	}
-	// Once a try may have changed what runs, Confirm, which needs the deadline, is refused: the box could keep a daemon
+	// Once a try may have changed what runs, Confirm, which needs the window, is refused: the box could keep a daemon
 	// a try left running.
-	if g.Deadline != nil {
+	if g.WindowEnd != nil {
 		started := g.State
-		started.Deadline = nil
+		started.Deadline, started.WindowEnd = nil, nil
 		if err := r.writeState("rollback:started", id, started); err != nil {
 			return err
 		}
@@ -1276,6 +1323,9 @@ func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int, resto
 	}
 	return nil, what, nil
 }
+
+// errWindowOpen refuses the timer's rollback while the generation can still be confirmed; the timer tries again.
+var errWindowOpen = errors.New("the confirmation window has not ended")
 
 // errFilterLoad marks a generation whose filter nft did not take, which a later try may: rollback stays pending.
 var errFilterLoad = errors.New("its packet filter does not load")

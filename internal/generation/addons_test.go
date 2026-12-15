@@ -85,6 +85,7 @@ func TestAddonActivateHealthFailureRollbackAndSafeMode(t *testing.T) {
 		StateDir:   dir,
 		Root:       root,
 		Now:        time.Now,
+		Uptime:     fixedUptime,
 		VerifyWait: 250 * time.Millisecond,
 		Poll:       25 * time.Millisecond,
 		LockWait:   time.Second,
@@ -461,7 +462,7 @@ func TestRollbackWaitsForTheAddOnsItRestores(t *testing.T) {
 	unitState := "active"
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	r := Realizer{
-		StateDir: dir, Root: t.TempDir(), Now: func() time.Time { return now }, VerifyWait: 10 * time.Second,
+		StateDir: dir, Root: t.TempDir(), Now: func() time.Time { return now }, Uptime: fixedUptime, VerifyWait: 10 * time.Second,
 		Poll: time.Millisecond, LockWait: 10 * time.Second, Chown: func(string, int, int) error { return nil },
 		HealthGet: func(context.Context, string) (int, error) { return 200, nil },
 		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -518,7 +519,7 @@ func TestFailedActivationWaitsForTheAddOnsItRestores(t *testing.T) {
 	unitState := "active"
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	r := Realizer{
-		StateDir: dir, Root: t.TempDir(), Now: func() time.Time { return now }, VerifyWait: 10 * time.Second,
+		StateDir: dir, Root: t.TempDir(), Now: func() time.Time { return now }, Uptime: fixedUptime, VerifyWait: 10 * time.Second,
 		Poll: time.Millisecond, LockWait: 10 * time.Second, Chown: func(string, int, int) error { return nil },
 		HealthGet: func(context.Context, string) (int, error) { return 200, nil },
 		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -576,7 +577,7 @@ func TestRollbackFallsBackToLastKnownGoodWhenAnAddOnFails(t *testing.T) {
 	broken := false
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	r := Realizer{
-		StateDir: dir, Root: root, Now: func() time.Time { return now }, VerifyWait: 10 * time.Second,
+		StateDir: dir, Root: root, Now: func() time.Time { return now }, Uptime: fixedUptime, VerifyWait: 10 * time.Second,
 		Poll: time.Millisecond, LockWait: 10 * time.Second, Chown: func(string, int, int) error { return nil },
 		HealthGet: func(context.Context, string) (int, error) { return 200, nil },
 		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -640,7 +641,7 @@ func TestApplyRemovesTheAddOnFilesItDrops(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	r := Realizer{
-		StateDir: dir, Root: root, Now: func() time.Time { return now }, VerifyWait: 10 * time.Second,
+		StateDir: dir, Root: root, Now: func() time.Time { return now }, Uptime: fixedUptime, VerifyWait: 10 * time.Second,
 		Poll: time.Millisecond, LockWait: 10 * time.Second, Chown: func(string, int, int) error { return nil },
 		HealthGet: func(context.Context, string) (int, error) { return 200, nil },
 		Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -690,7 +691,7 @@ func TestASlowPreviousGenerationLeavesLastKnownGoodItsTime(t *testing.T) {
 		var mu sync.Mutex
 		broken := false
 		r := Realizer{
-			StateDir: dir, Root: root, Now: time.Now, VerifyWait: 10 * time.Second,
+			StateDir: dir, Root: root, Now: time.Now, Uptime: fixedUptime, VerifyWait: 10 * time.Second,
 			Poll: time.Second, LockWait: 10 * time.Second, Chown: func(string, int, int) error { return nil },
 			HealthGet: func(context.Context, string) (int, error) { return 200, nil },
 			Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
