@@ -159,8 +159,9 @@ func (o *acmeOrder) secrets() []channelSecret {
 	return out
 }
 
-// acmeSecrets are an ACME object's or WireGuard interface's secret references, nil for any other object: each is
-// dropped with its object, and a replace drops those it no longer holds.
+// acmeSecrets are the secret references of an ACME account or order, a WireGuard, IPsec or OpenVPN object, a dynamic
+// DNS entry, the metrics listener or the sign-in provider, nil for any other object: each is dropped with its object,
+// and a replace drops those it no longer holds.
 func acmeSecrets(v any) []channelSecret {
 	switch x := v.(type) {
 	case *acmeAccount:

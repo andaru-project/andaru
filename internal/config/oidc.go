@@ -44,6 +44,9 @@ type oidcMapping struct {
 }
 
 func (o *oidcSettings) secrets() []channelSecret {
+	if o.ClientSecret == nil { // a declaration not validated yet
+		return nil
+	}
 	return []channelSecret{{"/clientSecret", o.ClientSecret}}
 }
 

@@ -340,6 +340,25 @@ func TestSyncImportRefusesAMalformedAddonList(t *testing.T) {
 	}
 }
 
+// A pulled sign-in section without its client secret is refused by the validation of the joined settings, not a panic.
+func TestSyncImportRefusesOIDCWithoutItsSecret(t *testing.T) {
+	configuration, err := canonical(oidcFixture(t, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := splitTree(t, BackupDocuments{Configuration: configuration, ConfigurationSecrets: []byte(`{"schemaVersion": 1, "secrets": {"core": {}}}`)}, nil)
+	bad := editDoc(t, tree, "shared/config.json", func(d map[string]any) { delete(d["oidc"].(map[string]any), "clientSecret") })
+	joined, _, err := JoinImport(bad, nil, "fw1", tree, tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d map[string]any
+	if err = json.Unmarshal(joined.Configuration, &d); err != nil {
+		t.Fatal(err)
+	}
+	refusedAt(t, d, "/oidc")
+}
+
 // A secret property another node moved out of the shared folder keeps this node's secret with it, and only that
 // secret of its add-on.
 func TestSyncImportKeepsASecretMovedToTheNode(t *testing.T) {

@@ -1768,7 +1768,7 @@
             }
           },
           "503": {
-            "description": "Structured failure; no secret values",
+            "description": "Structured failure; no secret values. Also when the settings were saved but the roles they take away could not all be taken from accounts; Andaru-Saved-Version is then set",
             "content": {
               "application/json": {
                 "schema": {
