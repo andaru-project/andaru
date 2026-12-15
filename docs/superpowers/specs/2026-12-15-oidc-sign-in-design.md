@@ -29,7 +29,7 @@ ID tokens, and turning password sign-in off.
 
 | Question | Answer |
 | --- | --- |
-| Settings | One optional, shared `oidc` section, in effect when saved; changed by a signed-in session with `users.manage` |
+| Settings | One optional, shared `oidc` section, in effect when saved; changed by root, or a signed-in session with `configuration.write` and `users.manage` |
 | Flow | Authorization code with PKCE (S256), state and nonce; one attempt per browser, held in engine memory for 10 minutes |
 | Who talks to the provider | The engine, with TLS end to end, through a CONNECT relay in andaru-outbound |
 | Roles | Replaced at every sign-in; never edited by hand |
@@ -85,10 +85,10 @@ and sign in as an Administrator. A reference would hand that power to `certifica
 Whoever controls the issuer or the mapping can make themselves an Administrator. `users.manage` already carries
 exactly that power, because its holder can assign any role to any account. So:
 
-- Creating, changing or removing the section takes `users.manage` besides `configuration.write`, **and** root or a
-  signed-in browser session. An API token is refused, because it outlives its issuer. This is the rule of
-  [SSH keys](2026-12-08-ssh-settings-design.md), checked in the same place (the save handler in
-  `internal/engine/config_api.go`), whichever route carries the change.
+- Creating, changing or removing the section takes root, or a signed-in browser session with `configuration.write` and
+  `users.manage`. An API token is refused, because it outlives its issuer. [SSH keys](2026-12-08-ssh-settings-design.md)
+  set the precedent, for adding a key only; here removal is gated too. The save handler in
+  `internal/engine/config_api.go` checks it, whichever route carries the change.
 - A restore takes `backups.restore`, and a sync import takes what it takes today.
 - Reading takes `configuration.read`. The secret's value is never returned.
 
@@ -104,12 +104,17 @@ engine *reconciles* provider accounts with the saved section:
 - an account loses each role the mapping no longer names.
 
 Losing a role goes through the existing role change, which ends the account's sessions. The step is idempotent, so a
-crash between the save and the reconciliation is repaired at the next start. It never adds a role. When the mapping still names a role but for another group, the change reaches a person at
-their next sign-in, at most one session lifetime (12 hours) later.
+crash between the save and the reconciliation is repaired at the next start. It never adds a role. When the mapping
+still names a role but for another group, the change reaches a person at their next sign-in, at most one session
+lifetime (12 hours) later.
 
-Reconciliation and the last step of a sign-in both hold the engine's authorization lock, and a sign-in whose attempt
-began under different `oidc` settings is refused as expired. A sign-in can therefore never store roles from a mapping
-that was just replaced.
+**One lock orders saves and sign-ins.** A change to the section is published *and* reconciled under the engine's
+authorization lock. The last step of a sign-in holds the same lock from its check of the settings to the new session,
+and refuses, as expired, an attempt that began under different settings. A sign-in can therefore never store roles from
+a mapping that was just replaced. Today `Store.Save` takes only the configuration store's own gate, so the save handler
+takes the authorization lock first when a change touches `oidc`. That is the existing order, which restores and imports
+already follow: generation lock, authorization lock, configuration store, identity transaction. A save does not need
+the generation lock. The store's `OnSave` hook cannot reconcile, because it runs with the store held.
 
 ## 2. The sign-in flow
 
@@ -136,8 +141,8 @@ All are served by andaru-web and proxied to the engine like the rest of the API.
 5. In one identity transaction the engine finds or creates the account and replaces its roles, then creates the
    ordinary session with the ordinary cookie and limits (30 minutes idle, 12 hours absolute, five per account, ended by
    a reboot). It discards the provider's tokens.
-6. The callback answers `303 See Other` to `/`, or to `/?signIn=<code>` with one of the fixed codes of section 8. A `303`
-   turns any method into a `GET` ([RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html) §4.12).
+6. The callback answers `303 See Other` to `/`, or to `/?signIn=<code>` with one of the fixed codes of section 8. The
+   browser follows it with a `GET`.
 
 ### Redirect URI
 
@@ -146,9 +151,9 @@ Andaru has no setting for its external URL, and this adds none. The redirect URI
 of its management origins or a listener it opened itself, so a forged `Host` never reaches the flow. The attempt keeps
 the URI and sends the same one to the token endpoint.
 
-The provider compares redirect URIs exactly (RFC 9700 §2.1), so the administrator registers one per address people
-use. The settings page lists them, ready to copy. An unregistered address, such as a recovery listener's, ends on the
-provider's own error page. Password sign-in works there.
+The provider compares redirect URIs exactly ([RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html) §2.1), so the
+administrator registers one per address people use. The settings page lists them, ready to copy. An unregistered
+address, such as a recovery listener's, ends on the provider's own error page. Password sign-in works there.
 
 Today these are IP addresses, such as `https://192.168.1.1:8443/…`. If Andaru later serves the web interface under a
 name, that name becomes an origin and this rule covers it unchanged.
@@ -210,14 +215,14 @@ verifier as read in v3.22.0; "Andaru" is what the engine adds.
 | --- | --- | --- |
 | Signature | Against the provider's JWKS, though Core allows relying on TLS here. Exactly one signature. | Library |
 | `alg` | Only RS256/384/512, PS256/384/512, ES256/384/512 and EdDSA, and of those only what the metadata lists; RS256 when it lists none. If it lists only others, sign-in fails. Never `none`, never HMAC. | Andaru sets the list, library enforces |
-| `iss` | Equals the configured issuer exactly. | Library |
+| `iss` | Equals the configured issuer exactly. The library also accepts Google's issuer without its scheme; Andaru does not. | Library, then Andaru |
 | `aud` | Contains the client ID, and holds no other audience: Andaru trusts none. | Library, then Andaru |
 | `azp` | When present, equals the client ID. | Andaru |
-| `exp` | In the future, with no leeway. | Library |
+| `exp` | Not in the past, with no leeway. A token that expires at this very instant passes. | Library |
 | `nbf` | When present, at most 5 minutes ahead. | Library |
 | `iat` | Present. Its age is not limited: the nonce already ties the token to an attempt of the last 10 minutes. | Andaru |
 | `nonce` | Present and equal to the attempt's, in constant time. | Andaru |
-| `sub` | 1 to 255 ASCII characters, kept as it is, case included (Core §2). | Andaru |
+| `sub` | 1 to 255 printable ASCII characters (as the audit record takes, section 8), kept as it is, case included (Core §2). | Andaru |
 
 Clock skew matters in one direction. A box clock that runs ahead by more than the token's lifetime sees every token as
 expired. Core allows a few minutes of leeway on `exp`, but a token is checked seconds after it is issued, so leeway
@@ -228,17 +233,24 @@ would only hide a wrong clock. The audit reason (section 8) names an expired tok
 Providers differ in where they put groups.
 [Authelia](https://www.authelia.com/integration/openid-connect/openid-connect-1.0-claims/) returns them from UserInfo
 and not in the ID token by default. VoidAuth's configuration puts scope claims in the ID token as well. So the engine
-uses the ID token's claims, and calls UserInfo only when the token lacks the groups claim or `preferred_username`. The
-UserInfo `sub` must equal the ID token's, or the sign-in fails (Core §5.3.2). A claim in the ID token wins.
+uses the ID token's claims, which win, and turns to UserInfo for what they lack:
+
+- **Groups missing:** UserInfo is required. The sign-in fails when the metadata names no endpoint or the request fails.
+- **Only `preferred_username` missing:** UserInfo is called when the metadata names an endpoint. When it names none, or
+  the request fails, the sign-in goes on with the fallback login of section 4.
+
+An answer whose `sub` differs from the ID token's is never used (Core §5.3.2) and counts as a failed request.
 
 The groups claim must be an array of strings. A missing or malformed claim means no groups, hence no access.
 
 ### Discovery and keys
 
-- Metadata comes from `<issuer>/.well-known/openid-configuration`
-  ([Discovery](https://openid.net/specs/openid-connect-discovery-1_0.html) §4), and its `issuer` must match exactly.
+- Metadata comes from the issuer, without its final slash if it has one, plus `/.well-known/openid-configuration`
+  ([Discovery](https://openid.net/specs/openid-connect-discovery-1_0.html) §4), and its `issuer` must match the setting
+  exactly, slash included.
   Every endpoint Andaru uses must be `https`.
-- Metadata and keys stay in memory for an hour, and are dropped when the settings change. They are fetched at the first
+- Metadata and keys stay in memory for an hour, and are dropped when the settings change. go-oidc's key set never
+  expires by itself, so the engine replaces it together with the metadata. They are fetched at the first
   attempt, not at start, so a provider that starts after Andaru is no problem.
 - An unknown `kid`, or a signature no cached key verifies, triggers one new JWKS request, as Core §10.1.1 describes for
   rotation. Simultaneous requests share one fetch.
@@ -268,7 +280,7 @@ is compromised it can stop provider sign-ins, not forge one.
 | --- | --- |
 | The engine opens network sockets | It drops the sandbox of the most privileged process for one feature. |
 | andaru-web is the client | It is the process most exposed to the network. It would hold the client secret and assert identities, which the parent spec forbids. |
-| A bus job for andaru-outbound, as for ACME | Outbound would hand the engine "this person is in this group": whoever controls it becomes Administrator. Settings sync re-verifies in the engine for the same reason. Verifying only the ID token in the engine is not enough, because groups may come from UserInfo, which is unsigned. |
+| A bus job for andaru-outbound, as for ACME | Outbound would hand the engine "this person is in this group": whoever controls it becomes Administrator. Settings sync re-verifies in the engine for the same reason. Verifying only the ID token in the engine is not enough, because groups may come from UserInfo, which providers may sign but usually do not. |
 
 **The socket.** `/run/andaru-relay/relay.sock`, in a directory that tmpfiles creates as `2750 andaru-outbound root`. The
 engine has no capabilities, so it needs an ordinary permission: the socket inherits the group `root` from its directory
@@ -277,9 +289,10 @@ and has mode `0660`. The relay also checks that the peer's UID is 0 (`SO_PEERCRE
 
 **Private CA.** `caCertificate` replaces the system's roots for this client. There is no option to skip verification.
 
-**A provider on the LAN.** It works like any other: the relay has no "public addresses only" rule, unlike the dynamic
-DNS client, because the destination comes from a setting that only a user manager can write and not from a third party.
-The name must resolve on the box, and to the same provider the browsers reach.
+**A provider on the LAN.** It works like any other: the relay reaches private addresses, as a dynamic DNS entry may be
+allowed to. Its destinations are the configured issuer and the endpoints that issuer's discovery document names, which
+may be other hosts. Whoever sets the issuer trusts it with sign-in, so that adds no new trust. The names must resolve
+on the box, and the issuer's to the same provider the browsers reach.
 
 **A provider on the box**, for example the planned VoidAuth add-on. The issuer is its `https` name, which the browser
 must reach too. VoidAuth serves plain HTTP and needs a TLS proxy in front of it. The relay reaches the box's own
@@ -303,26 +316,31 @@ CREATE TABLE external_identities (
 -- sessions gains: provider_sid TEXT CHECK(provider_sid IS NULL OR length(provider_sid) BETWEEN 1 AND 255)
 ```
 
-An account with a row here is a *provider account*, from its creation on: a local account never becomes one, nor the
-other way around. Every mutation, token changes, restores and imports included, already ends in one check of the whole
-store (`validateAdministratorInvariant`). A second rule joins it there: **a provider account is human, is not named
-`admin`, and has no password, no console credential and no API token.**
+An account with a row here is a *provider account*. The API never turns a local account into one, nor the other way
+around; a restore or an import replaces accounts with those of its documents (section 5).
+
+Every change to accounts, passwords and tokens already ends in one check of the whole store,
+`validateAdministratorInvariant`: `finishMutation` and `finishTokenMutation` call it, and so does a restore. Sessions
+and rate limits do not, and change nothing it looks at. A second rule joins it there: **a provider account is human, is
+not named `admin`, and has no password, no console credential and no API token.**
 
 ### Login names
 
 Andaru shows logins and uses them in history, so a provider account needs one. It is not an identifier for matching.
 
-1. Take `preferred_username`, in lower case, if it is a valid Andaru login (3 to 64 of `a-z 0-9 . _ -`).
-2. If it is taken, or is `admin`, append `-2` to `-9`, shortening it to fit.
-3. Otherwise use `oidc-` and the first 12 hexadecimal digits of the SHA-256 of the issuer, a zero byte and the subject.
+1. Take `preferred_username`, in lower case, if it is a valid Andaru login (3 to 64 of `a-z 0-9 . _ -`,
+   starting with a letter or digit).
+2. Otherwise take `oidc-` and the first 12 hexadecimal digits of the SHA-256 of the issuer, a zero byte and the subject.
+3. If the login is taken, or is `admin`, append the first free number from `-2` on, shortening it to fit.
 
-The login and the display name (`name`, or else the login) are set once, when the account is created. Later changes at
-the provider do not rename it.
+The login and the display name are set once, when the account is created. Later changes at the provider do not rename
+it. The display name is `name`, or the login when `name` is missing or the store would refuse it: over 128 characters, a
+NUL, or invalid UTF-8.
 
-**Someone named `admin` at the provider** becomes `admin-2`. The name `admin` is reserved even when no local account
-holds it, because the console password and `ResetAdminPassword` find their account by that login. A provider account can
-thus never become or replace the console's account. A local account with the same login as a provider user stays a
-separate account, and neither can sign in as the other.
+**Someone named `admin` at the provider** becomes `admin-2`, or the next free number. The name `admin` is reserved even
+when no local account holds it, because the console password and `ResetAdminPassword` find their account by that login.
+A provider account can thus never become or replace the console's account. A local account with the same login as a
+provider user stays a separate account, and neither can sign in as the other.
 
 ### Roles
 
@@ -347,8 +365,8 @@ sign-in creates a new account with a new ID. The delete dialog says so and sugge
 ### Access after removal at the provider
 
 Andaru learns of a change at the provider only at a sign-in, or through back-channel logout. Until then a running
-browser session keeps its roles. A provider account has no other credential, so after someone is removed at the provider,
-**a running browser session of at most 12 hours is all that remains of their account's access**, and less with
+browser session keeps its roles. A provider account has no other credential, so after someone is removed at the
+provider, **a running browser session of at most 12 hours is all that remains of their account's access**, and less with
 back-channel logout. An administrator ends it at once by disabling the account.
 
 ### What a provider account cannot do
@@ -368,11 +386,13 @@ Everything else an Administrator does works, including confirming an apply that 
 
 - **Documents.** An account in `users.json` gains an optional `external: { "issuer", "subject" }`. Subjects are
   identifiers, not secrets, and stay readable like logins. `validateUsersBackup` applies the rules of section 4 and
-  refuses a duplicate identity, or a password, console credential or API token on a provider account. When only one
-  of `users.json` and `user-credentials.json` is restored, the whole-store check compares it with what stays.
-- **Restore.** Provider accounts come back with their IDs and last roles. A restore ends all sessions, as today. A full
-  restore brings the mapping too; after a partial one, reconciliation removes the roles the mapping in force does not
-  name.
+  refuses a duplicate identity, or a password, console credential or API token on a provider account.
+  `user-credentials.json` alone is checked against the accounts that stay. `users.json` alone drops every password and
+  token, as today, so nothing is left to conflict.
+- **Restore.** Provider accounts come back with their IDs and last roles. A restore that includes users or credentials
+  ends all sessions, as today; one of the configuration alone does not, and reconciliation ends those of accounts that
+  lose a role. A full restore brings the mapping too; after a partial one, reconciliation removes the roles the mapping
+  in force does not name.
 - **Settings sync.** The section, its secret and provider accounts are shared. A first sign-in or a role change on the
   active node is a change of users, so it becomes a commit like any other. An unchanged sign-in does not. The
   repository never holds API tokens, and an import keeps the node's own. One that would put a kept token on a provider
@@ -398,10 +418,15 @@ audit records would name an account that no longer exists.
 
 ## 6. A local administrator always remains
 
-The rule exists and needs no change. `validateAdministratorInvariant` runs in every mutation and demands an enabled
-human account with the Administrator role **and a password**, and `hasRecoveryAdministrator` demands the same of a
-restore. A provider account can never have a password, so it never counts. Disabling, demoting or deleting the last
-local administrator is refused even when ten provider accounts are Administrators.
+The rule exists and needs no change. `validateAdministratorInvariant` (section 4) demands an enabled human account with
+the Administrator role **and a password**, and `hasRecoveryAdministrator` demands the same of a restore. A provider
+account can never have a password, so it never counts. Disabling, demoting or deleting the last local administrator is
+refused even when ten provider accounts are Administrators.
+
+The recovery path of a restore does need one. When the documents leave no administrator with a password, root picks an
+account to give one, and today every enabled human Administrator qualifies. The previews of a restore and of a join
+must leave provider accounts out of that list (`identityRestorePreview`), and the restore must refuse one
+(`addRootAdministrator`).
 
 Two more properties complete the guarantee. No setting disables password sign-in, and no failure of the provider
 affects it: the password form and its rate limits are independent (section 8).
@@ -429,7 +454,8 @@ standing in for each other.
 | `sub` only | All the account's sessions (§2.4) |
 
 **Answers.** `200` when the token is valid, also when nothing matched (§2.7), and `400` otherwise, both with
-`Cache-Control: no-store` (§2.8). An attempt still in progress is not affected.
+`Cache-Control: no-store` (§2.8). An attempt still in progress is not affected: a logout that arrives
+just before its session exists ends nothing, and that session lasts until its normal limits.
 
 **No replay store.** The `jti` check is optional in §2.6. Replaying a valid token can only end sessions of the same
 person again until the token expires, and reading one takes breaking the provider's TLS connection.
@@ -451,7 +477,7 @@ yet. Where it is missing, everything else works.
 | Signed in | `login.success`, target the account ID, metadata `issuer` and `subject` |
 | Account created | `account.created`, actor system, same metadata, in the same operation |
 | Roles replaced | `account.updated`, actor system, `changed=true` |
-| Refused | `login.failure`, with a reason code, and `issuer` and `subject` once the ID token is verified |
+| Refused | `login.failure`, with a reason code, the configured `issuer`, and `subject` once the ID token is verified |
 | Provider ended sessions | `session.revoked` for each session, actor system, reason `provider_logout` |
 | Reconciliation removed roles | `account.updated`, actor system |
 
@@ -459,6 +485,10 @@ The store accepts only known metadata keys and at most 64 characters of a narrow
 new keys with their own rule (printable ASCII, at most 512 and 255 characters), since a subject such as
 `auth0|5f7c…` does not fit the general one. The audit database checks the key names and the length too, so
 its layout version goes up. As for passwords, the intent is recorded before the session exists.
+
+The store merges repeated login failures from one source into one record and keeps the first one's metadata, which would
+hide other people and reasons. A failure with an `issuer` therefore merges only with one of the same issuer, subject and
+reason code, and never with a password failure. Password failures merge as they do today.
 
 New reason codes: `provider_unreachable`, `provider_refused` (an error in the authorization response or from the token
 endpoint), `token_invalid`, `token_expired`, `no_mapped_role`, `standby_account`. `account_disabled` and `rate_limited`
@@ -488,14 +518,21 @@ library's configuration; that call site joins the list in `internal/secretcheck`
 ### Rate limits
 
 A failed callback counts against its source in the existing limiter (five failures in 15 minutes, then the growing
-backoff), in buckets **separate** from password sign-in's. Nothing that happens to single sign-on can delay a password.
+backoff), apart from password sign-in. Separate keys alone would not do, because the limiter also caps the rows of all
+sources together and refuses everyone while they are full. So `source_limits` gets bucket kinds for single sign-on,
+each side counts only its own kinds against the cap, and `limiter_overload` gets a flag for single sign-on. Nothing
+that happens to single sign-on can make the limiter refuse a password.
 
 Counted: a response or token the checks refuse, and a code the provider rejects. Not counted: a callback without a valid
 attempt, since a hostile page could send those from the victim's browser; an unreachable provider; and a person without
 access, whom the provider authenticated.
 
 Starting an attempt costs the provider nothing once its metadata is cached. While the provider is down, concurrent
-starts share one discovery request. Logout tokens that fail verification are limited the same way, in their own buckets.
+starts share one discovery request. Logout tokens that fail verification count in the single sign-on kinds too.
+
+**Waiting requests.** andaru-web has 64 connections to the engine, and a request that waits for the provider holds one.
+So the engine lets at most 8 requests wait for the provider at once: starts, callbacks and logouts together. Above
+that it answers at once, `unavailable` to a person and `400` to a logout, and the rest stay free for passwords.
 
 ## 9. Web interface
 
@@ -511,10 +548,10 @@ most 10 seconds and the form works. The engine does not probe the provider in th
 - **Single sign-on.** The settings form: issuer, client ID, secret, and the table of groups and roles. Scopes, groups
   claim and CA certificate are in a collapsed "Advanced" part with their defaults. Below it, "Register at your
   provider" lists the redirect URIs and the back-channel logout URL with copy buttons. Mapping a group to Administrator
-  shows a warning. Without `users.manage` the form is read-only.
+  shows a warning. Without both `configuration.write` and `users.manage` the form is read-only.
 
-There is no "test connection" button. An administrator tests by signing in from a private window, and the audit record
-names the step that failed.
+There is no "test connection" button. An administrator tests by signing in from a private window: the audit record
+shows the reason code, and the engine's log names the step that failed.
 
 **System > Tokens.** For a provider account, its own or one chosen as the owner, the "Create token" button is absent and
 a text takes its place: "Accounts that use single sign-on cannot have API tokens. Use a service account."
@@ -532,8 +569,8 @@ State on 2026-12-15, from the Go module proxy, the GitHub API, [OSV](https://osv
 
 | Candidate | State | Assessment |
 | --- | --- | --- |
-| [coreos/go-oidc](https://github.com/coreos/go-oidc) v3.22.0 | Released 2026-12-03, five releases in 2026. About 2,400 lines without tests. No `unsafe`, no OSV entry. Needs the two below. | **Recommended** |
-| [golang.org/x/oauth2](https://pkg.go.dev/golang.org/x/oauth2) v0.38.0 | Released 2026-11-06 by the Go team. No `unsafe`. Its `go.mod` names `cloud.google.com/go/compute/metadata`, which only its Google packages import. | Needed by go-oidc |
+| [coreos/go-oidc](https://github.com/coreos/go-oidc) v3.22.0 | Released 2026-12-03, five releases in 2026. About 2,400 lines without tests. No `unsafe`, no OSV entry. Needs go-jose and x/oauth2 (it asks for v0.36.0). | **Recommended** |
+| [golang.org/x/oauth2](https://pkg.go.dev/golang.org/x/oauth2) v0.38.0 | Released 2026-11-06 by the Go team. No `unsafe`. Its `go.mod` names `cloud.google.com/go/compute/metadata`, which only its Google packages import. | Needed by go-oidc; v0.38.0 is our choice |
 | [go-jose/go-jose](https://github.com/go-jose/go-jose) v4.1.9 | Released 2026-11-05. About 12,100 lines, no dependencies, no `unsafe`. | Needed by go-oidc; pin v4.1.9 |
 | [zitadel/oidc](https://github.com/zitadel/oidc) v3.55.1 | Maintained. About 20,600 lines, with a router, OpenTelemetry and more. | Rejected: mostly a provider implementation |
 | [golang-jwt/jwt](https://github.com/golang-jwt/jwt) v5.4.0 | Maintained. About 2,800 lines, no dependencies. | Rejected: no discovery or JWKS, so key handling would be ours |
@@ -544,12 +581,13 @@ JWS parsing, JWK decoding, algorithm selection and key rotation ourselves. That 
 vulnerabilities live ([RFC 8725](https://www.rfc-editor.org/rfc/rfc8725.html)), and its users would be our only
 testers. go-oidc also brings logout token verification and accepts our `http.Client` and clock.
 
-go-jose had several advisories in 2026, the latest (GO-2026-6810, denial of service by an RSA key) fixed in v4.1.6.
+go-jose had several advisories in 2026, all fixed by v4.1.6 (GO-2026-6810, denial of service by an RSA key).
 go-oidc v3.22.0 asks for v4.1.8, so Andaru pins v4.1.9 itself. Most are denial of service through input the provider
 controls, which the size limits of section 2 also bound. CI runs no vulnerability scan today, so these three modules
 need their updates followed like any other dependency's.
 
 Limits found in go-oidc's source, which the engine covers: it does not check the nonce, `azp` or extra audiences; it
+accepts Google's scheme-less issuer; its key set never expires; it
 reads response bodies without a limit; and its errors contain response bodies.
 
 ## 11. Tests
@@ -560,24 +598,37 @@ Deterministic, with no network and no real clock:
   endpoints and keys generated in the test. Each test changes one thing: a claim, the algorithm, the key, a status. It
   checks PKCE and the client's authentication itself, as a provider would.
 - **Token checks.** A table with one wrong case per row of section 2, including `none`, HMAC with the client secret, an
-  extra audience, a wrong `azp`, and `exp` and `nbf` on both sides of their limit, with an injected clock. Each must
-  fail with its reason code, so a test cannot pass for another row's reason.
+  extra audience, a wrong `azp`, Google's scheme-less issuer and a control character in `sub`. Each must fail with its
+  reason code, so a test cannot pass for another row's reason. With an injected clock, both sides of each time limit:
+  `exp` now and `nbf` in exactly 5 minutes pass, and one second beyond either fails.
 - **Flow.** State of another attempt, a missing cookie, a used attempt, an attempt past its life, changed settings,
-  attempt limits, key rotation, UserInfo with another `sub`, and a provider that never answers (the test cancels the
-  request; nothing waits for a duration).
-- **Accounts.** Every row of the tables of section 4; `admin` and taken logins; the last local administrator with
+  attempt limits, key rotation, metadata and keys replaced after an hour, an issuer with a final slash, and a provider
+  that never answers (the test cancels the request; nothing waits for a duration).
+- **UserInfo.** Groups missing and the request failing: refused. Only the name missing, with no endpoint, a failing one
+  or another `sub`: signed in with the fallback login.
+- **Save against sign-in.** A callback held just before its last step while the mapping is saved is refused, and a save
+  that begins during the last step reconciles after it. The test steps both through hooks.
+- **Limits.** The single sign-on rows and flag full: a password from a new source still signs in. Eight requests waiting
+  on the provider: the ninth gets `unavailable` while they wait, and a password signs in.
+- **Audit.** Failures from one source with different subjects or reasons stay apart, equal ones merge, and none merges
+  with a password failure.
+- **Accounts.** Every row of the tables of section 4; `admin` and taken logins, the fallback's included;
+  a `name` the store refuses; the last local administrator with
   provider Administrators present; a password, the login `admin` or a service kind on a provider account, through each
-  of create, update, restore and import.
+  of create, update, restore and import. A preview never offers a provider account as the recovery administrator, and
+  a restore that names one is refused.
 - **API tokens.** Creating one for a provider account is refused to the person, to an administrator and to root, and
-  leaves the store unchanged. So is a restore of both documents with such a token, of either document alone that would
-  produce one, and an import that marks a local account holding a token as a provider account. Service accounts still
-  get tokens.
+  leaves the store unchanged. So is a restore with such a token, of both documents or of the credentials alone, and an
+  import that marks a local account holding a token as a provider account. Service accounts still get tokens. A restore
+  of the users alone succeeds and leaves no token.
 - **Password asked again.** Each operation of section 4 is refused to a provider Administrator's session.
 - **Standby.** Each case of section 5, asserting that the identity revision did not move.
 - **Relay.** A peer that is not root, a method other than `CONNECT`, and a TLS server with the wrong certificate, which
   must fail in the engine.
 - **Secrets.** A token endpoint that echoes the client secret and a token in its error: neither appears in the logs,
   the answer or the audit record.
+- **Back-channel logout.** Tokens with `sid` only, `sub` only and both end exactly the sessions of section 7; one that
+  matches nothing gets `200`, an invalid one `400`.
 - **Web interface.** Each code and an unknown one, the button with and without the section, the return path with an
   outside address, provider accounts' dialogs, and the Tokens screen of a provider account: no button and the reason,
   as its own and as a chosen owner.
@@ -591,10 +642,11 @@ Each pull request leaves main working. Until the fourth, nothing can sign in thr
 
 1. **Provider accounts in the identity store.** The table, the rules of section 4, lookup and creation, roles,
    `users.json`, restore and sync. The whole-store check, and the API's refusal of the edits and API tokens of
-   section 4.
+   section 4. The recovery administrator of section 6.
 2. **The relay.** The CONNECT service in andaru-outbound, its socket and unit changes, and the engine's HTTP client with
    its limits.
-3. **Settings.** The `oidc` section, its validation, who may change it, sync, and reconciliation.
+3. **Settings.** The `oidc` section, its validation, who may change it, sync, and reconciliation
+   under the authorization lock.
 4. **Sign-in.** The dependencies, attempts, the three routes, token checks, the standby rule, audit and limits, with
    the fake provider.
 5. **Web interface.** The sign-in button and messages, the settings tab, the Users and Tokens screens and the password
