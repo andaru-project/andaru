@@ -744,10 +744,14 @@ func mayExportSecrets(actor requestActor, password []byte) bool {
 
 // checkPassword checks the password a signed-in account is asked for again; root needs none. A wrong one is
 // identity.ErrAuthentication, and any given while wrong ones limit the account identity.ErrRateLimited. Both are
-// audited here, against the account and repeats into one event, so check it before auditing what it protects.
+// audited here, against the account and repeats into one event, so check it before auditing what it protects. An empty
+// one is identity.ErrAuthentication too, neither counted nor audited.
 func (c *securityCoordinator) checkPassword(ctx context.Context, actor requestActor, password []byte) error {
 	if actor.Root {
 		return nil
+	}
+	if len(password) == 0 { // no guess: a request that leaves the password out must not limit the account
+		return identity.ErrAuthentication
 	}
 	valid, err := c.identities.VerifyPassword(ctx, actor.AccountID, password)
 	action, reason := audit.ActionLoginFailure, audit.ReasonInvalidCredentials

@@ -153,3 +153,23 @@ func testPasswordPromptsShareOneLimit(t *testing.T) {
 		t.Fatalf("root while the account is limited: %d %s", w.Code, w.Body)
 	}
 }
+
+// A prompt sent no password has had no guess: it is refused as a wrong one is, but neither counted nor audited.
+func TestPasswordPromptWithoutPassword(t *testing.T) {
+	f := newSyncFixture(t)
+	api, audits := f.restoreAPI(t)
+	role := func(body string) *httptest.ResponseRecorder {
+		return f.call(api, http.MethodPut, "/api/v1/sync/role", body, authz.Catalog()...)
+	}
+	for range 6 {
+		if w := role(`{"role":"active"}`); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"PASSWORD_INCORRECT"`) {
+			t.Fatalf("no password: %d %s", w.Code, w.Body)
+		}
+	}
+	if events, err := audits.ListEvents(t.Context(), 0, 10); err != nil || len(events) != 0 {
+		t.Fatalf("recorded %+v, %v", events, err)
+	}
+	if w := role(`{"role":"active","password":"unique-admin-password-41"}`); w.Code != http.StatusOK {
+		t.Fatalf("the right password: %d %s", w.Code, w.Body)
+	}
+}
