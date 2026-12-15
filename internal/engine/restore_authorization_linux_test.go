@@ -82,6 +82,7 @@ func TestArchiveRestoreAuthorization(t *testing.T) {
 		return restore(restorePath, options, actor)
 	}
 	session, token := restoreActors(f.admin.ID)
+	providerSession, _ := restoreActors(f.providerAdministrator(t).ID)
 	administrator := []string{authz.AdministratorRoleID}
 	// A caller the rule refuses is refused before the body is read: root gets the body's error instead.
 	for _, actor := range []*requestActor{nil, token(administrator, restoreCaps)} {
@@ -107,6 +108,7 @@ func TestArchiveRestoreAuthorization(t *testing.T) {
 		{"session without backups.exportSecrets", session(authz.BackupsCreate, authz.BackupsRestore), password, http.StatusForbidden, http.StatusForbidden},
 		{"session without its password", session(restoreCaps...), "", http.StatusOK, http.StatusForbidden},
 		{"session with a wrong password", session(restoreCaps...), "not the password", http.StatusOK, http.StatusForbidden},
+		{"session with a wrong password, having none", providerSession(authz.Catalog()...), password, http.StatusOK, http.StatusForbidden},
 		{"session with its password", session(restoreCaps...), password, http.StatusOK, http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -122,7 +124,7 @@ func TestArchiveRestoreAuthorization(t *testing.T) {
 					t.Fatalf("POST %s: %d %s, want %d", path, w.Code, w.Body, want)
 				}
 				refusal := backupRestoreForbidden
-				if tc.name == "session with a wrong password" && path == restorePath {
+				if strings.HasPrefix(tc.name, "session with a wrong password") && path == restorePath {
 					refusal = backupPasswordIncorrect // allowed, but the password given again is wrong
 				}
 				if want == http.StatusForbidden && !strings.Contains(w.Body.String(), string(refusal)) {

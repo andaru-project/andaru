@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	LayoutVersion       = 2
+	LayoutVersion       = 3
 	MaxAccounts         = 10_000
 	MaxRoleAssignments  = 10_002
 	MaxAccountPageSize  = 100
@@ -32,6 +32,10 @@ var (
 	ErrRateLimited    = errors.New("identity login temporarily limited")
 	ErrUnauthorized   = errors.New("identity operation not authorized")
 	ErrTokenLimit     = errors.New("identity token limit reached")
+	// ErrProviderAccount refuses a provider account a password, or a change of what its sign-ins decide.
+	ErrProviderAccount = errors.New("identity account belongs to the sign-in provider")
+	// ErrProviderToken refuses a provider account an API token.
+	ErrProviderToken = errors.New("identity provider account cannot have API tokens")
 )
 
 type AccountKind string
@@ -45,6 +49,12 @@ type Role string
 
 const Administrator Role = "administrator"
 
+// ExternalIdentity is who a provider account is at its OpenID Connect provider: the only thing it is matched by.
+type ExternalIdentity struct {
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+}
+
 type Account struct {
 	ID          string
 	Login       string
@@ -54,6 +64,8 @@ type Account struct {
 	RoleIDs     []string
 	CreatedAt   int64
 	UpdatedAt   int64
+	// External is set on a provider account: one that signs in through the provider, and only there.
+	External *ExternalIdentity
 }
 type AccountPage struct {
 	Items      []Account
@@ -78,6 +90,15 @@ type UpdateAccountInput struct {
 	Kind        *AccountKind
 	Enabled     *bool
 	RoleIDs     *[]string
+}
+
+// ProviderSignIn is what the provider said of a person it authenticated, and the roles their groups map to now, each
+// once.
+type ProviderSignIn struct {
+	External          ExternalIdentity
+	PreferredUsername string
+	Name              string
+	RoleIDs           []string
 }
 
 type CredentialInput struct{ Password []byte }
@@ -184,6 +205,8 @@ type Store interface {
 	SetPassword(context.Context, string, int64, []byte, []byte) (int64, error)
 	GetAccount(context.Context, string) (Account, error)
 	AccountByLogin(context.Context, string) (Account, error)
+	AccountByExternal(context.Context, ExternalIdentity) (Account, error)
+	SyncProviderAccount(context.Context, ProviderSignIn) (Account, error)
 	ListAccounts(context.Context, string, int) (AccountPage, error)
 	DeleteAccount(context.Context, string, int64) error
 	DisableAccount(context.Context, string, int64) error

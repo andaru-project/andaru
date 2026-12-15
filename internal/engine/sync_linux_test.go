@@ -93,6 +93,19 @@ func newSyncFixture(t *testing.T) *syncFixture {
 	return f
 }
 
+// providerAdministrator is an Administrator who signs in through the provider, and so has no password.
+func (f *syncFixture) providerAdministrator(t *testing.T) identity.Account {
+	t.Helper()
+	account, err := f.identities.(identity.Store).SyncProviderAccount(t.Context(), identity.ProviderSignIn{
+		External:          identity.ExternalIdentity{Issuer: "https://auth.example.net", Subject: "alice"},
+		PreferredUsername: "alice", RoleIDs: []string{authz.AdministratorRoleID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return account
+}
+
 // enable sets the repository up as the API does and enables it.
 func (f *syncFixture) enable(t *testing.T) {
 	t.Helper()

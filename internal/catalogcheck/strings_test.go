@@ -38,6 +38,7 @@ var plainTextFields = map[string]string{
 	"internal/engine.ovpnImportCA.Subject":                "a certificate's subject name",
 	"internal/engine.ovpnImportCertificate.Subject":       "a certificate's subject name",
 	"internal/gitsync.FetchResult.Subject":                "a fetched commit's subject, as its writer wrote it",
+	"internal/identity.ExternalIdentity.Subject":          "a person's identifier at their sign-in provider",
 	"internal/netplane/driver/opnsense.pingJob.LastError": "decoded from OPNsense",
 	"internal/netplane/model.ServiceStatus.Summary":       "a device's service description",
 }

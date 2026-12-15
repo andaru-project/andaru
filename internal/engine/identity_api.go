@@ -48,6 +48,8 @@ const (
 	identityPasswordPolicy             msg.Key = "api.identity.passwordPolicy"
 	identityPasswordChangeInvalid      msg.Key = "api.identity.passwordChangeInvalid"
 	identityPasswordNeedsUsersManage   msg.Key = "api.identity.passwordNeedsUsersManage"
+	identityProviderAccount            msg.Key = "api.identity.providerAccount"
+	identityProviderAccountToken       msg.Key = "api.identity.providerAccountToken"
 	identityQueryInvalid               msg.Key = "api.identity.queryInvalid"
 	identityQueryNotSupported          msg.Key = "api.identity.queryNotSupported"
 	identityQueryParameterInvalid      msg.Key = "api.identity.queryParameterInvalid"
@@ -571,6 +573,10 @@ func (h *identityAPI) changePassword(w http.ResponseWriter, r *http.Request, id 
 		writeIdentityError(w, r, err)
 		return
 	}
+	if target.External != nil {
+		writeIdentityError(w, r, identity.ErrProviderAccount)
+		return
+	}
 	self := actor.Actor.Kind == authz.ActorAccount && actor.AccountID == id
 	if builtinPassword(target) && !actor.Root && !self {
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityBuiltinPasswordRootOnly))
@@ -793,6 +799,11 @@ func (h *identityAPI) createToken(w http.ResponseWriter, r *http.Request) {
 	}
 	operationID, ok := idempotencyKey(w, r)
 	if !ok {
+		return
+	}
+	// Refused before the password below, which a provider account cannot give. Any other fault is the mutation's to tell.
+	if target, err := h.identities.GetAccount(r.Context(), request.AccountID); err == nil && target.External != nil {
+		writeIdentityError(w, r, identity.ErrProviderToken)
 		return
 	}
 	// Root needs no password, and a token can pass on only a scope it holds, so one
@@ -1206,6 +1217,10 @@ func writeIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 		writeMessage(w, r, http.StatusPreconditionFailed, "PRECONDITION_FAILED", msg.New(identityRevisionChanged))
 	case errors.Is(err, identity.ErrDuplicate):
 		writeMessage(w, r, http.StatusConflict, "ALREADY_EXISTS", msg.New(identityAlreadyExists))
+	case errors.Is(err, identity.ErrProviderAccount):
+		writeMessage(w, r, http.StatusConflict, "PROVIDER_ACCOUNT", msg.New(identityProviderAccount))
+	case errors.Is(err, identity.ErrProviderToken):
+		writeMessage(w, r, http.StatusConflict, "PROVIDER_ACCOUNT", msg.New(identityProviderAccountToken))
 	case errors.Is(err, identity.ErrInvariant):
 		writeMessage(w, r, http.StatusConflict, "ADMINISTRATOR_REQUIRED", msg.New(identityLastAdministrator))
 	case errors.Is(err, identity.ErrAccountLimit), errors.Is(err, identity.ErrTokenLimit):

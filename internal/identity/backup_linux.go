@@ -80,6 +80,8 @@ type backupAccount struct {
 	RoleIDs     []string    `json:"roleIds"`
 	CreatedAt   int64       `json:"createdAt"`
 	UpdatedAt   int64       `json:"updatedAt"`
+	// External makes it a provider account.
+	External *ExternalIdentity `json:"external,omitempty"`
 }
 
 type backupTombstone struct {
@@ -186,24 +188,22 @@ func ValidateBackupDocuments(input RestoreDocuments) error {
 
 func readUsersBackup(ctx context.Context, q accountQueryer, revision int64) (usersBackupDocument, error) {
 	document := usersBackupDocument{SchemaVersion: 1, IdentityRevision: revision, Accounts: []backupAccount{}, Tombstones: []backupTombstone{}}
-	rows, err := q.QueryContext(ctx, "SELECT id,login,display_name,kind,enabled,created_at,updated_at FROM accounts ORDER BY id")
+	rows, err := q.QueryContext(ctx, "SELECT "+accountColumns+" ORDER BY a.id")
 	if err != nil {
 		return document, err
 	}
 	for rows.Next() {
-		var account backupAccount
-		var enabled int
-		if err = rows.Scan(&account.ID, &account.Login, &account.DisplayName, &account.Kind, &enabled, &account.CreatedAt, &account.UpdatedAt); err != nil {
+		account, err := scanAccount(rows.Scan)
+		if err != nil {
 			rows.Close()
 			return document, err
 		}
-		account.Enabled = enabled == 1
 		account.RoleIDs, err = accountRoleIDs(ctx, q, account.ID)
 		if err != nil {
 			rows.Close()
 			return document, err
 		}
-		document.Accounts = append(document.Accounts, account)
+		document.Accounts = append(document.Accounts, backupAccount(account))
 	}
 	if err = rows.Err(); err != nil {
 		rows.Close()
