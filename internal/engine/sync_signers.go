@@ -148,11 +148,9 @@ func (a *syncAPI) signers(w http.ResponseWriter, r *http.Request, actor requestA
 		return
 	}
 	var old []string
-	if !a.audited(w, r, actor, audit.ActionSyncSettingsChanged, "", func() error {
+	if !a.backups.security.confirmPassword(w, r, actor, password) || !a.audited(w, r, actor, audit.ActionSyncSettingsChanged, "", func() error {
 		return a.locked(r.Context(), func() (err error) {
-			if err = verifyExportPassword(r.Context(), a.verify, actor, password); err == nil {
-				old, signers, err = a.sync.setSigners(r.Context(), signers)
-			}
+			old, signers, err = a.sync.setSigners(r.Context(), signers)
 			return err
 		})
 	}) {

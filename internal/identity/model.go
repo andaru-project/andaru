@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	LayoutVersion       = 3
+	LayoutVersion       = 4
 	MaxAccounts         = 10_000
 	MaxRoleAssignments  = 10_002
 	MaxAccountPageSize  = 100
@@ -211,7 +211,9 @@ type Store interface {
 	DeleteAccount(context.Context, string, int64) error
 	DisableAccount(context.Context, string, int64) error
 	ValidateAdministratorInvariant(context.Context) error
-	VerifyPassword(context.Context, string, []byte) (bool, error)
+	// VerifyPassword answers whether password is the account's, for a prompt that asks a signed-in account for it again.
+	// Wrong answers limit the account's prompts, all of them together and apart from sign-in: ErrRateLimited.
+	VerifyPassword(ctx context.Context, accountID string, password []byte) (bool, error)
 	IssueToken(context.Context, authz.Actor, []authz.Capability, []authz.Capability, TokenIssue) (IssuedToken, error)
 	IssueTokenAtRevision(context.Context, int64, authz.Actor, []authz.Capability, []authz.Capability, TokenIssue) (IssuedToken, error)
 	ListTokens(context.Context, string) ([]Token, error)

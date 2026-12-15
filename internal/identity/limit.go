@@ -146,7 +146,7 @@ func (s *store) beginLogin(ctx context.Context, loginHash [32]byte, sources [2]s
 		return err
 	}
 	var loginRows, sourceRows int
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM login_limits").Scan(&loginRows); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM login_limits WHERE bucket_kind='login'").Scan(&loginRows); err != nil {
 		return err
 	}
 	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM source_limits").Scan(&sourceRows); err != nil {
@@ -329,7 +329,7 @@ func (s *store) recordLoginFailure(ctx context.Context, loginHash [32]byte, sour
 	if _, err = tx.ExecContext(ctx, "DELETE FROM source_limits WHERE expires_at<=?", now); err != nil {
 		return err
 	}
-	if err = recordLoginBucketFailure(ctx, tx, loginHash, now); err != nil {
+	if err = recordLoginBucketFailure(ctx, tx, loginHash, "login", now); err != nil {
 		return err
 	}
 	for i := range sourceCount {
@@ -340,7 +340,10 @@ func (s *store) recordLoginFailure(ctx context.Context, loginHash [32]byte, sour
 	return tx.Commit()
 }
 
-func recordLoginBucketFailure(ctx context.Context, tx *sql.Tx, hash [32]byte, now int64) error {
+// recordLoginBucketFailure counts a failure of kind login, a login's at sign-in, or prompt, an account's at the prompts
+// that ask for its password again. Only those of sign-in are capped: prompts have one row an account, and take none
+// of sign-in's.
+func recordLoginBucketFailure(ctx context.Context, tx *sql.Tx, hash [32]byte, kind string, now int64) error {
 	var failures, level int
 	var windowStarted, backoffUntil int64
 	var encoded []byte
@@ -348,17 +351,17 @@ func recordLoginBucketFailure(ctx context.Context, tx *sql.Tx, hash [32]byte, no
 	err := tx.QueryRowContext(ctx, "SELECT failures,failure_times,window_started_at,backoff_level,backoff_until FROM login_limits WHERE bucket_hash=?", hash[:]).Scan(&failures, &encoded, &windowStarted, &level, &backoffUntil)
 	if err == sql.ErrNoRows {
 		var count int
-		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM login_limits").Scan(&count); err != nil {
+		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM login_limits WHERE bucket_kind='login'").Scan(&count); err != nil {
 			return err
 		}
-		if count >= MaxLoginLimitRows {
+		if kind == "login" && count >= MaxLoginLimitRows {
 			_, err = tx.ExecContext(ctx, "UPDATE limiter_overload SET login_saturated=1 WHERE id=1")
 			return err
 		}
 		times, failures, level, windowStarted, backoffUntil, _ = nextFailure(failureTimes{}, 0, 0, 0, now)
 		encoded = encodeFailureTimes(times)
 		expiresAt := times[failures-1] + loginWindowSeconds
-		_, err = tx.ExecContext(ctx, "INSERT INTO login_limits(bucket_hash,failures,failure_times,window_started_at,expires_at,backoff_level,backoff_until) VALUES(?,?,?,?,?,?,?)", hash[:], failures, encoded, windowStarted, expiresAt, level, backoffUntil)
+		_, err = tx.ExecContext(ctx, "INSERT INTO login_limits(bucket_hash,bucket_kind,failures,failure_times,window_started_at,expires_at,backoff_level,backoff_until) VALUES(?,?,?,?,?,?,?,?)", hash[:], kind, failures, encoded, windowStarted, expiresAt, level, backoffUntil)
 		return err
 	}
 	if err != nil {
@@ -439,7 +442,7 @@ func (s *store) recordLoginSuccess(ctx context.Context, loginHash [32]byte, now 
 		return err
 	}
 	var loginRows, sourceRows int
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM login_limits").Scan(&loginRows); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM login_limits WHERE bucket_kind='login'").Scan(&loginRows); err != nil {
 		return err
 	}
 	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM source_limits").Scan(&sourceRows); err != nil {
@@ -456,6 +459,37 @@ func (s *store) recordLoginSuccess(ctx context.Context, loginHash [32]byte, now 
 		if _, err = tx.ExecContext(ctx, "UPDATE limiter_overload SET login_saturated=CASE WHEN ? THEN 0 ELSE login_saturated END,source_saturated=CASE WHEN ? THEN 0 ELSE source_saturated END WHERE id=1", loginFree, sourceFree); err != nil {
 			return err
 		}
+	}
+	return tx.Commit()
+}
+
+// beginPrompt refuses a password prompt of the account in bucket while its wrong answers limit it.
+func (s *store) beginPrompt(ctx context.Context, bucket [32]byte, now int64) error {
+	var backoffUntil int64
+	err := s.db.QueryRowContext(ctx, "SELECT backoff_until FROM login_limits WHERE bucket_hash=?", bucket[:]).Scan(&backoffUntil)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if backoffUntil > now {
+		return ErrRateLimited
+	}
+	return nil
+}
+
+// recordPrompt counts a wrong answer at a password prompt, or clears the count after a right one.
+func (s *store) recordPrompt(ctx context.Context, bucket [32]byte, valid bool, now int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if valid {
+		_, err = tx.ExecContext(ctx, "DELETE FROM login_limits WHERE bucket_hash=?", bucket[:])
+	} else {
+		err = recordLoginBucketFailure(ctx, tx, bucket, "prompt", now)
+	}
+	if err != nil {
+		return err
 	}
 	return tx.Commit()
 }

@@ -334,10 +334,16 @@ func validateFields(actor authz.Actor, source string, action Action, target stri
 	if !ok || category != rule.category || !validActor(actor) || !validSource(source) || !validTarget(action, target) {
 		return ErrInvalid
 	}
-	if action == ActionLoginFailure && actor.Kind != authz.ActorSystem {
+	if !validLoginFailure(action, actor) {
 		return ErrInvalid
 	}
 	return nil
+}
+
+// validLoginFailure reports whether actor may have failed to give a password: the system's at sign-in, where nobody is
+// known yet, or a signed-in account's when asked for its own again. A token has none.
+func validLoginFailure(action Action, actor authz.Actor) bool {
+	return action != ActionLoginFailure || actor.Kind != authz.ActorToken
 }
 
 func validTarget(action Action, target string) bool {
@@ -447,7 +453,7 @@ func validateEventFields(event Event) bool {
 	if !ok || event.Category != rule.category || !validActor(event.Actor) || !validSource(event.Source) {
 		return false
 	}
-	if event.Action == ActionLoginFailure && event.Actor.Kind != authz.ActorSystem {
+	if !validLoginFailure(event.Action, event.Actor) {
 		return false
 	}
 	if isCreationAction(event.Action) && event.Result != ResultSuccess {

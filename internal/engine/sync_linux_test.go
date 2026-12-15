@@ -311,7 +311,7 @@ func withFetch(api *syncAPI, path, body string) string {
 
 // api is the settings repository's API over the fixture, auditing to audits when it is not nil.
 func (f *syncFixture) api(audits *audit.Store) *syncAPI {
-	return &syncAPI{sync: f.sync, audits: audits, backups: &backupHandler{}, verify: f.identities.VerifyPassword, locked: func(_ context.Context, fn func() error) error { return fn() }}
+	return &syncAPI{sync: f.sync, audits: audits, backups: &backupHandler{security: newSecurityCoordinator(f.identities.(identity.Store), audits, f.stateDir)}, locked: func(_ context.Context, fn func() error) error { return fn() }}
 }
 
 // pulls counts the pulls asked for.
@@ -463,7 +463,7 @@ func TestSyncPushResults(t *testing.T) {
 // its export without the password or backups.exportSecrets.
 func TestSyncAPIRefusals(t *testing.T) {
 	f := newSyncFixture(t)
-	api := f.api(nil)
+	api, _ := f.restoreAPI(t)
 	call := func(method, path, body string, caps ...authz.Capability) *httptest.ResponseRecorder {
 		return f.call(api, method, path, body, caps...)
 	}
@@ -476,7 +476,7 @@ func TestSyncAPIRefusals(t *testing.T) {
 		}
 	}
 	expect(call(http.MethodPost, "/api/v1/sync/identity", password, authz.BackupsCreate), http.StatusForbidden, string(backupSecretExportForbidden))
-	expect(call(http.MethodPost, "/api/v1/sync/identity", `{"password":"wrong-password"}`, all...), http.StatusForbidden, string(backupSecretExportForbidden))
+	expect(call(http.MethodPost, "/api/v1/sync/identity", `{"password":"wrong-password"}`, all...), http.StatusForbidden, string(backupPasswordIncorrect))
 	expect(call(http.MethodPost, "/api/v1/sync/identity", `{}`, all...), http.StatusForbidden, string(backupSecretExportForbidden))
 	export := `{"password":"unique-admin-password-41","passphrase":"correct horse battery staple"}`
 	expect(call(http.MethodPost, "/api/v1/sync/identity/export", export, all...), http.StatusConflict, string(syncIdentityRequired))

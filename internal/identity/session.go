@@ -142,7 +142,7 @@ func (s *store) AuthenticatePasswordWithIntent(ctx context.Context, login, passw
 	if accountErr == nil {
 		valid, verifyErr = s.verifyPasswordForAccount(ctx, accountID, &account, candidate)
 	} else {
-		valid, verifyErr = s.VerifyPassword(ctx, "", candidate)
+		valid, verifyErr = s.verifyPasswordForAccount(ctx, "", nil, candidate)
 	}
 	clear(candidate)
 	if verifyErr != nil {

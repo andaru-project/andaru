@@ -98,6 +98,7 @@ CREATE TABLE sessions (
 CREATE INDEX sessions_account ON sessions(account_id,created_at);
 CREATE TABLE login_limits (
  bucket_hash BLOB PRIMARY KEY CHECK(length(bucket_hash)=32),
+ bucket_kind TEXT NOT NULL CHECK(bucket_kind IN ('login','prompt')),
  failures INTEGER NOT NULL CHECK(failures BETWEEN 0 AND 5),
  failure_times BLOB NOT NULL CHECK(length(failure_times)=40),
  window_started_at INTEGER NOT NULL,

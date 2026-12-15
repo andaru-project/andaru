@@ -45,8 +45,8 @@ func TestSyncRole(t *testing.T) {
 		t.Fatal("a switch without configuration.apply reached the apply")
 	}
 	both := []authz.Capability{authz.BackupsCreate, authz.ConfigurationApply}
-	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby"}`, both...), http.StatusForbidden, string(identityPasswordAuthFailed))
-	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"wrong-password"}`, both...), http.StatusForbidden, string(identityPasswordAuthFailed))
+	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby"}`, both...), http.StatusForbidden, string(backupPasswordIncorrect))
+	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"standby","password":"wrong-password"}`, both...), http.StatusForbidden, string(backupPasswordIncorrect))
 	expect(f.call(api, http.MethodPut, "/api/v1/sync/role", `{"role":"leader","password":"unique-admin-password-41"}`, both...), http.StatusBadRequest, string(syncRoleInvalid))
 	if f.sync.standby() || nudged != 0 {
 		t.Fatalf("a refused change took: standby %v, nudged %d", f.sync.standby(), nudged)
@@ -100,11 +100,11 @@ func TestSyncRole(t *testing.T) {
 	}
 	var got []string
 	for _, e := range events {
-		if e.Result != audit.ResultPending {
+		if e.Action == audit.ActionSyncSettingsChanged && e.Result != audit.ResultPending {
 			got = append(got, string(e.Action)+" "+e.Target+" "+string(e.Result))
 		}
 	}
-	want := []string{"sync.settings_changed standby failure", "sync.settings_changed standby failure", "sync.settings_changed standby failure",
+	want := []string{"sync.settings_changed standby failure",
 		"sync.settings_changed active failure", "sync.settings_changed standby failure", "sync.settings_changed standby success",
 		"sync.settings_changed standby failure", "sync.settings_changed standby failure", "sync.settings_changed active success"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {

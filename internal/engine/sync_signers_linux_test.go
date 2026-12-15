@@ -109,7 +109,7 @@ func TestSyncSignersAPI(t *testing.T) {
 	}{
 		{"no capability", body(password, keep...), []authz.Capability{authz.BackupsCreate}, http.StatusForbidden, string(backupSecretExportForbidden)},
 		{"no password", body("", keep...), all, http.StatusForbidden, string(backupSecretExportForbidden)},
-		{"wrong password", body("wrong-password", keep...), all, http.StatusForbidden, string(backupSecretExportForbidden)},
+		{"wrong password", body("wrong-password", keep...), all, http.StatusForbidden, string(backupPasswordIncorrect)},
 		{"malformed line", body(password, f.ownSigner("a"), "admin:ops not-a-key"), all, http.StatusBadRequest, string(syncSignersInvalid)},
 		{"own key removed", body(password, "admin:ops "+other), all, http.StatusConflict, string(syncOwnSignerRequired)},
 	} {
@@ -150,7 +150,7 @@ func TestSyncSignersAPI(t *testing.T) {
 	}
 	added := "+admin:ops " + ssh.FingerprintSHA256(pub)
 	removed := "-admin:ops " + ssh.FingerprintSHA256(pub)
-	want := []string{" failure", " failure", " success", added + " success", " success", removed + " success"}
+	want := []string{" failure", " success", added + " success", " success", removed + " success"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("audit = %q, want %q", got, want)
 	}

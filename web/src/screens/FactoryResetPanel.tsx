@@ -1,5 +1,5 @@
 import { Alert, Button, Group, Input, Modal, Paper, PasswordInput, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { ApiError, reportError, type ApiClient, type ManagementDhcp } from '../api';
 import { t } from '../i18n';
 import { newPasswordRefusal } from '../password';
@@ -32,6 +32,14 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
   const newRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLInputElement>(null);
   const rangeErrorId = useId();
+
+  // The field the engine refused takes the focus, once, when the request's end has enabled it.
+  const refusedRef = useRef<RefObject<HTMLInputElement | null> | null>(null);
+  useEffect(() => {
+    if (busy) return;
+    refusedRef.current?.current?.focus();
+    refusedRef.current = null;
+  }, [busy]);
 
   // Only the newest offer is taken: one asked for before a close may answer after the next open.
   const offerRequest = useRef(0);
@@ -102,9 +110,8 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
       const said = requestError instanceof ApiError ? requestError.details.filter((detail) => detail.path?.startsWith('/dhcp/')).map((detail) => detail.message) : [];
       if (said.length) setFieldError({ field: 'dhcp', message: [...new Set(said)].join(' ') });
       else reportError(requestError, onSessionLost, setError);
+      refusedRef.current = code === 'PASSWORD_INCORRECT' ? currentRef : code === 'PASSWORD_POLICY' ? newRef : said.length ? dhcpRef : null;
       setBusy(false);
-      const focus = code === 'PASSWORD_INCORRECT' ? currentRef : code === 'PASSWORD_POLICY' ? newRef : said.length ? dhcpRef : null;
-      requestAnimationFrame(() => focus?.current?.focus());
     }
   }
 

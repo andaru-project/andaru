@@ -561,6 +561,8 @@ export interface CatalogArgs {
   "audit.action.login.success": Record<never, never>;
   "audit.action.password.changed": Record<never, never>;
   "audit.action.permission.denied": Record<never, never>;
+  "audit.action.prompt.backoff": Record<never, never>;
+  "audit.action.prompt.failure": Record<never, never>;
   "audit.action.recovery.completed": Record<never, never>;
   "audit.action.secret.exported": Record<never, never>;
   "audit.action.session.logout": Record<never, never>;
