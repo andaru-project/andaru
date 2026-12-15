@@ -134,7 +134,7 @@ func TestClientReportsARelayThatCannotReachTheProvider(t *testing.T) {
 
 func TestClientGivesUpOnASilentProvider(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		l, _ := bubble(t)
+		l, _, _ := bubble(t)
 		client := Client("", "")
 		client.Transport.(limited).DialContext = func(context.Context, string, string) (net.Conn, error) {
 			engine, relay := net.Pipe()

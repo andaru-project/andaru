@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -31,10 +32,12 @@ func (p *pipes) Accept() (net.Conn, error) {
 func (p *pipes) Close() error   { close(p.closed); return nil }
 func (p *pipes) Addr() net.Addr { return &net.UnixAddr{Name: "relay", Net: "unix"} }
 
-// bubble serves the relay on pipes inside a synctest bubble. Each provider it dials arrives on the returned channel.
-func bubble(t *testing.T) (*pipes, chan net.Conn) {
+// bubble serves the relay on pipes inside a synctest bubble. Each provider it dials arrives on the returned channel;
+// stop ends the context it serves under.
+func bubble(t *testing.T) (l *pipes, dialed chan net.Conn, stop func()) {
 	ctx, cancel := context.WithCancel(t.Context())
-	l, dialed, done := &pipes{make(chan net.Conn), make(chan struct{})}, make(chan net.Conn, 2*maxTunnels), make(chan error, 1)
+	l, dialed = &pipes{make(chan net.Conn), make(chan struct{})}, make(chan net.Conn, 2*maxTunnels)
+	done := make(chan error, 1)
 	go func() {
 		done <- serve(ctx, l, func(context.Context, string, string) (net.Conn, error) {
 			near, far := net.Pipe()
@@ -48,7 +51,7 @@ func bubble(t *testing.T) (*pipes, chan net.Conn) {
 			t.Error(err)
 		}
 	})
-	return l, dialed
+	return l, dialed, cancel
 }
 
 // connect sends a CONNECT on c and reads the relay's answer.
@@ -66,7 +69,7 @@ func connect(t *testing.T, c net.Conn) *http.Response {
 
 func TestTunnelsAreLimited(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		l, dialed := bubble(t)
+		l, dialed, _ := bubble(t)
 		engine := make([]net.Conn, maxTunnels)
 		for i := range engine {
 			var relay net.Conn
@@ -96,7 +99,7 @@ func TestTunnelsAreLimited(t *testing.T) {
 
 func TestTunnelEndsWithItsLifetime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		l, dialed := bubble(t)
+		l, dialed, _ := bubble(t)
 		engine, relay := net.Pipe()
 		l.accept <- relay
 		connect(t, engine)
@@ -113,9 +116,30 @@ func TestTunnelEndsWithItsLifetime(t *testing.T) {
 	})
 }
 
+func TestTunnelEndsWithTheService(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l, dialed, stop := bubble(t)
+		engine, relay := net.Pipe()
+		l.accept <- relay
+		connect(t, engine)
+		provider := <-dialed
+		start := time.Now()
+		stop()
+		for _, c := range []net.Conn{engine, provider} {
+			if _, err := c.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+				t.Fatalf("read of a tunnel after the service's stop: %v", err)
+			}
+		}
+		// The bubble's clock stands still unless something waits for a limit, such as tunnelLife.
+		if waited := time.Since(start); waited != 0 {
+			t.Fatalf("the tunnel outlived the service by %s", waited)
+		}
+	})
+}
+
 func TestSilentConnectionIsClosed(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		l, _ := bubble(t)
+		l, _, _ := bubble(t)
 		engine, relay := net.Pipe()
 		l.accept <- relay
 		if _, err := engine.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
@@ -168,6 +192,39 @@ func TestAnotherUserIsRefused(t *testing.T) {
 	_, _ = io.WriteString(c, "CONNECT idp.example:443 HTTP/1.1\r\nHost: idp.example:443\r\n\r\n")
 	if got, _ := io.ReadAll(c); len(got) != 0 {
 		t.Fatalf("a peer of another user was answered %q", got)
+	}
+}
+
+// Serve answers root alone: run as root, this proves that it does, and as any other user that it answers no one else.
+func TestServeAnswersRootAlone(t *testing.T) {
+	t.Chdir(t.TempDir()) // a Unix socket path must stay short
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Serve(ctx, "relay.sock") }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	var c net.Conn
+	// The deadline only ends a wait for a socket that never comes.
+	for deadline := time.Now().Add(10 * time.Second); c == nil; time.Sleep(time.Millisecond) {
+		var err error
+		if c, err = net.Dial("unix", "relay.sock"); err != nil && time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+	}
+	defer c.Close()
+	// Another user's connection is closed without an answer; the write may already fail.
+	_, _ = io.WriteString(c, "GET / HTTP/1.1\r\nHost: idp.example\r\n\r\n")
+	got, _ := io.ReadAll(c)
+	if os.Getuid() == 0 {
+		if !strings.HasPrefix(string(got), "HTTP/1.1 405 ") {
+			t.Fatalf("root was answered %q, want a 405", got)
+		}
+	} else if len(got) != 0 {
+		t.Fatalf("user %d was answered %q", os.Getuid(), got)
 	}
 }
 
