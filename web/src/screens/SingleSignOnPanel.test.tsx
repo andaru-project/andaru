@@ -50,17 +50,17 @@ it('is set up from the addresses to register, which show before it is', async ()
   // What is missing is said on its fields, the first takes the focus, and nothing is sent.
   await save();
   expect(await issuer()).toHaveAccessibleDescription(/starting with https:\/\//);
-  expect(screen.getByRole('textbox', { name: 'Group 1' })).toHaveAccessibleDescription('Enter the group’s name.');
+  expect(screen.getByRole('textbox', { name: 'Group at the provider, 1' })).toHaveAccessibleDescription('Enter the group’s name.');
   await waitFor(async () => expect(await issuer()).toHaveFocus());
   expect(writes()).toEqual([]);
 
   await userEvent.type(await issuer(), 'https://auth.example.net');
   await userEvent.type(screen.getByRole('textbox', { name: /^Client ID/ }), 'andaru');
   await userEvent.type(secret(), 'example-value');
-  await userEvent.type(screen.getByRole('textbox', { name: 'Group 1' }), 'network-viewers');
+  await userEvent.type(screen.getByRole('textbox', { name: 'Group at the provider, 1' }), 'network-viewers');
   await choose('Role of group 1', 'Viewer');
   await save();
-  expect(await screen.findByText('Saved. People can sign in through the provider now.')).toBeInTheDocument();
+  expect(await screen.findByText('Saved. The sign-in page offers single sign-on.')).toBeInTheDocument();
   expect(writes()).toEqual([{ method: 'PUT', ifMatch: '"oidc.0"', body: {
     issuer: 'https://auth.example.net', clientId: 'andaru', clientSecret: { secret: expect.stringMatching(/^oidc_client/), set: 'example-value', expectedVersion: '0' },
     scopes: ['openid', 'profile', 'groups'], groupsClaim: 'groups', roles: [{ group: 'network-viewers', role: 'viewer' }],
@@ -77,7 +77,7 @@ it('keeps the stored secret, and warns of a group that gets full control', async
   expect(secret()).toHaveValue('');
   expect(screen.queryByText('Full control of this device')).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Add group' }));
-  await userEvent.type(screen.getByRole('textbox', { name: 'Group 2' }), 'network-admins');
+  await userEvent.type(screen.getByRole('textbox', { name: 'Group at the provider, 2' }), 'network-admins');
   await choose('Role of group 2', 'Administrator');
   expect(screen.getByText('Full control of this device')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Remove group 1' }));
