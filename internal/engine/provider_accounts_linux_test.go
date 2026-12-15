@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -25,7 +26,7 @@ func oidcValue(issuer string, roles ...string) map[string]any {
 		pairs = append(pairs, map[string]any{"group": "g" + string(rune('0'+i)), "role": role})
 	}
 	return map[string]any{"issuer": issuer, "clientId": "andaru", "roles": pairs,
-		"clientSecret": map[string]any{"secret": "oidc_client", "set": "s3cret-client-value"}}
+		"clientSecret": map[string]any{"secret": "oidc_client", "set": "s3cret-client-value", "expectedVersion": "0"}}
 }
 
 // providerFixture is a sync fixture with the configuration API as the engine serves it, reconciling as it does.
@@ -39,8 +40,12 @@ type providerFixture struct {
 
 func withProviders(t *testing.T, f *syncFixture) *providerFixture {
 	t.Helper()
-	api, audits := f.restoreAPI(t)
-	p := &providerFixture{syncFixture: f, audits: audits, api: api, coordinator: api.backups.security}
+	api, _ := f.restoreAPI(t)
+	return withProvidersOn(f, api)
+}
+
+func withProvidersOn(f *syncFixture, api *syncAPI) *providerFixture {
+	p := &providerFixture{syncFixture: f, audits: api.backups.security.audits, api: api, coordinator: api.backups.security}
 	p.coordinator.standby = f.sync.standby
 	api.reconcile = func(ctx context.Context) error { return p.coordinator.reconcileProviderAccounts(ctx, f.store) }
 	p.configuration = newConfigurationHandlerWithPKI(f.store, &pkiAPI{store: f.store, coordinator: p.coordinator})
@@ -79,6 +84,11 @@ func (p *providerFixture) version(t *testing.T) string {
 // send changes the provider as actor (nil is root): value nil removes it. A batch carries the change when batch is set.
 func (p *providerFixture) send(t *testing.T, actor *requestActor, batch bool, value map[string]any) *httptest.ResponseRecorder {
 	t.Helper()
+	if current, _, err := p.store.Get(t.Context(), "oidc", "oidc"); err != nil {
+		t.Fatal(err)
+	} else if value != nil && string(current.Value) != "null" {
+		value["clientSecret"] = map[string]any{} // the stored one is kept
+	}
 	method, path := http.MethodPut, "/api/v1/config/oidc"
 	body := any(value)
 	if value == nil {
@@ -226,8 +236,7 @@ func TestStandbyReconcilesOnceActive(t *testing.T) {
 // An accepted import brings the other node's provider, and takes away the roles it does not give.
 func TestImportReconcilesProviderAccounts(t *testing.T) {
 	f := newImportFixture(t)
-	p := withProviders(t, f.syncFixture)
-	f.api = p.api
+	p := withProvidersOn(f.syncFixture, f.api)
 	alice := p.person(t, testIssuer, "alice", authz.AdministratorRoleID, authz.ReadOnlyRoleID)
 	value := oidcValue(testIssuer, authz.ReadOnlyRoleID)
 	value["clientSecret"] = map[string]any{"secret": "oidc_client", "unresolved": true}
@@ -242,4 +251,31 @@ func TestImportReconcilesProviderAccounts(t *testing.T) {
 		t.Fatalf("accept: %d %s", code, body)
 	}
 	p.holds(t, alice, authz.ReadOnlyRoleID)
+}
+
+// brokenRoles is an identity store that cannot take a role away.
+type brokenRoles struct{ identity.Store }
+
+func (brokenRoles) RetainProviderRoles(context.Context, string, []string) error {
+	return errors.New("disk full")
+}
+
+// A save whose roles could not be taken away says so, and the same settings saved again take them.
+func TestProviderSaveSaysWhenAccountsKeepRoles(t *testing.T) {
+	p := withProviders(t, newSyncFixture(t))
+	alice := p.person(t, testIssuer, "alice", authz.AdministratorRoleID)
+	identities := p.coordinator.identities
+	p.coordinator.identities = brokenRoles{identities}
+	w := p.send(t, nil, false, oidcValue(testIssuer, authz.ReadOnlyRoleID))
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), string(configOidcNotReconciled)) || p.version(t) == "0" {
+		t.Fatalf("save: %d %s, version %s", w.Code, w.Body, p.version(t))
+	}
+	p.holds(t, alice, authz.AdministratorRoleID)
+	p.coordinator.identities = identities
+	saved := p.version(t)
+	p.save(t, oidcValue(testIssuer, authz.ReadOnlyRoleID))
+	p.holds(t, alice)
+	if p.version(t) != saved {
+		t.Fatal("the same settings made a new version")
+	}
 }
