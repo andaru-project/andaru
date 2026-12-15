@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/audit"
@@ -425,6 +426,68 @@ func TestInstallSeedConfirmsOnlyItsOwn(t *testing.T) {
 	}
 }
 
+// newAppliedSeed is a seed saved as the head of a box with the real apply API, and not applied yet.
+func newAppliedSeed(t *testing.T) (*applyBench, *installSeed) {
+	t.Helper()
+	b := newApplyBench(t)
+	s := &installSeed{stateDir: b.state, keptRoot: t.TempDir(), resetDir: t.TempDir(), root: b.h, audits: &seedAudits{}}
+	if err := os.WriteFile(s.record(), []byte(`{"savedVersion":"7"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return b, s
+}
+
+// When the seed's own apply was refused, an administrator's first apply of the version the seed saved is theirs to
+// confirm, also after an engine restart (#640).
+func TestInstallSeedLeavesAnAdministratorsApplyOfItsVersion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, s := newAppliedSeed(t)
+		b.hostDown = true
+		if s.apply(t.Context()); s.refused == nil || len(b.numbered()) != 0 {
+			t.Fatalf("the seed's apply was not refused: generations %q", b.numbered())
+		}
+		b.hostDown = false
+		if got := b.apply(applyBody); got.ID != "1" || got.State != generation.Awaiting {
+			t.Fatalf("apply = %+v", got)
+		}
+		restarted := &installSeed{stateDir: s.stateDir, keptRoot: s.keptRoot, resetDir: s.resetDir, root: s.root, audits: s.audits}
+		restarted.apply(t.Context())
+		for _, seed := range []*installSeed{s, restarted} {
+			seed.confirm(t.Context())
+			if g, err := seed.first(); err != nil || g == nil || g.State.State != generation.Awaiting {
+				t.Fatalf("after the round: %+v, %v", g, err)
+			}
+		}
+	})
+}
+
+// The seed's generation tells whose it is from the moment it is stored: an activation the engine never heard back from,
+// before it recorded any state, is confirmed after an engine restart once it awaits confirmation.
+func TestInstallSeedConfirmsItsApplyCutShort(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b, s := newAppliedSeed(t)
+		b.skip = true
+		s.apply(t.Context())
+		if g, err := s.first(); err != nil || g == nil || !g.ReasonIs(generation.ReasonNeverStarted) {
+			t.Fatalf("stored: %+v, %v", g, err)
+		}
+		restarted := &installSeed{stateDir: s.stateDir, keptRoot: s.keptRoot, resetDir: s.resetDir, root: s.root, audits: s.audits}
+		restarted.apply(t.Context())
+		restarted.confirm(t.Context())
+		if got := b.numbered(); len(got) != 1 {
+			t.Fatalf("applied again: %q", got)
+		}
+		b.skip = false
+		if err := b.realizer().Activate(t.Context(), 1); err != nil {
+			t.Fatal(err)
+		}
+		restarted.confirm(t.Context())
+		if g, err := restarted.first(); err != nil || g == nil || g.State.State != generation.Confirmed {
+			t.Fatalf("after the round: %+v, %v", g, err)
+		}
+	})
+}
+
 // A seed that rolled back goes once a later configuration is confirmed, with no setup recorded for it.
 // While the seed's own apply runs, its generation, which reads as never started until realize's checks pass, is not
 // shown as failed.
@@ -502,10 +565,10 @@ func TestInstallSeedFinishAfterRollback(t *testing.T) {
 // created is when the bench's generations were made, and their deadline is a minute later.
 var created = time.Date(2026, 12, 5, 10, 12, 0, 0, time.UTC)
 
-// seedGeneration creates generation 1 in state; pending while it awaits confirmation.
+// seedGeneration creates generation 1 in state, as the seed's own apply does; pending while it awaits confirmation.
 func seedGeneration(t *testing.T, stateDir, state string) {
 	t.Helper()
-	if _, err := generation.Create(generation.Dir(stateDir), generation.Manifest{SavedVersion: "1", CreatedAt: created, ConfirmTimeoutSeconds: 600}, nil); err != nil {
+	if _, err := generation.Create(generation.Dir(stateDir), generation.Manifest{SavedVersion: "1", Seed: true, CreatedAt: created, ConfirmTimeoutSeconds: 600}, nil); err != nil {
 		t.Fatal(err)
 	}
 	writeGenerationState(t, stateDir, state)

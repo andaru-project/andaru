@@ -51,7 +51,9 @@ type Manifest struct {
 	Standby bool `json:"standby,omitempty"`
 	// StandbyFrom is the role a standby generation's switch replaced, "active" or "standby"; an older standby
 	// generation without it was a switch from active.
-	StandbyFrom           string          `json:"standbyFrom,omitempty"`
+	StandbyFrom string `json:"standbyFrom,omitempty"`
+	// Seed marks the generation the install seed's own apply made, which the engine confirms itself.
+	Seed                  bool            `json:"seed,omitempty"`
 	AuthorizationDigest   string          `json:"authorizationDigest"`
 	IdentityRevision      int64           `json:"identityRevision"`
 	CreatedAt             time.Time       `json:"createdAt"`
