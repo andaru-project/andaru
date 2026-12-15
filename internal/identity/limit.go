@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"time"
 )
 
 const (
@@ -21,9 +22,24 @@ const (
 	failureWindowBytes  = failureWindowSlots * 8
 )
 
+// limiterSide is a way to sign in, whose failures limit its own sources only: each side counts its own rows of
+// source_limits against the cap, and has its own flag in limiter_overload, so neither can make the other refuse anyone.
+type limiterSide struct{ prefix, flag string }
+
+var (
+	passwordSide = limiterSide{"", "source_saturated"}
+	providerSide = limiterSide{"sso_", "sso_saturated"}
+)
+
+// rows is the SQL that counts the side's sources.
+func (l limiterSide) rows() string {
+	return "SELECT count(*) FROM source_limits WHERE bucket_kind IN ('" + l.prefix + "exact','" + l.prefix + "ipv6_64')"
+}
+
 type sourceBucket struct {
 	hash [32]byte
 	kind string
+	side limiterSide
 }
 type failureTimes [failureWindowSlots]int64
 
@@ -104,6 +120,10 @@ func (s *store) loginBucketHash(login string) [32]byte {
 }
 
 func (s *store) sourceBuckets(source string) ([2]sourceBucket, int, error) {
+	return s.sourceBucketsOf(passwordSide, source)
+}
+
+func (s *store) sourceBucketsOf(side limiterSide, source string) ([2]sourceBucket, int, error) {
 	var buckets [2]sourceBucket
 	if source == "" {
 		return buckets, 0, nil
@@ -116,20 +136,20 @@ func (s *store) sourceBuckets(source string) ([2]sourceBucket, int, error) {
 		return buckets, 0, ErrInvalid
 	}
 	if v4 := ip.To4(); v4 != nil {
-		buckets[0] = sourceBucket{hash: s.bucketHash("source_v4", v4), kind: "exact"}
+		buckets[0] = sourceBucket{hash: s.bucketHash(side.prefix+"source_v4", v4), kind: side.prefix + "exact", side: side}
 		return buckets, 1, nil
 	}
 	v6 := ip.To16()
 	if v6 == nil {
 		return buckets, 0, ErrInvalid
 	}
-	buckets[0] = sourceBucket{hash: s.bucketHash("source_v6", v6), kind: "exact"}
+	buckets[0] = sourceBucket{hash: s.bucketHash(side.prefix+"source_v6", v6), kind: side.prefix + "exact", side: side}
 	prefix := make(net.IP, net.IPv6len)
 	copy(prefix, v6)
 	for i := 8; i < len(prefix); i++ {
 		prefix[i] = 0
 	}
-	buckets[1] = sourceBucket{hash: s.bucketHash("source_v6_64", prefix), kind: "ipv6_64"}
+	buckets[1] = sourceBucket{hash: s.bucketHash(side.prefix+"source_v6_64", prefix), kind: side.prefix + "ipv6_64", side: side}
 	return buckets, 2, nil
 }
 
@@ -145,90 +165,67 @@ func (s *store) beginLogin(ctx context.Context, loginHash [32]byte, sources [2]s
 	if _, err = tx.ExecContext(ctx, "DELETE FROM source_limits WHERE expires_at<=?", now); err != nil {
 		return err
 	}
-	var loginRows, sourceRows int
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM login_limits WHERE bucket_kind='login'").Scan(&loginRows); err != nil {
+	limited, err := loginLimited(ctx, tx, loginHash, now)
+	if err != nil {
 		return err
 	}
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM source_limits").Scan(&sourceRows); err != nil {
+	sourceLimited, err := sourcesLimited(ctx, tx, passwordSide, sources[:sourceCount], now)
+	if err != nil {
 		return err
 	}
-	var loginSaturated, sourceSaturated int
-	if err = tx.QueryRowContext(ctx, "SELECT login_saturated,source_saturated FROM limiter_overload WHERE id=1").Scan(&loginSaturated, &sourceSaturated); err != nil {
+	if err = tx.Commit(); err != nil {
 		return err
 	}
-	if loginRows < MaxLoginLimitRows && loginSaturated != 0 {
-		loginSaturated = 0
-	}
-	if sourceRows < MaxSourceLimitRows && sourceSaturated != 0 {
-		sourceSaturated = 0
-	}
-	if loginSaturated == 0 || sourceSaturated == 0 {
-		if _, err = tx.ExecContext(ctx, "UPDATE limiter_overload SET login_saturated=?,source_saturated=? WHERE id=1", loginSaturated, sourceSaturated); err != nil {
-			return err
-		}
-	}
-	if sourceSaturated != 0 && sourceRows >= MaxSourceLimitRows {
-		if err = tx.Commit(); err != nil {
-			return err
-		}
+	if limited || sourceLimited {
 		return ErrRateLimited
 	}
-	var loginExists int
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM login_limits WHERE bucket_hash=?", loginHash[:]).Scan(&loginExists); err != nil {
-		return err
-	}
-	if loginRows >= MaxLoginLimitRows && loginExists == 0 {
-		if _, err = tx.ExecContext(ctx, "UPDATE limiter_overload SET login_saturated=1 WHERE id=1"); err != nil {
-			return err
-		}
-		if err = tx.Commit(); err != nil {
-			return err
-		}
-		return ErrRateLimited
-	}
-	missingSources := 0
-	for i := range sourceCount {
-		var exists int
-		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM source_limits WHERE bucket_hash=?", sources[i].hash[:]).Scan(&exists); err != nil {
-			return err
-		}
-		if exists == 0 {
-			missingSources++
-		}
-	}
-	if sourceRows+missingSources > MaxSourceLimitRows {
-		if _, err = tx.ExecContext(ctx, "UPDATE limiter_overload SET source_saturated=1 WHERE id=1"); err != nil {
-			return err
-		}
-		if err = tx.Commit(); err != nil {
-			return err
-		}
-		return ErrRateLimited
+	return nil
+}
+
+// loginLimited reports whether the login in hash is backing off, or is a new one while the logins are full.
+func loginLimited(ctx context.Context, tx *sql.Tx, hash [32]byte, now int64) (bool, error) {
+	var rows int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM login_limits WHERE bucket_kind='login'").Scan(&rows); err != nil {
+		return false, err
 	}
 	var backoffUntil int64
-	err = tx.QueryRowContext(ctx, "SELECT backoff_until FROM login_limits WHERE bucket_hash=?", loginHash[:]).Scan(&backoffUntil)
-	if err != nil && err != sql.ErrNoRows {
-		return err
+	err := tx.QueryRowContext(ctx, "SELECT backoff_until FROM login_limits WHERE bucket_hash=?", hash[:]).Scan(&backoffUntil)
+	full := errors.Is(err, sql.ErrNoRows) && rows >= MaxLoginLimitRows
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
 	}
-	if backoffUntil > now {
-		if err = tx.Commit(); err != nil {
-			return err
-		}
-		return ErrRateLimited
-	}
-	for i := range sourceCount {
-		err = tx.QueryRowContext(ctx, "SELECT backoff_until FROM source_limits WHERE bucket_hash=?", sources[i].hash[:]).Scan(&backoffUntil)
-		if err != nil && err != sql.ErrNoRows {
-			return err
-		}
-		if backoffUntil > now {
-			if err = tx.Commit(); err != nil {
-				return err
-			}
-			return ErrRateLimited
+	if full || rows < MaxLoginLimitRows {
+		if _, err = tx.ExecContext(ctx, "UPDATE limiter_overload SET login_saturated=? WHERE id=1", full); err != nil {
+			return false, err
 		}
 	}
-	return tx.Commit()
+	return full || backoffUntil > now, nil
+}
+
+// sourcesLimited reports whether one of side's sources is backing off, or is a new one while side's rows are full. Once
+// a new one found them full, every source is refused until a row expires.
+func sourcesLimited(ctx context.Context, tx *sql.Tx, side limiterSide, sources []sourceBucket, now int64) (bool, error) {
+	var rows int
+	var saturated bool
+	if err := tx.QueryRowContext(ctx, "SELECT ("+side.rows()+"),"+side.flag+" FROM limiter_overload WHERE id=1").Scan(&rows, &saturated); err != nil {
+		return false, err
+	}
+	missing, limited := 0, false
+	for _, source := range sources {
+		var backoffUntil int64
+		err := tx.QueryRowContext(ctx, "SELECT backoff_until FROM source_limits WHERE bucket_hash=?", source.hash[:]).Scan(&backoffUntil)
+		if errors.Is(err, sql.ErrNoRows) {
+			missing++
+		} else if err != nil {
+			return false, err
+		}
+		limited = limited || backoffUntil > now
+	}
+	saturated = saturated && rows >= MaxSourceLimitRows || rows+missing > MaxSourceLimitRows
+	if _, err := tx.ExecContext(ctx, "UPDATE limiter_overload SET "+side.flag+"=? WHERE id=1", saturated); err != nil {
+		return false, err
+	}
+	return limited || saturated, nil
 }
 
 func encodeFailureTimes(times failureTimes) []byte {
@@ -390,11 +387,11 @@ func recordSourceBucketFailure(ctx context.Context, tx *sql.Tx, bucket sourceBuc
 	err := tx.QueryRowContext(ctx, "SELECT failures,failure_times,window_started_at,backoff_level,backoff_until,last_seen_at FROM source_limits WHERE bucket_hash=?", bucket.hash[:]).Scan(&failures, &encoded, &windowStarted, &level, &backoffUntil, &lastSeenAt)
 	if err == sql.ErrNoRows {
 		var count int
-		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM source_limits").Scan(&count); err != nil {
+		if err = tx.QueryRowContext(ctx, bucket.side.rows()).Scan(&count); err != nil {
 			return err
 		}
 		if count >= MaxSourceLimitRows {
-			_, err = tx.ExecContext(ctx, "UPDATE limiter_overload SET source_saturated=1 WHERE id=1")
+			_, err = tx.ExecContext(ctx, "UPDATE limiter_overload SET "+bucket.side.flag+"=1 WHERE id=1")
 			return err
 		}
 		times, failures, level, windowStarted, backoffUntil, _ = nextFailure(failureTimes{}, 0, 0, 0, now)
@@ -445,7 +442,7 @@ func (s *store) recordLoginSuccess(ctx context.Context, loginHash [32]byte, now 
 	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM login_limits WHERE bucket_kind='login'").Scan(&loginRows); err != nil {
 		return err
 	}
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM source_limits").Scan(&sourceRows); err != nil {
+	if err = tx.QueryRowContext(ctx, passwordSide.rows()).Scan(&sourceRows); err != nil {
 		return err
 	}
 	loginFree, sourceFree := 0, 0
@@ -461,6 +458,53 @@ func (s *store) recordLoginSuccess(ctx context.Context, loginHash [32]byte, now 
 		}
 	}
 	return tx.Commit()
+}
+
+// BeginProviderSignIn refuses a sign-in through the provider from source while its failures limit it: ErrRateLimited.
+func (s *store) BeginProviderSignIn(ctx context.Context, source string) error {
+	return s.limitProvider(ctx, source, func(tx *sql.Tx, sources []sourceBucket, now int64) (bool, error) {
+		return sourcesLimited(ctx, tx, providerSide, sources, now)
+	})
+}
+
+// ProviderSignInFailed counts a failed sign-in through the provider against source.
+func (s *store) ProviderSignInFailed(ctx context.Context, source string) error {
+	return s.limitProvider(ctx, source, func(tx *sql.Tx, sources []sourceBucket, now int64) (bool, error) {
+		for _, bucket := range sources {
+			if err := recordSourceBucketFailure(ctx, tx, bucket, now); err != nil {
+				return false, err
+			}
+		}
+		return false, nil
+	})
+}
+
+// limitProvider runs fn on the live buckets of source, and returns ErrRateLimited when it reports a limit.
+func (s *store) limitProvider(ctx context.Context, source string, fn func(tx *sql.Tx, sources []sourceBucket, now int64) (bool, error)) error {
+	sources, count, err := s.sourceBucketsOf(providerSide, source)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().Unix()
+	if _, err = tx.ExecContext(ctx, "DELETE FROM source_limits WHERE expires_at<=?", now); err != nil {
+		return err
+	}
+	limited, err := fn(tx, sources[:count], now)
+	if err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	if limited {
+		return ErrRateLimited
+	}
+	return nil
 }
 
 // beginPrompt refuses a password prompt of the account in bucket while its wrong answers limit it.

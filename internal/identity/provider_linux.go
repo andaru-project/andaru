@@ -10,8 +10,8 @@ import (
 	"strconv"
 )
 
-// valid reports an issuer and subject the store takes: printable ASCII, as the audit log does.
-func (e ExternalIdentity) valid() bool {
+// Valid reports an issuer and subject the store takes: printable ASCII, as the audit log does.
+func (e ExternalIdentity) Valid() bool {
 	printable := func(value string, limit int) bool {
 		return value != "" && len(value) <= limit && !slices.ContainsFunc([]byte(value), func(c byte) bool { return c < ' ' || c > '~' })
 	}
@@ -41,7 +41,7 @@ func accountByExternal(ctx context.Context, q accountQueryer, external ExternalI
 // and one whose account, returned with it, is disabled.
 func (s *store) SyncProviderAccount(ctx context.Context, in ProviderSignIn) (Account, error) {
 	roleIDs, err := canonicalRoleIDs(in.RoleIDs)
-	if err != nil || !in.External.valid() {
+	if err != nil || !in.External.Valid() {
 		return Account{}, ErrInvalid
 	}
 	tx, err := s.db.BeginTx(ctx, nil)

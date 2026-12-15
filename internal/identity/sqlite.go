@@ -108,7 +108,7 @@ CREATE TABLE login_limits (
 ) STRICT;
 CREATE TABLE source_limits (
  bucket_hash BLOB PRIMARY KEY CHECK(length(bucket_hash)=32),
- bucket_kind TEXT NOT NULL CHECK(bucket_kind IN ('exact','ipv6_64')),
+ bucket_kind TEXT NOT NULL CHECK(bucket_kind IN ('exact','ipv6_64','sso_exact','sso_ipv6_64')),
  failures INTEGER NOT NULL CHECK(failures BETWEEN 0 AND 5),
  failure_times BLOB NOT NULL CHECK(length(failure_times)=40),
  window_started_at INTEGER NOT NULL,
@@ -127,7 +127,7 @@ INSERT INTO metadata(key,value) VALUES('revision',0);
 INSERT INTO revisions(revision,created_at) VALUES(0,unixepoch());
 INSERT INTO metadata(key,value) SELECT 'account_epoch:'||id,0 FROM accounts;
 CREATE TABLE limiter_key (id INTEGER PRIMARY KEY CHECK(id=1), secret BLOB NOT NULL CHECK(length(secret)=32)) STRICT;
-CREATE TABLE limiter_overload (id INTEGER PRIMARY KEY CHECK(id=1), login_saturated INTEGER NOT NULL CHECK(login_saturated IN (0,1)), source_saturated INTEGER NOT NULL CHECK(source_saturated IN (0,1))) STRICT;
-INSERT INTO limiter_overload(id,login_saturated,source_saturated) VALUES(1,0,0);
+CREATE TABLE limiter_overload (id INTEGER PRIMARY KEY CHECK(id=1), login_saturated INTEGER NOT NULL CHECK(login_saturated IN (0,1)), source_saturated INTEGER NOT NULL CHECK(source_saturated IN (0,1)), sso_saturated INTEGER NOT NULL CHECK(sso_saturated IN (0,1))) STRICT;
+INSERT INTO limiter_overload(id,login_saturated,source_saturated,sso_saturated) VALUES(1,0,0,0);
 INSERT INTO limiter_key(id,secret) VALUES(1,randomblob(32));
 `

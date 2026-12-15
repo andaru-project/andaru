@@ -492,7 +492,13 @@ reason code, and never with a password failure. Password failures merge as they 
 
 New reason codes: `provider_unreachable`, `provider_refused` (an error in the authorization response or from the token
 endpoint), `token_invalid`, `token_expired`, `no_mapped_role`, `standby_account`. `account_disabled` and `rate_limited`
-exist. A callback without a valid attempt is not recorded: anyone can send one.
+exist. A callback without a valid attempt, or with one begun under other settings, is not recorded: anyone can send the
+first, and the second is nobody's failure. A start that fails is recorded like a callback.
+
+`provider_unreachable` is any failure to get the metadata or the keys, whatever is wrong with them, and for the token
+and UserInfo endpoints a connection that fails, an answer cut short or a 5xx status. Their other error statuses, and an
+OAuth error in a 2xx answer, are `provider_refused`. An answer that says success and is not what it should be is
+`token_invalid`, as is missing groups with no UserInfo endpoint to ask.
 
 ### Messages
 
@@ -512,8 +518,9 @@ unknown code as `failed`, so the URL cannot inject text.
 
 **Nothing secret in errors.** go-oidc and x/oauth2 put response bodies in their errors, and a token endpoint's body can
 hold a token. The engine never logs, returns or records such an error. It maps it to a reason code and logs the step,
-the host and the HTTP status. The client secret is a `secret.SecretValue`, converted only where it enters the
-library's configuration; that call site joins the list in `internal/secretcheck`.
+the host and the HTTP status. The client secret, the state, nonce, verifier and the attempt cookie are each a
+`secret.SecretValue`, converted only where they enter the library, the cookie or a comparison; those call sites join the
+list in `internal/secretcheck`.
 
 ### Rate limits
 
@@ -523,7 +530,8 @@ sources together and refuses everyone while they are full. So `source_limits` ge
 each side counts only its own kinds against the cap, and `limiter_overload` gets a flag for single sign-on. Nothing
 that happens to single sign-on can make the limiter refuse a password.
 
-Counted: a response or token the checks refuse, and a code the provider rejects. Not counted: a callback without a valid
+Counted: a response or token the checks refuse, an error the provider sends the person back with, and a code it
+rejects. Not counted: a callback without a valid
 attempt, since a hostile page could send those from the victim's browser; an unreachable provider; and a person without
 access, whom the provider authenticated.
 

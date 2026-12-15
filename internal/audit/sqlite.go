@@ -34,8 +34,8 @@ var layoutObjects = []layoutObject{
 ) STRICT`},
 	{kind: "table", name: "event_metadata", ddl: `CREATE TABLE event_metadata (
 	event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-	key TEXT NOT NULL CHECK(key IN ('reasonCode','changed','scopeCount','secretUnavailable','category','expiredGeneral','expiredProtected','countPrunedGeneral','watermark')),
-	value TEXT NOT NULL CHECK(length(value)<=64),
+	key TEXT NOT NULL CHECK(key IN ('reasonCode','changed','scopeCount','secretUnavailable','category','expiredGeneral','expiredProtected','countPrunedGeneral','watermark','issuer','subject')),
+	value TEXT NOT NULL CHECK(length(value)<=CASE key WHEN 'issuer' THEN 512 WHEN 'subject' THEN 255 ELSE 64 END),
 	PRIMARY KEY(event_id,key)
 ) STRICT`},
 	{kind: "table", name: "operations", ddl: `CREATE TABLE operations (
@@ -56,8 +56,8 @@ var layoutObjects = []layoutObject{
 ) STRICT`},
 	{kind: "table", name: "operation_metadata", ddl: `CREATE TABLE operation_metadata (
 	operation_id TEXT NOT NULL REFERENCES operations(operation_id) ON DELETE CASCADE,
-	key TEXT NOT NULL CHECK(key IN ('reasonCode','changed','scopeCount','secretUnavailable','category','expiredGeneral','expiredProtected','countPrunedGeneral','watermark')),
-	value TEXT NOT NULL CHECK(length(value)<=64),
+	key TEXT NOT NULL CHECK(key IN ('reasonCode','changed','scopeCount','secretUnavailable','category','expiredGeneral','expiredProtected','countPrunedGeneral','watermark','issuer','subject')),
+	value TEXT NOT NULL CHECK(length(value)<=CASE key WHEN 'issuer' THEN 512 WHEN 'subject' THEN 255 ELSE 64 END),
 	PRIMARY KEY(operation_id,key)
 ) STRICT`},
 	{kind: "table", name: "retention", ddl: `CREATE TABLE retention (

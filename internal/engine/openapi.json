@@ -99,6 +99,41 @@
         }
       }
     },
+    "/api/v1/session/oidc": {
+      "get": {
+        "operationId": "getSingleSignOn",
+        "summary": "Say whether people can sign in through an OpenID Connect provider",
+        "x-andaru-web-auth-route": true,
+        "responses": {
+          "200": {"description": "Whether a provider is configured, and nothing else about it", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["configured"], "properties": {"configured": {"type": "boolean"}}}}}},
+          "503": {"description": "The configuration is unavailable"}
+        }
+      },
+      "post": {
+        "operationId": "startSingleSignOn",
+        "summary": "Start a sign-in through the OpenID Connect provider",
+        "description": "The browser navigates to the answer's address, and the provider sends it back to /api/v1/session/oidc/callback on the Host of this request. The attempt is valid for 10 minutes, once, in this browser.",
+        "x-andaru-web-auth-route": true,
+        "responses": {
+          "200": {"description": "The attempt began; also sets __Host-andaru_oidc", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["authorizationUrl"], "properties": {"authorizationUrl": {"type": "string", "format": "uri"}}}}}},
+          "400": {"description": "A query string, a request body, or an existing credential"},
+          "403": {"description": "The Origin is missing or not trusted"},
+          "404": {"description": "No provider is configured"},
+          "429": {"description": "Too many failures of this source, or too many sign-ins in progress"},
+          "503": {"description": "PROVIDER_UNAVAILABLE: the provider cannot be reached; or identity or the configuration is unavailable"}
+        }
+      }
+    },
+    "/api/v1/session/oidc/callback": {
+      "get": {
+        "operationId": "finishSingleSignOn",
+        "summary": "Finish a sign-in: the redirect URI the provider sends the browser back to",
+        "x-andaru-web-auth-route": true,
+        "responses": {
+          "303": {"description": "To / with __Host-andaru_session set, or to /?signIn= and one of failed, expired, unavailable, noAccess and standby. Deletes __Host-andaru_oidc."}
+        }
+      }
+    },
     "/api/v1/sessions/{id}": {
       "delete": {
         "operationId": "revokeOwnSession",
@@ -11828,7 +11863,7 @@
           "category": {"type": "string", "enum": ["general", "protected"]},
           "count": {"type": "integer", "minimum": 0},
           "latestAt": {"type": "string", "format": "date-time", "description": "When a repeated event last occurred; absent unless it was repeated after its first time."},
-          "metadata": {"type": "object", "additionalProperties": false, "properties": {"reasonCode": {"type": "string"}, "changed": {"type": "string"}, "scopeCount": {"type": "string"}, "secretUnavailable": {"type": "string"}, "category": {"type": "string"}, "expiredGeneral": {"type": "string"}, "expiredProtected": {"type": "string"}, "countPrunedGeneral": {"type": "string"}, "watermark": {"type": "string"}}}
+          "metadata": {"type": "object", "additionalProperties": false, "properties": {"reasonCode": {"type": "string"}, "issuer": {"type": "string"}, "subject": {"type": "string"}, "changed": {"type": "string"}, "scopeCount": {"type": "string"}, "secretUnavailable": {"type": "string"}, "category": {"type": "string"}, "expiredGeneral": {"type": "string"}, "expiredProtected": {"type": "string"}, "countPrunedGeneral": {"type": "string"}, "watermark": {"type": "string"}}}
         }
       },
       "AuditPage": {

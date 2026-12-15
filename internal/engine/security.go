@@ -568,10 +568,10 @@ func (c *securityCoordinator) execute(
 	target string,
 	mutate func(context.Context) (string, any, error),
 ) (operationExecution, error) {
-	return c.executeUnder(ctx, c.withAuthorizationLock, actor, operationID, fingerprint, action, category, target, mutate)
+	return c.executeUnder(ctx, c.withAuthorizationLock, actor, operationID, fingerprint, action, category, target, nil, mutate)
 }
 
-// executeUnder is execute with mutate run by lock.
+// executeUnder is execute with mutate run by lock, and metadata in the outcome of its success.
 func (c *securityCoordinator) executeUnder(
 	ctx context.Context,
 	lock func(context.Context, func() error) error,
@@ -581,6 +581,7 @@ func (c *securityCoordinator) executeUnder(
 	action audit.Action,
 	category audit.Category,
 	target string,
+	metadata map[string]string,
 	mutate func(context.Context) (string, any, error),
 ) (operationExecution, error) {
 	requestHash, err := c.identities.HashRequest(ctx, fingerprint)
@@ -635,7 +636,7 @@ func (c *securityCoordinator) executeUnder(
 		finishErr := c.audits.Finish(ctx, outcome)
 		return operationExecution{Outcome: outcome, MutationErr: mutationErr, AuditPending: finishErr != nil}, nil
 	}
-	outcome := audit.Outcome{OperationID: operationID, Result: audit.ResultSuccess}
+	outcome := audit.Outcome{OperationID: operationID, Result: audit.ResultSuccess, Metadata: metadata}
 	if action == audit.ActionAccountCreated || action == audit.ActionTokenCreated {
 		outcome.Target = createdTarget
 	}

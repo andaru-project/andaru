@@ -80,14 +80,19 @@ func TestPublicHostOriginHeadersAndStaticFallback(t *testing.T) {
 	if badResponse.Code != http.StatusMisdirectedRequest {
 		t.Fatalf("bad Host status=%d", badResponse.Code)
 	}
-	badOrigin := httptest.NewRequest(http.MethodPost, "https://router.example/api/v1/session", strings.NewReader(`{"login":"admin","password":"not-logged"}`))
-	badOrigin.Host = "router.example"
-	badOrigin.RemoteAddr = "192.0.2.1:1"
-	badOrigin.Header.Set("Origin", "https://evil.example")
-	originResponse := httptest.NewRecorder()
-	handler.ServeHTTP(originResponse, badOrigin)
-	if originResponse.Code != http.StatusForbidden {
-		t.Fatalf("bad Origin status=%d", originResponse.Code)
+	for _, path := range []string{"/api/v1/session", "/api/v1/session/oidc"} {
+		for _, origin := range []string{"", "https://evil.example"} {
+			badOrigin := httptest.NewRequest(http.MethodPost, "https://router.example"+path, nil)
+			badOrigin.RemoteAddr = "192.0.2.1:1"
+			if origin != "" {
+				badOrigin.Header.Set("Origin", origin)
+			}
+			originResponse := httptest.NewRecorder()
+			handler.ServeHTTP(originResponse, badOrigin)
+			if originResponse.Code != http.StatusForbidden {
+				t.Fatalf("%s from Origin %q: status=%d", path, origin, originResponse.Code)
+			}
+		}
 	}
 	page := httptest.NewRequest(http.MethodGet, "https://router.example/users", nil)
 	page.Host = "router.example"

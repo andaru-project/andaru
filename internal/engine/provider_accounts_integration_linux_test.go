@@ -5,8 +5,6 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,7 +14,7 @@ import (
 	"github.com/andaru-project/andaru/internal/identity"
 )
 
-// waitForLockWaiter returns once this process has opened the authorization lock of stateDir twice: by the test, which
+// waitForLockWaiter returns once this process has opened the authorization lock of stateDir twice: by a sign-in, which
 // holds it, and by a save that waits for it.
 func waitForLockWaiter(t *testing.T, stateDir string) {
 	t.Helper()
@@ -36,34 +34,6 @@ func waitForLockWaiter(t *testing.T, stateDir string) {
 		}
 	}
 	t.Fatal("the save did not wait for the authorization lock")
-}
-
-// A save that begins during a sign-in's last step, which holds the authorization lock, is published and reconciled
-// after it: the roles that step stored from the settings before do not outlive them.
-func TestProviderSaveWaitsForASignIn(t *testing.T) {
-	requireRoot(t)
-	p := withProviders(t, newSyncFixture(t))
-	p.save(t, oidcValue(testIssuer, authz.AdministratorRoleID))
-	before := p.version(t)
-	lock, err := authz.Acquire(t.Context(), p.stateDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer lock.Close()
-	saved := make(chan *httptest.ResponseRecorder, 1)
-	go func() { saved <- p.send(t, nil, false, oidcValue(testIssuer, authz.ReadOnlyRoleID)) }()
-	waitForLockWaiter(t, p.stateDir)
-	if p.version(t) != before {
-		t.Fatal("the settings were published while a sign-in held the lock")
-	}
-	alice := p.person(t, testIssuer, "alice", authz.AdministratorRoleID)
-	if err = lock.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if w := <-saved; w.Code != http.StatusOK || p.version(t) == before {
-		t.Fatalf("save: %d %s", w.Code, w.Body)
-	}
-	p.holds(t, alice)
 }
 
 // An engine start repairs what a crash between a save and its reconciliation left.

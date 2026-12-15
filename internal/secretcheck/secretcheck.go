@@ -72,6 +72,13 @@ var renderWriters = []string{
 	"internal/render.authFile", "internal/render.pppoePasswordWord", "internal/render.passwordDigest",
 }
 
+// signIns are where a sign-in through the OpenID Connect provider hands its secrets to what checks or sends them: the
+// authorization request, the code's redemption, the comparisons with what came back, and the browser's cookie.
+var signIns = []string{
+	"internal/oidc.Client.Begin", "internal/oidc.Client.Redeem", "internal/oidc.Client.Take", "internal/oidc.Client.verify",
+	"internal/engine.webAPI.startProviderSignIn",
+}
+
 // allowed lists, for each operation, where it may happen: a package (its path below the module), or a function in
 // one ("internal/x.Func", "internal/x.Type.Method"; "internal/x.Type" allows its methods). A function literal belongs
 // to the function it is written in. internal/secret itself is free of the check.
@@ -94,12 +101,13 @@ var allowed = map[string][]string{
 		"internal/config.acmeCertificateChanges",  // an issued certificate's key, into the secret write that stores it
 		"internal/engine.identityAPI.createToken", // the account's password, into the check of it
 		"internal/engine.inlineKey",               // a client's private and tls-crypt keys, into the profile it downloads
-	}, ddnsSenders, notificationSenders, acmeSenders, pkiReaders, renderWriters),
+	}, ddnsSenders, notificationSenders, acmeSenders, pkiReaders, renderWriters, signIns),
 	opBuild: slices.Concat([]string{
 		"internal/engine.syncCoordinator.remote",      // the deploy key, read from the sync state directory
 		"internal/gitsync.Key.UnmarshalJSON",          // the deploy key, out of a settings repository job
 		"internal/generation.learn",                   // the add-on secrets a script may log back, for the helpers' logs to scrub
 		"internal/engine.requestSecret.UnmarshalJSON", // a private or tls-crypt key a PKI request carries, or the password of a token request
+		"internal/oidc.random",                        // the random values of a sign-in through the provider
 		"internal/engine.ovpnProfile.readKeys",        // the client's private and tls-crypt keys, out of an imported profile
 	}, pkiMakers),
 	opKeep:    {},

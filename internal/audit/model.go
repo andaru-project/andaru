@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	LayoutVersion        = 10
+	LayoutVersion        = 11
 	generalBudget        = 80_000
 	protectedBudget      = 20_000
 	maxEvents            = generalBudget + protectedBudget
@@ -133,6 +133,9 @@ const (
 	MetadataExpiredProtected   = "expiredProtected"
 	MetadataCountPrunedGeneral = "countPrunedGeneral"
 	MetadataWatermark          = "watermark"
+	// The OpenID Connect provider of a sign-in, and who the person is there.
+	MetadataIssuer  = "issuer"
+	MetadataSubject = "subject"
 )
 
 const (
@@ -149,6 +152,14 @@ const (
 	// and say whether a portable backup was written before it.
 	ReasonFactoryResetBackupWritten = "factory_reset_backup_written"
 	ReasonFactoryResetBackupSkipped = "factory_reset_backup_skipped"
+	// The reasons a sign-in through the OpenID Connect provider is refused. ReasonProviderRefused is an error the
+	// provider answered with; ReasonStandbyAccount an account only the active node may create or change.
+	ReasonProviderUnreachable = "provider_unreachable"
+	ReasonProviderRefused     = "provider_refused"
+	ReasonTokenInvalid        = "token_invalid"
+	ReasonTokenExpired        = "token_expired"
+	ReasonNoMappedRole        = "no_mapped_role"
+	ReasonStandbyAccount      = "standby_account"
 )
 
 type Event struct {
@@ -511,11 +522,20 @@ func validateOutcome(outcome Outcome, action Action) error {
 	return nil
 }
 
+// providerMetadata are the keys whose values another system chose, and how long each may be.
+var providerMetadata = map[string]int{MetadataIssuer: 512, MetadataSubject: 255}
+
 func validateMetadata(metadata map[string]string) error {
 	if len(metadata) > maxMetadataEntries {
 		return ErrInvalid
 	}
 	for key, value := range metadata {
+		if limit, ok := providerMetadata[key]; ok {
+			if !printable(value, limit) {
+				return ErrInvalid
+			}
+			continue
+		}
 		if !safeText(value, 64) {
 			return ErrInvalid
 		}
@@ -585,6 +605,11 @@ func safeText(value string, max int) bool {
 	return true
 }
 
+// printable reports whether value is 1 to max printable ASCII characters.
+func printable(value string, max int) bool {
+	return value != "" && len(value) <= max && !strings.ContainsFunc(value, func(r rune) bool { return r < ' ' || r > '~' })
+}
+
 func validResult(result Result) bool {
 	switch result {
 	case ResultPending, ResultSuccess, ResultFailure, ResultDenied, ResultCommitted, ResultNotCommitted, ResultUnavailable, ResultRecovered, ResultRolledBack:
@@ -597,7 +622,8 @@ func validResult(result Result) bool {
 func validReason(value string) bool {
 	switch value {
 	case ReasonInvalidCredentials, ReasonAccountDisabled, ReasonRateLimited, ReasonPermissionDenied, ReasonStorageFailure, ReasonIntegrityFailure, ReasonGeneralSaturated, ReasonProtectedSaturated, ReasonNotCommitted,
-		ReasonFactoryResetBackupWritten, ReasonFactoryResetBackupSkipped:
+		ReasonFactoryResetBackupWritten, ReasonFactoryResetBackupSkipped,
+		ReasonProviderUnreachable, ReasonProviderRefused, ReasonTokenInvalid, ReasonTokenExpired, ReasonNoMappedRole, ReasonStandbyAccount:
 		return true
 	default:
 		return false

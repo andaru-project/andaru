@@ -1297,3 +1297,66 @@ func TestListEventsBeforeReadsNewestFirst(t *testing.T) {
 		t.Fatalf("out of range cursor: %v", err)
 	}
 }
+
+// Failures at the sign-in provider merge only with those of the same provider, person and reason, and never with a
+// password's, which merge whatever their reasons.
+func TestProviderLoginFailuresStayApart(t *testing.T) {
+	s, _ := openTestStore(t)
+	const issuer = "https://auth.example.net/application/o/andaru/"
+	add := func(issuer, subject, reason string) {
+		t.Helper()
+		event := testEvent(ActionLoginFailure, CategoryGeneral, ResultFailure)
+		event.Target, event.Source = "", "192.0.2.10"
+		event.Metadata = map[string]string{MetadataReasonCode: reason}
+		if issuer != "" {
+			event.Metadata[MetadataIssuer] = issuer
+		}
+		if subject != "" {
+			event.Metadata[MetadataSubject] = subject
+		}
+		if _, err := s.Append(t.Context(), event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		add("", "", ReasonInvalidCredentials)
+		add(issuer, "", ReasonProviderRefused)
+		add(issuer, "", ReasonTokenInvalid)
+		add(issuer, "alice", ReasonNoMappedRole)
+		add(issuer, "auth0|5f7c", ReasonNoMappedRole)
+		add(issuer+"x", "alice", ReasonNoMappedRole)
+	}
+	add("", "", ReasonAccountDisabled)
+	got, err := s.ListEvents(t.Context(), 0, 100)
+	if err != nil || len(got) != 6 {
+		t.Fatalf("%d events, want 6: %+v, %v", len(got), got, err)
+	}
+	for i, want := range []uint64{3, 2, 2, 2, 2, 2} {
+		if got[i].Count != want {
+			t.Errorf("event %v counted %d, want %d", got[i].Metadata, got[i].Count, want)
+		}
+	}
+}
+
+func TestProviderMetadataIsPrintableAndBounded(t *testing.T) {
+	long := strings.Repeat("a", 256)
+	for _, c := range []struct {
+		key, value string
+		ok         bool
+	}{
+		{MetadataIssuer, "https://auth.example.net/" + long, true}, {MetadataIssuer, long + long, true}, {MetadataIssuer, long + long + "a", false},
+		{MetadataSubject, long[1:], true}, {MetadataSubject, long, false}, {MetadataSubject, "auth0|5f7c ~", true},
+		{MetadataSubject, "", false}, {MetadataSubject, "a\nb", false}, {MetadataSubject, "é", false}, {MetadataSubject, "a\x7f", false},
+		{MetadataReasonCode, ReasonStandbyAccount, true}, {MetadataReasonCode, "auth0|5f7c", false},
+	} {
+		if err := validateMetadata(map[string]string{c.key: c.value}); (err == nil) != c.ok {
+			t.Errorf("%s %q: %v", c.key, c.value, err)
+		}
+	}
+	s, _ := openTestStore(t) // the database takes the longest of each
+	event := testEvent(ActionLoginFailure, CategoryGeneral, ResultFailure)
+	event.Target, event.Metadata = "", map[string]string{MetadataIssuer: long + long, MetadataSubject: long[1:]}
+	if _, err := s.Append(t.Context(), event); err != nil {
+		t.Fatal(err)
+	}
+}
