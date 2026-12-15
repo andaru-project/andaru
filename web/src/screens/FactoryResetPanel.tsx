@@ -33,12 +33,10 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
   const confirmRef = useRef<HTMLInputElement>(null);
   const rangeErrorId = useId();
 
-  // The field the engine refused takes the focus, once, when the request's end has enabled it.
+  // The field the engine refused, null for any other refusal, takes the focus when the request's end has enabled it.
   const refusedRef = useRef<RefObject<HTMLInputElement | null> | null>(null);
   useEffect(() => {
-    if (busy) return;
-    refusedRef.current?.current?.focus();
-    refusedRef.current = null;
+    if (!busy) refusedRef.current?.current?.focus();
   }, [busy]);
 
   // Only the newest offer is taken: one asked for before a close may answer after the next open.

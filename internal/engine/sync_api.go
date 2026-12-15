@@ -69,7 +69,7 @@ type syncAPI struct {
 	audits *audit.Store
 	// backups restores the stores from the repository, as it restores them from an archive.
 	backups *backupHandler
-	// locked runs fn holding the authorization lock, so the capability checked is the one in force.
+	// locked runs fn holding the authorization lock.
 	locked func(ctx context.Context, fn func() error) error
 	// toStandby runs a switch to standby and applies the standby configuration (appliesHandler.applyStandby).
 	toStandby func(w http.ResponseWriter, r *http.Request, set func() error) (*generation.Generation, error)

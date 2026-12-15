@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -61,9 +62,10 @@ func testPasswordPromptLimit(t *testing.T) {
 		prompt(t, s, admin.ID, "wrong", false, nil)
 	}
 	prompt(t, s, admin.ID, promptPassword, true, nil) // clears the count
-	for range 5 {
+	for range 4 {
 		prompt(t, s, admin.ID, "wrong", false, nil)
 	}
+	prompt(t, s, admin.ID, strings.Repeat("x", 513), false, nil) // longer than any password: wrong, and counted
 	count := hashes(t)
 	prompt(t, s, admin.ID, promptPassword, false, ErrRateLimited)
 	if count.Load() != 0 {
@@ -89,9 +91,6 @@ func testPasswordPromptLimit(t *testing.T) {
 	prompt(t, s, admin.ID, promptPassword, false, ErrRateLimited) // the backoff doubled
 	time.Sleep(time.Second)
 	prompt(t, s, admin.ID, promptPassword, true, nil)
-	for range 4 {
-		prompt(t, s, admin.ID, "wrong", false, nil)
-	}
 }
 
 // Wrong passwords at sign-in do not limit the account's prompts.
@@ -134,10 +133,11 @@ func testPasswordPromptRowsApartFromSignIn(t *testing.T) {
 	if _, err := s.AuthenticatePassword(t.Context(), "nobody2", "wrong", "192.0.2.1", 1); !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("the limiter is not full: %v", err)
 	}
-	for range 4 {
-		prompt(t, s, admin.ID, "wrong", false, nil)
+	const other = "an account that answered no prompt yet"
+	for range 5 {
+		prompt(t, s, other, "wrong", false, nil)
 	}
-	prompt(t, s, admin.ID, promptPassword, false, ErrRateLimited)
+	prompt(t, s, other, "wrong", false, ErrRateLimited)
 }
 
 // Answers given at once are counted one by one: five are checked, the others refused unchecked.
