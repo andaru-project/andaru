@@ -60,7 +60,7 @@ func validateOperationIntent(intent OperationIntent) error {
 		if intent.Target != "" {
 			return ErrInvalid
 		}
-	case "account.updated", "account.disabled", "account.deleted", "role.changed", "password.changed":
+	case "account.updated", "account.disabled", "account.deleted", "password.changed":
 		if !operationAccountIDPattern.MatchString(intent.Target) {
 			return ErrInvalid
 		}

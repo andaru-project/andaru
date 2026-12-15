@@ -84,22 +84,23 @@ var allowed = map[string][]string{
 		"internal/config.coreValue",          // the secret store, reading a core secret for render and the PKI
 	},
 	opConvert: slices.Concat([]string{
-		"internal/engine.secretsFile.replace",    // writes the secrets file andaru-outbound reads
-		"internal/gitsync.Key.MarshalJSON",       // the deploy key, into a settings repository job
-		"internal/outbound.Service.remoteGit",    // writes the deploy key for ssh, for one run
-		"internal/dnsapi.Bearer",                 // a DNS provider's Authorization header
-		"internal/dnsapi.PorkbunKeys",            // Porkbun's keys, in its requests' bodies
-		"internal/redact.forms",                  // the forms the outputs scrub
-		"internal/engine.keyWrite",               // a PKI key, into the secret write that stores it
-		"internal/config.acmeCertificateChanges", // an issued certificate's key, into the secret write that stores it
-		"internal/engine.inlineKey",              // a client's private and tls-crypt keys, into the profile it downloads
+		"internal/engine.secretsFile.replace",     // writes the secrets file andaru-outbound reads
+		"internal/gitsync.Key.MarshalJSON",        // the deploy key, into a settings repository job
+		"internal/outbound.Service.remoteGit",     // writes the deploy key for ssh, for one run
+		"internal/dnsapi.Bearer",                  // a DNS provider's Authorization header
+		"internal/dnsapi.PorkbunKeys",             // Porkbun's keys, in its requests' bodies
+		"internal/redact.forms",                   // the forms the outputs scrub
+		"internal/engine.keyWrite",                // a PKI key, into the secret write that stores it
+		"internal/config.acmeCertificateChanges",  // an issued certificate's key, into the secret write that stores it
+		"internal/engine.identityAPI.createToken", // the account's password, into the check of it
+		"internal/engine.inlineKey",               // a client's private and tls-crypt keys, into the profile it downloads
 	}, ddnsSenders, notificationSenders, acmeSenders, pkiReaders, renderWriters),
 	opBuild: slices.Concat([]string{
-		"internal/engine.syncCoordinator.remote",   // the deploy key, read from the sync state directory
-		"internal/gitsync.Key.UnmarshalJSON",       // the deploy key, out of a settings repository job
-		"internal/generation.learn",                // the add-on secrets a script may log back, for the helpers' logs to scrub
-		"internal/engine.requestKey.UnmarshalJSON", // a private or tls-crypt key a PKI request carries
-		"internal/engine.ovpnProfile.readKeys",     // the client's private and tls-crypt keys, out of an imported profile
+		"internal/engine.syncCoordinator.remote",      // the deploy key, read from the sync state directory
+		"internal/gitsync.Key.UnmarshalJSON",          // the deploy key, out of a settings repository job
+		"internal/generation.learn",                   // the add-on secrets a script may log back, for the helpers' logs to scrub
+		"internal/engine.requestSecret.UnmarshalJSON", // a private or tls-crypt key a PKI request carries, or the password of a token request
+		"internal/engine.ovpnProfile.readKeys",        // the client's private and tls-crypt keys, out of an imported profile
 	}, pkiMakers),
 	opKeep:    {},
 	opReflect: {},

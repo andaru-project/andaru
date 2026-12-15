@@ -57,6 +57,7 @@ const (
 	identityRootResetNoCurrentPassword msg.Key = "api.identity.rootResetNoCurrentPassword"
 	identityStoreChanged               msg.Key = "api.identity.storeChanged"
 	identityStoreUnavailable           msg.Key = "api.identity.storeUnavailable"
+	identityTokenNeedsPassword         msg.Key = "api.identity.tokenNeedsPassword"
 	identityTokenRequestInvalid        msg.Key = "api.identity.tokenRequestInvalid"
 	identityTokensListOwnOnly          msg.Key = "api.identity.tokensListOwnOnly"
 	identityTokensRevokeOwnOnly        msg.Key = "api.identity.tokensRevokeOwnOnly"
@@ -157,6 +158,7 @@ type passwordRequest struct {
 	ExpectedRevision *int64 `json:"expectedRevision"`
 }
 
+// tokenRequest carries in Password the acting account's own, which a session gives for a scope that replaces it.
 type tokenRequest struct {
 	AccountID              string              `json:"accountId"`
 	Name                   string              `json:"name"`
@@ -164,6 +166,7 @@ type tokenRequest struct {
 	ExpiresAt              *time.Time          `json:"expiresAt"`
 	NoExpiry               bool                `json:"noExpiry"`
 	RevokeOnPasswordChange *bool               `json:"revokeOnPasswordChange"`
+	Password               requestSecret       `json:"password"`
 }
 
 func newIdentityAPI(identities identity.Store, configuration *config.Store, coordinator *securityCoordinator, consolePending func() (func(), error), consolePassword func(context.Context, []byte) error) http.Handler {
@@ -484,9 +487,7 @@ func (h *identityAPI) updateUser(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	action := audit.ActionAccountUpdated
-	if request.RoleIDs != nil && request.Login == nil && request.DisplayName == nil && request.Kind == nil && request.Enabled == nil {
-		action = audit.ActionRoleChanged
-	} else if request.Enabled != nil && !*request.Enabled && request.Login == nil && request.DisplayName == nil && request.Kind == nil && request.RoleIDs == nil {
+	if request.Enabled != nil && !*request.Enabled && request.Login == nil && request.DisplayName == nil && request.Kind == nil && request.RoleIDs == nil {
 		action = audit.ActionAccountDisabled
 	}
 	input := identity.UpdateAccountInput{Login: request.Login, DisplayName: request.DisplayName, Kind: request.Kind, Enabled: request.Enabled, RoleIDs: request.RoleIDs}
@@ -770,7 +771,7 @@ func (h *identityAPI) listTokens(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *identityAPI) createToken(w http.ResponseWriter, r *http.Request) {
-	raw, request, ok := decodeIdentityBody[tokenRequest](w, r, identityBodyLimit, "accountId", "name", "scope", "expiresAt", "noExpiry", "revokeOnPasswordChange")
+	raw, request, ok := decodeIdentityBody[tokenRequest](w, r, identityBodyLimit, "accountId", "name", "scope", "expiresAt", "noExpiry", "revokeOnPasswordChange", "password")
 	if !ok {
 		return
 	}
@@ -793,6 +794,23 @@ func (h *identityAPI) createToken(w http.ResponseWriter, r *http.Request) {
 	operationID, ok := idempotencyKey(w, r)
 	if !ok {
 		return
+	}
+	// Root needs no password, and a token can pass on only a scope it holds, so one
+	// that holds this one came from root or from a password.
+	if actor.Actor.Kind == authz.ActorAccount && scopeReplacesPassword(*request.Scope) {
+		if !scopeReplacesPassword(actor.Capabilities) { // it cannot issue this scope, whatever its password
+			writeIdentityError(w, r, identity.ErrUnauthorized)
+			return
+		}
+		password := []byte(request.Password.SecretValue)
+		defer clear(password)
+		if len(password) == 0 {
+			writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(identityTokenNeedsPassword))
+			return
+		}
+		if !h.coordinator.confirmPassword(w, r, actor, password) {
+			return
+		}
 	}
 	issue := identity.TokenIssue{
 		AccountID: request.AccountID, Name: request.Name, Scope: *request.Scope,

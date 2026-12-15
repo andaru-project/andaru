@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
 )
@@ -597,5 +599,163 @@ func TestIdentityRequestHashLeavesOutPasswords(t *testing.T) {
 	want, err := identities.HashRequest(ctx, []byte(http.MethodPut+"\n"+path+"\n\n"+`{"expectedRevision":`+rev+`}`))
 	if err != nil || record.RequestHash != want {
 		t.Fatalf("own change request hash %s, want the hash of the body without its passwords %s (err=%v)", record.RequestHash, want, err)
+	}
+}
+
+// A roles-only update changes the roles and is audited once, against the account (#639).
+func TestRolesOnlyUpdateIsAuditedAgainstTheAccount(t *testing.T) {
+	identities, audits, _, handler := identityTestServices(t)
+	ctx := context.Background()
+	_, revision, err := identities.BootstrapAdmin(ctx, "rootadmin", "Root", []byte("unique-admin-password-41"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, revision, err := identities.CreateAccount(ctx, identity.CreateAccountInput{Login: "worker", Kind: identity.Service, Enabled: true, RoleIDs: []string{authz.ReadOnlyRoleID}}, revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"roleIds":["administrator"],"expectedRevision":` + strconv.FormatInt(revision, 10) + `}`
+	if w := identityRequest(handler, http.MethodPatch, "/api/v1/users/"+worker.ID, body, "roles-only"); w.Code != http.StatusOK {
+		t.Fatalf("roles-only update: %d %s", w.Code, w.Body)
+	}
+	if worker, err = identities.GetAccount(ctx, worker.ID); err != nil || !slices.Equal(worker.RoleIDs, []string{authz.AdministratorRoleID}) {
+		t.Fatalf("roles after the update = %v, %v", worker.RoleIDs, err)
+	}
+	events, err := audits.ListEvents(ctx, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded := 0
+	for _, event := range events {
+		if event.OperationID == "roles-only" && event.Result == audit.ResultSuccess {
+			recorded++
+			if event.Action != audit.ActionAccountUpdated || event.Target != worker.ID {
+				t.Fatalf("audited as %s of %q", event.Action, event.Target)
+			}
+		}
+	}
+	if recorded != 1 {
+		t.Fatalf("%d successes recorded, want 1", recorded)
+	}
+}
+
+// A token scoped to every capability stands in for a password (authorizeAdministrator), so a session gives its own
+// account's password to create one, whoever it is for (#642). Root, a token and a narrower scope need none.
+func TestTokenThatReplacesAPasswordNeedsIt(t *testing.T) {
+	identities, audits, coordinator, _ := identityTestServices(t)
+	ctx := context.Background()
+	configuration, err := config.Open(ctx, coordinator.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { configuration.Close() })
+	handler := newIdentityAPI(identities, configuration, coordinator, nil, nil)
+	const password = "unique-admin-password-41"
+	admin, revision, err := identities.BootstrapAdmin(ctx, "rootadmin", "Root", []byte(password))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, revision, err := identities.CreateAccount(ctx, identity.CreateAccountInput{Login: "other", Kind: identity.Human, Enabled: true, RoleIDs: []string{authz.AdministratorRoleID}}, revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const otherPassword = "amber-falcon-river-2026"
+	if _, err = identities.SetPassword(ctx, other.ID, revision, []byte(otherPassword), nil); err != nil {
+		t.Fatal(err)
+	}
+	all := authz.Catalog()
+	session := &requestActor{Actor: authz.Actor{Kind: authz.ActorAccount, ID: admin.ID}, AccountID: admin.ID, Source: "192.0.2.2", RoleIDs: admin.RoleIDs, Capabilities: all}
+	create := func(actor *requestActor, accountID string, scope []authz.Capability, password, key string) *httptest.ResponseRecorder {
+		t.Helper()
+		fields := map[string]any{"accountId": accountID, "name": "automation", "scope": scope}
+		if password != "" {
+			fields["password"] = password
+		}
+		body, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/tokens", strings.NewReader(string(body)))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Idempotency-Key", key)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, asActor(r, actor))
+		return w
+	}
+	tokenActor := func(scope []authz.Capability, key string) *requestActor {
+		t.Helper()
+		w := create(nil, admin.ID, scope, "", key)
+		var issued tokenIssueResponse
+		if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &issued) != nil {
+			t.Fatalf("root's token: %d %s", w.Code, w.Body)
+		}
+		return &requestActor{Actor: authz.Actor{Kind: authz.ActorToken, ID: issued.Selector}, AccountID: admin.ID, Source: "192.0.2.2", RoleIDs: admin.RoleIDs, TokenScope: scope, Capabilities: scope}
+	}
+	// A session that cannot issue the scope is refused as the store refuses it, whatever its password.
+	narrowSession := *session
+	narrowSession.Capabilities = all[1:]
+	fullToken, narrowToken := tokenActor(all, "root-full"), tokenActor(all[1:], "root-narrow")
+	reversed := slices.Clone(all)
+	slices.Reverse(reversed)
+	for _, tc := range []struct {
+		name, account string
+		actor         *requestActor
+		scope         []authz.Capability
+		password      string
+		want          int
+		code          string
+	}{
+		{"own, no password", admin.ID, session, all, "", http.StatusForbidden, "FORBIDDEN"},
+		{"own, scope in another order", admin.ID, session, reversed, "", http.StatusForbidden, "FORBIDDEN"},
+		{"own, wrong password", admin.ID, session, all, "not the password", http.StatusForbidden, "PASSWORD_INCORRECT"},
+		{"own, password", admin.ID, session, all, password, http.StatusCreated, ""},
+		{"another's, no password", other.ID, session, all, "", http.StatusForbidden, "FORBIDDEN"},
+		{"another's, with that account's password", other.ID, session, all, otherPassword, http.StatusForbidden, "PASSWORD_INCORRECT"},
+		{"another's, password", other.ID, session, all, password, http.StatusCreated, ""},
+		{"session without every capability, no password", admin.ID, &narrowSession, all, "", http.StatusForbidden, string(identityForbidden)},
+		{"session without every capability, wrong password", admin.ID, &narrowSession, all, "not the password", http.StatusForbidden, string(identityForbidden)},
+		{"narrower, no password", admin.ID, session, all[1:], "", http.StatusCreated, ""},
+		{"token with every capability", admin.ID, fullToken, all, "", http.StatusCreated, ""},
+		{"narrower token", admin.ID, narrowToken, all, "", http.StatusForbidden, "FORBIDDEN"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := strings.ReplaceAll(strings.ReplaceAll(tc.name, " ", "-"), ",", "")
+			key = strings.ReplaceAll(key, "'", "")
+			w := create(tc.actor, tc.account, tc.scope, tc.password, key)
+			if w.Code != tc.want || !strings.Contains(w.Body.String(), tc.code) {
+				t.Fatalf("%d %s, want %d %s", w.Code, w.Body, tc.want, tc.code)
+			}
+			_, found, err := identities.LookupOperation(ctx, key)
+			if err != nil || found != (tc.want == http.StatusCreated) {
+				t.Fatalf("operation recorded = %t, %v", found, err)
+			}
+		})
+	}
+
+	// The stored request hash leaves the password out (#511), and nothing recorded carries it.
+	body, err := json.Marshal(map[string]any{"accountId": admin.ID, "name": "automation", "scope": all})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := identities.HashRequest(ctx, append([]byte("POST\n/api/v1/tokens\n\n"), body...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record, found, err := identities.LookupOperation(ctx, "own-password"); err != nil || !found || record.RequestHash != want {
+		t.Fatalf("request hash %s, found %t, %v; want the hash without the password %s", record.RequestHash, found, err, want)
+	}
+	events, err := audits.ListEvents(ctx, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recorded, err := json.Marshal(events); err != nil || strings.Contains(string(recorded), password) {
+		t.Fatalf("the audit log carries the password (%v)", err)
+	}
+	// A retry gives the password again, and replays without the secret.
+	if w := create(session, admin.ID, all, "", "own-password"); w.Code != http.StatusForbidden {
+		t.Fatalf("a retry without the password: %d %s", w.Code, w.Body)
+	}
+	if w := create(session, admin.ID, all, password, "own-password"); w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"secret"`) {
+		t.Fatalf("a retry: %d %s", w.Code, w.Body)
 	}
 }

@@ -42,8 +42,6 @@ func testTarget(action Action) string {
 	switch action {
 	case ActionLoginSuccess, ActionAccountCreated, ActionAccountUpdated, ActionAccountDisabled, ActionAccountDeleted, ActionPasswordChanged:
 		return "00000000-0000-4000-8000-000000000001"
-	case ActionRoleChanged:
-		return "rol_00000000-0000-4000-8000-000000000001"
 	case ActionSessionLogout, ActionSessionRevoked:
 		return base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 	case ActionTokenCreated, ActionTokenRevoked:
@@ -93,8 +91,6 @@ func TestAuditActorAndTargetIdentifiersAreTyped(t *testing.T) {
 		{"root account target", authz.Actor{Kind: authz.ActorSystem, ID: "root"}, ActionAccountUpdated, accountID},
 		{"account actor", authz.Actor{Kind: authz.ActorAccount, ID: accountID}, ActionAccountUpdated, accountID},
 		{"token actor", authz.Actor{Kind: authz.ActorToken, ID: tokenSelector}, ActionTokenRevoked, tokenSelector},
-		{"role target", authz.Actor{Kind: authz.ActorSystem, ID: "root"}, ActionRoleChanged, "rol_00000000-0000-4000-8000-000000000001"},
-		{"built-in role target", authz.Actor{Kind: authz.ActorSystem, ID: "root"}, ActionRoleChanged, "administrator"},
 		{"session selector target", authz.Actor{Kind: authz.ActorAccount, ID: accountID}, ActionSessionRevoked, sessionSelector},
 		{"apply target", authz.Actor{Kind: authz.ActorSystem, ID: "root"}, ActionConfigurationApplied, "123456789"},
 		{"backup target", authz.Actor{Kind: authz.ActorSystem, ID: "root"}, ActionBackupRestored, strings.Repeat("a", 32)},
@@ -127,7 +123,6 @@ func TestAuditActorAndTargetIdentifiersAreTyped(t *testing.T) {
 	}{
 		{"unknown system actor", ActionAccountUpdated, accountID},
 		{"account mismatch", ActionAccountUpdated, "administrator"},
-		{"role mismatch", ActionRoleChanged, accountID},
 		{"token selector mismatch", ActionTokenRevoked, sessionSelector},
 		{"session selector mismatch", ActionSessionRevoked, tokenSelector},
 		{"apply mismatch", ActionConfigurationApplied, accountID},

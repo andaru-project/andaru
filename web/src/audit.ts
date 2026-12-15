@@ -13,7 +13,6 @@ const actionKeys = {
   'account.updated': 'audit.action.account.updated',
   'account.disabled': 'audit.action.account.disabled',
   'account.deleted': 'audit.action.account.deleted',
-  'role.changed': 'audit.action.role.changed',
   'password.changed': 'audit.action.password.changed',
   'token.created': 'audit.action.token.created',
   'token.revoked': 'audit.action.token.revoked',

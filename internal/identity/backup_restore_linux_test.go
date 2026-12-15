@@ -3,11 +3,13 @@ package identity
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -376,5 +378,38 @@ func TestIdentityAccountChangesListTimestamps(t *testing.T) {
 	changes = accountChanges(before, created, nil, []backupPassword{{AccountID: "b"}})
 	if len(changes) != 1 || changes[0].Change != "created" || !slices.Equal(changes[0].Fields, []string{"password", "roleIds"}) {
 		t.Fatalf("created %+v", changes)
+	}
+}
+
+// A restore accepts every token issuing can leave behind: a name is limited in characters, not bytes, and only live
+// tokens, neither revoked nor expired, count towards an account's limit.
+func TestRestoreLimitsTokensAsIssuingDoes(t *testing.T) {
+	past, future := int64(1), int64(1)<<40
+	tokens := func(n int, name string, expiresAt *int64) []backupToken {
+		list := make([]backupToken, n)
+		for i := range list {
+			selector := make([]byte, tokenSelectorBytes)
+			selector[0] = byte(i)
+			list[i] = backupToken{AccountID: "account", Selector: selector, SecretHash: make([]byte, sha256.Size), Name: name, Scopes: []authz.Capability{}, ExpiresAt: expiresAt}
+		}
+		return list
+	}
+	oneExpired := tokens(MaxTokensPerAccount+1, "ci", &future)
+	oneExpired[0].ExpiresAt = &past
+	for _, tc := range []struct {
+		name   string
+		tokens []backupToken
+		want   error
+	}{
+		{"longest name, two bytes a character", tokens(1, strings.Repeat("é", maxTokenNameRunes), nil), nil},
+		{"name too long", tokens(1, strings.Repeat("é", maxTokenNameRunes+1), nil), ErrInvalid},
+		{"no name", tokens(1, "", nil), ErrInvalid},
+		{"as many live as allowed, and an expired one", oneExpired, nil},
+		{"too many live, with an expiry", tokens(MaxTokensPerAccount+1, "ci", &future), ErrTokenLimit},
+		{"too many live, without one", tokens(MaxTokensPerAccount+1, "ci", nil), ErrTokenLimit},
+	} {
+		if err := validateCredentialsBackup(credentialsBackupDocument{SchemaVersion: 1, Passwords: []backupPassword{}, Tokens: tc.tokens}); !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
+		}
 	}
 }

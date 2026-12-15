@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient } from './api';
 import { fetchQueue, fetchRoutes, jsonResponse } from './test/fetch';
@@ -218,4 +220,21 @@ it('reads an unbound segment as one on no link with no addresses, which the scre
   const api = new ApiClient('csrf');
   expect((await api.config()).value.segments).toEqual([bound, read]);
   expect((await api.segments()).items).toEqual([{ value: bound, version: '1' }, { value: read, version: '2' }]);
+});
+
+// The engine refuses a page larger than its maximum, so a list that asks for more never loads.
+it.each<[string, (api: ApiClient) => Promise<unknown>]>([
+  ['/api/v1/users', (api) => api.listUsers()],
+  ['/api/v1/roles', (api) => api.liveRoles()],
+  ['/api/v1/capabilities', (api) => api.capabilities()],
+  ['/api/v1/tokens', (api) => api.listTokens('account')],
+  ['/api/v1/audit/events', (api) => api.listAudit()],
+])('asks %s for no more than a page holds', async (path, list) => {
+  const contract = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../internal/engine/openapi.json'), 'utf8')) as { paths: Record<string, { get: { parameters: { name: string; schema: { maximum: number } }[] } }> };
+  const maximum = contract.paths[path]?.get.parameters.find((parameter) => parameter.name === 'limit')?.schema.maximum;
+  const fetchMock = fetchQueue(jsonResponse(200, { items: [] }));
+  await list(new ApiClient('csrf'));
+  const asked = new URL(String(fetchMock.mock.calls[0]?.[0]), 'http://localhost');
+  expect(asked.pathname).toBe(path);
+  expect(Number(asked.searchParams.get('limit'))).toBeLessThanOrEqual(maximum ?? 0);
 });

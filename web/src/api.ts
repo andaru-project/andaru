@@ -848,12 +848,12 @@ export class ApiClient {
   }
 
   listTokens(accountId: string, cursor = '') {
-    const query = new URLSearchParams({ accountId, limit: '100' });
+    const query = new URLSearchParams({ accountId, limit: '50' });
     if (cursor) query.set('cursor', cursor);
     return this.request<Page<Token>>(`/api/v1/tokens?${query}`);
   }
 
-  createToken(input: { accountId: string; name: string; scope: string[]; expiresAt?: string; noExpiry: boolean; revokeOnPasswordChange?: boolean }) {
+  createToken(input: { accountId: string; name: string; scope: string[]; expiresAt?: string; noExpiry: boolean; revokeOnPasswordChange?: boolean; password?: string }) {
     return this.request<TokenIssueResponse>('/api/v1/tokens', {
       method: 'POST', headers: { 'Idempotency-Key': operationID() }, body: JSON.stringify(input),
     }, true);

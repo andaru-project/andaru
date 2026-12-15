@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	LayoutVersion        = 9
+	LayoutVersion        = 10
 	generalBudget        = 80_000
 	protectedBudget      = 20_000
 	maxEvents            = generalBudget + protectedBudget
@@ -70,7 +70,6 @@ const (
 	ActionAccountUpdated         Action = "account.updated"
 	ActionAccountDisabled        Action = "account.disabled"
 	ActionAccountDeleted         Action = "account.deleted"
-	ActionRoleChanged            Action = "role.changed"
 	ActionPasswordChanged        Action = "password.changed"
 	ActionTokenCreated           Action = "token.created"
 	ActionTokenRevoked           Action = "token.revoked"
@@ -263,7 +262,6 @@ var actionRules = map[Action]actionRule{
 	ActionAccountUpdated:         {category: CategoryProtected},
 	ActionAccountDisabled:        {category: CategoryProtected},
 	ActionAccountDeleted:         {category: CategoryProtected},
-	ActionRoleChanged:            {category: CategoryProtected},
 	ActionPasswordChanged:        {category: CategoryProtected},
 	ActionTokenCreated:           {category: CategoryGeneral},
 	ActionTokenRevoked:           {category: CategoryProtected},
@@ -356,8 +354,6 @@ func validTarget(action Action, target string) bool {
 	switch action {
 	case ActionLoginSuccess, ActionAccountCreated, ActionAccountUpdated, ActionAccountDisabled, ActionAccountDeleted, ActionPasswordChanged:
 		return accountIDPattern.MatchString(target)
-	case ActionRoleChanged:
-		return target == authz.AdministratorRoleID || target == authz.ReadOnlyRoleID || roleIDPattern.MatchString(target)
 	case ActionSessionLogout, ActionSessionRevoked:
 		return validSelector(target, 32)
 	case ActionTokenCreated, ActionTokenRevoked:
@@ -444,7 +440,6 @@ var (
 	syncHistoryTarget = regexp.MustCompile(`^(history|keep) [0-9a-f]{40}([0-9a-f]{24})?$`)
 	// syncSignerTarget is gitsync's principal pattern after the sign, then an SSH key's SHA256 fingerprint.
 	syncSignerTarget = regexp.MustCompile(`^[+-](node:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?|admin:[A-Za-z0-9._@+-]{1,64}) SHA256:[A-Za-z0-9+/]{43}$`)
-	roleIDPattern    = regexp.MustCompile(`^rol_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 )
 
 func validateEventFields(event Event) bool {

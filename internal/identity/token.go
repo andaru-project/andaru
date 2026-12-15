@@ -42,6 +42,10 @@ func canonicalCapabilities(caps []authz.Capability) ([]authz.Capability, error) 
 	return result, nil
 }
 
+func validTokenName(name string) bool {
+	return name != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= maxTokenNameRunes && !strings.Contains(name, "\x00")
+}
+
 func encodeTokenScope(scope []authz.Capability) string {
 	if len(scope) == 0 {
 		return ""
@@ -92,7 +96,7 @@ func (s *store) issueToken(ctx context.Context, revision int64, actor authz.Acto
 	if err := ctx.Err(); err != nil {
 		return IssuedToken{}, err
 	}
-	if input.AccountID == "" || !utf8.ValidString(input.Name) || utf8.RuneCountInString(input.Name) < 1 || utf8.RuneCountInString(input.Name) > maxTokenNameRunes || strings.IndexByte(input.Name, 0) >= 0 || input.NoExpiry && input.ExpiresAt != nil {
+	if input.AccountID == "" || !validTokenName(input.Name) || input.NoExpiry && input.ExpiresAt != nil {
 		return IssuedToken{}, ErrInvalid
 	}
 	scope, err := canonicalCapabilities(input.Scope)

@@ -64,6 +64,11 @@ export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps)
     return session.capabilities.filter((capability) => targetCapabilities.has(capability));
   }, [roles, session.account.id, session.capabilities, target]);
 
+  const everyCapability = roles.find((role) => role.builtIn === 'administrator')?.capabilities ?? [];
+  // Without the administrator role, the dialog could not tell which scope needs the password. Only a session that may
+  // export secrets, which no custom role may, can create a token with that scope; any other need not wait for the role.
+  const canCreate = !loading && (!session.capabilities.includes('backups.exportSecrets') || everyCapability.length > 0);
+
   async function selectAccount(value: string | null) {
     if (!value) return;
     setAccountId(value);
@@ -121,14 +126,14 @@ export function TokensScreen({ api, session, onSessionLost }: TokensScreenProps)
 
   return (
     <Stack>
-      <Group justify="space-between" align="flex-end"><div><Title order={2}>{t('tokens.title')}</Title><Text c="dimmed">{t('tokens.description')}</Text></div><Button onClick={() => setCreating(true)}>{t('tokens.create')}</Button></Group>
+      <Group justify="space-between" align="flex-end"><div><Title order={2}>{t('tokens.title')}</Title><Text c="dimmed">{t('tokens.description')}</Text></div><Button disabled={!canCreate} onClick={() => setCreating(true)}>{t('tokens.create')}</Button></Group>
       {error && <Alert color="red" role="alert" title={t('tokens.failed')}>{error}</Alert>}
       {canManageAll && <Group align="flex-end"><Select data={users.map((user) => ({ value: user.id, label: t('tokens.ownerOption', { name: user.displayName || user.login, login: user.login }) }))} label={t('tokens.owner')} searchable value={accountId} onChange={(value) => void selectAccount(value)} />{nextUsers && <Button variant="default" onClick={() => void loadMoreUsers()}>{t('users.loadMore')}</Button>}</Group>}
       {loading ? <Loader aria-label={t('tokens.loading')} /> : tokens.length === 0 ? <Alert role="status">{t('tokens.empty')}</Alert> : (
         <ScrollArea><Table className="data-table" striped><Table.Thead><Table.Tr><Table.Th>{t('tokens.column.name')}</Table.Th><Table.Th>{t('tokens.column.scope')}</Table.Th><Table.Th>{t('tokens.column.expiration')}</Table.Th><Table.Th>{t('tokens.column.lastUsed')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead><Table.Tbody>{tokens.map((token) => <Table.Tr key={token.selector}><Table.Td data-label={t('tokens.column.name')}><Text fw={600}>{token.name}</Text><Text c="dimmed" size="xs">{token.selector}</Text></Table.Td><Table.Td data-label={t('tokens.column.scope')}>{token.scope.join(', ') || t('roles.noCapabilities')}</Table.Td><Table.Td data-label={t('tokens.column.expiration')} className="tabular">{token.noExpiry ? <Badge color="yellow">{t('tokens.noExpiry')}</Badge> : token.expiresAt ? formatTimestamp(token.expiresAt, timeZone) : '—'}</Table.Td><Table.Td data-label={t('tokens.column.lastUsed')} className="tabular">{token.lastUsedAt ? formatTimestamp(token.lastUsedAt, timeZone) : t('tokens.never')}</Table.Td><Table.Td data-label={t('common.actions')}>{token.revokedAt ? <Badge color="gray">{t('tokens.revoked')}</Badge> : <Button aria-label={t('tokens.revokeLabel', { name: token.name })} color="red" size="xs" variant="subtle" onClick={() => setRevoke(token)}>{t('tokens.revoke')}</Button>}</Table.Td></Table.Tr>)}</Table.Tbody></Table></ScrollArea>
       )}
       {nextTokens && <Button variant="default" onClick={() => void loadMoreTokens()}>{t('tokens.loadMore')}</Button>}
-      {creating && <TokenDialog account={target} capabilities={availableCapabilities} onClose={() => setCreating(false)} onSessionLost={onSessionLost} onSave={(input) => api.createToken(input)} onIssued={(response) => { setIssued(response); void loadTokens(accountId); }} />}
+      {creating && <TokenDialog account={target} capabilities={availableCapabilities} everyCapability={everyCapability} onClose={() => setCreating(false)} onSessionLost={onSessionLost} onSave={(input) => api.createToken(input)} onIssued={(response) => { setIssued(response); void loadTokens(accountId); }} />}
       <Modal opened={Boolean(issued)} onClose={() => setIssued(null)} title={t('tokens.issued.title')} centered size="lg" closeOnClickOutside={false}><Stack><Alert color="yellow" role="alert">{t('tokens.issued.warning')}</Alert>{issued?.secretUnavailable ? <Alert color="red">{t('tokens.issued.unavailable')}</Alert> : <><Textarea aria-label={t('tokens.issued.secret')} autosize readOnly value={bearer} /><Button variant="default" onClick={() => void copyBearer()}>{copied ? t('tokens.issued.copied') : t('tokens.issued.copy')}</Button></>}<Button onClick={() => { setIssued(null); setCopied(false); }}>{t('tokens.issued.saved')}</Button></Stack></Modal>
       <Modal opened={Boolean(revoke)} onClose={() => setRevoke(null)} title={t('tokens.revokeTitle')} centered><Stack><Text>{t('tokens.revokeConfirm.before')}<strong>{revoke?.name}</strong>{t('tokens.revokeConfirm.after')}</Text><Group justify="flex-end"><Button variant="default" onClick={() => setRevoke(null)}>{t('common.cancel')}</Button><Button color="red" onClick={() => void revokeToken()}>{t('tokens.revokeTitle')}</Button></Group></Stack></Modal>
     </Stack>

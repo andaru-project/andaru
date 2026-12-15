@@ -376,8 +376,8 @@ person, an administrator with `tokens.manageAll`, or root. Automation uses a ser
 account and not to the person who created them, so they are revoked there.
 
 **Give a password again.** Several operations ask for the signed-in account's password: exporting secrets, restoring a
-backup, the settings sync's administration, a factory reset, and setting another account's password. They are for local
-accounts only, so a provider account's session cannot perform them even as Administrator. The interface says that a
+backup, the settings sync's administration, a factory reset, setting another account's password, and creating an API
+token scoped to every capability. They are for local accounts only, so a provider account's session cannot perform them even as Administrator. The interface says that a
 local account is needed, in place of a password field nobody can fill.
 
 Everything else an Administrator does works, including confirming an apply that changes authorization.

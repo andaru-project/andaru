@@ -1,9 +1,9 @@
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
-import { ApiClient } from '../api';
+import { ApiClient, ApiError } from '../api';
 import type { Session } from '../types';
 import { fetchQueue, jsonResponse } from '../test/fetch';
-import { render, screen, within } from '../test/render';
+import { fireEvent, render, screen, waitFor, within } from '../test/render';
 import { TokensScreen } from './TokensScreen';
 
 const session: Session = {
@@ -15,7 +15,8 @@ it('requires an explicit no-expiry choice and gives a persistent warning', async
   fetchQueue(jsonResponse(200, { items: [] }));
   render(<TokensScreen api={new ApiClient('csrf')} session={session} onSessionLost={vi.fn()} />);
 
-  await userEvent.click(await screen.findByRole('button', { name: 'Create token' }));
+  await screen.findByText('No tokens for this account.');
+  await userEvent.click(screen.getByRole('button', { name: 'Create token' }));
   await userEvent.click(screen.getByLabelText('Token never expires'));
   expect(screen.getByRole('alert')).toHaveTextContent('remains valid until it is revoked');
 });
@@ -28,7 +29,8 @@ it('shows the created secret once and removes it when dismissed', async () => {
   );
   render(<TokensScreen api={new ApiClient('csrf')} session={session} onSessionLost={vi.fn()} />);
 
-  await userEvent.click(await screen.findByRole('button', { name: 'Create token' }));
+  await screen.findByText('No tokens for this account.');
+  await userEvent.click(screen.getByRole('button', { name: 'Create token' }));
   await userEvent.type(screen.getByLabelText(/^Token name/), 'automation');
   await userEvent.click(screen.getByLabelText('status.read'));
   await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create token' }));
@@ -36,4 +38,161 @@ it('shows the created secret once and removes it when dismissed', async () => {
   expect(await screen.findByLabelText('One-time bearer token')).toHaveValue('selector.one-time-secret');
   await userEvent.click(screen.getByRole('button', { name: 'I saved the secret' }));
   expect(screen.queryByText('one-time-secret')).not.toBeInTheDocument();
+});
+
+const every = ['backups.exportSecrets', 'status.read', 'tokens.manageAll', 'tokens.manageSelf'];
+const narrower = every.filter((capability) => capability !== 'status.read');
+const other = { id: '1757cce4-d4f9-4d1e-9cae-53a99855bb11', login: 'other', displayName: 'Other', kind: 'human' as const, enabled: true, roleIds: ['administrator'], revision: 1, createdAt: 0, updatedAt: 0 };
+const issued = { operationId: 'op', result: 'success', target: 'selector', metadata: {}, selector: 'selector', secret: 'one-time-secret', secretUnavailable: false };
+const passwordLabel = /^Your current password/;
+
+// administratorScreen is the screen of an Administrator, whose createToken is the mock returned.
+async function administratorScreen() {
+  const api = new ApiClient('csrf');
+  vi.spyOn(api, 'listUsers').mockResolvedValue({ items: [other] });
+  vi.spyOn(api, 'allLiveRoles').mockResolvedValue([{ id: 'administrator', name: 'Administrator', builtIn: 'administrator', capabilities: every }]);
+  vi.spyOn(api, 'listTokens').mockResolvedValue({ items: [] });
+  const create = vi.spyOn(api, 'createToken').mockResolvedValue(issued);
+  render(<TokensScreen api={api} session={{ ...session, capabilities: every }} onSessionLost={vi.fn()} />);
+  await screen.findByText('No tokens for this account.');
+  return create;
+}
+
+async function openDialog(scope: string[]) {
+  await userEvent.click(screen.getByRole('button', { name: 'Create token' }));
+  const dialog = within(screen.getByRole('dialog'));
+  await userEvent.type(dialog.getByLabelText(/^Token name/), 'automation');
+  for (const capability of scope) await userEvent.click(dialog.getByLabelText(capability));
+  return { dialog, submit: () => userEvent.click(dialog.getByRole('button', { name: 'Create token' })) };
+}
+
+it('asks for the password only for a token scoped to every capability', async () => {
+  const create = await administratorScreen();
+  const { dialog, submit } = await openDialog(narrower);
+  expect(dialog.queryByLabelText(passwordLabel)).not.toBeInTheDocument();
+  expect(dialog.queryByRole('status')).not.toBeInTheDocument();
+  await userEvent.click(dialog.getByLabelText('status.read'));
+  expect(dialog.getByRole('status')).toHaveTextContent('Enter your password to create it.');
+
+  // Without it, the form says so and sends nothing.
+  await submit();
+  expect(dialog.getByText('Enter your current account password.')).toBeInTheDocument();
+  expect(dialog.getByLabelText(passwordLabel)).toHaveFocus();
+  expect(create).not.toHaveBeenCalled();
+
+  // Narrowing the scope drops the password and its error for good.
+  await userEvent.click(dialog.getByLabelText('status.read'));
+  await userEvent.click(dialog.getByLabelText('status.read'));
+  expect(dialog.queryByText('Enter your current account password.')).not.toBeInTheDocument();
+  await userEvent.type(dialog.getByLabelText(passwordLabel), 'typed-before');
+  await userEvent.click(dialog.getByLabelText('status.read'));
+  await userEvent.click(dialog.getByLabelText('status.read'));
+  expect(dialog.getByLabelText(passwordLabel)).toHaveValue('');
+
+  await userEvent.click(dialog.getByLabelText('status.read'));
+  await submit();
+  expect(await screen.findByLabelText('One-time bearer token')).toHaveValue('selector.one-time-secret');
+  expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ scope: narrower, password: undefined }));
+});
+
+it('asks again after a wrong password and stays open while a request runs', async () => {
+  const create = await administratorScreen();
+  let refuse: (error: Error) => void = () => undefined;
+  const held = () => new Promise<never>((_, reject) => { refuse = reject; });
+  create.mockImplementationOnce(held).mockImplementationOnce(held);
+  const { dialog, submit } = await openDialog(every);
+  await userEvent.type(dialog.getByLabelText(passwordLabel), 'wrong');
+  await submit();
+
+  for (const name of ['Cancel', 'Close']) expect(dialog.getByRole('button', { name })).toBeDisabled();
+  for (const label of [/^Token name/, 'status.read', /^Expiration date/, 'Token never expires', passwordLabel]) expect(dialog.getByLabelText(label)).toBeDisabled();
+  fireEvent.submit(dialog.getByLabelText(/^Token name/).closest('form')!);
+  await userEvent.keyboard('{Escape}');
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(create).toHaveBeenCalledTimes(1);
+
+  // A frame may come before React enables the field again: focus must not depend on one.
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { queueMicrotask(() => callback(0)); return 0; });
+  const password = dialog.getByLabelText(passwordLabel);
+  const refused = async () => {
+    refuse(new ApiError(403, 'PASSWORD_INCORRECT', 'Your password is not correct.', []));
+    expect(await dialog.findByText('Your password is not correct.')).toBeInTheDocument();
+    expect(password).toHaveValue('');
+    await waitFor(() => expect(password).toHaveFocus());
+  };
+  await refused();
+  await userEvent.type(password, 'wrong again');
+  await submit();
+  await refused();
+
+  // Once refused, the field leaves the focus where the user puts it.
+  const name = dialog.getByLabelText(/^Token name/);
+  await userEvent.type(name, ' 2');
+  expect(name).toHaveFocus();
+  expect(name).toHaveValue('automation 2');
+
+  await userEvent.type(password, 'right');
+  await submit();
+  expect(await screen.findByLabelText('One-time bearer token')).toHaveValue('selector.one-time-secret');
+  expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: session.account.id, scope: every, password: 'right' }));
+});
+
+it('asks for the password for another administrator’s full-scope token', async () => {
+  const create = await administratorScreen();
+  await userEvent.click(screen.getByRole('combobox', { name: 'Token owner' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Other (other)' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create token' })).toBeEnabled());
+  const { dialog, submit } = await openDialog(every);
+  await userEvent.type(dialog.getByLabelText(passwordLabel), 'mine');
+  await submit();
+  await screen.findByLabelText('One-time bearer token');
+  expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId: other.id, scope: every, password: 'mine' }));
+});
+
+it('says a missing name and an unusable expiration date on their fields', async () => {
+  const create = await administratorScreen();
+  const { dialog, submit } = await openDialog([]);
+  await userEvent.clear(dialog.getByLabelText(/^Token name/));
+  await submit();
+  expect(dialog.getByLabelText(/^Token name/)).toHaveAccessibleDescription('Token name is required.');
+  await userEvent.type(dialog.getByLabelText(/^Token name/), 'automation');
+  const expiry = dialog.getByLabelText(/^Expiration date/);
+  fireEvent.change(expiry, { target: { value: '' } });
+  await submit();
+  expect(expiry).toHaveAccessibleDescription('Choose an expiration date or explicitly select no expiry.');
+  fireEvent.change(expiry, { target: { value: '2000-01-01' } });
+  await submit();
+  expect(expiry).toHaveAccessibleDescription(/^Choose an expiration date from /);
+  expect(create).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['fail to load', () => Promise.reject(new ApiError(503, 'STORE_UNAVAILABLE', 'Roles are unavailable.', []))],
+  ['lack the administrator', () => Promise.resolve([])],
+])('creates no token while the roles %s', async (_, roles) => {
+  const api = new ApiClient('csrf');
+  vi.spyOn(api, 'listUsers').mockResolvedValue({ items: [] });
+  vi.spyOn(api, 'allLiveRoles').mockImplementation(roles);
+  vi.spyOn(api, 'listTokens').mockResolvedValue({ items: [] });
+  render(<TokensScreen api={api} session={{ ...session, capabilities: every }} onSessionLost={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Create token' })).toBeDisabled();
+  await screen.findByText('No tokens for this account.');
+  expect(screen.getByRole('button', { name: 'Create token' })).toBeDisabled();
+});
+
+it('lets a custom role that cannot read the roles create a token for its own account', async () => {
+  const api = new ApiClient('csrf');
+  const refused = new ApiError(403, 'FORBIDDEN', 'Reading users is not allowed.', []);
+  vi.spyOn(api, 'listUsers').mockRejectedValue(refused);
+  vi.spyOn(api, 'allLiveRoles').mockRejectedValue(refused);
+  vi.spyOn(api, 'listTokens').mockResolvedValue({ items: [] });
+  const create = vi.spyOn(api, 'createToken').mockResolvedValue(issued);
+  const capabilities = ['status.read', 'tokens.manageAll'];
+  render(<TokensScreen api={api} session={{ ...session, capabilities }} onSessionLost={vi.fn()} />);
+  await screen.findByText('Reading users is not allowed.');
+  const { dialog, submit } = await openDialog(capabilities);
+  expect(dialog.queryByLabelText(passwordLabel)).not.toBeInTheDocument();
+  await submit();
+  expect(await screen.findByLabelText('One-time bearer token')).toHaveValue('selector.one-time-secret');
+  expect(create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId: session.account.id, scope: capabilities, password: undefined }));
 });
