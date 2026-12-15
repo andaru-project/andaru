@@ -42,7 +42,7 @@ func (r Realizer) Confirm(ctx context.Context, id int) (result error) {
 	if err != nil {
 		return err
 	}
-	if g.State.State != Awaiting || g.Deadline == nil || r.Now().After(*g.Deadline) {
+	if g.State.State != Awaiting || !r.windowOpen(g.State) {
 		err := fmt.Errorf("confirm %d: %w", id, ErrWrongState)
 		// The transition the API staged for this confirmation goes with it, or it would block authorization.
 		if pending, found, pendingErr := authorizationPending(authorization); pendingErr == nil && found && pending.GenerationID == id && pending.Phase == authz.TransitionConfirm {

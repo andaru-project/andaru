@@ -180,10 +180,11 @@ func idleApplications(stateDir string) error {
 			continue
 		}
 		var state struct {
-			State    string          `json:"state"`
-			Previous *int            `json:"previous"`
-			Deadline *time.Time      `json:"deadline,omitempty"`
-			Reason   json.RawMessage `json:"reason,omitempty"` // a message, or plain English from before messages had keys
+			State     string              `json:"state"`
+			Previous  *int                `json:"previous"`
+			Deadline  *time.Time          `json:"deadline,omitempty"`
+			WindowEnd *generation.Instant `json:"windowEnd,omitempty"`
+			Reason    json.RawMessage     `json:"reason,omitempty"` // a message, or plain English from before messages had keys
 		}
 		err = readStrict(filepath.Join(dir, entry.Name(), "state.json"), &state)
 		if os.IsNotExist(err) {

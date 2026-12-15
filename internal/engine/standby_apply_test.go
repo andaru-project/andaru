@@ -194,15 +194,14 @@ func TestStandbyDeadlineRollback(t *testing.T) {
 		t.Fatal("an awaiting standby configuration made the node active")
 	}
 	// The timer's realize, once the deadline has passed.
-	deadline := func(id int, at time.Time) {
+	deadline := func(id int) {
 		t.Helper()
-		timer := b.realizer()
-		timer.Now = func() time.Time { return at.Add(time.Second) }
-		if err := timer.Rollback(t.Context(), id, "deadline"); err != nil {
+		b.uptime.Since += time.Hour
+		if err := b.realizer().Rollback(t.Context(), id, "deadline"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	deadline(1, *g.State.Deadline)
+	deadline(1)
 	event("apply/1", nil)
 	select {
 	case <-changed:
@@ -240,7 +239,7 @@ func TestStandbyDeadlineRollback(t *testing.T) {
 	if err != nil || g == nil || g.ID != 4 {
 		t.Fatalf("again: %+v %v", g, err)
 	}
-	deadline(4, *g.State.Deadline)
+	deadline(4)
 	b.applies.followRollbacks(t.Context())
 	if !role.standby() {
 		t.Fatal("a rollback to a standby configuration made the node active")
@@ -359,9 +358,8 @@ func TestStandbyRevertsToStandby(t *testing.T) {
 	if err != nil || g == nil || g.State.Deadline == nil || g.StandbyFrom != "standby" {
 		t.Fatalf("switch: %+v %v", g, err)
 	}
-	timer := b.realizer()
-	timer.Now = func() time.Time { return g.State.Deadline.Add(time.Second) }
-	if err = timer.Rollback(t.Context(), g.ID, "deadline"); err != nil {
+	b.uptime.Since += time.Hour
+	if err = b.realizer().Rollback(t.Context(), g.ID, "deadline"); err != nil {
 		t.Fatal(err)
 	}
 	b.applies.followRollbacks(t.Context())

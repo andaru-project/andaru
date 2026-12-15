@@ -62,13 +62,22 @@ type Manifest struct {
 	Files                 []FileEntry     `json:"files"`
 }
 
+// Instant is a moment of one boot on the kernel's CLOCK_MONOTONIC, which no correction of the wall clock moves and
+// which systemd measures the rollback timer by (OnActiveSec= without WakeSystem=).
+type Instant struct {
+	Boot  string        `json:"boot"`
+	Since time.Duration `json:"since"`
+}
+
 // State is the record realize keeps; the pointers decide.
 type State struct {
 	State string `json:"state"`
 	// Previous is what was live when this generation was activated; nil is no generation.
-	Previous *int       `json:"previous"`
-	Deadline *time.Time `json:"deadline,omitempty"`
-	Reason   *msg.Error `json:"reason,omitempty"`
+	Previous *int `json:"previous"`
+	// Deadline is when the confirmation window ends by the wall clock, for display only; WindowEnd is what decides.
+	Deadline  *time.Time `json:"deadline,omitempty"`
+	WindowEnd *Instant   `json:"windowEnd,omitempty"`
+	Reason    *msg.Error `json:"reason,omitempty"`
 }
 
 // Why a generation is not running, as its Reason's key; the engine decides by these.

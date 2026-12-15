@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/host"
@@ -45,6 +47,8 @@ type Realizer struct {
 	Run      func(ctx context.Context, name string, args ...string) ([]byte, error)
 	Chown    func(path string, uid, gid int) error
 	Now      func() time.Time
+	// Uptime reads the clock the confirmation window is measured by; nil reads the kernel's.
+	Uptime func() (Instant, error)
 	// VerifyWait is how long networkd gets to apply a generation; Poll is the interval between looks.
 	VerifyWait, Poll time.Duration
 	LockWait         time.Duration
@@ -174,6 +178,36 @@ func (r Realizer) writeState(step string, id int, s State) error {
 		return err
 	}
 	return writeJSON(filepath.Join(r.dir(), strconv.Itoa(id), "state.json"), s)
+}
+
+// uptime is the present Instant.
+func (r Realizer) uptime() (Instant, error) {
+	if r.Uptime != nil {
+		return r.Uptime()
+	}
+	boot, err := os.ReadFile(bootID)
+	if err != nil {
+		return Instant{}, err
+	}
+	var now unix.Timespec
+	if err = unix.ClockGettime(unix.CLOCK_MONOTONIC, &now); err != nil {
+		return Instant{}, fmt.Errorf("read the monotonic clock: %w", err)
+	}
+	return Instant{Boot: strings.TrimSpace(string(boot)), Since: time.Duration(now.Nano())}, nil
+}
+
+// windowOpen says whether s's confirmation window has not ended. A window of another boot has, as has one that cannot
+// be judged: the generation is then rolled back, never confirmed.
+func (r Realizer) windowOpen(s State) bool {
+	if s.WindowEnd == nil {
+		return false
+	}
+	now, err := r.uptime()
+	if err != nil {
+		slog.Error("the confirmation window cannot be judged and counts as ended", "error", err)
+		return false
+	}
+	return now.Boot == s.WindowEnd.Boot && now.Since < s.WindowEnd.Since
 }
 
 // Non-root unit proofs predate the authorization store. The engine process is root, so production always takes the lock.
@@ -980,8 +1014,14 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 		reason = msg.Wrap(activateFailed, err)
 	}
 	if reason == nil {
-		deadline := r.Now().Add(time.Duration(g.ConfirmTimeoutSeconds) * time.Second)
-		if err := r.writeState("activate:state-awaiting", id, State{State: Awaiting, Previous: p.Live, Deadline: &deadline}); err != nil {
+		window := time.Duration(g.ConfirmTimeoutSeconds) * time.Second
+		deadline := r.Now().Add(window)
+		end, err := r.uptime()
+		if err != nil {
+			return err
+		}
+		end.Since += window
+		if err := r.writeState("activate:state-awaiting", id, State{State: Awaiting, Previous: p.Live, Deadline: &deadline, WindowEnd: &end}); err != nil {
 			return err
 		}
 		if err = advanceAuthorization(authorization, g.AuthorizationDigest); err != nil {
@@ -1136,15 +1176,15 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 			return err
 		}
 	}
-	// The timer is armed before activation, so it can fire inside the window the operator was shown; it retries until the deadline.
-	if reason == "deadline" && g.State.State == Awaiting && g.Deadline != nil && r.Now().Before(*g.Deadline) {
-		return fmt.Errorf("roll back %d: the confirmation deadline has not passed", id)
+	// The timer is armed before activation, so it can fire inside the window the operator was shown; it retries until the window ends.
+	if reason == "deadline" && g.State.State == Awaiting && r.windowOpen(g.State) {
+		return fmt.Errorf("roll back %d: the confirmation window has not ended", id)
 	}
-	// Once a try may have changed what runs, Confirm, which needs the deadline, is refused: the box could keep a daemon
+	// Once a try may have changed what runs, Confirm, which needs the window, is refused: the box could keep a daemon
 	// a try left running.
-	if g.Deadline != nil {
+	if g.WindowEnd != nil {
 		started := g.State
-		started.Deadline = nil
+		started.Deadline, started.WindowEnd = nil, nil
 		if err := r.writeState("rollback:started", id, started); err != nil {
 			return err
 		}

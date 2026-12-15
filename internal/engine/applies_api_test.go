@@ -59,6 +59,8 @@ type applyBench struct {
 	table       string   // the comment of the filter table realize loaded, "" without one
 	wan         bool     // eth1, a second port, holds 198.51.100.2/24 while a file of its own configures it
 	noBootUnit  bool
+
+	uptime generation.Instant // the clock the confirmation window is measured by
 }
 
 type applyIdentityState struct {
@@ -185,6 +187,7 @@ func (b *applyBench) tool(_ context.Context, name string, args ...string) ([]byt
 func (b *applyBench) realizer() generation.Realizer {
 	return generation.Realizer{
 		StateDir: b.state, Root: b.root, Run: b.tool, Now: time.Now,
+		Uptime: func() (generation.Instant, error) { return b.uptime, nil },
 		// Under the bench's root: a confirm copies its LAN closure there, never to the host's kept store.
 		KeptRoot:   filepath.Join(b.root, "var/lib/andaru-kept"),
 		Chown:      func(string, int, int) error { return nil },
@@ -237,7 +240,8 @@ func (b *applyBench) Realize(ctx context.Context, verb string, id int, extra ...
 
 func newApplyBench(t *testing.T) *applyBench {
 	t.Helper()
-	b := &applyBench{t: t, state: t.TempDir(), root: t.TempDir(), declaration: uplinkDeclaration, head: "7"}
+	b := &applyBench{t: t, state: t.TempDir(), root: t.TempDir(), declaration: uplinkDeclaration, head: "7",
+		uptime: generation.Instant{Boot: "boot-1", Since: time.Minute}}
 	if err := os.Mkdir(filepath.Join(b.root, "run"), 0o755); err != nil { // where realize writes the factory filter
 		t.Fatal(err)
 	}

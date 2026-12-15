@@ -73,7 +73,7 @@ func TestRootlessAddonApplyOwnershipAndRollback(t *testing.T) {
 	owned := map[string]string{}
 	healthCode := 200
 	r := Realizer{
-		StateDir: dir, Root: root, Now: time.Now, VerifyWait: 250 * time.Millisecond, Poll: 25 * time.Millisecond, LockWait: time.Second,
+		StateDir: dir, Root: root, Now: time.Now, Uptime: fixedUptime, VerifyWait: 250 * time.Millisecond, Poll: 25 * time.Millisecond, LockWait: time.Second,
 		Chown: func(string, int, int) error { return nil },
 		fchown: func(name string, uid, gid int) error {
 			mu.Lock()

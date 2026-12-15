@@ -62,7 +62,7 @@ func TestConfirmRefusals(t *testing.T) {
 	if err := b.r.Confirm(t.Context(), 99); !errors.Is(err, ErrWrongState) {
 		t.Fatalf("unknown id: %v", err)
 	}
-	b.now = b.now.Add(121 * time.Second)
+	b.pass(121 * time.Second)
 	if err := b.r.Confirm(t.Context(), id); !errors.Is(err, ErrWrongState) {
 		t.Fatalf("after the deadline: %v", err)
 	}
@@ -272,6 +272,80 @@ func TestDeadlineRollbackWaitsForTheDeadline(t *testing.T) {
 	b.wantPointers(1, 0, id, id)
 	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 		t.Fatalf("an operator's rollback must not wait: %v", err)
+	}
+}
+
+// The window is elapsed time, as the rollback timer's is: a step of the wall clock neither ends nor extends it (#645).
+func TestConfirmationWindowIgnoresClockSteps(t *testing.T) {
+	for _, step := range []time.Duration{-24 * time.Hour, 0, 24 * time.Hour} {
+		awaiting := func() (*bench, int) {
+			b := newBench(t)
+			b.live(one)
+			id := b.gen(two)
+			if err := b.r.Activate(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+			b.now = b.now.Add(step)
+			b.pass(119 * time.Second)
+			return b, id
+		}
+		b, id := awaiting()
+		if err := b.r.Rollback(t.Context(), id, "deadline"); err == nil || errors.Is(err, ErrWrongState) {
+			t.Errorf("step %v: the timer rolled back inside the window: %v", step, err)
+		}
+		if err := b.r.Confirm(t.Context(), id); err != nil {
+			t.Errorf("step %v: confirm inside the window: %v", step, err)
+		}
+		b, id = awaiting()
+		b.pass(time.Second)
+		if err := b.r.Confirm(t.Context(), id); !errors.Is(err, ErrWrongState) {
+			t.Errorf("step %v: confirm after the window: %v", step, err)
+		}
+		if err := b.r.Rollback(t.Context(), id, "deadline"); err != nil {
+			t.Errorf("step %v: the timer after the window: %v", step, err)
+		}
+	}
+}
+
+// Only a window judged to be open admits a confirmation and holds the timer's rollback back.
+func TestConfirmationWindowFailsClosed(t *testing.T) {
+	for name, end := range map[string]func(b *bench, id int){
+		// Boot clears the pending generation; were it not to, the new boot's clock starts below the recorded end.
+		"another boot": func(b *bench, _ int) { b.uptime = Instant{Boot: "boot-2", Since: time.Second} },
+		"no window recorded": func(b *bench, id int) {
+			s := b.read(id).State
+			s.WindowEnd = nil
+			if err := b.r.writeState("", id, s); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"unreadable clock": func(b *bench, _ int) {
+			b.r.Uptime = func() (Instant, error) { return Instant{}, errors.New("no clock") }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t)
+			b.live(one)
+			id := b.gen(two)
+			if err := b.r.Activate(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+			end(b, id)
+			if err := b.r.Confirm(t.Context(), id); !errors.Is(err, ErrWrongState) {
+				t.Errorf("confirm: %v", err)
+			}
+			if err := b.r.Rollback(t.Context(), id, "deadline"); err != nil {
+				t.Errorf("the timer: %v", err)
+			}
+			b.wantPointers(1, 0, 0, 1)
+		})
+	}
+}
+
+// The kernel's clock, which every other test replaces, names the boot and runs.
+func TestUptimeReadsTheKernel(t *testing.T) {
+	if now, err := (Realizer{}).uptime(); err != nil || len(now.Boot) != 36 || now.Since <= 0 {
+		t.Fatalf("uptime = %+v, %v", now, err)
 	}
 }
 
