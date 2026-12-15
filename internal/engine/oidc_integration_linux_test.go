@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -448,6 +449,41 @@ func TestProviderSignInsWaiting(t *testing.T) {
 		if location := <-codes; location != "/?signIn="+signInUnavailable {
 			t.Fatalf("to %q", location)
 		}
+	}
+}
+
+// A browser that leaves while the provider is silent is no failure of the provider: nothing is recorded. One that leaves
+// once the provider's answer is refused does not keep that from being recorded and counted.
+func TestBrowserLeavesDuringASignIn(t *testing.T) {
+	f := newSignInFixture(t)
+	release := make(chan struct{})
+	defer close(release)
+	ctx, cancel := context.WithCancel(t.Context())
+	f.fake.Set(func(a *oidctest.Answers) {
+		a.Handle["/token"] = func(http.ResponseWriter, *http.Request) {
+			cancel()
+			<-release
+		}
+	})
+	cookie, query := f.start(t)
+	before := f.last(t)
+	f.call(http.MethodGet, oidcCallbackPath+"?"+query.Encode(), "", func(r *http.Request) {
+		r.AddCookie(cookie)
+		*r = *r.WithContext(ctx)
+	})
+	if events := f.events(t, before); len(events) != 0 {
+		t.Fatalf("recorded %+v", events)
+	}
+	provider, err := f.web.configuration.Provider(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		f.web.refuseProviderSignIn(ctx, signInSource, provider, &oidc.Error{Reason: audit.ReasonTokenInvalid})
+	}
+	f.wantFailure(t, before, audit.ReasonTokenInvalid, "")
+	if err := f.store.BeginProviderSignIn(t.Context(), signInSource); !errors.Is(err, identity.ErrRateLimited) {
+		t.Fatalf("not counted: %v", err)
 	}
 }
 

@@ -251,6 +251,10 @@ func (h *webAPI) refuseProviderSignIn(ctx context.Context, source string, provid
 		slog.ErrorContext(ctx, "a sign-in through the provider failed in Andaru", "error", err)
 		return signInFailed
 	}
+	if refused.Reason == audit.ReasonProviderUnreachable && ctx.Err() != nil {
+		return signInUnavailable // the browser left, which says nothing about the provider
+	}
+	ctx = context.WithoutCancel(ctx) // a browser that leaves now does not keep the failure from being counted
 	slog.WarnContext(ctx, "a sign-in through the provider was refused", "reason", refused.Reason, "step", refused.Step, "host", refused.Host, "status", refused.Status)
 	action, code, counted := audit.ActionLoginFailure, signInFailed, false
 	switch refused.Reason {

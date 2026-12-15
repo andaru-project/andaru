@@ -493,7 +493,8 @@ reason code, and never with a password failure. Password failures merge as they 
 New reason codes: `provider_unreachable`, `provider_refused` (an error in the authorization response or from the token
 endpoint), `token_invalid`, `token_expired`, `no_mapped_role`, `standby_account`. `account_disabled` and `rate_limited`
 exist. A callback without a valid attempt, or with one begun under other settings, is not recorded: anyone can send the
-first, and the second is nobody's failure. A start that fails is recorded like a callback.
+first, and the second is nobody's failure. Nor is a browser that leaves while the provider is silent. A start that
+fails is recorded like a callback.
 
 `provider_unreachable` is any failure to get the metadata or the keys, whatever is wrong with them, and for the token
 and UserInfo endpoints a connection that fails, an answer cut short or a 5xx status. Their other error statuses, and an
