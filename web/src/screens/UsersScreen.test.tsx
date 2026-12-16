@@ -120,8 +120,8 @@ it('changes nothing but whether a single sign-on account is enabled', async () =
   render(<UsersScreen api={new ApiClient('csrf')} session={manager} onSessionLost={vi.fn()} />);
 
   const row = (await screen.findByText('Casey Example')).closest('tr')!;
-  expect(within(row).getByText('Single sign-on')).toBeInTheDocument();
-  expect(within(screen.getAllByRole('row')[1]).queryByText('Single sign-on')).not.toBeInTheDocument();
+  expect(within(row).getByText('SSO')).toBeInTheDocument();
+  expect(within(screen.getAllByRole('row')[1]).queryByText('SSO')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /reset password for casey/i })).not.toBeInTheDocument();
 
   await userEvent.click(screen.getByRole('button', { name: /edit casey/i }));
@@ -161,7 +161,7 @@ it('has the single sign-on settings on a tab, for an account that may read the c
   expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   rerender(<UsersScreen api={new ApiClient('csrf')} session={{ ...manager, capabilities: [...manager.capabilities, 'configuration.read'] }} onSessionLost={vi.fn()} />);
   expect(screen.getByRole('button', { name: 'Create user' })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('tab', { name: 'Single sign-on' }));
+  await userEvent.click(screen.getByRole('tab', { name: 'SSO' }));
   expect(await screen.findByRole('heading', { name: 'Single sign-on is off' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Create user' })).not.toBeInTheDocument();
 });
@@ -188,13 +188,13 @@ it('keeps unsaved single sign-on settings through a look at the users, and reads
   render(<UsersScreen api={new ApiClient('csrf')} session={reader} onSessionLost={vi.fn()} />);
   await screen.findByRole('table');
   expect(reads()).toBe(0);
-  await userEvent.click(screen.getByRole('tab', { name: 'Single sign-on' }));
+  await userEvent.click(screen.getByRole('tab', { name: 'SSO' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Set up single sign-on' }));
   await userEvent.type(screen.getByRole('textbox', { name: /^Issuer/ }), 'https://auth.example.net');
   await userEvent.click(screen.getByRole('tab', { name: 'Users' }));
   expect(screen.queryByRole('textbox', { name: /^Issuer/ })).not.toBeInTheDocument();
   expect(screen.getByRole('table')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('tab', { name: 'Single sign-on' }));
+  await userEvent.click(screen.getByRole('tab', { name: 'SSO' }));
   expect(screen.getByRole('textbox', { name: /^Issuer/ })).toHaveValue('https://auth.example.net');
   expect(reads()).toBe(1);
 });
@@ -205,7 +205,7 @@ it('ends a session the hidden single sign-on settings find lost', async () => {
   const onSessionLost = vi.fn();
   render(<UsersScreen api={new ApiClient('csrf')} session={reader} onSessionLost={onSessionLost} />);
   await screen.findByRole('table');
-  await userEvent.click(screen.getByRole('tab', { name: 'Single sign-on' }));
+  await userEvent.click(screen.getByRole('tab', { name: 'SSO' }));
   await userEvent.click(screen.getByRole('tab', { name: 'Users' }));
   expect(onSessionLost).not.toHaveBeenCalled();
   answer(jsonResponse(401, { error: { code: 'AUTHENTICATION_REQUIRED', message: 'Sign in.' } }));
@@ -218,12 +218,12 @@ it('says on the single sign-on settings why a save was refused while they were h
   fetchRoutes({ ...settingsRoutes, '/api/v1/config/oidc': { value: settings, version: '7' }, 'PUT /api/v1/config/oidc': () => new Promise<Response>((resolve) => { answer = resolve; }) });
   render(<UsersScreen api={new ApiClient('csrf')} session={reader} onSessionLost={vi.fn()} />);
   await screen.findByRole('table');
-  await userEvent.click(screen.getByRole('tab', { name: 'Single sign-on' }));
+  await userEvent.click(screen.getByRole('tab', { name: 'SSO' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
   await userEvent.click(screen.getByRole('tab', { name: 'Users' }));
   answer(jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/issuer', message: 'Not an issuer.' }] } }));
   // That the refused field takes no focus while hidden is the browser's rule, which jsdom does not follow.
   await screen.findByText('Not an issuer.');
-  await userEvent.click(screen.getByRole('tab', { name: 'Single sign-on' }));
+  await userEvent.click(screen.getByRole('tab', { name: 'SSO' }));
   expect(screen.getByRole('textbox', { name: /^Issuer/ })).toHaveAccessibleDescription(/Not an issuer\./);
 });

@@ -580,10 +580,10 @@ not probe the provider in the background.
 
 **System > Users** gets two tabs:
 
-- **Users.** The existing table. A provider account carries a "Single sign-on" badge. Its dialog shows the issuer, the
+- **Users.** The existing table. A provider account carries an "SSO" badge. Its dialog shows the issuer, the
   subject and the roles read-only, with the enabled switch. The password action is absent, the dialog says that the
   account has no password and no API tokens, and deleting it warns that the person can come back.
-- **Single sign-on.** The settings form: issuer, client ID, secret, and the table of groups and roles. Scopes, groups
+- **SSO.** The settings form: issuer, client ID, secret, and the table of groups and roles. Scopes, groups
   claim and CA certificate are in a collapsed "Advanced" part with their defaults. Below it, "Register at your
   provider" lists the redirect URIs and the back-channel logout URL with copy buttons. Mapping a group to Administrator
   shows a warning. Without both `configuration.write` and `users.manage` the form is read-only.
