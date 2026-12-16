@@ -550,7 +550,9 @@ that it answers at once, `unavailable` to a person and `400` to a logout, and th
 
 **Sign-in page.** The login and password form stays as it is. When the section exists, a "Sign in with single sign-on"
 button follows it. Nothing on the page depends on the provider: if it is down, the button reports `unavailable` after at
-most 10 seconds and the form works. The engine does not probe the provider in the background.
+most 10 seconds and the form works. While the provider's metadata is cached, the engine does not notice: the browser
+goes to the provider and shows its own connection error, and the person comes back to the password form. The engine does
+not probe the provider in the background.
 
 **System > Users** gets two tabs:
 

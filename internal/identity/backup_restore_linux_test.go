@@ -379,6 +379,12 @@ func TestIdentityAccountChangesListTimestamps(t *testing.T) {
 	if len(changes) != 1 || changes[0].Change != "created" || !slices.Equal(changes[0].Fields, []string{"password", "roleIds"}) {
 		t.Fatalf("created %+v", changes)
 	}
+	// A provider account has no password and may have no role: that it signs in through the provider still names it.
+	created[1] = backupAccount{ID: "b", Login: "second", External: &ExternalIdentity{Issuer: "https://auth.example.net", Subject: "f7a1"}}
+	changes = accountChanges(before, created, nil, nil)
+	if len(changes) != 1 || changes[0].Change != "created" || !slices.Equal(changes[0].Fields, []string{"external"}) {
+		t.Fatalf("created provider account %+v", changes)
+	}
 }
 
 // A restore accepts every token issuing can leave behind: a name is limited in characters, not bytes, and only live

@@ -1,9 +1,9 @@
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiClient, ApiError } from '../api';
-import type { Session } from '../types';
+import type { Page, Session, Token } from '../types';
 import { fetchQueue, jsonResponse } from '../test/fetch';
-import { fireEvent, render, screen, waitFor, within } from '../test/render';
+import { act, fireEvent, render, screen, waitFor, within } from '../test/render';
 import { TokensScreen } from './TokensScreen';
 
 const session: Session = {
@@ -176,7 +176,7 @@ it.each([
   vi.spyOn(api, 'listTokens').mockResolvedValue({ items: [] });
   render(<TokensScreen api={api} session={{ ...session, capabilities: every }} onSessionLost={vi.fn()} />);
   expect(screen.getByRole('button', { name: 'Create token' })).toBeDisabled();
-  await screen.findByText('No tokens for this account.');
+  await waitFor(() => expect(screen.queryByLabelText('Loading tokens')).not.toBeInTheDocument());
   expect(screen.getByRole('button', { name: 'Create token' })).toBeDisabled();
 });
 
@@ -228,4 +228,69 @@ it('says a single sign-on account has no tokens, for the account itself and for 
   await userEvent.click(await screen.findByRole('option', { name: 'Third (third)' }));
   expect(await screen.findByText(none)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Create token' })).not.toBeInTheDocument();
+});
+
+const token = (name: string): Token => ({ selector: `s-${name}`, accountId: 'any', name, scope: ['status.read'], createdAt: '2026-11-16T10:00:00Z', noExpiry: true, revokeOnPasswordChange: false, revision: 1 });
+const third = { ...other, id: 'u3', login: 'third', displayName: 'Third', external: { issuer: 'https://auth.example.net', subject: 'f7a1' } };
+
+// ownerScreen is the screen of an Administrator with one token and another page of them, where the test answers the
+// other owners' lists.
+async function ownerScreen() {
+  const api = new ApiClient('csrf');
+  vi.spyOn(api, 'listUsers').mockResolvedValue({ items: [other, third] });
+  vi.spyOn(api, 'allLiveRoles').mockResolvedValue([{ id: 'administrator', name: 'Administrator', builtIn: 'administrator', capabilities: every }]);
+  const held: Record<string, { resolve(page: Page<Token>): void; reject(error: Error): void }> = {};
+  vi.spyOn(api, 'listTokens').mockImplementation((owner, cursor) => owner === session.account.id && !cursor
+    ? Promise.resolve({ items: [token('mine')], nextCursor: 'more' })
+    : new Promise((resolve, reject) => { held[owner + (cursor ?? '')] = { resolve, reject }; }));
+  render(<TokensScreen api={api} session={{ ...session, capabilities: every }} onSessionLost={vi.fn()} />);
+  await screen.findByText('mine');
+  const choose = async (name: string) => {
+    await userEvent.click(screen.getByRole('combobox', { name: 'Token owner' }));
+    await userEvent.click(await screen.findByRole('option', { name }));
+  };
+  return { held, choose };
+}
+
+it.each([['Other (other)', other.id], ['Third (third)', third.id]])('shows no tokens, and claims nothing of them, when those of %s cannot be loaded', async (name, id) => {
+  const { held, choose } = await ownerScreen();
+  await choose(name);
+  held[id].reject(new ApiError(503, 'STORE_UNAVAILABLE', 'Tokens are unavailable.', []));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Tokens are unavailable.');
+  await waitFor(() => expect(screen.queryByLabelText('Loading tokens')).not.toBeInTheDocument());
+  expect(screen.queryByText('mine')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Revoke/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Load more tokens' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+  // The error was about that owner's tokens, not the next one's.
+  await choose('Administrator (admin)');
+  expect(await screen.findByText('mine')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it("keeps an earlier owner's late answers out of a later owner's list", async () => {
+  const { held, choose } = await ownerScreen();
+  await userEvent.click(screen.getByRole('button', { name: 'Load more tokens' }));
+  await choose('Other (other)');
+  await choose('Third (third)');
+  await act(async () => {
+    held[other.id].resolve({ items: [token('others')], nextCursor: 'x' });
+    held[`${session.account.id}more`].resolve({ items: [token('mine-2')], nextCursor: 'y' });
+  });
+  expect(screen.getByLabelText('Loading tokens')).toBeInTheDocument();
+  await act(async () => { held[third.id].resolve({ items: [token('thirds')] }); });
+  expect(screen.getByText('thirds')).toBeInTheDocument();
+  expect(screen.queryByText('others')).not.toBeInTheDocument();
+  expect(screen.queryByText('mine-2')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Load more tokens' })).not.toBeInTheDocument();
+});
+
+it("says nothing of an earlier owner's late failure", async () => {
+  const { held, choose } = await ownerScreen();
+  await choose('Other (other)');
+  await choose('Third (third)');
+  await act(async () => { held[other.id].reject(new ApiError(503, 'STORE_UNAVAILABLE', 'Tokens are unavailable.', [])); });
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Loading tokens')).toBeInTheDocument();
 });
