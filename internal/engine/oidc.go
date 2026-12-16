@@ -71,7 +71,6 @@ func (h *webAPI) oidc(w http.ResponseWriter, r *http.Request, source string) {
 		methodNotAllowed(w, r, "GET")
 	case r.URL.Path == oidcLogoutPath && r.Method == http.MethodPost:
 		// The answer says no more than its status: the log has the reason.
-		w.Header().Del("Content-Type")
 		status := http.StatusOK
 		if err := h.endProviderSessions(w, r, source); err != nil {
 			status = http.StatusBadRequest
