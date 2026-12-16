@@ -824,6 +824,9 @@ printf '%s\n' '{"issuer":"https://auth.example.net/application/o/andaru/","clien
 - **In effect when saved:** it never asks for an apply. Removing the section turns the feature off. Settings sync shares it between the nodes.
 - **Who may change it:** root, or a signed-in session with `configuration.write` and `users.manage`, on every route; never an API token. A restore or an accepted import brings it under its own rules.
 - **Reconciliation:** an account of the provider loses each role the mapping does not name, and one of another issuer, or any when the section is gone, loses all of them, which ends its sessions. It runs after each save of the section, each restore and accepted import, when a node becomes active and at the engine's start, never on a standby, and never adds a role. Each account it changes is audited as `account.updated` by the actor `system`. A save that could not finish it answers `503` with the settings saved: save the section again, or restart the engine when it was removed.
+- **Back-channel logout:** `POST /api/v1/session/oidc/logout`, a form of at most 16 KiB with one `logout_token`, takes no cookie or CSRF token: the token's signature is the authentication. A request with an `Origin` header, whatever its value, comes from a browser and is refused, uncounted. It ends the sessions the token names, those with its `sid`, or with only a `sub` all of that account's, each as a revocation does and audited as `session.revoked` by the actor `system` with the reason `provider_logout`. It answers `200` when the token is valid, also when nothing matched, and `400` otherwise, both with `Cache-Control: no-store` and no body; the reason of a refusal is in the engine's log only. A refused token counts against its source in the single sign-on limits, never in the password ones. A standby ends its own sessions and writes no account.
+
+User guide: [Single sign-on](../single-sign-on.md).
 
 ### Logs
 

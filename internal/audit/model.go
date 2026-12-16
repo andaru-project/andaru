@@ -160,6 +160,8 @@ const (
 	ReasonTokenExpired        = "token_expired"
 	ReasonNoMappedRole        = "no_mapped_role"
 	ReasonStandbyAccount      = "standby_account"
+	// ReasonProviderLogout marks a session the provider ended.
+	ReasonProviderLogout = "provider_logout"
 )
 
 type Event struct {
@@ -623,7 +625,7 @@ func validReason(value string) bool {
 	switch value {
 	case ReasonInvalidCredentials, ReasonAccountDisabled, ReasonRateLimited, ReasonPermissionDenied, ReasonStorageFailure, ReasonIntegrityFailure, ReasonGeneralSaturated, ReasonProtectedSaturated, ReasonNotCommitted,
 		ReasonFactoryResetBackupWritten, ReasonFactoryResetBackupSkipped,
-		ReasonProviderUnreachable, ReasonProviderRefused, ReasonTokenInvalid, ReasonTokenExpired, ReasonNoMappedRole, ReasonStandbyAccount:
+		ReasonProviderUnreachable, ReasonProviderRefused, ReasonTokenInvalid, ReasonTokenExpired, ReasonNoMappedRole, ReasonStandbyAccount, ReasonProviderLogout:
 		return true
 	default:
 		return false

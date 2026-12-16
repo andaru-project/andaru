@@ -18,7 +18,7 @@ func TestStartProviderSession(t *testing.T) {
 	}
 	before := 0
 	intent := func() error { before++; return nil }
-	result, err := s.StartProviderSession(ctx, alice.ID, 3, intent)
+	result, err := s.StartProviderSession(ctx, alice.ID, "", 3, intent)
 	if err != nil || before != 1 || result.Account.ID != alice.ID {
 		t.Fatalf("%+v, %v, %d intents", result.Account, err, before)
 	}
@@ -33,11 +33,11 @@ func TestStartProviderSession(t *testing.T) {
 		t.Fatal("no session")
 	}
 	failure := errors.New("audit")
-	if _, err = s.StartProviderSession(ctx, alice.ID, 3, func() error { return failure }); !errors.Is(err, failure) || sessions() != 1 {
+	if _, err = s.StartProviderSession(ctx, alice.ID, "", 3, func() error { return failure }); !errors.Is(err, failure) || sessions() != 1 {
 		t.Fatalf("a failed intent: %v", err)
 	}
 	// A change between the check and the session refuses it.
-	if _, err = s.StartProviderSession(ctx, alice.ID, 3, func() error {
+	if _, err = s.StartProviderSession(ctx, alice.ID, "", 3, func() error {
 		return s.DisableAccount(ctx, alice.ID, revisionOf(t, s))
 	}); !errors.Is(err, ErrAuthentication) || sessions() != 0 {
 		t.Fatalf("disabled meanwhile: %v, %d sessions", err, sessions())
@@ -52,7 +52,7 @@ func TestStartProviderSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, id := range map[string]string{"local": admin.ID, "no role": alice.ID} {
-		if _, err = s.StartProviderSession(ctx, id, 3, intent); !errors.Is(err, ErrAuthentication) || before != 1 || sessions() != 0 {
+		if _, err = s.StartProviderSession(ctx, id, "", 3, intent); !errors.Is(err, ErrAuthentication) || before != 1 || sessions() != 0 {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}

@@ -44,6 +44,8 @@ it('is set up from the addresses to register, which show before it is', async ()
   });
   expect(await screen.findByRole('heading', { name: 'Single sign-on is off' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Copy https://192.0.2.1:8443/api/v1/session/oidc/callback' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Back-channel logout URL (optional)' })).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: /\/logout$/ })).toEqual([screen.getByRole('button', { name: 'Copy https://192.0.2.1:8443/api/v1/session/oidc/logout' })]);
   await userEvent.click(screen.getByRole('button', { name: 'Set up single sign-on' }));
   expect(await issuer()).toHaveFocus();
 

@@ -73,9 +73,11 @@ var renderWriters = []string{
 }
 
 // signIns are where a sign-in through the OpenID Connect provider hands its secrets to what checks or sends them: the
-// authorization request, the code's redemption, the comparisons with what came back, and the browser's cookie.
+// authorization request, the code's redemption, the comparisons with what came back, and the browser's cookie. A logout
+// token goes to the library that checks it.
 var signIns = []string{
 	"internal/oidc.Client.Begin", "internal/oidc.Client.Redeem", "internal/oidc.Client.Take", "internal/oidc.Client.verify",
+	"internal/oidc.Client.VerifyLogout",
 	"internal/engine.webAPI.startProviderSignIn",
 }
 
@@ -108,6 +110,7 @@ var allowed = map[string][]string{
 		"internal/generation.learn",                   // the add-on secrets a script may log back, for the helpers' logs to scrub
 		"internal/engine.requestSecret.UnmarshalJSON", // a private or tls-crypt key a PKI request carries, or the password of a token request
 		"internal/oidc.random",                        // the random values of a sign-in through the provider
+		"internal/engine.webAPI.endProviderSessions",  // the logout token a request of the provider carries
 		"internal/engine.ovpnProfile.readKeys",        // the client's private and tls-crypt keys, out of an imported profile
 	}, pkiMakers),
 	opKeep:    {},

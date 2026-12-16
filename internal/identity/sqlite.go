@@ -93,7 +93,8 @@ CREATE TABLE sessions (
  password_epoch INTEGER NOT NULL CHECK(password_epoch>=0),
  created_at INTEGER NOT NULL,
  last_seen_at INTEGER NOT NULL,
- expires_at INTEGER NOT NULL
+ expires_at INTEGER NOT NULL,
+ provider_sid TEXT CHECK(provider_sid IS NULL OR length(provider_sid) BETWEEN 1 AND 255)
 ) STRICT;
 CREATE INDEX sessions_account ON sessions(account_id,created_at);
 CREATE TABLE login_limits (

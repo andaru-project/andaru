@@ -1360,7 +1360,7 @@ func TestProviderMetadataIsPrintableAndBounded(t *testing.T) {
 		{MetadataIssuer, "https://auth.example.net/" + long, true}, {MetadataIssuer, long + long, true}, {MetadataIssuer, long + long + "a", false},
 		{MetadataSubject, long[1:], true}, {MetadataSubject, long, false}, {MetadataSubject, "auth0|5f7c ~", true},
 		{MetadataSubject, "", false}, {MetadataSubject, "a\nb", false}, {MetadataSubject, "é", false}, {MetadataSubject, "a\x7f", false},
-		{MetadataReasonCode, ReasonStandbyAccount, true}, {MetadataReasonCode, "auth0|5f7c", false},
+		{MetadataReasonCode, ReasonStandbyAccount, true}, {MetadataReasonCode, ReasonProviderLogout, true}, {MetadataReasonCode, "auth0|5f7c", false},
 	} {
 		if err := validateMetadata(map[string]string{c.key: c.value}); (err == nil) != c.ok {
 			t.Errorf("%s %q: %v", c.key, c.value, err)

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -101,6 +102,70 @@ func TestPublicHostOriginHeadersAndStaticFallback(t *testing.T) {
 	handler.ServeHTTP(pageResponse, page)
 	if pageResponse.Code != http.StatusOK || pageResponse.Body.String() != "INDEX" || pageResponse.Header().Get("Content-Security-Policy") == "" || pageResponse.Header().Get("Strict-Transport-Security") == "" {
 		t.Fatalf("static fallback status=%d headers=%v body=%q", pageResponse.Code, pageResponse.Header(), pageResponse.Body.String())
+	}
+}
+
+// The provider's logout reaches the engine without an Origin; nothing that carries a session, or begins one, does, and
+// the Host is checked as everywhere.
+func TestProviderLogoutNeedsNoOrigin(t *testing.T) {
+	assets := t.TempDir()
+	if err := os.WriteFile(filepath.Join(assets, "index.html"), []byte("INDEX"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	backendPath := filepath.Join(t.TempDir(), "engine.sock")
+	listener, err := net.Listen("unix", backendPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const form = "logout_token=x"
+	reached := ""
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		reached = r.Method + " " + r.URL.Path + " " + string(body) + " " + r.Header.Get(engine.WebSourceHeader) + " " + fmt.Sprint(r.Header["Origin"])
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusBadRequest)
+	})}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	handler, err := newHandler(backendPath, assets, map[string]struct{}{"https://router.example": {}}, map[string]struct{}{"router.example": {}}, context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/v1/session/oidc/logout"
+	for _, tc := range []struct {
+		name, host, path string
+		cookie           bool
+		origin           []string
+		status           int
+	}{
+		{"a provider", "router.example", path, false, nil, http.StatusBadRequest},
+		{"a page, which the engine refuses by its Origin", "router.example", path, false, []string{"null"}, http.StatusBadRequest},
+		{"with a session", "router.example", path, true, nil, http.StatusForbidden},
+		{"another host", "evil.example", path, false, nil, http.StatusMisdirectedRequest},
+		{"a sign-in", "router.example", "/api/v1/session/oidc", false, nil, http.StatusForbidden},
+	} {
+		reached = ""
+		request := httptest.NewRequest(http.MethodPost, "https://"+tc.host+tc.path, strings.NewReader(form))
+		request.RemoteAddr = "192.0.2.53:4242"
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if tc.origin != nil {
+			request.Header["Origin"] = tc.origin
+		}
+		if tc.cookie {
+			request.AddCookie(&http.Cookie{Name: "__Host-andaru_session", Value: "a.b"})
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		want := ""
+		if tc.status == http.StatusBadRequest {
+			want = "POST " + path + " " + form + " 192.0.2.53 " + fmt.Sprint(tc.origin)
+		}
+		if response.Code != tc.status || reached != want {
+			t.Errorf("%s: %d, the engine got %q", tc.name, response.Code, reached)
+		}
+		if want != "" && (response.Body.Len() != 0 || response.Header().Get("Cache-Control") != "no-store") {
+			t.Errorf("%s: answer %v %q", tc.name, response.Header(), response.Body)
+		}
 	}
 }
 

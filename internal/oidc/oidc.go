@@ -1,6 +1,6 @@
 // Package oidc is the engine's client of the OpenID Connect provider people sign in through: the attempts in progress,
-// the provider's metadata and keys, and the checks on what it answers. It decides who a person is; what they may do is
-// the engine's.
+// the provider's metadata and keys, and the checks on what it answers and on its logouts. It decides who a person is;
+// what they may do is the engine's.
 //
 // The libraries' errors can hold an answer's body, and a token endpoint's body a token, so none leaves the package:
 // every failure is an Error, which holds only what may be logged and recorded.
@@ -33,7 +33,7 @@ const (
 	// maxWaiting is how many requests may wait for the provider at once: andaru-web has 64 connections to the engine,
 	// and the rest stay free for passwords.
 	maxWaiting = 8
-	// signInLimit is how long a sign-in may wait for the provider in all.
+	// signInLimit is how long a sign-in or a logout may wait for the provider in all.
 	signInLimit = 20 * time.Second
 	// metadataLife is how long the provider's metadata and keys are kept.
 	metadataLife = time.Hour
@@ -42,7 +42,7 @@ const (
 // algorithms are those an ID token may be signed with, if the provider's metadata lists them.
 var algorithms = []string{oidc.RS256, oidc.RS384, oidc.RS512, oidc.PS256, oidc.PS384, oidc.PS512, oidc.ES256, oidc.ES384, oidc.ES512, oidc.EdDSA}
 
-// Error is a sign-in that failed. Subject apart, it never holds text the provider or a library wrote.
+// Error is a sign-in or a logout that failed. Subject apart, it never holds text the provider or a library wrote.
 type Error struct {
 	Reason string // an audit.Reason
 	Step   string
@@ -53,7 +53,7 @@ type Error struct {
 }
 
 func (e *Error) Error() string {
-	return fmt.Sprintf("sign-in through the provider: %s: %s (host %q, status %d)", e.Step, e.Reason, e.Host, e.Status)
+	return fmt.Sprintf("OpenID Connect provider: %s: %s (host %q, status %d)", e.Step, e.Reason, e.Host, e.Status)
 }
 
 // Person is who the provider says signed in.
@@ -62,6 +62,8 @@ type Person struct {
 	PreferredUsername string
 	Name              string
 	Groups            []string
+	// SessionID is the provider's of its own session, empty when the ID token has none.
+	SessionID string
 }
 
 // Client signs people in through the provider.
@@ -169,7 +171,7 @@ func (c *Client) wait() (leave func(), err error) {
 	case c.waiting <- struct{}{}:
 		return func() { <-c.waiting }, nil
 	default:
-		return nil, &Error{Reason: audit.ReasonProviderUnreachable, Step: "too many sign-ins are waiting for the provider"}
+		return nil, &Error{Reason: audit.ReasonProviderUnreachable, Step: "too many requests are waiting for the provider"}
 	}
 }
 
@@ -316,7 +318,9 @@ func (c *Client) Redeem(ctx context.Context, provider *config.Provider, attempt 
 	if err != nil {
 		return Person{}, err
 	}
-	return complete(request, provider, m, token, status, subject, claims)
+	person, err := complete(request, provider, m, token, status, subject, claims)
+	person.SessionID = claims.text("sid")
+	return person, err
 }
 
 // claims are a token's, by their exact names.
@@ -343,38 +347,57 @@ func (k *keySet) VerifySignature(ctx context.Context, jwt string) ([]byte, error
 	return payload, err
 }
 
+// only reports an audience of clientID alone.
+func only(audience []string, clientID string) bool {
+	return !slices.ContainsFunc(audience, func(a string) bool { return a != clientID })
+}
+
+// check returns the token verify, a call of the library's verifier, accepts, and its claims. name is for the Errors.
+func check[T interface{ Claims(any) error }](c *Client, provider *config.Provider, m *metadata, name string, verify func(*oidc.IDTokenVerifier) (T, error)) (token T, all claims, err error) {
+	var none T
+	refuse := func(reason, step string) (T, claims, error) {
+		return none, nil, &Error{Reason: reason, Step: name + step}
+	}
+	accepted := m.algorithms()
+	if len(accepted) == 0 { // the verifier would take none for RS256
+		return refuse(audit.ReasonTokenInvalid, ": the provider lists no algorithm Andaru accepts")
+	}
+	keys := &keySet{RemoteKeySet: m.keys}
+	token, err = verify(oidc.NewVerifier(provider.Issuer, keys, &oidc.Config{ClientID: provider.ClientID, SupportedSigningAlgs: accepted, Now: c.now}))
+	if _, ok := errors.AsType[*oidc.TokenExpiredError](err); ok {
+		return refuse(audit.ReasonTokenExpired, " expired, or this device's clock is ahead")
+	}
+	if keys.lost {
+		e := failed("the provider's keys", m.JWKS, m.keysAnswer)
+		e.Reason = audit.ReasonProviderUnreachable
+		return none, nil, e
+	}
+	if err != nil {
+		return refuse(audit.ReasonTokenInvalid, ": its signature, issuer, audience, times or form")
+	}
+	if err = token.Claims(&all); err != nil {
+		return refuse(audit.ReasonTokenInvalid, ": its claims")
+	}
+	return token, all, nil
+}
+
 // verify checks the ID token raw as OpenID Connect Core §3.1.3.7 has it, and returns whom it is about and its claims.
 func (c *Client) verify(ctx context.Context, provider *config.Provider, m *metadata, attempt Attempt, raw string) (string, claims, error) {
 	invalid := func(step string) (string, claims, error) {
 		return "", nil, &Error{Reason: audit.ReasonTokenInvalid, Step: "the ID token: " + step}
 	}
-	accepted := m.algorithms()
-	if len(accepted) == 0 { // the verifier would take none for RS256
-		return invalid("the provider lists no algorithm Andaru accepts")
-	}
-	keys := &keySet{RemoteKeySet: m.keys}
-	token, err := oidc.NewVerifier(provider.Issuer, keys, &oidc.Config{ClientID: provider.ClientID, SupportedSigningAlgs: accepted, Now: c.now}).Verify(ctx, raw)
-	if _, ok := errors.AsType[*oidc.TokenExpiredError](err); ok {
-		return "", nil, &Error{Reason: audit.ReasonTokenExpired, Step: "the ID token expired, or this device's clock is ahead"}
-	}
-	if keys.lost {
-		e := failed("the provider's keys", m.JWKS, m.keysAnswer)
-		e.Reason = audit.ReasonProviderUnreachable
-		return "", nil, e
-	}
+	token, all, err := check(c, provider, m, "the ID token", func(verifier *oidc.IDTokenVerifier) (*oidc.IDToken, error) {
+		return verifier.Verify(ctx, raw)
+	})
 	if err != nil {
-		return invalid("its signature, issuer, audience or times")
-	}
-	var all claims
-	if err = token.Claims(&all); err != nil {
-		return invalid("its claims")
+		return "", nil, err
 	}
 	_, issued := all["iat"]
 	_, authorized := all["azp"]
 	switch {
 	case token.Issuer != provider.Issuer: // the library takes Google's without its scheme
 		return invalid("its issuer")
-	case slices.ContainsFunc(token.Audience, func(audience string) bool { return audience != provider.ClientID }):
+	case !only(token.Audience, provider.ClientID):
 		return invalid("another audience")
 	case authorized && all.text("azp") != provider.ClientID:
 		return invalid("its authorized party")

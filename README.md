@@ -8,6 +8,7 @@ Andaru â€” a Free Software firewall platform, shipped as its own Fedora CoreOSâ€
 ## Using Andaru
 
 - [Settings sync: back up the settings to a Git repository, and restore from it](docs/settings-sync.md)
+- [Single sign-on: sign in through an OpenID Connect provider](docs/single-sign-on.md)
 
 ## Development
 
