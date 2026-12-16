@@ -8859,6 +8859,7 @@
       "get": {
         "operationId": "streamFleetEvents",
         "summary": "Stream fleet events over Server-Sent Events",
+        "description": "The stream checks its session or API token every 25 seconds, and ends at the first check at which it has ended, lacks status.read, or cannot be checked. Opening or keeping the stream does not count as activity for the session's idle timeout.",
         "responses": {
           "200": {
             "description": "Event stream"

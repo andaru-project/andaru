@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -642,17 +643,7 @@ func (h *webAPI) protected(w http.ResponseWriter, r *http.Request, source string
 			return
 		}
 	} else {
-		selector, secret, credentialOK := bearerCredential(authorizations)
-		if !credentialOK {
-			writeAuthenticationFailure(w, r)
-			return
-		}
-		err = h.withLiveAuthorization(r.Context(), func(live authz.Snapshot, _ uint64) error {
-			snapshot = live
-			var authErr error
-			principal, authErr = h.identities.AuthenticateToken(r.Context(), selector, secret, snapshot)
-			return authErr
-		})
+		principal, err = h.readTokenPrincipal(r)
 		if err != nil {
 			if errors.Is(err, identity.ErrAuthentication) {
 				writeAuthenticationFailure(w, r)
@@ -667,7 +658,44 @@ func (h *webAPI) protected(w http.ResponseWriter, r *http.Request, source string
 		h.deny(w, r, actor)
 		return
 	}
+	if route.Path == fleetEventsPath {
+		ctx, stop := h.whileAllowed(r, route.Capability)
+		defer stop()
+		r = r.WithContext(ctx)
+	}
 	h.rootAPI.ServeHTTP(w, r.WithContext(withVerifiedPrincipal(r.Context(), principal, source)))
+}
+
+// whileAllowed returns a context for a stream that r opened and another handler serves: it ends at the first
+// heartbeat at which r's session or API token no longer authenticates or lacks the capability. The checks are not
+// the session's activity. stop ends them.
+func (h *webAPI) whileAllowed(r *http.Request, capability authz.Capability) (ctx context.Context, stop func()) {
+	ctx, cancel := context.WithCancel(r.Context())
+	r = r.WithContext(ctx)
+	var checks sync.WaitGroup
+	checks.Go(func() {
+		defer cancel()
+		heartbeat := time.NewTicker(eventsHeartbeat)
+		defer heartbeat.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-heartbeat.C:
+			}
+			var principal identity.Principal
+			var err error
+			if cookieCredentialPresent(r) {
+				principal, _, _, _, _, err = h.readCookiePrincipal(r, false)
+			} else {
+				principal, err = h.readTokenPrincipal(r)
+			}
+			if err != nil || !hasCapability(requestActor{Actor: principal.Actor, Capabilities: principal.Capabilities}, capability) {
+				return
+			}
+		}
+	})
+	return ctx, func() { cancel(); checks.Wait() }
 }
 
 // deny records and answers a request the actor lacks the capability for.
@@ -723,6 +751,21 @@ func (h *webAPI) readCookiePrincipal(r *http.Request, activity bool) (identity.P
 	return principal, selector, secret, snapshot, epoch, nil
 }
 
+// readTokenPrincipal authenticates the API token r carries, with the capabilities it has now.
+func (h *webAPI) readTokenPrincipal(r *http.Request) (identity.Principal, error) {
+	selector, secret, ok := bearerCredential(r.Header.Values("Authorization"))
+	if !ok {
+		return identity.Principal{}, identity.ErrAuthentication
+	}
+	var principal identity.Principal
+	err := h.withLiveAuthorization(r.Context(), func(live authz.Snapshot, _ uint64) error {
+		var authErr error
+		principal, authErr = h.identities.AuthenticateToken(r.Context(), selector, secret, live)
+		return authErr
+	})
+	return principal, err
+}
+
 // userActivity is false for a read the web UI marks as made without the user (a poll), and for the event streams
 // (the bus's and the fleet's), which a browser opens and reopens on its own and whose EventSource cannot set
 // headers, so that a screen left open still reaches the idle timeout. A write is always activity.
@@ -733,7 +776,7 @@ func userActivity(r *http.Request) bool {
 	if r.Header.Get("X-Andaru-Background") == "1" {
 		return false
 	}
-	return r.URL.Path != eventsPath && r.URL.Path != "/api/v1/fleet/events/stream"
+	return r.URL.Path != eventsPath && r.URL.Path != fleetEventsPath
 }
 
 func (h *webAPI) withLiveAuthorization(ctx context.Context, fn func(authz.Snapshot, uint64) error) error {
