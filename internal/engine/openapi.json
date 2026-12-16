@@ -8846,6 +8846,7 @@
       "get": {
         "operationId": "streamFleetEvents",
         "summary": "Stream fleet events over Server-Sent Events",
+        "description": "The stream ends within 25 seconds of its session or API token ending or losing status.read. Opening or keeping the stream does not count as activity for the session's idle timeout.",
         "responses": {
           "200": {
             "description": "Event stream"

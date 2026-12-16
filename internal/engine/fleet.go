@@ -53,6 +53,7 @@ const (
 
 const (
 	fleetAPIPrefix       = "/api/v1/fleet"
+	fleetEventsPath      = fleetAPIPrefix + "/events/stream"
 	fleetLocalInterval   = 15 * time.Second
 	minFleetPollInterval = 5 * time.Second
 	maxFleetTargetBodySz = 64 * 1024
