@@ -43,6 +43,8 @@ const (
 	applyRequestInvalid          msg.Key = "api.apply.requestInvalid"
 	applyStandby                 msg.Key = "api.apply.standby"
 	applyStateChanged            msg.Key = "api.apply.stateChanged"
+	applyWindowEnded             msg.Key = "api.apply.windowEnded"
+	applyWindowEndedRolledBack   msg.Key = "api.apply.windowEndedRolledBack"
 	configSavedUnavailable       msg.Key = "api.config.savedUnavailable"
 )
 
@@ -748,6 +750,21 @@ func (h *appliesHandler) followRollbacks(ctx context.Context) {
 // confirmed on a standby, and a node switched to active is not left on a standby configuration.
 var errApplyAwaiting = errors.New("an apply awaits confirmation")
 
+// refuseFinish answers a confirmation or rollback that did not happen with why, from g as it stands now.
+func (h *appliesHandler) refuseFinish(w http.ResponseWriter, r *http.Request, g generation.Generation, action string) {
+	params := map[string]any{"id": g.ID}
+	why := msg.New(applyNotChanged).With(params)
+	switch {
+	case action == "confirmation" && g.State.State == generation.Awaiting && h.realizer.WindowLeft(g.State) == 0:
+		why = msg.New(applyWindowEnded).With(params)
+	case action == "confirmation" && g.ReasonIs(generation.ReasonDeadline, generation.ReasonDeadlineLastKnownGood, generation.ReasonDeadlineBaseline):
+		why = msg.New(applyWindowEndedRolledBack).With(params)
+	case g.State.State != generation.Awaiting && g.State.State != generation.Activating:
+		why = msg.New(applyNotChangeable).With(params)
+	}
+	writeMessage(w, r, http.StatusConflict, "APPLY_NOT_AWAITING", why)
+}
+
 // finish confirms or rolls back a pending apply. realize decides; the engine reports what it finds afterwards.
 func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, action string) {
 	actor, verified := actorFromRequest(r)
@@ -774,7 +791,7 @@ func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, 
 		verb, want, extra = "rollback", generation.RolledBack, []string{"requested"}
 	}
 	if err == nil && before.State.State != generation.Awaiting && before.State.State != generation.Activating {
-		writeMessage(w, r, http.StatusConflict, "APPLY_NOT_AWAITING", msg.New(applyNotChangeable).With(map[string]any{"id": id, "state": before.State.State}))
+		h.refuseFinish(w, r, before, action)
 		return
 	}
 	if err == nil && action == "confirmation" {
@@ -848,7 +865,7 @@ func (h *appliesHandler) finish(w http.ResponseWriter, r *http.Request, id int, 
 		slog.WarnContext(ctx, verb+" did not finish cleanly", "generation", id, "error", runErr)
 	}
 	if g.State.State != want {
-		writeMessage(w, r, http.StatusConflict, "APPLY_NOT_AWAITING", msg.New(applyNotChanged).With(map[string]any{"id": id, "state": g.State.State}))
+		h.refuseFinish(w, r, g, action)
 		return
 	}
 	h.runner.Disarm(ctx, id)

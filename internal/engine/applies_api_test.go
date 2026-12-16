@@ -733,6 +733,55 @@ func TestConfirmAndLateTimer(t *testing.T) {
 	}
 }
 
+// A refused confirmation or rollback says why in words, never by the name of a state: after the window it says that the
+// time to confirm has ended, and whether the rollback has run (#655).
+func TestRefusedFinishSaysWhy(t *testing.T) {
+	const (
+		ended      = "The time to confirm apply 1 has ended; it is being rolled back."
+		rolledBack = "The time to confirm apply 1 has ended; it was rolled back."
+		settled    = "Apply 1 no longer awaits confirmation and can no longer be changed."
+		unfinished = "Apply 1 could not be changed; try again in a moment."
+	)
+	endWindow := func(b *applyBench) { b.uptime.Since += 125 * time.Second }
+	deadline := func(b *applyBench) {
+		endWindow(b)
+		if err := b.realizer().Rollback(b.t.Context(), 1, "deadline"); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name, action, message string
+		prepare               func(*applyBench)
+	}{
+		{"confirmed after the window, before the rollback", "confirmation", ended, endWindow},
+		{"confirmed after the rollback", "confirmation", rolledBack, deadline},
+		{"confirmed while the rollback runs first", "confirmation", rolledBack, func(b *applyBench) {
+			b.beforeVerb = func() { deadline(b) }
+		}},
+		{"confirmed after a rollback on request", "confirmation", settled, func(b *applyBench) {
+			b.decode(b.call(http.MethodPost, appliesPath+"/1/rollback", ""), http.StatusOK)
+		}},
+		{"confirmed twice", "confirmation", settled, func(b *applyBench) {
+			b.decode(b.call(http.MethodPost, appliesPath+"/1/confirmation", ""), http.StatusOK)
+		}},
+		{"confirmed inside the window, without realize", "confirmation", unfinished, func(b *applyBench) { b.skip = true }},
+		{"rolled back after the rollback", "rollback", settled, deadline},
+		{"rolled back after the window, without realize", "rollback", unfinished, func(b *applyBench) { endWindow(b); b.skip = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newApplyBench(t)
+			b.apply(applyBody)
+			tc.prepare(b)
+			w := b.call(http.MethodPost, appliesPath+"/1/"+tc.action, "")
+			assertAPIError(t, w, http.StatusConflict, "APPLY_NOT_AWAITING")
+			var body errorResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Error.Message != tc.message {
+				t.Fatalf("message = %q, %v; want %q", body.Error.Message, err, tc.message)
+			}
+		})
+	}
+}
+
 func TestEarlyRollback(t *testing.T) {
 	b := newApplyBench(t)
 	b.apply(applyBody)

@@ -136,13 +136,13 @@ it('disables Confirm and Roll back while a request runs', async () => {
 });
 
 it('drops an error once the notice shows another apply', async () => {
-  fetchRoutes({ 'POST /api/v1/applies/2/confirmation': () => jsonResponse(409, { error: { code: 'APPLY_NOT_AWAITING', message: 'Apply 2 is rolled_back.' } }) });
+  fetchRoutes({ 'POST /api/v1/applies/2/confirmation': () => jsonResponse(409, { error: { code: 'APPLY_NOT_AWAITING', message: 'English.', key: 'api.apply.windowEnded', params: { id: 2 } } }) });
   const { rerender } = render(notice(awaiting('2026-11-21T12:00:00Z')));
 
   await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-  expect(await screen.findByText('Apply 2 is rolled_back.')).toBeInTheDocument();
+  expect(await screen.findByText('The time to confirm apply 2 has ended; it is being rolled back.')).toBeInTheDocument();
   rerender(notice(awaiting('2026-11-21T12:10:00Z', '3')));
-  expect(screen.queryByText('Apply 2 is rolled_back.')).not.toBeInTheDocument();
+  expect(screen.queryByText('The time to confirm apply 2 has ended; it is being rolled back.')).not.toBeInTheDocument();
 });
 
 it('hides Confirm without configuration.confirm', () => {
