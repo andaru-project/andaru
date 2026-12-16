@@ -201,6 +201,30 @@ func TestProviderLogoutRequests(t *testing.T) {
 	}
 }
 
+// A browser's request, which an Origin tells from a provider's, is refused before its token is looked at: a page could
+// otherwise spend the limit of whoever opens it.
+func TestProviderLogoutFromAPage(t *testing.T) {
+	f := newSignInFixture(t)
+	session := f.signInAs(t, oidctest.Subject, "s1")
+	good, bad := logoutForm(f.fake.LogoutToken(nil, "s1", nil)), logoutForm(f.fake.LogoutToken(nil, "s1", map[string]any{"jti": nil}))
+	for _, origin := range []string{"https://evil.example", "https://router.example", "null", ""} {
+		for name, form := range map[string]string{"good": good, "bad": bad} {
+			if code := f.post(t, form, func(r *http.Request) { r.Header["Origin"] = []string{origin} }); code != http.StatusBadRequest {
+				t.Errorf("a %s token from %q: %d", name, origin, code)
+			}
+		}
+	}
+	if n := f.counted.Load(); n != 0 || !f.alive(session) {
+		t.Fatalf("%d counted, session alive: %v", n, f.alive(session))
+	}
+	if code := f.post(t, bad, nil); code != http.StatusBadRequest || f.counted.Load() != 1 {
+		t.Fatalf("the bad token without an Origin: %d, %d counted", code, f.counted.Load())
+	}
+	if code := f.post(t, good, nil); code != http.StatusOK || f.alive(session) {
+		t.Fatalf("the good token without an Origin: %d", code)
+	}
+}
+
 // Bad tokens limit their source's logouts and sign-ins through the provider, and neither its passwords nor another
 // source. The reason is in the log, the token is not.
 func TestProviderLogoutFailuresAreLimited(t *testing.T) {

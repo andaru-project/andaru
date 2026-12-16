@@ -442,7 +442,9 @@ It belongs in the first version. The issue asks for it, and without it only an a
 of section 4. It is the last pull request, because sign-in is complete without it.
 
 `POST /api/v1/session/oidc/logout`, with a form field `logout_token`, at most 16 KiB. The provider calls it directly, so
-there is no cookie, session or `Origin`; the signature is the authentication.
+there is no cookie, session or `Origin`; the signature is the authentication. A request that has an `Origin` header,
+whatever its value, comes from a browser and not from a provider. The engine refuses it before the limiter and the token
+check, and does not count it (section 8).
 
 **Checks** ([Back-Channel Logout](https://openid.net/specs/openid-connect-backchannel-1_0.html) §2.6). go-oidc's
 `VerifyLogout` checks the signature and algorithm, `iss`, `aud`, `exp`, `jti`, the `events` member, the presence of
@@ -558,10 +560,10 @@ starts share one discovery request.
 
 Logout tokens that fail verification count in the single sign-on kinds too, and a source over its limit is refused
 before its token is looked at. Not counted: a request without exactly one `logout_token`, and an unreachable provider.
-Two things follow. Whoever shares the provider's source (its IPv4 address or IPv6 /64, so also a proxy or NAT in front
-of both) can keep its logouts from being heard for as long as they go on failing. And since the request needs no
-`Origin`, a hostile page can make a visitor's browser send junk tokens, which limits single sign-on, never passwords,
-for that visitor's source.
+Nor is a request with an `Origin` header, so a hostile page cannot spend a visitor's limit by having their browser send
+junk tokens: browsers put an `Origin`, `null` at least, on every form another site posts. Whoever shares the provider's
+source (its IPv4 address or IPv6 /64, so also a proxy or NAT in front of both) can keep its logouts from being heard for
+as long as they go on failing.
 
 **Waiting requests.** andaru-web has 64 connections to the engine, and a request that waits for the provider holds one.
 So the engine lets at most 8 requests wait for the provider at once: starts, callbacks and logouts together. Above
@@ -663,10 +665,11 @@ Deterministic, with no network but the loopback and no real clock:
 - **Secrets.** A token endpoint that echoes the client secret and a token in its error: neither appears in the logs,
   the answer or the audit record.
 - **Back-channel logout.** Tokens with `sid` only, `sub` only and both end exactly the sessions of section 7; one that
-  matches nothing gets `200`, an invalid one `400`. One wrong case per check, an ID token among them. Sessions of
-  other accounts, other issuers and local accounts stay. An open stream closes. Failures limit single sign-on and not
-  passwords, and the ninth waiting request gets `400`. On a standby the identity revision does not move. andaru-web
-  passes the route on without an `Origin`, and no other.
+  matches nothing gets `200`, an invalid one `400`. One wrong case per check, an ID token among them. Sessions of other
+  accounts, other issuers and local accounts stay. An open stream closes. Failures limit single sign-on and not
+  passwords, and the ninth waiting request gets `400`. With an `Origin`, a valid token ends nothing and a bad one counts
+  nothing. On a standby the identity revision does not move. andaru-web passes the route on without an `Origin`, and no
+  other.
 - **Web interface.** Each code and an unknown one, the button with and without the section, the return path with an
   outside address, provider accounts' dialogs, and the Tokens screen of a provider account: no button and the reason,
   as its own and as a chosen owner.

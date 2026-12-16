@@ -309,6 +309,10 @@ func (h *webAPI) refuseProviderSignIn(ctx context.Context, source string, provid
 // asks, so nothing here acts on a token the checks have not accepted. It writes no account, so a standby does it too.
 func (h *webAPI) endProviderSessions(w http.ResponseWriter, r *http.Request, source string) error {
 	ctx := r.Context()
+	// A browser sends an Origin and a provider none: a page must not spend the limit of whoever opens it.
+	if len(r.Header.Values("Origin")) != 0 {
+		return errors.New("the request has an Origin, so a browser sent it")
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxLogoutBody)
 	err := r.ParseForm()
 	tokens := r.PostForm["logout_token"]
