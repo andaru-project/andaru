@@ -56,7 +56,8 @@ As documented for version 2026.11
 - Under **Applications › Applications**, choose **New Application**, with the provider type **OAuth2/OIDC**.
 - Select a **Signing Key**. Without one, Authentik signs with the client secret, which Andaru refuses. Select no
   encryption key.
-- The issuer is `https://<authentik>/application/o/<application slug>/`, with the slash at the end.
+- The issuer is `https://<authentik>/application/o/<application slug>/`, with the slash at the end, in Authentik's
+  default issuer mode, where each provider has its own.
 - The scope `profile` carries the groups, so Andaru's default settings work.
 - For back-channel logout, enter the URL as the **Logout URI** and choose **Back-channel** as the **Logout Method**.
   Authentik labels this feature a preview.
@@ -71,8 +72,12 @@ As documented for version 1.19 ([OIDC apps](https://voidauth.app/#/OIDC-Setup),
 - The panel at the top of that page shows the issuer, which is VoidAuth's own address followed by `/oidc`.
 - The scope `groups` carries the groups, so Andaru's default settings work. The app's own **Groups** setting limits who
   may use the app at all.
-- For back-channel logout, enter the URL as the **Backchannel Logout URL**. VoidAuth names only the person and not the
-  session, so a logout there ends all of that person's sessions in Andaru.
+- **Back-channel logout does not work when Andaru is at a private address,** which is the usual case. As of version
+  1.19.4, VoidAuth refuses to send logouts to private and other special-use addresses (such as `10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` and IPv6 unique local addresses), and has no setting for it. Leave
+  the URL out: sessions then end at their usual limits, or when you disable the account in Andaru. Everything else works.
+- Only if Andaru answers at a public address, enter the URL as the **Backchannel Logout URL**. VoidAuth names only the
+  person and not the session, so a logout there ends all of that person's sessions in Andaru.
 
 ### Authelia
 
@@ -126,7 +131,9 @@ An account of the provider has no password in Andaru and cannot have one, so the
 again are for local accounts only, even when the person is an Administrator:
 
 - Exporting configuration secrets or user credentials in a backup, and restoring a backup.
-- Setting up and administering settings sync.
+- In settings sync, the steps that ask for the password: generating and downloading the identity, enabling sync,
+  restoring from or joining a repository, accepting a pending import or keeping the node's own settings instead,
+  confirming a replaced history, changing the role or the allowed signers, and starting a new history.
 - A factory reset.
 - Setting another account's password.
 - Creating an API token with every capability.
@@ -149,7 +156,8 @@ sessions. It is optional, and needs the following:
   `https://192.0.2.1:8443/api/v1/session/oidc/logout`, in the client's settings at the provider. A provider takes one
   such URL. Any IP address Andaru's web interface answers at works; a DNS name does not.
 - **Reachability.** The provider itself, not the browser, must be able to open that URL. If you limited management
-  access (**Network › Interfaces**, **Allowed management sources**), include the provider's address.
+  access (**Network › Interfaces**, **Allowed management sources**), include the provider's address. A provider that runs
+  as an Andaru add-on also needs `hostAccess` to TCP port 8443 in its manifest.
 - **A trusted certificate.** The provider must trust the certificate Andaru's web interface serves, and the certificate
   must be valid for the IP address in the URL. The built-in certificate names every address the web interface answers
   at, but is self-signed: add it to the certificates the provider trusts, and again if Andaru renews it because an
@@ -190,9 +198,9 @@ The sign-in page gives a general reason only. Sign in with a local account and l
   | --- | --- |
   | `provider_unreachable` | The provider did not answer, its certificate is not trusted, or it names another issuer |
   | `provider_refused` | The provider refused the request, often because of a wrong client secret |
-  | `token_invalid` | The provider's token or its groups did not pass a check, such as its signature |
+  | `token_invalid` | The provider's token did not pass a check, such as its signature, or it lacks the groups and the provider's UserInfo endpoint is missing or gave an unusable answer |
   | `token_expired` | The token had expired: check the clock |
-  | `no_mapped_role` | None of the person's groups has a role here |
+  | `no_mapped_role` | None of the person's groups has a role here, or the provider's groups claim is missing or is not a list of names |
   | `account_disabled` | The account is disabled in Andaru |
   | `standby_account` | This node is the standby, and the account is new or its roles changed |
   | `rate_limited` | Too many failed attempts from this address. Passwords are not affected |

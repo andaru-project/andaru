@@ -101,3 +101,23 @@ func TestUnusableProviderSessionID(t *testing.T) {
 		}
 	}
 }
+
+// A session that cannot be read is not one that has ended: a logout would otherwise pass for done.
+func TestRevokeSessionFailedRead(t *testing.T) {
+	ctx := t.Context()
+	s, _, alice := providerStore(t)
+	result, err := s.StartProviderSession(ctx, alice.ID, "s1", 3, func() error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	selector, _, _ := strings.Cut(result.SessionCookie, ".")
+	if err = s.RevokeSessionWithIntent(ctx, "someone else", selector, nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another account's: %v", err)
+	}
+	if _, err = s.db.ExecContext(ctx, "DROP TABLE sessions"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RevokeSessionWithIntent(ctx, alice.ID, selector, nil); err == nil || errors.Is(err, ErrNotFound) {
+		t.Fatalf("an unreadable one: %v", err)
+	}
+}

@@ -546,11 +546,11 @@ func (s *store) RevokeSessionWithIntent(ctx context.Context, accountID, selector
 	defer tx.Rollback()
 	var storedAccountID string
 	err = tx.QueryRowContext(ctx, "SELECT account_id FROM sessions WHERE session_selector=?", selectorBytes).Scan(&storedAccountID)
-	if err == sql.ErrNoRows || storedAccountID != accountID {
-		return ErrNotFound
-	}
-	if err != nil {
+	if err != nil && err != sql.ErrNoRows {
 		return err
+	}
+	if err != nil || storedAccountID != accountID {
+		return ErrNotFound
 	}
 	if beforeDelete != nil {
 		if err = beforeDelete(); err != nil {

@@ -381,7 +381,7 @@ person, an administrator with `tokens.manageAll`, or root. Automation uses a ser
 account and not to the person who created them, so they are revoked there.
 
 **Give a password again.** Several operations ask for the signed-in account's password: exporting secrets, restoring a
-backup, the settings sync's administration, a factory reset, setting another account's password, and creating an API
+backup, some steps of settings sync, a factory reset, setting another account's password, and creating an API
 token scoped to every capability. They are for local accounts only, so a provider account's session cannot perform them even as Administrator. The interface says that a
 local account is needed, in place of a password field nobody can fill.
 
@@ -483,8 +483,10 @@ gets logouts on one node only; the other relies on session limits.
 **On a standby** a logout works as on the active node. It ends the standby's own sessions, which are never shared, and
 writes no account (section 5).
 
-**Support** as of 2026-12-15: Authentik announces it in its metadata, VoidAuth enables it, and Authelia does not have it
-yet. Where it is missing, everything else works.
+**Support** as of 2026-12-16: Authentik announces it in its metadata, and Authelia does not have it yet. VoidAuth enables
+it but cannot deliver to a private address, which is where Andaru usually is: version 1.19.4 uses oidc-provider 9.13.0,
+which closes every connection to a special-use address (`lib/helpers/fetch_request.js`), and sets no `fetch` of its own.
+Where it is missing, everything else works.
 
 ## 8. Audit, errors and limits
 
@@ -675,7 +677,8 @@ Deterministic, with no network but the loopback and no real clock:
   as its own and as a chosen owner.
 
 In the lab, before the last pull request closes the issue: one sign-in and one back-channel logout with Authentik and
-VoidAuth, a sign-in with Authelia (UserInfo), and the cookies of section 2 in Firefox, Chromium and Safari.
+VoidAuth, a sign-in with Authelia (UserInfo), and the cookies of section 2 in Firefox, Chromium and Safari. VoidAuth's
+logout needs an Andaru at an address it sends to (section 7).
 
 ## 12. Implementation order
 
