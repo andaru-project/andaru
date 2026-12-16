@@ -115,7 +115,7 @@ function OidcForm({ api, initial, roles, canEdit, onSaved, onSessionLost }: Oidc
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       const fields = oidcErrors(error);
-      refuse(fields, error instanceof ApiError && error.status === 412 ? t('oidc.changed', { button: t(saved ? 'common.reset' : 'common.cancel') }) : saveFailure(error, fields, t('users.singleSignOn')));
+      refuse(fields, error instanceof ApiError && [404, 412].includes(error.status) ? t('oidc.changed', { button: t(saved ? 'common.reset' : 'common.cancel') }) : saveFailure(error, fields, t('users.singleSignOn')));
       // A 503 can follow settings that were saved, whose removed roles some accounts kept: show what is saved now.
       if (error instanceof ApiError && error.status === 503) {
         const now = await api.oidc().catch(() => saved);

@@ -811,7 +811,7 @@ printf '%s\n' '{"enabled":true,"nodeExporter":true,"segments":["'"$LAN"'"],"port
 
 ### OpenID Connect provider
 
-The `oidc` singleton (`/api/v1/config/oidc`, `If-Match: "oidc.<version>"`) names the provider people sign in through and the roles its groups give. The web interface has it under System > Users, on the Single sign-on tab. Design: [Sign-in through an OpenID Connect provider](../superpowers/specs/2026-12-15-oidc-sign-in-design.md).
+The `oidc` singleton (`/api/v1/config/oidc`, `If-Match: "oidc.<version>"`) names the provider people sign in through and the roles its groups give. The web interface has it under System > Users, on the SSO tab. Design: [Sign-in through an OpenID Connect provider](../superpowers/specs/2026-12-15-oidc-sign-in-design.md).
 
 ```sh
 printf '%s\n' '{"issuer":"https://auth.example.net/application/o/andaru/","clientId":"andaru","clientSecret":{"secret":"oidc_client","set":"'"$SECRET"'","expectedVersion":"0"},"roles":[{"group":"network-admins","role":"administrator"}]}' \
