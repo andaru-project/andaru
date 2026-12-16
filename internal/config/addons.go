@@ -296,9 +296,9 @@ func validateAddons(d *declaration) []FieldError {
 // load or it has none and the catalog does not list it, except the one that disables it and changes nothing else;
 // deleting it is no write. A disabling write may leave out settings the saved entry holds (its defaults, which a
 // manifest that does not load cannot supply again); the saved entry, disabled, is what it saves, so this runs before
-// what checks the result. An update pins the catalog's entry again (Changes.UpdateAddon). changedSecrets are the
-// secrets the batch sets, by scope and name.
-func checkUnavailableAddons(cat *addon.Catalog, before, after *declaration, written map[objectKey][]byte, changedSecrets map[string]bool) []FieldError {
+// what checks the result. An update pins the catalog's entry again (Changes.UpdateAddon). setters are the
+// secrets the batch sets, by scope and name: one set to its stored value is refused too, or the answer would confirm it.
+func checkUnavailableAddons(cat *addon.Catalog, before, after *declaration, written map[objectKey][]byte, setters map[string]heldSecret) []FieldError {
 	if cat == nil {
 		return nil
 	}
@@ -310,7 +310,7 @@ func checkUnavailableAddons(cat *addon.Catalog, before, after *declaration, writ
 			continue
 		}
 		setsSecret := false
-		for key := range changedSecrets {
+		for key := range setters {
 			setsSecret = setsSecret || strings.HasPrefix(key, addonSecretScope(a.ID)+"\x00")
 		}
 		j := slices.IndexFunc(before.Addons, func(b addonConfig) bool { return b.ID == a.ID })
@@ -339,7 +339,7 @@ func onlyDisables(saved, entry addonConfig) bool {
 		b, errB := canonical(y)
 		return errA == nil && errB == nil && string(a) == string(b)
 	}
-	if !same(saved.Interfaces, entry.Interfaces) || !same(saved.BusGrants, entry.BusGrants) || !same(saved.Ports, entry.Ports) {
+	if !same(saved.Interfaces, entry.Interfaces) || !same(saved.BusGrants, entry.BusGrants) || len(saved.Ports)+len(entry.Ports) > 0 && !same(saved.Ports, entry.Ports) {
 		return false
 	}
 	for k, v := range entry.Settings {

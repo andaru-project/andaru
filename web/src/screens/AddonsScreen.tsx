@@ -162,6 +162,12 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     setBusy(item.id, true);
     try {
       const { value, version } = await api.addonConfig(item.id);
+      // Someone turned it off or uninstalled it since the list loaded.
+      if (value.installed === false || !value.enabled) {
+        setActionNotice(t('addons.notice.changed', { name: item.name }));
+        await resource.reload();
+        return;
+      }
       await api.replaceAddonConfig(item.id, {
         ...value,
         enabled: false,
@@ -172,6 +178,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
       await resource.reload();
     } catch (err) {
       reportError(err, onSessionLost, setActionError);
+      void resource.reload();
     } finally {
       setBusy(item.id, false);
     }

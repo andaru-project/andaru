@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { session } from '../test/fixtures';
-import { render, screen, within } from '../test/render';
+import { render, screen, waitFor, within } from '../test/render';
 import { fakePolls } from '../test/timers';
 import type { EngineMessage } from '../i18n';
 import type { AddonDetailResponse, AddonListResponse } from '../types';
@@ -509,7 +509,9 @@ it('turns off an installed add-on with no manifest, as on a box with no catalog 
     settings: {
       host: 'gone.lan',
       key: { secret: 'key', isSet: true, updatedAt: '2026-11-01T00:00:00Z', version: '3' },
-      servers: [{ name: 'a', token: { secret: 'token', isSet: false, version: '0', unresolved: true } }],
+      // A row may have a text field named secret.
+      servers: [{ name: 'a', secret: 'plain', token: { secret: 'token', isSet: false, version: '0', unresolved: true } }],
+      tags: ['x'],
     },
     interfaces: [{ name: 'gone0', zone: 'zon_a' }],
     busGrants: { publish: { 'notification/addon.gone': 'granted' } },
@@ -546,7 +548,7 @@ it('turns off an installed add-on with no manifest, as on a box with no catalog 
     match: '"org.andaru.gone.3"',
     body: {
       ...value, enabled: false,
-      settings: { host: 'gone.lan', key: { secret: 'key' }, servers: [{ name: 'a', token: { secret: 'token', unresolved: true } }] },
+      settings: { host: 'gone.lan', key: { secret: 'key' }, servers: [{ name: 'a', secret: 'plain', token: { secret: 'token', unresolved: true } }], tags: ['x'] },
     },
   }]);
   expect(onSaved).toHaveBeenCalledOnce();
@@ -570,4 +572,52 @@ it('offers Turn off neither without the right to save nor where the settings pag
   page(['addons.read', 'configuration.read', 'configuration.write']);
   const card = (await screen.findByRole('heading', { name: 'org.andaru.gone' })).closest<HTMLElement>('.addon-card')!;
   expect(screen.getAllByRole('button', { name: 'Turn off' })).toEqual([within(card).getByRole('button', { name: 'Turn off' })]);
+});
+
+it.each([
+  ['uninstalled', { enabled: false, installed: false }],
+  ['turned off', { enabled: false }],
+])('does not turn off an add-on someone else %s meanwhile, and shows it as it is', async (_, now) => {
+  const id = 'org.andaru.gone';
+  const item = { ...listFixture.items[1], id, slug: '', name: id, update: undefined, saved: { id, enabled: true } };
+  let read = false;
+  const fetchMock = fetchRoutes({
+    '/api/v1/addons': () => jsonResponse(200, { ...listFixture, items: [read ? { ...item, installed: !('installed' in now), settingsKept: 'installed' in now, saved: { id, ...now } } : item] }),
+    '/api/v1/config/addons/org.andaru.gone': () => {
+      read = true;
+      return jsonResponse(200, { value: { id, ...now }, version: '4' });
+    },
+  });
+  const onSaved = vi.fn();
+  render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <AddonsScreen api={new ApiClient('csrf-tok')} session={session(['addons.read', 'configuration.read', 'configuration.write'])} onSaved={onSaved} onSessionLost={noopSessionLost} />
+    </MemoryRouter>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+  expect(await screen.findByText('org.andaru.gone changed since this page loaded. Review it again.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Turn off' })).not.toBeInTheDocument());
+  expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')).toEqual([]);
+  expect(onSaved).not.toHaveBeenCalled();
+});
+
+it('reloads the list when turning an add-on off is refused', async () => {
+  const id = 'org.andaru.gone';
+  let refused = false;
+  fetchRoutes({
+    '/api/v1/addons': () => jsonResponse(200, { ...listFixture, items: refused ? [] : [{ ...listFixture.items[1], id, slug: '', name: id, saved: { id, enabled: true } }] }),
+    '/api/v1/config/addons/org.andaru.gone': { value: { id, enabled: true }, version: '3' },
+    'PUT /api/v1/config/addons/org.andaru.gone': () => {
+      refused = true;
+      return jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'It is gone.' } });
+    },
+  });
+  render(
+    <MemoryRouter initialEntries={['/system/addons']}>
+      <AddonsScreen api={new ApiClient('csrf-tok')} session={session(['addons.read', 'configuration.read', 'configuration.write'])} onSaved={() => {}} onSessionLost={noopSessionLost} />
+    </MemoryRouter>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+  expect(await screen.findByText('Add-on action failed')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('heading', { name: id })).not.toBeInTheDocument());
 });

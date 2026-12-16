@@ -119,6 +119,8 @@ func TestAddonNotInCatalogTurnsOff(t *testing.T) {
 	refused("save it as it is, on", replace(entry(true, nil)))
 	refused("change a setting", replace(entry(false, settings(authKey, "gw2"))))
 	refused("change a secret", replace(entry(false, settings(map[string]any{"secret": "auth_key", "set": "tskey-2", "expectedVersion": saved.Settings.AuthKey.Version}, "gw"))))
+	// Accepted, it would tell the writer the stored value.
+	refused("set a secret to its stored value", replace(entry(false, settings(map[string]any{"secret": "auth_key", "set": "tskey-1", "expectedVersion": saved.Settings.AuthKey.Version}, "gw"))))
 	refused("change an interface", replace(entry(false, map[string]any{"interfaces": []any{map[string]any{"name": "tailscale0", "zone": fbZone}}})))
 	refused("change a grant", replace(entry(false, map[string]any{"busGrants": nil})))
 	refused("change the ports", replace(entry(false, map[string]any{"ports": []any{map[string]any{"name": "ui", "protocol": "tcp", "port": 8443}}})))
@@ -138,7 +140,7 @@ func TestAddonNotInCatalogTurnsOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := replace(entry(false, map[string]any{"settings": nil})); err != nil {
+	if err := replace(entry(false, map[string]any{"settings": nil, "ports": []any{}})); err != nil {
 		t.Fatalf("turn off: %s", faultText(err))
 	}
 	after, _, err := store.Get(ctx, "addons", id)

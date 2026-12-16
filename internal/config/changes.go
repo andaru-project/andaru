@@ -908,7 +908,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		return empty, e
 	}
 	// Before the secrets are pruned and the result is validated: the write it allows saves the saved entry.
-	if errs := checkUnavailableAddons(catalog, &current.Config, &d, writes, changedSecrets); len(errs) > 0 {
+	if errs := checkUnavailableAddons(catalog, &current.Config, &d, writes, setters); len(errs) > 0 {
 		return empty, rebaseValidation(validationError(errs), &d, origins, input)
 	}
 	// Prune optional add-on secrets dropped from settings so they do not linger in secrets.db or block re-adding.
