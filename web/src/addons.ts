@@ -89,6 +89,17 @@ function isSecretView(value: unknown): value is SecretView {
   );
 }
 
+// storedSettings is saved settings as a write names them: each secret's view, in a list's rows too, becomes the
+// reference to the stored secret.
+export function storedSettings(settings: Record<string, unknown>): Record<string, unknown> {
+  const stored = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(stored);
+    if (isSecretView(value)) return { secret: value.secret, ...(value.unresolved ? { unresolved: true } : {}) };
+    return typeof value === 'object' && value !== null ? storedSettings(value as Record<string, unknown>) : value;
+  };
+  return Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, stored(value)]));
+}
+
 function stringArray(raw: unknown, fallback: unknown): string[] {
   const source = Array.isArray(raw) ? raw : Array.isArray(fallback) ? fallback : [];
   return source.filter((item): item is string => typeof item === 'string');

@@ -11,7 +11,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { AddonMarkdown } from '../addonMarkdown';
-import { healthBadgeColor, healthLabel, installAddon, versionLabel } from '../addons';
+import { healthBadgeColor, healthLabel, installAddon, storedSettings, versionLabel } from '../addons';
 import { ApiClient, reportError } from '../api';
 import { duration } from '../format';
 import { engineText, t } from '../i18n';
@@ -155,6 +155,28 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
     }
   }
 
+  // turnOff saves the add-on as it is saved now, off: the one change the engine takes without its manifest.
+  async function turnOff(item: AddonSummary) {
+    setActionError('');
+    setActionNotice('');
+    setBusy(item.id, true);
+    try {
+      const { value, version } = await api.addonConfig(item.id);
+      await api.replaceAddonConfig(item.id, {
+        ...value,
+        enabled: false,
+        ...(value.settings ? { settings: storedSettings(value.settings) } : {}),
+      }, version);
+      setActionNotice(t('addons.notice.turnedOff', { name: item.name }));
+      onSaved();
+      await resource.reload();
+    } catch (err) {
+      reportError(err, onSessionLost, setActionError);
+    } finally {
+      setBusy(item.id, false);
+    }
+  }
+
   async function openUninstall(item: AddonSummary) {
     setActionError('');
     setActionNotice('');
@@ -259,7 +281,7 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
             {data.items.map((item) => {
               const busy = busyIds.has(item.id);
               const enabled = item.saved?.enabled;
-              // A saved add-on with no manifest left has nothing to show, open, install or stage.
+              // A saved add-on with no manifest left has nothing to show, open, install or stage, only to turn off or uninstall.
               const hasManifest = item.slug !== '';
               return (
                 <Card key={item.id} withBorder padding="md" className="addon-card">
@@ -356,6 +378,12 @@ export function AddonsScreen({ api, session, onSaved, onSessionLost }: AddonsScr
                               <AddonReleaseNotes api={api} slug={item.slug} name={item.name} onSessionLost={onSessionLost} />
                             )}
                           </>
+                        )}
+                        {/* With a manifest, its Settings page turns it off. */}
+                        {!hasManifest && item.installed && enabled && canWriteConfig && canReadConfig && (
+                          <Button size="xs" variant="default" loading={busy} onClick={() => void turnOff(item)}>
+                            {t('addons.turnOff')}
+                          </Button>
                         )}
                         {item.installed && canWriteConfig && canReadConfig && (
                           <Button
