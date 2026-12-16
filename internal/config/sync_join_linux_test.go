@@ -3,10 +3,13 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/addon"
 )
 
 const (
@@ -81,7 +84,7 @@ func TestJoinNodeMapsTheManagementSegment(t *testing.T) {
 	if !strings.Contains(string(joined.ConfigurationSecrets), `"WAN_PASSWORD"`) {
 		t.Errorf("the PPPoE password is not carried: %s", joined.ConfigurationSecrets)
 	}
-	again, err := SplitForSync(BackupDocuments{Configuration: joined.Configuration, ConfigurationSecrets: joined.ConfigurationSecrets}, nil, "fw2")
+	again, err := SplitForSync(BackupDocuments{Configuration: joined.Configuration, ConfigurationSecrets: joined.ConfigurationSecrets}, nil, "fw2", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,4 +302,63 @@ func cmpMapping(m, otherwise map[string]string) map[string]string {
 		return m
 	}
 	return otherwise
+}
+
+// A node joins with settings of its own for an add-on its catalog does not know: the repository's shared ones and their
+// secret replace them, as they do for an add-on it knows, and the others stay this node's.
+func TestJoinNodeTakesTheSharedSettingsOfAnUnknownAddon(t *testing.T) {
+	cat := syncCatalog(t)
+	repo := SyncTree{}
+	for p, raw := range splitTree(t, proxyBackup(t), cat) {
+		if strings.HasPrefix(p, "shared/") {
+			repo[p] = raw
+		}
+	}
+	// Each of this node's values differs from the repository's.
+	const store = "addon:org.example.proxy"
+	current := proxyBackup(t)
+	var configuration, secrets map[string]any
+	if err := errors.Join(json.Unmarshal(current.Configuration, &configuration), json.Unmarshal(current.ConfigurationSecrets, &secrets)); err != nil {
+		t.Fatal(err)
+	}
+	proxyOf(configuration)["mode"], proxyOf(configuration)["region"] = "slow", "us"
+	secrets["secrets"].(map[string]any)[store].(map[string]any)["PROXY_TOKEN"].(map[string]any)["value"] = "node-token"
+	var err, secretsErr error
+	current.Configuration, err = canonical(configuration)
+	current.ConfigurationSecrets, secretsErr = canonical(secrets)
+	if err = errors.Join(err, secretsErr); err != nil {
+		t.Fatal(err)
+	}
+	for name, catalog := range map[string]*addon.Catalog{"known": cat, "unknown": addon.EmptyCatalog()} {
+		joined, _, err := JoinNode(repo, current, catalog, "fw2", nil)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		var d map[string]any
+		if err = json.Unmarshal(joined.Configuration, &d); err != nil {
+			t.Fatal(err)
+		}
+		if got := proxyOf(d); got["mode"] != "fast" || got["region"] != "us" {
+			t.Errorf("%s: settings %v", name, got)
+		}
+		var s struct {
+			Secrets map[string]map[string]struct{ Value string }
+		}
+		if err = json.Unmarshal(joined.ConfigurationSecrets, &s); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Secrets[store]["PROXY_TOKEN"].Value; got != "t" {
+			t.Errorf("%s: secret %q", name, got)
+		}
+		again, err := SplitForSync(BackupDocuments{Configuration: joined.Configuration, ConfigurationSecrets: joined.ConfigurationSecrets}, catalog, "fw2", repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []string{"shared/config.json", "shared/secrets.json"} {
+			if !bytes.Equal(again[p], repo[p]) {
+				t.Errorf("%s: %s changed:\n%s", name, p, again[p])
+			}
+		}
+	}
 }

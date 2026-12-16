@@ -34,7 +34,7 @@ func importTree(other, own SyncTree) SyncTree {
 // splitTree splits backup for fw1 with catalog.
 func splitTree(t *testing.T, backup BackupDocuments, catalog *addon.Catalog) SyncTree {
 	t.Helper()
-	tree, err := SplitForSync(backup, catalog, "fw1")
+	tree, err := SplitForSync(backup, catalog, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

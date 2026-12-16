@@ -91,11 +91,8 @@ func validSyncNode(node string) bool {
 }
 
 // addonPropertyShared reports whether an add-on's top-level property is written to the shared folder: declared
-// "shared" by its manifest. A property declared "node", undeclared, or unknown to the catalog is the node's.
+// "shared" by its manifest. A property declared "node" or undeclared is the node's.
 func addonPropertyShared(manifest *addon.Manifest, name string) bool {
-	if manifest == nil {
-		return false
-	}
 	i := slices.IndexFunc(manifest.Properties, func(p addon.Property) bool { return p.Name == name })
 	return i >= 0 && manifest.Properties[i].Sync == "shared"
 }
@@ -103,11 +100,15 @@ func addonPropertyShared(manifest *addon.Manifest, name string) bool {
 // addonSides reports whether an add-on's top-level property is written to the shared folder.
 type addonSides func(addonID, property string) bool
 
-// catalogSides places each property by its manifest in catalog.
-func catalogSides(catalog *addon.Catalog) addonSides {
+// sidesFrom places each property by its manifest in catalog. One of an add-on the catalog does not know stays on the
+// side it is on: shared when shared, a shared configuration document, holds it, else the node's.
+func sidesFrom(catalog *addon.Catalog, shared map[string]any) addonSides {
+	names := addonSettingNames(shared)
 	return func(id, name string) bool {
-		manifest, _ := catalog.ByID(id)
-		return addonPropertyShared(manifest, name)
+		if manifest, known := catalog.ByID(id); known {
+			return addonPropertyShared(manifest, name)
+		}
+		return names[id][name]
 	}
 }
 
@@ -132,13 +133,15 @@ func syncFormat(v any) ([]byte, error) {
 
 // SplitForSync writes a backup's documents in the repository's form, split between the shared folder and node's.
 // The users documents are the caller's to add (identity.SyncDocuments) before EncryptSecrets. catalog is the one the
-// declaration reads with, pinned manifests over the live catalog (catalogWith/catalogAt), not Store.Catalog().
-func SplitForSync(docs BackupDocuments, catalog *addon.Catalog, node string) (SyncTree, error) {
+// declaration reads with, pinned manifests over the live catalog (catalogWith/catalogAt), not Store.Catalog(). base is
+// the tree the split is based on, encrypted or not, nil without one: the properties of an add-on catalog does not know,
+// as on a node restored before it has a catalog, are shared when base's shared folder holds them, else the node's.
+func SplitForSync(docs BackupDocuments, catalog *addon.Catalog, node string, base SyncTree) (SyncTree, error) {
 	if !validSyncNode(node) {
 		return nil, syncInvalid("nodes/" + node)
 	}
 	paths := syncPaths("nodes/" + node)
-	parts, err := splitSync(paths, docs.Configuration, docs.ConfigurationSecrets, catalogSides(catalog))
+	parts, err := splitSync(paths, docs.Configuration, docs.ConfigurationSecrets, sidesFrom(catalog, syncDoc(base, paths[0])))
 	if err != nil {
 		return nil, err
 	}
@@ -473,12 +476,7 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 			}
 		}
 	}
-	sides := func(id, name string) bool {
-		if manifest, known := catalog.ByID(id); known {
-			return addonPropertyShared(manifest, name)
-		}
-		return readShared[id][name]
-	}
+	sides := sidesFrom(catalog, read[0]) // before merging changes read[0]
 	configuration, err := canonical(mergeSync(read[0], read[1]))
 	if err != nil {
 		return RestoreDocuments{}, report, syncInvalid(paths[0])
@@ -507,7 +505,8 @@ func joinSync(tree SyncTree, catalog *addon.Catalog, node string, imp *importSid
 
 // KeepRefusal says why this node may not write its own settings over a pulled head's shared folder (Keep this
 // node's settings): a document of the head of a newer schema than current's, or an add-on property in the head's
-// shared folder that catalog does not know or places on the node, either of which writing would drop. current is
+// shared folder that catalog does not know or places on the node: writing would drop it, or, for an add-on not known,
+// drop one this node does not hold, which it cannot tell from one it removed. current is
 // every document Keep writes, as it writes them (the node's saved version as SplitForSync writes it, and the users'
 // documents); tree is the head's, encrypted or not.
 func KeepRefusal(tree SyncTree, catalog *addon.Catalog, current SyncTree) error {

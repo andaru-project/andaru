@@ -18,7 +18,7 @@ func TestSyncAddonListSecrets(t *testing.T) {
 	_ = json.Unmarshal(backup.ConfigurationSecrets, &secrets)
 	secrets["secrets"].(map[string]any)[addonSecretScope(shipperID)] = map[string]any{"password_aaaaaaaaaaaa": map[string]any{"kind": "addon", "value": "alpha-pass"}}
 	backup.ConfigurationSecrets, _ = canonical(secrets)
-	tree, err := SplitForSync(backup, cat, "fw1")
+	tree, err := SplitForSync(backup, cat, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

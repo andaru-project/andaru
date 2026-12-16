@@ -64,7 +64,7 @@ func (f *importFixture) otherSaveTree(t *testing.T, edit func(d map[string]any),
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, err := config.SplitForSync(docs, catalog, "a")
+	tree, err := config.SplitForSync(docs, catalog, "a", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

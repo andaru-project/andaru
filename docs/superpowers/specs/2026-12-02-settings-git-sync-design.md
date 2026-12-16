@@ -149,6 +149,12 @@ items follow their property. A secret-format property's value goes to the `secre
 - Imported settings are checked against the manifest the receiving node has installed. A property that node does not
   know, or declares on the other side, refuses the import with a notification, as a newer schema does (below). When
   an add-on upgrade moves a property between sides, the node's next commit moves it in the repository.
+- A node that has no manifest for an add-on, as one restored or joined before it has an add-on catalog, moves none of
+  the add-on's properties (amended 2026-12-16, #665). It reads each one on the side the repository holds it, and
+  writes it on the side the commit it builds on holds it: shared when that commit's shared folder has it, otherwise
+  the node's. A secret follows the property that refers to it. An add-on that commit does not hold, such as one from a
+  backup archive, is therefore written to the node folder. Once the node has the manifest, its next commit places the
+  properties as the manifest says.
 
 ## Encrypting secret values
 

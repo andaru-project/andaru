@@ -1026,11 +1026,11 @@ func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, 
 	if err != nil {
 		return "", err
 	}
-	tree, err := config.SplitForSync(docs, catalog, node)
+	previous, err := c.headTree(ctx, head, node)
 	if err != nil {
 		return "", err
 	}
-	previous, err := c.headTree(ctx, head, node)
+	tree, err := config.SplitForSync(docs, catalog, node, previous)
 	if err != nil {
 		return "", err
 	}
