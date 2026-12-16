@@ -1,6 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiClient, ApiError } from '../api';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
 import { act, render, screen, waitFor } from '../test/render';
 import { LoginScreen } from './LoginScreen';
 
@@ -118,4 +119,95 @@ it('says that the provider cannot be reached, and keeps the password form', asyn
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
   expect(screen.getByRole('button', button)).toBeEnabled();
   expect(screen.getByLabelText(/^Password/)).not.toHaveAttribute('aria-invalid', 'true');
+});
+
+// leaving is a sign-in page whose start the test answers, and what the page did with the answer.
+function leaving() {
+  const keep = vi.fn();
+  vi.stubGlobal('sessionStorage', { setItem: keep });
+  const assign = vi.fn();
+  vi.stubGlobal('location', { pathname: '/system/audit', search: '', hash: '', assign });
+  const client = api(Promise.resolve(true));
+  let answer: (page: string) => void = () => {};
+  const started = new Promise<string>((resolve) => { answer = resolve; });
+  const start = vi.spyOn(client, 'startSingleSignOn').mockReturnValue(started);
+  return { client, start, assign, keep, answer: () => act(async () => { answer('https://auth.example.net/authorize'); await started; }) };
+}
+
+async function signInWithPassword() {
+  await userEvent.type(screen.getByLabelText(/^Login/), 'admin');
+  await userEvent.type(screen.getByLabelText(/^Password/), 'secret-pass');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+}
+
+it('stays once signed in with a password, whatever a single sign-on started before answers', async () => {
+  const { client, assign, keep, answer } = leaving();
+  render(<LoginScreen api={client} onLogin={vi.fn().mockResolvedValue({})} />);
+  await userEvent.click(await screen.findByRole('button', button));
+  await signInWithPassword();
+  await answer();
+  expect(assign).not.toHaveBeenCalled();
+  expect(keep).not.toHaveBeenCalled();
+});
+
+it('stays when the sign-in page is gone before the single sign-on answers', async () => {
+  const { client, assign, keep, answer } = leaving();
+  const { unmount } = render(<LoginScreen api={client} onLogin={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', button));
+  unmount();
+  await answer();
+  expect(assign).not.toHaveBeenCalled();
+  expect(keep).not.toHaveBeenCalled();
+});
+
+it('starts one single sign-on while the browser leaves, and offers it again on the way back', async () => {
+  const { client, start, assign, answer } = leaving();
+  render(<LoginScreen api={client} onLogin={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', button));
+  await answer();
+  expect(assign).toHaveBeenCalledOnce();
+  expect(screen.getByRole('button', button)).toBeDisabled();
+  await userEvent.click(screen.getByRole('button', button));
+  expect(start).toHaveBeenCalledOnce();
+
+  // The first load of a page is not a return to it.
+  act(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false })); });
+  expect(screen.getByRole('button', button)).toBeDisabled();
+  act(() => { window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); });
+  expect(screen.getByRole('button', button)).toBeEnabled();
+});
+
+it('starts no single sign-on while a password sign-in is busy', async () => {
+  const { client, start } = leaving();
+  render(<LoginScreen api={client} onLogin={() => new Promise(() => {})} />);
+  await screen.findByRole('button', button);
+  await signInWithPassword();
+  expect(screen.getByRole('button', button)).toBeDisabled();
+  await userEvent.click(screen.getByRole('button', button));
+  expect(start).not.toHaveBeenCalled();
+});
+
+it.each([[undefined], [{}], [{ authorizationUrl: '' }], [{ authorizationUrl: 'http://auth.example.net/authorize' }], [{ authorizationUrl: 'javascript:alert(1)' }]])('opens no page for the answer %j', async (body) => {
+  const assign = vi.fn();
+  vi.stubGlobal('location', { pathname: '/', search: '', hash: '', assign });
+  fetchRoutes({ '/api/v1/session/oidc': { configured: true }, 'POST /api/v1/session/oidc': () => jsonResponse(200, body) });
+  render(<LoginScreen api={new ApiClient()} onLogin={vi.fn()} />);
+  await userEvent.click(await screen.findByRole('button', button));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The request could not be completed.');
+  expect(assign).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  expect(screen.getByRole('button', button)).toBeEnabled();
+});
+
+it('replaces what stopped the last sign-in with what stops the next one', async () => {
+  const unavailable = 'The single sign-on service cannot be reached. Use a password.';
+  const client = api(Promise.resolve(true));
+  let refuse: (error: Error) => void = () => {};
+  vi.spyOn(client, 'startSingleSignOn').mockReturnValue(new Promise((_, reject) => { refuse = reject; }));
+  render(<LoginScreen api={client} notice={unavailable} onLogin={vi.fn()} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(unavailable);
+  await userEvent.click(await screen.findByRole('button', button));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await act(async () => refuse(new ApiError(503, 'PROVIDER_UNAVAILABLE', unavailable)));
+  expect(screen.getAllByText(unavailable)).toHaveLength(1);
 });

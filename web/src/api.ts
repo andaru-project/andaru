@@ -353,7 +353,9 @@ export class ApiClient {
 
   // startSingleSignOn begins a sign-in and answers the provider's page to open.
   async startSingleSignOn() {
-    return (await this.request<{ authorizationUrl: string }>('/api/v1/session/oidc', { method: 'POST' })).authorizationUrl;
+    const page = (await this.request<{ authorizationUrl?: string } | undefined>('/api/v1/session/oidc', { method: 'POST' }))?.authorizationUrl;
+    if (!page || !/^https:\/\//i.test(page)) throw new ApiError(502, 'INVALID_RESPONSE', t('api.requestFailed'));
+    return page;
   }
 
   listSessions() {

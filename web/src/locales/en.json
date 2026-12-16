@@ -5308,7 +5308,7 @@
   "oidc.advanced": "Advanced",
   "oidc.caCertificate": "CA certificate",
   "oidc.caCertificate.help": "For a provider whose certificate a private authority issued: that authority’s certificate, in PEM form. It is trusted for the provider instead of the public ones.",
-  "oidc.changed": "Someone else changed these settings while they were open here. Choose Reset to load what is saved.",
+  "oidc.changed": "Someone else changed these settings while they were open here. Choose {button} to load what is saved.",
   "oidc.check.clientId": "Enter the client ID your provider gave you.",
   "oidc.check.clientSecret": "Enter the client secret your provider gave you.",
   "oidc.check.group": "Enter the group’s name.",

@@ -20,6 +20,7 @@ export function UsersScreen({ api, session, onSaved, onSessionLost }: UsersScree
   const canManage = session.capabilities.includes('users.manage');
   const canReadSettings = session.capabilities.includes('configuration.read');
   const [tab, setTab] = useState<'users' | 'singleSignOn'>('users');
+  const [singleSignOnOpened, setSingleSignOnOpened] = useState(false);
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [nextCursor, setNextCursor] = useState('');
@@ -113,15 +114,15 @@ export function UsersScreen({ api, session, onSaved, onSessionLost }: UsersScree
         {canManage && tab === 'users' && <Button onClick={() => setEditing('new')}>{t('users.create')}</Button>}
       </Group>
       {canReadSettings ? (
-        <Tabs value={tab} onChange={(value) => setTab(value === 'singleSignOn' ? 'singleSignOn' : 'users')}>
+        <Tabs keepMountedMode="display-none" value={tab} onChange={(value) => { setTab(value === 'singleSignOn' ? 'singleSignOn' : 'users'); if (value === 'singleSignOn') setSingleSignOnOpened(true); }}>
           <Tabs.List mb="md">
             <Tabs.Tab value="users">{t('users.tab.users')}</Tabs.Tab>
             <Tabs.Tab value="singleSignOn">{t('users.tab.singleSignOn')}</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="users">{accounts}</Tabs.Panel>
           <Tabs.Panel value="singleSignOn">
-            {/* A save may take roles from accounts. */}
-            {tab === 'singleSignOn' && <SingleSignOnPanel api={api} session={session} onSaved={() => { onSaved?.(); void load(); }} onSessionLost={onSessionLost} />}
+            {/* Read once opened, then kept, so that a draft survives a look at the users. A save may take roles from accounts. */}
+            {singleSignOnOpened && <SingleSignOnPanel api={api} session={session} onSaved={() => { onSaved?.(); void load(); }} onSessionLost={onSessionLost} />}
           </Tabs.Panel>
         </Tabs>
       ) : accounts}

@@ -28,11 +28,27 @@ export function LoginScreen({ api, notice, noticeTone, onLogin }: LoginScreenPro
   const [singleSignOn, setSingleSignOn] = useState(false);
   const [starting, setStarting] = useState(false);
   useEffect(() => { void api.singleSignOn().then(setSingleSignOn, () => {}); }, [api]);
+  // The latest try to sign in: a single sign-on whose start answers after another try, or after the page, does nothing.
+  const attempt = useRef(0);
+  // What brought the person here is said until they try again.
+  const [tried, setTried] = useState(false);
+  useEffect(() => {
+    // Back from the provider, the browser may restore this page as it was left: still starting.
+    const restored = (event: PageTransitionEvent) => { if (event.persisted) setStarting(false); };
+    window.addEventListener('pageshow', restored);
+    return () => {
+      window.removeEventListener('pageshow', restored);
+      attempt.current += 1;
+    };
+  }, []);
   const passwordRef = useRef<HTMLInputElement>(null);
   useErrorField(passwordRef, invalid);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    attempt.current++;
+    setStarting(false);
+    setTried(true);
     setBusy(true);
     setError('');
     try {
@@ -52,26 +68,29 @@ export function LoginScreen({ api, notice, noticeTone, onLogin }: LoginScreenPro
   }
 
   async function startSingleSignOn() {
+    const current = ++attempt.current;
+    setTried(true);
     setStarting(true);
     setError('');
     setConsoleRequired(false);
     setInvalid(false);
     try {
       const page = await api.startSingleSignOn();
+      if (current !== attempt.current) return;
       keepReturnPath();
-      window.location.assign(page);
+      window.location.assign(page); // the button stays busy while the browser leaves: a second start would end this one
     } catch (requestError) {
+      if (current !== attempt.current) return;
       setError(apiErrorMessage(requestError));
-    } finally {
       setStarting(false);
     }
   }
 
   return (
-    <SignInCard title="Andaru" description={t('login.description')} notice={notice} noticeTone={noticeTone} error={error}
+    <SignInCard title="Andaru" description={t('login.description')} notice={tried ? undefined : notice} noticeTone={noticeTone} error={error}
       errorTitle={consoleRequired ? t('login.consoleRequired') : undefined} busy={busy} onSubmit={submit}
       corner={<LanguageSelect compact disabled={busy} onChange={(tag) => chooseLocale(tag)} />}
-      alternative={singleSignOn && <Button variant="default" loading={starting} onClick={() => void startSingleSignOn()}>{t('login.sso')}</Button>}>
+      alternative={singleSignOn && <Button variant="default" disabled={busy} loading={starting} onClick={() => void startSingleSignOn()}>{t('login.sso')}</Button>}>
       <TextInput
         autoComplete="username"
         autoFocus

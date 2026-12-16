@@ -3487,7 +3487,7 @@ export interface CatalogArgs {
   "oidc.advanced": Record<never, never>;
   "oidc.caCertificate": Record<never, never>;
   "oidc.caCertificate.help": Record<never, never>;
-  "oidc.changed": Record<never, never>;
+  "oidc.changed": { button: string | number };
   "oidc.check.clientId": Record<never, never>;
   "oidc.check.clientSecret": Record<never, never>;
   "oidc.check.group": Record<never, never>;

@@ -26,7 +26,8 @@ export function UserDialog({ user, revision, roles, onClose, onSessionLost, onSa
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!/^[a-z0-9][a-z0-9._-]{2,63}$/.test(login)) {
+    // A provider account's login is neither shown nor sent.
+    if (!user?.external && !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(login)) {
       setLoginError(t('users.dialog.loginInvalid'));
       setError('');
       return;

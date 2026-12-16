@@ -148,7 +148,7 @@ it('keeps what was typed when someone else changed the settings, and loads their
   await userEvent.type(await issuer(), '/mine');
   now = object({ ...stored, issuer: 'https://theirs.example.net' }, '9');
   await save();
-  expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed these settings while they were open here.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed these settings while they were open here. Choose Reset to load what is saved.');
   expect(await issuer()).toHaveValue('https://auth.example.net/mine');
   expect(onSaved).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: 'Reset' }));
@@ -213,4 +213,26 @@ it('ends the session it lost, and says why the settings could not be read', asyn
   answer = () => jsonResponse(401, { error: { code: 'AUTHENTICATION_REQUIRED', message: 'Sign in.' } });
   await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
   await waitFor(() => expect(onSessionLost).toHaveBeenCalled());
+});
+
+it('loads what someone else set up meanwhile, with the button the refusal names', async () => {
+  let now = unsetSingleton;
+  panel({
+    '/api/v1/config/oidc': () => now(),
+    'PUT /api/v1/config/oidc': () => jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Version changed.' } }),
+  });
+  await userEvent.click(await screen.findByRole('button', { name: 'Set up single sign-on' }));
+  await userEvent.type(await issuer(), 'https://mine.example.net');
+  await userEvent.type(screen.getByRole('textbox', { name: /^Client ID/ }), 'andaru');
+  await userEvent.type(secret(), 'example-value');
+  await userEvent.type(screen.getByRole('textbox', { name: 'Group at the provider, 1' }), 'network-viewers');
+  await choose('Role of group 1', 'Viewer');
+  now = object(stored);
+  await save();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Choose Cancel to load what is saved.');
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(async () => expect(await issuer()).toHaveValue('https://auth.example.net'));
+  expect(secret()).toHaveValue('');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Reset' })).toBeInTheDocument();
 });
