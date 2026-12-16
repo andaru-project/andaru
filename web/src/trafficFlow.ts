@@ -430,7 +430,7 @@ export function validateProbe(probe: TrafficProbe, snapshot: Snapshot['value']):
 
 const ndpTypes = new Set(['nd-neighbor-solicit', 'nd-neighbor-advert', 'nd-router-solicit', 'nd-router-advert']);
 // webInterfacePort is where andaru-web listens on the management addresses (internal/render/web.go).
-const webInterfacePort = 8443;
+export const webInterfacePort = 8443;
 const mldTypes = new Set(['mld-listener-query', 'mld-listener-report', 'mld-listener-done', 'mld2-listener-report']);
 
 interface LocalOwner {

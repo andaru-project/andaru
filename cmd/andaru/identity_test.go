@@ -109,3 +109,10 @@ func TestIdentityAuditPageTakesNamesAndLatestTimes(t *testing.T) {
 		t.Fatal("audit page with a name and a latest time refused")
 	}
 }
+
+func TestProviderAccountResponse(t *testing.T) {
+	user := `{"id":"0657cce4-d4f9-4d1e-9cae-53a99855bb10","login":"alice","displayName":"Alice","kind":"human","enabled":true,"roleIds":[],"revision":1,"createdAt":1,"updatedAt":1,"external":{"issuer":"https://auth.example.net","subject":"alice"}}`
+	if !validIdentityResponse("user", []byte(user)) || !validIdentityResponse("users", []byte(`{"items":[`+user+`]}`)) {
+		t.Fatal("a provider account is refused")
+	}
+}

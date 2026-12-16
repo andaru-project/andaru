@@ -1,6 +1,12 @@
 import type { AddonCatalogs, EngineMessage, EngineParam } from './i18n';
+// ExternalIdentity is who a provider account is at its OpenID Connect provider. An account without one is local.
+export interface ExternalIdentity {
+  issuer: string;
+  subject: string;
+}
+
 export interface Session {
-  account: { id: string; login: string; displayName: string };
+  account: { id: string; login: string; displayName: string; external?: ExternalIdentity };
   capabilities: string[];
   csrfToken: string;
   expiresAt: string;
@@ -34,6 +40,7 @@ export interface User {
   revision: number;
   createdAt: number;
   updatedAt: number;
+  external?: ExternalIdentity;
 }
 
 export interface Role {
@@ -447,6 +454,23 @@ export interface UpnpService {
 }
 
 export type MetricsAuthMethod = 'basic' | 'bearer' | 'none';
+
+// The OpenID Connect provider people sign in through, as the engine shows it: its secret as a view, never its value.
+export interface OidcSettings {
+  issuer: string;
+  clientId: string;
+  clientSecret: SecretView;
+  scopes?: string[];
+  groupsClaim?: string;
+  // The members of a group, compared exactly, get the role with this ID.
+  roles: Array<{ group: string; role: string }>;
+  caCertificate?: string;
+}
+
+// A secret written as {} keeps the stored one.
+export interface OidcSettingsWrite extends Omit<OidcSettings, 'clientSecret'> {
+  clientSecret: SecretWrite | Record<string, never>;
+}
 
 // The metrics listener as the engine shows it: its secrets as views, never their values.
 export interface MetricsService {

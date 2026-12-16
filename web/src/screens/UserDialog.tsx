@@ -1,8 +1,9 @@
-import { Alert, Button, Checkbox, Group, Modal, MultiSelect, Select, Stack, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Group, Modal, MultiSelect, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useState, type FormEvent } from 'react';
 import { apiErrorMessage } from '../api';
 import { t } from '../i18n';
 import type { Role, User } from '../types';
+import { roleNames } from '../users';
 
 interface UserDialogProps {
   user?: User;
@@ -25,7 +26,8 @@ export function UserDialog({ user, revision, roles, onClose, onSessionLost, onSa
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!/^[a-z0-9][a-z0-9._-]{2,63}$/.test(login)) {
+    // A provider account's login cannot be edited here.
+    if (!user?.external && !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(login)) {
       setLoginError(t('users.dialog.loginInvalid'));
       setError('');
       return;
@@ -49,10 +51,14 @@ export function UserDialog({ user, revision, roles, onClose, onSessionLost, onSa
       <form onSubmit={submit}>
         <Stack>
           {error && <Alert color="red" role="alert" title={t('users.dialog.failed')}>{error}</Alert>}
-          <TextInput data-autofocus error={loginError || undefined} label={t('users.dialog.login')} maxLength={64} required value={login} onChange={(event) => { setLogin(event.currentTarget.value.toLowerCase()); setLoginError(''); }} />
-          <TextInput label={t('users.dialog.displayName')} maxLength={128} value={displayName} onChange={(event) => setDisplayName(event.currentTarget.value)} />
-          <Select allowDeselect={false} data={[{ value: 'human', label: t('users.kind.human') }, { value: 'service', label: t('users.kind.serviceAccount') }]} label={t('users.dialog.kind')} value={kind} onChange={(value) => setKind(value as User['kind'])} />
-          <MultiSelect data={roles.map((role) => ({ value: role.id, label: role.name }))} label={t('users.column.roles')} searchable value={roleIds} onChange={setRoleIds} />
+          {user?.external ? <ProviderAccount user={user} roles={roles} /> : (
+            <>
+              <TextInput data-autofocus error={loginError || undefined} label={t('users.dialog.login')} maxLength={64} required value={login} onChange={(event) => { setLogin(event.currentTarget.value.toLowerCase()); setLoginError(''); }} />
+              <TextInput label={t('users.dialog.displayName')} maxLength={128} value={displayName} onChange={(event) => setDisplayName(event.currentTarget.value)} />
+              <Select allowDeselect={false} data={[{ value: 'human', label: t('users.kind.human') }, { value: 'service', label: t('users.kind.serviceAccount') }]} label={t('users.dialog.kind')} value={kind} onChange={(value) => setKind(value as User['kind'])} />
+              <MultiSelect data={roles.map((role) => ({ value: role.id, label: role.name }))} label={t('users.column.roles')} searchable value={roleIds} onChange={setRoleIds} />
+            </>
+          )}
           <Checkbox checked={enabled} label={t('users.dialog.enabled')} onChange={(event) => setEnabled(event.currentTarget.checked)} />
           <Group justify="flex-end">
             <Button variant="default" onClick={onClose}>{t('common.cancel')}</Button>
@@ -61,5 +67,25 @@ export function UserDialog({ user, revision, roles, onClose, onSessionLost, onSa
         </Stack>
       </form>
     </Modal>
+  );
+}
+
+// ProviderAccount shows what a provider account's sign-ins decide: nothing here can change it.
+function ProviderAccount({ user, roles }: { user: User; roles: Role[] }) {
+  const facts = [
+    [t('users.dialog.displayName'), user.displayName],
+    [t('users.external.issuer'), user.external?.issuer],
+    [t('users.external.subject'), user.external?.subject],
+    [t('users.column.roles'), roleNames(user, roles)],
+  ];
+  return (
+    <>
+      <Text size="sm">{t('users.external.description')}</Text>
+      <Table className="facts" withRowBorders={false} verticalSpacing={2} horizontalSpacing={0} aria-label={t('users.external.label')}>
+        <Table.Tbody>
+          {facts.map(([name, value]) => <Table.Tr key={name}><Table.Th scope="row">{name}</Table.Th><Table.Td className="metrics-url">{value || t('common.none')}</Table.Td></Table.Tr>)}
+        </Table.Tbody>
+      </Table>
+    </>
   );
 }

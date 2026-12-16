@@ -71,6 +71,8 @@ import type {
   NotificationChannel,
   NotificationChannelWrite,
   NotificationList,
+  OidcSettings,
+  OidcSettingsWrite,
   OneToOneNat,
   OrderedList,
   OutboundNat,
@@ -342,6 +344,18 @@ export class ApiClient {
     } finally {
       this.clearSession();
     }
+  }
+
+  // singleSignOn says whether people can also sign in through an OpenID Connect provider.
+  async singleSignOn() {
+    return (await this.request<{ configured?: boolean }>('/api/v1/session/oidc')).configured === true;
+  }
+
+  // startSingleSignOn begins a sign-in and answers the provider's page to open.
+  async startSingleSignOn() {
+    const page = (await this.request<{ authorizationUrl?: string } | undefined>('/api/v1/session/oidc', { method: 'POST' }))?.authorizationUrl;
+    if (!page || !/^https:\/\//i.test(page)) throw new ApiError(502, 'INVALID_RESPONSE', t('api.requestFailed'));
+    return page;
   }
 
   listSessions() {
@@ -781,6 +795,20 @@ export class ApiClient {
     return this.request<SavedObject<MetricsService>>('/api/v1/config/metrics', {
       method: 'PUT', headers: { 'If-Match': `"metrics.${version}"` }, body: JSON.stringify(value),
     }, true);
+  }
+
+  oidc() {
+    return this.singleton<OidcSettings>('/api/v1/config/oidc');
+  }
+
+  saveOidc(value: OidcSettingsWrite, version: string) {
+    return this.request<SavedObject<OidcSettings>>('/api/v1/config/oidc', {
+      method: 'PUT', headers: { 'If-Match': `"oidc.${version}"` }, body: JSON.stringify(value),
+    }, true);
+  }
+
+  deleteOidc(version: string) {
+    return this.request('/api/v1/config/oidc', { method: 'DELETE', headers: { 'If-Match': `"oidc.${version}"` } }, true);
   }
 
   logs(source: LogSource, since?: string, cursor = '') {

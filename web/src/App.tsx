@@ -3,16 +3,32 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BrowserRouter } from 'react-router';
 import { ApiClient, ApiError, apiErrorMessage } from './api';
 import { chooseLocale, t } from './i18n';
+import { openReturnPath } from './pages';
 import { LoginScreen } from './screens/LoginScreen';
 import { Shell } from './Shell';
 import type { Session } from './types';
+
+// What the engine says of a sign-in through the provider that failed, in the address it sends the browser to.
+const signInFailures = {
+  expired: t('login.sso.expired'),
+  failed: t('login.sso.failed'),
+  noAccess: t('login.sso.noAccess'),
+  standby: t('login.sso.standby'),
+  unavailable: t('login.sso.unavailable'),
+};
+
+function signInFailure() {
+  const code = new URLSearchParams(window.location.search).get('signIn');
+  if (code === null) return null;
+  return { text: Object.hasOwn(signInFailures, code) ? signInFailures[code as keyof typeof signInFailures] : signInFailures.failed, tone: 'warning' as const };
+}
 
 export function App() {
   const [connected, setConnected] = useState(true);
   const api = useMemo(() => new ApiClient('', setConnected), []);
   const [session, setSession] = useState<Session | null>(null);
   // What the sign-in page says on arrival: a warning, or info about what the user did.
-  const [notice, setNotice] = useState<{ text: string; tone: 'info' | 'warning' } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; tone: 'info' | 'warning' } | null>(signInFailure);
   const [loading, setLoading] = useState(true);
   const [disconnected, setDisconnected] = useState(false);
 
@@ -27,11 +43,20 @@ export function App() {
     }
   }, [api]);
 
+  // Its code leaves the address bar once read, so that a reload or a bookmark does not repeat it.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('signIn')) return;
+    url.searchParams.delete('signIn');
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }, []);
+
   const connect = useCallback(async () => {
     setLoading(true);
     setDisconnected(false);
     try {
       const current = await api.currentSession();
+      openReturnPath(); // before the account's language, which may reload the page
       await applyAccountLanguage();
       setSession(current);
       setNotice(null);
@@ -63,6 +88,7 @@ export function App() {
 
   async function login(loginName: string, password: string) {
     const current = await api.login(loginName, password);
+    openReturnPath();
     await applyAccountLanguage();
     setSession(current);
     setNotice(null);
@@ -82,6 +108,6 @@ export function App() {
 
   if (loading) return <Container py="xl"><Loader aria-label={t('app.connecting')} /></Container>;
   if (disconnected) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={t('app.disconnected.title')}><Stack><Text>{t('app.disconnected.text')}</Text><Button onClick={() => void connect()}>{t('app.disconnected.retry')}</Button></Stack></Alert></Container>;
-  if (!session) return <LoginScreen notice={notice?.text} noticeTone={notice?.tone} onLogin={login} />;
+  if (!session) return <LoginScreen api={api} notice={notice?.text} noticeTone={notice?.tone} onLogin={login} />;
   return <BrowserRouter><Shell api={api} session={session} connected={connected} onLogout={() => void logout()} onSessionLost={sessionLost} onFactoryReset={factoryReset} /></BrowserRouter>;
 }

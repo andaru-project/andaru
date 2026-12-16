@@ -46,6 +46,7 @@ const preview = (fields: Partial<SyncImportPreview> = {}): SyncImportPreview => 
   accounts: [
     { id: 'u1', login: 'alice', change: 'updated', fields: ['password', 'updatedAt'] },
     { id: 'u2', login: 'bob', change: 'updated', fields: ['displayName'] },
+    { id: 'u3', login: 'carol', change: 'updated', fields: ['external'] },
   ],
   head, principal: 'node:gw1', date: '2026-12-08T09:00:00Z', kind: 'import',
   join: { dropped: [], moved: [], kept: [], upgraded: false },
@@ -113,9 +114,10 @@ describe('SyncStatusView', () => {
     const ddns = within(changes).getByText('ddns/home').closest('tr')!;
     expect(ddns).toHaveTextContent('host, secret ddns-token');
     expect(ddns).toHaveTextContent('Once saved');
-    // Only accounts whose password or roles change are called out.
-    const accounts = screen.getByRole('status', { name: 'Accounts whose password or roles change' });
+    // Only accounts whose password, roles or way to sign in change are called out.
+    const accounts = screen.getByRole('status', { name: 'Accounts whose password, roles or way to sign in change' });
     expect(accounts).toHaveTextContent('alice: password');
+    expect(accounts).toHaveTextContent('carol: how it signs in');
     expect(accounts).not.toHaveTextContent('bob');
     expect(screen.getByRole('status', { name: 'Accepting signs everyone out' })).toBeInTheDocument();
 

@@ -128,7 +128,7 @@ func (f *signInFixture) call(method, target, body string, change func(*http.Requ
 
 func (f *signInFixture) password(t *testing.T) {
 	t.Helper()
-	if w := f.call(http.MethodPost, "/api/v1/session", `{"login":"operator","password":"unique-admin-password-41"}`, nil); w.Code != http.StatusOK {
+	if w := f.call(http.MethodPost, "/api/v1/session", `{"login":"operator","password":"unique-admin-password-41"}`, nil); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "external") {
 		t.Fatalf("password sign-in: %d %s", w.Code, w.Body)
 	}
 }
@@ -267,8 +267,12 @@ func TestProviderSignIn(t *testing.T) {
 	current := func(cookie *http.Cookie) int {
 		return f.call(http.MethodGet, "/api/v1/session", "", func(r *http.Request) { r.AddCookie(cookie) }).Code
 	}
-	if current(session) != http.StatusOK {
-		t.Fatal("the session does not work")
+	var signedIn webSessionResponse
+	if w := f.call(http.MethodGet, "/api/v1/session", "", func(r *http.Request) { r.AddCookie(session) }); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &signedIn) != nil {
+		t.Fatalf("the session does not work: %d %s", w.Code, w.Body)
+	}
+	if e := signedIn.Account.External; e == nil || e.Issuer != f.fake.Issuer || e.Subject != oidctest.Subject {
+		t.Fatalf("the session's account %+v", signedIn.Account)
 	}
 	who := map[string]string{audit.MetadataIssuer: f.fake.Issuer, audit.MetadataSubject: oidctest.Subject}
 	events := f.events(t, before)

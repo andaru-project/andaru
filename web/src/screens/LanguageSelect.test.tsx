@@ -26,10 +26,10 @@ async function pickDeutsch() {
 describe('LanguageSelect', () => {
   it('keeps the login screen pick in this browser only', async () => {
     const fetchMock = fetchRoutes({});
-    render(<LoginScreen onLogin={vi.fn()} />);
+    render(<LoginScreen api={new ApiClient()} onLogin={vi.fn()} />);
     await pickDeutsch();
     expect(chooseLocale).toHaveBeenCalledWith('de');
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/v1/session/oidc']);
   });
 
   it('saves the account language beside its other preferences, then applies it', async () => {

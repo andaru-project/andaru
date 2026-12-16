@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/google/uuid"
 )
 
@@ -42,6 +43,8 @@ type identityUser struct {
 	Revision    int64    `json:"revision"`
 	CreatedAt   int64    `json:"createdAt"`
 	UpdatedAt   int64    `json:"updatedAt"`
+	// External is set on an account that signs in through the OpenID Connect provider.
+	External *identity.ExternalIdentity `json:"external,omitempty"`
 }
 
 type identityToken struct {

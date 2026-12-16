@@ -34,8 +34,10 @@ import {
 } from '../backup';
 import { bytes } from '../format';
 import { t } from '../i18n';
+import { useProviderAccount } from '../providerAccount';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { FactoryResetPanel } from './FactoryResetPanel';
+import { LocalAccountNeeded } from './LocalAccountNeeded';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
 import { SyncPanel } from './SyncPanel';
 import type {
@@ -80,6 +82,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onFactoryRese
   const [exportPassphraseConfirm, setExportPassphraseConfirm] = useState('');
   const [accountPassword, setAccountPassword] = useState('');
   const [createBusy, setCreateBusy] = useState(false);
+  const providerAccount = useProviderAccount();
   const [createError, setCreateError] = useState('');
   const [createSuccess, setCreateSuccess] = useState<{
     filename: string;
@@ -372,7 +375,8 @@ export function BackupScreen({ api, session, hostname, onRestored, onFactoryRese
                 </Text>
               )}
 
-              {sensitiveExport && (
+              {sensitiveExport && providerAccount && <LocalAccountNeeded />}
+              {sensitiveExport && !providerAccount && (
                 <Stack gap="xs">
                   <Alert color="yellow" role="status" title={t('backups.create.encryptedExport.title')}>
                     {t('backups.create.encryptedExport.text')}
@@ -411,7 +415,7 @@ export function BackupScreen({ api, session, hostname, onRestored, onFactoryRese
               )}
 
               <Group>
-                <Button type="submit" loading={createBusy}>
+                <Button type="submit" loading={createBusy} disabled={sensitiveExport && providerAccount}>
                   {sensitiveExport ? t('backups.create.downloadEncrypted') : t('backups.create.download')}
                 </Button>
               </Group>
@@ -581,25 +585,29 @@ export function BackupScreen({ api, session, hostname, onRestored, onFactoryRese
                         {t('backups.preview.writes')}
                         {includesIdentity ? ` ${t('backups.signOutWarning')}` : ''}
                       </Text>
-                      <PasswordInput
-                        label={t('backups.sync.password.label')}
-                        description={t('backups.restore.password.description')}
-                        autoComplete="current-password"
-                        disabled={restoreFlowBusy}
-                        error={restorePasswordError || undefined}
-                        value={restorePassword}
-                        onChange={(event) => { setRestorePassword(event.currentTarget.value); setRestorePasswordError(''); }}
-                      />
-                      <Group>
-                        <Button
-                          color="red"
-                          variant="light"
-                          disabled={restoreFlowBusy}
-                          onClick={() => (restorePassword ? setConfirming(true) : setRestorePasswordError(t('backups.sync.passwordRequired')))}
-                        >
-                          {t('backups.preview.restore')}
-                        </Button>
-                      </Group>
+                      {providerAccount ? <LocalAccountNeeded /> : (
+                        <>
+                          <PasswordInput
+                            label={t('backups.sync.password.label')}
+                            description={t('backups.restore.password.description')}
+                            autoComplete="current-password"
+                            disabled={restoreFlowBusy}
+                            error={restorePasswordError || undefined}
+                            value={restorePassword}
+                            onChange={(event) => { setRestorePassword(event.currentTarget.value); setRestorePasswordError(''); }}
+                          />
+                          <Group>
+                            <Button
+                              color="red"
+                              variant="light"
+                              disabled={restoreFlowBusy}
+                              onClick={() => (restorePassword ? setConfirming(true) : setRestorePasswordError(t('backups.sync.passwordRequired')))}
+                            >
+                              {t('backups.preview.restore')}
+                            </Button>
+                          </Group>
+                        </>
+                      )}
                     </>
                   )}
                 </Stack>

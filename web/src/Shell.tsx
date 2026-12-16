@@ -7,6 +7,8 @@ import { AppFrame } from './AppFrame';
 import { loadChangeState, pendingNotice } from './changes';
 import { highestSeverity, severityColor, useBrowserNotificationsActive } from './notifications';
 import { NotificationToaster } from './NotificationToaster';
+import { pageTitles } from './pages';
+import { ProviderAccountContext } from './providerAccount';
 import { PendingNotice } from './PendingNotice';
 import { FleetWorkspace } from './netplane/FleetWorkspace';
 import { AddonDetailScreen } from './screens/AddonDetailScreen';
@@ -60,47 +62,6 @@ interface ShellProps {
 const systemPollMilliseconds = 60_000;
 const retryMilliseconds = 15_000;
 
-const pageTitles: Record<string, string> = {
-  '/': t('page.root'),
-  '/network/interfaces': t('page.network.interfaces'),
-  '/network/dhcp': t('page.network.dhcp'),
-  '/network/dns': t('page.network.dns'),
-  '/network/virtual-ips': t('page.network.virtual_ips'),
-  '/network/routes': t('page.network.routes'),
-  '/network/topology': t('page.network.topology'),
-  '/network/vlans': t('page.network.vlans'),
-  '/network/vlans/flow': t('page.network.vlans.flow'),
-  '/network/devices': t('page.network.devices'),
-  '/network/clients': t('page.network.clients'),
-  '/network/diagnostics': t('page.network.diagnostics'),
-  '/diagnostics/traffic-flow': t('page.diagnostics.traffic_flow'),
-  '/diagnostics/connections': t('page.diagnostics.connections'),
-  '/firewall/rules': t('page.firewall.rules'),
-  '/firewall/nat': t('page.firewall.nat'),
-  '/firewall/aliases': t('page.firewall.aliases'),
-  '/firewall/zones': t('page.firewall.zones'),
-  '/vpn/wireguard': t('page.vpn.wireguard'),
-  '/vpn/ipsec': t('page.vpn.ipsec'),
-  '/services/ddns': t('page.services.ddns'),
-  '/services/upnp': t('page.services.upnp'),
-  '/vpn/openvpn': t('page.vpn.openvpn'),
-  '/changes': t('page.changes'),
-  '/system/details': t('page.system.details'),
-  '/system/certificates': t('page.system.certificates'),
-  '/system/addons': t('page.system.addons'),
-  '/system/updates': t('page.system.updates'),
-  '/system/backups': t('page.system.backups'),
-  '/system/metrics': t('page.system.metrics'),
-  '/system/notifications': t('page.system.notifications'),
-  '/system/users': t('page.system.users'),
-  '/system/roles': t('page.system.roles'),
-  '/system/tokens': t('page.system.tokens'),
-  '/system/audit': t('page.system.audit'),
-  '/system/logs': t('page.system.logs'),
-  '/system/upgrade': t('page.system.upgrade'),
-  '/system/session': t('page.system.session'),
-};
-
 const pendingBadges: Record<NonNullable<ReturnType<typeof pendingNotice>>['kind'], { color: string; variant: 'light' | 'filled'; label: string }> = {
   unapplied: { color: 'yellow', variant: 'light', label: t('shell.pending.unapplied') },
   activating: { color: 'blue', variant: 'light', label: t('shell.pending.activating') },
@@ -143,7 +104,9 @@ function HeaderNotifications({ notifications }: { notifications: Resource<Notifi
 export function Shell(props: ShellProps) {
   return (
     <ConnectionContext.Provider value={props.connected}>
-      <ShellBody {...props} />
+      <ProviderAccountContext.Provider value={Boolean(props.session.account.external)}>
+        <ShellBody {...props} />
+      </ProviderAccountContext.Provider>
     </ConnectionContext.Provider>
   );
 }
@@ -340,7 +303,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     ['/system/backups', <BackupScreen api={api} session={session} hostname={hostname} onRestored={() => { void reloadChanges(); void reloadNotifications(); void system.reload(); }} onFactoryReset={onFactoryReset} onSessionLost={onSessionLost} />],
     ['/system/metrics', <MetricsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/system/notifications', <NotificationsScreen api={api} session={session} notifications={notifications} hostname={hostname} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
-    ['/system/users', <UsersScreen api={api} session={session} onSessionLost={onSessionLost} />],
+    ['/system/users', <UsersScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/system/roles', <RolesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/system/tokens', <TokensScreen api={api} session={session} onSessionLost={onSessionLost} />],
     ['/system/audit', <AuditScreen api={api} onSessionLost={onSessionLost} />],
@@ -373,7 +336,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
           })()}
           <Menu.Divider />
           <Menu.Item onClick={() => void navigate('/system/session')}>{t('shell.sessionDetails')}</Menu.Item>
-          {capabilities.has('users.read') && <Menu.Item onClick={() => void changePassword()}>{t('shell.changePassword')}</Menu.Item>}
+          {capabilities.has('users.read') && !session.account.external && <Menu.Item onClick={() => void changePassword()}>{t('shell.changePassword')}</Menu.Item>}
         </>
       }
       timeZoneNote={t('shell.timeZoneNote')}
