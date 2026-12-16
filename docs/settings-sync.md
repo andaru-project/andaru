@@ -282,8 +282,11 @@ token is refused. A restore from a backup archive follows the same rule, whateve
 6. Sign in again with a restored administrator account: the restore ends your session (below).
 7. Download the image of every add-on the restored settings enable, on each add-on's page: an add-on whose image is
    not downloaded refuses the apply. A node that has no add-on catalog yet, because it needs the restored settings to
-   reach the internet, cannot: choose **Turn off** on the add-on under **System**, **Add-ons**, apply, and turn it on
-   again once the catalog and its image are downloaded.
+   reach the internet, cannot: choose **Turn off** on the add-on under **System**, **Add-ons**, and in step 8 apply the
+   saved version this makes. Once the catalog and the image are downloaded, turn the add-on on again, then apply and
+   confirm that change too. On any other node that shares the repository, the settings that wait meanwhile turn the
+   add-on off and drop its shared settings and secrets: accept them there only once the add-on is on again on this node
+   and that change has arrived.
 8. Open **Review and apply**, apply the restored saved version, and confirm it. An apply that is not confirmed in time
    rolls back. If the restored settings change the roles, the apply ends your session: sign in again as an
    administrator to confirm it before its deadline.
