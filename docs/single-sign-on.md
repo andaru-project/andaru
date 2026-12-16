@@ -4,9 +4,9 @@ People can sign in to Andaru's web interface through an OpenID Connect provider,
 Authelia. Their groups at the provider decide their roles in Andaru. Signing in with a local password keeps working,
 whatever state the provider is in.
 
-The settings are on **System › Users**, in the **Single sign-on** tab. Seeing them takes the capabilities `users.read`
-and `configuration.read`; changing them takes `configuration.write` and `users.manage` as well. They take effect as soon
-as they are saved, without an apply.
+The settings are on **System › Users**, in the **SSO** (single sign-on) tab. Seeing them takes the capabilities
+`users.read` and `configuration.read`; changing them takes `configuration.write` and `users.manage` as well. They take
+effect as soon as they are saved, without an apply.
 
 ## Before you start
 
@@ -22,7 +22,7 @@ as they are saved, without an apply.
 
 ## Set up
 
-1. Open **System › Users**, then **Single sign-on**. **Register at your provider** lists the redirect URIs, such as
+1. Open **System › Users**, then **SSO**. **Register at your provider** lists the redirect URIs, such as
    `https://192.0.2.1:8443/api/v1/session/oidc/callback`.
 2. At the provider, create a confidential client (one with a secret) for Andaru:
    - Register each redirect URI exactly as the page shows it. There is one for each static IPv4 address of the
@@ -104,7 +104,7 @@ As documented for version 4.39
 
 ## Accounts and roles
 
-The first sign-in creates an account in Andaru for the person, marked **Single sign-on** in the list of users. Andaru
+The first sign-in creates an account in Andaru for the person, marked **SSO** in the list of users. Andaru
 recognizes people by the issuer and the identifier the provider gives them, never by name or email address, so a local
 account with the same login stays a separate account. If the login is taken, the new account gets a number, such as
 `casey-2`.
@@ -152,7 +152,7 @@ provider tell Andaru, as follows.
 With *back-channel logout*, the provider tells Andaru when it signs someone out, and Andaru ends that person's
 sessions. It is optional, and needs the following:
 
-- **The URL.** Enter the **Back-channel logout URL** of the **Single sign-on** tab, such as
+- **The URL.** Enter the **Back-channel logout URL** of the **SSO** tab, such as
   `https://192.0.2.1:8443/api/v1/session/oidc/logout`, in the client's settings at the provider. A provider takes one
   such URL. Any IP address Andaru's web interface answers at works; a DNS name does not.
 - **Reachability.** The provider itself, not the browser, must be able to open that URL. If you limited management

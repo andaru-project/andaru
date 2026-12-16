@@ -188,6 +188,14 @@ it('keeps what was typed when a refused save changed nothing', async () => {
   expect(onSaved).not.toHaveBeenCalled();
 });
 
+it('says the settings changed when someone else turned single sign-on off first', async () => {
+  panel({ '/api/v1/config/oidc': object(stored), 'DELETE /api/v1/config/oidc': () => jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'Not found.' } }) });
+  await issuer();
+  await userEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+  await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Turn off single sign-on' }));
+  expect(await screen.findByText('Someone else changed these settings while they were open here. Choose Reset to load what is saved.')).toBeInTheDocument();
+});
+
 it('is turned off once confirmed', async () => {
   const { writes, onSaved } = panel({ '/api/v1/config/oidc': object(stored), 'DELETE /api/v1/config/oidc': () => new Response(null, { status: 204 }) });
   await issuer();
