@@ -174,13 +174,14 @@ func (s *store) AuthenticatePasswordWithIntent(ctx context.Context, login, passw
 			return LoginResult{}, err
 		}
 	}
-	return s.createSession(ctx, account.ID, accountEpoch, passwordEpoch, authorizationEpoch)
+	return s.createSession(ctx, account.ID, "", accountEpoch, passwordEpoch, authorizationEpoch)
 }
 
 // StartProviderSession creates a session of the provider account accountID, whom the provider has just authenticated and
-// SyncProviderAccount let in, after beforeSession. ErrAuthentication refuses any other account, and one disabled or
-// without a role.
-func (s *store) StartProviderSession(ctx context.Context, accountID string, authorizationEpoch uint64, beforeSession func() error) (LoginResult, error) {
+// SyncProviderAccount let in, after beforeSession. providerSID is the provider's ID of its own session, by which a logout
+// there finds this one; one that is missing or not usable is left out. ErrAuthentication refuses any other account, and
+// one disabled or without a role.
+func (s *store) StartProviderSession(ctx context.Context, accountID, providerSID string, authorizationEpoch uint64, beforeSession func() error) (LoginResult, error) {
 	accountEpoch, err := readEpoch(ctx, s.db, "account_epoch:"+accountID)
 	if err != nil {
 		return LoginResult{}, err
@@ -199,10 +200,10 @@ func (s *store) StartProviderSession(ctx context.Context, accountID string, auth
 	if err = beforeSession(); err != nil {
 		return LoginResult{}, err
 	}
-	return s.createSession(ctx, accountID, accountEpoch, passwordEpoch, authorizationEpoch)
+	return s.createSession(ctx, accountID, providerSID, accountEpoch, passwordEpoch, authorizationEpoch)
 }
 
-func (s *store) createSession(ctx context.Context, accountID string, accountEpoch, passwordEpoch, authorizationEpoch uint64) (LoginResult, error) {
+func (s *store) createSession(ctx context.Context, accountID, providerSID string, accountEpoch, passwordEpoch, authorizationEpoch uint64) (LoginResult, error) {
 	credentials, err := createSessionCredentials()
 	if err != nil {
 		return LoginResult{}, err
@@ -249,8 +250,8 @@ func (s *store) createSession(ctx context.Context, accountID string, accountEpoc
 		(SELECT session_selector FROM sessions WHERE account_id=? ORDER BY created_at DESC,session_selector DESC LIMIT -1 OFFSET ?)`, accountID, accountID, maxAccountSessions-1); err != nil {
 		return LoginResult{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO sessions(session_selector,session_hash,csrf_selector,csrf_hash,account_id,auth_epoch,account_epoch,password_epoch,created_at,last_seen_at,expires_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`, credentials.sessionSelector[:], sessionHash[:], credentials.csrfSelector[:], csrfHash[:], accountID, authorizationEpoch, accountEpoch, passwordEpoch, createdAt, now, expires.Unix()); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO sessions(session_selector,session_hash,csrf_selector,csrf_hash,account_id,auth_epoch,account_epoch,password_epoch,created_at,last_seen_at,expires_at,provider_sid)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, credentials.sessionSelector[:], sessionHash[:], credentials.csrfSelector[:], csrfHash[:], accountID, authorizationEpoch, accountEpoch, passwordEpoch, createdAt, now, expires.Unix(), sql.NullString{String: providerSID, Valid: printable(providerSID, 255)}); err != nil {
 		return LoginResult{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -545,11 +546,11 @@ func (s *store) RevokeSessionWithIntent(ctx context.Context, accountID, selector
 	defer tx.Rollback()
 	var storedAccountID string
 	err = tx.QueryRowContext(ctx, "SELECT account_id FROM sessions WHERE session_selector=?", selectorBytes).Scan(&storedAccountID)
-	if err == sql.ErrNoRows || storedAccountID != accountID {
-		return ErrNotFound
-	}
-	if err != nil {
+	if err != nil && err != sql.ErrNoRows {
 		return err
+	}
+	if err != nil || storedAccountID != accountID {
+		return ErrNotFound
 	}
 	if beforeDelete != nil {
 		if err = beforeDelete(); err != nil {

@@ -4,17 +4,20 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"slices"
 	"strconv"
 )
 
+// printable reports 1 to limit characters of printable ASCII.
+func printable(value string, limit int) bool {
+	return value != "" && len(value) <= limit && !slices.ContainsFunc([]byte(value), func(c byte) bool { return c < ' ' || c > '~' })
+}
+
 // Valid reports an issuer and subject the store takes: printable ASCII, as the audit log does.
 func (e ExternalIdentity) Valid() bool {
-	printable := func(value string, limit int) bool {
-		return value != "" && len(value) <= limit && !slices.ContainsFunc([]byte(value), func(c byte) bool { return c < ' ' || c > '~' })
-	}
 	return printable(e.Issuer, 512) && printable(e.Subject, 255)
 }
 
@@ -97,6 +100,33 @@ func (s *store) RetainProviderRoles(ctx context.Context, id string, keep []strin
 	}
 	_, _, err = s.updateAccount(ctx, tx, account, UpdateAccountInput{RoleIDs: &roleIDs})
 	return err
+}
+
+// ProviderSessions are the sessions a logout at external's issuer names: those that began in the provider's session
+// providerSID, of the subject alone when there is one, or without providerSID all the subject's. ErrInvalid refuses a
+// logout with neither.
+func (s *store) ProviderSessions(ctx context.Context, external ExternalIdentity, providerSID string) ([]ProviderSession, error) {
+	if external.Subject == "" && providerSID == "" {
+		return nil, ErrInvalid
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT s.account_id,s.session_selector,e.subject
+		FROM sessions s JOIN external_identities e ON e.account_id=s.account_id
+		WHERE e.issuer=?1 AND (?2='' OR e.subject=?2) AND (?3='' OR s.provider_sid=?3)`, external.Issuer, external.Subject, providerSID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var sessions []ProviderSession
+	for rows.Next() {
+		var session ProviderSession
+		var selector []byte
+		if err = rows.Scan(&session.AccountID, &selector, &session.Subject); err != nil {
+			return nil, err
+		}
+		session.Selector = base64.RawURLEncoding.EncodeToString(selector)
+		sessions = append(sessions, session)
+	}
+	return sessions, rows.Err()
 }
 
 // providerLogin is the login of a new provider account: the person's preferred username, or one made from their

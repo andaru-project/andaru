@@ -670,8 +670,8 @@ type heldStore struct {
 	arrived, release chan struct{}
 }
 
-func (s heldStore) StartProviderSession(ctx context.Context, id string, epoch uint64, before func() error) (identity.LoginResult, error) {
-	result, err := s.Store.StartProviderSession(ctx, id, epoch, before)
+func (s heldStore) StartProviderSession(ctx context.Context, id, sid string, epoch uint64, before func() error) (identity.LoginResult, error) {
+	result, err := s.Store.StartProviderSession(ctx, id, sid, epoch, before)
 	s.arrived <- struct{}{}
 	<-s.release
 	return result, err

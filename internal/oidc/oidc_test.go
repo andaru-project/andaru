@@ -152,7 +152,7 @@ func TestIDTokenChecks(t *testing.T) {
 		keys[i] = jose.JSONWebKey{Key: key, Algorithm: "RS256"}
 	}
 	f.fake.UseKey(keys[0].Key.(*rsa.PrivateKey), jose.RS256)
-	const checked = "its signature, issuer, audience or times"
+	const checked = "its signature, issuer, audience, times or form"
 	claim := func(name string, value any) func(*oidctest.Answers) {
 		return func(a *oidctest.Answers) { a.Claims[name] = value }
 	}

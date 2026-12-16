@@ -300,7 +300,7 @@ func (h *webAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.session(w, r, source)
 		return
 	}
-	if r.URL.Path == oidcPath || r.URL.Path == oidcCallbackPath {
+	if r.URL.Path == oidcPath || r.URL.Path == oidcCallbackPath || r.URL.Path == oidcLogoutPath {
 		h.oidc(w, r, source)
 		return
 	}

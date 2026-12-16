@@ -3513,6 +3513,8 @@ export interface CatalogArgs {
   "oidc.provider.title": Record<never, never>;
   "oidc.readOnly": Record<never, never>;
   "oidc.register.help": Record<never, never>;
+  "oidc.register.logout": Record<never, never>;
+  "oidc.register.logoutHelp": Record<never, never>;
   "oidc.register.title": Record<never, never>;
   "oidc.remove": Record<never, never>;
   "oidc.remove.text": Record<never, never>;

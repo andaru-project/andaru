@@ -53,7 +53,7 @@ func TestSyncProviderAccountReplacesRoles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = s.createSession(ctx, alice.ID, account, 0, 0); err != nil {
+		if _, err = s.createSession(ctx, alice.ID, "", account, 0, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -533,7 +533,7 @@ func TestRetainProviderRoles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.createSession(ctx, alice.ID, epoch, 0, 0); err != nil {
+	if _, err = s.createSession(ctx, alice.ID, "", epoch, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	check := func(name string, keep, want []string, moved int64, sessions int) {

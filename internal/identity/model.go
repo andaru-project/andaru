@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	LayoutVersion       = 5
+	LayoutVersion       = 6
 	MaxAccounts         = 10_000
 	MaxRoleAssignments  = 10_002
 	MaxAccountPageSize  = 100
@@ -154,6 +154,13 @@ type Session struct {
 	ExpiresAt  time.Time
 }
 
+// ProviderSession is a session a logout at the provider names.
+type ProviderSession struct {
+	AccountID string
+	Selector  string
+	Subject   string
+}
+
 type Principal struct {
 	Account            Account
 	Actor              authz.Actor
@@ -208,7 +215,8 @@ type Store interface {
 	AccountByExternal(context.Context, ExternalIdentity) (Account, error)
 	SyncProviderAccount(context.Context, ProviderSignIn) (Account, error)
 	RetainProviderRoles(context.Context, string, []string) error
-	StartProviderSession(ctx context.Context, accountID string, authorizationEpoch uint64, beforeSession func() error) (LoginResult, error)
+	StartProviderSession(ctx context.Context, accountID, providerSID string, authorizationEpoch uint64, beforeSession func() error) (LoginResult, error)
+	ProviderSessions(ctx context.Context, external ExternalIdentity, providerSID string) ([]ProviderSession, error)
 	BeginProviderSignIn(ctx context.Context, source string) error
 	ProviderSignInFailed(ctx context.Context, source string) error
 	ListAccounts(context.Context, string, int) (AccountPage, error)

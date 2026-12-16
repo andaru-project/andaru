@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { ApiError } from './api';
-import { checkOidc, oidcDraftOf, oidcErrors, oidcPayload, oidcRedirectUris, storedClientSecret } from './oidcEdit';
+import { checkOidc, oidcDraftOf, oidcErrors, oidcPayload, oidcUrls, storedClientSecret } from './oidcEdit';
 import type { OidcSettings, Snapshot } from './types';
 
 const saved: OidcSettings = {
@@ -48,12 +48,26 @@ it('maps refusals of the section and of the whole configuration onto the same fi
   expect([...oidcErrors(error).keys()].sort()).toEqual(['clientSecret', 'issuer', 'roles/1/role', 'scopes']);
 });
 
-it('lists a redirect URI for each static management address and for the address in use', () => {
+it('lists a redirect URI for each static management address and for the address in use, and one logout URL', () => {
   const value = (ipv4: object | undefined) => ({ management: { segment: 'm' }, segments: [{ id: 'other', addressing: { ipv4: { mode: 'static', addresses: ['198.51.100.1/24'] } } }, { id: 'm', addressing: { ipv4 } }] }) as unknown as Snapshot['value'];
   const at = (origin: string) => `${origin}/api/v1/session/oidc/callback`;
   const fixed = value({ mode: 'static', addresses: ['192.0.2.1/24', '192.0.2.2/24'] });
-  expect(oidcRedirectUris(fixed, 'https://router.example.net:8443')).toEqual([at('https://192.0.2.1:8443'), at('https://192.0.2.2:8443'), at('https://router.example.net:8443')]);
-  expect(oidcRedirectUris(fixed, 'https://192.0.2.1:8443')).toHaveLength(2);
-  expect(oidcRedirectUris(value(undefined), 'https://192.0.2.9:8443')).toEqual([at('https://192.0.2.9:8443')]);
-  expect(oidcRedirectUris(undefined, 'http://localhost')).toEqual([]);
+  const logout = (origin: string) => `${origin}/api/v1/session/oidc/logout`;
+  expect(oidcUrls(fixed, 'https://198.51.100.9:8443')).toEqual({
+    redirectUris: [at('https://192.0.2.1:8443'), at('https://192.0.2.2:8443'), at('https://198.51.100.9:8443')], logoutUrl: logout('https://192.0.2.1:8443'),
+  });
+  expect(oidcUrls(fixed, 'https://192.0.2.1:8443').redirectUris).toHaveLength(2);
+  expect(oidcUrls(value(undefined), 'https://192.0.2.9:8443')).toEqual({ redirectUris: [at('https://192.0.2.9:8443')], logoutUrl: logout('https://192.0.2.9:8443') });
+  expect(oidcUrls(undefined, 'http://localhost')).toEqual({ redirectUris: [], logoutUrl: undefined });
+});
+
+it('lists no address for a management segment or an address that is missing or empty', () => {
+  const value = (management: object | undefined, id: string | undefined, addresses: unknown) => ({ management, segments: [{ id, addressing: { ipv4: { mode: 'static', addresses } } }] }) as unknown as Snapshot['value'];
+  const none = { redirectUris: [], logoutUrl: undefined };
+  for (const management of [undefined, {}, { segment: '' }]) {
+    expect(oidcUrls(value(management, management && 'segment' in management ? '' : undefined, ['192.0.2.1/24']), 'http://localhost')).toEqual(none);
+  }
+  expect(oidcUrls(value({ segment: 'm' }, 'm', ['', null, '/24']), 'http://localhost')).toEqual(none);
+  expect(oidcUrls(value({ segment: 'm' }, 'm', ['', null, '192.0.2.1/24']), 'http://localhost').logoutUrl).toBe('https://192.0.2.1:8443/api/v1/session/oidc/logout');
+  expect(oidcUrls(value({ segment: 'm' }, 'm', null), 'http://localhost')).toEqual(none);
 });

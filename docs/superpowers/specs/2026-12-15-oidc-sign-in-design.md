@@ -321,6 +321,9 @@ CREATE TABLE external_identities (
 An account with a row here is a *provider account*. The API never turns a local account into one, nor the other way
 around; a restore or an import replaces accounts with those of its documents (section 5).
 
+`provider_sid` is the `sid` of the ID token a session came from (section 7). One that is not 1 to 255 printable ASCII
+characters is not stored: the sign-in goes on, and no logout by `sid` finds that session.
+
 Every change to accounts, passwords and tokens already ends in one check of the whole store,
 `validateAdministratorInvariant`: `finishMutation` and `finishTokenMutation` call it, and so does a restore. Sessions
 and rate limits do not, and change nothing it looks at. A second rule joins it there: **a provider account is human, is
@@ -378,7 +381,7 @@ person, an administrator with `tokens.manageAll`, or root. Automation uses a ser
 account and not to the person who created them, so they are revoked there.
 
 **Give a password again.** Several operations ask for the signed-in account's password: exporting secrets, restoring a
-backup, the settings sync's administration, a factory reset, setting another account's password, and creating an API
+backup, some steps of settings sync, a factory reset, setting another account's password, and creating an API
 token scoped to every capability. They are for local accounts only, so a provider account's session cannot perform them even as Administrator. The interface says that a
 local account is needed, in place of a password field nobody can fill.
 
@@ -439,13 +442,17 @@ It belongs in the first version. The issue asks for it, and without it only an a
 of section 4. It is the last pull request, because sign-in is complete without it.
 
 `POST /api/v1/session/oidc/logout`, with a form field `logout_token`, at most 16 KiB. The provider calls it directly, so
-there is no cookie, session or `Origin`; the signature is the authentication.
+there is no cookie, session or `Origin`; the signature is the authentication. A request that has an `Origin` header,
+whatever its value, comes from a browser and not from a provider. The engine refuses it before the limiter and the token
+check, and does not count it (section 8).
 
 **Checks** ([Back-Channel Logout](https://openid.net/specs/openid-connect-backchannel-1_0.html) §2.6). go-oidc's
 `VerifyLogout` checks the signature and algorithm, `iss`, `aud`, `exp`, `jti`, the `events` member, the presence of
 `sub` or `sid`, and the absence of `nonce`. Andaru adds the single audience, the presence of `iat`, and, when the token
-has a `typ`, that it is `logout+jwt` or `JWT`. The absent nonce and the event keep an ID token and a logout token from
-standing in for each other.
+has a `typ`, that it is `logout+jwt` or `JWT`, in upper or lower case as media types are. The absent nonce and the
+event keep an ID token and a logout token from standing in for each other. An empty `sid` counts as none. The request
+needs exactly one `logout_token`; other form fields are ignored (§2.5). The client secret plays no part, so a logout
+works while a restore has left it unresolved.
 
 **Which sessions end.** Each session stores the `sid` of the ID token that created it, when there was one.
 
@@ -455,9 +462,15 @@ standing in for each other.
 | `sid` and `sub` | That account's sessions with that `sid` |
 | `sub` only | All the account's sessions (§2.4) |
 
-**Answers.** `200` when the token is valid, also when nothing matched (§2.7), and `400` otherwise, both with
-`Cache-Control: no-store` (§2.8). An attempt still in progress is not affected: a logout that arrives
-just before its session exists ends nothing, and that session lasts until its normal limits.
+Each ends the way an administrator's revocation ends one: its requests are refused at once, and an open event stream
+(`/api/v1/events`) closes at its next heartbeat, within 25 seconds. The fleet's stream
+(`/api/v1/fleet/events/stream`) checks its session only when it opens, so neither a logout nor a revocation closes it;
+that is not part of this design. If one session cannot be ended the others still are.
+
+**Answers.** `200` when the token is valid, also when nothing matched (§2.7), and `400` otherwise, also when a session
+could not be ended, both with `Cache-Control: no-store` (§2.8) and no body. The reason is in the engine's log only. A
+refused logout is not an audit record, since anyone can send one. An attempt still in progress is not affected: a logout
+that arrives just before its session exists ends nothing, and that session lasts until its normal limits.
 
 **No replay store.** The `jti` check is optional in §2.6. Replaying a valid token can only end sessions of the same
 person again until the token expires, and reading one takes breaking the provider's TLS connection.
@@ -467,8 +480,13 @@ and management access restricted by `allowedSources` must include it. A provider
 The settings page shows the URL beside the redirect URIs. A provider has one such URL per client, so a pair of nodes
 gets logouts on one node only; the other relies on session limits.
 
-**Support** as of 2026-12-15: Authentik announces it in its metadata, VoidAuth enables it, and Authelia does not have it
-yet. Where it is missing, everything else works.
+**On a standby** a logout works as on the active node. It ends the standby's own sessions, which are never shared, and
+writes no account (section 5).
+
+**Support** as of 2026-12-16: Authentik announces it in its metadata, and Authelia does not have it yet. VoidAuth enables
+it but cannot deliver to a private address, which is where Andaru usually is: version 1.19.4 uses oidc-provider 9.13.0,
+which closes every connection to a special-use address (`lib/helpers/fetch_request.js`), and sets no `fetch` of its own.
+Where it is missing, everything else works.
 
 ## 8. Audit, errors and limits
 
@@ -480,7 +498,7 @@ yet. Where it is missing, everything else works.
 | Account created | `account.created`, actor system, same metadata, in the same operation |
 | Roles replaced | `account.updated`, actor system, `changed=true` |
 | Refused | `login.failure`, with a reason code, the configured `issuer`, and `subject` once the ID token is verified |
-| Provider ended sessions | `session.revoked` for each session, actor system, reason `provider_logout` |
+| Provider ended sessions | `session.revoked` for each session, actor system, reason `provider_logout`, metadata `issuer` and `subject`, as the target is the session and names no person |
 | Reconciliation removed roles | `account.updated`, actor system |
 
 The store accepts only known metadata keys and at most 64 characters of a narrow alphabet. `issuer` and `subject` become
@@ -540,7 +558,14 @@ attempt, since a hostile page could send those from the victim's browser; an unr
 access, whom the provider authenticated.
 
 Starting an attempt costs the provider nothing once its metadata is cached. While the provider is down, concurrent
-starts share one discovery request. Logout tokens that fail verification count in the single sign-on kinds too.
+starts share one discovery request.
+
+Logout tokens that fail verification count in the single sign-on kinds too, and a source over its limit is refused
+before its token is looked at. Not counted: a request without exactly one `logout_token`, and an unreachable provider.
+Nor is a request with an `Origin` header, so a hostile page cannot spend a visitor's limit by having their browser send
+junk tokens: browsers put an `Origin`, `null` at least, on every form another site posts. Whoever shares the provider's
+source (its IPv4 address or IPv6 /64, so also a proxy or NAT in front of both) can keep its logouts from being heard for
+as long as they go on failing.
 
 **Waiting requests.** andaru-web has 64 connections to the engine, and a request that waits for the provider holds one.
 So the engine lets at most 8 requests wait for the provider at once: starts, callbacks and logouts together. Above
@@ -642,13 +667,18 @@ Deterministic, with no network but the loopback and no real clock:
 - **Secrets.** A token endpoint that echoes the client secret and a token in its error: neither appears in the logs,
   the answer or the audit record.
 - **Back-channel logout.** Tokens with `sid` only, `sub` only and both end exactly the sessions of section 7; one that
-  matches nothing gets `200`, an invalid one `400`.
+  matches nothing gets `200`, an invalid one `400`. One wrong case per check, an ID token among them. Sessions of other
+  accounts, other issuers and local accounts stay. An open stream closes. Failures limit single sign-on and not
+  passwords, and the ninth waiting request gets `400`. With an `Origin`, a valid token ends nothing and a bad one counts
+  nothing. On a standby the identity revision does not move. andaru-web passes the route on without an `Origin`, and no
+  other.
 - **Web interface.** Each code and an unknown one, the button with and without the section, the return path with an
   outside address, provider accounts' dialogs, and the Tokens screen of a provider account: no button and the reason,
   as its own and as a chosen owner.
 
 In the lab, before the last pull request closes the issue: one sign-in and one back-channel logout with Authentik and
-VoidAuth, a sign-in with Authelia (UserInfo), and the cookies of section 2 in Firefox, Chromium and Safari.
+VoidAuth, a sign-in with Authelia (UserInfo), and the cookies of section 2 in Firefox, Chromium and Safari. VoidAuth's
+logout needs an Andaru at an address it sends to (section 7).
 
 ## 12. Implementation order
 
