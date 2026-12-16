@@ -462,10 +462,9 @@ works while a restore has left it unresolved.
 | `sid` and `sub` | That account's sessions with that `sid` |
 | `sub` only | All the account's sessions (§2.4) |
 
-Each ends the way an administrator's revocation ends one: its requests are refused at once, and an open event stream
-(`/api/v1/events`) closes at its next heartbeat, within 25 seconds. The fleet's stream
-(`/api/v1/fleet/events/stream`) checks its session only when it opens, so neither a logout nor a revocation closes it;
-that is not part of this design. If one session cannot be ended the others still are.
+Each ends the way an administrator's revocation ends one: its requests are refused at once, and its open event
+streams (`/api/v1/events` and `/api/v1/fleet/events/stream`) close at their next check, made every 25 seconds. If one
+session cannot be ended the others still are.
 
 **Answers.** `200` when the token is valid, also when nothing matched (§2.7), and `400` otherwise, also when a session
 could not be ended, both with `Cache-Control: no-store` (§2.8) and no body. The reason is in the engine's log only. A

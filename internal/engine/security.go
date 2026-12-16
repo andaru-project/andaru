@@ -215,7 +215,7 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.ConfigurationWrite, "/api/v1/fleet/targets/{id}/poll", http.MethodPost)
 	add(authz.StatusRead, "/api/v1/fleet/diagnostics", read...)
 	add(authz.ConfigurationWrite, "/api/v1/fleet/diagnostics", http.MethodPost)
-	add(authz.StatusRead, "/api/v1/fleet/events/stream", http.MethodGet)
+	add(authz.StatusRead, fleetEventsPath, http.MethodGet)
 	add(authz.StatusRead, "/api/v1/system/update", read...)
 	add(authz.ConfigurationApply, "/api/v1/system/update/check", http.MethodPost)
 	add(authz.ConfigurationApply, "/api/v1/system/update/stage", http.MethodPost)
