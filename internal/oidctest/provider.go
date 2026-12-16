@@ -218,9 +218,33 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	answer(w, map[string]any{"access_token": AccessToken, "token_type": "Bearer", "expires_in": 60, "id_token": sign(claims)})
 }
 
+// LogoutToken is a logout token of the provider's about Subject and session, with a typ unless it is nil. A nil value
+// in changes removes the claim.
+func (p *Provider) LogoutToken(typ any, session string, changes map[string]any) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := p.now()
+	claims, err := json.Marshal(merged(map[string]any{
+		"iss": p.Issuer, "aud": ClientID, "sub": Subject, "sid": session, "jti": "logout-1",
+		"iat": now.Unix(), "exp": now.Add(2 * time.Minute).Unix(),
+		"events": map[string]any{"http://schemas.openid.net/event/backchannel-logout": map[string]any{}},
+	}, changes))
+	if err != nil {
+		panic(err)
+	}
+	return SignTyped(p.key, typ, claims)
+}
+
 // Sign signs claims with key, and its algorithm.
-func Sign(key jose.JSONWebKey, claims []byte) string {
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.SignatureAlgorithm(key.Algorithm), Key: key}, nil)
+func Sign(key jose.JSONWebKey, claims []byte) string { return SignTyped(key, nil, claims) }
+
+// SignTyped signs claims as Sign does, with a typ in the header unless it is nil.
+func SignTyped(key jose.JSONWebKey, typ any, claims []byte) string {
+	options := &jose.SignerOptions{}
+	if typ != nil {
+		options.WithHeader(jose.HeaderType, typ)
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.SignatureAlgorithm(key.Algorithm), Key: key}, options)
 	if err != nil {
 		panic(err)
 	}

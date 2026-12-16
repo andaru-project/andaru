@@ -82,11 +82,15 @@ export function oidcErrors(error: unknown): Map<string, string> {
   return fieldErrors(error, (path) => oidcField.exec(path.replace(/^\/oidc(?=\/|$)/, '').replace(/^\//, ''))?.[1] ?? '');
 }
 
-// oidcRedirectUris are the addresses the provider may send people back to: one for each address the web interface
-// listens on, the management segment's static IPv4 ones (internal/render/web.go), and the one this page is open at.
-export function oidcRedirectUris(value: Snapshot['value'] | undefined, origin = window.location.origin): string[] {
+// oidcUrls are what to register at the provider: the addresses it may send people back to, one for each address the web
+// interface listens on, the management segment's static IPv4 ones (internal/render/web.go), and the one this page is
+// open at; and where it reports that it signed someone out, at the first of them, since it takes one.
+export function oidcUrls(value: Snapshot['value'] | undefined, origin = window.location.origin): { redirectUris: string[]; logoutUrl?: string } {
   const ipv4 = value?.segments?.find((s) => s.id === value.management?.segment)?.addressing?.ipv4;
   const origins = (ipv4?.mode === 'static' ? ipv4.addresses ?? [] : []).map((a) => `https://${a.split('/')[0]}:${webInterfacePort}`);
   if (origin.startsWith('https://')) origins.push(origin);
-  return [...new Set(origins)].map((o) => `${o}/api/v1/session/oidc/callback`);
+  return {
+    redirectUris: [...new Set(origins)].map((o) => `${o}/api/v1/session/oidc/callback`),
+    logoutUrl: origins.length > 0 ? `${origins[0]}/api/v1/session/oidc/logout` : undefined,
+  };
 }

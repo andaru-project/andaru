@@ -104,6 +104,65 @@ func TestPublicHostOriginHeadersAndStaticFallback(t *testing.T) {
 	}
 }
 
+// The provider's logout reaches the engine without an Origin; nothing that carries a session, or begins one, does, and
+// the Host is checked as everywhere.
+func TestProviderLogoutNeedsNoOrigin(t *testing.T) {
+	assets := t.TempDir()
+	if err := os.WriteFile(filepath.Join(assets, "index.html"), []byte("INDEX"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	backendPath := filepath.Join(t.TempDir(), "engine.sock")
+	listener, err := net.Listen("unix", backendPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const form = "logout_token=x"
+	reached := ""
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		reached = r.Method + " " + r.URL.Path + " " + string(body) + " " + r.Header.Get(engine.WebSourceHeader)
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusBadRequest)
+	})}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+	handler, err := newHandler(backendPath, assets, map[string]struct{}{"https://router.example": {}}, map[string]struct{}{"router.example": {}}, context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/v1/session/oidc/logout"
+	for _, tc := range []struct {
+		name, host, path string
+		cookie           bool
+		status           int
+	}{
+		{"a provider", "router.example", path, false, http.StatusBadRequest},
+		{"with a session", "router.example", path, true, http.StatusForbidden},
+		{"another host", "evil.example", path, false, http.StatusMisdirectedRequest},
+		{"a sign-in", "router.example", "/api/v1/session/oidc", false, http.StatusForbidden},
+	} {
+		reached = ""
+		request := httptest.NewRequest(http.MethodPost, "https://"+tc.host+tc.path, strings.NewReader(form))
+		request.RemoteAddr = "192.0.2.53:4242"
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if tc.cookie {
+			request.AddCookie(&http.Cookie{Name: "__Host-andaru_session", Value: "a.b"})
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		want := ""
+		if tc.status == http.StatusBadRequest {
+			want = "POST " + path + " " + form + " 192.0.2.53"
+		}
+		if response.Code != tc.status || reached != want {
+			t.Errorf("%s: %d, the engine got %q", tc.name, response.Code, reached)
+		}
+		if want != "" && (response.Body.Len() != 0 || response.Header().Get("Cache-Control") != "no-store") {
+			t.Errorf("%s: answer %v %q", tc.name, response.Header(), response.Body)
+		}
+	}
+}
+
 // Each page gets a fresh nonce in the build's placeholder's place, and its policy allows styles carrying it.
 func TestPageNonce(t *testing.T) {
 	assets := t.TempDir()

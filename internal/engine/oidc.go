@@ -14,6 +14,7 @@ import (
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/oidc"
+	"github.com/andaru-project/andaru/internal/secret"
 )
 
 // Message keys of the sign-in through the OpenID Connect provider.
@@ -26,6 +27,9 @@ const (
 const (
 	oidcPath         = "/api/v1/session/oidc"
 	oidcCallbackPath = oidcPath + "/callback"
+	// oidcLogoutPath is the back-channel logout URL, which the provider itself posts to.
+	oidcLogoutPath = oidcPath + "/logout"
+	maxLogoutBody  = 16 << 10
 	// webAttemptCookie ties a sign-in in progress to the browser that began it. It is Lax, because the provider's site
 	// begins the navigation that brings the person back.
 	webAttemptCookie = "__Host-andaru_oidc"
@@ -39,6 +43,9 @@ const (
 	signInNoAccess    = "noAccess"
 	signInStandby     = "standby"
 )
+
+// errNotALogout refuses a request that holds no logout token.
+var errNotALogout = errors.New("the request holds not one logout token, or is too large")
 
 // errAttemptExpired refuses an attempt begun under settings that are no longer in force.
 var errAttemptExpired = errors.New("the sign-in began under other settings")
@@ -62,6 +69,17 @@ func (h *webAPI) oidc(w http.ResponseWriter, r *http.Request, source string) {
 		http.Redirect(w, r, target, http.StatusSeeOther)
 	case r.URL.Path == oidcCallbackPath:
 		methodNotAllowed(w, r, "GET")
+	case r.URL.Path == oidcLogoutPath && r.Method == http.MethodPost:
+		// The answer says no more than its status: the log has the reason.
+		w.Header().Del("Content-Type")
+		status := http.StatusOK
+		if err := h.endProviderSessions(w, r, source); err != nil {
+			status = http.StatusBadRequest
+			slog.WarnContext(r.Context(), "a logout by the provider was refused", "source", source, "error", err)
+		}
+		w.WriteHeader(status)
+	case r.URL.Path == oidcLogoutPath:
+		methodNotAllowed(w, r, "POST")
 	case r.Method == http.MethodGet:
 		if !noQuery(w, r) || !requireNoBody(w, r) {
 			return
@@ -168,7 +186,7 @@ func (h *webAPI) admitPerson(ctx context.Context, source string, settings [32]by
 		if err != nil {
 			return err
 		}
-		result, err = h.identities.StartProviderSession(ctx, account.ID, epoch, func() error {
+		result, err = h.identities.StartProviderSession(ctx, account.ID, person.SessionID, epoch, func() error {
 			_, err := h.coordinator.audits.Append(ctx, audit.Event{
 				Actor: authz.Actor{Kind: authz.ActorAccount, ID: account.ID}, Source: source, Action: audit.ActionLoginSuccess,
 				Target: account.ID, Result: audit.ResultSuccess, Category: audit.CategoryGeneral,
@@ -286,4 +304,50 @@ func (h *webAPI) refuseProviderSignIn(ctx context.Context, source string, provid
 		slog.ErrorContext(ctx, "could not record a failed sign-in", "error", err)
 	}
 	return code
+}
+
+// endProviderSessions ends the sessions the request's logout token names. The token's signature is all that says who
+// asks, so nothing here acts on a token the checks have not accepted. It writes no account, so a standby does it too.
+func (h *webAPI) endProviderSessions(w http.ResponseWriter, r *http.Request, source string) error {
+	ctx := r.Context()
+	r.Body = http.MaxBytesReader(w, r.Body, maxLogoutBody)
+	err := r.ParseForm()
+	tokens := r.PostForm["logout_token"]
+	if err != nil || len(tokens) != 1 {
+		return errNotALogout // not err, which can quote the body
+	}
+	provider, err := h.configuration.Provider(ctx)
+	if err != nil {
+		return err
+	}
+	if provider == nil {
+		return errors.New("no provider is configured")
+	}
+	if err = h.limitProviderSignIn(ctx, source); err != nil {
+		return err
+	}
+	logout, err := h.SignIns.VerifyLogout(ctx, provider, secret.SecretValue(tokens[0]))
+	ctx = context.WithoutCancel(ctx) // a provider that leaves now keeps neither a failure from being counted nor a session
+	if err != nil {
+		if refused, ok := errors.AsType[*oidc.Error](err); ok && refused.Reason != audit.ReasonProviderUnreachable {
+			err = errors.Join(err, h.identities.ProviderSignInFailed(ctx, source))
+		}
+		return err
+	}
+	sessions, err := h.identities.ProviderSessions(ctx, identity.ExternalIdentity{Issuer: provider.Issuer, Subject: logout.Subject}, logout.SessionID)
+	for _, session := range sessions {
+		revokeErr := h.identities.RevokeSessionWithIntent(ctx, session.AccountID, session.Selector, func() error {
+			_, err := h.coordinator.audits.Append(ctx, audit.Event{
+				Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: source, Action: audit.ActionSessionRevoked,
+				Target: session.Selector, Result: audit.ResultSuccess, Category: audit.CategoryGeneral,
+				Metadata: map[string]string{audit.MetadataReasonCode: audit.ReasonProviderLogout,
+					audit.MetadataIssuer: provider.Issuer, audit.MetadataSubject: session.Subject},
+			})
+			return err
+		})
+		if !errors.Is(revokeErr, identity.ErrNotFound) { // which ended meanwhile
+			err = errors.Join(err, revokeErr)
+		}
+	}
+	return err
 }

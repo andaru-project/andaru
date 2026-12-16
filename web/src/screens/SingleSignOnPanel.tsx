@@ -4,7 +4,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
-import { checkOidc, newOidcRole, oidcDraftOf, oidcErrors, oidcPayload, oidcRedirectUris, storedClientSecret, type OidcDraft } from '../oidcEdit';
+import { checkOidc, newOidcRole, oidcDraftOf, oidcErrors, oidcPayload, oidcUrls, storedClientSecret, type OidcDraft } from '../oidcEdit';
 import type { OidcSettings, Role, SavedObject, Session } from '../types';
 import { useResource } from '../useResource';
 import { UrlRow } from './UrlRow';
@@ -23,7 +23,7 @@ interface SingleSignOnPanelProps {
 export function SingleSignOnPanel({ api, session, onSaved, onSessionLost }: SingleSignOnPanelProps) {
   const load = useCallback(async () => {
     const [snapshot, oidc, roles] = await Promise.all([api.config(), api.oidc(), api.savedRoles()]);
-    return { oidc, roles: (roles.items ?? []).map((item) => item.value), redirectUris: oidcRedirectUris(snapshot.value) };
+    return { oidc, roles: (roles.items ?? []).map((item) => item.value), ...oidcUrls(snapshot.value) };
   }, [api]);
   const resource = useResource(load, onSessionLost);
   if (!resource.data) {
@@ -31,7 +31,7 @@ export function SingleSignOnPanel({ api, session, onSaved, onSessionLost }: Sing
       ? <Alert color="red" role="alert" title={t('oidc.loadFailed')}><Stack gap="xs" align="flex-start">{resource.error}<Button size="xs" variant="default" loading={resource.loading} onClick={() => void resource.reload()}>{t('common.reload')}</Button></Stack></Alert>
       : <Loader aria-label={t('oidc.loading')} />;
   }
-  const { oidc, roles, redirectUris } = resource.data;
+  const { oidc, roles, redirectUris, logoutUrl } = resource.data;
   return (
     <Stack className="details">
       <OidcForm api={api} initial={oidc} roles={roles} canEdit={session.capabilities.includes('configuration.write') && session.capabilities.includes('users.manage')} onSaved={onSaved} onSessionLost={onSessionLost} />
@@ -40,6 +40,13 @@ export function SingleSignOnPanel({ api, session, onSaved, onSessionLost }: Sing
           <Title order={3} size="h5" id="oidc-register">{t('oidc.register.title')}</Title>
           <Text size="sm" c="dimmed">{t('oidc.register.help')}</Text>
           {redirectUris.map((uri) => <UrlRow key={uri} url={uri} />)}
+          {logoutUrl && (
+            <>
+              <Title order={4} size="h6" mt="xs">{t('oidc.register.logout')}</Title>
+              <Text size="sm" c="dimmed">{t('oidc.register.logoutHelp')}</Text>
+              <UrlRow url={logoutUrl} />
+            </>
+          )}
         </Stack>
       </Paper>
     </Stack>

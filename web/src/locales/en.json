@@ -5334,6 +5334,8 @@
   "oidc.provider.title": "Provider",
   "oidc.readOnly": "Changing these settings takes permission to write the configuration and to manage users.",
   "oidc.register.help": "Add these redirect URIs to the client at your provider: one for each address people open this device at. With settings sync, add those this page shows on the other node too.",
+  "oidc.register.logout": "Back-channel logout URL (optional)",
+  "oidc.register.logoutHelp": "With it, people are signed out here when your provider signs them out. A provider takes one such URL, and must be able to reach this address and trust this device’s certificate. Another address of this device works too.",
   "oidc.register.title": "Register at your provider",
   "oidc.remove": "Turn off",
   "oidc.remove.text": "These settings are deleted. Everyone who signs in through the provider is signed out, and their accounts lose their roles.",

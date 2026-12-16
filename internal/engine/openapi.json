@@ -135,6 +135,19 @@
         }
       }
     },
+    "/api/v1/session/oidc/logout": {
+      "post": {
+        "operationId": "providerLogout",
+        "summary": "End the sessions the OpenID Connect provider has signed out: its back-channel logout URL",
+        "description": "The provider calls this itself, as OpenID Connect Back-Channel Logout 1.0 has it. The logout token's signature is the authentication, so no session, Origin or CSRF token is needed. A token with a sid ends the sessions begun in that session of the provider, of its sub alone when it has one; a token with only a sub ends all of that person's sessions.",
+        "x-andaru-web-auth-route": true,
+        "requestBody": {"required": true, "description": "At most 16 KiB", "content": {"application/x-www-form-urlencoded": {"schema": {"type": "object", "required": ["logout_token"], "properties": {"logout_token": {"type": "string"}}}}}},
+        "responses": {
+          "200": {"description": "The token is valid and its sessions ended, if there were any. No body."},
+          "400": {"description": "Anything else: the request or its token is refused, the provider cannot be reached to check it, or a session could not be ended. No body; the engine's log has the reason."}
+        }
+      }
+    },
     "/api/v1/sessions/{id}": {
       "delete": {
         "operationId": "revokeOwnSession",
