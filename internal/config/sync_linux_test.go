@@ -117,7 +117,7 @@ func secretNames(t *testing.T, tree SyncTree, p string) []string {
 }
 
 func TestSyncSplitPlacesEachField(t *testing.T) {
-	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1")
+	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestSyncSecretHeldByBothSidesIsShared(t *testing.T) {
 	tree, err := SplitForSync(syncBackup(t, func(d map[string]any) {
 		c := d["notifications"].(map[string]any)["channels"].([]any)[0].(map[string]any)
 		c["webhook"].(map[string]any)["authorization"] = map[string]any{"secret": "WAN_PASSWORD"}
-	}), nil, "fw1")
+	}), nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,11 +174,11 @@ func TestSyncSecretHeldByBothSidesIsShared(t *testing.T) {
 
 func TestSyncRoundTrip(t *testing.T) {
 	backup := syncBackup(t, nil)
-	tree, err := SplitForSync(backup, nil, "fw1")
+	tree, err := SplitForSync(backup, nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := SplitForSync(backup, nil, "fw1")
+	again, err := SplitForSync(backup, nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestSyncRoundTrip(t *testing.T) {
 		t.Fatalf("round trip changed the documents:\n%s\n%s", joined.Configuration, backup.Configuration)
 	}
 	// Without secrets, no secrets documents.
-	plain, err := SplitForSync(BackupDocuments{Configuration: backup.Configuration}, nil, "fw1")
+	plain, err := SplitForSync(BackupDocuments{Configuration: backup.Configuration}, nil, "fw1", nil)
 	if err != nil || plain["shared/secrets.json"] != nil {
 		t.Fatalf("%v %v", slices.Sorted(maps.Keys(plain)), err)
 	}
@@ -205,7 +205,7 @@ func TestSyncRoundTrip(t *testing.T) {
 }
 
 func TestSyncJoinRefusesMisplacedContent(t *testing.T) {
-	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1")
+	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestSyncJoinRefusesMisplacedContent(t *testing.T) {
 	if _, err := JoinFromSync(tree, nil, "fw2"); err == nil {
 		t.Error("joined another node's folder")
 	}
-	if _, err := SplitForSync(syncBackup(t, nil), nil, "../x"); err == nil {
+	if _, err := SplitForSync(syncBackup(t, nil), nil, "../x", nil); err == nil {
 		t.Error("split to a folder that is no node name")
 	}
 }
@@ -269,7 +269,7 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 	credentials := []byte(`{"schemaVersion":1,"passwords":[{"accountId":"a1","salt":"c2FsdA==","hash":"aGFzaA==","updatedAt":1,"consoleHash":"Y29uc29sZQ=="}]}`)
 	write := func(edit func(d map[string]any), previous SyncTree) SyncTree {
 		t.Helper()
-		tree, err := SplitForSync(syncBackup(t, edit), nil, "fw1")
+		tree, err := SplitForSync(syncBackup(t, edit), nil, "fw1", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -300,7 +300,7 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 	// One changed secret changes one line.
 	var changed SyncTree
 	{
-		tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1")
+		tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -406,7 +406,7 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 // A ciphertext above the bound is refused, though it decrypts.
 func TestSyncCiphertextBound(t *testing.T) {
 	identity, _ := age.GenerateX25519Identity()
-	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1")
+	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +432,7 @@ func TestSyncLargeDeclaration(t *testing.T) {
 		d["aliases"] = map[string]any{"addresses": aliases}
 	})
 	identity, _ := age.GenerateX25519Identity()
-	tree, err := SplitForSync(backup, nil, "fw1")
+	tree, err := SplitForSync(backup, nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +515,7 @@ func TestSyncAddonPropertiesFollowTheirManifest(t *testing.T) {
 	_ = json.Unmarshal(backup.ConfigurationSecrets, &secrets)
 	secrets["secrets"].(map[string]any)["addon:org.example.proxy"] = map[string]any{"PROXY_TOKEN": map[string]any{"kind": "addon", "value": "t"}}
 	backup.ConfigurationSecrets, _ = canonical(secrets)
-	tree, err := SplitForSync(backup, cat, "fw1")
+	tree, err := SplitForSync(backup, cat, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -560,6 +560,49 @@ func TestSyncAddonPropertiesFollowTheirManifest(t *testing.T) {
 	}
 }
 
+// A node whose catalog does not know an add-on writes each of its settings, and the secret one refers to, on the side
+// the tree it builds on holds it; one that tree does not hold is the node's.
+func TestSyncSplitKeepsAnUnknownAddonWhereItIs(t *testing.T) {
+	cat, none := syncCatalog(t), addon.EmptyCatalog()
+	backup := proxyBackup(t)
+	split := func(backup BackupDocuments, catalog *addon.Catalog, base SyncTree) SyncTree {
+		t.Helper()
+		tree, err := SplitForSync(backup, catalog, "fw1", base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tree
+	}
+	placed := split(backup, cat, nil)
+	identity, _ := age.GenerateX25519Identity()
+	sealed, err := EncryptSecrets(placed, identity, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tree := range map[string]SyncTree{
+		"unknown":                       split(backup, none, placed),
+		"unknown, encrypted base":       split(backup, none, sealed),
+		"unknown, on its own split":     split(backup, none, split(backup, none, placed)),
+		"known again":                   split(backup, cat, split(backup, none, placed)),
+		"known, base on the other side": split(backup, cat, split(backup, none, nil)),
+	} {
+		if !maps.EqualFunc(tree, placed, bytes.Equal) {
+			t.Errorf("%s: moved:\n%s\n%s", name, tree["shared/config.json"], tree["nodes/fw1/config.json"])
+		}
+	}
+
+	// A base that holds neither the add-on nor its secret, as after a backup archive's restore, places them on the node.
+	for name, base := range map[string]SyncTree{"no base": nil, "a base without it": split(syncBackup(t, nil), cat, nil)} {
+		tree := split(backup, none, base)
+		if got := slices.Sorted(maps.Keys(proxyOf(treeDoc(t, tree, "nodes/fw1/config.json")))); !slices.Equal(got, []string{"extra", "mode", "region", "token", "unknown"}) {
+			t.Errorf("%s: node properties %v", name, got)
+		}
+		if got := secretNames(t, tree, "nodes/fw1/secrets.json"); !slices.Contains(got, "addon:org.example.proxy/PROXY_TOKEN") {
+			t.Errorf("%s: node secrets %v", name, got)
+		}
+	}
+}
+
 // proxyOf is the settings of org.example.proxy in a configuration document.
 func proxyOf(d map[string]any) map[string]any {
 	for _, a := range d["addons"].([]any) {
@@ -575,7 +618,7 @@ func TestSyncAddonInstalledAndEmptyLists(t *testing.T) {
 	backup := syncBackup(t, func(d map[string]any) {
 		d["addons"] = append(d["addons"].([]any), map[string]any{"id": "add_kept", "enabled": false, "installed": false, "settings": map[string]any{}, "ports": []any{}})
 	})
-	tree, err := SplitForSync(backup, nil, "fw1")
+	tree, err := SplitForSync(backup, nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -592,7 +635,7 @@ func TestSyncAddonInstalledAndEmptyLists(t *testing.T) {
 // Encrypting a document past what the repository reads is refused.
 func TestSyncWriteBound(t *testing.T) {
 	identity, _ := age.GenerateX25519Identity()
-	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1")
+	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +653,7 @@ func TestSyncWriteBound(t *testing.T) {
 // A password hash is bound to its account and its document; a manifest needs its folder's documents.
 func TestSyncPasswordHashBinding(t *testing.T) {
 	identity, _ := age.GenerateX25519Identity()
-	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1")
+	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -659,7 +702,7 @@ func TestSyncSecretHeldBySharedThenNodeProperty(t *testing.T) {
 	_ = json.Unmarshal(backup.ConfigurationSecrets, &secrets)
 	secrets["secrets"].(map[string]any)["addon:org.example.proxy"] = map[string]any{"PROXY_TOKEN": map[string]any{"kind": "addon", "value": "t"}}
 	backup.ConfigurationSecrets, _ = canonical(secrets)
-	tree, err := SplitForSync(backup, syncCatalog(t), "fw1")
+	tree, err := SplitForSync(backup, syncCatalog(t), "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -686,7 +729,7 @@ func TestSyncJoinPortOrder(t *testing.T) {
 		ports := a["ports"].([]any)
 		a["ports"] = []any{ports[1], ports[0]} // admin, on an address, then web
 	})
-	tree, err := SplitForSync(backup, nil, "fw1")
+	tree, err := SplitForSync(backup, nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -713,7 +756,7 @@ func TestSyncKeepsUnboundSegmentUnbound(t *testing.T) {
 	backup := syncBackup(t, func(d map[string]any) {
 		d["segments"] = append(segmentsOf(d), map[string]any{"id": "seg_00000000-0000-4000-8000-000000000009", "name": "guest", "zone": item(d["zones"].([]any), 0)["id"]})
 	})
-	tree, err := SplitForSync(backup, nil, "fw1")
+	tree, err := SplitForSync(backup, nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

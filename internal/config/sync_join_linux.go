@@ -136,7 +136,9 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 			return refuse(msg.New(syncJoinMappingRequired).With(map[string]any{"segment": b.Name}))
 		}
 	}
-	mine, err := SplitForSync(current, catalog, node)
+	// Based on the repository: its copy of a property it shares replaces this node's, whether catalog knows the add-on
+	// or not.
+	mine, err := SplitForSync(current, catalog, node, tree)
 	if err != nil {
 		return RestoreDocuments{}, j, err
 	}

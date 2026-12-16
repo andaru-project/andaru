@@ -254,7 +254,7 @@ cause on the node that wrote the head. Among the causes:
   upgrade this node, or the add-on on it.
 
 Keeping is refused when the head is of a newer schema than this node reads, or its shared settings hold an add-on
-property this node does not know or keeps as its own: keeping would drop them. Upgrade this node, or the add-on on
+property this node does not know or keeps as its own: keeping could drop them. Upgrade this node, or the add-on on
 it, first.
 
 ## Restore from the repository
@@ -285,8 +285,8 @@ token is refused. A restore from a backup archive follows the same rule, whateve
    reach the internet, cannot: choose **Turn off** on the add-on under **System**, **Add-ons**, and in step 8 apply the
    saved version this makes. Once the catalog and the image are downloaded, turn the add-on on again, then apply and
    confirm that change too. On any other node that shares the repository, the settings that wait meanwhile turn the
-   add-on off and drop its shared settings and secrets: accept them there only once the add-on is on again on this node
-   and that change has arrived.
+   add-on off too, and leave its settings and secrets as they are: to keep it on there, accept them only once the
+   add-on is on again on this node and that change has arrived.
 8. Open **Review and apply**, apply the restored saved version, and confirm it. An apply that is not confirmed in time
    rolls back. If the restored settings change the roles, the apply ends your session: sign in again as an
    administrator to confirm it before its deadline.

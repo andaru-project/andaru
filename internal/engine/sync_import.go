@@ -190,10 +190,6 @@ func (c *syncCoordinator) readImport(ctx context.Context, head string) (*syncImp
 	if err != nil {
 		return nil, err
 	}
-	current, err := config.SplitForSync(saved, catalog, st.NodeName)
-	if err != nil {
-		return nil, err
-	}
 	var accepted config.SyncTree
 	if st.Accepted != "" {
 		if accepted, err = c.headTree(ctx, st.Accepted, st.NodeName); err == nil {
@@ -204,6 +200,12 @@ func (c *syncCoordinator) readImport(ctx context.Context, head string) (*syncImp
 			out.refusal = err
 			return out, nil
 		}
+	}
+	// Based on the accepted commit, not the held head: a setting the head took out of the shared folder does not come
+	// back as this node's own.
+	current, err := config.SplitForSync(saved, catalog, st.NodeName, accepted)
+	if err != nil {
+		return nil, err
 	}
 	joined, report, err := config.JoinImport(tree, catalog, st.NodeName, current, accepted)
 	out.report = report
@@ -370,7 +372,11 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 	if err != nil {
 		return err
 	}
-	current, err := config.SplitForSync(saved, catalog, st.NodeName)
+	tree, err := c.headTree(ctx, head, st.NodeName)
+	if err != nil {
+		return err
+	}
+	current, err := config.SplitForSync(saved, catalog, st.NodeName, tree) // as commitVersion writes it below
 	if err != nil {
 		return err
 	}
@@ -383,10 +389,6 @@ func (c *syncCoordinator) keep(ctx context.Context, head string) error {
 		return err
 	}
 	current[syncUsersPath], current[syncCredentialsPath] = users.Users, users.UserCredentials
-	tree, err := c.headTree(ctx, head, st.NodeName)
-	if err != nil {
-		return err
-	}
 	if err = config.KeepRefusal(tree, catalog, current); err != nil {
 		return err
 	}
