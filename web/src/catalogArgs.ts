@@ -312,6 +312,7 @@ export interface CatalogArgs {
   "addons.notice.changed": { name: string | number };
   "addons.notice.downloadRemoved": { name: string | number };
   "addons.notice.settingsDeleted": { name: string | number };
+  "addons.notice.turnedOff": { name: string | number };
   "addons.notice.uninstalled.deleted": { name: string | number };
   "addons.notice.uninstalled.kept": { name: string | number };
   "addons.ports.add": Record<never, never>;
@@ -352,6 +353,7 @@ export interface CatalogArgs {
   "addons.state.settingsKept": Record<never, never>;
   "addons.systemAccess.updateText": { name: string | number };
   "addons.title": Record<never, never>;
+  "addons.turnOff": Record<never, never>;
   "addons.uninstall": Record<never, never>;
   "addons.uninstall.body.after": Record<never, never>;
   "addons.uninstall.body.before": Record<never, never>;

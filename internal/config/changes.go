@@ -907,6 +907,10 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	if d.DDNS, e = rewrite(d.DDNS, "ddns", writes, deleted, createKeys, func(x ddnsEntry) string { return x.ID }); e != nil {
 		return empty, e
 	}
+	// Before the secrets are pruned and the result is validated: the write it allows saves the saved entry.
+	if errs := checkUnavailableAddons(catalog, &current.Config, &d, writes, setters); len(errs) > 0 {
+		return empty, rebaseValidation(validationError(errs), &d, origins, input)
+	}
 	// Prune optional add-on secrets dropped from settings so they do not linger in secrets.db or block re-adding.
 	for i := range d.Addons {
 		a := d.Addons[i]
@@ -1053,9 +1057,6 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 		return empty, rebaseValidation(validationError(errs), &d, origins, input)
 	}
 	if catalog != nil {
-		if pinErrs := checkUnavailablePins(catalog, &current.Config, &d, writes); len(pinErrs) > 0 {
-			return empty, rebaseValidation(validationError(pinErrs), &d, origins, input)
-		}
 		if catErrs := validateAddonsAgainstCatalog(catalog, &d, writes, managementHosts); len(catErrs) > 0 {
 			return empty, rebaseValidation(validationError(catErrs), &d, origins, input)
 		}

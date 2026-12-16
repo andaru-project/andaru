@@ -292,26 +292,38 @@ func validateAddons(d *declaration) []FieldError {
 	return out
 }
 
-// validateAddonsAgainstCatalog validates every written add-on entry against its catalog manifest,
-// materializes declared setting defaults onto d.Addons, and checks WebUI origin separation across all
-// configured add-ons so later management/DNS changes cannot expose Andaru's session cookie.
-// checkUnavailablePins refuses every write of an add-on whose pin does not load except the one that disables it and
-// changes nothing else; deleting it is no write. A disabling write may leave out settings the saved entry holds (its
-// defaults, which a manifest that does not load cannot supply again); the saved entry, disabled, is what it saves. An
-// update pins the catalog's entry again (Changes.UpdateAddon).
-func checkUnavailablePins(cat *addon.Catalog, before, after *declaration, written map[objectKey][]byte) []FieldError {
+// checkUnavailableAddons refuses every write of an add-on with no manifest to check it against, as its pin does not
+// load or it has none and the catalog does not list it, except the one that disables it and changes nothing else;
+// deleting it is no write. A disabling write may leave out settings the saved entry holds (its defaults, which a
+// manifest that does not load cannot supply again); the saved entry, disabled, is what it saves, so this runs before
+// what checks the result. An update pins the catalog's entry again (Changes.UpdateAddon). setters are the
+// secrets the batch sets, by scope and name: one set to its stored value is refused too, or the answer would confirm it.
+func checkUnavailableAddons(cat *addon.Catalog, before, after *declaration, written map[objectKey][]byte, setters map[string]heldSecret) []FieldError {
+	if cat == nil {
+		return nil
+	}
 	var out []FieldError
 	for i, a := range after.Addons {
-		if _, ok := written[objectKey{"addons", a.ID}]; !ok || !a.installed() || !cat.PinUnavailable(a.ID) {
+		_, listed := cat.ByID(a.ID)
+		broken := cat.PinUnavailable(a.ID)
+		if _, ok := written[objectKey{"addons", a.ID}]; !ok || !a.installed() || listed && !broken {
 			continue
 		}
+		setsSecret := false
+		for key := range setters {
+			setsSecret = setsSecret || strings.HasPrefix(key, addonSecretScope(a.ID)+"\x00")
+		}
 		j := slices.IndexFunc(before.Addons, func(b addonConfig) bool { return b.ID == a.ID })
-		if j >= 0 && !a.Enabled && onlyDisables(before.Addons[j], a) {
+		if j >= 0 && before.Addons[j].installed() && !a.Enabled && !setsSecret && onlyDisables(before.Addons[j], a) {
 			after.Addons[i] = before.Addons[j]
 			after.Addons[i].Enabled = false
 			continue
 		}
-		out = append(out, fieldError(fmt.Sprintf("/addons/%d/id", i), msg.New(addonsPinnedManifestBroken).With(map[string]any{"addon": a.ID})))
+		refusal := msg.New(addonsNotInCatalog).With(map[string]any{"addon": a.ID})
+		if broken {
+			refusal = msg.New(addonsPinnedManifestBroken).With(map[string]any{"addon": a.ID})
+		}
+		out = append(out, fieldError(fmt.Sprintf("/addons/%d/id", i), refusal))
 	}
 	return out
 }
@@ -319,12 +331,15 @@ func checkUnavailablePins(cat *addon.Catalog, before, after *declaration, writte
 // onlyDisables reports whether entry, a disabling write, keeps saved's interfaces, bus grants, ports and every setting
 // it names.
 func onlyDisables(saved, entry addonConfig) bool {
+	written := declaration{Addons: []addonConfig{entry}}
+	normalizeDeclaration(&written) // as the saved entry is
+	entry = written.Addons[0]
 	same := func(x, y any) bool {
 		a, errA := canonical(x)
 		b, errB := canonical(y)
 		return errA == nil && errB == nil && string(a) == string(b)
 	}
-	if !same(saved.Interfaces, entry.Interfaces) || !same(saved.BusGrants, entry.BusGrants) || !same(saved.Ports, entry.Ports) {
+	if !same(saved.Interfaces, entry.Interfaces) || !same(saved.BusGrants, entry.BusGrants) || len(saved.Ports)+len(entry.Ports) > 0 && !same(saved.Ports, entry.Ports) {
 		return false
 	}
 	for k, v := range entry.Settings {
@@ -335,6 +350,9 @@ func onlyDisables(saved, entry addonConfig) bool {
 	return true
 }
 
+// validateAddonsAgainstCatalog validates every written add-on entry against its catalog manifest,
+// materializes declared setting defaults onto d.Addons, and checks WebUI origin separation across all
+// configured add-ons so later management/DNS changes cannot expose Andaru's session cookie.
 func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written map[objectKey][]byte, managementHosts []string) []FieldError {
 	if cat == nil || len(d.Addons) == 0 {
 		return nil
@@ -357,13 +375,8 @@ func validateAddonsAgainstCatalog(cat *addon.Catalog, d *declaration, written ma
 		m, ok := cat.ByID(a.ID)
 		_, wasWritten := written[objectKey{"addons", a.ID}]
 		if a.installed() && (written == nil || wasWritten) {
-			// Its settings cannot be checked against a manifest that does not load: checkUnavailablePins allows only
-			// disabling it, even when the live catalog no longer lists the add-on.
-			if wasWritten && cat.PinUnavailable(a.ID) {
-				continue
-			}
-			if !ok {
-				bad(p+"/id", msg.New(addonsNotInCatalog).With(map[string]any{"addon": a.ID}))
+			// Without its manifest there is nothing to check it against: checkUnavailableAddons allows only disabling it.
+			if !ok || wasWritten && cat.PinUnavailable(a.ID) {
 				continue
 			}
 			// Validate settings and materialize defaults.
