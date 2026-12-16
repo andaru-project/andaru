@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -313,8 +314,21 @@ func TestJoinNodeTakesTheSharedSettingsOfAnUnknownAddon(t *testing.T) {
 			repo[p] = raw
 		}
 	}
+	// Each of this node's values differs from the repository's.
+	const store = "addon:org.example.proxy"
 	current := proxyBackup(t)
-	current.Configuration = bytes.Replace(current.Configuration, []byte(`"mode":"fast"`), []byte(`"mode":"slow"`), 1)
+	var configuration, secrets map[string]any
+	if err := errors.Join(json.Unmarshal(current.Configuration, &configuration), json.Unmarshal(current.ConfigurationSecrets, &secrets)); err != nil {
+		t.Fatal(err)
+	}
+	proxyOf(configuration)["mode"], proxyOf(configuration)["region"] = "slow", "us"
+	secrets["secrets"].(map[string]any)[store].(map[string]any)["PROXY_TOKEN"].(map[string]any)["value"] = "node-token"
+	var err, secretsErr error
+	current.Configuration, err = canonical(configuration)
+	current.ConfigurationSecrets, secretsErr = canonical(secrets)
+	if err = errors.Join(err, secretsErr); err != nil {
+		t.Fatal(err)
+	}
 	for name, catalog := range map[string]*addon.Catalog{"known": cat, "unknown": addon.EmptyCatalog()} {
 		joined, _, err := JoinNode(repo, current, catalog, "fw2", nil)
 		if err != nil {
@@ -325,8 +339,17 @@ func TestJoinNodeTakesTheSharedSettingsOfAnUnknownAddon(t *testing.T) {
 		if err = json.Unmarshal(joined.Configuration, &d); err != nil {
 			t.Fatal(err)
 		}
-		if got := proxyOf(d); got["mode"] != "fast" || got["region"] != "eu" {
+		if got := proxyOf(d); got["mode"] != "fast" || got["region"] != "us" {
 			t.Errorf("%s: settings %v", name, got)
+		}
+		var s struct {
+			Secrets map[string]map[string]struct{ Value string }
+		}
+		if err = json.Unmarshal(joined.ConfigurationSecrets, &s); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Secrets[store]["PROXY_TOKEN"].Value; got != "t" {
+			t.Errorf("%s: secret %q", name, got)
 		}
 		again, err := SplitForSync(BackupDocuments{Configuration: joined.Configuration, ConfigurationSecrets: joined.ConfigurationSecrets}, catalog, "fw2", repo)
 		if err != nil {
