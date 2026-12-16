@@ -4,8 +4,9 @@ People can sign in to Andaru's web interface through an OpenID Connect provider,
 Authelia. Their groups at the provider decide their roles in Andaru. Signing in with a local password keeps working,
 whatever state the provider is in.
 
-The settings are on **System › Users**, in the **Single sign-on** tab. Changing them takes the capabilities
-`configuration.write` and `users.manage`. They take effect as soon as they are saved, without an apply.
+The settings are on **System › Users**, in the **Single sign-on** tab. Seeing them takes the capabilities `users.read`
+and `configuration.read`; changing them takes `configuration.write` and `users.manage` as well. They take effect as soon
+as they are saved, without an apply.
 
 ## Before you start
 
@@ -24,8 +25,10 @@ The settings are on **System › Users**, in the **Single sign-on** tab. Changin
 1. Open **System › Users**, then **Single sign-on**. **Register at your provider** lists the redirect URIs, such as
    `https://192.0.2.1:8443/api/v1/session/oidc/callback`.
 2. At the provider, create a confidential client (one with a secret) for Andaru:
-   - Register each redirect URI exactly as the page shows it. There is one for each address people open Andaru at. To
-     use another address, such as a host name, open Andaru at it: the page then lists that one too.
+   - Register each redirect URI exactly as the page shows it. There is one for each static IPv4 address of the
+     management segment. If people also open Andaru at the address of a management zone, such as a VPN add-on's tunnel,
+     open Andaru there: the page then lists that address too. Andaru's web interface is reached by IP address, and
+     refuses requests for a DNS name.
    - Allow the authorization code flow. Andaru always uses PKCE with the method `S256`, so the provider may require it.
    - Allow the scopes `openid`, `profile` and `groups`.
    - Optionally, enter the back-channel logout URL (see "Sign-out at the provider").
@@ -105,16 +108,24 @@ Each sign-in gives the account exactly the roles of the person's current groups.
 display name in Andaru, but you can disable, enable or delete it. Someone whose account you delete gets a new one at
 their next sign-in if one of their groups still has a role. To keep a person out, disable the account.
 
-Changing the mapping takes roles away at once: accounts lose each role no longer named there, and their sessions end.
-New roles arrive at the next sign-in. Turning single sign-on off, or changing the issuer, removes all roles from the
-accounts of the previous provider.
+Changing the mapping does not look anyone's groups up again, so its effect on people who are signed in depends on the
+roles it still names:
+
+- A role that no group has any more is taken from every account of the provider at once, and the sessions of those
+  accounts end.
+- If another group still has the role, removing a group takes nothing away yet. Its members keep the role, and their
+  sessions, until they sign in again or the session ends by itself.
+- A new role arrives at the next sign-in.
+
+To end one person's access at once, disable their account. Turning single sign-on off, or changing the issuer, takes all
+roles from the accounts of the previous provider at once.
 
 ### What needs a local account
 
 An account of the provider has no password in Andaru and cannot have one, so the operations that ask for the password
 again are for local accounts only, even when the person is an Administrator:
 
-- Exporting secrets in a backup, and restoring a backup.
+- Exporting configuration secrets or user credentials in a backup, and restoring a backup.
 - Setting up and administering settings sync.
 - A factory reset.
 - Setting another account's password.
@@ -136,12 +147,14 @@ sessions. It is optional, and needs the following:
 
 - **The URL.** Enter the **Back-channel logout URL** of the **Single sign-on** tab, such as
   `https://192.0.2.1:8443/api/v1/session/oidc/logout`, in the client's settings at the provider. A provider takes one
-  such URL. Any address Andaru's web interface answers at works.
+  such URL. Any IP address Andaru's web interface answers at works; a DNS name does not.
 - **Reachability.** The provider itself, not the browser, must be able to open that URL. If you limited management
   access (**Network › Interfaces**, **Allowed management sources**), include the provider's address.
-- **A trusted certificate.** The provider must trust the certificate Andaru's web interface serves. The built-in
-  certificate is self-signed: either add it to the certificates the provider trusts, or choose another **HTTPS
-  certificate** in the management access settings, for the address in the URL.
+- **A trusted certificate.** The provider must trust the certificate Andaru's web interface serves, and the certificate
+  must be valid for the IP address in the URL. The built-in certificate names every address the web interface answers
+  at, but is self-signed: add it to the certificates the provider trusts, and again if Andaru renews it because an
+  address was added. Or choose another **HTTPS certificate** in the management access settings, one that a trusted
+  authority issued and that names that IP address, not only a DNS name.
 
 Which sessions end depends on what the provider names: one sign-in, or the person, which ends all their sessions in
 Andaru. Sessions of local accounts never end this way. Each session ended is in the audit log as `session.revoked`, with
