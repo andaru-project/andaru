@@ -7,6 +7,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/sshkey"
 )
 
 const (
@@ -51,9 +52,9 @@ func validateSSH(d *declaration) []FieldError {
 }
 
 // invalidSSHKey is the index of the first of keys that is not one OpenSSH public key as authorized_keys writes it
-// (type, key, comment), or repeats an earlier key; -1 when all are good. Options (command=, from= and the like) are
-// refused rather than dropped; the parser refuses a type field that names another type than the key's, and the check
-// for line breaks catches a \r it would keep.
+// (type, key, comment) of a type the image's OpenSSH takes (sshkey.Supported), or repeats an earlier key; -1 when
+// all are good. Options (command=, from= and the like) are refused rather than dropped; the parser refuses a type
+// field that names another type than the key's, and the check for line breaks catches a \r it would keep.
 func invalidSSHKey(keys []string) int {
 	seen := map[string]bool{}
 	for i, line := range keys {
@@ -61,7 +62,7 @@ func invalidSSHKey(keys []string) int {
 			return i
 		}
 		key, _, options, _, err := ssh.ParseAuthorizedKey([]byte(line))
-		if err != nil || len(options) > 0 || seen[string(key.Marshal())] {
+		if err != nil || len(options) > 0 || !sshkey.Supported(key) || seen[string(key.Marshal())] {
 			return i
 		}
 		seen[string(key.Marshal())] = true

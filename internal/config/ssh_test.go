@@ -67,6 +67,20 @@ func testSSHKey(t *testing.T, seed byte) string {
 	return strings.TrimSuffix(string(ssh.MarshalAuthorizedKey(pk)), "\n")
 }
 
+// testMLDSAKey is an ssh-mldsa44-ed25519 public key, which the image's OpenSSH does not take.
+func testMLDSAKey(t *testing.T) string {
+	t.Helper()
+	sk, err := ssh.NewCompositePrivateKey(ssh.KeyAlgoMLDSA44Ed25519, make([]byte, 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk, err := ssh.NewPublicKey(sk.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSuffix(string(ssh.MarshalAuthorizedKey(pk)), "\n")
+}
+
 // Admin's keys are OpenSSH public keys, each once and without options, whether SSH is on or off.
 func TestSSHKeys(t *testing.T) {
 	a, b := testSSHKey(t, 1), testSSHKey(t, 2)
@@ -83,6 +97,7 @@ func TestSSHKeys(t *testing.T) {
 		"twice":       {a + " one", a + " two"},
 		"mislabelled": {b, "ssh-rsa " + strings.Fields(a)[1]},
 		"return":      {b, a + "\r"},
+		"ML-DSA":      {b, testMLDSAKey(t)},
 	} {
 		t.Run(name, func(t *testing.T) { refusedAt(t, withKeys(keys...), "/management/ssh/keys/1") })
 	}

@@ -11,6 +11,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/sshkey"
 )
 
 // Message keys of a fetched head's verification.
@@ -70,6 +71,8 @@ func ParseSigner(line string) (string, error) {
 		return "", errors.New("not an SSH public key")
 	case len(options) > 0 || len(rest) > 0:
 		return "", errors.New("options or a second key")
+	case !sshkey.Supported(parsed):
+		return "", errors.New("a key type OpenSSH does not take")
 	}
 	return who + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(parsed))), nil
 }
