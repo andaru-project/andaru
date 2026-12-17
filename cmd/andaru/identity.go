@@ -30,7 +30,7 @@ var identityEUID = os.Geteuid
 type identityRequestSpec struct {
 	method, path, kind, ifMatch, warning string
 	payload                              []byte
-	mutation, created                   bool
+	mutation, created                    bool
 }
 
 type identityUser struct {
@@ -69,11 +69,11 @@ type operationMetadata struct {
 }
 
 type identityOperation struct {
-	OperationID  string            `json:"operationId"`
-	Result       string            `json:"result"`
-	Target       string            `json:"target"`
+	OperationID  string             `json:"operationId"`
+	Result       string             `json:"result"`
+	Target       string             `json:"target"`
 	Metadata     *operationMetadata `json:"metadata"`
-	AuditPending bool              `json:"auditPending,omitempty"`
+	AuditPending bool               `json:"auditPending,omitempty"`
 }
 
 type identityTokenIssue struct {
@@ -107,8 +107,8 @@ type identityAuditMetadata struct {
 }
 
 type identityAuditEvent struct {
-	ID uint64    `json:"id"`
-	At time.Time `json:"at"`
+	ID    uint64    `json:"id"`
+	At    time.Time `json:"at"`
 	Actor struct {
 		Kind string `json:"kind"`
 		ID   string `json:"id"`

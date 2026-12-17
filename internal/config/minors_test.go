@@ -32,7 +32,7 @@ func TestDNSUpstreamIsTheFirewall(t *testing.T) {
 		d["dns"] = map[string]any{"mode": "forward", "segments": []any{item(segmentsOf(d), 1)["id"]}, "virtualAddresses": []any{vipA, vipB}, "upstreams": []any{map[string]any{"address": "172.16.53.53", "protocol": "do53"}}}
 		refusedAt(t, d, "/dns/upstreams/0/address")
 	})
-		// Unbound always listens on loopback; only addresses it listens on, port 53, would loop.
+	// Unbound always listens on loopback; only addresses it listens on, port 53, would loop.
 	for name, upstream := range map[string]string{
 		"loopback":        "127.0.0.1",
 		"loopback v6":     "::1",

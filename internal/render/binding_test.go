@@ -42,7 +42,9 @@ func TestBindingFindingsMatchRendererIdentityPolicy(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			input := test.edit(base)
 			findings, err := BindingFindings(input.Declaration, input.Links)
-			if err != nil { t.Fatal(err) }
+			if err != nil {
+				t.Fatal(err)
+			}
 			if !slices.ContainsFunc(findings, func(f Finding) bool {
 				return f.Severity == "error" && f.Code == test.code && f.Path == test.path
 			}) {

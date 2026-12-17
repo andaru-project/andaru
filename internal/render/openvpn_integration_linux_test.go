@@ -198,7 +198,9 @@ func TestOpenVPNHandshakeTLSCryptV2(t *testing.T) {
 	impostor := testCertificate(t, "vpn.example.com", &contractor, x509.ExtKeyUsageServerAuth)
 	impostor.CertPEM = append(impostor.CertPEM, contractor.CertPEM...)
 	client := testCertificate(t, "laptop", &staff, x509.ExtKeyUsageClientAuth)
-	inline := func(tag string, key secret.SecretValue) string { return "<" + tag + ">\n" + string(key) + "</" + tag + ">" }
+	inline := func(tag string, key secret.SecretValue) string {
+		return "<" + tag + ">\n" + string(key) + "</" + tag + ">"
+	}
 	serverKey, err := pki.TLSCryptV2ServerKey()
 	if err != nil {
 		t.Fatal(err)

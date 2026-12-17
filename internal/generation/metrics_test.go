@@ -47,7 +47,9 @@ func TestMetricsLifecycle(t *testing.T) {
 		}
 	}
 	touched := func(unit string) bool {
-		return slices.ContainsFunc(b.net.argv, func(a string) bool { return strings.Contains(a, unit) && !strings.Contains(a, "is-active") && !strings.Contains(a, "show -p ActiveState") })
+		return slices.ContainsFunc(b.net.argv, func(a string) bool {
+			return strings.Contains(a, unit) && !strings.Contains(a, "is-active") && !strings.Contains(a, "show -p ActiveState")
+		})
 	}
 	step(files(`{"port":9100}`, "ARGS=a", ""))
 	if b.net.ran("systemctl restart --no-block "+metricsUnit) != 1 || b.net.ran("systemctl restart --no-block "+nodeExporterUnit) != 1 {
@@ -179,7 +181,9 @@ func TestSyslogLifecycle(t *testing.T) {
 		t.Fatal("queues not kept for the current destination only")
 	}
 	step(forward(`action(queue.filename="forward-aa")`, ""))
-	if slices.ContainsFunc(b.net.argv, func(a string) bool { return strings.Contains(a, syslogUnit) && !strings.Contains(a, "is-active") && !strings.Contains(a, "show -p ActiveState") }) {
+	if slices.ContainsFunc(b.net.argv, func(a string) bool {
+		return strings.Contains(a, syslogUnit) && !strings.Contains(a, "is-active") && !strings.Contains(a, "show -p ActiveState")
+	}) {
 		t.Fatalf("unchanged configuration touched rsyslog: %q", b.net.argv)
 	}
 	step(forward(`action(queue.filename="forward-aa")`, "CA"))

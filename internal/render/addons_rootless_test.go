@@ -187,7 +187,7 @@ func TestRenderNeedsTheCopyInTheRuntimesStorage(t *testing.T) {
 	facts.AddonUsers = map[string]addon.User{"proxy": {UID: 901, GID: 901, SubUID: 1065536, SubGID: 1065536}}
 	facts.StagedImages = []string{addon.StagedKey("proxy", "root", m.Runtime.Image)}
 	res, err := Network(Input{
-		Declaration: json.RawMessage(`{"links":[],"segments":[],"zones":[],"management":{"segment":"x"},"addons":[{"id":"org.andaru.proxy","enabled":true,"settings":{"token":{"secret":"token"}}}]}`),
+		Declaration:  json.RawMessage(`{"links":[],"segments":[],"zones":[],"management":{"segment":"x"},"addons":[{"id":"org.andaru.proxy","enabled":true,"settings":{"token":{"secret":"token"}}}]}`),
 		AddonSecrets: map[string]map[string]string{"org.andaru.proxy": {"token": "s"}},
 		Catalog:      cat,
 		Facts:        facts,

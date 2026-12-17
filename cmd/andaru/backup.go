@@ -20,8 +20,8 @@ import (
 )
 
 type backupCommand struct {
-	verb, input, output, operationID string
-	stores                           []string
+	verb, input, output, operationID   string
+	stores                             []string
 	includeSecrets, includeCredentials bool
 }
 

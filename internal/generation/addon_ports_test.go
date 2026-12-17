@@ -164,11 +164,11 @@ func TestAddonPortChangeOrder(t *testing.T) {
 
 func TestAddonSocketPaths(t *testing.T) {
 	for path, want := range map[string]string{
-		"/run/systemd/system/andaru-addon-proxy.socket":                                         "proxy",
-		"/run/systemd/system/andaru-addon-my-proxy@ens18.30.socket":                             "my-proxy",
+		"/run/systemd/system/andaru-addon-proxy.socket":                                          "proxy",
+		"/run/systemd/system/andaru-addon-my-proxy@ens18.30.socket":                              "my-proxy",
 		"/run/systemd/system/sys-subsystem-net-devices-wg\\x2dhome.device.d/andaru-addon-a.conf": "a",
-		"/run/systemd/system/andaru-addon-proxy@a@b.socket":                                     "",
-		"/run/systemd/system/andaru-addon-proxy@.socket":                                        "",
+		"/run/systemd/system/andaru-addon-proxy@a@b.socket":                                      "",
+		"/run/systemd/system/andaru-addon-proxy@.socket":                                         "",
 	} {
 		got, ok := addonSlugFromPath(path)
 		if got != want || ok != (want != "") || allowed(path) != (want != "") {
