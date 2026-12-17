@@ -329,7 +329,8 @@ describe('NatScreen', () => {
     const o2oDest = within(o2oDrawer).getByLabelText('Destination addresses (optional)', { selector: 'input' });
     fireEvent.click(o2oDest);
     let o2oListbox = document.getElementById(o2oDest.getAttribute('aria-controls')!)!;
-    fireEvent.click(within(o2oListbox).getByRole('option', { name: 'vpn-dns', hidden: true }));
+    // Mantine 9.9 keeps a kept-mounted dropdown invisible, its options unnamed, until it is positioned anew.
+    fireEvent.click(await within(o2oListbox).findByRole('option', { name: 'vpn-dns', hidden: true }));
     expect(within(o2oDrawer).getByRole('switch', { name: /^Invert destination match/ })).toBeDisabled();
 
     // Remove dynamic pill, pick static alias, invert, and verify dynamic aliases disappear.
