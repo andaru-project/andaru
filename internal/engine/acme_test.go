@@ -72,7 +72,7 @@ type acmeBench struct {
 	// filed is, for each job, whether the secrets file held its values for its destination when it arrived.
 	filed   []bool
 	notices []notify.Raise
-	renewed  []string
+	renewed []string
 	// answer turns a job into its result; nil signs the CSR.
 	answer func(acme.Job) acme.Result
 }
@@ -285,8 +285,10 @@ func TestACMERefusesMismatchedCertificates(t *testing.T) {
 			leaf, _ := pki.NewCA(pki.CARequest{CommonName: "edge.example.com", KeyAlgorithm: "ecdsa-p256", ValidDays: 30}, nil)
 			return acme.Result{OK: true, CertPEM: string(leaf.CertPEM)}
 		},
-		"missing name":   nil, // set below: signs only the first domain
-		"outbound error": func(acme.Job) acme.Result { return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("urn:ietf:params:acme:error:dns: no TXT record"))} },
+		"missing name": nil, // set below: signs only the first domain
+		"outbound error": func(acme.Job) acme.Result {
+			return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("urn:ietf:params:acme:error:dns: no TXT record"))}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newACMEBench(t, dnsTestOrder())
@@ -406,7 +408,9 @@ func TestACMESchedulerRenewsDueOrders(t *testing.T) {
 	shortLived.CertificateNotAfter = time.Now().Add(6 * 24 * time.Hour)
 	b := newACMEBench(t, order)
 	b.store.settings.Orders = append(b.store.settings.Orders, fresh, shortLived)
-	b.answer = func(acme.Job) acme.Result { return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("rate limited"))} }
+	b.answer = func(acme.Job) acme.Result {
+		return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("rate limited"))}
+	}
 	safe := filepath.Join(b.c.systemRoot, generation.SafeModeBootFile)
 	if err := os.MkdirAll(filepath.Dir(safe), 0o755); err != nil || os.WriteFile(safe, nil, 0o644) != nil {
 		t.Fatal("safe mode marker")
@@ -441,7 +445,10 @@ func TestACMESchedulerRenewsDueOrders(t *testing.T) {
 func TestACMEAPI(t *testing.T) {
 	b := newACMEBench(t, dnsTestOrder())
 	block := make(chan struct{})
-	b.answer = func(acme.Job) acme.Result { <-block; return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("stopped"))} }
+	b.answer = func(acme.Job) acme.Result {
+		<-block
+		return acme.Result{Error: msg.Wrap(msg.Detail, errors.New("stopped"))}
+	}
 	api := &acmeAPI{acme: b.c}
 	post := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()

@@ -59,8 +59,8 @@ func TestFleetSecretsEncryptedAtRest(t *testing.T) {
 
 func TestBuildLocalSnapshotMapsHostAndConfig(t *testing.T) {
 	const (
-		bondID   = "lnk_00000000-0000-4000-8000-000000000003"
-		vlanID   = "lnk_00000000-0000-4000-8000-000000000004"
+		bondID = "lnk_00000000-0000-4000-8000-000000000003"
+		vlanID = "lnk_00000000-0000-4000-8000-000000000004"
 	)
 	names := render.KernelNames([]render.NamedLink{{ID: bondID, Kind: "bond"}, {ID: vlanID, Kind: "vlan", Parent: bondID, VLANID: new(10)}})
 	bondKernel, vlanKernel := names[bondID], names[vlanID]

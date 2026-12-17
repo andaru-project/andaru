@@ -36,7 +36,9 @@ func TestSSHLifecycle(t *testing.T) {
 		}
 	}
 	touched := func() bool {
-		return slices.ContainsFunc(b.net.argv, func(a string) bool { return strings.Contains(a, sshUnit) && !strings.Contains(a, "is-active") && !strings.Contains(a, "show -p ActiveState") })
+		return slices.ContainsFunc(b.net.argv, func(a string) bool {
+			return strings.Contains(a, sshUnit) && !strings.Contains(a, "is-active") && !strings.Contains(a, "show -p ActiveState")
+		})
 	}
 	step("Port 22\n")
 	if b.net.ran("systemctl restart --no-block "+sshUnit) != 1 {

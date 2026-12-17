@@ -70,7 +70,7 @@ const (
 
 // busGrants are what each client of the bus may publish and subscribe to, by user name.
 var busGrants = map[string]bus.Grants{
-	"realize":    {Publish: []string{"apply/+"}},
+	"realize": {Publish: []string{"apply/+"}},
 	outboundUser: {
 		Publish:   []string{"notification/delivery", "alias-result/+", "acme-result/+", "ddns-result/+", gitsync.ResultTopic, gitsync.ProbeResultTopic, gitsync.FetchResultTopic},
 		Subscribe: []string{"delivery/#", "alias-fetch/#", "acme-order/#", "ddns-update/#", gitsync.PushTopic, gitsync.ProbeTopic, gitsync.FetchTopic},

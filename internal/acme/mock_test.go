@@ -112,7 +112,7 @@ func (m *mockCA) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/account":
 		var req struct {
-			OnlyReturnExisting bool                                           `json:"onlyReturnExisting"`
+			OnlyReturnExisting bool                                            `json:"onlyReturnExisting"`
 			EAB                *struct{ Protected, Payload, Signature string } `json:"externalAccountBinding"`
 		}
 		_ = json.Unmarshal(payload, &req)

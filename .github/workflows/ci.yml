@@ -173,6 +173,17 @@ jobs:
           test "$(uname -m)" = "${{ matrix.machine }}"
           test "$(go env GOARCH)" = "${{ matrix.arch }}"
 
+      - name: Check Go formatting
+        shell: bash
+        run: |
+          set -euo pipefail
+          unformatted=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
+          if [ -n "$unformatted" ]; then
+            echo "These Go files are not gofmt-formatted (run gofmt -w on them):"
+            echo "$unformatted"
+            exit 1
+          fi
+
       - name: Install Unbound for the unprivileged lease-file test
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends unbound
       - name: Vet and unprivileged tests

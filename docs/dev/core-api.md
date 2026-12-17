@@ -13,6 +13,8 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$BUILD_DIR/andaru-arm64" ./cm
 go test ./...
 ```
 
+Before pushing, run `git ls-files -z '*.go' | xargs -0 gofmt -l` and format any file it lists with `gofmt -w`.
+
 CI targets native Linux amd64 on Ubuntu 24.04; arm64 is built only by the release workflow, and the appliance image is qualified separately on lab boxes. Native CI does not establish ARM appliance boot. Go selects the required patched toolchain through its normal verified toolchain mechanism if the installed compiler is older. Build in a task-owned worktree; do not write binaries into tracked source directories.
 
 ## Installing
@@ -925,6 +927,7 @@ SIGINT/SIGTERM cancels request contexts, gives HTTP shutdown up to 3 seconds, th
 GitHub Actions runs the native test job on `ubuntu-24.04` (amd64) for pull
 requests targeting `main` and pushes to `main`. CI runs no arm64 job: arm64 is
 built only by the release workflow.
+The workflow fails when `gofmt -l` lists any tracked Go file.
 The workflow verifies the native architecture, runs `go vet`, ordinary and race
 suites without elevated privileges, then builds the CGO-disabled program and
 executes all three integration binaries as root. The engine fault test receives

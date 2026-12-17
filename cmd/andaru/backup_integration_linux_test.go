@@ -36,7 +36,7 @@ func backupFixtureArchive(t *testing.T, passphrase string, includeCredentials ..
 		Network: backup.NetworkObservation{Live: &live, LiveSavedVersion: "6"},
 	}, backup.Documents{
 		Configuration: json.RawMessage(`{"schemaVersion":1,"links":[],"segments":[],"zones":[]}`),
-		Users: json.RawMessage(`{"schemaVersion":1,"identityRevision":3,"accounts":[],"tombstones":[]}`),
+		Users:         json.RawMessage(`{"schemaVersion":1,"identityRevision":3,"accounts":[],"tombstones":[]}`),
 		UserCredentials: func() json.RawMessage {
 			if len(includeCredentials) == 0 || !includeCredentials[0] {
 				return nil
@@ -119,10 +119,10 @@ func (f *strictBackupFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 				_ = json.NewEncoder(w).Encode(map[string]any{
 					"state": "restore-preview", "manifest": decoded.Manifest, "expectedSavedVersion": "4", "expectedIdentityRevision": 0,
 					"configurationChanges": map[string]int{"created": 1, "updated": 0, "deleted": 0},
-					"secretChanges": map[string]int{"created": 0, "updated": 1, "deleted": 0},
-					"userChanges": map[string]int{"created": 0, "updated": 0, "deleted": 0},
-					"credentialChanges": map[string]int{"created": 0, "updated": 0, "deleted": 0},
-					"unresolvedSecrets": []string{}, "blockingSecrets": []string{}, "missingRoleIds": []string{},
+					"secretChanges":        map[string]int{"created": 0, "updated": 1, "deleted": 0},
+					"userChanges":          map[string]int{"created": 0, "updated": 0, "deleted": 0},
+					"credentialChanges":    map[string]int{"created": 0, "updated": 0, "deleted": 0},
+					"unresolvedSecrets":    []string{}, "blockingSecrets": []string{}, "missingRoleIds": []string{},
 					"requiresRootAdministrator": false, "recoveryAdministrators": []any{}, "hardwareFindings": []any{},
 				})
 			}

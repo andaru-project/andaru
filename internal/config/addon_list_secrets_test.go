@@ -196,7 +196,9 @@ func TestAddonTrustReferences(t *testing.T) {
 	swapCA, _ := ObjectChange("replace", "pki.cas", caID, &cv, pkiBody(t, "root", sub, nil))
 	_, err = prepareChangesWithCatalog(&s, swapCA, "11", fixedTime, cat, nil)
 	if f, _ := err.(*Fault); f == nil || len(f.Details) == 0 ||
-		slices.ContainsFunc(f.Details, func(d FieldError) bool { return d.Key != string(changesAddonTrustsCertificate) && d.Key != string(fieldCaNoRoot) }) {
+		slices.ContainsFunc(f.Details, func(d FieldError) bool {
+			return d.Key != string(changesAddonTrustsCertificate) && d.Key != string(fieldCaNoRoot)
+		}) {
 		t.Fatalf("a trusted root CA replaced by an intermediate: %s", faultText(err))
 	}
 	// Nor may a trusted self-signed certificate be replaced by one a CA issued, though the add-on is not written.

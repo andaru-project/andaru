@@ -164,7 +164,7 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/addons/{slug}/stage": {"post", "delete"}, "/api/v1/addons/{slug}/start": {"post"},
 		"/api/v1/addons/{slug}/stop": {"post"}, "/api/v1/addons/{slug}/restart": {"post"},
 		"/api/v1/addons/{slug}/logs/{name}": {"get", "head"},
-		"/api/v1/addons/{slug}/changelog": {"get", "head"}, "/api/v1/addons/{slug}/icon.svg": {"get", "head"},
+		"/api/v1/addons/{slug}/changelog":   {"get", "head"}, "/api/v1/addons/{slug}/icon.svg": {"get", "head"},
 		"/api/v1/config/pki/cas": {"get", "head", "post"}, "/api/v1/config/pki/cas/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pki/certificates": {"get", "head", "post"}, "/api/v1/config/pki/certificates/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pki/tls-crypt-keys": {"get", "head", "post"}, "/api/v1/config/pki/tls-crypt-keys/{id}": {"get", "head", "put", "delete"},

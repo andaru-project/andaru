@@ -4,7 +4,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
 )
 
 // Secrets are only in Real: swanctl.conf and keys are redacted in the preview, and no value reaches any other file.

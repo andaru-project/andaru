@@ -91,7 +91,9 @@ func TestIdentityCLIRootPTYAndActualAPIFlow(t *testing.T) {
 		var out, diag bytes.Buffer
 		code := make(chan int, 1)
 		prompts := strings.Count(transcript.String(), "Repeat new password:")
-		go func() { code <- runIdentity(context.Background(), socket, []string{"users", "admin-password"}, &out, &diag) }()
+		go func() {
+			code <- runIdentity(context.Background(), socket, []string{"users", "admin-password"}, &out, &diag)
+		}()
 		awaitIdentityPromptCount(t, master, "New password:", prompts+1, &transcript)
 		_, _ = master.WriteString(password + "\n")
 		awaitIdentityPromptCount(t, master, "Repeat new password:", prompts+1, &transcript)
@@ -117,12 +119,16 @@ func TestIdentityCLIRootPTYAndActualAPIFlow(t *testing.T) {
 	}
 	adminID := page.Items[0].ID
 	created := call("users", "create", "--login", "service01", "--kind", "service", "--roles", "read-only", "--revision", "1")
-	var operation struct{ Target string `json:"target"` }
+	var operation struct {
+		Target string `json:"target"`
+	}
 	if err = json.Unmarshal(created, &operation); err != nil || operation.Target == "" {
 		t.Fatalf("create=%s err=%v", created, err)
 	}
 	serviceRaw := call("users", "get", operation.Target)
-	var service struct{ Revision int64 `json:"revision"` }
+	var service struct {
+		Revision int64 `json:"revision"`
+	}
 	if err = json.Unmarshal(serviceRaw, &service); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +172,9 @@ func TestIdentityCLIRootPTYAndActualAPIFlow(t *testing.T) {
 	}
 
 	adminRaw := call("users", "get", adminID)
-	var admin struct{ Revision int64 `json:"revision"` }
+	var admin struct {
+		Revision int64 `json:"revision"`
+	}
 	if err = json.Unmarshal(adminRaw, &admin); err != nil || admin.Revision < 3 {
 		t.Fatalf("admin=%s err=%v", adminRaw, err)
 	}
