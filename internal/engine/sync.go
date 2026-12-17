@@ -135,7 +135,7 @@ type syncBeforeRestore struct {
 }
 
 // exported says id's file was exported, or restored from.
-func (st syncSettings) exported(id *age.X25519Identity) bool {
+func (st syncSettings) exported(id *age.HybridIdentity) bool {
 	return id != nil && st.ExportedRecipient == id.Recipient().String()
 }
 
@@ -402,7 +402,7 @@ func (c *syncCoordinator) ensureDir() error {
 }
 
 // identity is the age identity secret values are encrypted to; nil when none was generated.
-func (c *syncCoordinator) identity() (*age.X25519Identity, error) {
+func (c *syncCoordinator) identity() (*age.HybridIdentity, error) {
 	f, err := os.Open(filepath.Join(c.dir, "identity"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -418,7 +418,7 @@ func (c *syncCoordinator) identity() (*age.X25519Identity, error) {
 	if len(ids) != 1 {
 		return nil, msg.New(syncIdentityInvalid)
 	}
-	id, ok := ids[0].(*age.X25519Identity)
+	id, ok := ids[0].(*age.HybridIdentity)
 	if !ok {
 		return nil, msg.New(syncIdentityInvalid)
 	}
@@ -446,7 +446,7 @@ func (c *syncCoordinator) generateIdentity(ctx context.Context) (string, error) 
 		return "", errSyncIdentityInUse
 	}
 	// The new identity is not exported: its recipient was never recorded.
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err == nil {
 		err = c.ensureDir()
 	}
@@ -460,7 +460,7 @@ func (c *syncCoordinator) generateIdentity(ctx context.Context) (string, error) 
 }
 
 // identityFile is id as its file holds it.
-func identityFile(id *age.X25519Identity) []byte {
+func identityFile(id *age.HybridIdentity) []byte {
 	return fmt.Appendf(nil, "# public key: %s\n%s\n", id.Recipient(), id)
 }
 
@@ -1021,7 +1021,7 @@ func (c *syncCoordinator) versionsBetween(ctx context.Context, last int64, head 
 // identity store's users; an earlier one keeps HEAD's, since users have no history. usersOnly says docs' version was
 // written already, so only the users can have changed; restored, a restore's or a join's subject naming its fetched
 // head, commits even an unchanged tree. It returns the head after it, head when it made no commit.
-func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, id *age.X25519Identity, docs config.BackupDocuments, newest, usersOnly bool, restored *msg.Error) (string, error) {
+func (c *syncCoordinator) commitVersion(ctx context.Context, head, node string, id *age.HybridIdentity, docs config.BackupDocuments, newest, usersOnly bool, restored *msg.Error) (string, error) {
 	catalog, err := c.store.AddonCatalogAt(ctx, docs.SavedVersion)
 	if err != nil {
 		return "", err

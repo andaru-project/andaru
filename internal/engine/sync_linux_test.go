@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -16,8 +17,11 @@ import (
 	"testing"
 	"time"
 
+	"filippo.io/age"
+
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/backup"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/gitsync"
@@ -1210,5 +1214,52 @@ func TestSyncStatusCountsUnpushedCommits(t *testing.T) {
 	f.sync.cycle(t.Context())
 	if n := unpushed(); n != 1 {
 		t.Fatalf("after another save: %d, want 1", n)
+	}
+}
+
+// A new identity is a post-quantum hybrid (ML-KEM-768 + X25519) one, and its exported file opens to it again.
+func TestSyncIdentityIsPostQuantum(t *testing.T) {
+	f := newSyncFixture(t)
+	recipient, err := f.sync.generateIdentity(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = age.ParseHybridRecipient(recipient); err != nil {
+		t.Fatalf("recipient %q is not a hybrid one: %v", recipient, err)
+	}
+	sealed, exported, err := f.sync.exportIdentity(t.Context(), syncTestPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := openSyncIdentity(t.Context(), sealed, syncTestPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exported != recipient || id.Recipient().String() != recipient {
+		t.Fatalf("exported %q, opened %q, want %q", exported, id.Recipient(), recipient)
+	}
+}
+
+// An X25519 identity is refused, as the node's own and as a restore's identity file.
+func TestSyncIdentityRefusesX25519(t *testing.T) {
+	x25519, err := age.ParseX25519Identity(syncX25519Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := fmt.Appendf(nil, "# public key: %s\n%s\n", x25519.Recipient(), x25519)
+	sealed, err := backup.Encrypt(t.Context(), file, syncTestPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m *msg.Error
+	if _, err = openSyncIdentity(t.Context(), sealed, syncTestPassphrase); !errors.As(err, &m) || m.Key != syncIdentityFileInvalid {
+		t.Fatalf("restore from an X25519 identity file: %v", err)
+	}
+	c := &syncCoordinator{dir: t.TempDir()}
+	if err = os.WriteFile(filepath.Join(c.dir, "identity"), file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.identity(); !errors.As(err, &m) || m.Key != syncIdentityInvalid {
+		t.Fatalf("an X25519 identity of the node's own: %v", err)
 	}
 }

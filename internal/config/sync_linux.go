@@ -45,11 +45,16 @@ const (
 	syncSecrets       = "secrets.json"
 	syncUsers         = "users.json"
 	syncCredentials   = "user-credentials.json"
-	// syncMaxCiphertext bounds one encrypted secret value as written: a value's JSON with room for escaping.
-	syncMaxCiphertext = 96 << 10
+	// syncMaxCiphertext bounds one encrypted secret value as written: a value's JSON with room for escaping, as
+	// 96 KiB held it for an X25519 recipient, and 2 KiB for the hybrid recipient's stanza, which takes 1,944 bytes
+	// more once written (its 1,120-byte encapsulation, base64-encoded in the header and again in the value).
+	syncMaxCiphertext = 98 << 10
 	// syncReadLimit bounds a document as the repository holds it: indented, and with its secret values encrypted,
-	// a declaration that fits documentLimit grows. The joined declaration is held to documentLimit again.
-	syncReadLimit = 4 * documentLimit
+	// a declaration that fits documentLimit grows. The joined declaration is held to documentLimit again. A sealed
+	// value takes at least 2,221 bytes for the hybrid recipient, so user-credentials.json holding a password hash
+	// for each of the identity store's 10,000 accounts takes about 27 MB (2.7 KB a row): twice the 16 MiB that
+	// four times documentLimit gives.
+	syncReadLimit = 8 * documentLimit
 	// syncIdentityStore is the store a password hash is bound to, in user-credentials.json.
 	syncIdentityStore = "identity"
 )
@@ -1077,7 +1082,7 @@ func mapSyncSecrets(tree SyncTree, fn func(p string, place syncSecret) (string, 
 
 // EncryptSecrets encrypts each secret value of tree to identity's recipient, keeping the value previous holds for
 // the same place when it decrypts to the same plaintext, so a commit shows only the secrets that changed.
-func EncryptSecrets(tree SyncTree, identity *age.X25519Identity, previous SyncTree) (SyncTree, error) {
+func EncryptSecrets(tree SyncTree, identity *age.HybridIdentity, previous SyncTree) (SyncTree, error) {
 	kept := map[syncSecret]string{} // by place, its Value empty
 	for p, raw := range previous {
 		doc, err := decodeStrictLimit(raw, syncReadLimit)
@@ -1124,7 +1129,7 @@ func EncryptSecrets(tree SyncTree, identity *age.X25519Identity, previous SyncTr
 
 // DecryptSecrets decrypts each secret value of tree, refusing a value written for another place. It checks the
 // manifests it reads, since the tree it returns has its own.
-func DecryptSecrets(tree SyncTree, identity *age.X25519Identity) (SyncTree, error) {
+func DecryptSecrets(tree SyncTree, identity *age.HybridIdentity) (SyncTree, error) {
 	if err := checkManifests(tree); err != nil {
 		return nil, err
 	}
@@ -1149,7 +1154,7 @@ func DecryptSecrets(tree SyncTree, identity *age.X25519Identity) (SyncTree, erro
 }
 
 // openSyncSecret decrypts one ENC[age:...] value to its plaintext.
-func openSyncSecret(value string, identity *age.X25519Identity) ([]byte, error) {
+func openSyncSecret(value string, identity *age.HybridIdentity) ([]byte, error) {
 	inner, ok := strings.CutPrefix(value, "ENC[age:")
 	encoded, closed := strings.CutSuffix(inner, "]")
 	if !ok || !closed || len(value) > syncMaxCiphertext {
@@ -1158,6 +1163,13 @@ func openSyncSecret(value string, identity *age.X25519Identity) ([]byte, error) 
 	sealed, err := base64.StdEncoding.Strict().DecodeString(encoded)
 	if err != nil {
 		return nil, err
+	}
+	// age opens a file with any stanza that unwraps its key: one beside the hybrid stanza would keep the value, and
+	// the copies that reuse its ciphertext, open to that stanza's key. A header's stanzas are lines that start "-> ",
+	// before the "---" line; base64 bodies never start with "-".
+	header, _, _ := bytes.Cut(sealed, []byte("\n--- "))
+	if !bytes.HasPrefix(header, []byte("age-encryption.org/v1\n-> mlkem768x25519 ")) || bytes.Count(header, []byte("\n-> ")) != 1 {
+		return nil, errSyncCiphertext
 	}
 	r, err := age.Decrypt(bytes.NewReader(sealed), identity)
 	if err != nil {

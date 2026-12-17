@@ -17,10 +17,16 @@ import (
 
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/gitsync"
+	accounts "github.com/andaru-project/andaru/internal/identity"
 )
 
 const (
-	syncLAN = "seg_00000000-0000-4000-8000-000000000002"
+	// The tests' sync identities, fixed since tests use no random values: syncOtherKey is another node's.
+	syncTestKey  = "AGE-SECRET-KEY-PQ-16XDWVM7F4L3U9ZLLMFJ3LSV6GDE4E4MTYVWPEDFWTQUFRFZQW5USEL5TSJ"
+	syncOtherKey = "AGE-SECRET-KEY-PQ-120GN69305ZX8Q6HSDJTAZPZ6CZ2X7YU3M3SKTSJ88VZLZVKD5S9SYPEY2S"
+	// syncTestX25519Key is a classical identity, which sync no longer uses.
+	syncTestX25519Key = "AGE-SECRET-KEY-1Y859NKMM0AWWX5Z3C0G0LDQUM8H90L6R6GUH9FUNWJSTCHL5V43SJPL2L8"
+	syncLAN           = "seg_00000000-0000-4000-8000-000000000002"
 	// syncSections adds every section the network fixture lacks, each with the fields the split moves and the
 	// secrets of each kind.
 	syncSections = `{
@@ -259,13 +265,20 @@ func TestSyncJoinRefusesMisplacedContent(t *testing.T) {
 	}
 }
 
-func lines(b []byte) []string { return strings.Split(string(b), "\n") }
-
-func TestSyncSecretsEncryptOneByOne(t *testing.T) {
-	identity, err := age.GenerateX25519Identity()
+// syncIdentity is the hybrid identity key holds.
+func syncIdentity(t *testing.T, key string) *age.HybridIdentity {
+	t.Helper()
+	id, err := age.ParseHybridIdentity(key)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return id
+}
+
+func lines(b []byte) []string { return strings.Split(string(b), "\n") }
+
+func TestSyncSecretsEncryptOneByOne(t *testing.T) {
+	identity := syncIdentity(t, syncTestKey)
 	credentials := []byte(`{"schemaVersion":1,"passwords":[{"accountId":"a1","salt":"c2FsdA==","hash":"aGFzaA==","updatedAt":1,"consoleHash":"Y29uc29sZQ=="}]}`)
 	write := func(edit func(d map[string]any), previous SyncTree) SyncTree {
 		t.Helper()
@@ -353,7 +366,7 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 		renamed[strings.Replace(p, "nodes/fw1/", "nodes/fw2/", 1)] = raw
 	}
 	wan := treeDoc(t, first, "nodes/fw1/secrets.json")["secrets"].(map[string]any)["core"].(map[string]any)["WAN_PASSWORD"]
-	other, _ := age.GenerateX25519Identity()
+	other := syncIdentity(t, syncOtherKey)
 	for name, tree := range map[string]SyncTree{
 		"scope": renamed,
 		"store": editDoc(t, first, "nodes/fw1/secrets.json", func(d map[string]any) {
@@ -405,7 +418,7 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 
 // A ciphertext above the bound is refused, though it decrypts.
 func TestSyncCiphertextBound(t *testing.T) {
-	identity, _ := age.GenerateX25519Identity()
+	identity := syncIdentity(t, syncTestKey)
 	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -413,9 +426,114 @@ func TestSyncCiphertextBound(t *testing.T) {
 	tree = editDoc(t, tree, "nodes/fw1/secrets.json", func(d map[string]any) {
 		d["secrets"].(map[string]any)["core"].(map[string]any)["UNUSED"].(map[string]any)["value"] = strings.Repeat("a", 80<<10)
 	})
-	if _, err = EncryptSecrets(tree, identity, nil); err == nil {
-		t.Fatal("wrote a ciphertext above the bound")
+	if _, err = EncryptSecrets(tree, identity, nil); !errors.Is(err, errSyncCiphertext) {
+		t.Fatalf("wrote a ciphertext above the bound: %v", err)
 	}
+}
+
+// A value whose X25519 ciphertext fitted the bound fits with the hybrid recipient's larger header too.
+func TestSyncCiphertextBoundFitsTheHybridHeader(t *testing.T) {
+	identity := syncIdentity(t, syncTestKey)
+	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Its plaintext seals to 97,429 bytes for an X25519 recipient, under the former 96 KiB.
+	value := strings.Repeat("a", 72849-len(`{"scope":"nodes/fw1","store":"core","name":"UNUSED","kind":"password","value":""}`))
+	tree = editDoc(t, tree, "nodes/fw1/secrets.json", func(d map[string]any) {
+		d["secrets"].(map[string]any)["core"].(map[string]any)["UNUSED"].(map[string]any)["value"] = value
+	})
+	sealed, err := EncryptSecrets(tree, identity, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written := treeDoc(t, sealed, "nodes/fw1/secrets.json")["secrets"].(map[string]any)["core"].(map[string]any)["UNUSED"].(map[string]any)["value"].(string)
+	if len(written) <= 96<<10 {
+		t.Fatalf("ciphertext %d bytes, want one above the former bound", len(written))
+	}
+	if _, err = DecryptSecrets(sealed, identity); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The most accounts the identity store holds, each with a password, fit user-credentials.json once sealed.
+func TestSyncCredentialsOfEveryAccountFit(t *testing.T) {
+	passwords := make([]map[string]any, accounts.MaxAccounts)
+	for i := range passwords {
+		passwords[i] = map[string]any{"accountId": fmt.Sprintf("%08x-0000-4000-8000-000000000000", i), "salt": make([]byte, 16), "hash": make([]byte, 32),
+			"algorithmVersion": 19, "memoryKiB": 262144, "timeCost": 10, "parallelism": 8, "updatedAt": int64(1<<63 - 1)}
+	}
+	passwords[0]["consoleHash"] = []byte("$6$" + strings.Repeat("s", 16) + "$" + strings.Repeat("h", 86))
+	credentials, err := json.Marshal(map[string]any{"schemaVersion": 1, "identityRevision": 1, "passwords": passwords, "tokens": []any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	users, err := accounts.SyncDocuments(accounts.BackupDocuments{Users: []byte(`{"schemaVersion":1,"accounts":[],"tombstones":[]}`), UserCredentials: credentials})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree["shared/users.json"], tree["shared/user-credentials.json"] = users.Users, users.UserCredentials
+	sealed, err := EncryptSecrets(tree, syncIdentity(t, syncTestKey), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(sealed["shared/user-credentials.json"]); n <= 4*documentLimit || n >= syncReadLimit {
+		t.Fatalf("user-credentials.json %d bytes, want one between the former limit and %d", n, syncReadLimit)
+	}
+}
+
+// A value whose header holds a stanza beside the hybrid one, which age would open with either, is refused: kept
+// as it is, it would stay open to the other stanza's key.
+func TestSyncSecretRefusesAnotherStanza(t *testing.T) {
+	id := syncIdentity(t, syncTestKey)
+	x25519, err := age.ParseX25519Identity(syncTestX25519Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seal := func(r age.Recipient) string {
+		var sealed bytes.Buffer
+		w, err := age.Encrypt(&sealed, r)
+		if err == nil {
+			_, err = w.Write([]byte("plaintext"))
+		}
+		if err == nil {
+			err = w.Close()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "ENC[age:" + base64.StdEncoding.EncodeToString(sealed.Bytes()) + "]"
+	}
+	if got, err := openSyncSecret(seal(id.Recipient()), id); err != nil || string(got) != "plaintext" {
+		t.Fatalf("hybrid value: %q %v", got, err)
+	}
+	// age refuses to mix hybrid and classical recipients, so one recipient wraps the file key for both.
+	both := seal(stanzas{id.Recipient(), x25519.Recipient()})
+	if _, err := openSyncSecret(both, id); !errors.Is(err, errSyncCiphertext) {
+		t.Fatalf("value with an X25519 stanza beside the hybrid one: %v", err)
+	}
+	if _, err := openSyncSecret(seal(stanzas{id.Recipient(), id.Recipient()}), id); !errors.Is(err, errSyncCiphertext) {
+		t.Fatalf("value with two hybrid stanzas: %v", err)
+	}
+}
+
+// stanzas is one recipient whose file key each of its recipients wraps.
+type stanzas []age.Recipient
+
+func (s stanzas) Wrap(fileKey []byte) ([]*age.Stanza, error) {
+	var all []*age.Stanza
+	for _, r := range s {
+		w, err := r.Wrap(fileKey)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, w...)
+	}
+	return all, nil
 }
 
 // A declaration that fits documentLimit is written and read back, though its written form is larger.
@@ -431,7 +549,7 @@ func TestSyncLargeDeclaration(t *testing.T) {
 		}
 		d["aliases"] = map[string]any{"addresses": aliases}
 	})
-	identity, _ := age.GenerateX25519Identity()
+	identity := syncIdentity(t, syncTestKey)
 	tree, err := SplitForSync(backup, nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -574,7 +692,7 @@ func TestSyncSplitKeepsAnUnknownAddonWhereItIs(t *testing.T) {
 		return tree
 	}
 	placed := split(backup, cat, nil)
-	identity, _ := age.GenerateX25519Identity()
+	identity := syncIdentity(t, syncTestKey)
 	sealed, err := EncryptSecrets(placed, identity, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -634,14 +752,14 @@ func TestSyncAddonInstalledAndEmptyLists(t *testing.T) {
 
 // Encrypting a document past what the repository reads is refused.
 func TestSyncWriteBound(t *testing.T) {
-	identity, _ := age.GenerateX25519Identity()
+	identity := syncIdentity(t, syncTestKey)
 	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tree = editDoc(t, tree, "nodes/fw1/secrets.json", func(d map[string]any) {
 		core := d["secrets"].(map[string]any)["core"].(map[string]any)
-		for i := range 200 {
+		for i := range 400 {
 			core[fmt.Sprintf("BIG_%03d", i)] = map[string]any{"kind": "password", "value": strings.Repeat("a", 64<<10)}
 		}
 	})
@@ -652,7 +770,7 @@ func TestSyncWriteBound(t *testing.T) {
 
 // A password hash is bound to its account and its document; a manifest needs its folder's documents.
 func TestSyncPasswordHashBinding(t *testing.T) {
-	identity, _ := age.GenerateX25519Identity()
+	identity := syncIdentity(t, syncTestKey)
 	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)

@@ -159,10 +159,11 @@ items follow their property. A secret-format property's value goes to the `secre
 ## Encrypting secret values
 
 Each secret value is encrypted on its own with age ([filippo.io/age](https://pkg.go.dev/filippo.io/age), already a
-dependency), to the sync identity's X25519 recipient. No other cryptography is added.
+dependency), to the sync identity's post-quantum hybrid (ML-KEM-768 + X25519) recipient. No other cryptography is
+added.
 
 ```json
-"wan-pppoe": { "kind": "password", "value": "ENC[age:YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBh...]" }
+"wan-pppoe": { "kind": "password", "value": "ENC[age:YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IG1sa2VtNzY4eDI1NTE5IGE...]" }
 ```
 
 - The encrypted plaintext is `{"scope": "<shared | nodes/name>", "store": "...", "name": "...", "kind": "...",
@@ -176,9 +177,12 @@ dependency), to the sync identity's X25519 recipient. No other cryptography is a
 
 ### The sync identity
 
-Enabling sync on the first node generates one age X25519 identity. Every node in the repository uses the same
-identity, so any node, or a person holding the identity file, can decrypt every folder. That is what restoring a lost
-node from the repository needs. The identity is kept in the node's local state, never in the repository.
+The first node has one post-quantum hybrid age identity (ML-KEM-768 + X25519, #668), so a recorded repository cannot be
+decrypted later with a quantum computer. Enabling sync does not make it: the administrator generates it in its own step
+(**Generate identity**), then downloads its file (**Download identity file**), and only then enables sync. Every node in
+the repository uses the same identity, so any node, or a person holding the identity file, can decrypt every folder.
+That is what restoring a lost node from the repository needs. The identity is kept in the node's local state, never in
+the repository.
 
 1. **Export before enable.** Sync cannot be enabled until the administrator has downloaded the identity file: the
    identity encrypted with age's scrypt recipient to a passphrase entered twice, with the parent spec's passphrase
@@ -400,8 +404,8 @@ follows the existing `/api/v1` conventions; each stage's plan settles exact path
 ## Decisions
 
 - Git, not an RPC protocol: the repository is the record of what was synced, when and by whom.
-- Only secret values are encrypted, one by one with age to one X25519 identity shared by the nodes. sops is not used:
-  its Go library brings cloud KMS clients, and reimplementing its format would add custom cryptography.
+- Only secret values are encrypted, one by one with age to one post-quantum hybrid identity shared by the nodes. sops
+  is not used: its Go library brings cloud KMS clients, and reimplementing its format would add custom cryptography.
 - The identity is exported only passphrase-encrypted, before sync can be enabled. It is rotated by moving to a new
   repository, never in place (amended 2026-12-06).
 - One shared folder and one folder per node, with a fixed split; add-on manifests declare their properties' side.
