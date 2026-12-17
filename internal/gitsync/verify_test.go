@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
@@ -69,6 +71,24 @@ func TestParseSignersRepeatedKey(t *testing.T) {
 	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 	if _, bad := ParseSigners([]string{"node:a " + key, "admin:x " + key + " comment"}); bad != 2 {
 		t.Errorf("a repeated key: line %d, want 2", bad)
+	}
+}
+
+// Only a key of a type the image's OpenSSH verifies is an allowed signer: not ssh-mldsa44-ed25519.
+func TestParseSignerKeyType(t *testing.T) {
+	if _, err := ParseSigner("node:a ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"); err != nil {
+		t.Errorf("ed25519: %v", err)
+	}
+	sk, err := ssh.NewCompositePrivateKey(ssh.KeyAlgoMLDSA44Ed25519, make([]byte, 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk, err := ssh.NewPublicKey(sk.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseSigner("node:a " + string(ssh.MarshalAuthorizedKey(pk))); err == nil {
+		t.Error("ssh-mldsa44-ed25519 taken")
 	}
 }
 

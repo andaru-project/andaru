@@ -303,7 +303,7 @@ describe('NatScreen', () => {
     fireEvent.click(destAliasInput);
     let destListbox = document.getElementById(destAliasInput.getAttribute('aria-controls')!)!;
     expect(within(destListbox).getAllByRole('option', { hidden: true }).map((o) => o.textContent)).toContain('cf-feed');
-    fireEvent.click(within(destListbox).getByRole('option', { name: 'cf-feed', hidden: true }));
+    fireEvent.click(await within(destListbox).findByRole('option', { name: 'cf-feed', hidden: true }));
 
     const invertDest = within(matchSection).getByRole('switch', { name: /^Invert destination match/ });
     expect(invertDest).toBeDisabled();
@@ -329,7 +329,8 @@ describe('NatScreen', () => {
     const o2oDest = within(o2oDrawer).getByLabelText('Destination addresses (optional)', { selector: 'input' });
     fireEvent.click(o2oDest);
     let o2oListbox = document.getElementById(o2oDest.getAttribute('aria-controls')!)!;
-    fireEvent.click(within(o2oListbox).getByRole('option', { name: 'vpn-dns', hidden: true }));
+    // Mantine 9.9 keeps a kept-mounted dropdown invisible, its options unnamed, until it is positioned anew.
+    fireEvent.click(await within(o2oListbox).findByRole('option', { name: 'vpn-dns', hidden: true }));
     expect(within(o2oDrawer).getByRole('switch', { name: /^Invert destination match/ })).toBeDisabled();
 
     // Remove dynamic pill, pick static alias, invert, and verify dynamic aliases disappear.
@@ -338,7 +339,7 @@ describe('NatScreen', () => {
     fireEvent.click(removePill!);
     fireEvent.click(o2oDest);
     o2oListbox = document.getElementById(o2oDest.getAttribute('aria-controls')!)!;
-    fireEvent.click(within(o2oListbox).getByRole('option', { name: 'trusted-clients', hidden: true }));
+    fireEvent.click(await within(o2oListbox).findByRole('option', { name: 'trusted-clients', hidden: true }));
     const o2oInvert = within(o2oDrawer).getByRole('switch', { name: /^Invert destination match/ });
     expect(o2oInvert).toBeEnabled();
     fireEvent.click(o2oInvert);
