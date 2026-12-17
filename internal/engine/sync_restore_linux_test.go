@@ -35,6 +35,12 @@ import (
 
 const syncTestPassphrase = "correct horse battery staple"
 
+// Fixed identities, as tests use no random values: another node's, and a classical one sync no longer takes.
+const (
+	syncOtherKey  = "AGE-SECRET-KEY-PQ-1W3M07ZH0MS6FYXCZJA4M4VJ53M2T4HRPHSQR5WE4A6CVLN3RRPUSSHNZQ4"
+	syncX25519Key = "AGE-SECRET-KEY-1Y859NKMM0AWWX5Z3C0G0LDQUM8H90L6R6GUH9FUNWJSTCHL5V43SJPL2L8"
+)
+
 var restoreCaps = []authz.Capability{authz.BackupsCreate, authz.BackupsRestore, authz.BackupsExportSecrets}
 
 // gitIn runs git for a test in dir, away from the user's configuration.
@@ -1046,7 +1052,7 @@ func TestSyncRestoreReplayNeedsTheIdentityFile(t *testing.T) {
 	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, "a wrong passphrase", body), restoreCaps...); w.Code == http.StatusOK {
 		t.Fatalf("replay with a wrong passphrase: %d %s", w.Code, w.Body)
 	}
-	other, err := age.GenerateHybridIdentity()
+	other, err := age.ParseHybridIdentity(syncOtherKey)
 	if err != nil {
 		t.Fatal(err)
 	}

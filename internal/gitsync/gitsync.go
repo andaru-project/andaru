@@ -34,12 +34,14 @@ const (
 	BundleRef = "refs/andaru/fetched"
 	// BundleMax bounds a fetch's bundle: the repository's whole history, which Git stores as small deltas.
 	BundleMax = 256 << 20
-	// DocumentMax bounds one document of a folder as the repository holds it: config's syncReadLimit, four times
-	// the parent backup spec's document limit, as indenting and encrypting secret values grow a document.
-	DocumentMax = 16 << 20
+	// DocumentMax bounds one document of a folder as the repository holds it: config's syncReadLimit, eight times
+	// the parent backup spec's document limit, as indenting and encrypting secret values grow a document, and a
+	// password hash sealed for each of 10,000 accounts takes about 27 MB.
+	DocumentMax = 32 << 20
 	// DocumentsMax bounds a node's documents together, the shared folder's and its own: four times the archive's
-	// expanded limit (backup.MaxExpandedSize), as DocumentMax is four times its document limit.
-	DocumentsMax     = 4 * (17 << 20)
+	// expanded limit (backup.MaxExpandedSize), as indenting and encrypting grow its documents, and the 16 MiB more
+	// that DocumentMax allows user-credentials.json for its sealed password hashes.
+	DocumentsMax     = 4*(17<<20) + 16<<20
 	StatePushed      = "pushed"
 	StateUnreachable = "unreachable"
 	StateRejected    = "rejected"

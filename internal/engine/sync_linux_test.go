@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/backup"
 	"github.com/andaru-project/andaru/internal/bus"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/gitsync"
@@ -1235,5 +1237,29 @@ func TestSyncIdentityIsPostQuantum(t *testing.T) {
 	}
 	if exported != recipient || id.Recipient().String() != recipient {
 		t.Fatalf("exported %q, opened %q, want %q", exported, id.Recipient(), recipient)
+	}
+}
+
+// An X25519 identity is refused, as the node's own and as a restore's identity file.
+func TestSyncIdentityRefusesX25519(t *testing.T) {
+	x25519, err := age.ParseX25519Identity(syncX25519Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := fmt.Appendf(nil, "# public key: %s\n%s\n", x25519.Recipient(), x25519)
+	sealed, err := backup.Encrypt(t.Context(), file, syncTestPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m *msg.Error
+	if _, err = openSyncIdentity(t.Context(), sealed, syncTestPassphrase); !errors.As(err, &m) || m.Key != syncIdentityFileInvalid {
+		t.Fatalf("restore from an X25519 identity file: %v", err)
+	}
+	c := &syncCoordinator{dir: t.TempDir()}
+	if err = os.WriteFile(filepath.Join(c.dir, "identity"), file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.identity(); !errors.As(err, &m) || m.Key != syncIdentityInvalid {
+		t.Fatalf("an X25519 identity of the node's own: %v", err)
 	}
 }

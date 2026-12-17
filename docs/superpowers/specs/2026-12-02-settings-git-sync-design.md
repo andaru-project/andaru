@@ -177,10 +177,12 @@ added.
 
 ### The sync identity
 
-Enabling sync on the first node generates one post-quantum hybrid age identity (ML-KEM-768 + X25519, #668), so a
-recorded repository cannot be decrypted later with a quantum computer. Every node in the repository uses the same
-identity, so any node, or a person holding the identity file, can decrypt every folder. That is what restoring a lost
-node from the repository needs. The identity is kept in the node's local state, never in the repository.
+The first node has one post-quantum hybrid age identity (ML-KEM-768 + X25519, #668), so a recorded repository cannot be
+decrypted later with a quantum computer. Enabling sync does not make it: the administrator generates it in its own step
+(**Generate identity**), then downloads its file (**Download identity file**), and only then enables sync. Every node in
+the repository uses the same identity, so any node, or a person holding the identity file, can decrypt every folder.
+That is what restoring a lost node from the repository needs. The identity is kept in the node's local state, never in
+the repository.
 
 1. **Export before enable.** Sync cannot be enabled until the administrator has downloaded the identity file: the
    identity encrypted with age's scrypt recipient to a passphrase entered twice, with the parent spec's passphrase
