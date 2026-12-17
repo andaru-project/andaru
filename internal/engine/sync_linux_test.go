@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"filippo.io/age"
+
 	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/bus"
@@ -1210,5 +1212,28 @@ func TestSyncStatusCountsUnpushedCommits(t *testing.T) {
 	f.sync.cycle(t.Context())
 	if n := unpushed(); n != 1 {
 		t.Fatalf("after another save: %d, want 1", n)
+	}
+}
+
+// A new identity is a post-quantum hybrid (ML-KEM-768 + X25519) one, and its exported file opens to it again.
+func TestSyncIdentityIsPostQuantum(t *testing.T) {
+	f := newSyncFixture(t)
+	recipient, err := f.sync.generateIdentity(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = age.ParseHybridRecipient(recipient); err != nil {
+		t.Fatalf("recipient %q is not a hybrid one: %v", recipient, err)
+	}
+	sealed, exported, err := f.sync.exportIdentity(t.Context(), syncTestPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := openSyncIdentity(t.Context(), sealed, syncTestPassphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exported != recipient || id.Recipient().String() != recipient {
+		t.Fatalf("exported %q, opened %q, want %q", exported, id.Recipient(), recipient)
 	}
 }

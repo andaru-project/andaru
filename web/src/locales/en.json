@@ -3553,7 +3553,7 @@
   "engine.sync.commitRestore": "Restore this node from commit {commit}",
   "engine.sync.commitUsers": "Change users",
   "engine.sync.commitVersion": "Save settings version {version}",
-  "engine.sync.identityInvalid": "The sync identity file does not hold one X25519 identity.",
+  "engine.sync.identityInvalid": "The sync identity file does not hold one post-quantum age identity.",
   "engine.sync.identityMissing": "The sync identity is missing from this node.",
   "engine.sync.identityUnreadable": "The sync identity cannot be read: {detail}",
   "engine.sync.pullFailed": "The repository's head could not be taken: {detail}",

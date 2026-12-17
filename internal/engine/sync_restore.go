@@ -84,7 +84,7 @@ type syncRestore struct {
 	principal string
 	date      string
 	version   string // the head's saved-version trailer, "" without one
-	identity  *age.X25519Identity
+	identity  *age.HybridIdentity
 	signers   []string
 	fetch     string       // the ID of the fetch it was read from
 	history   []*msg.Error // the commits below the head that gitsync.History warns of
@@ -231,7 +231,7 @@ func (c *syncCoordinator) fetched() string {
 
 // openSyncIdentity decrypts an identity file, as exportIdentity writes it, with passphrase. A wrong passphrase or a
 // work factor above the archives' is a *backup.Error.
-func openSyncIdentity(ctx context.Context, sealed []byte, passphrase string) (*age.X25519Identity, error) {
+func openSyncIdentity(ctx context.Context, sealed []byte, passphrase string) (*age.HybridIdentity, error) {
 	raw, err := backup.Decrypt(ctx, sealed, passphrase)
 	if err != nil {
 		return nil, err
@@ -241,7 +241,7 @@ func openSyncIdentity(ctx context.Context, sealed []byte, passphrase string) (*a
 	if err != nil || len(ids) != 1 {
 		return nil, msg.New(syncIdentityFileInvalid)
 	}
-	id, ok := ids[0].(*age.X25519Identity)
+	id, ok := ids[0].(*age.HybridIdentity)
 	if !ok {
 		return nil, msg.New(syncIdentityFileInvalid)
 	}

@@ -262,7 +262,7 @@ func TestSyncJoinRefusesMisplacedContent(t *testing.T) {
 func lines(b []byte) []string { return strings.Split(string(b), "\n") }
 
 func TestSyncSecretsEncryptOneByOne(t *testing.T) {
-	identity, err := age.GenerateX25519Identity()
+	identity, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 		renamed[strings.Replace(p, "nodes/fw1/", "nodes/fw2/", 1)] = raw
 	}
 	wan := treeDoc(t, first, "nodes/fw1/secrets.json")["secrets"].(map[string]any)["core"].(map[string]any)["WAN_PASSWORD"]
-	other, _ := age.GenerateX25519Identity()
+	other, _ := age.GenerateHybridIdentity()
 	for name, tree := range map[string]SyncTree{
 		"scope": renamed,
 		"store": editDoc(t, first, "nodes/fw1/secrets.json", func(d map[string]any) {
@@ -405,7 +405,7 @@ func TestSyncSecretsEncryptOneByOne(t *testing.T) {
 
 // A ciphertext above the bound is refused, though it decrypts.
 func TestSyncCiphertextBound(t *testing.T) {
-	identity, _ := age.GenerateX25519Identity()
+	identity, _ := age.GenerateHybridIdentity()
 	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -431,7 +431,7 @@ func TestSyncLargeDeclaration(t *testing.T) {
 		}
 		d["aliases"] = map[string]any{"addresses": aliases}
 	})
-	identity, _ := age.GenerateX25519Identity()
+	identity, _ := age.GenerateHybridIdentity()
 	tree, err := SplitForSync(backup, nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -574,7 +574,7 @@ func TestSyncSplitKeepsAnUnknownAddonWhereItIs(t *testing.T) {
 		return tree
 	}
 	placed := split(backup, cat, nil)
-	identity, _ := age.GenerateX25519Identity()
+	identity, _ := age.GenerateHybridIdentity()
 	sealed, err := EncryptSecrets(placed, identity, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -634,7 +634,7 @@ func TestSyncAddonInstalledAndEmptyLists(t *testing.T) {
 
 // Encrypting a document past what the repository reads is refused.
 func TestSyncWriteBound(t *testing.T) {
-	identity, _ := age.GenerateX25519Identity()
+	identity, _ := age.GenerateHybridIdentity()
 	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -652,7 +652,7 @@ func TestSyncWriteBound(t *testing.T) {
 
 // A password hash is bound to its account and its document; a manifest needs its folder's documents.
 func TestSyncPasswordHashBinding(t *testing.T) {
-	identity, _ := age.GenerateX25519Identity()
+	identity, _ := age.GenerateHybridIdentity()
 	tree, err := SplitForSync(syncBackup(t, nil), nil, "fw1", nil)
 	if err != nil {
 		t.Fatal(err)

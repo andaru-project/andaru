@@ -1077,7 +1077,7 @@ func mapSyncSecrets(tree SyncTree, fn func(p string, place syncSecret) (string, 
 
 // EncryptSecrets encrypts each secret value of tree to identity's recipient, keeping the value previous holds for
 // the same place when it decrypts to the same plaintext, so a commit shows only the secrets that changed.
-func EncryptSecrets(tree SyncTree, identity *age.X25519Identity, previous SyncTree) (SyncTree, error) {
+func EncryptSecrets(tree SyncTree, identity *age.HybridIdentity, previous SyncTree) (SyncTree, error) {
 	kept := map[syncSecret]string{} // by place, its Value empty
 	for p, raw := range previous {
 		doc, err := decodeStrictLimit(raw, syncReadLimit)
@@ -1124,7 +1124,7 @@ func EncryptSecrets(tree SyncTree, identity *age.X25519Identity, previous SyncTr
 
 // DecryptSecrets decrypts each secret value of tree, refusing a value written for another place. It checks the
 // manifests it reads, since the tree it returns has its own.
-func DecryptSecrets(tree SyncTree, identity *age.X25519Identity) (SyncTree, error) {
+func DecryptSecrets(tree SyncTree, identity *age.HybridIdentity) (SyncTree, error) {
 	if err := checkManifests(tree); err != nil {
 		return nil, err
 	}
@@ -1149,7 +1149,7 @@ func DecryptSecrets(tree SyncTree, identity *age.X25519Identity) (SyncTree, erro
 }
 
 // openSyncSecret decrypts one ENC[age:...] value to its plaintext.
-func openSyncSecret(value string, identity *age.X25519Identity) ([]byte, error) {
+func openSyncSecret(value string, identity *age.HybridIdentity) ([]byte, error) {
 	inner, ok := strings.CutPrefix(value, "ENC[age:")
 	encoded, closed := strings.CutSuffix(inner, "]")
 	if !ok || !closed || len(value) > syncMaxCiphertext {

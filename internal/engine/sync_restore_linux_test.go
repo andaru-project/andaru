@@ -1046,7 +1046,7 @@ func TestSyncRestoreReplayNeedsTheIdentityFile(t *testing.T) {
 	if w := b.call(api, http.MethodPost, "/api/v1/sync/restore", restoreBody(src.sealed, "a wrong passphrase", body), restoreCaps...); w.Code == http.StatusOK {
 		t.Fatalf("replay with a wrong passphrase: %d %s", w.Code, w.Body)
 	}
-	other, err := age.GenerateX25519Identity()
+	other, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
