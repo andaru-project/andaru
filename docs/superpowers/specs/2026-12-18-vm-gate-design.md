@@ -18,7 +18,7 @@ it ends. It proves that:
 - the ISO installs and the box boots into Andaru;
 - the configuration, the certificate and the password survive two reboots;
 - `admin` signs in on the web interface and on the console;
-- an add-on's script runs with SELinux enforcing and logs no denial.
+- an add-on's script runs with SELinux enforcing, and logs no denial beyond the harmless ones of a domain transition.
 
 In the v0.5.0-a.6 release, before the add-on step was added, it took a little over three minutes. It runs only in the
 release workflow.
@@ -63,20 +63,20 @@ No test updates an installed box. Boxes installed from the ISO could never see a
 too. The [first boot design](2026-11-19-first-boot-safe-mode-resets-design.md) still lists `bootc upgrade` refusing a
 badly signed image as not shown.
 
-**New step.** The gate builds one update, the tested image plus a layer that holds a marker file, and signs it with a
-key of its own. It serves the update from a registry inside its network namespace, as the repository and tag the box
+**New step.** The gate builds one update, the tested image plus a layer that gives it another digest, and signs it with
+a key of its own. It serves the update from a registry inside its network namespace, as the repository and tag the box
 already tracks. Then:
 
 1. **Refused.** The box still trusts Andaru's key. Staging the update through the web API fails with a signature error,
    and nothing is staged.
-2. **Accepted.** The gate's key replaces Andaru's on the box. The update check now reports an update, the same image is
-   staged, and the box reboots into it. The booted digest is the update's, the marker is there, the confirmed
-   configuration is live and `admin` signs in.
+2. **Accepted.** The gate's key replaces Andaru's on the box. A new update check reports an update, the same image is
+   staged, and the box reboots into it. The booted digest is the update's, the confirmed configuration is live and
+   `admin` signs in.
 3. **Rolled back.** A rollback through the web API and a reboot bring the first image back, with the same configuration.
 
 Only the key differs between the first two, so the refusal can only come from the signature. One bad signature is
-enough: `policy-check.jq` already holds the policy to its exact content, and what is left to prove is that bootc obeys
-it.
+enough: `image-smoke.sh` already holds the image's policy to the repository's, byte for byte, and `policy-check.jq`
+holds that one to its meaning. What is left to prove is that bootc obeys it.
 
 What the step needs:
 
@@ -87,8 +87,9 @@ What the step needs:
   signatures are stored as attachments.
 - **The key** is the one the policy sets for that repository: `andaru.pub`, or `andaru-nightly.pub` for a nightly. It
   is copied over the file in `/etc`, so it is still there after the reboots. The VM is deleted anyway.
-- **The booted image** is read from `bootc status`. The update has the same version as the tested image, so the web API
-  cannot tell them apart. The API also answers 409 while the box's own update check runs; the gate tries again.
+- **The booted digest** is read from the web API after a new update check. Until then the API shows the state from
+  before the reboot, because the update has the same version as the tested image. The API also answers 409 while the
+  box's own update check runs; the gate tries again, for a limited time.
 
 Updating from the previous release is left out until Andaru has a release whose data must be kept.
 
@@ -120,13 +121,16 @@ One container is enough: the VM takes 4 GB, and no step needs two boxes.
 
 | When | Where | Status |
 | --- | --- | --- |
-| Before a release is published, when the first-boot path changed | GitHub runner | Exists |
+| Before a release is published, when the first-boot path, the Fedora CoreOS base or the image's package set changed | GitHub runner | Exists |
 | On a branch that changes boot, units, SELinux policy, the installer or updates, before it merges | `andaru-box-1` | New, started by hand |
 | Before a nightly is tagged `nightly` | GitHub runner, in `andaru-nightly` | **Owner's decision** |
 
 Nightlies are published today without ever being booted, and the owner's lab follows them. Running the gate there would
-keep a nightly that does not boot, or whose services do not start, off the lab. For v0.5.0-a.6 the ISO and the gate took
-nine and a half minutes; the new steps add to that. This design recommends it, as the last slice.
+keep a nightly that does not boot, or whose services do not start, off the lab. For v0.5.0-a.6 the ISO and the gate
+took nine and a half minutes; the new steps add to that. This design recommends it, as the last slice. It would reverse
+two earlier decisions: "No VM boots in CI" ([appliance image plan](../plans/2026-11-19-appliance-image.md)), which the
+release gate already did in part, and "No nightly ISO, and no VM in CI"
+([installer plan](../plans/2026-11-20-installer-iso.md)).
 
 ## Slices
 
@@ -134,9 +138,13 @@ Each is its own pull request.
 
 1. `branch.sh` with `--keep`, and `andaru-box-1`. From here on a branch can be tried on a booted box without the
    lab. `image-smoke.sh` still calls booting the image "the lab's job"; that comment changes too.
+   `branch.sh` joins the files CI runs shellcheck on.
 2. The services step.
 3. The update and rollback step.
 4. The gate in the nightly workflow, if the owner agrees.
+
+Slices 2 and 3 also update what [`core-api.md`](../../dev/core-api.md) says the gate checks, and slice 3 the first boot
+design's list of what is not shown.
 
 ## Not included
 
