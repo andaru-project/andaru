@@ -1,6 +1,6 @@
 # Testing on a booted box without the lab
 
-Status: proposed.
+Status: accepted on 2026-12-19.
 
 ## Problem
 
@@ -20,8 +20,8 @@ it ends. It proves that:
 - `admin` signs in on the web interface and on the console;
 - an add-on's script runs with SELinux enforcing, and logs no denial beyond the harmless ones of a domain transition.
 
-In the v0.5.0-a.6 release, before the add-on step was added, it took a little over three minutes. It runs only in the
-release workflow.
+In the v0.5.0-a.6 release, before the add-on step was added, it took a little over three minutes. Until this
+design it ran only in the release workflow.
 
 So this design adds no new suite. It closes two gaps in the gate and makes the gate runnable on a branch.
 
@@ -104,7 +104,8 @@ Updating from the previous release is left out until Andaru has a release whose 
 `branch.sh --keep` replaces "try it on the lab". After the gate passes, it leaves the VM running, prints how to reach
 it and its password, and waits. Ending the command deletes everything. The VM is reachable only from its network
 namespace on that host, so the command also forwards its web interface to the host's loopback address, for a browser
-behind an SSH tunnel. The VM has no internet access.
+behind an SSH tunnel. Andaru accepts a sign-in only under the box's own address, so the browser must keep
+`https://192.168.1.1:8443` and map that address to the tunnel; the command prints how. The VM has no internet access.
 
 ### Where it runs
 
@@ -119,18 +120,21 @@ One container is enough: the VM takes 4 GB, and no step needs two boxes.
 
 ## When it runs
 
-| When | Where | Status |
-| --- | --- | --- |
-| Before a release is published, when the first-boot path, the Fedora CoreOS base or the image's package set changed | GitHub runner | Exists |
-| On a branch that changes boot, units, SELinux policy, the installer or updates, before it merges | `andaru-box-1` | New, started by hand |
-| Before a nightly is tagged `nightly` | GitHub runner, in `andaru-nightly` | **Owner's decision** |
+The owner decided on 2026-12-19 that Andaru follows pfBlockerNG's rule for its live smoke suite:
 
-Nightlies are published today without ever being booted, and the owner's lab follows them. Running the gate there would
-keep a nightly that does not boot, or whose services do not start, off the lab. For v0.5.0-a.6 the ISO and the gate
-took nine and a half minutes; the new steps add to that. This design recommends it, as the last slice. It would reverse
-two earlier decisions: "No VM boots in CI" ([appliance image plan](../plans/2026-11-19-appliance-image.md)), which the
-release gate already did in part, and "No nightly ISO, and no VM in CI"
-([installer plan](../plans/2026-11-20-installer-iso.md)).
+| When | Where | Holds | Status |
+| --- | --- | --- | --- |
+| Before a stable release or a release candidate (`rc`) is published, always | GitHub runner | The release | Slice 4 |
+| Before an alpha or a beta is published, when the first-boot path, the Fedora CoreOS base or the image's package set changed | GitHub runner | The release | Exists |
+| Once a day, on `main` | GitHub runner | Nothing: a failure is reported | Slice 4 |
+| On a branch that changes boot, units, SELinux policy, the installer or updates, before it merges | `andaru-box-1` | The merge | Slice 1, started by hand |
+
+pfBlockerNG skips the suite for an alpha or a beta. Andaru keeps its existing check there.
+
+A nightly is not held: it is published whether or not that day's run passes. The daily run narrows two earlier
+decisions, "No VM boots in CI" ([appliance image plan](../plans/2026-11-19-appliance-image.md)) and "No nightly ISO, and
+no VM in CI" ([installer plan](../plans/2026-11-20-installer-iso.md)): CI boots a VM for releases and once a day, not for
+a pull request.
 
 ## Slices
 
@@ -141,7 +145,7 @@ Each is its own pull request.
    `branch.sh` joins the files CI runs shellcheck on.
 2. The services step.
 3. The update and rollback step.
-4. The gate in the nightly workflow, if the owner agrees.
+4. The gate for every stable release and release candidate, and once a day on `main`.
 
 Slices 2 and 3 also update what [`core-api.md`](../../dev/core-api.md) says the gate checks, and slice 3 the first boot
 design's list of what is not shown.
