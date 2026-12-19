@@ -60,7 +60,7 @@ forwarding. It then checks that no SELinux denial was logged.
 ## Gap 2: update and rollback
 
 No test updates an installed box. Boxes installed from the ISO could never see an update (#534), and the lab found that
-too. The [first boot design](2026-11-19-first-boot-safe-mode-resets-design.md) still lists `bootc upgrade` refusing a
+too. The [first boot design](2026-11-19-first-boot-safe-mode-resets-design.md) listed `bootc upgrade` refusing a
 badly signed image as not shown.
 
 **New step.** The gate builds one update, the tested image plus a layer that gives it another digest, and signs it with
@@ -81,7 +81,8 @@ holds that one to its meaning. What is left to prove is that bootc obeys it.
 What the step needs:
 
 - **The image** comes from the ISO, which carries it as `/andaru.oci`, so `gate.sh ISO` stays the gate's only interface.
-  The registry and the signing tool are fetched before the gate enters its network namespace.
+  The registry is fetched before the gate enters its network namespace. skopeo, which the gate needs anyway, makes the
+  key and signs.
 - **The signature** names the repository the box tracks, not the gate's registry: the policy requires that identity.
 - **The box's registry settings** replace the whole entry for that repository, its Quay mirror included, and say that
   signatures are stored as attachments.
@@ -89,7 +90,8 @@ What the step needs:
   is copied over the file in `/etc`, so it is still there after the reboots. The VM is deleted anyway.
 - **The booted digest** is read from the web API after a new update check. Until then the API shows the state from
   before the reboot, because the update has the same version as the tested image. The API also answers 409 while the
-  box's own update check runs; the gate tries again, for a limited time.
+  box's own update check runs; the gate tries again, for a limited time. Staging answers before it knows, so the gate
+  stops the box's timed check before it.
 
 Updating from the previous release is left out until Andaru has a release whose data must be kept.
 

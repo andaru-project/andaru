@@ -511,7 +511,7 @@ jobs:
         run: |
           set -eu
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils ovmf
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils ovmf skopeo xorriso
 
       - name: Install and use the ISO
         if: steps.decide.outputs.run == 'true'
