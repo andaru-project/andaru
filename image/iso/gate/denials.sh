@@ -12,10 +12,12 @@ set -eu
 
 if denials=$(LC_ALL=C ausearch -i -m AVC,USER_AVC,SELINUX_ERR,USER_SELINUX_ERR -ts "$@" 2>&1); then
 	printf 'SELinux denials:\n%s\n' "$denials" >&2
-	if printf '%s\n' "$denials" | grep -E 'type=(USER_)?SELINUX_ERR|denied' |
-		grep -Ev 'denied +\{ ((noatsecure|siginh|rlimitinh) )+\}| scontext=[^ ]*:systemd_[a-z]+_generator_t:' |
-		grep -Ev 'denied +\{ mac_admin \} .* comm=chcon |op=setxattr invalid_context=[^ ]*:invalid_bootcinstall_testlabel_t:' |
-		grep -q .; then
+	if counted=$(printf '%s\n' "$denials" | grep -E 'type=(USER_)?SELINUX_ERR|avc: +denied' | grep -Ev \
+		-e 'denied +\{ ((noatsecure|siginh|rlimitinh) )+\}' \
+		-e ' scontext=[^ ]*:systemd_[a-z0-9_]+_generator_t:' \
+		-e 'denied +\{ mac_admin \} .* comm=chcon ' \
+		-e 'op=setxattr invalid_context=[^ ]*:invalid_bootcinstall_testlabel_t:'); then
+		printf 'SELinux denials that count:\n%s\n' "$counted" >&2
 		exit 1
 	fi
 elif [ "$denials" != '<no matches>' ]; then

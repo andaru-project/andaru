@@ -1,7 +1,8 @@
 # The install gate's services step (gate.sh): one batch for POST /api/v1/config/changes that turns on every service
 # Andaru runs itself and that starts without a peer. DHCPv4 and DNS are on since the install. The input is GET
-# /api/v1/config/segments' answer, whose only segment is the management LAN. $wan_mac is the WAN port's MAC address, $ca, $cert and $tls_crypt name the OpenVPN
-# server's generated PKI objects, $psk is the IPsec connection's key, and $management is the management settings, as the API gives them.
+# /api/v1/config/segments' answer, whose only segment is the management LAN. $wan_mac is the WAN port's MAC address;
+# $ca, $cert and $tls_crypt are the IDs of the OpenVPN server's generated PKI objects; $psk is the IPsec connection's
+# key; $management is the management settings, as the API gives them.
 # Nothing answers on the WAN, so its addresses and the IPsec peer's are documentation ones.
 def create($collection; $local): {op: "create", collection: $collection, localId: $local, value: .};
 def put($collection; $version): {op: "replace", collection: $collection, expectedVersion: $version, value: .};

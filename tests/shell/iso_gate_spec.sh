@@ -178,6 +178,20 @@ type=AVC msg=audit(12/08/26 10:00:02.000:7) : avc:  denied  { dac_override } for
     The status should be success
     The stderr should include 'coreos-sshd-gen'
   End
+  It "fails on a denial of a systemd service, and of access to a generator"
+    found 0 "$probe
+type=AVC msg=audit(12/08/26 10:00:02.000:8) : avc:  denied  { read } for  pid=5 comm=systemd-network scontext=system_u:system_r:systemd_networkd_t:s0 tcontext=system_u:system_r:systemd_getty_generator_t:s0 tclass=file permissive=0"
+    When call check
+    The status should be failure
+    The stderr should include "denials that count:
+type=AVC msg=audit(12/08/26 10:00:02.000:8)"
+  End
+  It 'fails on another label the policy does not know'
+    found 0 'type=SELINUX_ERR msg=audit(12/08/26 10:00:02.000:9) : op=setxattr invalid_context=system_u:object_r:andaru_unknown_t:s0 '
+    When call check
+    The status should be failure
+    The stderr should include 'andaru_unknown_t'
+  End
   It 'fails on a policy error'
     found 0 'type=SELINUX_ERR msg=audit(12/08/26 10:00:02.000:3) : op=security_compute_sid invalid_context=system_u:system_r:unconfined_service_t:s0'
     When call check

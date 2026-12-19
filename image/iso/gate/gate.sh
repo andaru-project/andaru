@@ -10,10 +10,10 @@
 #   - admin signs in with the password typed into the installer, and admin/admin is refused (#489);
 #   - after a reboot, the configuration and the web interface come back, with the same password;
 #   - admin logs in on the serial console with that password, as a member of wheel (#535);
-#   - one configuration (services.jq) that turns on every service Andaru runs itself and that starts without a peer
-#     applies and is confirmed, the services run, and no SELinux denial was logged since the boot (denials.sh);
 #   - with SELinux enforcing and its dontaudit rules off, an add-on's render script runs and writes its file, and no
-#     denial is logged meanwhile (#470): the gate's add-on (catalog/), from a catalog the gate signs (addon.sh).
+#     denial is logged meanwhile (#470): the gate's add-on (catalog/), from a catalog the gate signs (addon.sh);
+#   - one configuration (services.jq) that turns on every service Andaru runs itself and that starts without a peer
+#     applies and is confirmed, the services run, and no SELinux denial was logged since the boot (denials.sh).
 #   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl, jq and tar)
 # GATE_LOG keeps the console log there. With GATE_KEEP set, the VM stays after the gate has passed, until it powers off
 # or the gate is stopped (branch.sh --keep).
@@ -51,9 +51,9 @@ console_fingerprint() {
 	plain | sed -n "s/.*SHA-256 fingerprint: \\([0-9A-F][0-9A-F]\\(:[0-9A-F][0-9A-F]\\)\\{31\\}\\).*/\\1/p" | tail -n 1
 }
 
-# box_payload GATE DIR: builds in DIR (new) the files the gate runs on the box, from GATE (this directory): denials.sh,
-# and for the add-on step addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the engine's cache, and gate.pub, the new
-# key that catalog is signed with; then prints them as a gzipped tar in base64.
+# box_payload GATE DIR: builds in DIR (new) the files the gate runs on the box, from GATE (this directory): denials.sh
+# and, for the add-on step, addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the engine's
+# cache, and gate.pub, the new key that catalog is signed with; then prints them as a gzipped tar in base64.
 box_payload() {
 	here=$1 dir=$2
 	mkdir "$dir" "$dir/catalog"
@@ -331,13 +331,6 @@ payload=$(box_payload "$(dirname "$0")" "$work/payload")
 as_root files 60 "mkdir /run/gate && cd /run/gate && base64 -d <<'EOF' | tar -xz\r$payload\rEOF" ||
 	fail "the gate's files did not unpack on the box: $(echo "$out" | tail -n 20)"
 
-log "the services with SELinux enforcing"
-# The denials are read whatever the API answers: a failure there is likely the one they explain.
-api_failed=''
-(services) || api_failed=true
-as_root denials 120 'sh denials.sh boot' || fail "the box's check found SELinux denials with the services on, or failed: $(echo "$out" | tail -n 40)"
-[ -z "$api_failed" ] || fail "the services step failed (above); the box's denials since its boot: $(echo "$out" | tail -n 40)"
-
 log "an add-on's script with SELinux enforcing"
 as_root setup 600 'sh addon.sh setup' || fail "the add-on step's setup failed on the box: $(echo "$out" | tail -n 20)"
 # The box's denials are read, and its dontaudit rules restored, whatever the API answers: a failure here is likely
@@ -349,15 +342,27 @@ api_failed=''
 	word=$(openssl rand -hex 8)
 	check "the gate's add-on installs" 201 '.value.id == "org.andaru.gate"' POST /api/v1/config/addons \
 		"$(jq -nc --arg w "$word" '{id: "org.andaru.gate", enabled: true, settings: {word: $w}}')"
+	version=$(jq -r .version "$work/body")
 	# The preview runs the render script; the box has no network, so its image is never staged.
 	check "the add-on's render script runs and writes its file" 200 \
 		"[.files[] | select(.path == \"/run/andaru-addons/gate/settings/gate.txt\") | .content] == [\"$word\\n\"]
 		and all(.findings[] | select(.path | startswith(\"/addons/\")); .code == \"ADDON_IMAGE_NOT_STAGED\")" GET /api/v1/preview/network
+	check "the gate's add-on uninstalls" 200 '.savedVersion' POST /api/v1/config/changes \
+		"$(jq -nc --arg v "$version" '{operations: [{op: "delete", collection: "addons", id: "org.andaru.gate", expectedVersion: $v}]}')"
 ) || api_failed=true
 denied=''
 as_root check 600 'sh addon.sh check' || denied=true
 [ -z "$api_failed" ] || fail "the add-on step failed (above); the box's denials since its setup: $(echo "$out" | tail -n 40)"
 [ -z "$denied" ] || fail "the box's check found SELinux denials while the add-on's script ran, or failed: $(echo "$out" | tail -n 40)"
+
+log "the services with SELinux enforcing"
+# After the add-on step, which reads denials with the dontaudit rules off: these rules hide harmless ones of the
+# services' daemons.
+# The denials are read whatever the API answers: a failure there is likely the one they explain.
+api_failed=''
+(services) || api_failed=true
+as_root denials 120 'sh denials.sh boot' || fail "the box's check found SELinux denials with the services on, or failed: $(echo "$out" | tail -n 40)"
+[ -z "$api_failed" ] || fail "the services step failed (above); the box's denials since the boot: $(echo "$out" | tail -n 40)"
 keys ser 'exit\r' # sudo -i's root shell
 keys ser 'exit\r' # admin's login
 log "passed"
