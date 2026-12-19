@@ -1,6 +1,6 @@
 # Log spaces of their own for the firewall log and the DNS answers
 
-Status: proposed (2026-12-19).
+Status: accepted on 2026-12-19.
 Issue: [#674](https://github.com/andaru-project/andaru/issues/674). Used later by
 [#112](https://github.com/andaru-project/andaru/issues/112), pfBlockerNG in Andaru.
 
@@ -192,7 +192,8 @@ that have logging on, and what the default policy drops if that is logged."
 ## Everything else that touches logs
 
 - **Backup:** holds no logs, and still does not. `logs.firewall` is in the configuration, so it is in the backup.
-- **Factory reset:** leaves the journal alone today, and so the namespace. See the questions.
+- **Factory reset:** leaves the journal alone today, and so the namespace. Whether it should clear the logs is a
+  question of its own, for all journals, and not part of this work.
 - **Safe mode:** its filter logs nothing. The log stays readable.
 - **Metrics:** node_exporter already watches `andaru-.+`, so it covers the reader and the second rsyslog. No series for
   losses: the log has them.
@@ -211,9 +212,6 @@ that have logging on, and what the default policy drops if that is logged."
 | `dns` namespace | Made there: its limits, its source on the Logs page and `andaru-syslog@dns`. Its rate limit must be measured: 10000 in 30 s is too little for a busy resolver that logs each reply |
 | Firewall source | Core's unit beside the reader's, on the page and in the forwarding |
 | Core's own output | `LogRateLimitBurst=` for its unit, and systemd's default `SyslogLevelPrefix=` left alone |
-
-**Open in pfBlockerNG:** its protocol says that `GeoLookup` exists "only in a Core with `--log-dir` and `--db-dir`". Without
-`--log-dir` Andaru would lose it. That needs a change there before #112 drops the flag.
 
 ## The gate on a booted box
 
@@ -238,6 +236,11 @@ IPv6, and an exact loss count, by filling a small buffer before the reader reads
 | 2 | Rules and port forwards log to group 1; the Logs page and the forwarding read the namespace; gate checks 1 to 4, the first with a logged rule | 170 |
 | 3 | `logs.firewall`: the settings, their panel and the default policy's line; gate check 1 moves to the default policy | 260 |
 
+**What logs packets today**, and moves to group 1 in PR 2: the filter's rules (`internal/render/nft.go`) and the port
+forwards (`internal/render/nat.go`). Nothing else does. The log line in `upnp.golden` is a port forward's of that test's
+configuration; neither the rules Andaru renders for UPnP nor the ones miniupnpd adds log, and neither do 1:1 NAT,
+outbound NAT, the add-ons' output rules or the fixed rules.
+
 PR 2 moves the writing and both readings together, so no version of `main` loses the firewall log. Each PR updates
 `core-api.md`.
 
@@ -249,8 +252,6 @@ PR 2 moves the writing and both readings together, so no version of `main` loses
   with it did not finish in the probe; the VM's process ended too, so the cause is not known.
 - **A rate limit on each rule.** The administrator chose to log it, and journald's limit bounds it.
 - **A notification for lost entries.** A flood would turn into notifications.
-
-**Can go without much loss:** `maxSizeMB` (about 40 lines). 1 GB would then be fixed.
 
 ## What was run, and what was not
 
@@ -277,10 +278,3 @@ Not run:
 - an add-on reading the namespace;
 - anything of pfBlockerNG's, whose documents were read at `32aa659f`;
 - the retention, and systemd's default sizes (10 %, 15 %, 4 GB), which are taken as documented.
-
-## Questions for the owner
-
-1. **Should a factory reset clear the logs?** It leaves them today, and the firewall log names who talked to whom.
-   Recommended: yes, all journals, as an issue of its own.
-2. **May the size limit be a setting, or is 1 GB enough?** Recommended: a setting, since the right size depends on the
-   network and the disk.
