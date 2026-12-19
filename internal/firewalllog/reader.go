@@ -35,7 +35,7 @@ func Run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	ended := make(chan error, 1)
-	go func() { ended <- read(socket, Group, &journal{path: Journal, log: log}) }()
+	go func() { ended <- read(socket, Group, &journal{path: Journal, log: log, wait: wait}) }()
 	select {
 	case err := <-ended:
 		return err
@@ -122,8 +122,11 @@ func read(socket int, group uint16, to *journal) error {
 type journal struct {
 	path string
 	log  *slog.Logger
+	wait func() // between two tries
 	conn *net.UnixConn
 }
+
+func wait() { time.Sleep(100 * time.Millisecond) }
 
 // write hands the journal an entry, and waits while it is busy or missing, as early in the boot.
 func (j *journal) write(entry []byte) {
@@ -142,6 +145,6 @@ func (j *journal) write(entry []byte) {
 		if !waits {
 			j.log.Warn("the firewall log waits for its journal", "err", err)
 		}
-		time.Sleep(100 * time.Millisecond)
+		j.wait()
 	}
 }

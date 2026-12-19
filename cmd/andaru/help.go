@@ -34,7 +34,7 @@ Commands:
   outbound  The unprivileged service that sends notifications and fetches lists
   metrics   The unprivileged listener that serves the box's metrics to scrapers
   firewall-log
-            The unprivileged service that writes the firewall log
+            The service that writes the firewall log
   addon-sockets
             Put an add-on's passed sockets in order and run its container
   hash-password

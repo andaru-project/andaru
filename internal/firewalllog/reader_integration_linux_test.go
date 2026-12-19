@@ -3,6 +3,7 @@
 package firewalllog
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net"
@@ -46,7 +47,7 @@ func load(t *testing.T, rules string) {
 // start reads group into a journal of the test's, and returns a function that takes its next entry.
 func start(t *testing.T, group uint16, buffer int) func() map[string]string {
 	t.Helper()
-	to := journal{path: filepath.Join(t.TempDir(), "socket"), log: slog.New(slog.DiscardHandler)}
+	to := journal{path: filepath.Join(t.TempDir(), "socket"), log: slog.New(slog.DiscardHandler), wait: wait}
 	listener, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: to.path, Net: "unixgram"})
 	if err != nil {
 		t.Fatal(err)
@@ -124,6 +125,41 @@ func TestReadInNamespace(t *testing.T) {
 	}
 	if err := read(socket, Group, nil); !errors.Is(err, unix.EPERM) {
 		t.Errorf("second reader: %v", err)
+	}
+}
+
+// Run ends without an error when it is told to, even while it waits for a journal that is missing.
+func TestRunStopsInNamespace(t *testing.T) {
+	if !inNamespace(t) {
+		return
+	}
+	if _, err := os.Stat(Journal); err == nil {
+		t.Skip("the journal namespace is there")
+	}
+	load(t, `table inet t {
+		chain input { type filter hook input priority 0
+			udp dport 9 log prefix "andaru drop rul_1" group 1 drop
+		}
+	}`)
+	ctx, stop := context.WithCancel(t.Context())
+	warned, ended := make(warnings, 10), make(chan error, 1)
+	go func() { ended <- Run(ctx, slog.New(warned)) }()
+	// Run does not say when it has the group, so packets are sent until it waits with one.
+	for waiting := false; !waiting; {
+		select {
+		case <-warned:
+			waiting = true
+		case err := <-ended:
+			t.Fatalf("it ended by itself: %v", err)
+		default:
+			if err := send(t, "127.0.0.1:9"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	stop()
+	if err := <-ended; err != nil {
+		t.Error(err)
 	}
 }
 

@@ -119,7 +119,7 @@ func TestEntryOfAPacket(t *testing.T) {
 }
 
 func TestLossEntry(t *testing.T) {
-	want := "MESSAGE=1234 packets were not logged\nPRIORITY=4\nSYSLOG_IDENTIFIER=andaru-firewall\nANDARU_LOST=1234\n"
+	want := "MESSAGE=packets not logged: 1234\nPRIORITY=4\nSYSLOG_IDENTIFIER=andaru-firewall\nANDARU_LOST=1234\n"
 	if got := string(lossEntry(1234)); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}

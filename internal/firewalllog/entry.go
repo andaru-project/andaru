@@ -62,7 +62,7 @@ func entry(p packet, in, out string) []byte {
 
 // lossEntry says that this many packets are missing from the log at this place.
 func lossEntry(lost uint32) []byte {
-	return fmt.Appendf(nil, "MESSAGE=%d packets were not logged\nPRIORITY=4\nSYSLOG_IDENTIFIER=%s\nANDARU_LOST=%d\n", lost, identifier, lost)
+	return fmt.Appendf(nil, "MESSAGE=packets not logged: %d\nPRIORITY=4\nSYSLOG_IDENTIFIER=%s\nANDARU_LOST=%d\n", lost, identifier, lost)
 }
 
 // readIP reads the packet b, which is what a stranger sent and may be cut anywhere: its addresses, invalid if they are not

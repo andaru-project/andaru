@@ -219,8 +219,9 @@ jobs:
           sudo install -o root -g root -m 0644 -t "$art" packaging/sysctl.d/50-andaru-proxy-arp.conf packaging/miniupnpd/upnp.nft
           go test -count=1 -exec sudo ./internal/relay # its socket serves root alone, and needs no package of the image
           # They run where the image's packages are: Fedora's nftables, Kea and Unbound. A missing tool fails.
-          # The PPPoE session test needs the kernel's PPP, the IPsec one its ESP; a container cannot load modules.
-          sudo modprobe -a ppp_generic pppoe esp4 xfrm_user
+          # The PPPoE session test needs the kernel's PPP, the IPsec one its ESP, the
+          # firewall log's its netlink group; a container cannot load modules.
+          sudo modprobe -a ppp_generic pppoe esp4 xfrm_user nfnetlink_log
           sudo podman run --rm --privileged --network host -v "$art:$art" -v "$PWD/scripts/ci:/ci:ro" \
             registry.fedoraproject.org/fedora:44 sh /ci/root-tests.sh "$art"
 
