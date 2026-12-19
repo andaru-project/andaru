@@ -1,6 +1,6 @@
 # Testing on a booted box without the lab
 
-Status: accepted on 2026-12-19.
+Status: accepted on 2026-12-19, and built: all four slices.
 
 ## Problem
 
@@ -126,10 +126,10 @@ The owner decided on 2026-12-19 that Andaru follows pfBlockerNG's rule for its l
 
 | When | Where | Holds | Status |
 | --- | --- | --- | --- |
-| Before a stable release or a release candidate (`rc`) is published, always | GitHub runner | The release | Slice 4 |
+| Before a stable release or a release candidate (`rc`) is published, always | GitHub runner | The release | Exists |
 | Before an alpha or a beta is published, when the first-boot path, the Fedora CoreOS base or the image's package set changed | GitHub runner | The release | Exists |
-| Once a day, on `main` | GitHub runner | Nothing: a failure is reported | Slice 4 |
-| On a branch that changes boot, units, SELinux policy, the installer or updates, before it merges | `andaru-box-1` | The merge | Slice 1, started by hand |
+| Once a day, on `main` | GitHub runner | Nothing: a failure is reported | Exists |
+| On a branch that changes boot, units, SELinux policy, the installer or updates, before it merges | `andaru-box-1` | The merge | Exists, started by hand |
 
 pfBlockerNG skips the suite for an alpha or a beta. Andaru keeps its existing check there.
 

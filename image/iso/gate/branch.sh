@@ -5,6 +5,7 @@
 #   branch.sh [--keep]   (as root; needs podman, skopeo, xorriso, socat, procps and what gate.sh needs)
 # --keep leaves the VM running once the gate has passed, and prints how to reach it and its password. Ctrl-C ends it, as
 # does powering the VM off. Run only a branch you trust: its scripts and its Containerfile run as root.
+# With FCOS_BASE set, the image is built on that Fedora CoreOS image, as a release is.
 # It runs on andaru-box-1 (docs/superpowers/specs/2026-12-18-vm-gate-design.md), one run at a time. To run a commit there,
 # with a terminal (-t), so that Ctrl-C and a lost connection end the run:
 #   d=$(ssh root@andaru-box-1 mktemp -d /var/tmp/andaru-src.XXXXXX)
@@ -71,7 +72,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 
-podman build --pull=newer -f image/Containerfile --build-arg VERSION="$version" -t andaru:branch .
+podman build --pull=newer -f image/Containerfile ${FCOS_BASE:+--build-arg "BASE_IMAGE=$FCOS_BASE"} --build-arg VERSION="$version" -t andaru:branch .
 sh scripts/ci/rechunk.sh andaru:branch
 sh scripts/ci/image-smoke.sh andaru:branch "$version"
 

@@ -24,22 +24,30 @@ Describe 'image/iso/gate/changed.sh'
   AfterEach 'cleanup'
 
   It 'runs the gate with no published release'
-    When call changed ''
+    When call changed v0.2.0-a.1 ''
     The output should equal true
   End
   It 'runs the gate when the first-boot path changed since the last published release'
     commit image/a v2
     commit docs/a v3
-    When call changed v0.1.0
+    When call changed v0.2.0-a.1 v0.1.0
     The output should equal true
   End
-  It 'skips the gate when only other paths changed'
-    commit docs/a v2
-    When call changed v0.1.0
-    The output should equal false
+  Context 'when only other paths changed'
+    Parameters
+      v0.2.0-a.1 false
+      v0.2.0-b.10 false
+      v0.2.0-rc.1 true
+      v0.2.0 true
+    End
+    It "answers $2 for $1"
+      commit docs/a v2
+      When call changed "$1" v0.1.0
+      The output should equal "$2"
+    End
   End
   It 'runs the gate when git cannot tell'
-    When call changed v9.9.9
+    When call changed v0.2.0-a.1 v9.9.9
     The output should equal true
   End
 End
