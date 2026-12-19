@@ -35,7 +35,7 @@ it('reads a source newest first and pages to older entries by the server cursor'
 
   await userEvent.click(screen.getByLabelText('Source', { selector: 'input' }));
   await userEvent.click(await screen.findByRole('option', { name: 'Firewall rules' }));
-  expect(await screen.findByText('andaru rul_1 IN=ens18 SRC=192.0.2.1')).toBeInTheDocument();
+  expect(await screen.findByText('andaru drop rul_1 IN=ens18 SRC=192.0.2.1')).toBeInTheDocument();
   expect(screen.queryByText('apply failed')).not.toBeInTheDocument();
 });
 
