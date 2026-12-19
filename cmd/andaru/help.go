@@ -500,10 +500,10 @@ Commands:
 	{"factory-reset", "Erase Andaru's state and start over",
 		"usage: andaru ctl factory-reset run|abort|status\n", `
 Commands:
-  run     Delete every account, setting, saved version, generation and audit
-          record, and bring the box back on the last LAN an administrator
-          used, with the account admin and a new password it asks for
-          twice; interactive
+  run     Delete every account, setting, saved version, generation, audit
+          record and log, and bring the box back on the last LAN an
+          administrator used, with the account admin and a new password it
+          asks for twice; interactive
   status  Show whether a factory reset is in progress
   abort   Cancel a factory reset that has not begun stopping Andaru
 

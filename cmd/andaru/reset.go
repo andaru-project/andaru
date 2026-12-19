@@ -100,7 +100,7 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 		fmt.Fprintln(stderr, "factory reset cancelled: answer y or n")
 		return 1
 	}
-	fmt.Fprintln(stderr, "Factory reset deletes every Andaru account, setting, generation and audit record in "+resetStateDir+".")
+	fmt.Fprintln(stderr, "Factory reset deletes every Andaru account, setting, generation and audit record in "+resetStateDir+", and every log on this box.")
 	fmt.Fprintln(stderr, "The box comes back on the last LAN an administrator used, with the account admin and the password just given.")
 	phrase, err := readTerminalLine(ctx, "Type FACTORY RESET to continue: ", false)
 	if err != nil || phrase != "FACTORY RESET" {
@@ -268,7 +268,7 @@ func productionResetEnv(socket string) reset.Env {
 	r, _ := realizer.(generation.Realizer)
 	return reset.Env{
 		StateDir: resetStateDir, Dir: resetDir, SyncDir: filepath.Dir(gitsync.LocalRepository),
-		SyncCache: outbound.SyncCache(outboundCache), Realizer: r, Run: run,
+		SyncCache: outbound.SyncCache(outboundCache), LogRoot: "/", Realizer: r, Run: run,
 		Apply:           func(ctx context.Context, saved string) (bool, error) { return engineApply(ctx, socket, saved) },
 		ConsolePassword: setConsolePassword,
 	}
