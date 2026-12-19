@@ -85,15 +85,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
         run: |
           set -eu
           # The last published release passed the gate, or changed nothing it covers; a failed tag never published.
           # The gate job also compares the built image with that release's.
           prev=$(gh release list --exclude-drafts --limit 1 --json tagName -q '.[0].tagName // ""')
-          gate=$(sh image/iso/gate/changed.sh "$prev")
+          gate=$(sh image/iso/gate/changed.sh "$TAG" "$prev")
           previous=''
           [ -z "$prev" ] || previous=$(sh scripts/ci/version.sh "$prev" | cut -d' ' -f1)
-          echo "first-boot path changed: $gate (since ${prev:-no release})" >>"$GITHUB_STEP_SUMMARY"
+          echo "install gate by the tag and the first-boot path: $gate (since ${prev:-no release})" >>"$GITHUB_STEP_SUMMARY"
           {
             echo "gate=$gate"
             echo "previous=$previous"
@@ -461,8 +462,9 @@ jobs:
           # Only the gate and publish need it, reruns included (possible for 30 days); the release keeps the ISOs.
           retention-days: 30
 
-  # Installs the x86_64 ISO in QEMU and uses the result (image/iso/gate/gate.sh), when the first-boot path
-  # (image/iso/gate/paths), the Fedora CoreOS base or the image's package set changed since the last published release.
+  # Installs the x86_64 ISO in QEMU and uses the result (image/iso/gate/gate.sh): always for a release and a release
+  # candidate, for an alpha or a beta when the first-boot path (image/iso/gate/paths), the Fedora CoreOS base or the
+  # image's package set changed since the last published release.
   # Otherwise it passes without running: jobs after it need it.
   gate:
     needs: [version, sign, iso]
