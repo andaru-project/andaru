@@ -147,11 +147,6 @@ func (s *Store) privateDir(path string, create bool) error {
 	return nil
 }
 
-func LiveTreeUsable(stateDir string) bool {
-	info, err := os.Lstat(filepath.Join(stateDir, "configuration"))
-	return err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0
-}
-
 func validName(name Name) bool {
 	switch name {
 	case "first", "last-lan":

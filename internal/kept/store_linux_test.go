@@ -114,16 +114,6 @@ func TestKeptModes(t *testing.T) {
 	}
 }
 
-func TestMissingStateIsUnusable(t *testing.T) {
-	state := filepath.Join(t.TempDir(), "missing")
-	if LiveTreeUsable(state) {
-		t.Fatal("missing state was usable")
-	}
-	if _, err := os.Lstat(state); !os.IsNotExist(err) {
-		t.Fatalf("LiveTreeUsable created %s: %v", state, err)
-	}
-}
-
 func assertPrivate(t *testing.T, path string, mode os.FileMode) {
 	t.Helper()
 	info, err := os.Lstat(path)

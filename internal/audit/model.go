@@ -18,17 +18,15 @@ import (
 )
 
 const (
-	LayoutVersion        = 11
-	generalBudget        = 80_000
-	protectedBudget      = 20_000
-	maxEvents            = generalBudget + protectedBudget
-	retentionPeriod      = 365 * 24 * time.Hour
-	coalesceWindow       = time.Minute
-	coalesceSpan         = 24 * time.Hour
-	maxEventPage         = 100
-	maxMetadataEntries   = 8
-	maxReceiptBytes      = 64 * 1024
-	emergencyReceiptName = "audit-emergency.receipt"
+	LayoutVersion      = 11
+	generalBudget      = 80_000
+	protectedBudget    = 20_000
+	maxEvents          = generalBudget + protectedBudget
+	retentionPeriod    = 365 * 24 * time.Hour
+	coalesceWindow     = time.Minute
+	coalesceSpan       = 24 * time.Hour
+	maxEventPage       = 100
+	maxMetadataEntries = 8
 )
 
 const applicationID = 0x414e4441
@@ -43,7 +41,6 @@ var (
 	ErrOperationMismatch      = errors.New("authoritative operation does not match audit intent")
 	ErrOperationSource        = errors.New("authoritative operation source unavailable")
 	ErrIntegrity              = errors.New("audit integrity check failed")
-	ErrReceiptFull            = errors.New("emergency audit receipt is full")
 	ErrReconciliationRequired = errors.New("audit reconciliation is required before mutation")
 	ErrReconciliationComplete = errors.New("audit reconciliation is only allowed before mutation")
 )
@@ -260,7 +257,6 @@ type IntegrityReport struct {
 type actionRule struct {
 	category  Category
 	coalesces bool
-	safety    bool
 }
 
 var actionRules = map[Action]actionRule{
@@ -281,7 +277,7 @@ var actionRules = map[Action]actionRule{
 	ActionConfigurationSaved:     {category: CategoryGeneral},
 	ActionConfigurationApplied:   {category: CategoryGeneral},
 	ActionConfigurationConfirmed: {category: CategoryGeneral},
-	ActionConfigurationRollback:  {category: CategoryProtected, safety: true},
+	ActionConfigurationRollback:  {category: CategoryProtected},
 	ActionBackupRestored:         {category: CategoryProtected},
 	ActionSetupCompleted:         {category: CategoryProtected},
 	ActionAuditQueried:           {category: CategoryGeneral, coalesces: true},
@@ -478,15 +474,11 @@ func validateEventFields(event Event) bool {
 	return validTarget(event.Action, event.Target)
 }
 
-func validateEvent(event Event, now time.Time, safety bool) (Event, error) {
-	rule := actionRules[event.Action]
+func validateEvent(event Event, now time.Time) (Event, error) {
 	if event.ID != 0 || event.Count != 0 || !event.LatestAt.IsZero() || event.Result == ResultPending ||
 		event.Action == ActionLoginFailure && event.OperationID != "" ||
 		!validateEventFields(event) ||
 		!validResult(event.Result) || !validOperationIDOptional(event.OperationID) || validateMetadata(event.Metadata) != nil {
-		return Event{}, ErrInvalid
-	}
-	if rule.safety != safety {
 		return Event{}, ErrInvalid
 	}
 	if event.At.IsZero() {
