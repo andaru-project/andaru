@@ -347,6 +347,17 @@ func (m Manager) recordFailure(prev Status, why *msg.Error, checkedAt *time.Time
 	return failed
 }
 
+// Running reports whether an update operation of any process holds the update lock. A lock that cannot be
+// opened counts as free: the operation itself then reports why.
+func Running(stateDir string) bool {
+	unlock, err := acquireLock(stateDir)
+	if err != nil {
+		return errors.Is(err, ErrLocked)
+	}
+	unlock()
+	return false
+}
+
 // Check runs `bootc upgrade --check`, reads `bootc status --json`, and persists the result.
 func (m Manager) Check(ctx context.Context) (Status, error) {
 	unlock, err := acquireLock(m.StateDir)

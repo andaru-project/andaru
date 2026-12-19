@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -347,6 +348,51 @@ func TestUpdateAPIClearsStaleStageErrorAfterNewerCheck(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &st)
 	if st.State != update.StateAvailable || st.Error != nil {
 		t.Fatalf("expected stale stage error cleared by newer check, got %+v", st)
+	}
+}
+
+// The box's own timed check holds the update lock without the engine knowing: staging is refused, not accepted to fail.
+func TestUpdateAPIStageRefusedWhileTimedCheckRuns(t *testing.T) {
+	dir := t.TempDir()
+	lockHeld := make(chan bool, 1)
+	uapi := newUpdateAPI(dir, stubUpdateRunner{run: func(context.Context, string) error {
+		lockHeld <- update.Running(dir)
+		return nil
+	}})
+	uapi.(*updateAPI).lastErr = msg.New(updateSystemBusy)
+	stage := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		uapi.ServeHTTP(rec, rootRequest(http.MethodPost, "/api/v1/system/update/stage"))
+		return rec
+	}
+
+	var during *httptest.ResponseRecorder
+	check := update.Manager{StateDir: dir, Run: func(context.Context, string, ...string) ([]byte, error) {
+		if during == nil {
+			during = stage()
+		}
+		return []byte(`{}`), nil
+	}}
+	if _, err := check.Check(context.Background()); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if during == nil {
+		t.Fatal("the check ran no command, so nothing was staged during it")
+	}
+	if during.Code != http.StatusConflict || !strings.Contains(during.Body.String(), "UPDATE_IN_PROGRESS") {
+		t.Fatalf("stage during the check: got %d %s, want 409 UPDATE_IN_PROGRESS", during.Code, during.Body.String())
+	}
+
+	if e := uapi.(*updateAPI).lastErr; e == nil || e.Key != updateSystemBusy {
+		t.Fatal("a refused stage must keep the error of the one before it")
+	}
+
+	// The refusal leaves nothing behind: once the check is over, the same request stages, with the lock free for its verb.
+	if rec := stage(); rec.Code != http.StatusAccepted {
+		t.Fatalf("stage after the check: got %d %s, want 202", rec.Code, rec.Body.String())
+	}
+	if <-lockHeld {
+		t.Fatal("the engine must not hold the update lock when the stage verb runs")
 	}
 }
 
