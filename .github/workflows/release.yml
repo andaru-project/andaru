@@ -88,7 +88,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -eu
-          # The last published release passed the gate, or changed nothing it covers; a failed tag never published.
+          # A release and a release candidate always run it. For an alpha or a beta, what counts is what changed since the
+          # last published release, which passed the gate or changed nothing it covers; a failed tag never published.
           # The gate job also compares the built image with that release's.
           prev=$(gh release list --exclude-drafts --limit 1 --json tagName -q '.[0].tagName // ""')
           gate=$(sh image/iso/gate/changed.sh "$TAG" "$prev")
