@@ -57,10 +57,14 @@ console_url() {
 console_fingerprint() {
 	plain | sed -n "s/.*SHA-256 fingerprint: \\([0-9A-F][0-9A-F]\\(:[0-9A-F][0-9A-F]\\)\\{31\\}\\).*/\\1/p" | tail -n 1
 }
-# succeeded NAME: whether the console output it reads shows as_root's command NAME ending with status 0. It is read as
-# it comes: dash's echo of it would end at a backslash and "c", which a redraw can show.
-succeeded() {
-	plain | grep -q "gate-$1=0"
+# as_root NAME SECONDS COMMAND: runs COMMAND in the box's root shell, on the console, within SECONDS. Leaves what it
+# printed in $out; false when it failed. The status is read from the console itself: dash's echo of $out would end at a
+# backslash and "c", which a redraw can show.
+as_root() {
+	answer 'root@' "$3\recho gate-$1=\$?\r" 60 # its own line, as COMMAND may end in a here-document
+	expect "gate-$1=[0-9]+" "$2"
+	out=$(since | plain)
+	since | plain | grep -q "gate-$1=0"
 }
 
 # fetch_registry FILE: writes the registry's program, a static one, to FILE.
@@ -219,15 +223,6 @@ answer() {
 	sleep 1 # the screen is drawn in more than one write
 	mark=$(wc -c <"$console")
 	keys ser "$2"
-}
-
-# as_root NAME SECONDS COMMAND: runs COMMAND in the box's root shell, on the console, within SECONDS. Leaves what it
-# printed in $out; false when it failed.
-as_root() {
-	answer 'root@' "$3\recho gate-$1=\$?\r" 60 # its own line, as COMMAND may end in a here-document
-	expect "gate-$1=[0-9]+" "$2"
-	out=$(since | plain)
-	since | succeeded "$1"
 }
 
 # root_shell: logs in on the serial console as admin, opens the root shell as_root needs, and unpacks the gate's files,
