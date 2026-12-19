@@ -11,6 +11,7 @@ if $!_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!_PID == "1" and $!UNIT == "kea-d
     template="RSYSLOG_SyslogProtocol23Format"
     protocol="udp"
     queue.type="LinkedList"
+    queue.dequeueBatchSize="1"
     queue.filename="forward-e3d207ea"
     queue.maxDiskSpace="256m"
     queue.saveOnShutdown="on"

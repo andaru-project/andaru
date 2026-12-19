@@ -16,6 +16,7 @@ if $!_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!_PID == "1" and $!UNIT == "kea-d
     streamDriver.PrioritizeSAN="on"
     streamDriver.CAFile="/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
     queue.type="LinkedList"
+    queue.dequeueBatchSize="1"
     queue.filename="forward-57ec78e1"
     queue.maxDiskSpace="256m"
     queue.saveOnShutdown="on"

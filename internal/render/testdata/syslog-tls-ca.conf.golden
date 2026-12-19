@@ -15,6 +15,7 @@ if $!_SYSTEMD_UNIT == "andaru-firewall-log.service" or ($!_PID == "1" and $!UNIT
     streamDriver.PrioritizeSAN="on"
     streamDriver.CAFile="/run/andaru-syslog/ca.crt"
     queue.type="LinkedList"
+    queue.dequeueBatchSize="1"
     queue.filename="forward-57ec78e1"
     queue.maxDiskSpace="256m"
     queue.saveOnShutdown="on"

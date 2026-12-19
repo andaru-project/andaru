@@ -109,7 +109,8 @@ func (r *renderer) syslog() {
 			fmt.Sprintf("streamDriverPermittedPeers=%q", f.Host), `streamDriver.PrioritizeSAN="on"`, fmt.Sprintf("streamDriver.CAFile=%q", ca))
 	}
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s %s %d", f.Transport, f.Host, port)))
-	action = append(action, `queue.type="LinkedList"`, fmt.Sprintf(`queue.filename="forward-%s"`, hex.EncodeToString(sum[:4])),
+	// rsyslog 8.2604 loses the entries it is sending if it stops while the server is down, so it sends one at a time.
+	action = append(action, `queue.type="LinkedList"`, `queue.dequeueBatchSize="1"`, fmt.Sprintf(`queue.filename="forward-%s"`, hex.EncodeToString(sum[:4])),
 		`queue.maxDiskSpace="256m"`, `queue.saveOnShutdown="on"`, `action.resumeRetryCount="-1"`, `action.resumeInterval="10"`)
 	for _, c := range []struct {
 		path, unit, state string

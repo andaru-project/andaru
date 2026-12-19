@@ -9,6 +9,7 @@ if $!_SYSTEMD_UNIT == "unbound.service" or ($!_PID == "1" and $!UNIT == "unbound
     protocol="tcp"
     tcp_framing="octet-counted"
     queue.type="LinkedList"
+    queue.dequeueBatchSize="1"
     queue.filename="forward-af01768f"
     queue.maxDiskSpace="256m"
     queue.saveOnShutdown="on"
