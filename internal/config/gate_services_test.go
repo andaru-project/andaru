@@ -10,11 +10,9 @@ import (
 )
 
 // The install gate's services configuration (image/iso/gate/services.jq) saves on a box as the installer leaves it, so
-// a change to the configuration model that breaks it fails here and not in the gate, which runs on releases.
+// a change to the configuration model that breaks it fails here and not in the gate, which runs on releases. It turns on
+// every service the gate is to start. It needs jq, as the gate's specs do.
 func TestGateServicesSave(t *testing.T) {
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("needs jq, which CI has")
-	}
 	raw, err := os.ReadFile("../../image/iso/testdata/management.json")
 	if err != nil {
 		t.Fatal(err)
@@ -60,14 +58,36 @@ func TestGateServicesSave(t *testing.T) {
 	segment := s.Config.Segments[0]
 	segments, _ := json.Marshal(map[string]any{"items": []any{map[string]any{"value": segment, "version": s.Versions[objectKey{"segments", segment.ID}].Version}}})
 	management, _ := json.Marshal(map[string]any{"value": s.Config.Management, "version": s.Versions[objectKey{"management", "management"}].Version})
+	// Read here and not by jq, so that go test does not answer from its cache after a change to it.
+	program, err := os.ReadFile("../../image/iso/gate/services.jq")
+	if err != nil {
+		t.Fatal(err)
+	}
 	file := t.TempDir() + "/segments.json"
 	if err := os.WriteFile(file, segments, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out, err := exec.Command("jq", "-c", "--arg", "wan_mac", "52:54:00:41:4e:02", "--arg", "ca", caID, "--arg", "cert", certID, "--arg", "tls_crypt", tlsCryptID,
-		"--arg", "psk", "0123456789abcdef", "--argjson", "management", string(management), "-f", "../../image/iso/gate/services.jq", file).CombinedOutput()
+		"--arg", "psk", "0123456789abcdef", "--argjson", "management", string(management), string(program), file).CombinedOutput()
 	if err != nil {
 		t.Fatalf("jq: %v: %s", err, out)
 	}
 	mustRun(t, &s, string(out))
+
+	c := s.Config
+	for name, on := range map[string]bool{
+		"DHCPv4":         len(c.DHCP) == 1,
+		"DHCPv6":         len(c.DHCP6) == 1,
+		"DNS":            c.DNS != nil && len(c.DNS.Segments) == 1,
+		"SSH":            c.Management.SSH != nil && c.Management.SSH.Enabled,
+		"OpenVPN server": len(c.VPN.OpenVPN) == 1 && c.VPN.OpenVPN[0].Enabled && c.VPN.OpenVPN[0].Role == "server",
+		"IPsec":          len(c.VPN.IPsec) == 1 && c.VPN.IPsec[0].Enabled,
+		"UPnP":           c.UPnP != nil && c.UPnP.Enabled,
+		"metrics":        c.Metrics != nil && c.Metrics.Enabled && c.Metrics.NodeExporter,
+		"log forwarding": c.Logs != nil && c.Logs.Forwarding != nil && c.Logs.Forwarding.Enabled,
+	} {
+		if !on {
+			t.Errorf("%s is not on", name)
+		}
+	}
 }

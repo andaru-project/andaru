@@ -63,7 +63,7 @@ Describe 'image/iso/gate/gate.sh'
     printf '\033[H\033[2J\033[1m%s\033[0m\r\n%s\r\n' "$(line web --arg urls https://192.168.1.1:8443)" "$(line fingerprint --arg fingerprint "$fp")" >>"$console"
     printf '%s\r\n\r\nandaru login: ' "$(line seedConfirmed)" >>"$console"
   }
-  cleanup() { rm -rf "$console" "$console.build" "$console.d"; }
+  cleanup() { rm -rf "$console" "$console.build" "$console.build.key" "$console.d"; }
   # from READER: READER fed the console.
   from() { "$1" <"$console"; }
   BeforeEach 'setup'
@@ -151,6 +151,13 @@ type=USER_AVC msg=audit(12/08/26 10:00:02.000:2) : pid=1 uid=dbus msg='avc:  den
     When call check
     The status should be failure
     The stderr should include 'send_msg'
+  End
+  It 'fails on a refused domain transition, which stops a service from starting (#620)'
+    found 0 "$transition
+type=AVC msg=audit(12/08/26 10:00:02.000:4) : avc:  denied  { nnp_transition } for  pid=6 comm=(openvpn) scontext=system_u:system_r:init_t:s0 tcontext=system_u:system_r:openvpn_t:s0 tclass=process2 permissive=0"
+    When call check
+    The status should be failure
+    The stderr should include 'nnp_transition'
   End
   It 'fails on a denial beside the usual ones'
     found 0 "${transition%%rlimitinh*}send_msg }"
