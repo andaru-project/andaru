@@ -263,7 +263,7 @@ func TestInstallRefusals(t *testing.T) {
 			}
 			d.t.Cleanup(unlock)
 		}, Busy},
-		"no seed":       {func(d *disk) { os.Remove(filepath.Join(d.box.StateDir, seedFile)) }, failed},
+		"no seed":       {func(d *disk) { os.Remove(filepath.Join(d.box.StateDir, seedFile)) }, Failed},
 		"a broken seed": {func(d *disk) { write(d.t, filepath.Join(d.box.StateDir, seedFile), "{}") }, "config.installSeed.versionUnsupported"},
 		"a seed that would not save": {func(d *disk) {
 			seed := testSeed(d.t)
@@ -273,10 +273,10 @@ func TestInstallRefusals(t *testing.T) {
 		}, "config.installSeed.lan"},
 		"another installation runs than ostree says": {func(d *disk) {
 			write(d.t, filepath.Join(d.box.Root, "proc/cmdline"), "ostree=/ostree/boot.0/other/knew/0")
-		}, failed},
-		"nothing runs":                 {func(d *disk) { d.list[0].Booted = false }, failed},
-		"no status":                    {func(d *disk) { d.fail = "ostree admin status" }, failed},
-		"no entry in the boot menu":    {func(d *disk) { os.Remove(d.entry(running)) }, failed},
+		}, Failed},
+		"nothing runs":                 {func(d *disk) { d.list[0].Booted = false }, Failed},
+		"no status":                    {func(d *disk) { d.fail = "ostree admin status" }, Failed},
+		"no entry in the boot menu":    {func(d *disk) { os.Remove(d.entry(running)) }, Failed},
 		"layered packages":             {func(d *disk) { d.layered = true }, layered},
 		"/boot is full":                {func(d *disk) { d.free["boot"] = 0 }, space},
 		"/boot is full but for a byte": {func(d *disk) { d.add(previous); d.free["boot"] = 0; d.shrinkPrevious() }, space},
@@ -329,7 +329,7 @@ func TestStart(t *testing.T) {
 	}{
 		"started":       {func(*disk) error { return nil }, ""},
 		"refused":       {func(d *disk) error { d.layered = true; return d.box.Install(t.Context(), nil) }, layered},
-		"no unit":       {func(*disk) error { return errors.New("exit status 1") }, failed},
+		"no unit":       {func(*disk) error { return errors.New("exit status 1") }, Failed},
 		"a running one": {nil, Busy},
 	} {
 		t.Run(name, func(t *testing.T) {

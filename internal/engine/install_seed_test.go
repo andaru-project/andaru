@@ -21,6 +21,7 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/reset"
 )
 
 type seedAudits struct{ events []audit.Event }
@@ -50,7 +51,7 @@ func newSeedBench(t *testing.T, fixture string) *seedBench {
 	t.Helper()
 	b := &seedBench{saved: http.StatusOK, applied: generation.Awaiting, confirmed: http.StatusOK, audits: &seedAudits{}}
 	dir := t.TempDir()
-	b.seed = &installSeed{stateDir: dir, keptRoot: t.TempDir(), resetDir: t.TempDir(), audits: b.audits}
+	b.seed = &installSeed{stateDir: dir, keptRoot: t.TempDir(), audits: b.audits}
 	b.seed.root = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if actor, ok := actorFromRequest(r); !ok || !actor.Root {
 			t.Errorf("%s not as root", r.URL.Path)
@@ -111,7 +112,7 @@ func (b *seedBench) start(ctx context.Context) {
 
 // restart is a new engine on the same disk.
 func (b *seedBench) restart(ctx context.Context) {
-	b.seed = &installSeed{stateDir: b.seed.stateDir, keptRoot: b.seed.keptRoot, resetDir: b.seed.resetDir, root: b.seed.root, restore: b.restore, audits: b.audits}
+	b.seed = &installSeed{stateDir: b.seed.stateDir, keptRoot: b.seed.keptRoot, root: b.seed.root, restore: b.restore, audits: b.audits}
 	b.start(ctx)
 }
 
@@ -332,13 +333,6 @@ func TestInstallSeedOnlyOnAFreshBox(t *testing.T) {
 	if b.start(t.Context()); len(b.calls) != 0 {
 		t.Fatalf("generation: calls %q", b.calls)
 	}
-	b = newSeedBench(t, "management.json")
-	if err := os.WriteFile(filepath.Join(b.seed.resetDir, "operation.json"), []byte(`{"phase":"planned"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if b.start(t.Context()); len(b.calls) != 0 {
-		t.Fatalf("reset: calls %q", b.calls)
-	}
 }
 
 // Confirming the seed's apply deletes the record and audits the setup as complete; a pending or rolled back one keeps
@@ -433,7 +427,7 @@ func TestInstallSeedConfirmsOnlyItsOwn(t *testing.T) {
 func newAppliedSeed(t *testing.T) (*applyBench, *installSeed) {
 	t.Helper()
 	b := newApplyBench(t)
-	s := &installSeed{stateDir: b.state, keptRoot: t.TempDir(), resetDir: t.TempDir(), root: b.h, audits: &seedAudits{}}
+	s := &installSeed{stateDir: b.state, keptRoot: t.TempDir(), root: b.h, audits: &seedAudits{}}
 	if err := os.WriteFile(s.record(), []byte(`{"savedVersion":"7"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +447,7 @@ func TestInstallSeedLeavesAnAdministratorsApplyOfItsVersion(t *testing.T) {
 		if got := b.apply(applyBody); got.ID != "1" || got.State != generation.Awaiting {
 			t.Fatalf("apply = %+v", got)
 		}
-		restarted := &installSeed{stateDir: s.stateDir, keptRoot: s.keptRoot, resetDir: s.resetDir, root: s.root, audits: s.audits}
+		restarted := &installSeed{stateDir: s.stateDir, keptRoot: s.keptRoot, root: s.root, audits: s.audits}
 		restarted.apply(t.Context())
 		for _, seed := range []*installSeed{s, restarted} {
 			seed.confirm(t.Context())
@@ -474,7 +468,7 @@ func TestInstallSeedConfirmsItsApplyCutShort(t *testing.T) {
 		if g, err := s.first(); err != nil || g == nil || !g.ReasonIs(generation.ReasonNeverStarted) {
 			t.Fatalf("stored: %+v, %v", g, err)
 		}
-		restarted := &installSeed{stateDir: s.stateDir, keptRoot: s.keptRoot, resetDir: s.resetDir, root: s.root, audits: s.audits}
+		restarted := &installSeed{stateDir: s.stateDir, keptRoot: s.keptRoot, root: s.root, audits: s.audits}
 		restarted.apply(t.Context())
 		restarted.confirm(t.Context())
 		if got := b.numbered(); len(got) != 1 {
@@ -593,6 +587,59 @@ func writeGenerationState(t *testing.T, stateDir, state string) {
 		if err := os.WriteFile(filepath.Join(generation.Dir(stateDir), name), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// The installation that a reset replaced is the way back until a configuration is confirmed on the new one: while the
+// seed waits, failed, rolled back or was refused, no start of the engine deletes it, however many there are.
+func TestOtherInstallationGoesOnlyOnceConfirmed(t *testing.T) {
+	const refused = "refused by the store"
+	for _, state := range []string{"", generation.Activating, generation.Awaiting, generation.Failed, generation.RolledBack, refused, generation.Confirmed} {
+		t.Run(state, func(t *testing.T) {
+			b := newSeedBench(t, "management.json")
+			started := 0
+			box := reset.Box{Root: t.TempDir(), Run: func(context.Context, string, ...string) ([]byte, error) {
+				started++
+				return nil, nil
+			}}
+			for _, name := range []string{"default", "andaru"} {
+				if err := os.MkdirAll(filepath.Join(box.Root, "sysroot/ostree/deploy", name), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// As in Serve.
+			start := func() {
+				b.seed.box = box
+				b.seed.finish(t.Context())
+				b.seed.save(t.Context())
+				b.seed.deleteOthers(t.Context())
+				b.seed.apply(t.Context())
+			}
+			b.seed.box = box
+			b.seed.deleteOthers(t.Context()) // the seed is not saved yet
+			b.applied, b.confirmed = state, http.StatusServiceUnavailable
+			switch state {
+			case refused:
+				b.applied, b.saved = "", http.StatusUnprocessableEntity
+			case generation.Confirmed:
+				b.applied, b.confirmed = generation.Awaiting, http.StatusOK
+			}
+			for range 4 {
+				start()
+				b.seed = &installSeed{stateDir: b.seed.stateDir, keptRoot: b.seed.keptRoot, root: b.seed.root, audits: b.audits}
+			}
+			if want := map[bool]int{true: 3}[state == generation.Confirmed]; started != want {
+				t.Fatalf("the deletion started %d times, want %d", started, want)
+			}
+			// Nothing to delete, nothing to start.
+			started = 0
+			if err := os.Remove(filepath.Join(box.Root, "sysroot/ostree/deploy/default")); err != nil {
+				t.Fatal(err)
+			}
+			if start(); started != 0 {
+				t.Fatal("started with no other installation")
+			}
+		})
 	}
 }
 

@@ -43,15 +43,15 @@ func listenAll(ctx context.Context, addresses []string) ([]net.Listener, error) 
 		}
 		listeners = append(listeners, listener)
 	}
-	if err := NotifyReady(); err != nil {
+	if err := notifyReady(); err != nil {
 		closeAll()
 		return nil, fmt.Errorf("report readiness to systemd: %w", err)
 	}
 	return listeners, nil
 }
 
-// NotifyReady sends READY=1 to the socket systemd names in NOTIFY_SOCKET, as sd_notify does; nothing without one.
-func NotifyReady() error {
+// notifyReady sends READY=1 to the socket systemd names in NOTIFY_SOCKET, as sd_notify does; nothing without one.
+func notifyReady() error {
 	socket := os.Getenv("NOTIFY_SOCKET")
 	if socket == "" {
 		return nil

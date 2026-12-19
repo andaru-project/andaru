@@ -1,6 +1,7 @@
 package reset
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -28,8 +30,7 @@ import (
 // Message keys of a reset that did not start.
 const (
 	Busy    msg.Key = "reset.busy"
-	NoLAN   msg.Key = "reset.noLAN"
-	failed  msg.Key = "reset.failed"
+	Failed  msg.Key = "reset.failed"
 	layered msg.Key = "reset.layered"
 	space   msg.Key = "reset.space"
 )
@@ -45,7 +46,7 @@ const (
 // its log below 50 MB.
 const freeRoot = 200 << 20
 
-// Box is what a reset touches. Production leaves Root and Free empty.
+// Box is what a reset touches. Production gives StateDir only.
 type Box struct {
 	StateDir string // /var/lib/andaru
 	KeptRoot string // "" uses kept.Root
@@ -116,6 +117,19 @@ func (b Box) kernels() string     { return filepath.Join(b.Root, "/boot/ostree")
 func (d deployment) path() string {
 	return filepath.Join(d.Stateroot, "deploy", d.Checksum+"."+strconv.Itoa(d.Serial))
 }
+func (b Box) run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if b.Run != nil {
+		return b.Run(ctx, name, args...)
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := cmd.Output()
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		err = fmt.Errorf("%s: %w: %s", name, err, bytes.TrimSpace(exit.Stderr))
+	}
+	return out, err
+}
+
 func (b Box) at(d deployment) string { return filepath.Join(b.deployments(), d.path()) }
 
 // booted is the deployment that runs, and all of them. ostree and the kernel's command line must agree on it.
@@ -123,7 +137,7 @@ func (b Box) booted(ctx context.Context) (deployment, []deployment, error) {
 	var status struct {
 		Deployments []deployment `json:"deployments"`
 	}
-	out, err := b.Run(ctx, "/usr/bin/ostree", "admin", "status", "--json")
+	out, err := b.run(ctx, "/usr/bin/ostree", "admin", "status", "--json")
 	if err == nil {
 		err = json.Unmarshal(out, &status)
 	}
@@ -235,15 +249,15 @@ func (b Box) Start(ctx context.Context, seed config.InstallSeed) *msg.Error {
 	// The seed holds the new password's hashes, so it goes through a file, which only root reads.
 	raw, err := json.Marshal(seed)
 	if err != nil {
-		return msg.Wrap(failed, err)
+		return msg.Wrap(Failed, err)
 	}
 	defer b.remove(seedFile)
 	defer b.remove(refusalFile)
 	b.remove(refusalFile)
 	if err = os.WriteFile(filepath.Join(b.StateDir, seedFile), raw, 0o600); err != nil {
-		return msg.Wrap(failed, err)
+		return msg.Wrap(Failed, err)
 	}
-	if _, err = b.Run(ctx, "/usr/bin/systemd-run", "--quiet", "--collect", "--unit=andaru-factory-reset", "--service-type=notify",
+	if _, err = b.run(ctx, "/usr/bin/systemd-run", "--quiet", "--collect", "--unit=andaru-factory-reset", "--service-type=notify", "-p", "NotifyAccess=all",
 		"-p", "TimeoutStartSec=infinity", "-p", "PrivateMounts=yes", "-p", "UMask=0077",
 		"/usr/bin/andaru", "realize", "--state-dir", b.StateDir, "factory-reset"); err == nil {
 		return nil
@@ -252,7 +266,7 @@ func (b Box) Start(ctx context.Context, seed config.InstallSeed) *msg.Error {
 	if raw, readErr := os.ReadFile(filepath.Join(b.StateDir, refusalFile)); readErr == nil && json.Unmarshal(raw, &why) == nil {
 		return &why
 	}
-	return msg.Wrap(failed, err)
+	return msg.Wrap(Failed, err)
 }
 
 func (b Box) remove(name string) {
@@ -269,7 +283,7 @@ func (b Box) Install(ctx context.Context, restart func() error) error {
 	if err == nil {
 		return nil
 	}
-	why := msg.Keep(failed, err)
+	why := msg.Keep(Failed, err)
 	if raw, e2 := json.Marshal(why); e2 == nil {
 		if e2 = os.WriteFile(filepath.Join(b.StateDir, refusalFile), raw, 0o600); e2 != nil {
 			slog.Error("leave why the factory reset failed", "error", e2)
@@ -312,7 +326,7 @@ func (b Box) install(ctx context.Context, restart func() error) error {
 		return err
 	}
 	// Make room: the staged update and the previous image, and what an interrupted reset left.
-	if _, err = b.Run(ctx, "/usr/bin/rpm-ostree", "cleanup", "-p", "-r"); err != nil {
+	if _, err = b.run(ctx, "/usr/bin/rpm-ostree", "cleanup", "-p", "-r"); err != nil {
 		return err
 	}
 	if err = b.deleteOthers(ctx, func(deployment) bool { return false }); err != nil {
@@ -322,7 +336,7 @@ func (b Box) install(ctx context.Context, restart func() error) error {
 	if me.Stateroot == name {
 		name = "andaru-2"
 	}
-	if _, err = b.Run(ctx, "/usr/bin/ostree", "admin", "stateroot-init", name); err != nil {
+	if _, err = b.run(ctx, "/usr/bin/ostree", "admin", "stateroot-init", name); err != nil {
 		return err
 	}
 	dir := filepath.Join(b.deployments(), name, "var/andaru-install")
@@ -340,7 +354,7 @@ func (b Box) install(ctx context.Context, restart func() error) error {
 	for _, a := range keep {
 		deploy = append(deploy, "--karg-append="+a)
 	}
-	if _, err = b.Run(ctx, "/usr/bin/ostree", append(deploy, me.Checksum)...); err != nil {
+	if _, err = b.run(ctx, "/usr/bin/ostree", append(deploy, me.Checksum)...); err != nil {
 		return err
 	}
 	return restart()
@@ -363,7 +377,7 @@ func (b Box) unlayered(ctx context.Context) error {
 			} `json:"booted"`
 		} `json:"status"`
 	}
-	out, err := b.Run(ctx, "/usr/bin/bootc", "status", "--json")
+	out, err := b.run(ctx, "/usr/bin/bootc", "status", "--json")
 	if err == nil {
 		err = json.Unmarshal(out, &status)
 	}
@@ -433,7 +447,7 @@ func treeSize(dir string) (size uint64, err error) {
 // writable makes /sysroot and /boot writable, in the unit's own mount namespace (PrivateMounts=).
 func (b Box) writable(ctx context.Context) error {
 	for _, dir := range []string{"/sysroot", "/boot"} {
-		if _, err := b.Run(ctx, "/usr/bin/mount", "-o", "remount,rw", dir); err != nil {
+		if _, err := b.run(ctx, "/usr/bin/mount", "-o", "remount,rw", dir); err != nil {
 			return err
 		}
 	}
@@ -449,13 +463,13 @@ func (b Box) deleteOthers(ctx context.Context, keep func(deployment) bool) error
 	}
 	for _, d := range slices.Backward(all) { // from the last, as each deletion moves the ones after it up
 		if !d.Booted && !keep(d) {
-			if _, err = b.Run(ctx, "/usr/bin/ostree", "admin", "undeploy", strconv.Itoa(d.Index)); err != nil {
+			if _, err = b.run(ctx, "/usr/bin/ostree", "admin", "undeploy", strconv.Itoa(d.Index)); err != nil {
 				return err
 			}
 		}
 	}
 	// Also a deployment without an entry, as a cut leaves it, whose directory nothing else can delete.
-	if _, err = b.Run(ctx, "/usr/bin/ostree", "admin", "cleanup"); err != nil {
+	if _, err = b.run(ctx, "/usr/bin/ostree", "admin", "cleanup"); err != nil {
 		return err
 	}
 	entries, err := filepath.Glob(filepath.Join(b.Root, "/boot/loader/entries/*.conf"))
@@ -504,7 +518,7 @@ func (b Box) OthersLeft() bool {
 // StartCleanup has PID 1 delete the other installations, and does not wait for it. One that fails, as while an update
 // runs, is tried again.
 func (b Box) StartCleanup(ctx context.Context) error {
-	_, err := b.Run(ctx, "/usr/bin/systemd-run", "--quiet", "--collect", "--no-block", "--unit=andaru-factory-reset-cleanup",
+	_, err := b.run(ctx, "/usr/bin/systemd-run", "--quiet", "--collect", "--no-block", "--unit=andaru-factory-reset-cleanup",
 		"-p", "PrivateMounts=yes", "-p", "Restart=on-failure", "-p", "RestartSec=5min",
 		"/usr/bin/andaru", "realize", "--state-dir", b.StateDir, "factory-reset-cleanup")
 	return err
@@ -533,7 +547,7 @@ func (b Box) Cleanup(ctx context.Context) error {
 		return err
 	}
 	// It suspends its log on a nearly full disk, and does not resume by itself.
-	if _, err = b.Run(ctx, "/usr/sbin/auditctl", "--signal", "resume"); err != nil {
+	if _, err = b.run(ctx, "/usr/sbin/auditctl", "--signal", "resume"); err != nil {
 		slog.Warn("resume the audit log", "error", err)
 	}
 	return nil

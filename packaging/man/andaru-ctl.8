@@ -31,7 +31,7 @@ Read and change Andaru\(aqs configuration through the running engine. Success is
   audit          List the audit log
   management     Move the management LAN to another port or address
   ssh            Turn SSH on or off; set its port, password sign\-in and keys
-  factory\-reset  Erase Andaru\(aqs state and start over
+  factory\-reset  Install the running image afresh, with the LAN kept
 .fi
 .in
 .SH OPTIONS
@@ -420,19 +420,18 @@ Commands:
 .SS andaru ctl factory\-reset
 .nf
 .in 0
-Erase Andaru\(aqs state and start over.
+Install the running image afresh, with the LAN kept.
 
-usage: andaru ctl factory\-reset run|abort|status
+usage: andaru ctl factory\-reset run
 
 Commands:
-  run     Delete every account, setting, saved version, generation, audit
-          record and log, and bring the box back on the last LAN an
-          administrator used, or else on the installer\(aqs, with the account
-          admin and a new password it asks for twice; interactive
-  status  Show whether a factory reset is in progress
-  abort   Cancel a factory reset that has not begun stopping Andaru
+  run     Install the running image afresh and restart into it. The new
+          installation keeps the last management LAN an administrator used, or
+          else the installer\(aqs, or else the one it asks for, and has the
+          account admin with a new password it asks for twice. Every other
+          account, setting, add\-on, log and file is deleted; interactive
 
-These commands require root. An administrator can start the same reset in the
-web UI, under System, Backups; status and abort follow it too.
+It requires root. An administrator can start the same reset in the web UI,
+under System, Backups.
 .fi
 .in

@@ -23,7 +23,7 @@ func TestPasswordPromptsShareOneLimit(t *testing.T) {
 }
 
 func testPasswordPromptsShareOneLimit(t *testing.T) {
-	f, backups, audits, taken, _ := factoryResetFixture(t)
+	f, backups, audits, box := factoryResetFixture(t)
 	identities := f.identities.(identity.Store)
 	sync := f.api(audits)
 	sync.backups = backups
@@ -142,8 +142,8 @@ func testPasswordPromptsShareOneLimit(t *testing.T) {
 		}
 		recorded(p.path, failures, uint64(i+1))
 	}
-	if now, err := identities.Revision(t.Context()); err != nil || now != revision || len(*taken) != 0 {
-		t.Fatalf("a refused prompt changed something: revision %d, %d resets, %v", now, len(*taken), err)
+	if now, err := identities.Revision(t.Context()); err != nil || now != revision || len(box.taken) != 0 {
+		t.Fatalf("a refused prompt changed something: revision %d, %d resets, %v", now, len(box.taken), err)
 	}
 	if _, err := identities.AuthenticatePassword(t.Context(), "operator", right, "192.0.2.1", 1); err != nil {
 		t.Fatalf("limited prompts limited signing in: %v", err)

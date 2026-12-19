@@ -21,6 +21,7 @@ import (
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/render"
+	"github.com/andaru-project/andaru/internal/reset"
 )
 
 var generationID = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
@@ -40,7 +41,6 @@ type realizeVerbs interface {
 	HandleAddonEvent(ctx context.Context, ev generation.AddonEvent) error
 	ACMEHTTP01(ctx context.Context, ifaces []string) error
 	SaveCounters(ctx context.Context) error
-	Fence(ctx context.Context, denyAll bool) error
 }
 
 // newRealizer builds the privileged actor for the real host.
@@ -139,7 +139,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	parseErr := flags.Parse(slices.DeleteFunc(slices.Clone(args), isHelp))
 	verb := flags.Arg(0)
 	want := map[string]int{
-		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "addons-release-hold": 0, "factory-reset": 0, "factory-reset-plan": 0,
+		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "addons-release-hold": 0, "factory-reset": 0, "factory-reset-cleanup": 0,
 		"addon-stage": 2, "addon-unstage": 3, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-event": 1, "addon-log": 5, "addon-catalog-fetch": 3, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "rule-counters": 1, "rule-counters-save": 0, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
 		"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "set-hostname": 1, "console-password": 0,
 	}
@@ -208,24 +208,19 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		}
 	}
 	switch verb {
-	case "factory-reset":
-		return factoryResetVerb(ctx, stderr)
-	case "factory-reset-plan":
-		return factoryResetPlanVerb(ctx, *stateDir, stderr)
-	case "console-password":
-		// Also during a reset: it touches no state of Andaru's.
-		return consolePasswordVerb(ctx, os.Stdin, stderr)
-	}
-	// While a reset stops, tears down or wipes the tree, nothing else touches it; boot only shuts the host.
-	blocked, denyAll := resetBlocks()
-	if blocked && verb != "boot" {
-		slog.Warn("a factory reset is in progress; the verb waits for it", "verb", verb)
-		// The engine keeps owing these: it tries them again after the reset.
-		switch verb {
-		case "set-hostname", "aliases", "addons-release-hold", "addon-stage", "addon-unstage", "addon-ctl", "addon-bus-tokens", "cert-sync", "addon-log", "addon-catalog-fetch", "acme-http01-open", "wg-status", "ipsec-status", "ipsec-ctl", "upnp-status", "upnp-ctl", "upnp-ready", "rule-counters", "openvpn-status", "openvpn-ctl":
+	case "factory-reset", "factory-reset-cleanup":
+		box := reset.Box{StateDir: *stateDir}
+		work := func() error { return box.Cleanup(ctx) }
+		if verb == "factory-reset" {
+			work = func() error { return factoryResetVerb(ctx, box) }
+		}
+		if err := work(); err != nil {
+			fmt.Fprintln(stderr, err)
 			return 1
 		}
 		return 0
+	case "console-password":
+		return consolePasswordVerb(ctx, os.Stdin, stderr)
 	}
 	switch verb {
 	case "update-check", "update-stage", "update-rollback", "update-reboot":
@@ -283,16 +278,11 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	case "confirm":
 		err = verbs.Confirm(ctx, id)
 	case "boot":
-		// Past the privilege check, and on the fence path too; a failed move never fails boot.
+		// Past the privilege check; a failed move never fails boot.
 		if err := moveSeed(*stateDir); err != nil {
 			fmt.Fprintln(stderr, "install seed not moved:", err)
 		}
-		if blocked {
-			// Shut until the reset resumes: deny-all, or the factory filter where Andaru never ran the network.
-			err = verbs.Fence(ctx, denyAll)
-		} else {
-			err = verbs.Boot(ctx)
-		}
+		err = verbs.Boot(ctx)
 	case "leases":
 		err = verbs.SyncLeases(ctx)
 	case "prefixes":

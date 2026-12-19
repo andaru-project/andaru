@@ -319,11 +319,6 @@ func (f *fakeVerbs) ACMEHTTP01(_ context.Context, ifaces []string) error {
 	return f.err
 }
 
-func (f *fakeVerbs) Fence(_ context.Context, denyAll bool) error {
-	f.calls = append(f.calls, fmt.Sprint("fence ", denyAll))
-	return f.err
-}
-
 func TestRealizeExitCodes(t *testing.T) {
 	for _, row := range []struct {
 		args []string

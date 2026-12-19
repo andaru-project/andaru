@@ -12,7 +12,6 @@ import (
 
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/engine"
-	"github.com/andaru-project/andaru/internal/reset"
 )
 
 // realSetConsolePassword is setConsolePassword as the box runs it; tests give it only what it refuses.
@@ -239,18 +238,5 @@ func TestOnlyBootMovesTheSeed(t *testing.T) {
 	realizeWith(t, t.TempDir(), "leases")
 	if _, err := os.Lstat(staged); err != nil {
 		t.Fatalf("leases moved the seed: %v", err)
-	}
-}
-
-func TestFencedBootMovesTheSeed(t *testing.T) {
-	b := newResetBench(t)
-	b.plan(t, reset.TornDown, true)
-	seedBench(t, `{"version": 1}`)
-	stateDir := t.TempDir()
-	if _, calls := realizeWith(t, stateDir, "boot"); !slices.Equal(calls, []string{"fence true"}) {
-		t.Fatalf("calls %v", calls)
-	}
-	if _, err := os.Stat(filepath.Join(stateDir, "install-seed.json")); err != nil {
-		t.Fatalf("the fenced boot left the seed: %v", err)
 	}
 }

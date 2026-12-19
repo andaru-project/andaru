@@ -7,271 +7,190 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
+	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
-	"github.com/andaru-project/andaru/internal/gitsync"
+	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
-	"github.com/andaru-project/andaru/internal/outbound"
 	"github.com/andaru-project/andaru/internal/reset"
 )
 
 // Test seams. Production leaves them as they are.
 var (
-	resetDir      = reset.Dir
-	resetStateDir = defaultStateDir
-	resetEnvSeam  func(socket string) reset.Env
-	resetEUID     = os.Geteuid
+	resetBox       = reset.Box{StateDir: defaultStateDir}
+	resetEUID      = os.Geteuid
+	resetReadLinks = host.ReadLinks
 )
 
-// runFactoryReset asks the questions, plans the reset and hands it to andaru-factory-reset.service,
-// which survives the SSH session the new network may cut.
+// installerAddress is the management address the installer offers.
+var installerAddress = netip.MustParsePrefix("192.168.1.1/24")
+
+// runFactoryReset asks the questions and starts the reset, whose own unit survives this session.
 func runFactoryReset(ctx context.Context, socket string, args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 || !map[string]bool{"run": true, "abort": true, "status": true}[args[0]] {
+	if len(args) != 1 || args[0] != "run" {
 		return ctlUsageError(stderr, "factory-reset")
 	}
 	if resetEUID() != 0 {
 		fmt.Fprintln(stderr, "factory reset requires root")
 		return 1
 	}
-	env := resetEnv(socket)
-	switch args[0] {
-	case "status":
-		active, phase, err := reset.Active(env.Dir)
-		switch {
-		case err != nil:
-			fmt.Fprintln(stderr, err)
-			return 1
-		case !active:
-			fmt.Fprintln(stdout, "no factory reset in progress")
-		default:
-			fmt.Fprintln(stdout, "factory reset: "+phase)
-			fmt.Fprintln(stdout, "if it stopped, see journalctl -u andaru-factory-reset.service; resume with: systemctl start andaru-factory-reset.service")
-		}
-		return 0
-	case "abort":
-		if err := reset.Abort(env); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		fmt.Fprintln(stdout, "factory reset aborted")
-		return 0
+	if err := factoryReset(ctx, socket, stdout, stderr); err != nil {
+		fmt.Fprintln(stderr, "factory reset cancelled:", err)
+		return 1
 	}
-	// Only the password's hash goes into the journal: the fresh state creates admin with it.
+	fmt.Fprintln(stdout, "The new installation is ready. The box restarts into it now.")
+	return 0
+}
+
+func factoryReset(ctx context.Context, socket string, stdout, stderr io.Writer) error {
+	// Only the password's hashes go into the seed, with which the new installation creates admin.
 	password, err := readNewIdentityPassword(ctx, "New password for admin: ", "Repeat the new password for admin: ")
-	var hashes identity.AdminHashes
-	if err == nil {
-		hashes, err = identity.HashAdminPassword(ctx, []byte(password))
-		if errors.Is(err, identity.ErrPasswordPolicy) {
-			err = errors.New(adminPasswordPolicy)
-		}
-	}
-	if err != nil {
-		fmt.Fprintln(stderr, "factory reset cancelled:", err)
-		return 1
-	}
-	dhcp, err := readResetDHCP(ctx, env, stderr)
-	if err != nil {
-		fmt.Fprintln(stderr, "factory reset cancelled:", err)
-		return 1
-	}
-	path, err := readTerminalLine(ctx, "Write a portable backup first? Path for it, empty to skip: ", false)
-	if err != nil {
-		fmt.Fprintln(stderr, "factory reset cancelled:", err)
-		return 1
-	}
-	if path != "" {
-		if err = backupPathAllowed(path); err != nil {
-			fmt.Fprintln(stderr, "factory reset cancelled:", err)
-			return 1
-		}
-		if code := runBackup(ctx, socket, []string{"create", "--include-secrets", "--output", path}, nil, stdout, stderr); code != 0 {
-			fmt.Fprintln(stderr, "factory reset cancelled: the backup was not written")
-			return code
-		}
-	}
-	answer, err := readTerminalLine(ctx, "Reboot when the reset is done? [y/N]: ", false)
-	if err != nil || !map[string]bool{"": true, "n": true, "N": true, "y": true, "Y": true}[answer] {
-		fmt.Fprintln(stderr, "factory reset cancelled: answer y or n")
-		return 1
-	}
-	fmt.Fprintln(stderr, "Factory reset deletes every Andaru account, setting, generation and audit record in "+resetStateDir+", and every log on this box.")
-	fmt.Fprintln(stderr, "The box comes back on the last LAN an administrator used, or else on the installer's, with the account admin and the password just given.")
-	phrase, err := readTerminalLine(ctx, "Type FACTORY RESET to continue: ", false)
-	if err != nil || phrase != "FACTORY RESET" {
-		fmt.Fprintln(stderr, "factory reset cancelled; type FACTORY RESET exactly")
-		return 1
-	}
-	if _, err = reset.Plan(ctx, env, hashes, dhcp, path != "", answer == "y" || answer == "Y", reset.Console); err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	if _, err = env.Run(ctx, "systemctl", "start", "--no-block", "andaru-factory-reset.service"); err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	fmt.Fprintln(stdout, "factory reset started; this session may drop when the network changes. Follow it with: andaru ctl factory-reset status")
-	return 0
-}
-
-// readResetDHCP asks for the DHCP server the management LAN comes back with (#541), offering the kept copy's range
-// (config.KeptDHCP), until the answer is one that copy takes. A box with no readable kept copy brings no LAN back: it
-// asks nothing.
-func readResetDHCP(ctx context.Context, env reset.Env, stderr io.Writer) (config.ManagementDHCP, error) {
-	body, err := env.LastLAN()
-	if err != nil {
-		return config.ManagementDHCP{}, nil
-	}
-	offered, err := config.KeptDHCP(body)
-	if err != nil {
-		return config.ManagementDHCP{}, nil
-	}
-	shown := "off"
-	if offered.Enabled {
-		shown = offered.First + "-" + offered.Last
-	}
-	for {
-		answer, err := readTerminalLine(ctx, "DHCP server on the management LAN: its range as first-last, or off ["+shown+"]: ", false)
-		if err != nil {
-			return config.ManagementDHCP{}, err
-		}
-		chosen, err := chooseResetDHCP(body, offered, answer)
-		if err == nil {
-			return chosen, nil
-		}
-		fmt.Fprintln(stderr, err)
-	}
-}
-
-// chooseResetDHCP reads an answer to readResetDHCP's question: empty takes offered, off turns the server off, and
-// first-last is a range, which the kept copy body must take.
-func chooseResetDHCP(body []byte, offered config.ManagementDHCP, answer string) (config.ManagementDHCP, error) {
-	chosen, err := parseDHCPAnswer(offered, answer)
-	if err != nil {
-		return config.ManagementDHCP{}, err
-	}
-	var fault *config.Fault
-	if errors.As(config.CheckKeptDHCP(body, chosen), &fault) {
-		return config.ManagementDHCP{}, errors.New(fault.Details[0].Message)
-	}
-	return chosen, nil
-}
-
-// factoryResetPlanVerb is andaru realize factory-reset-plan, a reset asked for in the web UI: it takes the request
-// the engine left in stateDir, plans the reset as factory-reset run does, without a backup or a reboot, and starts its
-// unit. A plan whose unit does not start is dropped, so the web UI can ask again. A refusal that passes exits
-// reset.ExitBusy.
-func factoryResetPlanVerb(ctx context.Context, stateDir string, stderr io.Writer) int {
-	env := resetEnv(defaultSocket)
-	request, err := reset.TakeRequest(stateDir)
-	if err == nil && stateDir != env.StateDir {
-		err = fmt.Errorf("the reset wipes %s, not the engine's %s", env.StateDir, stateDir)
-	}
-	if err == nil {
-		_, err = reset.Plan(ctx, env, request.Admin, request.DHCP, false, false, request.StartedBy)
-		if err == nil {
-			if _, err = env.Run(ctx, "systemctl", "start", "--no-block", "andaru-factory-reset.service"); err != nil {
-				err = errors.Join(err, reset.Abort(env))
-			}
-		}
-	}
-	if err != nil {
-		fmt.Fprintln(stderr, "factory reset not started:", err)
-		if errors.Is(err, reset.ErrBusy) {
-			return reset.ExitBusy
-		}
-		return 1
-	}
-	return 0
-}
-
-// parseDHCPAnswer reads an answer to a question on the management LAN's DHCP server: empty takes offered, off turns
-// the server off, and first-last is a range.
-func parseDHCPAnswer(offered config.ManagementDHCP, answer string) (config.ManagementDHCP, error) {
-	if answer = strings.TrimSpace(answer); strings.EqualFold(answer, "off") {
-		return config.ManagementDHCP{}, nil
-	} else if answer == "" {
-		return offered, nil
-	}
-	first, last, ok := strings.Cut(answer, "-")
-	if !ok {
-		return config.ManagementDHCP{}, errors.New("answer a range as first-last, or off")
-	}
-	return config.ManagementDHCP{Enabled: true, First: strings.TrimSpace(first), Last: strings.TrimSpace(last)}, nil
-}
-
-// backupPathAllowed refuses a backup inside a tree the reset wipes or keeps.
-func backupPathAllowed(path string) error {
-	abs, err := filepath.Abs(path)
 	if err != nil {
 		return err
 	}
-	for _, tree := range []string{resetStateDir, "/var/lib/andaru-kept", resetDir} {
-		if rel, err := filepath.Rel(tree, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
-			return fmt.Errorf("the backup cannot go under %s", tree)
+	hashes, err := identity.HashAdminPassword(ctx, []byte(password))
+	if errors.Is(err, identity.ErrPasswordPolicy) {
+		return errors.New(adminPasswordPolicy)
+	} else if err != nil {
+		return err
+	}
+	seed := reset.NewSeed(hashes, config.ManagementDHCP{}, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, "local", false)
+	if err = askLAN(ctx, &seed, stdout, stderr); err != nil {
+		return err
+	}
+	path, err := readTerminalLine(ctx, "Write a portable backup first? Path for it, empty to skip: ", false)
+	if err != nil {
+		return err
+	}
+	if path != "" {
+		if err = backupPathAllowed(path); err != nil {
+			return err
 		}
+		if runBackup(ctx, socket, []string{"create", "--include-secrets", "--output", path}, nil, stdout, stderr) != 0 {
+			return errors.New("the backup was not written")
+		}
+		*seed.Reset.Backup = true
+	}
+	dropped, err := resetBox.DroppedArguments(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stderr, "Factory reset installs the running image afresh and restarts the box. It keeps the settings of the management interface and nothing else: every account, setting, add-on, log and file of this box is deleted.")
+	if len(dropped) != 0 {
+		fmt.Fprintln(stderr, "These kernel arguments go too: "+strings.Join(dropped, " "))
+	}
+	if phrase, err := readTerminalLine(ctx, "Type FACTORY RESET to continue: ", false); err != nil || phrase != "FACTORY RESET" {
+		return errors.New("type FACTORY RESET exactly")
+	}
+	fmt.Fprintln(stdout, "Installing. This can take some minutes.")
+	if refused := resetBox.Start(ctx, seed); refused != nil {
+		return refused
 	}
 	return nil
 }
 
-// factoryResetVerb is andaru realize factory-reset: the unit's work, at the start and after a boot.
-func factoryResetVerb(ctx context.Context, stderr io.Writer) int {
-	op, err := reset.Resume(ctx, resetEnv(defaultSocket))
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	fmt.Fprintln(stderr, "factory reset finished:", op.Phase)
-	return 0
-}
-
-// resetBlocks reports a reset that is stopping, tearing down or wiping the tree: nothing else may run then.
-// denyAll says whether boot must shut the host then: always, unless the journal says Andaru never ran its network.
-func resetBlocks() (blocked, denyAll bool) {
-	op, err := reset.Journal(resetDir)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, false
-	}
-	if err != nil {
-		return true, true
-	}
-	// Ownership not yet read is unknown, so the host is shut too.
-	return op.Fenced(), op.Fenced() && (!op.OwnershipKnown || op.Ownership.Live)
-}
-
-func resetEnv(socket string) reset.Env {
-	if resetEnvSeam != nil {
-		return resetEnvSeam(socket)
-	}
-	return productionResetEnv(socket)
-}
-
-func productionResetEnv(socket string) reset.Env {
-	run := func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, name, args...)
-		cmd.Env = append(os.Environ(), "LC_ALL=C")
-		out, err := cmd.Output()
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			return out, fmt.Errorf("%s %v: %w: %s", name, args, err, exit.Stderr)
+// askLAN gives seed the kept management LAN and asks for its DHCP server (#541). On a box without one it asks for the
+// port and the address too, so the box always comes back on a LAN.
+func askLAN(ctx context.Context, seed *config.InstallSeed, stdout, stderr io.Writer) error {
+	if body, err := resetBox.KeptLAN(); err == nil {
+		offered, err := config.KeptDHCP(body)
+		if err != nil {
+			return err
 		}
-		return out, err
+		seed.LAN = body
+		*seed.DHCP, err = askDHCP(ctx, stderr, offered, func(chosen config.ManagementDHCP) error {
+			if fault, ok := errors.AsType[*config.Fault](config.CheckKeptDHCP(body, chosen)); ok {
+				return errors.New(fault.Details[0].Message)
+			}
+			return nil
+		})
+		return err
 	}
-	realizer, _ := newRealizer(resetStateDir, "")
-	r, _ := realizer.(generation.Realizer)
-	return reset.Env{
-		StateDir: resetStateDir, Dir: resetDir, SyncDir: filepath.Dir(gitsync.LocalRepository),
-		SyncCache: outbound.SyncCache(outboundCache), LogRoot: "/", Realizer: r, Run: run,
-		Apply:           func(ctx context.Context, saved string) (bool, error) { return engineApply(ctx, socket, saved) },
-		ConsolePassword: setConsolePassword,
+	fmt.Fprintln(stdout, "This box has no kept management LAN.")
+	links, err := resetReadLinks(ctx)
+	if err != nil {
+		return err
 	}
+	var ports []host.LinkStatus
+	for _, l := range links {
+		if host.Physical(l) {
+			ports = append(ports, l)
+		}
+	}
+	listPorts(stdout, ports, "")
+	port, err := ask(ctx, stderr, "Management port, by number or name: ", func(answer string) (host.LinkStatus, error) {
+		port, err := choosePort(ports, "", answer)
+		if err == nil && port.Name == "" {
+			err = errors.New("answer a port's number or name")
+		}
+		return port, err
+	})
+	if err != nil {
+		return err
+	}
+	address, err := askAddress(ctx, stderr, installerAddress)
+	if err != nil {
+		return err
+	}
+	seed.Management = &config.SeedManagement{MAC: port.PermanentAddress, Address: address.String()}
+	*seed.DHCP, err = askDHCP(ctx, stderr, config.DefaultDHCP(address), func(chosen config.ManagementDHCP) error { return checkDHCP(address, chosen) })
+	return err
+}
+
+// backupPathAllowed refuses a backup where the reset, or the restart, deletes it: on the file system of /var, which
+// the root directory and /etc share, on that of /boot, or on one in memory.
+func backupPathAllowed(path string) error {
+	dir, err := filepath.Abs(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	var at, other unix.Stat_t
+	var in unix.Statfs_t
+	if err = errors.Join(unix.Stat(dir, &at), unix.Statfs(dir, &in)); err != nil {
+		return fmt.Errorf("%s: %w", dir, err)
+	}
+	lost := in.Type == unix.TMPFS_MAGIC || in.Type == unix.RAMFS_MAGIC
+	for _, tree := range []string{"/var", "/boot"} {
+		lost = lost || unix.Stat(tree, &other) == nil && other.Dev == at.Dev
+	}
+	if lost {
+		return fmt.Errorf("a backup in %s would not outlast the reset; name a path on a mounted USB disk, or download the backup in the web interface", dir)
+	}
+	return nil
+}
+
+// factoryResetVerb is andaru realize factory-reset, the work of the unit that reset.Box.Start starts. It says that it is
+// ready once the new installation is the default one, and restarts the box after the time the API's answer needs.
+func factoryResetVerb(ctx context.Context, box reset.Box) error {
+	return box.Install(ctx, func() error {
+		for _, step := range []struct {
+			name string
+			args []string
+			then time.Duration
+		}{
+			{"/usr/bin/systemd-notify", []string{"--ready"}, 5 * time.Second},
+			{"/usr/bin/systemctl", []string{"reboot"}, time.Hour}, // until systemd ends this unit
+		} {
+			if out, err := exec.CommandContext(ctx, step.name, step.args...).CombinedOutput(); err != nil {
+				return fmt.Errorf("%s: %w: %s", step.name, err, out)
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(step.then):
+			}
+		}
+		return nil
+	})
 }
 
 // applyPoll is the time between two looks at an engine that does not answer yet or at an apply still going. applyLimit
