@@ -53,22 +53,24 @@ podman build -f image/Containerfile --build-arg VERSION="$version" -t andaru:bra
 sh scripts/ci/rechunk.sh andaru:branch
 sh scripts/ci/image-smoke.sh andaru:branch "$version"
 
-# build.sh reads the image from the repository the box will track. Here that name leads to a registry of this run.
+# build.sh reads the image from the repository the box will track. Here that name leads to a registry of this run. It
+# does so for pulls only, so the pushes name the local registry.
+local=127.0.0.1:$port/andaru
 podman run -d --name andaru-branch-registry --network host -e OTEL_TRACES_EXPORTER=none \
 	-e REGISTRY_HTTP_ADDR="127.0.0.1:$port" "$registry" >/dev/null
 cat >"$work/registries.conf" <<CONF
 [[registry]]
 prefix = "$repo"
-location = "127.0.0.1:$port/andaru"
+location = "$local"
 insecure = true
 CONF
 export CONTAINERS_REGISTRIES_CONF="$work/registries.conf"
 curl -sS --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null "http://127.0.0.1:$port/v2/"
-podman push -q --digestfile "$work/digest" andaru:branch "docker://$repo:branch"
+podman push -q --tls-verify=false --digestfile "$work/digest" andaru:branch "docker://$local:branch"
 digest=$(cat "$work/digest")
 podman manifest create andaru:branch-index >/dev/null
-podman manifest add andaru:branch-index "docker://$repo@$digest" >/dev/null
-podman manifest push -q --all --digestfile "$work/index" andaru:branch-index "docker://$repo:branch-index"
+podman manifest add --tls-verify=false andaru:branch-index "docker://$local@$digest" >/dev/null
+podman manifest push -q --all --tls-verify=false --digestfile "$work/index" andaru:branch-index "docker://$local:branch-index"
 
 sh image/iso/build.sh "$repo" next "$digest" x86_64 "$digest" "$(cat "$work/index")" "$work/andaru.iso"
 
