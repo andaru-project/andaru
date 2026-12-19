@@ -8,7 +8,8 @@ Wants=network-online.target systemd-journald@%i.service
 After=network-online.target systemd-journald@%i.service
 
 [Service]
-# As Fedora's rsyslog.service, except what is commented.
+# As Fedora's rsyslog.service, except what is commented, and without its options file (/etc/sysconfig/rsyslog), its
+# reload (Andaru restarts it) and its higher limit of open files (it follows no text files).
 Type=notify
 # Its rsyslog cannot name a namespace, so it sees the namespace's journal in the main one's place.
 BindReadOnlyPaths=/var/log/journal/%m.%i:/var/log/journal/%m
@@ -17,7 +18,8 @@ ExecStart=/usr/sbin/rsyslogd -n -iNONE -f /run/andaru-syslog/%i.conf
 UMask=0066
 StandardOutput=null
 Restart=on-failure
-# A folder that is not there yet is tried again, not given up on.
+# While the namespace's journald cannot start, its folder may be missing. Nothing else would start this unit later, so
+# it is tried again and never reaches systemd's start limit.
 RestartSec=5s
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=net
