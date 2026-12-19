@@ -380,7 +380,7 @@ func TestUpdateAPIStageRefusedWhileTimedCheckRuns(t *testing.T) {
 		t.Fatalf("stage during the check: got %d %s, want 409 UPDATE_IN_PROGRESS", during.Code, during.Body.String())
 	}
 
-	if uapi.(*updateAPI).lastErr == nil {
+	if e := uapi.(*updateAPI).lastErr; e == nil || e.Key != updateSystemBusy {
 		t.Fatal("a refused stage must keep the error of the one before it")
 	}
 
