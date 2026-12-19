@@ -31,7 +31,9 @@ flock -n 9 || {
 	flock 9
 }
 
-work=$(mktemp -d /var/tmp/andaru-branch.XXXXXX) # not /tmp, which may be memory
+# Not in /tmp, which is memory on Debian 13: the ISO and the VM's disk, which gate.sh makes in TMPDIR, do not fit there.
+work=$(mktemp -d /var/tmp/andaru-branch.XXXXXX)
+export TMPDIR="$work"
 console=$(mktemp /var/tmp/andaru-console.XXXXXX)
 gate='' forward=''
 cleanup() {
