@@ -1,8 +1,10 @@
 #!/bin/sh
 # Runs the install gate (gate.sh) on this checkout: builds the image as CI does and the ISO from it, installs and uses
-# the ISO in a VM, then deletes all of it, whether it passed or not. The console log is kept; its path is printed.
-#   branch.sh [--keep]   (as root; needs podman, skopeo, xorriso, socat and what gate.sh needs)
-# --keep leaves the VM running once the gate has passed, and prints how to reach it and its password. Ctrl-C ends it.
+# the ISO in a VM, then deletes all of it, whether it passed or not. What stays is podman's build cache, which makes the
+# next build faster, and the console log, whose path is printed.
+#   branch.sh [--keep]   (as root; needs podman, skopeo, xorriso, socat, procps and what gate.sh needs)
+# --keep leaves the VM running once the gate has passed, and prints how to reach it and its password. Ctrl-C ends it, as
+# does powering the VM off. Run only a branch you trust: its scripts and its Containerfile run as root.
 # It runs on andaru-box-1 (docs/superpowers/specs/2026-12-18-vm-gate-design.md), one run at a time. To run a commit there,
 # with a terminal (-t), so that Ctrl-C and a lost connection end the run:
 #   d=$(ssh root@andaru-box-1 mktemp -d /var/tmp/andaru-src.XXXXXX)
@@ -35,15 +37,22 @@ flock -n 9 || {
 }
 
 # Not in /tmp, which is memory on Debian 13: the ISO and the VM's disk, which gate.sh makes in TMPDIR, do not fit there.
-work=$(mktemp -d /var/tmp/andaru-branch.XXXXXX)
+dir=/var/tmp/andaru-branch
+# leftovers: ends and removes what a run that was killed left behind. Only for the holder of the lock: whatever it finds
+# is then no live run's.
+leftovers() {
+	# The gate and QEMU have the work directory in their arguments.
+	pkill -KILL -f "$dir\." || :
+	pkill -KILL -f "TCP-LISTEN:8443,bind=127.0.0.1" || :
+	podman rm -f -v -t 0 andaru-branch-registry >/dev/null 2>&1 || :
+	podman manifest rm andaru:branch-index >/dev/null 2>&1 || :
+	rm -rf "$dir".*
+}
+leftovers
+work=$(mktemp -d "$dir.XXXXXX")
 export TMPDIR="$work"
 console=$(mktemp /var/tmp/andaru-console.XXXXXX)
 gate='' forward='' digest=''
-# leftovers: removes what has a fixed name, which a run that was killed leaves behind and the next cannot create again.
-leftovers() {
-	podman rm -f -v -t 0 andaru-branch-registry >/dev/null 2>&1 || :
-	podman manifest rm andaru:branch-index >/dev/null 2>&1 || :
-}
 cleanup() {
 	trap '' INT TERM HUP # a second Ctrl-C must not leave half of it behind
 	# The forward's open connections are children of its own.
@@ -51,7 +60,8 @@ cleanup() {
 	# shellcheck disable=SC2086 # process IDs
 	kill $forward $gate 2>/dev/null || :
 	wait 2>/dev/null || :
-	leftovers
+	podman rm -f -v -t 0 andaru-branch-registry >/dev/null 2>&1 || :
+	podman manifest rm andaru:branch-index >/dev/null 2>&1 || :
 	podman rmi -f andaru:branch >/dev/null 2>&1 || :
 	# build.sh's copy, which the remapped registry served.
 	[ -z "$digest" ] || podman rmi -f "$repo@$digest" >/dev/null 2>&1 || :
@@ -60,7 +70,6 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
-leftovers
 
 podman build --pull=newer -f image/Containerfile --build-arg VERSION="$version" -t andaru:branch .
 sh scripts/ci/rechunk.sh andaru:branch
@@ -97,12 +106,15 @@ if [ -n "$keep" ]; then
 	# The VM is reachable only from the gate's network namespace, which the gate's process ID names.
 	socat "TCP-LISTEN:8443,bind=127.0.0.1,fork,reuseaddr" "EXEC:nsenter -t $gate -n socat STDIO TCP\:192.168.1.1\:8443" 9>&- &
 	forward=$!
+	sleep 1
+	kill -0 "$forward" 2>/dev/null || fail "cannot forward 127.0.0.1:8443 to the VM"
 	cat <<TEXT
-branch.sh: once the gate has passed, the VM stays until Ctrl-C. Andaru accepts a sign-in only under the VM's own
-address, so keep https://192.168.1.1:8443 in the browser and lead it here:
+branch.sh: once the gate has passed, the VM stays until Ctrl-C or until it powers off. Andaru accepts a sign-in only
+under the VM's own address, so keep https://192.168.1.1:8443 in the browser and lead it here:
   ssh -N -L 8443:127.0.0.1:8443 root@$(hostname)
   chromium --user-data-dir=\$(mktemp -d) --host-resolver-rules='MAP 192.168.1.1 127.0.0.1' https://192.168.1.1:8443
-Any command on this host reaches the VM with: nsenter -t $gate -n COMMAND
+The certificate is the VM's own: compare it with the fingerprint the gate prints. The VM still has the gate's test
+add-on and its catalog. Any command on this host reaches the VM with: nsenter -t $gate -n COMMAND
 TEXT
 fi
 wait "$gate"
