@@ -432,8 +432,9 @@ func TestCleanup(t *testing.T) {
 			if !reflect.DeepEqual(d.list, want) {
 				t.Errorf("left %+v, want %+v", d.list, want)
 			}
-			if slices.ContainsFunc(d.tree(), func(name string) bool { return strings.Contains(name, "default") }) || d.box.OthersLeft() {
-				t.Errorf("left %q", d.tree())
+			own := slices.DeleteFunc(before, func(name string) bool { return strings.Contains(name, "default") })
+			if !slices.Equal(d.tree(), own) || d.box.OthersLeft() {
+				t.Errorf("left %q, want %q", d.tree(), own)
 			}
 			if d.commands[len(d.commands)-1] != "auditctl --signal resume" {
 				t.Errorf("ran %q", d.commands)

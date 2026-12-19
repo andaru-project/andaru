@@ -420,8 +420,9 @@ The engine starts it when the seed's apply is confirmed, and again at a later st
 left, no seed or record of one is, and a generation is confirmed. It deletes nothing unless the installation that runs
 is also the default one. It removes the files; it does not overwrite the disk.
 
-A power cut before the switch leaves the old installation running, and what the reset wrote goes when its engine starts
-next; one after the switch starts the new installation as the restart would have.
+A power cut before the switch leaves the old installation running, and the one that the reset began goes when its engine
+starts next; one after the switch starts the new installation as the restart would have. A seed that a power cut left in
+`/var/lib/andaru`, which only root reads, goes with the next reset.
 
 ### From the web UI
 
@@ -449,7 +450,7 @@ The answer comes after the switch, so it can take some minutes on a slow disk:
 | `202` | The new installation is ready, and the box restarts. The UI signs out, and the sign-in page says to sign in as admin with the new password once the box is back. |
 | `409 FACTORY_RESET_BUSY` | A backup, a restore, an update or another reset is running. |
 | `409 FACTORY_RESET_REFUSED` | The box cannot be reset as it is: no kept LAN, no room in `/boot`, packages layered on the image. The message says which. |
-| `500 FACTORY_RESET_FAILED` | A step failed. The box still runs, and starts, the old installation. |
+| `500 FACTORY_RESET_FAILED` | A step failed. The box still runs the old installation, and starts it too, unless only the restart failed: then the next restart completes the reset. |
 
 ### Qualification across the Debian deletion (2026-11-20)
 
