@@ -1681,6 +1681,7 @@ func TestActivateSeedLeavesFactoryLinkOut(t *testing.T) {
 		"factory link into a bridge":          {false, map[string]string{"50-andaru-eth0.network": "[Match]\nName=eth0\n\n[Network]\nBridge=br0\n", "50-andaru-eth1.network": lan}, ""},
 		"factory link into a bond":            {false, map[string]string{"50-andaru-eth0.network": "[Match]\nName=eth0\n\n[Network]\nBond=bond0\n", "50-andaru-eth1.network": lan}, ""},
 		"factory link under a VLAN":           {false, map[string]string{"50-andaru-eth0.network": "[Match]\nName=eth0\n\n[Network]\nVLAN=vl0\n", "50-andaru-eth1.network": lan}, ""},
+		"factory link with DHCP over a VLAN":  {false, map[string]string{"50-andaru-eth0.network": "[Match]\nName=eth0\n\n[Network]\nVLAN=vl0\nDHCP=ipv4\n", "50-andaru-eth1.network": lan}, "eth0 lost its IPv4 address"},
 		"generation's link into a bridge":     {true, map[string]string{"50-andaru-eth0.network": "[Match]\nName=eth0\n\n[Network]\nBridge=br0\n", "50-andaru-eth1.network": lan}, "eth0 lost its IPv4 address"},
 		"factory link with a file of its own": {false, map[string]string{"50-andaru-eth0.network": down, "50-andaru-eth1.network": lan}, "eth0 lost its IPv4 address"},
 		"generation's link left out":          {true, map[string]string{"50-andaru-eth1.network": lan, "51-andaru-unclassified.network": down}, "eth0 lost its IPv4 address"},
@@ -1693,6 +1694,7 @@ func TestActivateSeedLeavesFactoryLinkOut(t *testing.T) {
 			} else {
 				b.net.apply()
 			}
+			b.net.noLease = true // the lease eth0 had does not come back
 			id := b.gen(c.files)
 			err := b.r.Activate(t.Context(), id)
 			if c.want == "" {

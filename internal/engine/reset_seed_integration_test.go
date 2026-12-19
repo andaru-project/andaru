@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,14 +39,13 @@ func TestFactoryResetSeedOnTheStores(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer audits.Close()
-	raw := []byte(resetSeed)
+	// A box whose clock is far behind the reset's time still records it, at its own.
+	at := time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC)
+	raw := []byte(strings.Replace(resetSeed, "2026-12-19T12:00:00Z", at.Format(time.RFC3339), 1))
 	seed, refused := config.ReadInstallSeed(raw)
-	if refused != nil {
-		t.Fatal(refused)
+	if refused != nil || !seed.Reset.At.Equal(at) {
+		t.Fatal(refused, seed.Reset)
 	}
-	// A box whose clock is far behind the reset's time still records it.
-	seed.Reset.At = time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC)
-	auditReset(ctx, seed.Reset, audits.Append)
 	s := &installSeed{stateDir: stateDir, keptRoot: t.TempDir(), resetDir: t.TempDir(), restore: configuration.Restore, audits: audits}
 	if err = os.WriteFile(s.path(), raw, 0o600); err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestFactoryResetSeedOnTheStores(t *testing.T) {
 	}
 	events, err := audits.ListEvents(ctx, 0, 100)
 	want := authz.Actor{Kind: authz.ActorAccount, ID: "11111111-1111-4111-8111-111111111111"}
-	if err != nil || len(events) != 2 || events[0].Action != audit.ActionFactoryResetStarted || events[0].Actor != want || events[0].Source != "192.0.2.50" ||
+	if err != nil || len(events) != 2 || events[0].Action != audit.ActionFactoryResetStarted || events[0].Actor != want || events[0].Source != "192.0.2.50" || !events[0].At.Before(at) ||
 		events[0].Metadata[audit.MetadataReasonCode] != audit.ReasonFactoryResetBackupWritten || events[1].Action != audit.ActionAccountCreated {
 		t.Fatalf("events %+v, %v", events, err)
 	}

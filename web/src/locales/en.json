@@ -2755,6 +2755,7 @@
   "engine.config.installSeed.form": "The install settings are not readable: {detail}",
   "engine.config.installSeed.lan": "The management LAN in the install settings cannot be used: {detail}",
   "engine.config.installSeed.lanChoice": "The install settings must hold either a management port or a kept management LAN, and not both.",
+  "engine.config.installSeed.lanCopy": "The install settings hold no complete copy of a management LAN.",
   "engine.config.installSeed.macInvalid": "The management port's MAC address is not valid.",
   "engine.config.installSeed.reset": "The install settings do not say who asked for the factory reset, from where and when, and whether a backup was written.",
   "engine.config.installSeed.versionUnsupported": "Install settings version {version} is not supported.",

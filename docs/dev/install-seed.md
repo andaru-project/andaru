@@ -151,6 +151,7 @@ a restore, so its objects keep their IDs, then applies and confirms it as any se
 | `source` | Where from, as the audit store has it: `local`, or the client's address. |
 | `backup` | Whether a backup was written first. |
 
-Before it creates `admin`, the engine writes this as the new audit store's first event, `factory_reset.started`. A clock
-that is far behind `at`, as on a box without a battery for it, gives the event its own time. Once the seed is confirmed, the
-console says that the factory reset is done rather than that the install settings are live.
+Before it creates `admin`, the engine writes this as the new audit store's first event, `factory_reset.started`. An
+`at` more than 5 minutes ahead of the box's clock, as on a box without a battery for it, or more than 365 days behind
+it gives the event the box's time. Once the seed is confirmed, the console says that the factory reset is done rather
+than that the install settings are live.

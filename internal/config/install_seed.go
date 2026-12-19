@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/andaru-project/andaru/internal/audit"
 	"github.com/andaru-project/andaru/internal/authz"
 	identities "github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
@@ -26,6 +27,7 @@ const (
 	installSeedForm               msg.Key = "config.installSeed.form"
 	installSeedLAN                msg.Key = "config.installSeed.lan"
 	installSeedLANChoice          msg.Key = "config.installSeed.lanChoice"
+	installSeedLANCopy            msg.Key = "config.installSeed.lanCopy"
 	installSeedMACInvalid         msg.Key = "config.installSeed.macInvalid"
 	installSeedReset              msg.Key = "config.installSeed.reset"
 	installSeedVersionUnsupported msg.Key = "config.installSeed.versionUnsupported"
@@ -161,14 +163,14 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 	if s.LAN != nil {
 		if _, err := KeptDeclaration(s.LAN, *s.DHCP); err != nil {
 			var f *Fault
-			if errors.As(err, &f) && len(f.Details) > 0 {
-				err = errors.New(f.Details[0].Message)
+			if !errors.As(err, &f) || len(f.Details) == 0 {
+				return s, msg.New(installSeedLANCopy)
 			}
-			return s, msg.Wrap(installSeedLAN, err)
+			return s, msg.Wrap(installSeedLAN, errors.New(strings.TrimPrefix(f.Details[0].Path+": "+f.Details[0].Message, ": ")))
 		}
 	}
 	if r := s.Reset; r != nil {
-		if _, err := authz.Actor(r.Actor).CanonicalLabel(); err != nil || r.At.IsZero() || r.Source == "" || r.Backup == nil {
+		if !audit.ValidOrigin(authz.Actor(r.Actor), r.Source) || r.At.IsZero() || r.Backup == nil {
 			return s, msg.New(installSeedReset)
 		}
 	}

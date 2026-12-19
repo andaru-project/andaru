@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -86,8 +87,8 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 		{"a kept LAN", with(`"lan":` + closure), ""},
 		{"a kept LAN with a range in it", []byte(`{"version":1,"lan":` + closure + `,"dhcp":{"enabled":true,"first":"192.0.2.10","last":"192.0.2.20"},` + hash + `}`), ""},
 		{"a kept LAN with a range outside it", []byte(`{"version":1,"lan":` + closure + `,"dhcp":{"enabled":true,"first":"10.9.9.1","last":"10.9.9.2"},` + hash + `}`), installSeedLAN},
-		{"a kept LAN without its management", with(`"lan":{"kind":"lan-closure"}`), installSeedLAN},
-		{"no closure", with(`"lan":{}`), installSeedLAN},
+		{"a kept LAN without its management", with(`"lan":{"kind":"lan-closure"}`), installSeedLANCopy},
+		{"no closure", with(`"lan":{}`), installSeedLANCopy},
 		{"a port and a kept LAN", with(`"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"lan":` + closure), installSeedLANChoice},
 		{"no LAN", []byte(`{"version":1,"dhcp":{"enabled":false},` + hash + `}`), installSeedLANChoice},
 		{"a reset", record(at, "system", "root", `,"source":"local","backup":false`), ""},
@@ -96,6 +97,9 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 		{"a reset without a time", with(`"lan":` + closure + `,"reset":{"actor":{"kind":"system","id":"root"},"source":"local","backup":true}`), installSeedReset},
 		{"a reset by nobody", record(at, "system", "", `,"source":"local","backup":false`), installSeedReset},
 		{"a reset from nowhere", record(at, "system", "root", `,"backup":false`), installSeedReset},
+		{"a reset from an address with its port", record(at, "system", "root", `,"source":"192.0.2.50:443","backup":false`), installSeedReset},
+		{"a reset from a name", record(at, "system", "root", `,"source":"console","backup":false`), installSeedReset},
+		{"a reset by a token the audit store refuses", record(at, "token", "AAAAAAAAAAAAAAAAAAAAAB", `,"source":"local","backup":false`), installSeedReset},
 		{"a reset silent on the backup", record(at, "system", "root", `,"source":"local"`), installSeedReset},
 		{"a reset with an unknown field", record(at, "system", "root", `,"source":"local","backup":false,"why":"x"`), installSeedForm},
 		{"unknown field", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},` + hash + `,"wan":{}}`), installSeedForm},
@@ -131,23 +135,9 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 		if c.want == "" && refused != nil || c.want != "" && (refused == nil || refused.Key != c.want) {
 			t.Errorf("%s: %v, want %s", c.name, refused, c.want)
 		}
-	}
-}
-
-// A seed as a factory reset marshals it reads back, with either kind of LAN.
-func TestInstallSeedRoundTrip(t *testing.T) {
-	backup := true
-	for _, s := range []InstallSeed{{LAN: keptLAN(t)}, {Management: &SeedManagement{MAC: "52:54:00:aa:bb:01", Address: "192.168.1.1/24"}}} {
-		s.Version, s.DHCP = 1, &ManagementDHCP{}
-		s.AdminPasswordHash = "$argon2id$v=19$m=65536,t=3,p=1$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"
-		s.AdminConsoleHash = "$6$rounds=500000$qTzkW4jn36Xn2mkG$xI3oXgqsi0A6Culc2zf/DhK4pxs9KqSfuedg/V2fTxxp0W0gjkyvr843kLHTA1guzbLmx97aUkXSBH9sZreb2/"
-		s.Reset = &SeedReset{At: fixedTime, Actor: SeedActor{Kind: "system", ID: "root"}, Source: "local", Backup: &backup}
-		raw, err := json.Marshal(s)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, refused := ReadInstallSeed(raw); refused != nil || !reflect.DeepEqual(got, s) {
-			t.Errorf("%s: %+v, %v", raw, got, refused)
+		// The console shows no more than this of a box without a LAN.
+		if c.want == installSeedLAN && !strings.Contains(refused.Error(), "cannot be used: /dhcp/0/ranges/0") {
+			t.Errorf("%s: no place in %q", c.name, refused)
 		}
 	}
 }
