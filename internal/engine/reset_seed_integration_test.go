@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,15 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/identity"
 )
+
+var errCut = errors.New("cut")
+
+// cutBeforeAdmin is an identity store on a start that is cut before admin is created.
+type cutBeforeAdmin struct{ identity.Store }
+
+func (cutBeforeAdmin) ResetAdminPassword(context.Context, identity.AdminHashes) (identity.Account, bool, int64, error) {
+	return identity.Account{}, false, 0, errCut
+}
 
 // A factory reset's seed on the real stores: the new audit store's first event names who asked, once, also when a
 // start is cut before admin is there; the kept LAN is saved as the first version, and once when its save is made again.
@@ -50,10 +60,11 @@ func TestFactoryResetSeedOnTheStores(t *testing.T) {
 	if err = os.WriteFile(s.path(), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if err = ensureInitialAdmin(ctx, stateDir, identities, audits); err != nil {
-			t.Fatal(err)
-		}
+	if err = ensureInitialAdmin(ctx, stateDir, cutBeforeAdmin{identities}, audits); !errors.Is(err, errCut) {
+		t.Fatal(err)
+	}
+	if err = ensureInitialAdmin(ctx, stateDir, identities, audits); err != nil {
+		t.Fatal(err)
 	}
 	events, err := audits.ListEvents(ctx, 0, 100)
 	want := authz.Actor{Kind: authz.ActorAccount, ID: "11111111-1111-4111-8111-111111111111"}

@@ -126,7 +126,7 @@ Version 1 has two parts for the reset that installs afresh
 ([design](../superpowers/specs/2026-12-19-factory-reset-fresh-start-design.md),
 [#688](https://github.com/andaru-project/andaru/issues/688)). Nothing writes them yet.
 
-`lan` is a kept copy of the management LAN, byte for byte as `/var/lib/andaru-kept/last-lan` holds it
+`lan` is a kept copy of the management LAN, byte for byte as `/var/lib/andaru-kept/last-lan/last-lan.json` holds it
 (`{"kind": "lan-closure", …}`): the management object, its segment, its zone, the links under it and its allowed
 sources. It takes the place of `management`, which names one port, as a kept LAN can be a VLAN, a bridge or a bond. The
 reader turns it into a configuration, with the same defaults as above, and refuses the seed if the validator refuses
