@@ -58,13 +58,14 @@ sh scripts/ci/image-smoke.sh andaru:branch "$version"
 local=127.0.0.1:$port/andaru
 podman run -d --name andaru-branch-registry --network host -e OTEL_TRACES_EXPORTER=none \
 	-e REGISTRY_HTTP_ADDR="127.0.0.1:$port" "$registry" >/dev/null
-cat >"$work/registries.conf" <<CONF
+# From a home directory, as skopeo does not read CONTAINERS_REGISTRIES_CONF.
+mkdir -p "$work/home/.config/containers"
+cat >"$work/home/.config/containers/registries.conf" <<CONF
 [[registry]]
 prefix = "$repo"
 location = "$local"
 insecure = true
 CONF
-export CONTAINERS_REGISTRIES_CONF="$work/registries.conf"
 curl -sS --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null "http://127.0.0.1:$port/v2/"
 podman push -q --tls-verify=false --digestfile "$work/digest" andaru:branch "docker://$local:branch"
 digest=$(cat "$work/digest")
@@ -72,7 +73,8 @@ podman manifest create andaru:branch-index >/dev/null
 podman manifest add --tls-verify=false andaru:branch-index "docker://$local@$digest" >/dev/null
 podman manifest push -q --all --tls-verify=false --digestfile "$work/index" andaru:branch-index "docker://$local:branch-index"
 
-sh image/iso/build.sh "$repo" next "$digest" x86_64 "$digest" "$(cat "$work/index")" "$work/andaru.iso"
+env -u XDG_CONFIG_HOME HOME="$work/home" \
+	sh image/iso/build.sh "$repo" next "$digest" x86_64 "$digest" "$(cat "$work/index")" "$work/andaru.iso"
 
 # In the background, so that Ctrl-C reaches this script's trap, which ends the gate and waits for its cleanup.
 GATE_KEEP=$keep GATE_LOG=$console sh image/iso/gate/gate.sh "$work/andaru.iso" 9>&- &
