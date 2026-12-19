@@ -7,13 +7,13 @@
 set -eu
 
 case $1 in
-*-a.* | *-b.*) ;;
-*) set -- "$1" ;; # as with no PREVIOUS
+*-a.* | *-b.*) previous=${2:-} ;;
+*) previous='' ;; # always
 esac
-[ -n "${2:-}" ] || {
+[ -n "$previous" ] || {
 	echo true
 	exit 0
 }
 paths=$(grep -v '^#' "$(dirname "$0")/paths")
 # shellcheck disable=SC2086 # one pathspec per line, none with spaces
-if git diff --quiet "$2" HEAD -- $paths 2>/dev/null; then echo false; else echo true; fi
+if git diff --quiet "$previous" HEAD -- $paths 2>/dev/null; then echo false; else echo true; fi
