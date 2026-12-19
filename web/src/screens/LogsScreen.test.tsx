@@ -71,12 +71,13 @@ const page = (capabilities = ['configuration.read', 'configuration.write']) =>
 
 it('saves the firewall log settings as a change to apply, keeping the others', async () => {
   const bodies: unknown[] = [];
+  const others = { retentionDays: 14, forwarding: { enabled: true, host: 'logs.example.net', port: 514, transport: 'udp', sources: ['firewall'] } };
   const firewall = { retentionDays: 7, maxSizeMB: 2048, defaultPolicy: true };
   fetchRoutes({
-    '/api/v1/config/logs': { value: { retentionDays: 14 }, version: '2' },
+    '/api/v1/config/logs': { value: others, version: '2' },
     'PUT /api/v1/config/logs': (init) => {
       bodies.push([new Headers(init?.headers).get('If-Match'), JSON.parse(String(init?.body))]);
-      return jsonResponse(200, { value: { retentionDays: 14, firewall }, version: '3' });
+      return jsonResponse(200, { value: { ...others, firewall }, version: '3' });
     },
   });
   page();
@@ -107,7 +108,7 @@ it('saves the firewall log settings as a change to apply, keeping the others', a
   save.focus();
   await userEvent.keyboard('{Enter}');
   expect(await screen.findByText('Saved. Apply the changes to use these settings for the firewall log.')).toBeInTheDocument();
-  expect(bodies).toEqual([['"logs.2"', { retentionDays: 14, firewall }]]);
+  expect(bodies).toEqual([['"logs.2"', { ...others, firewall }]]);
   expect(save).toBeDisabled();
 });
 

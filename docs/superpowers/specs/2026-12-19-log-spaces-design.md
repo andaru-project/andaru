@@ -116,6 +116,9 @@ apart, a flood on pfBlockerNG's lists will not push Andaru's entries out.
 | Free space kept | systemd's default: 15 % of the disk, at most 4 GB | The same default |
 
 - **1 GB** holds about 1.7 million entries, at the measured 600 bytes each: 20 days at one a second.
+- **A flood can shorten the history.** With the default policy logged, an attacker who keeps both chains at their limit
+  (200 entries a second) fills 1 GB in about 2.4 hours, and the oldest entries go, those of rules included. The setting
+  is off by default, and the size limit is what keeps the flood from the rest of the disk.
 - **Together** the journals are bounded by the space they keep free. Each stops growing, and deletes its own oldest
   files, when less than 15 % of the disk is free, whatever its limit. This is what protects the smallest disk the
   installer accepts, 8 GB. In the probe a namespace with a 1 GB limit on a 200 MB disk stopped at 122 MB.
