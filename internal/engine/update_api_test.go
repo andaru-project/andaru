@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -348,6 +349,41 @@ func TestUpdateAPIClearsStaleStageErrorAfterNewerCheck(t *testing.T) {
 	if st.State != update.StateAvailable || st.Error != nil {
 		t.Fatalf("expected stale stage error cleared by newer check, got %+v", st)
 	}
+}
+
+// The box's own timed check holds the update lock without the engine knowing: staging is refused, not accepted to fail.
+func TestUpdateAPIStageRefusedWhileTimedCheckRuns(t *testing.T) {
+	dir := t.TempDir()
+	staged := make(chan struct{}, 1)
+	uapi := newUpdateAPI(dir, stubUpdateRunner{run: func(context.Context, string) error {
+		staged <- struct{}{}
+		return nil
+	}})
+	stage := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		uapi.ServeHTTP(rec, rootRequest(http.MethodPost, "/api/v1/system/update/stage"))
+		return rec
+	}
+
+	var during *httptest.ResponseRecorder
+	check := update.Manager{StateDir: dir, Run: func(context.Context, string, ...string) ([]byte, error) {
+		if during == nil {
+			during = stage()
+		}
+		return []byte(`{}`), nil
+	}}
+	if _, err := check.Check(context.Background()); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if during.Code != http.StatusConflict || !strings.Contains(during.Body.String(), "UPDATE_IN_PROGRESS") {
+		t.Fatalf("stage during the check: got %d %s, want 409 UPDATE_IN_PROGRESS", during.Code, during.Body.String())
+	}
+
+	// The refusal leaves nothing behind: once the check is over, the same request stages.
+	if rec := stage(); rec.Code != http.StatusAccepted {
+		t.Fatalf("stage after the check: got %d %s, want 202", rec.Code, rec.Body.String())
+	}
+	<-staged
 }
 
 func TestUpdateAPIStageProgressLifecycle(t *testing.T) {

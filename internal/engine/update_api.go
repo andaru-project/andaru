@@ -313,6 +313,13 @@ func (u *updateAPI) handleStage(w http.ResponseWriter, r *http.Request) {
 	}
 	u.mu.Lock()
 	startedAt := u.stageStartedAt
+	// The box's own timed check is not in busyOp, and staging would fail for its lock after the 202.
+	if update.Running(u.stateDir) {
+		u.busyOp = ""
+		u.mu.Unlock()
+		writeRunnerError(w, r, update.ErrLocked)
+		return
+	}
 	u.mu.Unlock()
 
 	st, err := update.ReadStatus(u.stateDir)

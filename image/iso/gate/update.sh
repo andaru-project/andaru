@@ -13,8 +13,8 @@ cd "$(dirname "$0")"
 repo=$2
 case $1 in
 registry)
-	# A check of its own, up to 16 minutes after the boot, holds the lock that staging an update needs, and the API has
-	# answered 202 by the time staging fails for it.
+	# A check of its own, up to 16 minutes after the boot, holds the lock that staging an update needs: the API would
+	# refuse to stage.
 	systemctl stop andaru-update-check.timer andaru-update-check.service
 	# In place of the file that names the Quay mirror: a second entry for REPO would not take its mirror away.
 	cat >/etc/containers/registries.conf.d/50-andaru-mirror.conf <<CONF
