@@ -439,6 +439,7 @@ api_failed=''
 as_root denials 120 'sh denials.sh boot' || fail "the box's check found SELinux denials with the services on, or failed: $(echo "$out" | tail -n 40)"
 [ -z "$api_failed" ] || fail "the services step failed (above); the box's denials since the boot: $(echo "$out" | tail -n 40)"
 log "an update signed with a key the box does not trust"
+sign_in "$password" # the steps above signed in in subshells, which kept their CSRF tokens
 check "the services' configuration is live" 200 '.pointers.confirmed == .pointers.live' GET /api/v1/applies
 change=$(jq -er .pointers.live "$work/body")
 mkdir "$work/image"
