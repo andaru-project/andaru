@@ -405,7 +405,7 @@ func saveAndApply(ctx context.Context, socket string, changes config.Changes, st
 		return failed(err)
 	}
 	if _, err := engineApply(ctx, socket, string(result.SavedVersion)); err != nil {
-		fmt.Fprintf(stderr, "saved as version %s but not applied: %v\n", result.SavedVersion, err)
+		fmt.Fprintf(stderr, "saved as version %s, but its apply was not confirmed: %v\n", result.SavedVersion, err)
 		return false
 	}
 	return true
