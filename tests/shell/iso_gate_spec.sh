@@ -110,6 +110,7 @@ Describe 'image/iso/gate/gate.sh'
     The output should equal '[1,1,["gate/i18n/en.json","gate/manifest.json","gate/scripts/gate.star"]]'
     The path "$console.d/addon.sh" should be file
     The path "$console.d/denials.sh" should be file
+    The path "$console.d/logs.sh" should be file
     The path "$console.d/update.sh" should be file
   End
   # layered: an OCI layout of one image with one layer, after add_layer; prints whether it printed the image's new

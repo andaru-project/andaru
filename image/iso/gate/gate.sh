@@ -15,7 +15,9 @@
 #   - one configuration (services.jq) that turns on every service Andaru runs itself and that starts without a peer
 #     applies and is confirmed, the services run, and no SELinux denial was logged since the boot (denials.sh);
 #   - an update, the ISO's own image with one layer more, is refused while its signature is not by the key the box
-#     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration (update.sh).
+#     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration (update.sh);
+#   - a factory reset leaves no log from before it, and the journals log again (#681, logs.sh); not with GATE_KEEP set,
+#     as the VM that stays has the services' configuration.
 #   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl, jq, tar, skopeo and xorriso, and
 #   Docker Hub, for a registry)
 # GATE_LOG keeps the console log there. With GATE_KEEP set, the VM stays after the gate has passed, until it powers off
@@ -100,7 +102,7 @@ add_layer() {
 box_payload() {
 	here=$1 dir=$2
 	mkdir "$dir" "$dir/catalog"
-	cp "$here/addon.sh" "$here/denials.sh" "$here/update.sh" "$dir/"
+	cp "$here/addon.sh" "$here/denials.sh" "$here/logs.sh" "$here/update.sh" "$dir/"
 	cp -R "$here/catalog/gate" "$dir/catalog/"
 	openssl genpkey -algorithm ed25519 -out "$dir.key"
 	openssl pkey -in "$dir.key" -pubout -out "$dir/gate.pub"
@@ -221,6 +223,20 @@ as_root() {
 	expect "gate-$1=[0-9]+" "$2"
 	out=$(since | plain)
 	echo "$out" | grep -q "gate-$1=0"
+}
+
+# root_shell: logs in on the serial console as admin, opens the root shell as_root needs, and unpacks the gate's files,
+# $payload, in its directory, /run/gate.
+root_shell() {
+	keys ser '\r' # a fresh prompt
+	answer 'login:' 'admin\r' 60
+	answer 'Password:' "$password\\r" 60
+	answer 'admin@' 'id -nG\r' 60
+	expect 'admin wheel' 60
+	answer 'admin@' 'sudo -i\r' 60
+	answer 'password for admin' "$password\\r" 60
+	as_root files 60 "mkdir /run/gate && cd /run/gate && base64 -d <<'EOF' | tar -xz\r$payload\rEOF" ||
+		fail "the gate's files did not unpack on the box: $(echo "$out" | tail -n 20)"
 }
 
 # api METHOD PATH [BODY]: calls the web API as the web interface does, with the session in the cookie jar $jar. The
@@ -427,17 +443,8 @@ boot
 same_box
 
 log "console login"
-keys ser '\r' # a fresh prompt
-answer 'login:' 'admin\r' 60
-answer 'Password:' "$password\\r" 60
-answer 'admin@' 'id -nG\r' 60
-expect 'admin wheel' 60
-
-answer 'admin@' 'sudo -i\r' 60
-answer 'password for admin' "$password\\r" 60
 payload=$(box_payload "$(dirname "$0")" "$work/payload")
-as_root files 60 "mkdir /run/gate && cd /run/gate && base64 -d <<'EOF' | tar -xz\r$payload\rEOF" ||
-	fail "the gate's files did not unpack on the box: $(echo "$out" | tail -n 20)"
+root_shell
 
 log "an add-on's script with SELinux enforcing"
 as_root setup 600 'sh addon.sh setup' || fail "the add-on step's setup failed on the box: $(echo "$out" | tail -n 20)"
@@ -492,6 +499,23 @@ rebooted "$new"
 log "rollback"
 update rollback 200 .rollbackQueued
 rebooted "$installed"
+
+if [ -z "${GATE_KEEP:-}" ]; then
+	log "a factory reset"
+	root_shell
+	as_root old 60 'sh logs.sh old' || fail "the box does not log: $(echo "$out" | tail -n 20)"
+	password=$(openssl rand -hex 16)
+	answer 'root@' 'andaru ctl factory-reset run\r' 60
+	answer 'New password for admin' "$password\\r" 60
+	answer 'Repeat the new password' "$password\\r" 60
+	answer 'DHCP server on the management LAN' '\r' 60
+	answer 'Write a portable backup' '\r' 60
+	answer 'Reboot when the reset is done' '\r' 60
+	answer 'Type FACTORY RESET' 'FACTORY RESET\r' 60
+	as_root reset 600 "until andaru ctl factory-reset status | grep '^no factory reset'; do sleep 2; done" ||
+		fail "the factory reset did not end: $(echo "$out" | tail -n 20)"
+	as_root new 60 'sh logs.sh new' || fail "the box's logs after the factory reset: $(echo "$out" | tail -n 20)"
+fi
 log "passed"
 if [ -n "${GATE_KEEP:-}" ]; then
 	log "the VM stays: $url, login admin, password $password"
