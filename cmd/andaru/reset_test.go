@@ -399,7 +399,9 @@ func TestEngineApplyOutlastsTheEnginesRestart(t *testing.T) {
 		{"failed at once", strings.Replace(reply("failed"), `"state":"failed"`, failed, 1), []string{reply("failed")}, nil, false, "not verified in time", 0},
 		{"failed after the restart", reply("activating"), []string{down, strings.Replace(reply("failed"), `"state":"failed"`, failed, 1)}, nil, false, "not verified in time", 0},
 		{"rolled back", reply("activating"), []string{reply("activating"), reply("rolled_back")}, nil, false, "rolled_back", 0},
-		{"no apply made", down, nil, nil, false, "outcome may be unknown", 0},
+		{"rolled back after a lost confirmation", reply("activating"), []string{reply("awaiting_confirmation"), reply("rolled_back")}, []string{down}, false,
+			"is rolled_back; confirm: response unavailable", 1},
+		{"the apply's own answer lost", down, nil, nil, false, "outcome may be unknown", 0},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			gets, confirms, asked := row.gets, row.confirms, 0
@@ -437,6 +439,38 @@ func TestEngineApplyOutlastsTheEnginesRestart(t *testing.T) {
 				t.Fatalf("up %v, error %v, confirmed %d times", up, err, asked)
 			}
 		})
+	}
+}
+
+// A reset told to stop while it waits for its apply returns, unconfirmed, long before the wait's own limit.
+func TestEngineApplyEndsWithItsContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	socket := replySocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/versions":
+			_, _ = io.WriteString(w, `{"state":"saved","items":[]}`)
+		case r.Method == http.MethodGet:
+			cancel()
+			fallthrough
+		default:
+			_, _ = io.WriteString(w, `{"id":"3","savedVersion":"7","state":"activating","files":[]}`)
+		}
+	}))
+	ended := make(chan error, 1)
+	go func() {
+		up, err := engineApply(ctx, socket, "7")
+		if up {
+			err = nil
+		}
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		if err == nil || !strings.Contains(err.Error(), "apply 3 did not end") {
+			t.Fatalf("error %v", err)
+		}
+	case <-time.After(30 * time.Second): // only ends a wait that goes on
+		t.Fatal("still waiting after its context ended")
 	}
 }
 

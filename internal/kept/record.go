@@ -25,9 +25,6 @@ func RecordLiveLAN(ctx context.Context, root, stateDir string, actor authz.Actor
 
 // CopyFirst writes the first LAN once. An existing copy is left unchanged.
 func CopyFirst(ctx context.Context, root, stateDir string, body []byte) error {
-	if len(body) == 0 {
-		return nil
-	}
 	return put(ctx, root, stateDir, "first", body, false)
 }
 
@@ -36,7 +33,11 @@ func CopyInstalled(ctx context.Context, root, stateDir string, body []byte) erro
 	return put(ctx, root, stateDir, "last-lan", body, false)
 }
 
+// put writes body as the copy name; an empty one is no LAN, and writes nothing.
 func put(ctx context.Context, root, stateDir string, name Name, body []byte, replace bool) error {
+	if len(body) == 0 {
+		return nil
+	}
 	store, err := openAt(root, stateDir, root == Root)
 	if err != nil {
 		return err

@@ -101,7 +101,7 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 		return 1
 	}
 	fmt.Fprintln(stderr, "Factory reset deletes every Andaru account, setting, generation and audit record in "+resetStateDir+", and every log on this box.")
-	fmt.Fprintln(stderr, "The box comes back on the last LAN an administrator used, with the account admin and the password just given.")
+	fmt.Fprintln(stderr, "The box comes back on the last LAN an administrator used, or else on the installer's, with the account admin and the password just given.")
 	phrase, err := readTerminalLine(ctx, "Type FACTORY RESET to continue: ", false)
 	if err != nil || phrase != "FACTORY RESET" {
 		fmt.Fprintln(stderr, "factory reset cancelled; type FACTORY RESET exactly")
