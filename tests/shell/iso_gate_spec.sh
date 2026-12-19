@@ -63,7 +63,7 @@ Describe 'image/iso/gate/gate.sh'
     printf '\033[H\033[2J\033[1m%s\033[0m\r\n%s\r\n' "$(line web --arg urls https://192.168.1.1:8443)" "$(line fingerprint --arg fingerprint "$fp")" >>"$console"
     printf '%s\r\n\r\nandaru login: ' "$(line seedConfirmed)" >>"$console"
   }
-  cleanup() { rm -rf "$console" "$console.build" "$console.d"; }
+  cleanup() { rm -rf "$console" "$console.build" "$console.build.key" "$console.d"; }
   # from READER: READER fed the console.
   from() { "$1" <"$console"; }
   BeforeEach 'setup'
@@ -87,10 +87,10 @@ Describe 'image/iso/gate/gate.sh'
     When call from console_fingerprint
     The output should equal ''
   End
-  # payload: the add-on step's files, unpacked into $console.d; the engine's side of it is TestRenderGateAddon and
+  # payload: the gate's files for the box, unpacked into $console.d; the engine's side of it is TestRenderGateAddon and
   # internal/addon's cache loading.
   payload() {
-    addon_payload "$root/image/iso/gate" "$console.build" | base64 -d | { mkdir "$console.d" && tar -xz -C "$console.d"; }
+    box_payload "$root/image/iso/gate" "$console.build" | base64 -d | { mkdir "$console.d" && tar -xz -C "$console.d"; }
     cat=$console.d/catalog
     openssl pkeyutl -verify -rawin -pubin -inkey "$console.d/gate.pub" -in "$cat/catalog.json" -sigfile "$cat/catalog.json.sig" >/dev/null &&
       (cd "$cat" && jq -r '.files[] | "\(.sha256)  \(.path)"' catalog.json | sha256sum -c --quiet &&
@@ -101,6 +101,7 @@ Describe 'image/iso/gate/gate.sh'
     When call payload
     The output should equal '[1,1,["gate/i18n/en.json","gate/manifest.json","gate/scripts/gate.star"]]'
     The path "$console.d/addon.sh" should be file
+    The path "$console.d/denials.sh" should be file
   End
 End
 
@@ -110,7 +111,7 @@ Describe 'image/iso/gate/addon.sh check'
   setup() {
     box=$(mktemp -d)
     mkdir "$box/bin"
-    cp "$root/image/iso/gate/addon.sh" "$box/"
+    cp "$root/image/iso/gate/addon.sh" "$root/image/iso/gate/denials.sh" "$box/"
     echo '12/08/26 10:00:00' >"$box/since"
     printf '#!/bin/sh\necho "$*" >"%s/args"\ncat "%s/found" >&2\nexit "$(cat "%s/status")"\n' "$box" "$box" "$box" >"$box/bin/ausearch"
     printf '#!/bin/sh\n' >"$box/bin/semodule"
@@ -127,6 +128,8 @@ Describe 'image/iso/gate/addon.sh check'
   }
   check() { PATH="$box/bin:$PATH" sh "$box/addon.sh" check; }
   transition='type=AVC msg=audit(12/08/26 10:00:01.000:1) : avc:  denied  { siginh noatsecure rlimitinh } for pid=1 comm=systemd scontext=system_u:system_r:init_t:s0 tcontext=system_u:system_r:unconfined_service_t:s0 tclass=process permissive=0'
+  probe='type=AVC msg=audit(12/08/26 10:00:02.000:3) : avc:  denied  { mac_admin } for  pid=2 comm=chcon capability=mac_admin  scontext=system_u:system_r:unconfined_service_t:s0 tcontext=system_u:system_r:unconfined_service_t:s0 tclass=capability2 permissive=0 
+type=SELINUX_ERR msg=audit(12/08/26 10:00:02.000:4) : op=setxattr invalid_context=system_u:object_r:invalid_bootcinstall_testlabel_t:s0 '
 
   It 'passes when nothing was denied since setup'
     found 1 '<no matches>'
@@ -149,11 +152,52 @@ type=USER_AVC msg=audit(12/08/26 10:00:02.000:2) : pid=1 uid=dbus msg='avc:  den
     The status should be failure
     The stderr should include 'send_msg'
   End
+  It 'fails on a refused domain transition, which stops a service from starting (#620)'
+    found 0 "$transition
+type=AVC msg=audit(12/08/26 10:00:02.000:4) : avc:  denied  { nnp_transition } for  pid=6 comm=(openvpn) scontext=system_u:system_r:init_t:s0 tcontext=system_u:system_r:openvpn_t:s0 tclass=process2 permissive=0"
+    When call check
+    The status should be failure
+    The stderr should include 'nnp_transition'
+  End
   It 'fails on a denial beside the usual ones'
     found 0 "${transition%%rlimitinh*}send_msg }"
     When call check
     The status should be failure
     The stderr should include 'send_msg'
+  End
+  It "passes on bootc's probe of SELinux labels, which any update check makes"
+    found 0 "$probe"
+    When call check
+    The status should be success
+    The stderr should include 'mac_admin'
+  End
+  It "fails on a denial beside bootc's probe"
+    found 0 "$probe
+type=AVC msg=audit(12/08/26 10:00:02.000:5) : avc:  denied  { mac_admin } for  pid=2 comm=kea-dhcp4 capability=mac_admin scontext=system_u:system_r:dhcpd_t:s0 tcontext=system_u:system_r:dhcpd_t:s0 tclass=capability2 permissive=0"
+    When call check
+    The status should be failure
+    The stderr should include 'kea-dhcp4'
+  End
+  It "passes on the denials of systemd's generators"
+    found 0 'type=AVC msg=audit(12/08/26 10:00:02.000:6) : avc:  denied  { execute } for  pid=3 comm=coreos-sshd-gen name=sshd scontext=system_u:system_r:systemd_generic_generator_t:s0 tcontext=system_u:object_r:sshd_exec_t:s0 tclass=file permissive=1 
+type=AVC msg=audit(12/08/26 10:00:02.000:7) : avc:  denied  { dac_override } for  pid=4 comm=systemd-getty-g capability=dac_override  scontext=system_u:system_r:systemd_getty_generator_t:s0 tcontext=system_u:system_r:systemd_getty_generator_t:s0 tclass=capability permissive=0 '
+    When call check
+    The status should be success
+    The stderr should include 'coreos-sshd-gen'
+  End
+  It "fails on a denial of a systemd service, and of access to a generator"
+    found 0 "$probe
+type=AVC msg=audit(12/08/26 10:00:02.000:8) : avc:  denied  { read } for  pid=5 comm=systemd-network scontext=system_u:system_r:systemd_networkd_t:s0 tcontext=system_u:system_r:systemd_getty_generator_t:s0 tclass=file permissive=0"
+    When call check
+    The status should be failure
+    The stderr should include "denials that count:
+type=AVC msg=audit(12/08/26 10:00:02.000:8)"
+  End
+  It 'fails on another label the policy does not know'
+    found 0 'type=SELINUX_ERR msg=audit(12/08/26 10:00:02.000:9) : op=setxattr invalid_context=system_u:object_r:andaru_unknown_t:s0 '
+    When call check
+    The status should be failure
+    The stderr should include 'andaru_unknown_t'
   End
   It 'fails on a policy error'
     found 0 'type=SELINUX_ERR msg=audit(12/08/26 10:00:02.000:3) : op=security_compute_sid invalid_context=system_u:system_r:unconfined_service_t:s0'

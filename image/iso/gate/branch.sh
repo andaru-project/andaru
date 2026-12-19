@@ -113,8 +113,9 @@ branch.sh: once the gate has passed, the VM stays until Ctrl-C or until it power
 under the VM's own address, so keep https://192.168.1.1:8443 in the browser and lead it here:
   ssh -N -L 8443:127.0.0.1:8443 root@$(hostname)
   chromium --user-data-dir=\$(mktemp -d) --host-resolver-rules='MAP 192.168.1.1 127.0.0.1' https://192.168.1.1:8443
-The certificate is the VM's own: compare it with the fingerprint the gate prints. The VM still has the gate's test
-add-on and its catalog. Any command on this host reaches the VM with: nsenter -t $gate -n COMMAND
+The certificate is the VM's own: compare it with the fingerprint the gate prints. The VM has the configuration of the
+gate's services step (image/iso/gate/services.jq) and the gate's add-on catalog. Any command on this host reaches the
+VM with: nsenter -t $gate -n COMMAND
 TEXT
 fi
 wait "$gate"
