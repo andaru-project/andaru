@@ -983,6 +983,14 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 		return i >= 0 && (before.managed[i].NetworkFile == FactoryNetwork || g.Standby) && !hasFile(name)
 	}
 	names = slices.DeleteFunc(names, leftOut)
+	// Nor is the address the factory network's DHCP gave a port that the new set puts under a bridge, a bond or a VLAN, as
+	// the seed of a factory reset does with the LAN it kept (#688): the address that counts is on the link above.
+	names = slices.DeleteFunc(names, func(name string) bool {
+		return slices.ContainsFunc(before.managed, func(m host.Managed) bool { return m.Name == name && m.NetworkFile == FactoryNetwork }) &&
+			slices.ContainsFunc(next, func(f placed) bool {
+				return filepath.Base(f.path) == "50-andaru-"+name+".network" && carriesOther(f.data)
+			})
+	})
 	// Nor is a default route the factory network's DHCP gave, on any link, when the new set gives none: the seed carries
 	// no gateway and makes the management port static, so the route its lease gave goes too (#559). Nor is that of a
 	// PPPoE session, which such a set stops, or of a link the set has no file for, as a tunnel it removes (#603). A
@@ -1090,6 +1098,14 @@ func (r Realizer) failed(id int, p Pointers, reason *msg.Error) error {
 		return err
 	}
 	return fmt.Errorf("activate %d: %s", id, reason)
+}
+
+// carriesOther says whether a rendered .network file puts its interface under a bridge, a bond or a VLAN, and gives it no
+// IPv4 address of its own.
+func carriesOther(data []byte) bool {
+	return !asksIPv4(data) && slices.ContainsFunc(strings.Split(string(data), "\n"), func(line string) bool {
+		return strings.HasPrefix(line, "Bridge=") || strings.HasPrefix(line, "Bond=") || strings.HasPrefix(line, "VLAN=")
+	})
 }
 
 // DeclaredDNS returns the servers a .network file names, in order.
