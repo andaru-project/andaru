@@ -13,6 +13,8 @@
 #   - with SELinux enforcing and its dontaudit rules off, an add-on's render script runs and writes its file, and no
 #     denial is logged meanwhile (#470): the gate's add-on (catalog/), from a catalog the gate signs (addon.sh).
 #   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl, jq and tar)
+# GATE_LOG keeps the console log there. With GATE_KEEP set, the VM stays after the gate has passed, until it powers off
+# or the gate is stopped (branch.sh --keep).
 # It runs in a network namespace of its own: the box's management port is a tap device there, and the namespace is
 # the LAN client. The box has no other network.
 # shellcheck disable=SC2016 # $id in the jq filters is jq's
@@ -304,3 +306,7 @@ echo "$check_out" | grep -q 'gate-check=0' || fail "the box's check found SELinu
 keys ser 'exit\r' # sudo -i's root shell
 keys ser 'exit\r' # admin's login
 log "passed"
+if [ -n "${GATE_KEEP:-}" ]; then
+	log "the VM stays: $url, login admin, password $password"
+	wait "$qemu"
+fi
