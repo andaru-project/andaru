@@ -108,7 +108,7 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:85858db1fa3bca69d2fb66c29f56ec432247ee8323d2f22136b33eb9434b7bdc"
+	comment "sha256:58d48e36bd50055bf309eb598d2386db8fc8390009a5f97c4e4a9578dd0483e9"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
 	set uplinks { type ifname; elements = { "ens18" }; }
@@ -160,7 +160,7 @@ table inet andaru {
 		ct state established,related counter name ct mark & 0x07ff0000 map @connections
 		ct state established,related accept
 		ct state invalid drop
-		iifname @zon_00000001_0000_4000_8000_000000000001 oifname @zon_00000002_0000_4000_8000_000000000002 counter log prefix "andaru rul_00000008-0000-4000-8000-000000000008 " meta mark set meta mark & 0xf800ffff | 0x049d0000 goto block_drop comment "rul_00000008-0000-4000-8000-000000000008"
+		iifname @zon_00000001_0000_4000_8000_000000000001 oifname @zon_00000002_0000_4000_8000_000000000002 counter log prefix "andaru drop rul_00000008-0000-4000-8000-000000000008" group 1 meta mark set meta mark & 0xf800ffff | 0x049d0000 goto block_drop comment "rul_00000008-0000-4000-8000-000000000008"
 		iifname @zon_00000002_0000_4000_8000_000000000002 counter ct mark set ct mark & 0xf800ffff | 0x02ee0000 accept comment "rul_00000003-0000-4000-8000-000000000003"
 		counter meta mark set meta mark & 0xf800ffff | 0x07fe0000 goto block_drop comment "policy:forward"
 	}

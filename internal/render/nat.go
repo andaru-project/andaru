@@ -165,10 +165,11 @@ func (f *filter) portForwards() (prerouting, forward, input []string) {
 			action = "ct mark set ct mark & 0xffff0000 | " + mark + " " + action
 		}
 		if pf.Log && !pf.NoRedirect {
-			action = strings.Replace(action, " dnat ", fmt.Sprintf(" log prefix %q dnat ", "andaru "+pf.ID+" "), 1)
-			action = strings.Replace(action, " redirect", fmt.Sprintf(" log prefix %q redirect", "andaru "+pf.ID+" "), 1)
-			if !strings.Contains(action, "log prefix") {
-				action = fmt.Sprintf("log prefix %q ", "andaru "+pf.ID+" ") + action
+			log := logPacket("translate", pf.ID) + " "
+			action = strings.Replace(action, " dnat ", " "+log+"dnat ", 1)
+			action = strings.Replace(action, " redirect", " "+log+"redirect", 1)
+			if !strings.Contains(action, log) {
+				action = log + action
 			}
 		}
 		comment := fmt.Sprintf("comment %q", pf.ID)
@@ -213,7 +214,7 @@ func (f *filter) portForwards() (prerouting, forward, input []string) {
 				// A virtual address in the destination belongs to its service, as with self.
 				to += " ip daddr != @virtual_4"
 			}
-			bare := strings.Replace(action, fmt.Sprintf("log prefix %q ", "andaru "+pf.ID+" "), "", 1)
+			bare := strings.Replace(action, logPacket("translate", pf.ID)+" ", "", 1)
 			for _, from := range froms {
 				parts := slices.DeleteFunc([]string{"iifname @internal", from, to, portMatch(pf.Protocol, first, last), bare, comment}, func(s string) bool { return s == "" })
 				prerouting = append(prerouting, strings.Join(parts, " "))
