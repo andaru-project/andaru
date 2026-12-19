@@ -8,7 +8,7 @@ import { sourceRepository } from '../source';
 interface SignInCardProps {
   title: string;
   description: string;
-  notice?: string;
+  notice?: ReactNode;
   // A warning, such as a lost session, by default; info for what the user did, such as signing out.
   noticeTone?: 'info' | 'warning';
   error: string;

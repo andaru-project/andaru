@@ -140,6 +140,18 @@ func KeptDHCP(body []byte) (ManagementDHCP, error) {
 	return ManagementDHCP{}, nil
 }
 
+// KeptAddress is the IPv4 address that a kept copy brings the web interface back on, or "" when it has none.
+func KeptAddress(body []byte) string {
+	var doc lanClosure
+	if err := json.Unmarshal(body, &doc); err != nil || doc.Management == nil {
+		return ""
+	}
+	if p, ok := servedPrefix(&declaration{Segments: doc.Segments}, doc.Management.Segment); ok {
+		return p.Addr().String()
+	}
+	return ""
+}
+
 // CheckKeptDHCP checks dhcp against the kept copy body as a factory reset applies it: a *Fault with the refusals of its
 // DHCP entry only. A copy refused for anything else is not this choice's to refuse: the reset meets it as before.
 func CheckKeptDHCP(body []byte, dhcp ManagementDHCP) error {

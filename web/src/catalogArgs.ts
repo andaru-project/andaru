@@ -530,7 +530,10 @@ export interface CatalogArgs {
   "app.disconnected.retry": Record<never, never>;
   "app.disconnected.text": Record<never, never>;
   "app.disconnected.title": Record<never, never>;
-  "app.factoryReset": Record<never, never>;
+  "app.factoryReset.certificate": Record<never, never>;
+  "app.factoryReset.open": { address: string | number };
+  "app.factoryReset.restarting": Record<never, never>;
+  "app.factoryReset.uncertain": Record<never, never>;
   "app.rootMissing": Record<never, never>;
   "app.sessionLost": Record<never, never>;
   "app.signedOut": Record<never, never>;
@@ -651,7 +654,12 @@ export interface CatalogArgs {
   "backups.create.standard.before": Record<never, never>;
   "backups.create.title": Record<never, never>;
   "backups.factoryReset.after": Record<never, never>;
+  "backups.factoryReset.arguments.text": Record<never, never>;
+  "backups.factoryReset.arguments.title": Record<never, never>;
   "backups.factoryReset.confirmPassword": Record<never, never>;
+  "backups.factoryReset.console.command": Record<never, never>;
+  "backups.factoryReset.console.text": Record<never, never>;
+  "backups.factoryReset.console.title": Record<never, never>;
   "backups.factoryReset.dhcp.description": Record<never, never>;
   "backups.factoryReset.dhcp.first": Record<never, never>;
   "backups.factoryReset.dhcp.label": Record<never, never>;
@@ -663,6 +671,7 @@ export interface CatalogArgs {
   "backups.factoryReset.lost.title": Record<never, never>;
   "backups.factoryReset.newPassword": Record<never, never>;
   "backups.factoryReset.open": Record<never, never>;
+  "backups.factoryReset.running": Record<never, never>;
   "backups.factoryReset.submit": Record<never, never>;
   "backups.factoryReset.title": Record<never, never>;
   "backups.intro": Record<never, never>;

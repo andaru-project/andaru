@@ -222,7 +222,7 @@ being the default, it deletes nothing. A new reset from there starts over.
 3. **The reset installs afresh.** The checks, prepare, delete, the console command, the API, the removals above, and the
    gate's step. About 950 new lines, some 80 of them moved, and 1,850 fewer, tests aside.
 4. **The web interface**: the dialog's text, with what is kept and the kernel arguments that go, the page after it,
-   with a second opinion on the screens. About 100 lines.
+   with a second opinion on the screens. About 100 lines. Done.
 
 **The gate.** It leaves a file in `/var` and `/etc` and a log entry, resets the box once from the console, and checks
 that:

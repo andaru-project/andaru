@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Input, Modal, Paper, PasswordInput, Stack, Switch, Text, TextInput, Title } from '@mantine/core';
+import { AccordionChevron, Alert, Button, Code, Collapse, Group, Input, Modal, Paper, PasswordInput, Stack, Switch, Text, TextInput, Title, UnstyledButton } from '@mantine/core';
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { ApiError, reportError, type ApiClient, type ManagementDhcp } from '../api';
 import { t } from '../i18n';
@@ -8,10 +8,21 @@ import { LocalAccountNeeded } from './LocalAccountNeeded';
 
 const mono = { input: 'mono-input' };
 
+// FactoryResetStarted is what the sign-in page says after a reset: where the box comes back, and whether it is certain
+// that it was reset, which a lost connection leaves open.
+export interface FactoryResetStarted {
+  url: string;
+  certain: boolean;
+}
+
+// The web proxy answers 502 when the engine has not answered for three minutes, while the reset goes on; the engine
+// itself never answers one here. A proxy in front of the box may give up with 504.
+const connectionLost = [0, 502, 504];
+
 interface FactoryResetPanelProps {
   api: ApiClient;
-  // onStarted runs once the box is resetting: the session ends with it.
-  onStarted(): void;
+  // onStarted runs once the box restarts, or when the connection went before the answer: the session ends with it.
+  onStarted(reset: FactoryResetStarted): void;
   onSessionLost(): void;
 }
 
@@ -28,8 +39,12 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
   const [error, setError] = useState('');
   const [fieldError, setFieldError] = useState<{ field: 'current' | 'new' | 'confirm' | 'dhcp'; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  // undefined until the engine's offer arrives; null when the reset brings no LAN back, so there is nothing to choose.
+  // undefined until the engine's offer arrives; null when no management LAN is kept, and only the console can reset.
   const [dhcp, setDhcp] = useState<ManagementDhcp | null | undefined>(undefined);
+  const [url, setUrl] = useState('');
+  const [droppedArguments, setDroppedArguments] = useState<string[]>([]);
+  const [argumentsOpen, setArgumentsOpen] = useState(false);
+  const argumentsId = useId();
   const currentRef = useRef<HTMLInputElement>(null);
   const dhcpRef = useRef<HTMLInputElement>(null);
   const newRef = useRef<HTMLInputElement>(null);
@@ -52,7 +67,10 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
     setError('');
     try {
       const offer = await api.factoryResetOffer();
-      if (request === offerRequest.current) setDhcp(offer.dhcp);
+      if (request !== offerRequest.current) return;
+      setDhcp(offer.dhcp ?? null);
+      setUrl(offer.url ?? '');
+      setDroppedArguments(offer.droppedKernelArguments ?? []);
     } catch (requestError) {
       if (request !== offerRequest.current) return;
       setOfferFailed(true);
@@ -79,13 +97,14 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
     setConfirmation('');
     setError('');
     setFieldError(null);
+    setArgumentsOpen(false);
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || dhcp === undefined) return;
+    if (busy || !dhcp) return;
     setError('');
-    const range = dhcp?.enabled ? { enabled: true, first: dhcp.first?.trim() ?? '', last: dhcp.last?.trim() ?? '' } : { enabled: false };
+    const range = dhcp.enabled ? { enabled: true, first: dhcp.first?.trim() ?? '', last: dhcp.last?.trim() ?? '' } : { enabled: false };
     const refused = !password ? { field: 'current' as const, message: t('backups.sync.passwordRequired') }
       : newPasswordRefusal(newPassword, confirmation)
       ?? (range.enabled && (!range.first || !range.last) ? { field: 'dhcp' as const, message: t('backups.factoryReset.dhcp.required') } : null);
@@ -97,11 +116,10 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
     setBusy(true);
     try {
       await api.factoryReset(password, newPassword, range);
-      onStarted();
+      onStarted({ url, certain: true });
     } catch (requestError) {
-      // The reset stops the web service; when that cuts the answer short, the reset most likely started.
-      if (requestError instanceof ApiError && requestError.status === 0) {
-        onStarted();
+      if (requestError instanceof ApiError && connectionLost.includes(requestError.status)) {
+        onStarted({ url, certain: false });
         return;
       }
       // A wrong password is asked again; a refused new password is changed; anything else leaves the form as it is.
@@ -136,7 +154,19 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
         closeOnClickOutside={!busy}
         closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
       >
-        <form onSubmit={(event) => void submit(event)} noValidate>
+        {dhcp === null ? (
+          <Stack>
+            <Alert color="yellow" role="alert" title={t('backups.factoryReset.console.title')}>
+              <Stack gap="xs">
+                {t('backups.factoryReset.console.text')}
+                <Code block>{t('backups.factoryReset.console.command')}</Code>
+              </Stack>
+            </Alert>
+            <Group justify="flex-end">
+              <Button variant="default" onClick={close} autoFocus data-autofocus>{t('common.close')}</Button>
+            </Group>
+          </Stack>
+        ) : <form onSubmit={(event) => void submit(event)} noValidate>
           <Stack>
             <Alert color="red" role="note" title={t('backups.factoryReset.lost.title')}>{t('backups.factoryReset.lost.text')}</Alert>
             <Text size="sm">{t('backups.factoryReset.after')}</Text>
@@ -176,12 +206,27 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
                 )}
               </Stack>
             )}
+            {droppedArguments.length > 0 && (
+              <div>
+                <UnstyledButton className="section-toggle" aria-expanded={argumentsOpen} aria-controls={argumentsId} onClick={() => setArgumentsOpen((o) => !o)}>
+                  <AccordionChevron aria-hidden />
+                  <Text size="sm" span>{t('backups.factoryReset.arguments.title')}</Text>
+                </UnstyledButton>
+                <Collapse expanded={argumentsOpen} id={argumentsId}>
+                  <Stack gap="xs" pt="xs">
+                    <Text size="sm" c="dimmed">{t('backups.factoryReset.arguments.text')}</Text>
+                    <Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{droppedArguments.join('\n')}</Code>
+                  </Stack>
+                </Collapse>
+              </div>
+            )}
+            {busy && <Text size="sm" role="status">{t('backups.factoryReset.running')}</Text>}
             <Group justify="flex-end">
               <Button variant="default" disabled={busy} onClick={close} data-autofocus>{t('common.cancel')}</Button>
               <Button color="red" loading={busy} disabled={dhcp === undefined} type="submit">{t('backups.factoryReset.submit')}</Button>
             </Group>
           </Stack>
-        </form>
+        </form>}
       </Modal>
     </Paper>
   );

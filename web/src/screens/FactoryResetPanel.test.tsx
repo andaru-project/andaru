@@ -5,11 +5,12 @@ import { render, screen, waitFor, within } from '../test/render';
 import { FactoryResetPanel } from './FactoryResetPanel';
 
 const offered = { enabled: true, first: '192.168.1.100', last: '192.168.1.199' };
+const url = 'https://192.168.1.1:8443';
 
 // newApi is a client whose engine offers the derived range, or offer when given.
 function newApi(offer: ManagementDhcp | null = offered) {
   const api = new ApiClient('csrf');
-  vi.spyOn(api, 'factoryResetOffer').mockResolvedValue({ dhcp: offer });
+  vi.spyOn(api, 'factoryResetOffer').mockResolvedValue({ dhcp: offer, droppedKernelArguments: [], url });
   return api;
 }
 
@@ -35,9 +36,9 @@ it('says what is lost and sends both passwords, then ends the session', async ()
   const onStarted = vi.fn();
   render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
   const dialog = await fill('my-password', 'violet-lemur-session-key-2026');
-  expect(within(dialog).getByText(/Only the management interface's static IPv4 settings are kept/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/Only the settings of the management interface are kept/)).toBeInTheDocument();
   expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', offered);
-  expect(onStarted).toHaveBeenCalledOnce();
+  expect(onStarted).toHaveBeenCalledExactlyOnceWith({ url, certain: true });
 });
 
 it('refuses a mismatched new password on its field, focused, without sending it', async () => {
@@ -82,13 +83,23 @@ it('asks for a wrong current password again, focused', async () => {
   await waitFor(() => expect(current).toHaveFocus());
 });
 
-it('takes a connection the reset cut short for a started reset', async () => {
+it.each([[0, 'DISCONNECTED'], [502, 'BACKEND_UNAVAILABLE'], [504, 'HTTP_504']])('takes a connection lost with %i for a reset that may have happened', async (status, code) => {
   const api = newApi();
-  vi.spyOn(api, 'factoryReset').mockRejectedValue(new ApiError(0, 'DISCONNECTED', 'The engine is unreachable.', []));
+  vi.spyOn(api, 'factoryReset').mockRejectedValue(new ApiError(status, code, 'The engine is unreachable.', []));
   const onStarted = vi.fn();
   render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
   await fill('my-password', 'violet-lemur-session-key-2026');
-  expect(onStarted).toHaveBeenCalledOnce();
+  expect(onStarted).toHaveBeenCalledExactlyOnceWith({ url, certain: false });
+});
+
+it.each([[500, 'FACTORY_RESET_FAILED'], [503, 'AUDIT_UNAVAILABLE']])("keeps the dialog on the engine's own %i", async (status, code) => {
+  const api = newApi();
+  vi.spyOn(api, 'factoryReset').mockRejectedValue(new ApiError(status, code, 'It did not work.', []));
+  const onStarted = vi.fn();
+  render(<FactoryResetPanel api={api} onStarted={onStarted} onSessionLost={vi.fn()} />);
+  const dialog = await fill('my-password', 'violet-lemur-session-key-2026');
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('It did not work.');
+  expect(onStarted).not.toHaveBeenCalled();
 });
 
 it('offers the DHCP range the engine derives, and sends the one chosen', async () => {
@@ -134,13 +145,48 @@ it('says a range the kept LAN does not take beside it, focused', async () => {
   expect(onStarted).not.toHaveBeenCalled();
 });
 
-it('asks nothing about DHCP when the reset brings no LAN back', async () => {
-  const api = newApi(null);
-  const factoryReset = vi.spyOn(api, 'factoryReset').mockResolvedValue({ state: 'resetting' });
+it('names the console at once when no management LAN is kept, and asks nothing', async () => {
+  render(<FactoryResetPanel api={newApi(null)} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  const dialog = await openDialog();
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('andaru ctl factory-reset run');
+  expect(dialog.querySelector('input')).toBeNull();
+  expect(within(dialog).queryByRole('button', { name: 'Erase and reset' })).not.toBeInTheDocument();
+  const close = within(dialog).getByText('Close').closest('button')!;
+  await waitFor(() => expect(close).toHaveFocus());
+  await userEvent.click(close);
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});
+
+it('keeps the kernel arguments that go folded until asked for', async () => {
+  const api = newApi();
+  vi.spyOn(api, 'factoryResetOffer').mockResolvedValue({ dhcp: offered, droppedKernelArguments: ['quiet', 'nosmt=force'], url });
+  render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  const dialog = await openDialog();
+  const toggle = await within(dialog).findByRole('button', { name: 'Kernel arguments that are removed' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await userEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(within(dialog).getByText(/nosmt=force/)).toHaveTextContent('quiet nosmt=force');
+});
+
+it.each([['none', []], ['unknown', null], ['missing', undefined]])('says nothing about kernel arguments when they are %s', async (_, droppedKernelArguments) => {
+  const api = newApi();
+  vi.spyOn(api, 'factoryResetOffer').mockResolvedValue({ dhcp: offered, droppedKernelArguments, url });
+  render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  const dialog = await openDialog();
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Erase and reset' })).toBeEnabled());
+  expect(within(dialog).queryByText(/Kernel arguments/)).not.toBeInTheDocument();
+});
+
+it('says that the box restarts by itself while the reset runs, and cannot be closed', async () => {
+  const api = newApi();
+  vi.spyOn(api, 'factoryReset').mockReturnValue(new Promise(() => {}));
   render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
   const dialog = await fill('my-password', 'violet-lemur-session-key-2026');
-  expect(within(dialog).queryByRole('switch')).not.toBeInTheDocument();
-  expect(factoryReset).toHaveBeenCalledWith('my-password', 'violet-lemur-session-key-2026', { enabled: false });
+  expect(await within(dialog).findByRole('status')).toHaveTextContent('This can take some minutes. The box then restarts by itself.');
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  await userEvent.keyboard('{Escape}');
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
 });
 
 it('cannot erase before the offer arrives, says why it did not, and asks again', async () => {

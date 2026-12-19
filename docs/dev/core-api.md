@@ -429,9 +429,11 @@ starts next; one after the switch starts the new installation as the restart wou
 System, Backups has a **Factory reset** action. Its dialog says what is lost and asks for the caller's password, for
 admin's new password, twice, and for the DHCP server on the management LAN, on or off and its range. It reads the offer
 from `GET /api/v1/system/factory-reset`, authorized as the reset is but without the password:
-`{"dhcp": {"enabled", "first", "last"}, "droppedKernelArguments": ["nosmt", …]}`, the range and the arguments `run`
-shows. `dhcp` is null with no kept LAN, when only the console can reset the box, and `droppedKernelArguments` when they
-cannot be read.
+`{"dhcp": {"enabled", "first", "last"}, "droppedKernelArguments": ["nosmt", …], "url": "https://192.168.1.1:8443"}`,
+the range and the arguments `run` shows, and where the web interface answers after the reset. `dhcp` is null with no
+kept LAN, when only the console can reset the box: the dialog then names the console's command instead of asking for
+anything, and there is no `url`. `droppedKernelArguments` is null when they cannot be read. The dialog lists them,
+folded, when there are some.
 
 It sends `POST /api/v1/system/factory-reset` with `{"password", "newPassword", "dhcp"}`; a `dhcp` absent or off brings
 the LAN back with no DHCP server. A `dhcp` off that carries addresses is refused with `400`; a range the kept LAN does
@@ -443,11 +445,13 @@ does, and hashes it at once. It records the `factory_reset.started` intent in th
 installation's store gets the same event from the seed: who started the reset, from where and when. Neither password
 reaches a log, a bus event, a notification, the audit store or an operation fingerprint; the route keeps none.
 
-The answer comes after the switch, so it can take some minutes on a slow disk:
+The answer comes after the switch, so it can take some minutes on a slow disk. The dialog says so, and cannot be closed
+until then:
 
 | Answer | Meaning |
 | --- | --- |
-| `202` | The new installation is ready, and the box restarts. The UI signs out, and the sign-in page says to sign in as admin with the new password once the box is back. |
+| `202` | The new installation is ready, and the box restarts. The UI shows the sign-in page, which says to sign in as admin with the new password once the box is back, links to `url`, and says that the browser will warn about the new certificate. The link is to an address because a browser that remembers the box's name as HTTPS-only (HSTS) refuses a new certificate there. |
+| No answer, or the web proxy's `502`; a `504` from a proxy in front | The connection was lost, most likely to the restart. The UI shows the same page, which adds that the box was not reset if the old password still works. |
 | `409 FACTORY_RESET_BUSY` | A backup, a restore, an update or another reset is running. |
 | `409 FACTORY_RESET_REFUSED` | The box cannot be reset as it is: no kept LAN, no room in `/boot`, packages layered on the image. The message says which. |
 | `500 FACTORY_RESET_FAILED` | A step failed. The box still runs the old installation, and starts it too, unless only the restart failed: then the next restart completes the reset. |

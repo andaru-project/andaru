@@ -1,9 +1,11 @@
-import { Alert, Button, Container, Loader, Stack, Text } from '@mantine/core';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Anchor, Button, Container, Loader, Stack, Text } from '@mantine/core';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { BrowserRouter } from 'react-router';
+import { safeExternalHttpUrl } from './addons';
 import { ApiClient, ApiError, apiErrorMessage } from './api';
 import { chooseLocale, t } from './i18n';
 import { openReturnPath } from './pages';
+import type { FactoryResetStarted } from './screens/FactoryResetPanel';
 import { LoginScreen } from './screens/LoginScreen';
 import { Shell } from './Shell';
 import type { Session } from './types';
@@ -23,12 +25,26 @@ function signInFailure() {
   return { text: Object.hasOwn(signInFailures, code) ? signInFailures[code as keyof typeof signInFailures] : signInFailures.failed, tone: 'warning' as const };
 }
 
+// FactoryResetNotice says how to come back to a box that a factory reset restarts. It links to the address, not to the
+// name: a browser that saw a trusted certificate under the name refuses the new one there.
+function FactoryResetNotice({ url, certain }: FactoryResetStarted) {
+  const address = safeExternalHttpUrl(url);
+  return (
+    <Stack gap="xs">
+      <Text size="sm">{certain ? t('app.factoryReset.restarting') : t('app.factoryReset.uncertain')}</Text>
+      {address && <Anchor size="sm" href={address}>{t('app.factoryReset.open', { address: new URL(address).host })}</Anchor>}
+      <Text size="sm">{t('app.factoryReset.certificate')}</Text>
+    </Stack>
+  );
+}
+
 export function App() {
   const [connected, setConnected] = useState(true);
   const api = useMemo(() => new ApiClient('', setConnected), []);
   const [session, setSession] = useState<Session | null>(null);
-  // What the sign-in page says on arrival: a warning, or info about what the user did.
-  const [notice, setNotice] = useState<{ text: string; tone: 'info' | 'warning' } | null>(signInFailure);
+  // What the sign-in page says on arrival: a warning, or info about what the user did. One that stays outlasts a try to
+  // sign in.
+  const [notice, setNotice] = useState<{ text: ReactNode; tone: 'info' | 'warning'; stays?: boolean } | null>(signInFailure);
   const [loading, setLoading] = useState(true);
   const [disconnected, setDisconnected] = useState(false);
 
@@ -77,14 +93,14 @@ export function App() {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount, not derived state
   useEffect(() => { void connect(); }, [connect]);
 
-  const endSession = useCallback((text: string, tone: 'info' | 'warning') => {
+  const endSession = useCallback((text: ReactNode, tone: 'info' | 'warning', stays = false) => {
     api.clearSession();
     setSession(null);
-    setNotice({ text, tone });
+    setNotice({ text, tone, stays });
   }, [api]);
   const sessionLost = useCallback(() => endSession(t('app.sessionLost'), 'warning'), [endSession]);
   // A box that started a factory reset loses every session: the sign-in page says how to come back.
-  const factoryReset = useCallback(() => endSession(t('app.factoryReset'), 'info'), [endSession]);
+  const factoryReset = useCallback((reset: FactoryResetStarted) => endSession(<FactoryResetNotice {...reset} />, reset.certain ? 'info' : 'warning', true), [endSession]);
 
   async function login(loginName: string, password: string) {
     const current = await api.login(loginName, password);
@@ -108,6 +124,6 @@ export function App() {
 
   if (loading) return <Container py="xl"><Loader aria-label={t('app.connecting')} /></Container>;
   if (disconnected) return <Container size="sm" py="xl"><Alert color="red" role="alert" title={t('app.disconnected.title')}><Stack><Text>{t('app.disconnected.text')}</Text><Button onClick={() => void connect()}>{t('app.disconnected.retry')}</Button></Stack></Alert></Container>;
-  if (!session) return <LoginScreen api={api} notice={notice?.text} noticeTone={notice?.tone} onLogin={login} />;
+  if (!session) return <LoginScreen api={api} notice={notice?.text} noticeTone={notice?.tone} noticeStays={notice?.stays} onLogin={login} />;
   return <BrowserRouter><Shell api={api} session={session} connected={connected} onLogout={() => void logout()} onSessionLost={sessionLost} onFactoryReset={factoryReset} /></BrowserRouter>;
 }

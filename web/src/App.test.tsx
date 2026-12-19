@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fetchQueue, fetchRoutes, jsonResponse } from './test/fetch';
-import { render, screen, within } from './test/render';
+import { render, screen, waitFor, within } from './test/render';
 import { App } from './App';
 import { chooseLocale } from './i18n';
 
@@ -169,6 +169,45 @@ it('says the user signed out as information, not as a warning', async () => {
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
   expect(await screen.findByRole('status')).toHaveTextContent('You signed out.');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+async function resetBox(answer: () => Response, offer: object) {
+  fetchRoutes({
+    '/api/v1/session': session(['backups.restore', 'backups.exportSecrets']),
+    '/api/v1/system/factory-reset': offer,
+    'POST /api/v1/system/factory-reset': answer,
+    'POST /api/v1/session': () => jsonResponse(401, { error: { code: 'AUTHENTICATION_FAILED', message: 'Wrong login or password.', details: [] } }),
+  });
+  window.history.pushState({}, '', '/system/backups');
+  render(<App />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Factory reset…' }));
+  const dialog = await screen.findByRole('dialog');
+  const submit = within(dialog).getByRole('button', { name: 'Erase and reset' });
+  await waitFor(() => expect(submit).toBeEnabled());
+  await userEvent.type(within(dialog).getByLabelText(/^Your current password/, { selector: 'input' }), 'my-password');
+  for (const label of [/^New password for admin/, /^Confirm the new password/]) {
+    await userEvent.type(within(dialog).getByLabelText(label, { selector: 'input' }), 'violet-lemur-session-key-2026');
+  }
+  await userEvent.click(submit);
+}
+
+it('says after a factory reset how to come back, at the address, also after a try to sign in', async () => {
+  await resetBox(() => jsonResponse(202, { state: 'resetting' }), { dhcp: { enabled: false }, droppedKernelArguments: [], url: 'https://192.168.1.1:8443' });
+  const notice = await screen.findByRole('status');
+  expect(notice).toHaveTextContent('The box is restarting.');
+  expect(within(notice).getByRole('link', { name: 'Open the box at 192.168.1.1:8443' })).toHaveAttribute('href', 'https://192.168.1.1:8443/');
+  await userEvent.type(screen.getByLabelText(/^Login/), 'admin');
+  await userEvent.type(screen.getByLabelText(/^Password/, { selector: 'input' }), 'too-early');
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Wrong login or password.');
+  expect(screen.getByRole('status')).toHaveTextContent('The box is restarting.');
+});
+
+it('says what an old password that still works means when the connection was lost, without a link it cannot make', async () => {
+  await resetBox(() => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.', details: [] } }), { dhcp: { enabled: false } });
+  const notice = await screen.findByRole('alert');
+  expect(notice).toHaveTextContent('If your old password still works then, the box was not reset.');
+  expect(within(notice).queryByRole('link')).not.toBeInTheDocument();
 });
 
 const signedOut = () => jsonResponse(401, { error: { code: 'AUTHENTICATION_REQUIRED', message: 'Sign in.', details: [] } });
