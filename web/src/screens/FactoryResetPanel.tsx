@@ -166,11 +166,12 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
           <Stack>
             <Loader size="sm" aria-label={t('backups.factoryReset.loading')} />
             <Group justify="flex-end">
-              <Button variant="default" onClick={close} autoFocus>{t('common.cancel')}</Button>
+              <Button variant="default" onClick={close} autoFocus data-autofocus>{t('common.cancel')}</Button>
             </Group>
           </Stack>
         ) : dhcp === null ? (
-          <Stack>
+          // A key of its own: React would else keep the loader's button for this one, and not focus it.
+          <Stack key="console">
             <Alert color="yellow" role="alert" title={t('backups.factoryReset.console.title')}>
               <Stack gap="xs">
                 {t('backups.factoryReset.console.text')}

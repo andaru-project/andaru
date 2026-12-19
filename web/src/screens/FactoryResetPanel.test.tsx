@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiClient, ApiError, type ManagementDhcp } from '../api';
-import { render, screen, waitFor, within } from '../test/render';
+import { act, render, screen, waitFor, within } from '../test/render';
 import { FactoryResetPanel } from './FactoryResetPanel';
 
 const offered = { enabled: true, first: '192.168.1.100', last: '192.168.1.199' };
@@ -164,6 +164,17 @@ it('names the console at once when no management LAN is kept, and asks nothing',
   await waitFor(() => expect(close).toHaveFocus());
   await userEvent.click(close);
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});
+
+it('moves the focus to the console text\'s button wherever it was while the offer loaded', async () => {
+  const api = newApi();
+  let answer!: (offer: Awaited<ReturnType<ApiClient['factoryResetOffer']>>) => void;
+  vi.spyOn(api, 'factoryResetOffer').mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  render(<FactoryResetPanel api={api} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  const dialog = await openDialog();
+  act(() => within(dialog).getByRole('button', { name: 'Close' }).focus());
+  await act(async () => answer({ dhcp: null }));
+  expect(within(dialog).getByText('Close').closest('button')).toHaveFocus();
 });
 
 it('keeps the kernel arguments that go folded until asked for', async () => {
