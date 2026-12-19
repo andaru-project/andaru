@@ -1,3 +1,6 @@
+//go:build !integration
+
+// The root suite runs this package's test binary outside the source tree, where the files it reads are not.
 package main
 
 import (
