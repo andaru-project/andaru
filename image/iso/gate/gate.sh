@@ -13,8 +13,11 @@
 #   - with SELinux enforcing and its dontaudit rules off, an add-on's render script runs and writes its file, and no
 #     denial is logged meanwhile (#470): the gate's add-on (catalog/), from a catalog the gate signs (addon.sh);
 #   - one configuration (services.jq) that turns on every service Andaru runs itself and that starts without a peer
-#     applies and is confirmed, the services run, and no SELinux denial was logged since the boot (denials.sh).
-#   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl, jq and tar)
+#     applies and is confirmed, the services run, and no SELinux denial was logged since the boot (denials.sh);
+#   - an update, the ISO's own image with one layer more, is refused while its signature is not by the key the box
+#     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration (update.sh).
+#   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl, jq, tar, skopeo and xorriso, and
+#   Docker Hub, for a registry)
 # GATE_LOG keeps the console log there. With GATE_KEEP set, the VM stays after the gate has passed, until it powers off
 # or the gate is stopped (branch.sh --keep).
 # It runs in a network namespace of its own: the box's management port is a tap device there, and the namespace is
@@ -27,6 +30,8 @@ CONFIRMED='The install settings are live and confirmed\.' # what the console sho
 CLIENT=192.168.1.2/24 # outside the DHCP range the installer offers, 192.168.1.100 to 192.168.1.199
 WAN_MAC=52:54:00:41:4e:02 # the second port, which the installer lists after the management port
 DISK=vda # the only disk the installer is offered
+REGISTRY=$(echo "$CLIENT" | cut -d / -f 1):5000 # the gate's registry, as the box reaches it
+REGISTRY_IMAGE=docker.io/library/registry@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a # 3
 OVMF_CODE=${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}
 OVMF_VARS=${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}
 
@@ -51,13 +56,51 @@ console_fingerprint() {
 	plain | sed -n "s/.*SHA-256 fingerprint: \\([0-9A-F][0-9A-F]\\(:[0-9A-F][0-9A-F]\\)\\{31\\}\\).*/\\1/p" | tail -n 1
 }
 
-# box_payload GATE DIR: builds in DIR (new) the files the gate runs on the box, from GATE (this directory): denials.sh
-# and, for the add-on step, addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the engine's
+# fetch_registry FILE: writes the registry's program, a static one, to FILE.
+fetch_registry() {
+	skopeo copy -q "docker://$REGISTRY_IMAGE" "dir:$1.image" || return
+	jq -r '.layers[].digest | sub("^sha256:"; "")' "$1.image/manifest.json" | while read -r layer; do
+		tar -xzOf "$1.image/$layer" bin/registry 2>/dev/null || :
+	done >"$1"
+	rm -r "$1.image"
+	[ -s "$1" ] && chmod +x "$1"
+}
+# blob LAYOUT FILE: moves FILE into the OCI layout LAYOUT, and prints its descriptor's digest and size.
+blob() {
+	set -- "$1" "$2" "$(sha256sum "$2" | cut -d ' ' -f 1)" "$(wc -c <"$2")"
+	mv "$2" "$1/blobs/sha256/$3"
+	echo "{\"digest\": \"sha256:$3\", \"size\": $4}"
+}
+# add_layer LAYOUT: gives the one image in the OCI layout LAYOUT a layer more, with one small file, and so another
+# digest, which it prints.
+add_layer() {
+	tmp=$1/new
+	mkdir -p "$tmp/usr/share/andaru"
+	echo "The install gate's update" >"$tmp/usr/share/andaru/gate-update"
+	tar -C "$tmp" --owner=0 --group=0 --mode=u=rwX,go=rX -cf "$tmp/layer" usr
+	diff=sha256:$(sha256sum "$tmp/layer" | cut -d ' ' -f 1)
+	gzip -n "$tmp/layer"
+	layer=$(blob "$1" "$tmp/layer.gz")
+	manifest=$1/blobs/$(jq -er '.manifests | select(length == 1) | .[0].digest | sub(":"; "/")' "$1/index.json")
+	jq -c --arg diff "$diff" '.rootfs.diff_ids += [$diff] | .history += [{created_by: "gate.sh"}]' \
+		"$1/blobs/$(jq -r '.config.digest | sub(":"; "/")' "$manifest")" >"$tmp/config"
+	config=$(blob "$1" "$tmp/config")
+	jq -c --argjson config "$config" --argjson layer "$layer" \
+		'.config += $config | .layers += [.layers[-1] + $layer | del(.annotations)]' "$manifest" >"$tmp/manifest"
+	image=$(blob "$1" "$tmp/manifest")
+	jq -c --argjson image "$image" '.manifests[0] += $image' "$1/index.json" >"$tmp/index"
+	mv "$tmp/index" "$1/index.json"
+	rm -r "$tmp"
+	echo "$image" | jq -r .digest
+}
+
+# box_payload GATE DIR: builds in DIR (new) the files the gate runs on the box, from GATE (this directory): denials.sh,
+# for the update step update.sh, and for the add-on step addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the engine's
 # cache, and gate.pub, the new key that catalog is signed with; then prints them as a gzipped tar in base64.
 box_payload() {
 	here=$1 dir=$2
 	mkdir "$dir" "$dir/catalog"
-	cp "$here/addon.sh" "$here/denials.sh" "$dir/"
+	cp "$here/addon.sh" "$here/denials.sh" "$here/update.sh" "$dir/"
 	cp -R "$here/catalog/gate" "$dir/catalog/"
 	openssl genpkey -algorithm ed25519 -out "$dir.key"
 	openssl pkey -in "$dir.key" -pubout -out "$dir/gate.pub"
@@ -76,18 +119,24 @@ ${__SOURCED__:+return}
 iso=${1:?iso}
 [ -f "$iso" ] || fail "no ISO at $iso"
 [ "$(id -u)" -eq 0 ] || fail "must run as root"
-if [ -z "${GATE_NETNS:-}" ]; then
-	GATE_NETNS=1 exec unshare --net -- sh "$0" "$@"
+if [ -z "${GATE_WORK:-}" ]; then
+	# The registry is fetched first: the namespace has no way out.
+	GATE_WORK=$(mktemp -d)
+	export GATE_WORK
+	trap 'rm -rf "$GATE_WORK"' EXIT
+	trap 'exit 1' INT TERM
+	fetch_registry "$GATE_WORK/registry" || fail "cannot fetch $REGISTRY_IMAGE"
+	exec unshare --net -- sh "$0" "$@"
 fi
 
-work=$(mktemp -d)
+work=$GATE_WORK
 # The console log is what a failure is read from.
 console=${GATE_LOG:-$work/console.log}
-qemu='' readers=''
+qemu='' readers='' registry=''
 jar=$work/jar csrf='' # the web session: its cookie and CSRF token
 cleanup() {
 	# shellcheck disable=SC2086 # process IDs
-	kill $qemu $readers 2>/dev/null || :
+	kill $qemu $readers $registry 2>/dev/null || :
 	wait 2>/dev/null || :
 	rm -rf "$work"
 }
@@ -227,6 +276,32 @@ services() {
 	until_check "UPnP does not run" .serviceActive /api/v1/status/upnp
 	until_check "IPsec does not run with its connection" '.serviceActive and [.items[].applied] == [true]' /api/v1/status/vpn/ipsec
 }
+# update VERB STATUS FILTER: asks the box for the update operation VERB, again for up to 300 s while the box's own check
+# for updates runs, and checks the answer as check does.
+update() {
+	end=$(($(date +%s) + 300))
+	while got=$(api POST "/api/v1/system/update/$1") && [ "$got" = 409 ]; do
+		[ "$(date +%s)" -lt "$end" ] || break
+		sleep 5
+	done
+	if [ "$got" != "$2" ] || ! jq -e "$3" "$work/body" >/dev/null; then
+		fail "the update's $1 answers $got: $(cat "$work/body")"
+	fi
+}
+# rebooted DIGEST: reboots the box through the web API, and checks that it runs the image DIGEST, with the same web
+# interface, accounts and configuration.
+rebooted() {
+	mark=$(wc -c <"$console")
+	update reboot 202 .
+	expect 'BdsDxe: starting' 300 # the firmware: the login screen shows the fingerprint too, before the reboot
+	mark=$(wc -c <"$console")
+	web
+	[ "$fingerprint" = "$first" ] || fail "after the reboot into $1 the certificate is $fingerprint, not $first"
+	sign_in "$password"
+	# Until a check, the API shows what it knew before the reboot, as both images have the same version.
+	update check 200 ".booted.digest == \"$1\" and .staged == null"
+	check "the configuration is live and confirmed on $1" 200 '.pointers.confirmed == $id and .pointers.live == $id' GET /api/v1/applies
+}
 # session PASSWORD: asks for a new session as admin, and prints the status. It runs in a subshell, so it leaves the
 # CSRF token to sign_in.
 session() {
@@ -363,8 +438,51 @@ api_failed=''
 (services) || api_failed=true
 as_root denials 120 'sh denials.sh boot' || fail "the box's check found SELinux denials with the services on, or failed: $(echo "$out" | tail -n 40)"
 [ -z "$api_failed" ] || fail "the services step failed (above); the box's denials since the boot: $(echo "$out" | tail -n 40)"
-keys ser 'exit\r' # sudo -i's root shell
-keys ser 'exit\r' # admin's login
+log "an update signed with a key the box does not trust"
+check "the services' configuration is live" 200 '.pointers.confirmed == .pointers.live' GET /api/v1/applies
+change=$(jq -er .pointers.live "$work/body")
+mkdir "$work/image"
+xorriso -osirrox on -indev "$iso" -extract /andaru.oci "$work/andaru.oci" 2>/dev/null || fail "cannot read the image on $iso"
+tar -C "$work/image" -xf "$work/andaru.oci"
+rm "$work/andaru.oci"
+installed=$(jq -er '.manifests[0].digest' "$work/image/index.json")
+new=$(add_layer "$work/image")
+# The box's check finds no registry yet, but its answer says what the box runs and tracks.
+api POST /api/v1/system/update/check >/dev/null
+until_check "the box does not say it runs the ISO's image" ".booted.digest == \"$installed\"" /api/v1/system/update
+tracked=$(jq -er .booted.image "$work/body")
+repo=${tracked%:*}
+cat >"$work/registry.yml" <<CONF
+version: 0.1
+storage: {filesystem: {rootdirectory: $work/registry.data}}
+http: {addr: "$REGISTRY"}
+CONF
+OTEL_TRACES_EXPORTER=none "$work/registry" serve "$work/registry.yml" >"$work/registry.log" 2>&1 &
+registry=$!
+curl -sS --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null "http://$REGISTRY/v2/" || fail "the registry does not start: $(cat "$work/registry.log")"
+echo gate >"$work/passphrase" # skopeo wants one
+skopeo generate-sigstore-key --output-prefix "$work/update" --passphrase-file "$work/passphrase" >/dev/null
+mkdir "$work/registries.d"
+printf 'docker:\n  %s:\n    use-sigstore-attachments: true\n' "$REGISTRY" >"$work/registries.d/gate.yaml"
+skopeo --insecure-policy --registries.d "$work/registries.d" copy -q --preserve-digests --dest-tls-verify=false \
+	--sign-by-sigstore-private-key "$work/update.private" --sign-passphrase-file "$work/passphrase" --sign-identity "$tracked" \
+	"oci:$work/image" "docker://$REGISTRY/${repo##*/}:${tracked##*:}" || fail "cannot push the update"
+rm -r "$work/image"
+as_root registry 60 "sh update.sh registry $repo $REGISTRY" || fail "the box's registry settings: $(echo "$out" | tail -n 20)"
+update stage 202 .
+until_check "the update is not refused for its signature" \
+	'.state == "error" and .staged == null and (.error | tostring | test("signature"))' /api/v1/system/update
+
+log "the same update, with its key trusted"
+as_root trust 60 "cat >gate-update.pub <<'EOF' && sh update.sh trust $repo\r$(cat "$work/update.pub")\rEOF" || fail "the box's key: $(echo "$out" | tail -n 20)"
+update check 200 ".state == \"available\" and .available.digest == \"$new\""
+update stage 202 .
+until_check "the update is not staged" ".staged.digest == \"$new\"" /api/v1/system/update
+rebooted "$new"
+
+log "rollback"
+update rollback 200 .rollbackQueued
+rebooted "$installed"
 log "passed"
 if [ -n "${GATE_KEEP:-}" ]; then
 	log "the VM stays: $url, login admin, password $password"

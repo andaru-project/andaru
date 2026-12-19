@@ -102,6 +102,41 @@ Describe 'image/iso/gate/gate.sh'
     The output should equal '[1,1,["gate/i18n/en.json","gate/manifest.json","gate/scripts/gate.star"]]'
     The path "$console.d/addon.sh" should be file
     The path "$console.d/denials.sh" should be file
+    The path "$console.d/update.sh" should be file
+  End
+  # layered: an OCI layout of one image with one layer, after add_layer; prints whether it printed the image's new
+  # digest, its layers' files, and whether the layers' uncompressed digests are the configuration's.
+  layered() {
+    dir=$console.d
+    mkdir -p "$dir/blobs/sha256"
+    echo one >"$dir/one"
+    tar -C "$dir" -cf "$dir/layer" one
+    diff=sha256:$(sha256sum "$dir/layer" | cut -d ' ' -f 1)
+    gzip -n "$dir/layer"
+    layer=$(blob "$dir" "$dir/layer.gz")
+    jq -nc --arg d "$diff" '{architecture: "amd64", rootfs: {type: "layers", diff_ids: [$d]}, history: [{}]}' >"$dir/config"
+    config=$(blob "$dir" "$dir/config")
+    jq -nc --argjson c "$config" --argjson l "$layer" '{schemaVersion: 2, config: ({mediaType: "c"} + $c), layers: [{mediaType: "l", annotations: {a: "b"}} + $l]}' >"$dir/manifest"
+    jq -nc --argjson m "$(blob "$dir" "$dir/manifest")" '{schemaVersion: 2, manifests: [{mediaType: "m"} + $m]}' >"$dir/index.json"
+    digest=$(add_layer "$dir")
+    (cd "$dir/blobs/sha256" && for f in *; do echo "$f  $f"; done | sha256sum -c --quiet) || return
+    path() { echo "$dir/blobs/$1" | tr : /; }
+    jq -c --arg d "$digest" '[.manifests[] | .digest == $d, .mediaType]' "$dir/index.json"
+    manifest=$(path "$digest")
+    jq -c '[.config.mediaType, (.layers[] | .mediaType, has("annotations"))]' "$manifest"
+    for l in $(jq -r '.layers[].digest' "$manifest"); do
+      tar -tzf "$(path "$l")" | grep -v '/$'
+      echo "sha256:$(gzip -dc "$(path "$l")" | sha256sum | cut -d ' ' -f 1)" >>"$dir/diffs"
+    done
+    jq -r '.rootfs.diff_ids[]' "$(path "$(jq -r .config.digest "$manifest")")" | cmp - "$dir/diffs" && echo same
+  }
+  It 'gives an image a layer more, and so another digest'
+    When call layered
+    The output should equal '[true,"m"]
+["c","l",true,"l",false]
+one
+usr/share/andaru/gate-update
+same'
   End
 End
 
