@@ -38,7 +38,7 @@ func (e Env) clearLogs(ctx context.Context) error {
 }
 
 // clearFiles empties the regular files under dir that empty names, and deletes every other file. It leaves dir
-// through no symlink, and what vanishes meanwhile is gone.
+// through no symlink, and what vanishes meanwhile is gone. A file that fails keeps no other one.
 func clearFiles(dir string, empty func(path string) bool) error {
 	root, err := os.OpenRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -47,7 +47,8 @@ func clearFiles(dir string, empty func(path string) bool) error {
 		return err
 	}
 	defer root.Close()
-	return fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
+	var failures []error
+	fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil || d.IsDir():
 		case !empty(path):
@@ -58,9 +59,10 @@ func clearFiles(dir string, empty func(path string) bool) error {
 				err = f.Close()
 			}
 		}
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			failures = append(failures, err)
 		}
-		return err
+		return nil
 	})
+	return errors.Join(failures...)
 }

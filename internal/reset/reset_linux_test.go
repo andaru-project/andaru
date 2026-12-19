@@ -484,7 +484,8 @@ func (b *box) logs() (deleted, emptied []string) {
 	for _, p := range []string{
 		"var/log/journal/0123/system.journal", "var/log/journal/0123/system@1.journal", "var/log/journal/0123.firewall/system.journal",
 		"run/log/journal/0123/system.journal", "var/lib/rsyslog/imjournal.state", "var/lib/rsyslog/forward-ab.00000001",
-		"var/lib/rsyslog/firewall/forward-cd.qi", "var/lib/systemd/coredump/core.andaru.zst",
+		"var/lib/rsyslog/firewall/forward-cd.qi", "var/lib/systemd/coredump/core.andaru.zst", "var/lib/systemd/pstore/1/dmesg.txt",
+		"var/lib/lastlog/lastlog2.db",
 	} {
 		deleted = append(deleted, filepath.Join(b.env.LogRoot, p))
 	}
@@ -563,11 +564,14 @@ func TestResetDeletesLogs(t *testing.T) {
 }
 
 // A log that cannot be deleted fails the reset, which a retry goes on with, and the journals restart all the same: the
-// failure is logged to a file that stays.
+// failure is logged to a file that stays until the retry.
 func TestUndeletableLogIsLogged(t *testing.T) {
 	b := newBox(t)
 	b.logs()
 	dir := filepath.Join(b.env.LogRoot, "var/lib/lastlog")
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
 	write(t, dir, "a file where a directory belongs")
 	b.plan()
 	if op, err := Resume(context.Background(), b.env); err == nil || op.Phase != TornDown {
@@ -581,6 +585,28 @@ func TestUndeletableLogIsLogged(t *testing.T) {
 	}
 	if op, err := Resume(context.Background(), b.env); err != nil || op.Phase != Up {
 		t.Fatalf("phase %s: %v", op.Phase, err)
+	}
+}
+
+// A file that cannot be deleted is reported, and keeps no other one.
+func TestUndeletableLogKeepsNoOther(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "a"), "an old entry")
+	write(t, filepath.Join(dir, "b"), "an old entry")
+	err := clearFiles(dir, func(path string) bool {
+		if path == "a" { // a directory that is not empty takes its place
+			if err := os.Remove(filepath.Join(dir, "a")); err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(dir, "a", "c"), "")
+		}
+		return false
+	})
+	if err == nil {
+		t.Error("no failure")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "b")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("b is left: %v", err)
 	}
 }
 
