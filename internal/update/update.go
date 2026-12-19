@@ -350,7 +350,7 @@ func (m Manager) recordFailure(prev Status, why *msg.Error, checkedAt *time.Time
 // Running reports whether an update operation of any process holds the update lock. A lock that cannot be
 // opened counts as free: the operation itself then reports why.
 func Running(stateDir string) bool {
-	unlock, err := acquireLock(stateDir)
+	unlock, err := Lock(stateDir)
 	if err != nil {
 		return errors.Is(err, ErrLocked)
 	}
@@ -360,7 +360,7 @@ func Running(stateDir string) bool {
 
 // Check runs `bootc upgrade --check`, reads `bootc status --json`, and persists the result.
 func (m Manager) Check(ctx context.Context) (Status, error) {
-	unlock, err := acquireLock(m.StateDir)
+	unlock, err := Lock(m.StateDir)
 	if err != nil {
 		return Status{}, err
 	}
@@ -424,7 +424,7 @@ func (m Manager) runProgressWithFallback(ctx context.Context, runProg ProgressRu
 // Stage verifies the engine is idle, downloads and stages the next signed image via `bootc upgrade`,
 // streams progress snapshots while running, and persists the resulting staged status. It never reboots automatically.
 func (m Manager) Stage(ctx context.Context) (Status, error) {
-	unlock, err := acquireLock(m.StateDir)
+	unlock, err := Lock(m.StateDir)
 	if err != nil {
 		return Status{}, err
 	}
@@ -473,7 +473,7 @@ func (m Manager) Stage(ctx context.Context) (Status, error) {
 // Rollback verifies the engine is idle, queues the previous bootc deployment via `bootc rollback`,
 // and persists the updated status with RebootNeeded set.
 func (m Manager) Rollback(ctx context.Context) (Status, error) {
-	unlock, err := acquireLock(m.StateDir)
+	unlock, err := Lock(m.StateDir)
 	if err != nil {
 		return Status{}, err
 	}
@@ -503,7 +503,7 @@ func (m Manager) Rollback(ctx context.Context) (Status, error) {
 
 // Reboot verifies the engine is idle and triggers a clean host reboot via systemctl.
 func (m Manager) Reboot(ctx context.Context) error {
-	unlock, err := acquireLock(m.StateDir)
+	unlock, err := Lock(m.StateDir)
 	if err != nil {
 		return err
 	}
