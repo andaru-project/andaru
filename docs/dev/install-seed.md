@@ -100,9 +100,12 @@ The installer writes the seed with `jq`, two-space indented, its keys in the ord
 | Field | Form |
 | --- | --- |
 | `version` | `1`. |
+| `management` or `lan` | Exactly one of them. The installer writes `management`. |
 | `management.mac` | The NIC's permanent address (`permaddr` in `ip -j -d link`, or else `address`), lowercased: `^([0-9a-f]{2}:){5}[0-9a-f]{2}$`. Andaru's renderer matches links by the same rule. |
 | `management.address` | The static IPv4 address with its prefix length, `address/len`, `len` from 1 to 32. |
+| `lan` | The management LAN that a factory reset keeps (below). |
 | `dhcp` | Required. The DHCP server on the management LAN: `{"enabled": true, "first": …, "last": …}`, the range's first and last IPv4 addresses in Go's form, or `{"enabled": false}` with no addresses. |
+| `reset` | The factory reset that wrote the seed (below). The installer writes none. |
 | `adminPasswordHash` | The Argon2id hash of `admin`'s password, as `andaru hash-password` prints it (`$argon2id$v=19$m=65536,t=3,p=1$<salt>$<hash>`), at most 256 bytes. Never the password. |
 | `adminConsoleHash` | The SHA-512 crypt(3) hash of the same password for the console account `admin`, as `andaru hash-password` prints it on its second line (`$6$rounds=500000$<salt>$<hash>`), at most 256 bytes. Never the password. |
 
@@ -116,3 +119,39 @@ gives too (`boxDefaults` in `internal/config/lan_closure.go`): an empty `WAN` zo
 firewall" and "Allow LAN to any network", automatic outbound NAT, and the DNS resolver (recursive, on the management
 segment, local domain `home.arpa`, registering DHCP leases). With `dhcp` on, it holds the DHCP entry for the
 management segment, named after it (`Management LAN`), with the seed's range and every other setting at its default.
+
+### A factory reset's parts
+
+Version 1 has two parts for the reset that installs afresh
+([design](../superpowers/specs/2026-12-19-factory-reset-fresh-start-design.md),
+[#688](https://github.com/andaru-project/andaru/issues/688)). Nothing writes them yet.
+
+`lan` is a kept copy of the management LAN, byte for byte as `/var/lib/andaru-kept/last-lan/last-lan.json` holds it
+(`{"kind": "lan-closure", …}`): the management object, its segment, its zone, the links under it and its allowed
+sources. It takes the place of `management`, which names one port, as a kept LAN can be a VLAN, a bridge or a bond. The
+reader turns it into a configuration, with the same defaults as above, and refuses the seed if the validator refuses
+that. The range in the seed's `dhcp` counts; one inside the copy is only what the reset offered. The engine saves it as
+a restore, so its objects keep their IDs, then applies and confirms it as any seed.
+
+`reset` says who asked for the reset, and all of its fields are required:
+
+```json
+"reset": {
+  "at": "2026-12-19T12:00:00Z",
+  "actor": {"kind": "account", "id": "11111111-1111-4111-8111-111111111111"},
+  "source": "192.168.1.20",
+  "backup": true
+}
+```
+
+| Field | Form |
+| --- | --- |
+| `at` | When it was asked for, RFC 3339. |
+| `actor` | The audit store's actor: `system` with `root` for the console, an `account` or a `token` with its ID. |
+| `source` | Where from, as the audit store has it: `local`, or the client's address. |
+| `backup` | Whether a backup was written first. |
+
+Before it creates `admin`, the engine writes this as the new audit store's first event, `factory_reset.started`. An
+`at` more than 5 minutes ahead of the box's clock, as on a box without a battery for it, or more than 365 days behind
+it gives the event the box's time. Once the seed is confirmed, the console says that the factory reset is done rather
+than that the install settings are live.

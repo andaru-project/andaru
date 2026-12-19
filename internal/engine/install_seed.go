@@ -29,6 +29,7 @@ import (
 // Message keys of the first boot's console text and the install seed's apply.
 const (
 	consoleFingerprint   msg.Key = "api.console.fingerprint"
+	consoleResetDone     msg.Key = "api.console.resetConfirmed"
 	consoleSeedConfirmed msg.Key = "api.console.seedConfirmed"
 	consoleSeedFailed    msg.Key = "api.console.seedFailed"
 	consoleSeedPending   msg.Key = "api.console.seedPending"
@@ -47,22 +48,25 @@ const (
 	consoleIssue = "/run/issue.d/50-andaru.issue"
 )
 
-// installSeed saves and applies the installer's seed (docs/dev/install-seed.md) once, as the first configuration,
+// installSeed saves and applies the installer's or a factory reset's seed (docs/dev/install-seed.md) once, as the first configuration,
 // confirms that apply itself, and finishes it once the apply is confirmed. Its record says how far it went.
 type installSeed struct {
 	stateDir string
 	keptRoot string
 	resetDir string
 	// root serves the engine's root API, through which the seed is saved and applied as any root client's would be.
-	root   http.Handler
-	audits interface {
+	root http.Handler
+	// restore is the store's, which saves a kept LAN: its objects keep their IDs, which the API's changes assign.
+	restore func(context.Context, authz.Actor, config.Version, config.RestoreDocuments) (config.RestoreResult, error)
+	audits  interface {
 		Append(context.Context, audit.Event) (audit.Event, error)
 	}
 	// refused is why the seed was not applied on this start, for the console; confirmed says its apply was confirmed
-	// since the engine started.
-	mu        sync.Mutex
-	refused   *msg.Error
-	confirmed bool
+	// since the engine started, and factoryReset that the seed was a reset's.
+	mu           sync.Mutex
+	refused      *msg.Error
+	confirmed    bool
+	factoryReset bool
 	// applying says the seed's apply request runs: its generation reads as never started until realize's checks pass.
 	applying bool
 	// confirming makes one confirmation at a time; lastRefusal is the last one's refusal, logged once.
@@ -104,8 +108,9 @@ func (s *installSeed) finish(ctx context.Context) {
 		return
 	}
 	if all[len(all)-1].State.State == generation.Confirmed {
+		record, _, _ := s.readRecord()
 		s.mu.Lock()
-		s.confirmed = true
+		s.confirmed, s.factoryReset = true, record.FactoryReset
 		s.mu.Unlock()
 		if _, err = s.audits.Append(ctx, audit.Event{
 			Actor: authz.Actor{Kind: authz.ActorSystem, ID: "root"}, Source: "local", Action: audit.ActionSetupCompleted,
@@ -168,8 +173,14 @@ func (s *installSeed) save(ctx context.Context) {
 	seed, refused := config.ReadInstallSeed(raw)
 	clear(raw)
 	var body []byte
+	var lan config.RestoreDocuments
 	if refused == nil {
-		if body, err = seed.Batch(); err != nil {
+		if seed.LAN != nil {
+			lan, err = config.KeptDeclaration(seed.LAN, *seed.DHCP)
+		} else {
+			body, err = seed.Batch()
+		}
+		if err != nil {
 			refused = msg.Wrap(installSeedNotSaved, err)
 		}
 	}
@@ -186,8 +197,14 @@ func (s *installSeed) save(ctx context.Context) {
 	if s.stopsAt("save") {
 		return
 	}
-	code, reply, version := s.call(ctx, "/api/v1/config/changes", body)
-	clear(body)
+	var code int
+	var reply, version string
+	if seed.LAN != nil {
+		code, reply, version = s.saveLAN(ctx, lan)
+	} else {
+		code, reply, version = s.call(ctx, "/api/v1/config/changes", body)
+		clear(body)
+	}
 	switch {
 	case code == http.StatusOK:
 	case code == http.StatusPreconditionFailed && recorded:
@@ -220,7 +237,7 @@ func (s *installSeed) save(ctx context.Context) {
 		return
 	}
 	// The record now names the version the seed saved: only an apply of it is the seed's to make.
-	content, _ := json.Marshal(seedRecord{SavedVersion: version})
+	content, _ := json.Marshal(seedRecord{SavedVersion: version, FactoryReset: seed.Reset != nil})
 	if err = errors.Join(writeFileAtomic(s.record(), content, 0o600), syncStateDir(s.stateDir)); err != nil {
 		slog.ErrorContext(ctx, "record the install settings' version", "error", err)
 	}
@@ -262,6 +279,7 @@ func (s *installSeed) apply(ctx context.Context) {
 // fields it ignores.
 type seedRecord struct {
 	SavedVersion string `json:"savedVersion"`
+	FactoryReset bool   `json:"factoryReset,omitempty"`
 }
 
 func (s *installSeed) stopsAt(step string) bool { return s.failAt == step }
@@ -321,6 +339,24 @@ func (s *installSeed) call(ctx context.Context, path string, body []byte) (int, 
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	s.root.ServeHTTP(w, r)
+	code, text := answer(w)
+	return code, text, w.Header().Get("Andaru-Saved-Version")
+}
+
+// saveLAN saves a kept LAN's documents as the empty store's first version, and answers as call does.
+func (s *installSeed) saveLAN(ctx context.Context, lan config.RestoreDocuments) (int, string, string) {
+	saved, err := s.restore(ctx, authz.Actor{Kind: authz.ActorSystem, ID: "root"}, "0", lan)
+	if err == nil {
+		return http.StatusOK, "", string(saved.SavedVersion)
+	}
+	w := httptest.NewRecorder()
+	writeConfigurationError(w, httptest.NewRequestWithContext(ctx, http.MethodPost, "/", nil), err)
+	code, text := answer(w)
+	return code, text, ""
+}
+
+// answer is the status and the error's message of the API's answer w.
+func answer(w *httptest.ResponseRecorder) (int, string) {
 	var reply errorResponse
 	_ = json.Unmarshal(w.Body.Bytes(), &reply)
 	text := reply.Error.Message
@@ -330,7 +366,7 @@ func (s *installSeed) call(ctx context.Context, path string, body []byte) (int, 
 			break
 		}
 	}
-	return w.Code, text, w.Header().Get("Andaru-Saved-Version")
+	return w.Code, text
 }
 
 // consoleText is what the console shows above its login prompt: where the web interface is and its certificate, and
@@ -352,7 +388,7 @@ func (s *installSeed) consoleText() string {
 	}
 	// The flags and the generation are read together: the seed's apply cannot start, or end, between them.
 	s.mu.Lock()
-	refused, confirmed, applying := s.refused, s.confirmed, s.applying
+	refused, confirmed, factoryReset, applying := s.refused, s.confirmed, s.factoryReset, s.applying
 	var g *generation.Generation
 	_, err := os.Lstat(s.record())
 	recorded := err == nil
@@ -360,7 +396,9 @@ func (s *installSeed) consoleText() string {
 		g, _ = s.first()
 	}
 	s.mu.Unlock()
-	if confirmed {
+	if confirmed && factoryReset {
+		lines = append(lines, msg.New(consoleResetDone).Error())
+	} else if confirmed {
 		lines = append(lines, msg.New(consoleSeedConfirmed).Error())
 	} else if refused != nil {
 		lines = append(lines, msg.New(consoleSeedRefused).With(map[string]any{"detail": refused.Error()}).Error())

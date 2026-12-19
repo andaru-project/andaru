@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/andaru-project/andaru/internal/msg"
@@ -69,11 +70,38 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 	dhcp := func(choice string) []byte {
 		return []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"dhcp":` + choice + `,` + hash + `}`)
 	}
+	// A factory reset's seed holds the LAN it kept, whose DHCP range is the seed's, and who asked for the reset.
+	closure := string(keptLAN(t))
+	with := func(parts string) []byte {
+		return []byte(`{"version":1,` + parts + `,"dhcp":{"enabled":false},` + hash + `}`)
+	}
+	record := func(at, kind, id, rest string) []byte {
+		return with(`"lan":` + closure + `,"reset":{"at":"` + at + `","actor":{"kind":"` + kind + `","id":"` + id + `"}` + rest + `}`)
+	}
+	const at = "2026-12-19T12:00:00Z"
 	for _, c := range []struct {
 		name string
 		raw  []byte
 		want msg.Key
 	}{
+		{"a kept LAN", with(`"lan":` + closure), ""},
+		{"a kept LAN with a range in it", []byte(`{"version":1,"lan":` + closure + `,"dhcp":{"enabled":true,"first":"192.0.2.10","last":"192.0.2.20"},` + hash + `}`), ""},
+		{"a kept LAN with a range outside it", []byte(`{"version":1,"lan":` + closure + `,"dhcp":{"enabled":true,"first":"10.9.9.1","last":"10.9.9.2"},` + hash + `}`), installSeedLAN},
+		{"a kept LAN without its management", with(`"lan":{"kind":"lan-closure"}`), installSeedLANCopy},
+		{"no closure", with(`"lan":{}`), installSeedLANCopy},
+		{"a port and a kept LAN", with(`"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"lan":` + closure), installSeedLANChoice},
+		{"no LAN", []byte(`{"version":1,"dhcp":{"enabled":false},` + hash + `}`), installSeedLANChoice},
+		{"a reset", record(at, "system", "root", `,"source":"local","backup":false`), ""},
+		{"a reset to a typed port", with(`"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"reset":{"at":"` + at + `","actor":{"kind":"system","id":"root"},"source":"local","backup":true}`), ""},
+		{"an empty reset", with(`"lan":` + closure + `,"reset":{}`), installSeedReset},
+		{"a reset without a time", with(`"lan":` + closure + `,"reset":{"actor":{"kind":"system","id":"root"},"source":"local","backup":true}`), installSeedReset},
+		{"a reset by nobody", record(at, "system", "", `,"source":"local","backup":false`), installSeedReset},
+		{"a reset from nowhere", record(at, "system", "root", `,"backup":false`), installSeedReset},
+		{"a reset from an address with its port", record(at, "system", "root", `,"source":"192.0.2.50:443","backup":false`), installSeedReset},
+		{"a reset from a name", record(at, "system", "root", `,"source":"console","backup":false`), installSeedReset},
+		{"a reset by a token the audit store refuses", record(at, "token", "AAAAAAAAAAAAAAAAAAAAAB", `,"source":"local","backup":false`), installSeedReset},
+		{"a reset silent on the backup", record(at, "system", "root", `,"source":"local"`), installSeedReset},
+		{"a reset with an unknown field", record(at, "system", "root", `,"source":"local","backup":false,"why":"x"`), installSeedForm},
 		{"unknown field", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},` + hash + `,"wan":{}}`), installSeedForm},
 		{"no admin password", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"}}`), installSeedAdminPassword},
 		{"a password, not its hash", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"adminPasswordHash":"violet-lemur-2026"}`), installSeedAdminPassword},
@@ -106,6 +134,10 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 		_, refused := ReadInstallSeed(c.raw)
 		if c.want == "" && refused != nil || c.want != "" && (refused == nil || refused.Key != c.want) {
 			t.Errorf("%s: %v, want %s", c.name, refused, c.want)
+		}
+		// The console shows no more than this of a box without a LAN.
+		if c.want == installSeedLAN && !strings.Contains(refused.Error(), "cannot be used: /dhcp/0/ranges/0") {
+			t.Errorf("%s: no place in %q", c.name, refused)
 		}
 	}
 }

@@ -320,6 +320,11 @@ func CategoryOf(action Action) Category { return actionRules[action].category }
 // ValidTarget reports whether target is one action may name.
 func ValidTarget(action Action, target string) bool { return validTarget(action, target) }
 
+// ValidOrigin reports whether an event may name actor and source as who did it and from where.
+func ValidOrigin(actor authz.Actor, source string) bool {
+	return validActor(actor) && validSource(source)
+}
+
 func validateIntent(intent Intent) error {
 	if !validOperationID(intent.OperationID) || !validRequestHash(intent.RequestHash) {
 		return ErrInvalid

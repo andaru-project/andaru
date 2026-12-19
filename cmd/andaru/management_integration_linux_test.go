@@ -51,7 +51,7 @@ func TestManagementChangesSave(t *testing.T) {
 	}
 
 	var seed config.InstallSeed
-	seed.Management.MAC, seed.Management.Address = "52:54:00:aa:bb:01", "192.168.1.1/24"
+	seed.Management = &config.SeedManagement{MAC: "52:54:00:aa:bb:01", Address: "192.168.1.1/24"}
 	seed.DHCP = &config.ManagementDHCP{Enabled: true, First: "192.168.1.100", Last: "192.168.1.199"}
 	batch, err := seed.Batch()
 	if err != nil {

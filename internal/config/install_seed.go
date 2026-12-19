@@ -10,8 +10,11 @@ import (
 	"net/netip"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/authz"
 	identities "github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
 )
@@ -22,24 +25,52 @@ const (
 	installSeedAdminPassword      msg.Key = "config.installSeed.adminPassword"
 	installSeedDHCP               msg.Key = "config.installSeed.dhcp"
 	installSeedForm               msg.Key = "config.installSeed.form"
+	installSeedLAN                msg.Key = "config.installSeed.lan"
+	installSeedLANChoice          msg.Key = "config.installSeed.lanChoice"
+	installSeedLANCopy            msg.Key = "config.installSeed.lanCopy"
 	installSeedMACInvalid         msg.Key = "config.installSeed.macInvalid"
+	installSeedReset              msg.Key = "config.installSeed.reset"
 	installSeedVersionUnsupported msg.Key = "config.installSeed.versionUnsupported"
 )
 
-// InstallSeed is the first configuration the ISO's installer wrote (docs/dev/install-seed.md, version 1), read and
-// checked by ReadInstallSeed: the management port and its static IPv4 address, the DHCP server on it, and the hashes
+// InstallSeed is the first configuration the ISO's installer or a factory reset wrote (docs/dev/install-seed.md,
+// version 1), read and checked by ReadInstallSeed: the management port and its static IPv4 address, or the management
+// LAN a reset kept, the DHCP server on it, and the hashes
 // of the password the operator chose for admin (identity.HashAdminPassword), never the password: the web interface's,
 // and the console's, which andaru realize boot gives the OS account admin (#535).
 type InstallSeed struct {
-	Version    int `json:"version"`
-	Management struct {
-		MAC     string `json:"mac"`
-		Address string `json:"address"`
-	} `json:"management"`
+	Version    int             `json:"version"`
+	Management *SeedManagement `json:"management,omitempty"`
+	// LAN is a LAN closure (managementLAN) in place of Management, which names one port: a kept LAN can be a VLAN, a
+	// bridge or a bond. DHCP says the range, not the closure's own, which only offers one.
+	LAN json.RawMessage `json:"lan,omitempty"`
+	// Reset is the factory reset that wrote the seed; none from the installer.
+	Reset *SeedReset `json:"reset,omitempty"`
 	// DHCP is required: ReadInstallSeed refuses a seed without it.
 	DHCP              *ManagementDHCP `json:"dhcp"`
 	AdminPasswordHash string          `json:"adminPasswordHash"`
 	AdminConsoleHash  string          `json:"adminConsoleHash"`
+}
+
+// SeedManagement is the management port's MAC address and its static IPv4 address with its prefix.
+type SeedManagement struct {
+	MAC     string `json:"mac"`
+	Address string `json:"address"`
+}
+
+// SeedReset is the record of the factory reset that wrote a seed, for the new audit store: who asked for it, from
+// where (an audit source) and when, and whether a backup was written first.
+type SeedReset struct {
+	At     time.Time `json:"at"`
+	Actor  SeedActor `json:"actor"`
+	Source string    `json:"source"`
+	Backup *bool     `json:"backup"`
+}
+
+// SeedActor is an authz.Actor as a seed writes it.
+type SeedActor struct {
+	Kind authz.ActorKind `json:"kind"`
+	ID   string          `json:"id"`
 }
 
 // ManagementDHCP is the DHCP server an install or a factory reset gives the management LAN (#541): off, or on with
@@ -95,7 +126,7 @@ var seedMAC = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
 
 // ReadInstallSeed reads an install seed strictly: every field known, the MAC address lowercased, and the address an
 // IPv4 address with its prefix, in Go's own form, that the validator takes for a segment. The validator checks the
-// configuration it becomes when it is saved.
+// configuration it becomes when it is saved; that of a kept LAN, read as KeptDeclaration reads it, here too.
 func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 	var s InstallSeed
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -109,12 +140,17 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 	if s.Version != 1 {
 		return s, msg.New(installSeedVersionUnsupported).With(map[string]any{"version": s.Version})
 	}
-	if !seedMAC.MatchString(s.Management.MAC) {
-		return s, msg.New(installSeedMACInvalid)
+	if (s.Management == nil) == (s.LAN == nil) {
+		return s, msg.New(installSeedLANChoice)
 	}
-	p, err := netip.ParsePrefix(s.Management.Address)
-	if err != nil || !p.Addr().Is4() || p.Bits() < 1 || p.String() != s.Management.Address || !validLocal(p) {
-		return s, msg.New(installSeedAddress).With(map[string]any{"address": s.Management.Address})
+	if m := s.Management; m != nil {
+		if !seedMAC.MatchString(m.MAC) {
+			return s, msg.New(installSeedMACInvalid)
+		}
+		p, err := netip.ParsePrefix(m.Address)
+		if err != nil || !p.Addr().Is4() || p.Bits() < 1 || p.String() != m.Address || !validLocal(p) {
+			return s, msg.New(installSeedAddress).With(map[string]any{"address": m.Address})
+		}
 	}
 	// Its form only: the identity store checks the hash itself when it creates admin.
 	if len(s.AdminPasswordHash) > 256 || !strings.HasPrefix(s.AdminPasswordHash, "$argon2id$") ||
@@ -123,6 +159,20 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 	}
 	if s.DHCP == nil || !s.DHCP.WellFormed() {
 		return s, msg.New(installSeedDHCP)
+	}
+	if s.LAN != nil {
+		if _, err := KeptDeclaration(s.LAN, *s.DHCP); err != nil {
+			var f *Fault
+			if !errors.As(err, &f) || len(f.Details) == 0 {
+				return s, msg.New(installSeedLANCopy)
+			}
+			return s, msg.Wrap(installSeedLAN, errors.New(strings.TrimPrefix(f.Details[0].Path+": "+f.Details[0].Message, ": ")))
+		}
+	}
+	if r := s.Reset; r != nil {
+		if !audit.ValidOrigin(authz.Actor(r.Actor), r.Source) || r.At.IsZero() || r.Backup == nil {
+			return s, msg.New(installSeedReset)
+		}
 	}
 	return s, nil
 }
@@ -155,7 +205,7 @@ func defaultDNS(segment string) *dnsService {
 	return &dnsService{Mode: "recursive", Segments: []string{segment}, LocalDomain: "home.arpa", RegisterLeases: &register}
 }
 
-// Batch is the seed as one /api/v1/config/changes batch on an empty configuration: the management port and its
+// Batch is a seed with Management as one /api/v1/config/changes batch on an empty configuration: the management port and its
 // segment, with the static address, in a LAN zone, with the box's defaults (KeptDeclaration sets the same): an empty
 // WAN zone for the uplink the administrator adds, the default rules, automatic outbound NAT and the DNS resolver; and
 // the DHCP server the seed asks for.
