@@ -338,10 +338,10 @@ function FirewallLog({ api, canWrite, saved, reading, onReload, onSaved, onSessi
             <>
               <Switch label={t('logs.firewall.defaultPolicy')} description={t('logs.firewall.defaultPolicyHelp')} checked={draft.defaultPolicy} disabled={disabled}
                 onChange={(event) => patch({ defaultPolicy: event.currentTarget.checked })} />
-              <NumberInput label={t('logs.firewall.retention')} description={t('logs.firewall.retentionHelp')} min={1} max={90} allowDecimal={false} clampBehavior="strict" styles={{ wrapper: { maxWidth: '10rem' } }}
+              <NumberInput label={t('logs.firewall.retention')} description={t('logs.firewall.retentionHelp')} min={1} max={90} allowDecimal={false} allowNegative={false} clampBehavior="strict" styles={{ wrapper: { maxWidth: '10rem' } }}
                 disabled={disabled} value={draft.retentionDays} onChange={(retentionDays) => patch({ retentionDays })} error={validDays(draft.retentionDays) ? undefined : t('logs.retention.range')} />
               {/* Clamped as typed, a size could not be typed: its first digits are below the smallest. */}
-              <NumberInput label={t('logs.firewall.maxSize')} description={t('logs.firewall.maxSizeHelp')} min={100} max={10240} allowDecimal={false} allowNegative={false} clampBehavior="none" styles={{ wrapper: { maxWidth: '10rem' } }}
+              <NumberInput label={t('logs.firewall.maxSize')} description={t('logs.firewall.maxSizeHelp')} min={100} max={10240} step={100} allowDecimal={false} allowNegative={false} clampBehavior="none" styles={{ wrapper: { maxWidth: '10rem' } }}
                 disabled={disabled} value={draft.maxSizeMB} onChange={(maxSizeMB) => patch({ maxSizeMB })} error={validSize(draft.maxSizeMB) ? undefined : t('logs.firewall.maxSizeRange')} />
               {canWrite && <Group><Button type="submit" loading={busy} disabled={!valid || JSON.stringify(draft) === currentText}>{t('common.save')}</Button></Group>}
             </>

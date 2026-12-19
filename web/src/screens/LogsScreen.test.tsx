@@ -34,21 +34,22 @@ it('reads a source newest first and pages to older entries by the server cursor'
   await waitFor(() => expect(screen.getAllByText('apply failed')).toHaveLength(2));
 
   await userEvent.click(screen.getByLabelText('Source', { selector: 'input' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'Firewall rules' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Firewall' }));
   expect(await screen.findByText('andaru drop rul_1 IN=ens18 SRC=192.0.2.1')).toBeInTheDocument();
   expect(screen.queryByText('apply failed')).not.toBeInTheDocument();
 });
 
 const region = (name: string) => within(screen.getByRole('region', { name }));
 
-it('saves the retention as a change to apply, keeping the forwarding', async () => {
+it('saves the retention as a change to apply, keeping the firewall log settings and the forwarding', async () => {
   const bodies: unknown[] = [];
+  const firewall = { retentionDays: 10, maxSizeMB: 500, defaultPolicy: true };
   const forwarding = { enabled: true, host: 'logs.example.com', transport: 'tls', sources: ['dns'] };
   fetchRoutes({
-    '/api/v1/config/logs': { value: { forwarding }, version: '2' },
+    '/api/v1/config/logs': { value: { firewall, forwarding }, version: '2' },
     'PUT /api/v1/config/logs': (init) => {
       bodies.push(JSON.parse(String(init?.body)));
-      return jsonResponse(200, { value: { retentionDays: 7, forwarding }, version: '3' });
+      return jsonResponse(200, { value: { retentionDays: 7, firewall, forwarding }, version: '3' });
     },
   });
   const onSaved = vi.fn();
@@ -61,7 +62,7 @@ it('saves the retention as a change to apply, keeping the forwarding', async () 
   await userEvent.type(input, '7');
   await userEvent.click(region('Retention').getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Saved. Apply the changes to use the new retention.')).toBeInTheDocument();
-  expect(bodies).toEqual([{ retentionDays: 7, forwarding }]);
+  expect(bodies).toEqual([{ retentionDays: 7, firewall, forwarding }]);
   expect(onSaved).toHaveBeenCalled();
 });
 
@@ -81,8 +82,8 @@ it('saves the firewall log settings as a change to apply, keeping the others', a
   page();
   const days = await screen.findByRole('textbox', { name: /Keep the firewall log/ });
   const panel = region('Firewall log');
-  const size = panel.getByRole('textbox', { name: /Largest size/ });
-  const policy = panel.getByRole('switch', { name: /^Log what the default policy drops.*at most 100 packets a second/ });
+  const size = panel.getByRole('textbox', { name: /Maximum size/ });
+  const policy = panel.getByRole('switch', { name: /^Log what the default policy drops.*at most 100 of these packets a second/ });
   const save = panel.getByRole('button', { name: 'Save' });
   // Unset, the image's limits apply and the default policy is not logged.
   expect([(days as HTMLInputElement).value, (size as HTMLInputElement).value]).toEqual(['30', '1024']);
@@ -114,14 +115,14 @@ it('falls back to the defaults for firewall log settings it cannot read', async 
   fetchRoutes({ '/api/v1/config/logs': { value: { firewall: { retentionDays: 0, maxSizeMB: 'big', defaultPolicy: 'yes' } }, version: '2' } });
   page();
   expect(await screen.findByRole('textbox', { name: /Keep the firewall log/ })).toHaveValue('30');
-  expect(screen.getByRole('textbox', { name: /Largest size/ })).toHaveValue('1024');
+  expect(screen.getByRole('textbox', { name: /Maximum size/ })).toHaveValue('1024');
   expect(region('Firewall log').getByRole('switch')).not.toBeChecked();
 });
 
 it('shows the firewall log settings to who may not change them', async () => {
   fetchRoutes({ '/api/v1/config/logs': { value: { firewall: { maxSizeMB: 500, defaultPolicy: true } }, version: '2' } });
   page(['configuration.read']);
-  expect(await screen.findByRole('textbox', { name: /Largest size/ })).toBeDisabled();
+  expect(await screen.findByRole('textbox', { name: /Maximum size/ })).toBeDisabled();
   const panel = region('Firewall log');
   expect(panel.getByRole('switch')).toBeChecked();
   expect(panel.getByRole('switch')).toBeDisabled();
@@ -135,7 +136,7 @@ it('says why the firewall log settings were not saved, and keeps what was typed'
     'PUT /api/v1/config/logs': () => jsonResponse(status, { error: { code: 'X', message: 'refused by the engine' } }),
   });
   page();
-  const size = await screen.findByRole('textbox', { name: /Largest size/ });
+  const size = await screen.findByRole('textbox', { name: /Maximum size/ });
   await userEvent.clear(size);
   await userEvent.type(size, '500');
   const panel = region('Firewall log');
@@ -147,6 +148,20 @@ it('says why the firewall log settings were not saved, and keeps what was typed'
   expect(size).toHaveValue('500');
 });
 
+it('asks to sign in again when a save of the firewall log settings finds the session gone', async () => {
+  fetchRoutes({
+    '/api/v1/config/logs': unsetSingleton(),
+    'PUT /api/v1/config/logs': () => jsonResponse(401, { error: { code: 'UNAUTHENTICATED', message: 'sign in' } }),
+  });
+  const onSessionLost = vi.fn();
+  render(<MemoryRouter><LogsScreen api={new ApiClient()} session={session(['configuration.read', 'configuration.write'])} onSaved={vi.fn()} onSessionLost={onSessionLost} /></MemoryRouter>);
+  await userEvent.click(await screen.findByRole('switch', { name: /^Log what the default policy drops/ }));
+  expect(onSessionLost).not.toHaveBeenCalled();
+  await userEvent.click(region('Firewall log').getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(onSessionLost).toHaveBeenCalled());
+  expect(region('Firewall log').queryByRole('alert')).not.toBeInTheDocument();
+});
+
 it('shows what the default policy dropped like any entry of the firewall log', async () => {
   fetchRoutes({
     '/api/v1/logs?source=andaru': { items: [] },
@@ -154,7 +169,7 @@ it('shows what the default policy dropped like any entry of the firewall log', a
   });
   render(<LogsScreen api={new ApiClient()} session={session(['logs.read'])} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
   await userEvent.click(await screen.findByLabelText('Source', { selector: 'input' }));
-  await userEvent.click(await screen.findByRole('option', { name: 'Firewall rules' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'Firewall' }));
   expect(await screen.findByText('andaru drop policy:input IN=ens18 SRC=192.0.2.1')).toBeInTheDocument();
   expect(screen.getByText('andaru drop policy:forward IN=ens18 SRC=192.0.2.1')).toBeInTheDocument();
   expect(screen.getByText(/and what the default policy drops if that is logged\./)).toBeInTheDocument();
@@ -169,10 +184,11 @@ const pick = async (panel: HTMLElement, label: string, option: string) => {
   await userEvent.click(await screen.findByRole('option', { name: option }));
 };
 
-it('sets up forwarding over TLS with a CA chosen from the certificates, keeping the retention', async () => {
+it('sets up forwarding over TLS with a CA chosen from the certificates, keeping the retention and the firewall log settings', async () => {
   const bodies: unknown[] = [];
+  const firewall = { retentionDays: 10, maxSizeMB: 500, defaultPolicy: true };
   fetchRoutes({
-    '/api/v1/config/logs': { value: { retentionDays: 14 }, version: '1' },
+    '/api/v1/config/logs': { value: { retentionDays: 14, firewall }, version: '1' },
     '/api/v1/config/pki/cas': cas,
     'PUT /api/v1/config/logs': (init) => {
       const body = JSON.parse(String(init?.body));
@@ -215,7 +231,7 @@ it('sets up forwarding over TLS with a CA chosen from the certificates, keeping 
 
   await userEvent.click(within(panel).getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Saved. Apply the changes to use these forwarding settings.')).toBeInTheDocument();
-  expect(bodies).toEqual([{ retentionDays: 14, forwarding: { enabled: true, host: 'logs.example.com', port: 7514, transport: 'tls', sources: ['firewall', 'dns', 'andaru'], caId: 'ca_1' } }]);
+  expect(bodies).toEqual([{ retentionDays: 14, firewall, forwarding: { enabled: true, host: 'logs.example.com', port: 7514, transport: 'tls', sources: ['firewall', 'dns', 'andaru'], caId: 'ca_1' } }]);
   expect(within(panel).getByText('Enabled')).toBeInTheDocument();
   expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
 });

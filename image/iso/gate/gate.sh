@@ -15,7 +15,8 @@
 #   - one configuration (services.jq) that turns on every service Andaru runs itself and that starts without a peer
 #     applies and is confirmed, the services run, and no SELinux denial was logged since the boot (denials.sh);
 #   - a packet that a rule logs, and one from the WAN that no rule matches, are in the firewall log that the web interface
-#     reads; they reach a syslog server, and are not in the kernel's log; a line that a service starts with <3> is logged as an error (#674);
+#     reads; they reach a syslog server, and are not in the kernel's log; that log's journal has the size the configuration
+#     sets, and a line that a service starts with <3> is logged as an error (#674);
 #   - an update, the ISO's own image with one layer more, is refused while its signature is not by the key the box
 #     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration (update.sh);
 #   - a factory reset leaves no log from before it, and the journals log again (#681, logs.sh); not with GATE_KEEP set,
@@ -304,12 +305,13 @@ services() {
 	until_check "UPnP does not run" .serviceActive /api/v1/status/upnp
 	until_check "IPsec does not run with its connection" '.serviceActive and [.items[].applied] == [true]' /api/v1/status/vpn/ipsec
 	# The firewall log's forwarding starts at the end of its journal, so packets are sent until one was forwarded. Each is
-	# in the log once: a try is one packet of each kind, as it ends before the kernel would send its SYN again, after 1 s.
+	# in the log once, as a try sends one of each kind: the reset ends the refused connection at once, and nothing sends a
+	# datagram again, where a connection that gets no answer would send its SYN again.
 	# The installer's rule lets the LAN reach every port of the box, so what no rule matches comes from the WAN.
 	end=$(($(date +%s) + 300))
 	sent=0
 	until [ "$(api GET '/api/v1/logs?source=firewall&limit=500')" = 200 ] &&
-		jq -e --argjson sent "$sent" --arg refused " DST=$MGMT PROTO=TCP .* DPT=$REFUSED\$" --arg unmatched " DST=$WAN PROTO=TCP .* DPT=$UNMATCHED\$" \
+		jq -e --argjson sent "$sent" --arg refused " DST=$MGMT PROTO=TCP .* DPT=$REFUSED\$" --arg unmatched " DST=$WAN PROTO=UDP .* DPT=$UNMATCHED\$" \
 			'[.items[].message] | [(map(select(startswith("andaru reject rul_") and test($refused))),
 				map(select(startswith("andaru drop policy:input ") and test($unmatched)))) | length] == [$sent, $sent]' "$work/body" >/dev/null &&
 		grep -aqs " andaru-firewall .*andaru reject rul_.* DPT=$REFUSED" "$work/syslog" &&
@@ -317,7 +319,7 @@ services() {
 		[ "$(date +%s)" -lt "$end" ] ||
 			fail "the $sent refused packets and the $sent unmatched ones are not in the firewall log once each, or none of a kind is at the syslog server: $(tail -c 2000 "$work/body" "$work/syslog" 2>&1)"
 		curl -s --max-time 0.9 -o /dev/null "http://$MGMT:$REFUSED" || :
-		curl -s --max-time 0.9 -o /dev/null "http://$WAN:$UNMATCHED" || :
+		echo gate | socat -u - "UDP4-SENDTO:$WAN:$UNMATCHED"
 		sent=$((sent + 1))
 		sleep 2
 	done
@@ -511,8 +513,9 @@ as_root denials 120 'sh denials.sh boot' || fail "the box's check found SELinux 
 [ -z "$api_failed" ] || fail "the services step failed (above); the box's denials since the boot: $(echo "$out" | tail -n 40)"
 
 as_root logs 60 "systemd-run -q --wait -u gate-error sh -c 'echo \"<3>gate\" >&2' && journalctl --sync &&
-	journalctl -q -u gate-error -p err..err | grep 'gate$' && journalctl -q -k -o cat >kernel && [ -s kernel ] && ! grep '^andaru ' kernel" ||
-	fail "a service's <3> line is not an error, or the kernel's log holds logged packets: $(echo "$out" | tail -n 20)"
+	journalctl -q -u gate-error -p err..err | grep 'gate$' && journalctl -q -k -o cat >kernel && [ -s kernel ] && ! grep '^andaru ' kernel &&
+	journalctl --namespace=firewall -q -o cat | grep 'max 512M'" ||
+	fail "a service's <3> line is not an error, the kernel's log holds logged packets, or the firewall log's journal does not have the size that services.jq sets: $(echo "$out" | tail -n 20)"
 
 log "an update signed with a key the box does not trust"
 sign_in "$password" # the steps above signed in in subshells, which kept their CSRF tokens

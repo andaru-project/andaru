@@ -184,12 +184,12 @@ still count every packet.
 | --- | --- |
 | `logs.firewall.title` | Firewall log |
 | `logs.firewall.defaultPolicy` | Log what the default policy drops |
-| `logs.firewall.defaultPolicyHelp` | Traffic that no rule matches. On an internet connection this is a constant stream, so at most 100 packets a second are logged in each direction: to this firewall and between networks. |
-| `logs.firewall.maxSize` | Largest size (MB) |
-| `logs.firewall.maxSizeHelp` | From 100 to 10240. The oldest entries go first. |
+| `logs.firewall.defaultPolicyHelp` | Traffic that no rule matches is always dropped. The internet sends it constantly, so the log takes at most 100 of these packets a second for traffic to this firewall, and 100 for traffic between networks. |
+| `logs.firewall.maxSize` | Maximum size (MB) |
+| `logs.firewall.maxSizeHelp` | From 100 to 10240. The oldest entries are deleted when either limit is reached. |
 
-The retention panel's help says that it covers every other log, and the source's help becomes "Packets matched by rules
-that have logging on, and what the default policy drops if that is logged."
+The retention panel's help says that it covers every other log. The source is called Firewall, and its help becomes
+"Packets matched by rules that have logging on, and what the default policy drops if that is logged."
 
 ## Everything else that touches logs
 
