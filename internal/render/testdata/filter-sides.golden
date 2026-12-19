@@ -108,7 +108,7 @@ IPv6AcceptRA=no
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:ace8b831fae1be05f38ce7f53182a35968fc55362e70922f9193c146ebb24644"
+	comment "sha256:e288c2f8aa27bfd46cd726d926bf3b13402db95e76fe35b8d3ba835647ef7cb4"
 	set adr_00000001_0000_4000_8000_000000000001_4 { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.10 }; }
 	set adr_00000002_0000_4000_8000_000000000002_6 { type ipv6_addr; flags interval; auto-merge; elements = { 2001:db8::/64 }; }
 	set adr_00000003_0000_4000_8000_000000000003_4 { type ipv4_addr; flags interval; auto-merge; elements = { 192.0.2.20-192.0.2.29 }; }
@@ -173,10 +173,10 @@ table inet andaru {
 		ip saddr != @adr_00000001_0000_4000_8000_000000000001_4 ip saddr != @adr_00000003_0000_4000_8000_000000000003_4 counter meta mark set meta mark & 0xf800ffff | 0x04d20000 goto block_drop comment "rul_00000013-0000-4000-8000-000000000013"
 		meta nfproto ipv6 counter meta mark set meta mark & 0xf800ffff | 0x04d20000 goto block_drop comment "rul_00000013-0000-4000-8000-000000000013"
 		meta nfproto ipv6 ip6 daddr @adr_00000002_0000_4000_8000_000000000002_6 counter meta mark set meta mark & 0xf800ffff | 0x031b0000 goto block_drop comment "rul_00000016-0000-4000-8000-000000000016"
-		iifname @zon_00000002_0000_4000_8000_000000000002 ip daddr != @adr_00000001_0000_4000_8000_000000000001_4 counter log prefix "andaru rul_00000015-0000-4000-8000-000000000015 " meta mark set meta mark & 0xf800ffff | 0x06160000 goto block_reject comment "rul_00000015-0000-4000-8000-000000000015"
-		iifname @zon_00000002_0000_4000_8000_000000000002 meta nfproto ipv6 counter log prefix "andaru rul_00000015-0000-4000-8000-000000000015 " meta mark set meta mark & 0xf800ffff | 0x06160000 goto block_reject comment "rul_00000015-0000-4000-8000-000000000015"
-		iifname @zon_00000001_0000_4000_8000_000000000001 ip daddr != @adr_00000001_0000_4000_8000_000000000001_4 counter log prefix "andaru rul_00000015-0000-4000-8000-000000000015 " meta mark set meta mark & 0xf800ffff | 0x06160000 goto block_reject comment "rul_00000015-0000-4000-8000-000000000015"
-		iifname @zon_00000001_0000_4000_8000_000000000001 meta nfproto ipv6 counter log prefix "andaru rul_00000015-0000-4000-8000-000000000015 " meta mark set meta mark & 0xf800ffff | 0x06160000 goto block_reject comment "rul_00000015-0000-4000-8000-000000000015"
+		iifname @zon_00000002_0000_4000_8000_000000000002 ip daddr != @adr_00000001_0000_4000_8000_000000000001_4 counter log prefix "andaru reject rul_00000015-0000-4000-8000-000000000015" group 1 meta mark set meta mark & 0xf800ffff | 0x06160000 goto block_reject comment "rul_00000015-0000-4000-8000-000000000015"
+		iifname @zon_00000002_0000_4000_8000_000000000002 meta nfproto ipv6 counter log prefix "andaru reject rul_00000015-0000-4000-8000-000000000015" group 1 meta mark set meta mark & 0xf800ffff | 0x06160000 goto block_reject comment "rul_00000015-0000-4000-8000-000000000015"
+		iifname @zon_00000001_0000_4000_8000_000000000001 ip daddr != @adr_00000001_0000_4000_8000_000000000001_4 counter log prefix "andaru reject rul_00000015-0000-4000-8000-000000000015" group 1 meta mark set meta mark & 0xf800ffff | 0x06160000 goto block_reject comment "rul_00000015-0000-4000-8000-000000000015"
+		iifname @zon_00000001_0000_4000_8000_000000000001 meta nfproto ipv6 counter log prefix "andaru reject rul_00000015-0000-4000-8000-000000000015" group 1 meta mark set meta mark & 0xf800ffff | 0x06160000 goto block_reject comment "rul_00000015-0000-4000-8000-000000000015"
 		counter meta mark set meta mark & 0xf800ffff | 0x07fe0000 goto block_drop comment "policy:forward"
 	}
 	chain output {

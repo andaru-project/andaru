@@ -59,8 +59,8 @@ func (r Realizer) held(sets ...[]placed) ([]placed, error) {
 				return nil
 			}
 			// IPsec tells changed connections apart by swanctl.conf's and the CRLs' content, and syslog keeps the queue
-			// rsyslog.conf names; nothing else needs it.
-			f, err := heldFile(root, rel, name == ipsecConf || name == syslogConf || isIPsecFile(name) && strings.HasSuffix(name, ".crl"))
+			// rsyslog's configurations name; nothing else needs it.
+			f, err := heldFile(root, rel, name == ipsecConf || name == syslogConf || name == syslogFirewallConf || isIPsecFile(name) && strings.HasSuffix(name, ".crl"))
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			} else if err != nil {

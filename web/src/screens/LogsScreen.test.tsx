@@ -18,7 +18,7 @@ const session = (capabilities: string[]): Session => ({
 it('reads a source newest first and pages to older entries by the server cursor', async () => {
   const fetchMock = fetchRoutes({
     '/api/v1/logs?source=andaru': () => jsonResponse(200, { items: [{ time: '2026-12-03T17:44:19Z', priority: 3, identifier: 'andaru-engine', message: 'apply failed' }], nextCursor: 's=1' }),
-    '/api/v1/logs?source=firewall': { items: [{ time: '2026-12-03T17:00:00Z', priority: 4, identifier: 'kernel', message: 'andaru rul_1 IN=ens18 SRC=192.0.2.1' }] },
+    '/api/v1/logs?source=firewall': { items: [{ time: '2026-12-03T17:00:00Z', priority: 6, identifier: 'andaru-firewall', message: 'andaru drop rul_1 IN=ens18 SRC=192.0.2.1' }] },
   });
   render(<LogsScreen api={new ApiClient()} session={session(['logs.read'])} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
 
@@ -35,7 +35,7 @@ it('reads a source newest first and pages to older entries by the server cursor'
 
   await userEvent.click(screen.getByLabelText('Source', { selector: 'input' }));
   await userEvent.click(await screen.findByRole('option', { name: 'Firewall rules' }));
-  expect(await screen.findByText('andaru rul_1 IN=ens18 SRC=192.0.2.1')).toBeInTheDocument();
+  expect(await screen.findByText('andaru drop rul_1 IN=ens18 SRC=192.0.2.1')).toBeInTheDocument();
   expect(screen.queryByText('apply failed')).not.toBeInTheDocument();
 });
 

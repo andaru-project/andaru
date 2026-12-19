@@ -69,7 +69,7 @@ Both lists live under `nat` next to `outbound`. They are ordered: position is ev
 | `targetPort` | First target port. A range is shifted by the same offset, pfSense's rule; the last port must stay ≤ 65535. Default: the original ports. |
 | `filterRule` | `auto` (default) or `none`. See below. |
 | `reflection` | Pure-NAT reflection for clients on internal segments. Default `false`. |
-| `log` | Log each new translated connection to the kernel log. Default `false`. |
+| `log` | Log each new translated connection to the firewall log. Default `false`. |
 
 ### `nat.oneToOne` (prefix `oto`)
 

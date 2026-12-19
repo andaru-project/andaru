@@ -1,8 +1,7 @@
 # Rendered by Andaru from the log settings. rsyslog.service runs on this file while it exists.
 global(workDirectory="/var/lib/rsyslog")
 module(load="imjournal" StateFile="imjournal.state" IgnorePreviousMessages="on" Ratelimit.Interval="0")
-if ($!_TRANSPORT == "kernel" and $msg startswith "andaru ")
-  or $!_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!_PID == "1" and $!UNIT == "kea-dhcp4.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!COREDUMP_UNIT == "kea-dhcp4.service" and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1")))
+if $!_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!_PID == "1" and $!UNIT == "kea-dhcp4.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "kea-dhcp4.service" or ($!COREDUMP_UNIT == "kea-dhcp4.service" and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1")))
   or $!_SYSTEMD_UNIT == "kea-dhcp6.service" or ($!_PID == "1" and $!UNIT == "kea-dhcp6.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "kea-dhcp6.service" or ($!COREDUMP_UNIT == "kea-dhcp6.service" and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1")))
   or $!_SYSTEMD_UNIT == "unbound.service" or ($!_PID == "1" and $!UNIT == "unbound.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "unbound.service" or ($!COREDUMP_UNIT == "unbound.service" and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1")))
   or (($!_UID == "0" and ($!SYSLOG_IDENTIFIER == "andaru" or $!SYSLOG_IDENTIFIER == "andaru-engine" or $!SYSLOG_IDENTIFIER == "andaru-update-check")) or ($!_SYSTEMD_UNIT == "andaru-firewall-log.service" and $!SYSLOG_IDENTIFIER == "andaru-firewall-log") or ($!_SYSTEMD_UNIT == "andaru-metrics.service" and $!SYSLOG_IDENTIFIER == "andaru-metrics") or ($!_SYSTEMD_UNIT == "andaru-outbound.service" and $!SYSLOG_IDENTIFIER == "andaru-outbound") or ($!_SYSTEMD_UNIT == "andaru-web.service" and $!SYSLOG_IDENTIFIER == "andaru-web")) then {
@@ -12,6 +11,7 @@ if ($!_TRANSPORT == "kernel" and $msg startswith "andaru ")
     template="RSYSLOG_SyslogProtocol23Format"
     protocol="udp"
     queue.type="LinkedList"
+    queue.dequeueBatchSize="1"
     queue.filename="forward-e3d207ea"
     queue.maxDiskSpace="256m"
     queue.saveOnShutdown="on"

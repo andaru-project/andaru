@@ -117,7 +117,7 @@ func TestPreflightRefusalChangesNothing(t *testing.T) {
 		{"kea-dhcp4 -t", "Kea", served(`{"Dhcp4":{}}`)},
 		{"unbound-checkconf", "Unbound", served(`{"Dhcp4":{}}`)},
 		{"sshd -G", "OpenSSH", map[string]string{sshConf: "Port 2222\n"}},
-		{"rsyslogd -N1", "rsyslog", map[string]string{syslogConf: "global()\n"}},
+		{"rsyslogd -N1", "rsyslog", map[string]string{syslogFirewallConf: "global()\n"}},
 		{"systemd-analyze verify", "systemd", map[string]string{pppUnitPrefix + "pp0.service": "[Service]\n"}},
 		{"env QUADLET_UNIT_DIRS", "Podman", map[string]string{addonQuadletPrefix + "box.container": "[Container]\n"}},
 	} {

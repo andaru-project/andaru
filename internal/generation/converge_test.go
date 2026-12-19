@@ -130,6 +130,7 @@ func TestEveryStepStopsWhatTheChainRan(t *testing.T) {
 		{"ssh", []string{sshConf}, "systemctl stop sshd.service"},
 		{"journal", []string{journaldDropIn}, "systemctl reload systemd-journald.service"},
 		{"syslog", []string{syslogConf}, "systemctl stop rsyslog.service"},
+		{"syslog of the firewall log", []string{syslogFirewallConf}, "systemctl stop andaru-syslog@firewall.service"},
 		{"addons", []string{addonQuadletPrefix + "x.container"}, "systemctl stop andaru-addon-x.service"},
 		{"web", []string{webConf}, "systemctl stop andaru-web.service"},
 	} {
@@ -165,6 +166,7 @@ func TestRecoveringConvergeRestartsEverythingTheTargetRuns(t *testing.T) {
 		{"ssh", map[string]string{sshConf: "Port 22\n"}, "systemctl restart --no-block sshd.service"},
 		{"journal", map[string]string{journaldDropIn: "[Journal]\n"}, "systemctl reload systemd-journald.service"},
 		{"syslog", map[string]string{syslogConf: "x\n"}, "systemctl restart --no-block rsyslog.service"},
+		{"syslog of the firewall log", map[string]string{syslogFirewallConf: "x\n"}, "systemctl restart --no-block andaru-syslog@firewall.service"},
 		{"engine", map[string]string{engineWebConf: "ANDARU_ENGINE_ARGS=\n"}, "systemctl try-restart --no-block andaru-engine.service"},
 		{"dhcp", map[string]string{keaFile: `{"Dhcp4":{}}`}, "systemctl restart kea-dhcp4.service"},
 		{"dhcpv6", map[string]string{kea6File: `{"Dhcp6":{}}`}, "systemctl restart kea-dhcp6.service"},
@@ -198,7 +200,7 @@ func TestRecoveringConvergeRestartsEverythingTheTargetRuns(t *testing.T) {
 			}{{nil, false}, {[][]placed{target}, !engine}, {[][]placed{target, other}, true}, {[][]placed{target, without}, true}} {
 				// Every daemon runs on what it read before, and wg0 exists.
 				b.net.argv, b.net.upnp, b.net.devices["wg0"] = nil, true, true
-				b.net.metrics = map[string]bool{metricsUnit: true, nodeExporterUnit: true, sshUnit: true, syslogUnit: true}
+				b.net.metrics = map[string]bool{metricsUnit: true, nodeExporterUnit: true, sshUnit: true, syslogUnit: true, syslogFirewallUnit: true}
 				if err := b.r.converge(t.Context(), target, step.chain); err != nil {
 					t.Fatal(err)
 				}

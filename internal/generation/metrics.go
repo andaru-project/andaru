@@ -73,8 +73,9 @@ func (r Realizer) runOn(ctx context.Context, unit string, from, to []placed, pat
 	return nil
 }
 
-// confUnits are the listener, node_exporter, rsyslog and sshd, each with the file runOn runs it on.
-var confUnits = [][2]string{{metricsUnit, metricsConf}, {nodeExporterUnit, nodeExporterEnv}, {syslogUnit, syslogConf}, {sshUnit, sshConf}}
+// confUnits are the listener, node_exporter, the rsyslogs and sshd, each with the file runOn runs it on.
+var confUnits = [][2]string{{metricsUnit, metricsConf}, {nodeExporterUnit, nodeExporterEnv}, {syslogUnit, syslogConf},
+	{syslogFirewallUnit, syslogFirewallConf}, {sshUnit, sshConf}}
 
 // bootMetrics queues confUnits behind the boot that placed their files.
 func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {

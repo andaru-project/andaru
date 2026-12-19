@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -132,149 +133,157 @@ func TestMetricsCertificateSync(t *testing.T) {
 	}
 }
 
-// rsyslog starts with forwarding, restarts when its configuration or CA changed, stops when forwarding goes, and is
+// Each rsyslog starts with forwarding, restarts when its configuration or CA changed, stops when forwarding goes, and is
 // queued at boot behind the generation that forwards.
 func TestSyslogLifecycle(t *testing.T) {
-	for path, mode := range map[string]string{syslogConf: "0644", syslogCA: "0644"} {
+	for path, mode := range map[string]string{syslogConf: "0644", syslogFirewallConf: "0644", syslogCA: "0644"} {
 		if !allowed(path) || modeFor(path) != mode {
 			t.Errorf("%s: allowed %v, mode %s", path, allowed(path), modeFor(path))
 		}
 	}
-	b := newBench(t)
-	b.live(one)
-	step := func(set map[string]string) {
-		t.Helper()
-		b.net.argv = nil
-		id := b.gen(set)
-		if err := b.r.Activate(t.Context(), id); err != nil {
-			t.Fatal(err)
-		}
-		if err := b.r.Confirm(t.Context(), id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	forward := func(conf, ca string) map[string]string {
-		m := map[string]string{"50-andaru-eth0.network": uplinkDHCP, syslogConf: conf}
-		if ca != "" {
-			m[syslogCA] = ca
-		}
-		return m
-	}
-	state := func(names ...string) {
-		t.Helper()
-		if err := os.MkdirAll(b.r.Root+syslogState, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		for _, n := range names {
-			if err := os.WriteFile(b.r.Root+syslogState+n, nil, 0o600); err != nil {
+	for _, s := range syslogs {
+		t.Run(filepath.Base(s.conf), func(t *testing.T) {
+			b := newBench(t)
+			b.live(one)
+			step := func(set map[string]string) {
+				t.Helper()
+				b.net.argv = nil
+				id := b.gen(set)
+				if err := b.r.Activate(t.Context(), id); err != nil {
+					t.Fatal(err)
+				}
+				if err := b.r.Confirm(t.Context(), id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			forward := func(conf, ca string) map[string]string {
+				m := map[string]string{"50-andaru-eth0.network": uplinkDHCP, s.conf: conf}
+				if ca != "" {
+					m[syslogCA] = ca
+				}
+				return m
+			}
+			state := func(names ...string) {
+				t.Helper()
+				if err := os.MkdirAll(b.r.Root+s.state, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				for _, n := range names {
+					if err := os.WriteFile(b.r.Root+s.state+n, nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			// A position and queues from an earlier forwarding: only the current destination's queue stays.
+			state("imjournal.state", "forward-aa.qi", "forward-aa.00000001", "forward-bb.qi")
+			step(forward(`action(queue.filename="forward-aa")`, ""))
+			if b.net.ran("systemctl restart --no-block "+s.unit) != 1 {
+				t.Fatalf("not started: %q", b.net.argv)
+			}
+			if !b.exists(s.state[1:]+"imjournal.state") || !b.exists(s.state[1:]+"forward-aa.qi") || !b.exists(s.state[1:]+"forward-aa.00000001") || b.exists(s.state[1:]+"forward-bb.qi") {
+				t.Fatal("queues not kept for the current destination only")
+			}
+			step(forward(`action(queue.filename="forward-aa")`, ""))
+			if slices.ContainsFunc(b.net.argv, func(a string) bool {
+				return strings.Contains(a, s.unit) && !strings.Contains(a, "is-active") && !strings.Contains(a, "show -p ActiveState")
+			}) {
+				t.Fatalf("unchanged configuration touched rsyslog: %q", b.net.argv)
+			}
+			step(forward(`action(queue.filename="forward-aa")`, "CA"))
+			if b.net.ran("systemctl restart --no-block "+s.unit) != 1 || b.net.ran("systemctl stop "+s.unit) != 0 {
+				t.Fatalf("a new CA: %q", b.net.argv)
+			}
+			// A new destination: the old rsyslog stops, writing its queue, before that queue goes.
+			state("forward-aa.qi")
+			step(forward(`action(queue.filename="forward-cc")`, "CA"))
+			stop, restart := slices.Index(b.net.argv, "systemctl stop "+s.unit), slices.Index(b.net.argv, "systemctl restart --no-block "+s.unit)
+			if stop < 0 || restart < stop || b.net.ran("systemctl restart --no-block "+s.unit) != 1 || b.exists(s.state[1:]+"forward-aa.qi") {
+				t.Fatalf("a new destination: %q", b.net.argv)
+			}
+			b.reboot()
+			b.net.argv = nil
+			if err := b.r.Boot(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-		}
-	}
-	// A position and queues from an earlier forwarding: only the current destination's queue stays.
-	state("imjournal.state", "forward-aa.qi", "forward-aa.00000001", "forward-bb.qi")
-	step(forward(`action(queue.filename="forward-aa")`, ""))
-	if b.net.ran("systemctl restart --no-block "+syslogUnit) != 1 {
-		t.Fatalf("not started: %q", b.net.argv)
-	}
-	if !b.exists(syslogState[1:]+"imjournal.state") || !b.exists(syslogState[1:]+"forward-aa.qi") || !b.exists(syslogState[1:]+"forward-aa.00000001") || b.exists(syslogState[1:]+"forward-bb.qi") {
-		t.Fatal("queues not kept for the current destination only")
-	}
-	step(forward(`action(queue.filename="forward-aa")`, ""))
-	if slices.ContainsFunc(b.net.argv, func(a string) bool {
-		return strings.Contains(a, syslogUnit) && !strings.Contains(a, "is-active") && !strings.Contains(a, "show -p ActiveState")
-	}) {
-		t.Fatalf("unchanged configuration touched rsyslog: %q", b.net.argv)
-	}
-	step(forward(`action(queue.filename="forward-aa")`, "CA"))
-	if b.net.ran("systemctl restart --no-block "+syslogUnit) != 1 || b.net.ran("systemctl stop "+syslogUnit) != 0 {
-		t.Fatalf("a new CA: %q", b.net.argv)
-	}
-	// A new destination: the old rsyslog stops, writing its queue, before that queue goes.
-	state("forward-aa.qi")
-	step(forward(`action(queue.filename="forward-cc")`, "CA"))
-	stop, restart := slices.Index(b.net.argv, "systemctl stop "+syslogUnit), slices.Index(b.net.argv, "systemctl restart --no-block "+syslogUnit)
-	if stop < 0 || restart < stop || b.net.ran("systemctl restart --no-block "+syslogUnit) != 1 || b.exists(syslogState[1:]+"forward-aa.qi") {
-		t.Fatalf("a new destination: %q", b.net.argv)
-	}
-	b.reboot()
-	b.net.argv = nil
-	if err := b.r.Boot(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if b.net.ran("systemctl start --no-block "+syslogUnit) != 1 {
-		t.Fatalf("not queued at boot: %q", b.net.argv)
-	}
-	state("imjournal.state", "forward-cc.qi", "forward-cc.00000001")
-	step(one)
-	if b.net.ran("systemctl stop "+syslogUnit) != 1 || b.exists(syslogConf[1:]) || b.exists(syslogCA[1:]) {
-		t.Fatalf("not stopped: %q", b.net.argv)
-	}
-	// Stopped, it forgets its position and its queues.
-	if b.exists(syslogState[1:]+"imjournal.state") || b.exists(syslogState[1:]+"forward-cc.qi") || b.exists(syslogState[1:]+"forward-cc.00000001") {
-		t.Fatal("state kept after forwarding stopped")
+			if b.net.ran("systemctl start --no-block "+s.unit) != 1 {
+				t.Fatalf("not queued at boot: %q", b.net.argv)
+			}
+			state("imjournal.state", "forward-cc.qi", "forward-cc.00000001")
+			step(one)
+			if b.net.ran("systemctl stop "+s.unit) != 1 || b.exists(s.conf[1:]) || b.exists(syslogCA[1:]) {
+				t.Fatalf("not stopped: %q", b.net.argv)
+			}
+			// Stopped, it forgets its position and its queues.
+			if b.exists(s.state[1:]+"imjournal.state") || b.exists(s.state[1:]+"forward-cc.qi") || b.exists(s.state[1:]+"forward-cc.00000001") {
+				t.Fatal("state kept after forwarding stopped")
+			}
+		})
 	}
 }
 
 // A change of destination keeps the confirmed destination's queue until it is confirmed: a rollback finds its entries,
 // and the abandoned destination's queue goes.
 func TestSyslogQueueKeptUntilConfirmed(t *testing.T) {
-	b := newBench(t)
-	forward := func(queue string) map[string]string {
-		return map[string]string{"50-andaru-eth0.network": uplinkDHCP, syslogConf: `action(queue.filename="` + queue + `")`}
-	}
-	b.live(forward("forward-aa"))
-	queues := func(names ...string) {
-		t.Helper()
-		if err := os.MkdirAll(b.r.Root+syslogState, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		for _, n := range names {
-			if err := os.WriteFile(b.r.Root+syslogState+n+".qi", nil, 0o600); err != nil {
+	for _, s := range syslogs {
+		t.Run(filepath.Base(s.conf), func(t *testing.T) {
+			b := newBench(t)
+			forward := func(queue string) map[string]string {
+				return map[string]string{"50-andaru-eth0.network": uplinkDHCP, s.conf: `action(queue.filename="` + queue + `")`}
+			}
+			b.live(forward("forward-aa"))
+			queues := func(names ...string) {
+				t.Helper()
+				if err := os.MkdirAll(b.r.Root+s.state, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				for _, n := range names {
+					if err := os.WriteFile(b.r.Root+s.state+n+".qi", nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			held := func(want ...string) {
+				t.Helper()
+				for _, n := range []string{"forward-aa", "forward-bb", "forward-cc"} {
+					if b.exists(s.state[1:]+n+".qi") != slices.Contains(want, n) {
+						t.Fatalf("%s: held %v, want only %q", n, b.exists(s.state[1:]+n+".qi"), want)
+					}
+				}
+			}
+			queues("forward-aa")
+			id := b.gen(forward("forward-bb"))
+			if err := b.r.Activate(t.Context(), id); err != nil {
 				t.Fatal(err)
 			}
-		}
-	}
-	held := func(want ...string) {
-		t.Helper()
-		for _, n := range []string{"forward-aa", "forward-bb", "forward-cc"} {
-			if b.exists(syslogState[1:]+n+".qi") != slices.Contains(want, n) {
-				t.Fatalf("%s: held %v, want only %q", n, b.exists(syslogState[1:]+n+".qi"), want)
+			queues("forward-bb")
+			held("forward-aa", "forward-bb")
+			if err := b.r.Confirm(t.Context(), id); err != nil {
+				t.Fatal(err)
 			}
-		}
+			held("forward-bb")
+			id = b.gen(forward("forward-cc"))
+			if err := b.r.Activate(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+			queues("forward-cc")
+			held("forward-bb", "forward-cc")
+			if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+				t.Fatal(err)
+			}
+			// A rollback keeps only the restored destination's queue, and a reset none.
+			held("forward-bb")
+			if err := b.r.Teardown(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			held()
+		})
 	}
-	queues("forward-aa")
-	id := b.gen(forward("forward-bb"))
-	if err := b.r.Activate(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	queues("forward-bb")
-	held("forward-aa", "forward-bb")
-	if err := b.r.Confirm(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	held("forward-bb")
-	id = b.gen(forward("forward-cc"))
-	if err := b.r.Activate(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	queues("forward-cc")
-	held("forward-bb", "forward-cc")
-	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
-		t.Fatal(err)
-	}
-	// A rollback keeps only the restored destination's queue, and a reset none.
-	held("forward-bb")
-	if err := b.r.Teardown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	held()
 }
 
 // cert-sync rewrites a forwarding's renewed CA and restarts rsyslog; one forwarding without a CA file is left alone.
 func TestSyslogCASync(t *testing.T) {
 	b := newBench(t)
-	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.exists(syslogCA[1:]) || b.net.ran("systemctl try-restart --no-block "+syslogUnit) != 0 {
+	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.exists(syslogCA[1:]) || b.net.ran("systemctl try-restart --no-block "+syslogUnit+" "+syslogFirewallUnit) != 0 {
 		t.Fatalf("a forwarding without a CA: %v %q", err, b.net.argv)
 	}
 	if err := os.MkdirAll(b.r.Root+"/run/andaru-syslog", 0o755); err != nil {
@@ -283,7 +292,7 @@ func TestSyslogCASync(t *testing.T) {
 	if err := os.WriteFile(b.r.Root+syslogCA, []byte("OLD CA\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit) != 1 {
+	if err := b.r.syncSyslogCA(t.Context(), "NEW CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit+" "+syslogFirewallUnit) != 1 {
 		t.Fatalf("not restarted: %v %q", err, b.net.argv)
 	}
 	if got, _ := os.ReadFile(b.r.Root + syslogCA); string(got) != "NEW CA\n" || b.exists(syslogRestartPending[1:]) {
@@ -295,13 +304,54 @@ func TestSyslogCASync(t *testing.T) {
 		t.Fatalf("a failed restart: %v", err)
 	}
 	b.net.fail, b.net.argv = "", nil
-	if err := b.r.syncSyslogCA(t.Context(), "NEWER CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit) != 1 || b.exists(syslogRestartPending[1:]) {
+	if err := b.r.syncSyslogCA(t.Context(), "NEWER CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit+" "+syslogFirewallUnit) != 1 || b.exists(syslogRestartPending[1:]) {
 		t.Fatalf("pending restart not retried: %v %q", err, b.net.argv)
 	}
 	b.net.argv = nil
-	if err := b.r.syncSyslogCA(t.Context(), "NEWER CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit) != 0 {
+	if err := b.r.syncSyslogCA(t.Context(), "NEWER CA\n"); err != nil || b.net.ran("systemctl try-restart --no-block "+syslogUnit+" "+syslogFirewallUnit) != 0 {
 		t.Fatalf("an unchanged CA restarted it: %v %q", err, b.net.argv)
 	}
+}
+
+// The two rsyslogs have their own queues: one that stops, or moves to another destination, leaves the other's alone.
+func TestSyslogsKeepTheirOwnState(t *testing.T) {
+	b := newBench(t)
+	const aa, bb = `action(queue.filename="forward-aa")`, `action(queue.filename="forward-bb")`
+	step := func(files map[string]string) {
+		t.Helper()
+		files["50-andaru-eth0.network"] = uplinkDHCP
+		id := b.gen(files)
+		if err := errors.Join(b.r.Activate(t.Context(), id), b.r.Confirm(t.Context(), id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held := func(want ...string) {
+		t.Helper()
+		for _, s := range syslogs {
+			for _, n := range []string{"imjournal.state", "forward-aa.qi"} {
+				if got := b.exists(s.state[1:] + n); got != slices.Contains(want, s.unit) {
+					t.Fatalf("%s%s is held: %v", s.state, n, got)
+				}
+			}
+		}
+	}
+	b.live(one)
+	step(map[string]string{syslogConf: aa, syslogFirewallConf: aa})
+	for _, s := range syslogs {
+		if err := os.MkdirAll(b.r.Root+s.state, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range []string{"imjournal.state", "forward-aa.qi"} {
+			if err := os.WriteFile(b.r.Root+s.state+n, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	held(syslogUnit, syslogFirewallUnit)
+	step(map[string]string{syslogFirewallConf: aa})
+	held(syslogFirewallUnit)
+	step(map[string]string{syslogConf: bb})
+	held()
 }
 
 // The queue name generation keeps is the one render writes.

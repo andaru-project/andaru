@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,8 +38,8 @@ const (
 // logSources are journalctl's matches for each source; internal/render/syslog.go forwards the same entries, in
 // rsyslog's script.
 var logSources = map[string][]string{
-	// nftables logs a rule's packets to the kernel log, prefixed "andaru <rule id> " (internal/render/nft.go).
-	"firewall": {"--case-sensitive=true", "--grep=^andaru ", "_TRANSPORT=kernel"},
+	// The packets that rules log are in a journal of their own (internal/firewalllog).
+	"firewall": {"--namespace=firewall", "--unit=andaru-firewall-log.service"},
 	"dhcp":     {"--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"},
 	"dns":      {"--unit=unbound.service"},
 	// By its programs' identifiers from root or from their services' units (render.AndaruRootIdentifiers), not by a
@@ -73,9 +74,11 @@ type logsPage struct {
 	NextCursor string     `json:"nextCursor,omitempty"`
 }
 
+var journalctl = "/usr/bin/journalctl" // tests replace it
+
 // readJournal runs journalctl with args and returns up to limit entries and the last one's cursor; tests replace it.
 var readJournal = func(ctx context.Context, args []string, limit int) ([]logEntry, string, error) {
-	cmd := exec.CommandContext(ctx, "/usr/bin/journalctl", args...)
+	cmd := exec.CommandContext(ctx, journalctl, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &limitedBuffer{buf: &stderr, limit: maxAddonStderrBytes}
 	out, err := cmd.StdoutPipe()
@@ -89,8 +92,7 @@ var readJournal = func(ctx context.Context, args []string, limit int) ([]logEntr
 	if parseErr != nil {
 		_ = cmd.Process.Kill()
 	}
-	// --grep exits 1, silently, when nothing matches.
-	if err := cmd.Wait(); err != nil && parseErr == nil && (len(entries) > 0 || stderr.Len() > 0 || cmd.ProcessState.ExitCode() != 1) {
+	if err := cmd.Wait(); err != nil && parseErr == nil {
 		return nil, "", fmt.Errorf("journalctl: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return entries, cursor, parseErr
@@ -207,6 +209,9 @@ func serveLogs(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			bounds[i] = at
+			if bound == "since" && query.Get("cursor") != "" {
+				continue // journalctl takes one or the other: the entries before it are left out below
+			}
 			// The journal's clock counts microseconds.
 			args = append(args, fmt.Sprintf("--%s=@%d.%06d", bound, at.Unix(), at.Nanosecond()/1000))
 		}
@@ -233,6 +238,13 @@ func serveLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		writeMessage(w, r, http.StatusServiceUnavailable, "LOGS_UNAVAILABLE", msg.New(logsUnavailable))
 		return
+	}
+	// Newest first, so nothing after an entry from before the start is wanted.
+	if i := slices.IndexFunc(entries, func(e logEntry) bool {
+		at, err := time.Parse(time.RFC3339Nano, e.Time)
+		return err == nil && at.Before(bounds[0].Truncate(time.Microsecond))
+	}); i >= 0 {
+		entries = entries[:i]
 	}
 	page := logsPage{Items: entries}
 	if len(entries) == limit {

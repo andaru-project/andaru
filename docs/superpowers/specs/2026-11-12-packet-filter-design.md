@@ -59,7 +59,7 @@ All new objects follow the saved-configuration rules: immutable server-generated
 | `action` | `accept`, `drop` or `reject`. |
 | `from`, `to` | Lists of zone and address IDs; empty means any. On `input`, `to` must be empty (the firewall is the destination). |
 | `services` | Service IDs; empty means any protocol. |
-| `log` | Log matches to the kernel log before the verdict. |
+| `log` | Log matches to the firewall log before the verdict. |
 
 A rule matches when the packet's interface zone or address matches any `from` entry, likewise for `to`, and any service matches. A rule whose addresses are all of one family matches only that family; a rule with no addresses matches both.
 
@@ -121,7 +121,7 @@ Then the operator's rules in list order, then the chain's `drop` policy.
 - **Zone:** a named set `zone_<id>` of the interface names of its segments' links (`type ifname`), matched with `iifname`/`oifname`. Names, not indexes, so a PPP or VLAN interface that appears later is matched.
 - **Address:** for each family it has values in, a named interval set `adr_<id>_4` (`type ipv4_addr; flags interval`) or `_6`. A group's sets are the union of its members'.
 - **Service:** inline matches; a rule with several services renders one line per service.
-- **Rule:** each rendered line ends with `comment "<rule id>"`; `log` adds `log prefix "andaru <rule id> "` before the verdict; `reject` renders `reject with tcp reset` for TCP services and `reject` otherwise.
+- **Rule:** each rendered line ends with `comment "<rule id>"`; `log` adds `log prefix "andaru <action> <rule id>" group 1` before the verdict; `reject` renders `reject with tcp reset` for TCP services and `reject` otherwise.
 
 ### Forwarding
 
@@ -185,4 +185,4 @@ Lab: VM 114 gains a second NIC on an isolated VLAN of `vmbr0` (tag 4093); a clon
 - **No port forwards or 1:1 NAT;** inbound services on the LAN are unreachable from the WAN until the next slice.
 - **IPv6 is routed, not translated;** LAN clients need delegated prefixes (later) to reach the IPv6 internet through Andaru.
 - **SSH on port 22 is the only management service;** a moved SSH port is not followed.
-- **Logs go to the kernel log** only; there is no viewer yet.
+- **Logs go to the firewall log**, a journal of its own ([design](2026-12-19-log-spaces-design.md)).

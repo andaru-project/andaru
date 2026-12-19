@@ -1,0 +1,17 @@
+# Rendered by Andaru from the log settings. andaru-syslog@firewall.service runs on this file while it exists.
+global(workDirectory="/var/lib/rsyslog/firewall")
+module(load="imjournal" StateFile="imjournal.state" IgnorePreviousMessages="on" Ratelimit.Interval="0")
+if $!_SYSTEMD_UNIT == "andaru-firewall-log.service" or ($!_PID == "1" and $!UNIT == "andaru-firewall-log.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "andaru-firewall-log.service" or ($!COREDUMP_UNIT == "andaru-firewall-log.service" and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1"))) then {
+  action(type="omfwd"
+    target="logs.example.com"
+    port="514"
+    template="RSYSLOG_SyslogProtocol23Format"
+    protocol="udp"
+    queue.type="LinkedList"
+    queue.dequeueBatchSize="1"
+    queue.filename="forward-e3d207ea"
+    queue.maxDiskSpace="256m"
+    queue.saveOnShutdown="on"
+    action.resumeRetryCount="-1"
+    action.resumeInterval="10")
+}

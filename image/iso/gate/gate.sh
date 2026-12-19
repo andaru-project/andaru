@@ -14,12 +14,14 @@
 #     denial is logged meanwhile (#470): the gate's add-on (catalog/), from a catalog the gate signs (addon.sh);
 #   - one configuration (services.jq) that turns on every service Andaru runs itself and that starts without a peer
 #     applies and is confirmed, the services run, and no SELinux denial was logged since the boot (denials.sh);
+#   - a packet that a rule logs is in the firewall log that the web interface reads, reaches a syslog server, and is not
+#     in the kernel's log; a line that a service starts with <3> is logged as an error (#674);
 #   - an update, the ISO's own image with one layer more, is refused while its signature is not by the key the box
 #     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration (update.sh);
 #   - a factory reset leaves no log from before it, and the journals log again (#681, logs.sh); not with GATE_KEEP set,
 #     as the VM that stays has the services' configuration.
-#   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl, jq, tar, skopeo and xorriso, and
-#   Docker Hub, for a registry)
+#   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl, jq, tar, skopeo, xorriso, socat and
+#   procps, and Docker Hub, for a registry)
 # GATE_LOG keeps the console log there. With GATE_KEEP set, the VM stays after the gate has passed, until it powers off
 # or the gate is stopped (branch.sh --keep).
 # It runs in a network namespace of its own: the box's management port is a tap device there, and the namespace is
@@ -31,6 +33,7 @@ MGMT=192.168.1.1 # the installer's default management address, /24
 CONFIRMED='The install settings are live and confirmed\.' # what the console shows once they are
 CLIENT=192.168.1.2/24 # outside the DHCP range the installer offers, 192.168.1.100 to 192.168.1.199
 WAN_MAC=52:54:00:41:4e:02 # the second port, which the installer lists after the management port
+REFUSED=8099 # the port services.jq's logged rule refuses the LAN client
 DISK=vda # the only disk the installer is offered
 REGISTRY=$(echo "$CLIENT" | cut -d / -f 1):5000 # the gate's registry, as the box reaches it
 REGISTRY_IMAGE=docker.io/library/registry@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a # registry:3
@@ -144,11 +147,13 @@ fi
 work=$GATE_WORK
 # The console log is what a failure is read from.
 console=${GATE_LOG:-$work/console.log}
-qemu='' readers='' registry=''
+qemu='' readers='' registry='' syslog=''
 jar=$work/jar csrf='' # the web session: its cookie and CSRF token
 cleanup() {
+	# A connection's process is a child of the syslog server.
+	[ -z "$syslog" ] || pkill -P "$syslog" || :
 	# shellcheck disable=SC2086 # process IDs
-	kill $qemu $readers $registry 2>/dev/null || :
+	kill $qemu $readers $registry $syslog 2>/dev/null || :
 	wait 2>/dev/null || :
 	rm -rf "$work"
 }
@@ -282,9 +287,11 @@ services() {
 	tls_crypt=$(generate tls-crypt-keys '{"name": "gate"}') || exit 1
 	check "reads the management settings" 200 '.value.segment' GET /api/v1/config/management
 	management=$(cat "$work/body")
+	check "reads the rules" 200 '.items[0].value.id' GET /api/v1/config/rules
+	rule=$(jq -r '.items[0].value.id' "$work/body")
 	check "the management segment is the only one" 200 '.items | length == 1' GET /api/v1/config/segments
 	changes=$(jq -c --arg wan_mac "$WAN_MAC" --arg ca "$ca" --arg cert "$cert" --arg tls_crypt "$tls_crypt" \
-		--arg psk "$(openssl rand -hex 16)" --argjson management "$management" -f "$(dirname "$0")/services.jq" "$work/body") || exit 1
+		--arg psk "$(openssl rand -hex 16)" --arg rule "$rule" --arg refused "$REFUSED" --argjson management "$management" -f "$(dirname "$0")/services.jq" "$work/body") || exit 1
 	check "the services' configuration saves" 200 '.savedVersion' POST /api/v1/config/changes "$changes"
 	# The apply fails when one of the services it checks does not run (internal/generation/metrics.go, notRunning).
 	check "the services' configuration applies" 200 '.state == "awaiting_confirmation"' POST /api/v1/applies \
@@ -292,6 +299,20 @@ services() {
 	check "the services' configuration is confirmed" 200 '.state == "confirmed"' POST "/api/v1/applies/$(jq -r .id "$work/body")/confirmation"
 	until_check "UPnP does not run" .serviceActive /api/v1/status/upnp
 	until_check "IPsec does not run with its connection" '.serviceActive and [.items[].applied] == [true]' /api/v1/status/vpn/ipsec
+	# The firewall log's forwarding starts at the end of its journal, so packets are sent until one was forwarded. Each is
+	# in the log once: a try is one packet, as it ends before the kernel would send its SYN again, after 1 s.
+	end=$(($(date +%s) + 300))
+	sent=0
+	until [ "$(api GET '/api/v1/logs?source=firewall&limit=500')" = 200 ] &&
+		jq -e --argjson sent "$sent" --arg to " DST=$MGMT PROTO=TCP .* DPT=$REFUSED\$" \
+			'[.items[].message | select(startswith("andaru reject rul_") and test($to))] | length == $sent' "$work/body" >/dev/null &&
+		grep -aqs " andaru-firewall .*andaru reject rul_.* DPT=$REFUSED" "$work/syslog"; do
+		[ "$(date +%s)" -lt "$end" ] ||
+			fail "the $sent refused packets are not in the firewall log once each, or none is at the syslog server: $(tail -c 2000 "$work/body" "$work/syslog" 2>&1)"
+		curl -s --max-time 0.9 -o /dev/null "http://$MGMT:$REFUSED" || :
+		sent=$((sent + 1))
+		sleep 2
+	done
 }
 # update VERB STATUS FILTER: asks the box for the update operation VERB, again for up to 300 s another operation
 # runs, and checks the answer as check does.
@@ -475,9 +496,15 @@ log "the services with SELinux enforcing"
 # services' daemons.
 # The denials are read whatever the API answers: a failure there is likely the one they explain.
 api_failed=''
+socat -u TCP-LISTEN:514,fork,reuseaddr "OPEN:$work/syslog,creat,append" &
+syslog=$!
 (services) || api_failed=true
 as_root denials 120 'sh denials.sh boot' || fail "the box's check found SELinux denials with the services on, or failed: $(echo "$out" | tail -n 40)"
 [ -z "$api_failed" ] || fail "the services step failed (above); the box's denials since the boot: $(echo "$out" | tail -n 40)"
+
+as_root logs 60 "systemd-run -q --wait -u gate-error sh -c 'echo \"<3>gate\" >&2' && journalctl --sync &&
+	journalctl -q -u gate-error -p err..err | grep 'gate$' && journalctl -q -k -o cat >kernel && [ -s kernel ] && ! grep '^andaru ' kernel" ||
+	fail "a service's <3> line is not an error, or the kernel's log holds logged packets: $(echo "$out" | tail -n 20)"
 
 log "an update signed with a key the box does not trust"
 sign_in "$password" # the steps above signed in in subshells, which kept their CSRF tokens

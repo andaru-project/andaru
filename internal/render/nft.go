@@ -995,7 +995,7 @@ func (f *filter) rule(r rule) []string {
 				// The counter's totals are kept by the rule's ID, its comment, across replacements of the table.
 				parts := append(slices.DeleteFunc([]string{a.expr, b.expr, expr}, func(p string) bool { return p == "" }), "counter")
 				if r.Log {
-					parts = append(parts, fmt.Sprintf("log prefix %q", "andaru "+r.ID+" "))
+					parts = append(parts, logPacket(r.Action, r.ID))
 				}
 				mark := slotMark(f.slots[r.ID])
 				if r.Action == "accept" {
@@ -1021,6 +1021,12 @@ func (f *filter) rule(r rule) []string {
 		}
 	}
 	return lines
+}
+
+// logPacket logs a packet, with what was done with it and the ID of what did it, to the netlink group that
+// andaru-firewall-log reads (internal/firewalllog, Group). It logs no packet with another form of prefix.
+func logPacket(action, id string) string {
+	return fmt.Sprintf(`log prefix "andaru %s %s" group 1`, action, id)
 }
 
 // connectionCount counts a packet of a connection to the rule that allowed it, which its conntrack mark names; a

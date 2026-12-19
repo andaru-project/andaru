@@ -19,48 +19,60 @@ const (
 	syslogConf = "/run/andaru-syslog/rsyslog.conf"
 	syslogCA   = "/run/andaru-syslog/ca.crt"
 	syslogUnit = "rsyslog.service"
+	// The firewall log's: an rsyslog reads one journal, and that log has its own.
+	syslogFirewallConf = "/run/andaru-syslog/firewall.conf"
+	syslogFirewallUnit = "andaru-syslog@firewall.service"
 	// syslogRestartPending says a CA was written but rsyslog not yet asked to restart on it.
 	syslogRestartPending = "/run/andaru-syslog/.restart-pending"
 	// syslogState holds imjournal's position in the journal and each destination's queue (forward-<digest>.*).
-	syslogState = "/var/lib/rsyslog/"
+	syslogState         = "/var/lib/rsyslog/"
+	syslogFirewallState = syslogState + "firewall/"
 )
+
+// syslogs are the rsyslogs, each with the file it runs on and its state.
+var syslogs = []struct{ unit, conf, state string }{
+	{syslogUnit, syslogConf, syslogState},
+	{syslogFirewallUnit, syslogFirewallConf, syslogFirewallState},
+}
 
 var syslogQueue = regexp.MustCompile(`queue\.filename="(forward-[0-9a-f]+)"`)
 
-// syslog runs rsyslog on the generation's configuration as metrics runs its units: restarted when a file changed or it
-// is not active, stopped when forwarding is off. Stopped, it forgets its journal position, so forwarding enabled again
-// starts at the journal's end rather than sending what was logged while it was off. Each destination has a queue of its
-// own, so its entries never reach another server. The queue of the destination an apply replaces stays until Confirm,
-// so a rollback finds the entries it still holds; other destinations' queues go. A rollback or a reset converges from
-// what the box holds without its content, so it keeps only the queue of the destination it runs, if any. A changed
-// configuration stops rsyslog before it starts again, so the old one has written its queue before the queue is kept or
-// goes. Leftovers are only stale files: failing to remove them fails nothing.
+// syslog runs each rsyslog on the generation's configuration as metrics runs its units: restarted when a file changed
+// or it is not active, stopped when forwarding is off. Stopped, it forgets its journal position, so forwarding enabled
+// again starts at the journal's end rather than sending what was logged while it was off. Each destination has a queue
+// of its own, so its entries never reach another server. The queue of the destination an apply replaces stays until
+// Confirm, so a rollback finds the entries it still holds; other destinations' queues go. A rollback or a reset
+// converges from what the box holds without its content, so it keeps only the queue of the destination it runs, if any.
+// A changed configuration stops rsyslog before it starts again, so the old one has written its queue before the queue
+// is kept or goes. Leftovers are only stale files: failing to remove them fails nothing.
 func (r Realizer) syslog(ctx context.Context, from, to []placed) error {
-	next, want := find(to, syslogConf)
-	prev, had := find(from, syslogConf)
-	if !want && !had {
-		return nil
-	}
-	if want && had && placedDigest(prev) != placedDigest(next) {
-		if _, err := r.Run(ctx, "/usr/bin/systemctl", "stop", syslogUnit); err != nil {
-			return fmt.Errorf("stop %s: %w", syslogUnit, err)
+	for _, s := range syslogs {
+		next, want := find(to, s.conf)
+		prev, had := find(from, s.conf)
+		if !want && !had {
+			continue
 		}
-	}
-	if err := r.runOn(ctx, syslogUnit, from, to, syslogConf, syslogCA); err != nil {
-		return err
-	}
-	if err := r.clearSyslogState(want, prev.data); err != nil {
-		slog.Warn("remove rsyslog's stale state", "error", err)
+		if want && had && placedDigest(prev) != placedDigest(next) {
+			if _, err := r.Run(ctx, "/usr/bin/systemctl", "stop", s.unit); err != nil {
+				return fmt.Errorf("stop %s: %w", s.unit, err)
+			}
+		}
+		if err := r.runOn(ctx, s.unit, from, to, s.conf, syslogCA); err != nil {
+			return err
+		}
+		if err := r.clearSyslogState(want, s.conf, s.state, prev.data); err != nil {
+			slog.Warn("remove rsyslog's stale state", "error", err)
+		}
 	}
 	return nil
 }
 
-// clearSyslogState removes the queues of destinations neither rsyslog nor the configuration replaced names and, when
-// rsyslog no longer runs, its journal position.
-func (r Realizer) clearSyslogState(want bool, replaced []byte) error {
+// clearSyslogState removes from state the queues of destinations neither the rsyslog that runs on path nor the
+// configuration replaced names and, when that rsyslog no longer runs, its journal position.
+func (r Realizer) clearSyslogState(want bool, path, state string, replaced []byte) error {
 	confs := [][]byte{replaced}
 	if want {
-		conf, err := os.ReadFile(r.Root + syslogConf)
+		conf, err := os.ReadFile(r.Root + path)
 		if err != nil {
 			return err
 		}
@@ -75,7 +87,7 @@ func (r Realizer) clearSyslogState(want bool, replaced []byte) error {
 	kept := func(n string) bool {
 		return slices.ContainsFunc(keep, func(k string) bool { return strings.HasPrefix(n, k) })
 	}
-	entries, err := os.ReadDir(r.Root + syslogState)
+	entries, err := os.ReadDir(r.Root + state)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
@@ -85,7 +97,7 @@ func (r Realizer) clearSyslogState(want bool, replaced []byte) error {
 	for _, e := range entries {
 		n := e.Name()
 		if !want && n == "imjournal.state" || strings.HasPrefix(n, "forward-") && !kept(n) {
-			if err := os.Remove(filepath.Join(r.Root+syslogState, n)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if err := os.Remove(filepath.Join(r.Root+state, n)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				errs = append(errs, err)
 			}
 		}
@@ -93,9 +105,9 @@ func (r Realizer) clearSyslogState(want bool, replaced []byte) error {
 	return errors.Join(errs...)
 }
 
-// syncSyslogCA rewrites a TLS forwarding's CA when it changed and restarts rsyslog, which reads it only as it starts.
-// A live generation that forwards without a chosen CA has no file to rewrite. A marker written before the CA keeps the
-// restart due until it is asked for, so a failed request is retried though the file already matches.
+// syncSyslogCA rewrites a TLS forwarding's CA when it changed and restarts both rsyslogs, which read it only as they
+// start. A live generation that forwards without a chosen CA has no file to rewrite. A marker written before the CA
+// keeps the restart due until it is asked for, so a failed request is retried though the file already matches.
 func (r Realizer) syncSyslogCA(ctx context.Context, ca string) error {
 	if ca == "" {
 		return nil
@@ -119,8 +131,8 @@ func (r Realizer) syncSyslogCA(ctx context.Context, ca string) error {
 		}
 	}
 	// try-restart leaves a stopped rsyslog stopped: it reads the file when it next starts.
-	if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", syslogUnit); err != nil {
-		return fmt.Errorf("restart %s: %w", syslogUnit, err)
+	if _, err := r.Run(ctx, "/usr/bin/systemctl", "try-restart", "--no-block", syslogUnit, syslogFirewallUnit); err != nil {
+		return fmt.Errorf("restart rsyslog: %w", err)
 	}
 	return os.Remove(r.Root + syslogRestartPending)
 }
