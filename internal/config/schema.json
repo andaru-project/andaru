@@ -5182,6 +5182,25 @@
           "minimum": 1,
           "maximum": 90
         },
+        "firewall": {
+          "type": "object",
+          "properties": {
+            "retentionDays": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            },
+            "maxSizeMB": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 10240
+            },
+            "defaultPolicy": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        },
         "forwarding": {
           "type": "object",
           "properties": {

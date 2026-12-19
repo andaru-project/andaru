@@ -196,7 +196,8 @@ that have logging on, and what the default policy drops if that is logged."
 - **Backup:** holds no logs, and still does not. `logs.firewall` is in the configuration, so it is in the backup.
 - **Factory reset:** deletes every journal, this namespace's and later ones' included, and all that forwarding keeps in
   `/var/lib/rsyslog` ([#681](https://github.com/andaru-project/andaru/issues/681)).
-- **Safe mode:** its filter logs nothing. The log stays readable.
+- **Safe mode:** keeps only the add-ons off, so the filter logs as the settings say. The filter of a box on which no
+  generation runs logs nothing. The log stays readable in both.
 - **Metrics:** node_exporter already watches `andaru-.+`, so it covers the reader and the second rsyslog. No series for
   losses: the log has them.
 - **Dashboard:** shows counters, not logs. Nothing changes.
@@ -220,7 +221,9 @@ that have logging on, and what the default policy drops if that is logged."
 Only what needs a real boot and an enforcing policy, in the services step of
 [the gate](2026-12-18-vm-gate-design.md):
 
-1. The default policy is logged, the LAN client tries a closed port, and `GET /api/v1/logs?source=firewall` shows it.
+1. The default policy is logged, a host on the WAN tries a closed port, and `GET /api/v1/logs?source=firewall` shows it.
+   The LAN client cannot: the installer's rule lets the LAN reach every port of the box. Its packet is one that a logged
+   rule refuses.
    Only here do the rule, the reader, the journal and the API run together under the enforcing policy.
 2. The forwarding has a listener on the LAN client, which receives that entry. It proves the second rsyslog's folder
    under SELinux.

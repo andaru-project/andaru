@@ -2322,6 +2322,17 @@ export interface CatalogArgs {
   "logs.description": Record<never, never>;
   "logs.empty": Record<never, never>;
   "logs.failed": Record<never, never>;
+  "logs.firewall.defaultPolicy": Record<never, never>;
+  "logs.firewall.defaultPolicyHelp": Record<never, never>;
+  "logs.firewall.loading": Record<never, never>;
+  "logs.firewall.maxSize": Record<never, never>;
+  "logs.firewall.maxSizeHelp": Record<never, never>;
+  "logs.firewall.maxSizeRange": Record<never, never>;
+  "logs.firewall.retention": Record<never, never>;
+  "logs.firewall.retentionHelp": Record<never, never>;
+  "logs.firewall.saved": Record<never, never>;
+  "logs.firewall.title": Record<never, never>;
+  "logs.firewall.what": Record<never, never>;
   "logs.forwarding.ca": Record<never, never>;
   "logs.forwarding.caHelp": Record<never, never>;
   "logs.forwarding.casRetry": Record<never, never>;

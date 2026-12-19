@@ -88,6 +88,7 @@ func TestGateServicesSave(t *testing.T) {
 		"UPnP":           c.UPnP != nil && c.UPnP.Enabled,
 		"metrics":        c.Metrics != nil && c.Metrics.Enabled && c.Metrics.NodeExporter,
 		"log forwarding": c.Logs != nil && c.Logs.Forwarding != nil && c.Logs.Forwarding.Enabled,
+		"default policy": c.Logs != nil && c.Logs.Firewall != nil && c.Logs.Firewall.DefaultPolicy,
 		"logged rule":    c.Rules[0].Log && c.Rules[0].Action == "reject",
 	} {
 		if !on {

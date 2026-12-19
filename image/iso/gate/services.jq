@@ -33,6 +33,7 @@ def put($collection; $version): {op: "replace", collection: $collection, expecte
 	({name: "gate-refused", enabled: true, action: "reject", log: true, ports: ["@refused"],
 		from: {zones: [$lan.value.zone], addresses: []}, to: {zones: ["zon_firewall"], addresses: []}}
 		| create("rules"; "refuse") + {before: $rule}),
-	({forwarding: {enabled: true, host: "192.168.1.2", port: 514, transport: "tcp", sources: ["firewall", "dhcp", "dns", "andaru"]}}
+	({firewall: {retentionDays: 14, maxSizeMB: 512, defaultPolicy: true},
+		forwarding: {enabled: true, host: "192.168.1.2", port: 514, transport: "tcp", sources: ["firewall", "dhcp", "dns", "andaru"]}}
 		| put("logs"; "0"))
 ]}

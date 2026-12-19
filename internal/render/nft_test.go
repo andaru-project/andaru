@@ -326,3 +326,36 @@ func TestPolicyCounterIsWhatGenerationReads(t *testing.T) {
 		t.Fatalf("render keeps policies' counters by %q, generation reads %q", policyCounter, generation.PolicyCounter)
 	}
 }
+
+// With logs.firewall.defaultPolicy each chain logs, within a limit and just before its last line, what no rule decided
+// on; nothing else of the filter changes.
+func TestDefaultPolicyLog(t *testing.T) {
+	table := func(logs map[string]any) string {
+		return golden(render(t, change(t, fixture(t, "filter-two-zones"), func(d map[string]any) {
+			if logs != nil {
+				d["logs"] = logs
+			}
+		})))
+	}
+	plain := table(nil)
+	if off := table(map[string]any{"firewall": map[string]any{"defaultPolicy": false}}); strings.Contains(off, "log prefix") {
+		t.Fatal("the default policy logs while it is off")
+	}
+	on := table(map[string]any{"firewall": map[string]any{"defaultPolicy": true}})
+	for _, chain := range []string{"input", "forward"} {
+		line := "\t\tlimit rate 100/second burst 500 packets log prefix \"andaru drop policy:" + chain + "\" group 1\n"
+		before, after, ok := strings.Cut(on, line)
+		if last, rest, _ := strings.Cut(after, "\n"); !ok || !strings.HasSuffix(last, `goto block_drop comment "policy:`+chain+`"`) || !strings.HasPrefix(rest, "\t}\n") {
+			t.Fatalf("chain %s does not end in its log line and its drop:\n%s", chain, on)
+		}
+		on = before + after
+	}
+	filter := func(s string) string {
+		_, rest, _ := strings.Cut(s, "\tchain count_attempt")
+		rest, _, _ = strings.Cut(rest, "\n}\n")
+		return rest
+	}
+	if filter(on) != filter(plain) || filter(on) == "" {
+		t.Errorf("more than the log lines changed:\n%s", on)
+	}
+}

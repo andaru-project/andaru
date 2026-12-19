@@ -14,8 +14,8 @@
 #     denial is logged meanwhile (#470): the gate's add-on (catalog/), from a catalog the gate signs (addon.sh);
 #   - one configuration (services.jq) that turns on every service Andaru runs itself and that starts without a peer
 #     applies and is confirmed, the services run, and no SELinux denial was logged since the boot (denials.sh);
-#   - a packet that a rule logs is in the firewall log that the web interface reads, reaches a syslog server, and is not
-#     in the kernel's log; a line that a service starts with <3> is logged as an error (#674);
+#   - a packet that a rule logs, and one from the WAN that no rule matches, are in the firewall log that the web interface
+#     reads; they reach a syslog server, and are not in the kernel's log; a line that a service starts with <3> is logged as an error (#674);
 #   - an update, the ISO's own image with one layer more, is refused while its signature is not by the key the box
 #     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration (update.sh);
 #   - a factory reset leaves no log from before it, and the journals log again (#681, logs.sh); not with GATE_KEEP set,
@@ -25,14 +25,17 @@
 # GATE_LOG keeps the console log there. With GATE_KEEP set, the VM stays after the gate has passed, until it powers off
 # or the gate is stopped (branch.sh --keep).
 # It runs in a network namespace of its own: the box's management port is a tap device there, and the namespace is
-# the LAN client. The box's second port, the services' WAN, is a tap device with nothing on it.
+# the LAN client. The box's second port, the services' WAN, is a tap device with one host on it,
+# which sends the packet that no rule matches.
 # shellcheck disable=SC2016 # $id in the jq filters is jq's
 set -eu
 
 MGMT=192.168.1.1 # the installer's default management address, /24
 CONFIRMED='The install settings are live and confirmed\.' # what the console shows once they are
 CLIENT=192.168.1.2/24 # outside the DHCP range the installer offers, 192.168.1.100 to 192.168.1.199
+WAN_CLIENT=198.51.100.4/24 WAN=198.51.100.2 # a host on the WAN, which is not the gateway, and the box there (services.jq)
 WAN_MAC=52:54:00:41:4e:02 # the second port, which the installer lists after the management port
+UNMATCHED=8098 # a port of the box's that no rule opens to the WAN
 REFUSED=8099 # the port services.jq's logged rule refuses the LAN client
 DISK=vda # the only disk the installer is offered
 REGISTRY=$(echo "$CLIENT" | cut -d / -f 1):5000 # the gate's registry, as the box reaches it
@@ -167,6 +170,7 @@ ip tuntap add lan mode tap
 ip addr add "$CLIENT" dev lan
 ip link set lan up
 ip tuntap add wan mode tap
+ip addr add "$WAN_CLIENT" dev wan
 ip link set wan up
 qemu-img create -q -f qcow2 "$work/disk.qcow2" 20G
 cp "$OVMF_VARS" "$work/vars.fd"
@@ -300,16 +304,20 @@ services() {
 	until_check "UPnP does not run" .serviceActive /api/v1/status/upnp
 	until_check "IPsec does not run with its connection" '.serviceActive and [.items[].applied] == [true]' /api/v1/status/vpn/ipsec
 	# The firewall log's forwarding starts at the end of its journal, so packets are sent until one was forwarded. Each is
-	# in the log once: a try is one packet, as it ends before the kernel would send its SYN again, after 1 s.
+	# in the log once: a try is one packet of each kind, as it ends before the kernel would send its SYN again, after 1 s.
+	# The installer's rule lets the LAN reach every port of the box, so what no rule matches comes from the WAN.
 	end=$(($(date +%s) + 300))
 	sent=0
 	until [ "$(api GET '/api/v1/logs?source=firewall&limit=500')" = 200 ] &&
-		jq -e --argjson sent "$sent" --arg to " DST=$MGMT PROTO=TCP .* DPT=$REFUSED\$" \
-			'[.items[].message | select(startswith("andaru reject rul_") and test($to))] | length == $sent' "$work/body" >/dev/null &&
-		grep -aqs " andaru-firewall .*andaru reject rul_.* DPT=$REFUSED" "$work/syslog"; do
+		jq -e --argjson sent "$sent" --arg refused " DST=$MGMT PROTO=TCP .* DPT=$REFUSED\$" --arg unmatched " DST=$WAN PROTO=TCP .* DPT=$UNMATCHED\$" \
+			'[.items[].message] | [(map(select(startswith("andaru reject rul_") and test($refused))),
+				map(select(startswith("andaru drop policy:input ") and test($unmatched)))) | length] == [$sent, $sent]' "$work/body" >/dev/null &&
+		grep -aqs " andaru-firewall .*andaru reject rul_.* DPT=$REFUSED" "$work/syslog" &&
+		grep -aqs " andaru-firewall .*andaru drop policy:input .* DPT=$UNMATCHED" "$work/syslog"; do
 		[ "$(date +%s)" -lt "$end" ] ||
-			fail "the $sent refused packets are not in the firewall log once each, or none is at the syslog server: $(tail -c 2000 "$work/body" "$work/syslog" 2>&1)"
+			fail "the $sent refused packets and the $sent unmatched ones are not in the firewall log once each, or none of a kind is at the syslog server: $(tail -c 2000 "$work/body" "$work/syslog" 2>&1)"
 		curl -s --max-time 0.9 -o /dev/null "http://$MGMT:$REFUSED" || :
+		curl -s --max-time 0.9 -o /dev/null "http://$WAN:$UNMATCHED" || :
 		sent=$((sent + 1))
 		sleep 2
 	done
