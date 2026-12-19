@@ -52,11 +52,12 @@ forwarding. It then checks that no SELinux denial was logged.
 - The apply itself already fails when most of these services do not run. The gate waits only for the two it does not
   cover, UPnP and IPsec.
 - It checks that the services start, not what they do. That is tested below this level, or not yet.
-  The exception is the log (#674): a packet that a logged rule refuses must show on the Logs page and reach a syslog
-  server, as the reader, two journals and two rsyslogs take part in that under the enforcing policy.
+  The exception is the log (#674): a packet that a logged rule refuses, and one from the WAN that no rule matches, must
+  show on the Logs page and reach a syslog server, as the reader, two journals and two rsyslogs take part in that under the enforcing policy.
 - Denials are read with the policy as shipped. Fedora's dontaudit rules hide harmless denials of these daemons on
   purpose; turning the rules off, as the add-on step does, is for diagnosing a failure.
-- The VM gets a second network port for the WAN, with a static address. It has carrier, and nothing answers on it.
+- The VM gets a second network port for the WAN, with a static address. It has carrier, and one host
+  on it, which is not the gateway and only sends the packet that no rule matches.
 - PPPoE is left out: it needs a server to connect to, and the root suites already dial one.
 
 ## Gap 2: update and rollback

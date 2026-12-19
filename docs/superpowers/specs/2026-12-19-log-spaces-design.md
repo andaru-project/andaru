@@ -116,6 +116,9 @@ apart, a flood on pfBlockerNG's lists will not push Andaru's entries out.
 | Free space kept | systemd's default: 15 % of the disk, at most 4 GB | The same default |
 
 - **1 GB** holds about 1.7 million entries, at the measured 600 bytes each: 20 days at one a second.
+- **A flood can shorten the history.** With the default policy logged, an attacker who keeps both chains at their limit
+  (200 entries a second) fills 1 GB in about 2.4 hours, and the oldest entries go, those of rules included. The setting
+  is off by default, and the size limit is what keeps the flood from the rest of the disk.
 - **Together** the journals are bounded by the space they keep free. Each stops growing, and deletes its own oldest
   files, when less than 15 % of the disk is free, whatever its limit. This is what protects the smallest disk the
   installer accepts, 8 GB. In the probe a namespace with a 1 GB limit on a 200 MB disk stopped at 122 MB.
@@ -184,19 +187,20 @@ still count every packet.
 | --- | --- |
 | `logs.firewall.title` | Firewall log |
 | `logs.firewall.defaultPolicy` | Log what the default policy drops |
-| `logs.firewall.defaultPolicyHelp` | Traffic that no rule matches. On an internet connection this is a constant stream, so at most 100 packets a second are logged in each direction: to this firewall and between networks. |
-| `logs.firewall.maxSize` | Largest size (MB) |
-| `logs.firewall.maxSizeHelp` | From 100 to 10240. The oldest entries go first. |
+| `logs.firewall.defaultPolicyHelp` | Traffic that no rule matches is always dropped. The internet sends it constantly, so the log takes at most 100 of these packets a second for traffic to this firewall, and 100 for traffic between networks. |
+| `logs.firewall.maxSize` | Maximum size (MB) |
+| `logs.firewall.maxSizeHelp` | From 100 to 10240. The oldest entries are deleted when either limit is reached. |
 
-The retention panel's help says that it covers every other log, and the source's help becomes "Packets matched by rules
-that have logging on, and what the default policy drops if that is logged."
+The retention panel's help says that it covers every other log. The source is called Firewall, and its help becomes
+"Packets matched by rules that have logging on, and what the default policy drops if that is logged."
 
 ## Everything else that touches logs
 
 - **Backup:** holds no logs, and still does not. `logs.firewall` is in the configuration, so it is in the backup.
 - **Factory reset:** deletes every journal, this namespace's and later ones' included, and all that forwarding keeps in
   `/var/lib/rsyslog` ([#681](https://github.com/andaru-project/andaru/issues/681)).
-- **Safe mode:** its filter logs nothing. The log stays readable.
+- **Safe mode:** keeps only the add-ons off, so the filter logs as the settings say. The filter of a box on which no
+  generation runs logs nothing. The log stays readable in both.
 - **Metrics:** node_exporter already watches `andaru-.+`, so it covers the reader and the second rsyslog. No series for
   losses: the log has them.
 - **Dashboard:** shows counters, not logs. Nothing changes.
@@ -220,7 +224,9 @@ that have logging on, and what the default policy drops if that is logged."
 Only what needs a real boot and an enforcing policy, in the services step of
 [the gate](2026-12-18-vm-gate-design.md):
 
-1. The default policy is logged, the LAN client tries a closed port, and `GET /api/v1/logs?source=firewall` shows it.
+1. The default policy is logged, a host on the WAN tries a closed port, and `GET /api/v1/logs?source=firewall` shows it.
+   The LAN client cannot: the installer's rule lets the LAN reach every port of the box. Its packet is one that a logged
+   rule refuses.
    Only here do the rule, the reader, the journal and the API run together under the enforcing policy.
 2. The forwarding has a listener on the LAN client, which receives that entry. It proves the second rsyslog's folder
    under SELinux.
@@ -278,9 +284,11 @@ Run later, in a VM that booted the first slice's image: the reader started early
 decided. Of 50 packets logged early in the boot, it wrote all in one boot and none in the next, where it took 4 s to
 start.
 
+Run with the third slice, in a container with systemd 259: the namespace's journald took its size limit from
+`/run/systemd/journald@firewall.conf.d` after a restart, and the image's again once that file was gone.
+
 Not run:
 
-- the limits from `/run/systemd/journald@firewall.conf.d`; the probe had them in `/etc`;
 - an add-on reading the namespace;
 - anything of pfBlockerNG's, whose documents were read at `32aa659f`;
 - the retention, and systemd's default sizes (10 %, 15 %, 4 GB), which are taken as documented.

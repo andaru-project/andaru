@@ -5,11 +5,13 @@ import { t } from '../i18n';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import { parseIp } from '../trafficFlow';
 import { CertificateSelect } from './CertificateSelect';
-import type { LogEntry, LogForwarding, LogSource, LogTransport, PKICA, SavedObject, LogSettings, Session } from '../types';
+import type { FirewallLogSettings, LogEntry, LogForwarding, LogSource, LogTransport, PKICA, SavedObject, LogSettings, Session } from '../types';
 import { trustableCertificates } from '../x509';
 
 // The image keeps 30 days while no setting says otherwise.
 const defaultRetentionDays = 30;
+// The firewall log's journal has limits of its own: 30 days too, and this size.
+const defaultMaxSizeMB = 1024;
 
 const sources: LogSource[] = ['firewall', 'dhcp', 'dns', 'andaru'];
 const periods = { hour: 3600, day: 86400, week: 7 * 86400, all: 0 } as const;
@@ -125,7 +127,7 @@ function LogViewer({ api, onSessionLost }: { api: ApiClient; onSessionLost(): vo
 
 interface SettingsProps { api: ApiClient; canWrite: boolean; onSaved(): void; onSessionLost(): void }
 
-// The retention and forwarding panels save one settings object, each its own fields, on the version either last saw.
+// The panels save one settings object, each its own fields, on the version either last saw.
 function LogSettingsPanels({ api, canWrite, canManageCertificates, onSaved, onSessionLost }: SettingsProps & { canManageCertificates: boolean }) {
   const [saved, setSaved] = useState<SavedObject<LogSettings> | null>();
   const [readFailure, setReadFailure] = useState('');
@@ -175,6 +177,7 @@ function LogSettingsPanels({ api, canWrite, canManageCertificates, onSaved, onSe
         </Alert>
       )}
       <RetentionSettings {...panel} />
+      <FirewallLog {...panel} />
       <ForwardingSettings {...panel} cas={casFailed ? null : cas} casFailed={casFailed} readingCAs={readingCAs} onRetryCAs={readCAs} canManageCertificates={canManageCertificates} />
     </>
   );
@@ -206,7 +209,7 @@ function RetentionSettings({ api, canWrite, saved, reading, onReload, onSaved, o
   const [failure, setFailure] = useState('');
   const [stale, setStale] = useState(false);
   const [notice, setNotice] = useState('');
-  // A newly read or saved retention replaces what is typed; the forwarding panel's save leaves it.
+  // A newly read or saved retention replaces what is typed; another panel's save leaves it.
   const [shown, setShown] = useState(current);
   if (shown !== current) {
     setShown(current);
@@ -218,7 +221,7 @@ function RetentionSettings({ api, canWrite, saved, reading, onReload, onSaved, o
     setStale(false);
   }
 
-  const valid = typeof days === 'number' && Number.isInteger(days) && days >= 1 && days <= 90;
+  const valid = validDays(days);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -256,6 +259,92 @@ function RetentionSettings({ api, canWrite, saved, reading, onReload, onSaved, o
                   {canWrite && <Button type="submit" className="no-shrink" loading={busy} disabled={!valid || days === current}>{t('common.save')}</Button>}
                 </Group>
               )} />
+          )}
+          {notice && <Alert role="status">{notice}</Alert>}
+        </Stack>
+      </form>
+    </Paper>
+  );
+}
+
+const within = (value: unknown, min: number, max: number) => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+const validDays = (value: unknown) => within(value, 1, 90);
+const validSize = (value: unknown) => within(value, 100, 10240);
+
+interface FirewallLogDraft { retentionDays: number | string; maxSizeMB: number | string; defaultPolicy: boolean }
+
+// firewallLogDraft reads the saved settings, guarding values the engine should never send.
+const firewallLogDraft = (f: FirewallLogSettings | undefined): FirewallLogDraft => ({
+  retentionDays: f && validDays(f.retentionDays) ? f.retentionDays! : defaultRetentionDays,
+  maxSizeMB: f && validSize(f.maxSizeMB) ? f.maxSizeMB! : defaultMaxSizeMB,
+  defaultPolicy: f?.defaultPolicy === true,
+});
+
+function FirewallLog({ api, canWrite, saved, reading, onReload, onSaved, onSessionLost }: PanelProps) {
+  const current = firewallLogDraft(saved?.value.firewall);
+  const [draft, setDraft] = useState(current);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [stale, setStale] = useState(false);
+  const [notice, setNotice] = useState('');
+  // Newly read or saved settings replace what is typed; another panel's save leaves it.
+  const currentText = JSON.stringify(current);
+  const [shown, setShown] = useState(currentText);
+  if (shown !== currentText) {
+    setShown(currentText);
+    setDraft(current);
+  }
+  const [shownSaved, setShownSaved] = useState(saved);
+  if (shownSaved !== saved) {
+    setShownSaved(saved);
+    setStale(false);
+  }
+
+  const valid = validDays(draft.retentionDays) && validSize(draft.maxSizeMB);
+  const disabled = !canWrite || busy;
+  const patch = (change: Partial<FirewallLogDraft>) => {
+    setDraft((d) => ({ ...d, ...change }));
+    setNotice('');
+    setFailure('');
+  };
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (disabled || !valid || saved === undefined) return;
+    setBusy(true);
+    setFailure('');
+    setNotice('');
+    try {
+      const firewall = { retentionDays: Number(draft.retentionDays), maxSizeMB: Number(draft.maxSizeMB), defaultPolicy: draft.defaultPolicy };
+      onSaved(await api.saveLogSettings({ ...saved?.value, firewall }, saved?.version ?? '0'));
+      setNotice(t('logs.firewall.saved'));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return onSessionLost();
+      if (error instanceof ApiError && error.status === 412) setStale(true);
+      else setFailure(saveFailure(error, new Map(), t('logs.firewall.what')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Paper component="section" withBorder p="md" aria-labelledby="logs-firewall">
+      <form onSubmit={(event) => void submit(event)} noValidate>
+        <Stack gap="sm">
+          <Title order={3} size="h5" id="logs-firewall">{t('logs.firewall.title')}</Title>
+          {failure && <Alert color="red" role="alert">{failure}</Alert>}
+          {stale && <ChangedElsewhere reading={reading} onReload={onReload} />}
+          {saved === undefined ? (reading && <Loader size="sm" aria-label={t('logs.firewall.loading')} />) : (
+            <>
+              <Switch label={t('logs.firewall.defaultPolicy')} description={t('logs.firewall.defaultPolicyHelp')} checked={draft.defaultPolicy} disabled={disabled}
+                onChange={(event) => patch({ defaultPolicy: event.currentTarget.checked })} />
+              <NumberInput label={t('logs.firewall.retention')} description={t('logs.firewall.retentionHelp')} min={1} max={90} allowDecimal={false} allowNegative={false} clampBehavior="strict" styles={{ wrapper: { maxWidth: '10rem' } }}
+                disabled={disabled} value={draft.retentionDays} onChange={(retentionDays) => patch({ retentionDays })} error={validDays(draft.retentionDays) ? undefined : t('logs.retention.range')} />
+              {/* Clamped as typed, a size could not be typed: its first digits are below the smallest. */}
+              <NumberInput label={t('logs.firewall.maxSize')} description={t('logs.firewall.maxSizeHelp')} min={100} max={10240} step={100} allowDecimal={false} allowNegative={false} clampBehavior="none" styles={{ wrapper: { maxWidth: '10rem' } }}
+                disabled={disabled} value={draft.maxSizeMB} onChange={(maxSizeMB) => patch({ maxSizeMB })} error={validSize(draft.maxSizeMB) ? undefined : t('logs.firewall.maxSizeRange')} />
+              {canWrite && <Group><Button type="submit" loading={busy} disabled={!valid || JSON.stringify(draft) === currentText}>{t('common.save')}</Button></Group>}
+            </>
           )}
           {notice && <Alert role="status">{notice}</Alert>}
         </Stack>
@@ -343,7 +432,7 @@ function ForwardingSettings({ canWrite, saved, reading, onReload, onSaved, onSes
     field?.focus();
   }, [errorFocusTick]);
 
-  // A newly read or saved forwarding replaces what is typed; the retention panel's save leaves it.
+  // A newly read or saved forwarding replaces what is typed; another panel's save leaves it.
   const savedPayload = JSON.stringify(forwardingPayload(forwardingDraft(saved?.value.forwarding)));
   const [shown, setShown] = useState(savedPayload);
   if (shown !== savedPayload) {

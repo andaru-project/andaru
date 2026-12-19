@@ -19,10 +19,19 @@ const (
 )
 
 // logSettings is how long the journal keeps logs, and where it forwards them. Without a retention the image's default
-// applies, 30 days.
+// applies, 30 days. Firewall is the firewall log's, which has a journal of its own.
 type logSettings struct {
 	RetentionDays int            `json:"retentionDays,omitempty"`
+	Firewall      *firewallLog   `json:"firewall,omitempty"`
 	Forwarding    *logForwarding `json:"forwarding,omitempty"`
+}
+
+// firewallLog is how long the firewall log keeps packets, how large it grows, and whether it holds what the default
+// policy drops. Without a value the image's default applies, 30 days and 1024 MB.
+type firewallLog struct {
+	RetentionDays int  `json:"retentionDays,omitempty"`
+	MaxSizeMB     int  `json:"maxSizeMB,omitempty"`
+	DefaultPolicy bool `json:"defaultPolicy,omitempty"`
 }
 
 // logForwarding sends the journal's entries of Sources to one syslog server, in RFC 5424. Port 0 is the transport's

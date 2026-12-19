@@ -492,8 +492,9 @@ func (r *renderer) filterChains() {
 	}
 
 	// What the rules leave the default policy drops: it counts as a rule does, by its own ID.
-	input = append(input, f.policyDrop("input", policySlotInput))
-	forward = append(forward, f.policyDrop("forward", policySlotForward))
+	logged := d.Logs != nil && d.Logs.Firewall != nil && d.Logs.Firewall.DefaultPolicy
+	input = append(input, f.policyDrop("input", policySlotInput, logged)...)
+	forward = append(forward, f.policyDrop("forward", policySlotForward, logged)...)
 
 	var body strings.Builder
 	for _, s := range f.sets {
@@ -1033,11 +1034,17 @@ func logPacket(action, id string) string {
 // connection no rule allowed has no counter in the map, and the line ends there.
 var connectionCount = "ct state established,related counter name ct mark & " + ruleSlotMask + " map @connections"
 
-// policyDrop is a chain's last line: it counts what the default policy drops, as a block rule's line counts what it
-// refuses.
-func (f *filter) policyDrop(chain string, slot int) string {
-	f.namedCounter("attempts", slot, policyCounter+chain)
-	return fmt.Sprintf("counter meta mark set meta mark & %s | %s goto block_drop comment %q", ruleSlotKeep, slotMark(slot), policyCounter+chain)
+// policyDrop is a chain's end: its last line counts what the default policy drops, as a block rule's line counts what it
+// refuses. With logged, a line before it logs them. Anyone on the internet can fill that log, so it has a limit, which a
+// rule's does not; the counter counts every packet.
+func (f *filter) policyDrop(chain string, slot int, logged bool) []string {
+	id := policyCounter + chain
+	f.namedCounter("attempts", slot, id)
+	var lines []string
+	if logged {
+		lines = []string{"limit rate 100/second burst 500 packets " + logPacket("drop", id)}
+	}
+	return append(lines, fmt.Sprintf("counter meta mark set meta mark & %s | %s goto block_drop comment %q", ruleSlotKeep, slotMark(slot), id))
 }
 
 // namedCounter declares the counter of kind, attempts or connections, of the rule in slot, and the map element that

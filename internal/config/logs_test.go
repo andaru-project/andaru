@@ -25,6 +25,35 @@ func TestLogRetention(t *testing.T) {
 	}
 }
 
+// The firewall log keeps 100 to 10240 MB for 1 to 90 days; a setting left out keeps the default.
+func TestFirewallLogSettings(t *testing.T) {
+	with := func(f any) map[string]any {
+		d := fixtureMap(t)
+		d["logs"] = map[string]any{"firewall": f}
+		return d
+	}
+	for _, c := range []struct {
+		settings map[string]any
+		want     firewallLog
+	}{
+		{map[string]any{}, firewallLog{}},
+		{map[string]any{"defaultPolicy": true}, firewallLog{DefaultPolicy: true}},
+		{map[string]any{"retentionDays": 1, "maxSizeMB": 100, "defaultPolicy": false}, firewallLog{RetentionDays: 1, MaxSizeMB: 100}},
+		{map[string]any{"retentionDays": 90, "maxSizeMB": 10240}, firewallLog{RetentionDays: 90, MaxSizeMB: 10240}},
+	} {
+		if got := accepted(t, with(c.settings)); got.Logs == nil || got.Logs.Firewall == nil || *got.Logs.Firewall != c.want {
+			t.Errorf("%v: %+v", c.settings, got.Logs)
+		}
+	}
+	for field, values := range map[string][]any{
+		"retentionDays": {0, 91, "30"}, "maxSizeMB": {0, 99, 10241, "1024"}, "defaultPolicy": {"true", 1},
+	} {
+		for _, v := range values {
+			refusedAt(t, with(map[string]any{field: v}), "/logs/firewall/"+field)
+		}
+	}
+}
+
 // Forwarding names a server, a transport and at least one source; a CA is a TLS forwarding's, and of this
 // configuration. A disabled one keeps its syntax.
 func TestLogForwarding(t *testing.T) {

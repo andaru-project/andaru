@@ -25,6 +25,30 @@ func TestJournalRetention(t *testing.T) {
 	}
 }
 
+// The firewall log's drop-in comes with its settings only, and holds both limits, as it replaces the image's file whole:
+// a limit that is not set is the image's.
+func TestFirewallJournal(t *testing.T) {
+	with := func(f map[string]any) Result {
+		return render(t, change(t, fixture(t, "openvpn"), func(d map[string]any) { d["logs"] = map[string]any{"firewall": f} }))
+	}
+	if r := render(t, fixture(t, "openvpn")); slices.ContainsFunc(r.Files, func(f File) bool { return f.Path == JournaldFirewallDropIn }) {
+		t.Fatal("a drop-in without a setting")
+	}
+	f := metricsFile(t, with(map[string]any{"retentionDays": 7, "maxSizeMB": 200}), JournaldFirewallDropIn)
+	if f.Content != "[Journal]\nSystemMaxUse=200M\nMaxRetentionSec=7day\n" || f.Mode != "0644" || !slices.Equal(f.Sources, []string{"/logs"}) {
+		t.Fatalf("drop-in %+v", f)
+	}
+	image, err := os.ReadFile("../../packaging/systemd/journald@firewall.conf.d/50-andaru.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(metricsFile(t, with(map[string]any{}), JournaldFirewallDropIn).Content), "\n") {
+		if !slices.Contains(strings.Split(string(image), "\n"), line) {
+			t.Errorf("%s is not the image's default", line)
+		}
+	}
+}
+
 // Forwarding renders rsyslog's configuration while it is enabled, with the sources it names in the Logs screen's
 // order, the transport's default port, and for TLS the chosen CA or else the system's. The firewall log is an rsyslog's
 // of its own.

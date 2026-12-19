@@ -426,7 +426,15 @@ export interface LogEntry {
 
 export interface LogSettings {
   retentionDays?: number;
+  firewall?: FirewallLogSettings;
   forwarding?: LogForwarding;
+}
+
+// The firewall log's own journal, and whether it holds what the default policy drops.
+export interface FirewallLogSettings {
+  retentionDays?: number;
+  maxSizeMB?: number;
+  defaultPolicy?: boolean;
 }
 
 export type LogTransport = 'udp' | 'tcp' | 'tls';
