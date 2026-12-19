@@ -1,7 +1,7 @@
 #!/bin/sh
 # The box's side of the gate's factory reset step (gate.sh): no log from before the reset is left, and the journals log
 # again. Only a booted box runs journald, with its files open, its namespaces and the enforcing policy.
-#   logs.sh old   before the reset: logs an entry in the main journal and in the firewall log's
+#   logs.sh old   before the reset: logs an entry in the main journal and in the firewall log's journal
 #   logs.sh new   after it: no file holds those entries, new ones reach both journals, and SELinux
 #                 has denied nothing since the reset emptied the audit log (denials.sh, beside it)
 set -eu

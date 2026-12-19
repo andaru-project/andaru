@@ -563,16 +563,29 @@ func TestResetDeletesLogs(t *testing.T) {
 	}
 }
 
-// A log that cannot be deleted fails the reset, which a retry goes on with, and the journals restart all the same: the
-// failure is logged to a file that stays until the retry.
-func TestUndeletableLogIsLogged(t *testing.T) {
+// A log that cannot be deleted fails the reset, which a retry goes on with, and the journals restart all the same, once
+// the other logs are gone. A directory the box does not have is no failure.
+func TestUndeletableLogRestartsJournals(t *testing.T) {
 	b := newBox(t)
 	b.logs()
-	dir := filepath.Join(b.env.LogRoot, "var/lib/lastlog")
-	if err := os.RemoveAll(dir); err != nil {
-		t.Fatal(err)
+	dir := filepath.Join(b.env.LogRoot, "run/log")
+	for _, gone := range []string{dir, filepath.Join(b.env.LogRoot, "var/lib/systemd/pstore")} {
+		if err := os.RemoveAll(gone); err != nil {
+			t.Fatal(err)
+		}
 	}
 	write(t, dir, "a file where a directory belongs")
+	run := b.env.Run
+	b.env.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if slices.Contains(args, "systemd-journald.service") {
+			for _, log := range []string{"var/log/journal/0123/system.journal", "var/lib/rsyslog/imjournal.state", "var/lib/lastlog/lastlog2.db"} {
+				if _, err := os.Stat(filepath.Join(b.env.LogRoot, log)); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("%s is left as the journals restart: %v", log, err)
+				}
+			}
+		}
+		return run(ctx, name, args...)
+	}
 	b.plan()
 	if op, err := Resume(context.Background(), b.env); err == nil || op.Phase != TornDown {
 		t.Fatalf("phase %s: %v", op.Phase, err)

@@ -397,7 +397,7 @@ of `/var/lib/andaru`, keeping the directory and its marker `.andaru-reset`. It
 refuses to start when a mount sits inside the tree, and stops when the tree it
 finds lacks the marker, as after a boot without the data partition. Then it deletes the logs
 ([#681](https://github.com/andaru-project/andaru/issues/681)): the files of every journal, whatever its namespace, in
-`/var/log/journal` and `/run/log/journal`, log forwarding's queues and positions in `/var/lib/rsyslog`, and the crash
+`/var/log/journal`, and all in `/run/log`, log forwarding's queues and positions in `/var/lib/rsyslog`, and the crash
 dumps and last logins in `/var/lib`; every other file in `/var/log` is emptied in place, as its program may hold it open.
 It restarts each journald that runs, which starts new files. A reset given up or failed before this point leaves the
 logs, and what the box logs after it, the rest of the reset included, stays; a reset that resumes at this point deletes

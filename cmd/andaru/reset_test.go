@@ -79,7 +79,7 @@ func (b *resetBench) plan(t *testing.T, phase reset.Phase, live bool) {
 	}
 }
 
-// Without a root, a reset deletes no log.
+// An Env without a LogRoot deletes no log; the production one has it.
 func TestProductionResetDeletesLogs(t *testing.T) {
 	if root := productionResetEnv("").LogRoot; root != "/" {
 		t.Errorf("logs are deleted under %q", root)

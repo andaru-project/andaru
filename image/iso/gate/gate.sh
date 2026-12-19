@@ -97,7 +97,7 @@ add_layer() {
 }
 
 # box_payload GATE DIR: builds in DIR (new) the files the gate runs on the box, from GATE (this directory): denials.sh,
-# update.sh, and for the add-on step addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the
+# logs.sh, update.sh, and for the add-on step addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the
 # engine's cache, and gate.pub, the new key that catalog is signed with; then prints them as a gzipped tar in base64.
 box_payload() {
 	here=$1 dir=$2
