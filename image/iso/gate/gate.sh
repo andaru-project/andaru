@@ -299,15 +299,18 @@ services() {
 	check "the services' configuration is confirmed" 200 '.state == "confirmed"' POST "/api/v1/applies/$(jq -r .id "$work/body")/confirmation"
 	until_check "UPnP does not run" .serviceActive /api/v1/status/upnp
 	until_check "IPsec does not run with its connection" '.serviceActive and [.items[].applied] == [true]' /api/v1/status/vpn/ipsec
-	# The firewall log's forwarding starts at the end of its journal, so a packet is sent until one was forwarded.
+	# The firewall log's forwarding starts at the end of its journal, so packets are sent until one was forwarded. Each is
+	# in the log once: a try is one packet, as it ends before the kernel would send its SYN again, after 1 s.
 	end=$(($(date +%s) + 300))
-	until [ "$(api GET '/api/v1/logs?source=firewall')" = 200 ] &&
-		jq -e --arg to " DST=$MGMT PROTO=TCP .* DPT=$REFUSED\$" \
-			'any(.items[]; .message | startswith("andaru reject rul_") and test($to))' "$work/body" >/dev/null &&
+	sent=0
+	until [ "$(api GET '/api/v1/logs?source=firewall&limit=500')" = 200 ] &&
+		jq -e --argjson sent "$sent" --arg to " DST=$MGMT PROTO=TCP .* DPT=$REFUSED\$" \
+			'[.items[].message | select(startswith("andaru reject rul_") and test($to))] | length == $sent' "$work/body" >/dev/null &&
 		grep -aqs " andaru-firewall .*andaru reject rul_.* DPT=$REFUSED" "$work/syslog"; do
 		[ "$(date +%s)" -lt "$end" ] ||
-			fail "the refused packet is not in the firewall log, or not at the syslog server: $(tail -c 2000 "$work/body" "$work/syslog" 2>&1)"
-		curl -s --max-time 2 -o /dev/null "http://$MGMT:$REFUSED" || :
+			fail "the $sent refused packets are not in the firewall log once each, or none is at the syslog server: $(tail -c 2000 "$work/body" "$work/syslog" 2>&1)"
+		curl -s --max-time 0.9 -o /dev/null "http://$MGMT:$REFUSED" || :
+		sent=$((sent + 1))
 		sleep 2
 	done
 }
@@ -500,7 +503,7 @@ as_root denials 120 'sh denials.sh boot' || fail "the box's check found SELinux 
 [ -z "$api_failed" ] || fail "the services step failed (above); the box's denials since the boot: $(echo "$out" | tail -n 40)"
 
 as_root logs 60 "systemd-run -q --wait -u gate-error sh -c 'echo \"<3>gate\" >&2' && journalctl --sync &&
-	journalctl -q -u gate-error -p err..err | grep 'gate$' && ! journalctl -q -k --grep '^andaru ' | grep ." ||
+	journalctl -q -u gate-error -p err..err | grep 'gate$' && journalctl -q -k -o cat >kernel && [ -s kernel ] && ! grep '^andaru ' kernel" ||
 	fail "a service's <3> line is not an error, or the kernel's log holds logged packets: $(echo "$out" | tail -n 20)"
 
 log "an update signed with a key the box does not trust"
