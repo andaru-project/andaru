@@ -58,7 +58,7 @@ console_fingerprint() {
 
 # fetch_registry FILE: writes the registry's program, a static one, to FILE.
 fetch_registry() {
-	skopeo copy -q "docker://$REGISTRY_IMAGE" "dir:$1.image" || return
+	skopeo copy -q --retry-times 3 "docker://$REGISTRY_IMAGE" "dir:$1.image" || return
 	jq -r '.layers[].digest | sub("^sha256:"; "")' "$1.image/manifest.json" | while read -r layer; do
 		tar -xzOf "$1.image/$layer" bin/registry 2>/dev/null || :
 	done >"$1"
@@ -276,8 +276,8 @@ services() {
 	until_check "UPnP does not run" .serviceActive /api/v1/status/upnp
 	until_check "IPsec does not run with its connection" '.serviceActive and [.items[].applied] == [true]' /api/v1/status/vpn/ipsec
 }
-# update VERB STATUS FILTER: asks the box for the update operation VERB, again for up to 300 s while the box's own check
-# for updates runs, and checks the answer as check does.
+# update VERB STATUS FILTER: asks the box for the update operation VERB, again for up to 300 s another operation
+# runs, and checks the answer as check does. stage answers before it has the box's lock (update.sh).
 update() {
 	end=$(($(date +%s) + 300))
 	while got=$(api POST "/api/v1/system/update/$1") && [ "$got" = 409 ]; do
@@ -288,19 +288,54 @@ update() {
 		fail "the update's $1 answers $got: $(cat "$work/body")"
 	fi
 }
-# rebooted DIGEST: reboots the box through the web API, and checks that it runs the image DIGEST, with the same web
-# interface, accounts and configuration.
+# same_box: after a reboot, the box comes back with the web interface's certificate $first, the password and the change
+# $change confirmed and live.
+same_box() {
+	web
+	[ "$fingerprint" = "$first" ] || fail "after the reboot the certificate is $fingerprint, not $first"
+	sign_in "$password"
+	check "the configuration confirmed and live after the reboot" 200 '.pointers.confirmed == $id and .pointers.live == $id' GET /api/v1/applies
+}
+# rebooted DIGEST: reboots the box through the web API, and checks that it is the same box on the image DIGEST.
 rebooted() {
 	mark=$(wc -c <"$console")
 	update reboot 202 .
 	expect 'BdsDxe: starting' 300 # the firmware: the login screen shows the fingerprint too, before the reboot
 	mark=$(wc -c <"$console")
-	web
-	[ "$fingerprint" = "$first" ] || fail "after the reboot into $1 the certificate is $fingerprint, not $first"
-	sign_in "$password"
+	same_box
 	# Until a check, the API shows what it knew before the reboot, as both images have the same version.
 	update check 200 ".booted.digest == \"$1\" and .staged == null"
-	check "the configuration is live and confirmed on $1" 200 '.pointers.confirmed == $id and .pointers.live == $id' GET /api/v1/applies
+}
+# serve_update: makes an update from the image on the ISO, signs it with a new key ($work/update.pub), and serves it
+# under the name the box tracks. Sets the digests installed and new, and repo, the repository the box tracks.
+serve_update() {
+	mkdir "$work/image"
+	xorriso -osirrox on -indev "$iso" -extract /andaru.oci "$work/andaru.oci" 2>/dev/null || fail "cannot read the image on $iso"
+	tar -C "$work/image" -xf "$work/andaru.oci"
+	rm "$work/andaru.oci"
+	installed=$(jq -er '.manifests[0].digest' "$work/image/index.json")
+	new=$(add_layer "$work/image")
+	# The box's check finds no registry yet, but its answer says what the box runs and tracks.
+	api POST /api/v1/system/update/check >/dev/null
+	until_check "the box does not say it runs the ISO's image" ".booted.digest == \"$installed\"" /api/v1/system/update
+	tracked=$(jq -er .booted.image "$work/body")
+	repo=${tracked%:*}
+	cat >"$work/registry.yml" <<CONF
+version: 0.1
+storage: {filesystem: {rootdirectory: $work/registry.data}}
+http: {addr: "$REGISTRY"}
+CONF
+	OTEL_TRACES_EXPORTER=none "$work/registry" serve "$work/registry.yml" >"$work/registry.log" 2>&1 &
+	registry=$!
+	curl -sS --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null "http://$REGISTRY/v2/" || fail "the registry does not start: $(cat "$work/registry.log")"
+	echo gate >"$work/passphrase" # skopeo wants one
+	skopeo generate-sigstore-key --output-prefix "$work/update" --passphrase-file "$work/passphrase" >/dev/null
+	mkdir "$work/registries.d"
+	printf 'docker:\n  %s:\n    use-sigstore-attachments: true\n' "$REGISTRY" >"$work/registries.d/gate.yaml"
+	skopeo --insecure-policy --registries.d "$work/registries.d" copy -q --preserve-digests --dest-tls-verify=false \
+		--sign-by-sigstore-private-key "$work/update.private" --sign-passphrase-file "$work/passphrase" --sign-identity "$tracked" \
+		"oci:$work/image" "docker://$REGISTRY/${repo##*/}:${tracked##*:}" || fail "cannot push the update"
+	rm -r "$work/image"
 }
 # session PASSWORD: asks for a new session as admin, and prints the status. It runs in a subshell, so it leaves the
 # CSRF token to sign_in.
@@ -388,10 +423,7 @@ log "reboot"
 keys mon 'system_powerdown\n'
 halted 300
 boot
-web
-[ "$fingerprint" = "$first" ] || fail "after the reboot the certificate is $fingerprint, not $first"
-sign_in "$password"
-check "the install settings confirmed and live after the reboot" 200 '.pointers.confirmed == $id and .pointers.live == $id' GET /api/v1/applies
+same_box
 
 log "console login"
 keys ser '\r' # a fresh prompt
@@ -438,41 +470,16 @@ api_failed=''
 (services) || api_failed=true
 as_root denials 120 'sh denials.sh boot' || fail "the box's check found SELinux denials with the services on, or failed: $(echo "$out" | tail -n 40)"
 [ -z "$api_failed" ] || fail "the services step failed (above); the box's denials since the boot: $(echo "$out" | tail -n 40)"
+
 log "an update signed with a key the box does not trust"
 sign_in "$password" # the steps above signed in in subshells, which kept their CSRF tokens
 check "the services' configuration is live" 200 '.pointers.confirmed == .pointers.live' GET /api/v1/applies
 change=$(jq -er .pointers.live "$work/body")
-mkdir "$work/image"
-xorriso -osirrox on -indev "$iso" -extract /andaru.oci "$work/andaru.oci" 2>/dev/null || fail "cannot read the image on $iso"
-tar -C "$work/image" -xf "$work/andaru.oci"
-rm "$work/andaru.oci"
-installed=$(jq -er '.manifests[0].digest' "$work/image/index.json")
-new=$(add_layer "$work/image")
-# The box's check finds no registry yet, but its answer says what the box runs and tracks.
-api POST /api/v1/system/update/check >/dev/null
-until_check "the box does not say it runs the ISO's image" ".booted.digest == \"$installed\"" /api/v1/system/update
-tracked=$(jq -er .booted.image "$work/body")
-repo=${tracked%:*}
-cat >"$work/registry.yml" <<CONF
-version: 0.1
-storage: {filesystem: {rootdirectory: $work/registry.data}}
-http: {addr: "$REGISTRY"}
-CONF
-OTEL_TRACES_EXPORTER=none "$work/registry" serve "$work/registry.yml" >"$work/registry.log" 2>&1 &
-registry=$!
-curl -sS --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null "http://$REGISTRY/v2/" || fail "the registry does not start: $(cat "$work/registry.log")"
-echo gate >"$work/passphrase" # skopeo wants one
-skopeo generate-sigstore-key --output-prefix "$work/update" --passphrase-file "$work/passphrase" >/dev/null
-mkdir "$work/registries.d"
-printf 'docker:\n  %s:\n    use-sigstore-attachments: true\n' "$REGISTRY" >"$work/registries.d/gate.yaml"
-skopeo --insecure-policy --registries.d "$work/registries.d" copy -q --preserve-digests --dest-tls-verify=false \
-	--sign-by-sigstore-private-key "$work/update.private" --sign-passphrase-file "$work/passphrase" --sign-identity "$tracked" \
-	"oci:$work/image" "docker://$REGISTRY/${repo##*/}:${tracked##*:}" || fail "cannot push the update"
-rm -r "$work/image"
+serve_update
 as_root registry 60 "sh update.sh registry $repo $REGISTRY" || fail "the box's registry settings: $(echo "$out" | tail -n 20)"
 update stage 202 .
 until_check "the update is not refused for its signature" \
-	'.state == "error" and .staged == null and (.error | tostring | test("signature"))' /api/v1/system/update
+	'.state == "error" and .staged == null and (.error | tostring | test("signature verification failed"))' /api/v1/system/update
 
 log "the same update, with its key trusted"
 as_root trust 60 "cat >gate-update.pub <<'EOF' && sh update.sh trust $repo\r$(cat "$work/update.pub")\rEOF" || fail "the box's key: $(echo "$out" | tail -n 20)"

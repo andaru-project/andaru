@@ -1,7 +1,8 @@
 #!/bin/sh
 # The install gate's update step, on the installed box. gate.sh runs it as root on the serial console:
 #   update.sh registry REPO ADDRESS   pulls of REPO, the repository the box tracks, go to the gate's registry at ADDRESS,
-#                                     over HTTP, with the signatures beside the images
+#                                     over HTTP, with the signatures beside the images; and the box checks for updates
+#                                     only when asked, until its next boot
 #   update.sh trust REPO              REPO's images must be signed with the gate's key (gate-update.pub, beside this
 #                                     script), in place of Andaru's
 # Both write to /etc, so that they hold after the update. What verifies an image, /etc/containers/policy.json, stays the
@@ -12,6 +13,9 @@ cd "$(dirname "$0")"
 repo=$2
 case $1 in
 registry)
+	# A check of its own, up to 16 minutes after the boot, holds the lock that staging an update needs, and the API has
+	# answered 202 by the time staging fails for it.
+	systemctl stop andaru-update-check.timer andaru-update-check.service
 	# In place of the file that names the Quay mirror: a second entry for REPO would not take its mirror away.
 	cat >/etc/containers/registries.conf.d/50-andaru-mirror.conf <<CONF
 [[registry]]

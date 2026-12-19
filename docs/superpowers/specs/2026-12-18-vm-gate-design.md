@@ -90,7 +90,8 @@ What the step needs:
   is copied over the file in `/etc`, so it is still there after the reboots. The VM is deleted anyway.
 - **The booted digest** is read from the web API after a new update check. Until then the API shows the state from
   before the reboot, because the update has the same version as the tested image. The API also answers 409 while the
-  box's own update check runs; the gate tries again, for a limited time.
+  box's own update check runs; the gate tries again, for a limited time. Staging answers before it knows, so the gate
+  stops the box's timed check before it.
 
 Updating from the previous release is left out until Andaru has a release whose data must be kept.
 
