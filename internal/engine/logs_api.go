@@ -74,9 +74,11 @@ type logsPage struct {
 	NextCursor string     `json:"nextCursor,omitempty"`
 }
 
+var journalctl = "/usr/bin/journalctl" // tests replace it
+
 // readJournal runs journalctl with args and returns up to limit entries and the last one's cursor; tests replace it.
 var readJournal = func(ctx context.Context, args []string, limit int) ([]logEntry, string, error) {
-	cmd := exec.CommandContext(ctx, "/usr/bin/journalctl", args...)
+	cmd := exec.CommandContext(ctx, journalctl, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &limitedBuffer{buf: &stderr, limit: maxAddonStderrBytes}
 	out, err := cmd.StdoutPipe()

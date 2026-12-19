@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -53,6 +54,10 @@ func TestLogsAPI(t *testing.T) {
 	if rec := get("?source=dhcp&since=2026-12-03T17:44:20Z&limit=1&cursor=s%3D9%3Bi%3D1"); rec.Body.String() != "{\"items\":[]}\n" {
 		t.Errorf("a page past its start: %s", rec.Body)
 	}
+	// An entry at the start itself belongs to the page.
+	if rec := get("?source=dhcp&since=2026-12-03T17:44:19.865578Z&limit=1&cursor=s%3D9%3Bi%3D1"); !strings.Contains(rec.Body.String(), `"lease"`) {
+		t.Errorf("a page that ends at its start: %s", rec.Body)
+	}
 	if get("?source=dhcp&since=2026-12-03T17:00:00Z"); !slices.Contains(args, "--since=@1796317200.000000") {
 		t.Errorf("args %q lack the start", args)
 	}
@@ -85,8 +90,24 @@ func TestLogsAPI(t *testing.T) {
 	}
 }
 
+// No entries is an answer only from a journalctl that succeeded.
+func TestReadJournalFailure(t *testing.T) {
+	orig := journalctl
+	t.Cleanup(func() { journalctl = orig })
+	for program, fails := range map[string]bool{"true": false, "false": true} { // exit 0 and 1, without a word
+		path, err := exec.LookPath(program)
+		if err != nil {
+			t.Fatal(err)
+		}
+		journalctl = path
+		if entries, _, err := readJournal(t.Context(), nil, 1); (err != nil) != fails || len(entries) != 0 {
+			t.Errorf("%s: %v %v", program, entries, err)
+		}
+	}
+}
+
 func TestParseJournalJSON(t *testing.T) {
-	out := `{"__CURSOR":"c1","__REALTIME_TIMESTAMP":"1796319859865578","PRIORITY":"4","SYSLOG_IDENTIFIER":"kernel","MESSAGE":"andaru rul_1 IN=ens18 OUT= SRC=192.0.2.1"}
+	out := `{"__CURSOR":"c1","__REALTIME_TIMESTAMP":"1796319859865578","PRIORITY":"4","SYSLOG_IDENTIFIER":"andaru-firewall","MESSAGE":"andaru drop rul_1 IN=ens18 OUT= SRC=192.0.2.1"}
 {"__CURSOR":"c2","__REALTIME_TIMESTAMP":"1796319859000000","_SYSTEMD_UNIT":"andaru-engine.service","MESSAGE":[104,105,255]}
 {"__CURSOR":"c3","__REALTIME_TIMESTAMP":"1796319858000000","PRIORITY":["3","6"],"SYSLOG_IDENTIFIER":["a","b"],"MESSAGE":null}
 `
@@ -94,7 +115,7 @@ func TestParseJournalJSON(t *testing.T) {
 	if err != nil || cursor != "c2" || len(entries) != 2 {
 		t.Fatalf("%v %q %v", entries, cursor, err)
 	}
-	if e := entries[0]; e.Time != "2026-12-03T17:44:19.865578Z" || e.Priority != 4 || e.Identifier != "kernel" || e.Message != "andaru rul_1 IN=ens18 OUT= SRC=192.0.2.1" {
+	if e := entries[0]; e.Time != "2026-12-03T17:44:19.865578Z" || e.Priority != 4 || e.Identifier != "andaru-firewall" || e.Message != "andaru drop rul_1 IN=ens18 OUT= SRC=192.0.2.1" {
 		t.Errorf("first %+v", e)
 	}
 	// No priority reads as journald's default; bytes that are not UTF-8 are replaced; the unit stands in for an identifier.
