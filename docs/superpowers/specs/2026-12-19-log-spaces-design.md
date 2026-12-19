@@ -72,7 +72,7 @@ The fields carry the same names as pfBlockerNG's after the prefix, so that one p
 | --- | --- | --- |
 | `ANDARU_ACTION` | `accept`, `drop`, `reject`, or `translate` for a port forward | `PFB_ACTION`: `permit`, `block`, `match` |
 | `ANDARU_RULE` | The rule's, port forward's or policy's ID | `PFB_RULE` |
-| `ANDARU_PROTOCOL` | `TCP`, `UDP`, `ICMP`; a number when it has no name here | `PFB_PROTOCOL` |
+| `ANDARU_PROTOCOL` | `TCP`, `UDP`, `ICMP`, `ICMPv6`, `ESP`, `AH`; a number for any other | `PFB_PROTOCOL` |
 | `ANDARU_SOURCE`, `ANDARU_DESTINATION` | The addresses | Same |
 | `ANDARU_SOURCE_PORT`, `ANDARU_DESTINATION_PORT` | The ports, if the packet shows them | Same |
 | `ANDARU_DEVICE` | The interface the packet came in on | `PFB_DEVICE` |

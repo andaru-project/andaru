@@ -61,7 +61,7 @@ func TestEntryOfAPrefixNotAndarus(t *testing.T) {
 		}
 	}
 	// A line break in a prefix cannot add a field.
-	if e := string(entry(packet{prefix: "andaru drop\nMESSAGE=x"}, "", "")); strings.Contains(e, "\nMESSAGE=x\n") {
+	if e := string(entry(packet{prefix: "andaru drop\nMESSAGE=x"}, "", "")); strings.Contains(e, "\nMESSAGE=") {
 		t.Errorf("forged field: %s", e)
 	}
 }

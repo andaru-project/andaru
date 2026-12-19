@@ -130,11 +130,11 @@ func TestReadInNamespace(t *testing.T) {
 
 // Run ends without an error when it is told to, even while it waits for a journal that is missing.
 func TestRunStopsInNamespace(t *testing.T) {
+	if _, err := os.Stat(Journal); err == nil { // before the namespace, whose skip would count as a pass
+		t.Skip("the journal namespace is there")
+	}
 	if !inNamespace(t) {
 		return
-	}
-	if _, err := os.Stat(Journal); err == nil {
-		t.Skip("the journal namespace is there")
 	}
 	load(t, `table inet t {
 		chain input { type filter hook input priority 0
