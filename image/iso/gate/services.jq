@@ -2,7 +2,8 @@
 # Andaru runs itself and that starts without a peer. DHCPv4 and DNS are on since the install. The input is GET
 # /api/v1/config/segments' answer, whose only segment is the management LAN. $wan_mac is the WAN port's MAC address;
 # $ca, $cert and $tls_crypt are the IDs of the OpenVPN server's generated PKI objects; $psk is the IPsec connection's
-# key; $management is the management settings, as the API gives them.
+# key; $management is the management settings, as the API gives them; $rule is the first rule's ID, and $refused the
+# port a logged rule ahead of it refuses the LAN.
 # Nothing answers on the WAN, so its addresses and the IPsec peer's are documentation ones.
 def create($collection; $local): {op: "create", collection: $collection, localId: $local, value: .};
 def put($collection; $version): {op: "replace", collection: $collection, expectedVersion: $version, value: .};
@@ -28,6 +29,10 @@ def put($collection; $version): {op: "replace", collection: $collection, expecte
 	({enabled: true, externalSegment: "@wan", externalAddress: "9.9.9.9", listenSegments: [$lan.value.id], upnp: true, natpmp: true,
 		acl: [{action: "allow", address: "192.168.1.0/24", ports: "1024-65535"}]} | put("upnp"; "0")),
 	({enabled: true, nodeExporter: true, segments: [$lan.value.id], port: 9100, auth: {method: "none"}} | put("metrics"; "0")),
+	({name: "gate-refused", protocol: "tcp", ports: [$refused]} | create("aliases.ports"; "refused")),
+	({name: "gate-refused", enabled: true, action: "reject", log: true, ports: ["@refused"],
+		from: {zones: [$lan.value.zone], addresses: []}, to: {zones: ["zon_firewall"], addresses: []}}
+		| create("rules"; "refuse") + {before: $rule}),
 	({forwarding: {enabled: true, host: "192.168.1.2", port: 514, transport: "tcp", sources: ["firewall", "dhcp", "dns", "andaru"]}}
 		| put("logs"; "0"))
 ]}

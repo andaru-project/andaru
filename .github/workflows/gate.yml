@@ -25,7 +25,7 @@ jobs:
         run: |
           set -eu
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils ovmf skopeo xorriso
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils ovmf skopeo xorriso socat
 
       - name: Build, install and use the ISO
         env:

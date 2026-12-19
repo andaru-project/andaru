@@ -71,7 +71,7 @@ func TestGateServicesSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := exec.Command("jq", "-c", "--arg", "wan_mac", "52:54:00:41:4e:02", "--arg", "ca", caID, "--arg", "cert", certID, "--arg", "tls_crypt", tlsCryptID,
-		"--arg", "psk", "0123456789abcdef", "--argjson", "management", string(management), string(program), file).CombinedOutput()
+		"--arg", "psk", "0123456789abcdef", "--arg", "rule", s.Config.Rules[0].ID, "--arg", "refused", "8099", "--argjson", "management", string(management), string(program), file).CombinedOutput()
 	if err != nil {
 		t.Fatalf("jq: %v: %s", err, out)
 	}
@@ -88,6 +88,7 @@ func TestGateServicesSave(t *testing.T) {
 		"UPnP":           c.UPnP != nil && c.UPnP.Enabled,
 		"metrics":        c.Metrics != nil && c.Metrics.Enabled && c.Metrics.NodeExporter,
 		"log forwarding": c.Logs != nil && c.Logs.Forwarding != nil && c.Logs.Forwarding.Enabled,
+		"logged rule":    c.Rules[0].Log && c.Rules[0].Action == "reject",
 	} {
 		if !on {
 			t.Errorf("%s is not on", name)
