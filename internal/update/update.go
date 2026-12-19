@@ -347,7 +347,8 @@ func (m Manager) recordFailure(prev Status, why *msg.Error, checkedAt *time.Time
 	return failed
 }
 
-// Running reports whether an update operation of any process holds the update lock.
+// Running reports whether an update operation of any process holds the update lock. A lock that cannot be
+// opened counts as free: the operation itself then reports why.
 func Running(stateDir string) bool {
 	unlock, err := acquireLock(stateDir)
 	if err != nil {

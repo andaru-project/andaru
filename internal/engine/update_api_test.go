@@ -376,6 +376,9 @@ func TestUpdateAPIStageRefusedWhileTimedCheckRuns(t *testing.T) {
 	if _, err := check.Check(context.Background()); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
+	if during == nil {
+		t.Fatal("the check ran no command, so nothing was staged during it")
+	}
 	if during.Code != http.StatusConflict || !strings.Contains(during.Body.String(), "UPDATE_IN_PROGRESS") {
 		t.Fatalf("stage during the check: got %d %s, want 409 UPDATE_IN_PROGRESS", during.Code, during.Body.String())
 	}
@@ -384,7 +387,7 @@ func TestUpdateAPIStageRefusedWhileTimedCheckRuns(t *testing.T) {
 		t.Fatal("a refused stage must keep the error of the one before it")
 	}
 
-	// The refusal leaves nothing behind: once the check is over, the same request stages, and its verb gets the lock.
+	// The refusal leaves nothing behind: once the check is over, the same request stages, with the lock free for its verb.
 	if rec := stage(); rec.Code != http.StatusAccepted {
 		t.Fatalf("stage after the check: got %d %s, want 202", rec.Code, rec.Body.String())
 	}

@@ -255,8 +255,9 @@ func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState stri
 		writeMessage(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", msg.New(updateOperationInProgress).With(map[string]any{"operation": current}))
 		return false
 	}
-	// The box's own timed check is not in busyOp. The other verbs report its lock themselves; staging answers before its
-	// verb runs, so only a check that starts in between still fails it after the 202.
+	// An operation started outside the engine, such as the box's own timed check, is not in busyOp. The other verbs
+	// report its lock themselves; staging answers before its verb runs, so one that starts in between still fails it
+	// after the 202.
 	if opState == update.StateStaging && update.Running(u.stateDir) {
 		u.mu.Unlock()
 		writeRunnerError(w, r, update.ErrLocked)
