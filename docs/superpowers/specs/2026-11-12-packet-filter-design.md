@@ -121,7 +121,7 @@ Then the operator's rules in list order, then the chain's `drop` policy.
 - **Zone:** a named set `zone_<id>` of the interface names of its segments' links (`type ifname`), matched with `iifname`/`oifname`. Names, not indexes, so a PPP or VLAN interface that appears later is matched.
 - **Address:** for each family it has values in, a named interval set `adr_<id>_4` (`type ipv4_addr; flags interval`) or `_6`. A group's sets are the union of its members'.
 - **Service:** inline matches; a rule with several services renders one line per service.
-- **Rule:** each rendered line ends with `comment "<rule id>"`; `log` adds `log prefix "andaru <rule id> "` before the verdict; `reject` renders `reject with tcp reset` for TCP services and `reject` otherwise.
+- **Rule:** each rendered line ends with `comment "<rule id>"`; `log` adds `log prefix "andaru <action> <rule id>" group 1` before the verdict; `reject` renders `reject with tcp reset` for TCP services and `reject` otherwise.
 
 ### Forwarding
 

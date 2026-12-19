@@ -164,13 +164,9 @@ func (f *filter) portForwards() (prerouting, forward, input []string) {
 		if !pf.NoRedirect && pf.FilterRule == "auto" {
 			action = "ct mark set ct mark & 0xffff0000 | " + mark + " " + action
 		}
+		ingressAction := action
 		if pf.Log && !pf.NoRedirect {
-			log := logPacket("translate", pf.ID) + " "
-			action = strings.Replace(action, " dnat ", " "+log+"dnat ", 1)
-			action = strings.Replace(action, " redirect", " "+log+"redirect", 1)
-			if !strings.Contains(action, log) {
-				action = log + action
-			}
+			ingressAction = logPacket("translate", pf.ID) + " " + action
 		}
 		comment := fmt.Sprintf("comment %q", pf.ID)
 		hasPolicies := len(f.policies) > 0
@@ -184,7 +180,7 @@ func (f *filter) portForwards() (prerouting, forward, input []string) {
 			}
 			for _, ingress := range ingressMatches {
 				for _, from := range froms {
-					parts := slices.DeleteFunc([]string{ingress, from, to, portMatch(pf.Protocol, first, last), action, comment}, func(s string) bool { return s == "" })
+					parts := slices.DeleteFunc([]string{ingress, from, to, portMatch(pf.Protocol, first, last), ingressAction, comment}, func(s string) bool { return s == "" })
 					prerouting = append(prerouting, strings.Join(parts, " "))
 					if pf.NoRedirect || pf.FilterRule != "auto" {
 						continue
@@ -214,9 +210,8 @@ func (f *filter) portForwards() (prerouting, forward, input []string) {
 				// A virtual address in the destination belongs to its service, as with self.
 				to += " ip daddr != @virtual_4"
 			}
-			bare := strings.Replace(action, logPacket("translate", pf.ID)+" ", "", 1)
 			for _, from := range froms {
-				parts := slices.DeleteFunc([]string{"iifname @internal", from, to, portMatch(pf.Protocol, first, last), bare, comment}, func(s string) bool { return s == "" })
+				parts := slices.DeleteFunc([]string{"iifname @internal", from, to, portMatch(pf.Protocol, first, last), action, comment}, func(s string) bool { return s == "" })
 				prerouting = append(prerouting, strings.Join(parts, " "))
 			}
 		}

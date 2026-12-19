@@ -51,7 +51,7 @@ func TestPortForwardRendering(t *testing.T) {
 	script := table(t, render(t, fixture(t, "nat-port-forwards")))
 	inOrder(t, chainOf(t, script, "prerouting"),
 		"type nat hook prerouting priority dstnat;",
-		`iifname @`+natWAN+` meta nfproto ipv4 fib daddr . iif type local tcp dport 8080 ct mark set ct mark & 0xffff0000 | 0x00000001 log prefix "andaru translate `+pfwWeb+`" group 1 dnat ip to 192.0.2.10:80 comment "`+pfwWeb+`"`,
+		`iifname @`+natWAN+` meta nfproto ipv4 fib daddr . iif type local tcp dport 8080 log prefix "andaru translate `+pfwWeb+`" group 1 ct mark set ct mark & 0xffff0000 | 0x00000001 dnat ip to 192.0.2.10:80 comment "`+pfwWeb+`"`,
 		`iifname @`+natWAN+` ip saddr @`+natBlocked+` meta nfproto ipv4 fib daddr . iif type local tcp dport 1000-1001 accept comment "`+pfwSkip+`"`,
 		`iifname @`+natWAN+` meta nfproto ipv4 fib daddr . iif type local tcp dport 1000-1001 ct mark set ct mark & 0xffff0000 | 0x00000003 dnat ip addr . port to tcp dport map { 1000 : 192.0.2.10 . 2000, 1001 : 192.0.2.10 . 2001 } comment "`+pfwRange+`"`,
 		`iifname @`+natWAN+` meta nfproto ipv4 fib daddr . iif type local tcp dport 2222 ct mark set ct mark & 0xffff0000 | 0x00000004 redirect to :22 comment "`+pfwSSH+`"`,
@@ -96,6 +96,44 @@ func TestForwardWithoutFilterRule(t *testing.T) {
 	}
 }
 
+// Each translated connection is logged once: not its reflection, and not one a forward leaves alone.
+func TestPortForwardLog(t *testing.T) {
+	for _, filterRule := range []string{"auto", "none"} {
+		body := chainOf(t, table(t, render(t, natChange(t, func(f []any) {
+			for _, v := range f {
+				pf := v.(map[string]any)
+				pf["log"] = true
+				if pf["noRedirect"] != true {
+					pf["filterRule"], pf["reflection"] = filterRule, true
+				}
+			}
+		}))), "prerouting")
+		for id, logged := range map[string]bool{pfwWeb: true, pfwSkip: false, pfwRange: true, pfwSSH: true} {
+			ingress, reflected := 0, 0
+			for line := range strings.Lines(body) {
+				if !strings.HasSuffix(line, ` comment "`+id+"\"\n") {
+					continue
+				}
+				want := 0
+				if strings.Contains(line, "iifname @internal") {
+					reflected++
+				} else if ingress++; logged {
+					want = strings.Count(line, `log prefix "andaru translate `+id+`" group 1 `)
+					if want != 1 {
+						t.Errorf("%s, filterRule %s: not logged: %s", id, filterRule, line)
+					}
+				}
+				if n := strings.Count(line, "log "); n != want {
+					t.Errorf("%s, filterRule %s: %d log statements: %s", id, filterRule, n, line)
+				}
+			}
+			if ingress == 0 || reflected == 0 == logged {
+				t.Errorf("%s, filterRule %s: %d lines, %d reflected", id, filterRule, ingress, reflected)
+			}
+		}
+	}
+}
+
 func TestNATNeedsManagement(t *testing.T) {
 	in := change(t, fixture(t, "nat-port-forwards"), func(d map[string]any) {
 		delete(d, "management")
@@ -115,7 +153,7 @@ func TestTCPUDPForward(t *testing.T) {
 		delete(f[0].(map[string]any), "targetPort")
 	})))
 	inOrder(t, chainOf(t, script, "prerouting"),
-		`iifname @`+natWAN+` meta nfproto ipv4 fib daddr . iif type local meta l4proto { tcp, udp } th dport 53 ct mark set ct mark & 0xffff0000 | 0x00000001 log prefix "andaru translate `+pfwWeb+`" group 1 dnat ip to 192.0.2.10 comment "`+pfwWeb+`"`)
+		`iifname @`+natWAN+` meta nfproto ipv4 fib daddr . iif type local meta l4proto { tcp, udp } th dport 53 log prefix "andaru translate `+pfwWeb+`" group 1 ct mark set ct mark & 0xffff0000 | 0x00000001 dnat ip to 192.0.2.10 comment "`+pfwWeb+`"`)
 	inOrder(t, chainOf(t, script, "forward"),
 		`iifname @`+natWAN+` ct mark & 0x0000ffff == 0x00000001 ip daddr 192.0.2.10 meta l4proto { tcp, udp } th dport 53 accept comment "`+pfwWeb+`"`)
 }
@@ -125,7 +163,7 @@ func TestAddressTo(t *testing.T) {
 		f[0].(map[string]any)["to"] = map[string]any{"address": "adr_00000007-0000-4000-8000-000000000007"}
 	})))
 	inOrder(t, chainOf(t, script, "prerouting"),
-		`iifname @`+natWAN+` ip daddr @`+natBlocked+` tcp dport 8080 ct mark set ct mark & 0xffff0000 | 0x00000001 log prefix "andaru translate `+pfwWeb+`" group 1 dnat ip to 192.0.2.10:80 comment "`+pfwWeb+`"`)
+		`iifname @`+natWAN+` ip daddr @`+natBlocked+` tcp dport 8080 log prefix "andaru translate `+pfwWeb+`" group 1 ct mark set ct mark & 0xffff0000 | 0x00000001 dnat ip to 192.0.2.10:80 comment "`+pfwWeb+`"`)
 	inOrder(t, chainOf(t, script, "forward"),
 		`iifname @`+natWAN+` ct mark & 0x0000ffff == 0x00000001 ip daddr 192.0.2.10 tcp dport 80 accept comment "`+pfwWeb+`"`)
 }
@@ -139,7 +177,7 @@ func TestNegatedTo(t *testing.T) {
 		f[3].(map[string]any)["toNegated"] = true
 	})))
 	inOrder(t, chainOf(t, script, "prerouting"),
-		`iifname @`+natWAN+` meta nfproto ipv4 fib daddr . iif type != local fib daddr type != { broadcast, multicast } tcp dport 8080 ct mark set ct mark & 0xffff0000 | 0x00000001 log prefix "andaru translate `+pfwWeb+`" group 1 dnat ip to 192.0.2.10:80 comment "`+pfwWeb+`"`,
+		`iifname @`+natWAN+` meta nfproto ipv4 fib daddr . iif type != local fib daddr type != { broadcast, multicast } tcp dport 8080 log prefix "andaru translate `+pfwWeb+`" group 1 ct mark set ct mark & 0xffff0000 | 0x00000001 dnat ip to 192.0.2.10:80 comment "`+pfwWeb+`"`,
 		`iifname @`+natWAN+` ip daddr != @`+natBlocked+` fib daddr type != { broadcast, multicast } tcp dport 2222 ct mark set ct mark & 0xffff0000 | 0x00000004 redirect to :22 comment "`+pfwSSH+`"`)
 	inOrder(t, chainOf(t, script, "postrouting"), `oifname "ens19" ct status dnat ip saddr 192.0.2.0/24 masquerade comment "reflection"`)
 	// A negated forward to the firewall itself has no reply to bring back.
@@ -308,7 +346,7 @@ func TestSelfRuleExcludesOneToOneTraffic(t *testing.T) {
 func TestEachRuleAdmitsItsOwnForward(t *testing.T) {
 	script := table(t, render(t, fixture(t, "nat-port-forwards")))
 	inOrder(t, chainOf(t, script, "prerouting"),
-		`iifname @`+natWAN+` meta nfproto ipv4 fib daddr . iif type local tcp dport 8080 ct mark set ct mark & 0xffff0000 | 0x00000001 log prefix "andaru translate `+pfwWeb+`" group 1 dnat ip to 192.0.2.10:80 comment "`+pfwWeb+`"`,
+		`iifname @`+natWAN+` meta nfproto ipv4 fib daddr . iif type local tcp dport 8080 log prefix "andaru translate `+pfwWeb+`" group 1 ct mark set ct mark & 0xffff0000 | 0x00000001 dnat ip to 192.0.2.10:80 comment "`+pfwWeb+`"`,
 		`iifname @`+natWAN+` meta nfproto ipv4 fib daddr . iif type local tcp dport 2222 ct mark set ct mark & 0xffff0000 | 0x00000004 redirect to :22 comment "`+pfwSSH+`"`)
 	inOrder(t, chainOf(t, script, "input"),
 		`iifname @`+natWAN+` ct mark & 0x0000ffff == 0x00000004 meta nfproto ipv4 tcp dport 22 accept comment "`+pfwSSH+`"`)
