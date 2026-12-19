@@ -50,7 +50,7 @@ func TestLogsAPI(t *testing.T) {
 	if rec := get("?source=firewall"); !strings.Contains(rec.Body.String(), `"items":[`) || strings.Contains(rec.Body.String(), "nextCursor") {
 		t.Fatalf("firewall page %s", rec.Body)
 	}
-	if limit != defaultLogsLimit || !slices.Contains(args, "_TRANSPORT=kernel") || !slices.Contains(args, "--grep=^andaru ") {
+	if limit != defaultLogsLimit || !slices.Contains(args, "--namespace=firewall") || !slices.Contains(args, "--unit=andaru-firewall-log.service") {
 		t.Errorf("firewall args %q limit %d", args, limit)
 	}
 

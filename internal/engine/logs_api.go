@@ -37,8 +37,8 @@ const (
 // logSources are journalctl's matches for each source; internal/render/syslog.go forwards the same entries, in
 // rsyslog's script.
 var logSources = map[string][]string{
-	// nftables logs a rule's packets to the kernel log, prefixed "andaru <rule id> " (internal/render/nft.go).
-	"firewall": {"--case-sensitive=true", "--grep=^andaru ", "_TRANSPORT=kernel"},
+	// The packets that rules log are in a journal of their own (internal/firewalllog).
+	"firewall": {"--namespace=firewall", "--unit=andaru-firewall-log.service"},
 	"dhcp":     {"--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"},
 	"dns":      {"--unit=unbound.service"},
 	// By its programs' identifiers from root or from their services' units (render.AndaruRootIdentifiers), not by a
@@ -89,8 +89,7 @@ var readJournal = func(ctx context.Context, args []string, limit int) ([]logEntr
 	if parseErr != nil {
 		_ = cmd.Process.Kill()
 	}
-	// --grep exits 1, silently, when nothing matches.
-	if err := cmd.Wait(); err != nil && parseErr == nil && (len(entries) > 0 || stderr.Len() > 0 || cmd.ProcessState.ExitCode() != 1) {
+	if err := cmd.Wait(); err != nil && parseErr == nil {
 		return nil, "", fmt.Errorf("journalctl: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return entries, cursor, parseErr
