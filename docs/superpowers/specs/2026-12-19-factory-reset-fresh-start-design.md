@@ -56,8 +56,8 @@ What surprised:
 - **A box installed from the ISO carries leftovers of Fedora CoreOS's own first boot**: the account `core` with a home,
   Ignition's preset and result files. A reset box has none of them.
 - **The reset's boot is the first one that systemd sees as a first boot.** An installed box takes its machine ID over
-  from Fedora CoreOS. A new stateroot has none, so systemd applies the presets, and `10-andaru.preset` lacks
-  `andaru-update-check.timer`: the box came back with its daily update check disabled. Slice 1 fixes that.
+  from Fedora CoreOS. A new stateroot has none, so systemd applies the presets, and `10-andaru.preset` lacked
+  `andaru-update-check.timer`: the box came back with its daily update check disabled. The preset now enables it.
 - **`/boot` (350 MB) has room for two kernels, not three**, and a stateroot has a copy of its own, 137 MB, even of the
   same kernel. With two already there, the deployment failed with `No space left on device`. The old installation was
   untouched by that and booted again.
@@ -215,7 +215,7 @@ being the default, it deletes nothing. A new reset from there starts over.
 ## Slices
 
 1. **The preset** enables `andaru-update-check.timer`, and a test holds the preset to the units the Containerfile
-   enables. About 30 lines. It stands on its own.
+   enables, both ways. Done with this design.
 2. **The seed carries a kept LAN and a reset's record.** `internal/config`, `internal/engine`, `install-seed.md`. About
    200 lines, and 200 of tests. Nothing writes such a seed yet.
 3. **The reset installs afresh.** The checks, prepare, delete, the console command, the API, the removals above, and the

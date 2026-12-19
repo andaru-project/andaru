@@ -15,6 +15,7 @@ enable andaru-web.service
 enable andaru-leases.path
 enable andaru-prefixes.path
 enable andaru-prefixes.timer
+enable andaru-update-check.timer
 # Started at boot, they run only once a confirmed generation wrote their configuration (Andaru's drop-ins).
 enable kea-dhcp4.service
 enable kea-dhcp6.service
