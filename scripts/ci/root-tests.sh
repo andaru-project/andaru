@@ -14,6 +14,7 @@ ANDARU_TEST_BINARY="$art/andaru" "$art/engine.test" -test.v -test.timeout=600s
 "$art/generation.test" -test.v -test.timeout=300s
 "$art/identity.test" -test.v -test.timeout=120s
 "$art/audit.test" -test.v -test.timeout=120s
+"$art/firewalllog.test" -test.v -test.timeout=120s
 "$art/ctl.test" -test.v -test.timeout=120s
 "$art/reset.test" -test.v -test.timeout=120s
 # The networkd and systemd tool proofs in this binary are lab proofs, and its goldens need the source tree. CI runs

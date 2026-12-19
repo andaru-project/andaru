@@ -10,6 +10,7 @@ andaru ctl [\-\-socket PATH] COMMAND [ARGUMENTS]
 andaru realize [\-\-state\-dir PATH] VERB [ARGUMENTS]
 andaru outbound [\-\-bus\-socket PATH] [\-\-cache\-dir PATH]
 andaru metrics [\-\-credentials DIR]
+andaru firewall\-log
 andaru addon\-sockets UNIT... \-\- COMMAND [ARGUMENTS]
 andaru hash\-password < PASSWORD
 .fi
@@ -23,6 +24,8 @@ Andaru is a Free Software firewall platform. The engine owns the saved configura
   realize   Privileged host steps the engine and systemd units run
   outbound  The unprivileged service that sends notifications and fetches lists
   metrics   The unprivileged listener that serves the box\(aqs metrics to scrapers
+  firewall\-log
+            The unprivileged service that writes the firewall log
   addon\-sockets
             Put an add\-on\(aqs passed sockets in order and run its container
   hash\-password

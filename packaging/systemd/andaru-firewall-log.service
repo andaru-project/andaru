@@ -1,0 +1,50 @@
+[Unit]
+Description=Andaru firewall log: writes the packets that firewall rules log to their own journal
+# It starts early, to miss little of what is logged in the boot, but nothing waits for it: the packet filter must not
+# come up later because of its log. It waits itself for the journal's socket, which stops when no unit wants it.
+DefaultDependencies=no
+Wants=systemd-journald@firewall.socket
+After=systemd-tmpfiles-setup.service
+Before=shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=exec
+# A static user from sysusers.d, as Andaru's other services have.
+User=andaru-firewall-log
+Group=andaru-firewall-log
+ExecStart=/usr/bin/andaru firewall-log
+UMask=0077
+Restart=always
+RestartSec=5s
+NoNewPrivileges=yes
+# The kernel hands logged packets only to a program that may administer the network.
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=andaru-firewall-log
+
+[Install]
+WantedBy=sysinit.target

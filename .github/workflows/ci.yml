@@ -209,12 +209,13 @@ jobs:
           CGO_ENABLED=0 go test -c -tags=integration -o "$build/generation.test" ./internal/generation
           CGO_ENABLED=0 go test -c -tags=integration -o "$build/identity.test" ./internal/identity
           CGO_ENABLED=0 go test -c -tags=integration -o "$build/audit.test" ./internal/audit
+          CGO_ENABLED=0 go test -c -tags=integration -o "$build/firewalllog.test" ./internal/firewalllog
           CGO_ENABLED=0 go test -c -tags=integration -o "$build/ctl.test" ./cmd/andaru
           CGO_ENABLED=0 go test -c -tags=integration -o "$build/render.test" ./internal/render
           CGO_ENABLED=0 go test -c -tags=integration -o "$build/reset.test" ./internal/reset
           sudo install -o root -g root -m 0755 -t "$art" \
             "$build/andaru" "$build/config.test" "$build/engine.test" "$build/generation.test" "$build/identity.test" \
-            "$build/audit.test" "$build/ctl.test" "$build/render.test" "$build/reset.test"
+            "$build/audit.test" "$build/firewalllog.test" "$build/ctl.test" "$build/render.test" "$build/reset.test"
           sudo install -o root -g root -m 0644 -t "$art" packaging/sysctl.d/50-andaru-proxy-arp.conf packaging/miniupnpd/upnp.nft
           go test -count=1 -exec sudo ./internal/relay # its socket serves root alone, and needs no package of the image
           # They run where the image's packages are: Fedora's nftables, Kea and Unbound. A missing tool fails.
