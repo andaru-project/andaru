@@ -236,8 +236,11 @@ func (b Box) DroppedArguments(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	args, _, err := b.bootEntry(me)
+	if err != nil {
+		return nil, err
+	}
 	_, drop := splitArguments(args)
-	return drop, err
+	return drop, nil
 }
 
 // Start has PID 1 reset the box to seed, and returns once the box is about to restart into the new installation, or
