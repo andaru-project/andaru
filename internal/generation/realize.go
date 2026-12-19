@@ -1329,11 +1329,8 @@ func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int, resto
 		slog.Warn("rollback could not restore a generation", "generation", *candidate.id, "error", err)
 	}
 	if previous != nil {
-		if !r.resetTree() {
-			// Removing every file would take the host off the network; what runs now at least works.
-			return nil, "", errors.Join(failures...)
-		}
-		what = "baseline" // a reset tree has no generation to fall back to but its fenced bare set
+		// Removing every file would take the host off the network; what runs now at least works.
+		return nil, "", errors.Join(failures...)
 	}
 	// A generation a later try may restore is no reason to give up on it for the bare set: the rollback stays pending.
 	if err := errors.Join(failures...); errors.Is(err, errNotRestored) {
@@ -1343,7 +1340,7 @@ func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int, resto
 	if err := restore(ctx, r.bare(), nil, false); err != nil {
 		return nil, "", errors.Join(append(failures, err)...)
 	}
-	return nil, what, nil
+	return nil, "", nil
 }
 
 // errWindowOpen refuses the timer's rollback while the generation can still be confirmed; the timer tries again.

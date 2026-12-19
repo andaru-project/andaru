@@ -86,23 +86,17 @@ const (
 	ReasonInterrupted  msg.Key = "generation.interrupted"
 	ReasonReboot       msg.Key = "generation.reboot"
 	// A rollback by its code, and by what it restored when not the generation's previous one.
-	ReasonDeadline                  msg.Key = "generation.deadline"
-	ReasonDeadlineLastKnownGood     msg.Key = "generation.deadlineLastKnownGood"
-	ReasonDeadlineBaseline          msg.Key = "generation.deadlineBaseline"
-	ReasonRequested                 msg.Key = "generation.requested"
-	ReasonRequestedLastKnownGood    msg.Key = "generation.requestedLastKnownGood"
-	ReasonRequestedBaseline         msg.Key = "generation.requestedBaseline"
-	ReasonFactoryReset              msg.Key = "generation.factoryReset"
-	ReasonFactoryResetLastKnownGood msg.Key = "generation.factoryResetLastKnownGood"
-	ReasonFactoryResetBaseline      msg.Key = "generation.factoryResetBaseline"
+	ReasonDeadline               msg.Key = "generation.deadline"
+	ReasonDeadlineLastKnownGood  msg.Key = "generation.deadlineLastKnownGood"
+	ReasonRequested              msg.Key = "generation.requested"
+	ReasonRequestedLastKnownGood msg.Key = "generation.requestedLastKnownGood"
 )
 
-// rollbackReasons are a rollback's reasons by its code, then by what it restored: the previous generation,
-// last-known-good or the baseline.
+// rollbackReasons are a rollback's reasons by its code, then by what it restored: the previous generation or
+// last-known-good.
 var rollbackReasons = map[string]map[string]*msg.Error{
-	"deadline":      {"": msg.New(ReasonDeadline), "last-known-good": msg.New(ReasonDeadlineLastKnownGood), "baseline": msg.New(ReasonDeadlineBaseline)},
-	"requested":     {"": msg.New(ReasonRequested), "last-known-good": msg.New(ReasonRequestedLastKnownGood), "baseline": msg.New(ReasonRequestedBaseline)},
-	"factory-reset": {"": msg.New(ReasonFactoryReset), "last-known-good": msg.New(ReasonFactoryResetLastKnownGood), "baseline": msg.New(ReasonFactoryResetBaseline)},
+	"deadline":  {"": msg.New(ReasonDeadline), "last-known-good": msg.New(ReasonDeadlineLastKnownGood)},
+	"requested": {"": msg.New(ReasonRequested), "last-known-good": msg.New(ReasonRequestedLastKnownGood)},
 }
 
 // ReasonIs says whether the reason's key is one of keys.

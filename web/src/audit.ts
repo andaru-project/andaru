@@ -23,7 +23,6 @@ const actionKeys = {
   'configuration.rollback': 'audit.action.configuration.rollback',
   'backup.restored': 'audit.action.backup.restored',
   'setup.completed': 'audit.action.setup.completed',
-  'recovery.completed': 'audit.action.recovery.completed',
   'audit.queried': 'audit.action.audit.queried',
   'audit.health': 'audit.action.audit.health',
   'audit.retention_pruned': 'audit.action.audit.retention_pruned',

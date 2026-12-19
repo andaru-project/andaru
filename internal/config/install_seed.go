@@ -162,11 +162,7 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 	}
 	if s.LAN != nil {
 		if _, err := KeptDeclaration(s.LAN, *s.DHCP); err != nil {
-			var f *Fault
-			if !errors.As(err, &f) || len(f.Details) == 0 {
-				return s, msg.New(installSeedLANCopy)
-			}
-			return s, msg.Wrap(installSeedLAN, errors.New(strings.TrimPrefix(f.Details[0].Path+": "+f.Details[0].Message, ": ")))
+			return s, seedLANFault(err)
 		}
 	}
 	if r := s.Reset; r != nil {
@@ -175,6 +171,34 @@ func ReadInstallSeed(raw []byte) (InstallSeed, *msg.Error) {
 		}
 	}
 	return s, nil
+}
+
+// seedLANFault is why the store would refuse a seed's management LAN.
+func seedLANFault(err error) *msg.Error {
+	var f *Fault
+	if !errors.As(err, &f) || len(f.Details) == 0 {
+		return msg.New(installSeedLANCopy)
+	}
+	return msg.Wrap(installSeedLAN, errors.New(strings.TrimPrefix(f.Details[0].Path+": "+f.Details[0].Message, ": ")))
+}
+
+// Check checks the configuration that a seed with Management becomes, as the save does; ReadInstallSeed checks a LAN's.
+func (s InstallSeed) Check() *msg.Error {
+	if s.Management == nil {
+		return nil
+	}
+	body, err := s.Batch()
+	if err == nil {
+		var changes Changes
+		if changes, err = DecodeChanges(body); err == nil {
+			state := initialState()
+			_, err = prepareChanges(&state, changes, "1", time.Now())
+		}
+	}
+	if err != nil {
+		return seedLANFault(err)
+	}
+	return nil
 }
 
 // defaultRules are the box's default rules from the zone lan, called name, pfSense's "Default allow LAN to any rule" as

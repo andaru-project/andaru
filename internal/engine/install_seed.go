@@ -53,7 +53,7 @@ const (
 type installSeed struct {
 	stateDir string
 	keptRoot string
-	resetDir string
+	box      reset.Box
 	// root serves the engine's root API, through which the seed is saved and applied as any root client's would be.
 	root http.Handler
 	// restore is the store's, which saves a kept LAN: its objects keep their IDs, which the API's changes assign.
@@ -99,13 +99,14 @@ func (s *installSeed) first() (*generation.Generation, error) {
 // finish deletes the seed's record once its generation is confirmed, and records the setup as complete. A seed that
 // rolled back goes too once a later configuration is confirmed: the box no longer needs it. It runs at start and
 // after each change to an apply.
-func (s *installSeed) finish(ctx context.Context) {
+// It reports whether it deleted the record.
+func (s *installSeed) finish(ctx context.Context) bool {
 	if _, err := os.Lstat(s.record()); err != nil {
-		return
+		return false
 	}
 	pointers, all, err := generation.List(generation.Dir(s.stateDir))
 	if err != nil || len(all) == 0 || pointers.Confirmed == nil {
-		return
+		return false
 	}
 	if all[len(all)-1].State.State == generation.Confirmed {
 		record, _, _ := s.readRecord()
@@ -117,15 +118,37 @@ func (s *installSeed) finish(ctx context.Context) {
 			Result: audit.ResultSuccess, Category: audit.CategoryProtected,
 		}); err != nil {
 			slog.ErrorContext(ctx, "audit the install settings' confirmation", "error", err)
-			return
+			return false
 		}
 	}
 	if err = errors.Join(os.Remove(s.record()), syncStateDir(s.stateDir)); err != nil {
 		slog.ErrorContext(ctx, "delete the install settings", "error", err)
 	}
+	return err == nil
 }
 
-// fresh reports a box that never ran a configuration: no generation, no kept copy and no reset journal.
+// deleteOthers starts the deletion of the installation that a factory reset replaced, and of what a reset that failed
+// left, once a configuration is confirmed and neither the seed nor its record is left. Until then the other
+// installation, in the boot menu, is the way back. It runs at start and when finish deletes the record.
+func (s *installSeed) deleteOthers(ctx context.Context) {
+	if !s.box.OthersLeft() {
+		return
+	}
+	for _, path := range []string{s.path(), s.record()} {
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			return
+		}
+	}
+	// A refused seed leaves neither, but no confirmed generation either.
+	if pointers, _, err := generation.List(generation.Dir(s.stateDir)); err != nil || pointers.Confirmed == nil {
+		return
+	}
+	if err := s.box.StartCleanup(ctx); err != nil {
+		slog.ErrorContext(ctx, "start the deletion of the other installations", "error", err)
+	}
+}
+
+// fresh reports a box that never ran a configuration: no generation and no kept copy.
 func (s *installSeed) fresh() (bool, error) {
 	if g, err := s.first(); err != nil || g != nil {
 		return false, err
@@ -135,8 +158,7 @@ func (s *installSeed) fresh() (bool, error) {
 			return false, err
 		}
 	}
-	active, _, err := reset.Active(s.resetDir)
-	return !active && err == nil, err
+	return true, nil
 }
 
 // save saves the seed as the first configuration, if the box is fresh and the seed was never saved: the operator chose

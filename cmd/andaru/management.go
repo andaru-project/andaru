@@ -283,66 +283,26 @@ func runManagement(ctx context.Context, socket string, args []string, stdout, st
 		return cancelled(err)
 	}
 	current := s.mac()
-	fmt.Fprintln(stdout, "Ports:")
-	for i, p := range ports {
-		mark := ""
-		if strings.EqualFold(p.PermanentAddress, current) {
-			mark = "  (management)"
-		}
-		fmt.Fprintf(stdout, "  %d  %-16s %s  %s%s\n", i+1, p.Name, p.PermanentAddress, p.OperState, mark)
-	}
-	var port host.LinkStatus
-	for {
-		answer, err := readTerminalLine(ctx, "Management port, by number or name (empty keeps it): ", false)
-		if err != nil {
-			return cancelled(err)
-		}
-		if port, err = choosePort(ports, current, answer); err == nil {
-			break
-		}
-		fmt.Fprintln(stderr, err)
+	listPorts(stdout, ports, current)
+	port, err := ask(ctx, stderr, "Management port, by number or name (empty keeps it): ", func(answer string) (host.LinkStatus, error) {
+		return choosePort(ports, current, answer)
+	})
+	if err != nil {
+		return cancelled(err)
 	}
 	address := s.address()
 	if !address.IsValid() && s.ipv4()["mode"] == "static" {
 		fmt.Fprintln(stdout, "The management segment has several addresses: change them in the web interface.")
-	} else {
-		shown := ""
-		if address.IsValid() {
-			shown = " [" + address.String() + "]"
-		}
-		for {
-			answer, err := readTerminalLine(ctx, "Management address as address/prefix"+shown+": ", false)
-			if err != nil {
-				return cancelled(err)
-			}
-			if address, err = chooseAddress(s.address(), answer); err == nil {
-				break
-			}
-			fmt.Fprintln(stderr, err)
-		}
+	} else if address, err = askAddress(ctx, stderr, address); err != nil {
+		return cancelled(err)
 	}
 	var dhcp *config.ManagementDHCP
 	if asksDHCP(s, address) {
-		offered := config.DefaultDHCP(address)
-		shown := "off"
-		if offered.Enabled {
-			shown = offered.First + "-" + offered.Last
+		chosen, err := askDHCP(ctx, stderr, config.DefaultDHCP(address), func(chosen config.ManagementDHCP) error { return checkDHCP(address, chosen) })
+		if err != nil {
+			return cancelled(err)
 		}
-		for {
-			answer, err := readTerminalLine(ctx, "DHCP server on the management LAN: its range as first-last, or off ["+shown+"]: ", false)
-			if err != nil {
-				return cancelled(err)
-			}
-			chosen, err := parseDHCPAnswer(offered, answer)
-			if err == nil {
-				err = checkDHCP(address, chosen)
-			}
-			if err == nil {
-				dhcp = &chosen
-				break
-			}
-			fmt.Fprintln(stderr, err)
-		}
+		dhcp = &chosen
 	}
 	changes, err := managementChanges(s, port.PermanentAddress, address, dhcp)
 	if err != nil {
@@ -371,6 +331,75 @@ func runManagement(ctx context.Context, socket string, args []string, stdout, st
 	}
 	fmt.Fprintf(stdout, "applied: the management LAN is on %s\n", where)
 	return 0
+}
+
+// ask asks prompt until read takes the answer. Why read refused one goes to stderr.
+func ask[T any](ctx context.Context, stderr io.Writer, prompt string, read func(answer string) (T, error)) (T, error) {
+	for {
+		answer, err := readTerminalLine(ctx, prompt, false)
+		if err != nil {
+			var none T
+			return none, err
+		}
+		value, err := read(answer)
+		if err == nil {
+			return value, nil
+		}
+		fmt.Fprintln(stderr, err)
+	}
+}
+
+// listPorts lists the ports choosePort reads an answer on, and marks the one at the address current.
+func listPorts(stdout io.Writer, ports []host.LinkStatus, current string) {
+	fmt.Fprintln(stdout, "Ports:")
+	for i, p := range ports {
+		mark := ""
+		if strings.EqualFold(p.PermanentAddress, current) {
+			mark = "  (management)"
+		}
+		fmt.Fprintf(stdout, "  %d  %-16s %s  %s%s\n", i+1, p.Name, p.PermanentAddress, p.OperState, mark)
+	}
+}
+
+// askAddress asks for the management address, offering current when it is valid.
+func askAddress(ctx context.Context, stderr io.Writer, current netip.Prefix) (netip.Prefix, error) {
+	shown := ""
+	if current.IsValid() {
+		shown = " [" + current.String() + "]"
+	}
+	return ask(ctx, stderr, "Management address as address/prefix"+shown+": ", func(answer string) (netip.Prefix, error) {
+		return chooseAddress(current, answer)
+	})
+}
+
+// askDHCP asks for the management LAN's DHCP server, offering offered, until check takes the answer.
+func askDHCP(ctx context.Context, stderr io.Writer, offered config.ManagementDHCP, check func(config.ManagementDHCP) error) (config.ManagementDHCP, error) {
+	shown := "off"
+	if offered.Enabled {
+		shown = offered.First + "-" + offered.Last
+	}
+	return ask(ctx, stderr, "DHCP server on the management LAN: its range as first-last, or off ["+shown+"]: ", func(answer string) (config.ManagementDHCP, error) {
+		chosen, err := parseDHCPAnswer(offered, answer)
+		if err == nil {
+			err = check(chosen)
+		}
+		return chosen, err
+	})
+}
+
+// parseDHCPAnswer reads an answer to askDHCP's question: empty takes offered, off turns the server off, and
+// first-last is a range.
+func parseDHCPAnswer(offered config.ManagementDHCP, answer string) (config.ManagementDHCP, error) {
+	if answer = strings.TrimSpace(answer); strings.EqualFold(answer, "off") {
+		return config.ManagementDHCP{}, nil
+	} else if answer == "" {
+		return offered, nil
+	}
+	first, last, ok := strings.Cut(answer, "-")
+	if !ok {
+		return config.ManagementDHCP{}, errors.New("answer a range as first-last, or off")
+	}
+	return config.ManagementDHCP{Enabled: true, First: strings.TrimSpace(first), Last: strings.TrimSpace(last)}, nil
 }
 
 // confirmApply asks whether to save and apply.

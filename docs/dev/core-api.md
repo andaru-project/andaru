@@ -37,7 +37,7 @@ To check an image by hand: `cosign verify --key image/cosign.pub ghcr.io/andaru-
 
 **Every day** the [Gate workflow](../../.github/workflows/gate.yml) runs the same on `main`. It holds neither a nightly nor a merge: a failure only shows there, and its console log is kept. Run it by hand from the Actions tab.
 
-**Releasing** (maintainers): push a tag on `main`. `v1.2.3` is a release, `v1.2.3-a.N` (alpha), `v1.2.3-b.N` (beta) and `v1.2.3-rc.N` (release candidate) are prereleases; with the dot, `rc.10` sorts after `rc.9`. Tags must be signed: `git tag -s v1.2.3`. The release workflow builds both architectures, pushes them unsigned as `1.2.3-amd64` and `1.2.3-arm64`, signs the multi-architecture index in the `image-release` environment and builds the ISOs from it. For a release and a release candidate, and for an alpha or a beta when anything on the first-boot path ([`image/iso/gate/paths`](../../image/iso/gate/paths)), the Fedora CoreOS base or the image's package set (its `rpm -qa`, versions included) changed since the last published release, the install gate ([`image/iso/gate/gate.sh`](../../image/iso/gate/gate.sh)) then installs the x86_64 ISO in QEMU by answering the installer on the serial console, taking the DHCP server it offers on the management LAN. It boots the result, checks the web interface against the URL and fingerprint the console shows and that the console shows the install settings confirmed, reboots before signing in and checks the web interface again, signs in as `admin` with the password given to the installer and checks that `admin`/`admin` is refused, checks that the install settings are the only change, confirmed and live, and that they hold the management LAN's DHCP server with the range offered, reboots and checks again, then logs in on the serial console as `admin` with the same password and checks that it is in `wheel`. Then, as root on the box, it gives the engine a catalog the gate signs with a key of its own, bind-mounted over the image's, turns SELinux's dontaudit rules off (`semodule -DB`), installs the gate's add-on ([`image/iso/gate/catalog`](../../image/iso/gate/catalog)) previews it, which runs its render script in the sandbox, and removes it, and fails unless the preview holds the file the script wrote or if any SELinux denial was logged meanwhile. Then it applies and confirms one configuration ([`image/iso/gate/services.jq`](../../image/iso/gate/services.jq)) that gives the box a WAN and turns on DHCPv6, SSH, an OpenVPN server, IPsec, UPnP, the metrics exporter and log forwarding beside the DHCPv4 and DNS of the install, waits for UPnP and IPsec, which the apply itself does not check, to run, and fails if any SELinux denial was logged since the boot, with the dontaudit rules back on ([`image/iso/gate/denials.sh`](../../image/iso/gate/denials.sh) says which do not count). It checks that the services start, not what they do, except for the log: each packet that a logged rule refuses the LAN client, and each from the WAN that no rule matches, is in the firewall log once, both kinds reach a syslog server on the LAN, the kernel's log holds none, the firewall log's journal has the configured size, and a service's line that starts with `<3>` is an error. Then it updates the box through the web API: it adds a layer to the image on the ISO, signs the result with a key of its own and serves it from a registry on the management LAN as the tag the box tracks ([`image/iso/gate/update.sh`](../../image/iso/gate/update.sh) points the box there). It checks that the box refuses it for its signature and stages nothing; that, once the gate's key has replaced Andaru's, the box stages it and reboots into it; and that a rollback brings the first image back, each time with the same certificate, password and configuration. Last, without `--keep`, it runs a factory reset and checks that no log holds what the main journal and the firewall log's held before it, and that both log again without an SELinux denial ([`image/iso/gate/logs.sh`](../../image/iso/gate/logs.sh)); then that the box is back on its management LAN, live and confirmed, with the web interface at the URL and fingerprint the console shows, that the new password signs in and that the old one is refused. Only after the gate does the workflow tag the index `1.2.3` and `next`, and `stable` for a release, tag Netplane, and, once the Quay mirror (below) has moved the tags too, publish the GitHub release: a failed gate publishes nothing, and a failed mirror job holds the release until it is rerun. A box installed from an ISO tracks its channel's moving tag, never its version tag, which never moves: a release's ISO tracks `stable`, a prerelease's `next`, which every prerelease and release moves, so a prerelease box moves on to the next prerelease or the release. An ISO built for nightlies (`image/iso/build.sh ghcr.io/andaru-project/andaru-nightly nightly …`) tracks `nightly`.
+**Releasing** (maintainers): push a tag on `main`. `v1.2.3` is a release, `v1.2.3-a.N` (alpha), `v1.2.3-b.N` (beta) and `v1.2.3-rc.N` (release candidate) are prereleases; with the dot, `rc.10` sorts after `rc.9`. Tags must be signed: `git tag -s v1.2.3`. The release workflow builds both architectures, pushes them unsigned as `1.2.3-amd64` and `1.2.3-arm64`, signs the multi-architecture index in the `image-release` environment and builds the ISOs from it. For a release and a release candidate, and for an alpha or a beta when anything on the first-boot path ([`image/iso/gate/paths`](../../image/iso/gate/paths)), the Fedora CoreOS base or the image's package set (its `rpm -qa`, versions included) changed since the last published release, the install gate ([`image/iso/gate/gate.sh`](../../image/iso/gate/gate.sh)) then installs the x86_64 ISO in QEMU by answering the installer on the serial console, taking the DHCP server it offers on the management LAN. It boots the result, checks the web interface against the URL and fingerprint the console shows and that the console shows the install settings confirmed, reboots before signing in and checks the web interface again, signs in as `admin` with the password given to the installer and checks that `admin`/`admin` is refused, checks that the install settings are the only change, confirmed and live, and that they hold the management LAN's DHCP server with the range offered, reboots and checks again, then logs in on the serial console as `admin` with the same password and checks that it is in `wheel`. Then, as root on the box, it gives the engine a catalog the gate signs with a key of its own, bind-mounted over the image's, turns SELinux's dontaudit rules off (`semodule -DB`), installs the gate's add-on ([`image/iso/gate/catalog`](../../image/iso/gate/catalog)) previews it, which runs its render script in the sandbox, and removes it, and fails unless the preview holds the file the script wrote or if any SELinux denial was logged meanwhile. Then it applies and confirms one configuration ([`image/iso/gate/services.jq`](../../image/iso/gate/services.jq)) that gives the box a WAN and turns on DHCPv6, SSH, an OpenVPN server, IPsec, UPnP, the metrics exporter and log forwarding beside the DHCPv4 and DNS of the install, waits for UPnP and IPsec, which the apply itself does not check, to run, and fails if any SELinux denial was logged since the boot, with the dontaudit rules back on ([`image/iso/gate/denials.sh`](../../image/iso/gate/denials.sh) says which do not count). It checks that the services start, not what they do, except for the log: each packet that a logged rule refuses the LAN client, and each from the WAN that no rule matches, is in the firewall log once, both kinds reach a syslog server on the LAN, the kernel's log holds none, the firewall log's journal has the configured size, and a service's line that starts with `<3>` is an error. Then it updates the box through the web API: it adds a layer to the image on the ISO, signs the result with a key of its own and serves it from a registry on the management LAN as the tag the box tracks ([`image/iso/gate/update.sh`](../../image/iso/gate/update.sh) points the box there). It checks that the box refuses it for its signature and stages nothing; that, once the gate's key has replaced Andaru's, the box stages it and reboots into it; and that a rollback brings the first image back, each time with the same certificate, password and configuration. Last, without `--keep`, it runs a factory reset and checks that one installation, deployment and kernel is left, with no file or log entry from before it, and that the box came up without a failed unit or an SELinux denial ([`image/iso/gate/reset.sh`](../../image/iso/gate/reset.sh)); that it is back on its management LAN, live and confirmed, with the web interface at the URL and fingerprint the console shows; and that the new password signs in and the old one is refused. Only after the gate does the workflow tag the index `1.2.3` and `next`, and `stable` for a release, tag Netplane, and, once the Quay mirror (below) has moved the tags too, publish the GitHub release: a failed gate publishes nothing, and a failed mirror job holds the release until it is rerun. A box installed from an ISO tracks its channel's moving tag, never its version tag, which never moves: a release's ISO tracks `stable`, a prerelease's `next`, which every prerelease and release moves, so a prerelease box moves on to the next prerelease or the release. An ISO built for nightlies (`image/iso/build.sh ghcr.io/andaru-project/andaru-nightly nightly …`) tracks `nightly`.
 
 **Standalone Netplane.** The same workflow publishes `ghcr.io/andaru-project/netplane`, signed with the same key and tagged `1.2.3`, and `latest` for a release, and attaches a static `netplane` binary per architecture to the release. Running and building it: [packaging/netplane/README.md](../../packaging/netplane/README.md). The first release that publishes it creates the GHCR package, private as GitHub makes every new package: make it public once, in the organisation's package settings, before announcing the release.
 
@@ -370,134 +370,87 @@ an SSH session over the management LAN drops, and the console is where a wrong a
 
 ## Factory reset
 
-`andaru ctl factory-reset run` deletes every Andaru account, setting, saved version,
-generation and audit record under `/var/lib/andaru` and every log on the box, and brings the box back on the
-management LAN an administrator last used, or on the one the installer set while no administrator has changed a
-setting since ([#685](https://github.com/andaru-project/andaru/issues/685)). It is root-only and interactive, with no
-flags. The web UI starts the same reset (below).
+A factory reset installs Andaru afresh: it deploys the running image a second time, into an installation of its own
+with an empty `/var` and the image's `/etc`, leaves an [install seed](install-seed.md) there and restarts into it
+([design](../superpowers/specs/2026-12-19-factory-reset-fresh-start-design.md),
+[#688](https://github.com/andaru-project/andaru/issues/688)). Nothing of the old installation is carried over but the
+management interface's settings, so nothing has to be listed to be deleted. The box comes back on the management LAN an
+administrator last used, or on the one the installer set while no administrator has changed a setting since
+([#685](https://github.com/andaru-project/andaru/issues/685)).
 
 ```sh
 sudo andaru ctl factory-reset run
-sudo andaru ctl factory-reset status
-# Only before andaru-factory-reset.service has begun stopping Andaru:
-sudo andaru ctl factory-reset abort
 ```
 
-`run` asks for the DHCP server the management LAN comes back with
-([#541](https://github.com/andaru-project/andaru/issues/541)): its range as `first-last`, or `off`, offering the range
-`last-lan/` recorded for the management segment's DHCP entry, or else the one derived from its address as the installer
-derives it ([the install seed](install-seed.md)), off when that copy does not take the derived one, and asks again
-until the copy takes the answer as the validator takes a DHCP range. With no readable `last-lan/` it asks nothing. It then offers a portable backup with secrets, asks whether to
-reboot when done (default no), and requires the phrase `FACTORY RESET`. It then
-writes the journal in `/var/lib/andaru-reset/` and starts
-`andaru-factory-reset.service`, so the reset continues when the SSH session drops.
+`run` is root-only and interactive, with no flags. The web UI starts the same reset (below). It asks for:
 
-The unit stops Andaru, removes the live generation's network
-files, services and filter (the filter becomes deny-all), and deletes the contents
-of `/var/lib/andaru`, keeping the directory and its marker `.andaru-reset`. It
-refuses to start when a mount sits inside the tree, and stops when the tree it
-finds lacks the marker, as after a boot without the data partition. Then it deletes the logs
-([#681](https://github.com/andaru-project/andaru/issues/681)): the files of every journal, whatever its namespace, in
-`/var/log/journal`, and all in `/run/log`, log forwarding's queues and positions in `/var/lib/rsyslog`, and the crash
-dumps and last logins in `/var/lib`; every other file in `/var/log` is emptied in place, as its program may hold it open.
-It restarts each journald that runs, which starts new files. A reset given up or failed before this point leaves the
-logs, and what the box logs after it, the rest of the reset included, stays; a reset that resumes at this point deletes
-them again. The kernel's own buffer (`dmesg`) goes with the next reboot. It writes a
-fresh tree: the record that Andaru ran the host's network, empty configuration, the
-`admin` account with the new password the command asked for (the journal holds only its
-hashes, which survive the wipe with it; the console account `admin` gets the same password), and a `recovery.completed` audit event with reason
-`factory_reset_backup_written` or `factory_reset_backup_skipped`, after a
-`factory_reset.started` event naming who started the reset, from where and when (the journal
-carries it past the wipe; a console reset names root). The engine then
-applies and confirms `/var/lib/andaru-kept/last-lan/`, the management LAN's settings, with the DHCP server chosen: a
-DHCP entry for the management segment, named after it, with the range chosen and every other setting at its default,
-or none. The journal carries the choice past the wipe. A range that no longer fits `last-lan/` then (an apply
-confirmed after the choice was checked changed it) brings the LAN back without a DHCP server, logged, rather than not
-at all. `last-lan/` records the first range of the management segment's
-DHCP entry, when it has one, so the next reset offers it. The apply restarts the engine when it moves the web
-interface's addresses ([#684](https://github.com/andaru-project/andaru/issues/684)): the reset waits over the restart
-until the apply awaits confirmation, and confirms it then. An apply that fails or rolls back has not come up.
+1. admin's new password, twice. The console account `admin` gets the same one.
+2. the DHCP server the management LAN comes back with ([#541](https://github.com/andaru-project/andaru/issues/541)):
+   its range as `first-last`, or `off`, offering the range `last-lan/` recorded for the management segment's DHCP
+   entry, or else the one derived from its address as the installer derives it, and asking again until the kept LAN
+   takes the answer. With no kept LAN to read it asks for the management port and its address first, as the installer
+   does.
+3. a portable backup with secrets, or none. Its file must be on a file system the reset leaves alone: a path on the box
+   itself is refused.
+4. the phrase `FACTORY RESET`, after it has shown the kernel arguments that the reset drops.
 
-When it is missing or does not come up, the box stays console-required behind deny-all: log in at the console
-as `admin`, with the new password, and use the root CLI through `sudo`. Old accounts never come back, `first/` is never read, and
-`/var/lib/andaru-kept` and `/etc/andaru` are not touched.
-A box whose network Andaru never ran keeps its own network; only the state is reset,
-and no kept copy is applied. The engine always starts again; the web service and the
-lease and prefix units only when they ran before.
+**The kept LAN** is the first of these that still comes up: `/var/lib/andaru-kept/last-lan/`, `first/`, and the LAN of
+the confirmed generation. `last-lan/` records the first range of the management segment's DHCP entry, when it has one,
+so the next reset offers it.
 
-A power loss resumes the reset at boot. From the first stop until the fresh tree
-exists, boot loads only deny-all (nothing at all on a host whose network Andaru never
-ran), and the engine and every realize job wait; a planned reset fences nothing yet.
-A copy whose apply a crash cut, or whose apply stayed unconfirmed, counts as not up:
-the reset rolls it back and requires the console. A management copy left without
-an address of its own is refused.
+**The reset** runs in the transient unit `andaru-factory-reset` (`andaru realize factory-reset`), as the engine's
+sandbox can write only its state directory; the seed reaches it through a file there that only root reads. In order:
+
+1. It takes the update lock, and checks the seed with the code that reads it after the restart, that no package is
+   layered on the image, and that `/boot` has room for a second kernel, where what step 2 deletes counts as free. A
+   reset that fails up to here has changed nothing.
+2. It deletes a staged update, the previous image, and what an interrupted reset left.
+3. It creates the other installation (the stateroot `andaru`, or `andaru-2` when that one runs), writes the seed, and
+   deploys the running image's commit there, with the kernel arguments that find the disk and reach the console
+   (`keptArguments` in `internal/reset`). Writing the boot menu is the switch: before it the box starts the old
+   installation, after it the new one.
+4. It restarts the box, still under the lock.
+
+The first boot of the new installation is that of an installed box: it applies the seed, and confirms it itself once
+the LAN is up. Until the seed is confirmed nothing is deleted, and the old installation can be started from the boot
+menu, where it deletes nothing either.
+
+**The cleanup** (`andaru-factory-reset-cleanup`, `andaru realize factory-reset-cleanup`) deletes the old installation.
+The engine starts it when the seed's apply is confirmed, and again at a later start as long as another installation is
+left, no seed or record of one is, and a generation is confirmed. It deletes nothing unless the installation that runs
+is also the default one. It removes the files; it does not overwrite the disk.
+
+A power cut before the switch leaves the old installation running, and the one that the reset began goes when its engine
+starts next; one after the switch starts the new installation as the restart would have. A seed that a power cut left in
+`/var/lib/andaru`, which only root reads, goes with the next reset.
 
 ### From the web UI
 
-System, Backups has a **Factory reset** action. Its dialog says what is lost and asks for
-the caller's password, for admin's new password, twice, and for the DHCP server on the management LAN, on or off and
-its range. It reads the offer from `GET /api/v1/system/factory-reset`, authorized as the reset is but without the
-password: `{"dhcp": {"enabled", "first", "last"}}`, the range `run` offers, or `{"dhcp": null}` with no readable `last-lan/`,
-when the dialog asks nothing about DHCP. It sends
-`POST /api/v1/system/factory-reset` with `{"password", "newPassword", "dhcp"}`; a `dhcp` absent or off brings the LAN
-back with no DHCP server, as does any choice with no readable `last-lan/`. A `dhcp` off that carries addresses is
-refused with `400`; a range on that `last-lan/` does not take, a mistyped address included, with
-`422 VALIDATION_FAILED`, its details naming `/dhcp/0/ranges/0`, before anything starts, and the dialog says it beside
-the range. Only the DHCP entry is checked: a copy refused for anything else meets the reset as before. The caller is
-authorized as for a restore: an account session needs `backups.restore`,
-`backups.exportSecrets` and its password; an API token, an Administrator's token scoped to
-every capability; root over the socket needs neither. The engine checks the new password
-against the policy, as `andaru ctl users admin-password` does, and hashes it at once. It
-records the `factory_reset.started` intent in the audit store. It then leaves only the
-hashes, the DHCP server chosen and who asked in `/var/lib/andaru/.andaru-reset-request`, and has PID 1 run
-`andaru realize factory-reset-plan` in the transient unit `andaru-factory-reset-plan`: the
-engine's sandbox cannot write the journal. That verb takes the request, plans the reset
-as `run` does, with no backup and no reboot, and starts `andaru-factory-reset.service`;
-a plan whose unit does not start is dropped, so the reset can be asked for again.
-Neither password reaches a log, a bus event, a notification, the audit store or an
-operation fingerprint; the route keeps none.
+System, Backups has a **Factory reset** action. Its dialog says what is lost and asks for the caller's password, for
+admin's new password, twice, and for the DHCP server on the management LAN, on or off and its range. It reads the offer
+from `GET /api/v1/system/factory-reset`, authorized as the reset is but without the password:
+`{"dhcp": {"enabled", "first", "last"}, "droppedKernelArguments": ["nosmt", …]}`, the range and the arguments `run`
+shows. `dhcp` is null with no kept LAN, when only the console can reset the box, and `droppedKernelArguments` when they
+cannot be read.
 
-The answer is `202` once the start of the unit is queued (`systemctl start --no-block`); a unit that fails after that is not reported to the caller. A reset, an apply, realization work, a
-backup or a restore in progress answers `409 FACTORY_RESET_BUSY`. On the `202`, or when
-the connection drops before it (the reset stops the web service), the UI signs out, and
-the sign-in page says to sign in as admin with the new password once the box is back.
-A planned reset waits up to a minute for work that started after its plan, such as a
-status job the engine ran, before it gives up. `andaru ctl factory-reset status` and `abort` follow a
-reset started this way too.
+It sends `POST /api/v1/system/factory-reset` with `{"password", "newPassword", "dhcp"}`; a `dhcp` absent or off brings
+the LAN back with no DHCP server. A `dhcp` off that carries addresses is refused with `400`; a range the kept LAN does
+not take, a mistyped address included, with `422 VALIDATION_FAILED`, its details naming `/dhcp/0/ranges/0`, and the
+dialog says it beside the range. The caller is authorized as for a restore: an account session needs `backups.restore`,
+`backups.exportSecrets` and its password; an API token, an Administrator's token scoped to every capability; root over
+the socket needs neither. The engine checks the new password against the policy, as `andaru ctl users admin-password`
+does, and hashes it at once. It records the `factory_reset.started` intent in the audit store, and the new
+installation's store gets the same event from the seed: who started the reset, from where and when. Neither password
+reaches a log, a bus event, a notification, the audit store or an operation fingerprint; the route keeps none.
 
-### Qualification evidence (2026-11-18)
+The answer comes after the switch, so it can take some minutes on a slow disk:
 
-This run predates #423, which removed `recovery/`; the reset now comes back on `last-lan/` only.
-
-Run on the Proxmox lab VMs `andaru-lab` (114, netplan cloud image, WAN `10.0.1.19/16`
-static with a gateway) and `andaru-ifupdown-lab` (117, ifupdown with dhcpcd, WAN by
-DHCP, taken over with `andaru ctl takeover --accept-detected`). Each VM had a second NIC
-as the management LAN, `192.168.77.1/24` with no gateway, with `last-lan/` recorded by a
-root save while that LAN was live. `recovery/` held the same network with the LAN at
-`.2` and the WAN. The probe client was another host on the same bridge, given
-`192.168.77.10/24`. The VMs were driven through the QEMU guest agent, so a network change
-never cut the control channel. Every case started from the same stopped snapshot, ran
-the real interactive `andaru ctl factory-reset run` on a pty, and created an extra
-administrator `oldadmin` first. Both VMs were rolled back afterwards.
-
-| Case | Result |
+| Answer | Meaning |
 | --- | --- |
-| `recovery/` stored (both VMs) | Up on `recovery/`: LAN `.2` SSH open, `.1` closed, WAN SSH closed behind the filter; only `admin` left, `oldadmin` gone; takeover kept |
-| `recovery/` naming a missing card | The engine refused it (`HARDWARE_MISSING`, `MANAGEMENT_REQUIRED`); up on `last-lan/`, LAN `.1` open, WAN without an address |
-| Neither copy | `CONSOLE_REQUIRED`; `andaru deny-all` loaded, every port closed, the engine running for the root CLI, `first/` not used; a reboot loaded deny-all again |
-| Power cut at `stopped`, at `torn-down`, and during the wipe (only the marker left, `wiped` not yet journaled) | Resumed at boot and up on `recovery/` |
-| Power cut at `applying-recovery` | Resumed at boot and up on `last-lan/`: an interrupted copy is not retried |
-| Reboot answered yes | One reboot, then up on `recovery/` |
-| ifupdown WAN by DHCP | Same lease `10.0.1.8` after the reset, the same `DUIDRawData` and `IAID` as dhcpcd's; `networking`, `ifup@` and `nftables` still masked |
-| `last-lan/` only, after a DHCP WAN | The WAN lost its IPv4 address and dhcpcd is gone; LAN `.1` open |
-| SSH session from the LAN the reset cuts | The session timed out; the unit finished the reset and came up on `recovery/` |
-
-The lab found two bugs, fixed before these results: the engine's sandbox made
-`/var/lib/andaru-kept` read-only, so `last-lan/` was never recorded and
-`kept store-recovery` failed; and a stored `recovery/` carried the built-in roles of
-the public view, which a restore refused. Not exercised: the teardown of a Kea or Unbound
-service that Andaru runs (no lab configuration declared one; covered by unit tests), and
-a recovery copy that passes the engine's gate but fails networkd's verification.
+| `202` | The new installation is ready, and the box restarts. The UI signs out, and the sign-in page says to sign in as admin with the new password once the box is back. |
+| `409 FACTORY_RESET_BUSY` | A backup, a restore, an update or another reset is running. |
+| `409 FACTORY_RESET_REFUSED` | The box cannot be reset as it is: no kept LAN, no room in `/boot`, packages layered on the image. The message says which. |
+| `500 FACTORY_RESET_FAILED` | A step failed. The box still runs the old installation, and starts it too, unless only the restart failed: then the next restart completes the reset. |
 
 ### Qualification across the Debian deletion (2026-11-20)
 
@@ -508,12 +461,8 @@ Slice 3 of the appliance image deleted the takeover, the netplan and ifupdown re
 | Before the slice: an administrator, two saved versions applied and confirmed | Pointers `{"confirmed":2,"lastKnownGood":1,…,"takeover":false}`, with `last-lan/` recorded |
 | `bootc switch --enforce-container-sigpolicy` to the newer nightly, then reboot | The old pointers and manifests load; boot restores generation 2 byte for byte (the networkd files match the manifest, and the filter is unchanged); the pointers are rewritten without `takeover` |
 | A new apply and confirm | Generation 3 confirmed, and its manifest has no `takeover` key |
-| Factory reset | Up on `last-lan/`: the baseline manifest is `{"reset":true}`, the WAN is down under the catch-all, and the LAN keeps `.1` with SSH |
-| `bootc rollback` to the older image | It reads the reset tree the newer image wrote, restores its generation, and recognises a reset tree with no usable generation |
-| Reset tree with `last-lan/` usable, on reboot | Restored |
-| Reset tree whose only generation fails its manifest check, and a reset with no `last-lan/` to keep | `CONSOLE_REQUIRED`: `andaru deny-all` loaded, only the catch-all network file, both NICs down, `first/` never used |
 
-Not exercised: a reset with `recovery/` stored, and SSH from the LAN side (the lab had no isolated bridge). On Fedora CoreOS 45 under BIOS boot, `efi.automount` fails on every boot; tracked in #83.
+Not exercised: SSH from the LAN side (the lab had no isolated bridge). On Fedora CoreOS 45 under BIOS boot, `efi.automount` fails on every boot; tracked in #83.
 
 ## Network preview
 
@@ -726,7 +675,7 @@ printf '%s\n' '{"name":"road","ifname":"wg0","enabled":true,"zone":"'"$VPN"'","l
 - **Keys:** `privateKeyRef` is a `wireguard` secret holding a non-zero 32-byte key in base64; `publicKey` is derived from it on each write that sets or binds it, and a client's `publicKey` is ignored. A replace that leaves `privateKeyRef` out, or writes `{}`, keeps it. A peer's `presharedKeyRef` (optional, 32 bytes in base64) written as `{}` keeps that peer's key, matched by peer `id`; left out, it is removed. A secret holds one role: no peer's `presharedKeyRef` may name a secret an interface holds as its `privateKeyRef`, nor the reverse, on a save or a restore. A secret no reference holds any more is deleted with the write.
 - **Peers:** `id` is assigned when left out and is unique across all interfaces; `name` and `publicKey` are unique within the interface, and `publicKey` is never the interface's own. `allowedIps` are stored masked, required when the peer is enabled, and no prefix goes to two enabled peers of one interface. `endpoint` is `host:port` or `[IPv6]:port`; `persistentKeepalive` is 0 to 65535 seconds. `routeAllowedIps` (default `true`) routes the peer's prefixes through the interface.
 - **References:** a zone or segment an interface names, and an interface a route names, cannot be deleted, enabled or not. An apply is refused while an enabled interface's private key, or an enabled peer's pre-shared key, is unresolved after a restore without secrets; disabled ones do not block it.
-- **Rendering:** each enabled interface becomes `50-andaru-<ifname>.netdev` (`Kind=wireguard`, `PrivateKeyFile=`, a `[WireGuardPeer]` per enabled peer with `PresharedKeyFile=` when it has one) and `50-andaru-<ifname>.network` (`Address=`, forwarding, a `[Route]` per routed peer prefix and the static routes through it), with its keys in `50-andaru-<ifname>.key` and `50-andaru-<ifname>-<peer id>.psk`, `0640 root:systemd-network`, redacted in the preview. The interface joins its zone's set in `table inet andaru`, so it needs a management segment (`MANAGEMENT_REQUIRED`). Renaming or describing an interface or peer, or editing a disabled one, needs no apply. Safe mode leaves the interfaces up; a factory reset removes them with the rest of the live generation.
+- **Rendering:** each enabled interface becomes `50-andaru-<ifname>.netdev` (`Kind=wireguard`, `PrivateKeyFile=`, a `[WireGuardPeer]` per enabled peer with `PresharedKeyFile=` when it has one) and `50-andaru-<ifname>.network` (`Address=`, forwarding, a `[Route]` per routed peer prefix and the static routes through it), with its keys in `50-andaru-<ifname>.key` and `50-andaru-<ifname>-<peer id>.psk`, `0640 root:systemd-network`, redacted in the preview. The interface joins its zone's set in `table inet andaru`, so it needs a management segment (`MANAGEMENT_REQUIRED`). Renaming or describing an interface or peer, or editing a disabled one, needs no apply. Safe mode leaves the interfaces up.
 - **Runtime:** `GET /api/v1/status/vpn/wireguard` (`vpn.read`) lists each saved interface with its peers' endpoint, latest handshake, bytes and `online` (a handshake within 180 seconds), from `wg show all dump` run by `andaru realize wg-status`. `POST /api/v1/vpn/wireguard/keypair` (`vpn.control`, `{"includePsk":true}` for a pre-shared key too) generates keys and saves nothing. `POST /api/v1/vpn/wireguard/{id}/peers/{peerId}/config` (`vpn.control`, `{"endpoint":"vpn.example.com","dns":["10.200.0.1"],"includePsk":false}`) returns the peer's wg-quick file with `PrivateKey = <PRIVATE_KEY>` for the client to fill in; `includePsk` adds the stored pre-shared key, is audited as `vpn.wireguard.psk_exported` with the peer as its target, and answers 409 when the peer has none or it is unresolved.
 
 ### IPsec
@@ -743,7 +692,7 @@ printf '%s\n' '{"name":"site-a","enabled":true,"mode":"route-based","ifname":"ip
 - **Authentication:** `auth.localType` is `psk` or `cert`, `auth.remoteType` `psk`, `cert` or `eap-mschapv2`. `localId` and `remoteId` are identities without spaces, quotes, braces, `#` or backslashes. `pskRef` (an `ipsec` secret) is required when either side uses `psk` and refused otherwise; written as `{}` it keeps the stored key, left out it is removed. `localCertId` names the certificate (`pki.certificates`) the firewall authenticates with when `localType` is `cert`, `caId` the CA (`pki.cas`, a CA certificate: not a self-signed certificate added as a trust anchor) that signs the remote's certificate when `remoteType` is `cert`. `eapUsers` (required for `eap-mschapv2`) are `{ "username", "passwordRef" }`, usernames unique within the connection; a `passwordRef` written as `{}` keeps that user's password.
 - **References:** a zone, segment, CA or certificate a connection names, and a connection a route names, cannot be deleted, enabled or not. An apply is refused while an enabled connection's pre-shared key, an EAP user's password or its certificate's private key is unresolved after a restore without secrets; disabled ones do not block it.
 - **Rendering:** each enabled route-based or road-warrior connection becomes `50-andaru-<ifname>.netdev` (`Kind=xfrm`, `InterfaceId=`, `Independent=yes`) and `50-andaru-<ifname>.network` (`Address=`, forwarding, a `[Route]` per pool prefix and the static routes through it); the interface joins its zone's set in `table inet andaru`. A policy-based connection's CHILD_SA carries `reqid` 100 and up, in ID order, and its zone matches `meta ipsec exists ipsec in reqid N` on the way in and `ipsec out reqid N` on the way out, which also keep its traffic out of the outbound masquerade. All enabled connections go into `/run/andaru-ipsec/swanctl.conf` (`0600`; secrets base64-encoded, redacted in the preview), with CAs in `x509ca/` (an intermediate CA with each CA above it up to the root in a file of its own, `<id>-chain-<n>.pem`, while `remote.cacerts` names the intermediate alone, so peers of another CA under the same root are refused; a CA whose `parentCaId` links reach no root is refused on save), certificates with their chain in `x509/` and keys in `private/` (`0400`, redacted). Connections need a management segment (`MANAGEMENT_REQUIRED`). Renaming or describing a connection, or editing a disabled one, needs no apply.
-- **Lifecycle:** an apply starts `strongswan.service` (disabled by preset; its drop-in loads `swanctl.conf`), or reloads a running one with `swanctl --load-all --clear` and ends the SAs of connections it no longer holds; a generation without enabled connections stops it and removes the credentials. A renewed certificate or CA is placed by cert-sync with its whole chain, a chain file beyond it removed, so a chain that grew or shrank is complete before an apply, and loaded with `swanctl --load-all --clear`. Boot queues strongSwan after the network; safe mode leaves it running; a factory reset stops it with the rest of the live generation.
+- **Lifecycle:** an apply starts `strongswan.service` (disabled by preset; its drop-in loads `swanctl.conf`), or reloads a running one with `swanctl --load-all --clear` and ends the SAs of connections it no longer holds; a generation without enabled connections stops it and removes the credentials. A renewed certificate or CA is placed by cert-sync with its whole chain, a chain file beyond it removed, so a chain that grew or shrank is complete before an apply, and loaded with `swanctl --load-all --clear`. Boot queues strongSwan after the network; safe mode leaves it running.
 - **Revocation:** each CA on a `cert` connection's `caId` path, or below that CA, that has a CRL (see OpenVPN's Revocation) is placed in `x509crl/`, and strongSwan's default policy (`relaxed`) refuses a peer one revokes. cert-sync places a renewed or new CRL the live generation already holds. A cert-sync or an apply whose CRLs revoke another certificate ends the SAs of every connection that trusts a CA, and one that only renews them ends none.
 - **Runtime:** `GET /api/v1/status/vpn/ipsec` (`vpn.read`) answers `{ "serviceActive", "items": [{ "id", "name", "mode", "applied", "active", "ikeSAs": [{ "uniqueId", "state", "localHost", "remoteHost", "establishedSec", "childSAs": [{ "name", "state", "localTs", "remoteTs", "bytesIn", "bytesOut", "rekeySec" }] }] }] }` from `swanctl --list-sas` run by `andaru realize ipsec-status`. `POST /api/v1/vpn/ipsec/{id}/initiate` and `.../terminate` (`vpn.control`) answer `{"ok":true}`, 404 for an unknown connection and 409 when it is disabled, strongSwan is stopped or the running configuration does not hold it (`IPSEC_DISABLED`, `IPSEC_SERVICE_STOPPED`, `IPSEC_NOT_APPLIED`; a road-warrior connection cannot be initiated, `IPSEC_NOT_INITIATOR`); each is audited as `vpn.ipsec.initiated` or `vpn.ipsec.terminated`.
 
@@ -761,7 +710,7 @@ printf '%s\n' '{"name":"road","enabled":true,"role":"server","ifname":"ovpn0","z
 - **Client:** `remoteHost` (an address or DNS name) and `serverName` (1 to 64 printable ASCII characters, without a space at either end) are required. `serverName` is the common name of the server's certificate, rendered as `verify-x509-name "<serverName>" name`: `remote-cert-tls server` alone would accept any server certificate the CA issued. It authenticates with `certId`, with `username` and `passwordRef` (an `openvpn` secret on one line; written as `{}` it keeps the stored one), or both. `pullRoutes` (default `false`) accepts the routes the server pushes. `uplinkNat` (default `false`) makes the interface an uplink, so traffic leaving through it is masqueraded and the listen ports of servers and WireGuard open on it. Server settings are refused on a client and client settings on a server.
 - **References:** a zone, segment, CA, certificate or tls-crypt key an instance names, and an instance a route names, cannot be deleted, enabled or not. An apply is refused while an enabled instance's password, certificate private key or tls-crypt key is unresolved after a restore without secrets.
 - **Rendering:** each enabled instance gets `/run/andaru-openvpn/<ifname>/openvpn.conf` with `ca.crt` (the CA; an intermediate with each CA above it up to the root, and `verify-hash` in `openvpn.conf` pinning peers to it, since the root alone would accept a certificate of any CA under it; a CA whose `parentCaId` links reach no root is refused on save; a server with an intermediate CA and no tls-crypt-v2 server key gets a `PROFILE_ISSUER_UNPINNED` warning, see the profile below), `cert.crt` (certificate and chain), `cert.key`, `tls-crypt.key` and `auth.txt` beside it (keys and password `0400`, redacted in the preview) and a `ccd/<common name>` file per client override; `/run/systemd/system/andaru-openvpn-<ifname>.service` runs `openvpn` on it; and `50-andaru-<ifname>.network` lets the interface forward, keeps the addresses and routes OpenVPN sets, and holds the static routes through a client. A server that does not start fails the apply; a client waiting for its server does not. The interface joins its zone's set in `table inet andaru`, so instances need a management segment (`MANAGEMENT_REQUIRED`). Renaming or describing an instance, or editing a disabled one, needs no apply.
-- **Lifecycle:** an apply starts each instance's unit and restarts a running one only when its files changed, since a restart drops every client; a dropped instance is stopped and its directory removed. Verification does not wait for the interface: a client makes it only once connected. A renewed certificate is placed by cert-sync and the instance restarted; a new intermediate CA certificate reaches `ca.crt` only with an apply, which rewrites the `verify-hash` pin with it, while a renewed CA above the applied intermediate does not wait. Boot starts the instances; safe mode leaves them running; a factory reset stops them with the rest of the live generation.
+- **Lifecycle:** an apply starts each instance's unit and restarts a running one only when its files changed, since a restart drops every client; a dropped instance is stopped and its directory removed. Verification does not wait for the interface: a client makes it only once connected. A renewed certificate is placed by cert-sync and the instance restarted; a new intermediate CA certificate reaches `ca.crt` only with an apply, which rewrites the `verify-hash` pin with it, while a renewed CA above the applied intermediate does not wait. Boot starts the instances; safe mode leaves them running.
 - **Revocation:** `POST /api/v1/pki/certificates/{id}/revoke` (`certificates.manage`, no body, an optional `If-Match` with the certificate's ETag, audited as `certificate.revoked`) revokes a certificate a CA with its key issued: the CA issues its CRL again, the certificate's serial added, and answers with the CA, whose `crl` records the CRL's `pem`, `nextUpdate` and `revoked` serials. Revoking is final: a replace of the CA that leaves `crl` out keeps it (unless the new certificate has another key, which the CRL no longer verifies against), and one whose `crl` is older than the CA's current CRL (a lower CRL number) is refused, unless the new certificate has another key. A CA whose certificate lacks the `cRLSign` key usage or a subject key identifier gets no CRL and cannot revoke. Each CA with its key has a CRL, valid 180 days, which the engine issues when the CA has none and again 60 days before it lapses, checking at startup, after each save and daily (a standby takes it from the active node). An instance renders `crl-verify crl.pem`, the CRLs of its CA, the CAs above it and the CAs below it that have one (OpenVPN takes a missing one as no revocation, and reads the file again at each connection); cert-sync places a new CRL where the live generation already has `crl.pem`, also while a pinned intermediate replaced with the same key waits for an apply, and restarts the instance only when the CRL revokes another certificate, which ends that client's session. An instance without `crl.pem` checks CRLs from the next apply.
 - **Runtime:** `GET /api/v1/status/vpn/openvpn` (`vpn.read`) answers `{ "items": [{ "id", "name", "role", "ifname", "applied", "activeState", "state", "localAddress", "remoteAddress", "dcoEnabled", "clients": [{ "cid", "commonName", "realAddress", "virtualAddress", "virtualAddress6", "bytesReceived", "bytesSent", "connectedSince", "cipher" }] }] }` from systemd and each instance's management socket, read by `andaru realize openvpn-status`. `POST /api/v1/vpn/openvpn/{id}/clients/{cid}/disconnect` (`vpn.control`) answers `{"ok":true}`, 404 for an unknown instance or a client not connected, and 409 for a client instance or one not running (`OPENVPN_NOT_SERVER`, `OPENVPN_NOT_RUNNING`); it sends `client-kill <cid> HALT`, so the client does not reconnect at once, and is audited as `vpn.openvpn.client_disconnected`. `POST /api/v1/vpn/openvpn/{id}/client-profile` (`vpn.control`, `{"remoteHost":"vpn.example.com","certId":"<client certificate id>","includePrivateKey":false}`) returns a server's `.ovpn` with its CA and tls-crypt key inline (for a tls-crypt-v2 server key, a client key generated for this profile alone, as `<tls-crypt-v2>`; for a static key, that key as `<tls-crypt>`; an intermediate CA with the CAs above it up to the root; unlike the instance, the profile does not pin the intermediate with `verify-hash`, which OpenVPN 3 clients refuse, nor with `peer-fingerprint`, which pins the server's own certificate and would break every profile at its renewal), `verify-x509-name` pinned to the server certificate's common name (validation requires one of printable ASCII; `409 SERVER_NAME_UNSUPPORTED` should a renewal leave it without), and `certId`'s certificate, which must come from the server's CA and allow client authentication; `includePrivateKey` (which also needs `certificates.manage`) adds its key, otherwise a `<key>` placeholder stands in. Each export is audited as `vpn.openvpn.profile_exported`. With an intermediate CA, a profile therefore trusts the root and the server's name: a certificate with the same common name from another CA under that root would satisfy it. A tls-crypt-v2 key closes that: each profile's client key is wrapped with the server key, which never leaves the server, so a server without it cannot read the key and cannot answer the client, even one who holds another profile (OpenVPN 2.5 and later, OpenVPN Connect 3.2 and later). A static key does not: every exported profile carries it, so a profile holder who also has such a certificate can pose as the server. A server with an intermediate CA and no tls-crypt-v2 server key is warned (`PROFILE_ISSUER_UNPINNED`).
 - **Profile import:** `POST /api/v1/vpn/openvpn/import-profile` (`certificates.manage` and `configuration.write`, at most 1 MiB, `{"profile":"<.ovpn text>","preview":true}`) reads a client profile another server exported (pfSense, OPNsense, Access Server, another Andaru) and answers what it would create: `{ "remoteHost", "port", "protocol", "serverName", "cas": [{ "subject", "notAfter", "storedName" }], "certificate": { "subject", "notAfter", "keyAlgorithm" } | null, "tlsCryptKey", "credentials" }`. Without `preview`, with `name`, `zone`, `serverName` (required when the profile has no `verify-x509-name`; it overrides the profile's), and `username` and `password` (required when the profile has `auth-user-pass`), it saves in one change the CAs that verify the server, as trust anchors (a CA already held is used as it is, and an intermediate's parent is linked), the client's certificate and key, the tls-crypt key and a client instance on the first free `ovpnN`, and answers `201` with the instance; a refusal saves nothing. Each key stored is audited as `certificate.imported`. It reads only `client`, `tls-client`, `pull`, `dev tun`, `remote` (the first; a host, port and protocol), `port`, `proto`, `verify-x509-name <name> name`, `remote-cert-tls server`, `data-ciphers` (the ciphers an instance may name), `cipher` (ignored), `auth-user-pass` without a file, `nobind`, `persist-tun`, `persist-key`, `persist-local-ip`, `persist-remote-ip`, `resolv-retry`, `verb`, `tls-version-min` (`1.0`, `1.1` or `1.2`, optionally `or-highest`, accepted and ignored: an instance requires TLS 1.2 or later; `1.3` or higher is refused as `openvpn.import.trustUnsupported`, as the client would not enforce it), and the inline blocks `<ca>`, `<cert>`, `<key>`, `<tls-crypt>` and `<tls-crypt-v2>`; a `ca`, `cert`, `key`, `tls-crypt` or `tls-crypt-v2` directive must name no file or `[inline]`, and its block must be there (`openvpn.import.blockMissing`). These directives, which pfSense, OPNsense and Access Server write, are skipped whatever they say (`ovpnIgnored`): `auth`, `data-ciphers-fallback`, `ncp-ciphers`, `key-direction`, `allow-compression`, `explicit-exit-notify`, `float`, `lport`, `setenv`, `auth-nocache`, `remote-random`, `mute-replay-warnings`, `reneg-sec` and `ignore-unknown-option`. A client certificate whose extended key usage does not allow client authentication is refused (`openvpn.import.certificateNotClient`), as is a CA of the profile already stored under another parent than the profile's CA above it (`openvpn.import.caAmbiguous`). The save expects the saved version the stored CAs were read at, so a concurrent change to them fails it (`412`) rather than storing a CA twice. Any other directive (a script, a plugin, `tls-verify`), a file reference, `tls-auth`, a `verify-x509-name` other than by name, `remote-cert-tls` other than `server`, or a profile without a CA is refused (422 on `/profile`) by line, and by directive name only when the name is one Andaru knows (one it reads, skips or refuses on purpose); any other line is refused by its number alone (`openvpn.import.lineUnsupported`): the refusal never repeats the profile, whose keys the secret store has not learned to scrub.

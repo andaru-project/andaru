@@ -34,12 +34,12 @@ func TestHelpExitsZeroOnStdout(t *testing.T) {
 		{[]string{"realize", "--help", "--state-dir", "/srv"}, "rollback N REASON", ""},
 		{[]string{"realize", "-h", "--state-dir", "/srv", "boot"}, "rollback N REASON", ""},
 		{[]string{"realize", "--help=true"}, "rollback N REASON", ""},
-		{[]string{"help", "ctl"}, "  factory-reset  Erase", "  realize  "},
+		{[]string{"help", "ctl"}, "  factory-reset  Install", "  realize  "},
 		{[]string{"help", "engine"}, "--web-uid UID", "  realize  "},
 		{[]string{"help", "realize"}, "rollback N REASON", "  ctl  "},
 		{[]string{"engine", "--help"}, "  --web-origin HTTPS_ORIGIN\n", ""},
 		{[]string{"engine", "-help"}, "(default /var/lib/andaru)", ""},
-		{[]string{"ctl", "--help"}, "  factory-reset  Erase", "--saved-version"},
+		{[]string{"ctl", "--help"}, "  factory-reset  Install", "--saved-version"},
 		{[]string{"ctl", "-h"}, "  config         Read and change", ""},
 		{[]string{"ctl", "-help"}, "(default /run/andaru/engine.sock)", ""},
 		{[]string{"ctl", "help"}, "Run 'andaru ctl COMMAND --help'", ""},
@@ -56,7 +56,7 @@ func TestHelpExitsZeroOnStdout(t *testing.T) {
 		{[]string{"ctl", "backup", "--help"}, "--include-credentials  include user password credentials", "users list"},
 		{[]string{"ctl", "backup", "restore", "--input", "--help"}, "--operation-id ID", ""},
 		{[]string{"ctl", "versions", "list", "--help"}, "--limit N   maximum saved versions, 1-100 (default 50)", ""},
-		{[]string{"ctl", "factory-reset", "--help"}, "bring the box back on the last LAN an\n          administrator used, or else on the installer's, with the account\n          admin and a new password it asks for", ""},
+		{[]string{"ctl", "factory-reset", "--help"}, "keeps the last management LAN an administrator used, or\n          else the installer's, or else the one it asks for", ""},
 		{[]string{"realize", "--help"}, "rollback N REASON", ""},
 		{[]string{"realize", "help"}, "rollback N REASON", ""},
 		{[]string{"realize", "--state-dir", "/srv", "-h"}, "factory-reset", ""},
@@ -97,7 +97,7 @@ func TestUsageErrorsShowTheCommandAndAHint(t *testing.T) {
 		{[]string{"ctl", "tokens"}, "usage: andaru ctl tokens create", "Run 'andaru ctl tokens --help' for details."},
 		{[]string{"ctl", "audit", "show"}, "usage: andaru ctl audit list", "Run 'andaru ctl audit --help' for details."},
 		{[]string{"ctl", "backup", "create"}, "usage: andaru ctl backup create", "Run 'andaru ctl backup --help' for details."},
-		{[]string{"ctl", "factory-reset", "go"}, "usage: andaru ctl factory-reset run|abort|status", "Run 'andaru ctl factory-reset --help' for details."},
+		{[]string{"ctl", "factory-reset", "go"}, "usage: andaru ctl factory-reset run", "Run 'andaru ctl factory-reset --help' for details."},
 		{[]string{"realize", "activate"}, "usage: andaru realize [OPTIONS] activate|confirm N", "Run 'andaru realize --help' for details."},
 		{[]string{"realize", "bogus", "--help"}, "usage: andaru realize [OPTIONS] activate|confirm N", "Run 'andaru realize --help' for details."},
 		{[]string{"realize", "--help", "bogus"}, "usage: andaru realize [OPTIONS] activate|confirm N", "Run 'andaru realize --help' for details."},
@@ -132,10 +132,6 @@ func TestEveryHelpTextFitsIn80Columns(t *testing.T) {
 
 // A help flag after a realize verb is help, never a verb run with the flag as its REASON; the word help is data.
 func TestRealizeHelpRunsNoVerb(t *testing.T) {
-	// Not the host's reset journal: the rows that run a verb pass the reset check.
-	old := resetDir
-	resetDir = t.TempDir()
-	t.Cleanup(func() { resetDir = old })
 	for args, want := range map[string]string{
 		"rollback 3 --help":                 "",
 		"rollback 3 -h":                     "",
@@ -186,7 +182,7 @@ func TestDocumentedCtlFormsParse(t *testing.T) {
 		"tokens list --account-id " + uuid, "tokens list --account-id " + uuid + " --cursor c --limit 5", "tokens revoke AAAAAAAAAAAAAAAAAAAAAA",
 		"audit list", "audit list --cursor c --limit 5",
 		"ssh", "ssh enable", "ssh keys /dev/null", "ssh disable", "ssh port 2222", "ssh passwords on", "ssh passwords off",
-		"management", "factory-reset run", "factory-reset abort", "factory-reset status",
+		"management", "factory-reset run",
 	}
 	socket := filepath.Join(t.TempDir(), "absent.sock")
 	covered := map[string]bool{}

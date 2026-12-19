@@ -8962,10 +8962,10 @@
       "get": {
         "operationId": "getFactoryResetOffer",
         "x-required-capability": "backups.restore",
-        "summary": "What a factory reset offers: the DHCP server the management LAN comes back with",
-        "description": "Authorized as a factory reset is, without the password. dhcp is the range the kept management LAN served when it was kept, or else the one derived from its address (enabled false when its subnet has no room for one, or the segment holds another of its addresses inside it); null when no kept LAN can be read, as on a box whose network Andaru never ran: the reset then brings no LAN back.",
+        "summary": "What a factory reset offers: the DHCP server the management LAN comes back with, and the kernel arguments it drops",
+        "description": "Authorized as a factory reset is, without the password. dhcp is the range the kept management LAN served when it was kept, or else the one derived from its address (enabled false when its subnet has no room for one, or the segment holds another of its addresses inside it); null when no kept LAN can be read: only the console can reset the box then, as it asks for the management port. droppedKernelArguments are the kernel arguments that the reset does not carry over; null when they cannot be read.",
         "responses": {
-          "200": { "description": "The offer", "content": { "application/json": { "schema": { "type": "object", "required": ["dhcp"], "properties": { "dhcp": { "oneOf": [{ "type": "object", "additionalProperties": false, "required": ["enabled"], "properties": { "enabled": { "type": "boolean" }, "first": { "type": "string", "format": "ipv4" }, "last": { "type": "string", "format": "ipv4" } } }, { "type": "null" }] } } } } } },
+          "200": { "description": "The offer", "content": { "application/json": { "schema": { "type": "object", "required": ["dhcp", "droppedKernelArguments"], "properties": { "droppedKernelArguments": { "type": ["array", "null"], "items": { "type": "string" } }, "dhcp": { "oneOf": [{ "type": "object", "additionalProperties": false, "required": ["enabled"], "properties": { "enabled": { "type": "boolean" }, "first": { "type": "string", "format": "ipv4" }, "last": { "type": "string", "format": "ipv4" } } }, { "type": "null" }] } } } } } },
           "403": { "$ref": "#/components/responses/Forbidden" }
         }
       },
@@ -8973,7 +8973,7 @@
         "operationId": "startFactoryReset",
         "x-required-capability": "backups.restore",
         "summary": "Start a factory reset, with the password admin signs in with afterwards",
-        "description": "Wipes every account, setting, generation, audit record and log, keeping only the management interface's last LAN, and creates the account admin with newPassword, which must meet the password policy. The caller is authorized as for a restore: an account session needs backups.exportSecrets and its password; an API token only when its account has the built-in Administrator role and its scope holds every capability; root over the socket needs neither. Any other caller is refused with 403 before the body is read; a wrong password, after it. The engine keeps only the new password's verifier, which the reset journal carries past the wipe with who started the reset; the reset then runs as andaru ctl factory-reset run does, without a backup or a reboot.",
+        "description": "Installs Andaru afresh from the running image, keeping only the management interface's settings, and restarts into it: the new installation has the one account admin with newPassword, which must meet the password policy. The old installation is deleted once the new one is up and confirmed. The caller is authorized as for a restore: an account session needs backups.exportSecrets and its password; an API token only when its account has the built-in Administrator role and its scope holds every capability; root over the socket needs neither. Any other caller is refused with 403 before the body is read; a wrong password, after it. The engine keeps only the new password's hashes, which the new installation's install seed carries with who started the reset. The answer comes once the new installation is the one the box starts, which can take minutes on a slow disk; with any other answer the box keeps the old one.",
         "requestBody": {
           "required": true,
           "content": {
@@ -8984,8 +8984,8 @@
                 "required": ["newPassword"],
                 "properties": {
                   "password": { "type": "string", "description": "The caller's password; an account session needs it" },
-                  "newPassword": { "type": "string", "description": "admin's password on the fresh state" },
-                  "dhcp": { "description": "The DHCP server the management LAN comes back with: off when absent. Off, it carries no addresses (400 otherwise). On, its range must be two IPv4 addresses that fit the kept LAN as the validator holds a DHCP range to its segment; with no readable kept LAN, none comes back and the choice is dropped.", "allOf": [{ "type": "object", "additionalProperties": false, "required": ["enabled"], "properties": { "enabled": { "type": "boolean" }, "first": { "type": "string", "format": "ipv4" }, "last": { "type": "string", "format": "ipv4" } } }] }
+                  "newPassword": { "type": "string", "description": "admin's password on the new installation" },
+                  "dhcp": { "description": "The DHCP server the management LAN comes back with: off when absent. Off, it carries no addresses (400 otherwise). On, its range must be two IPv4 addresses that fit the kept LAN as the validator holds a DHCP range to its segment.", "allOf": [{ "type": "object", "additionalProperties": false, "required": ["enabled"], "properties": { "enabled": { "type": "boolean" }, "first": { "type": "string", "format": "ipv4" }, "last": { "type": "string", "format": "ipv4" } } }] }
                 }
               }
             }
@@ -8993,15 +8993,15 @@
         },
         "responses": {
           "429": {"$ref": "#/components/responses/PasswordLimited"},
-          "202": { "description": "The reset started; the engine and the web service stop shortly" },
+          "202": { "description": "The new installation is ready; the box restarts shortly" },
           "400": { "description": "Invalid request (a dhcp off with addresses included), or a new password the policy refuses (PASSWORD_POLICY)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "405": { "description": "Method not allowed" },
-          "409": { "description": "A backup or restore is running, or a reset, an apply or realization work is in progress (FACTORY_RESET_BUSY)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "A backup, a restore, an update or another reset is running (FACTORY_RESET_BUSY), or the box cannot be reset as it is (FACTORY_RESET_REFUSED): no kept management LAN, no room in /boot, or packages layered on its image", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "413": { "description": "Body limit exceeded" },
           "415": { "description": "Unsupported request media type" },
           "422": { "description": "A DHCP range the kept management LAN does not take (VALIDATION_FAILED, with the field's details)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "500": { "description": "The reset could not be planned or started (FACTORY_RESET_FAILED)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "500": { "description": "A step of the reset failed (FACTORY_RESET_FAILED)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "description": "Audit or identity storage unavailable", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
       }

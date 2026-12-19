@@ -245,11 +245,13 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	coordinator := newSecurityCoordinator(identities, audits, stateDir)
 	readFacts := func() (host.RealizerFacts, error) { return host.ReadRealizerFactsFor(stateDir) }
 	read := hostReader{Links: host.ReadLinks, Facts: readFacts, Managed: host.ReadManaged, BootUnit: host.ReadBootUnit, StateDir: stateDir}
-	seed := &installSeed{stateDir: stateDir, keptRoot: kept.Root, resetDir: reset.Dir, restore: store.Restore, audits: audits, storeFailed: store.Failed}
+	seed := &installSeed{stateDir: stateDir, keptRoot: kept.Root, box: reset.Box{StateDir: stateDir}, restore: store.Restore, audits: audits, storeFailed: store.Failed}
 	published := publishApply(events, "engine")
 	applies := newAppliesHandler(store.ApplyInput, store.RealizationInput, store.Roles, read, runner, stateDir, identities, coordinator, func(id int) {
 		published(id)
-		seed.finish(lifetime)
+		if seed.finish(lifetime) {
+			seed.deleteOthers(lifetime)
+		}
 	})
 	applies.addonBus = addonBus
 	coordinator.standby = settingsRepository.standby
@@ -467,6 +469,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	seed.root = rootAPI
 	seed.finish(lifetime)
 	seed.save(lifetime)
+	seed.deleteOthers(lifetime)
 	go seed.apply(lifetime)
 	go seed.showOnConsole(lifetime)
 	// The metrics listener's lookups: an engine without the listener's user (run outside its image) serves none.

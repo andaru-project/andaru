@@ -222,7 +222,7 @@ func TestReadLegacyReason(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "pointers.json"), `{"confirmed":null,"lastKnownGood":null,"pending":null,"live":null}`)
 	for reason, want := range map[string]msg.Key{
 		`"reboot"`: ReasonReboot, `"requested"`: ReasonRequested, `"deadline (restored last-known-good)"`: ReasonDeadlineLastKnownGood,
-		`"requested (restored baseline)"`: ReasonRequestedBaseline, `"not verified in time: eth0 is degraded"`: msg.Detail,
+		`"requested (restored last-known-good)"`: ReasonRequestedLastKnownGood, `"not verified in time: eth0 is degraded"`: msg.Detail,
 		`{"message":"x","key":"generation.verify.linkState","params":{"interface":"eth0","state":"degraded"}}`: verifyLinkState,
 	} {
 		writeFile(t, filepath.Join(dir, "1", "state.json"), `{"state":"rolled_back","previous":null,"reason":`+reason+`}`)

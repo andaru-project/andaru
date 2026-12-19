@@ -18,17 +18,15 @@ import (
 )
 
 const (
-	LayoutVersion        = 11
-	generalBudget        = 80_000
-	protectedBudget      = 20_000
-	maxEvents            = generalBudget + protectedBudget
-	retentionPeriod      = 365 * 24 * time.Hour
-	coalesceWindow       = time.Minute
-	coalesceSpan         = 24 * time.Hour
-	maxEventPage         = 100
-	maxMetadataEntries   = 8
-	maxReceiptBytes      = 64 * 1024
-	emergencyReceiptName = "audit-emergency.receipt"
+	LayoutVersion      = 11
+	generalBudget      = 80_000
+	protectedBudget    = 20_000
+	maxEvents          = generalBudget + protectedBudget
+	retentionPeriod    = 365 * 24 * time.Hour
+	coalesceWindow     = time.Minute
+	coalesceSpan       = 24 * time.Hour
+	maxEventPage       = 100
+	maxMetadataEntries = 8
 )
 
 const applicationID = 0x414e4441
@@ -43,7 +41,6 @@ var (
 	ErrOperationMismatch      = errors.New("authoritative operation does not match audit intent")
 	ErrOperationSource        = errors.New("authoritative operation source unavailable")
 	ErrIntegrity              = errors.New("audit integrity check failed")
-	ErrReceiptFull            = errors.New("emergency audit receipt is full")
 	ErrReconciliationRequired = errors.New("audit reconciliation is required before mutation")
 	ErrReconciliationComplete = errors.New("audit reconciliation is only allowed before mutation")
 )
@@ -80,7 +77,6 @@ const (
 	ActionConfigurationRollback  Action = "configuration.rollback"
 	ActionBackupRestored         Action = "backup.restored"
 	ActionSetupCompleted         Action = "setup.completed"
-	ActionRecoveryCompleted      Action = "recovery.completed"
 	ActionAuditQueried           Action = "audit.queried"
 	ActionAuditHealth            Action = "audit.health"
 	ActionAuditRetentionPruned   Action = "audit.retention_pruned"
@@ -106,8 +102,8 @@ const (
 	ActionSyncIdentityGenerated  Action = "sync.identity_generated"
 	ActionSyncEnabled            Action = "sync.enabled"
 	ActionSyncDisabled           Action = "sync.disabled"
-	// ActionFactoryResetStarted names who started a factory reset. The reset's fresh audit store records it again
-	// from the reset journal, as the old store is wiped.
+	// ActionFactoryResetStarted names who started a factory reset. The new installation's audit store records it again
+	// from the install seed, as the old store is deleted.
 	ActionFactoryResetStarted Action = "factory_reset.started"
 )
 
@@ -148,8 +144,8 @@ const (
 	ReasonGeneralSaturated   = "general_saturated"
 	ReasonProtectedSaturated = "protected_saturated"
 	ReasonNotCommitted       = "not_committed"
-	// The factory-reset reasons mark the recovery.completed event a reset writes first into its fresh audit store,
-	// and say whether a portable backup was written before it.
+	// The factory-reset reasons mark the factory_reset.started event of the new installation's audit store, and say
+	// whether a portable backup was written before the reset.
 	ReasonFactoryResetBackupWritten = "factory_reset_backup_written"
 	ReasonFactoryResetBackupSkipped = "factory_reset_backup_skipped"
 	// The reasons a sign-in through the OpenID Connect provider is refused. ReasonProviderRefused is an error the
@@ -261,7 +257,6 @@ type IntegrityReport struct {
 type actionRule struct {
 	category  Category
 	coalesces bool
-	safety    bool
 }
 
 var actionRules = map[Action]actionRule{
@@ -282,10 +277,9 @@ var actionRules = map[Action]actionRule{
 	ActionConfigurationSaved:     {category: CategoryGeneral},
 	ActionConfigurationApplied:   {category: CategoryGeneral},
 	ActionConfigurationConfirmed: {category: CategoryGeneral},
-	ActionConfigurationRollback:  {category: CategoryProtected, safety: true},
+	ActionConfigurationRollback:  {category: CategoryProtected},
 	ActionBackupRestored:         {category: CategoryProtected},
 	ActionSetupCompleted:         {category: CategoryProtected},
-	ActionRecoveryCompleted:      {category: CategoryProtected, safety: true},
 	ActionAuditQueried:           {category: CategoryGeneral, coalesces: true},
 	ActionAuditHealth:            {category: CategoryProtected},
 	ActionAuditRetentionPruned:   {category: CategoryProtected},
@@ -368,7 +362,7 @@ func validTarget(action Action, target string) bool {
 	if target == "" {
 		switch action {
 		case ActionLoginFailure, ActionLoginBackoff, ActionPermissionDenied, ActionSecretExported,
-			ActionSetupCompleted, ActionRecoveryCompleted, ActionAuditQueried, ActionAuditHealth, ActionAuditRetentionPruned, ActionUPnPMappingsCleared,
+			ActionSetupCompleted, ActionAuditQueried, ActionAuditHealth, ActionAuditRetentionPruned, ActionUPnPMappingsCleared,
 			ActionSyncSettingsChanged, ActionSyncIdentityGenerated, ActionSyncEnabled, ActionSyncDisabled, ActionFactoryResetStarted:
 			return true
 		default:
@@ -480,15 +474,11 @@ func validateEventFields(event Event) bool {
 	return validTarget(event.Action, event.Target)
 }
 
-func validateEvent(event Event, now time.Time, safety bool) (Event, error) {
-	rule := actionRules[event.Action]
+func validateEvent(event Event, now time.Time) (Event, error) {
 	if event.ID != 0 || event.Count != 0 || !event.LatestAt.IsZero() || event.Result == ResultPending ||
 		event.Action == ActionLoginFailure && event.OperationID != "" ||
 		!validateEventFields(event) ||
 		!validResult(event.Result) || !validOperationIDOptional(event.OperationID) || validateMetadata(event.Metadata) != nil {
-		return Event{}, ErrInvalid
-	}
-	if rule.safety != safety {
 		return Event{}, ErrInvalid
 	}
 	if event.At.IsZero() {

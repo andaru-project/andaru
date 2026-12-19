@@ -3,7 +3,6 @@ package audit
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -18,8 +17,6 @@ import (
 	"github.com/ncruces/go-sqlite3"
 	"golang.org/x/sys/unix"
 )
-
-var emergencyReceiptMu sync.Mutex
 
 type Store struct {
 	db                     *sql.DB
@@ -86,46 +83,17 @@ func (s *Store) Append(ctx context.Context, event Event) (Event, error) {
 		return Event{}, err
 	}
 	defer s.endMutation()
-	return s.append(ctx, event, false)
+	return s.append(ctx, event)
 }
 
-// AppendSafety records the typed event in audit.db and an independent bounded receipt.
-// Callers must continue safety recovery even when this method reports an error.
-func (s *Store) AppendSafety(ctx context.Context, event Event) error {
-	prepared, err := validateEvent(event, time.Now().UTC(), true)
-	if err != nil {
-		return err
-	}
-	receiptErr := WriteEmergencyReceipt(s.stateDir, prepared)
-	if err = ctx.Err(); err != nil {
-		return errors.Join(receiptErr, err)
-	}
-	if !s.startupMu.TryRLock() {
-		return errors.Join(receiptErr, ErrReconciliationRequired)
-	}
-	if s.reconciliationRequired {
-		s.startupMu.RUnlock()
-		return errors.Join(receiptErr, ErrReconciliationRequired)
-	}
-	s.startupOpen.Store(false)
-	defer s.startupMu.RUnlock()
-	if receiptErr != nil {
-		s.storageFailure.Store(true)
-		s.markStorageFailure(ctx)
-	}
-	_, databaseErr := s.append(ctx, prepared, true)
-	return errors.Join(receiptErr, databaseErr)
-}
-
-func (s *Store) append(ctx context.Context, event Event, safety bool) (Event, error) {
+func (s *Store) append(ctx context.Context, event Event) (Event, error) {
 	now := time.Now().UTC()
-	prepared, err := validateEvent(event, now, safety)
+	prepared, err := validateEvent(event, now)
 	if err != nil {
 		return Event{}, err
 	}
-	healthErr := s.requireHealthy(ctx)
-	if healthErr != nil && !safety {
-		return Event{}, healthErr
+	if err = s.requireHealthy(ctx); err != nil {
+		return Event{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -157,7 +125,7 @@ func (s *Store) append(ctx context.Context, event Event, safety bool) (Event, er
 		if e = tx.Commit(); e != nil {
 			return Event{}, s.storageError(ctx, e)
 		}
-		return Event{}, errors.Join(saturationError(prepared.Category), healthErr)
+		return Event{}, saturationError(prepared.Category)
 	}
 	id, e := insertEvent(ctx, tx, prepared)
 	if e != nil {
@@ -175,7 +143,7 @@ func (s *Store) append(ctx context.Context, event Event, safety bool) (Event, er
 	if e = tx.Commit(); e != nil {
 		return Event{}, s.storageError(ctx, e)
 	}
-	return prepared, healthErr
+	return prepared, nil
 }
 
 func (s *Store) Begin(ctx context.Context, intent Intent) (RecordedOperation, error) {
@@ -891,68 +859,6 @@ func cloneMetadata(metadata map[string]string) map[string]string {
 		clone[key] = value
 	}
 	return clone
-}
-
-// WriteEmergencyReceipt appends a bounded receipt without opening audit.db.
-// Recovery callers can use it when Open or database writes fail, then continue recovery.
-func WriteEmergencyReceipt(stateDir string, event Event) error {
-	if os.Geteuid() != 0 || !filepath.IsAbs(stateDir) || filepath.Clean(stateDir) != stateDir {
-		return ErrInvalid
-	}
-	if err := securefs.CheckAncestors(filepath.Dir(stateDir)); err != nil {
-		return wrapStorage(err)
-	}
-	if err := privateDirectory(stateDir); err != nil {
-		return wrapStorage(err)
-	}
-	prepared, err := validateEvent(event, time.Now().UTC(), true)
-	if err != nil {
-		return err
-	}
-	return writeEmergencyReceipt(stateDir, prepared)
-}
-
-func writeEmergencyReceipt(stateDir string, event Event) error {
-	data, err := json.Marshal(event)
-	if err != nil {
-		return ErrInvalid
-	}
-	data = append(data, '\n')
-	emergencyReceiptMu.Lock()
-	defer emergencyReceiptMu.Unlock()
-	lock, err := acquireLock(filepath.Join(stateDir, "audit.receipt.lock"))
-	if err != nil {
-		return wrapStorage(err)
-	}
-	defer lock.Close()
-	path := filepath.Join(stateDir, emergencyReceiptName)
-	fd, err := unix.Open(path, unix.O_WRONLY|unix.O_APPEND|unix.O_CREAT|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
-	if err != nil {
-		return wrapStorage(err)
-	}
-	file := os.NewFile(uintptr(fd), path)
-	defer file.Close()
-	st, err := file.Stat()
-	if err != nil || !privateFile(st) {
-		if err != nil {
-			return wrapStorage(err)
-		}
-		return errors.New("unsafe emergency audit receipt")
-	}
-	if st.Size()+int64(len(data)) > maxReceiptBytes {
-		return ErrReceiptFull
-	}
-	written, err := file.Write(data)
-	if err != nil {
-		return wrapStorage(err)
-	}
-	if written != len(data) {
-		return wrapStorage(errors.New("short emergency receipt write"))
-	}
-	if err = file.Sync(); err != nil {
-		return wrapStorage(err)
-	}
-	return nil
 }
 
 func (s *Store) beginMutation() error {

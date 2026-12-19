@@ -131,30 +131,6 @@ func TestOpenVPNBootStartsInstances(t *testing.T) {
 	}
 }
 
-// With no live generation, a teardown still stops an instance left running and removes its files.
-func TestOpenVPNTeardownWithoutLiveGeneration(t *testing.T) {
-	b := newBench(t)
-	for path, data := range map[string]string{ovpnUnitPath: "[Service]\n", ovpnConf: "dev ovpn0\n"} {
-		full := filepath.Join(b.net.root, path)
-		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(data), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	from := len(b.net.argv)
-	if err := b.r.Teardown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got := b.openvpnCommands(from); !slices.Equal(got, []string{"systemctl stop " + ovpnUnit0, "systemctl daemon-reload"}) {
-		t.Fatalf("commands = %q", got)
-	}
-	if b.exists(ovpnUnitPath) || b.exists("/run/andaru-openvpn/ovpn0") {
-		t.Fatal("the instance's files stay")
-	}
-}
-
 func TestOpenVPNCertificateSync(t *testing.T) {
 	b := newBench(t)
 	b.live(one)

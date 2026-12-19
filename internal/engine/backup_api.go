@@ -158,14 +158,11 @@ type backupHandler struct {
 	stateDir   string
 	readLinks  func(context.Context) ([]host.LinkStatus, error)
 	expensive  sync.Mutex
-	// planReset starts a factory reset from the request in the state tree: runFactoryResetPlan, or a test's.
-	planReset func(ctx context.Context, stateDir string) error
-	// lastLAN reads the kept management LAN a factory reset brings back: reset.Env.LastLAN, or a test's.
-	lastLAN func() ([]byte, error)
+	box        reset.Box // what a factory reset works on
 }
 
 func newBackupHandler(store *config.Store, identities coordinatedIdentityStore, security *securityCoordinator, stateDir string, readLinks func(context.Context) ([]host.LinkStatus, error)) *backupHandler {
-	return &backupHandler{store: store, identities: identities, security: security, restores: newRestoreCoordinator(store, identities, security, stateDir), stateDir: stateDir, readLinks: readLinks, planReset: runFactoryResetPlan, lastLAN: reset.Env{StateDir: stateDir}.LastLAN}
+	return &backupHandler{store: store, identities: identities, security: security, restores: newRestoreCoordinator(store, identities, security, stateDir), stateDir: stateDir, readLinks: readLinks, box: reset.Box{StateDir: stateDir}}
 }
 
 func isBackupPath(path string) bool {

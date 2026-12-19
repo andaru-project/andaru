@@ -189,25 +189,6 @@ func (r Realizer) openvpn(ctx context.Context, from, to []placed) error {
 	return nil
 }
 
-// cleanupOpenVPNOnTeardownIfPresent stops and removes instances a host runs with no live generation, as after a
-// teardown that stopped half-way.
-func (r Realizer) cleanupOpenVPNOnTeardownIfPresent(ctx context.Context) error {
-	units, err := filepath.Glob(r.Root + openvpnUnitPrefix + "ovpn*.service")
-	if err != nil || len(units) == 0 {
-		return err
-	}
-	var had []placed
-	for _, unit := range units {
-		if path := strings.TrimPrefix(unit, r.Root); openvpnUnit.MatchString(path) {
-			had = append(had, placed{path: path})
-		}
-	}
-	if err := r.place(had, nil); err != nil {
-		return err
-	}
-	return r.openvpn(ctx, had, nil)
-}
-
 // syncOpenVPNCertificates rewrites the CA, certificate and key files of running instances, by interface name, that
 // changed, and restarts those instances so they present and verify against them. A restart-pending marker, written
 // before the first file, carries a failed restart to the next sync.

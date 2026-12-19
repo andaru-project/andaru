@@ -173,11 +173,7 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 	}
 	if p.Confirmed == nil {
 		p.Live = nil
-		if r.resetTree() {
-			// Fenced first, so no failure below can leave the host without a filter.
-			return r.consoleRequired(ctx, p, authorization)
-		}
-		// Fenced first, as on a reset tree; a failure still records the pointers.
+		// Fenced first, so no failure below can leave the host without a filter; a failure still records the pointers.
 		fenced := r.fence(ctx)
 		if err = advanceAuthorization(authorization, ""); err != nil {
 			return errors.Join(fenced, err)
@@ -264,11 +260,6 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 		}
 		return r.writePointers("boot:pointers", p)
 	}
-	if r.resetTree() {
-		// No generation runs: deny-all replaces whatever a candidate half-loaded, in one load.
-		p.Live = nil
-		return r.consoleRequired(ctx, p, authorization, failures...)
-	}
 	// No generation is usable: the host still gets its bare filter, and the catch-all once set up. No generation
 	// runs, so the pointers and the authorization say so.
 	p.Live = nil
@@ -277,11 +268,4 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 		return errors.Join(append(failures, err)...)
 	}
 	return errors.Join(append(failures, r.writePointers("boot:pointers", p))...)
-}
-
-// consoleRequired is boot on a reset tree with no usable generation: its bare filter and, once set up, the catch-all,
-// so only the console gets in. The fence comes first; the authorization update and the pointers follow even when it fails.
-func (r Realizer) consoleRequired(ctx context.Context, p Pointers, authorization *authz.StateLock, failures ...error) error {
-	failures = append(failures, r.fence(ctx), advanceAuthorization(authorization, ""), r.writePointers("boot:pointers", p))
-	return errors.Join(append([]error{errors.New("CONSOLE_REQUIRED: no generation is usable on this reset host")}, failures...)...)
 }

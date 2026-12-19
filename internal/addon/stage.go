@@ -330,57 +330,6 @@ func (s Stager) UnstageDigest(ctx context.Context, slug, storage, imageRef strin
 	return removeWithRefs(refs)
 }
 
-// RemoveAllManagedImages removes every staged add-on image tracked under StateDir during a factory reset.
-// Any digest whose removal fails stays recorded in addons-staged.json so a retry cleans it up.
-func RemoveAllManagedImages(ctx context.Context, stateDir string, run CommandRunner) error {
-	if stateDir == "" {
-		return nil
-	}
-	if _, err := os.Stat(filepath.Join(stateDir, StagedStateFile)); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if run == nil {
-		run = DefaultCommandRunner
-	}
-	return withStagedLock(ctx, stateDir, func() error {
-		st, err := ReadStagedState(stateDir)
-		if err != nil {
-			return err
-		}
-		if len(st.Images) == 0 {
-			if err := os.Remove(filepath.Join(stateDir, StagedStateFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
-			return nil
-		}
-		var errs []error
-		remaining := StagedState{Images: map[string]StagedImage{}}
-		for _, key := range st.Keys() {
-			entry := st.Images[key]
-			if entry.User != "" {
-				continue // in its user's home, which a factory reset removes with the user
-			}
-			digest := entry.Digest
-			if _, err := run(ctx, podmanBinary, "rmi", "-f", digest); err != nil {
-				if !imageConfirmedAbsent(ctx, run, entry) {
-					errs = append(errs, fmt.Errorf("remove managed image %s: %w", digest, err))
-					remaining.Images[key] = entry
-				}
-			}
-		}
-		if len(remaining.Images) > 0 {
-			if werr := writeStagedState(stateDir, remaining); werr != nil {
-				errs = append(errs, werr)
-			}
-			return errors.Join(errs...)
-		}
-		if err := os.Remove(filepath.Join(stateDir, StagedStateFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			errs = append(errs, err)
-		}
-		return errors.Join(errs...)
-	})
-}
-
 func writeStagedState(stateDir string, st StagedState) error {
 	raw, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {

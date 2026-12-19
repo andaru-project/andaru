@@ -119,11 +119,11 @@ func TestSafeModeFailClosedSimultaneousAndFence(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(proc, "cmdline"), []byte("andaru.safe=1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.r.Fence(t.Context(), false); err != nil {
+	if err := b.r.Boot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if got := ReadSafeMode(b.net.root, b.r.StateDir); !got.Active || !slices.Equal(got.Reasons, []string{"boot", "kernelArg", "settingsHold"}) {
-		t.Fatalf("simultaneous reasons after Fence: %+v", got)
+		t.Fatalf("simultaneous reasons after Boot: %+v", got)
 	}
 	// A subsequent Boot in the same boot must preserve the "boot" reason alongside "kernelArg".
 	if err := b.r.Boot(t.Context()); err != nil {

@@ -3,8 +3,6 @@ package addon
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -110,76 +108,5 @@ func TestStagerStageUnstageAndRollbackProtection(t *testing.T) {
 	}
 	if len(st.Keys()) != 0 {
 		t.Fatalf("expected empty staged list, got %v", st.Keys())
-	}
-}
-
-func TestRemoveAllManagedImages(t *testing.T) {
-	stateDir := t.TempDir()
-	const d1 = "ghcr.io/tailscale/tailscale@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{
-		StagedKey("a", "root", d1): {Digest: d1, ImageID: "sha256:abc", Slug: "a"},
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	var removed []string
-	err := RemoveAllManagedImages(t.Context(), stateDir, func(_ context.Context, _ string, args ...string) ([]byte, error) {
-		if len(args) == 3 && args[0] == "rmi" && args[1] == "-f" {
-			removed = append(removed, args[2])
-			return nil, nil
-		}
-		return nil, errors.New("unexpected")
-	})
-	if err != nil {
-		t.Fatalf("RemoveAllManagedImages: %v", err)
-	}
-	if !slices.Equal(removed, []string{d1}) {
-		t.Fatalf("removed = %v", removed)
-	}
-	if _, err := os.Stat(filepath.Join(stateDir, StagedStateFile)); !os.IsNotExist(err) {
-		t.Fatalf("expected staged file removed, stat err = %v", err)
-	}
-
-	// Partial removal failure must keep failed digest recorded for retry.
-	const d2 = "ghcr.io/tailscale/tailscale@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
-	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{
-		StagedKey("a", "root", d1): {Digest: d1, ImageID: "sha256:1", Slug: "a"},
-		StagedKey("b", "root", d2): {Digest: d2, ImageID: "sha256:2", Slug: "b"},
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	err = RemoveAllManagedImages(t.Context(), stateDir, func(_ context.Context, _ string, args ...string) ([]byte, error) {
-		if len(args) == 3 && args[0] == "rmi" && args[1] == "-f" {
-			if args[2] == d2 {
-				return nil, errors.New("busy")
-			}
-			return nil, nil
-		}
-		if len(args) == 3 && args[0] == "image" && args[1] == "exists" && args[2] == d2 {
-			return nil, nil
-		}
-		return nil, errors.New("not found")
-	})
-	if err == nil {
-		t.Fatal("expected partial removal error")
-	}
-	st, rerr := ReadStagedState(stateDir)
-	if rerr != nil {
-		t.Fatalf("ReadStagedState after partial failure: %v", rerr)
-	}
-	if !slices.Equal(st.Keys(), []string{StagedKey("b", "root", d2)}) {
-		t.Fatalf("expected failed digest %s retained for retry, got %v", d2, st.Keys())
-	}
-
-	// Probe failure (e.g. canceled context / non-absence error) must retain the record rather than assuming absence.
-	canceledCtx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if err := RemoveAllManagedImages(canceledCtx, stateDir, func(_ context.Context, _ string, _ ...string) ([]byte, error) {
-		return nil, context.Canceled
-	}); err == nil {
-		t.Fatal("expected error when RemoveAllManagedImages runs with canceled context")
-	}
-	st, rerr = ReadStagedState(stateDir)
-	if rerr != nil || !slices.Equal(st.Keys(), []string{StagedKey("b", "root", d2)}) {
-		t.Fatalf("expected digest %s retained on canceled context, got %v (err=%v)", d2, st.Keys(), rerr)
 	}
 }

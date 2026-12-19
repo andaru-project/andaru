@@ -56,7 +56,7 @@ func TestFactoryResetSeedOnTheStores(t *testing.T) {
 	if refused != nil || !seed.Reset.At.Equal(at) {
 		t.Fatal(refused, seed.Reset)
 	}
-	s := &installSeed{stateDir: stateDir, keptRoot: t.TempDir(), resetDir: t.TempDir(), restore: configuration.Restore, audits: audits}
+	s := &installSeed{stateDir: stateDir, keptRoot: t.TempDir(), restore: configuration.Restore, audits: audits}
 	if err = os.WriteFile(s.path(), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}

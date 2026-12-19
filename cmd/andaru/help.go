@@ -68,9 +68,9 @@ Options:
 `
 
 const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm N
-       andaru realize [OPTIONS] rollback N deadline|requested|factory-reset
-       andaru realize [OPTIONS] boot|leases|prefixes|aliases|factory-reset
-       andaru realize [OPTIONS] factory-reset-plan
+       andaru realize [OPTIONS] rollback N deadline|requested
+       andaru realize [OPTIONS] boot|leases|prefixes|aliases
+       andaru realize [OPTIONS] factory-reset|factory-reset-cleanup
        andaru realize [OPTIONS] addons-release-hold
        andaru realize [OPTIONS] addon-stage SLUG DIGEST
        andaru realize [OPTIONS] addon-unstage SLUG STORAGE IMAGE
@@ -100,7 +100,7 @@ Andaru's own units and timers run the rest; they are not meant to be typed.
 Verbs:
   activate N           Make generation N live
   rollback N REASON    Roll generation N back to the previous one; REASON is
-                       deadline, requested or factory-reset
+                       deadline or requested
   confirm N            Keep generation N as the confirmed one boot uses
   boot                 Copy the confirmed generation into /run at boot
   leases               Publish DHCP lease names and route delegated prefixes
@@ -143,9 +143,11 @@ Verbs:
                        Disconnect client ID C from OpenVPN interface I (ovpn...)
   acme-http01-open I.. Redirect port 80 on interfaces I to the HTTP-01 responder
   acme-http01-close    Stop redirecting port 80 to the HTTP-01 responder
-  factory-reset        Run or resume the factory reset ctl factory-reset planned
-  factory-reset-plan   Plan and start the factory reset the engine was asked
-                       for in the web UI, taking its request from the state tree
+  factory-reset        Install the running image afresh, with the install seed
+                       left in the state tree, and restart into it
+  factory-reset-cleanup
+                       Delete the installation a factory reset replaced, once
+                       the new one runs and is the default one
   update-check         Check for signed appliance image updates and cache status
   update-stage         Download and stage the next signed appliance image
   update-rollback      Queue rollback to the previous appliance image
@@ -497,18 +499,17 @@ Commands:
                   lines and # comments are skipped; at most 16); an empty
                   file removes them, /dev/stdin reads standard input
 `},
-	{"factory-reset", "Erase Andaru's state and start over",
-		"usage: andaru ctl factory-reset run|abort|status\n", `
+	{"factory-reset", "Install the running image afresh, with the LAN kept",
+		"usage: andaru ctl factory-reset run\n", `
 Commands:
-  run     Delete every account, setting, saved version, generation, audit
-          record and log, and bring the box back on the last LAN an
-          administrator used, or else on the installer's, with the account
-          admin and a new password it asks for twice; interactive
-  status  Show whether a factory reset is in progress
-  abort   Cancel a factory reset that has not begun stopping Andaru
+  run     Install the running image afresh and restart into it. The new
+          installation keeps the last management LAN an administrator used, or
+          else the installer's, or else the one it asks for, and has the
+          account admin with a new password it asks for twice. Every other
+          account, setting, add-on, log and file is deleted; interactive
 
-These commands require root. An administrator can start the same reset in the
-web UI, under System, Backups; status and abort follow it too.
+It requires root. An administrator can start the same reset in the web UI,
+under System, Backups.
 `},
 }
 

@@ -229,9 +229,9 @@ func (r Realizer) removeIPsecRuntimeFiles() error {
 	return nil
 }
 
-// cleanupIPsecOnTeardownIfPresent stops strongSwan (including queued or activating starts) and wipes /run/andaru-ipsec
+// stopStrayIPsec stops strongSwan (including queued or activating starts) and wipes /run/andaru-ipsec
 // files when Andaru placed IPsec files on disk, without touching hosts where Andaru never ran IPsec.
-func (r Realizer) cleanupIPsecOnTeardownIfPresent(ctx context.Context) error {
+func (r Realizer) stopStrayIPsec(ctx context.Context) error {
 	// The directory alone proves nothing: tmpfiles.d creates it at boot on every host.
 	if !slices.ContainsFunc(ipsecRuntimeEntries, func(path string) bool {
 		_, err := os.Lstat(r.Root + path)
@@ -283,7 +283,7 @@ func (r Realizer) ipsec(ctx context.Context, from, to []placed) error {
 	_, had := find(from, ipsecConf)
 	if !want {
 		if !had {
-			return r.cleanupIPsecOnTeardownIfPresent(ctx)
+			return r.stopStrayIPsec(ctx)
 		}
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "stop", strongswanUnit); err != nil {
 			return fmt.Errorf("stop strongSwan: %w", err)

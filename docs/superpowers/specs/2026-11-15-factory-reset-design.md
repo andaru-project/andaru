@@ -1,5 +1,7 @@
 # Authenticated LAN-recoverable factory reset
 
+Superseded on 2026-12-19 by [A factory reset that is a fresh installation](2026-12-19-factory-reset-fresh-start-design.md) ([#688](https://github.com/andaru-project/andaru/issues/688)): the reset installs Andaru afresh beside the old installation, and wipes nothing in place. This document stays as a record.
+
 Partly superseded on 2026-11-18 by [Andaru as an appliance image](2026-11-18-appliance-image-design.md): the Debian, dpkg, takeover and OpenSSH rules no longer apply. The wipe, the kept copies and the boot after a wipe stay. The superseded parts were deleted in slice 3.
 
 Status: approved by the owner on 2026-11-15. Implementation is blocked on the prerequisite identity/audit, setup and authenticated LAN-recovery projects described below.
