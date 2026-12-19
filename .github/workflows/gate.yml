@@ -1,7 +1,7 @@
 name: Gate
 
 # Runs the install gate on main once a day, as image/iso/gate/branch.sh does on a branch: the image and its ISO built
-# from this commit and the current Fedora CoreOS, installed and used in a VM. It holds nothing, neither a nightly nor a
+# from this commit and the Fedora CoreOS a release would take, installed and used in a VM. It holds nothing, neither a nightly nor a
 # merge: a failure shows here, and GitHub mails it.
 on:
   schedule:
@@ -28,7 +28,9 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils ovmf skopeo xorriso
 
       - name: Build, install and use the ISO
-        run: sudo sh image/iso/gate/branch.sh
+        env:
+          FCOS_BASE: ${{ vars.FCOS_BASE }} # the base releases are pinned to, if any
+        run: sudo FCOS_BASE="$FCOS_BASE" sh image/iso/gate/branch.sh
 
       - name: Make the console log readable
         if: always()
