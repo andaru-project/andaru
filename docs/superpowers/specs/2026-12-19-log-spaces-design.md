@@ -281,9 +281,11 @@ Run later, in a VM that booted the first slice's image: the reader started early
 decided. Of 50 packets logged early in the boot, it wrote all in one boot and none in the next, where it took 4 s to
 start.
 
+Run with the third slice, in a container with systemd 259: the namespace's journald took its size limit from
+`/run/systemd/journald@firewall.conf.d` after a restart, and the image's again once that file was gone.
+
 Not run:
 
-- the limits from `/run/systemd/journald@firewall.conf.d`; the probe had them in `/etc`;
 - an add-on reading the namespace;
 - anything of pfBlockerNG's, whose documents were read at `32aa659f`;
 - the retention, and systemd's default sizes (10 %, 15 %, 4 GB), which are taken as documented.
