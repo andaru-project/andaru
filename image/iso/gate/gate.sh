@@ -23,6 +23,7 @@ set -eu
 MGMT=192.168.1.1 # the installer's default management address, /24
 CONFIRMED='The install settings are live and confirmed\.' # what the console shows once they are
 CLIENT=192.168.1.2/24 # outside the DHCP range the installer offers, 192.168.1.100 to 192.168.1.199
+WAN_MAC=52:54:00:41:4e:02 # the second port, which the installer lists after the management port
 DISK=vda # the only disk the installer is offered
 OVMF_CODE=${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}
 OVMF_VARS=${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}
@@ -97,6 +98,8 @@ ip link set lo up
 ip tuntap add lan mode tap
 ip addr add "$CLIENT" dev lan
 ip link set lan up
+ip tuntap add wan mode tap
+ip link set wan up
 qemu-img create -q -f qcow2 "$work/disk.qcow2" 20G
 cp "$OVMF_VARS" "$work/vars.fd"
 
@@ -108,6 +111,7 @@ boot() {
 		-drive "if=pflash,format=raw,readonly=on,file=$OVMF_CODE" -drive "if=pflash,format=raw,file=$work/vars.fd" \
 		-drive "if=virtio,format=qcow2,file=$work/disk.qcow2" "$@" \
 		-netdev tap,id=lan,ifname=lan,script=no,downscript=no -device virtio-net-pci,netdev=lan,mac=52:54:00:41:4e:01 \
+		-netdev tap,id=wan,ifname=wan,script=no,downscript=no -device "virtio-net-pci,netdev=wan,mac=$WAN_MAC" \
 		-chardev "pipe,id=ser,path=$work/ser" -serial chardev:ser \
 		-chardev "pipe,id=mon,path=$work/mon" -mon chardev=mon &
 	qemu=$!
