@@ -255,6 +255,13 @@ func (u *updateAPI) beginOp(w http.ResponseWriter, r *http.Request, opState stri
 		writeMessage(w, r, http.StatusConflict, "UPDATE_IN_PROGRESS", msg.New(updateOperationInProgress).With(map[string]any{"operation": current}))
 		return false
 	}
+	// The box's own timed check is not in busyOp. The other verbs report its lock themselves; staging answers before its
+	// verb runs, so only a check that starts in between still fails it after the 202.
+	if opState == update.StateStaging && update.Running(u.stateDir) {
+		u.mu.Unlock()
+		writeRunnerError(w, r, update.ErrLocked)
+		return false
+	}
 	u.busyOp = opState
 	if opState == update.StateStaging {
 		u.stageStartedAt = now.UTC()
@@ -313,13 +320,6 @@ func (u *updateAPI) handleStage(w http.ResponseWriter, r *http.Request) {
 	}
 	u.mu.Lock()
 	startedAt := u.stageStartedAt
-	// The box's own timed check is not in busyOp, and staging would fail for its lock after the 202.
-	if update.Running(u.stateDir) {
-		u.busyOp = ""
-		u.mu.Unlock()
-		writeRunnerError(w, r, update.ErrLocked)
-		return
-	}
 	u.mu.Unlock()
 
 	st, err := update.ReadStatus(u.stateDir)

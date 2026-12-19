@@ -278,7 +278,7 @@ services() {
 	until_check "IPsec does not run with its connection" '.serviceActive and [.items[].applied] == [true]' /api/v1/status/vpn/ipsec
 }
 # update VERB STATUS FILTER: asks the box for the update operation VERB, again for up to 300 s another operation
-# runs, and checks the answer as check does. stage answers before it has the box's lock (update.sh).
+# runs, and checks the answer as check does.
 update() {
 	end=$(($(date +%s) + 300))
 	while got=$(api POST "/api/v1/system/update/$1") && [ "$got" = 409 ]; do

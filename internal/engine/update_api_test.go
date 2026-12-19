@@ -354,11 +354,12 @@ func TestUpdateAPIClearsStaleStageErrorAfterNewerCheck(t *testing.T) {
 // The box's own timed check holds the update lock without the engine knowing: staging is refused, not accepted to fail.
 func TestUpdateAPIStageRefusedWhileTimedCheckRuns(t *testing.T) {
 	dir := t.TempDir()
-	staged := make(chan struct{}, 1)
+	lockHeld := make(chan bool, 1)
 	uapi := newUpdateAPI(dir, stubUpdateRunner{run: func(context.Context, string) error {
-		staged <- struct{}{}
+		lockHeld <- update.Running(dir)
 		return nil
 	}})
+	uapi.(*updateAPI).lastErr = msg.New(updateSystemBusy)
 	stage := func() *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		uapi.ServeHTTP(rec, rootRequest(http.MethodPost, "/api/v1/system/update/stage"))
@@ -379,11 +380,17 @@ func TestUpdateAPIStageRefusedWhileTimedCheckRuns(t *testing.T) {
 		t.Fatalf("stage during the check: got %d %s, want 409 UPDATE_IN_PROGRESS", during.Code, during.Body.String())
 	}
 
-	// The refusal leaves nothing behind: once the check is over, the same request stages.
+	if uapi.(*updateAPI).lastErr == nil {
+		t.Fatal("a refused stage must keep the error of the one before it")
+	}
+
+	// The refusal leaves nothing behind: once the check is over, the same request stages, and its verb gets the lock.
 	if rec := stage(); rec.Code != http.StatusAccepted {
 		t.Fatalf("stage after the check: got %d %s, want 202", rec.Code, rec.Body.String())
 	}
-	<-staged
+	if <-lockHeld {
+		t.Fatal("the engine must not hold the update lock when the stage verb runs")
+	}
 }
 
 func TestUpdateAPIStageProgressLifecycle(t *testing.T) {
