@@ -45,7 +45,7 @@ it('says before the passwords what is kept and where the box comes back, and sta
   const dialog = await openDialog();
   await waitFor(() => expect(within(dialog).getByLabelText(/^Your current password/, { selector: 'input' })).toHaveFocus());
   const form = dialog.querySelector('form');
-  expect(form).toHaveAccessibleDescription(/Only the management interface's static IPv4 settings are kept/);
+  expect(form).toHaveAccessibleDescription(/Only the management interface's static IPv4 settings and allowed sources are kept\. Everything else is deleted/);
   expect(form).toHaveAccessibleDescription(/The web interface comes back at https:\/\/192\.168\.1\.1:8443\. Access from a WAN/);
 });
 
@@ -175,6 +175,18 @@ it('moves the focus to the console text\'s button wherever it was while the offe
   act(() => within(dialog).getByRole('button', { name: 'Close' }).focus());
   await act(async () => answer({ dhcp: null }));
   expect(within(dialog).getByText('Close').closest('button')).toHaveFocus();
+});
+
+it('starts at the current password without scrolling the warning away', async () => {
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+  render(<FactoryResetPanel api={newApi()} onStarted={vi.fn()} onSessionLost={vi.fn()} />);
+  const dialog = await openDialog();
+  const current = await within(dialog).findByLabelText(/^Your current password/, { selector: 'input' });
+  await waitFor(() => expect(current).toHaveFocus());
+  const options = focus.mock.calls.filter((_, i) => focus.mock.contexts[i] === current).map(([option]) => option);
+  focus.mockRestore();
+  expect(options).not.toHaveLength(0);
+  for (const option of options) expect(option).toEqual({ preventScroll: true });
 });
 
 it('keeps the kernel arguments that go folded until asked for', async () => {

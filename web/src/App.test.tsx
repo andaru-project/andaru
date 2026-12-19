@@ -209,7 +209,7 @@ it('says after a factory reset how to come back, at the address, also after a tr
 it('says what an old password that still works means when the connection was lost, without a link it cannot make', async () => {
   await resetBox(() => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.', details: [] } }), { dhcp: { enabled: false } });
   const notice = await screen.findByRole('alert');
-  expect(notice).toHaveTextContent('If your previous account and password still work, the box was not reset.');
+  expect(notice).toHaveTextContent('If you are still signed in there, or your previous account and password work, the box was not reset.');
   expect(within(notice).queryByRole('link')).not.toBeInTheDocument();
 });
 

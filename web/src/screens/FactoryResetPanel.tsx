@@ -65,6 +65,13 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
   // Only the newest offer is taken: one asked for before a close may answer after the next open.
   const offerRequest = useRef(0);
   const [offerFailed, setOfferFailed] = useState(false);
+  const loading = dhcp === undefined && !offerFailed;
+  // The form that replaces the loader takes the focus without scrolling, so a small screen still shows the warning above
+  // it. When the offer was faster, the dialog's focus trap does the same, by data-autofocus.
+  useEffect(() => {
+    if (!loading) currentRef.current?.focus({ preventScroll: true });
+  }, [loading]);
+
   async function loadOffer() {
     const request = ++offerRequest.current;
     setDhcp(undefined);
@@ -162,7 +169,7 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
         closeOnClickOutside={!busy}
         closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
       >
-        {dhcp === undefined && !offerFailed ? (
+        {loading ? (
           <Stack>
             <Loader size="sm" aria-label={t('backups.factoryReset.loading')} />
             <Group justify="flex-end">
@@ -199,8 +206,7 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
                 </Stack>
               </Alert>
             )}
-            {/* autoFocus serves the form that replaces the loader; data-autofocus the dialog's focus trap, when the offer was faster. */}
-            <PasswordInput ref={currentRef} autoFocus data-autofocus autoComplete="current-password" label={t('users.password.current')} maxLength={512} required disabled={busy}
+            <PasswordInput ref={currentRef} data-autofocus autoComplete="current-password" label={t('users.password.current')} maxLength={512} required disabled={busy}
               error={fieldError?.field === 'current' ? fieldError.message : undefined}
               value={password} onChange={(event) => { setPassword(event.currentTarget.value); clearFieldError('current'); }} />
             <PasswordInput ref={newRef} autoComplete="new-password" label={t('backups.factoryReset.newPassword')} description={t('users.password.rules')} maxLength={512} required disabled={busy}
