@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -206,6 +207,9 @@ func serveLogs(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			bounds[i] = at
+			if bound == "since" && query.Get("cursor") != "" {
+				continue // journalctl takes one or the other: the entries before it are left out below
+			}
 			// The journal's clock counts microseconds.
 			args = append(args, fmt.Sprintf("--%s=@%d.%06d", bound, at.Unix(), at.Nanosecond()/1000))
 		}
@@ -232,6 +236,13 @@ func serveLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		writeMessage(w, r, http.StatusServiceUnavailable, "LOGS_UNAVAILABLE", msg.New(logsUnavailable))
 		return
+	}
+	// Newest first, so nothing after an entry from before the start is wanted.
+	if i := slices.IndexFunc(entries, func(e logEntry) bool {
+		at, err := time.Parse(time.RFC3339Nano, e.Time)
+		return err == nil && at.Before(bounds[0].Truncate(time.Microsecond))
+	}); i >= 0 {
+		entries = entries[:i]
 	}
 	page := logsPage{Items: entries}
 	if len(entries) == limit {

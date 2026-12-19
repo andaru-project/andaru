@@ -38,13 +38,23 @@ func TestLogsAPI(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || len(page.Items) != 1 || page.NextCursor != "s=1;i=2" {
 		t.Fatalf("page %v %s", err, rec.Body)
 	}
-	for _, want := range []string{"--reverse", "--lines=1", "--since=@1796317200.000000", "--until=@1796320800.500000", "--after-cursor=s=9;i=1", "--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"} {
+	for _, want := range []string{"--reverse", "--lines=1", "--until=@1796320800.500000", "--after-cursor=s=9;i=1", "--unit=kea-dhcp4.service", "--unit=kea-dhcp6.service"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("args %q lack %q", args, want)
 		}
 	}
 	if limit != 1 {
 		t.Errorf("limit %d", limit)
+	}
+	// journalctl refuses a start beside a cursor, so a page that reaches entries before the start ends there.
+	if slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--since") }) {
+		t.Errorf("args %q have a start and a cursor", args)
+	}
+	if rec := get("?source=dhcp&since=2026-12-03T17:44:20Z&limit=1&cursor=s%3D9%3Bi%3D1"); rec.Body.String() != "{\"items\":[]}\n" {
+		t.Errorf("a page past its start: %s", rec.Body)
+	}
+	if get("?source=dhcp&since=2026-12-03T17:00:00Z"); !slices.Contains(args, "--since=@1796317200.000000") {
+		t.Errorf("args %q lack the start", args)
 	}
 	// A page shorter than the limit is the last.
 	if rec := get("?source=firewall"); !strings.Contains(rec.Body.String(), `"items":[`) || strings.Contains(rec.Body.String(), "nextCursor") {
