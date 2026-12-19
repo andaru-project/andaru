@@ -10,13 +10,15 @@
 #   - admin signs in with the password typed into the installer, and admin/admin is refused (#489);
 #   - after a reboot, the configuration and the web interface come back, with the same password;
 #   - admin logs in on the serial console with that password, as a member of wheel (#535);
+#   - one configuration (services.jq) that turns on every service Andaru runs itself and that starts without a peer
+#     applies and is confirmed, the services run, and no SELinux denial was logged since the boot (denials.sh);
 #   - with SELinux enforcing and its dontaudit rules off, an add-on's render script runs and writes its file, and no
 #     denial is logged meanwhile (#470): the gate's add-on (catalog/), from a catalog the gate signs (addon.sh).
 #   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl, jq and tar)
 # GATE_LOG keeps the console log there. With GATE_KEEP set, the VM stays after the gate has passed, until it powers off
 # or the gate is stopped (branch.sh --keep).
 # It runs in a network namespace of its own: the box's management port is a tap device there, and the namespace is
-# the LAN client. The box has no other network.
+# the LAN client. The box's second port, the services' WAN, is a tap device with nothing on it.
 # shellcheck disable=SC2016 # $id in the jq filters is jq's
 set -eu
 
@@ -49,13 +51,13 @@ console_fingerprint() {
 	plain | sed -n "s/.*SHA-256 fingerprint: \\([0-9A-F][0-9A-F]\\(:[0-9A-F][0-9A-F]\\)\\{31\\}\\).*/\\1/p" | tail -n 1
 }
 
-# addon_payload GATE DIR: builds in DIR (new) the add-on step's files for the box, from GATE (this directory):
-# addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the engine's cache, and gate.pub, the new
+# box_payload GATE DIR: builds in DIR (new) the files the gate runs on the box, from GATE (this directory): denials.sh,
+# and for the add-on step addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the engine's cache, and gate.pub, the new
 # key that catalog is signed with; then prints them as a gzipped tar in base64.
-addon_payload() {
+box_payload() {
 	here=$1 dir=$2
 	mkdir "$dir" "$dir/catalog"
-	cp "$here/addon.sh" "$dir/"
+	cp "$here/addon.sh" "$here/denials.sh" "$dir/"
 	cp -R "$here/catalog/gate" "$dir/catalog/"
 	openssl genpkey -algorithm ed25519 -out "$dir.key"
 	openssl pkey -in "$dir.key" -pubout -out "$dir/gate.pub"
@@ -162,6 +164,15 @@ answer() {
 	keys ser "$2"
 }
 
+# as_root NAME SECONDS COMMAND: runs COMMAND in the box's root shell, on the console, within SECONDS. Leaves what it
+# printed in $out; false when it failed.
+as_root() {
+	answer 'root@' "$3\recho gate-$1=\$?\r" 60 # its own line, as COMMAND may end in a here-document
+	expect "gate-$1=[0-9]+" "$2"
+	out=$(since | plain)
+	echo "$out" | grep -q "gate-$1=0"
+}
+
 # api METHOD PATH [BODY]: calls the web API as the web interface does, with the session in the cookie jar $jar. The
 # reply's body is in $work/body; its status is printed, 000 when nothing answered.
 api() {
@@ -169,7 +180,7 @@ api() {
 	set -- -X "$1" "$url$2"
 	[ ! -s "$work/request" ] || set -- "$@" -H 'Content-Type: application/json' --data-binary "@$work/request"
 	: >"$work/body"
-	curl -sS --max-time 60 --cacert "$work/served.pem" -b "$jar" -c "$jar" -o "$work/body" -w '%{http_code}' \
+	curl -sS --max-time 300 --cacert "$work/served.pem" -b "$jar" -c "$jar" -o "$work/body" -w '%{http_code}' \
 		-H "Origin: $url" -H "X-Andaru-CSRF: $csrf" -H "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid)" "$@" || :
 }
 # check WHAT STATUS FILTER METHOD PATH [BODY]: the API answers STATUS, with a body the jq FILTER holds for, or the gate
@@ -182,6 +193,39 @@ check() {
 		return 0
 	fi
 	fail "$what: $1 $2 answers $got: $(cat "$work/body")"
+}
+# until_check WHAT FILTER PATH: waits up to 300 s for GET PATH to answer 200 with a body the jq FILTER holds for.
+until_check() {
+	end=$(($(date +%s) + 300))
+	until [ "$(api GET "$3")" = 200 ] && jq -e "$2" "$work/body" >/dev/null; do
+		[ "$(date +%s)" -lt "$end" ] || fail "$1 within 300 s: GET $3 answers $(cat "$work/body")"
+		sleep 2
+	done
+}
+# generate KIND BODY: generates a PKI object and prints its ID.
+generate() {
+	check "generates one of the PKI's $1" 201 '.value.id' POST "/api/v1/pki/$1/generate" "$2"
+	jq -r .value.id "$work/body"
+}
+# services: applies and confirms services.jq's configuration, and waits for what the apply does not check to run.
+services() {
+	sign_in "$password"
+	ca=$(generate cas '{"name": "gate", "commonName": "Gate CA", "keyAlgorithm": "ecdsa-p256", "validDays": 30}') || exit 1
+	cert=$(generate certificates "$(jq -nc --arg ca "$ca" \
+		'{name: "gate", caId: $ca, commonName: "gate.example.com", usage: "server", keyAlgorithm: "ecdsa-p256", validDays: 30}')") || exit 1
+	tls_crypt=$(generate tls-crypt-keys '{"name": "gate"}') || exit 1
+	check "reads the management settings" 200 '.value.segment' GET /api/v1/config/management
+	management=$(cat "$work/body")
+	check "the management segment is the only one" 200 '.items | length == 1' GET /api/v1/config/segments
+	changes=$(jq -c --arg wan_mac "$WAN_MAC" --arg ca "$ca" --arg cert "$cert" --arg tls_crypt "$tls_crypt" \
+		--arg psk "$(openssl rand -hex 16)" --argjson management "$management" -f "$(dirname "$0")/services.jq" "$work/body") || exit 1
+	check "the services' configuration saves" 200 '.savedVersion' POST /api/v1/config/changes "$changes"
+	# The apply fails when one of the services it checks does not run (internal/generation/metrics.go, notRunning).
+	check "the services' configuration applies" 200 '.state == "awaiting_confirmation"' POST /api/v1/applies \
+		"$(jq -c '{savedVersion, confirmTimeoutSeconds: 300}' "$work/body")"
+	check "the services' configuration is confirmed" 200 '.state == "confirmed"' POST "/api/v1/applies/$(jq -r .id "$work/body")/confirmation"
+	until_check "UPnP does not run" .serviceActive /api/v1/status/upnp
+	until_check "IPsec does not run with its connection" '.serviceActive and [.items[].applied] == [true]' /api/v1/status/vpn/ipsec
 }
 # session PASSWORD: asks for a new session as admin, and prints the status. It runs in a subshell, so it leaves the
 # CSRF token to sign_in.
@@ -281,13 +325,21 @@ answer 'Password:' "$password\\r" 60
 answer 'admin@' 'id -nG\r' 60
 expect 'admin wheel' 60
 
-log "an add-on's script with SELinux enforcing"
-payload=$(addon_payload "$(dirname "$0")" "$work/addon")
 answer 'admin@' 'sudo -i\r' 60
 answer 'password for admin' "$password\\r" 60
-answer 'root@' "mkdir /run/gate && cd /run/gate && base64 -d <<'EOF' | tar -xz && sh addon.sh setup; echo gate-setup=\$?\r$payload\rEOF\r" 60
-expect 'gate-setup=[0-9]+' 600
-since | plain | grep -q 'gate-setup=0' || fail "the add-on step's setup failed on the box: $(since | plain | tail -n 20)"
+payload=$(box_payload "$(dirname "$0")" "$work/payload")
+as_root files 60 "mkdir /run/gate && cd /run/gate && base64 -d <<'EOF' | tar -xz\r$payload\rEOF" ||
+	fail "the gate's files did not unpack on the box: $(echo "$out" | tail -n 20)"
+
+log "the services with SELinux enforcing"
+# The denials are read whatever the API answers: a failure there is likely the one they explain.
+api_failed=''
+(services) || api_failed=true
+as_root denials 120 'sh denials.sh boot' || fail "the box's check found SELinux denials with the services on, or failed: $(echo "$out" | tail -n 40)"
+[ -z "$api_failed" ] || fail "the services step failed (above); the box's denials since its boot: $(echo "$out" | tail -n 40)"
+
+log "an add-on's script with SELinux enforcing"
+as_root setup 600 'sh addon.sh setup' || fail "the add-on step's setup failed on the box: $(echo "$out" | tail -n 20)"
 # The box's denials are read, and its dontaudit rules restored, whatever the API answers: a failure here is likely
 # the one they explain.
 api_failed=''
@@ -302,11 +354,10 @@ api_failed=''
 		"[.files[] | select(.path == \"/run/andaru-addons/gate/settings/gate.txt\") | .content] == [\"$word\\n\"]
 		and all(.findings[] | select(.path | startswith(\"/addons/\")); .code == \"ADDON_IMAGE_NOT_STAGED\")" GET /api/v1/preview/network
 ) || api_failed=true
-answer 'gate-setup=[0-9]' 'sh addon.sh check; echo gate-check=$?\r' 60
-expect 'gate-check=[0-9]+' 600
-check_out=$(since | plain)
-[ -z "$api_failed" ] || fail "the add-on step failed (above); the box's denials since its setup: $(echo "$check_out" | tail -n 40)"
-echo "$check_out" | grep -q 'gate-check=0' || fail "the box's check found SELinux denials while the add-on's script ran, or failed: $(echo "$check_out" | tail -n 40)"
+denied=''
+as_root check 600 'sh addon.sh check' || denied=true
+[ -z "$api_failed" ] || fail "the add-on step failed (above); the box's denials since its setup: $(echo "$out" | tail -n 40)"
+[ -z "$denied" ] || fail "the box's check found SELinux denials while the add-on's script ran, or failed: $(echo "$out" | tail -n 40)"
 keys ser 'exit\r' # sudo -i's root shell
 keys ser 'exit\r' # admin's login
 log "passed"
