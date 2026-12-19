@@ -20,8 +20,8 @@ it ends. It proves that:
 - `admin` signs in on the web interface and on the console;
 - an add-on's script runs with SELinux enforcing, and logs no denial beyond the harmless ones of a domain transition.
 
-In the v0.5.0-a.6 release, before the add-on step was added, it took a little over three minutes. It runs only in the
-release workflow.
+In the v0.5.0-a.6 release, before the add-on step was added, it took a little over three minutes. Until this
+design it ran only in the release workflow.
 
 So this design adds no new suite. It closes two gaps in the gate and makes the gate runnable on a branch.
 

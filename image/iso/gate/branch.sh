@@ -5,15 +5,15 @@
 # --keep leaves the VM running once the gate has passed, and prints how to reach it and its password. Ctrl-C ends it.
 # It runs on andaru-box-1 (docs/superpowers/specs/2026-12-18-vm-gate-design.md), one run at a time. To run a commit there,
 # with a terminal (-t), so that Ctrl-C and a lost connection end the run:
-#   d=/var/tmp/andaru-src-$(git rev-parse --short HEAD)
-#   git archive HEAD | ssh root@andaru-box-1 "mkdir -p $d && tar -xC $d"
-#   ssh -t root@andaru-box-1 "trap : INT; sh $d/image/iso/gate/branch.sh --keep; rm -rf $d"
+#   d=$(ssh root@andaru-box-1 mktemp -d /var/tmp/andaru-src.XXXXXX)
+#   git archive HEAD | ssh root@andaru-box-1 "tar -xC $d"
+#   ssh -t root@andaru-box-1 "trap : INT HUP; sh $d/image/iso/gate/branch.sh --keep; rm -rf $d"
 set -eu
 
 repo=ghcr.io/andaru-project/andaru # what the installed box tracks; only this run resolves it to the local registry
 version=0.0.0-branch
 registry=docker.io/library/registry:3@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
-port=5000 web=8443 # on the loopback address
+port=5000 # the registry's, on the loopback address
 
 fail() {
 	echo "branch.sh: $*" >&2
@@ -38,16 +38,19 @@ flock -n 9 || {
 work=$(mktemp -d /var/tmp/andaru-branch.XXXXXX)
 export TMPDIR="$work"
 console=$(mktemp /var/tmp/andaru-console.XXXXXX)
-gate='' forward=''
+gate='' forward='' digest=''
 cleanup() {
+	trap '' INT TERM HUP # a second Ctrl-C must not leave half of it behind
+	# The forward's open connections are children of its own.
+	[ -z "$forward" ] || pkill -P "$forward" || :
 	# shellcheck disable=SC2086 # process IDs
 	kill $forward $gate 2>/dev/null || :
 	wait 2>/dev/null || :
 	podman rm -f -v -t 0 andaru-branch-registry >/dev/null 2>&1 || :
 	podman manifest rm andaru:branch-index >/dev/null 2>&1 || :
 	podman rmi -f andaru:branch >/dev/null 2>&1 || :
-	# build.sh's copies, which the remapped registry served.
-	podman images -q --no-trunc "$repo" | sort -u | xargs -r podman rmi -f >/dev/null 2>&1 || :
+	# build.sh's copy, which the remapped registry served.
+	[ -z "$digest" ] || podman rmi -f "$repo@$digest" >/dev/null 2>&1 || :
 	rm -rf "$work"
 	echo "branch.sh: console log: $console"
 }
@@ -60,23 +63,24 @@ sh scripts/ci/image-smoke.sh andaru:branch "$version"
 
 # build.sh reads the image from the repository the box will track. Here that name leads to a registry of this run. It
 # does so for pulls only, so the pushes name the local registry.
-local=127.0.0.1:$port/andaru
+# The registry does not inherit the lock (9): it would hold it if it outlived this script.
+pushed=127.0.0.1:$port/andaru
 podman run -d --name andaru-branch-registry --network host -e OTEL_TRACES_EXPORTER=none \
-	-e REGISTRY_HTTP_ADDR="127.0.0.1:$port" "$registry" >/dev/null
+	-e REGISTRY_HTTP_ADDR="127.0.0.1:$port" "$registry" >/dev/null 9>&-
 # From a home directory, as skopeo does not read CONTAINERS_REGISTRIES_CONF.
 mkdir -p "$work/home/.config/containers"
 cat >"$work/home/.config/containers/registries.conf" <<CONF
 [[registry]]
 prefix = "$repo"
-location = "$local"
+location = "$pushed"
 insecure = true
 CONF
 curl -sS --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null "http://127.0.0.1:$port/v2/"
-podman push -q --tls-verify=false --digestfile "$work/digest" andaru:branch "docker://$local:branch"
+podman push -q --tls-verify=false --digestfile "$work/digest" andaru:branch "docker://$pushed:branch"
 digest=$(cat "$work/digest")
 podman manifest create andaru:branch-index >/dev/null
-podman manifest add --tls-verify=false andaru:branch-index "docker://$local@$digest" >/dev/null
-podman manifest push -q --all --tls-verify=false --digestfile "$work/index" andaru:branch-index "docker://$local:branch-index"
+podman manifest add --tls-verify=false andaru:branch-index "docker://$pushed@$digest" >/dev/null
+podman manifest push -q --all --tls-verify=false --digestfile "$work/index" andaru:branch-index "docker://$pushed:branch-index"
 
 env -u XDG_CONFIG_HOME HOME="$work/home" \
 	sh image/iso/build.sh "$repo" next "$digest" x86_64 "$digest" "$(cat "$work/index")" "$work/andaru.iso"
@@ -86,13 +90,13 @@ GATE_KEEP=$keep GATE_LOG=$console sh image/iso/gate/gate.sh "$work/andaru.iso" 9
 gate=$!
 if [ -n "$keep" ]; then
 	# The VM is reachable only from the gate's network namespace, which the gate's process ID names.
-	socat "TCP-LISTEN:$web,bind=127.0.0.1,fork,reuseaddr" "EXEC:nsenter -t $gate -n socat STDIO TCP\:192.168.1.1\:8443" 9>&- &
+	socat "TCP-LISTEN:8443,bind=127.0.0.1,fork,reuseaddr" "EXEC:nsenter -t $gate -n socat STDIO TCP\:192.168.1.1\:8443" 9>&- &
 	forward=$!
 	cat <<TEXT
 branch.sh: once the gate has passed, the VM stays until Ctrl-C. Andaru accepts a sign-in only under the VM's own
 address, so keep https://192.168.1.1:8443 in the browser and lead it here:
-  ssh -N -L $web:127.0.0.1:$web root@$(hostname)
-  chromium --user-data-dir=\$(mktemp -d) --host-resolver-rules='MAP 192.168.1.1 127.0.0.1' https://192.168.1.1:$web
+  ssh -N -L 8443:127.0.0.1:8443 root@$(hostname)
+  chromium --user-data-dir=\$(mktemp -d) --host-resolver-rules='MAP 192.168.1.1 127.0.0.1' https://192.168.1.1:8443
 Any command on this host reaches the VM with: nsenter -t $gate -n COMMAND
 TEXT
 fi
