@@ -8997,7 +8997,7 @@
           "400": { "description": "Invalid request (a dhcp off with addresses included), or a new password the policy refuses (PASSWORD_POLICY)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "405": { "description": "Method not allowed" },
-          "409": { "description": "A backup, a restore, an update, a reset, an apply or realization work is in progress (FACTORY_RESET_BUSY), or the box cannot be reset as it is (FACTORY_RESET_REFUSED): no kept management LAN, no room in /boot, or packages layered on its image", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "A backup, a restore, an update or another reset is running (FACTORY_RESET_BUSY), or the box cannot be reset as it is (FACTORY_RESET_REFUSED): no kept management LAN, no room in /boot, or packages layered on its image", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "413": { "description": "Body limit exceeded" },
           "415": { "description": "Unsupported request media type" },
           "422": { "description": "A DHCP range the kept management LAN does not take (VALIDATION_FAILED, with the field's details)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },

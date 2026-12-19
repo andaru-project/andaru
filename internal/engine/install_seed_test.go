@@ -6,6 +6,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -24,11 +25,14 @@ import (
 	"github.com/andaru-project/andaru/internal/reset"
 )
 
-type seedAudits struct{ events []audit.Event }
+type seedAudits struct {
+	events []audit.Event
+	err    error
+}
 
 func (a *seedAudits) Append(_ context.Context, e audit.Event) (audit.Event, error) {
 	a.events = append(a.events, e)
-	return e, nil
+	return e, a.err
 }
 
 type seedBench struct {
@@ -593,8 +597,8 @@ func writeGenerationState(t *testing.T, stateDir, state string) {
 // The installation that a reset replaced is the way back until a configuration is confirmed on the new one: while the
 // seed waits, failed, rolled back or was refused, no start of the engine deletes it, however many there are.
 func TestOtherInstallationGoesOnlyOnceConfirmed(t *testing.T) {
-	const refused = "refused by the store"
-	for _, state := range []string{"", generation.Activating, generation.Awaiting, generation.Failed, generation.RolledBack, refused, generation.Confirmed} {
+	const refused, unfinished = "refused by the store", "confirmed, but its record stays"
+	for _, state := range []string{"", generation.Activating, generation.Awaiting, generation.Failed, generation.RolledBack, refused, unfinished, generation.Confirmed} {
 		t.Run(state, func(t *testing.T) {
 			b := newSeedBench(t, "management.json")
 			started := 0
@@ -623,6 +627,8 @@ func TestOtherInstallationGoesOnlyOnceConfirmed(t *testing.T) {
 				b.applied, b.saved = "", http.StatusUnprocessableEntity
 			case generation.Confirmed:
 				b.applied, b.confirmed = generation.Awaiting, http.StatusOK
+			case unfinished:
+				b.applied, b.confirmed, b.audits.err = generation.Awaiting, http.StatusOK, errors.New("the audit store is full")
 			}
 			for range 4 {
 				start()

@@ -447,7 +447,7 @@ The answer comes after the switch, so it can take some minutes on a slow disk:
 | Answer | Meaning |
 | --- | --- |
 | `202` | The new installation is ready, and the box restarts. The UI signs out, and the sign-in page says to sign in as admin with the new password once the box is back. |
-| `409 FACTORY_RESET_BUSY` | A reset, an apply, realization work, an update, a backup or a restore is in progress. |
+| `409 FACTORY_RESET_BUSY` | A backup, a restore, an update or another reset is running. |
 | `409 FACTORY_RESET_REFUSED` | The box cannot be reset as it is: no kept LAN, no room in `/boot`, packages layered on the image. The message says which. |
 | `500 FACTORY_RESET_FAILED` | A step failed. The box still runs, and starts, the old installation. |
 

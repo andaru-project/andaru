@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -27,7 +28,7 @@ import (
 	"github.com/andaru-project/andaru/internal/update"
 )
 
-// Message keys of a reset that did not start.
+// Message keys of a reset that was refused or failed.
 const (
 	Busy    msg.Key = "reset.busy"
 	Failed  msg.Key = "reset.failed"
@@ -123,6 +124,7 @@ func (b Box) run(ctx context.Context, name string, args ...string) ([]byte, erro
 	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // a terminal's Ctrl-C goes to its whole foreground group
 	out, err := cmd.Output()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		err = fmt.Errorf("%s: %w: %s", name, err, bytes.TrimSpace(exit.Stderr))
@@ -458,9 +460,14 @@ func (b Box) writable(ctx context.Context) error {
 }
 
 // deleteOthers deletes every deployment but the running one and those that keep names, then the kernels that no entry
-// of the boot menu names, and the other stateroots. These go last: while one is there, OthersLeft says so.
+// of the boot menu names, and the other stateroots. These go last: while one is there, OthersLeft says so. Without an
+// entry for the running one it deletes nothing.
 func (b Box) deleteOthers(ctx context.Context, keep func(deployment) bool) error {
 	me, all, err := b.booted(ctx)
+	if err != nil {
+		return err
+	}
+	_, kernel, err := b.bootEntry(me)
 	if err != nil {
 		return err
 	}
@@ -487,10 +494,9 @@ func (b Box) deleteOthers(ctx context.Context, keep func(deployment) bool) error
 		}
 		menu.Write(raw)
 	}
-	if !strings.Contains(menu.String(), "/ostree/"+me.Stateroot+"-") {
-		return errors.New("the boot menu does not name the running installation's kernel")
-	}
-	if err = deleteDirs(b.kernels(), func(name string) bool { return strings.Contains(menu.String(), "/ostree/"+name+"/") }); err != nil {
+	if err = deleteDirs(b.kernels(), func(name string) bool {
+		return name == kernel || strings.Contains(menu.String(), "/ostree/"+name+"/")
+	}); err != nil {
 		return err
 	}
 	return deleteDirs(b.deployments(), func(name string) bool { return name == me.Stateroot })

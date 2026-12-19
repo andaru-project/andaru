@@ -241,6 +241,14 @@ func TestInstall(t *testing.T) {
 	}
 }
 
+// A deployment that fails leaves the box running: it must not restart.
+func TestInstallFailsBeforeTheSwitch(t *testing.T) {
+	d := newDisk(t, running)
+	d.leave(testSeed(t))
+	d.fail = "ostree admin deploy"
+	wantKey(t, d.box.Install(t.Context(), func() error { t.Error("restarted"); return nil }), Failed)
+}
+
 // The second reset of a box goes back to another name: a running installation is never written into.
 func TestInstallNamesAnotherStateroot(t *testing.T) {
 	d := newDisk(t, deployment{Checksum: "new", Stateroot: "andaru", Booted: true})
@@ -431,6 +439,30 @@ func TestCleanup(t *testing.T) {
 				t.Errorf("ran %q", d.commands)
 			}
 		})
+	}
+}
+
+// Without the running installation in the boot menu, no kernel is known to be its own, and nothing goes.
+func TestCleanupNeedsTheBootEntry(t *testing.T) {
+	fresh := deployment{Checksum: "new", Stateroot: "andaru", Booted: true}
+	d := newDisk(t, fresh, running)
+	d.list[1].Booted = false
+	write(t, filepath.Join(d.box.Root, "proc/cmdline"), d.link(fresh))
+	if err := os.Remove(d.entry(fresh)); err != nil {
+		t.Fatal(err)
+	}
+	before := d.tree()
+	if err := d.box.Cleanup(t.Context()); err == nil || len(d.list) != 2 || !slices.Equal(d.tree(), before) {
+		t.Errorf("error %v, left %+v and %q", err, d.list, d.tree())
+	}
+}
+
+// The commands run outside the terminal's foreground process group, so a Ctrl-C does not end them.
+func TestRunOutlivesCtrlC(t *testing.T) {
+	out, err := Box{}.run(t.Context(), "/bin/cat", "/proc/self/stat")
+	fields := strings.Fields(string(out))
+	if err != nil || len(fields) < 5 || fields[4] != fields[0] {
+		t.Errorf("process group of %s: %v", out, err)
 	}
 }
 

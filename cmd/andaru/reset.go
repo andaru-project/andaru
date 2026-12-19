@@ -44,7 +44,7 @@ func runFactoryReset(ctx context.Context, socket string, args []string, stdout, 
 		return 1
 	}
 	if err := factoryReset(ctx, socket, stdout, stderr); err != nil {
-		fmt.Fprintln(stderr, "factory reset cancelled:", err)
+		fmt.Fprintln(stderr, "factory reset:", err)
 		return 1
 	}
 	fmt.Fprintln(stdout, "The new installation is ready. The box restarts into it now.")
@@ -92,7 +92,8 @@ func factoryReset(ctx context.Context, socket string, stdout, stderr io.Writer) 
 		return errors.New("type FACTORY RESET exactly")
 	}
 	fmt.Fprintln(stdout, "Installing. This can take some minutes.")
-	if refused := resetBox.Start(ctx, seed); refused != nil {
+	// PID 1 runs the reset, so a Ctrl-C from here on would only lose its answer.
+	if refused := resetBox.Start(context.WithoutCancel(ctx), seed); refused != nil {
 		return refused
 	}
 	return nil
