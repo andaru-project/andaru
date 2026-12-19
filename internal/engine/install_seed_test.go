@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/config"
 	"github.com/andaru-project/andaru/internal/generation"
 	"github.com/andaru-project/andaru/internal/msg"
 )
@@ -39,6 +41,7 @@ type seedBench struct {
 	applied   string
 	confirmed int
 	audits    *seedAudits
+	restore   func(context.Context, authz.Actor, config.Version, config.RestoreDocuments) (config.RestoreResult, error)
 }
 
 // newSeedBench is a fresh box holding the named fixture as its seed, whose root API saves as version 1, applies it as
@@ -108,7 +111,7 @@ func (b *seedBench) start(ctx context.Context) {
 
 // restart is a new engine on the same disk.
 func (b *seedBench) restart(ctx context.Context) {
-	b.seed = &installSeed{stateDir: b.seed.stateDir, keptRoot: b.seed.keptRoot, resetDir: b.seed.resetDir, root: b.seed.root, audits: b.audits}
+	b.seed = &installSeed{stateDir: b.seed.stateDir, keptRoot: b.seed.keptRoot, resetDir: b.seed.resetDir, root: b.seed.root, restore: b.restore, audits: b.audits}
 	b.start(ctx)
 }
 
@@ -590,5 +593,56 @@ func writeGenerationState(t *testing.T, stateDir, state string) {
 		if err := os.WriteFile(filepath.Join(generation.Dir(stateDir), name), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A factory reset's seed, whose kept LAN is saved through the store and not as changes, is saved and applied once
+// wherever its start is cut short, and the console then speaks of the reset.
+func TestInstallSeedOfAFactoryReset(t *testing.T) {
+	for _, step := range []string{"", "save", "record", "apply"} {
+		b := newSeedBench(t, "")
+		if err := os.WriteFile(b.seed.path(), []byte(resetSeed), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		saves := 0
+		b.restore = func(_ context.Context, actor authz.Actor, expected config.Version, docs config.RestoreDocuments) (config.RestoreResult, error) {
+			if actor.Kind != authz.ActorSystem || actor.ID != "root" || !strings.Contains(string(docs.Configuration), `"kind":"bridge"`) {
+				t.Errorf("%s: saved by %+v: %s", step, actor, docs.Configuration)
+			}
+			if string(expected) != strconv.Itoa(b.head) {
+				return config.RestoreResult{}, &config.Fault{Code: "PRECONDITION_FAILED"}
+			}
+			b.head++
+			saves++
+			return config.RestoreResult{SavedVersion: config.Version(strconv.Itoa(b.head))}, nil
+		}
+		b.seed.restore, b.seed.failAt = b.restore, step
+		b.start(t.Context())
+		if step != "" {
+			b.restart(t.Context())
+		}
+		if want := `/api/v1/applies {"confirmTimeoutSeconds":600,"savedVersion":"1"}`; saves != 1 || len(b.calls) != 2 || b.calls[0] != want || !b.seed.confirmed {
+			t.Fatalf("%q: %d saves, calls %q", step, saves, b.calls)
+		}
+		if text := b.seed.consoleText(); !strings.Contains(text, "The factory reset is done.") || strings.Contains(text, "install settings") {
+			t.Fatalf("%q: console %q", step, text)
+		}
+		for _, path := range []string{b.seed.path(), b.seed.record()} {
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("%q: %s kept: %v", step, path, err)
+			}
+		}
+	}
+	// A LAN that the store refuses is said on the console, as the installer's is.
+	b := newSeedBench(t, "")
+	if err := os.WriteFile(b.seed.path(), []byte(resetSeed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.seed.restore = func(context.Context, authz.Actor, config.Version, config.RestoreDocuments) (config.RestoreResult, error) {
+		return config.RestoreResult{}, &config.Fault{Code: "VALIDATION_FAILED"}
+	}
+	b.start(t.Context())
+	if _, err := os.Stat(b.seed.record()); !os.IsNotExist(err) || len(b.calls) != 0 || !strings.Contains(b.seed.consoleText(), "was not saved: ") {
+		t.Fatalf("refused: record %v, calls %q, console %q", err, b.calls, b.seed.consoleText())
 	}
 }

@@ -69,11 +69,35 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 	dhcp := func(choice string) []byte {
 		return []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"dhcp":` + choice + `,` + hash + `}`)
 	}
+	// A factory reset's seed holds the LAN it kept, whose DHCP range is the seed's, and who asked for the reset.
+	closure := string(keptLAN(t))
+	with := func(parts string) []byte {
+		return []byte(`{"version":1,` + parts + `,"dhcp":{"enabled":false},` + hash + `}`)
+	}
+	record := func(at, kind, id, rest string) []byte {
+		return with(`"lan":` + closure + `,"reset":{"at":"` + at + `","actor":{"kind":"` + kind + `","id":"` + id + `"}` + rest + `}`)
+	}
+	const at = "2026-12-19T12:00:00Z"
 	for _, c := range []struct {
 		name string
 		raw  []byte
 		want msg.Key
 	}{
+		{"a kept LAN", with(`"lan":` + closure), ""},
+		{"a kept LAN with a range in it", []byte(`{"version":1,"lan":` + closure + `,"dhcp":{"enabled":true,"first":"192.0.2.10","last":"192.0.2.20"},` + hash + `}`), ""},
+		{"a kept LAN with a range outside it", []byte(`{"version":1,"lan":` + closure + `,"dhcp":{"enabled":true,"first":"10.9.9.1","last":"10.9.9.2"},` + hash + `}`), installSeedLAN},
+		{"a kept LAN without its management", with(`"lan":{"kind":"lan-closure"}`), installSeedLAN},
+		{"no closure", with(`"lan":{}`), installSeedLAN},
+		{"a port and a kept LAN", with(`"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"lan":` + closure), installSeedLANChoice},
+		{"no LAN", []byte(`{"version":1,"dhcp":{"enabled":false},` + hash + `}`), installSeedLANChoice},
+		{"a reset", record(at, "system", "root", `,"source":"local","backup":false`), ""},
+		{"a reset to a typed port", with(`"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"reset":{"at":"` + at + `","actor":{"kind":"system","id":"root"},"source":"local","backup":true}`), ""},
+		{"an empty reset", with(`"lan":` + closure + `,"reset":{}`), installSeedReset},
+		{"a reset without a time", with(`"lan":` + closure + `,"reset":{"actor":{"kind":"system","id":"root"},"source":"local","backup":true}`), installSeedReset},
+		{"a reset by nobody", record(at, "system", "", `,"source":"local","backup":false`), installSeedReset},
+		{"a reset from nowhere", record(at, "system", "root", `,"backup":false`), installSeedReset},
+		{"a reset silent on the backup", record(at, "system", "root", `,"source":"local"`), installSeedReset},
+		{"a reset with an unknown field", record(at, "system", "root", `,"source":"local","backup":false,"why":"x"`), installSeedForm},
 		{"unknown field", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},` + hash + `,"wan":{}}`), installSeedForm},
 		{"no admin password", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"}}`), installSeedAdminPassword},
 		{"a password, not its hash", []byte(`{"version":1,"management":{"mac":"` + mac + `","address":"192.168.1.1/24"},"adminPasswordHash":"violet-lemur-2026"}`), installSeedAdminPassword},
@@ -106,6 +130,24 @@ func TestReadInstallSeedRefuses(t *testing.T) {
 		_, refused := ReadInstallSeed(c.raw)
 		if c.want == "" && refused != nil || c.want != "" && (refused == nil || refused.Key != c.want) {
 			t.Errorf("%s: %v, want %s", c.name, refused, c.want)
+		}
+	}
+}
+
+// A seed as a factory reset marshals it reads back, with either kind of LAN.
+func TestInstallSeedRoundTrip(t *testing.T) {
+	backup := true
+	for _, s := range []InstallSeed{{LAN: keptLAN(t)}, {Management: &SeedManagement{MAC: "52:54:00:aa:bb:01", Address: "192.168.1.1/24"}}} {
+		s.Version, s.DHCP = 1, &ManagementDHCP{}
+		s.AdminPasswordHash = "$argon2id$v=19$m=65536,t=3,p=1$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"
+		s.AdminConsoleHash = "$6$rounds=500000$qTzkW4jn36Xn2mkG$xI3oXgqsi0A6Culc2zf/DhK4pxs9KqSfuedg/V2fTxxp0W0gjkyvr843kLHTA1guzbLmx97aUkXSBH9sZreb2/"
+		s.Reset = &SeedReset{At: fixedTime, Actor: SeedActor{Kind: "system", ID: "root"}, Source: "local", Backup: &backup}
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, refused := ReadInstallSeed(raw); refused != nil || !reflect.DeepEqual(got, s) {
+			t.Errorf("%s: %+v, %v", raw, got, refused)
 		}
 	}
 }
