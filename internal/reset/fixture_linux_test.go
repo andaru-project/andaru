@@ -2,9 +2,16 @@ package reset
 
 import (
 	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
 	"os"
+	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/identity"
 )
 
 // The reset tests embed their own copy of the configuration fixture, since the root suites run without the source
@@ -64,4 +71,48 @@ func TestReadStrictModesAndLimit(t *testing.T) {
 	if err := readStrict(fifo, &v); err == nil {
 		t.Error("a FIFO was read")
 	}
+}
+
+// networkFixture is a copy of config's fixture, embedded so the test binary runs without the source tree, as in CI.
+//
+//go:embed testdata/network.json
+var networkFixture []byte
+
+// network is the fixture declaration with its LAN as the management segment, without IPv6.
+func network(t *testing.T) map[string]any {
+	t.Helper()
+	var d map[string]any
+	if err := json.Unmarshal(networkFixture, &d); err != nil {
+		t.Fatal(err)
+	}
+	lan := d["segments"].([]any)[1].(map[string]any)
+	lan["addressing"].(map[string]any)["ipv6"] = map[string]any{"mode": "none"}
+	d["management"] = map[string]any{"segment": lan["id"]}
+	return d
+}
+
+func write(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const resetPassword = "unique-reset-password-41"
+
+var resetHashes = sync.OnceValues(func() (identity.AdminHashes, error) {
+	return identity.HashAdminPassword(context.Background(), []byte(resetPassword))
+})
+
+// testHashes are the hashes of resetPassword, the admin password every test reset is given.
+func testHashes(t testing.TB) identity.AdminHashes {
+	t.Helper()
+	hashes, err := resetHashes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hashes
 }

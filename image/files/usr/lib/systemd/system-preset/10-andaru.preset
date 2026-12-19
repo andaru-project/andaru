@@ -6,7 +6,6 @@ enable andaru-engine.service
 enable andaru-outbound.service
 enable andaru-firewall-log.service
 enable andaru-network-boot.service
-enable andaru-factory-reset.service
 enable andaru-install-cleanup.service
 enable andaru-rule-counters-shutdown.service
 enable andaru-rule-counters.timer

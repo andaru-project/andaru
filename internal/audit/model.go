@@ -80,7 +80,6 @@ const (
 	ActionConfigurationRollback  Action = "configuration.rollback"
 	ActionBackupRestored         Action = "backup.restored"
 	ActionSetupCompleted         Action = "setup.completed"
-	ActionRecoveryCompleted      Action = "recovery.completed"
 	ActionAuditQueried           Action = "audit.queried"
 	ActionAuditHealth            Action = "audit.health"
 	ActionAuditRetentionPruned   Action = "audit.retention_pruned"
@@ -106,8 +105,8 @@ const (
 	ActionSyncIdentityGenerated  Action = "sync.identity_generated"
 	ActionSyncEnabled            Action = "sync.enabled"
 	ActionSyncDisabled           Action = "sync.disabled"
-	// ActionFactoryResetStarted names who started a factory reset. The reset's fresh audit store records it again
-	// from the reset journal, as the old store is wiped.
+	// ActionFactoryResetStarted names who started a factory reset. The new installation's audit store records it again
+	// from the install seed, as the old store is deleted.
 	ActionFactoryResetStarted Action = "factory_reset.started"
 )
 
@@ -148,8 +147,8 @@ const (
 	ReasonGeneralSaturated   = "general_saturated"
 	ReasonProtectedSaturated = "protected_saturated"
 	ReasonNotCommitted       = "not_committed"
-	// The factory-reset reasons mark the recovery.completed event a reset writes first into its fresh audit store,
-	// and say whether a portable backup was written before it.
+	// The factory-reset reasons mark the factory_reset.started event of the new installation's audit store, and say
+	// whether a portable backup was written before the reset.
 	ReasonFactoryResetBackupWritten = "factory_reset_backup_written"
 	ReasonFactoryResetBackupSkipped = "factory_reset_backup_skipped"
 	// The reasons a sign-in through the OpenID Connect provider is refused. ReasonProviderRefused is an error the
@@ -285,7 +284,6 @@ var actionRules = map[Action]actionRule{
 	ActionConfigurationRollback:  {category: CategoryProtected, safety: true},
 	ActionBackupRestored:         {category: CategoryProtected},
 	ActionSetupCompleted:         {category: CategoryProtected},
-	ActionRecoveryCompleted:      {category: CategoryProtected, safety: true},
 	ActionAuditQueried:           {category: CategoryGeneral, coalesces: true},
 	ActionAuditHealth:            {category: CategoryProtected},
 	ActionAuditRetentionPruned:   {category: CategoryProtected},
@@ -368,7 +366,7 @@ func validTarget(action Action, target string) bool {
 	if target == "" {
 		switch action {
 		case ActionLoginFailure, ActionLoginBackoff, ActionPermissionDenied, ActionSecretExported,
-			ActionSetupCompleted, ActionRecoveryCompleted, ActionAuditQueried, ActionAuditHealth, ActionAuditRetentionPruned, ActionUPnPMappingsCleared,
+			ActionSetupCompleted, ActionAuditQueried, ActionAuditHealth, ActionAuditRetentionPruned, ActionUPnPMappingsCleared,
 			ActionSyncSettingsChanged, ActionSyncIdentityGenerated, ActionSyncEnabled, ActionSyncDisabled, ActionFactoryResetStarted:
 			return true
 		default:

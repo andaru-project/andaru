@@ -366,17 +366,6 @@ func TestAddonActivateHealthFailureRollbackAndSafeMode(t *testing.T) {
 	if _, err := os.Stat(root + addonStampPath("alpha")); !os.IsNotExist(err) {
 		t.Fatalf("expected alpha stamp removed on failed ReleaseAddonsHold, err=%v", err)
 	}
-
-	// 7. Teardown removes per-add-on runtime dirs while preserving bus-socket.
-	if err := r.Teardown(t.Context()); err != nil {
-		t.Fatalf("Teardown: %v", err)
-	}
-	if _, err := os.Stat(root + "/run/andaru-addons/tailscale"); !os.IsNotExist(err) {
-		t.Fatalf("expected /run/andaru-addons/tailscale removed on teardown, err=%v", err)
-	}
-	if _, err := os.Stat(root + addonBusSocketHostDir); err != nil {
-		t.Fatalf("expected bus-socket preserved on teardown, err=%v", err)
-	}
 }
 
 func TestSyncAddonBusTokens(t *testing.T) {

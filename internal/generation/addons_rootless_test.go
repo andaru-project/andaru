@@ -2,7 +2,6 @@ package generation
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -162,26 +161,6 @@ func TestRootlessAddonApplyOwnershipAndRollback(t *testing.T) {
 	if n := slices.Index(cmds, "systemctl start --no-block andaru-addon-proxy.service"); n < 0 || slices.Index(cmds[n+1:], "systemctl start --no-block andaru-addon-proxy.service") < 0 {
 		t.Fatalf("want a start for the change and one for the rollback: %q", cmds)
 	}
-
-	// A factory reset removes the unit, the add-on's state and its user.
-	if err := os.MkdirAll(root+"/var/lib/andaru-addons/proxy/.local", 0o700); err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	cmds = nil
-	mu.Unlock()
-	if err := r.cleanupAddonsOnTeardown(t.Context()); err != nil {
-		t.Fatalf("teardown: %v", err)
-	}
-	if _, err := os.Stat(root + "/run/systemd/system/andaru-addon-proxy.service"); !os.IsNotExist(err) {
-		t.Fatalf("service left: %v", err)
-	}
-	if _, err := os.Stat(root + "/var/lib/andaru-addons/proxy"); !os.IsNotExist(err) {
-		t.Fatalf("state left: %v", err)
-	}
-	if !slices.Contains(cmds, "systemctl stop andaru-addon-proxy.service") || !slices.Contains(cmds, "userdel andaru-addon-proxy") {
-		t.Fatalf("teardown cmds = %q", cmds)
-	}
 }
 
 func TestAddonUnitAndImage(t *testing.T) {
@@ -266,58 +245,5 @@ func TestAddonDirectoriesNeverFollowTheUsersLinksOut(t *testing.T) {
 	entries, _ := os.ReadDir(outside)
 	if data, _ := os.ReadFile(victim); string(data) != "root's\n" || len(entries) != 1 {
 		t.Fatalf("outside touched: %q, %d entries", data, len(entries))
-	}
-}
-
-// A factory reset keeps the state of an add-on whose stop failed: its container may still use it, and the retry
-// that stops it removes the state then.
-func TestTeardownKeepsTheStateOfAnAddonThatDidNotStop(t *testing.T) {
-	root := t.TempDir()
-	for _, dir := range []string{"/etc", "/run/systemd/system", "/var/lib/andaru-addons/proxy/data", "/var/lib/andaru-addons/gone"} {
-		if err := os.MkdirAll(root+dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(root+"/etc/passwd", []byte("andaru-addon-proxy:x:901:902::/var/lib/andaru-addons/proxy:/usr/sbin/nologin\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(root+"/run/systemd/system/andaru-addon-proxy.service", []byte("[Service]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	var cmds []string
-	r := Realizer{Root: root, Run: func(_ context.Context, name string, args ...string) ([]byte, error) {
-		cmds = append(cmds, filepath.Base(name)+" "+strings.Join(args, " "))
-		if filepath.Base(name) == "systemctl" && args[0] == "stop" {
-			return nil, errors.New("timeout")
-		}
-		return nil, nil
-	}}
-	if err := r.cleanupAddonsOnTeardown(t.Context()); err == nil {
-		t.Fatal("teardown hid the failed stop")
-	}
-	for _, dir := range []string{"/var/lib/andaru-addons/proxy/data", "/var/lib/andaru-addons/gone"} {
-		if _, err := os.Stat(root + dir); err != nil {
-			t.Fatalf("%s removed while an add-on still runs: %v", dir, err)
-		}
-	}
-	if slices.Contains(cmds, "userdel andaru-addon-proxy") {
-		t.Fatalf("user of the running add-on removed: %q", cmds)
-	}
-	if err := os.MkdirAll(root+"/run/andaru-addons/proxy/secrets", 0o700); err != nil {
-		t.Fatal(err)
-	}
-	// The retry, once the add-on stops, removes everything.
-	cmds = nil
-	r.Run = func(_ context.Context, name string, args ...string) ([]byte, error) {
-		cmds = append(cmds, filepath.Base(name)+" "+strings.Join(args, " "))
-		return nil, nil
-	}
-	if err := r.cleanupAddonsOnTeardown(t.Context()); err != nil {
-		t.Fatalf("retry: %v", err)
-	}
-	for _, dir := range []string{"/var/lib/andaru-addons/proxy", "/var/lib/andaru-addons/gone", "/run/andaru-addons/proxy"} {
-		if _, err := os.Stat(root + dir); !os.IsNotExist(err) {
-			t.Fatalf("%s kept after the retry: %v", dir, err)
-		}
 	}
 }

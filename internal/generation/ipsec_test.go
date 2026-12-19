@@ -216,30 +216,6 @@ func TestIPsecLoadsIntoAnUnplacedStrongSwan(t *testing.T) {
 	}
 }
 
-// A reset's teardown stops strongSwan, removes its files and deletes the XFRM device.
-func TestIPsecTeardown(t *testing.T) {
-	b := newBench(t)
-	id := b.gen(withIPsec(swanctlConf(ipsA)))
-	if err := b.r.Activate(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.r.Confirm(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	b.net.argv = nil
-	if err := b.r.Teardown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if b.net.strongswan || b.net.ran("systemctl stop strongswan.service") != 1 || b.net.ran("networkctl delete ipsec0") != 1 {
-		t.Fatalf("teardown: %q", b.net.argv)
-	}
-	for _, path := range []string{ipsecConf, ipsKey, ipsecDir + "/x509"} {
-		if b.exists(path[1:]) {
-			t.Fatalf("%s left behind", path)
-		}
-	}
-}
-
 // Boot queues strongSwan behind itself, labelling its directory where SELinux is installed.
 func TestIPsecBoot(t *testing.T) {
 	b := newBench(t)
@@ -590,16 +566,16 @@ func TestIPsecChangedConnectionTerminatesAndReinitiates(t *testing.T) {
 	}
 }
 
-func TestIPsecTeardownWithoutLivePointer(t *testing.T) {
+func TestStrayIPsecStops(t *testing.T) {
 	b := newBench(t)
 	b.net.strongswan = true
 	writeFile(t, b.net.root+ipsecConf, "connections {\n}\n")
 	writeFile(t, b.net.root+ipsKey, "KEY\n")
-	if err := b.r.Teardown(t.Context()); err != nil {
+	if err := b.r.stopStrayIPsec(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if b.net.strongswan || b.exists(ipsecConf[1:]) || b.exists(ipsKey[1:]) {
-		t.Fatalf("teardown without live pointer left strongSwan/files: active=%v argv=%q", b.net.strongswan, b.net.argv)
+		t.Fatalf("strongSwan or its files stay: active=%v argv=%q", b.net.strongswan, b.net.argv)
 	}
 }
 
@@ -610,17 +586,17 @@ func must[T any](v T, err error) T {
 	return v
 }
 
-func TestIPsecTeardownLeavesTmpfilesDirectoryAlone(t *testing.T) {
+func TestStrayIPsecLeavesTmpfilesDirectoryAlone(t *testing.T) {
 	b := newBench(t)
 	// tmpfiles.d creates the empty directory at boot on every host, IPsec or not.
 	if err := os.MkdirAll(b.net.root+ipsecDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.r.Teardown(t.Context()); err != nil {
+	if err := b.r.stopStrayIPsec(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if b.net.ran("systemctl stop "+strongswanUnit) != 0 || !b.exists(ipsecDir[1:]) {
-		t.Fatalf("teardown touched a host where IPsec never ran: %q", b.net.argv)
+		t.Fatalf("touched a host where IPsec never ran: %q", b.net.argv)
 	}
 }
 

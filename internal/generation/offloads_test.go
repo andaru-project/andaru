@@ -201,38 +201,28 @@ func TestBootRestoresTheOffloadsOfAnUnusableCandidate(t *testing.T) {
 	}
 }
 
-// Rollback and reset record a device not seen yet before they remove the files udev applied to it.
-func TestVerbsRecordBeforeTheyReplaceTheLinkFiles(t *testing.T) {
-	for _, verb := range []string{"rollback", "reset"} {
-		t.Run(verb, func(t *testing.T) {
-			b := newBench(t)
-			b.net.offloads = map[string]bool{"generic-receive-offload": true}
-			b.live(one)
-			next := maps.Clone(two)
-			next[eth0Link] = "[Match]\nPermanentMACAddress=02:00:00:00:00:01\n\n[Link]\nName=eth0\nGenericReceiveOffload=no\n"
-			id := b.gen(next)
-			if err := b.r.Activate(t.Context(), id); err != nil {
-				t.Fatal(err)
-			}
-			// The device is plugged in under the new files: udev turned GRO off, and nothing recorded it yet.
-			if err := os.Remove(filepath.Join(b.net.root, offloadDefaultsPath)); err != nil {
-				t.Fatal(err)
-			}
-			b.net.offloads["generic-receive-offload"] = false
-			var err error
-			if verb == "rollback" {
-				err = b.timerFires(id)
-			} else {
-				err = b.r.Teardown(t.Context())
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			data, err := os.ReadFile(filepath.Join(b.net.root, offloadDefaultsPath))
-			if err != nil || strings.Contains(string(data), "generic-receive-offload") {
-				t.Fatalf("recorded %s, %v: GRO off came from the .link file", data, err)
-			}
-		})
+// A rollback records a device not seen yet before it removes the files udev applied to it.
+func TestRollbackRecordsBeforeItReplacesTheLinkFiles(t *testing.T) {
+	b := newBench(t)
+	b.net.offloads = map[string]bool{"generic-receive-offload": true}
+	b.live(one)
+	next := maps.Clone(two)
+	next[eth0Link] = "[Match]\nPermanentMACAddress=02:00:00:00:00:01\n\n[Link]\nName=eth0\nGenericReceiveOffload=no\n"
+	id := b.gen(next)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	// The device is plugged in under the new files: udev turned GRO off, and nothing recorded it yet.
+	if err := os.Remove(filepath.Join(b.net.root, offloadDefaultsPath)); err != nil {
+		t.Fatal(err)
+	}
+	b.net.offloads["generic-receive-offload"] = false
+	if err := b.timerFires(id); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(b.net.root, offloadDefaultsPath))
+	if err != nil || strings.Contains(string(data), "generic-receive-offload") {
+		t.Fatalf("recorded %s, %v: GRO off came from the .link file", data, err)
 	}
 }
 

@@ -956,7 +956,7 @@ func TestAppendSafetyWritesReceiptBeforePendingStartupGate(t *testing.T) {
 	}
 	defer s.Close()
 
-	err = s.AppendSafety(ctx, testEvent(ActionRecoveryCompleted, CategoryProtected, ResultRecovered))
+	err = s.AppendSafety(ctx, testEvent(ActionConfigurationRollback, CategoryProtected, ResultRecovered))
 	if !errors.Is(err, ErrReconciliationRequired) {
 		t.Fatalf("safety append before startup reconciliation = %v", err)
 	}
@@ -998,7 +998,7 @@ func TestAppendSafetyReturnsWhileReconciliationLookupIsBlocked(t *testing.T) {
 
 	safetyDone := make(chan error, 1)
 	go func() {
-		safetyDone <- s.AppendSafety(ctx, testEvent(ActionRecoveryCompleted, CategoryProtected, ResultRecovered))
+		safetyDone <- s.AppendSafety(ctx, testEvent(ActionConfigurationRollback, CategoryProtected, ResultRecovered))
 	}()
 	receiptPath := filepath.Join(dir, emergencyReceiptName)
 	deadline := time.After(10 * time.Second)
@@ -1070,7 +1070,7 @@ func TestEmergencyReceiptCanBeWrittenWithoutDatabase(t *testing.T) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteEmergencyReceipt(dir, testEvent(ActionRecoveryCompleted, CategoryProtected, ResultRecovered)); err != nil {
+	if err := WriteEmergencyReceipt(dir, testEvent(ActionConfigurationRollback, CategoryProtected, ResultRecovered)); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(filepath.Join(dir, emergencyReceiptName))
@@ -1092,7 +1092,7 @@ func TestReadOnlyStorageBlocksIntentButSafetyReceiptIsReportable(t *testing.T) {
 		t.Fatalf("sensitive intent was not blocked: %v", err)
 	}
 
-	receiptErr := s.AppendSafety(ctx, testEvent(ActionRecoveryCompleted, CategoryProtected, ResultRecovered))
+	receiptErr := s.AppendSafety(ctx, testEvent(ActionConfigurationRollback, CategoryProtected, ResultRecovered))
 	if !errors.Is(receiptErr, ErrStorage) {
 		t.Fatalf("safety storage failure was not reported: %v", receiptErr)
 	}
@@ -1127,7 +1127,7 @@ func TestSQLiteFullBlocksIntentAndSafetyRemainsBestEffort(t *testing.T) {
 	if !reachedFull {
 		t.Fatal("bounded SQLite page limit did not make sensitive intent fail closed")
 	}
-	if err := s.AppendSafety(ctx, testEvent(ActionRecoveryCompleted, CategoryProtected, ResultRecovered)); !errors.Is(err, ErrStorage) {
+	if err := s.AppendSafety(ctx, testEvent(ActionConfigurationRollback, CategoryProtected, ResultRecovered)); !errors.Is(err, ErrStorage) {
 		t.Fatalf("full-storage safety failure was not reportable: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, emergencyReceiptName)); err != nil {

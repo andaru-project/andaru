@@ -515,25 +515,6 @@ func TestNothingToRestoreLeavesTheBox(t *testing.T) {
 	}
 }
 
-// A teardown after a rollback that stopped part-way stops what the pending generation ran, though its file is gone.
-func TestTeardownStopsWhatThePendingGenerationRan(t *testing.T) {
-	b := newBench(t)
-	b.live(one)
-	id := b.gen(withUPnP("ext_ifname=eth0\n"))
-	p := b.pointers()
-	p.Pending = &id
-	if err := b.r.writePointers("test", p); err != nil {
-		t.Fatal(err)
-	}
-	b.net.upnp = true
-	if err := b.r.Teardown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if b.net.upnp || b.net.ran("systemctl stop andaru-upnp.service") != 1 {
-		t.Fatalf("miniupnpd kept running: %q", b.net.argv)
-	}
-}
-
 // An apply goes by what the box holds: strongSwan reloads and ends only the connection that goes.
 func TestApplyEndsOnlyTheConnectionsThatChange(t *testing.T) {
 	b := newBench(t)

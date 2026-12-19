@@ -19,8 +19,9 @@
 #     sets, and a line that a service starts with <3> is logged as an error (#674);
 #   - an update, the ISO's own image with one layer more, is refused while its signature is not by the key the box
 #     trusts; once it is, the box updates to it, and then rolls back, each time with the same configuration (update.sh);
-#   - a factory reset leaves no log from before it, and the journals log again (#681, logs.sh); not with GATE_KEEP set,
-#     as the VM that stays has the services' configuration.
+#   - a factory reset leaves one installation, with nothing of the old one, that came up as at a first boot, on the
+#     management LAN and with the new password (#688, reset.sh); not with GATE_KEEP set, as the VM that stays has the
+#     services' configuration.
 #   gate.sh ISO   (as root; needs qemu-system-x86_64 with KVM, OVMF, curl, openssl, jq, tar, skopeo, xorriso, socat and
 #   procps, and Docker Hub, for a registry)
 # GATE_LOG keeps the console log there. With GATE_KEEP set, the VM stays after the gate has passed, until it powers off
@@ -113,12 +114,12 @@ add_layer() {
 }
 
 # box_payload GATE DIR: builds in DIR (new) the files the gate runs on the box, from GATE (this directory): denials.sh,
-# logs.sh, update.sh, and for the add-on step addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the
+# reset.sh, update.sh, and for the add-on step addon.sh, the gate's catalog of its add-on under serial 1 in the layout of the
 # engine's cache, and gate.pub, the new key that catalog is signed with; then prints them as a gzipped tar in base64.
 box_payload() {
 	here=$1 dir=$2
 	mkdir "$dir" "$dir/catalog"
-	cp "$here/addon.sh" "$here/denials.sh" "$here/logs.sh" "$here/update.sh" "$dir/"
+	cp "$here/addon.sh" "$here/denials.sh" "$here/reset.sh" "$here/update.sh" "$dir/"
 	cp -R "$here/catalog/gate" "$dir/catalog/"
 	openssl genpkey -algorithm ed25519 -out "$dir.key"
 	openssl pkey -in "$dir.key" -pubout -out "$dir/gate.pub"
@@ -541,21 +542,20 @@ rebooted "$installed"
 if [ -z "${GATE_KEEP:-}" ]; then
 	log "a factory reset"
 	root_shell
-	as_root old 60 'sh logs.sh old' || fail "the box does not log: $(echo "$out" | tail -n 20)"
+	as_root old 60 'touch /var/gate-old /etc/gate-old && logger gate-old' || fail "the box takes no files: $(echo "$out" | tail -n 20)"
 	old_password=$password password=$(openssl rand -hex 16)
 	answer 'root@' 'andaru ctl factory-reset run\r' 60
 	answer 'New password for admin' "$password\\r" 60
 	answer 'Repeat the new password' "$password\\r" 60
 	answer 'DHCP server on the management LAN' '\r' 60
 	answer 'Write a portable backup' '\r' 60
-	answer 'Reboot when the reset is done' '\r' 60
 	answer 'Type FACTORY RESET' 'FACTORY RESET\r' 60
-	as_root reset 600 "until andaru ctl factory-reset status | grep '^no factory reset'; do sleep 2; done" ||
-		fail "the factory reset did not end: $(echo "$out" | tail -n 20)"
-	as_root new 60 'sh logs.sh new' || fail "the box's logs after the factory reset: $(echo "$out" | tail -n 20)"
-	answer 'root@' 'exit\r' 60
-	answer 'admin@' 'exit\r' 60
+	expect 'BdsDxe: starting' 600
+	mark=$(wc -c <"$console")
 	web
+	[ "$fingerprint" != "$first" ] || fail "the certificate is still the one from before the factory reset"
+	root_shell
+	as_root reset 600 'sh reset.sh' || fail "the box after the factory reset: $(echo "$out" | tail -n 20)"
 	sign_in "$password"
 	check "the management LAN is live and confirmed after the factory reset" 200 \
 		'.pointers.confirmed != null and .pointers.confirmed == .pointers.live' GET /api/v1/applies

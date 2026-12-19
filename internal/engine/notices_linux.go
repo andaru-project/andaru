@@ -319,7 +319,7 @@ func (n *notices) applies(want map[string]notify.Raise) ([]string, error) {
 		case generation.RolledBack:
 			// A rollback nobody asked for means the network did not come up as applied, or nobody confirmed it.
 			r.Severity, r.Subject = notify.Critical, msg.New(noticeApplyRolledBack).With(id)
-			if g.ReasonIs(generation.ReasonRequested, generation.ReasonRequestedLastKnownGood, generation.ReasonRequestedBaseline) {
+			if g.ReasonIs(generation.ReasonRequested, generation.ReasonRequestedLastKnownGood) {
 				r.Severity = notify.Warning
 			}
 		}

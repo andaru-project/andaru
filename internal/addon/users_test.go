@@ -368,25 +368,6 @@ func TestUnstageRetriesRemovingTheAddonsState(t *testing.T) {
 	}
 }
 
-func TestRemoveAllManagedImagesLeavesUsersImagesToTheirHomes(t *testing.T) {
-	stateDir := t.TempDir()
-	rootImg, userImg := "ghcr.io/x/a@sha256:"+strings.Repeat("1", 64), "ghcr.io/x/b@sha256:"+strings.Repeat("2", 64)
-	if err := writeStagedState(stateDir, StagedState{Images: map[string]StagedImage{
-		StagedKey("a", "root", rootImg): {Digest: rootImg, Slug: "a"},
-		StagedKey("b", "user", userImg): {Digest: userImg, Slug: "b", User: "andaru-addon-b"},
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	var calls []string
-	err := RemoveAllManagedImages(t.Context(), stateDir, func(_ context.Context, name string, args ...string) ([]byte, error) {
-		calls = append(calls, name+" "+strings.Join(args, " "))
-		return nil, nil
-	})
-	if err != nil || !slices.Equal(calls, []string{podmanBinary + " rmi -f " + rootImg}) {
-		t.Fatalf("calls = %q, %v", calls, err)
-	}
-}
-
 func TestEnsureUserAddsOnlyTheMissingGIDs(t *testing.T) {
 	root := fakeHost(t)
 	var calls []string

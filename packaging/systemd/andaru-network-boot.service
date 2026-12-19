@@ -1,9 +1,7 @@
 [Unit]
 Description=Andaru confirmed network generation
 DefaultDependencies=no
-# WantsMountsFor, not RequiresMountsFor: a missing data partition must still boot from the kept copies.
 # No ConditionPathExists: a missing state directory is the disaster path, not a reason to skip the unit.
-WantsMountsFor=/var/lib/andaru
 # Its lock and pointers are written under /var/lib/andaru, so the root file system must be writable.
 After=systemd-remount-fs.service
 # Its /run directories must exist with tmpfiles' SELinux labels before it writes into them.

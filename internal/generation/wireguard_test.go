@@ -166,30 +166,6 @@ func TestWireGuardGroupFromNetworkdRuntime(t *testing.T) {
 	}
 }
 
-// A factory reset's teardown removes the interface's files, keys included, and the interface.
-func TestTeardownRemovesWireGuard(t *testing.T) {
-	b := newBench(t)
-	b.r.networkGID = func() (int, error) { return 998, nil }
-	id := b.gen(maps.Clone(withWireGuard))
-	if err := b.r.Activate(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.r.Confirm(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.r.Teardown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	for name := range b.net.netFiles() {
-		if strings.HasPrefix(name, "50-andaru-wg") {
-			t.Fatalf("%s left in /run", name)
-		}
-	}
-	if b.index("networkctl delete wg0") < 0 {
-		t.Fatalf("wg0 not deleted: %q", b.net.argv)
-	}
-}
-
 func TestWireGuardRecreateFailureAndInterruptedRollback(t *testing.T) {
 	// 1. If networkctl delete fails when recreating a modified WireGuard device, activation must fail rather than confirm stale peers/keys.
 	b := newBench(t)

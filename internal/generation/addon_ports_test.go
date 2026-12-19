@@ -150,16 +150,6 @@ func TestAddonPortChangeOrder(t *testing.T) {
 	if _, err := os.Stat(root + portsSocketIf + "ens18.socket"); err != nil {
 		t.Fatalf("the previous interface unit is gone: %v", err)
 	}
-
-	// A factory reset removes the socket units and drop-ins with the service.
-	if err := r.cleanupAddonsOnTeardown(t.Context()); err != nil {
-		t.Fatalf("teardown: %v", err)
-	}
-	for _, path := range []string{portsSocket, portsSocketIf + "ens18.socket", strings.Replace(portsDropIn, "%s", "ens18", 1)} {
-		if _, err := os.Stat(root + path); !os.IsNotExist(err) {
-			t.Errorf("%s left: %v", path, err)
-		}
-	}
 }
 
 func TestAddonSocketPaths(t *testing.T) {

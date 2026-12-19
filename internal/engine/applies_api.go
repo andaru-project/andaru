@@ -757,7 +757,7 @@ func (h *appliesHandler) refuseFinish(w http.ResponseWriter, r *http.Request, g 
 	switch {
 	case action == "confirmation" && g.State.State == generation.Awaiting && h.realizer.WindowLeft(g.State) == 0:
 		why = msg.New(applyWindowEnded).With(params)
-	case action == "confirmation" && g.ReasonIs(generation.ReasonDeadline, generation.ReasonDeadlineLastKnownGood, generation.ReasonDeadlineBaseline):
+	case action == "confirmation" && g.ReasonIs(generation.ReasonDeadline, generation.ReasonDeadlineLastKnownGood):
 		why = msg.New(applyWindowEndedRolledBack).With(params)
 	case g.State.State != generation.Awaiting && g.State.State != generation.Activating:
 		why = msg.New(applyNotChangeable).With(params)

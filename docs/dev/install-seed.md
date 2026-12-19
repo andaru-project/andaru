@@ -124,7 +124,7 @@ management segment, named after it (`Management LAN`), with the seed's range and
 
 Version 1 has two parts for the reset that installs afresh
 ([design](../superpowers/specs/2026-12-19-factory-reset-fresh-start-design.md),
-[#688](https://github.com/andaru-project/andaru/issues/688)). Nothing writes them yet.
+[#688](https://github.com/andaru-project/andaru/issues/688)); `NewSeed` in `internal/reset` writes them.
 
 `lan` is a kept copy of the management LAN, byte for byte as `/var/lib/andaru-kept/last-lan/last-lan.json` holds it
 (`{"kind": "lan-closure", …}`): the management object, its segment, its zone, the links under it and its allowed

@@ -270,12 +270,8 @@ func TestSyslogQueueKeptUntilConfirmed(t *testing.T) {
 			if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 				t.Fatal(err)
 			}
-			// A rollback keeps only the restored destination's queue, and a reset none.
+			// A rollback keeps only the restored destination's queue.
 			held("forward-bb")
-			if err := b.r.Teardown(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			held()
 		})
 	}
 }

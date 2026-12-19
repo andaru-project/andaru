@@ -74,7 +74,7 @@ What surprised:
 
 | | What it cannot do | How it fails | Code of ours |
 | --- | --- | --- | --- |
-| **`ostree admin` into a new stateroot** (recommended) | Remove the old stateroot: three commands more | Before the switch: an error, while the box runs on. After it: the new installation is complete | About 350 lines, and some 1,100 fewer |
+| **`ostree admin` into a new stateroot** (recommended) | Remove the old stateroot: three commands more | Before the switch: an error, while the box runs on. After it: the new installation is complete | About 560 lines in `internal/reset`, and some 1,100 fewer |
 | `bootc install reset --experimental` | The same. It also drops `mitigations=auto,nosmt` and other arguments a new box has | It stages: the switch runs during shutdown, where an error reaches nobody. `--stateroot NAME` failed here (`No such stateroot`); only its own name worked | The same |
 | systemd's `factory-reset.target` | Anything for our layout: it erases partitions that `systemd-repart` marks, and `/var` shares one with the image | – | All of it |
 | `systemd-tmpfiles --purge` | Find what no `tmpfiles.d` line names, which is the point of the issue | Silently incomplete | A list to maintain |
@@ -205,8 +205,8 @@ being the default, it deletes nothing. A new reset from there starts over.
 
 - In `internal/reset`: the journal and its phases, the marker, the request file, stopping and starting units, the wipe,
   the deletion of logs, `fresh`, `applyLastLAN`, rolling back, and abort. What stays is the check for a running apply,
-  which updates use. About 1,200 lines of code become 200,
-  and most of the 1,400 lines of tests go.
+  which updates use. About 1,100 lines of code go,
+  and most of the 1,400 lines of tests; the new reset takes about 560.
 - What was there for a data partition: `WantsMountsFor=/var/lib/andaru` in `andaru-network-boot.service` with its
   comment, and the mentions in the code and in [core-api.md](../../dev/core-api.md).
 - `andaru-factory-reset.service`; the fence in `andaru realize` and the engine's checks for an active reset.
@@ -220,20 +220,20 @@ being the default, it deletes nothing. A new reset from there starts over.
 2. **The seed carries a kept LAN and a reset's record.** `internal/config`, `internal/engine`, `install-seed.md`. About
    200 lines, and 200 of tests. Nothing writes such a seed yet.
 3. **The reset installs afresh.** The checks, prepare, delete, the console command, the API, the removals above, and the
-   gate's step. About 380 new lines and 1,100 fewer, tests aside. Run once by hand on BIOS.
+   gate's step. About 950 new lines, some 80 of them moved, and 1,850 fewer, tests aside.
 4. **The web interface**: the dialog's text, with what is kept and the kernel arguments that go, the page after it,
    with a second opinion on the screens. About 100 lines.
 
-**The gate.** At the first boot it records the paths in `/var` and the changes in `/etc`. Before the reset it plants a
-file in each group of the table, with the gate's add-on given an image and storage. After the reset it checks that:
+**The gate.** It leaves a file in `/var` and `/etc` and a log entry, resets the box once from the console, and checks
+that:
 
-- no planted file, and no path in `/var` or change in `/etc` is there that the first record lacks, save a short list of
-  named ones;
-- there is one deployment, one stateroot and one kernel, though the box had a previous image to roll back to;
-- the units that run are those of the first boot, none has failed, and no SELinux denial is logged;
+- none of the three is left, and there is one deployment, one stateroot and one kernel, though the box had a previous
+  image to roll back to;
+- no unit has failed, the daily update check runs, and no SELinux denial is logged;
 - the LAN is confirmed, the new password works and the old one does not.
 
-A second run cuts the power inside the kernel copy, resets again, and cuts it right after the switch.
+The rest rests on the tests over a disk of plain files, which run the whole order, and on the new installation's first
+boot, which is that of an installed box.
 
 ## Ruled out for now
 
@@ -243,7 +243,7 @@ trusted connection. That is about 40 lines, and can be added later.
 
 ## Not checked
 
-- A seed with `lan` and the questions on the console: they need code that does not exist yet.
+- The finished reset on a BIOS box, and with the management LAN on a VLAN. The prototype ran on both firmwares.
 - A cut during the deletion. Its steps can each be repeated.
 - Writes that a real disk loses at a power cut: the cuts ended the VM, which keeps what the guest had written.
 - aarch64, and real hardware.
