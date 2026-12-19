@@ -57,6 +57,11 @@ console_url() {
 console_fingerprint() {
 	plain | sed -n "s/.*SHA-256 fingerprint: \\([0-9A-F][0-9A-F]\\(:[0-9A-F][0-9A-F]\\)\\{31\\}\\).*/\\1/p" | tail -n 1
 }
+# succeeded NAME: whether the console output it reads shows as_root's command NAME ending with status 0. It is read as
+# it comes: dash's echo of it would end at a backslash and "c", which a redraw can show.
+succeeded() {
+	plain | grep -q "gate-$1=0"
+}
 
 # fetch_registry FILE: writes the registry's program, a static one, to FILE.
 fetch_registry() {
@@ -222,7 +227,7 @@ as_root() {
 	answer 'root@' "$3\recho gate-$1=\$?\r" 60 # its own line, as COMMAND may end in a here-document
 	expect "gate-$1=[0-9]+" "$2"
 	out=$(since | plain)
-	echo "$out" | grep -q "gate-$1=0"
+	since | succeeded "$1"
 }
 
 # root_shell: logs in on the serial console as admin, opens the root shell as_root needs, and unpacks the gate's files,

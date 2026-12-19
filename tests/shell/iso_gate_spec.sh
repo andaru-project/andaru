@@ -72,8 +72,8 @@ Describe 'image/iso/gate/gate.sh'
     printf '%s\r\n\r\nandaru login: ' "$(line seedConfirmed)" >>"$console"
   }
   cleanup() { rm -rf "$console" "$console.build" "$console.build.key" "$console.d"; }
-  # from READER: READER fed the console.
-  from() { "$1" <"$console"; }
+  # from READER...: READER fed the console.
+  from() { "$@" <"$console"; }
   BeforeEach 'setup'
   AfterEach 'cleanup'
 
@@ -94,6 +94,16 @@ Describe 'image/iso/gate/gate.sh'
     line fingerprint --arg fingerprint AB:CD >"$console"
     When call from console_fingerprint
     The output should equal ''
+  End
+  It "reads a command's status whatever the console shows before it"
+    printf '%s\r\n' 'root@andaru:/run/gate# \cho gate-run=$?' 'gate-run=0' >"$console"
+    When call from succeeded run
+    The status should be success
+  End
+  It "sees a command's failure"
+    printf '%s\r\n' 'root@andaru:/run/gate# echo gate-run=$?' 'gate-run=1' >"$console"
+    When call from succeeded run
+    The status should be failure
   End
   # payload: the gate's files for the box, unpacked into $console.d; the engine's side of it is TestRenderGateAddon and
   # internal/addon's cache loading.
