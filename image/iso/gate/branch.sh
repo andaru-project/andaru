@@ -3,8 +3,11 @@
 # the ISO in a VM, then deletes all of it, whether it passed or not. The console log is kept; its path is printed.
 #   branch.sh [--keep]   (as root; needs podman, skopeo, xorriso, socat and what gate.sh needs)
 # --keep leaves the VM running once the gate has passed, and prints how to reach it and its password. Ctrl-C ends it.
-# It runs on andaru-box-1 (docs/superpowers/specs/2026-12-18-vm-gate-design.md), one run at a time. To send a commit:
-#   git archive HEAD | ssh root@andaru-box-1 'd=$(mktemp -d) && tar -xC "$d" && sh "$d/image/iso/gate/branch.sh"; rm -rf "$d"'
+# It runs on andaru-box-1 (docs/superpowers/specs/2026-12-18-vm-gate-design.md), one run at a time. To run a commit there,
+# with a terminal (-t), so that Ctrl-C and a lost connection end the run:
+#   d=/var/tmp/andaru-src-$(git rev-parse --short HEAD)
+#   git archive HEAD | ssh root@andaru-box-1 "mkdir -p $d && tar -xC $d"
+#   ssh -t root@andaru-box-1 "trap : INT; sh $d/image/iso/gate/branch.sh --keep; rm -rf $d"
 set -eu
 
 repo=ghcr.io/andaru-project/andaru # what the installed box tracks; only this run resolves it to the local registry
@@ -51,7 +54,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 
-podman build -f image/Containerfile --build-arg VERSION="$version" -t andaru:branch .
+podman build --pull=newer -f image/Containerfile --build-arg VERSION="$version" -t andaru:branch .
 sh scripts/ci/rechunk.sh andaru:branch
 sh scripts/ci/image-smoke.sh andaru:branch "$version"
 
