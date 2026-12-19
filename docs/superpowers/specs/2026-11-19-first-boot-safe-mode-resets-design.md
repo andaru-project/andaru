@@ -29,7 +29,7 @@ From the 2026-11-19 conversation:
   - Every link stays with its own settings: physical links, VLANs, bonds, bridges and PPPoE links. On fibre the WAN is often a VLAN, and an uplink may be a bond. (This revises the first ruling that VLANs go.)
   - It keeps only the administrator performing the reset, with their password.
   - It keeps DHCP and DNS on the management LAN, and the audit log.
-- **Full factory reset:** the existing one ([2026-11-17 design](2026-11-17-factory-reset-data-design.md)). It keeps only the management interface's settings and wipes everything else, the audit log, accounts, passwords and SSH keys included. It asks for the new password of `admin`; its hash travels in the reset journal, and the box comes back with `admin` and that password (#489).
+- **Full factory reset:** the existing one ([2026-11-17 design](2026-11-17-factory-reset-data-design.md)). It keeps only the management interface's settings and wipes everything else, the audit log, every other log, accounts, passwords and SSH keys included. It asks for the new password of `admin`; its hash travels in the reset journal, and the box comes back with `admin` and that password (#489).
 - **Release rebuilds on a newer Fedora CoreOS wait for slice 5** (updates).
 
 ## Author calls
