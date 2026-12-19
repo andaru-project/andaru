@@ -79,6 +79,13 @@ func (b *resetBench) plan(t *testing.T, phase reset.Phase, live bool) {
 	}
 }
 
+// An Env without a LogRoot deletes no log; the production one has it.
+func TestProductionResetDeletesLogs(t *testing.T) {
+	if root := productionResetEnv("").LogRoot; root != "/" {
+		t.Errorf("logs are deleted under %q", root)
+	}
+}
+
 func TestResetUsage(t *testing.T) {
 	for _, args := range [][]string{{}, {"run", "--yes"}, {"go"}, {"run", "now"}} {
 		var stderr bytes.Buffer

@@ -6,6 +6,8 @@ Status: approved by the owner on 2026-11-17, as the playback in that conversatio
 
 Amended by #423 (2026-12-04): a factory reset keeps only the management interface's settings, `last-lan/`. The stored post-reset copy `recovery/` no longer exists, and, as amended by #489, the reset asks for the new administrator password: the box comes back with `admin` and that password, with no forced change. The sections below say so.
 
+Amended by [#681](https://github.com/andaru-project/andaru/issues/681) (2026-12-19): a factory reset also deletes every log on the box, the journals of all namespaces and log forwarding's queues included, after the wipe of `/var/lib/andaru`. What is logged from then on stays.
+
 This document does not implement factory reset. It records where Andaru data lives, what a wipe deletes, and which kept copy boots afterwards. Shipping a reset command still waits for the prerequisites named in the 2026-11-15 design, except where this document changes the recovery contract those prerequisites must satisfy.
 
 ## Intent
@@ -156,7 +158,7 @@ It does not include an Andaru login. On this fallback the administrator uses the
 
 ## Boot after a wipe
 
-1. Stop Andaru writers. Delete the contents of `/var/lib/andaru`. Do not delete `/var/lib/andaru-kept/` or `/var/lib/andaru-upgrades/`.
+1. Stop Andaru writers. Delete the contents of `/var/lib/andaru`. Do not delete `/var/lib/andaru-kept/` or `/var/lib/andaru-upgrades/`. Then delete the box's logs (#681).
 2. Apply `last-lan/` as the new live network.
 3. If `last-lan/` is absent or cannot be realized, or its apply does not come up, stop and require the local console. Do not invent an address. Do not listen on WAN.
 4. On every path, including console-required, create one Andaru account named `admin` with the password whose hash the reset journal holds (#489). Do not restore any previous account.

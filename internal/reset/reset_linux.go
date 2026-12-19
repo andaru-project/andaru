@@ -32,8 +32,10 @@ type Env struct {
 	// SyncCache is andaru-outbound's clone of the local repository, /var/cache/andaru-outbound/sync: emptied with the
 	// state, so outbound never pushes the old settings again. "" has none.
 	SyncCache string
-	Realizer  generation.Realizer
-	Run       func(ctx context.Context, name string, args ...string) ([]byte, error)
+	// LogRoot is the root directory whose logs are deleted with the state, / in production. "" deletes none.
+	LogRoot  string
+	Realizer generation.Realizer
+	Run      func(ctx context.Context, name string, args ...string) ([]byte, error)
 	// Apply applies a saved version through the engine and confirms it; true when it came up and was confirmed.
 	Apply func(ctx context.Context, savedVersion string) (bool, error)
 	// ConsolePassword gives the OS account admin a password hash (identity.ConsoleHash).
@@ -260,6 +262,13 @@ func Resume(ctx context.Context, e Env) (Operation, error) {
 			}
 			if err == nil {
 				err = e.wipeSync()
+			}
+			if err == nil {
+				err = e.at("logs")
+			}
+			// Last, so a wipe that fails leaves the logs that say why.
+			if err == nil {
+				err = e.clearLogs(ctx)
 			}
 			if err == nil {
 				err = advance(Wiped)

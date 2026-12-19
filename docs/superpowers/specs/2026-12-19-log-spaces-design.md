@@ -194,8 +194,8 @@ that have logging on, and what the default policy drops if that is logged."
 ## Everything else that touches logs
 
 - **Backup:** holds no logs, and still does not. `logs.firewall` is in the configuration, so it is in the backup.
-- **Factory reset:** leaves the journal alone today, and so the namespace. Whether it should clear the logs is a
-  question of its own, for all journals, and not part of this work.
+- **Factory reset:** deletes every journal, this namespace's and later ones' included, and all that forwarding keeps in
+  `/var/lib/rsyslog` ([#681](https://github.com/andaru-project/andaru/issues/681)).
 - **Safe mode:** its filter logs nothing. The log stays readable.
 - **Metrics:** node_exporter already watches `andaru-.+`, so it covers the reader and the second rsyslog. No series for
   losses: the log has them.

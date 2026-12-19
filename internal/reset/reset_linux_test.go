@@ -476,6 +476,185 @@ func TestResetEmptiesSyncTree(t *testing.T) {
 	}
 }
 
+// logs writes what a box keeps logs in under a root of its own, and returns the files a reset deletes and those it
+// empties.
+func (b *box) logs() (deleted, emptied []string) {
+	b.t.Helper()
+	b.env.LogRoot = b.t.TempDir()
+	for _, p := range []string{
+		"var/log/journal/0123/system.journal", "var/log/journal/0123/system@1.journal", "var/log/journal/0123.firewall/system.journal",
+		"run/log/journal/0123/system.journal", "var/lib/rsyslog/imjournal.state", "var/lib/rsyslog/forward-ab.00000001",
+		"var/lib/rsyslog/firewall/forward-cd.qi", "var/lib/systemd/coredump/core.andaru.zst", "var/lib/systemd/pstore/1/dmesg.txt",
+		"var/lib/lastlog/lastlog2.db",
+	} {
+		deleted = append(deleted, filepath.Join(b.env.LogRoot, p))
+	}
+	for _, p := range []string{"var/log/audit/audit.log", "var/log/btmp"} {
+		emptied = append(emptied, filepath.Join(b.env.LogRoot, p))
+	}
+	for _, path := range append(slices.Clone(deleted), emptied...) {
+		write(b.t, path, "an old entry")
+	}
+	if err := os.Symlink(filepath.Join(b.outside, "recovery", "state.json"), filepath.Join(b.env.LogRoot, "var/log/README")); err != nil {
+		b.t.Fatal(err)
+	}
+	return deleted, emptied
+}
+
+const restartJournals = "systemctl try-restart systemd-journald.service systemd-journald@*.service"
+
+// A reset deletes the logs, whatever journal namespace or queue holds them. What programs hold open stays, empty, and
+// so do the directories, with their owners and labels. One cut before or while it deletes them finishes when it resumes.
+func TestResetDeletesLogs(t *testing.T) {
+	for _, step := range []string{"", "logs", restartJournals} {
+		t.Run(step, func(t *testing.T) {
+			b := newBox(t)
+			deleted, emptied := b.logs()
+			held, err := os.OpenFile(emptied[0], os.O_WRONLY|os.O_APPEND, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer held.Close()
+			b.plan()
+			if step != "" {
+				cut := false
+				b.env.failAt = func(s string) error {
+					if s == step && !cut {
+						cut = true
+						return errors.New("crash at " + s)
+					}
+					return nil
+				}
+				if step == restartJournals {
+					b.fail = step
+				}
+				if op, err := Resume(context.Background(), b.env); err == nil || op.Phase != TornDown {
+					t.Fatalf("not cut: phase %s, %v", op.Phase, err)
+				}
+				write(t, deleted[0], "an old entry, written as the box went down")
+			}
+			if op, err := Resume(context.Background(), b.env); err != nil || op.Phase != Up {
+				t.Fatalf("phase %s: %v", op.Phase, err)
+			}
+			b.wantDone()
+			for _, path := range deleted {
+				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("%s is left: %v", path, err)
+				}
+				if _, err := os.Stat(filepath.Dir(path)); err != nil {
+					t.Error(err)
+				}
+			}
+			if _, err := held.WriteString("new"); err != nil {
+				t.Fatal(err)
+			}
+			for i, want := range []string{"new", ""} {
+				if got, err := os.ReadFile(emptied[i]); err != nil || string(got) != want {
+					t.Errorf("%s holds %q, not %q: %v", emptied[i], got, want, err)
+				}
+			}
+			if got, err := os.ReadFile(filepath.Join(b.outside, "recovery", "state.json")); err != nil || len(got) == 0 {
+				t.Errorf("the symlink's target went: %q %v", got, err)
+			}
+			if !b.ran(restartJournals) {
+				t.Errorf("the journals were not restarted: %v", b.commands)
+			}
+		})
+	}
+}
+
+// A log that cannot be deleted fails the reset, which a retry goes on with, and the journals restart all the same, once
+// the other logs are gone. A directory the box does not have is no failure.
+func TestUndeletableLogRestartsJournals(t *testing.T) {
+	b := newBox(t)
+	b.logs()
+	dir := filepath.Join(b.env.LogRoot, "run/log")
+	for _, gone := range []string{dir, filepath.Join(b.env.LogRoot, "var/lib/systemd/pstore")} {
+		if err := os.RemoveAll(gone); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, dir, "a file where a directory belongs")
+	run := b.env.Run
+	b.env.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if slices.Contains(args, "systemd-journald.service") {
+			for _, log := range []string{"var/log/journal/0123/system.journal", "var/lib/rsyslog/imjournal.state", "var/lib/lastlog/lastlog2.db"} {
+				if _, err := os.Stat(filepath.Join(b.env.LogRoot, log)); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("%s is left as the journals restart: %v", log, err)
+				}
+			}
+		}
+		return run(ctx, name, args...)
+	}
+	b.plan()
+	if op, err := Resume(context.Background(), b.env); err == nil || op.Phase != TornDown {
+		t.Fatalf("phase %s: %v", op.Phase, err)
+	}
+	if !b.ran(restartJournals) {
+		t.Fatalf("the journals were not restarted: %v", b.commands)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if op, err := Resume(context.Background(), b.env); err != nil || op.Phase != Up {
+		t.Fatalf("phase %s: %v", op.Phase, err)
+	}
+}
+
+// A file that cannot be deleted is reported, and keeps no other one.
+func TestUndeletableLogKeepsNoOther(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "a"), "an old entry")
+	write(t, filepath.Join(dir, "b"), "an old entry")
+	err := clearFiles(dir, func(path string) bool {
+		if path == "a" { // a directory that is not empty takes its place
+			if err := os.Remove(filepath.Join(dir, "a")); err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(dir, "a", "c"), "")
+		}
+		return false
+	})
+	if err == nil {
+		t.Error("no failure")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "b")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("b is left: %v", err)
+	}
+}
+
+// A reset given up before its teardown, and one whose wipe fails, keep the logs that say why.
+func TestFailedResetKeepsLogs(t *testing.T) {
+	for name, breakIt := range map[string]func(b *box){
+		"given up": func(b *box) {
+			write(b.t, filepath.Join(generation.Dir(b.env.StateDir), "baseline", "manifest.json"), "{")
+		},
+		"wipe fails": func(b *box) {
+			b.env.failAt = func(s string) error {
+				if s == "wipe:entry" {
+					return errors.New("injected failure")
+				}
+				return nil
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBox(t)
+			deleted, emptied := b.logs()
+			b.plan()
+			breakIt(b)
+			if _, err := Resume(context.Background(), b.env); err == nil {
+				t.Fatal("no failure")
+			}
+			for _, path := range append(deleted, emptied...) {
+				if got, err := os.ReadFile(path); err != nil || string(got) != "an old entry" {
+					t.Errorf("%s holds %q: %v", path, got, err)
+				}
+			}
+		})
+	}
+}
+
 func TestConsoleRequired(t *testing.T) {
 	b := newBox(t)
 	b.up = func(int) bool { return false }
