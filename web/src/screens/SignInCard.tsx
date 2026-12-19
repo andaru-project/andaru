@@ -1,5 +1,5 @@
 import { Alert, Anchor, Button, Group, Image, Paper, Stack, Text, Title } from '@mantine/core';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent, ReactNode, Ref } from 'react';
 import { signInErrorId } from '../useErrorField';
 import mark from '../andaru-icon.svg';
 import { t } from '../i18n';
@@ -11,6 +11,7 @@ interface SignInCardProps {
   notice?: ReactNode;
   // A warning, such as a lost session, by default; info for what the user did, such as signing out.
   noticeTone?: 'info' | 'warning';
+  noticeRef?: Ref<HTMLDivElement>;
   error: string;
   // The error's heading; a failed sign-in by default.
   errorTitle?: string;
@@ -24,7 +25,7 @@ interface SignInCardProps {
 }
 
 // The sign-in page Andaru and standalone Netplane share; each brings its own fields.
-export function SignInCard({ title, description, notice, noticeTone = 'warning', error, errorTitle, busy, onSubmit, corner, alternative, children }: SignInCardProps) {
+export function SignInCard({ title, description, notice, noticeTone = 'warning', noticeRef, error, errorTitle, busy, onSubmit, corner, alternative, children }: SignInCardProps) {
   return (
     <div className="login-page">
       {corner && <header className="login-corner">{corner}</header>}
@@ -38,7 +39,7 @@ export function SignInCard({ title, description, notice, noticeTone = 'warning',
                 <Text c="dimmed">{description}</Text>
               </div>
             </Group>
-            {notice && <Alert color={noticeTone === 'info' ? 'blue' : 'yellow'} role={noticeTone === 'info' ? 'status' : 'alert'}>{notice}</Alert>}
+            {notice && <Alert ref={noticeRef} tabIndex={-1} color={noticeTone === 'info' ? 'blue' : 'yellow'} role={noticeTone === 'info' ? 'status' : 'alert'}>{notice}</Alert>}
             {error && <Alert id={signInErrorId} color="red" role="alert" title={errorTitle ?? t('signIn.failed')}>{error}</Alert>}
             {children}
             <Button loading={busy} type="submit">{t('signIn.submit')}</Button>

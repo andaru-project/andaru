@@ -12,7 +12,7 @@ interface LoginScreenProps {
   api: ApiClient;
   notice?: ReactNode;
   noticeTone?: 'info' | 'warning';
-  // The notice stays after a try to sign in.
+  // The notice stays after a try to sign in, and takes the focus from the form: it says what to do first.
   noticeStays?: boolean;
   onLogin(login: string, password: string): Promise<Session>;
 }
@@ -43,6 +43,8 @@ export function LoginScreen({ api, notice, noticeTone, noticeStays, onLogin }: L
       attempt.current += 1;
     };
   }, []);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (noticeStays) noticeRef.current?.focus(); }, [noticeStays]);
   const passwordRef = useRef<HTMLInputElement>(null);
   useErrorField(passwordRef, invalid);
 
@@ -89,13 +91,13 @@ export function LoginScreen({ api, notice, noticeTone, noticeStays, onLogin }: L
   }
 
   return (
-    <SignInCard title="Andaru" description={t('login.description')} notice={tried && !noticeStays ? undefined : notice} noticeTone={noticeTone} error={error}
+    <SignInCard title="Andaru" description={t('login.description')} notice={tried && !noticeStays ? undefined : notice} noticeTone={noticeTone} noticeRef={noticeRef} error={error}
       errorTitle={consoleRequired ? t('login.consoleRequired') : undefined} busy={busy} onSubmit={submit}
       corner={<LanguageSelect compact disabled={busy} onChange={(tag) => chooseLocale(tag)} />}
       alternative={singleSignOn && <Button variant="default" disabled={busy} loading={starting} onClick={() => void startSingleSignOn()}>{t('login.sso')}</Button>}>
       <TextInput
         autoComplete="username"
-        autoFocus
+        autoFocus={!noticeStays}
         label={t('login.login')}
         maxLength={64}
         required

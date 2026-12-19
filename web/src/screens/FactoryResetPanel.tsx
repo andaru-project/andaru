@@ -1,5 +1,6 @@
-import { AccordionChevron, Alert, Button, Code, Collapse, Group, Input, Modal, Paper, PasswordInput, Stack, Switch, Text, TextInput, Title, UnstyledButton } from '@mantine/core';
+import { AccordionChevron, Alert, Button, Code, Collapse, Group, Input, Loader, Modal, Paper, PasswordInput, Stack, Switch, Text, TextInput, Title, UnstyledButton } from '@mantine/core';
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { safeExternalHttpUrl } from '../addons';
 import { ApiError, reportError, type ApiClient, type ManagementDhcp } from '../api';
 import { t } from '../i18n';
 import { newPasswordRefusal } from '../password';
@@ -49,12 +50,16 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
   const dhcpRef = useRef<HTMLInputElement>(null);
   const newRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLInputElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const runningRef = useRef<HTMLParagraphElement>(null);
   const rangeErrorId = useId();
+  const lostId = useId();
 
-  // The field the engine refused, null for any other refusal, takes the focus when the request's end has enabled it.
-  const refusedRef = useRef<RefObject<HTMLInputElement | null> | null>(null);
+  // A request disables every control, so the focus goes to what it says meanwhile, and at its end to the field the engine
+  // refused, or to the refusal.
+  const refusedRef = useRef<RefObject<HTMLElement | null>>(errorRef);
   useEffect(() => {
-    if (!busy) refusedRef.current?.current?.focus();
+    (busy ? runningRef : refusedRef.current).current?.focus();
   }, [busy]);
 
   // Only the newest offer is taken: one asked for before a close may answer after the next open.
@@ -63,6 +68,9 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
   async function loadOffer() {
     const request = ++offerRequest.current;
     setDhcp(undefined);
+    setUrl('');
+    setDroppedArguments([]);
+    setArgumentsOpen(false);
     setOfferFailed(false);
     setError('');
     try {
@@ -70,7 +78,7 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
       if (request !== offerRequest.current) return;
       setDhcp(offer.dhcp ?? null);
       setUrl(offer.url ?? '');
-      setDroppedArguments(offer.droppedKernelArguments ?? []);
+      setDroppedArguments(Array.isArray(offer.droppedKernelArguments) ? offer.droppedKernelArguments : []);
     } catch (requestError) {
       if (request !== offerRequest.current) return;
       setOfferFailed(true);
@@ -97,7 +105,6 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
     setConfirmation('');
     setError('');
     setFieldError(null);
-    setArgumentsOpen(false);
   }
 
   async function submit(event: FormEvent) {
@@ -129,11 +136,12 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
       const said = requestError instanceof ApiError ? requestError.details.filter((detail) => detail.path?.startsWith('/dhcp/')).map((detail) => detail.message) : [];
       if (said.length) setFieldError({ field: 'dhcp', message: [...new Set(said)].join(' ') });
       else reportError(requestError, onSessionLost, setError);
-      refusedRef.current = code === 'PASSWORD_INCORRECT' ? currentRef : code === 'PASSWORD_POLICY' ? newRef : said.length ? dhcpRef : null;
+      refusedRef.current = code === 'PASSWORD_INCORRECT' ? currentRef : code === 'PASSWORD_POLICY' ? newRef : said.length ? dhcpRef : errorRef;
       setBusy(false);
     }
   }
 
+  const address = safeExternalHttpUrl(url);
   return (
     <Paper withBorder p="lg">
       <Stack gap="xs">
@@ -154,7 +162,14 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
         closeOnClickOutside={!busy}
         closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}
       >
-        {dhcp === null ? (
+        {dhcp === undefined && !offerFailed ? (
+          <Stack>
+            <Loader size="sm" aria-label={t('backups.factoryReset.loading')} />
+            <Group justify="flex-end">
+              <Button variant="default" onClick={close} autoFocus>{t('common.cancel')}</Button>
+            </Group>
+          </Stack>
+        ) : dhcp === null ? (
           <Stack>
             <Alert color="yellow" role="alert" title={t('backups.factoryReset.console.title')}>
               <Stack gap="xs">
@@ -166,19 +181,25 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
               <Button variant="default" onClick={close} autoFocus data-autofocus>{t('common.close')}</Button>
             </Group>
           </Stack>
-        ) : <form onSubmit={(event) => void submit(event)} noValidate>
+        ) : <form onSubmit={(event) => void submit(event)} noValidate aria-describedby={lostId}>
           <Stack>
-            <Alert color="red" role="note" title={t('backups.factoryReset.lost.title')}>{t('backups.factoryReset.lost.text')}</Alert>
+            <Alert id={lostId} color="red" role="note" title={t('backups.factoryReset.lost.title')}>
+              <Stack gap="xs">
+                <Text size="sm">{t('backups.factoryReset.lost.text')}</Text>
+                <Text size="sm">{address && t('backups.factoryReset.lost.address', { address: new URL(address).origin })} {t('backups.factoryReset.lost.access')}</Text>
+              </Stack>
+            </Alert>
             <Text size="sm">{t('backups.factoryReset.after')}</Text>
             {error && (
-              <Alert color="red" role="alert">
+              <Alert ref={errorRef} tabIndex={-1} color="red" role="alert">
                 <Stack gap="xs" align="flex-start">
                   {error}
                   {offerFailed && <Button size="xs" variant="default" onClick={() => void loadOffer()}>{t('backups.factoryReset.dhcp.retry')}</Button>}
                 </Stack>
               </Alert>
             )}
-            <PasswordInput ref={currentRef} autoComplete="current-password" label={t('users.password.current')} maxLength={512} required disabled={busy}
+            {/* autoFocus serves the form that replaces the loader; data-autofocus the dialog's focus trap, when the offer was faster. */}
+            <PasswordInput ref={currentRef} autoFocus data-autofocus autoComplete="current-password" label={t('users.password.current')} maxLength={512} required disabled={busy}
               error={fieldError?.field === 'current' ? fieldError.message : undefined}
               value={password} onChange={(event) => { setPassword(event.currentTarget.value); clearFieldError('current'); }} />
             <PasswordInput ref={newRef} autoComplete="new-password" label={t('backups.factoryReset.newPassword')} description={t('users.password.rules')} maxLength={512} required disabled={busy}
@@ -220,9 +241,9 @@ export function FactoryResetPanel({ api, onStarted, onSessionLost }: FactoryRese
                 </Collapse>
               </div>
             )}
-            {busy && <Text size="sm" role="status">{t('backups.factoryReset.running')}</Text>}
+            {busy && <Text ref={runningRef} tabIndex={-1} size="sm">{t('backups.factoryReset.running')}</Text>}
             <Group justify="flex-end">
-              <Button variant="default" disabled={busy} onClick={close} data-autofocus>{t('common.cancel')}</Button>
+              <Button variant="default" disabled={busy} onClick={close}>{t('common.cancel')}</Button>
               <Button color="red" loading={busy} disabled={dhcp === undefined} type="submit">{t('backups.factoryReset.submit')}</Button>
             </Group>
           </Stack>

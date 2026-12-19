@@ -182,7 +182,7 @@ async function resetBox(answer: () => Response, offer: object) {
   render(<App />);
   await userEvent.click(await screen.findByRole('button', { name: 'Factory reset…' }));
   const dialog = await screen.findByRole('dialog');
-  const submit = within(dialog).getByRole('button', { name: 'Erase and reset' });
+  const submit = await within(dialog).findByRole('button', { name: 'Erase and reset' });
   await waitFor(() => expect(submit).toBeEnabled());
   await userEvent.type(within(dialog).getByLabelText(/^Your current password/, { selector: 'input' }), 'my-password');
   for (const label of [/^New password for admin/, /^Confirm the new password/]) {
@@ -195,7 +195,10 @@ it('says after a factory reset how to come back, at the address, also after a tr
   await resetBox(() => jsonResponse(202, { state: 'resetting' }), { dhcp: { enabled: false }, droppedKernelArguments: [], url: 'https://192.168.1.1:8443' });
   const notice = await screen.findByRole('status');
   expect(notice).toHaveTextContent('The box is restarting.');
-  expect(within(notice).getByRole('link', { name: 'Open the box at 192.168.1.1:8443' })).toHaveAttribute('href', 'https://192.168.1.1:8443/');
+  expect(notice).toHaveFocus();
+  const link = within(notice).getByRole('link', { name: 'Open the box at https://192.168.1.1:8443' });
+  expect(link).toHaveAttribute('href', 'https://192.168.1.1:8443/');
+  expect(link).toHaveAttribute('target', '_blank');
   await userEvent.type(screen.getByLabelText(/^Login/), 'admin');
   await userEvent.type(screen.getByLabelText(/^Password/, { selector: 'input' }), 'too-early');
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -206,7 +209,7 @@ it('says after a factory reset how to come back, at the address, also after a tr
 it('says what an old password that still works means when the connection was lost, without a link it cannot make', async () => {
   await resetBox(() => jsonResponse(502, { error: { code: 'BACKEND_UNAVAILABLE', message: 'Unavailable.', details: [] } }), { dhcp: { enabled: false } });
   const notice = await screen.findByRole('alert');
-  expect(notice).toHaveTextContent('If your old password still works then, the box was not reset.');
+  expect(notice).toHaveTextContent('If your previous account and password still work, the box was not reset.');
   expect(within(notice).queryByRole('link')).not.toBeInTheDocument();
 });
 

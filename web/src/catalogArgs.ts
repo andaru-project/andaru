@@ -667,6 +667,9 @@ export interface CatalogArgs {
   "backups.factoryReset.dhcp.required": Record<never, never>;
   "backups.factoryReset.dhcp.retry": Record<never, never>;
   "backups.factoryReset.intro": Record<never, never>;
+  "backups.factoryReset.loading": Record<never, never>;
+  "backups.factoryReset.lost.access": Record<never, never>;
+  "backups.factoryReset.lost.address": { address: string | number };
   "backups.factoryReset.lost.text": Record<never, never>;
   "backups.factoryReset.lost.title": Record<never, never>;
   "backups.factoryReset.newPassword": Record<never, never>;

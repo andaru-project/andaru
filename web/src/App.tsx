@@ -26,13 +26,14 @@ function signInFailure() {
 }
 
 // FactoryResetNotice says how to come back to a box that a factory reset restarts. It links to the address, not to the
-// name: a browser that saw a trusted certificate under the name refuses the new one there.
+// name: a browser that saw a trusted certificate under the name refuses the new one there. The form on this page cannot
+// reach the box again: only a page that is opened lets a person accept the new certificate.
 function FactoryResetNotice({ url, certain }: FactoryResetStarted) {
   const address = safeExternalHttpUrl(url);
   return (
     <Stack gap="xs">
       <Text size="sm">{certain ? t('app.factoryReset.restarting') : t('app.factoryReset.uncertain')}</Text>
-      {address && <Anchor size="sm" href={address}>{t('app.factoryReset.open', { address: new URL(address).host })}</Anchor>}
+      {address && <Anchor size="sm" href={address} target="_blank" rel="noopener noreferrer">{t('app.factoryReset.open', { address: new URL(address).origin })}</Anchor>}
       <Text size="sm">{t('app.factoryReset.certificate')}</Text>
     </Stack>
   );
