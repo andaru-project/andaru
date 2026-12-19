@@ -106,8 +106,9 @@ Taken from others:
   which is the same image's. Nothing is left to refuse after the point of no return.
 - **Packages layered by hand.** `bootc status` calls such a box `incompatible`. The reset refuses, and says to remove
   them (`rpm-ostree reset`): it would install the layered system again, not the image.
-- **Free space**: 200 MB on the root file system, and, after step 1 below, the size of the kernel and its initramfs in
-  `/boot`. The message says what to free. The deployment itself needs about 15 MB, but `auditd` suspends its log below
+- **Free space**: 200 MB on the root file system, and the size of the kernel and its initramfs in `/boot`, where the
+  directories that step 1 below deletes count as free: a box without the room is refused before it loses its previous
+  image. The message says what to free. The deployment itself needs about 15 MB, but `auditd` suspends its log below
   50 MB.
 - **Kernel arguments.** Those that the reset will drop are listed, and the dialog and the console show them before the
   confirmation.
@@ -160,7 +161,7 @@ being the default, it deletes nothing. A new reset from there starts over.
 | | How |
 | --- | --- |
 | Started from the web interface alone, it ends on the management LAN with the new password working | The seed brings both, through the code that every installation uses |
-| A failure before the point of no return deleted nothing | The old installation is only read. One exception: the previous image, and a staged update, go first, to make room in `/boot`. They hold no settings or data |
+| A failure before the point of no return deleted nothing | The old installation is only read. One exception: the previous image, and a staged update, go first, to make room in `/boot`. They hold no settings or data, and the checks have passed by then |
 | Cut at any point, it goes on, and ends in the same state | Before the switch, the box boots as it was and the reset has not happened; it can be asked for again. After it, the new one is complete. Over ten cuts, on EFI and BIOS, gave one or the other, each time whole. The seed's steps ([#493](https://github.com/andaru-project/andaru/issues/493)) and the deletion each resume |
 | Never open | Until the switch, the old filter stays. The new installation boots as an installed one does: the factory filter before networkd, no SSH, the web interface only once the LAN is confirmed |
 | No default password | The seed holds the hashes of the new one. It is readable by root only, and no log has them |
