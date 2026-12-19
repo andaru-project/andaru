@@ -274,32 +274,63 @@ func productionResetEnv(socket string) reset.Env {
 	}
 }
 
-// engineApply has the engine apply a saved version and confirms it once it came up, as an operator would.
+// applyPoll is the time between two looks at an engine that does not answer yet or at an apply still going. applyLimit
+// only ends a wait that would never end: the apply's own rollback timer ends any apply long before it.
+var applyPoll, applyLimit = 500 * time.Millisecond, 10 * time.Minute
+
+// engineApply has the engine apply a saved version and confirms it once it came up, as an operator would. The apply
+// restarts the engine when it moves the web interface's addresses (#684), which cuts the answers of both requests: only
+// the apply's own state says how it went.
 func engineApply(ctx context.Context, socket, saved string) (bool, error) {
 	ready := false
 	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline) && !ready && ctx.Err() == nil; {
 		ready = runCtl(ctx, socket, []string{"versions", "list"}, nil, io.Discard, io.Discard) == 0
 		if !ready {
-			select {
-			case <-ctx.Done():
-			case <-time.After(500 * time.Millisecond):
-			}
+			pause(ctx)
 		}
 	}
 	if !ready {
 		return false, errors.New("the engine is not answering")
 	}
 	var out, errs bytes.Buffer
-	if runCtl(ctx, socket, []string{"apply", "network", "--saved-version", saved, "--confirm-timeout", "120"}, nil, &out, &errs) != 0 {
+	code := runCtl(ctx, socket, []string{"apply", "network", "--saved-version", saved, "--confirm-timeout", "120"}, nil, &out, &errs)
+	var reply applyReply
+	// A reply still activating is no failure, though the command says so; no reply at all is one.
+	if err := json.Unmarshal(out.Bytes(), &reply); err != nil || code != 0 && reply.State != generation.Activating {
 		return false, fmt.Errorf("apply: %s", strings.TrimSpace(errs.String()))
 	}
-	var reply applyReply
-	if err := json.Unmarshal(out.Bytes(), &reply); err != nil {
-		return false, err
+	id, refused := reply.ID, ""
+	for deadline := time.Now().Add(applyLimit); ; pause(ctx) {
+		reply = applyReply{}
+		if err := ctlRead(ctx, socket, &reply, "applies", "get", id); err == nil {
+			switch reply.State {
+			case generation.Confirmed:
+				return true, nil
+			case generation.Awaiting:
+				errs.Reset()
+				if runCtl(ctx, socket, []string{"applies", "confirm", id}, nil, io.Discard, &errs) == 0 {
+					return true, nil
+				}
+				refused = "; confirm: " + strings.TrimSpace(errs.String())
+			case generation.Activating:
+			default:
+				why := ""
+				if reply.Reason != nil {
+					why = ": " + reply.Reason.Error()
+				}
+				return false, fmt.Errorf("apply %s is %s%s%s", id, reply.State, why, refused)
+			}
+		}
+		if ctx.Err() != nil || time.Now().After(deadline) {
+			return false, fmt.Errorf("apply %s did not end; run: andaru ctl applies get %s%s", id, id, refused)
+		}
 	}
-	errs.Reset()
-	if runCtl(ctx, socket, []string{"applies", "confirm", reply.ID}, nil, io.Discard, &errs) != 0 {
-		return false, fmt.Errorf("confirm: %s", strings.TrimSpace(errs.String()))
+}
+
+// pause waits for applyPoll, or until ctx ends.
+func pause(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(applyPoll):
 	}
-	return true, nil
 }

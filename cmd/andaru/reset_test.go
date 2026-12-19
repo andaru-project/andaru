@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -364,5 +366,93 @@ func TestChooseResetDHCP(t *testing.T) {
 		if _, err := chooseResetDHCP(closure, offered, answer); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v", answer, err)
 		}
+	}
+}
+
+// An apply that moves the web interface's addresses restarts the engine, which answers activating and then goes away:
+// the apply is waited for until it awaits confirmation, and confirmed, though the confirmation's answer is lost (#684).
+// One that ends any other way is a failure, with its reason, and is not confirmed.
+func TestEngineApplyOutlastsTheEnginesRestart(t *testing.T) {
+	old := applyPoll
+	applyPoll = time.Millisecond
+	t.Cleanup(func() { applyPoll = old })
+	reply := func(state string) string {
+		return `{"id":"3","savedVersion":"7","state":"` + state + `","createdAt":"2026-12-19T12:00:00Z","confirmTimeoutSeconds":120,"files":[]}`
+	}
+	const down, failed = "", `"state":"failed","reason":{"message":"The network was not verified in time.","key":"generation.reason.failed"}`
+	for _, row := range []struct {
+		name  string
+		apply string
+		// gets are the answers to the reads of the apply, the last one repeated; down is a connection cut.
+		gets     []string
+		confirms []string
+		up       bool
+		err      string
+		asked    int
+	}{
+		{"no restart", reply("awaiting_confirmation"), []string{reply("awaiting_confirmation")}, []string{reply("confirmed")}, true, "", 1},
+		{"restart", reply("activating"), []string{reply("activating"), down, down, reply("activating"), reply("awaiting_confirmation")},
+			[]string{reply("confirmed")}, true, "", 1},
+		{"the old engine cut while confirming", reply("activating"), []string{reply("awaiting_confirmation"), down, reply("awaiting_confirmation")},
+			[]string{down, reply("confirmed")}, true, "", 2},
+		{"the confirmation's answer lost", reply("activating"), []string{reply("awaiting_confirmation"), reply("confirmed")}, []string{down}, true, "", 1},
+		{"failed at once", strings.Replace(reply("failed"), `"state":"failed"`, failed, 1), []string{reply("failed")}, nil, false, "not verified in time", 0},
+		{"failed after the restart", reply("activating"), []string{down, strings.Replace(reply("failed"), `"state":"failed"`, failed, 1)}, nil, false, "not verified in time", 0},
+		{"rolled back", reply("activating"), []string{reply("activating"), reply("rolled_back")}, nil, false, "rolled_back", 0},
+		{"no apply made", down, nil, nil, false, "outcome may be unknown", 0},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			gets, confirms, asked := row.gets, row.confirms, 0
+			answer := func(w http.ResponseWriter, body string) {
+				if body == down {
+					panic(http.ErrAbortHandler) // cuts the connection
+				}
+				_, _ = io.WriteString(w, body)
+			}
+			socket := replySocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/v1/versions":
+					answer(w, `{"state":"saved","items":[]}`)
+				case "POST /api/v1/applies":
+					answer(w, row.apply)
+				case "GET /api/v1/applies/3":
+					next := gets[0]
+					if len(gets) > 1 {
+						gets = gets[1:]
+					}
+					answer(w, next)
+				case "POST /api/v1/applies/3/confirmation":
+					asked++
+					next := confirms[0]
+					if len(confirms) > 1 {
+						confirms = confirms[1:]
+					}
+					answer(w, next)
+				default:
+					t.Errorf("asked %s %s", r.Method, r.URL.Path)
+				}
+			}))
+			up, err := engineApply(t.Context(), socket, "7")
+			if up != row.up || (err == nil) != (row.err == "") || err != nil && !strings.Contains(err.Error(), row.err) || asked != row.asked {
+				t.Fatalf("up %v, error %v, confirmed %d times", up, err, asked)
+			}
+		})
+	}
+}
+
+// An apply that never ends is given up, unconfirmed, with what to look at.
+func TestEngineApplyGivesUp(t *testing.T) {
+	oldPoll, oldLimit := applyPoll, applyLimit
+	applyPoll, applyLimit = time.Millisecond, 0
+	t.Cleanup(func() { applyPoll, applyLimit = oldPoll, oldLimit })
+	socket := replySocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/versions" {
+			_, _ = io.WriteString(w, `{"state":"saved","items":[]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":"3","savedVersion":"7","state":"activating","files":[]}`)
+	}))
+	if up, err := engineApply(t.Context(), socket, "7"); up || err == nil || !strings.Contains(err.Error(), "andaru ctl applies get 3") {
+		t.Fatalf("up %v, error %v", up, err)
 	}
 }
