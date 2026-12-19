@@ -47,6 +47,7 @@ import { VirtualIpsScreen } from './screens/VirtualIpsScreen';
 import { WireGuardScreen } from './screens/WireGuardScreen';
 import { ZonesScreen } from './screens/ZonesScreen';
 import type { NotificationList, Session, User } from './types';
+import type { FactoryResetStarted } from './screens/FactoryResetPanel';
 import { ConnectionContext, useEvents, useResource, useVisiblePoll, type Resource } from './useResource';
 
 interface ShellProps {
@@ -56,7 +57,7 @@ interface ShellProps {
   onLogout(): void;
   onSessionLost(): void;
   // onFactoryReset ends the session of a box that started resetting.
-  onFactoryReset(): void;
+  onFactoryReset(reset: FactoryResetStarted): void;
 }
 
 const systemPollMilliseconds = 60_000;

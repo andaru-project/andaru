@@ -1,5 +1,5 @@
 import { Button, PasswordInput, TextInput } from '@mantine/core';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, apiErrorMessage, type ApiClient } from '../api';
 import { chooseLocale, t } from '../i18n';
 import { keepReturnPath } from '../pages';
@@ -10,12 +10,14 @@ import { useErrorField } from '../useErrorField';
 
 interface LoginScreenProps {
   api: ApiClient;
-  notice?: string;
+  notice?: ReactNode;
   noticeTone?: 'info' | 'warning';
+  // The notice stays after a try to sign in, and takes the focus from the form: it says what to do first.
+  noticeStays?: boolean;
   onLogin(login: string, password: string): Promise<Session>;
 }
 
-export function LoginScreen({ api, notice, noticeTone, onLogin }: LoginScreenProps) {
+export function LoginScreen({ api, notice, noticeTone, noticeStays, onLogin }: LoginScreenProps) {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -41,6 +43,8 @@ export function LoginScreen({ api, notice, noticeTone, onLogin }: LoginScreenPro
       attempt.current += 1;
     };
   }, []);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (noticeStays) noticeRef.current?.focus(); }, [noticeStays]);
   const passwordRef = useRef<HTMLInputElement>(null);
   useErrorField(passwordRef, invalid);
 
@@ -87,13 +91,13 @@ export function LoginScreen({ api, notice, noticeTone, onLogin }: LoginScreenPro
   }
 
   return (
-    <SignInCard title="Andaru" description={t('login.description')} notice={tried ? undefined : notice} noticeTone={noticeTone} error={error}
+    <SignInCard title="Andaru" description={t('login.description')} notice={tried && !noticeStays ? undefined : notice} noticeTone={noticeTone} noticeRef={noticeRef} error={error}
       errorTitle={consoleRequired ? t('login.consoleRequired') : undefined} busy={busy} onSubmit={submit}
       corner={<LanguageSelect compact disabled={busy} onChange={(tag) => chooseLocale(tag)} />}
       alternative={singleSignOn && <Button variant="default" disabled={busy} loading={starting} onClick={() => void startSingleSignOn()}>{t('login.sso')}</Button>}>
       <TextInput
         autoComplete="username"
-        autoFocus
+        autoFocus={!noticeStays}
         label={t('login.login')}
         maxLength={64}
         required

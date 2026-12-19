@@ -35,7 +35,7 @@ type factoryResetRequest struct {
 
 // factoryResetOffer is what the reset dialog offers: the DHCP server the kept management LAN comes back with unless
 // the caller chooses otherwise (config.KeptDHCP), or null when no LAN is kept and the reset is the console's to start;
-// and the kernel arguments that go, or null when they cannot be read.
+// the kernel arguments that go, or null when they cannot be read; and where the web interface answers afterwards.
 func (h *backupHandler) factoryResetOffer(w http.ResponseWriter, r *http.Request) {
 	actor, ok := actorFromRequest(r)
 	if !ok {
@@ -48,12 +48,16 @@ func (h *backupHandler) factoryResetOffer(w http.ResponseWriter, r *http.Request
 	offer := struct {
 		DHCP             *config.ManagementDHCP `json:"dhcp"`
 		DroppedArguments []string               `json:"droppedKernelArguments"`
+		URL              string                 `json:"url,omitempty"`
 	}{}
 	body, err := h.box.KeptLAN()
 	if err == nil {
 		var dhcp config.ManagementDHCP
 		if dhcp, err = config.KeptDHCP(body); err == nil {
 			offer.DHCP = &dhcp
+			if address := config.KeptAddress(body); address != "" {
+				offer.URL = "https://" + address + ":8443"
+			}
 		}
 	}
 	if err != nil {

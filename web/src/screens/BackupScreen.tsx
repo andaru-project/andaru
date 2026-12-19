@@ -36,7 +36,7 @@ import { bytes } from '../format';
 import { t } from '../i18n';
 import { useProviderAccount } from '../providerAccount';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import { FactoryResetPanel } from './FactoryResetPanel';
+import { FactoryResetPanel, type FactoryResetStarted } from './FactoryResetPanel';
 import { LocalAccountNeeded } from './LocalAccountNeeded';
 import { RestorePreviewSummary } from './RestorePreviewSummary';
 import { SyncPanel } from './SyncPanel';
@@ -53,7 +53,7 @@ interface BackupScreenProps {
   session: Session;
   hostname?: string;
   onRestored(): void;
-  onFactoryReset(): void;
+  onFactoryReset(reset: FactoryResetStarted): void;
   onSessionLost(): void;
 }
 

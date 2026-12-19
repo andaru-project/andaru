@@ -246,7 +246,7 @@ func TestFactoryResetOffer(t *testing.T) {
 		handler.ServeHTTP(w, asActor(httptest.NewRequest(http.MethodGet, factoryResetPath, nil), actor))
 		return w
 	}
-	if w := offer(nil); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"dhcp":{"enabled":true,"first":"192.168.1.100","last":"192.168.1.199"},"droppedKernelArguments":["quiet"]}` {
+	if w := offer(nil); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"dhcp":{"enabled":true,"first":"192.168.1.100","last":"192.168.1.199"},"droppedKernelArguments":["quiet"],"url":"https://192.168.1.1:8443"}` {
 		t.Fatalf("a kept LAN: %d %s", w.Code, w.Body)
 	}
 	// The offer is read as the reset is authorized, without the password: a token scoped narrower is refused.

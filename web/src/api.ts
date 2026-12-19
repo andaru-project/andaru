@@ -373,13 +373,14 @@ export class ApiClient {
     }, true);
   }
 
-  // factoryResetOffer is the DHCP server the management LAN comes back with unless chosen otherwise; null when the
-  // reset brings no LAN back.
+  // factoryResetOffer is the DHCP server the management LAN comes back with unless chosen otherwise, null when only the
+  // console can reset the box; the kernel arguments that go, null when unknown; and where the web interface answers
+  // afterward.
   factoryResetOffer() {
-    return this.request<{ dhcp: ManagementDhcp | null }>('/api/v1/system/factory-reset');
+    return this.request<{ dhcp: ManagementDhcp | null; droppedKernelArguments?: string[] | null; url?: string }>('/api/v1/system/factory-reset');
   }
 
-  // factoryReset starts erasing the box; admin then signs in with newPassword, on the management LAN with the DHCP
+  // factoryReset installs the box afresh and answers once it is about to restart; admin then signs in with newPassword, on the management LAN with the DHCP
   // server dhcp. password is the caller's own.
   factoryReset(password: string, newPassword: string, dhcp: ManagementDhcp) {
     return this.request<{ state: 'resetting' }>('/api/v1/system/factory-reset', {
