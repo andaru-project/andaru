@@ -57,6 +57,15 @@ console_url() {
 console_fingerprint() {
 	plain | sed -n "s/.*SHA-256 fingerprint: \\([0-9A-F][0-9A-F]\\(:[0-9A-F][0-9A-F]\\)\\{31\\}\\).*/\\1/p" | tail -n 1
 }
+# as_root NAME SECONDS COMMAND: runs COMMAND in the box's root shell, on the console, within SECONDS. Leaves what it
+# printed in $out; false when it failed. The status is read from the console itself: dash's echo of $out would end at a
+# backslash and "c", which a redraw can show.
+as_root() {
+	answer 'root@' "$3\recho gate-$1=\$?\r" 60 # its own line, as COMMAND may end in a here-document
+	expect "gate-$1=[0-9]+" "$2"
+	out=$(since | plain)
+	since | plain | grep -q "gate-$1=0"
+}
 
 # fetch_registry FILE: writes the registry's program, a static one, to FILE.
 fetch_registry() {
@@ -214,15 +223,6 @@ answer() {
 	sleep 1 # the screen is drawn in more than one write
 	mark=$(wc -c <"$console")
 	keys ser "$2"
-}
-
-# as_root NAME SECONDS COMMAND: runs COMMAND in the box's root shell, on the console, within SECONDS. Leaves what it
-# printed in $out; false when it failed.
-as_root() {
-	answer 'root@' "$3\recho gate-$1=\$?\r" 60 # its own line, as COMMAND may end in a here-document
-	expect "gate-$1=[0-9]+" "$2"
-	out=$(since | plain)
-	echo "$out" | grep -q "gate-$1=0"
 }
 
 # root_shell: logs in on the serial console as admin, opens the root shell as_root needs, and unpacks the gate's files,
@@ -504,7 +504,7 @@ if [ -z "${GATE_KEEP:-}" ]; then
 	log "a factory reset"
 	root_shell
 	as_root old 60 'sh logs.sh old' || fail "the box does not log: $(echo "$out" | tail -n 20)"
-	password=$(openssl rand -hex 16)
+	old_password=$password password=$(openssl rand -hex 16)
 	answer 'root@' 'andaru ctl factory-reset run\r' 60
 	answer 'New password for admin' "$password\\r" 60
 	answer 'Repeat the new password' "$password\\r" 60
@@ -515,6 +515,13 @@ if [ -z "${GATE_KEEP:-}" ]; then
 	as_root reset 600 "until andaru ctl factory-reset status | grep '^no factory reset'; do sleep 2; done" ||
 		fail "the factory reset did not end: $(echo "$out" | tail -n 20)"
 	as_root new 60 'sh logs.sh new' || fail "the box's logs after the factory reset: $(echo "$out" | tail -n 20)"
+	answer 'root@' 'exit\r' 60
+	answer 'admin@' 'exit\r' 60
+	web
+	sign_in "$password"
+	check "the management LAN is live and confirmed after the factory reset" 200 \
+		'.pointers.confirmed != null and .pointers.confirmed == .pointers.live' GET /api/v1/applies
+	[ "$(session "$old_password")" = 401 ] || fail "the password from before the factory reset is not refused: $(cat "$work/body")"
 fi
 log "passed"
 if [ -n "${GATE_KEEP:-}" ]; then

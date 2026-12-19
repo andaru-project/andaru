@@ -76,7 +76,7 @@ func (r Realizer) Confirm(ctx context.Context, id int) (result error) {
 	if err := r.writeState("confirm:state", id, State{State: Confirmed, Previous: g.Previous}); err != nil {
 		return err
 	}
-	r.copyKeptFirst(ctx, id)
+	r.copyKeptFirst(ctx, id, g.Seed)
 	// The destination this generation replaced will not come back: its queue goes.
 	if err := r.clearSyslogState(slices.ContainsFunc(g.Files, func(f FileEntry) bool { return f.Path == syslogConf }), nil); err != nil {
 		slog.Warn("remove rsyslog's stale state", "error", err)
@@ -86,7 +86,9 @@ func (r Realizer) Confirm(ctx context.Context, id int) (result error) {
 
 // copyKeptFirst copies the closure written beside this generation. A missing
 // file is a generation without management or from before this copy existed.
-func (r Realizer) copyKeptFirst(ctx context.Context, id int) {
+// The install seed's apply counts as confirmed by an administrator (#465), so its LAN is the last LAN too, until one
+// changes a setting: a factory reset before that comes back on it (#685).
+func (r Realizer) copyKeptFirst(ctx context.Context, id int, seed bool) {
 	raw, err := os.ReadFile(LANClosurePath(r.dir(), id))
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -100,6 +102,11 @@ func (r Realizer) copyKeptFirst(ctx context.Context, id int) {
 	}
 	if err = kept.CopyFirst(ctx, root, r.StateDir, raw); err != nil {
 		slog.Error("copy the first LAN", "error", err)
+	}
+	if seed {
+		if err = kept.CopyInstalled(ctx, root, r.StateDir, raw); err != nil {
+			slog.Error("keep the installed LAN", "error", err)
+		}
 	}
 }
 

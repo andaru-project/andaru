@@ -182,6 +182,8 @@ This is not factory reset. It covers a missing or unreadable `/var/lib/andaru`, 
 
 Success is an authenticated administrator session changing a setting while that configuration is the live one. Apply confirmation alone is not success. A package upgrade is not success.
 
+The installer's management settings are the exception (#685): they count as confirmed by an administrator (#465), and a reset must be possible from the web interface alone (#489). Once the apply of the install seed came up and is confirmed, its LAN closure is written to `last-lan/` as well as to `first/`, unless a `last-lan/` exists. A seed whose apply did not come up records nothing.
+
 Every time that signal fires, Andaru replaces `last-lan/` with the management-path closure of the configuration that was live for that change. A change made on the LAN fallback does not update `last-lan/` until Andaru identity is up, because the signal requires an Andaru administrator session. `first/` is written at the first setup whose LAN came up, not on later success signals.
 
 Recording reads the live configuration. It does not take the package-upgrade repair copy, and it does not run during a reset apply that has not come up.

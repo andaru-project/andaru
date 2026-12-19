@@ -72,3 +72,14 @@ func TestCopyFirstOnce(t *testing.T) {
 		t.Fatalf("%q %v", body, err)
 	}
 }
+
+// A generation without a LAN closure keeps no LAN, under neither name.
+func TestEmptyCopyWritesNothing(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "kept")
+	if err := errors.Join(CopyFirst(t.Context(), root, t.TempDir(), nil), CopyInstalled(t.Context(), root, t.TempDir(), nil)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a copy was written: %v", err)
+	}
+}
