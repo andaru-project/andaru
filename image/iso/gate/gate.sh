@@ -31,7 +31,7 @@ CLIENT=192.168.1.2/24 # outside the DHCP range the installer offers, 192.168.1.1
 WAN_MAC=52:54:00:41:4e:02 # the second port, which the installer lists after the management port
 DISK=vda # the only disk the installer is offered
 REGISTRY=$(echo "$CLIENT" | cut -d / -f 1):5000 # the gate's registry, as the box reaches it
-REGISTRY_IMAGE=docker.io/library/registry@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a # 3
+REGISTRY_IMAGE=docker.io/library/registry@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a # registry:3
 OVMF_CODE=${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}
 OVMF_VARS=${OVMF_VARS:-/usr/share/OVMF/OVMF_VARS_4M.fd}
 
@@ -119,10 +119,11 @@ ${__SOURCED__:+return}
 iso=${1:?iso}
 [ -f "$iso" ] || fail "no ISO at $iso"
 [ "$(id -u)" -eq 0 ] || fail "must run as root"
-if [ -z "${GATE_WORK:-}" ]; then
+# exec keeps the process ID, so a GATE_PID from anywhere else does not match, and its GATE_WORK is never used or deleted.
+if [ "${GATE_PID:-}" != $$ ]; then
 	# The registry is fetched first: the namespace has no way out.
-	GATE_WORK=$(mktemp -d)
-	export GATE_WORK
+	GATE_PID=$$ GATE_WORK=$(mktemp -d)
+	export GATE_PID GATE_WORK
 	trap 'rm -rf "$GATE_WORK"' EXIT
 	trap 'exit 1' INT TERM
 	fetch_registry "$GATE_WORK/registry" || fail "cannot fetch $REGISTRY_IMAGE"
