@@ -60,7 +60,7 @@ forwarding. It then checks that no SELinux denial was logged.
 ## Gap 2: update and rollback
 
 No test updates an installed box. Boxes installed from the ISO could never see an update (#534), and the lab found that
-too. The [first boot design](2026-11-19-first-boot-safe-mode-resets-design.md) still lists `bootc upgrade` refusing a
+too. The [first boot design](2026-11-19-first-boot-safe-mode-resets-design.md) listed `bootc upgrade` refusing a
 badly signed image as not shown.
 
 **New step.** The gate builds one update, the tested image plus a layer that gives it another digest, and signs it with
@@ -81,7 +81,8 @@ holds that one to its meaning. What is left to prove is that bootc obeys it.
 What the step needs:
 
 - **The image** comes from the ISO, which carries it as `/andaru.oci`, so `gate.sh ISO` stays the gate's only interface.
-  The registry and the signing tool are fetched before the gate enters its network namespace.
+  The registry is fetched before the gate enters its network namespace. skopeo, which the gate needs anyway, makes the
+  key and signs.
 - **The signature** names the repository the box tracks, not the gate's registry: the policy requires that identity.
 - **The box's registry settings** replace the whole entry for that repository, its Quay mirror included, and say that
   signatures are stored as attachments.

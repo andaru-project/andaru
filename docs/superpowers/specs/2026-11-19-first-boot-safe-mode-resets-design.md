@@ -138,8 +138,7 @@ From the 2026-11-19 conversation:
 
 - **ISO size.** The live ISO plus the image archive may exceed GitHub's 2 GiB asset limit. Call 5's fallback to GHCR covers it, but downloading from GHCR needs an OCI client, not a browser.
 - **ISO size, measured:** the x86_64 install ISO for 0.5.0-a.1 is 2,026,438,656 B (1.89 GiB), about 115 MiB under the 2 GiB asset limit; aarch64 should be about 1.73 GiB.
-- **Parts of the install are unproven.** The [offline install spike](../../research/offline-install-spike.md) proved the route on x86_64 under UEFI Secure Boot: the origin is the signed registry reference, a pull under that policy refuses another key's signature, and the booted digest is the published one. Not yet shown:
-  - `bootc upgrade` itself refusing a badly signed image;
+- **Parts of the install are unproven.** The [offline install spike](../../research/offline-install-spike.md) proved the route on x86_64 under UEFI Secure Boot: the origin is the signed registry reference, a pull under that policy refuses another key's signature, and the booted digest is the published one. The install gate shows `bootc upgrade` itself refusing a badly signed image ([VM gate design](2026-12-18-vm-gate-design.md)). Not yet shown:
   - aarch64, with GRUB's serial menu on `ttyAMA0`;
   - the boot menu on the screen;
   - legacy BIOS boot;
