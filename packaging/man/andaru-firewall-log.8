@@ -1,0 +1,11 @@
+.TH ANDARU\-FIREWALL\-LOG 8 "" "Andaru" "Andaru Manual"
+.nh
+.ad l
+.SH NAME
+andaru\-firewall\-log \- the service that writes Andaru\(aqs firewall log
+.SH SYNOPSIS
+.nf
+andaru firewall\-log
+.fi
+.SH DESCRIPTION
+Run andaru\-firewall\-log, the service that writes the firewall log: it reads the packets that Andaru\(aqs rules log from netlink group 1 and writes each to the journal namespace firewall, with its rule, addresses and ports as fields. If packets come faster than the journal takes them, the log says how many are missing. Its systemd unit runs it as the andaru\-firewall\-log user, with CAP_NET_ADMIN. To read the log, run journalctl \-\-namespace=firewall.

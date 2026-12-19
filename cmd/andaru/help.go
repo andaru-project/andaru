@@ -17,6 +17,7 @@ const topUsage = `usage: andaru engine [OPTIONS]
        andaru realize [--state-dir PATH] VERB [ARGUMENTS]
        andaru outbound [--bus-socket PATH] [--cache-dir PATH]
        andaru metrics [--credentials DIR]
+       andaru firewall-log
        andaru addon-sockets UNIT... -- COMMAND [ARGUMENTS]
        andaru hash-password < PASSWORD
 `
@@ -32,6 +33,8 @@ Commands:
   realize   Privileged host steps the engine and systemd units run
   outbound  The unprivileged service that sends notifications and fetches lists
   metrics   The unprivileged listener that serves the box's metrics to scrapers
+  firewall-log
+            The service that writes the firewall log
   addon-sockets
             Put an add-on's passed sockets in order and run its container
   hash-password
@@ -192,6 +195,17 @@ Options:
   --credentials DIR  absolute directory of metrics_metrics.json, .crt and .key
                      (default $CREDENTIALS_DIRECTORY)
 `
+
+const firewallLogUsage = "usage: andaru firewall-log\n"
+
+const firewallLogHelp = `Run andaru-firewall-log, the service that writes the firewall log: it reads
+the packets that Andaru's rules log from netlink group 1 and writes each to the
+journal namespace firewall, with its rule, addresses and ports as fields. If
+packets come faster than the journal takes them, the log says how many are
+missing. Its systemd unit runs it as the andaru-firewall-log user, with
+CAP_NET_ADMIN. To read the log, run journalctl --namespace=firewall.
+
+` + firewallLogUsage
 
 const addonSocketsUsage = "usage: andaru addon-sockets UNIT... -- COMMAND [ARGUMENTS]\n"
 

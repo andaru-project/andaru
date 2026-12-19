@@ -39,7 +39,7 @@ var (
 	// add-ons' script messages that the helpers log for them and addons.read guards.
 	AndaruRootIdentifiers = []string{"andaru", "andaru-engine", "andaru-update-check"}
 	// AndaruServices are Andaru's services that run as users of their own, each under its name from <name>.service.
-	AndaruServices = []string{"andaru-metrics", "andaru-outbound", "andaru-web"}
+	AndaruServices = []string{"andaru-firewall-log", "andaru-metrics", "andaru-outbound", "andaru-web"}
 )
 
 // syslogAndaru selects Andaru's entries, as AndaruRootIdentifiers and AndaruServices say.

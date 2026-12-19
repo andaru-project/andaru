@@ -59,6 +59,10 @@ func TestEveryProgramScrubsItsOutput(t *testing.T) {
 	}
 }
 
+// journalWriters write to a journal's socket themselves: the add-ons' script messages, which redact scrubs first, and the
+// firewall log, which holds packets and no secret.
+var journalWriters = []string{"internal/addonscript/actions.go", "internal/firewalllog/reader.go"}
+
 // checkFile is what f, at rel, does around the scrub.
 func checkFile(rel string, f *ast.File) (problems []string) {
 	report := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
@@ -97,7 +101,7 @@ func checkFile(rel string, f *ast.File) (problems []string) {
 				}
 			}
 		case *ast.BasicLit:
-			if n.Kind == token.STRING && strings.Contains(n.Value, "/run/systemd/journal/") && rel != "internal/addonscript/actions.go" {
+			if n.Kind == token.STRING && (strings.Contains(n.Value, "/run/systemd/journal/") || strings.Contains(n.Value, "/run/systemd/journal.")) && !slices.Contains(journalWriters, rel) {
 				report("%s: writes to the journal around redact", rel)
 			}
 		}

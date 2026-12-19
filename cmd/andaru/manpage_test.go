@@ -27,12 +27,13 @@ func TestManPagesMatchTheHelp(t *testing.T) {
 		details = append(details, manpage.Section{Title: "andaru ctl " + c.name, Help: c.help()})
 	}
 	checkManPages(t, map[string][]byte{
-		"andaru.8":          manpage.Page("andaru", "8", "the Andaru firewall platform", topHelp),
-		"andaru-engine.8":   manpage.Page("andaru-engine", "8", "run the Andaru engine", engineHelp),
-		"andaru-ctl.8":      manpage.Page("andaru-ctl", "8", "read and change the configuration through the running engine", ctl.String(), details...),
-		"andaru-realize.8":  manpage.Page("andaru-realize", "8", "privileged host steps of Andaru", realizeHelp),
-		"andaru-outbound.8": manpage.Page("andaru-outbound", "8", "the service that talks to the outside world for Andaru", outboundHelp),
-		"andaru-metrics.8":  manpage.Page("andaru-metrics", "8", "the listener that serves Andaru's metrics to scrapers", metricsHelp),
+		"andaru.8":              manpage.Page("andaru", "8", "the Andaru firewall platform", topHelp),
+		"andaru-engine.8":       manpage.Page("andaru-engine", "8", "run the Andaru engine", engineHelp),
+		"andaru-ctl.8":          manpage.Page("andaru-ctl", "8", "read and change the configuration through the running engine", ctl.String(), details...),
+		"andaru-realize.8":      manpage.Page("andaru-realize", "8", "privileged host steps of Andaru", realizeHelp),
+		"andaru-outbound.8":     manpage.Page("andaru-outbound", "8", "the service that talks to the outside world for Andaru", outboundHelp),
+		"andaru-metrics.8":      manpage.Page("andaru-metrics", "8", "the listener that serves Andaru's metrics to scrapers", metricsHelp),
+		"andaru-firewall-log.8": manpage.Page("andaru-firewall-log", "8", "the service that writes Andaru's firewall log", firewallLogHelp),
 	})
 }
 

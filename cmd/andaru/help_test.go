@@ -65,6 +65,7 @@ func TestHelpExitsZeroOnStdout(t *testing.T) {
 		{[]string{"realize", "boot", "-help"}, "confirm N", ""},
 		{[]string{"metrics", "--help"}, "(default $CREDENTIALS_DIRECTORY)", ""},
 		{[]string{"help", "metrics"}, "andaru metrics [--credentials DIR]", "  realize  "},
+		{[]string{"firewall-log", "--help"}, "usage: andaru firewall-log", "  realize  "},
 	} {
 		var out, diag bytes.Buffer
 		code := run(context.Background(), row.args, strings.NewReader(""), &out, &diag)
@@ -102,6 +103,8 @@ func TestUsageErrorsShowTheCommandAndAHint(t *testing.T) {
 		{[]string{"realize", "--help", "bogus"}, "usage: andaru realize [OPTIONS] activate|confirm N", "Run 'andaru realize --help' for details."},
 		{[]string{"metrics", "extra"}, "usage: andaru metrics [--credentials DIR]", "Run 'andaru metrics --help' for details."},
 		{[]string{"metrics", "--credentials", "relative"}, "usage: andaru metrics [--credentials DIR]", "Run 'andaru metrics --help' for details."},
+		{[]string{"firewall-log", "extra"}, "usage: andaru firewall-log", "Run 'andaru firewall-log --help' for details."},
+		{[]string{"firewall-log", "--bogus"}, "usage: andaru firewall-log", "Run 'andaru firewall-log --help' for details."},
 	} {
 		var out, diag bytes.Buffer
 		code := run(context.Background(), row.args, strings.NewReader(""), &out, &diag)
@@ -119,7 +122,7 @@ func TestUsageErrorsShowTheCommandAndAHint(t *testing.T) {
 func TestEveryHelpTextFitsIn80Columns(t *testing.T) {
 	var list bytes.Buffer
 	ctlHelp(&list)
-	for _, text := range []string{topHelp, engineHelp, realizeHelp, outboundHelp, metricsHelp, list.String()} {
+	for _, text := range []string{topHelp, engineHelp, realizeHelp, outboundHelp, metricsHelp, firewallLogHelp, list.String()} {
 		checkWidth(t, "help", text)
 	}
 	for _, c := range ctlCommands {

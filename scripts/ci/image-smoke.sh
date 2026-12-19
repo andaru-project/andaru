@@ -70,6 +70,7 @@ grep -q "^m andaru-outbound andaru-services" /usr/lib/sysusers.d/andaru.conf || 
 # The console account admin (#535): sysusers makes it, in wheel, which sudo lets administer; andaru realize
 # console-password gives it a password with chpasswd, the hash on standard input: the installer fixture hash.
 systemd-sysusers >/dev/null 2>&1 || fail "systemd-sysusers failed"
+id -u andaru-firewall-log >/dev/null || fail "andaru-firewall-log, the user that writes the firewall log, is missing"
 # The directory of the relay socket: the engine, root without capabilities, reaches it only through the group.
 systemd-tmpfiles --create --prefix=/run/andaru-relay || fail "systemd-tmpfiles failed for /run/andaru-relay"
 [ "$(stat -c "%a %U %G" /run/andaru-relay)" = "2750 andaru-outbound root" ] ||
@@ -106,7 +107,7 @@ state() {
 	got=$(systemctl is-enabled "$1" 2>/dev/null || true)
 	[ "$got" = "$2" ] || fail "$1 is $got, not $2"
 }
-for u in systemd-networkd.service andaru-engine.service andaru-outbound.service andaru-network-boot.service andaru-factory-reset.service andaru-install-cleanup.service andaru-rule-counters-shutdown.service andaru-rule-counters.timer \
+for u in systemd-networkd.service andaru-engine.service andaru-outbound.service andaru-firewall-log.service andaru-network-boot.service andaru-factory-reset.service andaru-install-cleanup.service andaru-rule-counters-shutdown.service andaru-rule-counters.timer \
 	andaru-web.service andaru-leases.path andaru-prefixes.path andaru-prefixes.timer andaru-update-check.timer kea-dhcp4.service kea-dhcp6.service unbound.service; do
 	state "$u" enabled
 done

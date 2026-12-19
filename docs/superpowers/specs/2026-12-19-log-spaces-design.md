@@ -37,8 +37,8 @@ rule can instead hand the packet to a netlink group (`log prefix "…" group 1`)
 
 The first row decides. The rest of the ulogd2 column is what is generally known of it: it was neither run nor read.
 
-The reader follows `go/pfb_nft_outpost`, which reads its group in the same way: `golang.org/x/sys/unix`, already a
-dependency, and no `unsafe`.
+The reader follows `go/pfb_nft_outpost` in the pfBlockerNG repository, which reads its group in the same way:
+`golang.org/x/sys/unix`, already a dependency here, and no `unsafe`.
 
 **Unit.** `andaru-firewall-log.service` runs as a static user of the same name, with `CAP_NET_ADMIN` as its only
 capability, `RestrictAddressFamilies=AF_UNIX AF_NETLINK`, and the rest of `andaru-outbound.service`'s sandbox. It always
@@ -72,7 +72,7 @@ The fields carry the same names as pfBlockerNG's after the prefix, so that one p
 | --- | --- | --- |
 | `ANDARU_ACTION` | `accept`, `drop`, `reject`, or `translate` for a port forward | `PFB_ACTION`: `permit`, `block`, `match` |
 | `ANDARU_RULE` | The rule's, port forward's or policy's ID | `PFB_RULE` |
-| `ANDARU_PROTOCOL` | `TCP`, `UDP`, `ICMP`; a number when it has no name here | `PFB_PROTOCOL` |
+| `ANDARU_PROTOCOL` | `TCP`, `UDP`, `ICMP`, `ICMPv6`, `ESP`, `AH`; a number for any other | `PFB_PROTOCOL` |
 | `ANDARU_SOURCE`, `ANDARU_DESTINATION` | The addresses | Same |
 | `ANDARU_SOURCE_PORT`, `ANDARU_DESTINATION_PORT` | The ports, if the packet shows them | Same |
 | `ANDARU_DEVICE` | The interface the packet came in on | `PFB_DEVICE` |
@@ -93,10 +93,12 @@ the main journal's is.
 
 | Where | Counted | Where the user sees it |
 | --- | --- | --- |
-| The kernel's buffer is full, because packets come too fast or the journal stands still | Exactly, from the gap in the sequence numbers, once a later packet arrives | A warning in the Firewall source: `1234 packets were not logged` |
+| The kernel's buffer is full, because packets come too fast or the journal stands still | Exactly, from the gap in the sequence numbers, once a later packet arrives | A warning in the Firewall source: `packets not logged: 1234` |
 | journald's rate limit | By journald, in the same namespace, once entries pass again | journald's own entry: `Suppressed 16196 messages from andaru-firewall-log.service` |
 | The default policy's 100 packets a second | Not in the log | The Rules page counts every packet the policy drops |
 | The reader does not run, or stops with packets unread | No | The rule's counter still counts them |
+
+The kernel numbers the whole group, so its count includes packets that another program's rule logs to group 1.
 
 The issue expected that journald's drops go uncounted. The sender cannot count them, but journald does, and names the
 unit, so `--unit=andaru-firewall-log.service` finds that entry too. No code of ours is needed.
@@ -219,11 +221,12 @@ Only what needs a real boot and an enforcing policy, in the services step of
 [the gate](2026-12-18-vm-gate-design.md):
 
 1. The default policy is logged, the LAN client tries a closed port, and `GET /api/v1/logs?source=firewall` shows it.
+   Only here do the rule, the reader, the journal and the API run together under the enforcing policy.
 2. The forwarding has a listener on the LAN client, which receives that entry. It proves the second rsyslog's folder
    under SELinux.
 3. The step's check for denials covers the reader, the namespace's journald and the second rsyslog.
-4. A line that starts with `<3>` on a unit's standard error gets priority 3. It needs no pfBlockerNG, only
-   `systemd-run`.
+4. A line that starts with `<3>` on a unit's standard error gets priority 3. It depends on the
+   systemd that the image ships. It needs no pfBlockerNG, only `systemd-run`.
 
 Below the gate, the root suite runs the reader against a real netlink group in a network namespace: fields for IPv4 and
 IPv6, and an exact loss count, by filling a small buffer before the reader reads it.
@@ -271,9 +274,12 @@ logged early in the boot were written. The second rsyslog, as the template unit 
 two restarts of its own and one of journald's. 1,098 of 30,000 packets passed the default policy's limit in 6 s, as it
 should be. None of this logged a denial in its final form.
 
+Run later, in a VM that booted the first slice's image: the reader started early without an order to the filter, as
+decided. Of 50 packets logged early in the boot, it wrote all in one boot and none in the next, where it took 4 s to
+start.
+
 Not run:
 
-- the reader started early without an order to the filter, as decided; only with one;
 - the limits from `/run/systemd/journald@firewall.conf.d`; the probe had them in `/etc`;
 - an add-on reading the namespace;
 - anything of pfBlockerNG's, whose documents were read at `32aa659f`;
