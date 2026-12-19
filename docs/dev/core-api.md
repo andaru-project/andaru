@@ -372,7 +372,8 @@ an SSH session over the management LAN drops, and the console is where a wrong a
 
 `andaru ctl factory-reset run` deletes every Andaru account, setting, saved version,
 generation and audit record under `/var/lib/andaru` and every log on the box, and brings the box back on the
-management LAN an administrator last used. It is root-only and interactive, with no
+management LAN an administrator last used, or on the one the installer set while no administrator has changed a
+setting since ([#685](https://github.com/andaru-project/andaru/issues/685)). It is root-only and interactive, with no
 flags. The web UI starts the same reset (below).
 
 ```sh

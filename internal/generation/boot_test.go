@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/kept"
 )
 
 // reboot empties /run as a boot does.
@@ -36,6 +38,44 @@ func (b *bench) first() int {
 func (b *bench) exists(rel string) bool {
 	_, err := os.Stat(filepath.Join(b.net.root, rel))
 	return err == nil
+}
+
+// The installer's settings count as confirmed (#465): confirming their apply keeps its LAN as the last LAN, the one a
+// factory reset comes back on (#685), unless one is kept already. Any other apply confirmed keeps no last LAN.
+func TestConfirmKeepsTheInstalledLAN(t *testing.T) {
+	for _, row := range []struct {
+		name, before, want string
+		seed, confirm      bool
+	}{
+		{"the install settings", "", "lan", true, true},
+		{"one kept already", "used", "used", true, true},
+		{"another apply", "", "", false, true},
+		{"the install settings, not confirmed", "", "", true, false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			b := newBench(t)
+			b.r.KeptRoot = filepath.Join(b.net.root, kept.Root)
+			if row.before != "" {
+				writeFile(t, filepath.Join(b.r.KeptRoot, "last-lan", "last-lan.json"), row.before)
+			}
+			id := create(t, b.dir, Manifest{SavedVersion: "1", Seed: row.seed, ConfirmTimeoutSeconds: 600}, one)
+			writeFile(t, LANClosurePath(b.dir, id), "lan")
+			if err := b.r.Activate(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+			end := b.r.Confirm
+			if !row.confirm {
+				end = func(ctx context.Context, id int) error { return b.r.Rollback(ctx, id, "requested") }
+			}
+			if err := end(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(filepath.Join(b.r.KeptRoot, "last-lan", "last-lan.json"))
+			if string(got) != row.want || (err != nil) != (row.want == "") {
+				t.Fatalf("last LAN %q, %v; want %q", got, err, row.want)
+			}
+		})
+	}
 }
 
 func TestConfirmMovesPointers(t *testing.T) {

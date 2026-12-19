@@ -31,6 +31,11 @@ func CopyFirst(ctx context.Context, root, stateDir string, body []byte) error {
 	return put(ctx, root, stateDir, "first", body, false)
 }
 
+// CopyInstalled writes the LAN the installer set as the last LAN. An existing copy is left unchanged.
+func CopyInstalled(ctx context.Context, root, stateDir string, body []byte) error {
+	return put(ctx, root, stateDir, "last-lan", body, false)
+}
+
 func put(ctx context.Context, root, stateDir string, name Name, body []byte, replace bool) error {
 	store, err := openAt(root, stateDir, root == Root)
 	if err != nil {
