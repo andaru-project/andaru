@@ -287,7 +287,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		f.upnp = true
 	case command == "systemctl stop andaru-upnp.service":
 		f.upnp = false
-	case len(args) >= 2 && (args[len(args)-1] == metricsUnit || args[len(args)-1] == nodeExporterUnit || args[len(args)-1] == syslogUnit || args[len(args)-1] == webUnit || args[len(args)-1] == sshUnit || strings.HasPrefix(args[len(args)-1], "andaru-openvpn-")):
+	case len(args) >= 2 && (args[len(args)-1] == metricsUnit || args[len(args)-1] == nodeExporterUnit || args[len(args)-1] == syslogUnit || args[len(args)-1] == syslogFirewallUnit || args[len(args)-1] == webUnit || args[len(args)-1] == sshUnit || strings.HasPrefix(args[len(args)-1], "andaru-openvpn-")):
 		unit := args[len(args)-1]
 		if f.metrics == nil {
 			f.metrics = map[string]bool{}

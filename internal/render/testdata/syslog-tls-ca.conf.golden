@@ -1,7 +1,7 @@
-# Rendered by Andaru from the log settings. rsyslog.service runs on this file while it exists.
-global(workDirectory="/var/lib/rsyslog")
+# Rendered by Andaru from the log settings. andaru-syslog@firewall.service runs on this file while it exists.
+global(workDirectory="/var/lib/rsyslog/firewall")
 module(load="imjournal" StateFile="imjournal.state" IgnorePreviousMessages="on" Ratelimit.Interval="0")
-if ($!_TRANSPORT == "kernel" and $msg startswith "andaru ") then {
+if $!_SYSTEMD_UNIT == "andaru-firewall-log.service" or ($!_PID == "1" and $!UNIT == "andaru-firewall-log.service") or ($!_UID == "0" and ($!OBJECT_SYSTEMD_UNIT == "andaru-firewall-log.service" or ($!COREDUMP_UNIT == "andaru-firewall-log.service" and $!MESSAGE_ID == "fc2e22bc6ee647b6b90729ab34a250b1"))) then {
   action(type="omfwd"
     target="logs.example.com"
     port="6514"

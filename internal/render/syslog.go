@@ -13,6 +13,9 @@ import (
 const (
 	// SyslogConf is rsyslog's configuration; rsyslog.service runs on it, through Andaru's drop-in, while it exists.
 	SyslogConf = "/run/andaru-syslog/rsyslog.conf"
+	// SyslogFirewallConf is the firewall log's, which andaru-syslog@firewall.service runs on while it exists: an rsyslog
+	// reads one journal, and that log has its own.
+	SyslogFirewallConf = "/run/andaru-syslog/firewall.conf"
 	// SyslogCA is the CA a TLS forwarding checks its server against; without one rsyslog uses the system trust store.
 	SyslogCA         = "/run/andaru-syslog/ca.crt"
 	systemTrustStore = "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
@@ -58,7 +61,7 @@ func syslogAndaru() string {
 // syslogSources select a log source's journal entries as the Logs screen's sources do (logSources in
 // internal/engine/logs_api.go), in rsyslog's script over imjournal's fields, in the screen's order.
 var syslogSources = []struct{ name, match string }{
-	{"firewall", `($!_TRANSPORT == "kernel" and $msg startswith "andaru ")`},
+	{"firewall", syslogUnit("andaru-firewall-log.service")},
 	{"dhcp", syslogUnit("kea-dhcp4.service", "kea-dhcp6.service")},
 	{"dns", syslogUnit("unbound.service")},
 	{"andaru", syslogAndaru()},
@@ -70,7 +73,8 @@ var syslogDefaultPorts = map[string]int{"udp": 514, "tcp": 514, "tls": 6514}
 // syslog renders rsyslog's configuration for an enabled forwarding: imjournal reads the journal from where it stopped,
 // and omfwd sends the sources' entries in RFC 5424. A server that is down holds them in a queue that spills to disk,
 // retried until it answers; each destination has its own queue, so entries never go to a server they were not queued
-// for. rsyslog writes no local log and listens nowhere.
+// for. rsyslog writes no local log and listens nowhere. The firewall log, a journal of its own, has an rsyslog of its
+// own, with its own position and queue.
 func (r *renderer) syslog() {
 	if r.d.Logs == nil || r.d.Logs.Forwarding == nil || !r.d.Logs.Forwarding.Enabled {
 		return
@@ -79,12 +83,6 @@ func (r *renderer) syslog() {
 	port := f.Port
 	if port == 0 {
 		port = syslogDefaultPorts[f.Transport]
-	}
-	var match []string
-	for _, s := range syslogSources {
-		if slices.Contains(f.Sources, s.name) {
-			match = append(match, s.match)
-		}
 	}
 	// The host is a name or an address (config's validation), so it needs no quoting.
 	action := []string{`type="omfwd"`, fmt.Sprintf("target=%q", f.Host), fmt.Sprintf(`port="%d"`, port), `template="RSYSLOG_SyslogProtocol23Format"`}
@@ -113,12 +111,29 @@ func (r *renderer) syslog() {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s %s %d", f.Transport, f.Host, port)))
 	action = append(action, `queue.type="LinkedList"`, fmt.Sprintf(`queue.filename="forward-%s"`, hex.EncodeToString(sum[:4])),
 		`queue.maxDiskSpace="256m"`, `queue.saveOnShutdown="on"`, `action.resumeRetryCount="-1"`, `action.resumeInterval="10"`)
-	conf := "# Rendered by Andaru from the log settings. rsyslog.service runs on this file while it exists.\n" +
-		"global(workDirectory=\"/var/lib/rsyslog\")\n" +
-		// Without a position (the first time, or after forwarding was disabled) it starts at the journal's end rather
-		// than sending everything the journal holds; no rate limit drops an entry before the sources select it.
-		"module(load=\"imjournal\" StateFile=\"imjournal.state\" IgnorePreviousMessages=\"on\" Ratelimit.Interval=\"0\")\n" +
-		"if " + strings.Join(match, "\n  or ") + " then {\n" +
-		"  action(" + strings.Join(action, "\n    ") + ")\n}\n"
-	r.file(SyslogConf, "0644", conf, sources)
+	for _, c := range []struct {
+		path, unit, state string
+		firewall          bool
+	}{
+		{SyslogConf, "rsyslog.service", "/var/lib/rsyslog", false},
+		{SyslogFirewallConf, "andaru-syslog@firewall.service", "/var/lib/rsyslog/firewall", true},
+	} {
+		var match []string
+		for _, s := range syslogSources {
+			if slices.Contains(f.Sources, s.name) && (s.name == "firewall") == c.firewall {
+				match = append(match, s.match)
+			}
+		}
+		if len(match) == 0 {
+			continue
+		}
+		conf := "# Rendered by Andaru from the log settings. " + c.unit + " runs on this file while it exists.\n" +
+			"global(workDirectory=\"" + c.state + "\")\n" +
+			// Without a position (the first time, or after forwarding was disabled) it starts at the journal's end rather
+			// than sending everything the journal holds; no rate limit drops an entry before the sources select it.
+			"module(load=\"imjournal\" StateFile=\"imjournal.state\" IgnorePreviousMessages=\"on\" Ratelimit.Interval=\"0\")\n" +
+			"if " + strings.Join(match, "\n  or ") + " then {\n" +
+			"  action(" + strings.Join(action, "\n    ") + ")\n}\n"
+		r.file(c.path, "0644", conf, sources)
+	}
 }

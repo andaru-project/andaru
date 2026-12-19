@@ -1,0 +1,33 @@
+[Unit]
+Description=Forwards Andaru's %i log to a syslog server
+# An rsyslog reads one journal, so a log that has a journal namespace of its own (%i) has an rsyslog of its own. andaru
+# realize starts, restarts and stops it with the generation's %i.conf, beside the main journal's rsyslog.service.
+ConditionPathExists=/run/andaru-syslog/%i.conf
+# The namespace's journald makes the folder that is bound below.
+Wants=network-online.target systemd-journald@%i.service
+After=network-online.target systemd-journald@%i.service
+
+[Service]
+# As Fedora's rsyslog.service, except what is commented.
+Type=notify
+# Its rsyslog cannot name a namespace, so it sees the namespace's journal in the main one's place.
+BindReadOnlyPaths=/var/log/journal/%m.%i:/var/log/journal/%m
+# No PID file: rsyslog.service has the default one.
+ExecStart=/usr/sbin/rsyslogd -n -iNONE -f /run/andaru-syslog/%i.conf
+UMask=0066
+StandardOutput=null
+Restart=on-failure
+# A folder that is not there yet is tried again, not given up on.
+RestartSec=5s
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=net
+NoNewPrivileges=yes
+ProtectControlGroups=yes
+ProtectHome=read-only
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=~@clock @debug @module @raw-io @reboot @swap @cpu-emulation @obsolete
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
