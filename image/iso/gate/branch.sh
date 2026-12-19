@@ -7,7 +7,7 @@
 # with a terminal (-t), so that Ctrl-C and a lost connection end the run:
 #   d=$(ssh root@andaru-box-1 mktemp -d /var/tmp/andaru-src.XXXXXX)
 #   git archive HEAD | ssh root@andaru-box-1 "tar -xC $d"
-#   ssh -t root@andaru-box-1 "trap : INT HUP; sh $d/image/iso/gate/branch.sh --keep; rm -rf $d"
+#   ssh -t root@andaru-box-1 "trap : INT HUP; sh $d/image/iso/gate/branch.sh --keep; s=\$?; rm -rf $d; exit \$s"
 set -eu
 
 repo=ghcr.io/andaru-project/andaru # what the installed box tracks; only this run resolves it to the local registry
@@ -39,6 +39,11 @@ work=$(mktemp -d /var/tmp/andaru-branch.XXXXXX)
 export TMPDIR="$work"
 console=$(mktemp /var/tmp/andaru-console.XXXXXX)
 gate='' forward='' digest=''
+# leftovers: removes what has a fixed name, which a run that was killed leaves behind and the next cannot create again.
+leftovers() {
+	podman rm -f -v -t 0 andaru-branch-registry >/dev/null 2>&1 || :
+	podman manifest rm andaru:branch-index >/dev/null 2>&1 || :
+}
 cleanup() {
 	trap '' INT TERM HUP # a second Ctrl-C must not leave half of it behind
 	# The forward's open connections are children of its own.
@@ -46,8 +51,7 @@ cleanup() {
 	# shellcheck disable=SC2086 # process IDs
 	kill $forward $gate 2>/dev/null || :
 	wait 2>/dev/null || :
-	podman rm -f -v -t 0 andaru-branch-registry >/dev/null 2>&1 || :
-	podman manifest rm andaru:branch-index >/dev/null 2>&1 || :
+	leftovers
 	podman rmi -f andaru:branch >/dev/null 2>&1 || :
 	# build.sh's copy, which the remapped registry served.
 	[ -z "$digest" ] || podman rmi -f "$repo@$digest" >/dev/null 2>&1 || :
@@ -56,6 +60,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
+leftovers
 
 podman build --pull=newer -f image/Containerfile --build-arg VERSION="$version" -t andaru:branch .
 sh scripts/ci/rechunk.sh andaru:branch
