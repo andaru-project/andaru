@@ -1400,8 +1400,16 @@ export interface Snapshot {
       portForwards?: PortForward[];
       oneToOne?: OneToOneNat[];
     };
+    pfblockerng?: {
+      ipLists?: Array<{ id: string; name: string; enabled: boolean; action: string }>;
+    };
   };
 }
+
+// aliasLists are pfBlockerNG's lists that a rule may name as it names an address alias.
+export const aliasLists = (snapshot: Snapshot) => (snapshot.value.pfblockerng?.ipLists ?? [])
+  .filter((list) => list.enabled && list.action === 'alias')
+  .map(({ id, name }) => ({ id, name, kind: 'list' as const }));
 
 // An address alias: one host, network or range, or a group of other address aliases.
 export interface AddressAlias {
@@ -1420,7 +1428,7 @@ export interface AddressAlias {
 }
 
 export function isDynamicAddressAlias(alias: { kind?: string } | undefined): boolean {
-  return alias?.kind === 'url' || alias?.kind === 'hostnames';
+  return alias?.kind === 'url' || alias?.kind === 'hostnames' || alias?.kind === 'list';
 }
 
 export interface DynamicAliasNameStatus {
@@ -1464,7 +1472,7 @@ export interface AliasSearchItem {
   id: string;
   name: string;
   description?: string;
-  kind?: AddressAlias['kind'];
+  kind?: AddressAlias['kind'] | 'list';
   protocol?: PortAlias['protocol'];
   /** summary is only data (addresses, ports, member names); summaryHighlights split it. */
   summary: string;
@@ -1487,6 +1495,7 @@ export interface AliasSearchParams {
   kind?: string;
   family?: 'ipv4' | 'ipv6';
   excludeGroups?: boolean;
+  lists?: boolean;
   exclude?: string;
   limit?: number;
 }

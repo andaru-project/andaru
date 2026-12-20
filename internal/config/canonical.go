@@ -210,6 +210,7 @@ func normalizeDeclaration(d *declaration) {
 		d.DDNS = nil
 	}
 	slices.SortFunc(d.DDNS, func(a, b ddnsEntry) int { return strings.Compare(a.ID, b.ID) })
+	normalizePfBlockerNG(&d.PfBlockerNG)
 	slices.SortFunc(d.PKI.CAs, func(a, b pkiCA) int { return strings.Compare(a.ID, b.ID) })
 	slices.SortFunc(d.PKI.Certificates, func(a, b pkiCertificate) int { return strings.Compare(a.ID, b.ID) })
 	slices.SortFunc(d.PKI.TLSCryptKeys, func(a, b tlsCryptKey) int { return strings.Compare(a.ID, b.ID) })

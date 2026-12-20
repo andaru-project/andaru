@@ -41,16 +41,16 @@ type applyReply struct {
 	Files    []json.RawMessage
 }
 
-var objectIDPattern = regexp.MustCompile(`^(lnk|seg|zon|adr|svc|rul|dhp|pfw|oto|dh6|vip|rol|ntf|rte|wg|ips|ovp|ddn)_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var objectIDPattern = regexp.MustCompile(`^(lnk|seg|zon|adr|svc|rul|dhp|pfw|oto|dh6|vip|rol|ntf|rte|wg|ips|ovp|ddn|ipl|fcr)_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 var applyIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
 
 // errUsage marks a usage error; its text is never printed, the caller prints the command's usage.
 var errUsage = errors.New("invalid arguments")
 
-var collections = []string{"links", "segments", "zones", "aliases/addresses", "aliases/ports", "dhcp", "dhcp6", "virtualAddresses", "notifications/channels", "rules", "nat/port-forwards", "nat/one-to-one", "routes", "vpn/wireguard", "vpn/ipsec", "vpn/openvpn", "ddns"}
+var collections = []string{"links", "segments", "zones", "aliases/addresses", "aliases/ports", "dhcp", "dhcp6", "virtualAddresses", "notifications/channels", "rules", "nat/port-forwards", "nat/one-to-one", "routes", "vpn/wireguard", "vpn/ipsec", "vpn/openvpn", "ddns", "pfblockerng/ipLists", "pfblockerng/credentials"}
 
 // singletons are the configuration objects that exist at most once and have no ID.
-var singletons = []string{"management", "nat/outbound", "dns", "upnp", "metrics", "logs", "system", "oidc"}
+var singletons = []string{"management", "nat/outbound", "dns", "upnp", "metrics", "logs", "system", "oidc", "pfblockerng/ipSettings"}
 
 func collectionName(s string) bool { return slices.Contains(collections, s) }
 func singletonName(s string) bool  { return slices.Contains(singletons, s) }
@@ -59,14 +59,14 @@ func singletonName(s string) bool  { return slices.Contains(singletons, s) }
 // a singleton's or a list order's ID is its collection, and a list order carries only a version.
 func validChanged(item config.ChangedView) bool {
 	switch item.Collection {
-	case "management", "nat.outbound", "dns", "upnp", "metrics", "logs", "system", "oidc":
+	case "management", "nat.outbound", "dns", "upnp", "metrics", "logs", "system", "oidc", "pfblockerng.ipSettings":
 		var value map[string]any
 		return item.ID == item.Collection && (item.Deleted || validVersion(item.Version) && item.Version != "0" && json.Unmarshal(item.Value, &value) == nil)
-	case "rules", "nat.portForwards", "nat.oneToOne":
+	case "rules", "nat.portForwards", "nat.oneToOne", "pfblockerng.ipLists":
 		if item.ID == item.Collection {
 			return validVersion(item.Version) && item.Version != "0"
 		}
-	case "links", "segments", "zones", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "roles", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns":
+	case "links", "segments", "zones", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "roles", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns", "pfblockerng.credentials":
 	default:
 		return false
 	}
@@ -123,7 +123,7 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 		chain := ""
 		settings := ""
 		if verb == "order" && len(leaf) > 0 {
-			// andaru ctl config order rules|nat/port-forwards|nat/one-to-one --version V <id>...: the list comes before the flags.
+			// andaru ctl config order rules|nat/port-forwards|nat/one-to-one|pfblockerng/ipLists --version V <id>...: the list comes before the flags.
 			chain, leaf = leaf[0], leaf[1:]
 		}
 		if verb == "replace" || verb == "delete" || verb == "order" {
@@ -144,7 +144,7 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 			}
 		}
 		if verb == "order" {
-			prefix := map[string]string{"rules": "rul_", "nat/port-forwards": "pfw_", "nat/one-to-one": "oto_"}[chain]
+			prefix := map[string]string{"rules": "rul_", "nat/port-forwards": "pfw_", "nat/one-to-one": "oto_", "pfblockerng/ipLists": "ipl_"}[chain]
 			if prefix == "" {
 				return req, errUsage
 			}

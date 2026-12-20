@@ -184,7 +184,12 @@ type address struct {
 }
 
 // dynamic reports an alias whose members are fetched or resolved: it may hold either family.
-func (a address) dynamic() bool { return a.Kind == "url" || a.Kind == "hostnames" }
+func (a address) dynamic() bool {
+	return a.Kind == "url" || a.Kind == "hostnames" || a.Kind == listKind
+}
+
+// listKind is the kind of a pfBlockerNG set among the addresses a rule may name; no alias is saved with it.
+const listKind = "list"
 
 // portAlias is a port alias: tcp or udp ports, icmp or icmpv6 types, or a group of those. Its ID keeps the
 // svc_ prefix of the services it was saved as.
@@ -427,6 +432,7 @@ type declaration struct {
 	System           *systemSettings  `json:"system,omitempty"`
 	DDNS             []ddnsEntry      `json:"ddns,omitzero"`
 	OIDC             *oidcSettings    `json:"oidc,omitempty"`
+	PfBlockerNG      pfbSettings      `json:"pfblockerng,omitzero"`
 }
 
 type addonInterface struct {

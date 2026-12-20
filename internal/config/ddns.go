@@ -83,10 +83,13 @@ var ddnsSecretsOf = map[string][]string{
 	"porkbun": {"apiKey", "secretKey"}, "duckdns": {"token"}, "rfc2136": {"tsigKey"},
 }
 
-func (e *ddnsEntry) secrets() []channelSecret {
+func (e *ddnsEntry) secrets() []channelSecret { return namedSecrets(e.Secrets) }
+
+// namedSecrets are the references of an object's secrets, which it holds by name.
+func namedSecrets(secrets map[string]*secretReference) []channelSecret {
 	var out []channelSecret
-	for _, name := range slices.Sorted(maps.Keys(e.Secrets)) {
-		out = append(out, channelSecret{"/secrets/" + name, e.Secrets[name]})
+	for _, name := range slices.Sorted(maps.Keys(secrets)) {
+		out = append(out, channelSecret{"/secrets/" + name, secrets[name]})
 	}
 	return out
 }
@@ -102,16 +105,23 @@ func ddnsSecretFields(value map[string]any) []secretField {
 
 // prepareDDNS keeps a stored secret a client writes as {}.
 func prepareDDNS(value map[string]any, old any) (string, error) {
+	if e, ok := old.(*ddnsEntry); ok {
+		return keepSecrets(value, e.Secrets)
+	}
+	return keepSecrets(value, nil)
+}
+
+// keepSecrets keeps the secret of before, an object's stored secrets by name, for each that value writes as {}.
+func keepSecrets(value map[string]any, before map[string]*secretReference) (string, error) {
 	secrets, _ := value["secrets"].(map[string]any)
-	before, _ := old.(*ddnsEntry)
 	for _, name := range slices.Sorted(maps.Keys(secrets)) {
 		if m, ok := secrets[name].(map[string]any); !ok || len(m) > 0 {
 			continue
 		}
-		if before == nil || before.Secrets[name] == nil {
+		if before[name] == nil {
 			return "/secrets/" + name, msg.New(ddnsSecretNotStored)
 		}
-		secrets[name] = secretRefMap(before.Secrets[name])
+		secrets[name] = secretRefMap(before[name])
 	}
 	return "", nil
 }

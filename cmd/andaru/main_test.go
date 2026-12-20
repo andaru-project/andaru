@@ -585,6 +585,35 @@ func TestConfigNATLists(t *testing.T) {
 	}
 }
 
+func TestConfigPfBlockerNG(t *testing.T) {
+	list, creds := "ipl_00000001-0000-4000-8000-000000000001", "fcr_00000001-0000-4000-8000-000000000001"
+	for args, want := range map[string]ctlRequest{
+		"config list pfblockerng/ipLists":                   {method: "GET", path: "/api/v1/config/pfblockerng/ipLists", kind: "collection"},
+		"config get pfblockerng/ipLists " + list:            {method: "GET", path: "/api/v1/config/pfblockerng/ipLists/" + list, kind: "object"},
+		"config create pfblockerng/credentials":             {method: "POST", path: "/api/v1/config/pfblockerng/credentials", kind: "object"},
+		"config get pfblockerng/credentials " + creds:       {method: "GET", path: "/api/v1/config/pfblockerng/credentials/" + creds, kind: "object"},
+		"config replace --version 0 pfblockerng/ipSettings": {method: "PUT", path: "/api/v1/config/pfblockerng/ipSettings", kind: "singleton"},
+	} {
+		req, err := ctlOperation(strings.Fields(args), io.Discard)
+		if err != nil || req.method != want.method || req.path != want.path || req.kind != want.kind {
+			t.Fatalf("%s: %+v %v", args, req, err)
+		}
+	}
+	req, err := ctlOperation([]string{"config", "order", "pfblockerng/ipLists", "--version", "7", list}, io.Discard)
+	if err != nil || req.path != "/api/v1/config/pfblockerng/ipLists/order" || string(req.payload) != `["`+list+`"]` {
+		t.Fatalf("order %+v %v", req, err)
+	}
+	if _, err := ctlOperation([]string{"config", "order", "pfblockerng/ipLists", "--version", "7", creds}, io.Discard); err == nil {
+		t.Fatal("the ID of credentials ordered the lists")
+	}
+	for _, v := range []config.ChangedView{{Collection: "pfblockerng.ipLists", ID: list, Deleted: true}, {Collection: "pfblockerng.credentials", ID: creds, Deleted: true},
+		{Collection: "pfblockerng.ipSettings", ID: "pfblockerng.ipSettings", Deleted: true}, {Collection: "pfblockerng.ipLists", ID: "pfblockerng.ipLists", Version: "4"}} {
+		if !validChanged(v) {
+			t.Fatalf("refused %+v", v)
+		}
+	}
+}
+
 func TestConfigDHCPv6(t *testing.T) {
 	id := "dh6_00000001-0000-4000-8000-000000000001"
 	for args, want := range map[string]ctlRequest{

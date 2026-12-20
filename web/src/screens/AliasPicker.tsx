@@ -17,6 +17,7 @@ interface AliasSearchBaseProps {
   family?: 'ipv4' | 'ipv6';
   excludeGroups?: boolean;
   excludeDynamic?: boolean;
+  lists?: boolean;
   exclude?: string;
   initialOptions: AliasOption[];
   label: string;
@@ -88,6 +89,7 @@ function useAliasSearch({
   family,
   excludeGroups,
   excludeDynamic,
+  lists,
   exclude,
   initialOptions,
   selected,
@@ -103,6 +105,7 @@ function useAliasSearch({
   family?: 'ipv4' | 'ipv6';
   excludeGroups?: boolean;
   excludeDynamic?: boolean;
+  lists?: boolean;
   exclude?: string;
   initialOptions: AliasOption[];
   selected: string[];
@@ -183,7 +186,7 @@ function useAliasSearch({
   }, [resetKey]);
 
   function search(q: string, signal?: AbortSignal) {
-    return api.searchAliases({ type: aliasType, q, kind, family, excludeGroups, exclude, limit: 20 }, signal);
+    return api.searchAliases({ type: aliasType, q, kind, family, excludeGroups, lists, exclude, limit: 20 }, signal);
   }
 
   function rememberLabels(items: Array<{ id: string; name: string }>) {
@@ -388,7 +391,7 @@ function useAliasSearch({
 
 export function AliasMultiSelect(props: AliasMultiSelectProps) {
   const {
-    api, aliasType, kind, family, excludeGroups, excludeDynamic, exclude, initialOptions, value, onChange,
+    api, aliasType, kind, family, excludeGroups, excludeDynamic, lists, exclude, initialOptions, value, onChange,
     label, description, placeholder, error, clearable, nothingFoundMessage, debounceMs,
     onItemsResolved, onSessionLost,
   } = props;
@@ -403,6 +406,7 @@ export function AliasMultiSelect(props: AliasMultiSelectProps) {
     family,
     excludeGroups,
     excludeDynamic,
+    lists,
     exclude,
     initialOptions,
     selected: value,
@@ -450,7 +454,7 @@ export function AliasMultiSelect(props: AliasMultiSelectProps) {
 
 export function AliasSelect(props: AliasSelectProps) {
   const {
-    api, aliasType, kind, family, excludeGroups, excludeDynamic, exclude, initialOptions, value, onChange,
+    api, aliasType, kind, family, excludeGroups, excludeDynamic, lists, exclude, initialOptions, value, onChange,
     label, description, placeholder, error, clearable, nothingFoundMessage, debounceMs,
     onItemsResolved, onSessionLost,
   } = props;
@@ -467,6 +471,7 @@ export function AliasSelect(props: AliasSelectProps) {
     family,
     excludeGroups,
     excludeDynamic,
+    lists,
     exclude,
     initialOptions,
     selected,

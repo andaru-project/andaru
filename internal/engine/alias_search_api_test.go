@@ -18,11 +18,12 @@ func TestParseAliasSearchQuery(t *testing.T) {
 		"excludeGroups": {"true"},
 		"exclude":       {"adr_self"},
 		"limit":         {"15"},
+		"lists":         {"true"},
 	})
 	if msg != nil {
 		t.Fatalf("unexpected error: %s", msg.message)
 	}
-	if q.Type != "addresses" || q.Query != "web" || q.Kind != "host" || q.Family != "ipv4" || !q.ExcludeGroups || q.Exclude != "adr_self" || q.Limit != 15 {
+	if q.Type != "addresses" || q.Query != "web" || q.Kind != "host" || q.Family != "ipv4" || !q.ExcludeGroups || !q.Lists || q.Exclude != "adr_self" || q.Limit != 15 {
 		t.Fatalf("unexpected parsed query: %+v", q)
 	}
 	if _, errMsg := parseAliasSearchQuery(url.Values{"type": {"addresses"}, "q": {strings.Repeat("é", 256)}}); errMsg != nil {
@@ -44,6 +45,8 @@ func TestParseAliasSearchQuery(t *testing.T) {
 		{"bad excludeGroups", url.Values{"type": {"addresses"}, "excludeGroups": {"yes"}}},
 		{"numeric excludeGroups", url.Values{"type": {"addresses"}, "excludeGroups": {"1"}}},
 		{"exclude too long", url.Values{"type": {"addresses"}, "exclude": {strings.Repeat("x", 129)}}},
+		{"bad lists", url.Values{"type": {"addresses"}, "lists": {"1"}}},
+		{"lists on ports", url.Values{"type": {"ports"}, "lists": {"true"}}},
 		{"limit zero", url.Values{"type": {"addresses"}, "limit": {"0"}}},
 		{"limit too large", url.Values{"type": {"addresses"}, "limit": {"51"}}},
 		{"query too long", url.Values{"type": {"addresses"}, "q": {strings.Repeat("a", 257)}}},

@@ -8,7 +8,7 @@ import { formatAddressRef, formatPortRef, isAddressLiteral, isPortLiteral } from
 import { ApiError, reportError, type ApiClient } from '../api';
 import { formatAddressAlias, formatPortAlias } from '../format';
 import { locale, t } from '../i18n';
-import { firewallZone, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
+import { aliasLists, firewallZone, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { usePolledResource, useResource } from '../useResource';
 import { CounterFigures, PolicyFigures } from './FirewallCounters';
@@ -33,7 +33,7 @@ function names(snapshot: Snapshot): Names {
   const byID = (items: Array<{ id: string; name: string }> = []) => new Map(items.map((item) => [item.id, item.name]));
   const addressAliases = snapshot.value.aliases?.addresses ?? [];
   const portAliases = snapshot.value.aliases?.ports ?? [];
-  const addresses = byID(addressAliases);
+  const addresses = byID([...addressAliases, ...aliasLists(snapshot)]);
   const ports = byID(portAliases);
   const addressSummary = new Map<string, string>();
   for (const alias of addressAliases) {

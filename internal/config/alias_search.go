@@ -26,6 +26,7 @@ type AliasSearchQuery struct {
 	Kind          string // optional sub-kind (host/network/range/group/url/hostnames) or protocol (tcp/udp/icmp/icmpv6/group)
 	Family        string // optional "ipv4" or "ipv6" (addresses only)
 	ExcludeGroups bool
+	Lists         bool   // also pfBlockerNG's alias lists that are on, which firewall rules may name (addresses only)
 	Exclude       string // optional alias ID to omit (for example, self when editing a group)
 	Limit         int    // defaults to 20, clamped to 1..50
 }
@@ -68,6 +69,9 @@ func (s *Store) SearchAliases(ctx context.Context, query AliasSearchQuery) (Alia
 		savedVersion = state.Version
 		if query.Type == "addresses" {
 			snapshot.Addresses = slices.Clone(state.Config.Aliases.Addresses)
+			if query.Lists {
+				snapshot.Addresses = append(snapshot.Addresses, state.Config.PfBlockerNG.searchable(query.Family)...)
+			}
 		} else if query.Type == "ports" {
 			snapshot.Ports = slices.Clone(state.Config.Aliases.Ports)
 		}

@@ -113,6 +113,13 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 	}
 	// families says which address families an address object holds: 4, 6 or both for a group.
 	families := map[string]map[int]bool{}
+	// pfBlockerNG's sets, for the rules to name. A content that Updates change makes them dynamic.
+	for id, fams := range d.PfBlockerNG.listAddresses() {
+		addresses[id], families[id] = &address{Kind: listKind}, map[int]bool{}
+		for _, f := range fams {
+			families[id][f] = true
+		}
+	}
 	for i := range d.Aliases.Addresses {
 		a := &d.Aliases.Addresses[i]
 		p := fmt.Sprintf("/aliases/addresses/%d", i)
@@ -271,14 +278,8 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 	for _, z := range d.Zones {
 		zones[z.ID] = true
 	}
-	ruleIDs := map[string]bool{}
-	for i, r := range d.Rules {
-		p := fmt.Sprintf("/rules/%d", i)
-		// A rule's name says what it is for and need not be the only one: its place in the list tells rules apart.
-		if ruleIDs[r.ID] {
-			bad(p+"/id", msg.New(fieldIDDuplicate))
-		}
-		ruleIDs[r.ID] = true
+	// checkRule checks a firewall rule, or a pfBlockerNG list's as one.
+	checkRule := func(p string, r rule, bad func(string, *msg.Error)) {
 		if invalidText(r.Name, true) {
 			bad(p+"/name", msg.New(fieldControlCharacters))
 		}
@@ -388,6 +389,17 @@ func validatePolicy(d *declaration, limit int) []FieldError {
 			bad(p, msg.New(policyRuleTooLarge))
 		}
 	}
+	ruleIDs := map[string]bool{}
+	for i, r := range d.Rules {
+		p := fmt.Sprintf("/rules/%d", i)
+		// A rule's name says what it is for and need not be the only one: its place in the list tells rules apart.
+		if ruleIDs[r.ID] {
+			bad(p+"/id", msg.New(fieldIDDuplicate))
+		}
+		ruleIDs[r.ID] = true
+		checkRule(p, r, bad)
+	}
+	validatePfBlockerNG(d, checkRule, bad)
 
 	if m := d.Management; m != nil {
 		// The management segment is reached at a static IPv4 address, which a factory reset keeps. It may carry IPv6 too,

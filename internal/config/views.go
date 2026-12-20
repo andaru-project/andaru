@@ -211,7 +211,7 @@ func viewObject(v any, version Version, secrets secretDocument) (ObjectView, err
 			view.Kind = pki.TLSCryptKeyKind(coreValue(secrets, x.KeyRef.Secret)).String()
 		}
 		v = view
-	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection, *openvpnInstance, *ddnsEntry, *metricsService, *oidcSettings:
+	case *acmeAccount, *acmeOrder, *wireguardInterface, *ipsecConnection, *openvpnInstance, *ddnsEntry, *metricsService, *oidcSettings, *pfbCredentials, *pfbIPSettings:
 		if v, e = acmeView(x, secrets); e != nil {
 			return ObjectView{}, e
 		}
@@ -368,6 +368,27 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 	}
 	if len(ddnsEntries) > 0 {
 		if d["ddns"], e = json.Marshal(ddnsEntries); e != nil {
+			return SnapshotView{}, e
+		}
+	}
+	if p := &s.Config.PfBlockerNG; len(p.Credentials) > 0 || p.IPSettings != nil {
+		section := map[string]any{}
+		if len(p.IPLists) > 0 {
+			section["ipLists"] = p.IPLists
+		}
+		if len(p.Credentials) > 0 {
+			if section["credentials"], e = viewSlice(p.Credentials, "pfblockerng.credentials", func(c *pfbCredentials) string { return c.ID }, s); e != nil {
+				return SnapshotView{}, e
+			}
+		}
+		if p.IPSettings != nil {
+			v, e := viewObject(p.IPSettings, s.Versions[listKey("pfblockerng.ipSettings")].Version, s.Secrets)
+			if e != nil {
+				return SnapshotView{}, e
+			}
+			section["ipSettings"] = v.Value
+		}
+		if d["pfblockerng"], e = json.Marshal(section); e != nil {
 			return SnapshotView{}, e
 		}
 	}

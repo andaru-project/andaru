@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetSta
 import { ApiClient, ApiError, fieldErrors, saveFailure } from '../api';
 import { useDynamicAliasTracker } from '../dynamicAlias';
 import { t } from '../i18n';
-import { firewallZone, isDynamicAddressAlias, type Rule, type RuleSide, type Snapshot } from '../types';
+import { aliasLists, firewallZone, isDynamicAddressAlias, type Rule, type RuleSide, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { AliasMultiSelect } from './AliasPicker';
 import { ZonePill, ZoneSelectionPill } from './ZoneBadge';
@@ -47,7 +47,7 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
   const option = (item: { id: string; name: string }) => ({ value: item.id, label: item.name });
   const zones = snapshot.value.zones.map(option);
   const zoneColors = zoneColorMap(snapshot.value.zones);
-  const addressAliases = snapshot.value.aliases?.addresses ?? [];
+  const addressAliases = [...(snapshot.value.aliases?.addresses ?? []), ...aliasLists(snapshot)];
   const addressById = new Map(addressAliases.map((a) => [a.id, a]));
   const addresses = addressAliases.map(option);
   const portAliases = (snapshot.value.aliases?.ports ?? []).map(option);
@@ -95,7 +95,7 @@ export function RuleEditor({ api, rule, snapshot, onClose, onSessionLost, onAban
             renderPill={(input) => <ZoneSelectionPill {...input} colors={zoneColors} />} renderOption={({ option }) => option.value === firewallZone ? option.label : <ZonePill name={option.label} color={zoneColors.get(option.value)} />}
             // The firewall stands alone as a destination: choosing it leaves the other zones, and choosing another leaves it.
             onChange={(next) => set((prev) => ({ ...prev, zones: next.includes(firewallZone) && !prev.zones.includes(firewallZone) ? [firewallZone] : next.length > 1 ? next.filter((id) => id !== firewallZone) : next }))} />
-          <AliasMultiSelect api={api} aliasType="addresses" excludeDynamic={Boolean(value.not)} label={t(`rules.editor.${key}.addresses`)} description={t('rules.editor.addresses.description')} placeholder={t('rules.editor.addresses.placeholder')} initialOptions={sideInitialOptions} value={value.addresses} error={errors.get(`${key}/addresses`)} clearable onItemsResolved={onItemsResolved} onSessionLost={onSessionLost}
+          <AliasMultiSelect api={api} aliasType="addresses" lists excludeDynamic={Boolean(value.not)} label={t(`rules.editor.${key}.addresses`)} description={t('rules.editor.addresses.description')} placeholder={t('rules.editor.addresses.placeholder')} initialOptions={sideInitialOptions} value={value.addresses} error={errors.get(`${key}/addresses`)} clearable onItemsResolved={onItemsResolved} onSessionLost={onSessionLost}
             onChange={(next) => set((prev) => ({ ...prev, addresses: next, ...(next.length === 0 ? { not: false } : {}) }))} />
           <Switch label={t(`rules.editor.${key}.except`)} description={t(hasDynamic ? 'rules.editor.except.dynamic' : 'rules.editor.except.description')} checked={Boolean(value.not)} disabled={value.addresses.length === 0 || (hasDynamic && !value.not)} error={errors.get(`${key}/not`)}
             onChange={(event) => { const checked = event.currentTarget.checked; set((prev) => ({ ...prev, not: checked })); }} />
