@@ -3,7 +3,7 @@
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:c0bbac74d2514cea214e85ea5e5431f7cdd0c8b25357d6b5063ec2264a2b936d"
+	comment "sha256:bafb616eedc4a7372723f68c2d896526e31f00b72ef4ceab438be21f7fb2c7e7"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
 	set zon_00000003_0000_4000_8000_000000000003 { type ifname; elements = { "ipsec0", "ipsec1" }; }
@@ -104,7 +104,7 @@ table inet andaru {
 		ct state established,related counter name ct mark & 0x07ff0000 map @connections
 		udp sport 68 udp dport 67 accept
 		udp sport 546 udp dport 547 accept
-		icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert, mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept
+		ip protocol igmp accept
 		ipsec out reqid 1084142763 meta mark set meta mark | 0x20000000
 		ct state new meta mark & 0x20000000 == 0 oifname @uplinks ip daddr @pfB_Seen_v4 counter name "pfB_Seen_v4"
 		ct state new meta mark & 0x20000000 == 0 oifname @uplinks ip6 daddr @pfB_Office_v6 counter name "pfB_Office_v6" counter accept comment "list:pfB_Office_v6"

@@ -142,7 +142,8 @@ func (l listRules) placed(place ListPlace) (before, after []string) {
 
 // listsOutput renders the output chain's lines for the lists. They match new connections only: the replies to a client
 // an input rule let in are the firewall's own traffic too. What keeps the uplink itself working stays possible whatever
-// a list holds, as one of reserved networks holds just these addresses. tag marks what policy-based IPsec takes, "" when
+// a list holds, as one of reserved networks holds just these addresses. IPv6's neighbour discovery and multicast listener
+// reports need no line: conntrack leaves them untracked, never new. tag marks what policy-based IPsec takes, "" when
 // there is none.
 func (f *filter) listsOutput(tag string) []string {
 	before, _ := f.listRules(false, true, "ct state new ").placed(ListsFirst)
@@ -152,7 +153,7 @@ func (f *filter) listsOutput(tag string) []string {
 	out := []string{
 		"udp sport 68 udp dport 67 accept",
 		"udp sport 546 udp dport 547 accept",
-		"icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert, mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } accept",
+		"ip protocol igmp accept",
 	}
 	if tag != "" {
 		out = append(out, tag)

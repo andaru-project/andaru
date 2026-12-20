@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -195,6 +196,19 @@ func TestListFileRefused(t *testing.T) {
 	}
 }
 
+// The loader finds the sets by the line the renderer writes for them: it must know every one, or lists would stay empty
+// without a word.
+func TestListSetsAsRendered(t *testing.T) {
+	golden, err := os.ReadFile("../render/testdata/lists-first.nft.golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared := regexp.MustCompile(`(?m)^\tset (?:pfB_|crowdsec_)`).FindAll(golden, -1)
+	if found := listSet.FindAll(golden, -1); len(declared) == 0 || len(found) != len(declared) {
+		t.Fatalf("%d of the %d rendered sets found", len(found), len(declared))
+	}
+}
+
 func TestListMember(t *testing.T) {
 	for member, v6 := range map[string]bool{"0.0.0.0": false, "0.0.0.0/0": false, "10.0.0.0/8": false, "::": true, "::/0": true, "2001:db8::/32": true, "fe80::1": true} {
 		if !listMember(member, v6) || listMember(member, !v6) {
@@ -231,6 +245,8 @@ func TestListsWaitForTheOutpost(t *testing.T) {
 		defer cancel()
 		if _, _, err := b.r.fillLists(ctx, []byte(listing("11"))); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("a lock never released: %v", err)
+		} else if refused, ok := errors.AsType[*msg.Error](err); !ok || refused.Key != listsBusy {
+			t.Fatalf("a lock never released is told as %v", err)
 		}
 	})
 }
@@ -354,6 +370,24 @@ func TestBootDoesNotWaitForTheOutpost(t *testing.T) {
 	if full || b.net.table != "sha256:11" || !ListsEmpty(b.net.root) {
 		t.Fatalf("full %v, table %q", full, b.net.table)
 	}
+	// With less time than that, half of it is left for the second try.
+	full = true
+	synctest.Test(t, func(t *testing.T) {
+		_, release := b.listLock()
+		defer release()
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		start := time.Now() // the bubble's clock
+		if err := b.r.loadRestored(ctx, path, "sha256:11", bootListsLimit, &full); err != nil || time.Since(start) != 6*time.Second {
+			t.Fatalf("waited %v: %v", time.Since(start), err)
+		}
+	})
+	// A second try that fails leaves what was loaded, lists and all.
+	b.r.markLists(false)
+	b.net.fail, full = "nft -f", true
+	if err := b.r.loadRestored(t.Context(), path, "sha256:11", bootListsLimit, &full); err == nil || ListsEmpty(b.net.root) {
+		t.Fatalf("the marker says the lists are empty, though no filter loaded: %v", err)
+	}
 }
 
 // A rollback falls back in the same way; an apply does not: it fails, and what ran before comes back.
@@ -428,6 +462,7 @@ func TestLoadedRangesAreFlushedFirst(t *testing.T) {
 		out, err := run(ctx, name, args...)
 		if err == nil && slices.Equal(args, []string{"-t", "-j", "list", "table", "inet", "andaru"}) {
 			out = []byte(strings.TrimSuffix(string(out), "]}") + `,{"set":{"family":"inet","name":"pfB_Abuse_v4","table":"andaru","type":"ipv4_addr","flags":` + flags + `}}` +
+				`,{"set":{"name":"x\nflush ruleset","flags":["interval"]}},{"set":{"name":"counter","flags":["interval"]}}` +
 				`,{"set":{"name":"attempted_4","flags":["timeout","dynamic"]}},{"set":{"name":"uplinks"}}]}`)
 		}
 		return out, err

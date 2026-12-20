@@ -123,7 +123,8 @@ except Exception as e: print(repr(e))`, addr, port, src))
 		if got := packets("pfB_Seen_v4") - before; got != 4 {
 			t.Errorf("%s: the match list counted %d connections, want 4", place, got)
 		}
-		// The uplink's IPv6 neighbours are found though a list holds their addresses' networks.
+		// The uplink's IPv6 neighbours are found though a list holds their addresses' networks: conntrack does not track
+		// neighbour discovery, so no line for new connections sees it.
 		if out, err := l.run(l.fw, "ping", "-6", "-c1", "-W10", "fd00:1::2"); err != nil {
 			t.Errorf("%s: the uplink's neighbour does not answer: %s", place, out)
 		}
@@ -154,7 +155,7 @@ except Exception as e: print(repr(e))`, addr, port, src))
 		}
 	}
 
-	// What is not TCP is told by an ICMP error. The firewall's own DHCP leaves whatever a list holds.
+	// What is not TCP is told by an ICMP error. The firewall's own DHCP and IGMP leave whatever a list holds.
 	load(ListsFirst)
 	for _, c := range []struct{ ns, src string }{
 		{l.lan, host}, {l.fw, fw},
@@ -169,6 +170,7 @@ except (ConnectionRefusedError, PermissionError, OSError) as e: print(type(e).__
 		}
 	}
 	l.must(l.fw, "python3", "-c", fmt.Sprintf(`import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("0.0.0.0", 68)); s.sendto(b"x", (%q, 67))`, admin))
+	l.must(l.fw, "python3", "-c", fmt.Sprintf(`import socket; s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_IGMP); s.sendto(b"\x16\x00\x09\x04\xe0\x00\x00\xfb", (%q, 0))`, admin))
 	if out, err := l.run(l.fw, "ping", "-6", "-c1", "-W10", "fd00:1::3"); err == nil {
 		t.Errorf("a denied IPv6 address answered: %s", out)
 	}

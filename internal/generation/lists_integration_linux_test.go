@@ -67,7 +67,7 @@ func TestListsLoadInNamespace(t *testing.T) {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), "filter.nft")
 		writeFile(t, path, strings.Replace(listing(sum), "\tcomment", "\tset mgmt_zone_4 { type ipv4_addr; }\n\tset mgmt_zone_6 { type ipv6_addr; }\n"+
-			"\tset "+ACMESet+" { type ifname; }\n\tset mine { type ipv4_addr; flags interval; auto-merge; elements = { 10.0.0.0/8 }; }\n\tcomment", 1))
+			"\tset "+ACMESet+" { type ifname; }\n\tset adr_1_4 { type ipv4_addr; flags interval; auto-merge; elements = { 10.0.0.0/8 }; }\n\tcomment", 1))
 		return b.r.loadFilter(t.Context(), path, "sha256:"+sum)
 	}
 
@@ -78,9 +78,9 @@ func TestListsLoadInNamespace(t *testing.T) {
 		want(sum, "pfB_Abuse_v4", "192.0.2.1, 198.51.100.0/24")
 		want(sum, "pfB_Abuse_v6", "2001:db8::1")
 		want(sum, "crowdsec_v4", "")
-		want(sum, "mine", "10.0.0.0/8")
+		want(sum, "adr_1_4", "10.0.0.0/8")
 	}
-	if flush := string(b.r.flushRanges(t.Context())); strings.Count(flush, "flush set") != 4 || !strings.Contains(flush, "flush set inet andaru mine\n") {
+	if flush := string(b.r.flushRanges(t.Context())); strings.Count(flush, "flush set") != 4 || !strings.Contains(flush, "flush set inet andaru adr_1_4\n") {
 		t.Errorf("the sets of ranges are %q", flush)
 	}
 

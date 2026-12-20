@@ -39,6 +39,7 @@ const (
 
 // Why a list's file refuses the filter's load.
 const (
+	listsBusy      msg.Key = "generation.lists.busy"
 	listUnreadable msg.Key = "generation.lists.unreadable"
 	listNotFile    msg.Key = "generation.lists.notFile"
 	listTooLarge   msg.Key = "generation.lists.tooLarge"
@@ -47,6 +48,9 @@ const (
 
 // listSet is a set the renderer (internal/render, Lists) declares empty for one of pfBlockerNG's lists.
 var listSet = regexp.MustCompile(`(?m)^\tset ((?:pfB_[0-9A-Za-z_]{1,24}|crowdsec)_v([46])) \{ type ipv[46]_addr; flags interval; auto-merge; \}$`)
+
+// rangeSet is a set of ranges that can be large: one of pfBlockerNG's lists, or an address alias. No nft keyword matches.
+var rangeSet = regexp.MustCompile(`^(?:(?:pfB_[0-9A-Za-z_]{1,24}|crowdsec)_v[46]|adr_[0-9a-z_]+)$`)
 
 // ListsEmpty reports whether the loaded filter's lists are empty because a boot or a rollback could not load them.
 func ListsEmpty(root string) bool {
@@ -130,7 +134,7 @@ func (r Realizer) lockLists(ctx context.Context) (func(), error) {
 		}
 		select {
 		case <-ctx.Done():
-			err = ctx.Err()
+			err = fmt.Errorf("%w: %w", msg.New(listsBusy), ctx.Err())
 		case <-time.After(100 * time.Millisecond):
 			err = nil
 		}
@@ -191,9 +195,10 @@ func listMember(member string, v6 bool) bool {
 	return err == nil && !p.Addr().Is4In6() && p.Addr().Is6() == v6 && p.Bits() < p.Addr().BitLen() && p.Masked().String() == member
 }
 
-// flushRanges returns the nft commands that empty each set of ranges the loaded table has. At the head of a script that
+// flushRanges returns the nft commands that empty each loaded set of ranges that can be large (rangeSet). At the head of a script that
 // replaces the table they change nothing, but without them nft first reads every element of those sets, which takes
-// longer than the load itself. When the table does not list, the load is only slower.
+// longer than the load itself. When the table does not list, the load is only slower. The kernel takes any text as a set's
+// name, and the Outpost may make sets: no other name goes into the script.
 func (r Realizer) flushRanges(ctx context.Context) []byte {
 	out, loaded, err := listTable(ctx, r.Run)
 	if err != nil || !loaded {
@@ -212,7 +217,7 @@ func (r Realizer) flushRanges(ctx context.Context) []byte {
 	}
 	var b strings.Builder
 	for _, item := range listing.Nftables {
-		if item.Set != nil && bytes.Contains(item.Set.Flags, []byte(`"interval"`)) {
+		if item.Set != nil && bytes.Contains(item.Set.Flags, []byte(`"interval"`)) && rangeSet.MatchString(item.Set.Name) {
 			b.WriteString("flush set inet andaru " + item.Set.Name + "\n")
 		}
 	}
@@ -221,7 +226,8 @@ func (r Realizer) flushRanges(ctx context.Context) []byte {
 
 // loadRestored loads the filter of a generation that a boot or a rollback restores. When it does not load within limit,
 // a second try loads it with pfBlockerNG's lists empty, from no file and under no lock: a list that does not read, or
-// that is too large for this box, must not leave it behind a filter that refuses everything. full is whether to try
+// that is too large for this box, must not leave it behind a filter that refuses everything. The first try takes at most
+// half of the time that is left. full is whether to try
 // with the lists at all, and is cleared once that failed: the next generation would fail on the same files.
 func (r Realizer) loadRestored(ctx context.Context, path, comment string, limit time.Duration, full *bool) error {
 	script, err := os.ReadFile(path)
@@ -229,6 +235,9 @@ func (r Realizer) loadRestored(ctx context.Context, path, comment string, limit 
 		return r.loadFilter(ctx, path, comment)
 	}
 	if *full {
+		if end, ok := ctx.Deadline(); ok {
+			limit = min(limit, time.Until(end)/2)
+		}
 		try, cancel := context.WithTimeout(ctx, limit)
 		err = r.loadFilter(try, path, comment)
 		cancel()
@@ -238,9 +247,10 @@ func (r Realizer) loadRestored(ctx context.Context, path, comment string, limit 
 		*full = false
 		slog.Error("the packet filter does not load with pfBlockerNG's lists; they stay empty until it does", "error", err)
 	}
-	bare := r
+	bare, were := r, ListsEmpty(r.Root)
 	bare.emptyLists = true
 	if second := bare.loadFilter(ctx, path, comment); second != nil {
+		r.markLists(were) // what was loaded before still is
 		return errors.Join(err, second)
 	}
 	return nil

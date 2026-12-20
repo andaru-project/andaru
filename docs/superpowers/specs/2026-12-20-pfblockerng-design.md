@@ -99,7 +99,7 @@ the script.
   rules stay. Filling the set empty would open the firewall without a word. The message names the list. From slice 4 on,
   the engine also asks for an Update, which writes the file again.
 - **A boot and a rollback try again with pfBlockerNG's sets empty** when the load fails, because of an unreadable file,
-  too little memory or too much time. A notification says so. The first try has 10 s at boot, so that the second one
+  too little memory or too much time. A notification says so. The first try has 10 s at boot, or half of what is left if that is less, so that the second one
   fits in the unit's 30 s, and 30 s in a rollback. Once it failed, the next generation to be tried is loaded with empty
   sets at once, as it would fail on the same files. Without this, a list that is too large would leave the box behind the
   filter that refuses everything, reachable from the console only. If the second try fails too, what happens today happens.
@@ -118,7 +118,7 @@ the script.
 | --- | --- |
 | Deny, inbound | Drop what arrives from an uplink with a source in the set |
 | Deny, outbound | Drop what goes out by an uplink with a destination in the set, the firewall's own traffic included |
-| Permit | Accept, in the same direction |
+| Permit | Accept, in the same direction. Inbound that opens the firewall's own services too, as on pfSense, but for what the allowed sources of management refuse. The page says so |
 | Match | Count and log only |
 | Alias | No rule: the set can be picked in the administrator's own rules |
 | CrowdSec | As a Deny list in both directions, with the sets `crowdsec_v4` and `crowdsec_v6` |
@@ -126,8 +126,9 @@ the script.
 - Outbound traffic is refused with a reset or an ICMP error, so that a program on the LAN fails at once.
 - **For the firewall's own traffic the rules match new connections only.** The output chain accepts no established
   connections ahead of its rules, so the replies to a client that an input rule let in would be dropped otherwise.
-- **What keeps the uplink working leaves the firewall whatever a list holds:** its DHCP client's requests, neighbor
-  discovery and multicast listener reports. A list of reserved networks holds just these addresses.
+- **What keeps the uplink working leaves the firewall whatever a list holds:** its DHCP client's requests, and IGMP.
+  A list of reserved networks holds just these addresses. IPv6's neighbor discovery and multicast listener reports need no
+  rule, as the kernel never counts them as new connections.
 - **Traffic of a policy-based IPsec tunnel is not the uplink's,** as with zones: the lists' rules leave it out.
 - **Each rule counts twice:** in the counter with the set's name, which pfBlockerNG reads, and in one of its own. The
   rule's ID is `list:` and the set's name, so its totals are kept over a load as those of other rules are. Its refusals
@@ -178,8 +179,9 @@ holds ranges, as an alias's or a list's does. So the management zones' sets and 
 challenge are written that way.
 
 **A load empties the loaded sets first.** A script that replaces the whole table reads the loaded sets of ranges too,
-though it deletes them, and so does `nft -c` in the preflight. A `flush set` for each of them at the head of the script
-avoids that and changes nothing else, as all of it is one transaction. The load lists the names of those sets with `-t`.
+though it deletes them, and so does `nft -c` in the preflight. A `flush set` for each list's and alias's set at the head of
+the script avoids that and changes nothing else, as all of it is one transaction. The load lists the sets with `-t` and takes
+no other name from there, as the kernel allows any text as a set's name and the Outpost may make sets.
 
 **Measured in slice 3** with `nft` 1.1.3 on a development machine with 6 cores, in a namespace, one run each, with one set
 of single addresses, none next to another. The memory is the peak of the `nft` process:
