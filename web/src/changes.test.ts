@@ -95,3 +95,16 @@ describe('describe', () => {
     expect(describeApply({ ...empty, reason: { message: 'fallback', key: 'generation.requested' } })).toBe('Apply 2: Failed. The apply was rolled back on request.');
   });
 });
+
+it('names pfBlockerNG lists and credentials, and what a list refers to', () => {
+  const before = { zones: [{ id: 'zon_wan', name: 'WAN' }], aliases: { addresses: [{ id: 'adr_web', name: 'Web' }], ports: [{ id: 'svc_web', name: 'HTTPS' }] }, pfblockerng: {
+    ipLists: [{ id: 'ipl_4', name: 'Abuse', family: 'ipv4' }, { id: 'ipl_6', name: 'Abuse', family: 'ipv6' }], credentials: [{ id: 'fcr_a', name: 'account' }] } };
+  const after = { ...before, pfblockerng: { ipLists: [{ id: 'ipl_4', name: 'Abuse', family: 'ipv4' }], credentials: [{ id: 'fcr_a', name: 'renamed' }] } };
+  expect(differences(before, after, [{ collection: 'pfblockerng.ipLists', id: 'ipl_6' }, { collection: 'pfblockerng.credentials', id: 'fcr_a' }]).map(({ label, kind }) => [label, kind])).toEqual([['Abuse', 'deleted'], ['renamed', 'changed']]);
+  const names = referenceNames(before, after);
+  const shown = (value: unknown, collection: string, path = '') => resolveReferences(value, names, collection, path);
+  expect(shown({ inbound: { zones: ['zon_wan'], addresses: ['adr_web'], ports: ['svc_web'] }, feeds: [{ name: 'fcr_a', credential: 'fcr_a' }] }, 'pfblockerng.ipLists'))
+    .toEqual({ inbound: { zones: ['WAN'], addresses: ['Web'], ports: ['HTTPS'] }, feeds: [{ name: 'fcr_a', credential: 'renamed' }] });
+  expect(shown(['ipl_4', 'ipl_6'], 'pfblockerng.ipLists')).toEqual(['Abuse (pfBlockerNG IPv4 list)', 'Abuse (pfBlockerNG IPv6 list)']);
+  expect(shown(['ipl_6', 'combined:deny'], 'rules', 'from.addresses')).toEqual(['Abuse (pfBlockerNG IPv6 list)', 'All pfBlockerNG deny lists']);
+});

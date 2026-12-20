@@ -2,6 +2,7 @@ import { Loader, MultiSelect, Select, Text, type ComboboxItem, type ComboboxPars
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { isAliasLiteral, parseAliasLiterals, type LiteralOption } from '../aliasLiteral';
 import { ApiClient, ApiError } from '../api';
+import { listLabel } from '../dynamicAlias';
 import { engineText, t } from '../i18n';
 import { isDynamicAddressAlias, type AliasKinds, type AliasSearchItem, type TextSegment } from '../types';
 
@@ -73,6 +74,9 @@ function Summary({ item }: { item: AliasSearchItem }) {
 // summaryText is the summary as it reads, to tell whether there is any.
 const summaryText = (item: AliasSearchItem) => (item.summaryMessage ? engineText(item.summaryMessage) : item.summary).trim();
 
+// itemLabel is what a found alias is called once chosen.
+const itemLabel = (item: AliasSearchItem) => listLabel(item.name, item.family);
+
 function labelForValue(
   aliasType: keyof AliasKinds,
   id: string,
@@ -115,7 +119,7 @@ function useAliasSearch({
   onItemsResolved?: (items: AliasSearchItem[]) => void;
   onSessionLost?: () => void;
 }) {
-  const scopeKey = `${aliasType}|${kind ?? ''}|${family ?? ''}|${excludeGroups ? '1' : '0'}|${excludeDynamic ? '1' : '0'}|${exclude ?? ''}`;
+  const scopeKey = `${aliasType}|${kind ?? ''}|${family ?? ''}|${excludeGroups ? '1' : '0'}|${excludeDynamic ? '1' : '0'}|${lists ? '1' : '0'}|${exclude ?? ''}`;
   const resetKey = `${scopeKey}|${singleSelected ?? ''}`;
   const [seenAliasType, setSeenAliasType] = useState(aliasType);
   const [seenResetKey, setSeenResetKey] = useState(resetKey);
@@ -189,14 +193,15 @@ function useAliasSearch({
     return api.searchAliases({ type: aliasType, q, kind, family, excludeGroups, lists, exclude, limit: 20 }, signal);
   }
 
-  function rememberLabels(items: Array<{ id: string; name: string }>) {
+  function rememberLabels(items: AliasSearchItem[]) {
     if (items.length === 0) return;
     setKnownLabels((prev) => {
       let changed = false;
       const next = { ...prev };
       for (const item of items) {
-        if (next[item.id] !== item.name) {
-          next[item.id] = item.name;
+        const label = itemLabel(item);
+        if (next[item.id] !== label) {
+          next[item.id] = label;
           changed = true;
         }
       }
@@ -280,7 +285,7 @@ function useAliasSearch({
 
   const data = useMemo<AliasOption[]>(() => {
     const base = remote
-      ? remote.items.map((item) => ({ value: item.id, label: item.name }))
+      ? remote.items.map((item) => ({ value: item.id, label: itemLabel(item) }))
       : initialOptions;
     const seen = new Set(base.map((o) => o.value));
     const extras: AliasOption[] = [];
@@ -324,6 +329,7 @@ function useAliasSearch({
       return (
         <div>
           <Text size="sm" component="div"><Highlighted segments={item.highlights} /></Text>
+          {item.family && <Text size="xs" c="dimmed" component="div">{t(`aliases.list.${item.family}`)}</Text>}
           {summaryText(item) && (
             <Text size="xs" c="dimmed" component="div"><Summary item={item} /></Text>
           )}

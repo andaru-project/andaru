@@ -1401,15 +1401,10 @@ export interface Snapshot {
       oneToOne?: OneToOneNat[];
     };
     pfblockerng?: {
-      ipLists?: Array<{ id: string; name: string; enabled: boolean; action: string }>;
+      ipLists?: Array<{ id: string; name: string; enabled: boolean; family: 'ipv4' | 'ipv6'; action: string }>;
     };
   };
 }
-
-// aliasLists are pfBlockerNG's lists that a rule may name as it names an address alias.
-export const aliasLists = (snapshot: Snapshot) => (snapshot.value.pfblockerng?.ipLists ?? [])
-  .filter((list) => list.enabled && list.action === 'alias')
-  .map(({ id, name }) => ({ id, name, kind: 'list' as const }));
 
 // An address alias: one host, network or range, or a group of other address aliases.
 export interface AddressAlias {
@@ -1473,6 +1468,8 @@ export interface AliasSearchItem {
   name: string;
   description?: string;
   kind?: AddressAlias['kind'] | 'list';
+  /** family of a pfBlockerNG list: an IPv4 and an IPv6 one may share a name. */
+  family?: 'ipv4' | 'ipv6';
   protocol?: PortAlias['protocol'];
   /** summary is only data (addresses, ports, member names); summaryHighlights split it. */
   summary: string;

@@ -1,8 +1,9 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { ApiClient } from './api';
+import { ruleLists } from './dynamicAlias';
 import { engineText, t } from './i18n';
 import { formatTime } from './timezone';
-import { firewallZone, type Applies, type Apply } from './types';
+import { firewallZone, type Applies, type Apply, type Snapshot } from './types';
 
 // ChangeState is what the shell follows: every apply, the saved head's version, and when the window of the apply
 // awaiting confirmation ends (windowEnd).
@@ -162,7 +163,6 @@ const namedCollections = [
   'aliases.ports',
   'nat.portForwards',
   'nat.oneToOne',
-  'pfblockerng.ipLists',
   'pfblockerng.credentials',
 ];
 
@@ -184,6 +184,7 @@ export function referenceNames(live: Declaration, head: Declaration): Map<string
         }
       }
     }
+    for (const list of ruleLists({ value: source as unknown as Snapshot['value'] })) names.set(list.id, list.name);
   }
   const counts = new Map<string, number>();
   for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
