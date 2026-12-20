@@ -284,8 +284,8 @@ func (r Realizer) FollowManagementZones(ctx context.Context) error {
 		r.setZoneListeners(ctx, nil)
 		return nil
 	}
-	// Every change to the live filter holds the lock. Should a deny-all one replace the table outside it, its sets are
-	// gone and this read fails before anything changes.
+	// Every change to the live filter holds the lock. Should a boot that went wrong load a filter without these sets
+	// (deny-all, factory) outside it, this read fails before anything changes.
 	held, err := r.zonesHeld(ctx)
 	if err != nil {
 		return fmt.Errorf("read the management zones' sets: %w", err)
