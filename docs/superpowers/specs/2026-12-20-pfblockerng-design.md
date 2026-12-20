@@ -220,8 +220,9 @@ everything where they know it, and its documentation fits both. The look is Anda
 
 - **Left out:** Logs, as the entries are in System > Logs, and Sync and Software, as Andaru does both itself.
 - **Network > DNS stays** the place of the DNS server's own settings: upstream servers, local names, and encrypted DNS to
-  clients. Every box needs them, also one that blocks nothing. From slice 7 on, a note at the top of that page says that
-  DNS is powered by pfB-DNS (owner, 2026-12-20). pfBlockerNG > DNS holds the blocking and links there for the rest.
+  clients. Every box needs them, also one that blocks nothing. From slice 7 on, a note at the top of that page says
+  "Powered by pfB-DNS" (owner, 2026-12-20), translated as every other text is. pfBlockerNG > DNS holds the blocking and
+  links there for the rest.
 - **Firewall > Rules** shows the lists' rules in their place and links to pfBlockerNG. Schedules and aliases stay under
   Firewall, as the administrator's own rules use them too.
 - **Users, User Groups and DNS policies** get the place that pfBlockerNG gives them on pfSense. It has no page for them yet.
