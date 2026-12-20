@@ -245,6 +245,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | --- | --- | --- |
 | `--check-settings` gives English messages, in `fieldErrors` and `faults` | Each has to be a code with arguments, to be translated | Slice 4 |
 | With a settings file, an Update's issues go to the log only | No notification of a failed download. Core's API should answer them, as the codes it already has | Slice 4 |
+| With a settings file, a group without a `listClass` takes `none`: the check passes, names no set, and an Update succeeds without filling anything | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
 | [pfBlockerNG#5092](https://github.com/pfBlockerNG/pfBlockerNG/issues/5092): this Outpost refuses local feeds | A `file://` feed fails | Slice 4 |
 | Core reads `dns_platform.json` in its state folder only | It needs a flag for the path | Slice 7 |
 | In forward mode an unknown name of the local domain goes to the public server | Unbound answers "no such name" today; pfB-DNS has to do the same | Slice 7 |
@@ -263,7 +264,7 @@ Each is a pull request that leaves `main` working.
 | 1 | The table is listed without its elements | Nothing |
 | 2 | Both programs in the image, units, users, sandboxes. Neither starts before there is a settings file | Nothing |
 | 3 | The filter declares the sets, fills them under the lock, and has the rules and counters | Nothing |
-| 4 | IP lists in the configuration and the API, the settings file, the check, the engine's client for Core's API, `andaru realize` starting and stopping both programs, Updates, notifications | API and CLI |
+| 4 | IP lists in the configuration and the API, the settings file, the check, the engine's client for Core's API, `andaru realize` starting and stopping both programs, both units in `AndaruServices`, Updates, notifications | API and CLI |
 | 5 | Firewall > Lists: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
 | 6 | GeoIP, reputation, suppression, temporary unlocks, Kill States | Countries, exceptions |
 | 7 | pfB-DNS takes port 53; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |
