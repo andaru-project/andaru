@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	coreUnit    = "pfblockerng-core.service"
-	outpostUnit = "pfblockerng-outpost.service"
+	coreUnit = "pfblockerng-core.service"
+	// OutpostUnit runs the part of pfBlockerNG that changes the packet filter's sets.
+	OutpostUnit = "pfblockerng-outpost.service"
 	// outpostSocket takes Core's jobs, one message each.
 	outpostSocket = "/run/pfblockerng-outpost/jobs.sock"
 	coreGroup     = "pfb-core"
@@ -26,7 +27,7 @@ func (r Realizer) stopPfBlockerNG(ctx context.Context, from, to []placed) error 
 	if !has(from, pfblockerng.SettingsFile) || has(to, pfblockerng.SettingsFile) {
 		return nil
 	}
-	if _, err := r.Run(ctx, "/usr/bin/systemctl", "stop", coreUnit, outpostUnit); err != nil {
+	if _, err := r.Run(ctx, "/usr/bin/systemctl", "stop", coreUnit, OutpostUnit); err != nil {
 		return fmt.Errorf("stop pfBlockerNG: %w", err)
 	}
 	return nil
@@ -42,8 +43,8 @@ func (r Realizer) pfblockerng(ctx context.Context, from, to []placed) error {
 	}
 	prev, had := find(from, pfblockerng.SettingsFile)
 	same := had && placedDigest(prev) != "" && placedDigest(prev) == placedDigest(next)
-	if !r.runs(ctx, outpostUnit) || !r.runs(ctx, coreUnit) {
-		if _, err := r.Run(ctx, "/usr/bin/systemctl", "restart", outpostUnit, coreUnit); err != nil {
+	if !r.runs(ctx, OutpostUnit) || !r.runs(ctx, coreUnit) {
+		if _, err := r.Run(ctx, "/usr/bin/systemctl", "restart", OutpostUnit, coreUnit); err != nil {
 			return fmt.Errorf("start pfBlockerNG: %w", err)
 		}
 	} else if same {
@@ -91,7 +92,7 @@ func PfBlockerNGNotRunning(ctx context.Context, root string, run func(ctx contex
 	} else if err != nil {
 		return nil, err
 	}
-	for _, unit := range []string{coreUnit, outpostUnit} {
+	for _, unit := range []string{coreUnit, OutpostUnit} {
 		ok, err := unitRunning(ctx, run, unit)
 		if err != nil {
 			return down, fmt.Errorf("ask systemd about %s: %w", unit, err)

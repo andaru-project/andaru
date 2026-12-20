@@ -181,7 +181,7 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 		return errors.Join(fenced, r.writePointers("boot:pointers", p))
 	}
 	var failures []error
-	fullLists := true
+	var listsFailed error
 	for _, id := range []*int{p.Confirmed, p.LastKnownGood} {
 		if id == nil {
 			continue
@@ -211,7 +211,7 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 		// A candidate whose filter does not load is unusable: never its files without its filter.
 		path, comment, ok, err := r.filter(g)
 		if err == nil && ok {
-			err = r.loadRestored(ctx, path, comment, bootListsLimit, &fullLists)
+			err = r.loadRestored(ctx, path, comment, bootListsLimit, &listsFailed)
 		} else if err == nil {
 			// An earlier candidate's filter may have half-loaded; this generation runs without one.
 			err = r.dropFilter(ctx)
