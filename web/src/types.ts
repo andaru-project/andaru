@@ -1400,6 +1400,9 @@ export interface Snapshot {
       portForwards?: PortForward[];
       oneToOne?: OneToOneNat[];
     };
+    pfblockerng?: {
+      ipLists?: Array<{ id: string; name: string; enabled: boolean; family: 'ipv4' | 'ipv6'; action: string }>;
+    };
   };
 }
 
@@ -1420,7 +1423,7 @@ export interface AddressAlias {
 }
 
 export function isDynamicAddressAlias(alias: { kind?: string } | undefined): boolean {
-  return alias?.kind === 'url' || alias?.kind === 'hostnames';
+  return alias?.kind === 'url' || alias?.kind === 'hostnames' || alias?.kind === 'list';
 }
 
 export interface DynamicAliasNameStatus {
@@ -1464,7 +1467,9 @@ export interface AliasSearchItem {
   id: string;
   name: string;
   description?: string;
-  kind?: AddressAlias['kind'];
+  kind?: AddressAlias['kind'] | 'list';
+  /** family of a pfBlockerNG list: an IPv4 and an IPv6 one may share a name. */
+  family?: 'ipv4' | 'ipv6';
   protocol?: PortAlias['protocol'];
   /** summary is only data (addresses, ports, member names); summaryHighlights split it. */
   summary: string;
@@ -1487,6 +1492,7 @@ export interface AliasSearchParams {
   kind?: string;
   family?: 'ipv4' | 'ipv6';
   excludeGroups?: boolean;
+  lists?: boolean;
   exclude?: string;
   limit?: number;
 }

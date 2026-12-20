@@ -1,0 +1,306 @@
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/msg"
+)
+
+const (
+	pfbList1 = "ipl_00000000-0000-4000-8000-000000000001"
+	pfbList2 = "ipl_00000000-0000-4000-8000-000000000002"
+	pfbCreds = "fcr_00000000-0000-4000-8000-000000000001"
+)
+
+func with(base, fields map[string]any) map[string]any {
+	for k, v := range fields {
+		if v == nil {
+			delete(base, k)
+		} else {
+			base[k] = v
+		}
+	}
+	return base
+}
+
+func pfbListMap(fields map[string]any) map[string]any {
+	return with(map[string]any{"id": pfbList1, "name": "Abuse", "enabled": true, "family": "ipv4", "action": "deny",
+		"inbound": map[string]any{}, "outbound": map[string]any{}, "update": map[string]any{"every": "daily"},
+		"feeds": []any{pfbFeedMap(nil)}}, fields)
+}
+
+func pfbFeedMap(fields map[string]any) map[string]any {
+	return with(map[string]any{"name": "Example", "source": "https://lists.example.com/a.txt", "format": "auto", "state": "enabled"}, fields)
+}
+
+func pfbSettingsMap(fields map[string]any) map[string]any {
+	return with(map[string]any{"place": "listsFirst", "deduplicate": true, "aggregate": true, "scheduledUpdates": true,
+		"updateAt": map[string]any{"weekday": 7, "hour": 0, "minute": 0}, "checkText": false, "blockPrivateHosts": true}, fields)
+}
+
+// pfbFixture is a configuration with lists, and the credentials {user, token}.
+func pfbFixture(t *testing.T, lists ...map[string]any) map[string]any {
+	t.Helper()
+	d := fixtureMap(t)
+	all := []any{}
+	for _, l := range lists {
+		all = append(all, l)
+	}
+	d["pfblockerng"] = map[string]any{"ipLists": all, "credentials": []any{map[string]any{"id": pfbCreds, "name": "feed account",
+		"secrets": map[string]any{"user": map[string]any{"secret": "fu"}, "token": map[string]any{"secret": "ft"}}}}}
+	return d
+}
+
+func TestPfBlockerNGAccepted(t *testing.T) {
+	d := pfbFixture(t,
+		pfbListMap(map[string]any{
+			"inbound": map[string]any{"zones": []any{fixtureZone(t)}, "addresses": []any{"192.168.7.7", "10.0.0.0/8"}, "not": true, "ports": []any{"tcp/443", "icmp"}},
+			"update":  map[string]any{"every": "weekly", "at": map[string]any{"weekday": 3, "hour": 4, "minute": 45}}, "downloadFrom": "192.0.2.9",
+			"script": "ip_pre_AWS_EU.star", "entries": "198.51.100.0/24 # mine\n", "resolveEntries": true,
+			"feeds": []any{
+				pfbFeedMap(map[string]any{"name": "a", "source": "https://x.example/{token}", "credential": pfbCreds, "userField": "user", "passwordField": "token"}),
+				pfbFeedMap(map[string]any{"name": "b", "credential": pfbCreds, "headers": []any{map[string]any{"name": "X-Key", "value": "k {token}"}}}),
+				pfbFeedMap(map[string]any{"name": "c", "source": "AS64500", "format": "asn", "state": "hold"}),
+				pfbFeedMap(map[string]any{"name": "d", "source": "ftp://x.example/a", "credential": pfbCreds, "passwordField": "token"}),
+				pfbFeedMap(map[string]any{"name": "r", "source": "rsync://x.example/a", "format": "rsync"}),
+				pfbFeedMap(map[string]any{"name": "e", "source": "file:///var/lib/pfblockerng/feeds/a.txt"}),
+			}}),
+		// The other family may use the same name, for the list and for a feed.
+		pfbListMap(map[string]any{"id": pfbList2, "family": "ipv6", "action": "alias", "inbound": nil, "outbound": nil, "contents": "native"}))
+	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"combined": []any{"permit", "deny"}, "applyWindow": "01:00-05:00", "maxFailures": 3,
+		"allowedHosts": []any{"192.168.0.0/16", "fd00::1"}, "proxy": map[string]any{"url": "http://proxy.example:3128", "username": "u", "password": map[string]any{"secret": "pp"}},
+		"ipinfoToken": map[string]any{"secret": "it"}})
+	got := accepted(t, d).PfBlockerNG
+	if got.IPLists[0].ID != pfbList1 || got.IPLists[1].Contents != "" || strings.Join(got.IPSettings.Combined, ",") != "deny,permit" ||
+		strings.Join(got.IPLists[0].Inbound.Addresses, ",") != "10.0.0.0/8,192.168.7.7" {
+		t.Fatalf("%+v", got)
+	}
+	// Nothing is held of a section that is not there.
+	if empty := accepted(t, fixtureMap(t)); len(empty.PfBlockerNG.IPLists) != 0 {
+		t.Fatal("a fresh box has a list")
+	} else if raw, err := canonical(empty); err != nil || bytes.Contains(raw, []byte("pfblockerng")) {
+		t.Fatalf("%s %v", raw, err)
+	}
+}
+
+func fixtureZone(t *testing.T) string {
+	t.Helper()
+	return fixtureMap(t)["zones"].([]any)[0].(map[string]any)["id"].(string)
+}
+
+func TestPfBlockerNGRefused(t *testing.T) {
+	const p = "/pfblockerng/ipLists/0"
+	feed := func(fields map[string]any) map[string]any { return map[string]any{"feeds": []any{pfbFeedMap(fields)}} }
+	rule := func(fields map[string]any) map[string]any { return map[string]any{"outbound": fields} }
+	for name, c := range map[string]struct {
+		fields map[string]any
+		path   string
+	}{
+		"name with a hyphen":       {map[string]any{"name": "a-b"}, p + "/name"},
+		"name too long":            {map[string]any{"name": strings.Repeat("a", 25)}, p + "/name"},
+		"GeoIP":                    {feed(map[string]any{"format": "geoip"}), p + "/feeds/0/format"},
+		"own script":               {map[string]any{"script": "mine.star"}, p + "/script"},
+		"shell script":             {map[string]any{"script": "ip_pre_mine.sh"}, p + "/script"},
+		"Core's field names":       {map[string]any{"customList": "192.0.2.1"}, p},
+		"no direction":             {map[string]any{"inbound": nil, "outbound": nil}, p + "/action"},
+		"alias with a rule":        {map[string]any{"action": "alias"}, p + "/action"},
+		"deny prepared as permit":  {map[string]any{"contents": "permit"}, p + "/contents"},
+		"on and empty":             {map[string]any{"feeds": []any{pfbFeedMap(map[string]any{"state": "disabled"})}}, p + "/feeds"},
+		"download address":         {map[string]any{"downloadFrom": "wan"}, p + "/downloadFrom"},
+		"missing zone":             {rule(map[string]any{"zones": []any{"zon_00000000-0000-4000-8000-0000000000ff"}}), p + "/outbound/zones/0"},
+		"the firewall as a zone":   {rule(map[string]any{"zones": []any{"zon_firewall"}}), p + "/outbound/zones/0"},
+		"missing address":          {rule(map[string]any{"addresses": []any{"adr_00000000-0000-4000-8000-0000000000ff"}}), p + "/outbound/addresses/0"},
+		"other family":             {rule(map[string]any{"addresses": []any{"2001:db8::1"}}), p + "/outbound/addresses"},
+		"port of the other family": {rule(map[string]any{"ports": []any{"icmpv6"}}), p + "/outbound/ports"},
+		"missing port":             {rule(map[string]any{"ports": []any{"443"}}), p + "/outbound/ports/0"},
+		"nothing left out":         {rule(map[string]any{"not": true}), p + "/outbound/not"},
+		"feed name twice":          {map[string]any{"feeds": []any{pfbFeedMap(nil), pfbFeedMap(nil)}}, p + "/feeds/1/name"},
+		"unknown credentials":      {feed(map[string]any{"credential": "fcr_00000000-0000-4000-8000-0000000000ff"}), p + "/feeds/0/credential"},
+		"sign-in without any":      {feed(map[string]any{"passwordField": "token"}), p + "/feeds/0/credential"},
+		"field not in the set":     {feed(map[string]any{"credential": pfbCreds, "userField": "nobody"}), p + "/feeds/0/userField"},
+		"field in the source":      {feed(map[string]any{"credential": pfbCreds, "source": "https://x.example/{token}/{key}"}), p + "/feeds/0/source"},
+		"field in a header":        {feed(map[string]any{"credential": pfbCreds, "headers": []any{map[string]any{"name": "X", "value": "{key}"}}}), p + "/feeds/0/headers/0/value"},
+		"credentials for an AS":    {feed(map[string]any{"credential": pfbCreds, "source": "AS1", "format": "asn"}), p + "/feeds/0/credential"},
+		"credentials for rsync":    {feed(map[string]any{"credential": pfbCreds, "source": "rsync://x.example/a", "format": "rsync", "passwordField": "token"}), p + "/feeds/0/credential"},
+		"the name of the entries":  {feed(map[string]any{"name": "Abuse_custom"}), p + "/feeds/0/name"},
+		"a field in ftp's source":  {feed(map[string]any{"credential": pfbCreds, "source": "ftp://x.example/{token}", "passwordField": "token"}), p + "/feeds/0/source"},
+		"headers over ftp":         {feed(map[string]any{"credential": pfbCreds, "source": "ftp://x.example/a", "passwordField": "token", "headers": []any{map[string]any{"name": "X", "value": "{token}"}}}), p + "/feeds/0/headers"},
+	} {
+		t.Run(name, func(t *testing.T) { refusedAt(t, pfbFixture(t, pfbListMap(c.fields)), c.path) })
+	}
+	refusedAt(t, pfbFixture(t, pfbListMap(nil), pfbListMap(map[string]any{"id": pfbList2, "feeds": []any{pfbFeedMap(map[string]any{"name": "z"})}})), "/pfblockerng/ipLists/1/name")
+	refusedAt(t, pfbFixture(t, pfbListMap(nil), pfbListMap(map[string]any{"id": pfbList2, "name": "Other"})), "/pfblockerng/ipLists/1/feeds/0/name")
+	d := pfbFixture(t)
+	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"allowedHosts": []any{"host.example"}})
+	refusedAt(t, d, "/pfblockerng/ipSettings/allowedHosts/0")
+}
+
+// A rule may name an alias list that is on, and a combined set that is made; never left out, as both start empty.
+func TestPfBlockerNGSetsInRules(t *testing.T) {
+	alias := map[string]any{"action": "alias", "inbound": nil, "outbound": nil}
+	fixture := func(list map[string]any, side map[string]any) map[string]any {
+		d := pfbFixture(t, pfbListMap(list))
+		d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"combined": []any{"deny"}})
+		d["rules"] = []any{map[string]any{"id": "rul_00000000-0000-4000-8000-000000000099", "name": "r", "enabled": true, "action": "drop", "log": false, "ports": []any{},
+			"from": side, "to": map[string]any{"zones": []any{}, "addresses": []any{}}}}
+		return d
+	}
+	side := func(address string, not bool) map[string]any {
+		return map[string]any{"zones": []any{}, "addresses": []any{address}, "not": not}
+	}
+	accepted(t, fixture(alias, side(pfbList1, false)))
+	accepted(t, fixture(nil, side("combined:deny", false)))
+	const at = "/rules/0/from/addresses/0"
+	refusedAt(t, fixture(nil, side(pfbList1, false)), at)
+	refusedAt(t, fixture(alias, side(pfbList1, true)), at)
+	refusedAt(t, fixture(nil, side("combined:deny", true)), at)
+	refusedAt(t, fixture(nil, side("combined:permit", false)), at)
+	off := fixture(alias, side(pfbList1, false))
+	off["pfblockerng"].(map[string]any)["ipLists"].([]any)[0].(map[string]any)["enabled"] = false
+	refusedAt(t, off, at)
+	// Nor as a member of an alias, whose content is saved.
+	d := fixture(alias, side(pfbList1, false))
+	d["aliases"] = map[string]any{"ports": []any{}, "addresses": []any{map[string]any{"id": "adr_00000000-0000-4000-8000-000000000099", "name": "g", "kind": "group", "members": []any{pfbList1}}}}
+	refusedAt(t, d, "/aliases/addresses/0/members/0")
+}
+
+func TestPfBlockerNGChanges(t *testing.T) {
+	s := seededState(t)
+	value := func(v map[string]any) string {
+		delete(v, "id")
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	p := mustRun(t, &s, `{"operations":[
+		{"op":"create","collection":"pfblockerng.credentials","localId":"c","value":{"name":"acct","secrets":{"token":{"secret":"ft","set":"hunter2","expectedVersion":"0"}}}},
+		{"op":"create","collection":"pfblockerng.ipLists","localId":"a","value":`+value(pfbListMap(map[string]any{"feeds": []any{pfbFeedMap(map[string]any{"credential": "@c", "passwordField": "token"})}}))+`},
+		{"op":"replace","collection":"pfblockerng.ipSettings","expectedVersion":"0","value":`+value(pfbSettingsMap(map[string]any{"proxy": map[string]any{"url": "http://p.example:3128", "password": map[string]any{"secret": "pp", "set": "hunter3", "expectedVersion": "0"}}}))+`}]}`)
+	a, creds := p.Created["a"], p.Created["c"]
+	if !strings.HasPrefix(a, "ipl_") || !strings.HasPrefix(creds, "fcr_") || s.Config.PfBlockerNG.IPLists[0].Feeds[0].Credential != creds || s.Secrets.Scopes["core"]["ft"].Kind != "pfblockerng" {
+		t.Fatalf("%+v %+v", p.Created, s.Config.PfBlockerNG)
+	}
+	snap, err := publicSnapshot(s)
+	if err != nil || bytes.Contains(snap.Value, []byte("hunter")) || !bytes.Contains(snap.Value, []byte(`"token":{"secret":"ft","isSet":true`)) || len(snap.UnusedSecrets) != 0 {
+		t.Fatalf("snapshot %s %v", snap.Value, err)
+	}
+	if refs := s.Config.PfBlockerNG.realizedSecrets(); len(refs) != 2 || refs[0].ref.Secret != "ft" || refs[1].ref.Secret != "pp" {
+		t.Fatalf("realized %+v", refs)
+	}
+	// The lists have an order, as Core keeps an address that two lists hold in the first.
+	p = mustRun(t, &s, `{"operations":[{"op":"create","collection":"pfblockerng.ipLists","localId":"b","before":"`+a+`","value":`+
+		value(pfbListMap(map[string]any{"name": "Second", "feeds": []any{pfbFeedMap(map[string]any{"name": "second"})}}))+`}]}`)
+	if l := s.Config.PfBlockerNG.IPLists; len(l) != 2 || l[0].ID != p.Created["b"] {
+		t.Fatalf("%+v", l)
+	}
+	version := func(c, id string) string { return string(versionOf(&s, objectKey{c, id}).Version) }
+	// {} keeps a stored secret; a proxy left out goes with its password.
+	mustRun(t, &s, `{"operations":[{"op":"replace","collection":"pfblockerng.credentials","id":"`+creds+`","expectedVersion":"`+version("pfblockerng.credentials", creds)+`","value":{"name":"renamed","secrets":{"token":{}}}},
+		{"op":"replace","collection":"pfblockerng.ipSettings","expectedVersion":"`+version("pfblockerng.ipSettings", "pfblockerng.ipSettings")+`","value":`+value(pfbSettingsMap(nil))+`}]}`)
+	if core := s.Secrets.Scopes["core"]; core["ft"].Value != "hunter2" || core["pp"].Value != "" || s.Config.PfBlockerNG.Credentials[0].Name != "renamed" {
+		t.Fatalf("%+v", core)
+	}
+	// Credentials in use stay.
+	_, err = run(t, &s, `{"operations":[{"op":"delete","collection":"pfblockerng.credentials","id":"`+creds+`","expectedVersion":"`+version("pfblockerng.credentials", creds)+`"}]}`)
+	if !strings.Contains(faultText(err), string(changesObjectStillReferenced)) {
+		t.Fatalf("delete: %s", faultText(err))
+	}
+	// A secret Core cannot use is refused where it is written.
+	_, err = run(t, &s, `{"operations":[{"op":"create","collection":"pfblockerng.credentials","value":{"name":"x","secrets":{"k":{"secret":"x1","set":"a\nb","expectedVersion":"0"}}}}]}`)
+	if !strings.Contains(faultText(err), "/secrets/k") || strings.Contains(faultText(err), `a\nb`) {
+		t.Fatalf("control character: %s", faultText(err))
+	}
+}
+
+// With no list on nothing runs, so nothing waits for an apply; a description never does.
+func TestPfBlockerNGRealized(t *testing.T) {
+	view := func(enabled bool, description, updated string) json.RawMessage {
+		raw, _ := json.Marshal(map[string]any{"pfblockerng": map[string]any{
+			"ipLists":     []any{pfbListMap(map[string]any{"enabled": enabled, "description": description})},
+			"credentials": []any{map[string]any{"id": pfbCreds, "name": updated, "secrets": map[string]any{"k": map[string]any{"secret": "x", "isSet": true, "version": "3", "updatedAt": updated}}}},
+			"ipSettings":  map[string]any{"place": "listsFirst", "ipinfoToken": map[string]any{"secret": "y", "version": "3", "updatedAt": updated}}}})
+		return raw
+	}
+	if !bytes.Equal(realized(view(true, "a", "2026-01-01")), realized(view(true, "b", "2026-02-02"))) {
+		t.Fatal("a description or the time of a secret's change waits for an apply")
+	}
+	if bytes.Equal(realized(view(true, "", "")), realized(view(false, "", ""))) || !bytes.Equal(realized(view(false, "", "")), realized(json.RawMessage(`{}`))) {
+		t.Fatal("a list that is turned off is realized")
+	}
+}
+
+// A search that asks for them finds the alias lists a rule may name, of the family it asks for.
+func TestPfBlockerNGSearchable(t *testing.T) {
+	s := pfbSettings{IPLists: []pfbIPList{
+		{identity: identity{ID: "four", Name: "Four"}, Enabled: true, Family: "ipv4", Action: "alias"},
+		{identity: identity{ID: "six", Name: "Six"}, Enabled: true, Family: "ipv6", Action: "alias"},
+		{identity: identity{ID: "off", Name: "Off"}, Family: "ipv4", Action: "alias"},
+		{identity: identity{ID: "deny", Name: "Deny"}, Enabled: true, Family: "ipv4", Action: "deny"},
+	}}
+	if both := s.searchable(""); len(both) != 2 || both[0].ID != "four" || !both[0].dynamic() {
+		t.Fatalf("%+v", both)
+	}
+	if six := s.searchable("ipv6"); len(six) != 1 || six[0].ID != "six" {
+		t.Fatalf("%+v", six)
+	}
+}
+
+// Core judges a batch that changes what it gets, and only such a batch; its refusal lands on the operation's field.
+func TestPfBlockerNGJudged(t *testing.T) {
+	s := seededState(t)
+	asked := 0
+	var refuse []FieldError
+	save := func(batch string) error {
+		t.Helper()
+		c, err := DecodeChanges([]byte(batch))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.checkLists = func(d *declaration, secrets secretDocument) []FieldError {
+			asked++
+			if len(d.PfBlockerNG.IPLists) != 1 {
+				t.Errorf("%+v", d.PfBlockerNG)
+			}
+			return refuse
+		}
+		n, _ := strconv.Atoi(string(s.Version))
+		p, err := prepareChanges(&s, c, Version(strconv.Itoa(n+1)), fixedTime)
+		if err == nil {
+			s = p.State
+		}
+		return err
+	}
+	list := pfbListMap(map[string]any{"feeds": []any{pfbFeedMap(map[string]any{"credential": "@c", "passwordField": "token"})}})
+	delete(list, "id")
+	raw, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := `{"operations":[{"op":"create","collection":"pfblockerng.credentials","localId":"c","value":{"name":"acct","secrets":{"token":{"secret":"ft","set":"hunter2","expectedVersion":"0"}}}},
+		{"op":"create","collection":"pfblockerng.ipLists","value":` + string(raw) + `}]}`
+	refuse = []FieldError{fieldError("/pfblockerng/ipLists/0/feeds/0/source", msg.Wrap("pfblockerng.refused", errors.New("no such URL")))}
+	err = save(create)
+	if text := faultText(err); asked != 1 || !strings.Contains(text, `/operations/1/value/feeds/0/source`) || !strings.Contains(text, "no such URL") {
+		t.Fatalf("%d %s", asked, text)
+	}
+	refuse, s = nil, seededState(t) // the store reads its state again for each save
+	if err = save(create); err != nil || asked != 2 {
+		t.Fatalf("%d %s", asked, faultText(err))
+	}
+	if err = save(`{"operations":[{"op":"create","collection":"zones","value":{"name":"another"}}]}`); err != nil || asked != 2 {
+		t.Fatalf("a zone: %d %s", asked, faultText(err))
+	}
+	// A new value of a secret is all that changes here.
+	creds := s.Config.PfBlockerNG.Credentials[0].ID
+	if err = save(`{"operations":[{"op":"replace","collection":"pfblockerng.credentials","id":"` + creds + `","expectedVersion":"` + string(versionOf(&s, objectKey{"pfblockerng.credentials", creds}).Version) +
+		`","value":{"name":"acct","secrets":{"token":{"secret":"ft","set":"hunter4","expectedVersion":"` + string(s.Secrets.Scopes["core"]["ft"].Version) + `"}}}}]}`); err != nil || asked != 3 {
+		t.Fatalf("a secret: %d %s", asked, faultText(err))
+	}
+}

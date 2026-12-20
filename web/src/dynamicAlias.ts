@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { t } from './i18n';
-import { isDynamicAddressAlias, type AliasSearchItem } from './types';
+import { isDynamicAddressAlias, type AliasSearchItem, type Snapshot } from './types';
 
 export const minAliasRefreshSeconds = 60;
 export const maxAliasRefreshSeconds = 86400;
@@ -123,6 +123,17 @@ export function formatRefreshInterval(seconds: number): string {
   if (secs > 0 || parts.length === 0) parts.push(t('aliases.refresh.seconds', { count: secs }));
   return parts.join(' ');
 }
+
+// listLabel is a pfBlockerNG list's name with what it is: it looks like an alias otherwise, and an IPv4 and an IPv6 list may
+// share a name.
+export const listLabel = (name: string, family: 'ipv4' | 'ipv6' | undefined) => (family ? t('aliases.list.named', { name, list: t(`aliases.list.${family}`) }) : name);
+
+// ruleLists are pfBlockerNG's lists by what a rule names them by, and its combined lists. A rule may take those that are
+// offered; the others are there for their names.
+export const ruleLists = (snapshot: Pick<Snapshot, 'value'>) => [
+  ...(snapshot.value.pfblockerng?.ipLists ?? []).map(({ id, name, family, enabled, action }) => ({ id, name: listLabel(name, family), kind: 'list' as const, offered: enabled && action === 'alias' })),
+  ...(['deny', 'permit', 'match', 'native'] as const).map((list) => ({ id: `combined:${list}`, name: t(`aliases.list.combined.${list}`), kind: 'list' as const, offered: false })),
+];
 
 export function useDynamicAliasTracker(addressById: Map<string, { kind?: string }>) {
   const [resolvedDynamic, setResolvedDynamic] = useState<Map<string, boolean>>(() => new Map());

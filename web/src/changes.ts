@@ -1,8 +1,9 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { ApiClient } from './api';
+import { ruleLists } from './dynamicAlias';
 import { engineText, t } from './i18n';
 import { formatTime } from './timezone';
-import { firewallZone, type Applies, type Apply } from './types';
+import { firewallZone, type Applies, type Apply, type Snapshot } from './types';
 
 // ChangeState is what the shell follows: every apply, the saved head's version, and when the window of the apply
 // awaiting confirmation ends (windowEnd).
@@ -162,6 +163,7 @@ const namedCollections = [
   'aliases.ports',
   'nat.portForwards',
   'nat.oneToOne',
+  'pfblockerng.credentials',
 ];
 
 function collectionItems(declaration: Declaration, path: string): Array<{ id?: unknown; name?: unknown }> {
@@ -182,6 +184,7 @@ export function referenceNames(live: Declaration, head: Declaration): Map<string
         }
       }
     }
+    for (const list of ruleLists({ value: source as unknown as Snapshot['value'] })) names.set(list.id, list.name);
   }
   const counts = new Map<string, number>();
   for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
@@ -203,6 +206,7 @@ const referencePaths: Record<string, Set<string>> = {
   'nat.portForwards': new Set(['', 'ingressZones', 'from', 'to.address', 'ports']),
   'nat.oneToOne': new Set(['', 'zone', 'destination']),
   oidc: new Set(['roles.role']),
+  'pfblockerng.ipLists': new Set(['', 'inbound.zones', 'inbound.addresses', 'inbound.ports', 'outbound.zones', 'outbound.addresses', 'outbound.ports', 'feeds.credential']),
 };
 
 // resolveReferences replaces known object IDs only at schema-defined reference paths for the given collection.

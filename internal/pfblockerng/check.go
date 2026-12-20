@@ -1,0 +1,330 @@
+package pfblockerng
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/redact"
+	"github.com/andaru-project/andaru/internal/secret"
+)
+
+const (
+	checkFailed   msg.Key = "pfblockerng.checkFailed"
+	checkTimedOut msg.Key = "pfblockerng.checkTimedOut"
+	nameReserved  msg.Key = "pfblockerng.nameReserved"
+	refused       msg.Key = "pfblockerng.refused"
+	scriptMissing msg.Key = "pfblockerng.scriptMissing"
+)
+
+const (
+	// SettingsFile is where the settings document is placed for Core.
+	SettingsFile = "/run/pfblockerng/settings.json"
+	coreProgram  = "/usr/lib/pfblockerng/bin/pfb-core"
+	// checkLimit bounds a run of the check, which takes milliseconds, where the caller does not bound it more: a save has 3 s
+	// for all it does. maxReport bounds what the check prints.
+	checkLimit = 10 * time.Second
+	maxReport  = 4 << 20
+)
+
+// Checker runs Core's check of a settings document. The zero value runs the installed program.
+type Checker struct {
+	Program string // Core
+	File    string // the settings in force, as they were placed
+	limit   time.Duration
+}
+
+// Report is what Core says of a declaration's document: its sets, or why it refuses it.
+type Report struct {
+	Sets     []Set
+	Problems []Problem
+}
+
+// Set is one of the firewall's sets that Core fills.
+type Set struct {
+	Name   string
+	Family int // 4 or 6
+	// List is the ID of the list in it, or "combined:" and the class of the lists it has all of.
+	List string
+}
+
+// Problem is why Core refuses the document, at a path of the declaration.
+type Problem struct {
+	Path    string
+	Message *msg.Error
+}
+
+// Check has Core judge a declaration's document; nil when the declaration has no list that is on. An error is a check that
+// could not be made, as a *msg.Error.
+func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) (*Report, error) {
+	s, err := Read(declaration)
+	if err != nil || s == nil {
+		return nil, err
+	}
+	if c.Program == "" {
+		c.Program = coreProgram
+	}
+	if c.File == "" {
+		c.File = SettingsFile
+	}
+	if c.limit == 0 {
+		c.limit = checkLimit
+	}
+	var used []secret.SecretValue
+	for _, ref := range s.Refs() {
+		used = append(used, secrets[ref.Secret])
+	}
+	forms := redact.Forms(used)
+	failed := func(err error) (*Report, error) {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, msg.New(checkTimedOut)
+		}
+		return nil, msg.Wrap(checkFailed, errors.New(redact.Text(err.Error(), forms)))
+	}
+	document := encode(s.document(values(secrets)))
+	var answer struct {
+		FieldErrors []struct{ Field, Message string }
+		Faults      []string
+		Sets        []struct{ Name, Family, Resource string }
+	}
+	inForce, err := c.inForce()
+	if err != nil {
+		return failed(err)
+	}
+	raw, err := c.run(ctx, document, inForce)
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 2 && inForce != "{}" {
+		// Core may no longer read what an older one placed. Then the whole document is judged as new.
+		raw, err = c.run(ctx, document, "{}")
+	}
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
+		err = nil // the report says what is wrong
+	}
+	if err == nil {
+		err = json.Unmarshal(raw, &answer)
+	}
+	if err != nil {
+		return failed(err)
+	}
+	r := &Report{}
+	problem := func(path, text string) {
+		r.Problems = append(r.Problems, Problem{path, msg.Wrap(refused, errors.New(redact.Text(text, forms)))})
+	}
+	for _, e := range answer.FieldErrors {
+		problem(s.path(e.Field), e.Message)
+	}
+	for _, fault := range answer.Faults {
+		problem("/pfblockerng", fault)
+	}
+	// Core finds a script that is not there only when it runs it.
+	for i, l := range s.IPLists {
+		if l.Script == "" {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(c.Program), "../share/list_scripts", l.Script)); err != nil {
+			r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/script", i), msg.New(scriptMissing).With(map[string]any{"script": l.Script})})
+		}
+	}
+	if len(r.Problems) > 0 {
+		return r, nil
+	}
+	for _, set := range answer.Sets {
+		out := Set{Name: set.Name, Family: 4}
+		if set.Family == "ipv6" {
+			out.Family = 6
+		}
+		parts := strings.Split(set.Resource, "/")
+		if len(parts) != 3 {
+			return failed(fmt.Errorf("unknown resource %q", set.Resource))
+		}
+		switch parts[0] {
+		case "ip-set":
+			i := slices.IndexFunc(s.IPLists, func(l IPList) bool { return l.Name == parts[1] && l.Family == set.Family })
+			if i < 0 {
+				return failed(fmt.Errorf("unknown resource %q", set.Resource))
+			}
+			out.List = s.IPLists[i].ID
+		case "ip-aggregate":
+			out.List = "combined:" + parts[1]
+		default:
+			return failed(fmt.Errorf("unknown resource %q", set.Resource))
+		}
+		r.Sets = append(r.Sets, out)
+	}
+	// Core names no set for a list whose name is that of a combined one's set, and says nothing else of it.
+	for i, l := range s.IPLists {
+		if l.Enabled && !slices.ContainsFunc(r.Sets, func(set Set) bool { return set.List == l.ID }) {
+			r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/name", i), msg.New(nameReserved)})
+		}
+	}
+	return r, nil
+}
+
+// inForce is the document in force, in the form the check takes it: {} when there is none.
+func (c Checker) inForce() (string, error) {
+	raw, err := os.ReadFile(c.File)
+	if errors.Is(err, os.ErrNotExist) {
+		return "{}", nil
+	} else if err != nil {
+		return "", err
+	}
+	var file struct {
+		Projections map[string]struct {
+			Values json.RawMessage `json:"values"`
+		} `json:"projections"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		return "", fmt.Errorf("%s: %w", c.File, err)
+	}
+	doc := map[string]json.RawMessage{}
+	for id, p := range file.Projections {
+		doc[id] = p.Values
+	}
+	return encode(doc), nil
+}
+
+// run runs Core's check on a document. No file holds either document: they go in by a pipe each.
+func (c Checker) run(ctx context.Context, document, inForce string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.limit)
+	defer cancel()
+	in, out, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+	cmd := exec.CommandContext(ctx, c.Program, "--check-settings", "--current-settings", "/dev/fd/3")
+	stdout, stderr := &capped{limit: maxReport}, &capped{limit: 4 << 10}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env, cmd.ExtraFiles = strings.NewReader(document), stdout, stderr, []string{}, []*os.File{in}
+	cmd.WaitDelay = time.Second
+	if err := cmd.Start(); err != nil {
+		out.Close()
+		return nil, err
+	}
+	in.Close()
+	wrote := make(chan struct{})
+	go func() {
+		defer close(wrote)
+		defer out.Close()
+		_, _ = io.WriteString(out, inForce) // a program that ended without reading it says why itself
+	}()
+	err = cmd.Wait()
+	<-wrote
+	switch {
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case stdout.over:
+		return nil, errors.New("the report is too long")
+	case err != nil && stderr.Len() > 0:
+		return stdout.Bytes(), fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return stdout.Bytes(), err
+}
+
+// capped keeps what is written to it up to limit, and drops the rest.
+type capped struct {
+	bytes.Buffer
+	limit int
+	over  bool
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	keep := p[:min(len(p), c.limit-c.Len())]
+	c.over = c.over || len(keep) < len(p)
+	c.Buffer.Write(keep)
+	return len(p), nil
+}
+
+// groupFields and feedFields are Andaru's paths of a list's and a feed's fields in Core's document.
+var (
+	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "updateFrequency": "/update/every", "bindAddress": "/downloadFrom",
+		"preScript": "/script", "customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds"}
+	feedFields = map[string]string{"header": "/name", "state": "/state", "format": "/format", "url": "/source", "credentials": "/credential", "credential": "/credential",
+		"basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers"}
+	settingsFields = map[string]string{
+		"schedule.scheduledUpdates": "/scheduledUpdates", "schedule.weekday": "/updateAt/weekday", "schedule.hour": "/updateAt/hour", "schedule.minute": "/updateAt/minute",
+		"ingest.applyWindow": "/applyWindow", "ingest.skipFeedLimit": "/maxFailures", "ingest.feedSanity": "/checkText", "ingest.feedHostFilter": "/blockPrivateHosts",
+		"ingest.feedHostAllowlist": "/allowedHosts", "ingest.proxyUrl": "/proxy/url", "ingest.proxyUser": "/proxy/username", "ingest.proxyPassword": "/proxy/password",
+		"policy/ip.dedup": "/deduplicate", "policy/ip.aggregate": "/aggregate", "policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken",
+	}
+	coreGroup    = regexp.MustCompile(`^feeds/(ipv[46])\.groups\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\])?)?`)
+	coreSchedule = regexp.MustCompile(`^schedule\.groups\[(\d+)\]`)
+	coreValue    = regexp.MustCompile(`^credentials\.sets\[(\d+)\](?:\.values\[(\d+)\])?`)
+	coreSetting  = regexp.MustCompile(`^([a-z/]+\.\w+)(?:\[(\d+)\])?`)
+)
+
+// path is where the declaration has a field of Core's document; the section when it is nowhere in it.
+func (s *Settings) path(field string) string {
+	const section = "/pfblockerng"
+	// nth is the index in all lists of the n-th that is one of those.
+	nth := func(n string, of func(l *IPList) bool) int {
+		left, _ := strconv.Atoi(n)
+		for i := range s.IPLists {
+			if of(&s.IPLists[i]) {
+				if left == 0 {
+					return i
+				}
+				left--
+			}
+		}
+		return -1
+	}
+	if m := coreGroup.FindStringSubmatch(field); m != nil {
+		i := nth(m[2], func(l *IPList) bool { return l.Family == m[1] })
+		if i < 0 {
+			return section
+		}
+		out := fmt.Sprintf("%s/ipLists/%d%s", section, i, groupFields[m[3]])
+		if m[3] == "feeds" && m[4] != "" {
+			out += "/" + m[4] + feedFields[m[5]]
+			if m[5] == "headers" && m[6] != "" {
+				out += "/" + m[6]
+			}
+		}
+		return out
+	}
+	if m := coreSchedule.FindStringSubmatch(field); m != nil {
+		if i := nth(m[1], func(l *IPList) bool { return l.Update.At != nil }); i >= 0 {
+			return fmt.Sprintf("%s/ipLists/%d/update/at", section, i)
+		}
+		return section
+	}
+	if m := coreValue.FindStringSubmatch(field); m != nil {
+		left, _ := strconv.Atoi(m[1])
+		for i, c := range s.Credentials {
+			if !s.uses(c.ID) {
+				continue
+			}
+			if left--; left >= 0 {
+				continue
+			}
+			out := fmt.Sprintf("%s/credentials/%d", section, i)
+			if j, err := strconv.Atoi(m[2]); err == nil && j < len(c.Secrets) {
+				out += "/secrets/" + sortedKeys(c.Secrets)[j]
+			}
+			return out
+		}
+		return section
+	}
+	if m := coreSetting.FindStringSubmatch(field); m != nil && settingsFields[m[1]] != "" {
+		out := section + "/ipSettings" + settingsFields[m[1]]
+		if m[2] != "" {
+			out += "/" + m[2]
+		}
+		return out
+	}
+	return section
+}
+
+func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }

@@ -1,0 +1,91 @@
+//go:build integration
+
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/secret"
+)
+
+// The lists through the API: Core's refusal is the field's, and the preview has the settings file without its secrets.
+func TestPfBlockerNGLists(t *testing.T) {
+	h, store := configurationFixture(t)
+	refuse := true
+	judge := func(_ context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) (*pfblockerng.Report, error) {
+		s, err := pfblockerng.Read(declaration)
+		if err != nil || s == nil {
+			return nil, err
+		}
+		if len(secrets) != 1 {
+			t.Errorf("%d secrets", len(secrets))
+		}
+		if refuse {
+			return &pfblockerng.Report{Problems: []pfblockerng.Problem{{Path: "/pfblockerng/ipLists/0/name", Message: msg.Wrap(msg.Detail, errors.New("reserved"))}}}, nil
+		}
+		return &pfblockerng.Report{Sets: []pfblockerng.Set{{Name: "pfB_Abuse_v4", Family: 4, List: s.IPLists[0].ID}}}, nil
+	}
+	store.SetCoreCheck(judge)
+	before := coreCheck
+	coreCheck = judge
+	t.Cleanup(func() { coreCheck = before })
+
+	w := configCall(h, http.MethodPost, "/api/v1/config/pfblockerng/credentials", `{"name":"acct","secrets":{"key":{"secret":"feed_key","set":"hunter22","expectedVersion":"0"}}}`, "")
+	if w.Code != http.StatusCreated || strings.Contains(w.Body.String(), "hunter22") {
+		t.Fatalf("credentials: %d %s", w.Code, w.Body)
+	}
+	creds := valueID(t, apiObject(t, w))
+	list := `{"name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"update":{"every":"daily"},"feeds":[{"name":"f","source":"https://x.example/{key}","format":"auto","state":"enabled","credential":"` + creds + `"}]}`
+	if w = configCall(h, http.MethodPost, "/api/v1/config/pfblockerng/ipLists", list, ""); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"/name"`) || !strings.Contains(w.Body.String(), "reserved") {
+		t.Fatalf("refused: %d %s", w.Code, w.Body)
+	}
+	refuse = false
+	if w = configCall(h, http.MethodPost, "/api/v1/config/pfblockerng/ipLists", list, ""); w.Code != http.StatusCreated {
+		t.Fatalf("list: %d %s", w.Code, w.Body)
+	}
+	if w = configCall(h, http.MethodGet, "/api/v1/config/pfblockerng/ipLists", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"Abuse"`) {
+		t.Fatalf("lists: %d %s", w.Code, w.Body)
+	}
+	// An alias list is found with its family, as one of the other may have its name.
+	if w = configCall(h, http.MethodPost, "/api/v1/config/pfblockerng/ipLists", `{"name":"Mine","enabled":true,"family":"ipv6","action":"alias","update":{"every":"never"},"entries":"2001:db8::/32"}`, ""); w.Code != http.StatusCreated {
+		t.Fatalf("alias list: %d %s", w.Code, w.Body)
+	}
+	if w = configCall(h, http.MethodGet, "/api/v1/config/aliases/search?type=addresses&q=mine&lists=true", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"family":"ipv6"`) {
+		t.Fatalf("search: %d %s", w.Code, w.Body)
+	}
+	if w = configCall(h, http.MethodPut, "/api/v1/config/pfblockerng/ipSettings", `{"place":"ownFirst","deduplicate":true,"aggregate":true,"scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0},"checkText":false,"blockPrivateHosts":true}`, `"pfblockerng.ipSettings.0"`); w.Code != http.StatusOK {
+		t.Fatalf("settings: %d %s", w.Code, w.Body)
+	}
+	// The preview shows the settings' revision, which follows the secret's version in the declaration it is rendered from.
+	revision := func() string {
+		t.Helper()
+		body := configCall(h, http.MethodGet, previewPath, "", "").Body.String()
+		m := regexp.MustCompile(`\\"revision\\": (\d+)`).FindStringSubmatch(body)
+		if m == nil {
+			t.Fatal(body)
+		}
+		return m[1]
+	}
+	was := revision()
+	if w = configCall(h, http.MethodGet, "/api/v1/config/pfblockerng/credentials/"+creds, "", ""); w.Code != http.StatusOK {
+		t.Fatalf("credentials: %d %s", w.Code, w.Body)
+	}
+	if w = configCall(h, http.MethodPut, "/api/v1/config/pfblockerng/credentials/"+creds, `{"name":"acct","secrets":{"key":{"secret":"feed_key","set":"hunter33","expectedVersion":"1"}}}`, w.Header().Get("ETag")); w.Code != http.StatusOK {
+		t.Fatalf("secret: %d %s", w.Code, w.Body)
+	}
+	if now := revision(); now == was || now != revision() {
+		t.Errorf("revision %s, then %s", was, now)
+	}
+	w = configCall(h, http.MethodGet, previewPath, "", "")
+	if body := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(body, pfblockerng.SettingsFile) || strings.Contains(body, "hunter") || !strings.Contains(body, `"MANAGEMENT_REQUIRED"`) || strings.Contains(body, "LISTS_") {
+		t.Fatalf("preview: %d %s", w.Code, body)
+	}
+}

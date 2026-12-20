@@ -14,7 +14,7 @@ FROM docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d
 # pfBlockerNG's Core and its Outpost for nftables. Git checks the content it fetches against the commit's hash; the
 # build's version, which Core logs, names the commit.
 FROM golang AS pfblockerng
-ARG PFBLOCKERNG_COMMIT=e4cf1f136c98a0c16782f8c45e6734ca2b8ea4f4
+ARG PFBLOCKERNG_COMMIT=055e8f4f118c1a2f6c9c202468e06b42b2229243
 WORKDIR /src
 RUN git init -q . && \
     git fetch -q --depth 1 https://github.com/pfBlockerNG/pfBlockerNG.git "${PFBLOCKERNG_COMMIT}" && \

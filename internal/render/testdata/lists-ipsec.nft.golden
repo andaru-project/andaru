@@ -3,7 +3,7 @@
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:bafb616eedc4a7372723f68c2d896526e31f00b72ef4ceab438be21f7fb2c7e7"
+	comment "sha256:cfe72ee885a05169830bca8251c1b704f07396bf10230afc66432ae210716075"
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
 	set zon_00000003_0000_4000_8000_000000000003 { type ifname; elements = { "ipsec0", "ipsec1" }; }
@@ -62,7 +62,6 @@ table inet andaru {
 		meta ipsec exists ipsec in reqid 1084142763 meta mark set meta mark | 0x10000000
 		meta mark & 0x10000000 == 0 iifname "ens19" tcp dport 8443 accept
 		meta mark & 0x10000000 == 0 iifname @uplinks ip saddr @pfB_Seen_v4 counter name "pfB_Seen_v4"
-		meta mark & 0x10000000 == 0 iifname @uplinks ip saddr @pfB_Office_v4 counter name "pfB_Office_v4" counter accept comment "list:pfB_Office_v4"
 		meta mark & 0x10000000 == 0 iifname @uplinks ip saddr @pfB_Abuse_v4 counter name "pfB_Abuse_v4" counter goto block_drop comment "list:pfB_Abuse_v4"
 		meta mark & 0x10000000 == 0 iifname @uplinks ip6 saddr @pfB_Abuse_v6 counter name "pfB_Abuse_v6" counter goto block_drop comment "list:pfB_Abuse_v6"
 		meta mark & 0x10000000 == 0 iifname @uplinks ip saddr @crowdsec_v4 counter name "crowdsec_v4" counter goto block_drop comment "list:crowdsec_v4"

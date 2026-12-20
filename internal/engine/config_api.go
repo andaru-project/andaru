@@ -35,6 +35,7 @@ const (
 	configAliasSearchInvalid              msg.Key = "api.config.aliasSearchInvalid"
 	configAliasSearchKindInvalid          msg.Key = "api.config.aliasSearchKindInvalid"
 	configAliasSearchLimitInvalid         msg.Key = "api.config.aliasSearchLimitInvalid"
+	configAliasSearchListsInvalid         msg.Key = "api.config.aliasSearchListsInvalid"
 	configAliasSearchQueryInvalid         msg.Key = "api.config.aliasSearchQueryInvalid"
 	configAliasSearchTypeInvalid          msg.Key = "api.config.aliasSearchTypeInvalid"
 	configBodyTooLarge                    msg.Key = "api.config.bodyTooLarge"
@@ -86,19 +87,22 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 		case len(parts) == 3 && parts[0] == "config" && parts[1] == "upgrade" && parts[2] == "preview":
 			route = "upgrade-preview"
 			allowed = []string{"POST"}
-		case len(parts) == 3 && parts[0] == "config" && parts[1] == "nat" && parts[2] == "outbound",
+		case len(parts) == 3 && parts[0] == "config" && (parts[1] == "nat" && parts[2] == "outbound" || parts[1] == "pfblockerng" && parts[2] == "ipSettings"),
 			len(parts) == 2 && parts[0] == "config" && (parts[1] == "management" || parts[1] == "dns" || parts[1] == "upnp" || parts[1] == "metrics" || parts[1] == "logs" || parts[1] == "system" || parts[1] == "oidc"):
 			// A singleton: one object without an ID, version-checked like any other.
 			collection = strings.Join(parts[1:], ".")
 			route, id = "singleton", collection
 			allowed = []string{"GET", "HEAD", "PUT", "DELETE"}
 		case len(parts) >= 2 && parts[0] == "config" && (parts[1] == "rules" ||
-			len(parts) >= 3 && parts[1] == "nat" && (parts[2] == "port-forwards" || parts[2] == "one-to-one")):
+			len(parts) >= 3 && parts[1] == "nat" && (parts[2] == "port-forwards" || parts[2] == "one-to-one") ||
+			len(parts) >= 3 && parts[1] == "pfblockerng" && parts[2] == "ipLists"):
 			// An ordered list: its entries, and their order as a resource of its own.
 			collection = "rules"
 			rest := parts[2:]
 			if parts[1] == "nat" {
 				collection, rest = map[string]string{"port-forwards": "nat.portForwards", "one-to-one": "nat.oneToOne"}[parts[2]], parts[3:]
+			} else if parts[1] == "pfblockerng" {
+				collection, rest = "pfblockerng.ipLists", parts[3:]
 			}
 			switch {
 			case len(rest) == 0:
@@ -115,7 +119,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			route = "aliases-search"
 			allowed = []string{"GET", "HEAD"}
 		case len(parts) >= 3 && parts[0] == "config" && (parts[1] == "aliases" && (parts[2] == "addresses" || parts[2] == "ports") ||
-			parts[1] == "notifications" && parts[2] == "channels"):
+			parts[1] == "notifications" && parts[2] == "channels" || parts[1] == "pfblockerng" && parts[2] == "credentials"):
 			collection = parts[1] + "." + parts[2]
 			if len(parts) == 3 {
 				route = "collection"
@@ -682,7 +686,7 @@ func aliasSearchInvalid(m *msg.Error) *apiFailure {
 func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, *apiFailure) {
 	allowed := map[string]bool{
 		"type": true, "q": true, "kind": true, "family": true,
-		"excludeGroups": true, "exclude": true, "limit": true,
+		"excludeGroups": true, "exclude": true, "limit": true, "lists": true,
 	}
 	for key, vals := range values {
 		if !allowed[key] || len(vals) != 1 {
@@ -729,6 +733,12 @@ func parseAliasSearchQuery(values url.Values) (config.AliasSearchQuery, *apiFail
 		default:
 			return config.AliasSearchQuery{}, aliasSearchInvalid(msg.New(configAliasSearchExcludeGroupsInvalid))
 		}
+	}
+	if raw, ok := values["lists"]; ok {
+		if out.Type != "addresses" || (raw[0] != "true" && raw[0] != "false") {
+			return config.AliasSearchQuery{}, aliasSearchInvalid(msg.New(configAliasSearchListsInvalid))
+		}
+		out.Lists = raw[0] == "true"
 	}
 	if raw, ok := values["limit"]; ok {
 		n, err := strconv.Atoi(raw[0])

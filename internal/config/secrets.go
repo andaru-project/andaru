@@ -131,6 +131,11 @@ func checkResolvedReferences(d *declaration, catalog *addon.Catalog) error {
 			}
 		}
 	}
+	for _, s := range d.PfBlockerNG.realizedSecrets() {
+		if s.ref.Unresolved {
+			details = append(details, fieldError(s.path, msg.New(fieldSecretUnresolved).With(map[string]any{"secret": s.ref.Secret})))
+		}
+	}
 	for i, l := range d.Links {
 		if l.Password != nil && l.Password.Unresolved {
 			details = append(details, fieldError("/links/"+strconv.Itoa(i)+"/password", msg.New(fieldSecretUnresolved).With(map[string]any{"secret": l.Password.Secret})))
@@ -262,6 +267,15 @@ func heldSecrets(d *declaration) []heldSecret {
 			out = append(out, heldSecret{key: listKey("oidc"), scope: "core", path: "/oidc" + s.path, ref: s.ref})
 		}
 	}
+	for i := range d.PfBlockerNG.Credentials {
+		c := &d.PfBlockerNG.Credentials[i]
+		for _, s := range c.secrets() {
+			out = append(out, heldSecret{key: objectKey{"pfblockerng.credentials", c.ID}, scope: "core", path: fmt.Sprintf("/pfblockerng/credentials/%d%s", i, s.path), ref: s.ref})
+		}
+	}
+	for _, s := range d.PfBlockerNG.IPSettings.secrets() {
+		out = append(out, heldSecret{key: listKey("pfblockerng.ipSettings"), scope: "core", path: "/pfblockerng/ipSettings" + s.path, ref: s.ref})
+	}
 	for i := range d.Addons {
 		a := &d.Addons[i]
 		scope := addonSecretScope(a.ID)
@@ -314,6 +328,8 @@ func secretKind(collection string) string {
 		return "metrics"
 	case "oidc":
 		return "oidc"
+	case "pfblockerng.credentials", "pfblockerng.ipSettings":
+		return "pfblockerng"
 	default:
 		return "password"
 	}
@@ -340,8 +356,14 @@ func secretFields(collection string, value map[string]any) []secretField {
 		return ipsecSecretFields(value)
 	case "vpn.openvpn":
 		return openvpnSecretFields(value)
-	case "ddns":
+	case "ddns", "pfblockerng.credentials":
 		return ddnsSecretFields(value)
+	case "pfblockerng.ipSettings":
+		fields := []secretField{{"/ipinfoToken", value, "ipinfoToken"}}
+		if proxy, ok := value["proxy"].(map[string]any); ok {
+			fields = append(fields, secretField{"/proxy/password", proxy, "password"})
+		}
+		return fields
 	case "metrics":
 		return metricsSecretFields(value)
 	case "oidc":

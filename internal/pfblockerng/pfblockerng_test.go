@@ -1,0 +1,305 @@
+package pfblockerng
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/secret"
+)
+
+// declaration has each kind of list and feed, with a list in between that is of the other family.
+const declaration = `{"links":[],"pfblockerng":{"ipLists":[
+	{"id":"ipl_1","name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"outbound":{"ports":["tcp/443"]},
+	 "update":{"every":"daily","at":{"weekday":3,"hour":4,"minute":45}},"downloadFrom":"192.0.2.9","script":"ip_pre_AWS_EU.star",
+	 "entries":"198.51.100.0/24\n","feeds":[
+		{"name":"basic","source":"https://x.example/{token}","format":"auto","state":"enabled","credential":"fcr_2","userField":"user","passwordField":"token"},
+		{"name":"header","source":"https://y.example/a","format":"regex","state":"flex","credential":"fcr_2","headers":[{"name":"X-Key","value":"k {token}"}]},
+		{"name":"ftp","source":"ftp://z.example/a","format":"auto","state":"hold","credential":"fcr_2","userField":"user","passwordField":"token"},
+		{"name":"sync","source":"rsync://z.example/a","format":"rsync","state":"enabled"}]},
+	{"id":"ipl_2","name":"Abuse","enabled":true,"family":"ipv6","action":"alias","update":{"every":"never"},"entries":"2001:db8::/32\n"},
+	{"id":"ipl_3","name":"Off","enabled":false,"family":"ipv4","action":"permit","inbound":{},"update":{"every":"12h","at":{"weekday":7,"hour":0,"minute":0}},
+	 "feeds":[{"name":"as","source":"AS64500","format":"asn","state":"enabled"}]}],
+	"credentials":[{"id":"fcr_1","name":"unused","secrets":{"user":{"secret":"other"}}},
+		{"id":"fcr_2","name":"used","secrets":{"user":{"secret":"fu","version":"3"},"token":{"secret":"ft","version":"4"}}}],
+	"ipSettings":{"place":"ownFirst","deduplicate":true,"aggregate":true,"combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":1,"hour":2,"minute":15},
+		"applyWindow":"01:00-05:00","maxFailures":3,"checkText":true,"blockPrivateHosts":true,"allowedHosts":["10.0.0.0/8"],
+		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"ipinfoToken":{"secret":"it"}}}}`
+
+var secrets = map[string]secret.SecretValue{"fu": "some/one", "ft": "s3cret-token", "pp": "proxy-pass", "it": "ipinfo-token", "other": "unused-value"}
+
+func read(t *testing.T) *Settings {
+	t.Helper()
+	s, err := Read(json.RawMessage(declaration))
+	if err != nil || s == nil {
+		t.Fatal(s, err)
+	}
+	return s
+}
+
+func TestFileGolden(t *testing.T) {
+	content, shown := read(t).File(secrets)
+	golden := filepath.Join("testdata", "settings.json")
+	if os.Getenv("UPDATE_GOLDEN") != "" {
+		if err := os.WriteFile(golden, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil || content != string(want) {
+		t.Fatalf("%v: the file differs from %s (UPDATE_GOLDEN=1 writes it):\n%s", err, golden, content)
+	}
+	if strings.Contains(content, "unused-value") {
+		t.Error("the file holds credentials that no feed uses")
+	}
+	for _, v := range secrets {
+		if strings.Contains(shown, string(v)) || strings.Contains(shown, "some%2Fone") {
+			t.Errorf("the shown content holds a secret:\n%s", shown)
+		}
+	}
+	if strings.Count(shown, "<redacted>") != 4 { // the two fields, the proxy's password and the token; ftp's two are escaped
+		t.Errorf("%d redacted:\n%s", strings.Count(shown, "<redacted>"), shown)
+	}
+}
+
+// The revision is above 0, the same for the same configuration and another once a secret has another version. Its value is
+// not in it, as the revision is shown and logged.
+func TestRevision(t *testing.T) {
+	revision := func(declaration string, secrets map[string]secret.SecretValue) uint64 {
+		t.Helper()
+		s, err := Read(json.RawMessage(declaration))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out [2]struct{ Revision uint64 }
+		content, shown := s.File(secrets)
+		for i, text := range []string{content, shown} {
+			if err := json.Unmarshal([]byte(text), &out[i]); err != nil || out[i].Revision == 0 || out[i].Revision > 1<<53 {
+				t.Fatal(out[i].Revision, err)
+			}
+		}
+		if out[0] != out[1] {
+			t.Error("another revision is shown")
+		}
+		return out[0].Revision
+	}
+	was := revision(declaration, secrets)
+	if revision(declaration, secrets) != was || revision(declaration, map[string]secret.SecretValue{"ft": "changed"}) != was {
+		t.Error("the revision depends on more than the configuration")
+	}
+	for what, change := range map[string][2]string{"a secret's version": {`"ft","version":"4"`, `"ft","version":"5"`}, "another secret": {`"secret":"ft"`, `"secret":"other"`}, "an entry": {"198.51.100.0", "198.51.101.0"}} {
+		if revision(strings.Replace(declaration, change[0], change[1], 1), secrets) == was {
+			t.Errorf("the revision does not follow %s", what)
+		}
+	}
+}
+
+// Without a list that is on there is no document, and without settings of its own Core's defaults are stated.
+func TestRead(t *testing.T) {
+	for _, d := range []string{`{}`, `{"pfblockerng":{"credentials":[]}}`, `{"pfblockerng":{"ipLists":[{"enabled":false}]}}`} {
+		if s, err := Read(json.RawMessage(d)); s != nil || err != nil {
+			t.Errorf("%s: %v %v", d, s, err)
+		}
+	}
+	s, err := Read(json.RawMessage(`{"pfblockerng":{"ipLists":[{"enabled":true}]}}`))
+	if err != nil || s.IPSettings.Place != "listsFirst" || !s.IPSettings.ScheduledUpdates || !s.IPSettings.BlockPrivateHosts || s.IPSettings.UpdateAt.Weekday != 7 {
+		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+func TestPaths(t *testing.T) {
+	s := read(t)
+	const p = "/pfblockerng"
+	for field, want := range map[string]string{
+		"feeds/ipv4.groups[1].name":                         p + "/ipLists/2/name",
+		"feeds/ipv6.groups[0].customList":                   p + "/ipLists/1/entries",
+		"feeds/ipv4.groups[0].feeds[2].url":                 p + "/ipLists/0/feeds/2/source",
+		"feeds/ipv4.groups[0].feeds[1].headers[0].value":    p + "/ipLists/0/feeds/1/headers/0",
+		"feeds/ipv4.groups[0].feeds":                        p + "/ipLists/0/feeds",
+		"feeds/ipv4.groups[7].name":                         p,
+		"feeds/ipv4.groups":                                 p,
+		"schedule.groups[1].minute":                         p + "/ipLists/2/update/at",
+		"schedule.minute":                                   p + "/ipSettings/updateAt/minute",
+		"ingest.feedHostAllowlist[0].cidr":                  p + "/ipSettings/allowedHosts/0",
+		"ingest.proxyUrl":                                   p + "/ipSettings/proxy/url",
+		"extras.ipinfoToken":                                p + "/ipSettings/ipinfoToken",
+		"credentials.sets[0].values[0].value":               p + "/credentials/1/secrets/token",
+		"credentials.sets[4].values[0].value":               p,
+		"policy/ip.max":                                     p,
+		"something":                                         p,
+		"":                                                  p,
+		"feeds/ipv4.groups[99999999999999999999].feeds[0].": p,
+	} {
+		if got := s.path(field); got != want {
+			t.Errorf("%s: %s, not %s", field, got, want)
+		}
+	}
+}
+
+// fake is a Core that keeps what it is given in dir and answers with script.
+func fake(t *testing.T, script string) (c Checker, dir string) {
+	t.Helper()
+	root := t.TempDir()
+	for _, d := range []string{"bin", "share/list_scripts"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c = Checker{Program: filepath.Join(root, "bin", "pfb-core"), File: filepath.Join(root, "settings.json")}
+	for path, text := range map[string]string{filepath.Join(root, "share/list_scripts/ip_pre_AWS_EU.star"): "",
+		c.Program: "#!/bin/sh\nPATH=/usr/bin:/bin\necho \"$*\" >" + root + "/args\ncat \"$3\" >" + root + "/current\ncat >" + root + "/document\n" + script + "\n"} {
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return c, root
+}
+
+func TestCheckSets(t *testing.T) {
+	t.Setenv("PFB_TEST_INHERITED", "1") // what the engine's environment holds is not Core's
+	c, root := fake(t, `[ -z "$PFB_TEST_INHERITED" ] || exit 3
+		echo '{"fieldErrors":[],"faults":[],"sets":[{"name":"pfB_Abuse_v4","family":"ipv4","resource":"ip-set/Abuse/ipv4","action":"deny"},
+		{"name":"pfB_Abuse_v6","family":"ipv6","resource":"ip-set/Abuse/ipv6"},{"name":"pfB_Deny_Aggregated_v6","family":"ipv6","resource":"ip-aggregate/deny/ipv6"}]}'`)
+	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
+	if err != nil || len(r.Problems) > 0 || !slices.Equal(r.Sets, []Set{{"pfB_Abuse_v4", 4, "ipl_1"}, {"pfB_Abuse_v6", 6, "ipl_2"}, {"pfB_Deny_Aggregated_v6", 6, "combined:deny"}}) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	given := func(name string) string {
+		raw, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	if args := given("args"); args != "--check-settings --current-settings /dev/fd/3\n" {
+		t.Errorf("args %q", args)
+	}
+	if given("current") != "{}" || given("document") != encode(read(t).document(values(secrets))) {
+		t.Error("another document was judged")
+	}
+	// The settings in force go in as the check takes them, whatever their size.
+	content, _ := read(t).File(secrets)
+	if err := os.WriteFile(c.File, []byte(strings.Replace(content, "198.51.100.0/24", strings.Repeat("198.51.100.0/24 ", 20000), 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Check(t.Context(), json.RawMessage(declaration), secrets); err != nil {
+		t.Fatal(err)
+	}
+	if got := given("current"); len(got) < 300000 || strings.Contains(got, "revision") || !strings.Contains(got, `"listClass": "deny"`) {
+		t.Errorf("%d bytes of current settings", len(got))
+	}
+}
+
+func TestCheckRefuses(t *testing.T) {
+	c, root := fake(t, `echo '{"fieldErrors":[{"field":"feeds/ipv4.groups[0].feeds[0].url","message":"no s3cret-token here"}],"faults":["broken"],"sets":[]}'; exit 1`)
+	if err := os.Remove(filepath.Join(root, "share/list_scripts/ip_pre_AWS_EU.star")); err != nil {
+		t.Fatal(err)
+	}
+	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
+	if err != nil || len(r.Problems) != 3 || len(r.Sets) != 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	for i, want := range []struct {
+		path string
+		key  msg.Key
+	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/script", scriptMissing}} {
+		if p := r.Problems[i]; p.Path != want.path || p.Message.Key != want.key {
+			t.Errorf("%+v", p)
+		}
+	}
+	if d := r.Problems[0].Message.Params["detail"]; d != "no *** here" {
+		t.Errorf("detail %q", d)
+	}
+}
+
+// A list whose name is that of a combined list's set gets none, and Core does not say so.
+func TestCheckNameReserved(t *testing.T) {
+	c, _ := fake(t, `echo '{"sets":[{"name":"pfB_Abuse_v6","family":"ipv6","resource":"ip-set/Abuse/ipv6"},{"name":"pfB_Deny_Aggregated_v4","family":"ipv4","resource":"ip-aggregate/deny/ipv4"}]}'`)
+	r, err := c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"name":"Abuse"`, `"name":"Deny_Aggregated"`, 1)), secrets)
+	if err != nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng/ipLists/0/name" || r.Problems[0].Message.Key != nameReserved {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+// Core may refuse the file in force, which an older one took: the document is then judged as a new one.
+func TestCheckAfterAnUpgrade(t *testing.T) {
+	c, root := fake(t, `[ "$(cat `+"$0.current"+`)" = "{}" ] && echo '{}' && exit 0; echo "the current settings are not valid" >&2; exit 2`)
+	raw, _ := os.ReadFile(c.Program)
+	if err := os.WriteFile(c.Program, []byte(strings.Replace(string(raw), root+"/current", "$0.current", 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.File, []byte(`{"format":1,"revision":1,"projections":{"dns":{"values":{"old":true}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets); err != nil || r == nil {
+		t.Fatal(r, err)
+	}
+}
+
+func TestCheckFails(t *testing.T) {
+	for name, script := range map[string]string{
+		"no document":      `echo "cannot read s3cret-token" >&2; exit 2`,
+		"no report":        `echo no`,
+		"too long":         `head -c 5000000 /dev/zero`,
+		"unknown resource": `echo '{"sets":[{"name":"pfB_x_v4","family":"ipv4","resource":"ip-set/x/ipv4"}]}'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := fake(t, script)
+			_, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
+			if m, ok := err.(*msg.Error); !ok || m.Key != checkFailed || strings.Contains(m.Error(), "s3cret") {
+				t.Fatalf("%v", err)
+			}
+		})
+	}
+	if _, err := (Checker{Program: "/nowhere/pfb-core", File: "/nowhere/settings.json"}).Check(t.Context(), json.RawMessage(declaration), secrets); err == nil || err.(*msg.Error).Key != checkFailed {
+		t.Fatalf("a missing program: %v", err)
+	}
+	// A check that would succeed, with no time left for it: by its own limit, and by the caller's.
+	c, _ := fake(t, `echo '{}'`)
+	c.limit = -1
+	late, cancel := context.WithDeadline(t.Context(), time.Unix(1, 0))
+	defer cancel()
+	for ctx, c := range map[context.Context]Checker{t.Context(): c, late: {Program: c.Program, File: c.File}} {
+		if _, err := c.Check(ctx, json.RawMessage(declaration), secrets); err == nil || err.(*msg.Error).Key != checkTimedOut {
+			t.Errorf("%v", err)
+		}
+	}
+	// No list, no program.
+	if r, err := (Checker{Program: "/nowhere/pfb-core"}).Check(t.Context(), json.RawMessage(`{}`), nil); r != nil || err != nil {
+		t.Fatal(r, err)
+	}
+}
+
+// TestRealCore has the Core named by PFB_CORE, as image/Containerfile installs it, judge the document.
+func TestRealCore(t *testing.T) {
+	program := os.Getenv("PFB_CORE")
+	if program == "" {
+		t.Skip("PFB_CORE names no Core")
+	}
+	c := Checker{Program: program, File: filepath.Join("testdata", "settings.json")}
+	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
+	if err != nil || !slices.Equal(r.Sets, []Set{{"pfB_Deny_Aggregated_v4", 4, "combined:deny"}, {"pfB_Deny_Aggregated_v6", 6, "combined:deny"}, {"pfB_Abuse_v4", 4, "ipl_1"}, {"pfB_Abuse_v6", 6, "ipl_2"}}) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	c.File = "/nowhere/settings.json"
+	r, err = c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"name":"Abuse"`, `"name":"Deny_Aggregated"`, 1)), secrets)
+	if err != nil || len(r.Problems) != 1 || r.Problems[0].Message.Key != nameReserved {
+		t.Fatalf("%+v %v", r, err)
+	}
+	bad := strings.NewReplacer(`"minute":45`, `"minute":44`, `"name":"Off"`, `"name":"DNSBLIP"`, `http://p.example:3128`, `http://p.example`, `https://y.example/a`, `/etc/passwd`).Replace(declaration)
+	if r, err = c.Check(t.Context(), json.RawMessage(bad), secrets); err != nil || len(r.Problems) == 0 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	for _, p := range r.Problems {
+		t.Logf("%s: %v", p.Path, p.Message)
+		if p.Path == "/pfblockerng" {
+			t.Errorf("%v has no place in the declaration", p.Message)
+		}
+	}
+}

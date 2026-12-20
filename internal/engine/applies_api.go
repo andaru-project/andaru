@@ -26,6 +26,7 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/identity"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/render"
 	"github.com/andaru-project/andaru/internal/secret"
 )
@@ -80,6 +81,15 @@ func isAppliesPath(path string) bool {
 	return path == appliesPath || strings.HasPrefix(path, appliesPath+"/")
 }
 
+// coreCheck has pfBlockerNG's Core judge the settings made of a declaration.
+var coreCheck = pfblockerng.Checker{}.Check
+
+// checkedLists are pfBlockerNG's lists for a render, as its Core judges them.
+func checkedLists(ctx context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) *render.Lists {
+	report, err := coreCheck(ctx, declaration, secrets)
+	return render.ListsOf(declaration, report, err)
+}
+
 // gatherGate collects everything the apply gates judge: the host, the rendered files and what is live now.
 func gatherGate(ctx context.Context, read hostReader, dir string, pointers generation.Pointers, value json.RawMessage, secrets map[string]secret.SecretValue, addonSecrets map[string]map[string]string, certificateKeys map[string]secret.SecretValue, catalog *addon.Catalog) (gateInput, error) {
 	gate := gateInput{Declaration: value}
@@ -95,7 +105,7 @@ func gatherGate(ctx context.Context, read hostReader, dir string, pointers gener
 		return gate, errors.Join(errInventory, err)
 	}
 	gate.BootUnit = read.BootUnit()
-	if gate.Result, err = render.Network(render.Input{Declaration: value, Secrets: secrets, AddonSecrets: addonSecrets, CertificateKeys: certificateKeys, Catalog: catalog, StateDir: read.StateDir, Links: gate.Links, Facts: facts, Script: renderScripts.render}); err != nil {
+	if gate.Result, err = render.Network(render.Input{Declaration: value, Lists: checkedLists(ctx, value, secrets), Secrets: secrets, AddonSecrets: addonSecrets, CertificateKeys: certificateKeys, Catalog: catalog, StateDir: read.StateDir, Links: gate.Links, Facts: facts, Script: renderScripts.render}); err != nil {
 		return gate, errors.Join(errRender, err)
 	}
 	if pointers.Live != nil {

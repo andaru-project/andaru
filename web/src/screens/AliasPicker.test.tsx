@@ -17,9 +17,11 @@ function MultiHarness({
   onSessionLost,
   family,
   excludeGroups,
+  lists,
   exclude,
 }: {
   api: ApiClient;
+  lists?: boolean;
   initial?: string[];
   onSessionLost?: () => void;
   family?: 'ipv4' | 'ipv6';
@@ -34,6 +36,7 @@ function MultiHarness({
         aliasType="addresses"
         family={family}
         excludeGroups={excludeGroups}
+        lists={lists}
         exclude={exclude}
         debounceMs={120}
         label="Addresses"
@@ -262,6 +265,20 @@ describe('AliasPicker', () => {
     await user.clear(multiInput);
     await user.type(multiInput, 'abc');
     await waitFor(() => expect(onSessionLost).toHaveBeenCalledTimes(1));
+  });
+
+  it('drops what it found when lists are no longer asked for', async () => {
+    const user = userEvent.setup({ delay: null });
+    fetchRoutes({ '/api/v1/config/aliases/search': () => jsonResponse(200, { state: 'saved', savedVersion: '4', items: [
+      { id: 'ipl_a', name: 'abuse', kind: 'list', family: 'ipv4', summary: '', score: 900, highlights: [{ text: 'abuse', match: true }] }] }) });
+    const api = new ApiClient('csrf');
+    const { rerender } = render(<MultiHarness api={api} lists />);
+    const input = screen.getByLabelText('Addresses', { selector: 'input' });
+    await user.type(input, 'abuse');
+    expect(await screen.findByRole('option', { hidden: true })).toHaveTextContent('abusepfBlockerNG IPv4 list');
+    rerender(<MultiHarness api={api} />);
+    expect(input).toHaveValue('');
+    expect(screen.queryByText('pfBlockerNG IPv4 list')).not.toBeInTheDocument();
   });
 
   it('accepts literal addresses and ports directly by click, Enter, or blur without creating aliases', async () => {

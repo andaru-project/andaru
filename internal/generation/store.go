@@ -22,6 +22,7 @@ import (
 	"github.com/andaru-project/andaru/internal/addonscript"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/redact"
 	"github.com/andaru-project/andaru/internal/secret"
 )
@@ -198,15 +199,17 @@ func allowed(path string) bool {
 	return ownPath.MatchString(path) || wireguardKey.MatchString(path) || pppOptions.MatchString(path) || pppUnit.MatchString(path) ||
 		addonContainer.MatchString(path) || addonService.MatchString(path) || addonSocket.MatchString(path) || addonDeviceDropIn.MatchString(path) || isAddonEnv(path) || isAddonSecret(path) || addonCert.MatchString(path) || addonSettings.MatchString(path) || addonBundle.MatchString(path) || isIPsecFile(path) || openvpnFile.MatchString(path) || openvpnUnit.MatchString(path) ||
 		path == catchAllPath || path == filterEntry || path == keaFile || path == kea6File || path == kea6Template || path == unboundFile || path == resolvedFile || path == upnpConf ||
-		path == journaldDropIn || path == journaldFirewallDropIn || path == metricsConf || path == metricsCert || path == metricsKey || path == nodeExporterEnv || path == syslogConf || path == syslogFirewallConf || path == syslogCA || path == webConf || path == engineWebConf || path == sshConf || path == sshKeys
+		path == journaldDropIn || path == journaldFirewallDropIn || path == metricsConf || path == metricsCert || path == metricsKey || path == nodeExporterEnv || path == syslogConf || path == syslogFirewallConf || path == syslogCA || path == webConf || path == engineWebConf || path == sshConf || path == sshKeys ||
+		path == pfblockerng.SettingsFile
 }
 
 // modeFor is the one mode a generation file may have: secrets are 0400; pppd options, Quadlets and add-on env files are
-// 0600; WireGuard keys 0640, for the systemd-network group; swanctl.conf, which holds pre-shared keys, 0600 and the
-// IPsec certificates' keys 0400, as are OpenVPN's keys and passwords.
+// 0600; WireGuard keys 0640, for the systemd-network group, as are the settings of pfBlockerNG's Core, for Core's group;
+// swanctl.conf, which holds pre-shared keys, 0600 and the IPsec certificates' keys 0400, as are OpenVPN's keys and
+// passwords.
 func modeFor(path string) string {
 	switch {
-	case wireguardKey.MatchString(path):
+	case wireguardKey.MatchString(path), path == pfblockerng.SettingsFile:
 		return "0640"
 	case isAddonSecret(path), addonCert.MatchString(path), addonSettings.MatchString(path), ipsecKey(path), openvpnSecret(path), path == metricsKey:
 		return "0400"

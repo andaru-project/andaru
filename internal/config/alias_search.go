@@ -26,6 +26,7 @@ type AliasSearchQuery struct {
 	Kind          string // optional sub-kind (host/network/range/group/url/hostnames) or protocol (tcp/udp/icmp/icmpv6/group)
 	Family        string // optional "ipv4" or "ipv6" (addresses only)
 	ExcludeGroups bool
+	Lists         bool   // also pfBlockerNG's alias lists that are on, which firewall rules may name (addresses only)
 	Exclude       string // optional alias ID to omit (for example, self when editing a group)
 	Limit         int    // defaults to 20, clamped to 1..50
 }
@@ -42,6 +43,7 @@ type AliasSearchItem struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Kind        string `json:"kind,omitempty"`
+	Family      string `json:"family,omitempty"` // of a pfBlockerNG list: an IPv4 and an IPv6 one may share a name
 	Protocol    string `json:"protocol,omitempty"`
 	// Summary is the alias's content, only data: addresses, ports, member names. SummaryHighlights split it.
 	Summary string `json:"summary"`
@@ -64,10 +66,17 @@ type AliasSearchView struct {
 func (s *Store) SearchAliases(ctx context.Context, query AliasSearchQuery) (AliasSearchView, error) {
 	var snapshot aliasSet
 	var savedVersion Version
+	families := map[string]string{}
 	if err := s.read(ctx, "", nil, func(state savedState, _ VersionInfo) error {
 		savedVersion = state.Version
 		if query.Type == "addresses" {
 			snapshot.Addresses = slices.Clone(state.Config.Aliases.Addresses)
+			if query.Lists {
+				snapshot.Addresses = append(snapshot.Addresses, state.Config.PfBlockerNG.searchable(query.Family)...)
+				for _, l := range state.Config.PfBlockerNG.IPLists {
+					families[l.ID] = l.Family
+				}
+			}
 		} else if query.Type == "ports" {
 			snapshot.Ports = slices.Clone(state.Config.Aliases.Ports)
 		}
@@ -75,7 +84,11 @@ func (s *Store) SearchAliases(ctx context.Context, query AliasSearchQuery) (Alia
 	}); err != nil {
 		return AliasSearchView{}, err
 	}
-	return searchAliasesInSet(ctx, &snapshot, savedVersion, query)
+	view, err := searchAliasesInSet(ctx, &snapshot, savedVersion, query)
+	for i := range view.Items {
+		view.Items[i].Family = families[view.Items[i].ID]
+	}
+	return view, err
 }
 
 func searchAliasesInDeclaration(d *declaration, savedVersion Version, query AliasSearchQuery) AliasSearchView {

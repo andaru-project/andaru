@@ -460,6 +460,13 @@ export interface CatalogArgs {
   "aliases.kind.portGroup": Record<never, never>;
   "aliases.kind.range": Record<never, never>;
   "aliases.kind.url": Record<never, never>;
+  "aliases.list.combined.deny": Record<never, never>;
+  "aliases.list.combined.match": Record<never, never>;
+  "aliases.list.combined.native": Record<never, never>;
+  "aliases.list.combined.permit": Record<never, never>;
+  "aliases.list.ipv4": Record<never, never>;
+  "aliases.list.ipv6": Record<never, never>;
+  "aliases.list.named": { list: string | number; name: string | number };
   "aliases.literal.anyType": { protocol: string | number };
   "aliases.literal.host": { family: string | number };
   "aliases.literal.icmpTypes": { count: number; protocol: string | number };

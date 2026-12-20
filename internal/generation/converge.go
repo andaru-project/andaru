@@ -18,7 +18,7 @@ import (
 
 // heldRoots are the directories under /run, besides /run/andaru-*, that hold files allowed names.
 var heldRoots = []string{"/run/systemd/network", "/run/systemd/system", "/run/systemd/resolved.conf.d",
-	"/run/systemd/journald.conf.d", "/run/systemd/journald@firewall.conf.d", "/run/containers/systemd"}
+	"/run/systemd/journald.conf.d", "/run/systemd/journald@firewall.conf.d", "/run/containers/systemd", "/run/pfblockerng"}
 
 // held is what the box holds of Andaru's files now, as the set a converge replaces: each file allowed names with its
 // digest, and its content for swanctl.conf and the CRLs. A rootless add-on's user owns its runtime directory, so that
@@ -227,6 +227,9 @@ func (r Realizer) converge(ctx context.Context, target []placed, chain [][]place
 				}
 			}
 		}
+	}
+	if err := r.stopPfBlockerNG(ctx, held, target); err != nil {
+		return err
 	}
 	recreateWG := r.changedWireGuard(held, target)
 	if err := r.place(held, target); err != nil {

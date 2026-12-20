@@ -29,6 +29,12 @@ Describe 'pfBlockerNG packaging'
     The lines of output should equal 4
   End
 
+  It 'makes the folder that the Outpost serves local feeds from'
+    folder=$(sed -n 's/.*--feed-local-dir \([^ ]*\)$/\1/p' "$outpost")
+    When call grep -cxF "d $folder 0755 root root -" "$root/packaging/tmpfiles.d/andaru.conf"
+    The output should equal 1
+  End
+
   It 'keeps Core from running a program it stores'
     When call grep -cx 'NoExecPaths=/var/lib/pfblockerng/core' "$core"
     The output should equal 1

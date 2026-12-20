@@ -565,6 +565,7 @@ export class ApiClient {
     if (params.kind) query.set('kind', params.kind);
     if (params.family) query.set('family', params.family);
     if (params.excludeGroups) query.set('excludeGroups', 'true');
+    if (params.lists) query.set('lists', 'true');
     if (params.exclude) query.set('exclude', params.exclude);
     if (params.limit !== undefined) query.set('limit', String(params.limit));
     return this.request<AliasSearchResponse>(`/api/v1/config/aliases/search?${query.toString()}`, signal ? { signal } : {});

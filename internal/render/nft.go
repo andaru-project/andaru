@@ -22,6 +22,7 @@ const (
 	addonsInterfaceZoneConflict       msg.Key = "render.addons.interfaceZoneConflict"
 	filterForeignFilter               msg.Key = "render.filter.foreignFilter"
 	filterManagementRequiredIpsec     msg.Key = "render.filter.managementRequiredIpsec"
+	filterManagementRequiredLists     msg.Key = "render.filter.managementRequiredLists"
 	filterManagementRequiredMetrics   msg.Key = "render.filter.managementRequiredMetrics"
 	filterManagementRequiredOpenvpn   msg.Key = "render.filter.managementRequiredOpenvpn"
 	filterManagementRequiredRules     msg.Key = "render.filter.managementRequiredRules"
@@ -107,6 +108,7 @@ type filter struct {
 	R        *renderer // exported: the renderer holds secret values, which internal/secretcheck keeps out of unexported fields
 	sets     []string
 	families map[string]map[family][]string // address ID -> family -> nft elements; a family it has no set for is absent
+	lists    map[string]map[family]string   // pfBlockerNG's sets by what names them, as List.ID, and their family
 	services map[string]service
 	// reflection is set once any NAT entry reflects; it adds the internal sets and the hairpin masquerade.
 	reflection bool
@@ -128,6 +130,9 @@ func (r *renderer) filterChains() {
 	if !d.filtered() {
 		if len(d.Rules) > 0 || d.NAT.Outbound.Mode == "automatic" || len(d.NAT.PortForwards)+len(d.NAT.OneToOne) > 0 {
 			r.find("error", "MANAGEMENT_REQUIRED", "/management", msg.New(filterManagementRequiredRules))
+		}
+		if r.In.Lists != nil {
+			r.find("error", "MANAGEMENT_REQUIRED", "/management", msg.New(filterManagementRequiredLists))
 		}
 		// A tunnel forwards, and only the packet filter keeps forwarding in its zone.
 		if slices.ContainsFunc(d.VPN.WireGuard, func(w wireguardInterface) bool { return w.Enabled }) {
@@ -427,7 +432,9 @@ func (r *renderer) filterChains() {
 	// Every line above decides before pfBlockerNG's lists do: no list, also not one with the administrator's own address,
 	// takes management away.
 	listsAt := len(input)
-	listsBefore, listsAfter := f.listRules(true, false, "").placed(place)
+	inputLists := f.listRules(true, false, "")
+	inputLists.permit = nil // an accept rule for a whole list would open SSH and metrics on the WAN address: an own rule that names a list does
+	listsBefore, listsAfter := inputLists.placed(place)
 	input = append(input, r.wireguardListeners()...)
 	input = append(input, r.ipsecListeners()...)
 	upnpInput, upnpForward, upnpMarkLine := r.upnpFilter(len(reqids) > 0)
@@ -604,6 +611,9 @@ func (r *renderer) filterChains() {
 	}
 	if len(upnpForward) > 0 {
 		nftSources = append(nftSources, "/upnp")
+	}
+	if r.In.Lists != nil {
+		nftSources = append(nftSources, "/pfblockerng")
 	}
 	if len(metricsInput) > 0 {
 		nftSources = append(nftSources, "/metrics")
@@ -791,6 +801,9 @@ func (f *filter) addrExpr(ref string, fam family) (string, bool) {
 	if f.has(ref, fam) {
 		return fmt.Sprintf("@%s_%d", setName(ref), fam), true
 	}
+	if name := f.lists[ref][fam]; name != "" {
+		return "@" + name, true
+	}
 	if lfam, elem := parseAddrLiteral(ref); lfam == fam {
 		return elem, true
 	}
@@ -926,6 +939,88 @@ func ipKey(f family) string {
 	return "ip6"
 }
 
+// match is a part of a line, which matches packets of one family, or of any (0).
+type match struct {
+	expr string
+	fam  family
+}
+
+// side renders one side of a rule: a match for each of its zones and addresses. iface and dir are nft's words for it.
+func (f *filter) side(s ruleSide, iface, dir string) []match {
+	var addresses []match
+	switch {
+	case len(s.Addresses) == 0:
+		addresses = []match{{}}
+	case s.Not:
+		for _, fam := range []family{4, 6} {
+			none := f.negatedAddrMatches(s.Addresses, fam, dir, false)
+			if len(none) == 0 {
+				// Nothing of this family is left out, so all of it matches.
+				none = []string{fmt.Sprintf("meta nfproto ipv%d", fam)}
+			}
+			addresses = append(addresses, match{strings.Join(none, " "), fam})
+		}
+	default:
+		for _, ref := range s.Addresses {
+			for _, fam := range []family{4, 6} {
+				if expr, ok := f.addrExpr(ref, fam); ok {
+					addresses = append(addresses, match{fmt.Sprintf("%s %s %s", ipKey(fam), dir, expr), fam})
+				}
+			}
+		}
+	}
+	var zones []string
+	unbound := 0
+	for _, z := range s.Zones {
+		if f.unbound[z] {
+			unbound++
+			continue
+		}
+		// The firewall is no interface: the input chain is what makes a rule one to it.
+		if z != firewallZone {
+			zones = append(zones, f.zoneMatches(z, iface)...)
+		}
+	}
+	if unbound > 0 && unbound == len(s.Zones) {
+		return nil // every zone it names is unbound here: it matches nothing on this node
+	}
+	if len(zones) == 0 {
+		zones = []string{""}
+	}
+	var out []match
+	for _, z := range zones {
+		for _, a := range addresses {
+			out = append(out, match{strings.TrimSpace(z + " " + a.expr), a.fam})
+		}
+	}
+	return out
+}
+
+// servicesOf are the services a rule's ports name, the members of each group among them; one of no protocol, which matches
+// anything, when it names none.
+func (f *filter) servicesOf(ports []string) []service {
+	if len(ports) == 0 {
+		return []service{{}}
+	}
+	var services []service
+	for _, id := range ports {
+		s, ok := f.resolveService(id)
+		if !ok {
+			continue
+		}
+		if s.Protocol != "group" {
+			services = append(services, s)
+			continue
+		}
+		for _, m := range s.Members {
+			if ms, ok := f.resolveService(m); ok {
+				services = append(services, ms)
+			}
+		}
+	}
+	return services
+}
+
 // rule renders one rule as nft lines: one per zone, address alias and port alias of each side, and family.
 // Within a side the zone and the address must both match, so they share a line; the zones are alternatives, and
 // so are the addresses, unless the side says "not": then one line names them all.
@@ -933,79 +1028,8 @@ func (f *filter) rule(r rule) []string {
 	if !r.Enabled {
 		return nil
 	}
-	type match struct {
-		expr string
-		fam  family // 0: any family
-	}
-	side := func(s ruleSide, iface, dir string) []match {
-		var addresses []match
-		switch {
-		case len(s.Addresses) == 0:
-			addresses = []match{{}}
-		case s.Not:
-			for _, fam := range []family{4, 6} {
-				none := f.negatedAddrMatches(s.Addresses, fam, dir, false)
-				if len(none) == 0 {
-					// Nothing of this family is left out, so all of it matches.
-					none = []string{fmt.Sprintf("meta nfproto ipv%d", fam)}
-				}
-				addresses = append(addresses, match{strings.Join(none, " "), fam})
-			}
-		default:
-			for _, ref := range s.Addresses {
-				for _, fam := range []family{4, 6} {
-					if expr, ok := f.addrExpr(ref, fam); ok {
-						addresses = append(addresses, match{fmt.Sprintf("%s %s %s", ipKey(fam), dir, expr), fam})
-					}
-				}
-			}
-		}
-		var zones []string
-		unbound := 0
-		for _, z := range s.Zones {
-			if f.unbound[z] {
-				unbound++
-				continue
-			}
-			// The firewall is no interface: the input chain is what makes a rule one to it.
-			if z != firewallZone {
-				zones = append(zones, f.zoneMatches(z, iface)...)
-			}
-		}
-		if unbound > 0 && unbound == len(s.Zones) {
-			return nil // every zone it names is unbound here: it matches nothing on this node
-		}
-		if len(zones) == 0 {
-			zones = []string{""}
-		}
-		var out []match
-		for _, z := range zones {
-			for _, a := range addresses {
-				out = append(out, match{strings.TrimSpace(z + " " + a.expr), a.fam})
-			}
-		}
-		return out
-	}
-	from, to := side(r.From, "iifname", "saddr"), side(r.To, "oifname", "daddr")
-	services := []service{{}}
-	if len(r.Ports) > 0 {
-		services = nil
-		for _, id := range r.Ports {
-			s, ok := f.resolveService(id)
-			if !ok {
-				continue
-			}
-			if s.Protocol != "group" {
-				services = append(services, s)
-				continue
-			}
-			for _, m := range s.Members {
-				if ms, ok := f.resolveService(m); ok {
-					services = append(services, ms)
-				}
-			}
-		}
-	}
+	from, to := f.side(r.From, "iifname", "saddr"), f.side(r.To, "oifname", "daddr")
+	services := f.servicesOf(r.Ports)
 	var lines []string
 	for _, a := range from {
 		for _, b := range to {

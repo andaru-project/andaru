@@ -1606,6 +1606,29 @@
         "dns": {
           "$ref": "#/$defs/dnsService"
         },
+        "pfblockerng": {
+          "type": "object",
+          "properties": {
+            "ipLists": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbListStored"
+              },
+              "maxItems": 1000
+            },
+            "credentials": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbCredentialsStored"
+              },
+              "maxItems": 200
+            },
+            "ipSettings": {
+              "$ref": "#/$defs/pfbIPSettingsStored"
+            }
+          },
+          "additionalProperties": false
+        },
         "ddns": {
           "type": "array",
           "maxItems": 256,
@@ -1864,6 +1887,29 @@
         },
         "dns": {
           "$ref": "#/$defs/dnsService"
+        },
+        "pfblockerng": {
+          "type": "object",
+          "properties": {
+            "ipLists": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbListStored"
+              },
+              "maxItems": 1000
+            },
+            "credentials": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbCredentialsView"
+              },
+              "maxItems": 200
+            },
+            "ipSettings": {
+              "$ref": "#/$defs/pfbIPSettingsView"
+            }
+          },
+          "additionalProperties": false
         },
         "ddns": {
           "type": "array",
@@ -2665,6 +2711,223 @@
                 "type": "object",
                 "properties": {
                   "op": {
+                    "const": "create"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.ipLists"
+                    ]
+                  },
+                  "localId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  },
+                  "before": {
+                    "$ref": "#/$defs/pfbListID"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbListWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.ipLists"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbListWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.ipLists"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "order"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.ipLists"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/pfbListID"
+                    },
+                    "maxItems": 1000
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "create"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.credentials"
+                    ]
+                  },
+                  "localId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbCredentialsWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.credentials"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbCredentialsWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.credentials"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.ipSettings"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbIPSettingsWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
                     "const": "delete"
                   },
                   "collection": {
@@ -2676,7 +2939,8 @@
                       "metrics",
                       "logs",
                       "system",
-                      "oidc"
+                      "oidc",
+                      "pfblockerng.ipSettings"
                     ]
                   },
                   "expectedVersion": {
@@ -8903,6 +9167,613 @@
           "required": [
             "id"
           ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbListID": {
+      "type": "string",
+      "pattern": "^ipl_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "pfbCredentialsID": {
+      "type": "string",
+      "pattern": "^fcr_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "pfbCredentialsRef": {
+      "type": "string",
+      "pattern": "^(fcr_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
+    },
+    "pfbSlot": {
+      "type": "object",
+      "properties": {
+        "weekday": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7
+        },
+        "hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "minute": {
+          "enum": [
+            0,
+            15,
+            30,
+            45
+          ]
+        }
+      },
+      "required": [
+        "weekday",
+        "hour",
+        "minute"
+      ],
+      "additionalProperties": false
+    },
+    "pfbListRule": {
+      "type": "object",
+      "properties": {
+        "zones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/zoneRef"
+          },
+          "maxItems": 1000
+        },
+        "addresses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/addressRef"
+          },
+          "maxItems": 1000
+        },
+        "not": {
+          "type": "boolean"
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/portAliasRef"
+          },
+          "maxItems": 1000
+        }
+      },
+      "additionalProperties": false
+    },
+    "pfbFeed": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_]+$"
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "format": {
+          "enum": [
+            "auto",
+            "regex",
+            "whois",
+            "asn",
+            "rsync"
+          ]
+        },
+        "state": {
+          "enum": [
+            "enabled",
+            "disabled",
+            "hold",
+            "flex"
+          ]
+        },
+        "credential": {
+          "$ref": "#/$defs/pfbCredentialsRef"
+        },
+        "userField": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_]{1,64}$"
+        },
+        "passwordField": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_]{1,64}$"
+        },
+        "headers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 1024
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "format",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "pfbListFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/pfbListID"
+            },
+            "name": {
+              "pattern": "^[A-Za-z0-9_]{1,24}$"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "family": {
+              "enum": [
+                "ipv4",
+                "ipv6"
+              ]
+            },
+            "action": {
+              "enum": [
+                "deny",
+                "permit",
+                "match",
+                "alias"
+              ]
+            },
+            "contents": {
+              "enum": [
+                "deny",
+                "permit",
+                "match",
+                "native"
+              ]
+            },
+            "inbound": {
+              "$ref": "#/$defs/pfbListRule"
+            },
+            "outbound": {
+              "$ref": "#/$defs/pfbListRule"
+            },
+            "update": {
+              "type": "object",
+              "properties": {
+                "every": {
+                  "enum": [
+                    "never",
+                    "1h",
+                    "2h",
+                    "3h",
+                    "4h",
+                    "6h",
+                    "8h",
+                    "12h",
+                    "daily",
+                    "weekly"
+                  ]
+                },
+                "at": {
+                  "$ref": "#/$defs/pfbSlot"
+                }
+              },
+              "required": [
+                "every"
+              ],
+              "additionalProperties": false
+            },
+            "downloadFrom": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "script": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^ip_pre_[A-Za-z0-9_]+\\.star$"
+            },
+            "entries": {
+              "type": "string",
+              "maxLength": 262144
+            },
+            "resolveEntries": {
+              "type": "boolean"
+            },
+            "feeds": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbFeed"
+              },
+              "maxItems": 500
+            }
+          },
+          "required": [
+            "enabled",
+            "family",
+            "action",
+            "update"
+          ]
+        }
+      ]
+    },
+    "pfbListStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbListFields"
+        },
+        {
+          "type": "object",
+          "required": [
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbListWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbListFields"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbCredentialsFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/pfbCredentialsID"
+            }
+          }
+        }
+      ]
+    },
+    "pfbCredentialsStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbCredentialsFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "secrets": {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 16,
+              "propertyNames": {
+                "pattern": "^[A-Za-z0-9_]{1,64}$"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/secretRef"
+              }
+            }
+          },
+          "required": [
+            "secrets",
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbCredentialsWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbCredentialsFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "secrets": {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 16,
+              "propertyNames": {
+                "pattern": "^[A-Za-z0-9_]{1,64}$"
+              },
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "allOf": [
+                      {
+                        "$ref": "#/$defs/secretWrite"
+                      },
+                      {
+                        "properties": {
+                          "set": {
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "maxProperties": 0
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "secrets"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbCredentialsView": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbCredentialsFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "secrets": {
+              "type": "object",
+              "minProperties": 1,
+              "maxProperties": 16,
+              "propertyNames": {
+                "pattern": "^[A-Za-z0-9_]{1,64}$"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/secretView"
+              }
+            }
+          },
+          "required": [
+            "secrets",
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbIPSettingsFields": {
+      "type": "object",
+      "properties": {
+        "place": {
+          "enum": [
+            "listsFirst",
+            "ownBeforeDeny",
+            "ownFirst"
+          ]
+        },
+        "deduplicate": {
+          "type": "boolean"
+        },
+        "aggregate": {
+          "type": "boolean"
+        },
+        "combined": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "deny",
+              "permit",
+              "match",
+              "native"
+            ]
+          },
+          "maxItems": 4,
+          "uniqueItems": true
+        },
+        "scheduledUpdates": {
+          "type": "boolean"
+        },
+        "updateAt": {
+          "$ref": "#/$defs/pfbSlot"
+        },
+        "applyWindow": {
+          "type": "string",
+          "maxLength": 11,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "maxFailures": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "checkText": {
+          "type": "boolean"
+        },
+        "blockPrivateHosts": {
+          "type": "boolean"
+        },
+        "allowedHosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "maxItems": 1000
+        }
+      },
+      "required": [
+        "place",
+        "deduplicate",
+        "aggregate",
+        "scheduledUpdates",
+        "updateAt",
+        "checkText",
+        "blockPrivateHosts"
+      ]
+    },
+    "pfbIPSettingsStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbIPSettingsFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "proxy": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "minLength": 1
+                },
+                "username": {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                "password": {
+                  "$ref": "#/$defs/secretRef"
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "additionalProperties": false
+            },
+            "ipinfoToken": {
+              "$ref": "#/$defs/secretRef"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbIPSettingsWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbIPSettingsFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "proxy": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "minLength": 1
+                },
+                "username": {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                "password": {
+                  "oneOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/secretWrite"
+                        },
+                        {
+                          "properties": {
+                            "set": {
+                              "minLength": 1
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "maxProperties": 0
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "additionalProperties": false
+            },
+            "ipinfoToken": {
+              "oneOf": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/secretWrite"
+                    },
+                    {
+                      "properties": {
+                        "set": {
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "object",
+                  "maxProperties": 0
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbIPSettingsView": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbIPSettingsFields"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "proxy": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "minLength": 1
+                },
+                "username": {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                "password": {
+                  "$ref": "#/$defs/secretView"
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "additionalProperties": false
+            },
+            "ipinfoToken": {
+              "$ref": "#/$defs/secretView"
+            }
+          }
         }
       ],
       "unevaluatedProperties": false

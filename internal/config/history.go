@@ -713,6 +713,43 @@ func realized(value json.RawMessage) []byte {
 			}
 		}
 	}
+	if raw, ok := d["pfblockerng"]; ok {
+		var p struct {
+			IPLists     []map[string]any `json:"ipLists,omitempty"`
+			Credentials []map[string]any `json:"credentials,omitempty"`
+			IPSettings  map[string]any   `json:"ipSettings,omitempty"`
+		}
+		if json.Unmarshal(raw, &p) != nil {
+			return value
+		}
+		delete(d, "pfblockerng")
+		// With no list on, pfBlockerNG has no settings file and does not run.
+		if slices.ContainsFunc(p.IPLists, func(l map[string]any) bool { return l["enabled"] == true }) {
+			for _, o := range slices.Concat(p.IPLists, p.Credentials) {
+				delete(o, "description")
+			}
+			references := []any{p.IPSettings["ipinfoToken"]}
+			if proxy, ok := p.IPSettings["proxy"].(map[string]any); ok {
+				references = append(references, proxy["password"])
+			}
+			for _, c := range p.Credentials {
+				delete(c, "name")
+				secrets, _ := c["secrets"].(map[string]any)
+				references = slices.AppendSeq(references, maps.Values(secrets))
+			}
+			for _, ref := range references {
+				if view, ok := ref.(map[string]any); ok {
+					delete(view, "updatedAt")
+					delete(view, "version")
+				}
+			}
+			b, err := json.Marshal(p)
+			if err != nil {
+				return value
+			}
+			d["pfblockerng"] = b
+		}
+	}
 	// A secret view says when its secret last changed; the secret itself is compared in SameRealization, so a
 	// secret changed and changed back realizes as before.
 	var links []map[string]json.RawMessage
@@ -828,6 +865,9 @@ func (s *Store) realizationInput(ctx context.Context, version *Version, held boo
 				addCertKey(m.Certificate, coreValue(state.Secrets, c.KeyRef.Secret))
 			}
 		}
+		for _, s := range state.Config.PfBlockerNG.realizedSecrets() {
+			result.Secrets[s.ref.Secret] = coreValue(state.Secrets, s.ref.Secret)
+		}
 		for i := range state.Config.Addons {
 			a := &state.Config.Addons[i]
 			if !a.Enabled {
@@ -871,6 +911,10 @@ func orderedIDs(d *declaration, collection string) []string {
 	case "nat.oneToOne":
 		for _, o := range d.NAT.OneToOne {
 			ids = append(ids, o.ID)
+		}
+	case "pfblockerng.ipLists":
+		for _, l := range d.PfBlockerNG.IPLists {
+			ids = append(ids, l.ID)
 		}
 	}
 	return ids

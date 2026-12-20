@@ -102,7 +102,7 @@ The actual OpenAPI 3.1 document is embedded from [`internal/engine/openapi.json`
 | `POST /api/v1/aliases/addresses/{id}/refresh` | Ask for such an alias's list now, for its saved source and its live one (`configuration.write`): 202 `{"request": "<id>"}`, the saved source's request; within 10 s of the last refresh of the alias, 202 with that refresh's request and nothing sent; 404 for an ID that is not an alias of the saved head; 503 when the request cannot be recorded, and then it is not sent |
 | `GET /api/v1/status/ddns` | Each dynamic DNS entry's run state (`status.read`): see [Dynamic DNS](#dynamic-dns) |
 | `POST /api/v1/ddns/{id}/update` | Send an enabled dynamic DNS entry's addresses now (`configuration.write`), audited as `ddns.update`: 202 `{"ok": true}`; within 10 s of the entry's last one, 429 `RATE_LIMITED` with `Retry-After`; 404 for an ID that is no enabled entry |
-| `GET /api/v1/config/aliases/search` | Similarity search over saved address or port aliases (`type`, optional `q`, `kind`, `family`, `excludeGroups` (for a group's member picker: it also leaves out address aliases fed from a URL or host names, which cannot be members), `exclude`, `limit`); when `q` is omitted or blank, returns eligible aliases ordered by name up to `limit`, otherwise returns ranked matches with highlight segments |
+| `GET /api/v1/config/aliases/search` | Similarity search over saved address or port aliases (`type`, optional `q`, `kind`, `family`, `excludeGroups` (for a group's member picker: it also leaves out address aliases fed from a URL or host names, which cannot be members), `exclude`, `limit`, `lists` (`true`: also pfBlockerNG's alias lists that are on)); when `q` is omitted or blank, returns eligible aliases ordered by name up to `limit`, otherwise returns ranked matches with highlight segments |
 | `GET/POST /api/v1/config/rules` | The firewall rules in execution order with the list's `version`; `POST ?before=<rule id>` places a new rule |
 | `GET/PUT/DELETE /api/v1/config/rules/{id}` | One rule, version-checked like any object |
 | `PUT /api/v1/config/rules/order` | Reorder the rules: every rule ID once, `If-Match: "order.N"`; replies with the new `order` and its `version` |
@@ -110,6 +110,9 @@ The actual OpenAPI 3.1 document is embedded from [`internal/engine/openapi.json`
 | `GET/PUT/DELETE /api/v1/config/nat/{list}/{id}` | One NAT entry, version-checked like any object |
 | `PUT /api/v1/config/nat/{list}/order` | Reorder a NAT list, as for the rules |
 | `GET/PUT/DELETE /api/v1/config/management`, `/api/v1/config/nat/outbound` | Single objects, `If-Match: "management.N"` / `"nat.outbound.N"`, `0` while unset; a read of an unset one answers `{"value":null,"version":"0"}`, as for every singleton |
+| `GET/POST /api/v1/config/pfblockerng/ipLists`, `GET/PUT/DELETE …/ipLists/{id}`, `PUT …/ipLists/order` | pfBlockerNG's IP lists in order, as the rules are. `pfb-core` checks a save that changes what it reads |
+| `GET/POST /api/v1/config/pfblockerng/credentials`, `GET/PUT/DELETE …/credentials/{id}` | The credentials that feeds sign in with, their secrets by field |
+| `GET/PUT/DELETE /api/v1/config/pfblockerng/ipSettings` | The settings of all IP lists, `If-Match: "pfblockerng.ipSettings.N"`, `0` while unset |
 | `GET/POST /api/v1/config/dhcp`, `GET/PUT/DELETE /api/v1/config/dhcp/{id}` | DHCP servers, one per served segment |
 | `GET/PUT/DELETE /api/v1/config/dns` | The DNS service, `If-Match: "dns.N"`, `0` while unset |
 | `POST /api/v1/backups` | Portable ZIP without secrets, or passphrase-encrypted age archive when secrets are explicitly selected |

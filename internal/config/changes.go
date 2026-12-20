@@ -34,6 +34,7 @@ const (
 	changesBeforeOnlyForRuleCreate     msg.Key = "config.changes.beforeOnlyForRuleCreate"
 	changesChannelSecretUnresolved     msg.Key = "config.changes.channelSecretUnresolved"
 	changesCreateIdAssigned            msg.Key = "config.changes.createIdAssigned"
+	changesPfBlockerNGSecretUnresolved msg.Key = "config.changes.pfblockerngSecretUnresolved"
 	changesDdnsSecretUnresolved        msg.Key = "config.changes.ddnsSecretUnresolved"
 	changesMetricsSecretUnresolved     msg.Key = "config.changes.metricsSecretUnresolved"
 	changesOidcSecretUnresolved        msg.Key = "config.changes.oidcSecretUnresolved"
@@ -103,6 +104,8 @@ type Changes struct {
 	assigned map[int]string
 	// addonUpdate is the digest of the catalog entry the batch's add-on replace moves to (UpdateAddon).
 	addonUpdate string
+	// checkLists judges pfBlockerNG's section once it is valid by itself, when the batch changes it or its secrets.
+	checkLists func(*declaration, secretDocument) []FieldError
 	// keepAddon turns the batch's add-on delete into an uninstall that keeps the settings (UninstallAddon).
 	keepAddon bool
 }
@@ -293,9 +296,9 @@ func initialState() savedState {
 // Ordered collections keep their order; their list is versioned under {collection, collection}.
 // Singletons are versioned the same way and written with replace or delete.
 var (
-	orderedCollections = []string{"rules", "nat.portForwards", "nat.oneToOne"}
-	singletons         = []string{"management", "nat.outbound", "dns", "upnp", "metrics", "logs", "system", "oidc"}
-	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns"}, append(slices.Clone(orderedCollections), singletons...)...)
+	orderedCollections = []string{"rules", "nat.portForwards", "nat.oneToOne", "pfblockerng.ipLists"}
+	singletons         = []string{"management", "nat.outbound", "dns", "upnp", "metrics", "logs", "system", "oidc", "pfblockerng.ipSettings"}
+	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns", "pfblockerng.credentials"}, append(slices.Clone(orderedCollections), singletons...)...)
 )
 
 func validCollection(s string) bool { return slices.Contains(collections, s) }
@@ -312,7 +315,7 @@ func versionOf(s *savedState, key objectKey) objectVersion {
 }
 
 // idPrefixes are the prefixes of the IDs the engine assigns, by collection.
-var idPrefixes = map[string]string{"links": "lnk", "segments": "seg", "zones": "zon", "roles": "rol", "aliases.addresses": "adr", "aliases.ports": "svc", "rules": "rul", "dhcp": "dhp", "dhcp6": "dh6", "virtualAddresses": "vip", "notifications.channels": "ntf", "nat.portForwards": "pfw", "nat.oneToOne": "oto", "pki.cas": "ca", "pki.certificates": "crt", "pki.tlsCryptKeys": "tck", "acme.accounts": "aca", "acme.orders": "aco", "routes": "rte", "vpn.wireguard": "wg", "vpn.wireguard.peers": "wgp", "vpn.ipsec": "ips", "vpn.openvpn": "ovp", "ddns": "ddn"}
+var idPrefixes = map[string]string{"links": "lnk", "segments": "seg", "zones": "zon", "roles": "rol", "aliases.addresses": "adr", "aliases.ports": "svc", "rules": "rul", "dhcp": "dhp", "dhcp6": "dh6", "virtualAddresses": "vip", "notifications.channels": "ntf", "nat.portForwards": "pfw", "nat.oneToOne": "oto", "pki.cas": "ca", "pki.certificates": "crt", "pki.tlsCryptKeys": "tck", "acme.accounts": "aca", "acme.orders": "aco", "routes": "rte", "vpn.wireguard": "wg", "vpn.wireguard.peers": "wgp", "vpn.ipsec": "ips", "vpn.openvpn": "ovp", "ddns": "ddn", "pfblockerng.ipLists": "ipl", "pfblockerng.credentials": "fcr"}
 
 // NewID allocates an ID for a new object of collection, as a create does.
 func NewID(collection string) (string, error) { return newID(collection) }
@@ -439,6 +442,15 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	for i := range d.DDNS {
 		m[objectKey{"ddns", d.DDNS[i].ID}] = &d.DDNS[i]
+	}
+	for i := range d.PfBlockerNG.IPLists {
+		m[objectKey{"pfblockerng.ipLists", d.PfBlockerNG.IPLists[i].ID}] = &d.PfBlockerNG.IPLists[i]
+	}
+	for i := range d.PfBlockerNG.Credentials {
+		m[objectKey{"pfblockerng.credentials", d.PfBlockerNG.Credentials[i].ID}] = &d.PfBlockerNG.Credentials[i]
+	}
+	if d.PfBlockerNG.IPSettings != nil {
+		m[listKey("pfblockerng.ipSettings")] = d.PfBlockerNG.IPSettings
 	}
 	return m
 }
@@ -778,7 +790,13 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
 			}
 		}
-		if op.Collection == "metrics" || op.Collection == "oidc" {
+		if op.Collection == "pfblockerng.credentials" {
+			before, _ := before[key].(*pfbCredentials)
+			if path, e := keepSecrets(value, before.stored()); path != "" {
+				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
+			}
+		}
+		if op.Collection == "metrics" || op.Collection == "oidc" || op.Collection == "pfblockerng.ipSettings" {
 			if path, e := prepareKept(secretFields(op.Collection, value), before[key]); path != "" {
 				return empty, fault("VALIDATION_FAILED", input.path(i, path, true), e.(*msg.Error)) // a path comes with a *msg.Error
 			}
@@ -819,9 +837,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 				if old, ok := before[key].(*link); ok && old.Password != nil {
 					value["password"] = old.Password
 				}
-			} else if ref := acmeRefAt(before[key], f.path); ref != nil && op.Op == "replace" && op.Collection != "metrics" {
+			} else if ref := acmeRefAt(before[key], f.path); ref != nil && op.Op == "replace" && op.Collection != "metrics" && op.Collection != "pfblockerng.ipSettings" {
 				// Keep omitted ACME secrets on replace, except eabHmacRef when EAB is cleared. The metrics listener's
-				// method decides its secrets: one left out goes with the method that held it.
+				// method decides its secrets: one left out goes with the method that held it, and pfBlockerNG's proxy with its password.
 				if f.path != "/eabHmacRef" || value["eabKeyId"] != nil && value["eabKeyId"] != "" {
 					f.parent[f.name] = ref
 				}
@@ -907,6 +925,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	if d.DDNS, e = rewrite(d.DDNS, "ddns", writes, deleted, createKeys, func(x ddnsEntry) string { return x.ID }); e != nil {
 		return empty, e
 	}
+	if d.PfBlockerNG.Credentials, e = rewrite(d.PfBlockerNG.Credentials, "pfblockerng.credentials", writes, deleted, createKeys, func(x pfbCredentials) string { return x.ID }); e != nil {
+		return empty, e
+	}
 	// Before the secrets are pruned and the result is validated: the write it allows saves the saved entry.
 	if errs := checkUnavailableAddons(catalog, &current.Config, &d, writes, setters); len(errs) > 0 {
 		return empty, rebaseValidation(validationError(errs), &d, origins, input)
@@ -950,6 +971,8 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			f = rewriteOrdered(&d.NAT.PortForwards, col, func(x portForward) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
 		case "nat.oneToOne":
 			f = rewriteOrdered(&d.NAT.OneToOne, col, func(x oneToOne) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
+		case "pfblockerng.ipLists":
+			f = rewriteOrdered(&d.PfBlockerNG.IPLists, col, func(x pfbIPList) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
 		}
 		if f != nil {
 			return empty, f
@@ -1024,6 +1047,15 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid))
 		}
 		d.OIDC = &s
+	}
+	if deleted[listKey("pfblockerng.ipSettings")] {
+		d.PfBlockerNG.IPSettings = nil
+	} else if raw, ok := writes[listKey("pfblockerng.ipSettings")]; ok {
+		var s pfbIPSettings
+		if e := json.Unmarshal(raw, &s); e != nil {
+			return empty, fault("VALIDATION_FAILED", "", msg.New(changesTypedObjectInvalid))
+		}
+		d.PfBlockerNG.IPSettings = &s
 	}
 	// A written segment stores its advertisement in the current form; loading keeps old versions byte for byte,
 	// and an untouched segment keeps its bytes so an unchanged batch stays a no-op.
@@ -1104,7 +1136,7 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			return empty, rebaseValidation(validationError{fieldError(path, msg.New(changesWebhookSecretNotURL))}, &d, origins, input)
 		}
 	}
-	if keyErrs := slices.Concat(checkPKIKeys(&d, current.Secrets, writes, changedSecrets), remapWireGuardPeerPaths(slices.Concat(checkWireGuardSecretRoles(&d, writes), checkWireGuardKeys(&d, current.Secrets, writes, changedSecrets, true)), &d, writes), checkIPsecSecrets(&d, current.Secrets, writes), checkOpenVPNSecrets(&d, current.Secrets, writes), checkDDNSSecrets(&d, current.Secrets, writes, changedSecrets)); len(keyErrs) > 0 {
+	if keyErrs := slices.Concat(checkPKIKeys(&d, current.Secrets, writes, changedSecrets), remapWireGuardPeerPaths(slices.Concat(checkWireGuardSecretRoles(&d, writes), checkWireGuardKeys(&d, current.Secrets, writes, changedSecrets, true)), &d, writes), checkIPsecSecrets(&d, current.Secrets, writes), checkOpenVPNSecrets(&d, current.Secrets, writes), checkDDNSSecrets(&d, current.Secrets, writes, changedSecrets), checkPfBlockerNGSecrets(&d, current.Secrets)); len(keyErrs) > 0 {
 		return empty, rebaseValidation(validationError(keyErrs), &d, origins, input)
 	}
 	if e = validateSecrets(current.Secrets, next); e != nil {
@@ -1116,6 +1148,11 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			return empty, e
 		}
 		return empty, rebaseSecrets(failure, current.Secrets, next, setters, origins, input)
+	}
+	if input.checkLists != nil && pfBlockerNGChanged(&current.Config.PfBlockerNG, &d.PfBlockerNG, changedSecrets) {
+		if errs := input.checkLists(&d, current.Secrets); len(errs) > 0 {
+			return empty, rebaseValidation(validationError(errs), &d, origins, input)
+		}
 	}
 	cb, e := canonical(d)
 	if e != nil {
@@ -1311,6 +1348,21 @@ func resolveReferences(v map[string]any, col string, labels map[string]string) {
 				resolve(family, "segment")
 			}
 		}
+	case "pfblockerng.ipLists":
+		for _, side := range []string{"inbound", "outbound"} {
+			if m, ok := v[side].(map[string]any); ok {
+				resolveAll(m, "zones")
+				resolveAll(m, "addresses")
+				resolveAll(m, "ports")
+			}
+		}
+		if feeds, ok := v["feeds"].([]any); ok {
+			for _, f := range feeds {
+				if m, ok := f.(map[string]any); ok {
+					resolve(m, "credential")
+				}
+			}
+		}
 	case "nat.portForwards":
 		resolveAll(v, "ingressZones")
 		resolveAll(v, "from")
@@ -1372,7 +1424,10 @@ func owner(d *declaration, path string) (objectKey, string) {
 			return objectKey{}, ""
 		}
 		p = append([]string{"nat." + p[1]}, p[2:]...)
-	case "aliases", "notifications", "pki", "acme", "vpn":
+	case "aliases", "notifications", "pki", "acme", "vpn", "pfblockerng":
+		if len(p) > 1 && p[0] == "pfblockerng" && p[1] == "ipSettings" {
+			return listKey("pfblockerng.ipSettings"), rest(2)
+		}
 		if len(p) < 2 {
 			return objectKey{}, ""
 		}
@@ -1435,6 +1490,10 @@ func owner(d *declaration, path string) (objectKey, string) {
 		id = d.VPN.OpenVPN[n].ID
 	case col == "ddns" && n < len(d.DDNS):
 		id = d.DDNS[n].ID
+	case col == "pfblockerng.ipLists" && n < len(d.PfBlockerNG.IPLists):
+		id = d.PfBlockerNG.IPLists[n].ID
+	case col == "pfblockerng.credentials" && n < len(d.PfBlockerNG.Credentials):
+		id = d.PfBlockerNG.Credentials[n].ID
 	}
 	if id == "" {
 		return objectKey{}, ""
@@ -1472,6 +1531,10 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 		case *openvpnInstance:
 			return x.Name
 		case *ddnsEntry:
+			return x.Name
+		case *pfbIPList:
+			return x.Family + " " + x.Name
+		case *pfbCredentials:
 			return x.Name
 		}
 		return ""
@@ -1688,6 +1751,8 @@ func unresolvedSecret(collection, path string) *Fault {
 		return fault("VALIDATION_FAILED", path, msg.New(changesMetricsSecretUnresolved))
 	case collection == "oidc":
 		return fault("VALIDATION_FAILED", path, msg.New(changesOidcSecretUnresolved))
+	case collection == "pfblockerng.credentials", collection == "pfblockerng.ipSettings":
+		return fault("VALIDATION_FAILED", path, msg.New(changesPfBlockerNGSecretUnresolved))
 	case slices.Contains(pkiCollections, collection):
 		return fault("VALIDATION_FAILED", path, msg.New(changesPrivateKeyUnresolved))
 	case slices.Contains(acmeCollections, collection):

@@ -412,7 +412,7 @@ it('hides dynamic aliases when rule side negation is enabled and disables negati
   // Selecting a dynamic alias disables "From: except these addresses".
   const fromNot = within(panel).getByRole('switch', { name: /^From: except these addresses/ });
   expect(fromNot).toBeDisabled();
-  expect(within(panel).getByText(/URL and host-name aliases cannot be left out yet/i)).toBeInTheDocument();
+  expect(within(panel).getByText(/URL aliases, host-name aliases and pfBlockerNG's lists cannot be left out/)).toBeInTheDocument();
 
   // Replacing with a static alias enables negation; toggling negation hides dynamic aliases from the picker.
   const clearBtn = fromInput.closest('.mantine-MultiSelect-wrapper')?.querySelector('button[aria-label], button') as HTMLButtonElement | null;
@@ -458,7 +458,62 @@ it('disables rule side negation for a dynamic alias discovered via remote search
   const opt = await within(listbox).findByRole('option', { name: /remote-feed/, hidden: true });
   await user.click(opt);
   expect(within(panel).getByRole('switch', { name: /^From: except these addresses/ })).toBeDisabled();
-  expect(within(panel).getByText(/URL and host-name aliases cannot be left out yet/i)).toBeInTheDocument();
+  expect(within(panel).getByText(/URL aliases, host-name aliases and pfBlockerNG's lists cannot be left out/)).toBeInTheDocument();
+});
+
+const ipList = (id: string, name: string, family: string, more: Record<string, unknown> = {}) => ({ id, name, family, enabled: true, action: 'alias', ...more });
+const ipLists = [ipList('ipl_4', 'Partners', 'ipv4'), ipList('ipl_6', 'Partners', 'ipv6'), ipList('ipl_off', 'Paused', 'ipv4', { enabled: false }), ipList('ipl_deny', 'Abuse', 'ipv4', { action: 'deny' })];
+const withLists = { '/api/v1/config': config({ pfblockerng: { ipLists } }) };
+const options = (input: HTMLElement) => within(document.getElementById(input.getAttribute('aria-controls')!)!).getAllByRole('option', { hidden: true }).map((o) => o.textContent);
+
+it('says in words which addresses of a rule are pfBlockerNG lists, also one that is off, and that a deleted one is unknown', async () => {
+  const user = userEvent.setup();
+  show({ ...withLists, '/api/v1/config/rules': list([rule('rul_l', 'Lists', { from: side([], ['ipl_4', 'ipl_6', 'ipl_off']), to: side([], ['combined:deny', 'ipl_gone']) })]) });
+  await screen.findByText('Lists');
+  const cells = within(rows()[0]).getAllByRole('cell');
+  expect(cells[3]).toHaveTextContent('Partners (pfBlockerNG IPv4 list)Partners (pfBlockerNG IPv6 list)Paused (pfBlockerNG IPv4 list)');
+  expect(cells[4]).toHaveTextContent('All pfBlockerNG deny listsunknown alias');
+  // The words count in the filter, as everything the row shows.
+  await user.type(screen.getByLabelText('Filter rules'), 'ipv6 combined');
+  expect(screen.queryAllByRole('row')).toHaveLength(1);
+  await user.clear(screen.getByLabelText('Filter rules'));
+  await user.type(screen.getByLabelText('Filter rules'), 'pfblockerng ipv6');
+  expect(rows()).toHaveLength(1);
+
+  await user.click(screen.getByRole('button', { name: 'Edit rule 1, Lists' }));
+  const panel = await screen.findByRole('dialog', { name: 'Edit rule: Lists' });
+  for (const name of ['Paused (pfBlockerNG IPv4 list)', 'All pfBlockerNG deny lists']) expect(within(panel).getByText(name, { selector: 'span' })).toBeInTheDocument();
+  expect(within(panel).getByText(/ipl_gone/, { selector: 'span' })).toBeInTheDocument();
+  for (const name of [/^From: except/, /^To: except/]) expect(within(panel).getByRole('switch', { name })).toBeDisabled();
+});
+
+it('offers the alias lists that are on, but none while the rule leaves its addresses out', async () => {
+  const user = userEvent.setup({ delay: null });
+  const found = { id: 'ipl_new', name: 'Partly', kind: 'list', family: 'ipv6', summary: '', score: 900, highlights: [{ text: 'Part', match: true }, { text: 'ly', match: false }] };
+  const { fetch } = show({ ...withLists, '/api/v1/config/aliases/search': () => jsonResponse(200, { state: 'saved', savedVersion: '9', items: [found] }) });
+  const searches = () => fetch.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/aliases/search'));
+  await user.click(await screen.findByRole('button', { name: 'Add rule' }));
+  const panel = await screen.findByRole('dialog', { name: 'Add rule' });
+  const from = within(panel).getByLabelText('From: addresses', { selector: 'input' });
+  await user.click(from);
+  expect(options(from)).toEqual(['printers', 'Partners (pfBlockerNG IPv4 list)', 'Partners (pfBlockerNG IPv6 list)']);
+  // One found by a search says what it is in the results, and once chosen.
+  await user.type(from, 'part');
+  await waitFor(() => expect(options(from)).toEqual(['PartlypfBlockerNG IPv6 list']));
+  expect(searches()).toEqual([expect.stringContaining('lists=true')]);
+  await user.click(within(document.getElementById(from.getAttribute('aria-controls')!)!).getByRole('option', { hidden: true }));
+  expect(await within(panel).findByText('Partly (pfBlockerNG IPv6 list)', { selector: 'span' })).toBeInTheDocument();
+  expect(within(panel).getByRole('switch', { name: /^From: except/ })).toBeDisabled();
+
+  const to = within(panel).getByLabelText('To: addresses', { selector: 'input' });
+  await user.click(to);
+  await user.click(within(document.getElementById(to.getAttribute('aria-controls')!)!).getByRole('option', { name: 'printers', hidden: true }));
+  await user.click(within(panel).getByRole('switch', { name: /^To: except/ }));
+  await user.click(to);
+  expect(options(to)).toEqual(['printers']);
+  await user.type(to, 'part');
+  await waitFor(() => expect(searches()).toHaveLength(2));
+  expect(searches()[1]).not.toContain('lists');
 });
 
 it('shows what each rule matched, and what the default policy dropped', async () => {

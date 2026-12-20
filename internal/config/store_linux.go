@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -20,6 +21,8 @@ import (
 	"github.com/andaru-project/andaru/internal/addon"
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+	"github.com/andaru-project/andaru/internal/secret"
 	"github.com/andaru-project/andaru/internal/securefs"
 	"golang.org/x/sys/unix"
 )
@@ -46,7 +49,15 @@ type Store struct {
 	saved           func(Version)
 	catalog         *addon.CatalogSource
 	managementHosts []string
+	coreCheck       CoreCheck
 }
+
+// CoreCheck has pfBlockerNG's Core judge the settings that a declaration makes of its section, as pfblockerng.Checker does.
+type CoreCheck func(ctx context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) (*pfblockerng.Report, error)
+
+// SetCoreCheck has each save that changes pfBlockerNG's section judged by check. A restore and a sync are not: the
+// preflight judges what they saved. It must be called before the store is shared across goroutines.
+func (s *Store) SetCoreCheck(check CoreCheck) { s.coreCheck = check }
 
 // SetCatalog attaches the add-on catalog source so add-on writes are checked against their manifests.
 // It must be called before the store is shared across goroutines.
@@ -57,6 +68,29 @@ func (s *Store) SetCatalog(src *addon.CatalogSource) { s.catalog = src }
 // It must be called before the store is shared across goroutines.
 func (s *Store) SetManagementOrigins(origins []string) {
 	s.managementHosts = extractOriginHosts(origins)
+}
+
+// checkPfBlockerNG is what Core refuses of d's section, by its paths in d. A check that cannot be made refuses it too.
+func (s *Store) checkPfBlockerNG(ctx context.Context, d *declaration, secrets secretDocument) []FieldError {
+	raw, err := json.Marshal(map[string]any{"pfblockerng": d.PfBlockerNG})
+	values := map[string]secret.SecretValue{}
+	for _, h := range d.PfBlockerNG.realizedSecrets() {
+		values[h.ref.Secret] = coreValue(secrets, h.ref.Secret)
+	}
+	var report *pfblockerng.Report
+	if err == nil {
+		report, err = s.coreCheck(ctx, raw, values)
+	}
+	if err != nil {
+		return []FieldError{fieldError("/pfblockerng", msg.Keep(msg.Detail, err))}
+	}
+	var out []FieldError
+	if report != nil {
+		for _, p := range report.Problems {
+			out = append(out, fieldError(p.Path, p.Message))
+		}
+	}
+	return out
 }
 
 // Catalog returns a snapshot of the attached add-on catalog, or nil if unset. An operation takes it once.
@@ -514,6 +548,7 @@ func (s *Store) fallBack(ctx context.Context) error {
 }
 
 func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Changes) (*pendingSave, error) {
+	// Core's check of pfBlockerNG's settings (checkPfBlockerNG) is within this limit too.
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	requested := make([]objectKey, 0, len(input.Operations))
@@ -549,6 +584,9 @@ func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Change
 			return nil, fault("PRECONDITION_FAILED", "", msg.New(addonsUpdateWithdrawn))
 		}
 		p.update = id
+	}
+	if s.coreCheck != nil {
+		input.checkLists = func(d *declaration, secrets secretDocument) []FieldError { return s.checkPfBlockerNG(ctx, d, secrets) }
 	}
 	p.prepared, e = prepareChangesWithCatalog(&current, input, next, time.Now().UTC(), p.catalog(), s.managementHosts)
 	if e != nil {

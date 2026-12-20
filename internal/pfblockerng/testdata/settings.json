@@ -1,0 +1,255 @@
+{
+  "format": 1,
+  "projections": {
+    "credentials": {
+      "values": {
+        "sets": [
+          {
+            "id": "fcr_2",
+            "values": [
+              {
+                "name": "token",
+                "value": "s3cret-token"
+              },
+              {
+                "name": "user",
+                "value": "some/one"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "crowdsec": {
+      "values": {
+        "enabled": false
+      }
+    },
+    "dns": {
+      "values": {
+        "pfbDnsEnabled": false
+      }
+    },
+    "extras": {
+      "values": {
+        "ipinfoToken": "ipinfo-token"
+      }
+    },
+    "feeds/dnsbl": {
+      "values": {
+        "groups": []
+      }
+    },
+    "feeds/ipv4": {
+      "values": {
+        "groups": [
+          {
+            "action": "Deny_Both",
+            "bindAddress": "192.0.2.9",
+            "customList": "198.51.100.0/24\n",
+            "feeds": [
+              {
+                "basicPassword": "token",
+                "basicUser": "user",
+                "credential": "fcr_2",
+                "credentials": "",
+                "format": "auto",
+                "header": "basic",
+                "headers": [],
+                "state": "enabled",
+                "url": "https://x.example/{token}"
+              },
+              {
+                "basicPassword": "",
+                "basicUser": "",
+                "credential": "fcr_2",
+                "credentials": "",
+                "format": "regex",
+                "header": "header",
+                "headers": [
+                  {
+                    "name": "X-Key",
+                    "value": "k {token}"
+                  }
+                ],
+                "state": "flex",
+                "url": "https://y.example/a"
+              },
+              {
+                "basicPassword": "",
+                "basicUser": "",
+                "credential": "",
+                "credentials": "some%2Fone:s3cret-token",
+                "format": "auto",
+                "header": "ftp",
+                "headers": [],
+                "state": "hold",
+                "url": "ftp://z.example/a"
+              },
+              {
+                "basicPassword": "",
+                "basicUser": "",
+                "credential": "",
+                "credentials": "",
+                "format": "rsync",
+                "header": "sync",
+                "headers": [],
+                "state": "enabled",
+                "url": "rsync://z.example/a"
+              }
+            ],
+            "listClass": "deny",
+            "name": "Abuse",
+            "postScript": "",
+            "preScript": "ip_pre_AWS_EU.star",
+            "statesRemoval": true,
+            "suppressionCidr": 0,
+            "updateFrequency": "EveryDay",
+            "whoisConvert": false
+          },
+          {
+            "action": "Disabled",
+            "bindAddress": "",
+            "customList": "",
+            "feeds": [
+              {
+                "basicPassword": "",
+                "basicUser": "",
+                "credential": "",
+                "credentials": "",
+                "format": "asn",
+                "header": "as",
+                "headers": [],
+                "state": "enabled",
+                "url": "AS64500"
+              }
+            ],
+            "listClass": "permit",
+            "name": "Off",
+            "postScript": "",
+            "preScript": "",
+            "statesRemoval": true,
+            "suppressionCidr": 0,
+            "updateFrequency": "12hours",
+            "whoisConvert": false
+          }
+        ]
+      }
+    },
+    "feeds/ipv6": {
+      "values": {
+        "groups": [
+          {
+            "action": "Alias_Native",
+            "bindAddress": "",
+            "customList": "2001:db8::/32\n",
+            "feeds": [],
+            "listClass": "native",
+            "name": "Abuse",
+            "postScript": "",
+            "preScript": "",
+            "statesRemoval": true,
+            "updateFrequency": "Never",
+            "whoisConvert": false
+          }
+        ]
+      }
+    },
+    "ingest": {
+      "values": {
+        "applyWindow": "01:00-05:00",
+        "dnsblIp": false,
+        "feedHostAllowlist": [
+          {
+            "cidr": "10.0.0.0/8"
+          }
+        ],
+        "feedHostFilter": true,
+        "feedSanity": true,
+        "packageDisabled": false,
+        "proxyPassword": "proxy-pass",
+        "proxyUnusable": false,
+        "proxyUrl": "http://p.example:3128",
+        "proxyUser": "u",
+        "scheduledWorkDisabled": false,
+        "selfAddresses": [],
+        "skipFeedLimit": 3,
+        "suppression": true,
+        "suppressionCidrV4": 0,
+        "suppressionCidrV6": 0
+      }
+    },
+    "maintenance": {
+      "values": {
+        "clearDnsblCounters": "never",
+        "clearIpCounters": "never",
+        "enabled": true,
+        "metricsExport": false,
+        "scheduledWorkDisabled": false
+      }
+    },
+    "policy/dnsbl": {
+      "values": {
+        "enabled": false
+      }
+    },
+    "policy/ip": {
+      "values": {
+        "aggregate": true,
+        "aggregates": [
+          {
+            "class": "deny"
+          }
+        ],
+        "countryBlacklistAction": "none",
+        "countryWhitelist": [],
+        "countryWhitelistAction": "ignore",
+        "dMax": false,
+        "dMaxLimit": 0,
+        "dedup": true,
+        "etBlock": [],
+        "etMatch": [],
+        "killStates": false,
+        "max": false,
+        "maxLimit": 0,
+        "pMax": false,
+        "pMaxLimit": 0,
+        "suppressionV4": [],
+        "suppressionV6": []
+      }
+    },
+    "schedule": {
+      "values": {
+        "categoryFrequency": "Never",
+        "categoryProviders": [],
+        "categoryUpdates": false,
+        "groups": [
+          {
+            "hour": 4,
+            "id": "ipv4/Abuse",
+            "minute": 45,
+            "override": true,
+            "weekday": 3
+          },
+          {
+            "hour": 0,
+            "id": "ipv4/Off",
+            "minute": 0,
+            "override": true,
+            "weekday": 7
+          }
+        ],
+        "hour": 2,
+        "minute": 15,
+        "scheduledUpdates": true,
+        "weekday": 1
+      }
+    },
+    "spoa": {
+      "values": {
+        "enabled": false
+      }
+    }
+  },
+  "revision": 4146750208101141
+}

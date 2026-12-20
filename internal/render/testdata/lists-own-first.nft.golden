@@ -3,7 +3,7 @@
 table inet andaru {}
 delete table inet andaru
 table inet andaru {
-	comment "sha256:12c1eb417ad0763b26dde5187230f4ee9110eb21c7b605e5dae8d9f4a5c2a77b"
+	comment "sha256:63afb814b24e1f87f31ec80eda2639df88d695505dabba4a2f4d03de123cf7c1"
 	set adr_00000007_0000_4000_8000_000000000007_4 { type ipv4_addr; flags interval; auto-merge; elements = { 198.51.100.7 }; }
 	set zon_00000001_0000_4000_8000_000000000001 { type ifname; elements = { "ens18" }; }
 	set zon_00000002_0000_4000_8000_000000000002 { type ifname; elements = { "ens19" }; }
@@ -64,7 +64,6 @@ table inet andaru {
 		iifname @zon_00000002_0000_4000_8000_000000000002 icmp type { echo-request } counter ct mark set ct mark & 0xf800ffff | 0x01fc0000 accept comment "rul_00000001-0000-4000-8000-000000000001"
 		iifname @zon_00000002_0000_4000_8000_000000000002 udp dport { 53 } counter ct mark set ct mark & 0xf800ffff | 0x06b90000 accept comment "rul_00000002-0000-4000-8000-000000000002"
 		iifname @zon_00000002_0000_4000_8000_000000000002 tcp dport { 53 } counter ct mark set ct mark & 0xf800ffff | 0x06b90000 accept comment "rul_00000002-0000-4000-8000-000000000002"
-		iifname @uplinks ip saddr @pfB_Office_v4 counter name "pfB_Office_v4" counter accept comment "list:pfB_Office_v4"
 		iifname @uplinks ip saddr @pfB_Abuse_v4 counter name "pfB_Abuse_v4" counter goto block_drop comment "list:pfB_Abuse_v4"
 		iifname @uplinks ip6 saddr @pfB_Abuse_v6 counter name "pfB_Abuse_v6" counter goto block_drop comment "list:pfB_Abuse_v6"
 		iifname @uplinks ip saddr @crowdsec_v4 counter name "crowdsec_v4" counter goto block_drop comment "list:crowdsec_v4"
