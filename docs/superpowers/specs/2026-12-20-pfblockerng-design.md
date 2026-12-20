@@ -173,16 +173,19 @@ because it runs HAProxy in a chroot that it gives no way to put a socket into. p
 
 ## Schedules and group policies
 
-pfBlockerNG is getting Users, User Groups, Schedules and DNS policies per client
+pfBlockerNG is getting Users, User Groups and DNS policies per client, which can follow a Schedule of the platform
 ([pfBlockerNG#1621](https://github.com/pfBlockerNG/pfBlockerNG/issues/1621), then
 [pfBlockerNG#1617](https://github.com/pfBlockerNG/pfBlockerNG/issues/1617)). Andaru's firewall rules need Schedules too.
 
-- **One set of Schedules, in Andaru's configuration,** with one page. Core gets them in its settings file as Schedules of
-  its own, which may run past midnight.
+- **One set of Schedules, in Andaru's configuration,** with one page. pfBlockerNG has none of its own (owner,
+  2026-12-20): a policy names one of Andaru's, and Core gets their definitions in the platform document.
+- **A range past midnight is sent as two,** because Core's ranges end on the day they start: 22:00 to 06:00 becomes 22:00
+  to 24:00 on the chosen weekdays and 0:00 to 6:00 on the days after. Nothing switches at the midnight between them.
 - **Each program switches what it enforces:** Andaru its firewall rules, Core its DNS policies. A scheduled rule does not
   depend on Core.
 - **Both work out the times with the same code,** the Go package that #1621 adds, which has to be one that Andaru can
-  import. Both use the same time zone. The box has no setting for one yet and needs it.
+  import, with the two functions exported that say whether a Schedule is active and when that can next change. Both use
+  the same time zone. The box has no setting for one yet and needs it.
 - **The kernel does not judge the time.** `nft` turns the hours of a rule into UTC when it loads (tried with 1.1.3), so
   after a clock change the rule is an hour off until the next load. The engine switches the rules at each boundary and
   when it starts, and the boot's load judges the time too.
