@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -343,6 +344,28 @@ func (b *bench) reload(t *testing.T, line string) {
 	writeFile(t, path, string(data))
 	if err := b.r.loadFilter(t.Context(), path, comment); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The sync compares what the sets hold, not only that they exist: an element changed behind it is put right, in either
+// set. Sets that cannot be read change nothing.
+func TestManagementZonesPutChangedElementsRight(t *testing.T) {
+	b := zoneBench(t, "100.64.0.1", "fd7a:115c:a1e0::1")
+	want := map[string][]string{"mgmt_zone_4": {"100.64.0.1"}, "mgmt_zone_6": {"fd7a:115c:a1e0::1"}}
+	for name, changed := range map[string][]string{"mgmt_zone_4": {"100.64.0.9"}, "mgmt_zone_6": nil} {
+		b.net.zoneSets[name] = changed
+		b.net.fail = "nft -j list set inet andaru " + name
+		loads := b.net.ran("nft -f")
+		if err := b.r.FollowManagementZones(t.Context()); err == nil || b.net.ran("nft -f") != loads {
+			t.Fatalf("%s cannot be read: %v, %d loads", name, err, b.net.ran("nft -f")-loads)
+		}
+		b.net.fail = ""
+		if err := b.r.FollowManagementZones(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if !maps.EqualFunc(b.net.zoneSets, want, slices.Equal) {
+			t.Fatalf("%s changed: the sets hold %v", name, b.net.zoneSets)
+		}
 	}
 }
 

@@ -117,51 +117,37 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	return fmt.Errorf("the loaded packet filter is not this generation's")
 }
 
-// loadedComment is the comment of the loaded table inet andaru, "" when none is loaded.
-func (r Realizer) loadedComment(ctx context.Context) (string, error) {
-	comment, _, err := r.loadedTable(ctx)
-	return comment, err
+// listTable lists table inet andaru as JSON without its sets' elements, which nft needs seconds and hundreds of
+// megabytes to print for a large set; loaded is false when there is no such table.
+func listTable(ctx context.Context, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (listing []byte, loaded bool, err error) {
+	listing, err = run(ctx, "/usr/sbin/nft", "-t", "-j", "list", "table", "inet", "andaru")
+	if noTable(err) {
+		return nil, false, nil
+	}
+	return listing, err == nil, err
 }
 
-// loadedTable returns the comment of the loaded table inet andaru, "" when none is loaded, and what its sets
-// mgmt_zone_4 and mgmt_zone_6 hold, sorted; an element that is not a plain address stands as the zero address, which
-// matches no list of addresses.
-func (r Realizer) loadedTable(ctx context.Context) (string, []netip.Addr, error) {
-	out, err := r.Run(ctx, "/usr/sbin/nft", "-j", "list", "table", "inet", "andaru")
-	if noTable(err) {
-		return "", nil, nil
-	}
-	if err != nil {
-		return "", nil, err
+// loadedComment is the comment of the loaded table inet andaru, "" when none is loaded.
+func (r Realizer) loadedComment(ctx context.Context) (string, error) {
+	out, loaded, err := listTable(ctx, r.Run)
+	if err != nil || !loaded {
+		return "", err
 	}
 	var listing struct {
 		Nftables []struct {
 			Table *struct{ Comment string } `json:"table"`
-			Set   *struct {
-				Name string
-				Elem []json.RawMessage
-			} `json:"set"`
 		} `json:"nftables"`
 	}
 	if err := json.Unmarshal(out, &listing); err != nil {
-		return "", nil, err
+		return "", err
 	}
 	var comment string
-	var zones []netip.Addr
 	for _, item := range listing.Nftables {
-		switch {
-		case item.Table != nil:
+		if item.Table != nil {
 			comment = item.Table.Comment
-		case item.Set != nil && (item.Set.Name == "mgmt_zone_4" || item.Set.Name == "mgmt_zone_6"):
-			for _, e := range item.Set.Elem {
-				var text string
-				_ = json.Unmarshal(e, &text)
-				a, _ := netip.ParseAddr(text)
-				zones = append(zones, a)
-			}
 		}
 	}
-	return comment, union(zones), nil
+	return comment, nil
 }
 
 // currentNames rewrites the interface names in a filter to what the kernel calls each card now, found by its
@@ -227,11 +213,8 @@ func (r Realizer) dropFilter(ctx context.Context) error {
 
 // tableLoaded reports whether table inet andaru exists. Without nft installed Andaru never loaded one.
 func (r Realizer) tableLoaded(ctx context.Context) (bool, error) {
-	_, err := r.Run(ctx, "/usr/sbin/nft", "-j", "list", "table", "inet", "andaru")
-	if noTable(err) {
-		return false, nil
-	}
-	return err == nil, err
+	_, loaded, err := listTable(ctx, r.Run)
+	return loaded, err
 }
 
 // noTable reports nft's answer for an absent table: ENOENT on stderr, which the runner puts in its error; anything
