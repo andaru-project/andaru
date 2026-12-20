@@ -339,6 +339,8 @@ type Input struct {
 	Facts           host.RealizerFacts
 	// Script runs one job of slug's add-on scripts, sandboxed; nil fails every add-on that renders with a script.
 	Script func(slug string, req addonscript.Request) (addonscript.Answer, error)
+	// Lists are pfBlockerNG's sets and the place of their rules; nil renders none.
+	Lists *Lists
 }
 
 // File is one rendered file. Content is safe to show; Real is not.

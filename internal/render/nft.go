@@ -238,6 +238,11 @@ func (r *renderer) filterChains() {
 		f.set(setName(z.ID), "ifname", "", quoted(zones[z.ID]), "")
 	}
 	f.set("uplinks", "ifname", "", quoted(uplinks), "")
+	f.declareLists()
+	place := ListsFirst
+	if r.In.Lists != nil {
+		place = r.In.Lists.Place
+	}
 
 	mgmt, mgmtZone := "", ""
 	for _, s := range d.Segments {
@@ -419,6 +424,10 @@ func (r *renderer) filterChains() {
 			input = append(input, fmt.Sprintf("%s tcp dport %s accept", in, ports))
 		}
 	}
+	// Every line above decides before pfBlockerNG's lists do: no list, also not one with the administrator's own address,
+	// takes management away.
+	listsAt := len(input)
+	listsBefore, listsAfter := f.listRules(true, false, "").placed(place)
 	input = append(input, r.wireguardListeners()...)
 	input = append(input, r.ipsecListeners()...)
 	upnpInput, upnpForward, upnpMarkLine := r.upnpFilter(len(reqids) > 0)
@@ -433,8 +442,15 @@ func (r *renderer) filterChains() {
 	if len(acmeLines) > 0 {
 		f.set("acme_http01_active", "ifname", "", nil, "")
 		acmeRedirect = []string{"iifname @acme_http01_active fib daddr . iif type local tcp dport 80 ct mark set ct mark | " + acmeMark + " redirect to :8480"}
-		input = append(input, "iifname @acme_http01_active ct mark & "+acmeMark+" == "+acmeMark+" tcp dport 8480 accept")
+		accept := "iifname @acme_http01_active ct mark & " + acmeMark + " == " + acmeMark + " tcp dport 8480 accept"
+		if len(listsBefore) > 0 {
+			// Ahead of the lists: it is open only while a challenge runs, whose servers a list of a country may hold.
+			listsBefore = append([]string{accept}, listsBefore...)
+		} else {
+			input = append(input, accept)
+		}
 	}
+	input = slices.Insert(input, listsAt, listsBefore...)
 	prerouting, boundForward, boundInput := f.portForwards()
 	prerouting = append(acmeRedirect, prerouting...)
 	binat, postrouting := f.oneToOne()
@@ -479,6 +495,8 @@ func (r *renderer) filterChains() {
 			"ipsec out "+reqMatch+" meta mark set meta mark | "+ipsecPolicyOutMark,
 		)
 	}
+	listsBefore, forwardListsAfter := f.listRules(true, true, "").placed(place)
+	forward = append(forward, listsBefore...)
 	forward = append(forward, boundForward...)
 	forward = append(forward, upnpForward...)
 	// One list, two chains: a rule to the firewall is an input rule, any other a forward rule. A packet meets
@@ -490,6 +508,8 @@ func (r *renderer) filterChains() {
 			forward = append(forward, f.rule(rule)...)
 		}
 	}
+	input = append(input, listsAfter...)
+	forward = append(forward, forwardListsAfter...)
 
 	// What the rules leave the default policy drops: it counts as a rule does, by its own ID.
 	logged := d.Logs != nil && d.Logs.Firewall != nil && d.Logs.Firewall.DefaultPolicy
@@ -541,7 +561,12 @@ func (r *renderer) filterChains() {
 	chain("forward", "type filter hook forward priority filter; policy drop;", forward)
 	// The firewall's own replies are traffic of the connections the input rules allowed.
 	output := r.addonOutput()
-	chain("output", "type filter hook output priority filter; policy accept;", append([]string{connectionCount}, output...))
+	policyOut := ""
+	if f.tagged {
+		policyOut = "ipsec out " + formatReqidMatch(allPolicyReqids) + " meta mark set meta mark | " + ipsecPolicyOutMark
+	}
+	// The lists come after the add-ons' lines, which no list may open.
+	chain("output", "type filter hook output priority filter; policy accept;", slices.Concat([]string{connectionCount}, output, f.listsOutput(policyOut)))
 	if len(prerouting) > 0 {
 		chain("prerouting", "type nat hook prerouting priority dstnat;", prerouting)
 	}

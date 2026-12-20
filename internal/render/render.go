@@ -27,6 +27,9 @@ func Network(in Input) (Result, error) {
 	if err := json.Unmarshal(in.Declaration, &r.d); err != nil {
 		return Result{}, fmt.Errorf("decode saved declaration: %w", err)
 	}
+	if err := in.Lists.check(); err != nil {
+		return Result{}, err
+	}
 	for i, l := range r.d.Links {
 		r.index[l.ID] = i
 		for _, member := range l.Members {
