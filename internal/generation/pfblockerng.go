@@ -2,12 +2,9 @@ package generation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
-	"net/http"
+	"io/fs"
 	"os"
 	"strings"
 	"time"
@@ -18,7 +15,6 @@ import (
 const (
 	coreUnit    = "pfblockerng-core.service"
 	outpostUnit = "pfblockerng-outpost.service"
-	coreSocket  = "/run/pfblockerng-core/api.sock"
 	// outpostSocket takes Core's jobs, one message each.
 	outpostSocket = "/run/pfblockerng-outpost/jobs.sock"
 	coreGroup     = "pfb-core"
@@ -53,18 +49,19 @@ func (r Realizer) pfblockerng(ctx context.Context, from, to []placed) error {
 	} else if same {
 		return nil
 	}
+	core := pfblockerng.Client{Socket: r.Root + pfblockerng.CoreSocket}
 	if err := r.waitFor(ctx, r.outpostListens); err != nil {
 		return fmt.Errorf("pfBlockerNG's Outpost is not ready: %w", err)
 	}
 	if err := r.waitFor(ctx, func() error {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
-		return r.askCore(ctx, "GetVersion")
+		return core.Version(ctx)
 	}); err != nil {
 		return fmt.Errorf("pfBlockerNG's Core is not answering: %w", err)
 	}
 	// One just started has read the file; being told again changes nothing.
-	if err := r.askCore(ctx, "SettingsChanged"); err != nil {
+	if err := core.SettingsChanged(ctx); err != nil {
 		return fmt.Errorf("pfBlockerNG's Core does not take its settings: %w", err)
 	}
 	return nil
@@ -86,33 +83,21 @@ func (r Realizer) outpostListens() error {
 	return errors.New("nothing listens on " + outpostSocket)
 }
 
-// askCore calls a method of Core's API that takes nothing, and drops its answer. Of a refusal it tells the code alone: the
-// text is Core's, about settings that hold credentials.
-func (r Realizer) askCore(ctx context.Context, method string) error {
-	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", r.Root+coreSocket)
-	}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://core/v1/"+method, strings.NewReader("{}"))
-	if err != nil {
-		return err
+// PfBlockerNGNotRunning lists the units of Core and its Outpost that systemd does not report running, none while there is no
+// settings file under root.
+func PfBlockerNGNotRunning(ctx context.Context, root string, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (down []string, err error) {
+	if _, err := os.Stat(root + pfblockerng.SettingsFile); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := transport.RoundTrip(req)
-	if err != nil {
-		return err
+	for _, unit := range []string{coreUnit, outpostUnit} {
+		ok, err := unitRunning(ctx, run, unit)
+		if err != nil {
+			return down, fmt.Errorf("ask systemd about %s: %w", unit, err)
+		} else if !ok {
+			down = append(down, unit)
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusOK {
-		return nil
-	}
-	var refusal struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&refusal)
-	if refusal.Error.Code == "" {
-		return errors.New(resp.Status)
-	}
-	return errors.New(refusal.Error.Code)
+	return down, nil
 }

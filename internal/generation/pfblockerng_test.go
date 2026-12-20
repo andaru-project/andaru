@@ -103,10 +103,10 @@ func (f *fakePfBlockerNG) start() {
 	if f.dead == coreUnit {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(root+coreSocket), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(root+pfblockerng.CoreSocket), 0o755); err != nil {
 		f.b.t.Error(err)
 	}
-	l, err := net.Listen("unix", root+coreSocket)
+	l, err := net.Listen("unix", root+pfblockerng.CoreSocket)
 	if err != nil {
 		f.b.t.Error(err)
 		return

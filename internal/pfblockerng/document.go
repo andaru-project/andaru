@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -160,6 +161,18 @@ func (s *Settings) Refs() map[string]Secret {
 	}
 	if t := s.IPSettings.IPinfoToken; t != nil {
 		out["/pfblockerng/ipSettings/ipinfoToken"] = *t
+	}
+	return out
+}
+
+// Sources says of each feed where its content comes from, by its FeedID: another value needs another download.
+func (s *Settings) Sources() map[string]string {
+	out := map[string]string{}
+	for i := range s.IPLists {
+		for _, f := range s.IPLists[i].Feeds {
+			sum := sha256.Sum256([]byte(f.Format + " " + f.Source)) // an address may hold a key
+			out[s.IPLists[i].FeedID(f.Name)] = hex.EncodeToString(sum[:8])
+		}
 	}
 	return out
 }
