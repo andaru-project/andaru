@@ -301,7 +301,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                     missing={[...new Set([...sshExtras(initial?.value), ...sshSegments])].filter((id) => !segments.some((seg) => seg.id === id))}
                     empty={<Text size="sm" c="dimmed">{t('management.ssh.segmentsEmpty')}</Text>} error={errors.get('ssh/segments')} onChange={setSshSegments} />
                   <Textarea label={t('management.ssh.keys')} description={t('management.ssh.keysHelp')} placeholder={t('management.ssh.keysPlaceholder')} autosize minRows={2} maxRows={8}
-                    ff="monospace" value={sshKeys} error={errors.get('ssh/keys')} onChange={(event) => setSshKeys(event.currentTarget.value)} />
+                    classNames={{ input: 'mono-input' }} spellCheck={false} value={sshKeys} error={errors.get('ssh/keys')} onChange={(event) => setSshKeys(event.currentTarget.value)} />
                 </Stack>
               </Fieldset>
               <Paper component="section" withBorder p="md" aria-labelledby="management-advanced">
@@ -317,7 +317,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                     <MultiSelect
                       label={t('management.zones.label')}
                       description={t('management.zones.description')}
-                      placeholder={t('management.zones.placeholder')}
+                      placeholder={managementZones.length === 0 ? t('management.zones.placeholder') : undefined}
                       searchable
                       clearable
                       clearButtonProps={{ 'aria-label': t('management.zones.clear') }}
@@ -334,7 +334,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                     <MultiSelect
                       label={t('management.recovery.label')}
                       description={t('management.recovery.description')}
-                      placeholder={t('management.recovery.placeholder')}
+                      placeholder={recoverySegments.length === 0 ? t('management.recovery.placeholder') : undefined}
                       searchable
                       clearable
                       data={recoveryOptions}
