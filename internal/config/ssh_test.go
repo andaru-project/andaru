@@ -2,6 +2,7 @@ package config
 
 import (
 	"crypto/ed25519"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -54,6 +55,34 @@ func TestSSHPortTakenByAddon(t *testing.T) {
 	d.Addons[0].Enabled = false
 	if errs := validateSSH(d); len(errs) != 0 {
 		t.Fatalf("disabled add-on: %+v", errs)
+	}
+}
+
+// sshd takes 16 addresses, loopback among them: more static ones are refused while SSH is on.
+func TestSSHStaticAddressesFitSshd(t *testing.T) {
+	with := func(n int, enabled bool) *declaration {
+		d := portsDeclaration()
+		d.Management.SSH = &managementSSH{Enabled: enabled, Port: 2222}
+		var further segment
+		further.ID = "seg_further"
+		for i := range n - len(staticPrefixes(d.Segments[0])) {
+			further.Addressing.IPv4.Addresses = append(further.Addressing.IPv4.Addresses, fmt.Sprintf("10.9.%d.1/24", i))
+		}
+		d.Segments = append(d.Segments, further)
+		d.Management.SSH.Segments = []string{further.ID}
+		if d.Segments[0].ID != d.Management.Segment || len(staticPrefixes(d.Segments[0])) == 0 {
+			t.Fatal("the first segment is not management's, with a static address")
+		}
+		return d
+	}
+	if errs := validateSSH(with(15, true)); len(errs) != 0 {
+		t.Fatalf("15 addresses: %+v", errs)
+	}
+	if errs := validateSSH(with(16, true)); len(errs) != 1 || errs[0].Path != "/management/ssh/segments" || errs[0].Key != string(sshAddresses) {
+		t.Fatalf("16 addresses: %+v", errs)
+	}
+	if errs := validateSSH(with(16, false)); len(errs) != 0 {
+		t.Fatalf("SSH off: %+v", errs)
 	}
 }
 

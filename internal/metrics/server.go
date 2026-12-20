@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -36,8 +37,8 @@ func Run(ctx context.Context, config Config, log *slog.Logger) error {
 		Handler(config, NodeExporter, NewEngineClient(EngineSocket), log), log)
 }
 
-// listenAddresses are config's addresses and those its interfaces hold now, link-local ones left out: they take a zone,
-// and no scrape URL names them.
+// listenAddresses are config's addresses and those its interfaces hold now, IPv6 link-local ones left out: they take a
+// zone, and no scrape URL names them.
 func listenAddresses(config Config) ([]netip.Addr, error) {
 	out := slices.Clone(config.Addresses)
 	ifaces, err := net.Interfaces()
@@ -53,7 +54,7 @@ func listenAddresses(config Config) ([]netip.Addr, error) {
 			return nil, err
 		}
 		for _, h := range held {
-			if p, err := netip.ParsePrefix(h.String()); err == nil && !p.Addr().IsLinkLocalUnicast() {
+			if p, err := netip.ParsePrefix(h.String()); err == nil && !(p.Addr().Is6() && p.Addr().IsLinkLocalUnicast()) {
 				out = append(out, p.Addr())
 			}
 		}
@@ -62,7 +63,8 @@ func listenAddresses(config Config) ([]netip.Addr, error) {
 }
 
 // serve listens on config's port at what addresses returns, asked again at each tick: a listener closes when its
-// address goes, and the connections it took stay open.
+// address goes, and the connections it took stay open. At the first look an error ends it, which fails the apply that set
+// it (#605); later, addresses that cannot be read change nothing, and one that cannot be taken is tried at each look.
 func serve(ctx context.Context, config Config, addresses func() ([]netip.Addr, error), tick <-chan time.Time, handler http.Handler, log *slog.Logger) error {
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
 	defer server.Close()
@@ -75,11 +77,20 @@ func serve(ctx context.Context, config Config, addresses func() ([]netip.Addr, e
 	}
 	failed := make(chan error, 1)
 	open := map[netip.Addr]net.Listener{}
-	for {
+	// Logged once, not at each look.
+	unread, refused := false, map[netip.Addr]bool{}
+	for first := true; ; first = false {
 		want, err := addresses()
 		if err != nil {
-			return err
+			if first {
+				return err
+			}
+			if !unread {
+				log.Error("andaru-metrics: the addresses cannot be read; nothing changes until they can", "error", err)
+			}
+			want = slices.Collect(maps.Keys(open))
 		}
+		unread = err != nil
 		for a, l := range open {
 			if !slices.Contains(want, a) {
 				log.Info("andaru-metrics: no longer listening", "address", a)
@@ -95,8 +106,16 @@ func serve(ctx context.Context, config Config, addresses func() ([]netip.Addr, e
 			if errors.Is(err, syscall.EADDRNOTAVAIL) {
 				continue // not this box's now, or an IPv6 address not ready: the next look tries again
 			} else if err != nil {
-				return err
+				if first {
+					return err
+				}
+				if !refused[a] {
+					log.Error("andaru-metrics: cannot listen, trying again", "address", a, "error", err)
+				}
+				refused[a] = true
+				continue
 			}
+			delete(refused, a)
 			log.Info("andaru-metrics: listening", "address", a)
 			if config.TLS {
 				listener = tls.NewListener(listener, server.TLSConfig)

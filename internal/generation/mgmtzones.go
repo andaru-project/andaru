@@ -36,7 +36,7 @@ type heldAddress struct {
 }
 
 // heldAddresses returns the IPv4 and IPv6 addresses the kernel holds on interfaces that are administratively up,
-// link-local ones left out. A tunnel's operational state is often UNKNOWN, so only the UP flag counts.
+// IPv6 link-local ones left out. A tunnel's operational state is often UNKNOWN, so only the UP flag counts.
 func (r Realizer) heldAddresses(ctx context.Context) ([]heldAddress, error) {
 	out, err := r.Run(ctx, "/usr/sbin/ip", "-j", "address", "show")
 	if err != nil {
@@ -59,7 +59,7 @@ func (r Realizer) heldAddresses(ctx context.Context) ([]heldAddress, error) {
 			continue
 		}
 		for _, a := range ifc.Addrs {
-			if addr, err := netip.ParseAddr(a.Local); err == nil && !addr.IsLinkLocalUnicast() {
+			if addr, err := netip.ParseAddr(a.Local); err == nil && !(addr.Is6() && addr.IsLinkLocalUnicast()) {
 				held = append(held, heldAddress{ifc.Name, addr, a.Tentative})
 			}
 		}

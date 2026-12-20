@@ -40,17 +40,28 @@ func (r *renderer) ssh() {
 	if r.d.Management.SSH.Passwords {
 		passwords = "yes"
 	}
-	var ifaces []string
+	// Apart, as sshd takes only so many addresses: management's go before those of the segments chosen for SSH.
+	var ifaces, further []string
 	cards := ""
-	for _, l := range r.d.Links {
-		if r.usable[l.ID] && slices.ContainsFunc(r.d.Segments, func(s segment) bool {
-			return s.Link == l.ID && (s.ID == r.d.Management.Segment || slices.Contains(r.d.Management.SSH.Segments, s.ID))
-		}) {
-			ifaces = append(ifaces, r.name[l.ID])
-			cards += r.card(l)
+	for _, s := range r.d.Segments {
+		l := slices.IndexFunc(r.d.Links, func(l link) bool { return l.ID == s.Link })
+		if l < 0 || !r.usable[s.Link] {
+			continue
 		}
+		if s.ID == r.d.Management.Segment {
+			ifaces = append(ifaces, r.name[s.Link])
+		} else if slices.Contains(r.d.Management.SSH.Segments, s.ID) {
+			further = append(further, r.name[s.Link])
+		} else {
+			continue
+		}
+		cards += r.card(r.d.Links[l])
 	}
-	listen := "# listen-interfaces [" + strings.Join(quoted(ifaces), ",") + "]\n" + cards + "ListenAddress 127.0.0.1\n"
+	listen := "# listen-interfaces [" + strings.Join(quoted(ifaces), ",") + "]\n"
+	if len(further) > 0 {
+		listen += "# listen-further [" + strings.Join(quoted(further), ",") + "]\n"
+	}
+	listen += cards + "ListenAddress 127.0.0.1\n"
 	for _, a := range r.webAddresses() {
 		listen += "ListenAddress " + a.String() + "\n"
 	}

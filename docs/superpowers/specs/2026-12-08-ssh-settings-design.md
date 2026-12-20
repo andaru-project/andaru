@@ -32,18 +32,18 @@ Issue: [#574](https://github.com/andaru-project/andaru/issues/574). Andaru had n
 - **Anti-lockout rule.** The fixed management accept, the recovery accept and the allowed-sources drop take SSH's port
   while SSH is on, and drop the SSH half while it is off. The Rules screen's "Before any rule" texts follow.
 - **Root login** stays off (`PermitRootLogin no`), with no field. SSH answers on the management
-  segment, the management zones and, in recovery, the recovery segments, under the allowed sources.
+  segment, the management zones and, in recovery, the recovery segments, under the allowed sources except in recovery.
 - **Listening** ([#703](https://github.com/andaru-project/andaru/issues/703)). By default sshd listens only there, by address, so management through a VPN to the management
   address works: on loopback, on the management segment's addresses, on those andaru-web listens on in the management
   zones, and in recovery on the recovery segments' addresses. `render` names loopback and the static IPv4 management
   addresses in `sshd_config`; `andaru realize` writes the others to `/run/andaru-ssh/listen.conf`, which it includes, at
   each apply and boot, and then with the prefix sync. sshd leaves out an address the box does not hold, for good, and
   goes on with the others; the sync restarts it once such an address is there and nothing listens on it. A restart
-  ends the listening sshd alone (`KillMode=process`): open sessions stay. Link-local addresses are left out, as for
+  ends the listening sshd alone (`KillMode=process`): open sessions stay. IPv6 link-local addresses are left out, as for
   the web interface. The filter's rules stay as a second barrier.
 - **The gap after an address arrives.** sshd does not retry an address it could not bind. SSH on an address that comes
   after sshd started (at boot, when a cable is plugged back in, when an address changes, while IPv6 checks for a
-  duplicate, for a virtual address after a failover) waits for the sync, at most one minute. The web interface has no
+  duplicate) waits for the sync, at most about one minute. The web interface has no
   such gap on its static addresses, which it binds before the box holds them (`IP_FREEBIND`). This is accepted rather
   than `ip_nonlocal_bind`, which would change every program on the box. Loopback always binds, so sshd reads as running
   even when another process holds the management address and port; port validation prevents that for Andaru's own
@@ -53,6 +53,12 @@ Issue: [#574](https://github.com/andaru-project/andaru/issues/574). Andaru had n
   not change, so a firewall rule must also allow SSH there, and `allowedSources`, when set, still drops every other
   source. A save refuses a segment that does not exist or is listed twice, as for the metrics listener; naming the
   management segment changes nothing. Settings sync drops one that another node deleted or the joined repository lacks.
+- **At most 16 addresses,** loopback included. OpenSSH's sshd ends when it is given more than it has room for
+  (`MAX_LISTEN_SOCKS`; seen with Fedora 44's 10.2p1), and `sshd -t` does not say so, so SSH would be gone from
+  management too. The realizer never names more, in this order: loopback and management's static IPv4 addresses, its
+  other addresses, the management zones', the recovery segments', then those of the further segments, IPv4 before IPv6
+  in each. It logs the rest and names them in a comment of `listen.conf`. A save is refused while SSH is on when the
+  static addresses of the management segment and the further segments alone are more than 15.
 - **Interface names.** `sshd_config` names the interfaces in comments, each card with its MAC, so the realizer finds a
   card the kernel names differently after a reboot, as it does for the filter.
 

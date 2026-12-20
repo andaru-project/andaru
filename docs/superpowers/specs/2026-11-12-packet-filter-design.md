@@ -69,7 +69,7 @@ A rule matches when the packet's interface zone or address matches any `from` en
 
 ### Management
 
-`management` is one object: `segment` (a segment ID or null) and `allowedSources` (address IDs; empty means any). When `segment` is set, SSH (22/tcp) arriving on that segment from an allowed source is always accepted by a fixed rule.
+`management` is one object: `segment` (a segment ID or null) and `allowedSources` (address IDs; empty means any). When `segment` is set, SSH (its port in the management settings, 22 unless set) arriving on that segment from an allowed source is always accepted by a fixed rule.
 
 ### API
 
@@ -112,7 +112,7 @@ Fixed rules come first in each filter chain, in this order, and are not editable
 2. `input` only: `iif lo accept`.
 3. `input` only: ICMPv6 neighbour solicitation and advertisement, router solicitation and advertisement accepted. They are link-local and never forwarded.
 4. `input` only: DHCPv6 replies, `ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept`. DHCPv4 replies reach networkd through its raw socket before netfilter and need no rule.
-5. `input` only: the management rule. Without `allowedSources` it is `iifname "<management segment's interface>" tcp dport 22 accept` (`{ 22, 8443 }` while the web interface listens there), and a later rule may open management to hosts elsewhere. With them, it accepts `ip saddr @mgmt_4` / `ip6 saddr @mgmt_6` on that interface, and then drops every other source on every interface, so no later rule opens management to another host anywhere: Linux answers on any of its addresses from any interface ([#449](https://github.com/andaru-project/andaru/issues/449), [#492](https://github.com/andaru-project/andaru/issues/492)). Port 22 is dropped whatever the destination, as SSH may listen on further segments too; port 8443 only to the web interface's addresses, so a rule may still open it elsewhere, as for an add-on. The drops come before the rules and port forwards: a forward to the firewall's SSH admits only the allowed sources too. The recovery accept (`iifname @recovery`) comes before them, and the web interface's addresses include each recovery segment's listen address, which only that accept opens.
+5. `input` only: the management rule. Without `allowedSources` it is `iifname "<management segment's interface>" tcp dport <SSH's port> accept` (with 8443 while the web interface listens there, and SSH's port only while SSH is on), and a later rule may open management to hosts elsewhere. With them, it accepts `ip saddr @mgmt_4` / `ip6 saddr @mgmt_6` on that interface, and then drops every other source on every interface, so no later rule opens management to another host anywhere: Linux answers on any of its addresses from any interface ([#449](https://github.com/andaru-project/andaru/issues/449), [#492](https://github.com/andaru-project/andaru/issues/492)). SSH's port is dropped whatever the destination, as SSH may listen on further segments too; port 8443 only to the web interface's addresses, so a rule may still open it elsewhere, as for an add-on. The drops come before the rules and port forwards: a forward to the firewall's SSH admits only the allowed sources too. The recovery accept (`iifname @recovery`) comes before them, and the web interface's addresses include each recovery segment's listen address, which only that accept opens.
 
 Then the operator's rules in list order, then the chain's `drop` policy.
 
@@ -184,5 +184,5 @@ Lab: VM 114 gains a second NIC on an isolated VLAN of `vmbr0` (tag 4093); a clon
 - **The firewall's own outbound traffic is unfiltered.**
 - **No port forwards or 1:1 NAT;** inbound services on the LAN are unreachable from the WAN until the next slice.
 - **IPv6 is routed, not translated;** LAN clients need delegated prefixes (later) to reach the IPv6 internet through Andaru.
-- **SSH on port 22 is the only management service;** a moved SSH port is not followed.
+- **SSH and the web interface are the only management services.** The rule follows SSH's port in the management settings ([design](2026-12-08-ssh-settings-design.md)).
 - **Logs go to the firewall log**, a journal of its own ([design](2026-12-19-log-spaces-design.md)).

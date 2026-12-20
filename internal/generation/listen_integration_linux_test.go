@@ -24,7 +24,8 @@ import (
 
 // sshd and the metrics listener, real ones, in a namespace without any filter, as one whose rules accept everything:
 // they answer on the management address, also to a client that comes in by the WAN, as through a VPN, and not on the
-// WAN address. sshd also answers on lan1, a segment chosen for it alone. Both follow an address that comes, and an SSH connection opened before sshd's restart stays.
+// WAN address. sshd also answers on lan1, a segment chosen for it alone. Both follow an address that comes, and
+// an SSH connection opened before sshd's restart stays. More addresses than sshd takes leave it running on management.
 func TestSSHAndMetricsListenOnManagementInNamespace(t *testing.T) {
 	if os.Getenv("ANDARU_TEST_NAMESPACE") == "" {
 		if os.Geteuid() != 0 {
@@ -103,7 +104,7 @@ func TestSSHAndMetricsListenOnManagementInNamespace(t *testing.T) {
 		return nil, fmt.Errorf("sshd ended before it listened")
 	}
 	// 192.0.2.9 is a static address that is not there yet.
-	writeFile(t, root+sshConf, "Port 22\n# listen-interfaces [\"mgmt0\",\"lan1\"]\nListenAddress 127.0.0.1\nListenAddress 192.0.2.1\nListenAddress 192.0.2.9\nInclude "+root+sshListen+"\nHostKey "+root+"/etc/key\nPidFile none\n")
+	writeFile(t, root+sshConf, "Port 22\n# listen-interfaces [\"mgmt0\"]\n# listen-further [\"lan1\"]\nListenAddress 127.0.0.1\nListenAddress 192.0.2.1\nListenAddress 192.0.2.9\nInclude "+root+sshListen+"\nHostKey "+root+"/etc/key\nPidFile none\n")
 	sync := func() {
 		t.Helper()
 		if err := b.r.followSSH(t.Context()); err != nil {
@@ -174,17 +175,17 @@ func TestSSHAndMetricsListenOnManagementInNamespace(t *testing.T) {
 		t.Fatal("an unchanged sync restarted sshd")
 	}
 	// The static address comes, a delegated one, and a virtual address moves here.
-	sh("ip addr add 192.0.2.9/24 dev mgmt0; ip addr add 2001:db8::1/64 dev mgmt0 nodad; ip addr add 203.0.113.5/32 dev lo")
+	sh("ip addr add 192.0.2.9/24 dev mgmt0; ip addr add 2001:db8::1/64 dev mgmt0 nodad; ip addr add 169.254.7.1/16 dev mgmt0; ip addr add 203.0.113.5/32 dev lo")
 	sync()
 	if restarts != before+1 {
 		t.Fatalf("%d restarts for the new addresses", restarts-before)
 	}
-	for _, address := range []string{"192.0.2.1:22", "192.0.2.9:22", "[2001:db8::1]:22"} {
+	for _, address := range []string{"192.0.2.1:22", "192.0.2.9:22", "169.254.7.1:22", "[2001:db8::1]:22"} {
 		if !probe(false, address) {
 			t.Errorf("%s does not answer", address)
 		}
 	}
-	for _, address := range []string{"192.0.2.9:9100", "[2001:db8::1]:9100", "203.0.113.5:9100"} {
+	for _, address := range []string{"192.0.2.9:9100", "169.254.7.1:9100", "[2001:db8::1]:9100", "203.0.113.5:9100"} {
 		comes(address)
 	}
 	for _, address := range []string{"198.51.100.1:22", "198.51.100.1:9100"} {
@@ -204,4 +205,12 @@ func TestSSHAndMetricsListenOnManagementInNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	response.Body.Close()
+
+	sh("for i in $(seq 20 40); do ip addr add 192.0.3.$i/24 dev lan1; done")
+	sync()
+	for address, want := range map[string]bool{"192.0.2.1:22": true, "[2001:db8::1]:22": true, "192.0.3.1:22": true, "192.0.3.40:22": false} {
+		if got := probe(false, address); got != want {
+			t.Errorf("with more addresses than sshd takes, %s answers %v, want %v", address, got, want)
+		}
+	}
 }

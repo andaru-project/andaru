@@ -94,10 +94,12 @@ credential's digest and its certificate's key.
 
 ### Listening
 
-The listener binds its port on the addresses of the chosen segments' interfaces (link-local ones left out) and on the
+The listener binds its port on the addresses of the chosen segments' interfaces (IPv6 link-local ones left out) and on the
 chosen virtual addresses, and nowhere else ([#703](https://github.com/andaru-project/andaru/issues/703)). It reads the interfaces' addresses every 5 seconds: an address that
 comes (DHCP, SLAAC, a virtual address that moved to this box) is listened on, one that goes is closed, and one that is
-not there stops neither the listener nor its other addresses. None of it restarts the unit. A boot, a rollback or
+not there stops neither the listener nor its other addresses. None of it restarts the unit.
+At its start, addresses that cannot be read or a port another process holds end the listener, which fails the apply;
+later, it keeps what is open, logs the fault once and tries again at each look. A boot, a rollback or
 an apply that fails brings back a generation that may name a card otherwise than the kernel does now: the listener then
 gets the name of now, as the filter does. The web form starts a new listener with the management segment. The
 firewall, as a second barrier, opens the port only on the chosen segments' interfaces, and on the chosen virtual addresses

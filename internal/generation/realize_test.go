@@ -205,6 +205,9 @@ func (f *fakeNetworkd) bindSSH() {
 			f.sshBound = append(f.sshBound, a)
 		}
 	}
+	if len(f.sshBound) > 16 { // MAX_LISTEN_SOCKS: sshd ends
+		f.sshBound = nil
+	}
 }
 
 func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]byte, error) {

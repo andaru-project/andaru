@@ -5,6 +5,8 @@ Description=Andaru delegated IPv6 prefixes, repeated
 # Repeats the deprecation of a replaced prefix, catches a missed link change and retries delegated-prefix routes.
 OnBootSec=10s
 OnUnitActiveSec=60s
+# The default is a minute, which could double the wait.
+AccuracySec=5s
 
 [Install]
 WantedBy=timers.target

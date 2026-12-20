@@ -1,6 +1,7 @@
 package generation
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -204,13 +205,39 @@ func TestSSHListensOnAChosenSegment(t *testing.T) {
 	b.net.held["eth1"] = []string{"198.51.100.1"}
 	b.sync(t)
 	b.listens(t, "not chosen", "192.0.2.1", "100.64.0.1")
-	b.applySSHConf(t, `# management-zones ["tailscale0"]`, strings.Replace(sshManaged, `["eth0"]`, `["eth0","eth1"]`, 1))
+	b.applySSHConf(t, `# management-zones ["tailscale0"]`, strings.Replace(sshManaged, "Port", "# listen-further [\"eth1\"]\nPort", 1))
 	b.listens(t, "chosen", "192.0.2.1", "100.64.0.1", "198.51.100.1")
 	b.net.held["eth1"] = []string{"198.51.100.7", "2001:db8::7"}
 	b.sync(t)
 	b.listens(t, "new address", "192.0.2.1", "100.64.0.1", "198.51.100.7", "2001:db8::7")
 	b.applySSH(t, `# management-zones ["tailscale0"]`)
 	b.listens(t, "no longer chosen", "192.0.2.1", "100.64.0.1")
+}
+
+// sshd ends on more than 16 addresses, so it is given no more: management's come first, then the zones', then those of
+// the segments chosen for SSH, IPv4 before IPv6 in each.
+func TestSSHListensOnNoMoreThanSshdTakes(t *testing.T) {
+	b := sshBench(t, "100.64.0.1")
+	b.net.held["eth0"] = []string{"2001:db8::1", "192.0.2.1", "169.254.7.1", "fe80::1"}
+	b.net.held["eth1"] = []string{"2001:db8:1::1"}
+	want := []string{"192.0.2.1", "169.254.7.1", "2001:db8::1", "100.64.0.1"}
+	for i := range 20 {
+		a := fmt.Sprintf("10.0.0.%d", 100+i)
+		b.net.held["eth1"] = append(b.net.held["eth1"], a)
+		if len(want) < 15 { // loopback is the sixteenth
+			want = append(want, a)
+		}
+	}
+	b.applySSHConf(t, `# management-zones ["tailscale0"]`, strings.Replace(sshManaged, "Port", "# listen-further [\"eth1\"]\nPort", 1))
+	b.listens(t, "applied", want...)
+	before := b.sshRestarts()
+	b.sync(t)
+	if b.sshRestarts() != before {
+		t.Fatal("the addresses left out restart sshd at each sync")
+	}
+	b.net.held["eth1"] = b.net.held["eth1"][:2]
+	b.sync(t)
+	b.listens(t, "room again", "192.0.2.1", "169.254.7.1", "2001:db8::1", "100.64.0.1", "10.0.0.100", "2001:db8:1::1")
 }
 
 // sshd follows a card the kernel names differently since the reboot by its MAC, as the filter does, and takes no other
@@ -244,6 +271,16 @@ func TestSSHRetriesAFailedRestart(t *testing.T) {
 		t.Fatalf("unreadable addresses: %v, %d restarts", err, b.sshRestarts()-before)
 	}
 	b.listens(t, "unreadable", "192.0.2.1", "100.64.0.2")
+
+	// An address only went: nothing is missing, yet sshd still listens on it until it is restarted.
+	b.net.held["tailscale0"] = nil
+	b.net.fail = "systemctl restart " + sshUnit
+	if err := b.r.SyncPrefixes(t.Context()); err == nil {
+		t.Fatal("a failed restart is not reported")
+	}
+	b.net.fail = ""
+	b.sync(t)
+	b.listens(t, "address gone, retried", "192.0.2.1")
 }
 
 // In recovery sshd also listens on every address of the recovery segments, and no longer after it. A

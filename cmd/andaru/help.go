@@ -485,8 +485,9 @@ that cannot be reached. Interactive; requires root.
 SSH signs in as the console account admin, with admin's keys and, when
 passwords are on, admin's password. Root cannot sign in. SSH listens where
 the web interface does: on the management LAN, the management zones and, in
-recovery, the recovery segments, under the allowed sources; and on the
-segments chosen with "segments", where a firewall rule must also allow it.
+recovery, the recovery segments (where the allowed sources do not apply);
+and on the segments chosen with "segments", where a firewall rule must
+also allow it.
 These settings are this node's own; settings sync does not share them, and a
 factory reset turns SSH off.
 
@@ -509,7 +510,8 @@ Commands:
                   file removes them, /dev/stdin reads standard input
   segments ID...|none
                   Listen on these segments too, replacing the ones chosen
-                  before, or on none; andaru config show lists the IDs
+                  before, or on none; andaru ctl config show lists the
+                  IDs
 `},
 	{"factory-reset", "Install the running image afresh, with the LAN kept",
 		"usage: andaru ctl factory-reset run\n", `

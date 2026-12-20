@@ -396,8 +396,9 @@ usage: andaru ctl ssh
 SSH signs in as the console account admin, with admin\(aqs keys and, when
 passwords are on, admin\(aqs password. Root cannot sign in. SSH listens where
 the web interface does: on the management LAN, the management zones and, in
-recovery, the recovery segments, under the allowed sources; and on the
-segments chosen with \(dqsegments\(dq, where a firewall rule must also allow it.
+recovery, the recovery segments (where the allowed sources do not apply);
+and on the segments chosen with \(dqsegments\(dq, where a firewall rule must
+also allow it.
 These settings are this node\(aqs own; settings sync does not share them, and a
 factory reset turns SSH off.
 
@@ -420,7 +421,8 @@ Commands:
                   file removes them, /dev/stdin reads standard input
   segments ID...|none
                   Listen on these segments too, replacing the ones chosen
-                  before, or on none; andaru config show lists the IDs
+                  before, or on none; andaru ctl config show lists the
+                  IDs
 .fi
 .in
 .SS andaru ctl factory\-reset

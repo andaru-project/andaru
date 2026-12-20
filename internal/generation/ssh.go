@@ -24,13 +24,18 @@ const (
 	// sshListen holds the ListenAddress lines sshConf includes: the addresses no generation knows, followed at runtime.
 	sshListen = "/run/andaru-ssh/listen.conf"
 	sshUnit   = "sshd.service"
+	// sshSockets is OpenSSH's MAX_LISTEN_SOCKS: an sshd given more ends, so it would be gone from management too.
+	sshSockets = 16
 )
 
 var (
-	// sshInterfaces names the interfaces whose addresses sshd listens on: in sshConf those of the management segment and
-	// of the segments chosen for SSH, in RecoveryEnv those of the recovery segments that have a card.
+	// sshInterfaces names the interfaces whose addresses sshd listens on: in sshConf the management segment's, in
+	// RecoveryEnv those of the recovery segments that have a card. sshFurther names, in sshConf, those of the segments
+	// chosen for SSH.
 	sshInterfaces = regexp.MustCompile(`(?m)^# listen-interfaces (\[.*\])$`)
+	sshFurther    = regexp.MustCompile(`(?m)^# listen-further (\[.*\])$`)
 	sshDirective  = regexp.MustCompile(`(?m)^(Port|ListenAddress) (\S+)$`)
+	sshLeftOut    = regexp.MustCompile(`(?m)^# left out: (.*)$`)
 )
 
 // ssh runs sshd while the generation turns SSH on, restarted when its configuration or its addresses changed; existing
@@ -60,13 +65,22 @@ func (r Realizer) placeSSHListen(ctx context.Context, conf []byte) (bool, error)
 	if have, err := os.ReadFile(r.Root + sshListen); err == nil && bytes.Equal(have, want) {
 		return false, nil
 	}
-	return true, writeAtomic(r.Root+sshListen, want, 0o644)
+	return true, r.writeSSHListen(want)
+}
+
+// writeSSHListen writes sshListen, and logs the addresses it leaves out.
+func (r Realizer) writeSSHListen(want []byte) error {
+	if m := sshLeftOut.FindSubmatch(want); m != nil {
+		slog.Warn("SSH does not listen on every address: sshd takes only so many", "most", sshSockets, "leftOut", string(m[1]))
+	}
+	return writeAtomic(r.Root+sshListen, want, 0o644)
 }
 
 // sshAddresses returns what sshListen should hold for conf: the addresses of the interfaces conf names, whatever the
 // kernel calls their cards now, those andaru-web listens on in the management zones, and in recovery those of the
-// recovery segments, also of one without a static address, but for the ones conf lists itself. usable are the
-// addresses of both that sshd can bind now.
+// recovery segments, also of one without a static address, but for the ones conf lists itself. Of more than sshd takes,
+// it leaves out the chosen segments' first, then recovery's, then the zones', IPv6 before IPv4; a comment names
+// them, so the file changes with them. usable are the addresses of both that sshd can bind now.
 func (r Realizer) sshAddresses(ctx context.Context, conf []byte) (file []byte, usable []netip.Addr, err error) {
 	var named, want []netip.Addr
 	for _, m := range sshDirective.FindAllSubmatch(conf, -1) {
@@ -76,28 +90,36 @@ func (r Realizer) sshAddresses(ctx context.Context, conf []byte) (file []byte, u
 	}
 	zones, _ := os.ReadFile(r.Root + ZoneEnv)
 	recovery, _ := os.ReadFile(r.Root + RecoveryEnv)
-	want = webListenAddresses(zones)
 	var held []heldAddress
 	renamed, err := r.currentNames(ctx, conf)
 	if err == nil {
 		held, err = r.heldAddresses(ctx)
 	}
-	var ifaces []string
-	for _, file := range [][]byte{recovery, renamed} {
-		if m := sshInterfaces.FindSubmatch(file); m != nil {
-			var names []string
+	on := func(line *regexp.Regexp, file []byte) (addrs []netip.Addr) {
+		var names []string
+		if m := line.FindSubmatch(file); m != nil {
 			_ = json.Unmarshal(m[1], &names) // Andaru wrote it
-			ifaces = append(ifaces, names...)
+		}
+		for _, h := range held {
+			if slices.Contains(names, h.iface) {
+				addrs = append(addrs, h.addr)
+			}
+		}
+		return addrs
+	}
+	for _, group := range [][]netip.Addr{on(sshInterfaces, renamed), webListenAddresses(zones), on(sshInterfaces, recovery), on(sshFurther, renamed)} {
+		for _, a := range union(group) { // IPv4 first
+			if !slices.Contains(named, a) && !slices.Contains(want, a) {
+				want = append(want, a)
+			}
 		}
 	}
-	for _, h := range held {
-		if slices.Contains(ifaces, h.iface) {
-			want = append(want, h.addr)
-		}
-	}
-	want = slices.DeleteFunc(union(want), func(a netip.Addr) bool { return slices.Contains(named, a) })
 	var b strings.Builder
 	b.WriteString("# Andaru: the addresses followed at runtime.\n")
+	if room := max(sshSockets-len(named), 0); len(want) > room {
+		b.WriteString("# left out: " + strings.Trim(fmt.Sprint(want[room:]), "[]") + "\n")
+		want = want[:room]
+	}
 	for _, a := range want {
 		b.WriteString("ListenAddress " + a.String() + "\n")
 	}
@@ -136,7 +158,7 @@ func (r Realizer) followSSH(ctx context.Context) error {
 		if all, err := r.sshListening(ctx, conf, usable); err != nil || all {
 			return err
 		}
-	} else if err := writeAtomic(r.Root+sshListen, want, 0o644); err != nil {
+	} else if err := r.writeSSHListen(want); err != nil {
 		return err
 	}
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", "restart", sshUnit); err != nil {

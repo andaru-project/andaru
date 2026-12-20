@@ -205,6 +205,33 @@ describe('ManagementPanel', () => {
     expect(advanced).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('keeps a segment chosen for SSH when it is the management segment for a moment', async () => {
+    const user = userEvent.setup();
+    const ssh = { enabled: true, port: 22, passwords: false, segments: ['seg_off', 'seg_wan'] };
+    const management = { segment: 'seg_lan', ssh };
+    const bodies: unknown[] = [];
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: management }),
+      '/api/v1/config': () => jsonResponse(200, { ...baseSnapshot, value: { ...baseSnapshot.value, management } }),
+      'PUT /api/v1/config/management': (init) => {
+        bodies.push(JSON.parse(String(init?.body ?? '{}')));
+        return jsonResponse(200, { state: 'saved', savedVersion: '11', version: '4', value: bodies.at(-1) });
+      },
+    });
+    render(<MemoryRouter><ManagementPanel api={new ApiClient('csrf')} snapshot={{ ...baseSnapshot, value: { ...baseSnapshot.value, management } }} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    const segment = within(dialog).getByLabelText(/^Management segment/, { selector: 'input' });
+    await user.click(segment);
+    await user.click(await screen.findByRole('option', { name: /Mgmt VLAN/ }));
+    expect(within(dialog).queryByRole('checkbox', { name: /^Mgmt VLAN/ })).not.toBeInTheDocument();
+    await user.click(segment);
+    await user.click(await screen.findByRole('option', { name: /^LAN/ }));
+    expect(within(dialog).getByRole('checkbox', { name: /^Mgmt VLAN/ })).toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await waitFor(() => expect(bodies).toEqual([{ segment: 'seg_lan', ssh }]));
+  });
+
   it('leaves the management segment and repeats out of SSH\'s further segments, and says when there is no other', async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
@@ -229,7 +256,7 @@ describe('ManagementPanel', () => {
     await user.click(within(dialog).getByLabelText(/^Management segment/, { selector: 'input' }));
     await user.click(await screen.findByRole('option', { name: /Mgmt VLAN/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
-    await waitFor(() => expect(bodies).toEqual([{ segment: 'seg_off', ssh: { ...ssh, segments: ['seg_wan'] } }]));
+    await waitFor(() => expect(bodies).toEqual([{ segment: 'seg_off', ssh: { ...ssh, segments: ['seg_lan', 'seg_wan'] } }]));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     snapshot = { ...only, value: { ...only.value, management: { segment: 'seg_lan', ssh } } };

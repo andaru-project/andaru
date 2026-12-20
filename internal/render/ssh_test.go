@@ -66,7 +66,7 @@ func TestSSHListensOnTheManagementAddresses(t *testing.T) {
 	}
 }
 
-// The interfaces of the segments chosen for SSH are named beside management's, each once, with the MACs of their cards,
+// The interfaces of the segments chosen for SSH are named after management's, each once, with the MACs of their cards,
 // and the filter stays as it was.
 func TestSSHListensOnTheChosenSegments(t *testing.T) {
 	const wan, lan = "seg_00000001-0000-4000-8000-000000000001", "seg_00000002-0000-4000-8000-000000000002"
@@ -79,7 +79,7 @@ func TestSSHListensOnTheChosenSegments(t *testing.T) {
 	}
 	_, filter := with()
 	conf, chosen := with(wan, lan)
-	if !strings.Contains(conf, "\n# listen-interfaces [\"ens18\",\"ens19\"]\n# interface ens18 52:54:00:aa:bb:01\n# interface ens19 52:54:00:aa:bb:02\n") {
+	if !strings.Contains(conf, "\n# listen-interfaces [\"ens19\"]\n# listen-further [\"ens18\"]\n# interface ens18 52:54:00:aa:bb:01\n# interface ens19 52:54:00:aa:bb:02\n") {
 		t.Errorf("sshd_config:\n%s", conf)
 	}
 	if chosen != filter {
