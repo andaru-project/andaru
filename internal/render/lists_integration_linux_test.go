@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // Each action of a list in a real kernel, in both directions and in the three places. The fixture's management is on the
@@ -53,12 +55,13 @@ func TestListsInNamespace(t *testing.T) {
 	})
 	load := func(place ListPlace) {
 		t.Helper()
+		both := &pfblockerng.ListRule{}
 		in.Lists = &Lists{Place: place, Sets: []List{
-			{Name: "pfB_Abuse_v4", Family: 4, Action: ListDeny, Inbound: true, Outbound: true},
-			{Name: "pfB_Abuse_v6", Family: 6, Action: ListDeny, Inbound: true, Outbound: true},
-			{Name: "pfB_Office_v4", Family: 4, Action: ListPermit, Inbound: true, Outbound: true},
-			{Name: "pfB_Seen_v4", Family: 4, Action: ListMatch, Inbound: true, Outbound: true},
-			{Name: "pfB_Mine_v4", Family: 4, Action: ListAlias, Inbound: true, Outbound: true},
+			{Name: "pfB_Abuse_v4", Family: 4, Action: ListDeny, Inbound: both, Outbound: both},
+			{Name: "pfB_Abuse_v6", Family: 6, Action: ListDeny, Inbound: both, Outbound: both},
+			{Name: "pfB_Office_v4", Family: 4, Action: ListPermit, Inbound: both, Outbound: both},
+			{Name: "pfB_Seen_v4", Family: 4, Action: ListMatch, Inbound: both, Outbound: both},
+			{Name: "pfB_Mine_v4", Family: 4, Action: ListAlias, Inbound: both, Outbound: both},
 		}}
 		l.load(in)
 		for set, members := range map[string]string{"pfB_Abuse_v4": admin, "pfB_Abuse_v6": "fd00:1::3, fe80::/10, ff00::/8", "pfB_Office_v4": office,

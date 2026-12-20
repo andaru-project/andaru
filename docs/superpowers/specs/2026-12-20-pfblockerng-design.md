@@ -41,8 +41,10 @@ no switch to turn pfBlockerNG off, no hooks, two log spaces, and settings that t
   asks, and translates.
 - **The two users have fixed numbers** in `packaging/sysusers.d`, because `--allow-uid` and `--core-uid` take numbers.
 - **Both units start only when the settings file exists** (`ConditionPathExists`), since Core ends at once without one.
-  `andaru realize` starts them in each apply, after it has placed the file, and waits until each answers. A start that
-  fails fails the apply. It stops both when the target generation has no such file, before it removes the file: systemd
+  `andaru realize` starts them in each apply, after it has placed the file, and waits until each answers: Core to a call
+  of its API, the Outpost by taking a connection, as it talks to Core's user only. A start that
+  fails fails the apply. While both run the program that is installed, they are left running, also when the settings
+  change; when one of them does not, both are started anew. It stops both when the target generation has no such file, before it removes the file: systemd
   does not check the condition again when it restarts a program that ended. At boot it waits for neither, as with
   strongSwan: both are ordered after `andaru-network-boot`, so systemd starts them once that has ended.
 - The engine is root without capabilities, so file permissions do apply to it: it joins the group of Core's socket.
@@ -57,7 +59,8 @@ the API, so Core can change it without a change of saved configurations.
 
 1. **On a save and in the preflight**, `pfb-core --check-settings --current-settings` judges the rendered document. Its
    `sets` list is what the renderer declares. Andaru never works out a set's name itself. The current settings are always
-   passed, as `{}` when none are in force. Their shape is not that of the settings file, which wraps the values and
+   passed, as `{}` when none are in force, or when a newer Core no longer reads those that are. A restored backup and a
+   configuration from another box are judged by the preflight alone. Their shape is not that of the settings file, which wraps the values and
    carries `format` and a revision above 0: the render makes both.
 2. **The result of that check** goes into the render's input beside the facts of the host, so that the renderer does not
    run the program itself.
@@ -133,12 +136,16 @@ go into the feed's own `credentials`, which a URL's user and password go into as
 Without this object Core's own defaults apply, and the lists come first.
 
 - **An alias list, and a combined set, can be an address** of the administrator's own rules, by its ID or as `combined:…`.
+  The search for aliases offers the lists that are on when asked with `lists=true`, but not the combined sets.
   Such a list has to be on. Neither can be left out (`not`), as with a URL alias: before its first Update it is empty.
 - **The document states every field that Core reads for IP lists,** also where the value is Core's default. Slice 6 has the
   settings for suppression, reputation and Kill States. Until then reputation and Kill States are off, and the removal of
   private and reserved addresses from feeds is on, as it is by default on pfSense.
 - **The document is there only while a list is on.** Lists that are off are in it too, as `Disabled`.
-- **The revision is made from the content,** so the same configuration gives the same file.
+- **The revision is made from the content,** so the same configuration gives the same file. The secrets are content too,
+  so a preview hides the revision with them.
+- **The lists have an order,** which the administrator sets: with `deduplicate`, Core keeps an address that several lists
+  of a class hold in the first of them.
 - **Refused before Core sees it:** what the tables above exclude, references to what is not there, and a credential field
   that its set does not have, which Core would find only at the download. Everything else is Core's to judge.
 - **An administrator's own scripts are refused for now.** Core keeps them in its state and takes them by an API call
@@ -384,7 +391,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
   in [log spaces](2026-12-19-log-spaces-design.md). The Logs page and the forwarding read both.
 - The rules of pfBlockerNG's lists log to netlink group 2, which the Outpost reads, and never to Andaru's group 1.
 - The metrics listener gains `/pfblockerng/metrics`. The engine asks Core on each scrape. The unit list of
-  node_exporter's systemd collector gets both services.
+  node_exporter's systemd collector gets both services then: it is a text of its own in the rendered files.
 - A list that fails to download, and a program that does not run, become notifications. They name the list and
   carry Core's code for the failure. They carry no URL, no header and no text from a server, neither in the message nor in
   its arguments, because a feed's URL can hold a key.
@@ -393,7 +400,9 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 
 | Gap | Effect | Needed by |
 | --- | --- | --- |
-| `--check-settings` gives English messages, in `fieldErrors` and `faults` | Each has to be a code with arguments, to be translated | Slice 4 |
+| `--check-settings` gives English messages, in `fieldErrors` and `faults` | Each has to be a code with arguments, to be translated. Until then they are the detail of a translated message | Slice 4 |
+| `--check-settings` accepts a feed's set of credentials, and a list script, that do not exist | Andaru checks both itself, as Core finds out only at the download | None |
+| An `rsync` feed takes no set of credentials | Andaru writes its user and password into the feed | None |
 | With a settings file, an Update's issues go to the log only | No notification of a failed download. Core's API should answer them, as the codes it already has | Slice 4 |
 | With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
 | Core reads `dns_platform.json` in its state folder only | It needs a flag for the path | Slice 7 |
@@ -413,7 +422,7 @@ Each is a pull request that leaves `main` working.
 | 1 | The table is listed without its elements | Nothing |
 | 2 | Both programs in the image, units, users, sandboxes. Neither starts before there is a settings file | Nothing |
 | 3 | The filter declares the sets, fills them under the lock, and has the rules and counters, without options for each list | Nothing |
-| 4 | IP lists in the configuration and the API, the settings file, the check, the engine's client for Core's API, `andaru realize` starting and stopping both programs, both units in `AndaruServices`, Updates, notifications; the protocol, ports, other side and interfaces of each list | API and CLI |
+| 4 | In two pull requests: 4a up to `AndaruServices`, 4b the rest and the administrator's own scripts. IP lists in the configuration and the API, the settings file, the check, the protocol, ports, other side and interfaces of each list, `andaru realize` starting and stopping both programs, both units in `AndaruServices`; the engine's client for Core's API, Updates, notifications | API and CLI |
 | 5 | The pfBlockerNG menu with General, IP, Update and Feeds: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
 | 6 | GeoIP, reputation, suppression, temporary unlocks, Kill States | Countries, exceptions |
 | 7 | pfB-DNS takes port 53, and Network > DNS says so; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |
