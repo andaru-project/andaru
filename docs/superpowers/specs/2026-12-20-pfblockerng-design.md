@@ -1,6 +1,6 @@
 # pfBlockerNG as a part of Andaru
 
-Status: proposed on 2026-12-20. "Open for the owner" holds what is not decided.
+Status: proposed on 2026-12-20.
 Issue: [#112](https://github.com/andaru-project/andaru/issues/112). pfBlockerNG's side:
 [pfBlockerNG/pfBlockerNG#4739](https://github.com/pfBlockerNG/pfBlockerNG/issues/4739), done but for the gaps below.
 
@@ -78,8 +78,12 @@ Outpost's files in the same transaction, as it fills URL aliases.
 | Permit | Accept, in the same direction |
 | Match | Count and log only |
 | Alias | No rule: the set can be picked in the administrator's own rules |
+| CrowdSec | As a Deny list, with the sets `crowdsec_v4` and `crowdsec_v6` |
 
 Outbound traffic is refused with a reset or an ICMP error, so that a program on the LAN fails at once.
+
+**CrowdSec** uses the same files, lock, counters and kind of rule as the lists. Two things differ: Core changes its sets as
+decisions arrive, without an Update, and `--check-settings` does not name them, so Andaru declares them when CrowdSec is on.
 
 **Their place** is a setting, as it is in pfBlockerNG today (owner, 2026-12-20). It always comes after established
 connections, the fixed protocol rules and management access:
@@ -141,6 +145,7 @@ number of entries, and the documentation gives a limit by memory size once the b
 | `--allow-uid` and `--core-uid` take numbers only | The image's users have no fixed number; they should take names, as `--socket-group` does | Slice 2 |
 | `--check-settings` gives English messages | A field error has to be a code with arguments, to be translated | Slice 4 |
 | In forward mode an unknown name of the local domain goes to the public server | Unbound answers "no such name" today; pfB-DNS has to do the same | Slice 7 |
+| Core opens no SPOA listener when it reaches its Outpost over a socket, as here; only pfSense's Outpost binds one | HAProxy cannot ask Core. Core should bind the loopback address itself, as it does for DNS | Slice 11 |
 | [pfBlockerNG#4830](https://github.com/pfBlockerNG/pfBlockerNG/issues/4830): counts of deleted DNS groups stay | Old rows in the statistics | Slice 8 |
 | [pfBlockerNG#4299](https://github.com/pfBlockerNG/pfBlockerNG/issues/4299), [pfBlockerNG#4300](https://github.com/pfBlockerNG/pfBlockerNG/issues/4300): no trace yet | No answer to "why is this blocked?" | Slice 10 |
 
@@ -152,16 +157,17 @@ Each is a pull request that leaves `main` working.
 | --- | --- | --- |
 | 1 | The table is listed without its elements | Nothing |
 | 2 | Both programs in the image, units, users, sandboxes, the engine's client. Core runs with empty settings | Nothing |
-| 3 | The filter declares the sets, fills them under the lock, and has the rules and counters | Nothing |
+| 3 | The filter declares the sets, CrowdSec's included, fills them under the lock, and has the rules and counters | Nothing |
 | 4 | IP lists in the configuration and the API, the settings file, the check, Updates, notifications | API and CLI |
 | 5 | Firewall > Lists: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
-| 6 | GeoIP, suppression, temporary unlocks, Kill States, the firewall log with the list's name | Countries, exceptions |
+| 6 | GeoIP, reputation, suppression, temporary unlocks, Kill States, the firewall log with the list's name | Countries, exceptions |
 | 7 | pfB-DNS takes port 53; the platform document | The same DNS, answered by pfB-DNS |
-| 8 | DNS blocking: lists, whitelist, SafeSearch; the DNS log and its namespace | DNS blocking works |
+| 8 | DNS blocking: lists, category blacklists (UT1 and others), whitelist, SafeSearch; the DNS log and its namespace | DNS blocking works |
 | 9 | Metrics; DNS over TLS, HTTPS and QUIC to clients | Encrypted DNS |
 | 10 | The traffic simulator and the explanations on the other pages, as described in #112 | "Why is this blocked?" |
+| 11 | CrowdSec: its settings, status and key; HAProxy asks Core over SPOA, with the HAProxy add-on's side in `andaru-project/addons` | CrowdSec decisions block; HAProxy refuses listed clients |
 
-Slices 1 and 2 do not depend on each other. Slice 7 needs only slice 2.
+Slices 1 and 2 do not depend on each other. Slice 7 needs only slice 2. Slice 11 needs only slices 3 and 4.
 
 **Proof.** Unit tests and golden files for each slice, and the root suite for the sets, the lock and a load during a
 refill. One real boot in the VM gate after slice 4 and one after slice 7, with SELinux enforcing.
@@ -172,8 +178,5 @@ refill. One real boot in the VM gate after slice 4 and one after slice 7, with S
 
 - **The place of the list rules:** first by default, with a setting to change it.
 - **A fresh box blocks nothing:** no list is on until the administrator picks one.
-
-## Open for the owner
-
-**What the first version leaves out.** Proposed: CrowdSec, the HAProxy connection (SPOA), reputation (Max, pMax, dMax)
-and the category blacklists (UT1 and others). Hooks are out already.
+- **Nothing that Core already does is left out:** CrowdSec, the HAProxy connection, reputation and the category blacklists
+  are in the slices above. Only hooks stay out, as decided earlier.
