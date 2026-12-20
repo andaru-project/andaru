@@ -110,3 +110,21 @@ func TestSSHKeys(t *testing.T) {
 	}
 	refusedAt(t, withKeys(many...), "/management/ssh")
 }
+
+// Further segments for SSH to listen on: existing ones, each once, a WAN one and the management segment among them,
+// whether SSH is on or off.
+func TestSSHSegments(t *testing.T) {
+	wan := item(segmentsOf(fixtureMap(t)), 0)["id"]
+	for _, enabled := range []bool{true, false} {
+		with := func(ids ...any) map[string]any {
+			d := withSSH(fixtureMap(t), enabled, 22)
+			d["management"].(map[string]any)["ssh"].(map[string]any)["segments"] = ids
+			return d
+		}
+		if d := accepted(t, with(wan, lanSeg)); len(d.Management.SSH.Segments) != 2 {
+			t.Fatalf("segments = %v", d.Management.SSH.Segments)
+		}
+		refusedAt(t, with(wan, wan), "/management/ssh/segments/1")
+		refusedAt(t, with("seg_00000009-0000-4000-8000-000000000009"), "/management/ssh/segments/0")
+	}
+}

@@ -97,7 +97,9 @@ credential's digest and its certificate's key.
 The listener binds its port on the addresses of the chosen segments' interfaces (link-local ones left out) and on the
 chosen virtual addresses, and nowhere else ([#703](https://github.com/andaru-project/andaru/issues/703)). It reads the interfaces' addresses every 5 seconds: an address that
 comes (DHCP, SLAAC, a virtual address that moved to this box) is listened on, one that goes is closed, and one that is
-not there stops neither the listener nor its other addresses. None of it restarts the unit. The web form starts a new listener with the management segment. The
+not there stops neither the listener nor its other addresses. None of it restarts the unit. A boot that finds a card
+under another name than the generation's gives the listener the name of now, as it does the filter; a later rollback to
+a generation from before the new name does not, so the listener misses that card until the next apply or boot. The web form starts a new listener with the management segment. The
 firewall, as a second barrier, opens the port only on the chosen segments' interfaces, and on the chosen virtual addresses
 (`ip daddr`/`ip6 daddr`) from any interface but an uplink, as it opens UPnP's ports on its listen segments. Rendering therefore needs the packet filter: an
 enabled listener without a management segment is a `MANAGEMENT_REQUIRED` error, as for UPnP and WireGuard.

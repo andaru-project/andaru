@@ -24,7 +24,7 @@ import (
 
 // sshd and the metrics listener, real ones, in a namespace without any filter, as one whose rules accept everything:
 // they answer on the management address, also to a client that comes in by the WAN, as through a VPN, and not on the
-// WAN address. Both follow an address that comes, and an SSH connection opened before sshd's restart stays.
+// WAN address. sshd also answers on lan1, a segment chosen for it alone. Both follow an address that comes, and an SSH connection opened before sshd's restart stays.
 func TestSSHAndMetricsListenOnManagementInNamespace(t *testing.T) {
 	if os.Getenv("ANDARU_TEST_NAMESPACE") == "" {
 		if os.Geteuid() != 0 {
@@ -58,9 +58,10 @@ func TestSSHAndMetricsListenOnManagementInNamespace(t *testing.T) {
 		ip netns add peer
 		ip link set lo up
 		ip link add mgmt0 type dummy; ip link set mgmt0 up; ip addr add 192.0.2.1/24 dev mgmt0
+		ip link add lan1 type dummy; ip link set lan1 up; ip addr add 192.0.3.1/24 dev lan1
 		ip link add wan0 type veth peer name wan0 netns peer
 		ip link set wan0 up; ip addr add 198.51.100.1/24 dev wan0
-		ip -n peer link set wan0 up; ip -n peer addr add 198.51.100.2/24 dev wan0; ip -n peer route add 192.0.2.0/24 via 198.51.100.1
+		ip -n peer link set wan0 up; ip -n peer addr add 198.51.100.2/24 dev wan0; ip -n peer route add 192.0.2.0/23 via 198.51.100.1
 		mkdir -p ` + root + `/run/andaru-ssh ` + root + `/etc; ssh-keygen -q -t ed25519 -N '' -f ` + root + `/etc/key`)
 
 	var daemon *exec.Cmd
@@ -102,7 +103,7 @@ func TestSSHAndMetricsListenOnManagementInNamespace(t *testing.T) {
 		return nil, fmt.Errorf("sshd ended before it listened")
 	}
 	// 192.0.2.9 is a static address that is not there yet.
-	writeFile(t, root+sshConf, "Port 22\n# management-interface mgmt0\nListenAddress 127.0.0.1\nListenAddress 192.0.2.1\nListenAddress 192.0.2.9\nInclude "+root+sshListen+"\nHostKey "+root+"/etc/key\nPidFile none\n")
+	writeFile(t, root+sshConf, "Port 22\n# listen-interfaces [\"mgmt0\",\"lan1\"]\nListenAddress 127.0.0.1\nListenAddress 192.0.2.1\nListenAddress 192.0.2.9\nInclude "+root+sshListen+"\nHostKey "+root+"/etc/key\nPidFile none\n")
 	sync := func() {
 		t.Helper()
 		if err := b.r.followSSH(t.Context()); err != nil {
@@ -151,7 +152,7 @@ func TestSSHAndMetricsListenOnManagementInNamespace(t *testing.T) {
 		}
 	}
 	comes("192.0.2.1:9100")
-	for address, want := range map[string]bool{"192.0.2.1:22": true, "192.0.2.1:9100": true, "198.51.100.1:22": false, "198.51.100.1:9100": false} {
+	for address, want := range map[string]bool{"192.0.2.1:22": true, "192.0.2.1:9100": true, "192.0.3.1:22": true, "192.0.3.1:9100": false, "198.51.100.1:22": false, "198.51.100.1:9100": false} {
 		if got := probe(true, address); got != want {
 			t.Errorf("from the WAN, %s answers %v, want %v", address, got, want)
 		}

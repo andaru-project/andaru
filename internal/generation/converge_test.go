@@ -197,7 +197,7 @@ func TestRecoveringConvergeRestartsEverythingTheTargetRuns(t *testing.T) {
 				_, _ = b.r.Run(t.Context(), "/usr/bin/systemctl", "restart", unit) // Kea serves
 			}
 			// sshd listens where an apply had it listen.
-			writeFile(t, b.r.Root+sshListen, "# Andaru: the management addresses followed at runtime.\n")
+			writeFile(t, b.r.Root+sshListen, "# Andaru: the addresses followed at runtime.\n")
 			for _, step := range []struct {
 				chain [][]placed
 				runs  bool

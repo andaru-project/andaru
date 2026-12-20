@@ -226,6 +226,11 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 			r.applyOffloads(ctx, nil)
 			continue
 		}
+		if ok {
+			if err := r.renameMetrics(ctx, path, set); err != nil {
+				slog.Error("find the metrics listener's interfaces", "error", err)
+			}
+		}
 		if err := r.place(nil, set); err != nil {
 			return err
 		}

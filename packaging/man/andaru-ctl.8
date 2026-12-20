@@ -11,7 +11,6 @@ andaru ctl [\-\-socket PATH] COMMAND [ARGUMENTS]
 Read and change Andaru\(aqs configuration through the running engine. Success is JSON on stdout, except for management, ssh and factory\-reset, which print text; diagnostics go to stderr.
 .SH COMMANDS
 .nf
-.in 0
   links          Show the host\(aqs network interfaces and their addresses
   prefixes       Show the delegated IPv6 prefixes and how they are used
   leases         Show the DHCPv4 and DHCPv6 leases
@@ -30,10 +29,9 @@ Read and change Andaru\(aqs configuration through the running engine. Success is
   tokens         Manage API tokens
   audit          List the audit log
   management     Move the management LAN to another port or address
-  ssh            Turn SSH on or off; set its port, password sign\-in and keys
+  ssh            Turn SSH on or off; set its port, sign\-in and segments
   factory\-reset  Install the running image afresh, with the LAN kept
 .fi
-.in
 .SH OPTIONS
 .nf
   \-\-socket PATH  absolute local engine socket path
@@ -386,18 +384,20 @@ that cannot be reached. Interactive; requires root.
 .SS andaru ctl ssh
 .nf
 .in 0
-Turn SSH on or off; set its port, password sign\-in and keys.
+Turn SSH on or off; set its port, sign\-in and segments.
 
 usage: andaru ctl ssh
        andaru ctl ssh enable|disable
        andaru ctl ssh port N
        andaru ctl ssh passwords on|off
        andaru ctl ssh keys FILE
+       andaru ctl ssh segments ID...|none
 
 SSH signs in as the console account admin, with admin\(aqs keys and, when
 passwords are on, admin\(aqs password. Root cannot sign in. SSH listens where
 the web interface does: on the management LAN, the management zones and, in
-recovery, the recovery segments, under the allowed sources.
+recovery, the recovery segments, under the allowed sources; and on the
+segments chosen with \(dqsegments\(dq, where a firewall rule must also allow it.
 These settings are this node\(aqs own; settings sync does not share them, and a
 factory reset turns SSH off.
 
@@ -418,6 +418,9 @@ Commands:
                   per line (authorized_keys lines without options; blank
                   lines and # comments are skipped; at most 16); an empty
                   file removes them, /dev/stdin reads standard input
+  segments ID...|none
+                  Listen on these segments too, replacing the ones chosen
+                  before, or on none; andaru config show lists the IDs
 .fi
 .in
 .SS andaru ctl factory\-reset

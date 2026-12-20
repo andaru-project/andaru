@@ -14,12 +14,13 @@ import (
 	"github.com/andaru-project/andaru/internal/config"
 )
 
-// sshSettings is management.ssh: off, on port 22 and keys only until set.
+// sshSettings is management.ssh: off, on port 22, keys only and on no further segment until set.
 type sshSettings struct {
 	Enabled   bool     `json:"enabled"`
 	Port      int      `json:"port"`
 	Passwords bool     `json:"passwords"`
 	Keys      []string `json:"keys,omitempty"`
+	Segments  []string `json:"segments,omitempty"`
 }
 
 func (s sshSettings) String() string {
@@ -30,6 +31,9 @@ func (s sshSettings) String() string {
 			accepts = "keys and admin's password"
 		}
 		state = fmt.Sprintf("SSH is on, port %d, %s", s.Port, accepts)
+		if len(s.Segments) > 0 {
+			state += ", also on the segments " + strings.Join(s.Segments, ", ")
+		}
 	}
 	if len(s.Keys) == 0 {
 		return state + "; admin has no keys"
@@ -38,7 +42,7 @@ func (s sshSettings) String() string {
 }
 
 func (s sshSettings) equal(o sshSettings) bool {
-	return s.Enabled == o.Enabled && s.Port == o.Port && s.Passwords == o.Passwords && slices.Equal(s.Keys, o.Keys)
+	return s.Enabled == o.Enabled && s.Port == o.Port && s.Passwords == o.Passwords && slices.Equal(s.Keys, o.Keys) && slices.Equal(s.Segments, o.Segments)
 }
 
 // sshOf reads management.ssh from the management singleton's value.
@@ -50,7 +54,8 @@ func sshOf(management map[string]any) sshSettings {
 	return s
 }
 
-// sshArgs applies andaru ctl ssh's non-interactive form to s: enable, disable, port N, passwords on|off, keys FILE.
+// sshArgs applies andaru ctl ssh's non-interactive form to s: enable, disable, port N, passwords on|off, keys FILE,
+// segments ID...|none.
 func sshArgs(s sshSettings, args []string) (sshSettings, error) {
 	switch {
 	case len(args) == 1 && args[0] == "enable":
@@ -71,6 +76,10 @@ func sshArgs(s sshSettings, args []string) (sshSettings, error) {
 			return s, err
 		}
 		s.Keys = keys
+	case len(args) == 2 && args[0] == "segments" && args[1] == "none":
+		s.Segments = nil
+	case len(args) > 1 && args[0] == "segments":
+		s.Segments = args[1:]
 	default:
 		return s, errUsage
 	}
@@ -148,8 +157,8 @@ func sshChanges(view config.ObjectView, s sshSettings) config.Changes {
 	return config.Changes{Operations: []config.Operation{{Op: "replace", Collection: "management", ExpectedVersion: &version, Value: value}}}
 }
 
-// runSSH is andaru ctl ssh: it turns SSH on or off, and sets its port, whether it accepts passwords and admin's keys, then saves
-// and applies the change as andaru ctl management does. Without arguments it asks.
+// runSSH is andaru ctl ssh: it turns SSH on or off, and sets its port, whether it accepts passwords, admin's keys and
+// the further segments it listens on, then saves and applies the change as andaru ctl management does. Without arguments it asks.
 func runSSH(ctx context.Context, socket string, args []string, stdout, stderr io.Writer) int {
 	// keys FILE is read once, below: FILE may be standard input.
 	if len(args) > 0 && !(len(args) == 2 && args[0] == "keys") {

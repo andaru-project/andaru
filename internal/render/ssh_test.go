@@ -58,10 +58,31 @@ func TestSSHListensOnTheManagementAddresses(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := render(t, change(t, change(t, fixture(t, "filter-two-zones"), lanAddressing(tc.ipv4, map[string]any{"mode": "none"})), withSSH(true, 2222, false)))
-			want := "\nPort 2222\n# management-interface ens19\nListenAddress 127.0.0.1\n" + tc.want + "Include /run/andaru-ssh/listen.conf\nPermitRootLogin no\n"
+			want := "\nPort 2222\n# listen-interfaces [\"ens19\"]\n# interface ens19 52:54:00:aa:bb:02\nListenAddress 127.0.0.1\n" + tc.want + "Include /run/andaru-ssh/listen.conf\nPermitRootLogin no\n"
 			if conf := metricsFile(t, r, SSHConfig); !strings.Contains(conf.Content, want) {
 				t.Fatalf("sshd_config:\n%s", conf.Content)
 			}
 		})
+	}
+}
+
+// The interfaces of the segments chosen for SSH are named beside management's, each once, with the MACs of their cards,
+// and the filter stays as it was.
+func TestSSHListensOnTheChosenSegments(t *testing.T) {
+	const wan, lan = "seg_00000001-0000-4000-8000-000000000001", "seg_00000002-0000-4000-8000-000000000002"
+	with := func(segments ...any) (conf, filter string) {
+		r := render(t, change(t, change(t, fixture(t, "filter-two-zones"), withSSH(true, 22, false)), func(d map[string]any) {
+			d["management"].(map[string]any)["ssh"].(map[string]any)["segments"] = segments
+		}))
+		f, _ := nftFile(t, r)
+		return metricsFile(t, r, SSHConfig).Content, f.Content
+	}
+	_, filter := with()
+	conf, chosen := with(wan, lan)
+	if !strings.Contains(conf, "\n# listen-interfaces [\"ens18\",\"ens19\"]\n# interface ens18 52:54:00:aa:bb:01\n# interface ens19 52:54:00:aa:bb:02\n") {
+		t.Errorf("sshd_config:\n%s", conf)
+	}
+	if chosen != filter {
+		t.Errorf("the choice changed the filter:\n%s", chosen)
 	}
 }

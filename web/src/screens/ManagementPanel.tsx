@@ -8,6 +8,7 @@ import { t } from '../i18n';
 import { isDynamicAddressAlias, type ManagementConfig, type SavedLink, type SavedObject, type Segment, type Snapshot } from '../types';
 import { AliasMultiSelect } from './AliasPicker';
 import { CertificateSelect } from './CertificateSelect';
+import { SegmentCheckboxes } from './SegmentCheckboxes';
 import { ZoneBadge, ZonePill, ZoneSelectionPill } from './ZoneBadge';
 
 interface ManagementPanelProps {
@@ -22,7 +23,7 @@ interface ManagementPanelProps {
   onSessionLost(): void;
 }
 
-const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|zones|certificate|standby\/(?:address|gateway)|ssh\/(?:port|keys))(?:\/|$)/;
+const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|zones|certificate|standby\/(?:address|gateway)|ssh\/(?:port|keys|segments))(?:\/|$)/;
 
 function SectionLink({ to, children }: { to: string; children: string }) {
   const inRouter = useInRouterContext();
@@ -71,6 +72,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
   const [standbyGateway, setStandbyGateway] = useState(initial?.value.standby?.gateway ?? '');
   const [ssh, setSsh] = useState(initial?.value.ssh ?? { enabled: false, port: 22, passwords: false });
   const [sshKeys, setSshKeys] = useState((initial?.value.ssh?.keys ?? []).join('\n'));
+  const [sshSegments, setSshSegments] = useState<string[]>(() => initial?.value.ssh?.segments ?? []);
   const [errors, setErrors] = useState(new Map<string, string>());
   const [errorFocusTick, setErrorFocusTick] = useState(0);
   const [failure, setFailure] = useState('');
@@ -84,7 +86,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
   useEffect(() => { if (failure) failureRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [failure]);
   useEffect(() => {
     if (errorFocusTick === 0) return;
-    const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
+    const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled), [role="group"] ~ [role="alert"]');
     invalid?.scrollIntoView?.({ block: 'nearest' });
     invalid?.focus?.();
   }, [errorFocusTick]);
@@ -145,7 +147,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
     // An invalid port, under a field that is disabled while SSH is off, is not saved: the stored one stays.
     const port = ssh.enabled || (ssh.port >= 1 && ssh.port <= 65535) ? ssh.port : initial?.value.ssh?.port ?? 22;
     const keys = sshKeys.split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
-    const sshPayload = { enabled: ssh.enabled, port, passwords: ssh.passwords, ...(keys.length > 0 ? { keys } : {}) };
+    const sshPayload = { enabled: ssh.enabled, port, passwords: ssh.passwords, ...(keys.length > 0 ? { keys } : {}), ...(sshSegments.length > 0 ? { segments: sshSegments } : {}) };
     const payload: ManagementConfig = {
       segment: segmentId,
       ...(uniqueSources.length > 0 ? { allowedSources: uniqueSources } : {}),
@@ -155,7 +157,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
       // Without its address there is no standby block; the engine refuses one without its gateway.
       ...(standbyAddress ? { standby: { address: standbyAddress, gateway: standbyGateway.trim() } } : {}),
       // Kept while off, so the port and password choice come back with it.
-      ...(ssh.enabled || keys.length > 0 || initial?.value.ssh ? { ssh: sshPayload } : {}),
+      ...(ssh.enabled || keys.length > 0 || sshSegments.length > 0 || initial?.value.ssh ? { ssh: sshPayload } : {}),
     };
     try {
       await api.saveManagement(payload, initial?.version ?? '0');
@@ -215,6 +217,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                 onChange={(value) => {
                   setSegmentId(value ?? '');
                   setRecoverySegments((ids) => ids.filter((id) => id !== value));
+                  setSshSegments((ids) => ids.filter((id) => id !== value));
                 }}
               />
               {movingSegment && (
@@ -326,6 +329,10 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                     error={errors.get('ssh/port')}
                     onChange={(value) => setSsh((s) => ({ ...s, port: typeof value === 'number' ? value : Number(value) || 0 }))}
                   />
+                  <SegmentCheckboxes label={t('management.ssh.segments')} description={t('management.ssh.segmentsHelp')}
+                    segments={snapshot.value.segments.filter((seg) => seg.id !== segmentId)} zones={snapshot.value.zones} value={sshSegments}
+                    missing={[...new Set([...(initial?.value.ssh?.segments ?? []), ...sshSegments])].filter((id) => !snapshot.value.segments.some((seg) => seg.id === id))}
+                    error={errors.get('ssh/segments')} onChange={setSshSegments} />
                   <Switch label={t('management.ssh.passwords')} description={t('management.ssh.passwordsHelp')} checked={ssh.passwords} disabled={!ssh.enabled}
                     onChange={(event) => { const passwords = event.currentTarget.checked; setSsh((s) => ({ ...s, passwords })); }} />
                   <Textarea label={t('management.ssh.keys')} description={t('management.ssh.keysHelp')} placeholder={t('management.ssh.keysPlaceholder')} autosize minRows={2} maxRows={8}
@@ -366,7 +373,15 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
   const mgmtCert = mgmt?.certificate ? certificatesById.get(mgmt.certificate) : undefined;
   const sources = mgmt?.allowedSources ?? [];
   const recovery = mgmt?.recoverySegments ?? [];
+  const sshSegments = (mgmt?.ssh?.enabled && mgmt.ssh.segments) || [];
   const extraZones = Array.from(new Set(mgmt?.zones ?? []));
+
+  const segmentBadge = (id: string) => {
+    const seg = segmentsById.get(id);
+    return seg
+      ? <Badge key={id} variant="default" tt="none">{seg.name}</Badge>
+      : <Badge key={id} variant="light" color="red" className="error-text" tt="none">{t('management.missing', { id })}</Badge>;
+  };
 
   async function openEditor() {
     if (openingRef.current) return;
@@ -474,12 +489,7 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
                   <Text size="sm" c="dimmed">{t('management.summary.recovery')}</Text>
                   {recovery.length === 0 ? (
                     <Text size="sm">{t('management.summary.noRecovery')}</Text>
-                  ) : recovery.map((id) => {
-                    const seg = segmentsById.get(id);
-                    return seg
-                      ? <Badge key={id} variant="default" tt="none">{seg.name}</Badge>
-                      : <Badge key={id} variant="light" color="red" className="error-text" tt="none">{t('management.missing', { id })}</Badge>;
-                  })}
+                  ) : recovery.map(segmentBadge)}
                 </Group>
                 <Group gap="xs" wrap="wrap">
                   <Text size="sm" c="dimmed">{t('management.summary.certificate')}</Text>
@@ -498,6 +508,8 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
                     {!mgmt.ssh?.enabled ? t('management.summary.sshOff')
                       : t(mgmt.ssh.passwords ? 'management.summary.sshPasswords' : 'management.summary.sshKeys', { port: mgmt.ssh.port })}
                   </Text>
+                  {sshSegments.length > 0 && <Text size="sm" c="dimmed">{t('management.summary.sshAlso')}</Text>}
+                  {sshSegments.map(segmentBadge)}
                 </Group>
                 <Group gap="xs" wrap="wrap">
                   <Text size="sm" c="dimmed">{t('management.summary.standby')}</Text>

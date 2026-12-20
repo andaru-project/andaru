@@ -594,9 +594,7 @@ func (r *renderer) filterChains() {
 	// Each card's name now and its MAC, so the filter can follow a card the kernel names differently at boot.
 	var cards strings.Builder
 	for _, l := range d.Links {
-		if l.Kind == "ethernet" && r.rendered[l.ID] {
-			fmt.Fprintf(&cards, "# interface %s %s\n", r.name[l.ID], l.PermanentMac)
-		}
+		cards.WriteString(r.card(l))
 	}
 	script := cards.String() + recovery + managementZones + acmeHTTP01 + head + "\tcomment \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n" + body.String() + "}\n"
 	nftSources := []string{"/rules", "/aliases", "/nat", "/management"}
@@ -713,6 +711,15 @@ func (f *filter) clampMSS() []string {
 		}
 	}
 	return lines
+}
+
+// card is the line that names l now and its MAC, by which the realizer finds a card the kernel names differently at
+// boot; empty for a link that is no card.
+func (r *renderer) card(l link) string {
+	if l.Kind != "ethernet" || !r.rendered[l.ID] {
+		return ""
+	}
+	return "# interface " + r.name[l.ID] + " " + l.PermanentMac + "\n"
 }
 
 func quoted(names []string) []string {

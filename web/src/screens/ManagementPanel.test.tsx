@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { render, screen, waitFor, within } from '../test/render';
-import type { Snapshot } from '../types';
+import type { ManagementConfig, Snapshot } from '../types';
 import { ManagementPanel } from './ManagementPanel';
 
 afterEach(() => {
@@ -137,6 +137,49 @@ describe('ManagementPanel', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('Admin SSH:').nextSibling).toHaveTextContent('Port 2222 · keys and admin password');
+  });
+
+  it('chooses further segments for SSH, names them in the summary, and lets a deleted one be removed', async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const management = { segment: 'seg_lan', ssh: { enabled: true, port: 22, passwords: false, segments: ['seg_gone'] } };
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: management }),
+      '/api/v1/config': () => jsonResponse(200, { ...baseSnapshot, value: { ...baseSnapshot.value, management } }),
+      'PUT /api/v1/config/management': (init) => {
+        bodies.push(JSON.parse(String(init?.body ?? '{}')));
+        if (bodies.length > 1) return jsonResponse(200, { state: 'saved', savedVersion: '11', version: '4', value: bodies[1] });
+        return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'configuration validation failed', details: [{ path: '/management/ssh/segments/0', key: 'config.object.segmentMissing', message: 'Expected an existing segment.' }] } });
+      },
+    });
+    const onSaved = vi.fn();
+    const panel = (value: ManagementConfig) => (
+      <MemoryRouter>
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={{ ...baseSnapshot, value: { ...baseSnapshot.value, management: value } }} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(panel(management));
+    expect(screen.getByText('seg_gone (missing)')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    const picker = within(dialog).getByRole('group', { name: 'Also listen on' });
+    expect(picker).toHaveAccessibleDescription(expect.stringContaining('a firewall rule must also allow SSH there'));
+    // The management segment is not offered: SSH listens there anyway. An uplink is.
+    expect(within(picker).queryByRole('checkbox', { name: /^LAN / })).not.toBeInTheDocument();
+    await user.click(within(picker).getByRole('checkbox', { name: /^Static WAN / }));
+    const save = within(dialog).getByRole('button', { name: 'Save management access' });
+    await user.click(save);
+    expect(await within(dialog).findByText('Expected an existing segment.')).toBeInTheDocument();
+    await user.click(within(picker).getByRole('checkbox', { name: 'seg_gone (missing)' }));
+    await user.click(save);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const ssh = { enabled: true, port: 22, passwords: false };
+    expect(bodies).toEqual([
+      { segment: 'seg_lan', ssh: { ...ssh, segments: ['seg_gone', 'seg_wan'] } },
+      { segment: 'seg_lan', ssh: { ...ssh, segments: ['seg_wan'] } },
+    ]);
+    rerender(panel({ segment: 'seg_lan', ssh: { ...ssh, segments: ['seg_wan'] } }));
+    expect(screen.getByText('also on').nextSibling).toHaveTextContent('Static WAN');
   });
 
   it('keeps admin\'s keys when saving other settings, and shows a refused key under the keys field', async () => {

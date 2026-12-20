@@ -15,12 +15,16 @@ const (
 	sshPortForwarded msg.Key = "config.ssh.portForwarded"
 )
 
-// validateSSH refuses an SSH key that is not one (invalidSSHKey), and an SSH port another of the firewall's own
-// services, an enabled add-on, or a port forward on a management zone (managementTaken) takes.
+// validateSSH refuses an SSH key that is not one (invalidSSHKey), a segment that does not exist or is listed twice, and
+// an SSH port another of the firewall's own services, an enabled add-on, or a port forward on a management zone
+// (managementTaken) takes.
 func validateSSH(d *declaration) []FieldError {
 	if d.Management != nil && d.Management.SSH != nil {
 		if i := invalidSSHKey(d.Management.SSH.Keys); i >= 0 {
 			return []FieldError{fieldError(fmt.Sprintf("/management/ssh/keys/%d", i), msg.New(sshKeyInvalid).With(map[string]any{"index": i + 1}))}
+		}
+		if errs := segmentRefs(d, "/management/ssh/segments", d.Management.SSH.Segments); len(errs) > 0 {
+			return errs
 		}
 	}
 	port, ok := d.Management.sshPort()

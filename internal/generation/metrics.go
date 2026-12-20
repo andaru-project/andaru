@@ -1,11 +1,13 @@
 package generation
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -70,6 +72,32 @@ func (r Realizer) runOn(ctx context.Context, unit string, from, to []placed, pat
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", args...); err != nil {
 		return fmt.Errorf("%s %s: %w", action, unit, err)
 	}
+	return nil
+}
+
+var metricsInterfaces = regexp.MustCompile(`"interfaces":\[[^\]]*\]`)
+
+// renameMetrics gives the metrics listener's interfaces in set the names their cards have now, as loadFilter gives them
+// to the filter at path. shortcut: at boot only, so a rollback to a generation from before a card got another name
+// leaves the listener without that card until the next apply or boot; do it in every activation if cards are ever
+// renamed while the box runs.
+func (r Realizer) renameMetrics(ctx context.Context, path string, set []placed) error {
+	i := slices.IndexFunc(set, func(f placed) bool { return f.path == metricsConf })
+	if i < 0 {
+		return nil
+	}
+	data := set[i].data
+	at := metricsInterfaces.FindIndex(data)
+	filter, err := os.ReadFile(path)
+	if err != nil || at == nil {
+		return err
+	}
+	cards := append(bytes.Join(interfaceLine.FindAll(filter, -1), []byte("\n")), '\n')
+	renamed, err := r.currentNames(ctx, slices.Concat(cards, data[at[0]:at[1]]))
+	if err != nil {
+		return err
+	}
+	set[i].data, set[i].sha256 = slices.Concat(data[:at[0]], renamed[len(cards):], data[at[1]:]), ""
 	return nil
 }
 

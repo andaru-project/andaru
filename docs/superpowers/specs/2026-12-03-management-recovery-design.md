@@ -69,7 +69,7 @@ address, but trusts both origins: the file's, since an `andaru-web` that restart
 the marker's, where an `andaru-web` not yet restarted still listens, also after recovery ended. A successful `try-restart` says `andaru-web` was told (restarted on the file,
 or not running, so it reads the file when it starts), not that it bound the address: a unit that then fails is
 systemd's `Restart=` to recover, as outside recovery ([#494](https://github.com/andaru-project/andaru/issues/494)). A recovery segment without a
-static address still gets SSH: the file names the recovery segments' interfaces (`# recovery-interfaces`), and sshd listens on each address they hold. Without `/run/andaru-web/web.conf` (a management segment with no static address) the web service is not set up and only SSH answers.
+static address still gets SSH: the file names the recovery segments' interfaces (`# listen-interfaces`), and sshd listens on each address they hold. Without `/run/andaru-web/web.conf` (a management segment with no static address) the web service is not set up and only SSH answers.
 Port 8443 on a recovery segment's static addresses is reserved for the web interface, as it is on the management
 segment's, so no add-on takes it. The management closure kept for a factory reset holds the management segment only,
 so it drops the recovery segments.

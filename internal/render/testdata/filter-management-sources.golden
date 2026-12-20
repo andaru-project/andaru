@@ -4,7 +4,8 @@
 ### /run/andaru-ssh/sshd_config 0644 secret=false sources=/management,/segments
 # Rendered by Andaru from the management settings. sshd.service runs on this file.
 Port 22
-# management-interface ens18
+# listen-interfaces ["ens18"]
+# interface ens18 52:54:00:aa:bb:01
 ListenAddress 127.0.0.1
 Include /run/andaru-ssh/listen.conf
 PermitRootLogin no

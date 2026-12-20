@@ -89,10 +89,11 @@ func planJoin(shared map[string]any, d declaration, mapping map[string]string) S
 // declaration is the shared folder's, with this node's own part of current, its saved version, as SplitForSync
 // writes it, on top. Its links and own secrets are kept; its management and recovery bindings move onto the
 // repository segments mapping names, and the repository's segments it already has keep its bindings; its other
-// segments, IPsec local addresses, add-on entries and UPnP external address go with the objects the repository
-// lacks. It returns what the join maps, and refuses a binding not mapped, or mapped onto a segment this node has or
-// onto one twice, a management source alias, zone or certificate the repository lacks (naming it), a schema other
-// than the shared folder's, and a secret named on both sides. The users are the caller's to take from the repository.
+// segments, SSH's choice of them, IPsec local addresses, add-on entries and UPnP external address go with the objects
+// the repository lacks. It returns what the join maps, and refuses a binding not mapped, or mapped onto a segment this
+// node has or onto one twice, a management source alias, zone or certificate the repository lacks (naming it), a schema
+// other than the shared folder's, and a secret named on both sides. The users are the caller's to take from the
+// repository.
 func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, node string, mapping map[string]string) (RestoreDocuments, SyncJoin, error) {
 	own := "nodes/" + node
 	if !validSyncNode(node) {
@@ -168,6 +169,14 @@ func JoinNode(tree SyncTree, current BackupDocuments, catalog *addon.Catalog, no
 				recovery[i] = renamed[id]
 			}
 		}
+		if ssh, ok := management["ssh"].(map[string]any); ok {
+			for i, s := range listItemsAny(ssh["segments"]) {
+				if id, _ := s.(string); renamed[id] != "" {
+					ssh["segments"].([]any)[i] = renamed[id]
+				}
+			}
+		}
+		pruneSSHSegments(management, listIDs(shared["segments"]))
 		// Its sources, zones and certificate must be the repository's: each is another object there.
 		sharedAliases, _ := shared["aliases"].(map[string]any)
 		aliases := listIDs(sharedAliases["addresses"])

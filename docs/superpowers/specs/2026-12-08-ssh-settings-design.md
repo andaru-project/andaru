@@ -6,14 +6,15 @@ Issue: [#574](https://github.com/andaru-project/andaru/issues/574). Andaru had n
 ## System-wide: `management.ssh`
 
 ```json
-"management": { "segment": "seg_…", "ssh": { "enabled": true, "port": 22, "passwords": false, "keys": ["ssh-ed25519 AAAA… admin@laptop"] } }
+"management": { "segment": "seg_…", "ssh": { "enabled": true, "port": 22, "passwords": false, "keys": ["ssh-ed25519 AAAA… admin@laptop"],
+  "segments": ["seg_…"] } }
 ```
 
 - Absent means off. `enabled`, `port` (1-65535) and `passwords` are all required once the block exists, so a block
-  turned off keeps its port, password choice and keys. `keys` is optional.
+  turned off keeps its port, password choice, keys and segments. `keys` and `segments` are optional.
 - **Node-local.** It lives in `management`, which settings sync already keeps per node (`splitDeclaration`). The
   standby configuration (`config.StandbyDeclaration`) keeps it, so a standby answers SSH as its own settings say, on
-  its standby address. A factory reset drops it (the kept LAN closure clears `ssh`): SSH is off after a reset.
+  its standby address, without `segments`. A factory reset drops it (the kept LAN closure clears `ssh`): SSH is off after a reset.
 - **Port.** SSH counts among the firewall's own listeners (`hostListeners`) only while it is on. A port another of the
   firewall's services or an enabled add-on takes (DNS, the web interface, the metrics listener and so on) is refused at
   `/management/ssh/port`, and those services and add-ons are refused SSH's port. A port forward on a management zone
@@ -32,14 +33,21 @@ Issue: [#574](https://github.com/andaru-project/andaru/issues/574). Andaru had n
   while SSH is on, and drop the SSH half while it is off. The Rules screen's "Before any rule" texts follow.
 - **Root login** stays off (`PermitRootLogin no`), with no field. SSH answers on the management
   segment, the management zones and, in recovery, the recovery segments, under the allowed sources.
-- **Listening** ([#703](https://github.com/andaru-project/andaru/issues/703)). sshd listens only there, by address, so management through a VPN to the management
+- **Listening** ([#703](https://github.com/andaru-project/andaru/issues/703)). By default sshd listens only there, by address, so management through a VPN to the management
   address works: on loopback, on the management segment's addresses, on those andaru-web listens on in the management
   zones, and in recovery on the recovery segments' addresses. `render` names loopback and the static IPv4 management
   addresses in `sshd_config`; `andaru realize` writes the others to `/run/andaru-ssh/listen.conf`, which it includes, at
   each apply and boot, and then with the prefix sync. sshd leaves out an address the box does not hold, for good, and
   goes on with the others; the sync restarts it once such an address is there and nothing listens on it. A restart
   ends the listening sshd alone (`KillMode=process`): open sessions stay. Link-local addresses are left out, as for
-  the web interface. The filter's rules stay as a second barrier, so a rule that opens SSH in another zone is not enough.
+  the web interface. The filter's rules stay as a second barrier.
+- **Further segments.** `segments` (up to 64, none by default) names more segments, a WAN one included, on whose
+  interfaces' addresses sshd listens too, followed in the same way. The choice only makes sshd listen: the filter does
+  not change, so a firewall rule must also allow SSH there, and `allowedSources`, when set, still drops every other
+  source. A save refuses a segment that does not exist or is listed twice, as for the metrics listener; naming the
+  management segment changes nothing. Settings sync drops one that another node deleted or the joined repository lacks.
+- **Interface names.** `sshd_config` names the interfaces in comments, each card with its MAC, so the realizer finds a
+  card the kernel names differently after a reboot, as it does for the filter.
 
 `render` writes `/run/andaru-ssh/sshd_config` and `/run/andaru-ssh/authorized_keys` while SSH is on; `andaru realize` starts `sshd.service` on it,
 restarts it when it changes and stops it when it goes, as it runs node_exporter; a boot queues it. The image's
@@ -48,7 +56,8 @@ settings first and includes Fedora's `/etc/ssh/sshd_config` after them; sshd kee
 
 ```
 Port 22
-# management-interface ens19
+# listen-interfaces ["ens19"]
+# interface ens19 52:54:00:aa:bb:02
 ListenAddress 127.0.0.1
 ListenAddress 192.0.2.1
 Include /run/andaru-ssh/listen.conf
@@ -95,11 +104,11 @@ does not take on.
 
 - `andaru ctl ssh` shows SSH's state and admin's keys, asks whether to turn SSH on, its port and whether it accepts
   admin's password, then saves and applies as `andaru ctl management` does. `andaru ctl ssh enable|disable`,
-  `port N`, `passwords on|off` and `keys FILE` change one setting and save and apply it without asking; `keys FILE`
-  replaces admin's keys (one per line, blank lines and `#` comments skipped; `/dev/stdin` reads standard input).
+  `port N`, `passwords on|off`, `keys FILE` and `segments ID...|none` change one setting and save and apply it without
+  asking; `keys FILE` replaces admin's keys (one per line, blank lines and `#` comments skipped; `/dev/stdin` reads standard input).
 - The console menu (#499) does not exist yet; its SSH entry comes with it.
 
 ## Web UI
 
-- Network, Interfaces, Management access: an SSH block (enable, port, accept the admin
+- Network, Interfaces, Management access: an SSH block (enable, port, further segments, accept the admin
   password, admin's keys one per line) and a summary line.

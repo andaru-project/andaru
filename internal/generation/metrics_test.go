@@ -2,6 +2,7 @@ package generation
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -361,5 +362,27 @@ func TestSyslogQueueOfRender(t *testing.T) {
 	}
 	if m := syslogQueue.FindSubmatch(conf); m == nil {
 		t.Fatalf("no queue name in %s", conf)
+	}
+}
+
+// The listener finds its interfaces by name: at a boot that names a card differently it is given the name of now, and no
+// other card for one that is gone. A username that reads like a card's name stays.
+func TestBootGivesMetricsTheCardsNames(t *testing.T) {
+	b := newBench(t)
+	const conf = `{"interfaces":["br0",%s],"addresses":null,"port":9100,"auth":{"method":"basic","username":"eth7"}}`
+	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, metricsConf: fmt.Sprintf(conf, `"eth7","eth9"`),
+		filterEntry: "# interface eth7 02:00:00:00:00:01\n# interface eth9 02:00:00:00:00:99\n" + script("aa")})
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.Confirm(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.reboot()
+	if err := b.r.Boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(b.r.Root + metricsConf); err != nil || string(got) != fmt.Sprintf(conf, `"eth0","gone:1"`) {
+		t.Fatalf("metrics.json = %s, %v", got, err)
 	}
 }

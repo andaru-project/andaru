@@ -27,11 +27,10 @@ const (
 )
 
 var (
-	// sshManagement is the renderer's line that names the management segment's interface.
-	sshManagement = regexp.MustCompile(`(?m)^# management-interface (\S+)$`)
-	// sshRecovery is RecoveryEnv's line that names the interfaces of the recovery segments that have a card.
-	sshRecovery  = regexp.MustCompile(`(?m)^# recovery-interfaces (\[.*\])$`)
-	sshDirective = regexp.MustCompile(`(?m)^(Port|ListenAddress) (\S+)$`)
+	// sshInterfaces names the interfaces whose addresses sshd listens on: in sshConf those of the management segment and
+	// of the segments chosen for SSH, in RecoveryEnv those of the recovery segments that have a card.
+	sshInterfaces = regexp.MustCompile(`(?m)^# listen-interfaces (\[.*\])$`)
+	sshDirective  = regexp.MustCompile(`(?m)^(Port|ListenAddress) (\S+)$`)
 )
 
 // ssh runs sshd while the generation turns SSH on, restarted when its configuration or its addresses changed; existing
@@ -56,7 +55,7 @@ func (r Realizer) ssh(ctx context.Context, from, to []placed) error {
 func (r Realizer) placeSSHListen(ctx context.Context, conf []byte) (bool, error) {
 	want, _, err := r.sshAddresses(ctx, conf)
 	if err != nil {
-		slog.Warn("SSH does not listen on every management address yet", "error", err)
+		slog.Warn("SSH does not listen on every address yet", "error", err)
 	}
 	if have, err := os.ReadFile(r.Root + sshListen); err == nil && bytes.Equal(have, want) {
 		return false, nil
@@ -64,9 +63,10 @@ func (r Realizer) placeSSHListen(ctx context.Context, conf []byte) (bool, error)
 	return true, writeAtomic(r.Root+sshListen, want, 0o644)
 }
 
-// sshAddresses returns what sshListen should hold for conf: the addresses of the management segment's interface, those
-// andaru-web listens on in the management zones, and in recovery those of the recovery segments, also of one without
-// a static address, but for the ones conf names itself. usable are the addresses of both that sshd can bind now.
+// sshAddresses returns what sshListen should hold for conf: the addresses of the interfaces conf names, whatever the
+// kernel calls their cards now, those andaru-web listens on in the management zones, and in recovery those of the
+// recovery segments, also of one without a static address, but for the ones conf lists itself. usable are the
+// addresses of both that sshd can bind now.
 func (r Realizer) sshAddresses(ctx context.Context, conf []byte) (file []byte, usable []netip.Addr, err error) {
 	var named, want []netip.Addr
 	for _, m := range sshDirective.FindAllSubmatch(conf, -1) {
@@ -77,14 +77,19 @@ func (r Realizer) sshAddresses(ctx context.Context, conf []byte) (file []byte, u
 	zones, _ := os.ReadFile(r.Root + ZoneEnv)
 	recovery, _ := os.ReadFile(r.Root + RecoveryEnv)
 	want = append(webListenAddresses(zones), webListenAddresses(recovery)...)
+	var held []heldAddress
+	renamed, err := r.currentNames(ctx, conf)
+	if err == nil {
+		held, err = r.heldAddresses(ctx)
+	}
 	var ifaces []string
-	if m := sshRecovery.FindSubmatch(recovery); m != nil {
-		_ = json.Unmarshal(m[1], &ifaces) // recoveryFill wrote it
+	for _, file := range [][]byte{recovery, renamed} {
+		if m := sshInterfaces.FindSubmatch(file); m != nil {
+			var names []string
+			_ = json.Unmarshal(m[1], &names) // Andaru wrote it
+			ifaces = append(ifaces, names...)
+		}
 	}
-	if m := sshManagement.FindSubmatch(conf); m != nil {
-		ifaces = append(ifaces, string(m[1]))
-	}
-	held, err := r.heldAddresses(ctx)
 	for _, h := range held {
 		if slices.Contains(ifaces, h.iface) {
 			want = append(want, h.addr)
@@ -92,7 +97,7 @@ func (r Realizer) sshAddresses(ctx context.Context, conf []byte) (file []byte, u
 	}
 	want = slices.DeleteFunc(union(want), func(a netip.Addr) bool { return slices.Contains(named, a) })
 	var b strings.Builder
-	b.WriteString("# Andaru: the management addresses followed at runtime.\n")
+	b.WriteString("# Andaru: the addresses followed at runtime.\n")
 	for _, a := range want {
 		b.WriteString("ListenAddress " + a.String() + "\n")
 	}
@@ -104,7 +109,7 @@ func (r Realizer) sshAddresses(ctx context.Context, conf []byte) (file []byte, u
 	return []byte(b.String()), usable, err
 }
 
-// followSSH has sshd listen on the management addresses as they change. sshd cannot bind an address the box does not
+// followSSH has sshd listen on its interfaces' addresses as they change. sshd cannot bind an address the box does not
 // hold (it has no IP_FREEBIND, which andaru-web uses), and it leaves such an address out for good and goes on with the
 // others. So it is restarted once an address it should listen on is there and nothing listens on it. It runs with the
 // prefix sync, after the management zones, whose addresses it takes from andaru-web's files.

@@ -79,6 +79,11 @@ describe('referenceNames and resolveReferences', () => {
       id: 'vip_1', name: 'Proxy', kind: 'proxyArp', segment: 'WAN', address: '203.0.113.50',
     });
     expect(resolveReferences(
+      { segment: 'seg_lan', recoverySegments: ['seg_dmz'], zones: ['zon_vpn'], ssh: { enabled: true, keys: ['seg_wan'], segments: ['seg_wan'] } },
+      new Map([['seg_wan', 'WAN'], ['seg_lan', 'LAN'], ['seg_dmz', 'DMZ'], ['zon_vpn', 'VPN']]),
+      'management',
+    )).toEqual({ segment: 'LAN', recoverySegments: ['DMZ'], zones: ['VPN'], ssh: { enabled: true, keys: ['seg_wan'], segments: ['WAN'] } });
+    expect(resolveReferences(
       { id: 'vip_2', name: 'Host v6', kind: 'proxyNdp', segment: 'seg_wan', hostSegment: 'seg_lan', address: '2001:db8:1::50' },
       new Map([['seg_wan', 'WAN'], ['seg_lan', 'LAN']]),
       'virtualAddresses',

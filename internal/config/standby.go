@@ -31,7 +31,11 @@ func StandbyDeclaration(value []byte) ([]byte, error) {
 	}
 	d := doc.declaration()
 	standby := d.Management.Standby
-	d.Management.SSH = saved.Management.SSH
+	if saved.Management.SSH != nil {
+		ssh := *saved.Management.SSH
+		ssh.Segments = nil // the standby has the management segment only
+		d.Management.SSH = &ssh
+	}
 	// The other static addresses are the ones the node takes over with; the management segment carries no gateway.
 	seg := &d.Segments[slices.IndexFunc(d.Segments, func(s segment) bool { return s.ID == d.Management.Segment })]
 	seg.Addressing.IPv4 = ipv4{Mode: "static", Addresses: []string{standby.Address}}

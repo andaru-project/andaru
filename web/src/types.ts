@@ -792,7 +792,8 @@ export interface ManagementConfig {
   // The settings sync standby's addressing: one of the segment's static IPv4 addresses, and the active node's address.
   standby?: { address: string; gateway: string };
   // This node's SSH server: off when absent. It signs in as the console account admin, with keys (OpenSSH public keys).
-  ssh?: { enabled: boolean; port: number; passwords: boolean; keys?: string[] };
+  // It also listens on segments, where a firewall rule must allow it.
+  ssh?: { enabled: boolean; port: number; passwords: boolean; keys?: string[]; segments?: string[] };
 }
 
 export type PkiKeyAlgorithm = 'ecdsa-p256' | 'ecdsa-p384' | 'rsa-2048' | 'rsa-4096';

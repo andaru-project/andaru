@@ -301,12 +301,14 @@ type management struct {
 }
 
 // managementSSH runs sshd on Port, for the console account admin only: with Keys, OpenSSH public keys as
-// authorized_keys writes them, and with admin's password when Passwords is on.
+// authorized_keys writes them, and with admin's password when Passwords is on. It listens where the management settings
+// say, and on Segments too, where who may connect is a firewall rule's to say.
 type managementSSH struct {
 	Enabled   bool     `json:"enabled"`
 	Port      int      `json:"port"`
 	Passwords bool     `json:"passwords"`
 	Keys      []string `json:"keys,omitempty"`
+	Segments  []string `json:"segments,omitempty"`
 }
 
 // sshPort is the port SSH listens on, and false while SSH is off.

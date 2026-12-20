@@ -14,7 +14,7 @@ func TestRecoveryFill(t *testing.T) {
 		"no line":            {"", "", ""},
 		"management present": {`{"management":["gone:0","eth1"],"segments":[` + two + `]}`, "", ""},
 		"every card gone": {`{"management":["gone:0"],"segments":[` + two + `]}`, `add element inet andaru recovery { "br0", "vl0" }` + "\n",
-			header + `# recovery-interfaces ["br0","vl0"]` + "\nANDARU_WEB_LISTEN=[fd00::1]:8443\nANDARU_WEB_ARGS=--listen [fd00::1]:8443 --origin https://[fd00::1]:8443\n"},
+			header + `# listen-interfaces ["br0","vl0"]` + "\nANDARU_WEB_LISTEN=[fd00::1]:8443\nANDARU_WEB_ARGS=--listen [fd00::1]:8443 --origin https://[fd00::1]:8443\n"},
 		"recovery segments gone": {`{"management":["gone:0"],"segments":[{"interface":"x","cards":["gone:1"],"listen":"10.0.0.1"}]}`, "", header},
 		"malformed":              {`{"management":`, "", ""},
 	} {

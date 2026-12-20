@@ -79,7 +79,7 @@ func recoveryFill(script []byte) (fill, env []byte) {
 	}
 	env = []byte(recoveryHeader)
 	if len(names) > 0 {
-		env = append(env, "# recovery-interfaces ["+strings.Join(names, ",")+"]\n"...) // where SSH listens too
+		env = append(env, "# listen-interfaces ["+strings.Join(names, ",")+"]\n"...) // where SSH listens too
 	}
 	if listen != "" {
 		hostPort := net.JoinHostPort(listen, strconv.Itoa(webPort))

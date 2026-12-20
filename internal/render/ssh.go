@@ -2,6 +2,7 @@ package render
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -25,8 +26,9 @@ func (r *renderer) sshPort() (int, bool) {
 
 // ssh renders sshd's configuration and admin's keys while SSH is on: the console account admin only, with its keys
 // and, when passwords are accepted, its password. sshd keeps the first value it reads, so these settings come before
-// Fedora's own configuration, which supplies the rest. sshd listens where the web interface does, and on the rest of the
-// management segment's addresses: the static ones are named here, the others in sshListen, which the address sync keeps.
+// Fedora's own configuration, which supplies the rest. sshd listens where the web interface does, and on every address of
+// the management segment and of the segments chosen for SSH: the web interface's are named here, the others in sshListen,
+// which the address sync keeps from the interfaces named here, each card with its MAC, as in the filter.
 // Loopback comes first, so sshd has an address to start on while the others are not there yet, and never a
 // configuration that names none, with which it listens on every address.
 func (r *renderer) ssh() {
@@ -38,11 +40,17 @@ func (r *renderer) ssh() {
 	if r.d.Management.SSH.Passwords {
 		passwords = "yes"
 	}
-	listen := ""
-	if s, ok := r.segmentByID(r.d.Management.Segment); ok && r.usable[s.Link] {
-		listen = "# management-interface " + r.name[s.Link] + "\n"
+	var ifaces []string
+	cards := ""
+	for _, l := range r.d.Links {
+		if r.usable[l.ID] && slices.ContainsFunc(r.d.Segments, func(s segment) bool {
+			return s.Link == l.ID && (s.ID == r.d.Management.Segment || slices.Contains(r.d.Management.SSH.Segments, s.ID))
+		}) {
+			ifaces = append(ifaces, r.name[l.ID])
+			cards += r.card(l)
+		}
 	}
-	listen += "ListenAddress 127.0.0.1\n"
+	listen := "# listen-interfaces [" + strings.Join(quoted(ifaces), ",") + "]\n" + cards + "ListenAddress 127.0.0.1\n"
 	for _, a := range r.webAddresses() {
 		listen += "ListenAddress " + a.String() + "\n"
 	}
