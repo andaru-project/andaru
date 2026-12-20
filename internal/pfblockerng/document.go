@@ -87,8 +87,6 @@ type Secret struct {
 
 type IPSettings struct {
 	Place             string   `json:"place"`
-	Deduplicate       bool     `json:"deduplicate"`
-	Aggregate         bool     `json:"aggregate"`
 	Combined          []string `json:"combined"`
 	ScheduledUpdates  bool     `json:"scheduledUpdates"`
 	UpdateAt          Slot     `json:"updateAt"`
@@ -205,12 +203,22 @@ func (l *IPList) class() string {
 	return l.Contents
 }
 
-// action is Core's word for the list's action and directions.
+// narrowed says whether a direction's rule holds for some traffic only.
+func (l *IPList) narrowed() bool {
+	return slices.ContainsFunc([]*ListRule{l.Inbound, l.Outbound}, func(r *ListRule) bool {
+		return r != nil && (len(r.Zones)+len(r.Addresses)+len(r.Ports) > 0 || r.Not)
+	})
+}
+
+// action is Core's word for the list's action and directions. From pfBlockerNG#5119 on, Core takes an address out of a Deny
+// list only when an earlier one blocks it in at least the same directions, and it does not know what Andaru's rules narrow.
+// So a narrowed Deny list goes to Core as an alias list of the class deny, which stands in for no other list and no other
+// list for it. Its set has the same name.
 func (l *IPList) action() string {
 	switch {
 	case !l.Enabled:
 		return "Disabled"
-	case l.Action == "alias":
+	case l.Action == "alias" || l.Action == "deny" && l.narrowed():
 		return "Alias_" + classes[l.class()]
 	case l.Inbound != nil && l.Outbound != nil:
 		return classes[l.Action] + "_Both"
@@ -289,7 +297,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 			"skipFeedLimit": ip.MaxFailures, "feedSanity": ip.CheckText,
 		},
 		"policy/ip": {
-			"dedup": ip.Deduplicate, "aggregate": ip.Aggregate, "aggregates": items("class", ip.Combined), "killStates": false,
+			"dedup": true, "aggregate": true, "aggregates": items("class", ip.Combined), "killStates": false,
 			"max": false, "maxLimit": 0, "pMax": false, "pMaxLimit": 0, "dMax": false, "dMaxLimit": 0,
 			"countryWhitelistAction": "ignore", "countryBlacklistAction": "none", "countryWhitelist": []any{},
 			"etBlock": []any{}, "etMatch": []any{}, "suppressionV4": []any{}, "suppressionV6": []any{},

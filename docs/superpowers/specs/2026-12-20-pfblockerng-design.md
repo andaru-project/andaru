@@ -104,7 +104,7 @@ the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLis
 | `description` | None | For the administrator |
 | `enabled` | `action`: `Disabled` | A list that is on needs a feed that is on, or entries |
 | `family` | The projection | `ipv4`, `ipv6` |
-| `action` | `action`, `listClass` | `deny`, `permit`, `match`, or `alias`, which has no rule |
+| `action` | `action`, `listClass` | `deny`, `permit`, `match`, or `alias`, which has no rule. A `deny` whose rule is narrowed is `Alias_Deny` for Core, see below |
 | `contents` | `listClass` | Of an `alias` only: what Core prepares it as, `deny`, `permit`, `match` or `native`. Left out: `native`, the list as it is |
 | `inbound`, `outbound` | The direction in `action` | Each is the rule of one direction; one of the two is needed, and none for an `alias` |
 | `update` | `updateFrequency`, `schedule.groups` | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
@@ -133,7 +133,6 @@ credentials.
 | Field | Core's |
 | --- | --- |
 | `place`: `listsFirst`, `ownBeforeDeny`, `ownFirst` | None: [Their place](#the-firewall) |
-| `deduplicate`, `aggregate` | `policy/ip`: `dedup`, `aggregate` |
 | `combined`: `deny`, `permit`, `match`, `native` | `policy/ip.aggregates`: a set with all lists of that class. A rule names it as `combined:deny` |
 | `scheduledUpdates`, `updateAt` | `schedule`: `scheduledUpdates`, `weekday`, `hour`, `minute` |
 | `applyWindow`, `maxFailures`, `checkText` | `ingest`: `applyWindow`, `skipFeedLimit`, `feedSanity` |
@@ -153,8 +152,14 @@ Without this object each of these fields has Core's own default, and the lists c
 - **The revision is made from the document without its secrets, and their names and versions,** so the same
   configuration gives the same file, and another value of a secret another revision. The values themselves are not in
   it: Core logs the revision and a preview shows it, and a weak password could be guessed from it.
-- **The lists have an order,** which the administrator sets: with `deduplicate`, Core keeps an address that several Deny
-  lists hold in the first of them.
+- **Deduplication and CIDR aggregation are always on** and no setting (owner, 2026-12-20): `dedup` and `aggregate` are
+  written as true. nftables keeps a set as ranges anyway.
+- **The lists have an order,** which the administrator sets: Core keeps an address that several Deny lists hold in the
+  first of them.
+- **A Deny list with a narrowed rule goes to Core as `Alias_Deny`** with the class `deny`: one with zones, addresses, `not`
+  or ports on either of its directions. From pfBlockerNG#5119 on, Core takes an address out of a list only when an earlier
+  one blocks it in at least the same directions, and it cannot know what Andaru's rule leaves out. As an alias list, it
+  stands in for no other list and no other list for it. The set's name, its class and Andaru's rules stay the same.
 - **Refused before Core sees it:** what the tables above exclude, references to what is not there, and a credential field
   that its set does not have, which Core would find only at the download. Everything else is Core's to judge.
 - **Refused on Core's answer:** what it refuses, and a list that it names no set for, as its name is that of a combined one

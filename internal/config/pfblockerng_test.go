@@ -39,7 +39,7 @@ func pfbFeedMap(fields map[string]any) map[string]any {
 }
 
 func pfbSettingsMap(fields map[string]any) map[string]any {
-	return with(map[string]any{"place": "listsFirst", "deduplicate": true, "aggregate": true, "scheduledUpdates": true,
+	return with(map[string]any{"place": "listsFirst", "scheduledUpdates": true,
 		"updateAt": map[string]any{"weekday": 7, "hour": 0, "minute": 0}, "checkText": false, "blockPrivateHosts": true}, fields)
 }
 

@@ -28,7 +28,7 @@ const declaration = `{"links":[],"pfblockerng":{"ipLists":[
 	 "feeds":[{"name":"as","source":"AS64500","format":"asn","state":"enabled"}]}],
 	"credentials":[{"id":"fcr_1","name":"unused","secrets":{"user":{"secret":"other"}}},
 		{"id":"fcr_2","name":"used","secrets":{"user":{"secret":"fu","version":"3"},"token":{"secret":"ft","version":"4"}}}],
-	"ipSettings":{"place":"ownFirst","deduplicate":true,"aggregate":true,"combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":1,"hour":2,"minute":15},
+	"ipSettings":{"place":"ownFirst","combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":1,"hour":2,"minute":15},
 		"applyWindow":"01:00-05:00","maxFailures":3,"checkText":true,"blockPrivateHosts":true,"allowedHosts":["10.0.0.0/8"],
 		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"ipinfoToken":{"secret":"it"}}}}`
 
@@ -110,6 +110,29 @@ func TestRead(t *testing.T) {
 	s, err := Read(json.RawMessage(`{"pfblockerng":{"ipLists":[{"enabled":true}]}}`))
 	if err != nil || s.IPSettings.Place != "listsFirst" || !s.IPSettings.ScheduledUpdates || !s.IPSettings.BlockPrivateHosts || s.IPSettings.UpdateAt.Weekday != 7 {
 		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+// Core does not know what narrows a Deny list's rule, and must not let the list stand in for one that blocks more.
+func TestNarrowedDeny(t *testing.T) {
+	for rules, want := range map[string]string{
+		`"action":"deny","inbound":{}`:                                                   "Deny_Inbound",
+		`"action":"deny","outbound":{}`:                                                  "Deny_Outbound",
+		`"action":"deny","inbound":{},"outbound":{}`:                                     "Deny_Both",
+		`"action":"deny","inbound":{"zones":["wan"]}`:                                    "Alias_Deny",
+		`"action":"deny","inbound":{},"outbound":{"addresses":["192.0.2.1"],"not":true}`: "Alias_Deny",
+		`"action":"deny","inbound":{"ports":["tcp/443"]},"outbound":{}`:                  "Alias_Deny",
+		`"action":"permit","inbound":{"ports":["tcp/443"]}`:                              "Permit_Inbound",
+		`"action":"alias","contents":"deny"`:                                             "Alias_Deny",
+	} {
+		s, err := Read(json.RawMessage(`{"pfblockerng":{"ipLists":[{"name":"x","enabled":true,"family":"ipv4",` + rules + `}]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := &s.IPLists[0]
+		if l.action() != want || l.Action != "alias" && l.class() != l.Action {
+			t.Errorf("%s: %s of class %s, not %s", rules, l.action(), l.class(), want)
+		}
 	}
 }
 

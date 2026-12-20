@@ -9577,12 +9577,6 @@
             "ownFirst"
           ]
         },
-        "deduplicate": {
-          "type": "boolean"
-        },
-        "aggregate": {
-          "type": "boolean"
-        },
         "combined": {
           "type": "array",
           "items": {
@@ -9629,8 +9623,6 @@
       },
       "required": [
         "place",
-        "deduplicate",
-        "aggregate",
         "scheduledUpdates",
         "updateAt",
         "checkText",

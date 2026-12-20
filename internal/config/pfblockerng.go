@@ -116,8 +116,6 @@ func (c *pfbCredentials) stored() map[string]*secretReference {
 // pfbIPSettings are the settings of all IP lists.
 type pfbIPSettings struct {
 	Place             string           `json:"place"`
-	Deduplicate       bool             `json:"deduplicate"`
-	Aggregate         bool             `json:"aggregate"`
 	Combined          []string         `json:"combined,omitempty"`
 	ScheduledUpdates  bool             `json:"scheduledUpdates"`
 	UpdateAt          pfbSlot          `json:"updateAt"`

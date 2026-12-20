@@ -256,7 +256,7 @@ var (
 		"schedule.scheduledUpdates": "/scheduledUpdates", "schedule.weekday": "/updateAt/weekday", "schedule.hour": "/updateAt/hour", "schedule.minute": "/updateAt/minute",
 		"ingest.applyWindow": "/applyWindow", "ingest.skipFeedLimit": "/maxFailures", "ingest.feedSanity": "/checkText", "ingest.feedHostFilter": "/blockPrivateHosts",
 		"ingest.feedHostAllowlist": "/allowedHosts", "ingest.proxyUrl": "/proxy/url", "ingest.proxyUser": "/proxy/username", "ingest.proxyPassword": "/proxy/password",
-		"policy/ip.dedup": "/deduplicate", "policy/ip.aggregate": "/aggregate", "policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken",
+		"policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken",
 	}
 	coreGroup    = regexp.MustCompile(`^feeds/(ipv[46])\.groups\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\])?)?`)
 	coreSchedule = regexp.MustCompile(`^schedule\.groups\[(\d+)\]`)
