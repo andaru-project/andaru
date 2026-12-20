@@ -14,6 +14,8 @@ import (
 const (
 	pfbList1 = "ipl_00000000-0000-4000-8000-000000000001"
 	pfbList2 = "ipl_00000000-0000-4000-8000-000000000002"
+	pfbPre   = "lsc_00000000-0000-4000-8000-000000000001"
+	pfbPost  = "lsc_00000000-0000-4000-8000-000000000002"
 	pfbCreds = "fcr_00000000-0000-4000-8000-000000000001"
 )
 
@@ -43,7 +45,7 @@ func pfbSettingsMap(fields map[string]any) map[string]any {
 		"updateAt": map[string]any{"weekday": 7, "hour": 0, "minute": 0}, "checkText": false, "blockPrivateHosts": true}, fields)
 }
 
-// pfbFixture is a configuration with lists, and the credentials {user, token}.
+// pfbFixture is a configuration with lists, a script of each kind, and the credentials {user, token}.
 func pfbFixture(t *testing.T, lists ...map[string]any) map[string]any {
 	t.Helper()
 	d := fixtureMap(t)
@@ -51,7 +53,10 @@ func pfbFixture(t *testing.T, lists ...map[string]any) map[string]any {
 	for _, l := range lists {
 		all = append(all, l)
 	}
-	d["pfblockerng"] = map[string]any{"ipLists": all, "credentials": []any{map[string]any{"id": pfbCreds, "name": "feed account",
+	script := func(id, name string) map[string]any {
+		return map[string]any{"id": id, "name": name, "content": "def transform(text, family):\n    return []\n"}
+	}
+	d["pfblockerng"] = map[string]any{"ipLists": all, "scripts": []any{script(pfbPost, "ip_post_mine.star"), script(pfbPre, "ip_pre_mine.star")}, "credentials": []any{map[string]any{"id": pfbCreds, "name": "feed account",
 		"secrets": map[string]any{"user": map[string]any{"secret": "fu"}, "token": map[string]any{"secret": "ft"}}}}}
 	return d
 }
@@ -71,12 +76,12 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 				pfbFeedMap(map[string]any{"name": "e", "source": "file:///var/lib/pfblockerng/feeds/a.txt"}),
 			}}),
 		// The other family may use the same name, for the list and for a feed.
-		pfbListMap(map[string]any{"id": pfbList2, "family": "ipv6", "action": "alias", "inbound": nil, "outbound": nil, "contents": "native"}))
+		pfbListMap(map[string]any{"id": pfbList2, "family": "ipv6", "action": "alias", "inbound": nil, "outbound": nil, "contents": "native", "script": pfbPre, "postScript": pfbPost}))
 	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"combined": []any{"permit", "deny"}, "applyWindow": "01:00-05:00", "maxFailures": 3,
 		"allowedHosts": []any{"192.168.0.0/16", "fd00::1"}, "proxy": map[string]any{"url": "http://proxy.example:3128", "username": "u", "password": map[string]any{"secret": "pp"}},
 		"ipinfoToken": map[string]any{"secret": "it"}})
 	got := accepted(t, d).PfBlockerNG
-	if got.IPLists[0].ID != pfbList1 || got.IPLists[1].Contents != "" || strings.Join(got.IPSettings.Combined, ",") != "deny,permit" ||
+	if got.Scripts[0].ID != pfbPre || got.IPLists[0].ID != pfbList1 || got.IPLists[1].Contents != "" || strings.Join(got.IPSettings.Combined, ",") != "deny,permit" ||
 		strings.Join(got.IPLists[0].Inbound.Addresses, ",") != "10.0.0.0/8,192.168.7.7" {
 		t.Fatalf("%+v", got)
 	}
@@ -106,6 +111,9 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"GeoIP":                    {feed(map[string]any{"format": "geoip"}), p + "/feeds/0/format"},
 		"own script":               {map[string]any{"script": "mine.star"}, p + "/script"},
 		"shell script":             {map[string]any{"script": "ip_pre_mine.sh"}, p + "/script"},
+		"missing script":           {map[string]any{"postScript": "lsc_00000000-0000-4000-8000-0000000000ff"}, p + "/postScript"},
+		"script for the other one": {map[string]any{"script": pfbPost}, p + "/script"},
+		"shipped for the other":    {map[string]any{"postScript": "ip_pre_AWS_EU.star"}, p + "/postScript"},
 		"Core's field names":       {map[string]any{"customList": "192.0.2.1"}, p},
 		"no direction":             {map[string]any{"inbound": nil, "outbound": nil}, p + "/action"},
 		"alias with a rule":        {map[string]any{"action": "alias"}, p + "/action"},
@@ -135,7 +143,15 @@ func TestPfBlockerNGRefused(t *testing.T) {
 	}
 	refusedAt(t, pfbFixture(t, pfbListMap(nil), pfbListMap(map[string]any{"id": pfbList2, "feeds": []any{pfbFeedMap(map[string]any{"name": "z"})}})), "/pfblockerng/ipLists/1/name")
 	refusedAt(t, pfbFixture(t, pfbListMap(nil), pfbListMap(map[string]any{"id": pfbList2, "name": "Other"})), "/pfblockerng/ipLists/1/feeds/0/name")
+	for field, value := range map[string]string{"name": "ip_pre_mine.sh", "content": ""} {
+		d := pfbFixture(t)
+		d["pfblockerng"].(map[string]any)["scripts"].([]any)[0].(map[string]any)[field] = value
+		refusedAt(t, d, "/pfblockerng/scripts/0/"+field)
+	}
 	d := pfbFixture(t)
+	d["pfblockerng"].(map[string]any)["scripts"].([]any)[1].(map[string]any)["name"] = "ip_post_mine.star"
+	refusedAt(t, d, "/pfblockerng/scripts/1/name")
+	d = pfbFixture(t)
 	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"allowedHosts": []any{"host.example"}})
 	refusedAt(t, d, "/pfblockerng/ipSettings/allowedHosts/0")
 }
@@ -219,11 +235,49 @@ func TestPfBlockerNGChanges(t *testing.T) {
 	}
 }
 
+// A list names the administrator's scripts as it names credentials: one made in the same batch, and none is deleted while a
+// list names it.
+func TestPfBlockerNGScripts(t *testing.T) {
+	s := seededState(t)
+	list := pfbListMap(map[string]any{"script": "@pre", "postScript": "@post"})
+	delete(list, "id")
+	raw, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := mustRun(t, &s, `{"operations":[{"op":"create","collection":"pfblockerng.scripts","localId":"pre","value":{"name":"ip_pre_a.star","content":"x"}},
+		{"op":"create","collection":"pfblockerng.scripts","localId":"post","value":{"name":"ip_post_a.star","content":"y"}},
+		{"op":"create","collection":"pfblockerng.ipLists","localId":"l","value":`+string(raw)+`}]}`)
+	if l := s.Config.PfBlockerNG.IPLists[0]; !strings.HasPrefix(l.Script, "lsc_") || l.Script != p.Created["pre"] || l.PostScript != p.Created["post"] {
+		t.Fatalf("%+v %+v", l, p.Created)
+	}
+	if snap, err := publicSnapshot(s); err != nil || !bytes.Contains(snap.Value, []byte(`"content":"y"`)) {
+		t.Fatalf("snapshot %s %v", snap.Value, err)
+	}
+	for _, id := range p.Created {
+		if !strings.HasPrefix(id, "lsc_") {
+			continue
+		}
+		_, err := run(t, &s, `{"operations":[{"op":"delete","collection":"pfblockerng.scripts","id":"`+id+`","expectedVersion":"`+string(versionOf(&s, objectKey{"pfblockerng.scripts", id}).Version)+`"}]}`)
+		if !strings.Contains(faultText(err), string(changesObjectStillReferenced)) {
+			t.Fatalf("delete: %s", faultText(err))
+		}
+	}
+	// So is a name of the other kind.
+	id := p.Created["pre"]
+	_, err = run(t, &s, `{"operations":[{"op":"replace","collection":"pfblockerng.scripts","id":"`+id+`","expectedVersion":"`+string(versionOf(&s, objectKey{"pfblockerng.scripts", id}).Version)+`","value":{"name":"ip_post_b.star","content":"x"}}]}`)
+	if !strings.Contains(faultText(err), string(changesObjectStillReferenced)) {
+		t.Fatalf("rename: %s", faultText(err))
+	}
+}
+
 // With no list on nothing runs, so nothing waits for an apply; a description never does.
 func TestPfBlockerNGRealized(t *testing.T) {
+	content := "a"
 	view := func(enabled bool, description, updated string) json.RawMessage {
 		raw, _ := json.Marshal(map[string]any{"pfblockerng": map[string]any{
 			"ipLists":     []any{pfbListMap(map[string]any{"enabled": enabled, "description": description})},
+			"scripts":     []any{map[string]any{"id": pfbPre, "name": "ip_pre_a.star", "description": description, "content": content}},
 			"credentials": []any{map[string]any{"id": pfbCreds, "name": updated, "secrets": map[string]any{"k": map[string]any{"secret": "x", "isSet": true, "version": "3", "updatedAt": updated}}}},
 			"ipSettings":  map[string]any{"place": "listsFirst", "ipinfoToken": map[string]any{"secret": "y", "version": "3", "updatedAt": updated}}}})
 		return raw
@@ -233,6 +287,10 @@ func TestPfBlockerNGRealized(t *testing.T) {
 	}
 	if bytes.Equal(realized(view(true, "", "")), realized(view(false, "", ""))) || !bytes.Equal(realized(view(false, "", "")), realized(json.RawMessage(`{}`))) {
 		t.Fatal("a list that is turned off is realized")
+	}
+	was := realized(view(true, "", ""))
+	if content = "b"; bytes.Equal(was, realized(view(true, "", ""))) {
+		t.Fatal("a script's change waits for no apply")
 	}
 }
 

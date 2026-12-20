@@ -1616,6 +1616,13 @@
               },
               "maxItems": 1000
             },
+            "scripts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbScriptStored"
+              },
+              "maxItems": 32
+            },
             "credentials": {
               "type": "array",
               "items": {
@@ -1897,6 +1904,13 @@
                 "$ref": "#/$defs/pfbListStored"
               },
               "maxItems": 1000
+            },
+            "scripts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbScriptStored"
+              },
+              "maxItems": 32
             },
             "credentials": {
               "type": "array",
@@ -2816,6 +2830,86 @@
                   "op",
                   "collection",
                   "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "create"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.scripts"
+                    ]
+                  },
+                  "localId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbScriptWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.scripts"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbScriptWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.scripts"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id"
                 ],
                 "additionalProperties": false
               },
@@ -9183,6 +9277,68 @@
       "type": "string",
       "pattern": "^ipl_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     },
+    "pfbScriptID": {
+      "type": "string",
+      "pattern": "^lsc_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "pfbPreScriptRef": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(ip_pre_[A-Za-z0-9_]+\\.star|lsc_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
+    },
+    "pfbPostScriptRef": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^(ip_post_[A-Za-z0-9_]+\\.star|lsc_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
+    },
+    "pfbScriptFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/pfbScriptID"
+            },
+            "name": {
+              "pattern": "^ip_(pre|post)_[A-Za-z0-9_]{1,64}\\.star$"
+            },
+            "content": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 65536
+            }
+          },
+          "required": [
+            "content"
+          ]
+        }
+      ]
+    },
+    "pfbScriptStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbScriptFields"
+        },
+        {
+          "type": "object",
+          "required": [
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbScriptWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbScriptFields"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
     "pfbCredentialsID": {
       "type": "string",
       "pattern": "^fcr_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -9400,9 +9556,10 @@
               "maxLength": 64
             },
             "script": {
-              "type": "string",
-              "maxLength": 128,
-              "pattern": "^ip_pre_[A-Za-z0-9_]+\\.star$"
+              "$ref": "#/$defs/pfbPreScriptRef"
+            },
+            "postScript": {
+              "$ref": "#/$defs/pfbPostScriptRef"
             },
             "entries": {
               "type": "string",

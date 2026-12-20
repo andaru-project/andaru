@@ -111,6 +111,7 @@ The actual OpenAPI 3.1 document is embedded from [`internal/engine/openapi.json`
 | `PUT /api/v1/config/nat/{list}/order` | Reorder a NAT list, as for the rules |
 | `GET/PUT/DELETE /api/v1/config/management`, `/api/v1/config/nat/outbound` | Single objects, `If-Match: "management.N"` / `"nat.outbound.N"`, `0` while unset; a read of an unset one answers `{"value":null,"version":"0"}`, as for every singleton |
 | `GET/POST /api/v1/config/pfblockerng/ipLists`, `GET/PUT/DELETE …/ipLists/{id}`, `PUT …/ipLists/order` | pfBlockerNG's IP lists in order, as the rules are. `pfb-core` checks a save that changes what it reads |
+| `GET/POST /api/v1/config/pfblockerng/scripts`, `GET/PUT/DELETE …/scripts/{id}` | The administrator's own list scripts, in Starlark |
 | `GET/POST /api/v1/config/pfblockerng/credentials`, `GET/PUT/DELETE …/credentials/{id}` | The credentials that feeds sign in with, their secrets by field |
 | `GET/PUT/DELETE /api/v1/config/pfblockerng/ipSettings` | The settings of all IP lists, `If-Match: "pfblockerng.ipSettings.N"`, `0` while unset |
 | `GET/POST /api/v1/config/dhcp`, `GET/PUT/DELETE /api/v1/config/dhcp/{id}` | DHCP servers, one per served segment |

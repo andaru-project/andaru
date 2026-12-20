@@ -18,6 +18,7 @@ import (
 // Settings is the section pfblockerng of a saved declaration, as internal/config validated it.
 type Settings struct {
 	IPLists     []IPList      `json:"ipLists"`
+	Scripts     []Script      `json:"scripts"`
 	Credentials []Credentials `json:"credentials"`
 	IPSettings  *IPSettings   `json:"ipSettings"`
 }
@@ -33,7 +34,8 @@ type IPList struct {
 	Outbound       *ListRule `json:"outbound"`
 	Update         Update    `json:"update"`
 	DownloadFrom   string    `json:"downloadFrom"`
-	Script         string    `json:"script"`
+	Script         string    `json:"script"` // the ID of one of Scripts or the name of one of Core's own, as PostScript
+	PostScript     string    `json:"postScript"`
 	Entries        string    `json:"entries"`
 	ResolveEntries bool      `json:"resolveEntries"`
 	Feeds          []Feed    `json:"feeds"`
@@ -73,6 +75,13 @@ type Header struct {
 	Value string `json:"value"`
 }
 
+// Script is a list script of the administrator's own.
+type Script struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"` // its file name
+	Content string `json:"content"`
+}
+
 type Credentials struct {
 	ID      string            `json:"id"`
 	Secrets map[string]Secret `json:"secrets"`
@@ -105,21 +114,35 @@ type IPSettings struct {
 
 // Read is the section of a declaration, or nil when no list in it is on: pfBlockerNG does not run then.
 func Read(declaration json.RawMessage) (*Settings, error) {
-	var d struct {
-		PfBlockerNG Settings `json:"pfblockerng"`
-	}
-	if err := json.Unmarshal(declaration, &d); err != nil {
-		return nil, fmt.Errorf("decode pfBlockerNG's settings: %w", err)
-	}
-	s := &d.PfBlockerNG
-	if !slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) {
-		return nil, nil
+	s, err := section(declaration)
+	if err != nil || !slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) {
+		return nil, err
 	}
 	if s.IPSettings == nil {
 		// Core's own defaults.
 		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true}
 	}
 	return s, nil
+}
+
+func section(declaration json.RawMessage) (*Settings, error) {
+	var d struct {
+		PfBlockerNG Settings `json:"pfblockerng"`
+	}
+	if err := json.Unmarshal(declaration, &d); err != nil {
+		return nil, fmt.Errorf("decode pfBlockerNG's settings: %w", err)
+	}
+	return &d.PfBlockerNG, nil
+}
+
+// script is the file name of the script that ref names.
+func (s *Settings) script(ref string) string {
+	for _, own := range s.Scripts {
+		if own.ID == ref {
+			return own.Name
+		}
+	}
+	return ref
 }
 
 // Refs are the secrets that the document holds, by their paths in the declaration.
@@ -155,8 +178,13 @@ func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown s
 	const redacted = "<redacted>"
 	hidden := s.document(func(string) string { return redacted })
 	// The same configuration has the same revision, above 0 and exact in a JSON number. Core logs it and a preview shows it,
-	// so it is not made from the secrets' values, which could be guessed from it, but from their versions.
-	sum := sha256.Sum256([]byte(encode([]any{hidden, s.Refs()})))
+	// so it is not made from the secrets' values, which could be guessed from it, but from their versions. It follows every
+	// script, as one that a list names may load any other.
+	scripts := map[string]string{}
+	for _, own := range s.Scripts {
+		scripts[own.Name] = own.Content
+	}
+	sum := sha256.Sum256([]byte(encode([]any{hidden, s.Refs(), scripts})))
 	revision := binary.BigEndian.Uint64(sum[:])>>12 + 1
 	file := func(doc map[string]map[string]any) string {
 		wrapped := map[string]projection{}
@@ -246,7 +274,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		}
 		g := map[string]any{
 			"name": l.Name, "action": l.action(), "listClass": l.class(), "updateFrequency": every[l.Update.Every],
-			"bindAddress": l.DownloadFrom, "preScript": l.Script, "postScript": "", "customList": l.Entries,
+			"bindAddress": l.DownloadFrom, "preScript": s.script(l.Script), "postScript": s.script(l.PostScript), "customList": l.Entries,
 			"whoisConvert": l.ResolveEntries, "statesRemoval": true, "feeds": feeds,
 		}
 		if l.Family == "ipv4" {

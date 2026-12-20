@@ -184,6 +184,87 @@ func fake(t *testing.T, script string) (c Checker, dir string) {
 	return c, root
 }
 
+const withScripts = `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"Mine","enabled":true,"family":"ipv4","action":"alias","update":{"every":"daily"},
+	"script":"lsc_1","postScript":"lsc_2","entries":"192.0.2.1"}],
+	"scripts":[{"id":"lsc_1","name":"ip_pre_mine.star","content":"def transform(text, family):\n    return text.splitlines()\n"},
+		{"id":"lsc_2","name":"ip_post_mine.star","content":"load('ip_pre_mine.star', t='transform')\ndef transform(text, family):\n    return t(text, family)\n"}]}}`
+
+// A list's scripts go to Core by their file names, and the revision follows what is in any script, as one may load another.
+func TestScripts(t *testing.T) {
+	revision := func(declaration string) (uint64, string) {
+		t.Helper()
+		s, err := Read(json.RawMessage(declaration))
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, _ := s.File(nil)
+		var out struct{ Revision uint64 }
+		if err := json.Unmarshal([]byte(content), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Revision, content
+	}
+	was, content := revision(withScripts)
+	if !strings.Contains(content, `"preScript": "ip_pre_mine.star"`) || !strings.Contains(content, `"postScript": "ip_post_mine.star"`) || strings.Contains(content, "splitlines") {
+		t.Error(content)
+	}
+	if now, _ := revision(strings.Replace(withScripts, "splitlines", "split", 1)); now == was {
+		t.Error("the revision does not follow a script")
+	}
+}
+
+// Core loads the scripts, all at once and each alone when that fails, also while no list is on.
+func TestCheckScripts(t *testing.T) {
+	answer := `[ "$1" = --star-script ] || { echo '{"sets":[{"name":"pfB_Mine_v4","family":"ipv4","resource":"ip-set/Mine/ipv4"}]}'; exit 0; }
+dir=$(dirname "$(sed -n 's/.*"script": "\(.*\)".*/\1/p' "$(dirname "$0")/../document")")
+echo "$dir" >>"$(dirname "$0")/../runs"
+for s in $(sed -n 's/^load("\([^"]*\)".*/\1/p' "$dir/andaru_check.star"); do
+	grep -q transform "$dir/$s" || { echo "Starlark script $dir/andaru_check.star failed: cannot load $s: $dir/$s:1:1: s3cret-token" >&2; exit 1; }
+done`
+	off := strings.Replace(withScripts, `"enabled":true`, `"enabled":false`, 1)
+	for name, c := range map[string]struct {
+		declaration string
+		runs        int
+		want        []Problem
+	}{
+		"good":                 {withScripts, 1, nil},
+		"good, no list":        {off, 1, nil},
+		"one bad":              {strings.Replace(withScripts, "def transform(text, family)", "x", 1), 3, []Problem{{Path: "/pfblockerng/scripts/0/content", Message: msg.New(scriptFails)}}},
+		"one bad, no list":     {strings.Replace(off, "def transform(text, family)", "x", 1), 3, []Problem{{Path: "/pfblockerng/scripts/0/content", Message: msg.New(scriptFails)}}},
+		"a shipped one's name": {strings.ReplaceAll(withScripts, "ip_pre_mine", "ip_pre_AWS_EU"), 0, []Problem{{Path: "/pfblockerng/scripts/0/name", Message: msg.New(scriptBuiltIn)}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			checker, root := fake(t, answer)
+			r, err := checker.Check(t.Context(), json.RawMessage(c.declaration), map[string]secret.SecretValue{"ft": "s3cret-token"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []Problem
+			if r != nil {
+				got = r.Problems
+			}
+			if !slices.EqualFunc(got, c.want, func(a, b Problem) bool { return a.Path == b.Path && a.Message.Key == b.Message.Key }) {
+				t.Fatalf("%+v", got)
+			}
+			raw, _ := os.ReadFile(filepath.Join(root, "runs"))
+			dirs := strings.Fields(string(raw))
+			if len(dirs) != c.runs {
+				t.Errorf("%d runs", len(dirs))
+			}
+			for _, p := range got {
+				if d, _ := p.Message.Params["detail"].(string); p.Message.Key == scriptFails && d != "cannot load ip_pre_mine.star: ip_pre_mine.star:1:1: s3cret-token" {
+					t.Errorf("detail %q", d)
+				}
+			}
+			for _, dir := range dirs {
+				if _, err := os.Stat(dir); err == nil {
+					t.Errorf("%s is left", dir)
+				}
+			}
+		})
+	}
+}
+
 func TestCheckSets(t *testing.T) {
 	t.Setenv("PFB_TEST_INHERITED", "1") // what the engine's environment holds is not Core's
 	c, root := fake(t, `[ -z "$PFB_TEST_INHERITED" ] || exit 3
@@ -314,6 +395,21 @@ func TestRealCore(t *testing.T) {
 	r, err = c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"name":"Abuse"`, `"name":"Deny_Aggregated"`, 1)), secrets)
 	if err != nil || len(r.Problems) != 1 || r.Problems[0].Message.Key != nameReserved {
 		t.Fatalf("%+v %v", r, err)
+	}
+	if r, err = c.Check(t.Context(), json.RawMessage(withScripts), nil); err != nil || len(r.Problems) != 0 || len(r.Sets) != 1 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	for text, wrong := range map[string]string{"def transform(text, family)": "def transform(text", `transform(text, family):\n    return text`: `other(text, family):\n    return text`, "ip_pre_mine.star', ": "ip_pre_none.star', "} {
+		r, err = c.Check(t.Context(), json.RawMessage(strings.Replace(withScripts, text, wrong, 1)), nil)
+		if err != nil || len(r.Problems) == 0 || r.Problems[0].Message.Key != scriptFails {
+			t.Fatalf("%s: %+v %v", wrong, r, err)
+		}
+		for _, p := range r.Problems {
+			t.Logf("%s: %v", p.Path, p.Message)
+			if strings.Contains(p.Message.Error(), "/") {
+				t.Errorf("a path of this box in %v", p.Message)
+			}
+		}
 	}
 	bad := strings.NewReplacer(`"minute":45`, `"minute":44`, `"name":"Off"`, `"name":"DNSBLIP"`, `http://p.example:3128`, `http://p.example`, `https://y.example/a`, `/etc/passwd`).Replace(declaration)
 	if r, err = c.Check(t.Context(), json.RawMessage(bad), secrets); err != nil || len(r.Problems) == 0 {

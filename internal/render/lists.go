@@ -65,14 +65,14 @@ type List struct {
 func ListsOf(declaration json.RawMessage, report *pfblockerng.Report, failed error) *Lists {
 	const section = "/pfblockerng"
 	s, err := pfblockerng.Read(declaration)
+	if s == nil && err == nil {
+		return nil
+	}
 	if err == nil {
 		err = failed
 	}
 	if err != nil {
 		return &Lists{Place: ListsFirst, Problems: []pfblockerng.Problem{{Path: section, Message: msg.Keep(msg.Detail, err)}}}
-	}
-	if s == nil {
-		return nil
 	}
 	out := &Lists{Place: ListPlace(s.IPSettings.Place), Problems: report.Problems}
 	if len(report.Problems) > 0 {

@@ -41,13 +41,13 @@ type applyReply struct {
 	Files    []json.RawMessage
 }
 
-var objectIDPattern = regexp.MustCompile(`^(lnk|seg|zon|adr|svc|rul|dhp|pfw|oto|dh6|vip|rol|ntf|rte|wg|ips|ovp|ddn|ipl|fcr)_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var objectIDPattern = regexp.MustCompile(`^(lnk|seg|zon|adr|svc|rul|dhp|pfw|oto|dh6|vip|rol|ntf|rte|wg|ips|ovp|ddn|ipl|lsc|fcr)_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 var applyIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,8}$`)
 
 // errUsage marks a usage error; its text is never printed, the caller prints the command's usage.
 var errUsage = errors.New("invalid arguments")
 
-var collections = []string{"links", "segments", "zones", "aliases/addresses", "aliases/ports", "dhcp", "dhcp6", "virtualAddresses", "notifications/channels", "rules", "nat/port-forwards", "nat/one-to-one", "routes", "vpn/wireguard", "vpn/ipsec", "vpn/openvpn", "ddns", "pfblockerng/ipLists", "pfblockerng/credentials"}
+var collections = []string{"links", "segments", "zones", "aliases/addresses", "aliases/ports", "dhcp", "dhcp6", "virtualAddresses", "notifications/channels", "rules", "nat/port-forwards", "nat/one-to-one", "routes", "vpn/wireguard", "vpn/ipsec", "vpn/openvpn", "ddns", "pfblockerng/ipLists", "pfblockerng/scripts", "pfblockerng/credentials"}
 
 // singletons are the configuration objects that exist at most once and have no ID.
 var singletons = []string{"management", "nat/outbound", "dns", "upnp", "metrics", "logs", "system", "oidc", "pfblockerng/ipSettings"}
@@ -66,7 +66,7 @@ func validChanged(item config.ChangedView) bool {
 		if item.ID == item.Collection {
 			return validVersion(item.Version) && item.Version != "0"
 		}
-	case "links", "segments", "zones", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "roles", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns", "pfblockerng.credentials":
+	case "links", "segments", "zones", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "roles", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns", "pfblockerng.scripts", "pfblockerng.credentials":
 	default:
 		return false
 	}

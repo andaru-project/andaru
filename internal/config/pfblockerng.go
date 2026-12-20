@@ -26,12 +26,15 @@ const (
 	pfblockerngHostsExpected      msg.Key = "config.pfblockerng.hostsExpected"
 	pfblockerngListEmpty          msg.Key = "config.pfblockerng.listEmpty"
 	pfblockerngPlaceholder        msg.Key = "config.pfblockerng.placeholderNotTaken"
+	pfblockerngScriptPrefix       msg.Key = "config.pfblockerng.scriptPrefix"
+	pfblockerngScriptUnknown      msg.Key = "config.pfblockerng.scriptUnknown"
 )
 
 // pfbSettings is what Andaru holds of pfBlockerNG's settings; internal/render makes Core's document of it.
 type pfbSettings struct {
 	// IPLists are in order: Core keeps an address that several lists of a class hold in the first of them.
 	IPLists     []pfbIPList      `json:"ipLists,omitempty"`
+	Scripts     []pfbScript      `json:"scripts,omitempty"`
 	Credentials []pfbCredentials `json:"credentials,omitempty"`
 	IPSettings  *pfbIPSettings   `json:"ipSettings,omitempty"`
 }
@@ -50,8 +53,10 @@ type pfbIPList struct {
 	Update   pfbUpdate    `json:"update"`
 	// DownloadFrom is the box's address that downloads leave from.
 	DownloadFrom string `json:"downloadFrom,omitempty"`
-	// Script is a Starlark script that pfBlockerNG ships, which reads a feed's format.
+	// Script reads a feed's format as it is downloaded, and PostScript changes the list's addresses after that. Each is the
+	// ID of one of Scripts, or the file name of one that pfBlockerNG ships.
 	Script         string    `json:"script,omitempty"`
+	PostScript     string    `json:"postScript,omitempty"`
 	Entries        string    `json:"entries,omitempty"`
 	ResolveEntries bool      `json:"resolveEntries,omitempty"`
 	Feeds          []pfbFeed `json:"feeds,omitempty"`
@@ -95,6 +100,13 @@ type pfbFeed struct {
 type pfbHeader struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
+}
+
+// pfbScript is a list script of the administrator's own, in Starlark. Its name is the file name that Core keeps it under, by
+// which another script may load it.
+type pfbScript struct {
+	identity
+	Content string `json:"content"`
 }
 
 // pfbCredentials is a set of credentials that feeds name, its secrets by field.
@@ -234,6 +246,12 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		sets[c.ID] = c
 	}
 	clear(seen)
+	scripts := map[string]string{}
+	for i, s := range s.Scripts {
+		unique(fmt.Sprintf("/pfblockerng/scripts/%d", i), s.identity, s.Name)
+		scripts[s.ID] = s.Name
+	}
+	clear(seen)
 	feeds := map[string]bool{}
 	for _, l := range s.IPLists {
 		feeds[l.Family+" "+l.Name+"_custom"] = true // the feed that Core makes of the list's entries
@@ -255,6 +273,16 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		}
 		if a, err := netip.ParseAddr(l.DownloadFrom); l.DownloadFrom != "" && (err != nil || a.Zone() != "") {
 			bad(p+"/downloadFrom", msg.New(policyAddressExpected))
+		}
+		for _, s := range []struct{ field, value, prefix string }{{"/script", l.Script, "ip_pre_"}, {"/postScript", l.PostScript, "ip_post_"}} {
+			if s.value == "" || strings.HasSuffix(s.value, ".star") { // the latter is pfBlockerNG's own, for Core's check
+				continue
+			}
+			if name, ok := scripts[s.value]; !ok {
+				bad(p+s.field, msg.New(pfblockerngScriptUnknown))
+			} else if !strings.HasPrefix(name, s.prefix) {
+				bad(p+s.field, msg.New(pfblockerngScriptPrefix).With(map[string]any{"prefix": s.prefix}))
+			}
 		}
 		// The list's own side of its rule holds one family, as any address of that family does.
 		own := ruleSide{Addresses: []string{map[int]string{4: "192.0.2.1", 6: "2001:db8::1"}[l.family()]}}
@@ -382,6 +410,10 @@ func normalizePfBlockerNG(s *pfbSettings) {
 	if len(s.Credentials) == 0 {
 		s.Credentials = nil
 	}
+	if len(s.Scripts) == 0 {
+		s.Scripts = nil
+	}
+	slices.SortFunc(s.Scripts, func(a, b pfbScript) int { return strings.Compare(a.ID, b.ID) })
 	slices.SortFunc(s.Credentials, func(a, b pfbCredentials) int { return strings.Compare(a.ID, b.ID) })
 	for i := range s.IPLists {
 		l := &s.IPLists[i]
