@@ -1,6 +1,6 @@
 # pfBlockerNG as a part of Andaru
 
-Status: proposed on 2026-12-20. "Open for the owner" lists what is not decided.
+Status: proposed on 2026-12-20. "Open for the owner" holds what is not decided.
 Issue: [#112](https://github.com/andaru-project/andaru/issues/112). pfBlockerNG's side:
 [pfBlockerNG/pfBlockerNG#4739](https://github.com/pfBlockerNG/pfBlockerNG/issues/4739), done but for the gaps below.
 
@@ -81,9 +81,22 @@ Outpost's files in the same transaction, as it fills URL aliases.
 
 Outbound traffic is refused with a reset or an ICMP error, so that a program on the LAN fails at once.
 
-**Their place** (proposed): after established connections, the fixed protocol rules and management access, and before
-port forwards, UPnP and the administrator's rules. Permit comes before Deny. A port forward's accept comes before all
-rules today, so a later place would leave every published service open to the listed addresses.
+**Their place** is a setting, as it is in pfBlockerNG today (owner, 2026-12-20). It always comes after established
+connections, the fixed protocol rules and management access:
+
+| Setting | Order | On pfSense |
+| --- | --- | --- |
+| Lists first (default) | Permit lists, Deny lists, port forwards and UPnP, own rules | `order_0`, `order_3`, `order_4` |
+| Own rules before Deny lists | Permit lists, port forwards and UPnP, own rules, Deny lists | `order_2` |
+| Own rules first | Port forwards and UPnP, own rules, Permit lists, Deny lists | `order_1` |
+
+- Three settings cover pfSense's five. The others only sort the administrator's rules into accepting and refusing ones.
+  Andaru keeps its list of rules in the order the administrator gave it.
+- With the default, published services are protected too. With the other two, a port forward wins over a Deny list, as an
+  accepting rule of one's own does. The page says that a rule such as "LAN to anywhere: accept" then leaves the outbound
+  Deny lists without effect.
+- Match rules only count and log, so they stand first with every setting.
+- The Rules page shows the lists' rules as a block in the place they have.
 
 **Management access is never blocked by a list**, also not by one that holds the administrator's own network.
 
@@ -155,10 +168,12 @@ refill. One real boot in the VM gate after slice 4 and one after slice 7, with S
 
 **To measure in slice 3:** the filter's load at boot with large sets. `andaru-network-boot` ends after 30 s.
 
+## Decided by the owner on 2026-12-20
+
+- **The place of the list rules:** first by default, with a setting to change it.
+- **A fresh box blocks nothing:** no list is on until the administrator picks one.
+
 ## Open for the owner
 
-1. **The place of the list rules.** Proposed: a fixed block before port forwards and the administrator's rules, shown at
-   the top of the Rules page. An exception is made on the list, not by a rule of one's own.
-2. **What the first version leaves out.** Proposed: CrowdSec, the HAProxy connection (SPOA), reputation (Max, pMax, dMax)
-   and the category blacklists (UT1 and others). Hooks are out already.
-3. **A fresh box.** Proposed: no list is on until the administrator picks one.
+**What the first version leaves out.** Proposed: CrowdSec, the HAProxy connection (SPOA), reputation (Max, pMax, dMax)
+and the category blacklists (UT1 and others). Hooks are out already.
