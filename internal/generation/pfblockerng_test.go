@@ -19,41 +19,44 @@ import (
 // fakePfBlockerNG is systemd's view of Core and its Outpost, and the two: each answers on its socket while it runs, and
 // Core says on "asked" what it was asked and which settings file was there then.
 type fakePfBlockerNG struct {
-	b    *bench
-	mu   sync.Mutex
-	stop []func()
-	pid  int
-	// starts counts the starts: each has process ids of its own.
-	starts int
-	calls  []string
-	// refuses is the method Core answers with an error, and dead says that Core starts and never answers.
-	refuses string
-	dead    bool
+	b       *bench
+	mu      sync.Mutex
+	server  *http.Server // Core, while it runs
+	outpost bool         // runs
+	calls   []string
+	refuses string // the method Core answers with an error
+	// dead are the units that start and never listen.
+	dead string
 }
+
+const (
+	bothUnits = outpostUnit + " " + coreUnit
+	// A socket that is there but takes no connection: one that Core has with the Outpost.
+	connected = "0000000000000000: 00000003 00000000 00000000 0005 03 1 " + outpostSocket + "\n"
+	listens   = "0000000000000000: 00000002 00000000 00010000 0005 01 2 " + outpostSocket + "\n"
+)
 
 func newFakePfBlockerNG(b *bench) *fakePfBlockerNG {
 	f := &fakePfBlockerNG{b: b}
 	root := b.net.root
-	for _, program := range []string{coreProgram, outpostProgram} {
-		writeFile(b.t, root+program, program)
-	}
 	writeFile(b.t, root+"/etc/group", "root:x:0:\npfb-core:x:195:\n")
 	run := b.r.Run
 	b.r.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		if i := slices.IndexFunc(args, func(a string) bool { return a == coreUnit || a == outpostUnit }); i < 0 {
+		if !slices.Contains(args, coreUnit) && !slices.Contains(args, outpostUnit) {
 			return run(ctx, name, args...)
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		units := strings.Join(args[1:], " ")
 		switch args[0] {
-		case "show":
-			if f.pid == 0 {
-				return []byte("0\n"), nil
+		case "is-active":
+			if units == coreUnit && f.server != nil || units == outpostUnit && f.outpost {
+				return []byte("active\n"), nil
 			}
-			return []byte(itoa(f.pid+map[string]int{coreUnit: 0, outpostUnit: 1}[args[len(args)-1]]) + "\n"), nil
+			return []byte("inactive\n"), errors.New("exit status 3")
 		case "stop", "restart":
 			_, err := os.Stat(root + pfblockerng.SettingsFile)
-			f.calls = append(f.calls, args[0]+map[bool]string{true: " with the file", false: " without it"}[err == nil])
+			f.calls = append(f.calls, args[0]+" "+units+map[bool]string{true: " with the file", false: " without it"}[err == nil])
 			f.end()
 			if args[0] == "restart" {
 				f.start()
@@ -62,44 +65,29 @@ func newFakePfBlockerNG(b *bench) *fakePfBlockerNG {
 		}
 		return nil, errors.New("unexpected: " + strings.Join(args, " "))
 	}
-	b.t.Cleanup(f.end)
+	b.t.Cleanup(func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.end()
+	})
 	return f
 }
 
 func (f *fakePfBlockerNG) end() {
-	for _, stop := range f.stop {
-		stop()
+	if f.server != nil {
+		f.server.Close()
 	}
-	f.stop, f.pid = nil, 0
+	f.server, f.outpost = nil, false
+	writeFile(f.b.t, f.b.net.root+"/proc/net/unix", connected)
 }
 
 func (f *fakePfBlockerNG) start() {
-	t, root := f.b.t, f.b.net.root
-	f.starts++
-	f.pid = 10 * f.starts
-	for i, program := range []string{coreProgram, outpostProgram} {
-		exe := filepath.Join(root, "proc", itoa(f.pid+i), "exe")
-		if err := errors.Join(os.MkdirAll(filepath.Dir(exe), 0o755), os.Link(root+program, exe)); err != nil {
-			t.Error(err)
-		}
+	root := f.b.net.root
+	f.outpost = true
+	if f.dead != outpostUnit {
+		writeFile(f.b.t, root+"/proc/net/unix", connected+listens)
 	}
-	listen := func(network, path string) net.Listener {
-		if err := os.MkdirAll(filepath.Dir(root+path), 0o755); err != nil {
-			t.Error(err)
-		}
-		l, err := net.Listen(network, root+path)
-		if err != nil {
-			t.Error(err)
-			return nil
-		}
-		f.stop = append(f.stop, func() { l.Close() })
-		return l
-	}
-	listen("unixpacket", outpostSocket)
-	if f.dead {
-		return
-	}
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.server = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		content, _ := os.ReadFile(root + pfblockerng.SettingsFile)
 		method := strings.TrimPrefix(r.URL.Path, "/v1/")
 		f.mu.Lock()
@@ -112,10 +100,18 @@ func (f *fakePfBlockerNG) start() {
 		}
 		_, _ = w.Write([]byte("{}"))
 	})}
-	if l := listen("unix", coreSocket); l != nil {
-		go server.Serve(l)
-		f.stop = append(f.stop, func() { server.Close() })
+	if f.dead == coreUnit {
+		return
 	}
+	if err := os.MkdirAll(filepath.Dir(root+coreSocket), 0o755); err != nil {
+		f.b.t.Error(err)
+	}
+	l, err := net.Listen("unix", root+coreSocket)
+	if err != nil {
+		f.b.t.Error(err)
+		return
+	}
+	go f.server.Serve(l)
 }
 
 // took are the calls since the last took.
@@ -141,7 +137,7 @@ func (b *bench) applied(files map[string]string) int {
 }
 
 // Both start with the settings file, are told of a changed one, go on undisturbed through an apply that leaves them
-// alone, start anew when they ended or their program changed, and stop before the file goes.
+// alone, start anew, both of them, when one ended, and stop before the file goes.
 func TestPfBlockerNGLifecycle(t *testing.T) {
 	b := newBench(t)
 	f := newFakePfBlockerNG(b)
@@ -156,7 +152,7 @@ func TestPfBlockerNGLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	step("the first list", withSettings("A"), "restart with the file; GetVersion A; SettingsChanged A")
+	step("the first list", withSettings("A"), "restart "+bothUnits+" with the file; GetVersion A; SettingsChanged A")
 	if !slices.Contains(b.net.chowns, pfblockerng.SettingsFile+" 0:195") && !slices.ContainsFunc(b.net.chowns, func(c string) bool {
 		return strings.HasPrefix(c, "/run/pfblockerng/") && strings.HasSuffix(c, " 0:195")
 	}) {
@@ -170,15 +166,15 @@ func TestPfBlockerNGLifecycle(t *testing.T) {
 	step("another change", same, "")
 	step("a changed list", withSettings("B"), "GetVersion B; SettingsChanged B")
 	f.mu.Lock()
-	f.end()
+	f.outpost = false
 	f.mu.Unlock()
-	step("after they ended", withSettings("B"), "restart with the file; GetVersion B; SettingsChanged B")
-	if err := os.Remove(b.net.root + outpostProgram); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, b.net.root+outpostProgram, "newer")
-	step("a new program", withSettings("B"), "restart with the file; GetVersion B; SettingsChanged B")
-	step("no list", one, "stop with the file")
+	step("after the Outpost ended", withSettings("B"), "restart "+bothUnits+" with the file; GetVersion B; SettingsChanged B")
+	f.mu.Lock()
+	f.server.Close()
+	f.server = nil
+	f.mu.Unlock()
+	step("after Core ended", withSettings("B"), "restart "+bothUnits+" with the file; GetVersion B; SettingsChanged B")
+	step("no list", one, "stop "+coreUnit+" "+outpostUnit+" with the file")
 	if b.exists(pfblockerng.SettingsFile[1:]) {
 		t.Fatal("the file stayed")
 	}
@@ -195,7 +191,7 @@ func TestPfBlockerNGRollback(t *testing.T) {
 	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.took(); got != "stop with the file" || b.exists(pfblockerng.SettingsFile[1:]) {
+	if got := f.took(); got != "stop "+coreUnit+" "+outpostUnit+" with the file" || b.exists(pfblockerng.SettingsFile[1:]) {
 		t.Fatalf("to none: %q", got)
 	}
 	if err := b.r.Confirm(t.Context(), b.applied(withSettings("A"))); err != nil {
@@ -217,8 +213,10 @@ func TestPfBlockerNGFails(t *testing.T) {
 		breaks func(*fakePfBlockerNG)
 		want   string
 	}{
-		"no answer": {func(f *fakePfBlockerNG) { f.dead = true }, "Core is not answering"},
-		"refused":   {func(f *fakePfBlockerNG) { f.refuses = "SettingsChanged" }, "does not take its settings: unavailable"},
+		"no answer":     {func(f *fakePfBlockerNG) { f.dead = coreUnit }, "Core is not answering"},
+		"only refusals": {func(f *fakePfBlockerNG) { f.refuses = "GetVersion" }, "Core is not answering: unavailable"},
+		"not taken":     {func(f *fakePfBlockerNG) { f.refuses = "SettingsChanged" }, "does not take its settings: unavailable"},
+		"no job socket": {func(f *fakePfBlockerNG) { f.dead = outpostUnit }, "Outpost is not ready"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newBench(t)
@@ -230,7 +228,7 @@ func TestPfBlockerNGFails(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "s3cret") {
 				t.Fatalf("%v", err)
 			}
-			if f.pid != 0 || b.exists(pfblockerng.SettingsFile[1:]) {
+			if f.outpost || f.server != nil || b.exists(pfblockerng.SettingsFile[1:]) {
 				t.Fatal("what failed still runs")
 			}
 		})

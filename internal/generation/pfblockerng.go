@@ -9,8 +9,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,11 +16,9 @@ import (
 )
 
 const (
-	coreUnit       = "pfblockerng-core.service"
-	outpostUnit    = "pfblockerng-outpost.service"
-	coreProgram    = "/usr/lib/pfblockerng/bin/pfb-core"
-	outpostProgram = "/usr/lib/pfblockerng/bin/pfb_nft_outpost"
-	coreSocket     = "/run/pfblockerng-core/api.sock"
+	coreUnit    = "pfblockerng-core.service"
+	outpostUnit = "pfblockerng-outpost.service"
+	coreSocket  = "/run/pfblockerng-core/api.sock"
 	// outpostSocket takes Core's jobs, one message each.
 	outpostSocket = "/run/pfblockerng-outpost/jobs.sock"
 	coreGroup     = "pfb-core"
@@ -40,8 +36,9 @@ func (r Realizer) stopPfBlockerNG(ctx context.Context, from, to []placed) error 
 	return nil
 }
 
-// pfblockerng has Core and its Outpost run on the settings file: started when one does not run or its program is another
-// now, and told of the file when that changed. A Core that does not answer, or does not take the file, fails the apply.
+// pfblockerng has Core and its Outpost run on the settings file: started when one does not run, and told of the file when
+// that changed. Their programs change with the image alone, which is another boot. A Core that does not answer, or does not
+// take the file, fails the apply.
 func (r Realizer) pfblockerng(ctx context.Context, from, to []placed) error {
 	next, ok := find(to, pfblockerng.SettingsFile)
 	if !ok {
@@ -49,22 +46,15 @@ func (r Realizer) pfblockerng(ctx context.Context, from, to []placed) error {
 	}
 	prev, had := find(from, pfblockerng.SettingsFile)
 	same := had && placedDigest(prev) != "" && placedDigest(prev) == placedDigest(next)
-	if !r.runsProgram(ctx, outpostUnit, outpostProgram) || !r.runsProgram(ctx, coreUnit, coreProgram) {
+	if !r.runs(ctx, outpostUnit) || !r.runs(ctx, coreUnit) {
 		if _, err := r.Run(ctx, "/usr/bin/systemctl", "restart", outpostUnit, coreUnit); err != nil {
 			return fmt.Errorf("start pfBlockerNG: %w", err)
 		}
 	} else if same {
 		return nil
 	}
-	if err := r.waitFor(ctx, func() error {
-		// The Outpost talks to Core's user only: taking the connection is its answer.
-		c, err := (&net.Dialer{}).DialContext(ctx, "unixpacket", r.Root+outpostSocket)
-		if err != nil {
-			return err
-		}
-		return c.Close()
-	}); err != nil {
-		return fmt.Errorf("pfBlockerNG's Outpost is not answering: %w", err)
+	if err := r.waitFor(ctx, r.outpostListens); err != nil {
+		return fmt.Errorf("pfBlockerNG's Outpost is not ready: %w", err)
 	}
 	if err := r.waitFor(ctx, func() error {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -80,16 +70,20 @@ func (r Realizer) pfblockerng(ctx context.Context, from, to []placed) error {
 	return nil
 }
 
-// runsProgram says whether unit's main process runs program as it is installed now.
-func (r Realizer) runsProgram(ctx context.Context, unit, program string) bool {
-	out, err := r.Run(ctx, "/usr/bin/systemctl", "show", "-p", "MainPID", "--value", unit)
-	pid, convErr := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil || convErr != nil || pid == 0 {
-		return false
+// outpostListens asks the kernel whether the Outpost's socket takes connections. It makes none: the Outpost talks to Core's
+// user only, and logs any other's as refused. The socket's file says nothing, as one that was killed leaves it behind.
+func (r Realizer) outpostListens() error {
+	raw, err := os.ReadFile(r.Root + "/proc/net/unix")
+	if err != nil {
+		return err
 	}
-	running, err1 := os.Stat(filepath.Join(r.Root, "/proc", strconv.Itoa(pid), "exe"))
-	installed, err2 := os.Stat(r.Root + program)
-	return err1 == nil && err2 == nil && os.SameFile(running, installed)
+	for line := range strings.Lines(string(raw)) {
+		// Num RefCount Protocol Flags Type St Inode Path; the flag is __SO_ACCEPTCON, of a socket that listens.
+		if f := strings.Fields(line); len(f) == 8 && f[3] == "00010000" && f[7] == outpostSocket {
+			return nil
+		}
+	}
+	return errors.New("nothing listens on " + outpostSocket)
 }
 
 // askCore calls a method of Core's API that takes nothing, and drops its answer. Of a refusal it tells the code alone: the
