@@ -28,11 +28,4 @@ Describe 'pfBlockerNG packaging'
     The line 4 of output should equal 'AmbientCapabilities=CAP_NET_ADMIN'
     The lines of output should equal 4
   End
-
-  It 'keeps the settings file for Core and the job socket for the two programs'
-    When call sh -c '
-      grep -Eqx "d /run/pfblockerng +2750 root pfb-core -" "$1" &&
-      grep -Eqx "d /run/pfblockerng-outpost +2750 pfb-outpost pfb-core -" "$1"' sh "$root/packaging/tmpfiles.d/andaru.conf"
-    The status should equal 0
-  End
 End

@@ -166,7 +166,7 @@ scores=$(systemd-analyze security --offline=yes --threshold=30 --no-pager unboun
 # The score leaves room to lose a setting or two; these each unit must keep.
 hardened="[\"NoNewPrivileges\", \"ProtectSystem\", \"ProtectHome\", \"PrivateTmp\", \"PrivateDevices\", \"MemoryDenyWriteExecute\",
 	\"LockPersonality\", \"RestrictNamespaces_user\"]"
-for u in unbound kea-dhcp4 kea-dhcp6; do
+for u in unbound kea-dhcp4 kea-dhcp6 pfblockerng-core pfblockerng-outpost; do
 	missing=$(systemd-analyze security --offline=yes --json=short "$u.service" |
 		jq -c --argjson want "$hardened" "\$want - [.[] | select(.set) | .json_field]")
 	[ "$missing" = "[]" ] || fail "$u.service lacks $missing"
@@ -177,6 +177,15 @@ core=$(systemctl cat pfblockerng-core.service)
 outpost=$(systemctl cat pfblockerng-outpost.service)
 echo "$core" | grep -qF -- "--allow-uid 0 --allow-uid $(id -u pfb-outpost) " || fail "Core does not admit pfb-outpost, $(id -u pfb-outpost)"
 echo "$outpost" | grep -qF -- "--core-uid $(id -u pfb-core) " || fail "the Outpost does not admit pfb-core, $(id -u pfb-core)"
+# Both take the arguments of their units: they end with 2 on one they do not know, and here with 1, as Core has no settings
+# file and the Outpost no folder for its socket.
+for u in core outpost; do
+	command=$(systemctl cat "pfblockerng-$u.service" | sed -n "/^ExecStart=/,/[^\\\\]\$/{s/^ExecStart=//;s/\\\\\$//;p}")
+	code=0
+	# shellcheck disable=SC2086 # the words of the command
+	out=$(timeout 60 $command 2>&1) || code=$?
+	[ "$code" = 1 ] || fail "the command of pfblockerng-$u.service ends with $code: $out"
+done
 systemd-tmpfiles --create --prefix=/run/pfblockerng --prefix=/run/pfblockerng-outpost || fail "systemd-tmpfiles failed for pfBlockerNG"
 for d in "/run/pfblockerng 2750 root pfb-core" "/run/pfblockerng-outpost 2750 pfb-outpost pfb-core"; do
 	[ "$(stat -c "%n %a %U %G" "${d%% *}")" = "$d" ] || fail "$(stat -c "%n %a %U %G" "${d%% *}"), not $d"

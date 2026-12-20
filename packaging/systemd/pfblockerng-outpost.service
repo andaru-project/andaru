@@ -1,7 +1,7 @@
 [Unit]
 Description=pfBlockerNG Outpost: fills the firewall's sets with what Core decides
 After=andaru-network-boot.service
-# Core's settings file: without one neither of the two runs.
+# Core's settings file: without one neither of the two starts.
 ConditionPathExists=/run/pfblockerng/settings.json
 
 [Service]

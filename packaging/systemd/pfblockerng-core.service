@@ -1,6 +1,7 @@
 [Unit]
 Description=pfBlockerNG Core: decides what is blocked, downloads the lists and runs the Updates
-# andaru-network-boot places the confirmed generation's settings file; without one, Core does not run.
+# andaru-network-boot places the confirmed generation's settings file; without one, Core does not start. systemd does not
+# look again when Restart= starts it: whoever removes the file stops both units first.
 After=andaru-network-boot.service pfblockerng-outpost.service
 ConditionPathExists=/run/pfblockerng/settings.json
 
@@ -27,6 +28,7 @@ RuntimeDirectoryMode=0700
 StateDirectory=pfblockerng/core
 StateDirectoryMode=0700
 UMask=0077
+# An Update runs in this unit and ends with it; Core records it as interrupted at its next start.
 Restart=always
 RestartSec=5s
 # The network, and nothing else. No PrivateUsers=: the kernel would then give Core another number for the Outpost.
@@ -35,6 +37,8 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 ProtectSystem=strict
+# Core's API takes shell and Python list scripts too, and keeps them here. Andaru allows Starlark only, which Core runs itself.
+NoExecPaths=/var/lib/pfblockerng/core
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
