@@ -16,7 +16,8 @@ Slices 1 to 3 are built.
 3. **Andaru writes every firewall rule.** pfBlockerNG only fills the sets that those rules name.
 4. **pfB-DNS answers on port 53** wherever Unbound does today. In recursive mode it asks Unbound, which moves to the
    loopback address. In forward mode Unbound does not run.
-5. **No pfBlockerNG menu.** Its settings are in Andaru's Firewall and DNS pages, which carry its name and logo.
+5. **pfBlockerNG has its own item at the top level of the menu** (owner, 2026-12-20), with the pages it has on pfSense
+   ([The pages](#the-pages)). The DNS server's settings stay in Network > DNS.
 6. IP lists come first and DNS second. The IP slices leave the DNS of a box as it is.
 
 Decided earlier by the owner and not reopened here: the `pfB_` names and their 31 characters, full replacement of sets,
@@ -202,6 +203,29 @@ of single addresses, none next to another. The memory is the peak of the `nft` p
 for pfBlockerNG#4739). The page shows the
 number of entries, and the documentation gives a limit by memory size.
 
+## The pages
+
+The pages, their names and their order are those of pfBlockerNG on pfSense (read at `be2dc9628`), so that its users find
+everything where they know it, and its documentation fits both. The look is Andaru's. When pfBlockerNG rearranges its pages
+([pfBlockerNG#45](https://github.com/pfBlockerNG/pfBlockerNG/issues/45)), Andaru follows.
+
+| Page | Tabs |
+| --- | --- |
+| General | None. No switch to turn pfBlockerNG off |
+| IP | General, IPv4, IPv6, GeoIP, Reputation, CrowdSec |
+| DNS | General, Status, DNSBL, DNSBL Groups, DNSBL Category, DNSBL SafeSearch |
+| Update | None |
+| Reports | Unified, Alerts, IP Block Stats, IP Permit Stats, IP Match Stats, DNS Reply, DNS Reply Stats, DNSBL Block Stats |
+| Feeds | IPv4, IPv6, DNSBL, Credentials |
+
+- **Left out:** Logs, as the entries are in System > Logs, and Sync and Software, as Andaru does both itself.
+- **Network > DNS stays** the place of the DNS server's own settings: upstream servers, local names, and encrypted DNS to
+  clients. Every box needs them, also one that blocks nothing. From slice 7 on, a note at the top of that page says that
+  DNS is powered by pfB-DNS (owner, 2026-12-20). pfBlockerNG > DNS holds the blocking and links there for the rest.
+- **Firewall > Rules** shows the lists' rules in their place and links to pfBlockerNG. Schedules and aliases stay under
+  Firewall, as the administrator's own rules use them too.
+- **Users, User Groups and DNS policies** get the place that pfBlockerNG gives them on pfSense. It has no page for them yet.
+
 ## DNS
 
 | Mode | pfB-DNS | Unbound |
@@ -318,9 +342,9 @@ Each is a pull request that leaves `main` working.
 | 2 | Both programs in the image, units, users, sandboxes. Neither starts before there is a settings file | Nothing |
 | 3 | The filter declares the sets, fills them under the lock, and has the rules and counters, without options for each list | Nothing |
 | 4 | IP lists in the configuration and the API, the settings file, the check, the engine's client for Core's API, `andaru realize` starting and stopping both programs, both units in `AndaruServices`, Updates, notifications; the protocol, ports, other side and interfaces of each list | API and CLI |
-| 5 | Firewall > Lists: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
+| 5 | The pfBlockerNG menu with General, IP, Update and Feeds: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
 | 6 | GeoIP, reputation, suppression, temporary unlocks, Kill States | Countries, exceptions |
-| 7 | pfB-DNS takes port 53; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |
+| 7 | pfB-DNS takes port 53, and Network > DNS says so; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |
 | 8 | Logging of the lists' rules, with the names of list, interface and client | List hits in the firewall log |
 | 9 | DNS blocking: lists, category blacklists (UT1 and others), whitelist, SafeSearch; the DNS log | DNS blocking works |
 | 10 | Metrics; DNS over TLS, HTTPS and QUIC to clients | Encrypted DNS |
@@ -339,6 +363,8 @@ Slice 12 tries HAProxy against the mounted socket.
 ## Decided by the owner on 2026-12-20
 
 - **The place of the list rules:** first by default, with a setting to change it.
+- **pfBlockerNG has its own menu item,** with the pages it has on pfSense, and the DNS server's settings stay in
+  Network > DNS.
 - **A fresh box blocks nothing:** no list is on until the administrator picks one.
 - **Nothing that Core already does is left out:** CrowdSec, the HAProxy connection, reputation and the category blacklists
   are in the slices above. Only hooks stay out, as decided earlier.
