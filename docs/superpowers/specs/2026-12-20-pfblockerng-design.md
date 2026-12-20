@@ -208,10 +208,12 @@ the script.
 | CrowdSec | As a Deny list in both directions, with the sets `crowdsec_v4` and `crowdsec_v6` |
 
 - **An inbound Permit list does not open the firewall's own services,** unlike on pfSense (owner, 2026-12-20), whatever the
-  place of the lists and the allowed sources of management are: an accept rule for a whole list would open SSH and metrics
-  on the WAN address, as both listen on every address. Its rules are in the forward chain only. Deny and Match lists are
-  in both chains, so an address that a Permit and a Deny list hold reaches hosts behind the firewall and not the
-  firewall. To open a service to a list, the administrator writes an own rule that names an alias list. The page says so.
+  place of the lists and the allowed sources of management are: an accept rule for a whole list would open every
+  service of the firewall that can be reached from the uplink, on every port. SSH and metrics listen on the WAN address
+  only if the administrator chose its segment ([#703](https://github.com/andaru-project/andaru/issues/703)), but choosing
+  where a service listens does not choose who may reach it, and other services, such as an OpenVPN server, listen on
+  every address. Its rules are in the forward chain only. Deny and Match lists are in both chains, so an address that a
+  Permit and a Deny list hold reaches hosts behind the firewall and not the firewall. To open a service to a list, the administrator writes an own rule that names an alias list. The page says so.
 - Outbound traffic is refused with a reset or an ICMP error, so that a program on the LAN fails at once.
 - **For the firewall's own traffic the rules match new connections only.** The output chain accepts no established
   connections ahead of its rules, so the replies to a client that an input rule let in would be dropped otherwise.

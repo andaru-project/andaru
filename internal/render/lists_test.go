@@ -89,8 +89,8 @@ func TestListsLeaveACMEOpen(t *testing.T) {
 }
 
 // A Permit list opens what is behind the firewall and never the firewall's own services, in each place, whatever allows
-// management: an accept rule for a whole list would open SSH and metrics on the WAN address. Deny and Match lists are in
-// both chains.
+// management: an accept rule for a whole list would open every service of the firewall that the uplink reaches. Deny and
+// Match lists are in both chains.
 func TestPermitListsLeaveTheFirewallShut(t *testing.T) {
 	for _, name := range []string{"filter-two-zones", "filter-management-sources", "filter-management-zones-open", "nat-port-forwards", "ipsec"} {
 		for _, place := range []ListPlace{ListsFirst, ListsOwnBeforeDeny, ListsOwnFirst} {

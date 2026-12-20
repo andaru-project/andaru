@@ -433,7 +433,7 @@ func (r *renderer) filterChains() {
 	// takes management away.
 	listsAt := len(input)
 	inputLists := f.listRules(true, false, "")
-	inputLists.permit = nil // an accept rule for a whole list would open SSH and metrics on the WAN address: an own rule that names a list does
+	inputLists.permit = nil // an accept rule for a whole list would open every service of the firewall that the uplink reaches: an own rule that names a list opens one
 	listsBefore, listsAfter := inputLists.placed(place)
 	input = append(input, r.wireguardListeners()...)
 	input = append(input, r.ipsecListeners()...)
