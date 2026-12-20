@@ -131,8 +131,31 @@ func TestSources(t *testing.T) {
 			t.Errorf("%s reads as the same source", feed)
 		}
 	}
-	if len(sources("false", `"source":"x"`)) != 0 {
-		t.Error("a list that is off has sources")
+	if len(sources("false", `"source":"x"`)) != 0 || len(sources("true", `"source":"x","state":"disabled"`)) != 0 {
+		t.Error("a list or a feed that is off has sources")
+	}
+}
+
+// A secret that is part of a feed's address or of a header may choose what it gets. One it only signs in with does not.
+func TestSourcesOfCredentials(t *testing.T) {
+	source := func(feed, version string) string {
+		s, err := section(json.RawMessage(`{"pfblockerng":{"ipLists":[{"enabled":true,"family":"ipv4","feeds":[{"name":"a","credential":"crd_1",` + feed + `}]}],
+			"credentials":[{"id":"crd_1","secrets":{"key":{"secret":"k","version":"` + version + `"},"user":{"secret":"u","version":"1"}}},
+				{"id":"crd_2","secrets":{"key":{"secret":"other","version":"1"}}}]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Sources()["ipv4:a_v4"]
+	}
+	for feed, want := range map[string]bool{
+		`"source":"https://x.example/{key}/list"`:                                             true,
+		`"source":"https://x.example/","headers":[{"name":"X-Key","value":"v {key}"}]`:        true,
+		`"source":"https://x.example/","userField":"user","passwordField":"key"`:              false,
+		`"source":"https://x.example/{user}","headers":[{"name":"X-Key","value":"keys key"}]`: false,
+	} {
+		if got := source(feed, "1") != source(feed, "2"); got != want {
+			t.Errorf("%s: another source %v", feed, got)
+		}
 	}
 }
 
@@ -209,7 +232,8 @@ func fake(t *testing.T, script string) (c Checker, dir string) {
 }
 
 const withScripts = `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"Mine","enabled":true,"family":"ipv4","action":"alias","update":{"every":"daily"},
-	"script":"lsc_1","postScript":"lsc_2","entries":"192.0.2.1"}],
+	"script":"lsc_1","postScript":"lsc_2","entries":"192.0.2.1","feeds":[{"name":"a","source":"https://x.example/","credential":"crd_1","userField":"key"}]}],
+	"credentials":[{"id":"crd_1","secrets":{"key":{"secret":"k","version":"1"}}}],
 	"scripts":[{"id":"lsc_1","name":"ip_pre_mine.star","content":"def transform(text, family):\n    return text.splitlines()\n"},
 		{"id":"lsc_2","name":"ip_post_mine.star","content":"load('ip_pre_mine.star', t='transform')\ndef transform(text, family):\n    return t(text, family)\n"}]}}`
 
@@ -259,7 +283,7 @@ done`
 	} {
 		t.Run(name, func(t *testing.T) {
 			checker, root := fake(t, answer)
-			r, err := checker.Check(t.Context(), json.RawMessage(c.declaration), map[string]secret.SecretValue{"ft": "s3cret-token"})
+			r, err := checker.Check(t.Context(), json.RawMessage(c.declaration), map[string]secret.SecretValue{"k": "s3cret-token"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -276,7 +300,7 @@ done`
 				t.Errorf("%d runs", len(dirs))
 			}
 			for _, p := range got {
-				if d, _ := p.Message.Params["detail"].(string); p.Message.Key == scriptFails && d != "cannot load ip_pre_mine.star: ip_pre_mine.star:1:1: s3cret-token" {
+				if d, _ := p.Message.Params["detail"].(string); p.Message.Key == scriptFails && d != "cannot load ip_pre_mine.star: ip_pre_mine.star:1:1: ***" {
 					t.Errorf("detail %q", d)
 				}
 			}
@@ -286,6 +310,20 @@ done`
 				}
 			}
 		})
+	}
+}
+
+// What Core or a script prints is kept up to a limit, and a secret that the limit cuts is not shown.
+func TestCheckPrintsTooMuch(t *testing.T) {
+	const fill = `i=0; while [ $i -lt 100 ]; do printf '%s' 0123456789012345678901234567890123456789; i=$((i+1)); done`
+	c, _ := fake(t, `(`+fill+`; printf '%086d' 0; echo s3cret-token; `+fill+`) >&2; exit 3`)
+	_, err := c.Check(t.Context(), json.RawMessage(strings.Replace(withScripts, `"scripts":`, `"none":`, 1)), map[string]secret.SecretValue{"k": "s3cret-token"})
+	if err == nil || len(err.Error()) > 4300 || strings.Contains(err.Error(), "s3cret") || !strings.Contains(err.Error(), "0***") {
+		t.Errorf("%d bytes: %v", len(err.Error()), err)
+	}
+	c, _ = fake(t, `head -c 4200000 /dev/zero`)
+	if _, err = c.Check(t.Context(), json.RawMessage(declaration), secrets); err == nil || !strings.Contains(err.Error(), "the report is too long") {
+		t.Errorf("a long report: %v", err)
 	}
 }
 

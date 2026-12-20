@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -179,6 +180,98 @@ func TestPfbUpdateNotForTheSameSettings(t *testing.T) {
 	b.after(15*time.Minute, "manual ip none")
 }
 
+// during has do done once, while Core is asked method.
+func (b *pfbBench) during(method string, do func()) {
+	b.core.Called = func(called string) {
+		if called == method {
+			b.core.Called = nil
+			do()
+		}
+	}
+}
+
+// An apply that begins while the scripts are compared has no Update before its confirmation.
+func TestPfbUpdateNotIntoAnApply(t *testing.T) {
+	b := newPfbBench(t)
+	b.applied()
+	b.save(8)
+	apply := func() { b.run.pending = true; b.save(9) }
+	b.during("ListListScripts", apply)
+	b.after(13*time.Minute, "")
+	b.after(time.Minute, "")
+	b.run.pending = false
+	b.after(14*time.Minute, "manual ip none")
+	b.ends(pfblockerng.Succeeded)
+	b.during("ListListScripts", apply)
+	if err := b.updateNow(t.Context()); !errors.Is(err, errPfbPending) || b.core.Took() != "" {
+		t.Fatalf("a person's: %v", err)
+	}
+}
+
+// Settings that were placed before Core said that the Update ended are not known to be those it read.
+func TestPfbUpdateOvertakenAtItsEnd(t *testing.T) {
+	b := newPfbBench(t)
+	b.applied()
+	b.save(8)
+	b.after(13*time.Minute, "manual ip none")
+	b.during("GetUpdate", func() { b.save(9) })
+	b.ends(pfblockerng.Succeeded)
+	b.save(8) // the rollback's
+	b.after(0, "")
+	if b.state.Applied != 0 {
+		t.Fatalf("applied %d", b.state.Applied)
+	}
+	b.after(14*time.Minute+55*time.Second, "manual ip none")
+	// The last list is turned off meanwhile.
+	b.during("GetUpdate", func() { b.set = pfbFile{} })
+	b.ends(pfblockerng.Succeeded)
+	if b.state.Applied != 0 {
+		t.Fatalf("applied %d", b.state.Applied)
+	}
+}
+
+// An Update that ended with success, but of settings that are no longer there, is no failure of those that are.
+func TestPfbUpdateOvertakenIsNoFailure(t *testing.T) {
+	b := newPfbBench(t)
+	b.applied()
+	b.save(8)
+	b.after(12*time.Minute, "")
+	b.after(time.Minute, "manual ip none")
+	b.save(9)
+	b.after(15*time.Minute, "") // due, while the other runs
+	b.clock, b.core.Running = b.clock.Add(5*time.Second), false
+	b.core.Update["finishedAt"], b.core.Update["result"] = b.clock.Unix(), pfblockerng.Succeeded
+	b.after(0, "manual ip none")
+	b.ends(pfblockerng.Succeeded)
+	if b.state.Fails != 0 || b.state.Applied != 9 {
+		t.Fatalf("%+v", b.state)
+	}
+}
+
+// A state that cannot be written is told of in the log, whatever else the look does.
+func TestPfbStateNotWritten(t *testing.T) {
+	for name, set := range map[string]func(b *pfbBench){
+		"no list is on": func(b *pfbBench) { b.state.Refused, b.set = 1, pfbFile{} },
+		"Core answers": func(b *pfbBench) {
+			b.state.Refused, b.state.Failed, b.state.Fails, b.state.Retry = 1, 7, 1, b.clock.Add(time.Hour).Unix()
+		},
+		"an Update lost":  func(b *pfbBench) { b.state.Asked, b.state.Last = 1, pfblockerng.UpdateState{} },
+		"an Update asked": func(*pfbBench) {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newPfbBench(t)
+			b.after(0, "")
+			set(b)
+			b.path = filepath.Join(t.TempDir(), "missing", "state.json")
+			b.clock = b.clock.Add(10 * time.Minute)
+			b.step(t.Context())
+			if !strings.Contains(b.failing, "missing") {
+				t.Errorf("logged %q", b.failing)
+			}
+		})
+	}
+}
+
 // asks is the hours after which each automatic Update was asked for in a time of days, each ending with result.
 func (b *pfbBench) asks(days int, result string) (hours []float64, asked []string) {
 	b.t.Helper()
@@ -276,6 +369,11 @@ func TestPfbUpdateOfCoresOwnFails(t *testing.T) {
 	}
 	b.after(pfbEvery, "")
 	b.after(pfbEvery, "")
+	// A person who asks after it gets the download, also with a change that waits.
+	b.save(8)
+	if err := b.updateNow(t.Context()); err != nil || b.core.Took() != "manual ip download" {
+		t.Fatal(err)
+	}
 }
 
 // A Core that refuses, or does not answer, at three quarter hours in a row is told of, and tried once in each.

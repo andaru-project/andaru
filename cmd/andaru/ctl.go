@@ -456,6 +456,9 @@ func runCtl(ctx context.Context, socket string, args []string, stdin io.Reader, 
 	if spec.method != "GET" {
 		client.Timeout = 10 * time.Second
 	}
+	if strings.HasPrefix(spec.path, "/api/v1/pfblockerng/") {
+		client.Timeout = 15 * time.Second // the engine gives pfBlockerNG's Core 10 s
+	}
 	if spec.apply != "" {
 		// An apply waits for networkd to settle and may first wait behind the rollback of another.
 		client.Timeout = 160 * time.Second

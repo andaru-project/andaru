@@ -165,15 +165,32 @@ func (s *Settings) Refs() map[string]Secret {
 	return out
 }
 
-// Sources says of each feed of a list that is on where its content comes from, by its FeedID: another value needs another download.
+// Sources says of each feed that is on, in a list that is on, where its content comes from, by its FeedID: another value
+// needs another download. A secret counts where it is part of the address or of a header, as a {field}, by its version.
 func (s *Settings) Sources() map[string]string {
+	secrets := map[string]map[string]Secret{}
+	for _, c := range s.Credentials {
+		secrets[c.ID] = c.Secrets
+	}
 	out := map[string]string{}
 	for i := range s.IPLists {
 		if !s.IPLists[i].Enabled {
-			continue // Core drops what it has of a list that is off
+			continue // Core drops what it has of a list that is off, and of a feed
 		}
 		for _, f := range s.IPLists[i].Feeds {
-			sum := sha256.Sum256([]byte(f.Format + " " + f.Source)) // an address may hold a key
+			if f.State == "disabled" {
+				continue
+			}
+			source, text := f.Format+" "+f.Source, f.Source
+			for _, h := range f.Headers {
+				text += " " + h.Value
+			}
+			for _, field := range sortedKeys(secrets[f.Credential]) {
+				if ref := secrets[f.Credential][field]; strings.Contains(text, "{"+field+"}") {
+					source += " " + ref.Secret + " " + ref.Version
+				}
+			}
+			sum := sha256.Sum256([]byte(source)) // an address may hold a key
 			out[s.IPLists[i].FeedID(f.Name)] = hex.EncodeToString(sum[:8])
 		}
 	}

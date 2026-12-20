@@ -122,7 +122,7 @@ func newPfbUpdates(stateDir string, store *config.Store) *pfbUpdates {
 		file:    func() (pfbFile, error) { return readPfbFile(systemRoot + pfblockerng.SettingsFile) },
 		live:    livePfb(stateDir, store),
 		damaged: func() bool { return generation.ListsDamaged(systemRoot) },
-		updated: func() {}, now: time.Now, poke: make(chan struct{}, 1), looking: make(chan struct{}, 1)}
+		now:     time.Now, poke: make(chan struct{}, 1), looking: make(chan struct{}, 1)}
 	u.load()
 	return u
 }
@@ -249,12 +249,25 @@ func (u *pfbUpdates) save() error {
 	return writeFileAtomic(u.path, append(data, '\n'), 0o600)
 }
 
-// step looks at Core once, asks for an Update when one is due, and says when to look again.
+// step takes a turn, and logs its error once.
 func (u *pfbUpdates) step(ctx context.Context) time.Duration {
 	if u.lock(ctx) != nil {
 		return pfbLook
 	}
 	defer u.unlock()
+	wait, err := u.turn(ctx)
+	switch {
+	case err == nil:
+		u.failing = ""
+	case u.failing != err.Error() && !errors.Is(err, context.Canceled):
+		u.failing = err.Error()
+		slog.Warn("pfBlockerNG's Updates", "error", err)
+	}
+	return wait
+}
+
+// turn looks at Core once, asks for an Update when one is due, and says when to look again.
+func (u *pfbUpdates) turn(ctx context.Context) (time.Duration, error) {
 	now := u.now()
 	quarter := now.Truncate(pfbEvery)
 	passed := !u.quarter.IsZero() && !quarter.Equal(u.quarter)
@@ -265,12 +278,12 @@ func (u *pfbUpdates) step(ctx context.Context) time.Duration {
 	defer cancel()
 	look, err := u.look(ctx)
 	if errors.Is(err, errPfbOff) {
-		u.due, u.failing = false, ""
+		u.due = false
 		if u.state.Refused != 0 {
 			u.state.Refused = 0
-			_ = u.save()
+			return idle, u.save()
 		}
-		return idle
+		return idle, nil
 	}
 	// An apply that waits for its confirmation has the next quarter hour after it.
 	passed = passed && !look.live.pending
@@ -287,15 +300,18 @@ func (u *pfbUpdates) step(ctx context.Context) time.Duration {
 		}
 		switch {
 		case look.update.Running:
-			return pfbPoll
+			return pfbPoll, err
 		case look.live.pending || !u.due && !u.damage(look.live):
-			u.failing = ""
-			return idle
+			return idle, err
 		}
-		if err = u.ask(ctx, look, false); err == nil || errors.Is(err, pfblockerng.Conflict) {
-			u.failing = ""
-			return pfbPoll
+		asked := u.ask(ctx, look, false)
+		switch {
+		case asked == nil || errors.Is(asked, pfblockerng.Conflict):
+			return pfbPoll, err
+		case errors.Is(asked, errPfbPending): // an apply began since the look
+			return idle, err
 		}
+		err = errors.Join(err, asked)
 		if _, refused := errors.AsType[pfblockerng.Refusal](err); refused {
 			u.due = false // until the next quarter hour
 		}
@@ -305,11 +321,7 @@ func (u *pfbUpdates) step(ctx context.Context) time.Duration {
 		err = errors.Join(err, u.save())
 		u.updated()
 	}
-	if u.failing != err.Error() && !errors.Is(err, context.Canceled) {
-		u.failing = err.Error()
-		slog.Warn("pfBlockerNG's Updates", "error", err)
-	}
-	return idle
+	return idle, err
 }
 
 // retry is the time before which the engine asks for no Update by itself, zero for none. Other settings start anew. So does
@@ -349,6 +361,13 @@ func (u *pfbUpdates) look(ctx context.Context) (seen pfbSeen, err error) {
 	if seen.update, err = u.core.Update(ctx); err != nil {
 		return seen, err
 	}
+	// Again, as Core may have read what was placed before it answered.
+	if seen.file, err = u.file(); err != nil {
+		return seen, err
+	}
+	if !seen.file.on {
+		return seen, errPfbOff
+	}
 	return seen, u.account(seen)
 }
 
@@ -385,6 +404,8 @@ func (u *pfbUpdates) account(seen pfbSeen) error {
 	switch {
 	case own && up.Result == pfblockerng.Succeeded && s.Asked == seen.file.placed:
 		s.Applied, s.Placed, s.Sources, s.Fails, s.Retry = seen.file.revision, seen.file.placed, sources, 0, 0
+	case own && up.Result == pfblockerng.Succeeded: // of settings that are gone: no failure of those that are there
+		s.Applied = 0
 	case own:
 		u.missed(seen.file, up.Result == "skipped")
 	case s.Placed != seen.file.placed: // Core's own, perhaps of other settings than those applied
@@ -468,7 +489,13 @@ func (u *pfbUpdates) ask(ctx context.Context, seen pfbSeen, person bool) error {
 		}
 		return nil
 	}
-	download := u.reload(seen.live.settings) || person && (applied || s.Fails > 0)
+	download := u.reload(seen.live.settings) || person && (applied || s.Fails > 0 || s.Last.Result == pfblockerng.Failed)
+	// An apply may have begun since the look.
+	if live, err := u.live(ctx); err != nil {
+		return err
+	} else if live.pending {
+		return errPfbPending
+	}
 	if err := u.core.StartUpdate(ctx, download); err != nil {
 		return err
 	}

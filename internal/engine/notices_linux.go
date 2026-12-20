@@ -126,7 +126,6 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 			return generation.OpenVPNNotRunning(ctx, systemRoot, runCommand)
 		},
 		pfbDown:    pfbUnitsDown,
-		pfbTold:    func() (int32, error) { return pfbFine, nil },
 		behind:     func() ([]string, error) { return events.Behind(busPatience) },
 		adapters:   func(context.Context) ([]*msg.Error, error) { return nil, nil },
 		recovery:   func() generation.RecoveryStatus { return generation.ReadRecovery(systemRoot) },

@@ -272,8 +272,8 @@ pfblockerng/ipLists.
 
 Commands:
   update  Make the lists from the running configuration now instead of at
-          the next quarter hour; when no change waits, or the last try
-          failed, download every feed again. Refused while an Update runs
+          the next quarter hour; when no change waits, or the last
+          Update failed, download every feed again. Refused while an Update runs
           (UPDATE_RUNS), while an apply awaits its confirmation
           (APPLY_PENDING) and while no list is on (PFBLOCKERNG_OFF)
 `},

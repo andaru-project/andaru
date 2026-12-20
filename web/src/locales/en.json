@@ -582,7 +582,7 @@
   "audit.action.login.success": "Signed in",
   "audit.action.password.changed": "Password changed",
   "audit.action.permission.denied": "Permission denied",
-  "audit.action.pfblockerng.update": "pfBlockerNG Update started",
+  "audit.action.pfblockerng.update": "pfBlockerNG Update requested",
   "audit.action.prompt.backoff": "Password checks paused after failures",
   "audit.action.prompt.failure": "Password check failed",
   "audit.action.secret.exported": "Secret exported",

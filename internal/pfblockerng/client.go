@@ -77,18 +77,24 @@ func (c Client) StartUpdate(ctx context.Context, download bool) error {
 // Update is the last Update, or the one that runs.
 func (c Client) Update(ctx context.Context) (UpdateState, error) {
 	var answer struct {
-		Running bool
+		Running *bool
 		Update  *struct {
 			Trigger, Force, Result string
 			StartedAt, FinishedAt  int64
 		}
 	}
 	err := c.call(ctx, "GetUpdate", nil, &answer)
-	u := UpdateState{Running: answer.Running}
+	if err == nil && answer.Running == nil {
+		err = errors.New("GetUpdate: the answer does not say whether an Update runs")
+	}
+	if err != nil {
+		return UpdateState{}, err
+	}
+	u := UpdateState{Running: *answer.Running}
 	if a := answer.Update; a != nil {
 		u.Trigger, u.Force, u.Started, u.Finished, u.Result = a.Trigger, a.Force, a.StartedAt, a.FinishedAt, a.Result
 	}
-	return u, err
+	return u, nil
 }
 
 // Schedule is when Core downloads by itself next, 0 when it will not, and when each feed was last checked with success, by

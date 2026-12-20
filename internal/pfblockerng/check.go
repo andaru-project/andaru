@@ -329,23 +329,27 @@ func (c Checker) run(ctx context.Context, stdin, third string, args ...string) (
 		return nil, ctx.Err()
 	case stdout.over:
 		return nil, errors.New("the report is too long")
-	case err != nil && stderr.Len() > 0:
-		return stdout.Bytes(), fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	case err != nil && stderr.kept.Len() > 0:
+		text := strings.TrimSpace(stderr.kept.String())
+		if stderr.over {
+			text += redact.Ellipsis // a secret that the limit cut is found by it
+		}
+		return stdout.kept.Bytes(), fmt.Errorf("%w: %s", err, text)
 	}
-	return stdout.Bytes(), err
+	return stdout.kept.Bytes(), err
 }
 
 // capped keeps what is written to it up to limit, and drops the rest.
 type capped struct {
-	bytes.Buffer
+	kept  bytes.Buffer // not embedded: io.Copy would use its ReadFrom, which knows no limit
 	limit int
 	over  bool
 }
 
 func (c *capped) Write(p []byte) (int, error) {
-	keep := p[:min(len(p), c.limit-c.Len())]
+	keep := p[:min(len(p), c.limit-c.kept.Len())]
 	c.over = c.over || len(keep) < len(p)
-	c.Buffer.Write(keep)
+	c.kept.Write(keep)
 	return len(p), nil
 }
 

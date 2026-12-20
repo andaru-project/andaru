@@ -42,6 +42,8 @@ func TestClientErrors(t *testing.T) {
 	for name, set := range map[string]func(){
 		"refused":       func() { core.Refuse["GetUpdate"] = "internal" },
 		"does not read": func() { core.Answer["GetUpdate"] = `{"running":"hunter2"}` },
+		"empty":         func() { core.Answer["GetUpdate"] = `{}` },
+		"null":          func() { core.Answer["GetUpdate"] = `null` },
 		"too long":      func() { core.Answer["GetUpdate"] = strings.Repeat("hunter2", 1<<20) },
 	} {
 		set()

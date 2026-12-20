@@ -783,10 +783,13 @@ func TestCtlPfBlockerNG(t *testing.T) {
 			w.WriteHeader(404)
 		}
 	}))
-	for args, want := range map[string]int{"": 0, " update": 0, " update now": 2, " stop": 2} {
+	for args, want := range map[string]struct {
+		code int
+		out  string
+	}{"": {0, `{"enabled":false,"lists":[]}`}, " update": {0, `{"ok":true}`}, " update now": {2, ""}, " stop": {2, ""}} {
 		var out, diag bytes.Buffer
-		if code := run(context.Background(), append([]string{"ctl", "--socket", path}, strings.Fields("pfblockerng"+args)...), strings.NewReader(""), &out, &diag); code != want {
-			t.Errorf("pfblockerng%s: exit %d, %s", args, code, diag.String())
+		if code := run(context.Background(), append([]string{"ctl", "--socket", path}, strings.Fields("pfblockerng"+args)...), strings.NewReader(""), &out, &diag); code != want.code || strings.TrimSpace(out.String()) != want.out {
+			t.Errorf("pfblockerng%s: exit %d, %q, %s", args, code, out.String(), diag.String())
 		}
 	}
 }

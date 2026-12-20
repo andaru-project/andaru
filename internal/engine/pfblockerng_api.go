@@ -96,8 +96,8 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	out.Enabled, out.Core, out.Outpost = true, err == nil, !slices.Contains(down, generation.OutpostUnit)
 	out.ApplyPending = seen.live.pending
 	out.Waiting = u.state.Applied != seen.file.revision
-	// No time is promised while Core takes no Update, one is due already or the one that runs may be it.
-	if now := u.now(); out.Waiting && !out.ApplyPending && err == nil && u.state.Refused == 0 && !u.due && !(seen.update.Running && u.state.Asked != 0) {
+	// No time is promised while Core takes no Update, one is due already or one runs.
+	if now := u.now(); out.Waiting && !out.ApplyPending && err == nil && u.state.Refused == 0 && !u.due && !seen.update.Running {
 		next := now.UTC().Truncate(pfbEvery).Add(pfbEvery)
 		if at := u.retry(seen.file, now).UTC(); at.After(next) {
 			next = at
@@ -117,6 +117,7 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 		var next int64
 		if next, checked, err = u.core.Schedule(ctx); err != nil {
 			slog.WarnContext(ctx, "pfBlockerNG's schedule", "error", err)
+			out.Core, out.NextUpdate = false, nil
 		}
 		out.NextScheduled = unixTime(next)
 	}
@@ -168,8 +169,6 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, r, http.StatusOK, status)
 	case pfbUpdatePath:
 		a.update(w, r)
-	default:
-		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 	}
 }
 
