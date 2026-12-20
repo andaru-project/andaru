@@ -44,7 +44,7 @@
       "values": {
         "groups": [
           {
-            "action": "Deny_Both",
+            "action": "Alias_Deny",
             "bindAddress": "192.0.2.9",
             "customList": "198.51.100.0/24\n",
             "feeds": [
@@ -251,5 +251,5 @@
       }
     }
   },
-  "revision": 4146750208101141
+  "revision": 3352886787891709
 }

@@ -27,6 +27,8 @@ const (
 	checkTimedOut msg.Key = "pfblockerng.checkTimedOut"
 	nameReserved  msg.Key = "pfblockerng.nameReserved"
 	refused       msg.Key = "pfblockerng.refused"
+	scriptBuiltIn msg.Key = "pfblockerng.scriptBuiltIn"
+	scriptFails   msg.Key = "pfblockerng.scriptFails"
 	scriptMissing msg.Key = "pfblockerng.scriptMissing"
 )
 
@@ -67,12 +69,19 @@ type Problem struct {
 	Message *msg.Error
 }
 
-// Check has Core judge a declaration's document; nil when the declaration has no list that is on. An error is a check that
-// could not be made, as a *msg.Error.
+// Check has Core judge a declaration's document and the administrator's scripts; nil when the declaration has no list that
+// is on and nothing is wrong with its scripts. An error is a check that could not be made, as a *msg.Error.
 func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) (*Report, error) {
 	s, err := Read(declaration)
-	if err != nil || s == nil {
+	if err != nil {
 		return nil, err
+	}
+	on := s != nil
+	if !on {
+		if s, err = section(declaration); err != nil || len(s.Scripts) == 0 {
+			return nil, err
+		}
+		s.IPSettings = &IPSettings{} // Core is not asked of them
 	}
 	if c.Program == "" {
 		c.Program = coreProgram
@@ -94,6 +103,16 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		}
 		return nil, msg.Wrap(checkFailed, errors.New(redact.Text(err.Error(), forms)))
 	}
+	r := &Report{}
+	if r.Problems, err = c.scripts(ctx, s.Scripts, forms); err != nil {
+		return failed(err)
+	}
+	if !on {
+		if len(r.Problems) == 0 {
+			return nil, nil
+		}
+		return r, nil
+	}
 	document := encode(s.document(values(secrets)))
 	var answer struct {
 		FieldErrors []struct{ Field, Message string }
@@ -104,10 +123,10 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	if err != nil {
 		return failed(err)
 	}
-	raw, err := c.run(ctx, document, inForce)
+	raw, err := c.judge(ctx, document, inForce)
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 2 && inForce != "{}" {
 		// Core may no longer read what an older one placed. Then the whole document is judged as new.
-		raw, err = c.run(ctx, document, "{}")
+		raw, err = c.judge(ctx, document, "{}")
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
 		err = nil // the report says what is wrong
@@ -118,7 +137,6 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	if err != nil {
 		return failed(err)
 	}
-	r := &Report{}
 	problem := func(path, text string) {
 		r.Problems = append(r.Problems, Problem{path, msg.Wrap(refused, errors.New(redact.Text(text, forms)))})
 	}
@@ -130,11 +148,10 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	}
 	// Core finds a script that is not there only when it runs it.
 	for i, l := range s.IPLists {
-		if l.Script == "" {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(filepath.Dir(c.Program), "../share/list_scripts", l.Script)); err != nil {
-			r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/script", i), msg.New(scriptMissing).With(map[string]any{"script": l.Script})})
+		for _, f := range []struct{ field, script string }{{"script", l.Script}, {"postScript", l.PostScript}} {
+			if strings.HasSuffix(f.script, ".star") && !c.ships(f.script) {
+				r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/%s", i, f.field), msg.New(scriptMissing).With(map[string]any{"script": f.script})})
+			}
 		}
 	}
 	if len(r.Problems) > 0 {
@@ -195,8 +212,94 @@ func (c Checker) inForce() (string, error) {
 	return encode(doc), nil
 }
 
-// run runs Core's check on a document. No file holds either document: they go in by a pipe each.
-func (c Checker) run(ctx context.Context, document, inForce string) ([]byte, error) {
+// shipped is the folder of the scripts that come with Core.
+func (c Checker) shipped() string {
+	return filepath.Join(filepath.Dir(c.Program), "../share/list_scripts")
+}
+
+func (c Checker) ships(script string) bool {
+	_, err := os.Stat(filepath.Join(c.shipped(), script))
+	return err == nil
+}
+
+// scripts has Core load the administrator's scripts as an Update does, without calling them: Core has no check of its own
+// for one, and would find a mistake at the download only.
+func (c Checker) scripts(ctx context.Context, scripts []Script, forms []string) ([]Problem, error) {
+	var out []Problem
+	if len(scripts) == 0 {
+		return nil, nil
+	}
+	for i, s := range scripts {
+		if c.ships(s.Name) {
+			out = append(out, Problem{fmt.Sprintf("/pfblockerng/scripts/%d/name", i), msg.New(scriptBuiltIn)})
+		}
+	}
+	if len(out) > 0 {
+		return out, nil
+	}
+	dir, err := os.MkdirTemp("", "pfb-scripts-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	for _, s := range scripts {
+		if err := os.WriteFile(filepath.Join(dir, s.Name), []byte(s.Content), 0o600); err != nil {
+			return nil, err
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.limit)
+	defer cancel()
+	// All at once, as a save has little time; each alone only to tell which is wrong.
+	if err := c.load(ctx, dir, scripts); err == nil {
+		return nil, nil
+	} else if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+		return nil, err
+	}
+	for i := range scripts {
+		err := c.load(ctx, dir, scripts[i:i+1])
+		if _, ok := errors.AsType[*exec.ExitError](err); ok {
+			_, detail, found := strings.Cut(err.Error(), checkScript+" failed: ")
+			if !found {
+				detail = err.Error()
+			}
+			out = append(out, Problem{fmt.Sprintf("/pfblockerng/scripts/%d/content", i), msg.Wrap(scriptFails, errors.New(redact.Text(strings.ReplaceAll(detail, dir+"/", ""), forms)))})
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("the scripts load one by one, and not together")
+	}
+	return out, nil
+}
+
+// checkScript is the script that loads those to check.
+const checkScript = "andaru_check.star"
+
+// load runs a script that loads scripts from dir. An *exec.ExitError is one that does not load, or has no transform.
+func (c Checker) load(ctx context.Context, dir string, scripts []Script) error {
+	var text strings.Builder
+	var names []string
+	for i, s := range scripts {
+		fmt.Fprintf(&text, "load(%q, t%d=\"transform\")\n", s.Name, i)
+		names = append(names, fmt.Sprintf("t%d", i))
+	}
+	fmt.Fprintf(&text, "def check():\n  for t in [%s]:\n    if type(t) not in [\"function\", \"builtin_function_or_method\"]:\n      fail(\"transform is not a function\")\n", strings.Join(names, ", "))
+	path := filepath.Join(dir, checkScript)
+	if err := os.WriteFile(path, []byte(text.String()), 0o600); err != nil {
+		return err
+	}
+	_, err := c.run(ctx, encode(map[string]any{"script": path, "dirs": []string{c.shipped(), dir}, "call": "check", "args": []any{}}), "", "--star-script")
+	return err
+}
+
+// judge runs Core's check on a document. No file holds either document: they go in by a pipe each.
+func (c Checker) judge(ctx context.Context, document, inForce string) ([]byte, error) {
+	return c.run(ctx, document, inForce, "--check-settings", "--current-settings", "/dev/fd/3")
+}
+
+// run runs Core with args, and gives it stdin and, as its file 3, third.
+func (c Checker) run(ctx context.Context, stdin, third string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.limit)
 	defer cancel()
 	in, out, err := os.Pipe()
@@ -204,9 +307,9 @@ func (c Checker) run(ctx context.Context, document, inForce string) ([]byte, err
 		return nil, err
 	}
 	defer in.Close()
-	cmd := exec.CommandContext(ctx, c.Program, "--check-settings", "--current-settings", "/dev/fd/3")
+	cmd := exec.CommandContext(ctx, c.Program, args...)
 	stdout, stderr := &capped{limit: maxReport}, &capped{limit: 4 << 10}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env, cmd.ExtraFiles = strings.NewReader(document), stdout, stderr, []string{}, []*os.File{in}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env, cmd.ExtraFiles = strings.NewReader(stdin), stdout, stderr, []string{}, []*os.File{in}
 	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		out.Close()
@@ -217,7 +320,7 @@ func (c Checker) run(ctx context.Context, document, inForce string) ([]byte, err
 	go func() {
 		defer close(wrote)
 		defer out.Close()
-		_, _ = io.WriteString(out, inForce) // a program that ended without reading it says why itself
+		_, _ = io.WriteString(out, third) // a program that ended without reading it says why itself
 	}()
 	err = cmd.Wait()
 	<-wrote
@@ -226,37 +329,41 @@ func (c Checker) run(ctx context.Context, document, inForce string) ([]byte, err
 		return nil, ctx.Err()
 	case stdout.over:
 		return nil, errors.New("the report is too long")
-	case err != nil && stderr.Len() > 0:
-		return stdout.Bytes(), fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	case err != nil && stderr.kept.Len() > 0:
+		text := strings.TrimSpace(stderr.kept.String())
+		if stderr.over {
+			text += redact.Ellipsis // a secret that the limit cut is found by it
+		}
+		return stdout.kept.Bytes(), fmt.Errorf("%w: %s", err, text)
 	}
-	return stdout.Bytes(), err
+	return stdout.kept.Bytes(), err
 }
 
 // capped keeps what is written to it up to limit, and drops the rest.
 type capped struct {
-	bytes.Buffer
+	kept  bytes.Buffer // not embedded: io.Copy would use its ReadFrom, which knows no limit
 	limit int
 	over  bool
 }
 
 func (c *capped) Write(p []byte) (int, error) {
-	keep := p[:min(len(p), c.limit-c.Len())]
+	keep := p[:min(len(p), c.limit-c.kept.Len())]
 	c.over = c.over || len(keep) < len(p)
-	c.Buffer.Write(keep)
+	c.kept.Write(keep)
 	return len(p), nil
 }
 
 // groupFields and feedFields are Andaru's paths of a list's and a feed's fields in Core's document.
 var (
 	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "updateFrequency": "/update/every", "bindAddress": "/downloadFrom",
-		"preScript": "/script", "customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds"}
+		"preScript": "/script", "postScript": "/postScript", "customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds"}
 	feedFields = map[string]string{"header": "/name", "state": "/state", "format": "/format", "url": "/source", "credentials": "/credential", "credential": "/credential",
 		"basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers"}
 	settingsFields = map[string]string{
 		"schedule.scheduledUpdates": "/scheduledUpdates", "schedule.weekday": "/updateAt/weekday", "schedule.hour": "/updateAt/hour", "schedule.minute": "/updateAt/minute",
 		"ingest.applyWindow": "/applyWindow", "ingest.skipFeedLimit": "/maxFailures", "ingest.feedSanity": "/checkText", "ingest.feedHostFilter": "/blockPrivateHosts",
 		"ingest.feedHostAllowlist": "/allowedHosts", "ingest.proxyUrl": "/proxy/url", "ingest.proxyUser": "/proxy/username", "ingest.proxyPassword": "/proxy/password",
-		"policy/ip.dedup": "/deduplicate", "policy/ip.aggregate": "/aggregate", "policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken",
+		"policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken",
 	}
 	coreGroup    = regexp.MustCompile(`^feeds/(ipv[46])\.groups\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\])?)?`)
 	coreSchedule = regexp.MustCompile(`^schedule\.groups\[(\d+)\]`)

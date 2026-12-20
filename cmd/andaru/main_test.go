@@ -591,6 +591,7 @@ func TestConfigPfBlockerNG(t *testing.T) {
 		"config list pfblockerng/ipLists":                   {method: "GET", path: "/api/v1/config/pfblockerng/ipLists", kind: "collection"},
 		"config get pfblockerng/ipLists " + list:            {method: "GET", path: "/api/v1/config/pfblockerng/ipLists/" + list, kind: "object"},
 		"config create pfblockerng/credentials":             {method: "POST", path: "/api/v1/config/pfblockerng/credentials", kind: "object"},
+		"config create pfblockerng/scripts":                 {method: "POST", path: "/api/v1/config/pfblockerng/scripts", kind: "object"},
 		"config get pfblockerng/credentials " + creds:       {method: "GET", path: "/api/v1/config/pfblockerng/credentials/" + creds, kind: "object"},
 		"config replace --version 0 pfblockerng/ipSettings": {method: "PUT", path: "/api/v1/config/pfblockerng/ipSettings", kind: "singleton"},
 	} {
@@ -606,7 +607,7 @@ func TestConfigPfBlockerNG(t *testing.T) {
 	if _, err := ctlOperation([]string{"config", "order", "pfblockerng/ipLists", "--version", "7", creds}, io.Discard); err == nil {
 		t.Fatal("the ID of credentials ordered the lists")
 	}
-	for _, v := range []config.ChangedView{{Collection: "pfblockerng.ipLists", ID: list, Deleted: true}, {Collection: "pfblockerng.credentials", ID: creds, Deleted: true},
+	for _, v := range []config.ChangedView{{Collection: "pfblockerng.ipLists", ID: list, Deleted: true}, {Collection: "pfblockerng.credentials", ID: creds, Deleted: true}, {Collection: "pfblockerng.scripts", ID: "lsc_00000001-0000-4000-8000-000000000001", Deleted: true},
 		{Collection: "pfblockerng.ipSettings", ID: "pfblockerng.ipSettings", Deleted: true}, {Collection: "pfblockerng.ipLists", ID: "pfblockerng.ipLists", Version: "4"}} {
 		if !validChanged(v) {
 			t.Fatalf("refused %+v", v)
@@ -766,6 +767,30 @@ func TestConfigIPsec(t *testing.T) {
 	}
 	if !validChanged(config.ChangedView{Collection: "vpn.ipsec", ID: id, Deleted: true}) {
 		t.Fatal("an IPsec result was refused")
+	}
+}
+
+// andaru ctl pfblockerng prints pfBlockerNG's state, and its update asks for one now.
+func TestCtlPfBlockerNG(t *testing.T) {
+	path := replySocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/pfblockerng/status":
+			_, _ = io.WriteString(w, `{"enabled":false,"lists":[]}`)
+		case "POST /api/v1/pfblockerng/update":
+			w.WriteHeader(202)
+			_, _ = io.WriteString(w, `{"ok":true}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	for args, want := range map[string]struct {
+		code int
+		out  string
+	}{"": {0, `{"enabled":false,"lists":[]}`}, " update": {0, `{"ok":true}`}, " update now": {2, ""}, " stop": {2, ""}} {
+		var out, diag bytes.Buffer
+		if code := run(context.Background(), append([]string{"ctl", "--socket", path}, strings.Fields("pfblockerng"+args)...), strings.NewReader(""), &out, &diag); code != want.code || strings.TrimSpace(out.String()) != want.out {
+			t.Errorf("pfblockerng%s: exit %d, %q, %s", args, code, out.String(), diag.String())
+		}
 	}
 }
 

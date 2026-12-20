@@ -95,7 +95,7 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	}
 	renamed = append(renamed, lists...)
 	if r.emptyLists && hasLists {
-		r.markLists(true) // before the load: a boot killed after it must not leave them empty unnoticed
+		r.markLists(true, r.listsDamaged) // before the load: a boot killed after it must not leave them empty unnoticed
 	}
 	renamed = append(r.flushRanges(ctx), renamed...)
 	if bytes.Equal(renamed, data) {
@@ -113,7 +113,7 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	}
 	if loaded == comment {
 		if !r.emptyLists || !hasLists {
-			r.markLists(false)
+			r.markLists(false, false)
 		}
 		prevV4, _ := os.ReadFile(filepath.Join(r.Root, ipv4Forwarding))
 		wasOn := bytes.Equal(bytes.TrimSpace(prevV4), []byte("1"))
@@ -224,7 +224,7 @@ func (r Realizer) dropFilter(ctx context.Context) error {
 		// No filter opens the recovery segments, so their record goes even when there was none to drop.
 		r.setRecovery(ctx, nil)
 		r.setZoneListeners(ctx, nil)
-		r.markLists(false)
+		r.markLists(false, false)
 		return nil
 	}
 	return r.deleteTable(ctx)
@@ -256,7 +256,7 @@ func (r Realizer) deleteTable(ctx context.Context) error {
 		// Without Andaru's filter nothing opens the recovery segments, nor the management zones.
 		r.setRecovery(ctx, nil)
 		r.setZoneListeners(ctx, nil)
-		r.markLists(false)
+		r.markLists(false, false)
 	}
 	return err
 }

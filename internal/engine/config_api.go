@@ -119,7 +119,7 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			route = "aliases-search"
 			allowed = []string{"GET", "HEAD"}
 		case len(parts) >= 3 && parts[0] == "config" && (parts[1] == "aliases" && (parts[2] == "addresses" || parts[2] == "ports") ||
-			parts[1] == "notifications" && parts[2] == "channels" || parts[1] == "pfblockerng" && parts[2] == "credentials"):
+			parts[1] == "notifications" && parts[2] == "channels" || parts[1] == "pfblockerng" && (parts[2] == "scripts" || parts[2] == "credentials")):
 			collection = parts[1] + "." + parts[2]
 			if len(parts) == 3 {
 				route = "collection"

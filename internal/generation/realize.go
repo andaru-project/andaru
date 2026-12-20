@@ -83,6 +83,8 @@ type Realizer struct {
 	restoring bool
 	// emptyLists is set while a boot or a rollback loads a filter without filling pfBlockerNG's lists.
 	emptyLists bool
+	// listsDamaged says that it does so for a list's file that does not read.
+	listsDamaged bool
 	// Script runs an add-on's handler; nil runs it in the sandboxed helper. AddonHost carries out the actions it returns.
 	Script    func(ctx context.Context, slug string, req addonscript.Request) (addonscript.Answer, error)
 	AddonHost addonscript.Host
@@ -1312,7 +1314,7 @@ func (r Realizer) Rollback(ctx context.Context, id int, reason string) (result e
 // what is empty when the choice is the one the generation recorded.
 func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int, restore func(ctx context.Context, set []placed, g *Generation, loaded bool) error) (live *int, what string, err error) {
 	var failures []error
-	fullLists := true
+	var listsFailed error
 	for _, candidate := range []struct {
 		id   *int
 		what string
@@ -1333,7 +1335,7 @@ func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int, resto
 		}
 		try, cancel := context.WithTimeout(ctx, verbLimit)
 		if err == nil && ok {
-			if err = r.loadRestored(try, path, comment, rollbackListsLimit, &fullLists); err != nil {
+			if err = r.loadRestored(try, path, comment, rollbackListsLimit, &listsFailed); err != nil {
 				err = fmt.Errorf("%w: %w", errFilterLoad, err)
 			}
 		}

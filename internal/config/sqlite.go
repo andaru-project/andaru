@@ -105,8 +105,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS system_creation_identity ON system_changes(obj
 const oidcDDL = `CREATE TABLE IF NOT EXISTS oidc_changes(collection TEXT NOT NULL CHECK(collection IN ('oidc')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS oidc_creation_identity ON oidc_changes(object_id) WHERE created=1;`
 
-// pfblockerngDDL holds the versions of pfBlockerNG's lists, credentials and settings, added beside the others as metricsDDL was.
-const pfblockerngDDL = `CREATE TABLE IF NOT EXISTS pfblockerng_changes(collection TEXT NOT NULL CHECK(collection IN ('pfblockerng.ipLists','pfblockerng.credentials','pfblockerng.ipSettings')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
+// pfblockerngDDL holds the versions of pfBlockerNG's lists, scripts, credentials and settings, added beside the others as metricsDDL was.
+const pfblockerngDDL = `CREATE TABLE IF NOT EXISTS pfblockerng_changes(collection TEXT NOT NULL CHECK(collection IN ('pfblockerng.ipLists','pfblockerng.scripts','pfblockerng.credentials','pfblockerng.ipSettings')),object_id TEXT NOT NULL,version_id INTEGER NOT NULL,created INTEGER NOT NULL CHECK(created IN (0,1)),deleted INTEGER NOT NULL CHECK(deleted IN (0,1)),CHECK(NOT(created AND deleted)),PRIMARY KEY(collection,object_id,version_id));
 CREATE UNIQUE INDEX IF NOT EXISTS pfblockerng_creation_identity ON pfblockerng_changes(object_id) WHERE created=1;`
 
 // openvpnDDL holds the versions of the OpenVPN instances, added beside the others as ipsecDDL was.
@@ -201,7 +201,7 @@ func changeTable(collection string) string {
 		return "oidc_changes"
 	}
 	switch collection {
-	case "pfblockerng.ipLists", "pfblockerng.credentials", "pfblockerng.ipSettings":
+	case "pfblockerng.ipLists", "pfblockerng.scripts", "pfblockerng.credentials", "pfblockerng.ipSettings":
 		return "pfblockerng_changes"
 	}
 	if collection == "dhcp6" {

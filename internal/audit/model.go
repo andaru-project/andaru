@@ -98,6 +98,7 @@ const (
 	ActionOpenVPNProfileExported Action = "vpn.openvpn.profile_exported"
 	ActionUPnPMappingsCleared    Action = "upnp.mappings_cleared"
 	ActionDDNSUpdate             Action = "ddns.update"
+	ActionPfBlockerNGUpdate      Action = "pfblockerng.update"
 	ActionSyncSettingsChanged    Action = "sync.settings_changed"
 	ActionSyncIdentityGenerated  Action = "sync.identity_generated"
 	ActionSyncEnabled            Action = "sync.enabled"
@@ -301,6 +302,7 @@ var actionRules = map[Action]actionRule{
 	ActionOpenVPNProfileExported: {category: CategoryProtected},
 	ActionUPnPMappingsCleared:    {category: CategoryGeneral},
 	ActionDDNSUpdate:             {category: CategoryGeneral},
+	ActionPfBlockerNGUpdate:      {category: CategoryGeneral},
 	ActionSyncSettingsChanged:    {category: CategoryProtected},
 	ActionSyncIdentityGenerated:  {category: CategoryProtected},
 	ActionSyncEnabled:            {category: CategoryProtected},
@@ -400,6 +402,8 @@ func validTarget(action Action, target string) bool {
 		return objectTarget(target, "ovp_")
 	case ActionDDNSUpdate:
 		return objectTarget(target, "ddn_")
+	case ActionPfBlockerNGUpdate:
+		return target == "pfblockerng"
 	case ActionSecretExported:
 		return target == "sync-identity"
 	case ActionSyncSettingsChanged: // a role change names the new role; an allowed signer added (+) or removed (-), its principal and key fingerprint; a confirmed head, "history" and the commit; a kept one, "keep" and the head; a new history, "reset"

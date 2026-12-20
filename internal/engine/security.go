@@ -140,6 +140,8 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.ConfigurationRead, "/api/v1/config/ddns/{id}", read...)
 	add(authz.ConfigurationWrite, "/api/v1/config/ddns/{id}", http.MethodPut, http.MethodDelete)
 	add(authz.StatusRead, "/api/v1/status/ddns", read...)
+	add(authz.StatusRead, pfbStatusPath, read...)
+	add(authz.ConfigurationWrite, pfbUpdatePath, http.MethodPost)
 	add(authz.ConfigurationWrite, "/api/v1/ddns/{id}/update", http.MethodPost)
 	add(authz.ConfigurationRead, "/api/v1/config/upnp", read...)
 	add(authz.ConfigurationWrite, "/api/v1/config/upnp", http.MethodPut, http.MethodDelete)
@@ -152,7 +154,7 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.ConfigurationWrite, "/api/v1/config/system", http.MethodPut, http.MethodDelete)
 	add(authz.ConfigurationRead, "/api/v1/config/oidc", read...)
 	add(authz.ConfigurationWrite, "/api/v1/config/oidc", http.MethodPut, http.MethodDelete)
-	for _, kind := range []string{"ipLists", "credentials"} {
+	for _, kind := range []string{"ipLists", "scripts", "credentials"} {
 		add(authz.ConfigurationRead, "/api/v1/config/pfblockerng/"+kind, read...)
 		add(authz.ConfigurationWrite, "/api/v1/config/pfblockerng/"+kind, http.MethodPost)
 		add(authz.ConfigurationRead, "/api/v1/config/pfblockerng/"+kind+"/{id}", read...)

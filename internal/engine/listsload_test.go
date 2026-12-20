@@ -64,6 +64,30 @@ func TestListsLoadUntilTheyAreBack(t *testing.T) {
 	})
 }
 
+// An Update that may have written the file again ends the wait, and the next one starts short.
+func TestListsLoadAfterAnUpdate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now() // the bubble's clock
+		var tries []time.Duration
+		l := &listsLoad{poke: make(chan struct{}, 1), again: make(chan struct{}, 1), empty: func() bool { return true },
+			realize: func(context.Context) error { tries = append(tries, time.Since(start)); return errors.New("damaged") }}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { defer close(done); l.run(ctx) }()
+		time.Sleep(100 * time.Second)
+		synctest.Wait()
+		l.retry()
+		synctest.Wait()
+		time.Sleep(listsFirstWait)
+		synctest.Wait()
+		if want := []time.Duration{0, 30 * time.Second, 90 * time.Second, 100 * time.Second, 130 * time.Second}; !slices.Equal(tries, want) {
+			t.Fatalf("tried at %v, want %v", tries, want)
+		}
+		cancel()
+		<-done
+	})
+}
+
 // The engine's stop ends a wait between two tries.
 func TestListsLoadStops(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

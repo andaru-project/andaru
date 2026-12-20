@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 // Settings is the section pfblockerng of a saved declaration, as internal/config validated it.
 type Settings struct {
 	IPLists     []IPList      `json:"ipLists"`
+	Scripts     []Script      `json:"scripts"`
 	Credentials []Credentials `json:"credentials"`
 	IPSettings  *IPSettings   `json:"ipSettings"`
 }
@@ -33,7 +35,8 @@ type IPList struct {
 	Outbound       *ListRule `json:"outbound"`
 	Update         Update    `json:"update"`
 	DownloadFrom   string    `json:"downloadFrom"`
-	Script         string    `json:"script"`
+	Script         string    `json:"script"` // the ID of one of Scripts or the name of one of Core's own, as PostScript
+	PostScript     string    `json:"postScript"`
 	Entries        string    `json:"entries"`
 	ResolveEntries bool      `json:"resolveEntries"`
 	Feeds          []Feed    `json:"feeds"`
@@ -73,6 +76,13 @@ type Header struct {
 	Value string `json:"value"`
 }
 
+// Script is a list script of the administrator's own.
+type Script struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"` // its file name
+	Content string `json:"content"`
+}
+
 type Credentials struct {
 	ID      string            `json:"id"`
 	Secrets map[string]Secret `json:"secrets"`
@@ -87,8 +97,6 @@ type Secret struct {
 
 type IPSettings struct {
 	Place             string   `json:"place"`
-	Deduplicate       bool     `json:"deduplicate"`
-	Aggregate         bool     `json:"aggregate"`
 	Combined          []string `json:"combined"`
 	ScheduledUpdates  bool     `json:"scheduledUpdates"`
 	UpdateAt          Slot     `json:"updateAt"`
@@ -107,21 +115,35 @@ type IPSettings struct {
 
 // Read is the section of a declaration, or nil when no list in it is on: pfBlockerNG does not run then.
 func Read(declaration json.RawMessage) (*Settings, error) {
-	var d struct {
-		PfBlockerNG Settings `json:"pfblockerng"`
-	}
-	if err := json.Unmarshal(declaration, &d); err != nil {
-		return nil, fmt.Errorf("decode pfBlockerNG's settings: %w", err)
-	}
-	s := &d.PfBlockerNG
-	if !slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) {
-		return nil, nil
+	s, err := section(declaration)
+	if err != nil || !slices.ContainsFunc(s.IPLists, func(l IPList) bool { return l.Enabled }) {
+		return nil, err
 	}
 	if s.IPSettings == nil {
 		// Core's own defaults.
 		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true}
 	}
 	return s, nil
+}
+
+func section(declaration json.RawMessage) (*Settings, error) {
+	var d struct {
+		PfBlockerNG Settings `json:"pfblockerng"`
+	}
+	if err := json.Unmarshal(declaration, &d); err != nil {
+		return nil, fmt.Errorf("decode pfBlockerNG's settings: %w", err)
+	}
+	return &d.PfBlockerNG, nil
+}
+
+// script is the file name of the script that ref names.
+func (s *Settings) script(ref string) string {
+	for _, own := range s.Scripts {
+		if own.ID == ref {
+			return own.Name
+		}
+	}
+	return ref
 }
 
 // Refs are the secrets that the document holds, by their paths in the declaration.
@@ -143,6 +165,38 @@ func (s *Settings) Refs() map[string]Secret {
 	return out
 }
 
+// Sources says of each feed that is on, in a list that is on, where its content comes from, by its FeedID: another value
+// needs another download. A secret counts where it is part of the address or of a header, as a {field}, by its version.
+func (s *Settings) Sources() map[string]string {
+	secrets := map[string]map[string]Secret{}
+	for _, c := range s.Credentials {
+		secrets[c.ID] = c.Secrets
+	}
+	out := map[string]string{}
+	for i := range s.IPLists {
+		if !s.IPLists[i].Enabled {
+			continue // Core drops what it has of a list that is off, and of a feed
+		}
+		for _, f := range s.IPLists[i].Feeds {
+			if f.State == "disabled" {
+				continue
+			}
+			source, text := f.Format+" "+f.Source, f.Source
+			for _, h := range f.Headers {
+				text += " " + h.Value
+			}
+			for _, field := range sortedKeys(secrets[f.Credential]) {
+				if ref := secrets[f.Credential][field]; strings.Contains(text, "{"+field+"}") {
+					source += " " + ref.Secret + " " + ref.Version
+				}
+			}
+			sum := sha256.Sum256([]byte(source)) // an address may hold a key
+			out[s.IPLists[i].FeedID(f.Name)] = hex.EncodeToString(sum[:8])
+		}
+	}
+	return out
+}
+
 func (s *Settings) uses(credential string) bool {
 	return slices.ContainsFunc(s.IPLists, func(l IPList) bool {
 		return slices.ContainsFunc(l.Feeds, func(f Feed) bool { return f.Credential == credential })
@@ -157,8 +211,13 @@ func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown s
 	const redacted = "<redacted>"
 	hidden := s.document(func(string) string { return redacted })
 	// The same configuration has the same revision, above 0 and exact in a JSON number. Core logs it and a preview shows it,
-	// so it is not made from the secrets' values, which could be guessed from it, but from their versions.
-	sum := sha256.Sum256([]byte(encode([]any{hidden, s.Refs()})))
+	// so it is not made from the secrets' values, which could be guessed from it, but from their versions. It follows every
+	// script, as one that a list names may load any other.
+	scripts := map[string]string{}
+	for _, own := range s.Scripts {
+		scripts[own.Name] = own.Content
+	}
+	sum := sha256.Sum256([]byte(encode([]any{hidden, s.Refs(), scripts})))
 	revision := binary.BigEndian.Uint64(sum[:])>>12 + 1
 	file := func(doc map[string]map[string]any) string {
 		wrapped := map[string]projection{}
@@ -205,12 +264,23 @@ func (l *IPList) class() string {
 	return l.Contents
 }
 
-// action is Core's word for the list's action and directions.
+// narrowed says whether a direction's rule holds for some traffic only.
+func (l *IPList) narrowed() bool {
+	return slices.ContainsFunc([]*ListRule{l.Inbound, l.Outbound}, func(r *ListRule) bool {
+		return r != nil && (len(r.Zones)+len(r.Addresses)+len(r.Ports) > 0 || r.Not)
+	})
+}
+
+// action is Core's word for the list's action and directions. From pfBlockerNG#5119 on, Core takes an address out of a Deny
+// list only when an earlier one blocks it in at least the same directions, and it does not know what Andaru's rules narrow.
+// So a narrowed Deny list goes to Core as an alias list of the class deny, which stands in for no other list and no other
+// list for it. Its set has the same name. An older Core treats it as it treats a direct Deny list: the image's is one until
+// slice 4b-2 raises its pin.
 func (l *IPList) action() string {
 	switch {
 	case !l.Enabled:
 		return "Disabled"
-	case l.Action == "alias":
+	case l.Action == "alias" || l.Action == "deny" && l.narrowed():
 		return "Alias_" + classes[l.class()]
 	case l.Inbound != nil && l.Outbound != nil:
 		return classes[l.Action] + "_Both"
@@ -238,7 +308,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		}
 		g := map[string]any{
 			"name": l.Name, "action": l.action(), "listClass": l.class(), "updateFrequency": every[l.Update.Every],
-			"bindAddress": l.DownloadFrom, "preScript": l.Script, "postScript": "", "customList": l.Entries,
+			"bindAddress": l.DownloadFrom, "preScript": s.script(l.Script), "postScript": s.script(l.PostScript), "customList": l.Entries,
 			"whoisConvert": l.ResolveEntries, "statesRemoval": true, "feeds": feeds,
 		}
 		if l.Family == "ipv4" {
@@ -289,7 +359,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 			"skipFeedLimit": ip.MaxFailures, "feedSanity": ip.CheckText,
 		},
 		"policy/ip": {
-			"dedup": ip.Deduplicate, "aggregate": ip.Aggregate, "aggregates": items("class", ip.Combined), "killStates": false,
+			"dedup": true, "aggregate": true, "aggregates": items("class", ip.Combined), "killStates": false,
 			"max": false, "maxLimit": 0, "pMax": false, "pMaxLimit": 0, "dMax": false, "dMaxLimit": 0,
 			"countryWhitelistAction": "ignore", "countryBlacklistAction": "none", "countryWhitelist": []any{},
 			"etBlock": []any{}, "etMatch": []any{}, "suppressionV4": []any{}, "suppressionV6": []any{},

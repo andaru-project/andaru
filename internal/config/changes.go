@@ -298,7 +298,7 @@ func initialState() savedState {
 var (
 	orderedCollections = []string{"rules", "nat.portForwards", "nat.oneToOne", "pfblockerng.ipLists"}
 	singletons         = []string{"management", "nat.outbound", "dns", "upnp", "metrics", "logs", "system", "oidc", "pfblockerng.ipSettings"}
-	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns", "pfblockerng.credentials"}, append(slices.Clone(orderedCollections), singletons...)...)
+	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns", "pfblockerng.scripts", "pfblockerng.credentials"}, append(slices.Clone(orderedCollections), singletons...)...)
 )
 
 func validCollection(s string) bool { return slices.Contains(collections, s) }
@@ -315,7 +315,7 @@ func versionOf(s *savedState, key objectKey) objectVersion {
 }
 
 // idPrefixes are the prefixes of the IDs the engine assigns, by collection.
-var idPrefixes = map[string]string{"links": "lnk", "segments": "seg", "zones": "zon", "roles": "rol", "aliases.addresses": "adr", "aliases.ports": "svc", "rules": "rul", "dhcp": "dhp", "dhcp6": "dh6", "virtualAddresses": "vip", "notifications.channels": "ntf", "nat.portForwards": "pfw", "nat.oneToOne": "oto", "pki.cas": "ca", "pki.certificates": "crt", "pki.tlsCryptKeys": "tck", "acme.accounts": "aca", "acme.orders": "aco", "routes": "rte", "vpn.wireguard": "wg", "vpn.wireguard.peers": "wgp", "vpn.ipsec": "ips", "vpn.openvpn": "ovp", "ddns": "ddn", "pfblockerng.ipLists": "ipl", "pfblockerng.credentials": "fcr"}
+var idPrefixes = map[string]string{"links": "lnk", "segments": "seg", "zones": "zon", "roles": "rol", "aliases.addresses": "adr", "aliases.ports": "svc", "rules": "rul", "dhcp": "dhp", "dhcp6": "dh6", "virtualAddresses": "vip", "notifications.channels": "ntf", "nat.portForwards": "pfw", "nat.oneToOne": "oto", "pki.cas": "ca", "pki.certificates": "crt", "pki.tlsCryptKeys": "tck", "acme.accounts": "aca", "acme.orders": "aco", "routes": "rte", "vpn.wireguard": "wg", "vpn.wireguard.peers": "wgp", "vpn.ipsec": "ips", "vpn.openvpn": "ovp", "ddns": "ddn", "pfblockerng.ipLists": "ipl", "pfblockerng.scripts": "lsc", "pfblockerng.credentials": "fcr"}
 
 // NewID allocates an ID for a new object of collection, as a create does.
 func NewID(collection string) (string, error) { return newID(collection) }
@@ -445,6 +445,9 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	for i := range d.PfBlockerNG.IPLists {
 		m[objectKey{"pfblockerng.ipLists", d.PfBlockerNG.IPLists[i].ID}] = &d.PfBlockerNG.IPLists[i]
+	}
+	for i := range d.PfBlockerNG.Scripts {
+		m[objectKey{"pfblockerng.scripts", d.PfBlockerNG.Scripts[i].ID}] = &d.PfBlockerNG.Scripts[i]
 	}
 	for i := range d.PfBlockerNG.Credentials {
 		m[objectKey{"pfblockerng.credentials", d.PfBlockerNG.Credentials[i].ID}] = &d.PfBlockerNG.Credentials[i]
@@ -925,6 +928,9 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 	if d.DDNS, e = rewrite(d.DDNS, "ddns", writes, deleted, createKeys, func(x ddnsEntry) string { return x.ID }); e != nil {
 		return empty, e
 	}
+	if d.PfBlockerNG.Scripts, e = rewrite(d.PfBlockerNG.Scripts, "pfblockerng.scripts", writes, deleted, createKeys, func(x pfbScript) string { return x.ID }); e != nil {
+		return empty, e
+	}
 	if d.PfBlockerNG.Credentials, e = rewrite(d.PfBlockerNG.Credentials, "pfblockerng.credentials", writes, deleted, createKeys, func(x pfbCredentials) string { return x.ID }); e != nil {
 		return empty, e
 	}
@@ -1359,6 +1365,8 @@ func resolveReferences(v map[string]any, col string, labels map[string]string) {
 				resolveAll(m, "ports")
 			}
 		}
+		resolve(v, "script")
+		resolve(v, "postScript")
 		if feeds, ok := v["feeds"].([]any); ok {
 			for _, f := range feeds {
 				if m, ok := f.(map[string]any); ok {
@@ -1495,6 +1503,8 @@ func owner(d *declaration, path string) (objectKey, string) {
 		id = d.DDNS[n].ID
 	case col == "pfblockerng.ipLists" && n < len(d.PfBlockerNG.IPLists):
 		id = d.PfBlockerNG.IPLists[n].ID
+	case col == "pfblockerng.scripts" && n < len(d.PfBlockerNG.Scripts):
+		id = d.PfBlockerNG.Scripts[n].ID
 	case col == "pfblockerng.credentials" && n < len(d.PfBlockerNG.Credentials):
 		id = d.PfBlockerNG.Credentials[n].ID
 	}
@@ -1537,6 +1547,8 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 			return x.Name
 		case *pfbIPList:
 			return x.Family + " " + x.Name
+		case *pfbScript:
+			return x.Name
 		case *pfbCredentials:
 			return x.Name
 		}

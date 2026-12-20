@@ -1,0 +1,131 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/authz"
+	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+)
+
+func TestPfbAPI(t *testing.T) {
+	b := newPfbBench(t)
+	var down []string
+	var broken error
+	a := &pfbAPI{updates: b.pfbUpdates, down: func(context.Context) ([]string, error) { return down, broken }}
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, withActor(httptest.NewRequest(method, path, strings.NewReader(body)), authz.ConfigurationWrite))
+		return w
+	}
+	state := func(want string) {
+		t.Helper()
+		if w := call(http.MethodGet, pfbStatusPath, ""); w.Code != 200 || strings.TrimSpace(w.Body.String()) != want {
+			t.Fatalf("status: %d %s\nwant %s", w.Code, w.Body, want)
+		}
+	}
+	refused := func(status int, code string) {
+		t.Helper()
+		if w := call(http.MethodPost, pfbUpdatePath, ""); w.Code != status || !strings.Contains(w.Body.String(), `"`+code+`"`) {
+			t.Fatalf("update: %d %s", w.Code, w.Body)
+		}
+	}
+	const lists = `"lists":[{"id":"pfl_1","name":"Abuse","family":"ipv4","feeds":[{"name":"a","checkedAt":null}]}]}`
+	b.run.settings.IPLists = append(b.run.settings.IPLists, pfblockerng.IPList{Name: "Off", Family: "ipv4"})
+	b.core.NextDue = time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC).Unix()
+	state(`{"enabled":true,"core":true,"outpost":true,"updating":false,"update":null,"waiting":true,"applyPending":false,"nextUpdate":"2026-12-20T10:15:00Z","nextScheduled":"2026-12-21T00:00:00Z",` + lists)
+	b.clock = b.clock.Add(time.Minute)
+	if w := call(http.MethodPost, pfbUpdatePath, ""); w.Code != 202 || b.core.Took() != "manual ip none" {
+		t.Fatalf("update: %d %s", w.Code, w.Body)
+	}
+	refused(409, "UPDATE_RUNS")
+	b.ends(pfblockerng.Succeeded)
+	b.core.Checked = map[string]int64{"ipv4:a_v4": b.clock.Unix()}
+	b.core.Refuse["GetSchedule"] = "internal" // no time is known then, which is not that there was no check
+	state(`{"enabled":true,"core":false,"outpost":true,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,` + lists)
+	delete(b.core.Refuse, "GetSchedule")
+	down = []string{generation.OutpostUnit}
+	state(`{"enabled":true,"core":true,"outpost":false,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":"2026-12-21T00:00:00Z",` +
+		strings.Replace(lists, "null", `"2026-12-20T10:06:05Z"`, 1))
+
+	b.save(8)
+	if s, err := b.status(t.Context(), nil); err != nil || s.NextUpdate == nil {
+		t.Fatalf("promises no time: %v", err)
+	}
+	b.core.Refuse["GetSchedule"] = "internal"
+	if s, err := b.status(t.Context(), nil); err != nil || s.NextUpdate != nil {
+		t.Fatalf("promises %v without Core: %v", s.NextUpdate, err)
+	}
+	delete(b.core.Refuse, "GetSchedule")
+	ended := b.core.Update
+	b.core.Running, b.core.Update = true, map[string]any{"trigger": "scheduled", "startedAt": b.clock.Unix()}
+	if s, err := b.status(t.Context(), nil); err != nil || !s.Updating || s.NextUpdate != nil {
+		t.Fatalf("promises %v while Core's own runs: %v", s.NextUpdate, err)
+	}
+	b.core.Running, b.core.Update = false, ended
+	b.run.pending = true
+	refused(409, "APPLY_PENDING")
+	b.run.pending = false
+	b.core.Stop()
+	refused(503, "PFBLOCKERNG_UNAVAILABLE")
+	state(`{"enabled":true,"core":false,"outpost":false,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":true,"applyPending":false,"nextUpdate":null,"nextScheduled":null,` + lists)
+	b.set = pfbFile{}
+	refused(409, "PFBLOCKERNG_OFF")
+	state(`{"enabled":false,"core":false,"outpost":false,"updating":false,"update":null,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"lists":[]}`)
+	broken = errors.New("no systemd")
+	for _, c := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{http.MethodGet, pfbStatusPath, "", 503}, {http.MethodGet, pfbStatusPath + "?x=1", "", 400}, {http.MethodPost, pfbStatusPath, "", 405},
+		{http.MethodGet, pfbUpdatePath, "", 405}, {http.MethodPost, pfbUpdatePath, "{}", 400},
+	} {
+		if w := call(c.method, c.path, c.body); w.Code != c.status {
+			t.Errorf("%s %s: %d %s", c.method, c.path, w.Code, w.Body)
+		}
+	}
+}
+
+// Update now is audited as pfblockerng.update: a success, and a refusal as a failure.
+func TestPfbUpdateNowIsAudited(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("audit store requires root")
+	}
+	stateDir := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	audits, err := audit.Open(t.Context(), stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer audits.Close()
+	a := &pfbAPI{updates: newPfbBench(t).pfbUpdates, audits: audits}
+	for range 2 { // the second while the first runs
+		a.ServeHTTP(httptest.NewRecorder(), withActor(httptest.NewRequest(http.MethodPost, pfbUpdatePath, nil), authz.ConfigurationWrite))
+	}
+	events, err := audits.ListEvents(t.Context(), 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []audit.Result
+	for _, e := range events {
+		if e.Action != audit.ActionPfBlockerNGUpdate {
+			t.Fatalf("event %+v", e)
+		}
+		results = append(results, e.Result)
+	}
+	if want := []audit.Result{audit.ResultPending, audit.ResultSuccess, audit.ResultPending, audit.ResultFailure}; !slices.Equal(results, want) {
+		t.Fatalf("results %v, want %v", results, want)
+	}
+}

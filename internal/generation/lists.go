@@ -58,13 +58,39 @@ func ListsEmpty(root string) bool {
 	return err == nil
 }
 
-// markLists records whether the lists are empty in the filter that is loaded.
-func (r Realizer) markLists(empty bool) {
+// damagedLists is the marker's content when a list's file was the reason that no Update but another one mends.
+const damagedLists = "damaged\n"
+
+// ListsDamaged reports whether the lists are empty because a list's file does not read. pfBlockerNG's next Update writes it
+// again.
+func ListsDamaged(root string) bool {
+	data, err := os.ReadFile(root + listsEmpty)
+	return err == nil && string(data) == damagedLists
+}
+
+// damagedList says whether why, an error or a generation's reason, is a list's file that another Update mends. One that is
+// too large or whose lock is taken is not.
+func damagedList(why error) bool {
+	var m *msg.Error
+	return errors.As(why, &m) && m != nil && (m.Key == listUnreadable || m.Key == listNotFile || m.Key == listLine)
+}
+
+// ListDamaged says whether the generation failed on a list's file that does not read.
+func (g Generation) ListDamaged() bool {
+	return g.State.State == Failed && g.Reason != nil && damagedList(g.Reason)
+}
+
+// markLists records whether the lists are empty in the filter that is loaded, and whether a damaged file is why.
+func (r Realizer) markLists(empty, damaged bool) {
 	path := r.Root + listsEmpty
 	var err error
 	if empty {
 		if err = os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
-			err = writeAtomic(path, []byte("1\n"), 0o644)
+			content := "1\n"
+			if damaged {
+				content = damagedLists
+			}
+			err = writeAtomic(path, []byte(content), 0o644)
 		}
 	} else if err = os.Remove(path); errors.Is(err, fs.ErrNotExist) {
 		err = nil
@@ -227,14 +253,14 @@ func (r Realizer) flushRanges(ctx context.Context) []byte {
 // loadRestored loads the filter of a generation that a boot or a rollback restores. When it does not load within limit,
 // a second try loads it with pfBlockerNG's lists empty, from no file and under no lock: a list that does not read, or
 // that is too large for this box, must not leave it behind a filter that refuses everything. The first try takes at most
-// half of the time that is left. full is whether to try
-// with the lists at all, and is cleared once that failed: the next generation would fail on the same files.
-func (r Realizer) loadRestored(ctx context.Context, path, comment string, limit time.Duration, full *bool) error {
+// half of the time that is left. failed holds why the
+// lists did not load, and nil to try with them at all: once they failed, the next generation would fail on the same files.
+func (r Realizer) loadRestored(ctx context.Context, path, comment string, limit time.Duration, failed *error) error {
 	script, err := os.ReadFile(path)
 	if err != nil || !listSet.Match(script) {
 		return r.loadFilter(ctx, path, comment)
 	}
-	if *full {
+	if *failed == nil {
 		if end, ok := ctx.Deadline(); ok {
 			limit = min(limit, time.Until(end)/2)
 		}
@@ -244,15 +270,15 @@ func (r Realizer) loadRestored(ctx context.Context, path, comment string, limit 
 		if err == nil {
 			return nil
 		}
-		*full = false
+		*failed = err
 		slog.Error("the packet filter does not load with pfBlockerNG's lists; they stay empty until it does", "error", err)
 	}
-	bare, were := r, ListsEmpty(r.Root)
-	bare.emptyLists = true
+	bare, were, wereDamaged := r, ListsEmpty(r.Root), ListsDamaged(r.Root)
+	bare.emptyLists, bare.listsDamaged = true, damagedList(*failed)
 	if second := bare.loadFilter(ctx, path, comment); second != nil {
 		// Unless it is this filter that is loaded, as when only a step after the load failed, what was there before still is.
 		if loaded, readErr := r.loadedComment(context.WithoutCancel(ctx)); readErr == nil && loaded != comment {
-			r.markLists(were)
+			r.markLists(were, wereDamaged)
 		}
 		return errors.Join(err, second)
 	}
@@ -287,5 +313,9 @@ func (r Realizer) FillLists(ctx context.Context) error {
 	if loaded, err := r.loadedComment(ctx); err != nil || loaded != comment {
 		return err
 	}
-	return r.loadFilter(ctx, path, comment)
+	err = r.loadFilter(ctx, path, comment)
+	if err != nil && ListsEmpty(r.Root) {
+		r.markLists(true, damagedList(err)) // the files may read by now, or no longer
+	}
+	return err
 }

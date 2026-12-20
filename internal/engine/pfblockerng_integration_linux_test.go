@@ -61,7 +61,7 @@ func TestPfBlockerNGLists(t *testing.T) {
 	if w = configCall(h, http.MethodGet, "/api/v1/config/aliases/search?type=addresses&q=mine&lists=true", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"family":"ipv6"`) {
 		t.Fatalf("search: %d %s", w.Code, w.Body)
 	}
-	if w = configCall(h, http.MethodPut, "/api/v1/config/pfblockerng/ipSettings", `{"place":"ownFirst","deduplicate":true,"aggregate":true,"scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0},"checkText":false,"blockPrivateHosts":true}`, `"pfblockerng.ipSettings.0"`); w.Code != http.StatusOK {
+	if w = configCall(h, http.MethodPut, "/api/v1/config/pfblockerng/ipSettings", `{"place":"ownFirst","scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0},"checkText":false,"blockPrivateHosts":true}`, `"pfblockerng.ipSettings.0"`); w.Code != http.StatusOK {
 		t.Fatalf("settings: %d %s", w.Code, w.Body)
 	}
 	// The preview shows the settings' revision, which follows the secret's version in the declaration it is rendered from.

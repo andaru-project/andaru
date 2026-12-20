@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/generation"
@@ -27,6 +28,8 @@ type noticeBench struct {
 	openvpn []string
 	// openvpnFail is what the OpenVPN part fails with besides fail: a server it could not read.
 	openvpnFail error
+	pfbDown     []string
+	pfbSays     int32
 	behind      []string
 	lacking     []*msg.Error
 	lost        bool
@@ -43,6 +46,8 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b.disk = func() (float64, error) { return b.used, b.fail }
 	b.upnpWait = func(context.Context) ([]*msg.Error, error) { return b.upnp, b.fail }
 	b.openvpnDown = func(context.Context) ([]string, error) { return b.openvpn, errors.Join(b.fail, b.openvpnFail) }
+	b.notices.pfbDown = func(context.Context) ([]string, error) { return b.pfbDown, b.fail }
+	b.pfbTold = func() (int32, error) { return b.pfbSays, b.fail }
 	b.notices.behind = func() ([]string, error) { return b.behind, b.fail }
 	b.adapters = func(context.Context) ([]*msg.Error, error) { return b.lacking, b.fail }
 	b.recovery = func() generation.RecoveryStatus { return generation.RecoveryStatus{Active: b.lost} }
@@ -107,7 +112,7 @@ func TestNoticesApplies(t *testing.T) {
 	b.generation(t, 2, generation.Failed, "networkctl: exit 1:\tbad\x1b[0m", "1")
 	b.generation(t, 3, "", "", "1") // created, not started yet
 	said := b.run(true)
-	if len(said) != 8 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail.Error() != "networkctl: exit 1: bad [0m" ||
+	if len(said) != 10 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail.Error() != "networkctl: exit 1: bad [0m" ||
 		said["apply/2"].Requires != "configuration.read" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
@@ -198,8 +203,8 @@ func TestNoticesStartClearsRetry(t *testing.T) {
 	b.run(true)
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
 	// The publish works again, the applies cannot be read yet: the upgrade, the disk, UPnP, OpenVPN, the adapters, recovery
-	// and the lists are cleared.
-	if said := b.run(false); len(said) != 7 || said[listsKey].Key == "" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Key == "" || said[upnpKey].Severity != "" {
+	// the lists and pfBlockerNG are cleared.
+	if said := b.run(false); len(said) != 9 || said[listsKey].Key == "" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Key == "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
 	b.generation(t, 2, generation.Confirmed, "", "2")
@@ -220,7 +225,7 @@ func TestNoticesStartWaitsForUnreadable(t *testing.T) {
 		t.Fatalf("said %+v", said)
 	}
 	b.fail, b.used = nil, 0.88
-	if said := b.run(false); len(said) != 5 || said[diskKey].Severity != notify.Warning || said[upgradeKey].Severity != "" || said[upnpKey].Severity != "" {
+	if said := b.run(false); len(said) != 7 || said[diskKey].Severity != notify.Warning || said[upgradeKey].Severity != "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
 }
@@ -390,6 +395,45 @@ func TestNoticesListsEmpty(t *testing.T) {
 	if said := b.run(false); len(said) != 1 || said[listsKey].Severity != "" {
 		t.Fatalf("not cleared: %v", said)
 	}
+}
+
+// pfBlockerNG's programs are raised once they were down for half a minute, with a line each, and its failed Update at once.
+func TestNoticesPfBlockerNG(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) { // for the timer that looks again
+		b := newNoticeBench(t)
+		b.clock = time.Now() // the bubble's
+		b.run(true)
+		b.pfbDown, b.pfbSays = []string{"pfblockerng-core.service"}, pfbFailed
+		said := b.run(false)
+		if len(said) != 1 || said[pfbUpdateKey].Severity != notify.Warning || said[pfbUpdateKey].Subject.In("en") != "pfBlockerNG's last Update failed" {
+			t.Fatalf("a failed Update: %v", said)
+		}
+		b.clock = b.clock.Add(pfbPatience)
+		said = b.run(false)
+		if r := said[pfbUnitsKey]; len(said) != 1 || r.Severity != notify.Warning || len(r.Lines) != 1 || r.Lines[0].In("en") != "pfblockerng-core.service is not running" {
+			t.Fatalf("not running: %v", said)
+		}
+		if said := b.run(false); len(said) != 0 {
+			t.Fatalf("raised again: %v", said)
+		}
+		b.fail = errors.New("boom")
+		if said := b.run(false); len(said) != 0 {
+			t.Fatalf("changed while unreadable: %v", said)
+		}
+		// A new start says an outage again that is still there.
+		b.fail = nil
+		if said := b.run(true, notify.Notification{Source: noticeSource, Raise: notify.Raise{Key: pfbUnitsKey, Severity: notify.Warning}}); said[pfbUnitsKey].Severity != notify.Warning {
+			t.Fatalf("not said again: %v", said)
+		}
+		b.pfbSays = pfbRefused
+		if r := b.run(false)[pfbUpdateKey]; r.Severity != notify.Warning || r.Subject.In("en") != "pfBlockerNG's lists cannot be updated" {
+			t.Fatalf("refused: %v", r)
+		}
+		b.pfbDown, b.pfbSays = nil, pfbFine
+		if said := b.run(false); len(said) != 2 || said[pfbUnitsKey].Severity != "" || said[pfbUpdateKey].Severity != "" {
+			t.Fatalf("not cleared: %v", said)
+		}
+	})
 }
 
 func TestAdapterLines(t *testing.T) {

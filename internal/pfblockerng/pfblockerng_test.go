@@ -28,7 +28,7 @@ const declaration = `{"links":[],"pfblockerng":{"ipLists":[
 	 "feeds":[{"name":"as","source":"AS64500","format":"asn","state":"enabled"}]}],
 	"credentials":[{"id":"fcr_1","name":"unused","secrets":{"user":{"secret":"other"}}},
 		{"id":"fcr_2","name":"used","secrets":{"user":{"secret":"fu","version":"3"},"token":{"secret":"ft","version":"4"}}}],
-	"ipSettings":{"place":"ownFirst","deduplicate":true,"aggregate":true,"combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":1,"hour":2,"minute":15},
+	"ipSettings":{"place":"ownFirst","combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":1,"hour":2,"minute":15},
 		"applyWindow":"01:00-05:00","maxFailures":3,"checkText":true,"blockPrivateHosts":true,"allowedHosts":["10.0.0.0/8"],
 		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"ipinfoToken":{"secret":"it"}}}}`
 
@@ -113,6 +113,76 @@ func TestRead(t *testing.T) {
 	}
 }
 
+// Another format or source of a feed needs another download. A list that is off has nothing to download.
+func TestSources(t *testing.T) {
+	sources := func(list, feed string) map[string]string {
+		s, err := section(json.RawMessage(`{"pfblockerng":{"ipLists":[{"enabled":` + list + `,"family":"ipv6","feeds":[{"name":"a",` + feed + `}]}]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Sources()
+	}
+	was := sources("true", `"format":"auto","source":"x"`)["ipv6:a_v6"]
+	if was == "" || sources("true", `"format":"auto","source":"x","state":"hold"`)["ipv6:a_v6"] != was {
+		t.Error("the same source reads as another one")
+	}
+	for _, feed := range []string{`"format":"regex","source":"x"`, `"format":"auto","source":"y"`} {
+		if sources("true", feed)["ipv6:a_v6"] == was {
+			t.Errorf("%s reads as the same source", feed)
+		}
+	}
+	if len(sources("false", `"source":"x"`)) != 0 || len(sources("true", `"source":"x","state":"disabled"`)) != 0 {
+		t.Error("a list or a feed that is off has sources")
+	}
+}
+
+// A secret that is part of a feed's address or of a header may choose what it gets. One it only signs in with does not.
+func TestSourcesOfCredentials(t *testing.T) {
+	source := func(feed, version string) string {
+		s, err := section(json.RawMessage(`{"pfblockerng":{"ipLists":[{"enabled":true,"family":"ipv4","feeds":[{"name":"a","credential":"crd_1",` + feed + `}]}],
+			"credentials":[{"id":"crd_1","secrets":{"key":{"secret":"k","version":"` + version + `"},"user":{"secret":"u","version":"1"}}},
+				{"id":"crd_2","secrets":{"key":{"secret":"other","version":"1"}}}]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Sources()["ipv4:a_v4"]
+	}
+	for feed, want := range map[string]bool{
+		`"source":"https://x.example/{key}/list"`:                                             true,
+		`"source":"https://x.example/","headers":[{"name":"X-Key","value":"v {key}"}]`:        true,
+		`"source":"https://x.example/","userField":"user","passwordField":"key"`:              false,
+		`"source":"https://x.example/{user}","headers":[{"name":"X-Key","value":"keys key"}]`: false,
+	} {
+		if got := source(feed, "1") != source(feed, "2"); got != want {
+			t.Errorf("%s: another source %v", feed, got)
+		}
+	}
+}
+
+// Core does not know what narrows a Deny list's rule, and must not let the list stand in for one that blocks more.
+func TestNarrowedDeny(t *testing.T) {
+	for rules, want := range map[string]string{
+		`"action":"deny","inbound":{}`:                                                   "Deny_Inbound",
+		`"action":"deny","outbound":{}`:                                                  "Deny_Outbound",
+		`"action":"deny","inbound":{},"outbound":{}`:                                     "Deny_Both",
+		`"action":"deny","inbound":{"zones":["wan"]}`:                                    "Alias_Deny",
+		`"action":"deny","inbound":{},"outbound":{"addresses":["192.0.2.1"],"not":true}`: "Alias_Deny",
+		`"action":"deny","inbound":{"not":true}`:                                         "Alias_Deny",
+		`"action":"deny","inbound":{"ports":["tcp/443"]},"outbound":{}`:                  "Alias_Deny",
+		`"action":"permit","inbound":{"ports":["tcp/443"]}`:                              "Permit_Inbound",
+		`"action":"alias","contents":"deny"`:                                             "Alias_Deny",
+	} {
+		s, err := Read(json.RawMessage(`{"pfblockerng":{"ipLists":[{"name":"x","enabled":true,"family":"ipv4",` + rules + `}]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := &s.IPLists[0]
+		if l.action() != want || l.Action != "alias" && l.class() != l.Action {
+			t.Errorf("%s: %s of class %s, not %s", rules, l.action(), l.class(), want)
+		}
+	}
+}
+
 func TestPaths(t *testing.T) {
 	s := read(t)
 	const p = "/pfblockerng"
@@ -161,6 +231,102 @@ func fake(t *testing.T, script string) (c Checker, dir string) {
 	return c, root
 }
 
+const withScripts = `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"Mine","enabled":true,"family":"ipv4","action":"alias","update":{"every":"daily"},
+	"script":"lsc_1","postScript":"lsc_2","entries":"192.0.2.1","feeds":[{"name":"a","source":"https://x.example/","credential":"crd_1","userField":"key"}]}],
+	"credentials":[{"id":"crd_1","secrets":{"key":{"secret":"k","version":"1"}}}],
+	"scripts":[{"id":"lsc_1","name":"ip_pre_mine.star","content":"def transform(text, family):\n    return text.splitlines()\n"},
+		{"id":"lsc_2","name":"ip_post_mine.star","content":"load('ip_pre_mine.star', t='transform')\ndef transform(text, family):\n    return t(text, family)\n"}]}}`
+
+// A list's scripts go to Core by their file names, and the revision follows what is in any script, as one may load another.
+func TestScripts(t *testing.T) {
+	revision := func(declaration string) (uint64, string) {
+		t.Helper()
+		s, err := Read(json.RawMessage(declaration))
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, _ := s.File(nil)
+		var out struct{ Revision uint64 }
+		if err := json.Unmarshal([]byte(content), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Revision, content
+	}
+	was, content := revision(withScripts)
+	if !strings.Contains(content, `"preScript": "ip_pre_mine.star"`) || !strings.Contains(content, `"postScript": "ip_post_mine.star"`) || strings.Contains(content, "splitlines") {
+		t.Error(content)
+	}
+	if now, _ := revision(strings.Replace(withScripts, "splitlines", "split", 1)); now == was {
+		t.Error("the revision does not follow a script")
+	}
+}
+
+// Core loads the scripts, all at once and each alone when that fails, also while no list is on.
+func TestCheckScripts(t *testing.T) {
+	answer := `[ "$1" = --star-script ] || { echo '{"sets":[{"name":"pfB_Mine_v4","family":"ipv4","resource":"ip-set/Mine/ipv4"}]}'; exit 0; }
+dir=$(dirname "$(sed -n 's/.*"script": "\(.*\)".*/\1/p' "$(dirname "$0")/../document")")
+echo "$dir" >>"$(dirname "$0")/../runs"
+for s in $(sed -n 's/^load("\([^"]*\)".*/\1/p' "$dir/andaru_check.star"); do
+	grep -q transform "$dir/$s" || { echo "Starlark script $dir/andaru_check.star failed: cannot load $s: $dir/$s:1:1: s3cret-token" >&2; exit 1; }
+done`
+	off := strings.Replace(withScripts, `"enabled":true`, `"enabled":false`, 1)
+	for name, c := range map[string]struct {
+		declaration string
+		runs        int
+		want        []Problem
+	}{
+		"good":                 {withScripts, 1, nil},
+		"good, no list":        {off, 1, nil},
+		"one bad":              {strings.Replace(withScripts, "def transform(text, family)", "x", 1), 3, []Problem{{Path: "/pfblockerng/scripts/0/content", Message: msg.New(scriptFails)}}},
+		"one bad, no list":     {strings.Replace(off, "def transform(text, family)", "x", 1), 3, []Problem{{Path: "/pfblockerng/scripts/0/content", Message: msg.New(scriptFails)}}},
+		"a shipped one's name": {strings.ReplaceAll(withScripts, "ip_pre_mine", "ip_pre_AWS_EU"), 0, []Problem{{Path: "/pfblockerng/scripts/0/name", Message: msg.New(scriptBuiltIn)}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			checker, root := fake(t, answer)
+			r, err := checker.Check(t.Context(), json.RawMessage(c.declaration), map[string]secret.SecretValue{"k": "s3cret-token"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []Problem
+			if r != nil {
+				got = r.Problems
+			}
+			if !slices.EqualFunc(got, c.want, func(a, b Problem) bool { return a.Path == b.Path && a.Message.Key == b.Message.Key }) {
+				t.Fatalf("%+v", got)
+			}
+			raw, _ := os.ReadFile(filepath.Join(root, "runs"))
+			dirs := strings.Fields(string(raw))
+			if len(dirs) != c.runs {
+				t.Errorf("%d runs", len(dirs))
+			}
+			for _, p := range got {
+				if d, _ := p.Message.Params["detail"].(string); p.Message.Key == scriptFails && d != "cannot load ip_pre_mine.star: ip_pre_mine.star:1:1: ***" {
+					t.Errorf("detail %q", d)
+				}
+			}
+			for _, dir := range dirs {
+				if _, err := os.Stat(dir); err == nil {
+					t.Errorf("%s is left", dir)
+				}
+			}
+		})
+	}
+}
+
+// What Core or a script prints is kept up to a limit, and a secret that the limit cuts is not shown.
+func TestCheckPrintsTooMuch(t *testing.T) {
+	const fill = `i=0; while [ $i -lt 100 ]; do printf '%s' 0123456789012345678901234567890123456789; i=$((i+1)); done`
+	c, _ := fake(t, `(`+fill+`; printf '%086d' 0; echo s3cret-token; `+fill+`) >&2; exit 3`)
+	_, err := c.Check(t.Context(), json.RawMessage(strings.Replace(withScripts, `"scripts":`, `"none":`, 1)), map[string]secret.SecretValue{"k": "s3cret-token"})
+	if err == nil || len(err.Error()) > 4300 || strings.Contains(err.Error(), "s3cret") || !strings.Contains(err.Error(), "0***") {
+		t.Errorf("%d bytes: %v", len(err.Error()), err)
+	}
+	c, _ = fake(t, `head -c 4200000 /dev/zero`)
+	if _, err = c.Check(t.Context(), json.RawMessage(declaration), secrets); err == nil || !strings.Contains(err.Error(), "the report is too long") {
+		t.Errorf("a long report: %v", err)
+	}
+}
+
 func TestCheckSets(t *testing.T) {
 	t.Setenv("PFB_TEST_INHERITED", "1") // what the engine's environment holds is not Core's
 	c, root := fake(t, `[ -z "$PFB_TEST_INHERITED" ] || exit 3
@@ -201,14 +367,14 @@ func TestCheckRefuses(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "share/list_scripts/ip_pre_AWS_EU.star")); err != nil {
 		t.Fatal(err)
 	}
-	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
-	if err != nil || len(r.Problems) != 3 || len(r.Sets) != 0 {
+	r, err := c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"script":"ip_pre_AWS_EU.star"`, `"script":"ip_pre_AWS_EU.star","postScript":"ip_post_gone.star"`, 1)), secrets)
+	if err != nil || len(r.Problems) != 4 || len(r.Sets) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	for i, want := range []struct {
 		path string
 		key  msg.Key
-	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/script", scriptMissing}} {
+	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/script", scriptMissing}, {"/pfblockerng/ipLists/0/postScript", scriptMissing}} {
 		if p := r.Problems[i]; p.Path != want.path || p.Message.Key != want.key {
 			t.Errorf("%+v", p)
 		}
@@ -291,6 +457,21 @@ func TestRealCore(t *testing.T) {
 	r, err = c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"name":"Abuse"`, `"name":"Deny_Aggregated"`, 1)), secrets)
 	if err != nil || len(r.Problems) != 1 || r.Problems[0].Message.Key != nameReserved {
 		t.Fatalf("%+v %v", r, err)
+	}
+	if r, err = c.Check(t.Context(), json.RawMessage(withScripts), nil); err != nil || len(r.Problems) != 0 || len(r.Sets) != 1 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	for text, wrong := range map[string]string{"def transform(text, family)": "def transform(text", `transform(text, family):\n    return text`: `other(text, family):\n    return text`, "ip_pre_mine.star', ": "ip_pre_none.star', "} {
+		r, err = c.Check(t.Context(), json.RawMessage(strings.Replace(withScripts, text, wrong, 1)), nil)
+		if err != nil || len(r.Problems) == 0 || r.Problems[0].Message.Key != scriptFails {
+			t.Fatalf("%s: %+v %v", wrong, r, err)
+		}
+		for _, p := range r.Problems {
+			t.Logf("%s: %v", p.Path, p.Message)
+			if strings.Contains(p.Message.Error(), "/") {
+				t.Errorf("a path of this box in %v", p.Message)
+			}
+		}
 	}
 	bad := strings.NewReplacer(`"minute":45`, `"minute":44`, `"name":"Off"`, `"name":"DNSBLIP"`, `http://p.example:3128`, `http://p.example`, `https://y.example/a`, `/etc/passwd`).Replace(declaration)
 	if r, err = c.Check(t.Context(), json.RawMessage(bad), secrets); err != nil || len(r.Problems) == 0 {

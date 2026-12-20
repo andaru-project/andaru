@@ -181,6 +181,9 @@ func TestListFileRefused(t *testing.T) {
 			if strings.Contains(err.Error(), "192.0.2") || strings.Contains(err.Error(), "example.com") {
 				t.Errorf("the error says what the file holds: %v", err)
 			}
+			if _, all, err := List(b.r.dir()); err != nil || all[0].ListDamaged() != (c.key != listTooLarge) {
+				t.Errorf("a damaged file: %v, %v", !(c.key != listTooLarge), err)
+			}
 			// The apply changed nothing: the live filter and files stay, and the Outpost's lock is free.
 			b.wantDisk(one)
 			if b.net.ran("nft -f") != loads || b.net.table != "sha256:11" {
@@ -291,9 +294,26 @@ func TestBootWithoutTheLists(t *testing.T) {
 			if !ListsEmpty(b.net.root) {
 				t.Fatal("the lists are empty and nothing says so")
 			}
+			if damaged := name == "a file that does not read"; ListsDamaged(b.net.root) != damaged {
+				t.Fatalf("after the boot, damaged: %v", !damaged)
+			}
 			if err := b.r.FillLists(t.Context()); err == nil || !ListsEmpty(b.net.root) {
 				t.Fatalf("the lists still do not load: %v", err)
 			}
+			if damaged := name == "a file that does not read"; ListsDamaged(b.net.root) != damaged {
+				t.Fatalf("damaged: %v", !damaged)
+			}
+			// The mark follows what the last try found.
+			b.listFile("pfB_Abuse_v4", "no address\n")
+			if err := b.r.FillLists(t.Context()); err == nil || !ListsDamaged(b.net.root) {
+				t.Fatalf("a file damaged since: %v", err)
+			}
+			b.listFile("pfB_Abuse_v4", "192.0.2.1\n198.51.100.0/24\n")
+			b.fullLoadsFail()
+			if err := b.r.FillLists(t.Context()); err == nil || ListsDamaged(b.net.root) || !ListsEmpty(b.net.root) {
+				t.Fatalf("a file mended since: %v", err)
+			}
+			b.net.onRun, b.net.fail = nil, ""
 			mend()
 			if err := b.r.FillLists(t.Context()); err != nil || ListsEmpty(b.net.root) || !strings.HasSuffix(b.net.script, abuse4+abuse6) {
 				t.Fatalf("%v, loaded %q", err, b.net.script)
@@ -339,50 +359,50 @@ func TestBootTriesTheListsOnce(t *testing.T) {
 // The boot waits for the Outpost's lock no longer than its limit for the lists.
 func TestBootDoesNotWaitForTheOutpost(t *testing.T) {
 	b := listBench(t)
-	full := true
+	var failed error
 	path := filepath.Join(t.TempDir(), "filter.nft")
 	writeFile(t, path, listing("11"))
 	synctest.Test(t, func(t *testing.T) {
 		_, release := b.listLock()
 		defer release()
 		start := time.Now() // the bubble's clock
-		if err := b.r.loadRestored(t.Context(), path, "sha256:11", bootListsLimit, &full); err != nil {
+		if err := b.r.loadRestored(t.Context(), path, "sha256:11", bootListsLimit, &failed); err != nil {
 			t.Fatal(err)
 		}
 		if waited := time.Since(start); waited != bootListsLimit {
 			t.Errorf("waited %v", waited)
 		}
 	})
-	if full || b.net.table != "sha256:11" || !ListsEmpty(b.net.root) {
-		t.Fatalf("full %v, table %q", full, b.net.table)
+	if failed == nil || b.net.table != "sha256:11" || !ListsEmpty(b.net.root) {
+		t.Fatalf("failed %v, table %q", failed, b.net.table)
 	}
 	// With less time than that, half of it is left for the second try.
-	full = true
+	failed = nil
 	synctest.Test(t, func(t *testing.T) {
 		_, release := b.listLock()
 		defer release()
 		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 		defer cancel()
 		start := time.Now() // the bubble's clock
-		if err := b.r.loadRestored(ctx, path, "sha256:11", bootListsLimit, &full); err != nil || time.Since(start) != 6*time.Second {
+		if err := b.r.loadRestored(ctx, path, "sha256:11", bootListsLimit, &failed); err != nil || time.Since(start) != 6*time.Second {
 			t.Fatalf("waited %v: %v", time.Since(start), err)
 		}
 	})
 	// A second try that fails leaves what was loaded, lists and all.
-	b.r.markLists(false)
-	b.net.fail, full, b.net.table = "nft -f", true, "sha256:00"
-	if err := b.r.loadRestored(t.Context(), path, "sha256:11", bootListsLimit, &full); err == nil || ListsEmpty(b.net.root) {
+	b.r.markLists(false, false)
+	b.net.fail, failed, b.net.table = "nft -f", nil, "sha256:00"
+	if err := b.r.loadRestored(t.Context(), path, "sha256:11", bootListsLimit, &failed); err == nil || ListsEmpty(b.net.root) {
 		t.Fatalf("the marker says the lists are empty, though no filter loaded: %v", err)
 	}
 	// One that loaded, and failed only at a later step, left them empty.
-	b.net.fail, full = "", false
+	b.net.fail, failed = "", errors.New("earlier")
 	b.net.onRun = func(command string) {
 		b.net.fail = ""
 		if b.net.table == "sha256:11" && command == "nft -t -j list table inet andaru" {
 			b.net.fail, b.net.onRun = "nft -t", func(string) { b.net.fail = "" }
 		}
 	}
-	if err := b.r.loadRestored(t.Context(), path, "sha256:11", bootListsLimit, &full); err == nil || !ListsEmpty(b.net.root) {
+	if err := b.r.loadRestored(t.Context(), path, "sha256:11", bootListsLimit, &failed); err == nil || !ListsEmpty(b.net.root) {
 		t.Fatalf("the lists are empty and nothing says so: %v", err)
 	}
 }
@@ -420,7 +440,7 @@ func TestListsMarker(t *testing.T) {
 	b.runs(withLists(one, "11"))
 	mark := func() {
 		t.Helper()
-		b.r.markLists(true)
+		b.r.markLists(true, false)
 		if !ListsEmpty(b.net.root) {
 			t.Fatal("no marker")
 		}
