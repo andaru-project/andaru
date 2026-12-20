@@ -79,7 +79,73 @@ apply and contents at the Update, so a new list with the name of a deleted one s
 administrator's own are Starlark only: shell and Python scripts would run as programs on the firewall. Andaru's
 configuration holds them, so a backup has them too. The engine refuses any name but `*.star` and hands them to Core.
 
-**Local `file://` feeds** are supported, from a list of allowed folders (owner, 2026-12-20).
+**Local `file://` feeds** are supported, from a list of allowed folders (owner, 2026-12-20). Andaru has one:
+`/var/lib/pfblockerng/feeds`, which is root's. The URL of a list is `file:///var/lib/pfblockerng/feeds/<name>`, and the
+file has to be one that everybody may read.
+
+### The configuration of the IP lists
+
+The section `pfblockerng` of the saved configuration holds two collections and one object. Each has the API, the rights,
+the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLists`, `…/credentials` and `…/ipSettings`.
+
+**A list** (`pfblockerng.ipLists`) is one group of Core's, in `feeds/ipv4` or `feeds/ipv6`:
+
+| Field | Core's | Notes |
+| --- | --- | --- |
+| `name`, `description` | `name` | 1 to 24 of `0-9A-Za-z_`, once for each family, as the set's name holds it. `DNSBLIP` and the names of the continents are Core's own |
+| `enabled` | `action`: `Disabled` | A list that is on needs a feed that is on, or entries |
+| `family` | The projection | `ipv4`, `ipv6` |
+| `action` | `action`, `listClass` | `deny`, `permit`, `match`, or `alias`, which has no rule |
+| `contents` | `listClass` | Of an `alias` only: what Core prepares it as, `deny`, `permit`, `match` or `native`. Left out: `native`, the list as it is |
+| `inbound`, `outbound` | The direction in `action` | Each is the rule of one direction; one of the two is needed, and none for an `alias` |
+| `update` | `updateFrequency`, `schedule.groups` | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
+| `downloadFrom` | `bindAddress` | An IP address of the box, as Core takes |
+| `script` | `preScript` | One of the Starlark scripts that pfBlockerNG ships for IP lists |
+| `entries`, `resolveEntries` | `customList`, `whoisConvert` | The text typed by hand; whether it holds domains and AS numbers to look up |
+| `feeds` | `feeds` | See below |
+
+The rule of a direction (`inbound`, `outbound`) is Andaru's own, as Core does not know it. All of its parts can be left out:
+`zones` (the interfaces; none means every uplink), `addresses` and `not` (the other side: address aliases and literals),
+and `ports` (port aliases and literals, which hold the protocol, as in a firewall rule).
+
+A feed has a `name` (Core's `header`, once for each family), a `source` (`url`: a URL, a domain or an AS number), a
+`format` (`auto`, `regex`, `whois`, `asn`, `rsync`), a `state` (`enabled`, `disabled`, `hold`, `flex`), and how it uses
+a set of credentials: `credential`, `userField`, `passwordField` and `headers`. `{field}` in the source or in a header's
+value stands for one of the set's values.
+
+**Credentials** (`pfblockerng.credentials`) are Core's credential sets: a name, and `secrets`, the references to the
+stored secrets by field, as a dynamic DNS entry has them. An `rsync` feed takes no set in Core, so its user and password
+go into the feed's own `credentials`, which a URL's user and password go into as well.
+
+**The settings of all IP lists** (`pfblockerng.ipSettings`):
+
+| Field | Core's |
+| --- | --- |
+| `place`: `listsFirst`, `ownBeforeDeny`, `ownFirst` | None: [Their place](#the-firewall) |
+| `deduplicate`, `aggregate` | `policy/ip`: `dedup`, `aggregate` |
+| `combined`: `deny`, `permit`, `match`, `native` | `policy/ip.aggregates`: a set with all lists of that class. A rule names it as `combined:deny` |
+| `scheduledUpdates`, `updateAt` | `schedule`: `scheduledUpdates`, `weekday`, `hour`, `minute` |
+| `applyWindow`, `maxFailures`, `checkText` | `ingest`: `applyWindow`, `skipFeedLimit`, `feedSanity` |
+| `blockPrivateHosts`, `allowedHosts` | `ingest`: `feedHostFilter`, `feedHostAllowlist` |
+| `proxy`: `url`, `username`, `password` | `ingest`: `proxyUrl`, `proxyUser`, `proxyPassword` |
+| `ipinfoToken` | `extras.ipinfoToken`, for AS numbers |
+
+Without this object Core's own defaults apply, and the lists come first.
+
+- **An alias list, and a combined set, can be an address** of the administrator's own rules, by its ID or as `combined:…`.
+  Such a list has to be on. Neither can be left out (`not`), as with a URL alias: before its first Update it is empty.
+- **The document states every field that Core reads for IP lists,** also where the value is Core's default. Slice 6 has the
+  settings for suppression, reputation and Kill States. Until then reputation and Kill States are off, and the removal of
+  private and reserved addresses from feeds is on, as it is by default on pfSense.
+- **The document is there only while a list is on.** Lists that are off are in it too, as `Disabled`.
+- **The revision is made from the content,** so the same configuration gives the same file.
+- **Refused before Core sees it:** what the tables above exclude, references to what is not there, and a credential field
+  that its set does not have, which Core would find only at the download. Everything else is Core's to judge.
+- **An administrator's own scripts are refused for now.** Core keeps them in its state and takes them by an API call
+  (`SaveListScript`) only, which the engine's client for Core makes from slice 4b on. Until then a script that runs after
+  the download (`postScript`) cannot be chosen either, as pfBlockerNG ships none.
+- **Inverting a list** (pfSense's "Invert Source/Destination") is left out: the negation of a list that no Update has filled
+  yet is every address.
 
 ## The firewall
 
@@ -330,7 +396,6 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | `--check-settings` gives English messages, in `fieldErrors` and `faults` | Each has to be a code with arguments, to be translated | Slice 4 |
 | With a settings file, an Update's issues go to the log only | No notification of a failed download. Core's API should answer them, as the codes it already has | Slice 4 |
 | With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
-| [pfBlockerNG#5092](https://github.com/pfBlockerNG/pfBlockerNG/issues/5092): this Outpost refuses local feeds | A `file://` feed fails | Slice 4 |
 | Core reads `dns_platform.json` in its state folder only | It needs a flag for the path | Slice 7 |
 | In forward mode an unknown name of the local domain goes to the public server | Unbound answers "no such name" today; pfB-DNS has to do the same | Slice 7 |
 | In recursive mode Core falls back to public resolvers, with no way to turn it off | Queries leave the box to servers nobody chose | Slice 7 |
