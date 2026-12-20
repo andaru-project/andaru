@@ -1,6 +1,6 @@
 # pfBlockerNG as a part of Andaru
 
-Status: proposed on 2026-12-20.
+Status: proposed on 2026-12-20. "Open for the owner" holds what is not decided.
 Issue: [#112](https://github.com/andaru-project/andaru/issues/112). pfBlockerNG's side:
 [pfBlockerNG/pfBlockerNG#4739](https://github.com/pfBlockerNG/pfBlockerNG/issues/4739), done but for the gaps below.
 
@@ -27,15 +27,18 @@ no switch to turn pfBlockerNG off, no hooks, two log spaces, and settings that t
 | --- | --- | --- |
 | User | `pfb-core` | `pfb-outpost` |
 | Capability | `CAP_NET_BIND_SERVICE`, from the DNS slice on | `CAP_NET_ADMIN` |
-| Reads | `/run/pfblockerng/settings.json`, `dns_platform.json` | Core's API |
+| Reads | `/run/pfblockerng/settings.json` and `dns_platform.json` beside it | Core's API |
 | Writes | `/var/lib/pfblockerng/core` | `/var/lib/pfblockerng/sets` |
 | Reached by | the engine and the Outpost, over a Unix socket | Core, over a Unix socket |
 
 - **Build.** A stage of `image/Containerfile` builds both from a pinned commit of pfBlockerNG, and copies the data Core
-  ships (`share`, the list scripts) to `/usr/lib/pfblockerng`, where Core finds it beside its program. The pin is raised
-  by a pull request. Apache-2.0 code may be part of an AGPL-3.0 image; the image carries its licence file.
+  ships (`share`, the list scripts) to `/usr/lib/pfblockerng`: Core in `bin`, its data in `share`, where Core looks
+  for it. The pin is raised by a pull request. Apache-2.0 code may be part of an AGPL-3.0 image; the image carries its
+  licence file.
 - **The engine is the only client for people.** The browser never reaches Core. The engine checks the user's rights,
   asks, and translates.
+- **The two users have fixed numbers** in `packaging/sysusers.d`, because `--allow-uid` and `--core-uid` take numbers.
+- **Core starts only when its settings file exists** (`ConditionPathExists`). Without one it ends at once.
 - The engine is root without capabilities, so file permissions do apply to it: it joins the group of Core's socket.
 - **A factory reset** deletes all of it, as it deletes everything under `/var`. **A backup** holds the settings, and the
   lists are downloaded again after a restore.
@@ -46,7 +49,9 @@ A typed section of the configuration, in Andaru's terms, is rendered to Core's d
 the API, so Core can change it without a change of saved configurations.
 
 1. **On a save and in the preflight**, `pfb-core --check-settings --current-settings` judges the rendered document. Its
-   `sets` list is what the renderer declares. Andaru never works out a set's name itself.
+   `sets` list is what the renderer declares. Andaru never works out a set's name itself. The current settings are always
+   passed, as `{}` when none are in force. Their shape is not that of the settings file, which wraps the values and
+   carries `format` and a revision above 0: the render makes both.
 2. **The render calls a program**, which it does nowhere else. The result goes into the render's input beside the facts of
    the host, so that the renderer stays a pure function.
 3. **Secrets** (feed keys, the MaxMind key) stay in Andaru's secret store and are references in the configuration. Only
@@ -56,7 +61,10 @@ the API, so Core can change it without a change of saved configurations.
    revision that the last successful Update applied, and asks for an `apply` Update at the next quarter hour while it
    differs. The page shows the wait, with an "Update now" button.
 
-A new list therefore matches nothing until its first Update. The page says so on the list itself.
+A new list therefore matches nothing until its first Update. The page says so on the list itself. Rules change at the
+apply and contents at the Update, so a new list with the name of a deleted one starts with the old one's content.
+
+**Local `file://` feeds** are supported, from a list of allowed folders (owner, 2026-12-20).
 
 ## The firewall
 
@@ -65,8 +73,13 @@ Outpost's files in the same transaction, as it fills URL aliases.
 
 - The load holds the lock `<set-dir>/lock` from before it reads the files until `nft` returns. It takes the generations'
   lock first.
-- **A file that does not read fails the load.** Filling the set empty would open the firewall without a word. At boot,
-  where nothing else would filter, the set stays empty, the box starts, and a notification says which list is missing.
+- **A file that does not read refuses an apply,** before anything changes: the loaded rules stay. Filling the set empty
+  would open the firewall without a word. The message names the list, and the engine asks for an Update, which writes the
+  file again.
+- **A boot and a rollback always end with a filter.** When the load fails for any reason, an unreadable file, too little
+  memory or too much time, it is repeated with pfBlockerNG's sets empty, and a notification says so. The first try has a
+  limit of its own, so that the second one fits in the unit's 30 s. Without this, a list that is too large would leave the
+  box behind the filter that refuses everything, reachable from the console only.
 - **A missing file** is a list that no Update has filled yet, and not an error.
 
 **Rules.** Andaru renders them from each set's action and direction:
@@ -78,9 +91,13 @@ Outpost's files in the same transaction, as it fills URL aliases.
 | Permit | Accept, in the same direction |
 | Match | Count and log only |
 | Alias | No rule: the set can be picked in the administrator's own rules |
-| CrowdSec | As a Deny list, with the sets `crowdsec_v4` and `crowdsec_v6` |
+| CrowdSec | As a Deny list in both directions, with the sets `crowdsec_v4` and `crowdsec_v6` |
 
-Outbound traffic is refused with a reset or an ICMP error, so that a program on the LAN fails at once.
+- Outbound traffic is refused with a reset or an ICMP error, so that a program on the LAN fails at once.
+- **For the firewall's own traffic the rules match new connections only.** The output chain accepts no established
+  connections ahead of its rules, so the replies to a client that an input rule let in would be dropped otherwise.
+- **Each list has the rule options it has on pfSense:** protocol, ports, the other side's addresses, the interfaces and
+  logging. They are in Andaru's configuration, as Core does not know them.
 
 **CrowdSec** uses the same files, lock, counters and kind of rule as the lists. Two things differ: Core changes its sets as
 decisions arrive, without an Update, and `--check-settings` does not name them, so Andaru declares them when CrowdSec is on.
@@ -97,8 +114,10 @@ connections, the fixed protocol rules and management access:
 - Three settings cover pfSense's five. The others only sort the administrator's rules into accepting and refusing ones.
   Andaru keeps its list of rules in the order the administrator gave it.
 - With the default, published services are protected too. With the other two, a port forward wins over a Deny list, as an
-  accepting rule of one's own does. The page says that a rule such as "LAN to anywhere: accept" then leaves the outbound
-  Deny lists without effect.
+  accepting rule of one's own does.
+- With the other two, a Deny list after the own rules refuses nothing more for forwarded and inbound traffic: what no rule
+  accepted is dropped by the default policy anyway. It still counts and logs, and it still refuses the firewall's own
+  outgoing traffic. The page says so beside the setting.
 - Match rules only count and log, so they stand first with every setting.
 - The Rules page shows the lists' rules as a block in the place they have.
 
@@ -107,7 +126,8 @@ connections, the fixed protocol rules and management access:
 **Listing the table gets expensive, and is fixed first.** `loadedTable` (`internal/generation/filter.go`) lists the whole
 table to read one comment and two small sets, at each load and each address change. Measured here with `nft` 1.1.3 and
 one set of 300,000 addresses: 3.2 s and 363 MB of memory. With `-t`, which leaves the elements out, it took under 0.01 s
-and 4 MB. It becomes `-t`, with the two small sets read by name.
+and 4 MB. It becomes `-t`, with the two small sets read by name. `tableLoaded`, which only asks whether the table is there,
+gets `-t` too.
 
 **Memory.** `nft` needs about 706 MB to replace a set of 1,000,000 addresses (measured for #4739). The page shows the
 number of entries, and the documentation gives a limit by memory size once the boot load is measured.
@@ -120,13 +140,16 @@ number of entries, and the documentation gives a limit by memory size once the b
 | Forward | On port 53, asks the upstream servers | Not started |
 
 - **The platform document** tells Core the addresses to listen on, the local domain, the static leases, the DHCP
-  clients' names and who may ask. Andaru writes it by a rename and sends `PlatformChanged`.
+  clients' names and who may ask. A helper of `andaru realize` writes it by a rename, and the engine sends
+  `PlatformChanged`. It is in `/run`, placed at boot and by each apply, as the other files of a generation are. In Core's
+  state folder, where Core looks today, the document of an unconfirmed generation would outlive a reboot.
 - **What changes outside an apply** is written by the jobs that write Unbound's files today: the lease sync, and the sync
   of delegated prefixes. An address also counts as changed once IPv6 has finished its check for duplicates.
 - **Who may ask** is always written. Core allows everyone when the section is missing. For a delegated prefix, which the
   render does not know, the prefix sync writes the real one.
-- **An apply waits** until `GetDNSStatus` reports that pfB-DNS serves the new settings, as it waits for Unbound today. If
-  it does not, the apply fails and rolls back.
+- **An apply waits** for pfB-DNS, as it waits for Unbound today. Both files are placed first. Then `SettingsChanged`
+  answers with a generation, which `PlatformChanged` does not, and `GetDNSStatus` says when that one is served. If it is
+  not, the apply fails and rolls back.
 - **With no DNS service configured**, pfB-DNS does not answer, as Unbound does not today. The IP lists work all the same.
 
 ## HAProxy
@@ -137,11 +160,35 @@ because it runs HAProxy in a chroot that it gives no way to put a socket into. p
 - **The socket has a folder of its own,** `/run/pfblockerng-spoa`, apart from the folder of Core's API: the add-on must
   never reach the API. The folder is mounted and not the socket, because a restarted Core makes a new one.
 - **Who may connect:** the members of one group. The add-on's service holds the group while it runs and the container
-  keeps it, as with the journal's group today.
+  keeps it, as with the journal's group today. HAProxy must not change its user or group itself, which would drop it.
 - **The manifest declares it,** as it declares journal access, and the install dialog says so. Without the declaration
   the folder is not mounted.
-- **SELinux:** `andaru.cil` lets a container connect to this socket, as it does for the add-on bus.
+- **SELinux:** the folder gets the file context of the add-on bus's folder in `andaru.cil`. The rule that lets a container
+  connect is there already; it names the engine's domain, so it fits if Core runs in the same one.
 - HAProxy names it as `unix@<path>` in the backend of its SPOE filter. The add-on needs no `hostAccess` port for it.
+
+## Schedules and group policies
+
+pfBlockerNG is getting Users, User Groups, Schedules and DNS policies per client
+([pfBlockerNG#1621](https://github.com/pfBlockerNG/pfBlockerNG/issues/1621), then
+[pfBlockerNG#1617](https://github.com/pfBlockerNG/pfBlockerNG/issues/1617)). Andaru's firewall rules need Schedules too.
+
+- **One set of Schedules, in Andaru's configuration,** with one page. Core gets them in its settings file as Schedules of
+  its own, which may run past midnight.
+- **Each program switches what it enforces:** Andaru its firewall rules, Core its DNS policies. A scheduled rule does not
+  depend on Core.
+- **Both work out the times with the same code,** the Go package that #1621 adds, which has to be one that Andaru can
+  import. Both use the same time zone. The box has no setting for one yet and needs it.
+- **The kernel does not judge the time.** `nft` turns the hours of a rule into UTC when it loads (tried with 1.1.3), so
+  after a clock change the rule is an hour off until the next load. The engine switches the rules at each boundary and
+  when it starts, and the boot's load judges the time too.
+- **Open connections:** beside a rule's Schedule is a switch, on by default, that cuts the connections the rule no longer
+  allows when the Schedule changes: those a refusing rule now refuses, and those only an ended accepting rule allowed.
+  Off, they run to their own end (owner, 2026-12-20).
+- **User Groups** can point at Andaru's address aliases, as they point at pfSense's.
+
+Schedules for firewall rules are a feature of Andaru's own, [#697](https://github.com/andaru-project/andaru/issues/697), and wait for no slice but need the
+shared package. DNS group policies are slice 13.
 
 ## Logs, metrics, notices
 
@@ -156,12 +203,14 @@ because it runs HAProxy in a chroot that it gives no way to put a socket into. p
 
 | Gap | Effect | Needed by |
 | --- | --- | --- |
-| `--allow-uid` and `--core-uid` take numbers only | The image's users have no fixed number; they should take names, as `--socket-group` does | Slice 2 |
-| `--check-settings` gives English messages | A field error has to be a code with arguments, to be translated | Slice 4 |
+| `--check-settings` gives English messages, in `fieldErrors` and `faults` | Each has to be a code with arguments, to be translated | Slice 4 |
+| With a settings file, an Update's issues go to the log only | No notification of a failed download. Core's API should answer them, as the codes it already has | Slice 4 |
+| [pfBlockerNG#5092](https://github.com/pfBlockerNG/pfBlockerNG/issues/5092): this Outpost refuses local feeds | A `file://` feed fails | Slice 4 |
+| Core reads `dns_platform.json` in its state folder only | It needs a flag for the path | Slice 7 |
 | In forward mode an unknown name of the local domain goes to the public server | Unbound answers "no such name" today; pfB-DNS has to do the same | Slice 7 |
-| Core opens no SPOA listener when it reaches its Outpost over a socket, as here; only pfSense's Outpost binds one | HAProxy cannot ask Core. Core gets a flag for a Unix socket that it opens itself, with a group that may connect | Slice 11 |
-| [pfBlockerNG#4830](https://github.com/pfBlockerNG/pfBlockerNG/issues/4830): counts of deleted DNS groups stay | Old rows in the statistics | Slice 8 |
-| [pfBlockerNG#4299](https://github.com/pfBlockerNG/pfBlockerNG/issues/4299), [pfBlockerNG#4300](https://github.com/pfBlockerNG/pfBlockerNG/issues/4300): no trace yet | No answer to "why is this blocked?" | Slice 10 |
+| [pfBlockerNG#5093](https://github.com/pfBlockerNG/pfBlockerNG/issues/5093): Core opens no SPOA listener when it reaches its Outpost over a socket, as here; only pfSense's Outpost binds one | HAProxy cannot ask Core. Core gets a flag for a Unix socket that it opens itself, with a group that may connect | Slice 12 |
+| [pfBlockerNG#4830](https://github.com/pfBlockerNG/pfBlockerNG/issues/4830): counts of deleted DNS groups stay | Old rows in the statistics | Slice 9 |
+| [pfBlockerNG#4299](https://github.com/pfBlockerNG/pfBlockerNG/issues/4299), [pfBlockerNG#4300](https://github.com/pfBlockerNG/pfBlockerNG/issues/4300): no trace yet | No answer to "why is this blocked?" | Slice 11 |
 
 ## Slices
 
@@ -170,21 +219,25 @@ Each is a pull request that leaves `main` working.
 | # | Holds | A person sees |
 | --- | --- | --- |
 | 1 | The table is listed without its elements | Nothing |
-| 2 | Both programs in the image, units, users, sandboxes, the engine's client. Core runs with empty settings | Nothing |
+| 2 | Both programs in the image, units, users, sandboxes, the engine's client. Neither starts before there is a settings file | Nothing |
 | 3 | The filter declares the sets, CrowdSec's included, fills them under the lock, and has the rules and counters | Nothing |
 | 4 | IP lists in the configuration and the API, the settings file, the check, Updates, notifications | API and CLI |
 | 5 | Firewall > Lists: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
-| 6 | GeoIP, reputation, suppression, temporary unlocks, Kill States, the firewall log with the list's name | Countries, exceptions |
-| 7 | pfB-DNS takes port 53; the platform document | The same DNS, answered by pfB-DNS |
-| 8 | DNS blocking: lists, category blacklists (UT1 and others), whitelist, SafeSearch; the DNS log and its namespace | DNS blocking works |
-| 9 | Metrics; DNS over TLS, HTTPS and QUIC to clients | Encrypted DNS |
-| 10 | The traffic simulator and the explanations on the other pages, as described in #112 | "Why is this blocked?" |
-| 11 | CrowdSec: its settings, status and key; HAProxy asks Core over SPOA, with the HAProxy add-on's side in `andaru-project/addons` | CrowdSec decisions block; HAProxy refuses listed clients |
+| 6 | GeoIP, reputation, suppression, temporary unlocks, Kill States | Countries, exceptions |
+| 7 | pfB-DNS takes port 53; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |
+| 8 | Logging of the lists' rules, with the names of list, interface and client | List hits in the firewall log |
+| 9 | DNS blocking: lists, category blacklists (UT1 and others), whitelist, SafeSearch; the DNS log | DNS blocking works |
+| 10 | Metrics; DNS over TLS, HTTPS and QUIC to clients | Encrypted DNS |
+| 11 | The traffic simulator and the explanations on the other pages, as described in #112 | "Why is this blocked?" |
+| 12 | CrowdSec: its settings, status and key; HAProxy asks Core over SPOA, with the HAProxy add-on's side in `andaru-project/addons` | CrowdSec decisions block; HAProxy refuses listed clients |
+| 13 | Users, User Groups and DNS policies with Schedules, once pfBlockerNG has them | Rules per person and time |
 
-Slices 1 and 2 do not depend on each other. Slice 7 needs only slice 2. Slice 11 needs only slices 3 and 4.
+Slices 1 and 2 do not depend on each other. Slice 7 needs only slices 2 and 4. Slice 8 needs 7, because
+Core takes firewall events only while it hosts DNS. Slice 12 needs only slices 3 and 4.
 
 **Proof.** Unit tests and golden files for each slice, and the root suite for the sets, the lock and a load during a
 refill. One real boot in the VM gate after slice 4 and one after slice 7, with SELinux enforcing.
+Slice 12 tries HAProxy against the mounted socket.
 
 **To measure in slice 3:** the filter's load at boot with large sets. `andaru-network-boot` ends after 30 s.
 
@@ -194,3 +247,12 @@ refill. One real boot in the VM gate after slice 4 and one after slice 7, with S
 - **A fresh box blocks nothing:** no list is on until the administrator picks one.
 - **Nothing that Core already does is left out:** CrowdSec, the HAProxy connection, reputation and the category blacklists
   are in the slices above. Only hooks stay out, as decided earlier.
+- **A rule's Schedule has a switch for open connections:** cut by default.
+- **HAProxy uses a Unix socket, and local feeds work.**
+
+## Open for the owner
+
+**List scripts.** A feed can name a script that reads its format. pfBlockerNG's own come with the image. An administrator
+can add more, in Starlark, shell or Python, and Core keeps those in its state folder, outside any configuration or backup.
+Proposed: Andaru's configuration holds them and the engine hands them to Core, and only Starlark is accepted. Shell and
+Python scripts would run as programs on the firewall, which is what leaving out the hooks avoids.
