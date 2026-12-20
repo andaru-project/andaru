@@ -173,7 +173,9 @@ Without this object each of these fields has Core's own default, and the lists c
 - **A Deny list with a narrowed rule goes to Core as `Alias_Deny`** with the class `deny`: one with zones, addresses, `not`
   or ports on either of its directions. From pfBlockerNG#5119 on, Core takes an address out of a list only when an earlier
   one blocks it in at least the same directions, and it cannot know what Andaru's rule leaves out. As an alias list, it
-  stands in for no other list and no other list for it. The set's name, its class and Andaru's rules stay the same.
+  stands in for no other list and no other list for it. The set's name, its class and Andaru's rules stay the same. This has
+  its effect once slice 4b-2 raises the image's pin to a Core with #5119. The present one treats the list as it treats a
+  direct Deny list.
 - **Refused before Core sees it:** what the tables above exclude, references to what is not there, and a credential field
   that its set does not have, which Core would find only at the download. Everything else is Core's to judge.
 - **Refused on Core's answer:** what it refuses, and a list that it names no set for, as its name is that of a combined one
@@ -189,21 +191,33 @@ them, so an Update that runs goes on. Its lists change in an Update only, and th
 
 - **At the next quarter hour after the confirmation,** while Core's lists are not made from the settings that run. Never
   while an apply awaits its confirmation. "Update now" (`POST /api/v1/pfblockerng/update`) does the same at once, and when
-  nothing waits it downloads every feed again.
+  nothing waits, or the last try failed, it downloads every feed again.
 - **The engine asks for a `manual` Update and not for an `apply` one.** Tried with Core at the image's pin: an `apply` Update
   builds new lists and takes changed entries and actions, but leaves a list that was built before as it is when its script
   changed. A `manual` one for the IP lists runs the scripts again, without a download.
-- **A changed source needs a download of all feeds** (`force: download`), as no other Update follows it. The engine keeps a
-  hash of each feed's source from the last Update that was applied, and asks for a download only when one differs.
-- **Which revision an Update applied:** Core's API does not say. The engine compares two times: an Update that started after
-  the settings file was placed has read that file. If the file was placed in the same second or later, as by a rollback
-  during the Update, or if it failed, what the lists are made from counts as unknown, and the engine asks again at the next
-  quarter hour. The engine keeps this in `pfblockerng-state.json` in its state folder, so it outlasts a restart.
-- **Core's own Updates** by its schedule go on beside this. One that succeeds keeps what was applied, and does not count for a
-  change that waits.
+- **A changed source needs a download of all feeds** (`force: download`), as no other Update of the engine's follows it. The
+  engine keeps a hash of each feed's source, and asks for the download when one differs from the configuration's, or when
+  the content may come from another source since. It asks once for each change, whatever becomes of it: after a failure it
+  asks without a download, unless Core did not run the Update at all. A list that is off has no sources, as Core drops its
+  content.
+- **One feed that fails does not make the Update fail,** also not when it is the only one: Core's result is `success` (tried).
+  The list keeps what it had.
+- **After an Update of the engine's own that does not count,** it waits longer each time: until the next quarter hour, then
+  30 minutes, 1, 2, 4 and 8 hours, and from then on a day. Providers shut out a box that asks too often. Other settings,
+  "Update now" and an Update that counts start anew.
+- **Which revision an Update applied:** Core's API does not say. The engine keeps which settings file was there when it
+  asked. If the same one is there when the Update has ended with success, that is what the lists are made from. If another
+  was placed meanwhile, as by a rollback, it is unknown, and the engine asks again. It tells the files apart by their times
+  and compares these with no clock, so a clock that is set back does no harm. The engine keeps all this in
+  `pfblockerng-state.json` in its state folder, so it outlasts a restart.
+- **Core's own Updates** by its schedule go on beside this. They change nothing of what was applied, also when they fail, and
+  do not count for a change that waits. Only if the settings file changed around one, what the lists are made from is
+  unknown.
 - **While another Update runs (`conflict`), or Core does not answer,** the Update is asked for as soon as that is over.
+- **When Core refuses the scripts or the Update,** the next try is at the next quarter hour. After three quarter hours in a
+  row at which it refused or did not answer, a notification says so.
 - **When Core knows of no Update at all,** its state was deleted, and everything waits again.
-- **The scripts** go to Core before each Update that the engine asks for, and are compared at each quarter hour
+- **The scripts** go to Core before each Update that the engine asks for, and are compared at each quarter hour at which it may ask
   (`ListListScripts`, `ReadListScript`). One that is missing, differs or is too many is put right, and an Update follows.
 - **A list's file that does not read** gets an Update at once, which writes it again: after an apply that it refused, and
   while the sets are empty because of it. Once for each such apply and for each time the sets are empty. A file that is too
@@ -462,7 +476,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 - The rules of pfBlockerNG's lists log to netlink group 2, which the Outpost reads, and never to Andaru's group 1.
 - The metrics listener gains `/pfblockerng/metrics`. The engine asks Core on each scrape. The unit list of
   node_exporter's systemd collector gets both services then: it is a text of its own in the rendered files.
-- A program that does not run for 30 s although a list is on, and an Update that fails as a whole, are notifications, each
+- A program that does not run for 30 s although a list is on, and an Update that fails as a whole or that Core does not take, are notifications, each
   raised once and cleared when it is right again. Neither says why: that is in the journal.
 - A list that fails to download becomes one with slice 4b-2. It names the list and
   carries Core's code for the failure. They carry no URL, no header and no text from a server, neither in the message nor in
@@ -473,7 +487,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | Gap | Effect | Needed by |
 | --- | --- | --- |
 | `--check-settings` gives English messages, in `fieldErrors` and `faults` | Each has to be a code with arguments, to be translated. Until then they are the detail of a translated message | Slice 4 |
-| `GetUpdate` does not say which revision of the settings an Update applied | The engine works it out from times, and a clock that was set back may cost an Update more | None |
+| `GetUpdate` does not say which revision of the settings an Update applied | The engine works it out from the settings file that was there before and after the Update | None |
 | An `apply` Update leaves a list as it is when its script or its source changed | The engine asks for a `manual` one | None |
 | Only a forced download of every feed follows a changed source, and not for a list that is never updated (`Never`) | One changed URL downloads all feeds again. On a list that is never updated it has no effect | None |
 | `GetSchedule` gives no `lastSuccessfulCheck` for a feed that only an `apply` or `manual` Update has downloaded | A new feed shows no check until its first scheduled one | Slice 5 |

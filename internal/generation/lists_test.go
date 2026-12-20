@@ -303,6 +303,17 @@ func TestBootWithoutTheLists(t *testing.T) {
 			if damaged := name == "a file that does not read"; ListsDamaged(b.net.root) != damaged {
 				t.Fatalf("damaged: %v", !damaged)
 			}
+			// The mark follows what the last try found.
+			b.listFile("pfB_Abuse_v4", "no address\n")
+			if err := b.r.FillLists(t.Context()); err == nil || !ListsDamaged(b.net.root) {
+				t.Fatalf("a file damaged since: %v", err)
+			}
+			b.listFile("pfB_Abuse_v4", "192.0.2.1\n198.51.100.0/24\n")
+			b.fullLoadsFail()
+			if err := b.r.FillLists(t.Context()); err == nil || ListsDamaged(b.net.root) || !ListsEmpty(b.net.root) {
+				t.Fatalf("a file mended since: %v", err)
+			}
+			b.net.onRun, b.net.fail = nil, ""
 			mend()
 			if err := b.r.FillLists(t.Context()); err != nil || ListsEmpty(b.net.root) || !strings.HasSuffix(b.net.script, abuse4+abuse6) {
 				t.Fatalf("%v, loaded %q", err, b.net.script)

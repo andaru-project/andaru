@@ -29,7 +29,7 @@ type noticeBench struct {
 	// openvpnFail is what the OpenVPN part fails with besides fail: a server it could not read.
 	openvpnFail error
 	pfbDown     []string
-	pfbBad      bool
+	pfbSays     int32
 	behind      []string
 	lacking     []*msg.Error
 	lost        bool
@@ -47,7 +47,7 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b.upnpWait = func(context.Context) ([]*msg.Error, error) { return b.upnp, b.fail }
 	b.openvpnDown = func(context.Context) ([]string, error) { return b.openvpn, errors.Join(b.fail, b.openvpnFail) }
 	b.notices.pfbDown = func(context.Context) ([]string, error) { return b.pfbDown, b.fail }
-	b.pfbFailed = func() (bool, error) { return b.pfbBad, b.fail }
+	b.pfbTold = func() (int32, error) { return b.pfbSays, b.fail }
 	b.notices.behind = func() ([]string, error) { return b.behind, b.fail }
 	b.adapters = func(context.Context) ([]*msg.Error, error) { return b.lacking, b.fail }
 	b.recovery = func() generation.RecoveryStatus { return generation.RecoveryStatus{Active: b.lost} }
@@ -403,7 +403,7 @@ func TestNoticesPfBlockerNG(t *testing.T) {
 		b := newNoticeBench(t)
 		b.clock = time.Now() // the bubble's
 		b.run(true)
-		b.pfbDown, b.pfbBad = []string{"pfblockerng-core.service"}, true
+		b.pfbDown, b.pfbSays = []string{"pfblockerng-core.service"}, pfbFailed
 		said := b.run(false)
 		if len(said) != 1 || said[pfbUpdateKey].Severity != notify.Warning || said[pfbUpdateKey].Subject.In("en") != "pfBlockerNG's last Update failed" {
 			t.Fatalf("a failed Update: %v", said)
@@ -425,7 +425,11 @@ func TestNoticesPfBlockerNG(t *testing.T) {
 		if said := b.run(true, notify.Notification{Source: noticeSource, Raise: notify.Raise{Key: pfbUnitsKey, Severity: notify.Warning}}); said[pfbUnitsKey].Severity != notify.Warning {
 			t.Fatalf("not said again: %v", said)
 		}
-		b.pfbDown, b.pfbBad = nil, false
+		b.pfbSays = pfbRefused
+		if r := b.run(false)[pfbUpdateKey]; r.Severity != notify.Warning || r.Subject.In("en") != "pfBlockerNG's lists cannot be updated" {
+			t.Fatalf("refused: %v", r)
+		}
+		b.pfbDown, b.pfbSays = nil, pfbFine
 		if said := b.run(false); len(said) != 2 || said[pfbUnitsKey].Severity != "" || said[pfbUpdateKey].Severity != "" {
 			t.Fatalf("not cleared: %v", said)
 		}

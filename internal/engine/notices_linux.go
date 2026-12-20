@@ -77,10 +77,11 @@ type notices struct {
 	upnpWait func(context.Context) ([]*msg.Error, error)
 	// openvpnDown are the units of the placed OpenVPN servers that do not run.
 	openvpnDown func(context.Context) ([]string, error)
-	// pfbDown are pfBlockerNG's units that do not run though a list is on, and pfbFailed whether its last Update failed.
-	pfbDown   func(context.Context) ([]string, error)
-	pfbFailed func() (bool, error)
-	behind    func() ([]string, error)
+	// pfbDown are pfBlockerNG's units that do not run though a list is on, and pfbTold what its Updates have to
+	// tell.
+	pfbDown func(context.Context) ([]string, error)
+	pfbTold func() (int32, error)
+	behind  func() ([]string, error)
 	// adapters are the lines of the adapters the live generation names and the host lacks or cannot tell apart.
 	adapters func(context.Context) ([]*msg.Error, error)
 	recovery func() generation.RecoveryStatus
@@ -125,7 +126,7 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 			return generation.OpenVPNNotRunning(ctx, systemRoot, runCommand)
 		},
 		pfbDown:    pfbUnitsDown,
-		pfbFailed:  func() (bool, error) { return false, nil },
+		pfbTold:    func() (int32, error) { return pfbFine, nil },
 		behind:     func() ([]string, error) { return events.Behind(busPatience) },
 		adapters:   func(context.Context) ([]*msg.Error, error) { return nil, nil },
 		recovery:   func() generation.RecoveryStatus { return generation.ReadRecovery(systemRoot) },
@@ -293,9 +294,12 @@ func (n *notices) state(ctx context.Context) {
 				Link: "/firewall/rules", Requires: string(authz.ConfigurationRead)}
 		}
 	}
-	if bad, err := n.pfbFailed(); read("pfBlockerNG's Updates", err, func(k string) bool { return k == pfbUpdateKey }) && bad {
-		want[pfbUpdateKey] = notify.Raise{Key: pfbUpdateKey, Severity: notify.Warning,
-			Subject: msg.New(noticePfbUpdateSubject), Detail: msg.New(noticePfbUpdateDetail),
+	if told, err := n.pfbTold(); read("pfBlockerNG's Updates", err, func(k string) bool { return k == pfbUpdateKey }) && told != pfbFine {
+		subject, detail := msg.New(noticePfbUpdateSubject), msg.New(noticePfbUpdateDetail)
+		if told == pfbRefused {
+			subject, detail = msg.New(noticePfbRefusedSubject), msg.New(noticePfbRefusedDetail)
+		}
+		want[pfbUpdateKey] = notify.Raise{Key: pfbUpdateKey, Severity: notify.Warning, Subject: subject, Detail: detail,
 			Link: "/firewall/rules", Requires: string(authz.ConfigurationRead)}
 	}
 	if names, err := n.behind(); read("bus consumers", err, func(k string) bool { return strings.HasPrefix(k, "bus/") }) {

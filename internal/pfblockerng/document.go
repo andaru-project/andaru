@@ -165,10 +165,13 @@ func (s *Settings) Refs() map[string]Secret {
 	return out
 }
 
-// Sources says of each feed where its content comes from, by its FeedID: another value needs another download.
+// Sources says of each feed of a list that is on where its content comes from, by its FeedID: another value needs another download.
 func (s *Settings) Sources() map[string]string {
 	out := map[string]string{}
 	for i := range s.IPLists {
+		if !s.IPLists[i].Enabled {
+			continue // Core drops what it has of a list that is off
+		}
 		for _, f := range s.IPLists[i].Feeds {
 			sum := sha256.Sum256([]byte(f.Format + " " + f.Source)) // an address may hold a key
 			out[s.IPLists[i].FeedID(f.Name)] = hex.EncodeToString(sum[:8])
@@ -254,7 +257,8 @@ func (l *IPList) narrowed() bool {
 // action is Core's word for the list's action and directions. From pfBlockerNG#5119 on, Core takes an address out of a Deny
 // list only when an earlier one blocks it in at least the same directions, and it does not know what Andaru's rules narrow.
 // So a narrowed Deny list goes to Core as an alias list of the class deny, which stands in for no other list and no other
-// list for it. Its set has the same name.
+// list for it. Its set has the same name. An older Core treats it as it treats a direct Deny list: the image's is one until
+// slice 4b-2 raises its pin.
 func (l *IPList) action() string {
 	switch {
 	case !l.Enabled:

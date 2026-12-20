@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ type pfbBench struct {
 	run     pfbLive
 	empty   bool
 	updates int
+	places  int64
 }
 
 func newPfbBench(t *testing.T) *pfbBench {
@@ -44,12 +46,14 @@ func (b *pfbBench) restart() {
 		file:    func() (pfbFile, error) { return b.set, nil },
 		live:    func(context.Context) (pfbLive, error) { return b.run, nil },
 		damaged: func() bool { return b.empty }, updated: func() { b.updates++ },
-		now: func() time.Time { return b.clock }, poke: make(chan struct{}, 1)}
+		now: func() time.Time { return b.clock }, poke: make(chan struct{}, 1), looking: make(chan struct{}, 1)}
+	b.load()
 }
 
 // save is a confirmed apply of settings with another revision.
 func (b *pfbBench) save(revision uint64) {
-	b.set = pfbFile{on: true, revision: revision, placed: b.clock.Unix()}
+	b.places++
+	b.set = pfbFile{on: true, revision: revision, placed: b.places}
 }
 
 // after moves the clock, looks, and is what Core was asked then.
@@ -136,9 +140,206 @@ func TestPfbUpdateOvertaken(t *testing.T) {
 	b.clock = b.clock.Add(time.Second)
 	b.save(7) // the rollback's: what was applied before, but the Update may have read the other
 	b.ends(pfblockerng.Succeeded)
-	b.after(14*time.Minute+54*time.Second, "manual ip download")
+	b.after(14*time.Minute+54*time.Second, "manual ip none") // the sources are the same
 	b.ends(pfblockerng.Succeeded)
 	b.after(15*time.Minute, "")
+
+	// In the second in which it starts, with another source, and back.
+	feed := &b.run.settings.IPLists[0].Feeds[0]
+	b.save(8)
+	b.after(15*time.Minute, "manual ip none")
+	feed.Source = "https://a.example/2"
+	b.save(9)
+	b.after(0, "")
+	feed.Source = "https://a.example/1"
+	b.save(8)
+	b.ends(pfblockerng.Succeeded)
+	b.after(15*time.Minute, "manual ip download")
+
+	// A download that an apply with the same sources overtakes is enough.
+	b.save(10)
+	b.ends(pfblockerng.Succeeded)
+	b.after(15*time.Minute, "manual ip none")
+}
+
+// An apply of what is applied already, with no Update in between, asks for none, also not after Core's own.
+func TestPfbUpdateNotForTheSameSettings(t *testing.T) {
+	b := newPfbBench(t)
+	b.applied()
+	b.save(7)
+	b.after(time.Minute, "")
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.ends(pfblockerng.Succeeded)
+	b.after(15*time.Minute, "")
+	// With one in between it may have read others.
+	b.save(8)
+	b.save(7)
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.ends(pfblockerng.Succeeded)
+	b.after(15*time.Minute, "manual ip none")
+}
+
+// asks is the hours after which each automatic Update was asked for in a time of days, each ending with result.
+func (b *pfbBench) asks(days int, result string) (hours []float64, asked []string) {
+	b.t.Helper()
+	start := b.clock
+	for b.clock.Sub(start) < time.Duration(days)*24*time.Hour {
+		b.clock = b.clock.Add(pfbEvery)
+		b.step(b.t.Context())
+		if took := b.core.Took(); took != "" {
+			hours, asked = append(hours, b.clock.Sub(start).Hours()), append(asked, took)
+			b.ends(result)
+			b.restart() // the wait outlasts the engine
+			b.clock = b.clock.Add(-5 * time.Second)
+			b.after(0, "")
+		}
+	}
+	return hours, asked
+}
+
+// What fails is asked for ever more rarely, and a changed source is downloaded once only.
+func TestPfbUpdateWaitsLonger(t *testing.T) {
+	for result, again := range map[string]string{pfblockerng.Failed: "manual ip none", "skipped": "manual ip download"} {
+		t.Run(result, func(t *testing.T) {
+			b := newPfbBench(t)
+			b.applied()
+			b.clock = b.clock.Truncate(pfbEvery)
+			b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
+			b.save(8)
+			hours, asked := b.asks(4, result)
+			if want := []float64{0.25, 0.5, 1, 2, 4, 8, 16, 40, 64, 88}; !slices.Equal(hours, want) {
+				t.Fatalf("asked after %v hours, want %v", hours, want)
+			}
+			for i, force := range asked {
+				if want := map[bool]string{true: "manual ip download", false: again}[i == 0]; force != want {
+					t.Errorf("%d: %s, want %s", i, force, want)
+				}
+			}
+			if s, err := b.status(t.Context(), nil); err != nil || s.NextUpdate == nil || s.NextUpdate.Unix() != b.state.Retry || !s.NextUpdate.After(b.clock.Add(22*time.Minute)) {
+				t.Errorf("promises %v: %v", s.NextUpdate, err)
+			}
+			// Other settings start anew, and so does a person, who gets the download.
+			b.save(9)
+			b.after(pfbEvery, again)
+			b.ends(result)
+			if err := b.updateNow(t.Context()); err != nil || b.core.Took() != "manual ip download" {
+				t.Fatal(err)
+			}
+			b.ends(result)
+			if b.state.Fails != 1 {
+				t.Errorf("%d failures after a person asked", b.state.Fails)
+			}
+			b.after(pfbEvery, again)
+			b.ends(pfblockerng.Succeeded)
+			if b.state.Fails != 0 || b.state.Applied != 9 {
+				t.Errorf("after a success: %+v", b.state)
+			}
+		})
+	}
+}
+
+// One that Core lost, as when it was killed, waits as a failed one does.
+func TestPfbUpdateLost(t *testing.T) {
+	b := newPfbBench(t)
+	b.applied()
+	before := b.core.Update
+	b.save(8)
+	b.after(13*time.Minute, "manual ip none")
+	b.core.Running, b.core.Update = false, before
+	b.after(15*time.Minute, "")
+	b.after(15*time.Minute, "manual ip none")
+}
+
+// A clock that is set back hides no Update, and no wait outlasts it.
+func TestPfbUpdateClockSetBack(t *testing.T) {
+	b := newPfbBench(t)
+	b.after(0, "")
+	b.after(10*time.Minute, "manual ip none")
+	b.ends(pfblockerng.Failed)
+	b.clock = b.clock.AddDate(-1, 0, 0)
+	b.after(0, "manual ip none") // another quarter hour
+	b.ends(pfblockerng.Succeeded)
+	b.after(pfbEvery, "")
+	if b.state.Applied != 7 {
+		t.Fatalf("%+v", b.state)
+	}
+}
+
+// Core's own Update that fails changes nothing of the engine's.
+func TestPfbUpdateOfCoresOwnFails(t *testing.T) {
+	b := newPfbBench(t)
+	b.applied()
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.ends(pfblockerng.Failed)
+	if told, _ := b.told(); told != pfbFailed {
+		t.Error("nobody is told")
+	}
+	b.after(pfbEvery, "")
+	b.after(pfbEvery, "")
+}
+
+// A Core that refuses, or does not answer, at three quarter hours in a row is told of, and tried once in each.
+func TestPfbUpdateRefused(t *testing.T) {
+	for name, set := range map[string]func(b *pfbBench, on bool){
+		"the Update": func(b *pfbBench, on bool) { b.core.Refuse["StartUpdate"] = map[bool]string{true: "unavailable"}[on] },
+		"the scripts": func(b *pfbBench, on bool) {
+			b.core.Refuse["ListListScripts"] = map[bool]string{true: "internal"}[on]
+		},
+		"to answer": func(b *pfbBench, on bool) {
+			if on {
+				b.core.Stop()
+			} else {
+				b.core.Start(b.t)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newPfbBench(t)
+			b.after(0, "")
+			set(b, true)
+			for i := range 3 {
+				if told, _ := b.told(); told != pfbFine {
+					t.Fatalf("told after %d", i)
+				}
+				b.after(10*time.Minute, "")
+				b.after(time.Minute, "")
+				b.after(4*time.Minute, "")
+				if s, err := b.status(t.Context(), nil); err != nil || s.NextUpdate != nil {
+					t.Fatalf("promises %v: %v", s.NextUpdate, err)
+				}
+			}
+			if told, _ := b.told(); told != pfbRefused {
+				t.Fatal("nobody is told")
+			}
+			set(b, false)
+			for range 11 {
+				b.clock = b.clock.Add(time.Minute)
+				b.step(t.Context())
+			}
+			if told, _ := b.told(); told != pfbFine || b.core.Took() != "manual ip none" {
+				t.Fatalf("told %d once Core takes it", told)
+			}
+		})
+	}
+}
+
+// What is told waits for no look at Core, and a request for one no longer than it may.
+func TestPfbToldDuringALook(t *testing.T) {
+	b := newPfbBench(t)
+	if err := b.lock(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if told, err := b.told(); told != pfbFine || err != nil {
+		t.Fatal(told, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := b.status(ctx, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("status: %v", err)
+	}
+	if err := b.updateNow(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("update now: %v", err)
+	}
 }
 
 // One that failed is asked for at the next quarter hour again, not before, also by an engine that started since.
@@ -148,14 +349,14 @@ func TestPfbUpdateFails(t *testing.T) {
 	b.after(10*time.Minute, "manual ip none")
 	b.restart()
 	b.ends(pfblockerng.Failed)
-	if bad, err := b.failed(); err != nil || !bad {
-		t.Fatalf("failed: %v %v", bad, err)
+	if told, err := b.told(); err != nil || told != pfbFailed {
+		t.Fatalf("told %d %v", told, err)
 	}
 	b.after(time.Minute, "")
 	b.after(13*time.Minute, "")
 	b.after(time.Minute, "manual ip none")
 	b.ends(pfblockerng.Succeeded)
-	if bad, _ := b.failed(); bad {
+	if told, _ := b.told(); told != pfbFine {
 		t.Fatal("still failed")
 	}
 	b.after(15*time.Minute, "")
@@ -183,9 +384,14 @@ func TestPfbUpdateOnceCoreAnswers(t *testing.T) {
 	b.ends(pfblockerng.Succeeded)
 	b.save(8)
 	b.core.Refuse["StartUpdate"] = string(pfblockerng.Conflict) // one started since the look
-	b.after(14*time.Minute, "")
+	b.clock = b.clock.Add(14 * time.Minute)
+	if wait := b.step(t.Context()); wait != pfbPoll {
+		t.Errorf("looks again in %v", wait)
+	}
 	delete(b.core.Refuse, "StartUpdate")
-	b.after(5*time.Second, "manual ip none")
+	if wait := b.step(t.Context()); wait != pfbPoll || b.core.Took() != "manual ip none" {
+		t.Fatalf("looks again in %v", wait)
+	}
 }
 
 // Core's own Update keeps what was applied, and does not apply a change, which it may not see.
@@ -319,7 +525,7 @@ func TestReadPfbFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		f, err := readPfbFile(path)
-		if want == 0 && err == nil || want != 0 && f != (pfbFile{true, want, placed.Unix()}) {
+		if want == 0 && err == nil || want != 0 && f != (pfbFile{true, want, placed.UnixNano()}) {
 			t.Errorf("%s: %+v %v", content, f, err)
 		}
 	}

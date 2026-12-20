@@ -59,6 +59,8 @@ const (
 	noticePfbDown            msg.Key = "notify.pfblockerng.units.down"
 	noticePfbUpdateSubject   msg.Key = "notify.pfblockerng.update.subject"
 	noticePfbUpdateDetail    msg.Key = "notify.pfblockerng.update.detail"
+	noticePfbRefusedSubject  msg.Key = "notify.pfblockerng.refused.subject"
+	noticePfbRefusedDetail   msg.Key = "notify.pfblockerng.refused.detail"
 	noticeAliasKept          msg.Key = "notify.alias.kept"
 	noticeACMEExpires        msg.Key = "notify.acme.expires"
 	noticeACMEExpiresDetail  msg.Key = "notify.acme.expiresDetail"

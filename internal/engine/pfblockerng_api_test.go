@@ -57,7 +57,7 @@ func TestPfbAPI(t *testing.T) {
 	b.run.pending = false
 	b.core.Stop()
 	refused(503, "PFBLOCKERNG_UNAVAILABLE")
-	state(`{"enabled":true,"core":false,"outpost":false,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":true,"applyPending":false,"nextUpdate":"2026-12-20T10:15:00Z","nextScheduled":null,` + lists)
+	state(`{"enabled":true,"core":false,"outpost":false,"updating":false,"update":{"trigger":"manual","startedAt":"2026-12-20T10:06:00Z","finishedAt":"2026-12-20T10:06:05Z","result":"success"},"waiting":true,"applyPending":false,"nextUpdate":null,"nextScheduled":null,` + lists)
 	b.set = pfbFile{}
 	refused(409, "PFBLOCKERNG_OFF")
 	state(`{"enabled":false,"core":false,"outpost":false,"updating":false,"update":null,"waiting":false,"applyPending":false,"nextUpdate":null,"nextScheduled":null,"lists":[]}`)

@@ -8,7 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/andaru-project/andaru/internal/config"
@@ -22,9 +22,15 @@ const (
 	// pfbLook is how often Core is looked at, and pfbPoll how often while an Update runs.
 	pfbLook = time.Minute
 	pfbPoll = 5 * time.Second
-	// pfbStepLimit bounds one look: an API request may wait for it.
+	// pfbStepLimit bounds one look, and an API request with its wait for one.
 	pfbStepLimit = 10 * time.Second
+	// pfbRefusals is at how many quarter hours in a row Core has to refuse, or not to answer, to be told of.
+	pfbRefusals = 3
 )
+
+// pfbWaits are the waits after an Update of the engine's own that did not count, the last one for all that follow: a feed's
+// provider shuts out who asks too often.
+var pfbWaits = []time.Duration{pfbEvery, 30 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour, 8 * time.Hour, 24 * time.Hour}
 
 // Why there is no Update now, besides pfblockerng.Conflict while one runs.
 var (
@@ -34,16 +40,27 @@ var (
 
 // pfbState is what the engine keeps of Core's Updates, in <stateDir>/pfblockerng-state.json.
 type pfbState struct {
-	// Applied is the revision of the settings that Core's lists are made from, 0 while that is not known.
+	// Applied is the revision of the settings that Core's lists are made from, 0 while that is not known, and Placed the
+	// settings file of it.
 	Applied uint64 `json:"applied,omitempty"`
-	// Sources are where the feeds' contents came from in that Update (pfblockerng.Settings.Sources), and Reload says that
-	// some may have come from elsewhere since.
+	Placed  int64  `json:"placed,omitempty"`
+	// Sources are where the feeds' contents came from (pfblockerng.Settings.Sources), "" where that is not known. Reload says
+	// that Core did not run the download it was asked for.
 	Sources map[string]string `json:"sources,omitempty"`
 	Reload  bool              `json:"reload,omitempty"`
+	// Asked is the settings file that was there when the engine asked for the Update that has not ended yet, else 0.
+	// Download says that it downloads every feed.
+	Asked    int64 `json:"asked,omitempty"`
+	Download bool  `json:"download,omitempty"`
 	// Last is the last Update that ended, as it was taken into account here.
 	Last pfblockerng.UpdateState `json:"last,omitzero"`
-	// Since is when Core's copies of the scripts last changed: no Update that started before has used them.
-	Since int64 `json:"since,omitempty"`
+	// Fails are the engine's own Updates in a row that did not count, with the settings of the revision Failed. It asks for no
+	// other before Retry, in Unix seconds.
+	Fails  int    `json:"fails,omitempty"`
+	Failed uint64 `json:"failed,omitempty"`
+	Retry  int64  `json:"retry,omitempty"`
+	// Refused are the quarter hours in a row at which Core did not answer, or refused the scripts or the Update.
+	Refused int `json:"refused,omitempty"`
 	// Repaired is the last generation that failed on a damaged file for which an Update was asked.
 	Repaired int `json:"repaired,omitempty"`
 }
@@ -52,7 +69,7 @@ type pfbState struct {
 type pfbFile struct {
 	on       bool // it exists: a list is on
 	revision uint64
-	placed   int64 // Unix seconds
+	placed   int64 // tells this file from one placed before or after it: its time, which is compared with no clock
 }
 
 // pfbLive is what the engine knows of the configuration that runs.
@@ -69,17 +86,15 @@ type pfbLive struct {
 // an Update: the engine asks for one at the next quarter hour while the last one was made from other settings, at once when
 // a list's file is damaged, or when a person asks.
 //
-// Core does not say which settings an Update read. Their file does: one that was placed before the Update started is the
-// one that it read.
-//
-// shortcut: times are the wall clock's, so a clock set back may cost an Update more; compare Core's own revision once its
-// API gives the one an Update read.
+// Core does not say which settings an Update read. The engine keeps which settings file was there when it asked: if the same
+// one is there when the Update ended, that is the one it read.
 type pfbUpdates struct {
-	mu   sync.Mutex
-	path string
-	core pfblockerng.Client
-	file func() (pfbFile, error)
-	live func(context.Context) (pfbLive, error)
+	// looking is held by a look and by what an API request does. The state is under it.
+	looking chan struct{}
+	path    string
+	core    pfblockerng.Client
+	file    func() (pfbFile, error)
+	live    func(context.Context) (pfbLive, error)
 	// damaged says the loaded filter's lists are empty because a file does not read.
 	damaged func() bool
 	// updated hears of each Update that ended.
@@ -87,8 +102,11 @@ type pfbUpdates struct {
 	now     func() time.Time
 	poke    chan struct{}
 
-	state  pfbState
-	loaded bool
+	state pfbState
+	// trouble is what there is to tell of the state: the notifications must not wait for a look.
+	trouble atomic.Int32
+	// seen are the sources of the last look.
+	seen map[string]string
 	// quarter is the quarter hour of the last look; due that one passed and its Update was not asked for yet.
 	quarter time.Time
 	due     bool
@@ -99,12 +117,14 @@ type pfbUpdates struct {
 }
 
 func newPfbUpdates(stateDir string, store *config.Store) *pfbUpdates {
-	return &pfbUpdates{path: filepath.Join(stateDir, "pfblockerng-state.json"),
+	u := &pfbUpdates{path: filepath.Join(stateDir, "pfblockerng-state.json"),
 		core:    pfblockerng.Client{Socket: systemRoot + pfblockerng.CoreSocket},
 		file:    func() (pfbFile, error) { return readPfbFile(systemRoot + pfblockerng.SettingsFile) },
 		live:    livePfb(stateDir, store),
 		damaged: func() bool { return generation.ListsDamaged(systemRoot) },
-		updated: func() {}, now: time.Now, poke: make(chan struct{}, 1)}
+		updated: func() {}, now: time.Now, poke: make(chan struct{}, 1), looking: make(chan struct{}, 1)}
+	u.load()
+	return u
 }
 
 func readPfbFile(path string) (pfbFile, error) {
@@ -126,7 +146,7 @@ func readPfbFile(path string) (pfbFile, error) {
 	if json.NewDecoder(f).Decode(&doc) != nil || doc.Revision == 0 { // its error could quote a secret
 		return pfbFile{}, errors.New("pfBlockerNG's settings file does not read")
 	}
-	return pfbFile{on: true, revision: doc.Revision, placed: info.ModTime().Unix()}, nil
+	return pfbFile{on: true, revision: doc.Revision, placed: info.ModTime().UnixNano()}, nil
 }
 
 func livePfb(stateDir string, store *config.Store) func(context.Context) (pfbLive, error) {
@@ -179,10 +199,6 @@ func (u *pfbUpdates) run(ctx context.Context) {
 
 // load reads the state. One that does not read costs an Update.
 func (u *pfbUpdates) load() {
-	if u.loaded {
-		return
-	}
-	u.loaded = true
 	data, err := os.ReadFile(u.path)
 	if err == nil {
 		err = json.Unmarshal(data, &u.state)
@@ -191,9 +207,41 @@ func (u *pfbUpdates) load() {
 		slog.Warn("read the state of pfBlockerNG's Updates; it starts empty", "error", err)
 		u.state = pfbState{}
 	}
+	u.tell()
 }
 
+// What there is to tell of the Updates.
+const (
+	pfbFine int32 = iota
+	pfbFailed
+	pfbRefused
+)
+
+func (u *pfbUpdates) tell() {
+	switch {
+	case u.state.Refused >= pfbRefusals:
+		u.trouble.Store(pfbRefused)
+	case u.state.Last.Result == pfblockerng.Failed:
+		u.trouble.Store(pfbFailed)
+	default:
+		u.trouble.Store(pfbFine)
+	}
+}
+
+// lock waits for a look that runs, no longer than ctx.
+func (u *pfbUpdates) lock(ctx context.Context) error {
+	select {
+	case u.looking <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (u *pfbUpdates) unlock() { <-u.looking }
+
 func (u *pfbUpdates) save() error {
+	u.tell()
 	data, err := json.Marshal(u.state)
 	if err != nil {
 		return err
@@ -203,8 +251,10 @@ func (u *pfbUpdates) save() error {
 
 // step looks at Core once, asks for an Update when one is due, and says when to look again.
 func (u *pfbUpdates) step(ctx context.Context) time.Duration {
-	u.mu.Lock()
-	defer u.mu.Unlock()
+	if u.lock(ctx) != nil {
+		return pfbLook
+	}
+	defer u.unlock()
 	now := u.now()
 	quarter := now.Truncate(pfbEvery)
 	passed := !u.quarter.IsZero() && !quarter.Equal(u.quarter)
@@ -216,11 +266,25 @@ func (u *pfbUpdates) step(ctx context.Context) time.Duration {
 	look, err := u.look(ctx)
 	if errors.Is(err, errPfbOff) {
 		u.due, u.failing = false, ""
+		if u.state.Refused != 0 {
+			u.state.Refused = 0
+			_ = u.save()
+		}
 		return idle
 	}
 	// An apply that waits for its confirmation has the next quarter hour after it.
-	u.due = (u.due || passed) && !look.live.pending
+	passed = passed && !look.live.pending
+	u.due = (u.due || passed && !now.Before(u.retry(look.file, now))) && !look.live.pending
 	if err == nil {
+		if passed && !u.due && u.state.Refused != 0 { // Core answers, and there is nothing to ask
+			u.state.Refused = 0
+			err = u.save()
+			u.updated()
+		}
+		if u.due && !look.update.Running && u.state.Asked != 0 {
+			u.missed(look.file, true) // Core knows nothing of the last one: it stopped before it ran
+			err = errors.Join(err, u.save())
+		}
 		switch {
 		case look.update.Running:
 			return pfbPoll
@@ -232,12 +296,30 @@ func (u *pfbUpdates) step(ctx context.Context) time.Duration {
 			u.failing = ""
 			return pfbPoll
 		}
+		if _, refused := errors.AsType[pfblockerng.Refusal](err); refused {
+			u.due = false // until the next quarter hour
+		}
+	}
+	if passed && look.live.settings != nil {
+		u.state.Refused++
+		err = errors.Join(err, u.save())
+		u.updated()
 	}
 	if u.failing != err.Error() && !errors.Is(err, context.Canceled) {
 		u.failing = err.Error()
 		slog.Warn("pfBlockerNG's Updates", "error", err)
 	}
 	return idle
+}
+
+// retry is the time before which the engine asks for no Update by itself, zero for none. Other settings start anew. So does
+// a time further ahead than any wait: the clock was set back since.
+func (u *pfbUpdates) retry(file pfbFile, now time.Time) time.Time {
+	at := time.Unix(u.state.Retry, 0)
+	if u.state.Fails == 0 || u.state.Failed != file.revision || at.Sub(now) > pfbWaits[len(pfbWaits)-1] {
+		return time.Time{}
+	}
+	return at
 }
 
 // pfbSeen is what one look found.
@@ -249,7 +331,6 @@ type pfbSeen struct {
 
 // look reads the settings and Core's last Update, and takes that into account. What it read before an error is there.
 func (u *pfbUpdates) look(ctx context.Context) (seen pfbSeen, err error) {
-	u.load()
 	if seen.file, err = u.file(); err != nil {
 		return seen, err
 	}
@@ -273,31 +354,78 @@ func (u *pfbUpdates) look(ctx context.Context) (seen pfbSeen, err error) {
 
 // account takes Core's last Update into account, once when it ended.
 func (u *pfbUpdates) account(seen pfbSeen) error {
-	s, up := &u.state, seen.update
+	s, up, sources := &u.state, seen.update, seen.live.settings.Sources()
+	before := u.seen
+	u.seen = sources
 	switch {
 	case up.Trigger == "" && !up.Running:
 		if s.Applied == 0 && s.Sources == nil && s.Last == up {
 			return nil
 		}
 		// Core has nothing from before: its state was deleted.
-		s.Applied, s.Sources, s.Reload, s.Last = 0, nil, false, up
+		s.Applied, s.Sources, s.Reload, s.Asked, s.Last = 0, nil, false, 0, up
 		return u.save()
-	case up.Running || up == s.Last:
+	case up == s.Last:
+		if s.Applied != seen.file.revision || s.Placed == seen.file.placed {
+			return nil
+		}
+		s.Placed = seen.file.placed // the same settings again, and no Update in between
+		return u.save()
+	}
+	// It may have read what is there now, or what was there at the last look.
+	mixed := s.mix(before)
+	if mixed = s.mix(sources) || mixed; up.Running {
+		if mixed {
+			return u.save()
+		}
 		return nil
 	}
 	s.Last = up
-	read := seen.file.placed < up.Started // the settings that are there now
-	reload := u.reload(seen.live.settings)
-	switch good := up.Result == pfblockerng.Succeeded && read && s.Since <= up.Started; {
-	case good && up.Trigger == "manual" && (!reload || up.Force == "download" || up.Force == "both"):
-		s.Applied, s.Sources, s.Reload = seen.file.revision, seen.live.settings.Sources(), false
-	case good && s.Applied == seen.file.revision: // Core's own Update, of the same settings
-	default:
-		s.Applied, s.Reload = 0, reload || !read
+	own := s.Asked != 0 && up.Trigger == "manual"
+	switch {
+	case own && up.Result == pfblockerng.Succeeded && s.Asked == seen.file.placed:
+		s.Applied, s.Placed, s.Sources, s.Fails, s.Retry = seen.file.revision, seen.file.placed, sources, 0, 0
+	case own:
+		u.missed(seen.file, up.Result == "skipped")
+	case s.Placed != seen.file.placed: // Core's own, perhaps of other settings than those applied
+		s.Applied = 0
 	}
+	s.Asked = 0
 	err := u.save()
 	u.updated()
 	return err
+}
+
+// missed takes into account that the engine's own Update did not count, and whether Core did not run it at all.
+func (u *pfbUpdates) missed(file pfbFile, idle bool) {
+	s := &u.state
+	if s.Failed != file.revision {
+		s.Fails = 0
+	}
+	s.Reload = s.Reload || idle && s.Download
+	s.Applied, s.Asked, s.Failed, s.Fails = 0, 0, file.revision, s.Fails+1
+	s.Retry = u.now().Truncate(pfbEvery).Add(pfbWaits[min(s.Fails, len(pfbWaits))-1]).Unix()
+	u.due = false
+}
+
+// mix takes into account that a feed's content may come from sources now. It says whether that is new.
+func (s *pfbState) mix(sources map[string]string) (changed bool) {
+	for id, source := range sources {
+		was, ok := s.Sources[id]
+		switch {
+		case !ok:
+			if s.Sources == nil {
+				s.Sources = map[string]string{}
+			}
+			s.Sources[id] = source
+		case was != source && was != "":
+			s.Sources[id] = ""
+		default:
+			continue
+		}
+		changed = true
+	}
+	return changed
 }
 
 // reload says whether a feed's content may be another source's: only an Update that downloads replaces it.
@@ -321,42 +449,54 @@ func (u *pfbUpdates) damage(live pfbLive) bool {
 }
 
 // ask makes Core's scripts the administrator's, and asks for an Update when Core's lists are not made from the settings as
-// they are, or a file is damaged. A person who asks with nothing to apply wants the feeds downloaded.
+// they are, or a file is damaged. A download for a changed source is asked for once, whatever becomes of it, if Core runs it.
+// A person who asks with nothing to apply, or after a failure, wants the feeds downloaded.
 func (u *pfbUpdates) ask(ctx context.Context, seen pfbSeen, person bool) error {
-	now := u.now().Unix()
+	s := &u.state
 	if err := u.core.SyncScripts(ctx, seen.live.settings.Scripts, func() error {
-		u.state.Applied, u.state.Since = 0, now+1
+		s.Applied = 0
 		return u.save()
 	}); err != nil {
 		return err
 	}
-	applied := u.state.Applied == seen.file.revision
+	applied, refused := s.Applied == seen.file.revision, s.Refused != 0
 	if applied && !person && !u.damage(seen.live) {
-		u.due = false
+		u.due, s.Refused = false, 0
+		if refused {
+			u.updated()
+			return u.save()
+		}
 		return nil
 	}
-	if err := u.core.StartUpdate(ctx, u.reload(seen.live.settings) || person && applied); err != nil {
+	download := u.reload(seen.live.settings) || person && (applied || s.Fails > 0)
+	if err := u.core.StartUpdate(ctx, download); err != nil {
 		return err
 	}
-	u.due = false
-	u.repaired = u.damaged()
-	since, repaired := u.state.Since, u.state.Repaired
-	u.state.Since = min(u.state.Since, now) // this one starts after the scripts changed, if in the same second
-	if seen.live.damaged != 0 {
-		u.state.Repaired = seen.live.damaged
+	u.due, u.repaired = false, u.damaged()
+	s.Asked, s.Download, s.Refused = seen.file.placed, download, 0
+	if download {
+		s.Sources, s.Reload = seen.live.settings.Sources(), false
 	}
-	if u.state.Since == since && u.state.Repaired == repaired {
-		return nil
+	if person {
+		s.Fails, s.Retry = 0, 0
+	}
+	if seen.live.damaged != 0 {
+		s.Repaired = seen.live.damaged
+	}
+	if refused {
+		u.updated()
 	}
 	return u.save()
 }
 
 // updateNow asks for an Update at once.
 func (u *pfbUpdates) updateNow(ctx context.Context) error {
-	u.mu.Lock()
-	defer u.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, pfbStepLimit)
 	defer cancel()
+	if err := u.lock(ctx); err != nil {
+		return err
+	}
+	defer u.unlock()
 	seen, err := u.look(ctx)
 	switch {
 	case err != nil:
@@ -370,14 +510,11 @@ func (u *pfbUpdates) updateNow(ctx context.Context) error {
 	return u.ask(ctx, seen, true)
 }
 
-// failed says whether pfBlockerNG is on and its last Update failed as a whole.
-func (u *pfbUpdates) failed() (bool, error) {
+// told is what there is to tell of the Updates while a list is on. It waits for no look.
+func (u *pfbUpdates) told() (int32, error) {
 	file, err := u.file()
-	if err != nil {
-		return false, err
+	if err != nil || !file.on {
+		return pfbFine, err
 	}
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.load()
-	return file.on && u.state.Last.Result == pfblockerng.Failed, nil
+	return u.trouble.Load(), nil
 }

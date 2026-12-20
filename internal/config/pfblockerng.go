@@ -281,7 +281,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			if name, ok := scripts[s.value]; !ok {
 				bad(p+s.field, msg.New(pfblockerngScriptUnknown))
 			} else if !strings.HasPrefix(name, s.prefix) {
-				bad(p+s.field, msg.New(pfblockerngScriptPrefix).With(map[string]any{"prefix": s.prefix}))
+				bad(p+s.field, msg.New(pfblockerngScriptPrefix))
 			}
 		}
 		// The list's own side of its rule holds one family, as any address of that family does.

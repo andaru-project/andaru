@@ -113,6 +113,29 @@ func TestRead(t *testing.T) {
 	}
 }
 
+// Another format or source of a feed needs another download. A list that is off has nothing to download.
+func TestSources(t *testing.T) {
+	sources := func(list, feed string) map[string]string {
+		s, err := section(json.RawMessage(`{"pfblockerng":{"ipLists":[{"enabled":` + list + `,"family":"ipv6","feeds":[{"name":"a",` + feed + `}]}]}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Sources()
+	}
+	was := sources("true", `"format":"auto","source":"x"`)["ipv6:a_v6"]
+	if was == "" || sources("true", `"format":"auto","source":"x","state":"hold"`)["ipv6:a_v6"] != was {
+		t.Error("the same source reads as another one")
+	}
+	for _, feed := range []string{`"format":"regex","source":"x"`, `"format":"auto","source":"y"`} {
+		if sources("true", feed)["ipv6:a_v6"] == was {
+			t.Errorf("%s reads as the same source", feed)
+		}
+	}
+	if len(sources("false", `"source":"x"`)) != 0 {
+		t.Error("a list that is off has sources")
+	}
+}
+
 // Core does not know what narrows a Deny list's rule, and must not let the list stand in for one that blocks more.
 func TestNarrowedDeny(t *testing.T) {
 	for rules, want := range map[string]string{
@@ -121,6 +144,7 @@ func TestNarrowedDeny(t *testing.T) {
 		`"action":"deny","inbound":{},"outbound":{}`:                                     "Deny_Both",
 		`"action":"deny","inbound":{"zones":["wan"]}`:                                    "Alias_Deny",
 		`"action":"deny","inbound":{},"outbound":{"addresses":["192.0.2.1"],"not":true}`: "Alias_Deny",
+		`"action":"deny","inbound":{"not":true}`:                                         "Alias_Deny",
 		`"action":"deny","inbound":{"ports":["tcp/443"]},"outbound":{}`:                  "Alias_Deny",
 		`"action":"permit","inbound":{"ports":["tcp/443"]}`:                              "Permit_Inbound",
 		`"action":"alias","contents":"deny"`:                                             "Alias_Deny",
@@ -305,14 +329,14 @@ func TestCheckRefuses(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "share/list_scripts/ip_pre_AWS_EU.star")); err != nil {
 		t.Fatal(err)
 	}
-	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
-	if err != nil || len(r.Problems) != 3 || len(r.Sets) != 0 {
+	r, err := c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"script":"ip_pre_AWS_EU.star"`, `"script":"ip_pre_AWS_EU.star","postScript":"ip_post_gone.star"`, 1)), secrets)
+	if err != nil || len(r.Problems) != 4 || len(r.Sets) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	for i, want := range []struct {
 		path string
 		key  msg.Key
-	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/script", scriptMissing}} {
+	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/script", scriptMissing}, {"/pfblockerng/ipLists/0/postScript", scriptMissing}} {
 		if p := r.Problems[i]; p.Path != want.path || p.Message.Key != want.key {
 			t.Errorf("%+v", p)
 		}

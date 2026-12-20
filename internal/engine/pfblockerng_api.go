@@ -38,7 +38,7 @@ type pfbStatus struct {
 	Updating bool       `json:"updating"`
 	Update   *pfbUpdate `json:"update"`
 	// Waiting says that the lists are not made from the running configuration yet, and ApplyPending that an apply awaits
-	// its confirmation, before which nothing is asked for. NextUpdate is when the engine asks.
+	// its confirmation, before which nothing is asked for. NextUpdate is when the engine asks, where that is known.
 	Waiting      bool       `json:"waiting"`
 	ApplyPending bool       `json:"applyPending"`
 	NextUpdate   *time.Time `json:"nextUpdate"`
@@ -78,10 +78,12 @@ func unixTime(seconds int64) *time.Time {
 
 // status is pfBlockerNG's state. down are the units that do not run.
 func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, error) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, pfbStepLimit)
 	defer cancel()
+	if err := u.lock(ctx); err != nil {
+		return pfbStatus{}, err
+	}
+	defer u.unlock()
 	out := pfbStatus{Lists: []pfbListView{}}
 	seen, err := u.look(ctx)
 	if errors.Is(err, errPfbOff) {
@@ -94,8 +96,12 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	out.Enabled, out.Core, out.Outpost = true, err == nil, !slices.Contains(down, generation.OutpostUnit)
 	out.ApplyPending = seen.live.pending
 	out.Waiting = u.state.Applied != seen.file.revision
-	if out.Waiting && !out.ApplyPending {
-		next := u.now().UTC().Truncate(pfbEvery).Add(pfbEvery)
+	// No time is promised while Core takes no Update, one is due already or the one that runs may be it.
+	if now := u.now(); out.Waiting && !out.ApplyPending && err == nil && u.state.Refused == 0 && !u.due && !(seen.update.Running && u.state.Asked != 0) {
+		next := now.UTC().Truncate(pfbEvery).Add(pfbEvery)
+		if at := u.retry(seen.file, now).UTC(); at.After(next) {
+			next = at
+		}
 		out.NextUpdate = &next
 	}
 	last := seen.update
