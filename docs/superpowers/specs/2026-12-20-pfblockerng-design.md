@@ -5,7 +5,7 @@ Issue: [#112](https://github.com/andaru-project/andaru/issues/112). pfBlockerNG'
 [pfBlockerNG/pfBlockerNG#4739](https://github.com/pfBlockerNG/pfBlockerNG/issues/4739), done but for the gaps below.
 
 Read at `1cda9ad0` (Andaru) and `e4cf1f136` (pfBlockerNG's `devel`). Nothing here was run, except where it says so.
-Slices 1 to 3 are built.
+Slices 1 to 3, and 4a of [slice 4](#slices), are built.
 
 ## Decision
 
@@ -42,11 +42,11 @@ no switch to turn pfBlockerNG off, no hooks, two log spaces, and settings that t
 - **The two users have fixed numbers** in `packaging/sysusers.d`, because `--allow-uid` and `--core-uid` take numbers.
 - **Both units start only when the settings file exists** (`ConditionPathExists`), since Core ends at once without one.
   `andaru realize` starts them in each apply, after it has placed the file, and waits until each answers: Core to a call
-  of its API, the Outpost by taking a connection, as it talks to Core's user only. A start that
-  fails fails the apply. While both run the program that is installed, they are left running, also when the settings
-  change; when one of them does not, both are started anew. It stops both when the target generation has no such file, before it removes the file: systemd
-  does not check the condition again when it restarts a program that ended. At boot it waits for neither, as with
-  strongSwan: both are ordered after `andaru-network-boot`, so systemd starts them once that has ended.
+  of its API, the Outpost by taking a connection, as it talks to Core's user only. A start that fails fails the apply.
+  While both run the program that is installed, they are left running, also when the settings change; when one of them
+  does not, both are started anew. It stops both when the target generation has no such file, before it removes the
+  file: systemd does not check the condition again when it restarts a program that ended. At boot it waits for neither,
+  as with strongSwan: both are ordered after `andaru-network-boot`, so systemd starts them once that has ended.
 - The engine is root without capabilities, so file permissions do apply to it: it joins the group of Core's socket.
 - **A factory reset** leaves all of it behind with the old installation, whose `/var` is deleted after the new one is
   confirmed. **A backup** holds the settings, and the lists are downloaded again after a restore. The file behind a local
