@@ -1,0 +1,56 @@
+[Unit]
+Description=pfBlockerNG Outpost: fills the firewall's sets with what Core decides
+After=andaru-network-boot.service
+# Core's settings file: without one neither of the two runs.
+ConditionPathExists=/run/pfblockerng/settings.json
+
+[Service]
+Type=exec
+# A static user from sysusers.d, whose number Core admits (--allow-uid).
+User=pfb-outpost
+Group=pfb-outpost
+# The group of Core's API socket, through which the Outpost fetches the sets.
+SupplementaryGroups=pfb-api
+# Admits Core alone, by its number in sysusers.d.
+ExecStart=/usr/lib/pfblockerng/bin/pfb_nft_outpost \
+    --jobs-socket /run/pfblockerng-outpost/jobs.sock --core-uid 195 --core-socket /run/pfblockerng-core/api.sock \
+    --set-dir /var/lib/pfblockerng/sets
+# The socket's directory, from tmpfiles.d.
+ReadWritePaths=/run/pfblockerng-outpost
+StateDirectory=pfblockerng/sets
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=5s
+NoNewPrivileges=yes
+# nft changes the sets with it, and the Outpost ends connections.
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=pfblockerng-outpost
+
+[Install]
+WantedBy=multi-user.target

@@ -108,7 +108,8 @@ state() {
 	[ "$got" = "$2" ] || fail "$1 is $got, not $2"
 }
 for u in systemd-networkd.service andaru-engine.service andaru-outbound.service andaru-firewall-log.service andaru-network-boot.service andaru-install-cleanup.service andaru-rule-counters-shutdown.service andaru-rule-counters.timer \
-	andaru-web.service andaru-leases.path andaru-prefixes.path andaru-prefixes.timer andaru-update-check.timer kea-dhcp4.service kea-dhcp6.service unbound.service; do
+	andaru-web.service andaru-leases.path andaru-prefixes.path andaru-prefixes.timer andaru-update-check.timer kea-dhcp4.service kea-dhcp6.service unbound.service \
+	pfblockerng-core.service pfblockerng-outpost.service; do
 	state "$u" enabled
 done
 # Nothing downloads or installs image updates automatically; andaru-update-check.timer checks metadata only.
@@ -170,5 +171,31 @@ for u in unbound kea-dhcp4 kea-dhcp6; do
 		jq -c --argjson want "$hardened" "\$want - [.[] | select(.set) | .json_field]")
 	[ "$missing" = "[]" ] || fail "$u.service lacks $missing"
 done
+# pfBlockerNG. sysusers takes another number for a user when its own is taken, and the two programs would then refuse each
+# other: the units name the numbers the users have.
+core=$(systemctl cat pfblockerng-core.service)
+outpost=$(systemctl cat pfblockerng-outpost.service)
+echo "$core" | grep -qF -- "--allow-uid 0 --allow-uid $(id -u pfb-outpost) " || fail "Core does not admit pfb-outpost, $(id -u pfb-outpost)"
+echo "$outpost" | grep -qF -- "--core-uid $(id -u pfb-core) " || fail "the Outpost does not admit pfb-core, $(id -u pfb-core)"
+systemd-tmpfiles --create --prefix=/run/pfblockerng --prefix=/run/pfblockerng-outpost || fail "systemd-tmpfiles failed for pfBlockerNG"
+for d in "/run/pfblockerng 2750 root pfb-core" "/run/pfblockerng-outpost 2750 pfb-outpost pfb-core"; do
+	[ "$(stat -c "%n %a %U %G" "${d%% *}")" = "$d" ] || fail "$(stat -c "%n %a %U %G" "${d%% *}"), not $d"
+done
+for f in /usr/lib/pfblockerng/share/dnsbl_psl /usr/lib/pfblockerng/share/list_scripts /usr/share/licenses/pfblockerng/LICENSE \
+	/usr/bin/rsync; do
+	[ -e "$f" ] || fail "$f, which pfBlockerNG needs, is missing"
+done
+for p in pfb-core pfb_nft_outpost; do
+	matchpathcon "/usr/lib/pfblockerng/bin/$p" | grep -q ":bin_t:" || fail "$p would run as init_t"
+done
+# Nothing of pfBlockerNG runs before Andaru has placed its settings.
+for u in core outpost; do
+	systemctl cat "pfblockerng-$u.service" | grep -qxF "ConditionPathExists=/run/pfblockerng/settings.json" ||
+		fail "pfblockerng-$u.service starts without a settings file"
+done
+systemd-analyze verify --man=no --recursive-errors=no pfblockerng-core.service pfblockerng-outpost.service ||
+	fail "the pfBlockerNG units do not load cleanly"
+scores=$(systemd-analyze security --offline=yes --threshold=20 --no-pager pfblockerng-core.service pfblockerng-outpost.service 2>&1) ||
+	fail "pfBlockerNG is not sandboxed: $(echo "$scores" | grep Overall)"
 echo "image-smoke: $VERSION ok"
 '

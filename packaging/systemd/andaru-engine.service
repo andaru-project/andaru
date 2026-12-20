@@ -25,8 +25,8 @@ CapabilityBoundingSet=
 # ProtectSystem=strict makes /run read-only; tmpfiles.d creates /run/andaru-web, and the engine starts without it.
 # The same holds for the services bus socket in /run/andaru-services (andaru-services group)
 # and the add-on event bus socket in /run/andaru-addons/bus-socket, and the metrics listener's lookup socket in
-# /run/andaru-metrics (andaru-metrics group).
-SupplementaryGroups=andaru-web andaru-services andaru-metrics
+# /run/andaru-metrics (andaru-metrics group). pfb-api is the group of pfBlockerNG Core's API socket.
+SupplementaryGroups=andaru-web andaru-services andaru-metrics pfb-api
 ReadWritePaths=-/run/andaru-web -/run/andaru-services -/run/andaru-outbound -/run/andaru-addons/bus-socket -/run/andaru-metrics
 # Add-on script runs' files (internal/addonscript), from tmpfiles.d.
 ReadWritePaths=-/run/andaru-script

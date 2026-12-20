@@ -15,10 +15,12 @@ enable andaru-leases.path
 enable andaru-prefixes.path
 enable andaru-prefixes.timer
 enable andaru-update-check.timer
-# Started at boot, they run only once a confirmed generation wrote their configuration (Andaru's drop-ins).
+# Started at boot, they run only once a confirmed generation wrote their configuration (Andaru's drop-ins and units).
 enable kea-dhcp4.service
 enable kea-dhcp6.service
 enable unbound.service
+enable pfblockerng-core.service
+enable pfblockerng-outpost.service
 # Started by andaru realize only while a generation holds an enabled IPsec connection.
 disable strongswan.service
 # Fedora's own miniupnpd unit runs /etc/miniupnpd scripts; Andaru runs miniupnpd through andaru-upnp.service.

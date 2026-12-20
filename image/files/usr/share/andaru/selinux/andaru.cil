@@ -54,3 +54,6 @@
 ; management settings name.
 (filecon "/run/andaru-ssh(/.*)?" any (system_u object_r etc_t ((s0) (s0))))
 (allow sshd_t port_type (tcp_socket (name_bind)))
+; pfBlockerNG's programs run as unconfined_service_t, as Andaru's do, which systemd enters from a bin_t file only. Fedora's
+; policy labels their directory lib_t, with which they would stay in init_t.
+(filecon "/usr/lib/pfblockerng/bin(/.*)?" any (system_u object_r bin_t ((s0) (s0))))

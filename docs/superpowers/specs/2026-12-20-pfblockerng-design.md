@@ -261,9 +261,9 @@ Each is a pull request that leaves `main` working.
 | # | Holds | A person sees |
 | --- | --- | --- |
 | 1 | The table is listed without its elements | Nothing |
-| 2 | Both programs in the image, units, users, sandboxes, the engine's client. Neither starts before there is a settings file | Nothing |
+| 2 | Both programs in the image, units, users, sandboxes. Neither starts before there is a settings file | Nothing |
 | 3 | The filter declares the sets, fills them under the lock, and has the rules and counters | Nothing |
-| 4 | IP lists in the configuration and the API, the settings file, the check, Updates, notifications | API and CLI |
+| 4 | IP lists in the configuration and the API, the settings file, the check, the engine's client for Core's API, `andaru realize` starting and stopping both programs, Updates, notifications | API and CLI |
 | 5 | Firewall > Lists: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
 | 6 | GeoIP, reputation, suppression, temporary unlocks, Kill States | Countries, exceptions |
 | 7 | pfB-DNS takes port 53; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |
