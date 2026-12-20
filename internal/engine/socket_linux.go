@@ -162,8 +162,6 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	pruner.nudge() // a prune a pending apply or a stop held back
 	dynamicDNS := newDDNSCoordinator(stateDir, events, liveDDNS(stateDir, store.DDNS))
 	feeds := newAliasFeeds(lifetime, stateDir, events, savedAndLive(stateDir, store), func(ctx context.Context) error { return runner.Realize(ctx, "aliases", 0) })
-	lists := &listsLoad{empty: func() bool { return generation.ListsEmpty(systemRoot) }, loaded: sources.nudge, poke: make(chan struct{}, 1),
-		realize: func(ctx context.Context) error { return runner.Realize(ctx, "lists", 0) }}
 	addonBus := newAddonBusSync(systemRoot, stateDir, filepath.Dir(busSocket), store.AddonCatalogAt, events, store.AddonBusGrantsAt, func(ctx context.Context, tokensFile string) error {
 		return runner.Realize(ctx, "addon-bus-tokens", 0, tokensFile)
 	})
@@ -192,6 +190,10 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return runner.Realize(ctx, verb, 0, args...)
 	})
 	acmeOrders.secrets = secrets
+	lists := &listsLoad{empty: func() bool { return generation.ListsEmpty(systemRoot) }, poke: make(chan struct{}, 1),
+		// The load replaced the table, as an apply does: a running HTTP-01 challenge needs its redirect again.
+		loaded:  func() { sources.nudge(); acmeOrders.onApply("", nil) },
+		realize: func(ctx context.Context) error { return runner.Realize(ctx, "lists", 0) }}
 	writeSecrets := func() {
 		if err := secrets.rewrite(ctx); err != nil {
 			slog.Error("notification deliveries and dynamic DNS updates wait for their secrets", "error", err)

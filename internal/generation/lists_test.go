@@ -370,9 +370,20 @@ func TestBootDoesNotWaitForTheOutpost(t *testing.T) {
 	})
 	// A second try that fails leaves what was loaded, lists and all.
 	b.r.markLists(false)
-	b.net.fail, full = "nft -f", true
+	b.net.fail, full, b.net.table = "nft -f", true, "sha256:00"
 	if err := b.r.loadRestored(t.Context(), path, "sha256:11", bootListsLimit, &full); err == nil || ListsEmpty(b.net.root) {
 		t.Fatalf("the marker says the lists are empty, though no filter loaded: %v", err)
+	}
+	// One that loaded, and failed only at a later step, left them empty.
+	b.net.fail, full = "", false
+	b.net.onRun = func(command string) {
+		b.net.fail = ""
+		if b.net.table == "sha256:11" && command == "nft -t -j list table inet andaru" {
+			b.net.fail, b.net.onRun = "nft -t", func(string) { b.net.fail = "" }
+		}
+	}
+	if err := b.r.loadRestored(t.Context(), path, "sha256:11", bootListsLimit, &full); err == nil || !ListsEmpty(b.net.root) {
+		t.Fatalf("the lists are empty and nothing says so: %v", err)
 	}
 }
 
@@ -472,5 +483,15 @@ func TestLoadedRangesAreFlushedFirst(t *testing.T) {
 		if want := flush + listing(sum); checked != want || !strings.HasPrefix(b.net.script, want) || strings.Count(b.net.script, "flush set") != 1 {
 			t.Fatalf("flags %s: checked %q, loaded %q", form, checked, b.net.script)
 		}
+	}
+	// So does a filter that stands in for a generation's: it has to load on a box its lists filled.
+	b.net.onRun = func(command string) {
+		if path, ok := strings.CutPrefix(command, "nft -f "); ok {
+			data, _ := os.ReadFile(path)
+			checked = string(data)
+		}
+	}
+	if err := b.r.DenyAll(t.Context()); err != nil || !strings.HasPrefix(checked, flush+"table inet andaru\n") {
+		t.Fatalf("%v, loaded %q", err, checked)
 	}
 }

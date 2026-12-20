@@ -109,7 +109,7 @@ the script.
   Outpost skips a set whose file has not changed, and CrowdSec counts the file's entries, so both take an empty set for a
   full one. `/run/andaru-boot/lists-empty` says that the sets are empty, and every later full load removes it. While it is
   there, the engine runs `andaru realize lists`, first at once, then after 30 s, and after twice as long each time, up to
-  15 minutes. That command does nothing when another filter stands in for the live generation's.
+  15 minutes. It also looks for the file every minute, as the word of a rollback may be lost. That command does nothing when another filter stands in for the live generation's.
 - **A missing file** is a list that no Update has filled yet, and not an error.
 
 **Rules.** Andaru renders them from each set's action and direction:
@@ -129,10 +129,12 @@ the script.
 - **What keeps the uplink working leaves the firewall whatever a list holds:** its DHCP client's requests, and IGMP.
   A list of reserved networks holds just these addresses. IPv6's neighbor discovery and multicast listener reports need no
   rule, as the kernel never counts them as new connections.
-- **Traffic of a policy-based IPsec tunnel is not the uplink's,** as with zones: the lists' rules leave it out.
-- **Each rule counts twice:** in the counter with the set's name, which pfBlockerNG reads, and in one of its own. The
+- **Traffic of a policy-based IPsec tunnel is not the uplink's,** as with zones: what arrives from a tunnel did not arrive
+  from the uplink, and what leaves into one did not leave by it. Its other side is judged as any other traffic's.
+- **Each Deny and Permit rule counts twice:** in the counter with the set's name, which pfBlockerNG reads, and in one of its own. The
   rule's ID is `list:` and the set's name, so its totals are kept over a load as those of other rules are. Its refusals
-  count packets only: they are not among the connection attempts that the dashboard shows. Match rules have no ID.
+  count packets only: they are not among the connection attempts that the dashboard shows. Match rules have no
+  ID and count in the set's counter alone.
 - **Each list has the rule options it has on pfSense:** protocol, ports, the other side's addresses and the interfaces
   from slice 4 on, and logging from slice 8 on. They are in Andaru's configuration, as Core does not know them.
 
@@ -162,7 +164,9 @@ and its servers can be in any country. The listeners of WireGuard, IPsec and Ope
 - The firewall's own outgoing traffic has no own rules, so there the place changes nothing.
 - The Rules page shows the lists' rules as a block in the place they have.
 
-**Management access is never blocked by a list**, also not by one that holds the administrator's own network.
+**Management access is never blocked by a list**, also not by one that holds the administrator's own network. That
+is the access that the management settings give. A rule of the administrator's own that opens it elsewhere is an own rule, and
+the lists stand before or after it by their place.
 
 **Listing the table gets expensive, and is fixed first.** `loadedTable` (`internal/generation/filter.go`) lists the whole
 table to read one comment and two small sets, at each load, and at address changes when there are management zones.

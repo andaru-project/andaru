@@ -90,7 +90,7 @@ func TestListsComeAfterManagement(t *testing.T) {
 			input := chainLines(t, script, "input")
 			first := at(t, input, "@pfB_")
 			for i, line := range input {
-				if i > first && (strings.Contains(line, "8443") || strings.Contains(line, "@recovery") || strings.Contains(line, "@mgmt_zone")) {
+				if i > first && (strings.Contains(line, "8443") || strings.Contains(line, "@recovery") || strings.Contains(line, "@mgmt_")) {
 					t.Errorf("%s, %s: a list comes before management's %q", name, place, line)
 				}
 			}

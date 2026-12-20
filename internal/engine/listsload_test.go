@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// The lists are tried at once, then with a growing wait, until they load; a nudge does not shorten the wait. Then only
-// a nudge that finds them empty again starts anew.
+// The lists are tried at once, then with a growing wait, until they load; a nudge does not shorten the wait. Then a
+// look that finds them empty again, at a nudge or a minute later, starts anew.
 func TestListsLoadUntilTheyAreBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		empty, failures, loaded := true, 8, 0
@@ -49,6 +49,12 @@ func TestListsLoadUntilTheyAreBack(t *testing.T) {
 		synctest.Wait()
 		if len(tries) != len(want)+1 || loaded != 2 {
 			t.Fatalf("a rollback's empty lists: %d tries, %d loaded", len(tries), loaded)
+		}
+		empty = true // and one the engine did not hear of
+		time.Sleep(listsLook)
+		synctest.Wait()
+		if len(tries) != len(want)+2 || loaded != 3 {
+			t.Fatalf("a rollback nobody told of: %d tries, %d loaded", len(tries), loaded)
 		}
 		cancel()
 		<-done

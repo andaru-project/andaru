@@ -250,7 +250,10 @@ func (r Realizer) loadRestored(ctx context.Context, path, comment string, limit 
 	bare, were := r, ListsEmpty(r.Root)
 	bare.emptyLists = true
 	if second := bare.loadFilter(ctx, path, comment); second != nil {
-		r.markLists(were) // what was loaded before still is
+		// Unless it is this filter that is loaded, as when only a step after the load failed, what was there before still is.
+		if loaded, readErr := r.loadedComment(context.WithoutCancel(ctx)); readErr == nil && loaded != comment {
+			r.markLists(were)
+		}
 		return errors.Join(err, second)
 	}
 	return nil

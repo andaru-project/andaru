@@ -63,13 +63,14 @@ func TestListsLoadInNamespace(t *testing.T) {
 			t.Errorf("%s: %s holds %q, want %q", when, set, got, members)
 		}
 	}
-	load := func(sum string) error {
+	filter := func(sum string) string {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), "filter.nft")
 		writeFile(t, path, strings.Replace(listing(sum), "\tcomment", "\tset mgmt_zone_4 { type ipv4_addr; }\n\tset mgmt_zone_6 { type ipv6_addr; }\n"+
 			"\tset "+ACMESet+" { type ifname; }\n\tset adr_1_4 { type ipv4_addr; flags interval; auto-merge; elements = { 10.0.0.0/8 }; }\n\tcomment", 1))
-		return b.r.loadFilter(t.Context(), path, "sha256:"+sum)
+		return path
 	}
+	load := func(sum string) error { t.Helper(); return b.r.loadFilter(t.Context(), filter(sum), "sha256:"+sum) }
 
 	for _, sum := range []string{"11", "22"} {
 		if err := load(sum); err != nil {
@@ -122,8 +123,8 @@ sys.stdin.readline(); open(sys.argv[2], "w").write("203.0.113.0/24\n")`, b.listP
 	if line := readyLine(out); line != "ready\n" {
 		t.Fatalf("the refill did not start: %q", line)
 	}
-	loaded := make(chan error, 1)
-	go func() { loaded <- load("33") }()
+	loaded, third := make(chan error, 1), filter("33")
+	go func() { loaded <- b.r.loadFilter(t.Context(), third, "sha256:33") }()
 	if _, err := in.Write([]byte("go\n")); err != nil {
 		t.Fatal(err)
 	}

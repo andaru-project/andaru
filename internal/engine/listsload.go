@@ -11,6 +11,8 @@ import (
 const (
 	listsFirstWait = 30 * time.Second
 	listsMostWait  = 15 * time.Minute
+	// listsLook is how often the marker is looked for without a nudge: a rollback's word over the bus may be lost.
+	listsLook = time.Minute
 )
 
 // listsLoad loads the packet filter in full again after a boot or a rollback loaded it with pfBlockerNG's lists empty.
@@ -32,7 +34,7 @@ func (l *listsLoad) nudge() {
 	}
 }
 
-// run looks at start and at each nudge, and while the lists are empty tries until they are loaded.
+// run looks at start, at each nudge and every minute, and while the lists are empty tries until they are loaded.
 func (l *listsLoad) run(ctx context.Context) {
 	for {
 		for wait := listsFirstWait; l.empty() && ctx.Err() == nil; wait = min(2*wait, listsMostWait) {
@@ -52,6 +54,7 @@ func (l *listsLoad) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-l.poke:
+		case <-time.After(listsLook):
 		}
 	}
 }

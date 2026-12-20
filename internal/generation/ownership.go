@@ -38,7 +38,7 @@ func (r Realizer) loadStatic(ctx context.Context, comment, accept, what string) 
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, err = f.WriteString(script)
+	_, err = f.WriteString(string(r.flushRanges(ctx)) + script)
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
