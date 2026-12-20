@@ -79,7 +79,7 @@ the API, so Core can change it without a change of saved configurations.
 A new list therefore matches nothing until its first Update. The page says so on the list itself. Rules change at the
 apply and contents at the Update, so a new list with the name of a deleted one starts with the old one's content.
 
-**List scripts.** A feed can name a script that reads its format. pfBlockerNG's own come with the image. An
+**List scripts.** A list can name a script that changes its feeds' text before it is read. pfBlockerNG's own come with the image. An
 administrator's own are Starlark only: shell and Python scripts would run as programs on the firewall. Andaru's
 configuration holds them, so a backup has them too. The engine refuses any name but `*.star` and hands them to Core.
 
@@ -111,7 +111,7 @@ the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLis
 | `update` | `updateFrequency`, `schedule.groups` | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
 | `downloadFrom` | `bindAddress` | An IP address of the box. Core uses it for every download but `rsync` |
 | `script` | `preScript` | What changes a download before it is read: the ID of a script of the administrator's own, or the file name of one that pfBlockerNG ships |
-| `postScript` | `postScript` | The same after the download was read. pfBlockerNG ships none |
+| `postScript` | `postScript` | A script that runs after the download was read. It changes no address, see below. pfBlockerNG ships none |
 | `entries`, `resolveEntries` | `customList`, `whoisConvert` | The text typed by hand; whether it holds domains and AS numbers to look up |
 | `feeds` | `feeds` | See below |
 
@@ -127,11 +127,16 @@ value stands for one of the set's values.
 
 **A script** (`pfblockerng.scripts`) is a list script of the administrator's own, in Starlark: a `name`, which is its file
 name (`ip_pre_….star` for a `script`, `ip_post_….star` for a `postScript`), a `description` and its `content`. Up to 32 of at
-most 64 KiB each. They are in the configuration, so backups and the history have them. One that a list names cannot be
+most 65,536 characters each. They are in the configuration, so backups and the history have them. One that a list names cannot be
 deleted.
 
+- **A `postScript` does not change what is in the list.** Core reads the download into the list first and then runs the script
+  on a copy of the download, which it drops afterwards. It looks at what the script made of the copy only when the
+  download gave no address: without any content there the list becomes empty, else it keeps what it had. This is how pfSense's own
+  post-scripts work too, those in shell and Python, which may also have done something besides. A Starlark script cannot. Tried with
+  Core at the image's pin: a script that returned another address changed nothing. Slice 5 decides whether the page offers one.
 - **The names of the scripts that pfBlockerNG ships are refused.** If a later image ships one of the same name, its own
-  stands, and the check refuses the next save.
+  stands. The check refuses the next apply then, and the next save that changes pfBlockerNG's settings or a secret they use.
 - **A save and the preflight run each script's top level** in `pfb-core --star-script`, Core's own interpreter, and look for
   its `transform`. Core's API has no check, and would find a mistake only in an Update, where the list stays as it was and
   only the log says why. What a script does with a list's text is not tried.
@@ -186,20 +191,24 @@ Without this object each of these fields has Core's own default, and the lists c
 ### Updates
 
 Core reads its settings when `andaru realize` sends `SettingsChanged`, in an apply and in a rollback. It is not restarted for
-them, so an Update that runs goes on. Its lists change in an Update only, and the engine asks for that
+them, so an Update that runs goes on. Only when Core or the Outpost does not run are both restarted, which ends one. Its lists change in an Update only, and the engine asks for that
 (`internal/engine/pfblockerng.go`).
 
 - **At the next quarter hour after the confirmation,** while Core's lists are not made from the settings that run. Never
   while an apply awaits its confirmation. "Update now" (`POST /api/v1/pfblockerng/update`) does the same at once, and when
-  nothing waits, or the last try failed, it downloads every feed again.
+  nothing waits, or the last Update failed, it downloads every feed again.
 - **The engine asks for a `manual` Update and not for an `apply` one.** Tried with Core at the image's pin: an `apply` Update
   builds new lists and takes changed entries and actions, but leaves a list that was built before as it is when its script
   changed. A `manual` one for the IP lists runs the scripts again, without a download.
 - **A changed source needs a download of all feeds** (`force: download`), as no other Update of the engine's follows it. The
   engine keeps a hash of each feed's source, and asks for the download when one differs from the configuration's, or when
-  the content may come from another source since. It asks once for each change, whatever becomes of it: after a failure it
-  asks without a download, unless Core did not run the Update at all. A list that is off has no sources, as Core drops its
+  the content may come from another source since. Another value of a secret counts as another source where the secret is part
+  of the address or of a header (`{field}`), and not where it only signs in. It asks once for each change, whatever becomes of it: after a failure it
+  asks without a download, unless Core did not run the Update at all. A list or a feed that is off has no source, as Core drops its
   content.
+- **A feed on `hold` keeps the list it has,** also when its source changed and in an Update that downloads: Core downloads such a
+  feed once. With a script, its old download is read again. When the feed is turned on again, the new source comes with
+  an "Update now" that downloads (tried), or once Core's own schedule finds the download changed.
 - **One feed that fails does not make the Update fail,** also not when it is the only one: Core's result is `success` (tried).
   The list keeps what it had.
 - **After an Update of the engine's own that does not count,** it waits longer each time: until the next quarter hour, then
@@ -207,8 +216,10 @@ them, so an Update that runs goes on. Its lists change in an Update only, and th
   "Update now" and an Update that counts start anew.
 - **Which revision an Update applied:** Core's API does not say. The engine keeps which settings file was there when it
   asked. If the same one is there when the Update has ended with success, that is what the lists are made from. If another
-  was placed meanwhile, as by a rollback, it is unknown, and the engine asks again. It tells the files apart by their times
-  and compares these with no clock, so a clock that is set back does no harm. The engine keeps all this in
+  was placed meanwhile, as by a rollback, it is unknown, and the engine asks again, without a longer wait if the Update
+  ended with success. It tells the files apart by their times
+  and compares these with no clock. Only the waits after a failure use the clock: one that is set back by less than a day can lengthen a
+  wait by that time, and one set back by more ends it. The engine keeps all this in
   `pfblockerng-state.json` in its state folder, so it outlasts a restart.
 - **Core's own Updates** by its schedule go on beside this. They change nothing of what was applied, also when they fail, and
   do not count for a change that waits. Only if the settings file changed around one, what the lists are made from is
@@ -490,6 +501,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | `GetUpdate` does not say which revision of the settings an Update applied | The engine works it out from the settings file that was there before and after the Update | None |
 | An `apply` Update leaves a list as it is when its script or its source changed | The engine asks for a `manual` one | None |
 | Only a forced download of every feed follows a changed source, and not for a list that is never updated (`Never`) | One changed URL downloads all feeds again. On a list that is never updated it has no effect | None |
+| `GetSchedule` keeps a feed's `lastSuccessfulCheck` by its name | After its source changed, a feed shows the old source's last check until the next one | None |
 | `GetSchedule` gives no `lastSuccessfulCheck` for a feed that only an `apply` or `manual` Update has downloaded | A new feed shows no check until its first scheduled one | Slice 5 |
 | Core's API has no check for a list script | Andaru runs `pfb-core --star-script` itself | None |
 | `--check-settings` accepts a feed's set of credentials, and a list script, that do not exist | Andaru checks both itself, as Core finds out only at the download | None |
