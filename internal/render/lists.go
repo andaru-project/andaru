@@ -1,9 +1,22 @@
 package render
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
+	"strings"
+
+	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+)
+
+const (
+	listsSecretUnresolved msg.Key = "render.lists.secretUnresolved"
+	listsSetMissing       msg.Key = "render.lists.setMissing"
+	listsUnchecked        msg.Key = "render.lists.unchecked"
 )
 
 // ListAction is what the rules of one of pfBlockerNG's sets do with a packet that matches it.
@@ -31,15 +44,79 @@ const (
 type Lists struct {
 	Place ListPlace
 	Sets  []List
+	// Problems are why pfBlockerNG's Core cannot run with the configuration: each fails the render.
+	Problems []pfblockerng.Problem
 }
 
 // List is one set: its rules match what arrives from an uplink with a source in it (Inbound), what leaves by one with a
 // destination in it (Outbound), or both.
 type List struct {
-	Name              string
-	Family            int // 4 or 6, as the name ends
-	Action            ListAction
-	Inbound, Outbound bool
+	Name   string
+	Family int // 4 or 6, as the name ends
+	Action ListAction
+	// Inbound and Outbound hold the zones, the other side's addresses and the ports of each direction's rule; nil is none.
+	// Without zones it is for the uplinks.
+	Inbound, Outbound *pfblockerng.ListRule
+	// ID is what the administrator's rules name the set by: the list's ID, or combined:<class>.
+	ID string
+}
+
+// ListsOf are the lists of a declaration with the sets that Core's check of it named, or the reason the check was not made;
+// nil when pfBlockerNG does not run.
+func ListsOf(declaration json.RawMessage, report *pfblockerng.Report, failed error) *Lists {
+	const section = "/pfblockerng"
+	s, err := pfblockerng.Read(declaration)
+	if err == nil {
+		err = failed
+	}
+	if err != nil {
+		return &Lists{Place: ListsFirst, Problems: []pfblockerng.Problem{{Path: section, Message: msg.Keep(msg.Detail, err)}}}
+	}
+	if s == nil {
+		return nil
+	}
+	out := &Lists{Place: ListPlace(s.IPSettings.Place), Problems: report.Problems}
+	if len(report.Problems) > 0 {
+		return out
+	}
+	for _, set := range report.Sets {
+		l := List{Name: set.Name, Family: set.Family, Action: ListAlias, ID: set.List}
+		if i := slices.IndexFunc(s.IPLists, func(l pfblockerng.IPList) bool { return l.ID == set.List }); i >= 0 {
+			l.Action, l.Inbound, l.Outbound = ListAction(s.IPLists[i].Action), s.IPLists[i].Inbound, s.IPLists[i].Outbound
+		}
+		out.Sets = append(out.Sets, l)
+	}
+	for i, l := range s.IPLists {
+		if l.Enabled && !slices.ContainsFunc(report.Sets, func(set pfblockerng.Set) bool { return set.List == l.ID }) {
+			out.Problems = append(out.Problems, pfblockerng.Problem{Path: fmt.Sprintf("%s/ipLists/%d", section, i), Message: msg.New(listsSetMissing)})
+		}
+	}
+	return out
+}
+
+// pfblockerng renders the settings file of pfBlockerNG's Core while a list is on, and says why Core cannot run with it.
+func (r *renderer) pfblockerng() error {
+	s, err := pfblockerng.Read(r.In.Declaration)
+	if s == nil || err != nil {
+		return err
+	}
+	if r.In.Lists == nil {
+		r.find("error", "LISTS_UNCHECKED", "/pfblockerng", msg.New(listsUnchecked))
+	} else {
+		for _, p := range r.In.Lists.Problems {
+			r.find("error", "LISTS_REFUSED", p.Path, p.Message)
+		}
+	}
+	refs := s.Refs()
+	for _, path := range slices.Sorted(maps.Keys(refs)) {
+		if r.In.Secrets[refs[path]] == "" {
+			r.find("error", "SECRET_UNRESOLVED", path, msg.New(listsSecretUnresolved))
+		}
+	}
+	content, shown := s.File(r.In.Secrets)
+	r.result.Files = append(r.result.Files, File{Path: pfblockerng.SettingsFile, Mode: "0640", Owner: "root:pfb-core", Secret: true,
+		Content: shown, real: content, Sources: []string{"/pfblockerng"}})
+	return nil
 }
 
 // listName is a name pfBlockerNG gives a set. Only such a name goes into the script, which root loads; the loader
@@ -82,7 +159,12 @@ func (f *filter) declareLists() {
 	if f.R.In.Lists == nil {
 		return
 	}
+	f.lists = map[string]map[family]string{}
 	for _, s := range f.R.In.Lists.Sets {
+		if f.lists[s.ID] == nil {
+			f.lists[s.ID] = map[family]string{}
+		}
+		f.lists[s.ID][family(s.Family)] = s.Name
 		f.set(s.Name, fmt.Sprintf("ipv%d_addr", s.Family), "interval", nil, "")
 		f.counters = append(f.counters, "counter "+s.Name+" { }")
 	}
@@ -100,28 +182,71 @@ func (f *filter) listRules(inbound, outbound bool, only string) (out listRules) 
 	}
 	for _, s := range f.R.In.Lists.Sets {
 		for _, side := range []struct {
-			on            bool
-			iface, dir    string
-			others, reset string // the chains a denied packet goes to; TCP apart when it is told
+			on                bool
+			rule              *pfblockerng.ListRule
+			iface, dir, other string
+			others, reset     string // the chains a denied packet goes to; TCP apart when it is told
 		}{
-			{inbound && s.Inbound, "iifname", "saddr", "block_drop", ""},
-			{outbound && s.Outbound, "oifname", "daddr", "block_reject", "block_reset"},
+			{inbound, s.Inbound, "iifname", "saddr", "daddr", "block_drop", ""},
+			{outbound, s.Outbound, "oifname", "daddr", "saddr", "block_reject", "block_reset"},
 		} {
-			if !side.on {
+			if !side.on || side.rule == nil {
 				continue
 			}
-			match := fmt.Sprintf("%s%s %s %s @%s", only, f.zoneMatches("uplinks", side.iface)[0], ipKey(family(s.Family)), side.dir, s.Name)
 			count, id := fmt.Sprintf("counter name %q", s.Name), fmt.Sprintf("comment %q", "list:"+s.Name)
-			switch s.Action {
-			case ListMatch:
-				out.match = append(out.match, match+" "+count)
-			case ListPermit:
-				out.permit = append(out.permit, match+" "+count+" counter accept "+id)
-			case ListDeny:
-				if side.reset != "" {
-					out.deny = append(out.deny, match+" meta l4proto tcp "+count+" counter goto "+side.reset+" "+id)
+			for _, m := range f.listMatches(s, side.rule, side.iface, side.dir, side.other) {
+				line := only + m.expr
+				switch s.Action {
+				case ListMatch:
+					// shortcut: a packet that two lines of one rule match, as its addresses or ports overlap, counts twice; make
+					// them one line should the count of such a rule matter.
+					out.match = append(out.match, line+" "+count)
+				case ListPermit:
+					out.permit = append(out.permit, line+" "+count+" counter accept "+id)
+				case ListDeny:
+					if side.reset == "" || m.protocol != "tcp" && m.protocol != "" {
+						out.deny = append(out.deny, line+" "+count+" counter goto "+side.others+" "+id)
+						continue
+					}
+					tcp := ""
+					if m.protocol == "" {
+						tcp = " meta l4proto tcp"
+					}
+					out.deny = append(out.deny, line+tcp+" "+count+" counter goto "+side.reset+" "+id)
+					if m.protocol == "" {
+						out.deny = append(out.deny, line+" "+count+" counter goto "+side.others+" "+id)
+					}
 				}
-				out.deny = append(out.deny, match+" "+count+" counter goto "+side.others+" "+id)
+			}
+		}
+	}
+	return out
+}
+
+// listMatch is what one line of a list's rule matches, and the one protocol it is for, if any.
+type listMatch struct{ expr, protocol string }
+
+// listMatches are the matches of a list's rule in one direction: its interfaces, the set at dir, and the other side's
+// addresses and ports.
+func (f *filter) listMatches(s List, r *pfblockerng.ListRule, iface, dir, other string) []listMatch {
+	zones := []match{{expr: f.zoneMatches("uplinks", iface)[0]}}
+	if len(r.Zones) > 0 {
+		zones = f.side(ruleSide{Zones: r.Zones}, iface, dir)
+	}
+	fam := family(s.Family)
+	var out []listMatch
+	for _, z := range zones {
+		for _, o := range f.side(ruleSide{Addresses: r.Addresses, Not: r.Not}, "", other) {
+			if o.fam != 0 && o.fam != fam {
+				continue
+			}
+			for _, service := range f.servicesOf(r.Ports) {
+				ports, ok := serviceMatch(service, fam)
+				if !ok {
+					continue
+				}
+				parts := []string{z.expr, fmt.Sprintf("%s %s @%s", ipKey(fam), dir, s.Name), o.expr, ports}
+				out = append(out, listMatch{strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), " "), service.Protocol})
 			}
 		}
 	}

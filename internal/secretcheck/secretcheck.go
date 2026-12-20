@@ -65,11 +65,12 @@ var pkiMakers = []string{"internal/pki.EncodeKey", "internal/pki.TLSCryptV2Serve
 
 // renderWriters are where render puts a secret into the content of a file it writes: certificate and tls-crypt keys,
 // WireGuard keys, IPsec and PPPoE secrets (whose length and characters pppoe checks first), OpenVPN passwords, and the
-// digest of the metrics password.
+// digest of the metrics password; pfblockerng.values puts the feeds' credentials into the settings file of pfBlockerNG's Core.
 var renderWriters = []string{
 	"internal/render.renderer.secret", "internal/render.renderer.secretFile", "internal/render.renderer.ipsecCertificate",
 	"internal/render.keyedCertificateFiles", "internal/render.listCertificateFiles", "internal/render.pskLine",
 	"internal/render.authFile", "internal/render.pppoePasswordWord", "internal/render.passwordDigest",
+	"internal/pfblockerng.values",
 }
 
 // signIns are where a sign-in through the OpenID Connect provider hands its secrets to what checks or sends them: the

@@ -82,6 +82,9 @@ func Network(in Input) (Result, error) {
 	r.openvpn()
 	r.virtualAddresses()
 	r.filterChains()
+	if err := r.pfblockerng(); err != nil {
+		return Result{}, err
+	}
 	r.services()
 	r.addons()
 	r.file(UnclassifiedPath, "0644", Unclassified, []string{})

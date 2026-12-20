@@ -1,20 +1,27 @@
 package render
 
 import (
+	"encoding/json"
+	"errors"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // testLists has each action, direction and family.
 func testLists(place ListPlace) *Lists {
 	return &Lists{Place: place, Sets: []List{
-		{Name: "pfB_Abuse_v4", Family: 4, Action: ListDeny, Inbound: true, Outbound: true},
-		{Name: "pfB_Abuse_v6", Family: 6, Action: ListDeny, Inbound: true, Outbound: true},
-		{Name: "pfB_Office_v4", Family: 4, Action: ListPermit, Inbound: true},
-		{Name: "pfB_Office_v6", Family: 6, Action: ListPermit, Outbound: true},
-		{Name: "pfB_Seen_v4", Family: 4, Action: ListMatch, Inbound: true, Outbound: true},
-		{Name: "pfB_Mine_v6", Family: 6, Action: ListAlias, Inbound: true, Outbound: true},
-		{Name: "crowdsec_v4", Family: 4, Action: ListDeny, Inbound: true},
+		{Name: "pfB_Abuse_v4", Family: 4, Action: ListDeny, Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}},
+		{Name: "pfB_Abuse_v6", Family: 6, Action: ListDeny, Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}},
+		{Name: "pfB_Office_v4", Family: 4, Action: ListPermit, Inbound: &pfblockerng.ListRule{}},
+		{Name: "pfB_Office_v6", Family: 6, Action: ListPermit, Outbound: &pfblockerng.ListRule{}},
+		{Name: "pfB_Seen_v4", Family: 4, Action: ListMatch, Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}},
+		{Name: "pfB_Mine_v6", Family: 6, Action: ListAlias, Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}},
+		{Name: "crowdsec_v4", Family: 4, Action: ListDeny, Inbound: &pfblockerng.ListRule{}},
 	}}
 }
 
@@ -147,4 +154,99 @@ func TestListsRefused(t *testing.T) {
 	}
 	longest := named("pfB_"+strings.Repeat("a", 24)+"_v6", 6)
 	listsScript(t, "filter-two-zones", &longest)
+}
+
+// listsFixture is a fixture's input with pfBlockerNG's section, and what Core's check would say of it.
+func listsFixture(t *testing.T, name, section string, sets ...pfblockerng.Set) Input {
+	t.Helper()
+	in := fixture(t, name)
+	var d map[string]json.RawMessage
+	if err := json.Unmarshal(in.Declaration, &d); err != nil {
+		t.Fatal(err)
+	}
+	d["pfblockerng"] = json.RawMessage(section)
+	raw, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Declaration = raw
+	in.Lists = ListsOf(raw, &pfblockerng.Report{Sets: sets}, nil)
+	in.Secrets["FEED"] = "feed-secret"
+	return in
+}
+
+const wanZone = "zon_00000001-0000-4000-8000-000000000001"
+
+// The options of each direction's rule: its interfaces, the other side's addresses and the ports.
+func TestListOptions(t *testing.T) {
+	in := listsFixture(t, "filter-two-zones", `{"ipLists":[
+		{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","inbound":{"zones":["`+wanZone+`"],"addresses":["192.0.2.7","192.0.2.0/28","2001:db8::1"],"ports":["tcp/443","icmp"]},
+		 "outbound":{"addresses":["10.0.0.0/8","10.9.0.1"],"not":true,"ports":["tcp/80","udp/53"]},"update":{"every":"never"}},
+		{"id":"ipl_2","name":"Permit","enabled":true,"family":"ipv6","action":"permit","outbound":{"addresses":["10.0.0.1"],"not":true,"ports":["icmp","icmpv6"]},"update":{"every":"never"}},
+		{"id":"ipl_3","name":"Mine","enabled":true,"family":"ipv4","action":"alias","update":{"every":"never"}},
+		{"id":"ipl_4","name":"Off","enabled":false,"family":"ipv4","action":"deny","inbound":{},"update":{"every":"never"}}],
+		"ipSettings":{"place":"ownFirst","combined":["deny"]}}`,
+		pfblockerng.Set{Name: "pfB_Deny_Aggregated_v4", Family: 4, List: "combined:deny"}, pfblockerng.Set{Name: "pfB_Deny_v4", Family: 4, List: "ipl_1"},
+		pfblockerng.Set{Name: "pfB_Permit_v6", Family: 6, List: "ipl_2"}, pfblockerng.Set{Name: "pfB_Mine_v4", Family: 4, List: "ipl_3"})
+	var d map[string]json.RawMessage
+	if err := json.Unmarshal(in.Declaration, &d); err != nil {
+		t.Fatal(err)
+	}
+	d["rules"] = json.RawMessage(`[{"id":"rul_1","name":"own","enabled":true,"action":"drop","from":{"zones":[],"addresses":["ipl_3"]},"to":{"zones":[],"addresses":["combined:deny"]},"ports":[]}]`)
+	raw, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Declaration = raw
+	result := render(t, in)
+	f, ok := nftFile(t, result)
+	if !ok || in.Lists.Place != ListsOwnFirst {
+		t.Fatalf("no filter: %+v", result.Findings)
+	}
+	matchGolden(t, "lists-options.nft.golden", f.Content)
+}
+
+func TestListsSettingsFile(t *testing.T) {
+	const section = `{"ipLists":[{"id":"ipl_1","name":"Deny","enabled":true,"family":"ipv4","action":"deny","inbound":{},"update":{"every":"never"},
+		"feeds":[{"name":"f","source":"https://x.example/{k}","format":"auto","state":"enabled","credential":"fcr_1"}]}],"credentials":[{"id":"fcr_1","secrets":{"k":{"secret":"FEED"}}}]}`
+	set := pfblockerng.Set{Name: "pfB_Deny_v4", Family: 4, List: "ipl_1"}
+	in := listsFixture(t, "filter-two-zones", section, set)
+	result := render(t, in)
+	i := slices.IndexFunc(result.Files, func(f File) bool { return f.Path == pfblockerng.SettingsFile })
+	if i < 0 || !result.Realizable {
+		t.Fatalf("%+v", result.Findings)
+	}
+	if f := result.Files[i]; !f.Secret || f.Mode != "0640" || f.Owner != "root:pfb-core" || strings.Contains(f.Content, "feed-secret") || !strings.Contains(f.Real(), "feed-secret") {
+		t.Errorf("%+v", f)
+	}
+	finding := func(name string, in Input, code, path string) {
+		t.Helper()
+		r := render(t, in)
+		if r.Realizable || !slices.ContainsFunc(r.Findings, func(f Finding) bool { return f.Code == code && f.Path == path && f.Severity == "error" }) {
+			t.Errorf("%s: %+v", name, r.Findings)
+		}
+	}
+	unchecked := in
+	unchecked.Lists = nil
+	finding("not checked", unchecked, "LISTS_UNCHECKED", "/pfblockerng")
+	finding("a list without a set", listsFixture(t, "filter-two-zones", section), "LISTS_REFUSED", "/pfblockerng/ipLists/0")
+	refused := in
+	refused.Lists = ListsOf(in.Declaration, &pfblockerng.Report{Problems: []pfblockerng.Problem{{Path: "/pfblockerng/ipLists/0/name", Message: msg.New(listsSetMissing)}}}, nil)
+	finding("refused", refused, "LISTS_REFUSED", "/pfblockerng/ipLists/0/name")
+	failed := in
+	failed.Lists = ListsOf(in.Declaration, nil, errors.New("no program"))
+	finding("the check failed", failed, "LISTS_REFUSED", "/pfblockerng")
+	unset := listsFixture(t, "filter-two-zones", section, set)
+	delete(unset.Secrets, "FEED")
+	finding("no secret", unset, "SECRET_UNRESOLVED", "/pfblockerng/credentials/0/secrets/k")
+	open := listsFixture(t, "bridge", section, set)
+	finding("no management segment", open, "MANAGEMENT_REQUIRED", "/management")
+}
+
+// A section with no list that is on renders what no section does.
+func TestListsOff(t *testing.T) {
+	in := listsFixture(t, "filter-two-zones", `{"ipLists":[{"id":"ipl_1","name":"Deny","enabled":false,"family":"ipv4","action":"deny","inbound":{},"update":{"every":"never"}}]}`)
+	if in.Lists != nil || !reflect.DeepEqual(render(t, in), render(t, fixture(t, "filter-two-zones"))) {
+		t.Fatal("lists that are off changed the render")
+	}
 }
