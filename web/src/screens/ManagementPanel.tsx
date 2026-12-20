@@ -1,4 +1,4 @@
-import { Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, MultiSelect, NumberInput, Paper, Select, Stack, Switch, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { AccordionChevron, Alert, Anchor, Badge, Button, Drawer, Fieldset, Group, MultiSelect, NumberInput, Paper, Select, Stack, Switch, Text, Textarea, TextInput, Title, UnstyledButton } from '@mantine/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useInRouterContext } from 'react-router';
 import { isAddressLiteral } from '../aliasLiteral';
@@ -24,6 +24,14 @@ interface ManagementPanelProps {
 }
 
 const fieldPattern = /^\/(?:management\/)?(segment|allowedSources|recoverySegments|zones|certificate|standby\/(?:address|gateway)|ssh\/(?:port|keys|segments))(?:\/|$)/;
+
+// The fields under Advanced, as fieldPattern names them.
+const advancedFields = ['zones', 'recoverySegments', 'standby/address', 'standby/gateway'];
+
+// sshExtras are the segments SSH listens on besides the management segment, which the engine takes among them too.
+function sshExtras(value?: ManagementConfig) {
+  return [...new Set(value?.ssh?.segments ?? [])].filter((id) => id !== value?.segment);
+}
 
 function SectionLink({ to, children }: { to: string; children: string }) {
   const inRouter = useInRouterContext();
@@ -70,9 +78,10 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
   const [certificateId, setCertificateId] = useState(initial?.value.certificate ?? '');
   const [standbyAddress, setStandbyAddress] = useState(initial?.value.standby?.address ?? '');
   const [standbyGateway, setStandbyGateway] = useState(initial?.value.standby?.gateway ?? '');
-  const [ssh, setSsh] = useState(initial?.value.ssh ?? { enabled: false, port: 22, passwords: false });
+  const [ssh, setSsh] = useState({ enabled: false, port: 22, passwords: false, ...initial?.value.ssh });
   const [sshKeys, setSshKeys] = useState((initial?.value.ssh?.keys ?? []).join('\n'));
-  const [sshSegments, setSshSegments] = useState<string[]>(() => initial?.value.ssh?.segments ?? []);
+  const [sshSegments, setSshSegments] = useState<string[]>(() => sshExtras(initial?.value));
+  const [advancedOpen, setAdvancedOpen] = useState(managementZones.length > 0 || recoverySegments.length > 0 || Boolean(standbyAddress || standbyGateway));
   const [errors, setErrors] = useState(new Map<string, string>());
   const [errorFocusTick, setErrorFocusTick] = useState(0);
   const [failure, setFailure] = useState('');
@@ -88,22 +97,25 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
     if (errorFocusTick === 0) return;
     const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled), [role="group"] ~ [role="alert"]');
     invalid?.scrollIntoView?.({ block: 'nearest' });
-    invalid?.focus?.();
+    // A checkbox group shows its error as an alert after it; the focus goes to its first box.
+    (invalid?.matches('[role="alert"]') ? invalid.parentElement?.querySelector<HTMLElement>('[role="group"] input:not(:disabled)') : invalid)?.focus();
   }, [errorFocusTick]);
 
-  const zonesById = new Map(snapshot.value.zones.map((z) => [z.id, z.name]));
+  const segments = snapshot.value.segments ?? [];
+  const zones = snapshot.value.zones ?? [];
+  const zonesById = new Map(zones.map((z) => [z.id, z.name]));
   const linksById = new Map(snapshot.value.links.map((l) => [l.id, l]));
   // Management is reached at a static IPv4 address and never reaches out; IPv6 beside it is static or delegated.
-  const segmentOptions = snapshot.value.segments.filter((seg) => seg.addressing.ipv4.mode === 'static' && (seg.addressing.ipv4.addresses?.length ?? 0) > 0 && !isUplink(seg, linksById) && !isIpv6Uplink(seg)).map((seg) => ({
+  const segmentOptions = segments.filter((seg) => seg.addressing.ipv4.mode === 'static' && (seg.addressing.ipv4.addresses?.length ?? 0) > 0 && !isUplink(seg, linksById) && !isIpv6Uplink(seg)).map((seg) => ({
     value: seg.id,
     label: segmentSummaryLabel(seg, zonesById, linksById),
   }));
   if (segmentId && !segmentOptions.some((o) => o.value === segmentId)) {
-    const current = snapshot.value.segments.find((seg) => seg.id === segmentId);
+    const current = segments.find((seg) => seg.id === segmentId);
     segmentOptions.push({ value: segmentId, label: current ? segmentSummaryLabel(current, zonesById, linksById) : t('management.missing', { id: segmentId }) });
   }
   // A recovery segment is a trusted LAN bound on this node: not the management segment, and not one that reaches out.
-  const recoveryOptions = snapshot.value.segments
+  const recoveryOptions = segments
     .filter((seg) => recoverySegments.includes(seg.id) || (seg.id !== segmentId && seg.link && !isUplink(seg, linksById) && !isIpv6Uplink(seg)))
     .map((seg) => ({ value: seg.id, label: segmentSummaryLabel(seg, zonesById, linksById) }));
   // A saved recovery segment that no longer exists stays listed, so it can be removed.
@@ -112,9 +124,9 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
   }
   // A management zone holds no segment and no OpenVPN client used as an uplink: only interfaces such as an add-on's
   // tunnel. A saved one that no longer qualifies stays listed, so it can be removed.
-  const zoneColors = new Map(snapshot.value.zones.flatMap((z) => (z.color ? [[z.id, z.color] as const] : [])));
-  const zoneOptions = snapshot.value.zones
-    .filter((z) => managementZones.includes(z.id) || (!snapshot.value.segments.some((seg) => seg.zone === z.id)
+  const zoneColors = new Map(zones.flatMap((z) => (z.color ? [[z.id, z.color] as const] : [])));
+  const zoneOptions = zones
+    .filter((z) => managementZones.includes(z.id) || (!segments.some((seg) => seg.zone === z.id)
       && !(snapshot.value.vpn?.openvpn ?? []).some((o) => o.enabled && o.role === 'client' && o.uplinkNat && o.zone === z.id)))
     .map((z) => ({ value: z.id, label: z.name }));
   for (const id of managementZones) {
@@ -123,7 +135,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
   const addressOptions = (snapshot.value.aliases?.addresses ?? [])
     .filter((a) => !isDynamicAddressAlias(a) || allowedSources.includes(a.id))
     .map((a) => ({ value: a.id, label: a.name }));
-  const selectedSegment = snapshot.value.segments.find((s) => s.id === segmentId);
+  const selectedSegment = segments.find((s) => s.id === segmentId);
   // The standby keeps one of the management segment's static IPv4 addresses; a saved one it no longer has stays listed.
   const standbyOptions = selectedSegment?.addressing.ipv4.mode === 'static' ? [...(selectedSegment.addressing.ipv4.addresses ?? [])] : [];
   if (standbyAddress && !standbyOptions.includes(standbyAddress)) standbyOptions.push(standbyAddress);
@@ -178,6 +190,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
       const fields = fieldErrors(error, fieldPattern);
       setErrors(fields);
       setFailure(saveFailure(error, fields, t('management.what')));
+      if (advancedFields.some((field) => fields.has(field))) setAdvancedOpen(true);
       if (fields.size > 0) setErrorFocusTick((t) => t + 1);
     } finally {
       submitting.current = false;
@@ -204,6 +217,7 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
             <Stack>
               <Select
                 data-autofocus
+                openOnFocus={false} // the drawer focuses it as it opens: the menu would cover the next field
                 label={t('management.segment.label')}
                 description={t('management.segment.description')}
                 placeholder={t('management.segment.placeholder')}
@@ -230,23 +244,6 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                   {t('management.linkDisabled.text')}
                 </Alert>
               )}
-              <MultiSelect
-                label={t('management.zones.label')}
-                description={t('management.zones.description')}
-                placeholder={t('management.zones.placeholder')}
-                searchable
-                clearable
-                clearButtonProps={{ 'aria-label': t('management.zones.clear') }}
-                data={zoneOptions}
-                value={managementZones}
-                error={errors.get('zones')}
-                nothingFoundMessage={zoneOptions.length === 0 ? t('management.zones.noneEligible') : t('management.zones.noMatch')}
-                renderOption={({ option }) => (option.label === t('management.missing', { id: option.value })
-                  ? <Text size="sm" className="error-text">{option.label}</Text>
-                  : <ZonePill name={option.label} color={zoneColors.get(option.value)} />)}
-                renderPill={(input) => <ZoneSelectionPill {...input} colors={zoneColors} />}
-                onChange={(next) => setManagementZones(Array.from(new Set(next)))}
-              />
               <AliasMultiSelect
                 api={api}
                 aliasType="addresses"
@@ -270,17 +267,6 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                 {t('management.sources.newAlias')}{' '}
                 <Anchor href="/firewall/aliases" target="_blank" rel="noopener noreferrer" size="xs">{t('management.sources.newAliasLink')}</Anchor>.
               </Text>
-              <MultiSelect
-                label={t('management.recovery.label')}
-                description={t('management.recovery.description')}
-                placeholder={t('management.recovery.placeholder')}
-                searchable
-                clearable
-                data={recoveryOptions}
-                value={recoverySegments}
-                error={errors.get('recoverySegments')}
-                onChange={setRecoverySegments}
-              />
               <CertificateSelect
                 label={t('management.certificate.label')}
                 description={t('management.certificate.description')}
@@ -292,27 +278,6 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                 error={errors.get('certificate')}
                 onChange={setCertificateId}
               />
-              <Fieldset legend={t('management.standby.label')} variant="filled">
-                <Stack gap="xs">
-                  <Text size="xs" c="dimmed">{t('management.standby.description')}</Text>
-                  <Select
-                    label={t('management.standby.address')}
-                    placeholder={t('management.standby.none')}
-                    clearable
-                    data={standbyOptions}
-                    value={standbyAddress || null}
-                    error={errors.get('standby/address')}
-                    onChange={(value) => setStandbyAddress(value ?? '')}
-                  />
-                  <TextInput
-                    label={t('management.standby.gateway')}
-                    placeholder="192.168.1.1"
-                    value={standbyGateway}
-                    error={errors.get('standby/gateway')}
-                    onChange={(event) => setStandbyGateway(event.currentTarget.value)}
-                  />
-                </Stack>
-              </Fieldset>
               <Fieldset legend={t('management.ssh.label')} variant="filled">
                 <Stack gap="xs">
                   <Text size="xs" c="dimmed">{t('management.ssh.description')}</Text>
@@ -329,16 +294,78 @@ function ManagementEditor({ api, initial, snapshot, canManageCertificates, onClo
                     error={errors.get('ssh/port')}
                     onChange={(value) => setSsh((s) => ({ ...s, port: typeof value === 'number' ? value : Number(value) || 0 }))}
                   />
-                  <SegmentCheckboxes label={t('management.ssh.segments')} description={t('management.ssh.segmentsHelp')}
-                    segments={snapshot.value.segments.filter((seg) => seg.id !== segmentId)} zones={snapshot.value.zones} value={sshSegments}
-                    missing={[...new Set([...(initial?.value.ssh?.segments ?? []), ...sshSegments])].filter((id) => !snapshot.value.segments.some((seg) => seg.id === id))}
-                    error={errors.get('ssh/segments')} onChange={setSshSegments} />
                   <Switch label={t('management.ssh.passwords')} description={t('management.ssh.passwordsHelp')} checked={ssh.passwords} disabled={!ssh.enabled}
                     onChange={(event) => { const passwords = event.currentTarget.checked; setSsh((s) => ({ ...s, passwords })); }} />
+                  <SegmentCheckboxes label={t('management.ssh.segments')} description={t('management.ssh.segmentsHelp')}
+                    segments={segments.filter((seg) => seg.id !== segmentId)} zones={zones} value={sshSegments}
+                    missing={[...new Set([...sshExtras(initial?.value), ...sshSegments])].filter((id) => !segments.some((seg) => seg.id === id))}
+                    empty={<Text size="sm" c="dimmed">{t('management.ssh.segmentsEmpty')}</Text>} error={errors.get('ssh/segments')} onChange={setSshSegments} />
                   <Textarea label={t('management.ssh.keys')} description={t('management.ssh.keysHelp')} placeholder={t('management.ssh.keysPlaceholder')} autosize minRows={2} maxRows={8}
                     ff="monospace" value={sshKeys} error={errors.get('ssh/keys')} onChange={(event) => setSshKeys(event.currentTarget.value)} />
                 </Stack>
               </Fieldset>
+              <Paper component="section" withBorder p="md" aria-labelledby="management-advanced">
+                <Title order={3} size="h5" id="management-advanced">
+                  <UnstyledButton className="section-toggle" aria-expanded={advancedOpen} aria-controls="management-advanced-body" onClick={() => setAdvancedOpen((open) => !open)}>
+                    <AccordionChevron aria-hidden />
+                    <span>{t('management.advanced')}</span>
+                  </UnstyledButton>
+                </Title>
+                {/* Not Collapse: a refused field in here takes the focus, which needs it shown at once. */}
+                <div id="management-advanced-body" hidden={!advancedOpen}>
+                  <Stack pt="sm">
+                    <MultiSelect
+                      label={t('management.zones.label')}
+                      description={t('management.zones.description')}
+                      placeholder={t('management.zones.placeholder')}
+                      searchable
+                      clearable
+                      clearButtonProps={{ 'aria-label': t('management.zones.clear') }}
+                      data={zoneOptions}
+                      value={managementZones}
+                      error={errors.get('zones')}
+                      nothingFoundMessage={zoneOptions.length === 0 ? t('management.zones.noneEligible') : t('management.zones.noMatch')}
+                      renderOption={({ option }) => (option.label === t('management.missing', { id: option.value })
+                        ? <Text size="sm" className="error-text">{option.label}</Text>
+                        : <ZonePill name={option.label} color={zoneColors.get(option.value)} />)}
+                      renderPill={(input) => <ZoneSelectionPill {...input} colors={zoneColors} />}
+                      onChange={(next) => setManagementZones(Array.from(new Set(next)))}
+                    />
+                    <MultiSelect
+                      label={t('management.recovery.label')}
+                      description={t('management.recovery.description')}
+                      placeholder={t('management.recovery.placeholder')}
+                      searchable
+                      clearable
+                      data={recoveryOptions}
+                      value={recoverySegments}
+                      error={errors.get('recoverySegments')}
+                      onChange={setRecoverySegments}
+                    />
+                    <Fieldset legend={t('management.standby.label')} variant="filled">
+                      <Stack gap="xs">
+                        <Text size="xs" c="dimmed">{t('management.standby.description')}</Text>
+                        <Select
+                          label={t('management.standby.address')}
+                          placeholder={t('management.standby.none')}
+                          clearable
+                          data={standbyOptions}
+                          value={standbyAddress || null}
+                          error={errors.get('standby/address')}
+                          onChange={(value) => setStandbyAddress(value ?? '')}
+                        />
+                        <TextInput
+                          label={t('management.standby.gateway')}
+                          placeholder="192.168.1.1"
+                          value={standbyGateway}
+                          error={errors.get('standby/gateway')}
+                          onChange={(event) => setStandbyGateway(event.currentTarget.value)}
+                        />
+                      </Stack>
+                    </Fieldset>
+                  </Stack>
+                </div>
+              </Paper>
             </Stack>
           </Fieldset>
           <Group justify="flex-end" gap="xs" className="drawer-actions">
@@ -373,7 +400,7 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
   const mgmtCert = mgmt?.certificate ? certificatesById.get(mgmt.certificate) : undefined;
   const sources = mgmt?.allowedSources ?? [];
   const recovery = mgmt?.recoverySegments ?? [];
-  const sshSegments = (mgmt?.ssh?.enabled && mgmt.ssh.segments) || [];
+  const sshSegments = mgmt?.ssh?.enabled ? sshExtras(mgmt) : [];
   const extraZones = Array.from(new Set(mgmt?.zones ?? []));
 
   const segmentBadge = (id: string) => {
@@ -410,7 +437,7 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
     }
   }
 
-  const canConfigure = Boolean(snapshot && canWrite && (snapshot.value.segments.length > 0 || Boolean(mgmt)));
+  const canConfigure = Boolean(snapshot && canWrite && (segmentsById.size > 0 || Boolean(mgmt)));
 
   return (
     <>
@@ -506,7 +533,7 @@ export function ManagementPanel({ api, snapshot, webCertificateSha256, canWrite,
                   <Text size="sm" c="dimmed">{t('management.summary.ssh')}</Text>
                   <Text size="sm">
                     {!mgmt.ssh?.enabled ? t('management.summary.sshOff')
-                      : t(mgmt.ssh.passwords ? 'management.summary.sshPasswords' : 'management.summary.sshKeys', { port: mgmt.ssh.port })}
+                      : t(mgmt.ssh.passwords ? 'management.summary.sshPasswords' : 'management.summary.sshKeys', { port: mgmt.ssh.port ?? 22 })}
                   </Text>
                   {sshSegments.length > 0 && <Text size="sm" c="dimmed">{t('management.summary.sshAlso')}</Text>}
                   {sshSegments.map(segmentBadge)}

@@ -86,3 +86,14 @@ func TestSSHListensOnTheChosenSegments(t *testing.T) {
 		t.Errorf("the choice changed the filter:\n%s", chosen)
 	}
 }
+
+// A chosen segment whose link is off has no interface to name.
+func TestSSHLeavesOutAnUnusableSegment(t *testing.T) {
+	r := render(t, change(t, change(t, fixture(t, "filter-two-zones"), withSSH(true, 22, false)), func(d map[string]any) {
+		d["links"].([]any)[0].(map[string]any)["enabled"] = false
+		d["management"].(map[string]any)["ssh"].(map[string]any)["segments"] = []any{"seg_00000001-0000-4000-8000-000000000001"}
+	}))
+	if conf := metricsFile(t, r, SSHConfig).Content; !strings.Contains(conf, "\n# listen-interfaces [\"ens19\"]\n") || strings.Contains(conf, "ens18") {
+		t.Errorf("sshd_config:\n%s", conf)
+	}
+}

@@ -76,7 +76,7 @@ func (r Realizer) sshAddresses(ctx context.Context, conf []byte) (file []byte, u
 	}
 	zones, _ := os.ReadFile(r.Root + ZoneEnv)
 	recovery, _ := os.ReadFile(r.Root + RecoveryEnv)
-	want = append(webListenAddresses(zones), webListenAddresses(recovery)...)
+	want = webListenAddresses(zones)
 	var held []heldAddress
 	renamed, err := r.currentNames(ctx, conf)
 	if err == nil {
@@ -140,7 +140,8 @@ func (r Realizer) followSSH(ctx context.Context) error {
 		return err
 	}
 	if _, err := r.Run(ctx, "/usr/bin/systemctl", "restart", sshUnit); err != nil {
-		// Without the file the next sync restarts sshd again, also for an address that only went.
+		// Without the file the next sync restarts sshd again, also for an address that only went: sshd would go on
+		// answering on it, should it come back on an interface SSH does not listen on.
 		return errors.Join(fmt.Errorf("restart %s: %w", sshUnit, err), os.Remove(r.Root+sshListen))
 	}
 	return nil
@@ -167,10 +168,9 @@ func (r Realizer) sshListening(ctx context.Context, conf []byte, addrs []netip.A
 		}
 		host, _, _ := net.SplitHostPort(fields[3])
 		a, err := netip.ParseAddr(host)
-		if host == "*" || err == nil && a.IsUnspecified() {
-			return true, nil
+		if err == nil {
+			taken = append(taken, a)
 		}
-		taken = append(taken, a)
 	}
 	return !slices.ContainsFunc(addrs, func(a netip.Addr) bool { return !slices.Contains(taken, a) }), nil
 }

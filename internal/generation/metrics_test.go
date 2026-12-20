@@ -366,8 +366,8 @@ func TestSyslogQueueOfRender(t *testing.T) {
 }
 
 // The listener finds its interfaces by name: at a boot that names a card differently it is given the name of now, and no
-// other card for one that is gone. A username that reads like a card's name stays.
-func TestBootGivesMetricsTheCardsNames(t *testing.T) {
+// other card for one that is gone, whatever brings the generation back. A username that reads like a card's name stays.
+func TestMetricsGetsTheCardsNames(t *testing.T) {
 	b := newBench(t)
 	const conf = `{"interfaces":["br0",%s],"addresses":null,"port":9100,"auth":{"method":"basic","username":"eth7"}}`
 	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, metricsConf: fmt.Sprintf(conf, `"eth7","eth9"`),
@@ -382,7 +382,27 @@ func TestBootGivesMetricsTheCardsNames(t *testing.T) {
 	if err := b.r.Boot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := os.ReadFile(b.r.Root + metricsConf); err != nil || string(got) != fmt.Sprintf(conf, `"eth0","gone:1"`) {
-		t.Fatalf("metrics.json = %s, %v", got, err)
+	named := func(when string) {
+		t.Helper()
+		if got, err := os.ReadFile(b.r.Root + metricsConf); err != nil || string(got) != fmt.Sprintf(conf, `"eth0","gone:1"`) {
+			t.Fatalf("%s: metrics.json = %s, %v", when, got, err)
+		}
 	}
+	named("booted")
+	// The generation from before the rename comes back with the names of now, after a rollback and after an apply that fails.
+	next := map[string]string{"50-andaru-eth0.network": uplinkStatic, metricsConf: fmt.Sprintf(conf, `"eth0"`), filterEntry: script("bb")}
+	id = b.gen(next)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+		t.Fatal(err)
+	}
+	named("rolled back")
+	b.net.crashes = map[string]bool{sshUnit: true}
+	next[sshConf] = "Port 22\n"
+	if err := b.r.Activate(t.Context(), b.gen(next)); err == nil {
+		t.Fatal("the apply did not fail")
+	}
+	named("apply failed")
 }

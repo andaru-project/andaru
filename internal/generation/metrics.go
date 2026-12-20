@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"regexp"
 	"slices"
@@ -77,14 +78,24 @@ func (r Realizer) runOn(ctx context.Context, unit string, from, to []placed, pat
 
 var metricsInterfaces = regexp.MustCompile(`"interfaces":\[[^\]]*\]`)
 
-// renameMetrics gives the metrics listener's interfaces in set the names their cards have now, as loadFilter gives them
-// to the filter at path. shortcut: at boot only, so a rollback to a generation from before a card got another name
-// leaves the listener without that card until the next apply or boot; do it in every activation if cards are ever
-// renamed while the box runs.
-func (r Realizer) renameMetrics(ctx context.Context, path string, set []placed) error {
+// renameMetrics gives the metrics listener's interfaces in set, g's files, the names their cards have now, as loadFilter
+// gives them to g's filter. A boot, a rollback and an apply that fails bring back a generation that may be from before a
+// card got another name; an apply's own was rendered just before, with the names of now. A failure leaves the names as
+// they are: the listener alone misses a card.
+func (r Realizer) renameMetrics(ctx context.Context, g Generation, set []placed) {
+	if err := r.renamedMetrics(ctx, g, set); err != nil {
+		slog.Error("find the metrics listener's interfaces", "error", err)
+	}
+}
+
+func (r Realizer) renamedMetrics(ctx context.Context, g Generation, set []placed) error {
 	i := slices.IndexFunc(set, func(f placed) bool { return f.path == metricsConf })
 	if i < 0 {
 		return nil
+	}
+	path, _, ok, err := r.filter(g)
+	if err != nil || !ok {
+		return err
 	}
 	data := set[i].data
 	at := metricsInterfaces.FindIndex(data)

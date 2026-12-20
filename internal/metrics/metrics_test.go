@@ -21,6 +21,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -357,4 +358,25 @@ func selfSigned(t *testing.T) (certPEM, keyPEM []byte) {
 		t.Fatal(err)
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+}
+
+// The listener takes the configured addresses and those its interfaces hold, and no other interface's.
+func TestListenAddressesAreTheInterfacesOwn(t *testing.T) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lo := slices.IndexFunc(ifaces, func(i net.Interface) bool { return i.Flags&net.FlagLoopback != 0 })
+	if lo < 0 {
+		t.Skip("no loopback interface")
+	}
+	given, home := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("127.0.0.1")
+	config := Config{Addresses: []netip.Addr{given}, Interfaces: []string{ifaces[lo].Name}}
+	if got, err := listenAddresses(config); err != nil || !slices.Contains(got, given) || !slices.Contains(got, home) {
+		t.Errorf("on loopback: %v, %v", got, err)
+	}
+	config.Interfaces = []string{"gone:0"}
+	if got, err := listenAddresses(config); err != nil || !slices.Equal(got, config.Addresses) {
+		t.Errorf("on an interface that is not there: %v, %v", got, err)
+	}
 }

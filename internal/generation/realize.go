@@ -1078,6 +1078,7 @@ func (r Realizer) Activate(ctx context.Context, id int) (result error) {
 		if ran, err = read(dir, *p.Live, p); err == nil {
 			earlier = &ran
 			restored, err = r.files(ran)
+			r.renameMetrics(restore, ran, restored)
 		}
 	}
 	if err == nil {
@@ -1337,6 +1338,7 @@ func (r Realizer) fallback(ctx context.Context, p Pointers, previous *int, resto
 			}
 		}
 		if err == nil {
+			r.renameMetrics(try, g, set)
 			err = restore(try, set, &g, ok)
 		}
 		cancel()

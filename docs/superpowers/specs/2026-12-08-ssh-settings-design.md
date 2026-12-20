@@ -41,6 +41,13 @@ Issue: [#574](https://github.com/andaru-project/andaru/issues/574). Andaru had n
   goes on with the others; the sync restarts it once such an address is there and nothing listens on it. A restart
   ends the listening sshd alone (`KillMode=process`): open sessions stay. Link-local addresses are left out, as for
   the web interface. The filter's rules stay as a second barrier.
+- **The gap after an address arrives.** sshd does not retry an address it could not bind. SSH on an address that comes
+  after sshd started (at boot, when a cable is plugged back in, when an address changes, while IPv6 checks for a
+  duplicate, for a virtual address after a failover) waits for the sync, at most one minute. The web interface has no
+  such gap on its static addresses, which it binds before the box holds them (`IP_FREEBIND`). This is accepted rather
+  than `ip_nonlocal_bind`, which would change every program on the box. Loopback always binds, so sshd reads as running
+  even when another process holds the management address and port; port validation prevents that for Andaru's own
+  services, add-ons and port forwards.
 - **Further segments.** `segments` (up to 64, none by default) names more segments, a WAN one included, on whose
   interfaces' addresses sshd listens too, followed in the same way. The choice only makes sshd listen: the filter does
   not change, so a firewall rule must also allow SSH there, and `allowedSources`, when set, still drops every other
@@ -110,5 +117,5 @@ does not take on.
 
 ## Web UI
 
-- Network, Interfaces, Management access: an SSH block (enable, port, further segments, accept the admin
-  password, admin's keys one per line) and a summary line.
+- Network, Interfaces, Management access: an SSH block (enable, port, accept the admin password, further segments,
+  admin's keys one per line) and a summary line.
