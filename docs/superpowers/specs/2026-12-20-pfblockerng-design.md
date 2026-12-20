@@ -100,14 +100,15 @@ the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLis
 
 | Field | Core's | Notes |
 | --- | --- | --- |
-| `name`, `description` | `name` | 1 to 24 of `0-9A-Za-z_`, once for each family, as the set's name holds it. `DNSBLIP` and the names of the continents are Core's own |
+| `name` | `name` | 1 to 24 of `0-9A-Za-z_`, once for each family, as the set's name holds it. `DNSBLIP` and the names of the continents are Core's own |
+| `description` | None | For the administrator |
 | `enabled` | `action`: `Disabled` | A list that is on needs a feed that is on, or entries |
 | `family` | The projection | `ipv4`, `ipv6` |
 | `action` | `action`, `listClass` | `deny`, `permit`, `match`, or `alias`, which has no rule |
 | `contents` | `listClass` | Of an `alias` only: what Core prepares it as, `deny`, `permit`, `match` or `native`. Left out: `native`, the list as it is |
 | `inbound`, `outbound` | The direction in `action` | Each is the rule of one direction; one of the two is needed, and none for an `alias` |
 | `update` | `updateFrequency`, `schedule.groups` | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
-| `downloadFrom` | `bindAddress` | An IP address of the box, as Core takes |
+| `downloadFrom` | `bindAddress` | An IP address of the box. Core uses it for every download but `rsync` |
 | `script` | `preScript` | One of the Starlark scripts that pfBlockerNG ships for IP lists |
 | `entries`, `resolveEntries` | `customList`, `whoisConvert` | The text typed by hand; whether it holds domains and AS numbers to look up |
 | `feeds` | `feeds` | See below |
@@ -116,14 +117,16 @@ The rule of a direction (`inbound`, `outbound`) is Andaru's own, as Core does no
 `zones` (the interfaces; none means every uplink), `addresses` and `not` (the other side: address aliases and literals),
 and `ports` (port aliases and literals, which hold the protocol, as in a firewall rule).
 
-A feed has a `name` (Core's `header`, once for each family), a `source` (`url`: a URL, a domain or an AS number), a
+A feed has a `name` (Core's `header`, once for each family, and not `<list>_custom`, which is the feed that Core makes of a
+list's `entries`), a `source` (`url`: a URL, a domain or an AS number), a
 `format` (`auto`, `regex`, `whois`, `asn`, `rsync`), a `state` (`enabled`, `disabled`, `hold`, `flex`), and how it uses
 a set of credentials: `credential`, `userField`, `passwordField` and `headers`. `{field}` in the source or in a header's
 value stands for one of the set's values.
 
 **Credentials** (`pfblockerng.credentials`) are Core's credential sets: a name, and `secrets`, the references to the
-stored secrets by field, as a dynamic DNS entry has them. An `rsync` feed takes no set in Core, so its user and password
-go into the feed's own `credentials`, which a URL's user and password go into as well.
+stored secrets by field, as a dynamic DNS entry has them. Core signs in with a set over http and https only, so the user
+and password of an `ftp` feed go into the feed's own `credentials`. It signs in to no `rsync` server: such a feed takes no
+credentials.
 
 **The settings of all IP lists** (`pfblockerng.ipSettings`):
 
@@ -138,7 +141,7 @@ go into the feed's own `credentials`, which a URL's user and password go into as
 | `proxy`: `url`, `username`, `password` | `ingest`: `proxyUrl`, `proxyUser`, `proxyPassword` |
 | `ipinfoToken` | `extras.ipinfoToken`, for AS numbers |
 
-Without this object Core's own defaults apply, and the lists come first.
+Without this object each of these fields has Core's own default, and the lists come first.
 
 - **An alias list, and a combined set, can be an address** of the administrator's own rules, by its ID or as `combined:…`.
   The search for aliases offers the lists that are on when asked with `lists=true`, but not the combined sets.
@@ -150,8 +153,8 @@ Without this object Core's own defaults apply, and the lists come first.
 - **The revision is made from the document without its secrets, and their names and versions,** so the same
   configuration gives the same file, and another value of a secret another revision. The values themselves are not in
   it: Core logs the revision and a preview shows it, and a weak password could be guessed from it.
-- **The lists have an order,** which the administrator sets: with `deduplicate`, Core keeps an address that several lists
-  of a class hold in the first of them.
+- **The lists have an order,** which the administrator sets: with `deduplicate`, Core keeps an address that several Deny
+  lists hold in the first of them.
 - **Refused before Core sees it:** what the tables above exclude, references to what is not there, and a credential field
   that its set does not have, which Core would find only at the download. Everything else is Core's to judge.
 - **Refused on Core's answer:** what it refuses, and a list that it names no set for, as its name is that of a combined one
@@ -224,7 +227,8 @@ the script.
 - **Each list has the rule options it has on pfSense:** protocol, ports, the other side's addresses and the interfaces
   from slice 4 on, and logging from slice 8 on. They are in Andaru's configuration, as Core does not know them.
 - **A rule's `addresses` and `ports` are compared with the packet after NAT,** as those of own rules are: an inbound rule
-  for a forwarded port names the internal address and port.
+  for a forwarded port names the internal address and port. Source NAT comes later, so an outbound rule names the sender's own
+  address.
 
 **CrowdSec** uses the same files, lock, counters and kind of rule as the lists. Two things differ: Core changes its sets as
 decisions arrive, without an Update, and `--check-settings` does not name them, so Andaru declares them when CrowdSec is on.
@@ -246,9 +250,9 @@ and its servers can be in any country. The listeners of WireGuard, IPsec and Ope
 - With the default, published services are protected too. With the other two, the Deny rules come after the rules that
   accept port forwards, so **Deny lists do not filter forwarded ports**. The page (slice 5) says so beside the setting.
 - With the other two, a Deny list after the own rules refuses nothing more for forwarded and inbound traffic: what no rule
-  accepted is dropped by the default policy anyway. It still counts and logs, and it still refuses the firewall's own
+  accepted is dropped by the default policy anyway. It still counts, and it still refuses the firewall's own
   outgoing traffic. The page says so beside the setting.
-- Match rules only count and log, so they stand first with every setting.
+- Match rules only count, and log from slice 8 on, so they stand first with every setting.
 - The firewall's own outgoing traffic has no own rules, so there the place changes nothing.
 - The Rules page shows the lists' rules as a block in the place they have.
 
@@ -417,7 +421,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | --- | --- | --- |
 | `--check-settings` gives English messages, in `fieldErrors` and `faults` | Each has to be a code with arguments, to be translated. Until then they are the detail of a translated message | Slice 4 |
 | `--check-settings` accepts a feed's set of credentials, and a list script, that do not exist | Andaru checks both itself, as Core finds out only at the download | None |
-| An `rsync` feed takes no set of credentials | Andaru writes its user and password into the feed, and refuses a `{field}` in its source | None |
+| Core signs in to no `rsync` server, and uses no chosen source address for one | Andaru refuses credentials for such a feed | None |
 | With a settings file, an Update's issues go to the log only | No notification of a failed download. Core's API should answer them, as the codes it already has | Slice 4 |
 | With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
 | Core reads `dns_platform.json` in its state folder only | It needs a flag for the path | Slice 7 |

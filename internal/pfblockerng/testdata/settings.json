@@ -80,10 +80,21 @@
                 "basicUser": "",
                 "credential": "",
                 "credentials": "some%2Fone:s3cret-token",
+                "format": "auto",
+                "header": "ftp",
+                "headers": [],
+                "state": "hold",
+                "url": "ftp://z.example/a"
+              },
+              {
+                "basicPassword": "",
+                "basicUser": "",
+                "credential": "",
+                "credentials": "",
                 "format": "rsync",
                 "header": "sync",
                 "headers": [],
-                "state": "hold",
+                "state": "enabled",
                 "url": "rsync://z.example/a"
               }
             ],
@@ -240,5 +251,5 @@
       }
     }
   },
-  "revision": 416149510908373
+  "revision": 4146750208101141
 }

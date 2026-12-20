@@ -548,9 +548,6 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	if err := r.metrics(ctx, from, to); err != nil {
 		return err
 	}
-	if err := r.pfblockerng(ctx, from, to); err != nil {
-		return err
-	}
 	if err := r.ssh(ctx, from, to); err != nil {
 		return err
 	}
@@ -563,7 +560,11 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 	if err := r.addons(ctx, from, to); err != nil {
 		return err
 	}
-	return r.web(ctx, from, to)
+	if err := r.web(ctx, from, to); err != nil {
+		return err
+	}
+	// Last: what keeps Core or the Outpost from starting keeps nothing else from coming up, SSH and the web interface least.
+	return r.pfblockerng(ctx, from, to)
 }
 
 // dropStaleIPv6 removes the dynamic IPv6 addresses, and their prefix routes, left on a link whose new file takes none.

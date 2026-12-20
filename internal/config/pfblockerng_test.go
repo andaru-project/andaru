@@ -66,7 +66,8 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 				pfbFeedMap(map[string]any{"name": "a", "source": "https://x.example/{token}", "credential": pfbCreds, "userField": "user", "passwordField": "token"}),
 				pfbFeedMap(map[string]any{"name": "b", "credential": pfbCreds, "headers": []any{map[string]any{"name": "X-Key", "value": "k {token}"}}}),
 				pfbFeedMap(map[string]any{"name": "c", "source": "AS64500", "format": "asn", "state": "hold"}),
-				pfbFeedMap(map[string]any{"name": "d", "source": "rsync://x.example/a", "format": "rsync", "credential": pfbCreds, "passwordField": "token"}),
+				pfbFeedMap(map[string]any{"name": "d", "source": "ftp://x.example/a", "credential": pfbCreds, "passwordField": "token"}),
+				pfbFeedMap(map[string]any{"name": "r", "source": "rsync://x.example/a", "format": "rsync"}),
 				pfbFeedMap(map[string]any{"name": "e", "source": "file:///var/lib/pfblockerng/feeds/a.txt"}),
 			}}),
 		// The other family may use the same name, for the list and for a feed.
@@ -100,35 +101,35 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		fields map[string]any
 		path   string
 	}{
-		"name with a hyphen":        {map[string]any{"name": "a-b"}, p + "/name"},
-		"name too long":             {map[string]any{"name": strings.Repeat("a", 25)}, p + "/name"},
-		"GeoIP":                     {feed(map[string]any{"format": "geoip"}), p + "/feeds/0/format"},
-		"own script":                {map[string]any{"script": "mine.star"}, p + "/script"},
-		"shell script":              {map[string]any{"script": "ip_pre_mine.sh"}, p + "/script"},
-		"Core's field names":        {map[string]any{"customList": "192.0.2.1"}, p},
-		"no direction":              {map[string]any{"inbound": nil, "outbound": nil}, p + "/action"},
-		"alias with a rule":         {map[string]any{"action": "alias"}, p + "/action"},
-		"deny prepared as permit":   {map[string]any{"contents": "permit"}, p + "/contents"},
-		"on and empty":              {map[string]any{"feeds": []any{pfbFeedMap(map[string]any{"state": "disabled"})}}, p + "/feeds"},
-		"download address":          {map[string]any{"downloadFrom": "wan"}, p + "/downloadFrom"},
-		"missing zone":              {rule(map[string]any{"zones": []any{"zon_00000000-0000-4000-8000-0000000000ff"}}), p + "/outbound/zones/0"},
-		"the firewall as a zone":    {rule(map[string]any{"zones": []any{"zon_firewall"}}), p + "/outbound/zones/0"},
-		"missing address":           {rule(map[string]any{"addresses": []any{"adr_00000000-0000-4000-8000-0000000000ff"}}), p + "/outbound/addresses/0"},
-		"other family":              {rule(map[string]any{"addresses": []any{"2001:db8::1"}}), p + "/outbound/addresses"},
-		"port of the other family":  {rule(map[string]any{"ports": []any{"icmpv6"}}), p + "/outbound/ports"},
-		"missing port":              {rule(map[string]any{"ports": []any{"443"}}), p + "/outbound/ports/0"},
-		"nothing left out":          {rule(map[string]any{"not": true}), p + "/outbound/not"},
-		"feed name twice":           {map[string]any{"feeds": []any{pfbFeedMap(nil), pfbFeedMap(nil)}}, p + "/feeds/1/name"},
-		"unknown credentials":       {feed(map[string]any{"credential": "fcr_00000000-0000-4000-8000-0000000000ff"}), p + "/feeds/0/credential"},
-		"sign-in without any":       {feed(map[string]any{"passwordField": "token"}), p + "/feeds/0/credential"},
-		"field not in the set":      {feed(map[string]any{"credential": pfbCreds, "userField": "nobody"}), p + "/feeds/0/userField"},
-		"field in the source":       {feed(map[string]any{"credential": pfbCreds, "source": "https://x.example/{token}/{key}"}), p + "/feeds/0/source"},
-		"field in a header":         {feed(map[string]any{"credential": pfbCreds, "headers": []any{map[string]any{"name": "X", "value": "{key}"}}}), p + "/feeds/0/headers/0/value"},
-		"credentials for an AS":     {feed(map[string]any{"credential": pfbCreds, "source": "AS1", "format": "asn"}), p + "/feeds/0/credential"},
-		"headers over rsync":        {feed(map[string]any{"credential": pfbCreds, "format": "rsync", "headers": []any{map[string]any{"name": "X", "value": "{token}"}}}), p + "/feeds/0/headers"},
-		"a field in rsync's source": {feed(map[string]any{"credential": pfbCreds, "format": "rsync", "source": "rsync://x.example/{token}", "passwordField": "token"}), p + "/feeds/0/source"},
-		"a field in ftp's source":   {feed(map[string]any{"credential": pfbCreds, "source": "ftp://x.example/{token}", "passwordField": "token"}), p + "/feeds/0/source"},
-		"headers over ftp":          {feed(map[string]any{"credential": pfbCreds, "source": "ftp://x.example/a", "passwordField": "token", "headers": []any{map[string]any{"name": "X", "value": "{token}"}}}), p + "/feeds/0/headers"},
+		"name with a hyphen":       {map[string]any{"name": "a-b"}, p + "/name"},
+		"name too long":            {map[string]any{"name": strings.Repeat("a", 25)}, p + "/name"},
+		"GeoIP":                    {feed(map[string]any{"format": "geoip"}), p + "/feeds/0/format"},
+		"own script":               {map[string]any{"script": "mine.star"}, p + "/script"},
+		"shell script":             {map[string]any{"script": "ip_pre_mine.sh"}, p + "/script"},
+		"Core's field names":       {map[string]any{"customList": "192.0.2.1"}, p},
+		"no direction":             {map[string]any{"inbound": nil, "outbound": nil}, p + "/action"},
+		"alias with a rule":        {map[string]any{"action": "alias"}, p + "/action"},
+		"deny prepared as permit":  {map[string]any{"contents": "permit"}, p + "/contents"},
+		"on and empty":             {map[string]any{"feeds": []any{pfbFeedMap(map[string]any{"state": "disabled"})}}, p + "/feeds"},
+		"download address":         {map[string]any{"downloadFrom": "wan"}, p + "/downloadFrom"},
+		"missing zone":             {rule(map[string]any{"zones": []any{"zon_00000000-0000-4000-8000-0000000000ff"}}), p + "/outbound/zones/0"},
+		"the firewall as a zone":   {rule(map[string]any{"zones": []any{"zon_firewall"}}), p + "/outbound/zones/0"},
+		"missing address":          {rule(map[string]any{"addresses": []any{"adr_00000000-0000-4000-8000-0000000000ff"}}), p + "/outbound/addresses/0"},
+		"other family":             {rule(map[string]any{"addresses": []any{"2001:db8::1"}}), p + "/outbound/addresses"},
+		"port of the other family": {rule(map[string]any{"ports": []any{"icmpv6"}}), p + "/outbound/ports"},
+		"missing port":             {rule(map[string]any{"ports": []any{"443"}}), p + "/outbound/ports/0"},
+		"nothing left out":         {rule(map[string]any{"not": true}), p + "/outbound/not"},
+		"feed name twice":          {map[string]any{"feeds": []any{pfbFeedMap(nil), pfbFeedMap(nil)}}, p + "/feeds/1/name"},
+		"unknown credentials":      {feed(map[string]any{"credential": "fcr_00000000-0000-4000-8000-0000000000ff"}), p + "/feeds/0/credential"},
+		"sign-in without any":      {feed(map[string]any{"passwordField": "token"}), p + "/feeds/0/credential"},
+		"field not in the set":     {feed(map[string]any{"credential": pfbCreds, "userField": "nobody"}), p + "/feeds/0/userField"},
+		"field in the source":      {feed(map[string]any{"credential": pfbCreds, "source": "https://x.example/{token}/{key}"}), p + "/feeds/0/source"},
+		"field in a header":        {feed(map[string]any{"credential": pfbCreds, "headers": []any{map[string]any{"name": "X", "value": "{key}"}}}), p + "/feeds/0/headers/0/value"},
+		"credentials for an AS":    {feed(map[string]any{"credential": pfbCreds, "source": "AS1", "format": "asn"}), p + "/feeds/0/credential"},
+		"credentials for rsync":    {feed(map[string]any{"credential": pfbCreds, "source": "rsync://x.example/a", "format": "rsync", "passwordField": "token"}), p + "/feeds/0/credential"},
+		"the name of the entries":  {feed(map[string]any{"name": "Abuse_custom"}), p + "/feeds/0/name"},
+		"a field in ftp's source":  {feed(map[string]any{"credential": pfbCreds, "source": "ftp://x.example/{token}", "passwordField": "token"}), p + "/feeds/0/source"},
+		"headers over ftp":         {feed(map[string]any{"credential": pfbCreds, "source": "ftp://x.example/a", "passwordField": "token", "headers": []any{map[string]any{"name": "X", "value": "{token}"}}}), p + "/feeds/0/headers"},
 	} {
 		t.Run(name, func(t *testing.T) { refusedAt(t, pfbFixture(t, pfbListMap(c.fields)), c.path) })
 	}
@@ -208,7 +209,7 @@ func TestPfBlockerNGChanges(t *testing.T) {
 	}
 	// Credentials in use stay.
 	_, err = run(t, &s, `{"operations":[{"op":"delete","collection":"pfblockerng.credentials","id":"`+creds+`","expectedVersion":"`+version("pfblockerng.credentials", creds)+`"}]}`)
-	if !strings.Contains(faultText(err), string(changesObjectStillReferenced)) && !strings.Contains(faultText(err), "still") {
+	if !strings.Contains(faultText(err), string(changesObjectStillReferenced)) {
 		t.Fatalf("delete: %s", faultText(err))
 	}
 	// A secret Core cannot use is refused where it is written.

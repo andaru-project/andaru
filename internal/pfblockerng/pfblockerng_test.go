@@ -21,7 +21,8 @@ const declaration = `{"links":[],"pfblockerng":{"ipLists":[
 	 "entries":"198.51.100.0/24\n","feeds":[
 		{"name":"basic","source":"https://x.example/{token}","format":"auto","state":"enabled","credential":"fcr_2","userField":"user","passwordField":"token"},
 		{"name":"header","source":"https://y.example/a","format":"regex","state":"flex","credential":"fcr_2","headers":[{"name":"X-Key","value":"k {token}"}]},
-		{"name":"sync","source":"rsync://z.example/a","format":"rsync","state":"hold","credential":"fcr_2","userField":"user","passwordField":"token"}]},
+		{"name":"ftp","source":"ftp://z.example/a","format":"auto","state":"hold","credential":"fcr_2","userField":"user","passwordField":"token"},
+		{"name":"sync","source":"rsync://z.example/a","format":"rsync","state":"enabled"}]},
 	{"id":"ipl_2","name":"Abuse","enabled":true,"family":"ipv6","action":"alias","update":{"every":"never"},"entries":"2001:db8::/32\n"},
 	{"id":"ipl_3","name":"Off","enabled":false,"family":"ipv4","action":"permit","inbound":{},"update":{"every":"12h","at":{"weekday":7,"hour":0,"minute":0}},
 	 "feeds":[{"name":"as","source":"AS64500","format":"asn","state":"enabled"}]}],
@@ -62,7 +63,7 @@ func TestFileGolden(t *testing.T) {
 			t.Errorf("the shown content holds a secret:\n%s", shown)
 		}
 	}
-	if strings.Count(shown, "<redacted>") != 4 { // the two fields, the proxy's password and the token; rsync's two are escaped
+	if strings.Count(shown, "<redacted>") != 4 { // the two fields, the proxy's password and the token; ftp's two are escaped
 		t.Errorf("%d redacted:\n%s", strings.Count(shown, "<redacted>"), shown)
 	}
 }
@@ -236,8 +237,8 @@ func TestCheckAfterAnUpgrade(t *testing.T) {
 	if err := os.WriteFile(c.File, []byte(`{"format":1,"revision":1,"projections":{"dns":{"values":{"old":true}}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Check(t.Context(), json.RawMessage(declaration), secrets); err != nil {
-		t.Fatal(err)
+	if r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets); err != nil || r == nil {
+		t.Fatal(r, err)
 	}
 }
 
@@ -256,12 +257,12 @@ func TestCheckFails(t *testing.T) {
 			}
 		})
 	}
-	if _, err := (Checker{Program: "/nowhere/pfb-core", File: "/nowhere/settings.json"}).Check(t.Context(), json.RawMessage(declaration), secrets); err == nil {
-		t.Fatal("a missing program judged the document")
+	if _, err := (Checker{Program: "/nowhere/pfb-core", File: "/nowhere/settings.json"}).Check(t.Context(), json.RawMessage(declaration), secrets); err == nil || err.(*msg.Error).Key != checkFailed {
+		t.Fatalf("a missing program: %v", err)
 	}
 	// A check that would succeed, with no time left for it: by its own limit, and by the caller's.
 	c, _ := fake(t, `echo '{}'`)
-	c.limit = time.Nanosecond
+	c.limit = -1
 	late, cancel := context.WithDeadline(t.Context(), time.Unix(1, 0))
 	defer cancel()
 	for ctx, c := range map[context.Context]Checker{t.Context(): c, late: {Program: c.Program, File: c.File}} {

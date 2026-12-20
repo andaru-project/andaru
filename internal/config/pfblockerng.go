@@ -183,7 +183,7 @@ func (p *pfbSettings) listAddresses() map[string][]int {
 			out[l.ID] = []int{l.family()}
 		}
 	}
-	if p.IPSettings != nil {
+	if p.IPSettings != nil && p.realized() {
 		for _, class := range p.IPSettings.Combined {
 			out["combined:"+class] = []int{4, 6}
 		}
@@ -237,6 +237,9 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 	}
 	clear(seen)
 	feeds := map[string]bool{}
+	for _, l := range s.IPLists {
+		feeds[l.Family+" "+l.Name+"_custom"] = true // the feed that Core makes of the list's entries
+	}
 	for i := range s.IPLists {
 		l := &s.IPLists[i]
 		p := fmt.Sprintf("/pfblockerng/ipLists/%d", i)
@@ -305,11 +308,11 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 				continue
 			case f.Credential == "":
 				continue // a brace in a source of a feed without credentials is only a brace
-			case f.Format == "whois" || f.Format == "asn":
+			case f.Format == "whois" || f.Format == "asn" || f.Format == "rsync": // Core signs in to no rsync server
 				bad(fp+"/credential", msg.New(pfblockerngCredentialNotTaken))
 				continue
 			}
-			if f.Format == "rsync" || f.UserField+f.PasswordField != "" && pfblockerng.HoldsSignIn(f.Format, f.Source) {
+			if f.UserField+f.PasswordField != "" && pfblockerng.HoldsSignIn(f.Source) {
 				if len(f.Headers) > 0 {
 					bad(fp+"/headers", msg.New(pfblockerngHeadersNotTaken))
 				}

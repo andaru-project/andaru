@@ -44,7 +44,7 @@ func TestPfBlockerNGLists(t *testing.T) {
 	}
 	creds := valueID(t, apiObject(t, w))
 	list := `{"name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"update":{"every":"daily"},"feeds":[{"name":"f","source":"https://x.example/{key}","format":"auto","state":"enabled","credential":"` + creds + `"}]}`
-	if w = configCall(h, http.MethodPost, "/api/v1/config/pfblockerng/ipLists", list, ""); w.Code != http.StatusUnprocessableEntity && w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"/name"`) || !strings.Contains(w.Body.String(), "reserved") {
+	if w = configCall(h, http.MethodPost, "/api/v1/config/pfblockerng/ipLists", list, ""); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"/name"`) || !strings.Contains(w.Body.String(), "reserved") {
 		t.Fatalf("refused: %d %s", w.Code, w.Body)
 	}
 	refuse = false

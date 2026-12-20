@@ -488,7 +488,7 @@ it('says in words which addresses of a rule are pfBlockerNG lists, also one that
 });
 
 it('offers the alias lists that are on, but none while the rule leaves its addresses out', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const found = { id: 'ipl_new', name: 'Partly', kind: 'list', family: 'ipv6', summary: '', score: 900, highlights: [{ text: 'Part', match: true }, { text: 'ly', match: false }] };
   const { fetch } = show({ ...withLists, '/api/v1/config/aliases/search': () => jsonResponse(200, { state: 'saved', savedVersion: '9', items: [found] }) });
   const searches = () => fetch.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/aliases/search'));

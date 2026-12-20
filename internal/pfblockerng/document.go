@@ -306,9 +306,9 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 
 // HoldsSignIn says whether a feed's user and password are part of the feed itself, as they would stand in its URL: Core signs
 // in with a set of credentials over http and https only. It then fills in no {field} either.
-func HoldsSignIn(format, source string) bool {
+func HoldsSignIn(source string) bool {
 	source = strings.ToLower(source)
-	return format == "rsync" || !strings.HasPrefix(source, "http://") && !strings.HasPrefix(source, "https://")
+	return !strings.HasPrefix(source, "http://") && !strings.HasPrefix(source, "https://")
 }
 
 // feed is a feed of a group.
@@ -319,7 +319,7 @@ func (s *Settings) feed(f Feed, value func(string) string) map[string]any {
 	}
 	out := map[string]any{"header": f.Name, "state": f.State, "format": f.Format, "url": f.Source, "credentials": "",
 		"credential": f.Credential, "basicUser": f.UserField, "basicPassword": f.PasswordField, "headers": headers}
-	if f.UserField+f.PasswordField == "" || !HoldsSignIn(f.Format, f.Source) {
+	if f.UserField+f.PasswordField == "" || !HoldsSignIn(f.Source) {
 		return out
 	}
 	for _, c := range s.Credentials {
