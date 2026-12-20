@@ -182,14 +182,14 @@ func rsyslogMatch(t *testing.T, expr string, fields map[string]string) bool {
 	return v
 }
 
-// The Andaru source knows every packaged unit that runs Andaru's programs: a service with a user of its own as one of
+// The Andaru source knows every packaged unit that runs Andaru's programs or pfBlockerNG's: a service with a user of its own as one of
 // AndaruServices, logging under its name; one that runs as root under an identifier of AndaruRootIdentifiers.
 func TestAndaruUnitsInSource(t *testing.T) {
 	paths, err := filepath.Glob("../../packaging/systemd/*.service")
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("units %v %v", paths, err)
 	}
-	runs := regexp.MustCompile(`(?m)^Exec\w+=[-@:+!]*/usr/bin/andaru(-web)?(\s|$)`)
+	runs := regexp.MustCompile(`(?m)^Exec\w+=[-@:+!]*(/usr/bin/andaru(-web)?|/usr/lib/pfblockerng/bin/\w[\w-]*)(\s|$)`)
 	user := regexp.MustCompile(`(?m)^User=(.+)$`)
 	identifier := regexp.MustCompile(`(?m)^SyslogIdentifier=(.+)$`)
 	dynamic := regexp.MustCompile(`(?m)^DynamicUser=yes$`)
