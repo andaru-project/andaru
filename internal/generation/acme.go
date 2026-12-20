@@ -57,7 +57,12 @@ func (r Realizer) ACMEHTTP01(ctx context.Context, ifaces []string) error {
 		}
 		quoted[i] = strconv.Quote(name)
 	}
-	_, err := r.Run(ctx, "/usr/sbin/nft", "add", "element", "inet", "andaru", ACMESet, "{ "+strings.Join(quoted, ", ")+" }")
+	// A table block adds to the set without nft reading every loaded set of ranges first, as add element has it do. It
+	// would also make a set that is not there, so the set is looked for first.
+	if _, err := r.Run(ctx, "/usr/sbin/nft", "list", "set", "inet", "andaru", ACMESet); err != nil {
+		return err
+	}
+	_, err := r.Run(ctx, "/usr/sbin/nft", "table inet andaru { set "+ACMESet+" { type ifname; elements = { "+strings.Join(quoted, ", ")+" }; }; }")
 	return err
 }
 

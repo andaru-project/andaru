@@ -24,7 +24,8 @@ func TestACMEHTTP01(t *testing.T) {
 	if err := r.ACMEHTTP01(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{`/usr/sbin/nft add element inet andaru acme_http01_active { "ens18", "br0.10" }`, "/usr/sbin/nft flush set inet andaru acme_http01_active"}
+	want := []string{"/usr/sbin/nft list set inet andaru acme_http01_active",
+		`/usr/sbin/nft table inet andaru { set acme_http01_active { type ifname; elements = { "ens18", "br0.10" }; }; }`, "/usr/sbin/nft flush set inet andaru acme_http01_active"}
 	if !slices.Equal(calls, want) {
 		t.Fatalf("calls %q", calls)
 	}
@@ -32,6 +33,11 @@ func TestACMEHTTP01(t *testing.T) {
 	missing = true
 	if err := r.ACMEHTTP01(context.Background(), nil); err != nil {
 		t.Fatalf("close without the set: %v", err)
+	}
+	// Opening then fails, and makes no set.
+	calls = nil
+	if err := r.ACMEHTTP01(context.Background(), []string{"ens18"}); err == nil || len(calls) != 1 {
+		t.Fatalf("open without the set: %v, calls %q", err, calls)
 	}
 	// Non-ENOENT errors (e.g. permission denied or cancelled context) must not be swallowed.
 	rPerm := Realizer{Run: func(_ context.Context, _ string, _ ...string) ([]byte, error) {

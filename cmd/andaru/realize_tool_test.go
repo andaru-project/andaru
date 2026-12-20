@@ -100,7 +100,8 @@ func TestRunToolSaysItWasKilledAtItsLimit(t *testing.T) {
 	}
 }
 
-// A systemctl that starts or stops a unit gets as long as a verb may take; other tools keep the short limit (#604).
+// A systemctl that starts or stops a unit gets as long as a verb may take, as does nft with a script;
+// other tools keep the short limit (#604).
 func TestToolLimit(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -116,6 +117,9 @@ func TestToolLimit(t *testing.T) {
 		{"/usr/bin/systemctl", []string{"is-active", "rsyslog.service"}, false},
 		{"/usr/bin/systemctl", nil, false},
 		{"/usr/sbin/ip", []string{"stop"}, false},
+		{"/usr/sbin/nft", []string{"-f", "/run/filter.nft"}, true},
+		{"/usr/sbin/nft", []string{"-c", "-f", "/run/filter.nft"}, true},
+		{"/usr/sbin/nft", []string{"-t", "-j", "list", "table", "inet", "andaru"}, false},
 	} {
 		want := 10 * time.Second
 		if c.long {

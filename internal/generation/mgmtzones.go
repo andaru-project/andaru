@@ -66,7 +66,9 @@ func union(lists ...[]netip.Addr) []netip.Addr {
 	return slices.Compact(out)
 }
 
-// zoneSets returns the nft commands that give mgmt_zone_4 and mgmt_zone_6 addrs.
+// zoneSets returns the nft commands that give mgmt_zone_4 and mgmt_zone_6 addrs. They add elements in a table block,
+// as add element has nft first read every set of ranges that is loaded, however large. The flush before it fails
+// without the set, so the block never makes one.
 func zoneSets(addrs []netip.Addr) []byte {
 	var v4, v6 []string
 	for _, a := range addrs {
@@ -78,12 +80,12 @@ func zoneSets(addrs []netip.Addr) []byte {
 	}
 	var b strings.Builder
 	for _, set := range []struct {
-		name  string
-		addrs []string
-	}{{"mgmt_zone_4", v4}, {"mgmt_zone_6", v6}} {
+		name, typ string
+		addrs     []string
+	}{{"mgmt_zone_4", "ipv4_addr", v4}, {"mgmt_zone_6", "ipv6_addr", v6}} {
 		b.WriteString("flush set inet andaru " + set.name + "\n")
 		if len(set.addrs) > 0 {
-			b.WriteString("add element inet andaru " + set.name + " { " + strings.Join(set.addrs, ", ") + " }\n")
+			b.WriteString("table inet andaru { set " + set.name + " { type " + set.typ + "; elements = { " + strings.Join(set.addrs, ", ") + " }; }; }\n")
 		}
 	}
 	return []byte(b.String())

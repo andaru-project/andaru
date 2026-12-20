@@ -14,6 +14,9 @@ Conflicts=shutdown.target
 [Service]
 Type=oneshot
 TimeoutStartSec=30
+# The kernel ends nft when a large list needs more memory than there is: the boot goes on without the lists, where
+# systemd would otherwise end the whole unit.
+OOMPolicy=continue
 ExecStart=/usr/bin/andaru realize boot
 
 [Install]

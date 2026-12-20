@@ -52,6 +52,8 @@ const (
 	noticeAdapterAmbiguous   msg.Key = "notify.adapters.ambiguous"
 	noticeRecoverySubject    msg.Key = "notify.recovery.subject"
 	noticeRecoveryDetail     msg.Key = "notify.recovery.detail"
+	noticeListsSubject       msg.Key = "notify.lists.subject"
+	noticeListsDetail        msg.Key = "notify.lists.detail"
 	noticeAliasKept          msg.Key = "notify.alias.kept"
 	noticeACMEExpires        msg.Key = "notify.acme.expires"
 	noticeACMEExpiresDetail  msg.Key = "notify.acme.expiresDetail"

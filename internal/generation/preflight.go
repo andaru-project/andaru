@@ -68,10 +68,27 @@ func (r Realizer) preflight(ctx context.Context, g Generation, next []placed) er
 	}
 
 	var checks []preflightCheck
-	// The script as stored: the alias and recovery sets loadFilter fills in are not judged here.
+	// The script as stored: the alias and recovery sets loadFilter fills in are not judged here. pfBlockerNG's lists
+	// are read here too, so that one that does not read refuses the apply before anything changes.
 	if script, _, ok, err := r.filter(g); err != nil {
 		return err
 	} else if ok {
+		data, err := os.ReadFile(script)
+		if err != nil {
+			return err
+		}
+		_, unlock, err := r.fillLists(ctx, data)
+		if err != nil {
+			return err
+		}
+		unlock()
+		// nft -c reads the loaded sets of ranges too.
+		if flush := r.flushRanges(ctx); len(flush) > 0 {
+			script = stage + "/filter.nft"
+			if err := writeAtomic(script, append(flush, data...), 0o600); err != nil {
+				return err
+			}
+		}
 		checks = append(checks, preflightCheck{"nftables", "/usr/sbin/nft", []string{"-c", "-f", script}})
 	}
 	var units []string

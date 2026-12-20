@@ -5,6 +5,7 @@ Issue: [#112](https://github.com/andaru-project/andaru/issues/112). pfBlockerNG'
 [pfBlockerNG/pfBlockerNG#4739](https://github.com/pfBlockerNG/pfBlockerNG/issues/4739), done but for the gaps below.
 
 Read at `1cda9ad0` (Andaru) and `e4cf1f136` (pfBlockerNG's `devel`). Nothing here was run, except where it says so.
+Slices 1 to 3 are built.
 
 ## Decision
 
@@ -15,7 +16,8 @@ Read at `1cda9ad0` (Andaru) and `e4cf1f136` (pfBlockerNG's `devel`). Nothing her
 3. **Andaru writes every firewall rule.** pfBlockerNG only fills the sets that those rules name.
 4. **pfB-DNS answers on port 53** wherever Unbound does today. In recursive mode it asks Unbound, which moves to the
    loopback address. In forward mode Unbound does not run.
-5. **No pfBlockerNG menu.** Its settings are in Andaru's Firewall and DNS pages, which carry its name and logo.
+5. **pfBlockerNG has its own item at the top level of the menu** (owner, 2026-12-20), with the pages it has on pfSense
+   ([The pages](#the-pages)). The DNS server's settings stay in Network > DNS.
 6. IP lists come first and DNS second. The IP slices leave the DNS of a box as it is.
 
 Decided earlier by the owner and not reopened here: the `pfB_` names and their 31 characters, full replacement of sets,
@@ -82,20 +84,32 @@ configuration holds them, so a backup has them too. The engine refuses any name 
 ## The firewall
 
 **Sets.** Each declared set gets `flags interval; auto-merge`, and a counter with its name. The load fills them from the
-Outpost's files in the same transaction, as it fills URL aliases.
+Outpost's files in the same transaction, as it fills URL aliases. The renderer takes no name but pfBlockerNG's own
+(`pfB_`, 1 to 24 of `0-9A-Za-z_`, then `_v4` or `_v6`) and CrowdSec's two, and the loader knows the sets by those names in
+the script.
 
-- The load holds the lock `<set-dir>/lock` from before it reads the files until `nft` returns. It takes the generations'
-  lock first.
-- **A file that does not read refuses an apply,** before anything changes: the loaded rules stay. Filling the set empty
-  would open the firewall without a word. The message names the list, and the engine asks for an Update, which writes the
-  file again.
+- The load holds the lock `/var/lib/pfblockerng/sets/lock` from before it reads the files until `nft` returns. It takes the
+  generations' lock first. It waits no longer than the load itself may take. If it has to make the lock's file, the
+  Outpost's user can open it.
+- **The folder is not trusted,** as it belongs to the Outpost's user and root loads what is in it. Only a plain file is
+  read, never through a link. Each line has to be an address or a network of the set's family, in the one spelling the
+  Outpost writes. All the files together may have 64 MiB, about 4 million IPv4 addresses. An error names the list and the
+  line's number, and never quotes the line.
+- **A file that does not read refuses an apply,** before anything changes: the preflight reads the files too. The loaded
+  rules stay. Filling the set empty would open the firewall without a word. The message names the list. From slice 4 on,
+  the engine also asks for an Update, which writes the file again.
 - **A boot and a rollback try again with pfBlockerNG's sets empty** when the load fails, because of an unreadable file,
-  too little memory or too much time. A notification says so. The first try has a limit of its own, so that the second one
-  fits in the unit's 30 s. Without this, a list that is too large would leave the box behind the filter that refuses
-  everything, reachable from the console only. If the second try fails too, what happens today happens.
+  too little memory or too much time. A notification says so. The first try has 10 s at boot, or half of what is left if that is less, so that the second one
+  fits in the unit's 30 s, and 30 s in a rollback. Once it failed, the next generation to be tried is loaded with empty
+  sets at once, as it would fail on the same files. Without this, a list that is too large would leave the box behind the
+  filter that refuses everything, reachable from the console only. If the second try fails too, what happens today happens.
+- **The kernel may end `nft` for its memory** without ending what runs it: `andaru-network-boot` and the units of an apply
+  and a rollback have `OOMPolicy=continue`.
 - **The engine then loads the filter in full again,** without the boot's limit, until it succeeds. Nothing else would: the
   Outpost skips a set whose file has not changed, and CrowdSec counts the file's entries, so both take an empty set for a
-  full one.
+  full one. `/run/andaru-boot/lists-empty` says that the sets are empty, and every later full load removes it. While it is
+  there, the engine runs `andaru realize lists`, first at once, then after 30 s, and after twice as long each time, up to
+  15 minutes. It also looks for the file every minute, as the word of a rollback may be lost. That command does nothing when another filter stands in for the live generation's.
 - **A missing file** is a list that no Update has filled yet, and not an error.
 
 **Rules.** Andaru renders them from each set's action and direction:
@@ -104,7 +118,7 @@ Outpost's files in the same transaction, as it fills URL aliases.
 | --- | --- |
 | Deny, inbound | Drop what arrives from an uplink with a source in the set |
 | Deny, outbound | Drop what goes out by an uplink with a destination in the set, the firewall's own traffic included |
-| Permit | Accept, in the same direction |
+| Permit | Accept, in the same direction. Inbound that opens the firewall's own services too, as on pfSense, but for what the allowed sources of management refuse. The page says so |
 | Match | Count and log only |
 | Alias | No rule: the set can be picked in the administrator's own rules |
 | CrowdSec | As a Deny list in both directions, with the sets `crowdsec_v4` and `crowdsec_v6` |
@@ -112,14 +126,25 @@ Outpost's files in the same transaction, as it fills URL aliases.
 - Outbound traffic is refused with a reset or an ICMP error, so that a program on the LAN fails at once.
 - **For the firewall's own traffic the rules match new connections only.** The output chain accepts no established
   connections ahead of its rules, so the replies to a client that an input rule let in would be dropped otherwise.
-- **Each list has the rule options it has on pfSense:** protocol, ports, the other side's addresses, the interfaces and
-  logging. They are in Andaru's configuration, as Core does not know them.
+- **What keeps the uplink working leaves the firewall whatever a list holds:** its DHCP client's requests, and IGMP.
+  A list of reserved networks holds just these addresses. IPv6's neighbor discovery and multicast listener reports need no
+  rule, as the kernel never counts them as new connections.
+- **Traffic of a policy-based IPsec tunnel is not the uplink's,** as with zones: what arrives from a tunnel did not arrive
+  from the uplink, and what leaves into one did not leave by it. Its other side is judged as any other traffic's.
+- **Each Deny and Permit rule counts twice:** in the counter with the set's name, which pfBlockerNG reads, and in one of its own. The
+  rule's ID is `list:` and the set's name, so its totals are kept over a load as those of other rules are. Its refusals
+  count packets only: they are not among the connection attempts that the dashboard shows. Match rules have no
+  ID and count in the set's counter alone.
+- **Each list has the rule options it has on pfSense:** protocol, ports, the other side's addresses and the interfaces
+  from slice 4 on, and logging from slice 8 on. They are in Andaru's configuration, as Core does not know them.
 
 **CrowdSec** uses the same files, lock, counters and kind of rule as the lists. Two things differ: Core changes its sets as
 decisions arrive, without an Update, and `--check-settings` does not name them, so Andaru declares them when CrowdSec is on.
 
 **Their place** is a setting, as it is in pfBlockerNG today (owner, 2026-12-20). It always comes after established
-connections, the fixed protocol rules and management access:
+connections, the fixed protocol rules and every line about management access, its allowed sources and recovery included.
+The answer to an ACME HTTP-01 challenge is accepted ahead of the lists too: the port is open only while a challenge runs,
+and its servers can be in any country. The listeners of WireGuard, IPsec and OpenVPN come where port forwards do:
 
 | Setting | Order | Closest on pfSense |
 | --- | --- | --- |
@@ -136,9 +161,12 @@ connections, the fixed protocol rules and management access:
   accepted is dropped by the default policy anyway. It still counts and logs, and it still refuses the firewall's own
   outgoing traffic. The page says so beside the setting.
 - Match rules only count and log, so they stand first with every setting.
+- The firewall's own outgoing traffic has no own rules, so there the place changes nothing.
 - The Rules page shows the lists' rules as a block in the place they have.
 
-**Management access is never blocked by a list**, also not by one that holds the administrator's own network.
+**Management access is never blocked by a list**, also not by one that holds the administrator's own network. That
+is the access that the management settings give. A rule of the administrator's own that opens it elsewhere is an own rule, and
+the lists stand before or after it by their place.
 
 **Listing the table gets expensive, and is fixed first.** `loadedTable` (`internal/generation/filter.go`) lists the whole
 table to read one comment and two small sets, at each load, and at address changes when there are management zones.
@@ -151,12 +179,59 @@ reads them, by name.
 the same input does not flush, whichever set it adds to. Measured here with `nft` 1.1.3 and one set of 300,000 addresses: 3 s
 and 361 MB to add one address to another set. Written as `table inet andaru { set … { … elements = { … } } }`, the same
 change takes 0.05 s and 5 MB if the set it fills holds plain addresses, as the management zones' do, and no less if it
-holds ranges, as an alias's or a list's does. Slice 3 writes the plain sets that way, and measures what is left: an
-alias's refresh, and the Outpost's refill of one list beside large ones.
+holds ranges, as an alias's or a list's does. So the management zones' sets and the one that opens a port for an ACME
+challenge are written that way.
+
+**A load empties the loaded sets first.** A script that replaces the whole table reads the loaded sets of ranges too,
+though it deletes them, and so does `nft -c` in the preflight. A `flush set` for each list's and alias's set at the head of
+the script avoids that and changes nothing else, as all of it is one transaction. The load lists the sets with `-t` and takes
+no other name from there, as the kernel allows any text as a set's name and the Outpost may make sets.
+
+**Measured in slice 3** with `nft` 1.1.3 on a development machine with 6 cores, in a namespace, one run each, with one set
+of single addresses, none next to another. The memory is the peak of the `nft` process:
+
+| | 100,000 | 300,000 | 1,000,000 |
+| --- | --- | --- | --- |
+| Andaru's load, nothing loaded before | 0.7 s, 72 MB | 1.7 s, 210 MB | 6.3 s, 685 MB |
+| Andaru's load over a table with the same set | 0.7 s, 73 MB | 2.0 s, 210 MB | 7.5 s, 685 MB |
+| The same, without emptying the loaded sets first | 1.0 s, 153 MB | 4.5 s, 448 MB | 36 s, 1,475 MB |
+| Andaru's load with the lists empty, over the filled table | 0.3 s | 0.8 s | 1.6 s |
+| An alias's refresh beside the set | 0.5 s, 124 MB | 2.6 s, 362 MB | 32 s, 1,192 MB |
+| The Outpost's refill of a small list beside the set | 0.4 s, 124 MB | 5.0 s, 362 MB | 31 s, 1,192 MB |
+
+- Andaru's own process needed up to 96 MB for the largest, and 0.2 s of the time to read and check the file.
+- **The boot's 10 s** hold a million addresses on that machine, with little to spare. A slower box starts with
+  empty lists, and the engine loads them a moment later.
+- **What is left:** an alias's refresh and the Outpost's refill still read every loaded set of ranges. An alias's refresh
+  has a minute for `nft` instead of 10 s.
 
 **Memory.** `nft` needed about 706 MiB at its peak to replace a set of 1,000,000 addresses, none next to another (measured
 for pfBlockerNG#4739). The page shows the
-number of entries, and the documentation gives a limit by memory size once the boot load is measured.
+number of entries, and the documentation gives a limit by memory size.
+
+## The pages
+
+The pages, their names and their order are those of pfBlockerNG on pfSense (read at `be2dc9628`), so that its users find
+everything where they know it, and its documentation fits both. The look is Andaru's. When pfBlockerNG rearranges its pages
+([pfBlockerNG#45](https://github.com/pfBlockerNG/pfBlockerNG/issues/45)), Andaru follows.
+
+| Page | Tabs |
+| --- | --- |
+| General | None. No switch to turn pfBlockerNG off |
+| IP | General, IPv4, IPv6, GeoIP, Reputation, CrowdSec |
+| DNS | General, Status, DNSBL, DNSBL Groups, DNSBL Category, DNSBL SafeSearch |
+| Update | None |
+| Reports | Unified, Alerts, IP Block Stats, IP Permit Stats, IP Match Stats, DNS Reply, DNS Reply Stats, DNSBL Block Stats |
+| Feeds | IPv4, IPv6, DNSBL, Credentials |
+
+- **Left out:** Logs, as the entries are in System > Logs, and Sync and Software, as Andaru does both itself.
+- **Network > DNS stays** the place of the DNS server's own settings: upstream servers, local names, and encrypted DNS to
+  clients. Every box needs them, also one that blocks nothing. From slice 7 on, a note at the top of that page says
+  "Powered by pfB-DNS" (owner, 2026-12-20), translated as every other text is. pfBlockerNG > DNS holds the blocking and
+  links there for the rest.
+- **Firewall > Rules** shows the lists' rules in their place and links to pfBlockerNG. Schedules and aliases stay under
+  Firewall, as the administrator's own rules use them too.
+- **Users, User Groups and DNS policies** get the place that pfBlockerNG gives them on pfSense. It has no page for them yet.
 
 ## DNS
 
@@ -272,11 +347,11 @@ Each is a pull request that leaves `main` working.
 | --- | --- | --- |
 | 1 | The table is listed without its elements | Nothing |
 | 2 | Both programs in the image, units, users, sandboxes. Neither starts before there is a settings file | Nothing |
-| 3 | The filter declares the sets, fills them under the lock, and has the rules and counters | Nothing |
-| 4 | IP lists in the configuration and the API, the settings file, the check, the engine's client for Core's API, `andaru realize` starting and stopping both programs, both units in `AndaruServices`, Updates, notifications | API and CLI |
-| 5 | Firewall > Lists: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
+| 3 | The filter declares the sets, fills them under the lock, and has the rules and counters, without options for each list | Nothing |
+| 4 | IP lists in the configuration and the API, the settings file, the check, the engine's client for Core's API, `andaru realize` starting and stopping both programs, both units in `AndaruServices`, Updates, notifications; the protocol, ports, other side and interfaces of each list | API and CLI |
+| 5 | The pfBlockerNG menu with General, IP, Update and Feeds: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
 | 6 | GeoIP, reputation, suppression, temporary unlocks, Kill States | Countries, exceptions |
-| 7 | pfB-DNS takes port 53; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |
+| 7 | pfB-DNS takes port 53, and Network > DNS says so; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |
 | 8 | Logging of the lists' rules, with the names of list, interface and client | List hits in the firewall log |
 | 9 | DNS blocking: lists, category blacklists (UT1 and others), whitelist, SafeSearch; the DNS log | DNS blocking works |
 | 10 | Metrics; DNS over TLS, HTTPS and QUIC to clients | Encrypted DNS |
@@ -292,11 +367,11 @@ Slice 12 needs only slices 3 and 4.
 refill. One real boot in the VM gate after slice 4 and one after slice 7, with SELinux enforcing.
 Slice 12 tries HAProxy against the mounted socket.
 
-**To measure in slice 3:** the filter's load at boot with large sets. `andaru-network-boot` ends after 30 s.
-
 ## Decided by the owner on 2026-12-20
 
 - **The place of the list rules:** first by default, with a setting to change it.
+- **pfBlockerNG has its own menu item,** with the pages it has on pfSense, and the DNS server's settings stay in
+  Network > DNS.
 - **A fresh box blocks nothing:** no list is on until the administrator picks one.
 - **Nothing that Core already does is left out:** CrowdSec, the HAProxy connection, reputation and the category blacklists
   are in the slices above. Only hooks stay out, as decided earlier.

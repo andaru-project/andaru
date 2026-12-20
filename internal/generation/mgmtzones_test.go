@@ -45,8 +45,8 @@ func (b *bench) webRestarts() int { return b.net.ran("systemctl restart " + webU
 // does nothing while none changed, and when the interface holds none, andaru-web listens on management alone.
 func TestManagementZonesFollowTheirAddresses(t *testing.T) {
 	b := zoneBench(t, "100.64.0.1", "fe80::1", "fd7a:115c:a1e0::1")
-	if !strings.Contains(b.net.script, "add element inet andaru mgmt_zone_4 { 100.64.0.1 }\n") ||
-		!strings.Contains(b.net.script, "add element inet andaru mgmt_zone_6 { fd7a:115c:a1e0::1 }\n") {
+	if !strings.Contains(b.net.script, zoneFill("mgmt_zone_4", "100.64.0.1")) ||
+		!strings.Contains(b.net.script, zoneFill("mgmt_zone_6", "fd7a:115c:a1e0::1")) {
 		t.Fatalf("loaded %q", b.net.script)
 	}
 	if !strings.Contains(b.zoneFile(), "ANDARU_WEB_ZONE_ARGS=--listen 100.64.0.1:8443 --origin https://100.64.0.1:8443 --listen [fd7a:115c:a1e0::1]:8443 --origin https://[fd7a:115c:a1e0::1]:8443\n") {
@@ -96,7 +96,7 @@ func TestManagementZonesFollowTheirAddresses(t *testing.T) {
 	if err := b.r.SyncPrefixes(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if b.net.script != "flush set inet andaru mgmt_zone_4\nadd element inet andaru mgmt_zone_4 { 100.64.0.2 }\nflush set inet andaru mgmt_zone_6\n" ||
+	if b.net.script != zoneSetsOf("100.64.0.2") ||
 		!strings.Contains(b.zoneFile(), "--listen 100.64.0.2:8443 --origin https://100.64.0.2:8443\n") || b.webRestarts() != before+1 {
 		t.Fatalf("new address: loaded %q, zone file %q, %d restarts", b.net.script, b.zoneFile(), b.webRestarts()-before)
 	}
@@ -322,10 +322,16 @@ func TestManagementZonesWithoutAddressesWhileTheyCannotBeRead(t *testing.T) {
 	}
 }
 
+// zoneFill is the line that gives a management zone's set its addresses.
+func zoneFill(set string, addrs ...string) string {
+	typ := map[string]string{"mgmt_zone_4": "ipv4_addr", "mgmt_zone_6": "ipv6_addr"}[set]
+	return "table inet andaru { set " + set + " { type " + typ + "; elements = { " + strings.Join(addrs, ", ") + " }; }; }\n"
+}
+
 func zoneSetsOf(addrs ...string) string {
 	out := "flush set inet andaru mgmt_zone_4\n"
 	if len(addrs) > 0 {
-		out += "add element inet andaru mgmt_zone_4 { " + strings.Join(addrs, ", ") + " }\n"
+		out += zoneFill("mgmt_zone_4", addrs...)
 	}
 	return out + "flush set inet andaru mgmt_zone_6\n"
 }

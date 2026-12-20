@@ -30,6 +30,7 @@ type noticeBench struct {
 	behind      []string
 	lacking     []*msg.Error
 	lost        bool
+	unlisted    bool
 	clock       time.Time
 	fail        error
 	said        []notify.Raise
@@ -45,6 +46,7 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b.notices.behind = func() ([]string, error) { return b.behind, b.fail }
 	b.adapters = func(context.Context) ([]*msg.Error, error) { return b.lacking, b.fail }
 	b.recovery = func() generation.RecoveryStatus { return generation.RecoveryStatus{Active: b.lost} }
+	b.listsEmpty = func() bool { return b.unlisted }
 	b.now = func() time.Time { return b.clock }
 	return b
 }
@@ -105,7 +107,7 @@ func TestNoticesApplies(t *testing.T) {
 	b.generation(t, 2, generation.Failed, "networkctl: exit 1:\tbad\x1b[0m", "1")
 	b.generation(t, 3, "", "", "1") // created, not started yet
 	said := b.run(true)
-	if len(said) != 7 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail.Error() != "networkctl: exit 1: bad [0m" ||
+	if len(said) != 8 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail.Error() != "networkctl: exit 1: bad [0m" ||
 		said["apply/2"].Requires != "configuration.read" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
@@ -195,9 +197,9 @@ func TestNoticesStartClearsRetry(t *testing.T) {
 	b.publish = func(notify.Raise) error { return errors.New("bus closed") }
 	b.run(true)
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
-	// The publish works again, the applies cannot be read yet: the upgrade, the disk, UPnP, OpenVPN, the adapters and recovery are
-	// cleared.
-	if said := b.run(false); len(said) != 6 || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Key == "" || said[upnpKey].Severity != "" {
+	// The publish works again, the applies cannot be read yet: the upgrade, the disk, UPnP, OpenVPN, the adapters, recovery
+	// and the lists are cleared.
+	if said := b.run(false); len(said) != 7 || said[listsKey].Key == "" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Key == "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
 	b.generation(t, 2, generation.Confirmed, "", "2")
@@ -213,8 +215,8 @@ func TestNoticesStartClearsRetry(t *testing.T) {
 func TestNoticesStartWaitsForUnreadable(t *testing.T) {
 	b := newNoticeBench(t)
 	b.fail = errors.New("unreadable")
-	// Recovery is a file's presence, never unreadable.
-	if said := b.run(true, notify.Notification{Source: noticeSource, Raise: notify.Raise{Key: diskKey, Severity: notify.Warning}}); len(said) != 1 || said[recoveryKey].Key == "" {
+	// Recovery and the empty lists are a file's presence, never unreadable.
+	if said := b.run(true, notify.Notification{Source: noticeSource, Raise: notify.Raise{Key: diskKey, Severity: notify.Warning}}); len(said) != 2 || said[recoveryKey].Key == "" || said[listsKey].Key == "" {
 		t.Fatalf("said %+v", said)
 	}
 	b.fail, b.used = nil, 0.88
@@ -369,6 +371,23 @@ func TestNoticesAdaptersAndRecovery(t *testing.T) {
 	}
 	b.lacking, b.lost = nil, false
 	if said := b.run(false); len(said) != 2 || said[adaptersKey].Severity != "" || said[recoveryKey].Severity != "" {
+		t.Fatalf("not cleared: %v", said)
+	}
+}
+
+// Lists that a boot or a rollback left empty are one warning until they are back.
+func TestNoticesListsEmpty(t *testing.T) {
+	b := newNoticeBench(t)
+	b.run(true)
+	b.unlisted = true
+	if r := b.run(false)[listsKey]; r.Severity != notify.Warning || r.Subject.In("en") != "pfBlockerNG's lists are not loaded" {
+		t.Fatalf("not raised: %+v", r)
+	}
+	if said := b.run(false); len(said) != 0 {
+		t.Fatalf("raised again: %v", said)
+	}
+	b.unlisted = false
+	if said := b.run(false); len(said) != 1 || said[listsKey].Severity != "" {
 		t.Fatalf("not cleared: %v", said)
 	}
 }

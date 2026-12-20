@@ -69,7 +69,7 @@ Options:
 
 const realizeUsage = `usage: andaru realize [OPTIONS] activate|confirm N
        andaru realize [OPTIONS] rollback N deadline|requested
-       andaru realize [OPTIONS] boot|leases|prefixes|aliases
+       andaru realize [OPTIONS] boot|leases|prefixes|aliases|lists
        andaru realize [OPTIONS] factory-reset|factory-reset-cleanup
        andaru realize [OPTIONS] addons-release-hold
        andaru realize [OPTIONS] addon-stage SLUG DIGEST
@@ -106,6 +106,8 @@ Verbs:
   leases               Publish DHCP lease names and route delegated prefixes
   prefixes             Follow delegated prefixes and management zone addresses
   aliases              Load the fetched URL and host-name alias lists into nft
+  lists                Load the packet filter with pfBlockerNG's lists again,
+                       after a boot or a rollback loaded it with them empty
   addons-release-hold  Release the boot add-on hold once settings are ready
   addon-stage S D      Pull and verify the container image of add-on S's
                        manifest D (pinned, or the catalog's entry)

@@ -190,6 +190,10 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return runner.Realize(ctx, verb, 0, args...)
 	})
 	acmeOrders.secrets = secrets
+	lists := &listsLoad{empty: func() bool { return generation.ListsEmpty(systemRoot) }, poke: make(chan struct{}, 1),
+		// The load replaced the table, as an apply does: a running HTTP-01 challenge needs its redirect again.
+		loaded:  func() { sources.nudge(); acmeOrders.onApply("", nil) },
+		realize: func(ctx context.Context) error { return runner.Realize(ctx, "lists", 0) }}
 	writeSecrets := func() {
 		if err := secrets.rewrite(ctx); err != nil {
 			slog.Error("notification deliveries and dynamic DNS updates wait for their secrets", "error", err)
@@ -317,6 +321,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	// The engine states its notifications once the head is in the current schema, and again as applies and saves go.
 	stopApplies, err := events.Subscribe("apply/+", applies.followApplies(lifetime, func() {
 		sources.nudge()
+		lists.nudge()
 		feeds.apply()
 		dynamicDNS.nudge()
 		addonBus.nudge()
@@ -335,6 +340,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	fed := make(chan struct{})
 	go func() { defer close(fed); feeds.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-fed }()
+	listed := make(chan struct{})
+	go func() { defer close(listed); lists.run(lifetime) }()
+	defer func() { cancel(context.Canceled); <-listed }()
 	updated := make(chan struct{})
 	go func() { defer close(updated); dynamicDNS.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-updated }()

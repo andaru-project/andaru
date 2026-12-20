@@ -38,7 +38,7 @@ func (r Realizer) loadStatic(ctx context.Context, comment, accept, what string) 
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, err = f.WriteString(script)
+	_, err = f.WriteString(string(r.flushRanges(ctx)) + script)
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
@@ -51,6 +51,7 @@ func (r Realizer) loadStatic(ctx context.Context, comment, accept, what string) 
 	// Nothing in it opens the recovery segments, nor the management zones.
 	r.setRecovery(ctx, nil)
 	r.setZoneListeners(ctx, nil)
+	r.markLists(false)
 	return nil
 }
 
