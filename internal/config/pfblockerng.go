@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -354,6 +355,14 @@ func checkPfBlockerNGSecrets(d *declaration, secrets secretDocument) []FieldErro
 	}
 	check("/pfblockerng/ipSettings", d.PfBlockerNG.IPSettings.secrets())
 	return out
+}
+
+// pfBlockerNGChanged reports whether what Core gets differs between two sections, one of them with changed secrets.
+func pfBlockerNGChanged(before, after *pfbSettings, changed map[string]bool) bool {
+	a, errA := canonical(*before)
+	b, errB := canonical(*after)
+	return errA != nil || errB != nil || !bytes.Equal(a, b) ||
+		slices.ContainsFunc(after.realizedSecrets(), func(h heldSecret) bool { return changed["core\x00"+h.ref.Secret] })
 }
 
 func normalizePfBlockerNG(s *pfbSettings) {

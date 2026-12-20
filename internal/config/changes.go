@@ -104,6 +104,8 @@ type Changes struct {
 	assigned map[int]string
 	// addonUpdate is the digest of the catalog entry the batch's add-on replace moves to (UpdateAddon).
 	addonUpdate string
+	// checkLists judges pfBlockerNG's section once it is valid by itself, when the batch changes it or its secrets.
+	checkLists func(*declaration, secretDocument) []FieldError
 	// keepAddon turns the batch's add-on delete into an uninstall that keeps the settings (UninstallAddon).
 	keepAddon bool
 }
@@ -1146,6 +1148,11 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			return empty, e
 		}
 		return empty, rebaseSecrets(failure, current.Secrets, next, setters, origins, input)
+	}
+	if input.checkLists != nil && pfBlockerNGChanged(&current.Config.PfBlockerNG, &d.PfBlockerNG, changedSecrets) {
+		if errs := input.checkLists(&d, current.Secrets); len(errs) > 0 {
+			return empty, rebaseValidation(validationError(errs), &d, origins, input)
+		}
 	}
 	cb, e := canonical(d)
 	if e != nil {

@@ -87,6 +87,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	cached, catalogSerial, catalogKey := loadAddonCatalog(cacheRoot)
 	catalog := addon.NewCatalogSource(cached)
 	store.SetCatalog(catalog)
+	store.SetCoreCheck(coreCheck)
 	if web != nil {
 		store.SetManagementOrigins(web.Origins)
 	}

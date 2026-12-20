@@ -3,8 +3,12 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/andaru-project/andaru/internal/msg"
 )
 
 const (
@@ -241,5 +245,58 @@ func TestPfBlockerNGSearchable(t *testing.T) {
 	}
 	if six := s.searchable("ipv6"); len(six) != 1 || six[0].ID != "six" {
 		t.Fatalf("%+v", six)
+	}
+}
+
+// Core judges a batch that changes what it gets, and only such a batch; its refusal lands on the operation's field.
+func TestPfBlockerNGJudged(t *testing.T) {
+	s := seededState(t)
+	asked := 0
+	var refuse []FieldError
+	save := func(batch string) error {
+		t.Helper()
+		c, err := DecodeChanges([]byte(batch))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.checkLists = func(d *declaration, secrets secretDocument) []FieldError {
+			asked++
+			if len(d.PfBlockerNG.IPLists) != 1 {
+				t.Errorf("%+v", d.PfBlockerNG)
+			}
+			return refuse
+		}
+		n, _ := strconv.Atoi(string(s.Version))
+		p, err := prepareChanges(&s, c, Version(strconv.Itoa(n+1)), fixedTime)
+		if err == nil {
+			s = p.State
+		}
+		return err
+	}
+	list := pfbListMap(map[string]any{"feeds": []any{pfbFeedMap(map[string]any{"credential": "@c", "passwordField": "token"})}})
+	delete(list, "id")
+	raw, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := `{"operations":[{"op":"create","collection":"pfblockerng.credentials","localId":"c","value":{"name":"acct","secrets":{"token":{"secret":"ft","set":"hunter2","expectedVersion":"0"}}}},
+		{"op":"create","collection":"pfblockerng.ipLists","value":` + string(raw) + `}]}`
+	refuse = []FieldError{fieldError("/pfblockerng/ipLists/0/feeds/0/source", msg.Wrap("pfblockerng.refused", errors.New("no such URL")))}
+	err = save(create)
+	if text := faultText(err); asked != 1 || !strings.Contains(text, `/operations/1/value/feeds/0/source`) || !strings.Contains(text, "no such URL") {
+		t.Fatalf("%d %s", asked, text)
+	}
+	refuse, s = nil, seededState(t) // the store reads its state again for each save
+	if err = save(create); err != nil || asked != 2 {
+		t.Fatalf("%d %s", asked, faultText(err))
+	}
+	if err = save(`{"operations":[{"op":"create","collection":"zones","value":{"name":"another"}}]}`); err != nil || asked != 2 {
+		t.Fatalf("a zone: %d %s", asked, faultText(err))
+	}
+	// A new value of a secret is all that changes here.
+	creds := s.Config.PfBlockerNG.Credentials[0].ID
+	if err = save(`{"operations":[{"op":"replace","collection":"pfblockerng.credentials","id":"` + creds + `","expectedVersion":"` + string(versionOf(&s, objectKey{"pfblockerng.credentials", creds}).Version) +
+		`","value":{"name":"acct","secrets":{"token":{"secret":"ft","set":"hunter4","expectedVersion":"` + string(s.Secrets.Scopes["core"]["ft"].Version) + `"}}}}]}`); err != nil || asked != 3 {
+		t.Fatalf("a secret: %d %s", asked, faultText(err))
 	}
 }
