@@ -25,6 +25,7 @@ import (
 	"github.com/andaru-project/andaru/internal/authz"
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // ErrWrongState means the pointers do not name this generation for this verb; nothing was done.
@@ -263,8 +264,13 @@ func (r Realizer) files(g Generation) ([]placed, error) {
 		case "0400":
 			mode = 0o400
 		case "0640":
-			// A WireGuard key: networkd reads it as the systemd-network group.
-			if gid, err = r.networkGroup(); err != nil {
+			// A WireGuard key: networkd reads it as the systemd-network group. Core reads its settings as its own.
+			if f.Path == pfblockerng.SettingsFile {
+				gid, err = r.group(filepath.Dir(f.Path), coreGroup)
+			} else {
+				gid, err = r.networkGroup()
+			}
+			if err != nil {
 				return nil, err
 			}
 			mode, uid = 0o640, 0
@@ -274,14 +280,19 @@ func (r Realizer) files(g Generation) ([]placed, error) {
 	return out, nil
 }
 
-// networkGroup is systemd-networkd's group: the group of its runtime directory, which it owns, or the one the group
-// files name. /usr/lib/group is read too: an image keeps its system groups there (nss-altfiles), which a binary built
-// without cgo does not see through os/user.
+// networkGroup is systemd-networkd's group.
 func (r Realizer) networkGroup() (int, error) {
 	if r.networkGID != nil {
 		return r.networkGID()
 	}
-	if info, err := os.Stat(r.Root + "/run/systemd/netif"); err == nil {
+	return r.group("/run/systemd/netif", "systemd-network")
+}
+
+// group is the number of a service's group: the group of its runtime directory, or the one the group files name.
+// /usr/lib/group is read too: an image keeps its system groups there (nss-altfiles), which a binary built without cgo
+// does not see through os/user.
+func (r Realizer) group(dir, name string) (int, error) {
+	if info, err := os.Stat(r.Root + dir); err == nil {
 		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Gid != 0 {
 			return int(st.Gid), nil
 		}
@@ -289,14 +300,14 @@ func (r Realizer) networkGroup() (int, error) {
 	for _, file := range []string{"/etc/group", "/usr/lib/group"} {
 		data, _ := os.ReadFile(r.Root + file)
 		for line := range strings.SplitSeq(string(data), "\n") {
-			if f := strings.Split(line, ":"); len(f) >= 3 && f[0] == "systemd-network" {
+			if f := strings.Split(line, ":"); len(f) >= 3 && f[0] == name {
 				if gid, err := strconv.Atoi(f[2]); err == nil {
 					return gid, nil
 				}
 			}
 		}
 	}
-	return 0, errors.New("the systemd-network group, which reads WireGuard keys, is unknown")
+	return 0, fmt.Errorf("the group %s, which reads a secret file, is unknown", name)
 }
 
 func has(set []placed, path string) bool {
@@ -535,6 +546,9 @@ func (r Realizer) settle(ctx context.Context, from, to []placed, recreateWG []st
 		return err
 	}
 	if err := r.metrics(ctx, from, to); err != nil {
+		return err
+	}
+	if err := r.pfblockerng(ctx, from, to); err != nil {
 		return err
 	}
 	if err := r.ssh(ctx, from, to); err != nil {
