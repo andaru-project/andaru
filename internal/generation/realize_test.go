@@ -108,6 +108,10 @@ type fakeNetworkd struct {
 	crashes map[string]bool
 	// queued are the units whose restart systemd has queued but not yet run: the old instance still reads active.
 	queued map[string]bool
+	// sshBound are the addresses the running sshd listens on: those its configuration names and held had when it started.
+	sshBound []string
+	// tentative are the addresses of held that IPv6 still checks for a duplicate, which nothing can bind.
+	tentative map[string]bool
 	// preparing are the OpenVPN units that read active but have not yet bound their port.
 	preparing map[string]bool
 }
@@ -179,6 +183,26 @@ func (f *fakeNetworkd) apply() {
 					f.dns[iface] = append(f.dns[iface], server)
 				}
 			}
+		}
+	}
+}
+
+// bindSSH is a start of sshd: it listens on each address its files name that the box holds, and leaves out the others.
+func (f *fakeNetworkd) bindSSH() {
+	f.sshBound = nil
+	if f.crashes[sshUnit] {
+		return
+	}
+	conf, _ := os.ReadFile(f.root + sshConf)
+	listen, _ := os.ReadFile(f.root + "/run/andaru-ssh/listen.conf")
+	for line := range strings.Lines(string(conf) + string(listen)) {
+		a, ok := strings.CutPrefix(strings.TrimSpace(line), "ListenAddress ")
+		held := a == "127.0.0.1"
+		for _, addresses := range f.held {
+			held = held || slices.Contains(addresses, a) && !f.tentative[a]
+		}
+		if ok && held {
+			f.sshBound = append(f.sshBound, a)
 		}
 	}
 }
@@ -322,9 +346,21 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 				return nil, errors.New("start-limit-hit")
 			}
 			f.metrics[unit] = !f.crashes[unit]
+			if unit == sshUnit {
+				f.bindSSH()
+			}
 		case "stop":
 			f.metrics[unit] = false
+			if unit == sshUnit {
+				f.sshBound = nil
+			}
 		}
+	case strings.HasPrefix(command, "ss -Hltn sport = :"):
+		var out strings.Builder
+		for _, a := range f.sshBound {
+			out.WriteString("LISTEN 0      128    " + net.JoinHostPort(a, strings.TrimPrefix(args[1], "sport = :")) + " 0.0.0.0:*\n")
+		}
+		return []byte(out.String()), nil
 	case command == "swanctl --list-sas --pretty":
 		return []byte(f.sas), f.sasErr
 	case command == "systemctl is-active systemd-networkd.service":
@@ -448,7 +484,7 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		for _, name := range slices.Sorted(maps.Keys(f.held)) {
 			var addresses []map[string]any
 			for _, a := range f.held[name] {
-				addresses = append(addresses, map[string]any{"local": a})
+				addresses = append(addresses, map[string]any{"local": a, "tentative": f.tentative[a]})
 			}
 			flags := []string{"POINTOPOINT", "NOARP", "UP", "LOWER_UP"}
 			if f.down[name] {

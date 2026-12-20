@@ -94,3 +94,148 @@ func TestSSHThatDoesNotRunFailsTheApply(t *testing.T) {
 		})
 	}
 }
+
+const sshManaged = "# management-interface eth0\nPort 22\nListenAddress 127.0.0.1\nListenAddress 192.0.2.1\nInclude /run/andaru-ssh/listen.conf\n"
+
+// sshBench is a zoneBench whose live generation also runs SSH, where eth0 is the management segment.
+func sshBench(t *testing.T, zone ...string) *bench {
+	t.Helper()
+	b := zoneBench(t, zone...)
+	b.net.held["eth0"] = []string{"192.0.2.1"}
+	b.applySSH(t, `# management-zones ["tailscale0"]`)
+	return b
+}
+
+// applySSH activates and confirms a generation with SSH on, whose filter starts with line.
+func (b *bench) applySSH(t *testing.T, line string) {
+	t.Helper()
+	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, filterEntry: line + "\n" + script("aa"), sshConf: sshManaged,
+		webConf: "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443\n"})
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.Confirm(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (b *bench) sync(t *testing.T) {
+	t.Helper()
+	if err := b.r.SyncPrefixes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// listens fails unless sshd listens on loopback and exactly want besides.
+func (b *bench) listens(t *testing.T, when string, want ...string) {
+	t.Helper()
+	got := slices.Sorted(slices.Values(b.net.sshBound))
+	if want = slices.Sorted(slices.Values(append(want, "127.0.0.1"))); !slices.Equal(got, want) {
+		t.Fatalf("%s: sshd listens on %v, want %v", when, got, want)
+	}
+}
+
+func (b *bench) sshRestarts() int { return b.net.ran("systemctl restart " + sshUnit) }
+
+// sshd listens on the management segment's addresses, IPv6 among them, and where the web interface does in the
+// management zones, from the apply on. The sync follows each address that comes, goes or becomes ready, and restarts
+// sshd for nothing else.
+func TestSSHFollowsTheAddresses(t *testing.T) {
+	b := sshBench(t, "100.64.0.1", "fe80::1")
+	b.listens(t, "applied", "192.0.2.1", "100.64.0.1")
+	before := b.sshRestarts()
+	b.sync(t)
+	if b.sshRestarts() != before {
+		t.Fatal("an unchanged sync restarted sshd")
+	}
+
+	b.net.held["tailscale0"] = []string{"100.64.0.2"}
+	b.sync(t)
+	b.listens(t, "new zone address", "192.0.2.1", "100.64.0.2")
+
+	// A delegated address on management: not yet usable, it is left out without a restart for each sync meanwhile.
+	b.net.tentative = map[string]bool{"2001:db8::1": true}
+	b.net.held["eth0"] = []string{"192.0.2.1", "2001:db8::1"}
+	b.sync(t)
+	before = b.sshRestarts()
+	b.sync(t)
+	b.listens(t, "tentative address", "192.0.2.1", "100.64.0.2")
+	if b.sshRestarts() != before {
+		t.Fatal("a tentative address restarts sshd at each sync")
+	}
+	b.net.tentative = nil
+	b.sync(t)
+	b.listens(t, "address ready", "192.0.2.1", "100.64.0.2", "2001:db8::1")
+
+	b.net.held["tailscale0"] = nil
+	b.sync(t)
+	b.listens(t, "zone address gone", "192.0.2.1", "2001:db8::1")
+}
+
+// A static management address that is not there when sshd starts, as at boot, stops neither sshd nor its other
+// listeners, and is listened on once it comes.
+func TestSSHListensOnALateManagementAddress(t *testing.T) {
+	b := sshBench(t, "100.64.0.1")
+	b.net.held["eth0"] = nil
+	b.reboot()
+	for _, dir := range []string{"/run/andaru-web", "/run/andaru-ssh"} { // tmpfiles.d
+		if err := os.MkdirAll(b.r.Root+dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := b.r.Boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	b.listens(t, "booted", "100.64.0.1")
+	b.net.held["eth0"] = []string{"192.0.2.1"}
+	b.sync(t)
+	b.listens(t, "address came", "192.0.2.1", "100.64.0.1")
+}
+
+// A restart that fails is tried again, and addresses that cannot be read change nothing.
+func TestSSHRetriesAFailedRestart(t *testing.T) {
+	b := sshBench(t, "100.64.0.1")
+	b.net.held["tailscale0"] = []string{"100.64.0.2"}
+	b.net.fail = "systemctl restart " + sshUnit
+	if err := b.r.SyncPrefixes(t.Context()); err == nil {
+		t.Fatal("a failed restart is not reported")
+	}
+	b.net.fail = ""
+	b.sync(t)
+	b.listens(t, "retried", "192.0.2.1", "100.64.0.2")
+	b.net.fail = "ip -j address show"
+	before := b.sshRestarts()
+	if err := b.r.SyncPrefixes(t.Context()); err == nil || b.sshRestarts() != before {
+		t.Fatalf("unreadable addresses: %v, %d restarts", err, b.sshRestarts()-before)
+	}
+	b.listens(t, "unreadable", "192.0.2.1", "100.64.0.2")
+}
+
+// In recovery sshd also listens on every address of the recovery segments, and no longer after it. A
+// rollback brings back the listeners of the generation before, and SSH turned off leaves nothing behind.
+func TestSSHListensThroughRecoveryAndRollback(t *testing.T) {
+	b := sshBench(t, "100.64.0.1")
+	b.net.devices["eth1"] = true
+	b.net.held["eth0"], b.net.held["eth1"] = nil, []string{"192.168.2.1", "192.168.3.7"}
+	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, sshConf: sshManaged,
+		filterEntry: "# interface eth9 02:00:00:00:00:99\n" +
+			`# recovery {"management":["eth9"],"segments":[{"interface":"eth1","cards":["eth1"],"listen":"192.168.2.1"}]}` + "\n" + script("bb"),
+		webConf: "ANDARU_WEB_ARGS=--listen 192.0.2.1:8443 --origin https://192.0.2.1:8443\n"})
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.listens(t, "recovery", "192.168.2.1", "192.168.3.7")
+	b.net.held["eth0"] = []string{"192.0.2.1"}
+	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+		t.Fatal(err)
+	}
+	b.listens(t, "rolled back", "192.0.2.1", "100.64.0.1")
+
+	off := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP})
+	if err := b.r.Activate(t.Context(), off); err != nil {
+		t.Fatal(err)
+	}
+	if b.net.sshBound != nil || b.exists("run/andaru-ssh/listen.conf") {
+		t.Fatalf("SSH off: listens on %v", b.net.sshBound)
+	}
+}

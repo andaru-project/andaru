@@ -11,15 +11,18 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"io"
 	"log/slog"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -203,14 +206,14 @@ func TestServeTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	config := Config{TLS: true, Certificate: &pair, Auth: Auth{Method: "none"}}
+	config := Config{Addresses: loopback(1), Port: freePort(t), TLS: true, Certificate: &pair, Auth: Auth{Method: "none"}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, listener, config, Handler(config, "", addonStub{}, quiet)) }()
+	tick := make(chan time.Time)
+	go func() {
+		done <- serve(ctx, config, func() ([]netip.Addr, error) { return config.Addresses, nil }, tick, Handler(config, "", addonStub{}, quiet), quiet)
+	}()
+	tick <- time.Time{} // taken once it listens
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(certPEM)
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{
@@ -218,7 +221,7 @@ func TestServeTLS(t *testing.T) {
 		// The test certificate's fixed validity, not the real clock.
 		Time: func() time.Time { return time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC) },
 	}}}
-	resp, err := client.Get("https://" + listener.Addr().String() + "/")
+	resp, err := client.Get("https://" + netip.AddrPortFrom(config.Addresses[0], uint16(config.Port)).String() + "/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,6 +234,101 @@ func TestServeTLS(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("serve after cancel: %v", err)
+	}
+}
+
+// loopback are the addresses 127.0.0.last, which Linux takes without one on an interface.
+func loopback(last ...byte) []netip.Addr {
+	var out []netip.Addr
+	for _, b := range last {
+		out = append(out, netip.AddrFrom4([4]byte{127, 0, 0, b}))
+	}
+	return out
+}
+
+// freePort is a TCP port nothing listened on just now.
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// The listener answers only on the addresses it is given, follows them at each look, goes on without one this box does
+// not hold, and keeps the connections of an address that goes.
+func TestServeFollowsItsAddresses(t *testing.T) {
+	config := Config{Port: freePort(t), Auth: Auth{Method: "none"}}
+	elsewhere := netip.MustParseAddr("192.0.2.1")
+	looks := make(chan []netip.Addr, 1)
+	looks <- append(loopback(2), elsewhere)
+	tick := make(chan time.Time)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- serve(ctx, config, func() ([]netip.Addr, error) { return <-looks, nil }, tick, Handler(config, "", addonStub{}, quiet), quiet)
+	}()
+	// look has the listener look at addresses, and returns once it listens there: it takes the next tick only then.
+	look := func(addresses []netip.Addr) {
+		t.Helper()
+		for range 2 {
+			select {
+			case tick <- time.Time{}:
+				looks <- addresses
+			case err := <-done:
+				t.Fatalf("serve ended: %v", err)
+			}
+		}
+	}
+	dial := func(a netip.Addr) (net.Conn, error) {
+		return net.Dial("tcp", netip.AddrPortFrom(a, uint16(config.Port)).String())
+	}
+	answers := func(when string, a netip.Addr, want bool) {
+		t.Helper()
+		c, err := dial(a)
+		if err == nil {
+			c.Close()
+		}
+		if (err == nil) != want {
+			t.Fatalf("%s: %s answers %v, want %v", when, a, err == nil, want)
+		}
+	}
+	look(append(loopback(2), elsewhere))
+	answers("started", loopback(2)[0], true)
+	answers("started", loopback(3)[0], false)
+	kept, err := dial(loopback(2)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kept.Close()
+	look(loopback(3))
+	answers("moved", loopback(2)[0], false)
+	answers("moved", loopback(3)[0], true)
+	if _, err := io.WriteString(kept, "GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := io.ReadAll(kept); err != nil || !strings.HasPrefix(string(body), "HTTP/1.1 200 ") {
+		t.Fatalf("the open connection: %q, %v", body, err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("serve after cancel: %v", err)
+	}
+}
+
+// A port another service holds ends the listener, which fails the apply that set it (#605).
+func TestServeEndsOnATakenPort(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	config := Config{Port: taken.Addr().(*net.TCPAddr).Port, Auth: Auth{Method: "none"}}
+	err = serve(t.Context(), config, func() ([]netip.Addr, error) { return loopback(1), nil }, nil, http.NotFoundHandler(), quiet)
+	if !errors.Is(err, syscall.EADDRINUSE) {
+		t.Fatalf("serve on a taken port: %v", err)
 	}
 }
 

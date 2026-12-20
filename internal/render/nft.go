@@ -388,9 +388,9 @@ func (r *renderer) filterChains() {
 		managementZones = "# management-zones " + string(raw) + "\n"
 	}
 	// Allowed sources narrow management for every rule: no later rule, such as one from the LAN to this firewall, opens
-	// it to another host. Linux answers on any of its addresses from any interface, so this holds on every interface:
-	// SSH listens on every address, the web interface on the management addresses, or in recovery on a recovery
-	// segment's, which only the recovery accept above opens. Without allowed sources, every host on the management
+	// it to another host. Linux answers on any of its addresses from any interface, so this holds on every interface, for
+	// SSH at any address. Both listen on the management addresses, or in recovery on a recovery segment's, which only
+	// the recovery accept above opens. Without allowed sources, every host on the management
 	// segment may manage, and a rule may open management to others.
 	if len(d.Management.AllowedSources) > 0 {
 		listeners := slices.Clone(web)

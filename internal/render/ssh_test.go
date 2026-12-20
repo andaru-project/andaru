@@ -45,3 +45,23 @@ func TestSSHFollowsItsSettings(t *testing.T) {
 		t.Fatalf("filter:\n%s", f.Content)
 	}
 }
+
+// sshd listens on loopback, on the web interface's addresses and on what the address sync adds, never on every address:
+// also while the management segment has no address to name.
+func TestSSHListensOnTheManagementAddresses(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ipv4 map[string]any
+		want string
+	}{
+		"static": {map[string]any{"mode": "static", "addresses": []any{"192.0.2.1/24", "198.51.100.1/24"}}, "ListenAddress 192.0.2.1\nListenAddress 198.51.100.1\n"},
+		"none":   {map[string]any{"mode": "dhcp"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := render(t, change(t, change(t, fixture(t, "filter-two-zones"), lanAddressing(tc.ipv4, map[string]any{"mode": "none"})), withSSH(true, 2222, false)))
+			want := "\nPort 2222\n# management-interface ens19\nListenAddress 127.0.0.1\n" + tc.want + "Include /run/andaru-ssh/listen.conf\nPermitRootLogin no\n"
+			if conf := metricsFile(t, r, SSHConfig); !strings.Contains(conf.Content, want) {
+				t.Fatalf("sshd_config:\n%s", conf.Content)
+			}
+		})
+	}
+}

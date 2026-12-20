@@ -190,9 +190,11 @@ scrapers such as Prometheus: GET / lists the paths that answer, /metrics is
 node_exporter's, proxied, /addons/SLUG/metrics[/NAME] a running add-on's
 metric, proxied to its loopback endpoint where the engine says it answers, and
 /addons/metrics every add-on's CPU, memory, I/O, pressure, task and network
-figures, which the engine reads from its unit. It reads its configuration, and
-its certificate and key for HTTPS, from its systemd credentials. Its systemd
-unit runs it as the andaru-metrics user.
+figures, which the engine reads from its unit. It listens on the addresses of
+the interfaces and on the virtual addresses its configuration names, and follows
+them as they change. It reads its configuration, and its certificate and key for
+HTTPS, from its systemd credentials. Its systemd unit runs it as the
+andaru-metrics user.
 
 ` + metricsUsage + `
 Options:
@@ -480,8 +482,9 @@ that cannot be reached. Interactive; requires root.
        andaru ctl ssh keys FILE
 `, `
 SSH signs in as the console account admin, with admin's keys and, when
-passwords are on, admin's password. Root cannot sign in. SSH answers where
-the web interface does: on the management LAN, under its allowed sources.
+passwords are on, admin's password. Root cannot sign in. SSH listens where
+the web interface does: on the management LAN, the management zones and, in
+recovery, the recovery segments, under the allowed sources.
 These settings are this node's own; settings sync does not share them, and a
 factory reset turns SSH off.
 

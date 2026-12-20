@@ -248,9 +248,13 @@ Q0EK
 ### /run/andaru-ssh/authorized_keys 0644 secret=false sources=/management/ssh
 # Rendered by Andaru from the management settings. Changes here are lost.
 
-### /run/andaru-ssh/sshd_config 0644 secret=false sources=/management/ssh
+### /run/andaru-ssh/sshd_config 0644 secret=false sources=/management,/segments
 # Rendered by Andaru from the management settings. sshd.service runs on this file.
 Port 22
+# management-interface ens19
+ListenAddress 127.0.0.1
+ListenAddress 192.0.2.1
+Include /run/andaru-ssh/listen.conf
 PermitRootLogin no
 AllowUsers admin
 AuthorizedKeysFile /run/andaru-ssh/authorized_keys

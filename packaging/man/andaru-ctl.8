@@ -395,8 +395,9 @@ usage: andaru ctl ssh
        andaru ctl ssh keys FILE
 
 SSH signs in as the console account admin, with admin\(aqs keys and, when
-passwords are on, admin\(aqs password. Root cannot sign in. SSH answers where
-the web interface does: on the management LAN, under its allowed sources.
+passwords are on, admin\(aqs password. Root cannot sign in. SSH listens where
+the web interface does: on the management LAN, the management zones and, in
+recovery, the recovery segments, under the allowed sources.
 These settings are this node\(aqs own; settings sync does not share them, and a
 factory reset turns SSH off.
 

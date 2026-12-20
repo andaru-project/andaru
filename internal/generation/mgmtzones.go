@@ -27,33 +27,56 @@ const zonePending = ZoneEnv + ".pending"
 // zonesComment is the renderer's management-zones line: the interfaces of the management zones, quoted.
 var zonesComment = regexp.MustCompile(`(?m)^# management-zones (\[.*\])$`)
 
-// zoneAddresses returns the IPv4 and IPv6 addresses the kernel holds on the interfaces names that are
-// administratively up, link-local ones left out, sorted. A tunnel's operational state is often UNKNOWN, so only the
-// UP flag counts.
-func (r Realizer) zoneAddresses(ctx context.Context, names []string) ([]netip.Addr, error) {
+// heldAddress is an address the kernel holds on iface; tentative until IPv6 knows that no other host has it, and for
+// good when one does: nothing can bind it then.
+type heldAddress struct {
+	iface     string
+	addr      netip.Addr
+	tentative bool
+}
+
+// heldAddresses returns the IPv4 and IPv6 addresses the kernel holds on interfaces that are administratively up,
+// link-local ones left out. A tunnel's operational state is often UNKNOWN, so only the UP flag counts.
+func (r Realizer) heldAddresses(ctx context.Context) ([]heldAddress, error) {
 	out, err := r.Run(ctx, "/usr/sbin/ip", "-j", "address", "show")
 	if err != nil {
-		return nil, fmt.Errorf("list the management zones' addresses: %w", err)
+		return nil, fmt.Errorf("list the box's addresses: %w", err)
 	}
 	var ifaces []struct {
 		Name  string   `json:"ifname"`
 		Flags []string `json:"flags"`
 		Addrs []struct {
-			Local string `json:"local"`
+			Local     string `json:"local"`
+			Tentative bool   `json:"tentative"`
 		} `json:"addr_info"`
 	}
 	if err := json.Unmarshal(out, &ifaces); err != nil {
-		return nil, fmt.Errorf("read the management zones' addresses: %w", err)
+		return nil, fmt.Errorf("read the box's addresses: %w", err)
 	}
-	var addrs []netip.Addr
+	var held []heldAddress
 	for _, ifc := range ifaces {
-		if !slices.Contains(names, ifc.Name) || !slices.Contains(ifc.Flags, "UP") {
+		if !slices.Contains(ifc.Flags, "UP") {
 			continue
 		}
 		for _, a := range ifc.Addrs {
 			if addr, err := netip.ParseAddr(a.Local); err == nil && !addr.IsLinkLocalUnicast() {
-				addrs = append(addrs, addr)
+				held = append(held, heldAddress{ifc.Name, addr, a.Tentative})
 			}
+		}
+	}
+	return held, nil
+}
+
+// zoneAddresses returns the addresses held on the interfaces names, sorted.
+func (r Realizer) zoneAddresses(ctx context.Context, names []string) ([]netip.Addr, error) {
+	held, err := r.heldAddresses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var addrs []netip.Addr
+	for _, h := range held {
+		if slices.Contains(names, h.iface) {
+			addrs = append(addrs, h.addr)
 		}
 	}
 	return union(addrs), nil

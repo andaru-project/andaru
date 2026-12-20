@@ -80,6 +80,10 @@ var confUnits = [][2]string{{metricsUnit, metricsConf}, {nodeExporterUnit, nodeE
 // bootMetrics queues confUnits behind the boot that placed their files.
 func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {
 	var errs []error
+	if conf, ok := find(set, sshConf); ok {
+		_, err := r.placeSSHListen(ctx, conf.data)
+		errs = append(errs, err)
+	}
 	for _, u := range confUnits {
 		if _, ok := find(set, u[1]); ok {
 			if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", u[0]); err != nil {

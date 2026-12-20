@@ -30,8 +30,16 @@ Issue: [#574](https://github.com/andaru-project/andaru/issues/574). Andaru had n
   `/management/ssh/port` too.
 - **Anti-lockout rule.** The fixed management accept, the recovery accept and the allowed-sources drop take SSH's port
   while SSH is on, and drop the SSH half while it is off. The Rules screen's "Before any rule" texts follow.
-- **Root login** stays off (`PermitRootLogin no`), with no field. SSH answers where it did before: on the management
+- **Root login** stays off (`PermitRootLogin no`), with no field. SSH answers on the management
   segment, the management zones and, in recovery, the recovery segments, under the allowed sources.
+- **Listening** ([#703](https://github.com/andaru-project/andaru/issues/703)). sshd listens only there, by address, so management through a VPN to the management
+  address works: on loopback, on the management segment's addresses, on those andaru-web listens on in the management
+  zones, and in recovery on the recovery segments' addresses. `render` names loopback and the static IPv4 management
+  addresses in `sshd_config`; `andaru realize` writes the others to `/run/andaru-ssh/listen.conf`, which it includes, at
+  each apply and boot, and then with the prefix sync. sshd leaves out an address the box does not hold, for good, and
+  goes on with the others; the sync restarts it once such an address is there and nothing listens on it. A restart
+  ends the listening sshd alone (`KillMode=process`): open sessions stay. Link-local addresses are left out, as for
+  the web interface. The filter's rules stay as a second barrier, so a rule that opens SSH in another zone is not enough.
 
 `render` writes `/run/andaru-ssh/sshd_config` and `/run/andaru-ssh/authorized_keys` while SSH is on; `andaru realize` starts `sshd.service` on it,
 restarts it when it changes and stops it when it goes, as it runs node_exporter; a boot queues it. The image's
@@ -40,6 +48,10 @@ settings first and includes Fedora's `/etc/ssh/sshd_config` after them; sshd kee
 
 ```
 Port 22
+# management-interface ens19
+ListenAddress 127.0.0.1
+ListenAddress 192.0.2.1
+Include /run/andaru-ssh/listen.conf
 PermitRootLogin no
 AllowUsers admin
 AuthorizedKeysFile /run/andaru-ssh/authorized_keys

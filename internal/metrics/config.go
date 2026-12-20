@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 )
@@ -31,10 +32,13 @@ type Auth struct {
 
 // Config is metrics.json, and the certificate loaded beside it when TLS is set.
 type Config struct {
-	Port         int  `json:"port"`
-	TLS          bool `json:"tls"`
-	NodeExporter bool `json:"nodeExporter"`
-	Auth         Auth `json:"auth"`
+	// Interfaces and Addresses are where the listener listens: every address the interfaces hold, and Addresses.
+	Interfaces   []string     `json:"interfaces"`
+	Addresses    []netip.Addr `json:"addresses"`
+	Port         int          `json:"port"`
+	TLS          bool         `json:"tls"`
+	NodeExporter bool         `json:"nodeExporter"`
+	Auth         Auth         `json:"auth"`
 
 	Certificate *tls.Certificate `json:"-"`
 }
