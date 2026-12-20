@@ -432,7 +432,9 @@ func (r *renderer) filterChains() {
 	// Every line above decides before pfBlockerNG's lists do: no list, also not one with the administrator's own address,
 	// takes management away.
 	listsAt := len(input)
-	listsBefore, listsAfter := f.listRules(true, false, "").placed(place)
+	inputLists := f.listRules(true, false, "")
+	inputLists.permit = nil // an accept rule for a whole list would open SSH and metrics on the WAN address: an own rule that names a list does
+	listsBefore, listsAfter := inputLists.placed(place)
 	input = append(input, r.wireguardListeners()...)
 	input = append(input, r.ipsecListeners()...)
 	upnpInput, upnpForward, upnpMarkLine := r.upnpFilter(len(reqids) > 0)

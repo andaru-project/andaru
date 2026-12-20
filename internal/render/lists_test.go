@@ -3,6 +3,7 @@ package render
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -83,6 +84,37 @@ func TestListsLeaveACMEOpen(t *testing.T) {
 		if strings.Count(strings.Join(input, "\n"), "tcp dport 8480 accept") != 1 ||
 			at(t, input, "tcp dport 8480 accept") > at(t, input, "@pfB_") {
 			t.Errorf("%s: the challenge comes after the lists:\n%s", place, strings.Join(input, "\n"))
+		}
+	}
+}
+
+// A Permit list opens what is behind the firewall and never the firewall's own services, in each place, whatever allows
+// management: an accept rule for a whole list would open SSH and metrics on the WAN address. Deny and Match lists are in
+// both chains.
+func TestPermitListsLeaveTheFirewallShut(t *testing.T) {
+	for _, name := range []string{"filter-two-zones", "filter-management-sources", "filter-management-zones-open", "nat-port-forwards", "ipsec"} {
+		for _, place := range []ListPlace{ListsFirst, ListsOwnBeforeDeny, ListsOwnFirst} {
+			lists := &Lists{Place: place}
+			for _, v := range []int{4, 6} {
+				for _, l := range []struct {
+					name     string
+					action   ListAction
+					outbound *pfblockerng.ListRule
+				}{
+					{"In", ListPermit, nil}, {"Both", ListPermit, &pfblockerng.ListRule{}}, {"Europe", ListPermit, nil}, // Europe is GeoIP's
+					{"Deny", ListDeny, nil}, {"Match", ListMatch, nil},
+				} {
+					lists.Sets = append(lists.Sets, List{Name: fmt.Sprintf("pfB_%s_v%d", l.name, v), Family: v, Action: l.action, Inbound: &pfblockerng.ListRule{}, Outbound: l.outbound})
+				}
+			}
+			script := listsScript(t, name, lists)
+			input, forward := strings.Join(chainLines(t, script, "input"), "\n"), strings.Join(chainLines(t, script, "forward"), "\n")
+			for _, l := range lists.Sets {
+				in, through := strings.Contains(input, "saddr @"+l.Name+" "), strings.Contains(forward, "saddr @"+l.Name+" ")
+				if in != (l.Action != ListPermit) || !through {
+					t.Errorf("%s, %s: %s in the input chain: %v, in the forward chain: %v", name, place, l.Name, in, through)
+				}
+			}
 		}
 	}
 }

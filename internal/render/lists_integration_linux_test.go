@@ -46,9 +46,13 @@ func TestListsInNamespace(t *testing.T) {
 			return map[string]any{"id": id, "name": id[4:12], "enabled": true, "action": action, "from": map[string]any{"zones": []any{}, "addresses": []any{}},
 				"to": map[string]any{"zones": to, "addresses": []any{}}, "ports": []any{port["id"]}, "log": false}
 		}
+		// What opens a service of the firewall to a list: a rule of the administrator's own that names it.
+		fromList := rule("rul_0000000c-0000-4000-8000-00000000000c", "accept", []any{"zon_firewall"}, shut).(map[string]any)
+		fromList["from"] = map[string]any{"zones": []any{}, "addresses": []any{"ipl_mine"}}
 		d["rules"] = append([]any{
 			rule("rul_00000008-0000-4000-8000-000000000008", "accept", []any{"zon_firewall"}, open),
 			rule("rul_00000009-0000-4000-8000-000000000009", "accept", []any{}, open),
+			fromList,
 			rule(dropIn, "drop", []any{"zon_firewall"}, shut),
 			rule(dropOut, "drop", []any{}, shut),
 		}, d["rules"].([]any)...)
@@ -61,7 +65,7 @@ func TestListsInNamespace(t *testing.T) {
 			{Name: "pfB_Abuse_v6", Family: 6, Action: ListDeny, Inbound: both, Outbound: both},
 			{Name: "pfB_Office_v4", Family: 4, Action: ListPermit, Inbound: both, Outbound: both},
 			{Name: "pfB_Seen_v4", Family: 4, Action: ListMatch, Inbound: both, Outbound: both},
-			{Name: "pfB_Mine_v4", Family: 4, Action: ListAlias, Inbound: both, Outbound: both},
+			{Name: "pfB_Mine_v4", Family: 4, Action: ListAlias, ID: "ipl_mine"},
 		}}
 		l.load(in)
 		for set, members := range map[string]string{"pfB_Abuse_v4": admin, "pfB_Abuse_v6": "fd00:1::3, fe80::/10, ff00::/8", "pfB_Office_v4": office,
@@ -143,16 +147,16 @@ except Exception as e: print(repr(e))`, addr, port, src))
 			want("open", l.lan, host, admin, 8080)
 			dropped("list:pfB_Abuse_v4", l.wan, admin, fw, 8082)
 		}
+		// A Permit list opens the hosts behind the firewall, not what listens on every address of the firewall itself.
+		dropped(dropIn, l.wan, office, fw, 8081)
+		want("open", l.wan, clean, fw, 8081)
 		if place == ListsOwnFirst {
-			dropped(dropIn, l.wan, office, fw, 8081)
 			dropped(dropOut, l.wan, office, host, 8081)
 			dropped(dropOut, l.lan, host, office, 8081)
 		} else {
-			want("open", l.wan, office, fw, 8081)
 			want("open", l.wan, office, host, 8081)
 			want("open", l.lan, host, office, 8081)
 		}
-		dropped(dropIn, l.wan, clean, fw, 8081)
 		if counted := l.namedCounters()["rule list:pfB_Abuse_v4"]; uint64(packets("pfB_Abuse_v4")) != counted {
 			t.Errorf("%s: the Deny list's counter has %d packets, its rules %d", place, packets("pfB_Abuse_v4"), counted)
 		}
