@@ -129,6 +129,20 @@ number of entries, and the documentation gives a limit by memory size once the b
   it does not, the apply fails and rolls back.
 - **With no DNS service configured**, pfB-DNS does not answer, as Unbound does not today. The IP lists work all the same.
 
+## HAProxy
+
+The HAProxy add-on asks Core over a Unix socket and no TCP port (owner, 2026-12-20). pfSense uses loopback TCP only
+because it runs HAProxy in a chroot that it gives no way to put a socket into. pfSense keeps that.
+
+- **The socket has a folder of its own,** `/run/pfblockerng-spoa`, apart from the folder of Core's API: the add-on must
+  never reach the API. The folder is mounted and not the socket, because a restarted Core makes a new one.
+- **Who may connect:** the members of one group. The add-on's service holds the group while it runs and the container
+  keeps it, as with the journal's group today.
+- **The manifest declares it,** as it declares journal access, and the install dialog says so. Without the declaration
+  the folder is not mounted.
+- **SELinux:** `andaru.cil` lets a container connect to this socket, as it does for the add-on bus.
+- HAProxy names it as `unix@<path>` in the backend of its SPOE filter. The add-on needs no `hostAccess` port for it.
+
 ## Logs, metrics, notices
 
 - Core writes firewall entries to the `firewall` journal namespace and DNS entries to a new `dns` namespace, as designed
@@ -145,7 +159,7 @@ number of entries, and the documentation gives a limit by memory size once the b
 | `--allow-uid` and `--core-uid` take numbers only | The image's users have no fixed number; they should take names, as `--socket-group` does | Slice 2 |
 | `--check-settings` gives English messages | A field error has to be a code with arguments, to be translated | Slice 4 |
 | In forward mode an unknown name of the local domain goes to the public server | Unbound answers "no such name" today; pfB-DNS has to do the same | Slice 7 |
-| Core opens no SPOA listener when it reaches its Outpost over a socket, as here; only pfSense's Outpost binds one | HAProxy cannot ask Core. Core should bind the loopback address itself, as it does for DNS | Slice 11 |
+| Core opens no SPOA listener when it reaches its Outpost over a socket, as here; only pfSense's Outpost binds one | HAProxy cannot ask Core. Core gets a flag for a Unix socket that it opens itself, with a group that may connect | Slice 11 |
 | [pfBlockerNG#4830](https://github.com/pfBlockerNG/pfBlockerNG/issues/4830): counts of deleted DNS groups stay | Old rows in the statistics | Slice 8 |
 | [pfBlockerNG#4299](https://github.com/pfBlockerNG/pfBlockerNG/issues/4299), [pfBlockerNG#4300](https://github.com/pfBlockerNG/pfBlockerNG/issues/4300): no trace yet | No answer to "why is this blocked?" | Slice 10 |
 
