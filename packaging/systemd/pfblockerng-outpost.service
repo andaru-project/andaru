@@ -11,10 +11,11 @@ User=pfb-outpost
 Group=pfb-outpost
 # The group of Core's API socket, through which the Outpost fetches the sets.
 SupplementaryGroups=pfb-api
-# Admits Core alone, by its number in sysusers.d.
+# Admits Core alone, by its number in sysusers.d. The folder of local feeds, from tmpfiles.d, is the administrator's to
+# fill: a file:///var/lib/pfblockerng/feeds/ URL names a file directly in it that everybody may read.
 ExecStart=/usr/lib/pfblockerng/bin/pfb_nft_outpost \
     --jobs-socket /run/pfblockerng-outpost/jobs.sock --core-uid 195 --core-socket /run/pfblockerng-core/api.sock \
-    --set-dir /var/lib/pfblockerng/sets
+    --set-dir /var/lib/pfblockerng/sets --feed-local-dir /var/lib/pfblockerng/feeds
 # The socket's directory, from tmpfiles.d.
 ReadWritePaths=/run/pfblockerng-outpost
 StateDirectory=pfblockerng/sets
