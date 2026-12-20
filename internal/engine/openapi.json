@@ -7710,6 +7710,16 @@
               }
             }
           },
+          "409": {
+            "description": "The settings wait for decisions after an upgrade (SETTINGS_UPGRADE_PENDING)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "412": {
             "description": "Precondition failed",
             "content": {
@@ -7872,6 +7882,17 @@
         "x-required-capability": "configuration.read"
       },
       "put": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact strong object ETag; no wildcard/weak/list form."
+          }
+        ],
         "operationId": "replacePfBlockerNGCredential",
         "requestBody": {
           "required": true,
@@ -7930,6 +7951,16 @@
               }
             }
           },
+          "409": {
+            "description": "The settings wait for decisions after an upgrade (SETTINGS_UPGRADE_PENDING)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "412": {
             "description": "Precondition failed",
             "content": {
@@ -7975,6 +8006,17 @@
         "description": "A secret written as {} keeps the stored one; a secret left out is removed."
       },
       "delete": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact strong object ETag; no wildcard/weak/list form."
+          }
+        ],
         "operationId": "deletePfBlockerNGCredential",
         "responses": {
           "400": {
@@ -8015,6 +8057,16 @@
           },
           "200": {
             "description": "Saved"
+          },
+          "409": {
+            "description": "The settings wait for decisions after an upgrade (SETTINGS_UPGRADE_PENDING)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           },
           "412": {
             "description": "Precondition failed",
