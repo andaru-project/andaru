@@ -51,6 +51,7 @@ func (r Realizer) loadStatic(ctx context.Context, comment, accept, what string) 
 	// Nothing in it opens the recovery segments, nor the management zones.
 	r.setRecovery(ctx, nil)
 	r.setZoneListeners(ctx, nil)
+	r.markLists(false)
 	return nil
 }
 

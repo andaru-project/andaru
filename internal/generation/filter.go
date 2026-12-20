@@ -58,7 +58,7 @@ func (r Realizer) filter(g Generation) (path, comment string, ok bool, err error
 }
 
 // loadFilter replaces table inet andaru with the generation's in one transaction, with its dynamic aliases' saved
-// members, then checks the kernel has it.
+// members and pfBlockerNG's lists, then checks the kernel has it.
 func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -67,6 +67,15 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 	renamed, err := r.currentNames(ctx, data)
 	if err != nil {
 		return fmt.Errorf("load the packet filter: %w", err)
+	}
+	// pfBlockerNG's lists too, read first: one that does not read refuses the load before anything changes. The Outpost's
+	// lock is held until nft has them.
+	var lists []byte
+	unlockLists, hasLists := func() {}, listSet.Match(renamed)
+	if !r.emptyLists {
+		if lists, unlockLists, err = r.fillLists(ctx, renamed); err != nil {
+			return fmt.Errorf("load the packet filter: %w", err)
+		}
 	}
 	// The sets of aliases fed from a URL or from host names are filled in the same transaction, never empty between.
 	renamed = append(renamed, aliasFill(r.StateDir, renamed)...)
@@ -84,11 +93,17 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 		// A table without management zones drops nothing there: andaru-web stops listening there before it loads.
 		r.setZoneListeners(ctx, nil)
 	}
+	renamed = append(renamed, lists...)
+	if r.emptyLists && hasLists {
+		r.markLists(true) // before the load: a boot killed after it must not leave them empty unnoticed
+	}
+	renamed = append(r.flushRanges(ctx), renamed...)
 	if bytes.Equal(renamed, data) {
 		_, err = r.Run(ctx, "/usr/sbin/nft", "-f", path)
 	} else {
 		err = r.loadScript(ctx, renamed)
 	}
+	unlockLists()
 	if err != nil {
 		return fmt.Errorf("load the packet filter: %w", err)
 	}
@@ -97,6 +112,9 @@ func (r Realizer) loadFilter(ctx context.Context, path, comment string) error {
 		return fmt.Errorf("read back the packet filter: %w", err)
 	}
 	if loaded == comment {
+		if !r.emptyLists || !hasLists {
+			r.markLists(false)
+		}
 		prevV4, _ := os.ReadFile(filepath.Join(r.Root, ipv4Forwarding))
 		wasOn := bytes.Equal(bytes.TrimSpace(prevV4), []byte("1"))
 		if err := r.sysctl(ipv4Forwarding, "1\n"); err != nil {
@@ -206,6 +224,7 @@ func (r Realizer) dropFilter(ctx context.Context) error {
 		// No filter opens the recovery segments, so their record goes even when there was none to drop.
 		r.setRecovery(ctx, nil)
 		r.setZoneListeners(ctx, nil)
+		r.markLists(false)
 		return nil
 	}
 	return r.deleteTable(ctx)
@@ -237,6 +256,7 @@ func (r Realizer) deleteTable(ctx context.Context) error {
 		// Without Andaru's filter nothing opens the recovery segments, nor the management zones.
 		r.setRecovery(ctx, nil)
 		r.setZoneListeners(ctx, nil)
+		r.markLists(false)
 	}
 	return err
 }

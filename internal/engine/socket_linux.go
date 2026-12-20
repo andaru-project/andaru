@@ -162,6 +162,8 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	pruner.nudge() // a prune a pending apply or a stop held back
 	dynamicDNS := newDDNSCoordinator(stateDir, events, liveDDNS(stateDir, store.DDNS))
 	feeds := newAliasFeeds(lifetime, stateDir, events, savedAndLive(stateDir, store), func(ctx context.Context) error { return runner.Realize(ctx, "aliases", 0) })
+	lists := &listsLoad{empty: func() bool { return generation.ListsEmpty(systemRoot) }, loaded: sources.nudge, poke: make(chan struct{}, 1),
+		realize: func(ctx context.Context) error { return runner.Realize(ctx, "lists", 0) }}
 	addonBus := newAddonBusSync(systemRoot, stateDir, filepath.Dir(busSocket), store.AddonCatalogAt, events, store.AddonBusGrantsAt, func(ctx context.Context, tokensFile string) error {
 		return runner.Realize(ctx, "addon-bus-tokens", 0, tokensFile)
 	})
@@ -317,6 +319,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	// The engine states its notifications once the head is in the current schema, and again as applies and saves go.
 	stopApplies, err := events.Subscribe("apply/+", applies.followApplies(lifetime, func() {
 		sources.nudge()
+		lists.nudge()
 		feeds.apply()
 		dynamicDNS.nudge()
 		addonBus.nudge()
@@ -335,6 +338,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	fed := make(chan struct{})
 	go func() { defer close(fed); feeds.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-fed }()
+	listed := make(chan struct{})
+	go func() { defer close(listed); lists.run(lifetime) }()
+	defer func() { cancel(context.Canceled); <-listed }()
 	updated := make(chan struct{})
 	go func() { defer close(updated); dynamicDNS.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-updated }()

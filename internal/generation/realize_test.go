@@ -346,11 +346,11 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			f.table = string(m[1])
 			f.zoneSets = nil // a new table, whose sets hold what this script adds
 		}
-		for _, m := range regexp.MustCompile(`(?m)^(flush set|add element) inet andaru (mgmt_zone_[46])(?: \{ (.*) \})?$`).FindAllStringSubmatch(f.script, -1) {
+		for _, m := range regexp.MustCompile(`(?m)^(flush set inet andaru|table inet andaru \{ set) (mgmt_zone_[46])(?: \{ type ipv[46]_addr; elements = \{ (.*) \}; \}; \})?$`).FindAllStringSubmatch(f.script, -1) {
 			if f.zoneSets == nil {
 				f.zoneSets = map[string][]string{}
 			}
-			if m[1] == "flush set" {
+			if m[1] == "flush set inet andaru" {
 				f.zoneSets[m[2]] = nil
 			} else {
 				f.zoneSets[m[2]] = append(f.zoneSets[m[2]], strings.Split(m[3], ", ")...)

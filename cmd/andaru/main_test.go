@@ -284,6 +284,11 @@ func (f *fakeVerbs) FillAliases(context.Context) error {
 	return f.err
 }
 
+func (f *fakeVerbs) FillLists(context.Context) error {
+	f.calls = append(f.calls, "lists")
+	return f.err
+}
+
 func (f *fakeVerbs) ReleaseAddonsHold(context.Context) error {
 	f.calls = append(f.calls, "addons-release-hold")
 	return f.err
@@ -337,6 +342,7 @@ func TestRealizeExitCodes(t *testing.T) {
 		// A failed lease sync shows on its unit; the path unit runs it again at the next lease event.
 		{[]string{"leases"}, errors.New("Kea not answering"), "leases", 1},
 		{[]string{"aliases"}, nil, "aliases", 0},
+		{[]string{"lists"}, nil, "lists", 0},
 		{[]string{"addons-release-hold"}, nil, "addons-release-hold", 0},
 		{[]string{"addons-release-hold"}, errors.New("busy"), "addons-release-hold", 1},
 		{[]string{"addon-ctl", "restart", "tailscale"}, nil, "addon-ctl restart tailscale", 0},

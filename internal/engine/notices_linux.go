@@ -41,6 +41,7 @@ const (
 	upnpKey     = "upnp/listen"
 	adaptersKey = "hardware/adapters"
 	recoveryKey = "management/recovery"
+	listsKey    = "firewall/lists"
 	openvpnKey  = "openvpn/servers"
 )
 
@@ -59,7 +60,7 @@ const openvpnPatience = 30 * time.Second
 // notices states the engine's notifications: the last apply, when it failed or was rolled back after the last
 // confirmed one, saved settings that wait for upgrade decisions, a filling disk, and a stopped miniupnpd kept from
 // starting by a listen interface without its addresses, OpenVPN servers that do not run, adapters the running
-// configuration names and the host lacks, and management recovery. Each run works all of them out
+// configuration names and the host lacks, management recovery, and pfBlockerNG's lists left empty. Each run works all of them out
 // again and publishes what changed since the last. The first publishes them all, so one lost to a crash comes back,
 // and clears every one that may be raised and is not, since what the layer shows at start may still be behind.
 type notices struct {
@@ -74,7 +75,9 @@ type notices struct {
 	// adapters are the lines of the adapters the live generation names and the host lacks or cannot tell apart.
 	adapters func(context.Context) ([]*msg.Error, error)
 	recovery func() generation.RecoveryStatus
-	now      func() time.Time
+	// listsEmpty says the loaded filter's lists are empty: a boot or a rollback could not load them.
+	listsEmpty func() bool
+	now        func() time.Time
 	// lagging is the durable consumers the last read found behind, each logged once as it falls behind.
 	lagging map[string]bool
 	// upnpSince is when the runs began to find miniupnpd waiting, zero while it is not.
@@ -110,13 +113,14 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 			defer cancel()
 			return generation.OpenVPNNotRunning(ctx, systemRoot, runCommand)
 		},
-		behind:   func() ([]string, error) { return events.Behind(busPatience) },
-		adapters: func(context.Context) ([]*msg.Error, error) { return nil, nil },
-		recovery: func() generation.RecoveryStatus { return generation.ReadRecovery(systemRoot) },
-		now:      time.Now,
-		sent:     map[string]notify.Raise{},
-		failing:  map[string]string{},
-		poke:     make(chan struct{}, 1),
+		behind:     func() ([]string, error) { return events.Behind(busPatience) },
+		adapters:   func(context.Context) ([]*msg.Error, error) { return nil, nil },
+		recovery:   func() generation.RecoveryStatus { return generation.ReadRecovery(systemRoot) },
+		listsEmpty: func() bool { return generation.ListsEmpty(systemRoot) },
+		now:        time.Now,
+		sent:       map[string]notify.Raise{},
+		failing:    map[string]string{},
+		poke:       make(chan struct{}, 1),
 	}
 }
 
@@ -158,7 +162,7 @@ func (n *notices) run(ctx context.Context, active []notify.Notification) {
 // begin marks what may be raised from before this start.
 func (n *notices) begin(active []notify.Notification) {
 	n.sent, n.restated, n.interrupted = map[string]notify.Raise{upgradeKey: {Key: upgradeKey}, diskKey: {Key: diskKey}, upnpKey: {Key: upnpKey},
-		openvpnKey: {Key: openvpnKey}, adaptersKey: {Key: adaptersKey}, recoveryKey: {Key: recoveryKey}}, false, ""
+		openvpnKey: {Key: openvpnKey}, adaptersKey: {Key: adaptersKey}, recoveryKey: {Key: recoveryKey}, listsKey: {Key: listsKey}}, false, ""
 	for _, a := range active {
 		if a.Source == noticeSource {
 			n.sent[a.Key] = notify.Raise{Key: a.Key, Severity: a.Severity} // the severity keeps the disk's steps
@@ -248,6 +252,11 @@ func (n *notices) state(ctx context.Context) {
 		want[recoveryKey] = notify.Raise{Key: recoveryKey, Severity: notify.Critical,
 			Subject: msg.New(noticeRecoverySubject), Detail: msg.New(noticeRecoveryDetail),
 			Link: "/network/interfaces", Requires: string(authz.ConfigurationRead)}
+	}
+	if n.listsEmpty() {
+		want[listsKey] = notify.Raise{Key: listsKey, Severity: notify.Warning,
+			Subject: msg.New(noticeListsSubject), Detail: msg.New(noticeListsDetail),
+			Link: "/firewall/rules", Requires: string(authz.ConfigurationRead)}
 	}
 	if names, err := n.behind(); read("bus consumers", err, func(k string) bool { return strings.HasPrefix(k, "bus/") }) {
 		lagging := map[string]bool{}

@@ -857,7 +857,7 @@ func TestSystemdRunnerUnitNamesAreDistinct(t *testing.T) {
 	for _, call := range argv[:4] {
 		// Each verb, the timer's rollback too, tells the bus of the apply's new state.
 		bus := slices.Index(call, "--bus-socket")
-		if call[0] != "/usr/bin/systemd-run" || !slices.Contains(call, "--collect") || !slices.Contains(call, "RuntimeMaxSec=180") || bus < 0 || call[bus+1] != "/run/andaru/bus.sock" {
+		if call[0] != "/usr/bin/systemd-run" || !slices.Contains(call, "--collect") || !slices.Contains(call, "RuntimeMaxSec=180") || !slices.Contains(call, "OOMPolicy=continue") || bus < 0 || call[bus+1] != "/run/andaru/bus.sock" {
 			t.Fatalf("argv = %q", call)
 		}
 		i := slices.IndexFunc(call, func(a string) bool { return strings.HasPrefix(a, "--unit=") })
@@ -901,7 +901,7 @@ func TestSystemdRunnerUnitNamesAreDistinct(t *testing.T) {
 		}
 	}
 	for _, call := range argv[7:9] {
-		if got := strings.Join(call, " "); got != "/usr/bin/systemd-run --quiet --wait --collect --unit=andaru-realize-cert-sync -p RuntimeMaxSec=180 /usr/bin/andaru realize --state-dir /srv/state --bus-socket /run/andaru/bus.sock cert-sync /run/andaru/cert-sync-1.json" {
+		if got := strings.Join(call, " "); got != "/usr/bin/systemd-run --quiet --wait --collect --unit=andaru-realize-cert-sync -p RuntimeMaxSec=180 -p OOMPolicy=continue /usr/bin/andaru realize --state-dir /srv/state --bus-socket /run/andaru/bus.sock cert-sync /run/andaru/cert-sync-1.json" {
 			t.Fatalf("cert-sync = %q", got)
 		}
 	}

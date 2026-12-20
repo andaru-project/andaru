@@ -34,6 +34,7 @@ type realizeVerbs interface {
 	SyncLeases(ctx context.Context) error
 	SyncPrefixes(ctx context.Context) error
 	FillAliases(ctx context.Context) error
+	FillLists(ctx context.Context) error
 	ReleaseAddonsHold(ctx context.Context) error
 	AddonControl(ctx context.Context, action, slug string) error
 	SyncAddonBusTokens(ctx context.Context, tokens map[string]string) error
@@ -70,9 +71,13 @@ func newRealizer(stateDir, busSocket string) (realizeVerbs, error) {
 // stops or reloads a unit waits for its job, which systemd ends within the unit's own timeouts: killed first, it leaves
 // the job running, and the next stop of the unit waits on it and fails too (#604). Such a call gets as long as a verb
 // may take; the verb's own limit, shorter during a restore, still bounds it, and one such call stays under LockWait.
+// So does nft with a script: a set of a million addresses, as pfBlockerNG's lists can be, takes it many seconds.
 func toolLimit(name string, args []string) time.Duration {
 	if name == "/usr/bin/systemctl" && len(args) > 0 &&
 		slices.Contains([]string{"start", "stop", "restart", "try-restart", "reload", "try-reload-or-restart"}, args[0]) {
+		return time.Minute
+	}
+	if name == "/usr/sbin/nft" && slices.Contains(args, "-f") {
 		return time.Minute
 	}
 	return 10 * time.Second
@@ -139,7 +144,7 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 	parseErr := flags.Parse(slices.DeleteFunc(slices.Clone(args), isHelp))
 	verb := flags.Arg(0)
 	want := map[string]int{
-		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "addons-release-hold": 0, "factory-reset": 0, "factory-reset-cleanup": 0,
+		"activate": 1, "rollback": 2, "confirm": 1, "boot": 0, "leases": 0, "prefixes": 0, "aliases": 0, "lists": 0, "addons-release-hold": 0, "factory-reset": 0, "factory-reset-cleanup": 0,
 		"addon-stage": 2, "addon-unstage": 3, "addon-ctl": 2, "addon-bus-tokens": 1, "cert-sync": 1, "addon-event": 1, "addon-log": 5, "addon-catalog-fetch": 3, "wg-status": 1, "ipsec-status": 1, "ipsec-ctl": 2, "upnp-status": 1, "rule-counters": 1, "rule-counters-save": 0, "upnp-ctl": 1, "upnp-ready": 0, "openvpn-status": 1, "openvpn-ctl": 3, "acme-http01-open": -1, "acme-http01-close": 0,
 		"update-check": 0, "update-stage": 0, "update-rollback": 0, "update-reboot": 0, "set-hostname": 1, "console-password": 0,
 	}
@@ -289,6 +294,8 @@ func realizeCommand(ctx context.Context, args []string, stdout, stderr io.Writer
 		err = verbs.SyncPrefixes(ctx)
 	case "aliases":
 		err = verbs.FillAliases(ctx)
+	case "lists":
+		err = verbs.FillLists(ctx)
 	case "addons-release-hold":
 		err = verbs.ReleaseAddonsHold(ctx)
 	case "addon-ctl":

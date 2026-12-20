@@ -16,6 +16,9 @@ const (
 	andaruBinary = "/usr/bin/andaru"
 	// Longer than any verb's lock wait plus work, so PID 1 only ever kills a wedged one.
 	realizeRuntime = "RuntimeMaxSec=180"
+	// nft, ended by the kernel for the memory a large list needs, must not take the verb with it: an apply still
+	// restores what ran before, and a rollback loads the filter without the lists.
+	realizeOOM = "OOMPolicy=continue"
 )
 
 // realizeRunner asks PID 1 to run the privileged realize command. The engine
@@ -97,7 +100,7 @@ func (s systemdRunner) command(verb string, id int, extra ...string) []string {
 func (s systemdRunner) Arm(ctx context.Context, id, seconds int) error {
 	// AccuracySec defaults to a minute, which would let the rollback fire that much late.
 	// A rollback that fails once (lock held, /run full) is tried again: nothing else undoes an unconfirmed change.
-	args := []string{"--quiet", "--collect", "--unit=andaru-rollback-" + strconv.Itoa(id), "--on-active=" + strconv.Itoa(seconds), "--timer-property=AccuracySec=1s", "-p", realizeRuntime, "-p", "Restart=on-failure", "-p", "RestartSec=10"}
+	args := []string{"--quiet", "--collect", "--unit=andaru-rollback-" + strconv.Itoa(id), "--on-active=" + strconv.Itoa(seconds), "--timer-property=AccuracySec=1s", "-p", realizeRuntime, "-p", realizeOOM, "-p", "Restart=on-failure", "-p", "RestartSec=10"}
 	return s.exec(ctx, "/usr/bin/systemd-run", append(args, s.command("rollback", id, "deadline")...)...)
 }
 
@@ -128,6 +131,6 @@ func (s systemdRunner) Realize(ctx context.Context, verb string, id int, extra .
 	if verb == "addon-stage" || verb == "addon-catalog-fetch" {
 		runtime = "RuntimeMaxSec=600"
 	}
-	args := []string{"--quiet", "--wait", "--collect", "--unit=" + unit, "-p", runtime}
+	args := []string{"--quiet", "--wait", "--collect", "--unit=" + unit, "-p", runtime, "-p", realizeOOM}
 	return s.exec(ctx, "/usr/bin/systemd-run", append(args, s.command(verb, id, extra...)...)...)
 }

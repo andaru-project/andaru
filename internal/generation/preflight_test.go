@@ -71,6 +71,7 @@ func TestPreflightChecksEachServicesFile(t *testing.T) {
 	}
 	kea6 := checked["kea-dhcp6 -t"]
 	delete(checked, "kea-dhcp6 -t")
+	delete(checked, "nft -t -j list table inet") // which sets of ranges are loaded
 	if !maps.Equal(checked, want) {
 		t.Fatalf("checked %q\nwant %q", checked, want)
 	}
@@ -153,9 +154,9 @@ func TestPreflightRefusalChangesNothing(t *testing.T) {
 			}
 			b.wantDisk(one)
 			b.wantPointers(1, 0, 0, 1)
-			// Only the checkers ran: no filter loaded, no daemon or unit touched, and no file placed.
+			// Only the checkers ran, and a listing of the loaded table: no filter loaded, no daemon or unit touched, and no file placed.
 			for _, command := range b.net.argv {
-				if !slices.ContainsFunc([]string{"nft -c ", "kea-dhcp4 -t ", "unbound-checkconf ", "sshd -G ", "rsyslogd -N1 ", "systemd-analyze verify ", "env QUADLET_UNIT_DIRS="},
+				if !slices.ContainsFunc([]string{"nft -t -j list ", "nft -c ", "kea-dhcp4 -t ", "unbound-checkconf ", "sshd -G ", "rsyslogd -N1 ", "systemd-analyze verify ", "env QUADLET_UNIT_DIRS="},
 					func(checker string) bool { return strings.HasPrefix(command, checker) }) {
 					t.Fatalf("a refused generation ran %q", command)
 				}
