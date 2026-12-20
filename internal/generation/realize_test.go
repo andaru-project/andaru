@@ -357,8 +357,10 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 			}
 		}
 	case command == "nft -j list table inet andaru":
+		return nil, errors.New("this lists every element of every set, which takes seconds for a large one")
+	case command == "nft -t -j list table inet andaru":
 		if f.table == "" {
-			return nil, errors.New("nft [-j list table inet andaru]: exit status 1: Error: No such file or directory")
+			return nil, errors.New("nft [-t -j list table inet andaru]: exit status 1: Error: No such file or directory")
 		}
 		comment := f.table
 		if f.tableComment != "" {
@@ -366,10 +368,20 @@ func (f *fakeNetworkd) run(_ context.Context, name string, args ...string) ([]by
 		}
 		listing := `{"nftables":[{"metainfo":{}},{"table":{"family":"inet","name":"andaru","comment":"` + comment + `"}}`
 		for _, name := range slices.Sorted(maps.Keys(f.zoneSets)) {
-			elem, _ := json.Marshal(f.zoneSets[name])
-			listing += `,{"set":{"family":"inet","name":"` + name + `","table":"andaru","elem":` + string(elem) + `}}`
+			listing += `,{"set":{"family":"inet","name":"` + name + `","table":"andaru"}}`
 		}
 		return []byte(listing + `]}`), nil
+	case strings.HasPrefix(command, "nft -j list set inet andaru "):
+		elems, ok := f.zoneSets[args[5]]
+		if !ok {
+			return nil, fmt.Errorf("nft %q: exit status 1: Error: No such file or directory", args)
+		}
+		elem := "" // nft leaves the key out of an empty set
+		if len(elems) > 0 {
+			list, _ := json.Marshal(elems)
+			elem = `,"elem":` + string(list)
+		}
+		return []byte(`{"nftables":[{"metainfo":{}},{"set":{"family":"inet","name":"` + args[5] + `","table":"andaru"` + elem + `}}]}`), nil
 	case command == "nft delete table inet andaru":
 		if f.table == "" {
 			return nil, errors.New("nft [delete table inet andaru]: exit status 1: Error: No such file or directory")

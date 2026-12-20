@@ -165,9 +165,9 @@ func (b *applyBench) tool(_ context.Context, name string, args ...string) ([]byt
 		return []byte(`[{"dst":"default","dev":"eth0"}]`), nil
 	case "unbound-control status":
 		return []byte("unbound (pid 1) is running...\n"), nil
-	case "nft -j list table inet andaru":
+	case "nft -t -j list table inet andaru":
 		if b.table == "" {
-			return nil, errors.New("nft [-j list table inet andaru]: exit status 1: Error: No such file or directory")
+			return nil, errors.New("nft [-t -j list table inet andaru]: exit status 1: Error: No such file or directory")
 		}
 		return []byte(`{"nftables":[{"metainfo":{}},{"table":{"family":"inet","name":"andaru","comment":"` + b.table + `"}}]}`), nil
 	case "nft delete table inet andaru":

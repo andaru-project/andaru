@@ -260,7 +260,7 @@ func TestRollbackKeepsPendingWhenTableListFails(t *testing.T) {
 	if err := b.r.Activate(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	b.net.fail = "nft -j list"
+	b.net.fail = "nft -t -j list"
 	if err := b.r.Rollback(t.Context(), id, "requested"); err == nil || b.net.table != "sha256:aa" || b.pointers().Pending == nil {
 		t.Fatalf("rollback %v, table %q, pointers %+v", err, b.net.table, b.pointers())
 	}
@@ -364,7 +364,7 @@ func TestRemovingTheFilterChecksNftFirst(t *testing.T) {
 	if err := b.r.Confirm(t.Context(), first); err != nil {
 		t.Fatal(err)
 	}
-	b.net.argv, b.net.fail = nil, "nft -j list"
+	b.net.argv, b.net.fail = nil, "nft -t -j list"
 	if err := b.r.Activate(t.Context(), b.gen(one)); err == nil || b.index("networkctl reload") >= 0 {
 		t.Fatalf("files moved while the filter could not be removed: %v %q", err, b.net.argv)
 	}
@@ -522,5 +522,31 @@ func TestLoadFilterFoldsTheCountersBeforeItReplacesTheTable(t *testing.T) {
 	load := slices.IndexFunc(commands, func(c string) bool { return strings.HasPrefix(c, "nft -f ") })
 	if fold < 0 || load < fold {
 		t.Fatalf("counters read at %d, table loaded at %d: %q", fold, load, commands)
+	}
+}
+
+// Loading a filter and looking for one never list the sets' elements: a large set takes seconds and hundreds of
+// megabytes. The read-back after a load is one terse listing.
+func TestFilterListsNoElements(t *testing.T) {
+	b := newBench(t)
+	path, comment, ok, err := b.r.filter(b.read(b.gen(filtered(one, "aa"))))
+	if err != nil || !ok {
+		t.Fatalf("filter: ok=%v err=%v", ok, err)
+	}
+	if err := b.r.loadFilter(t.Context(), path, comment); err != nil {
+		t.Fatal(err)
+	}
+	if loaded, err := b.r.tableLoaded(t.Context()); err != nil || !loaded {
+		t.Fatalf("table loaded %v, %v", loaded, err)
+	}
+	var lists []string
+	for _, command := range b.net.argv[b.index("nft -f "):] {
+		if strings.HasPrefix(command, "nft ") && strings.Contains(command, " list ") {
+			lists = append(lists, command)
+		}
+	}
+	terse := "nft -t -j list table inet andaru"
+	if !slices.Equal(lists, []string{terse, terse}) {
+		t.Fatalf("listed %q", lists)
 	}
 }

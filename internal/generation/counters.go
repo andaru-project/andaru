@@ -112,12 +112,8 @@ func (c ruleCounters) view(live liveTable) ruleCounters {
 // whose lines go to a block_* chain refuses, with or without a slot for named counters. Rules without a counter are
 // not a rule's. No table counts nothing.
 func liveCounters(ctx context.Context, root string, run func(ctx context.Context, name string, args ...string) ([]byte, error)) (liveTable, error) {
-	// -t leaves out the sets' elements, which URL and host-name aliases make large.
-	out, err := run(ctx, "/usr/sbin/nft", "-t", "-j", "list", "table", "inet", "andaru")
-	if noTable(err) {
-		return liveTable{}, nil
-	}
-	if err != nil {
+	out, loaded, err := listTable(ctx, run)
+	if err != nil || !loaded {
 		return liveTable{}, err
 	}
 	var listing struct {

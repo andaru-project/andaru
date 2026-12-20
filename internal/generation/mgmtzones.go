@@ -89,6 +89,35 @@ func zoneSets(addrs []netip.Addr) []byte {
 	return []byte(b.String())
 }
 
+// zonesHeld returns what the loaded sets mgmt_zone_4 and mgmt_zone_6 hold, sorted; an element that is not a plain
+// address stands as the zero address, which matches no list of addresses.
+func (r Realizer) zonesHeld(ctx context.Context) ([]netip.Addr, error) {
+	var held []netip.Addr
+	for _, name := range []string{"mgmt_zone_4", "mgmt_zone_6"} {
+		out, err := r.Run(ctx, "/usr/sbin/nft", "-j", "list", "set", "inet", "andaru", name)
+		if err != nil {
+			return nil, err
+		}
+		var listing struct {
+			Nftables []struct {
+				Set struct{ Elem []json.RawMessage } `json:"set"`
+			} `json:"nftables"`
+		}
+		if err := json.Unmarshal(out, &listing); err != nil {
+			return nil, err
+		}
+		for _, item := range listing.Nftables {
+			for _, e := range item.Set.Elem {
+				var text string
+				_ = json.Unmarshal(e, &text)
+				a, _ := netip.ParseAddr(text)
+				held = append(held, a)
+			}
+		}
+	}
+	return union(held), nil
+}
+
 // zoneFile is the zone file that has andaru-web listen on addrs, the addresses of the interfaces names; nil without
 // addresses. Its management-zones line says which interfaces it was written for.
 func zoneFile(names []string, addrs []netip.Addr) []byte {
@@ -246,7 +275,7 @@ func (r Realizer) FollowManagementZones(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	loaded, held, err := r.loadedTable(ctx)
+	loaded, err := r.loadedComment(ctx)
 	if err != nil || loaded != comment {
 		return err
 	}
@@ -254,6 +283,12 @@ func (r Realizer) FollowManagementZones(ctx context.Context) error {
 		// An apply removed every management zone, and andaru-web's restart for it failed: it is tried again.
 		r.setZoneListeners(ctx, nil)
 		return nil
+	}
+	// Every change to the live filter holds the lock. Should a boot that went wrong load a filter without these sets
+	// (deny-all, factory) outside it, this read fails before anything changes.
+	held, err := r.zonesHeld(ctx)
+	if err != nil {
+		return fmt.Errorf("read the management zones' sets: %w", err)
 	}
 	renamed, err := r.currentNames(ctx, data)
 	if err != nil {
