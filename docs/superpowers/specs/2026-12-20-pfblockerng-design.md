@@ -1,6 +1,6 @@
 # pfBlockerNG as a part of Andaru
 
-Status: proposed on 2026-12-20. "Open for the owner" holds what is not decided.
+Status: proposed on 2026-12-20.
 Issue: [#112](https://github.com/andaru-project/andaru/issues/112). pfBlockerNG's side:
 [pfBlockerNG/pfBlockerNG#4739](https://github.com/pfBlockerNG/pfBlockerNG/issues/4739), done but for the gaps below.
 
@@ -63,6 +63,10 @@ the API, so Core can change it without a change of saved configurations.
 
 A new list therefore matches nothing until its first Update. The page says so on the list itself. Rules change at the
 apply and contents at the Update, so a new list with the name of a deleted one starts with the old one's content.
+
+**List scripts.** A feed can name a script that reads its format. pfBlockerNG's own come with the image. An
+administrator's own are Starlark only: shell and Python scripts would run as programs on the firewall. Andaru's
+configuration holds them, so a backup has them too. The engine refuses any name but `*.star` and hands them to Core.
 
 **Local `file://` feeds** are supported, from a list of allowed folders (owner, 2026-12-20).
 
@@ -187,8 +191,8 @@ pfBlockerNG is getting Users, User Groups, Schedules and DNS policies per client
   Off, they run to their own end (owner, 2026-12-20).
 - **User Groups** can point at Andaru's address aliases, as they point at pfSense's.
 
-Schedules for firewall rules are a feature of Andaru's own, [#697](https://github.com/andaru-project/andaru/issues/697), and wait for no slice but need the
-shared package. DNS group policies are slice 13.
+Schedules for firewall rules are a feature of Andaru's own, [#697](https://github.com/andaru-project/andaru/issues/697),
+and wait for no slice but need the shared package. DNS group policies are slice 13.
 
 ## Logs, metrics, notices
 
@@ -249,10 +253,4 @@ Slice 12 tries HAProxy against the mounted socket.
   are in the slices above. Only hooks stay out, as decided earlier.
 - **A rule's Schedule has a switch for open connections:** cut by default.
 - **HAProxy uses a Unix socket, and local feeds work.**
-
-## Open for the owner
-
-**List scripts.** A feed can name a script that reads its format. pfBlockerNG's own come with the image. An administrator
-can add more, in Starlark, shell or Python, and Core keeps those in its state folder, outside any configuration or backup.
-Proposed: Andaru's configuration holds them and the engine hands them to Core, and only Starlark is accepted. Shell and
-Python scripts would run as programs on the firewall, which is what leaving out the hooks avoids.
+- **An administrator's own list scripts are Starlark only.** Andaru has no older scripts to carry over.
