@@ -36,13 +36,15 @@ const (
 )
 
 const (
-	upgradeKey  = "upgrade"
-	diskKey     = "disk/state"
-	upnpKey     = "upnp/listen"
-	adaptersKey = "hardware/adapters"
-	recoveryKey = "management/recovery"
-	listsKey    = "firewall/lists"
-	openvpnKey  = "openvpn/servers"
+	upgradeKey   = "upgrade"
+	diskKey      = "disk/state"
+	upnpKey      = "upnp/listen"
+	adaptersKey  = "hardware/adapters"
+	recoveryKey  = "management/recovery"
+	listsKey     = "firewall/lists"
+	openvpnKey   = "openvpn/servers"
+	pfbUnitsKey  = "pfblockerng/units"
+	pfbUpdateKey = "pfblockerng/update"
 )
 
 // busPatience is how long an event may wait for a durable consumer before the consumer is raised: one enabled but
@@ -57,10 +59,14 @@ const upnpPatience = 30 * time.Second
 // its start, and a restart leaves it down for a moment.
 const openvpnPatience = 30 * time.Second
 
+// pfbPatience is how long pfBlockerNG may not run before it is raised: an apply restarts it, and so does systemd.
+const pfbPatience = 30 * time.Second
+
 // notices states the engine's notifications: the last apply, when it failed or was rolled back after the last
 // confirmed one, saved settings that wait for upgrade decisions, a filling disk, and a stopped miniupnpd kept from
 // starting by a listen interface without its addresses, OpenVPN servers that do not run, adapters the running
-// configuration names and the host lacks, management recovery, and pfBlockerNG's lists left empty. Each run works all of them out
+// configuration names and the host lacks, management recovery, pfBlockerNG's lists left empty, its programs
+// not running and its last Update failed. Each run works all of them out
 // again and publishes what changed since the last. The first publishes them all, so one lost to a crash comes back,
 // and clears every one that may be raised and is not, since what the layer shows at start may still be behind.
 type notices struct {
@@ -71,7 +77,10 @@ type notices struct {
 	upnpWait func(context.Context) ([]*msg.Error, error)
 	// openvpnDown are the units of the placed OpenVPN servers that do not run.
 	openvpnDown func(context.Context) ([]string, error)
-	behind      func() ([]string, error)
+	// pfbDown are pfBlockerNG's units that do not run though a list is on, and pfbFailed whether its last Update failed.
+	pfbDown   func(context.Context) ([]string, error)
+	pfbFailed func() (bool, error)
+	behind    func() ([]string, error)
 	// adapters are the lines of the adapters the live generation names and the host lacks or cannot tell apart.
 	adapters func(context.Context) ([]*msg.Error, error)
 	recovery func() generation.RecoveryStatus
@@ -84,6 +93,8 @@ type notices struct {
 	upnpSince time.Time
 	// openvpnSince is when the runs began to find an OpenVPN server down, zero while none is.
 	openvpnSince time.Time
+	// pfbSince is when the runs began to find one of pfBlockerNG's units down, zero while none is.
+	pfbSince time.Time
 	// sent is what the engine last said of each of its notifications that is raised. One with no subject is one that
 	// may be raised from before this start: it is said again, or cleared, once its part is read and the publish works.
 	sent map[string]notify.Raise
@@ -113,6 +124,8 @@ func newNotices(events *bus.Bus, stateDir string, upgrade func(context.Context) 
 			defer cancel()
 			return generation.OpenVPNNotRunning(ctx, systemRoot, runCommand)
 		},
+		pfbDown:    pfbUnitsDown,
+		pfbFailed:  func() (bool, error) { return false, nil },
 		behind:     func() ([]string, error) { return events.Behind(busPatience) },
 		adapters:   func(context.Context) ([]*msg.Error, error) { return nil, nil },
 		recovery:   func() generation.RecoveryStatus { return generation.ReadRecovery(systemRoot) },
@@ -131,6 +144,13 @@ const systemdWait = 10 * time.Second
 func runCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
 	out, err := exec.CommandContext(ctx, name, args...).Output()
 	return out, ended(ctx, err)
+}
+
+// pfbUnitsDown are pfBlockerNG's units that do not run though a list is on.
+func pfbUnitsDown(ctx context.Context) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, systemdWait)
+	defer cancel()
+	return generation.PfBlockerNGNotRunning(ctx, systemRoot, runCommand)
 }
 
 // nudge asks for a run soon: something one of the notifications depends on changed.
@@ -162,13 +182,17 @@ func (n *notices) run(ctx context.Context, active []notify.Notification) {
 // begin marks what may be raised from before this start.
 func (n *notices) begin(active []notify.Notification) {
 	n.sent, n.restated, n.interrupted = map[string]notify.Raise{upgradeKey: {Key: upgradeKey}, diskKey: {Key: diskKey}, upnpKey: {Key: upnpKey},
-		openvpnKey: {Key: openvpnKey}, adaptersKey: {Key: adaptersKey}, recoveryKey: {Key: recoveryKey}, listsKey: {Key: listsKey}}, false, ""
+		openvpnKey: {Key: openvpnKey}, adaptersKey: {Key: adaptersKey}, recoveryKey: {Key: recoveryKey}, listsKey: {Key: listsKey},
+		pfbUnitsKey: {Key: pfbUnitsKey}, pfbUpdateKey: {Key: pfbUpdateKey}}, false, ""
 	for _, a := range active {
 		if a.Source == noticeSource {
 			n.sent[a.Key] = notify.Raise{Key: a.Key, Severity: a.Severity} // the severity keeps the disk's steps
 			if a.Key == openvpnKey && a.Severity != "" {
 				// The outage it reports outlasted its patience before this start: one still found is said again at once.
 				n.openvpnSince = n.now().Add(-openvpnPatience)
+			}
+			if a.Key == pfbUnitsKey && a.Severity != "" {
+				n.pfbSince = n.now().Add(-pfbPatience)
 			}
 		}
 	}
@@ -256,6 +280,22 @@ func (n *notices) state(ctx context.Context) {
 	if n.listsEmpty() {
 		want[listsKey] = notify.Raise{Key: listsKey, Severity: notify.Warning,
 			Subject: msg.New(noticeListsSubject), Detail: msg.New(noticeListsDetail),
+			Link: "/firewall/rules", Requires: string(authz.ConfigurationRead)}
+	}
+	if down, err := n.pfbDown(ctx); read("pfBlockerNG's units", err, func(k string) bool { return k == pfbUnitsKey }) || len(down) > 0 {
+		if n.lasting(&n.pfbSince, len(down) > 0, pfbPatience) {
+			lines := make([]*msg.Error, len(down))
+			for i, unit := range down {
+				lines[i] = msg.New(noticePfbDown).With(map[string]any{"unit": unit})
+			}
+			want[pfbUnitsKey] = notify.Raise{Key: pfbUnitsKey, Severity: notify.Warning,
+				Subject: msg.New(noticePfbUnitsSubject), Detail: msg.New(noticePfbUnitsDetail), Lines: lines,
+				Link: "/firewall/rules", Requires: string(authz.ConfigurationRead)}
+		}
+	}
+	if bad, err := n.pfbFailed(); read("pfBlockerNG's Updates", err, func(k string) bool { return k == pfbUpdateKey }) && bad {
+		want[pfbUpdateKey] = notify.Raise{Key: pfbUpdateKey, Severity: notify.Warning,
+			Subject: msg.New(noticePfbUpdateSubject), Detail: msg.New(noticePfbUpdateDetail),
 			Link: "/firewall/rules", Requires: string(authz.ConfigurationRead)}
 	}
 	if names, err := n.behind(); read("bus consumers", err, func(k string) bool { return strings.HasPrefix(k, "bus/") }) {

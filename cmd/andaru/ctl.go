@@ -100,6 +100,10 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 			req.path = "/api/v1/status/ddns"
 			req.kind = "ddns"
 			return req, nil
+		case "pfblockerng":
+			req.path = "/api/v1/pfblockerng/status"
+			req.kind = "pfblockerng"
+			return req, nil
 		case "openapi":
 			req.path = "/api/v1/openapi.json"
 			req.kind = "openapi"
@@ -111,6 +115,10 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 			return req, errUsage
 		}
 		req.method, req.path, req.kind, req.status = "POST", "/api/v1/ddns/"+args[2]+"/update", "accepted", 202
+		return req, nil
+	}
+	if len(args) == 2 && args[0] == "pfblockerng" && args[1] == "update" {
+		req.method, req.path, req.kind, req.status = "POST", "/api/v1/pfblockerng/update", "accepted", 202
 		return req, nil
 	}
 	if len(args) < 2 {
@@ -572,6 +580,9 @@ func validEnvelope(kind string, body []byte) bool {
 	case "ddns":
 		var entries []json.RawMessage
 		return json.Unmarshal(document["entries"], &entries) == nil && entries != nil
+	case "pfblockerng":
+		var lists []json.RawMessage
+		return json.Unmarshal(document["lists"], &lists) == nil && lists != nil
 	case "accepted":
 		var ok bool
 		return json.Unmarshal(document["ok"], &ok) == nil && ok

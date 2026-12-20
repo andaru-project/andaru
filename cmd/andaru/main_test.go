@@ -770,6 +770,27 @@ func TestConfigIPsec(t *testing.T) {
 	}
 }
 
+// andaru ctl pfblockerng prints pfBlockerNG's state, and its update asks for one now.
+func TestCtlPfBlockerNG(t *testing.T) {
+	path := replySocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/pfblockerng/status":
+			_, _ = io.WriteString(w, `{"enabled":false,"lists":[]}`)
+		case "POST /api/v1/pfblockerng/update":
+			w.WriteHeader(202)
+			_, _ = io.WriteString(w, `{"ok":true}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	for args, want := range map[string]int{"": 0, " update": 0, " update now": 2, " stop": 2} {
+		var out, diag bytes.Buffer
+		if code := run(context.Background(), append([]string{"ctl", "--socket", path}, strings.Fields("pfblockerng"+args)...), strings.NewReader(""), &out, &diag); code != want {
+			t.Errorf("pfblockerng%s: exit %d, %s", args, code, diag.String())
+		}
+	}
+}
+
 // andaru ctl ddns prints the engine's dynamic DNS state, and ddns update asks for one entry's update now.
 func TestCtlDDNS(t *testing.T) {
 	var asked, method string

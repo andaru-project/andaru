@@ -1,0 +1,205 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/andaru-project/andaru/internal/audit"
+	"github.com/andaru-project/andaru/internal/generation"
+	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
+)
+
+// Message keys of pfBlockerNG's API.
+const (
+	pfbOff               msg.Key = "api.pfblockerng.off"
+	pfbPending           msg.Key = "api.pfblockerng.pending"
+	pfbRuns              msg.Key = "api.pfblockerng.runs"
+	pfbStatusUnavailable msg.Key = "api.pfblockerng.statusUnavailable"
+	pfbUnavailable       msg.Key = "api.pfblockerng.unavailable"
+)
+
+const (
+	pfbStatusPath = "/api/v1/pfblockerng/status"
+	pfbUpdatePath = "/api/v1/pfblockerng/update"
+)
+
+// pfbStatus is what the API shows of pfBlockerNG. None of it is Core's own text.
+type pfbStatus struct {
+	// Enabled says that the running configuration has a list that is on; Core that Core answers, Outpost that it runs.
+	Enabled bool `json:"enabled"`
+	Core    bool `json:"core"`
+	Outpost bool `json:"outpost"`
+	// Updating says that an Update runs: Update is that one, else the last one that ended.
+	Updating bool       `json:"updating"`
+	Update   *pfbUpdate `json:"update"`
+	// Waiting says that the lists are not made from the running configuration yet, and ApplyPending that an apply awaits
+	// its confirmation, before which nothing is asked for. NextUpdate is when the engine asks.
+	Waiting      bool       `json:"waiting"`
+	ApplyPending bool       `json:"applyPending"`
+	NextUpdate   *time.Time `json:"nextUpdate"`
+	// NextScheduled is when Core looks next for feeds that are due.
+	NextScheduled *time.Time    `json:"nextScheduled"`
+	Lists         []pfbListView `json:"lists"`
+}
+
+type pfbUpdate struct {
+	Trigger    string     `json:"trigger"`
+	StartedAt  time.Time  `json:"startedAt"`
+	FinishedAt *time.Time `json:"finishedAt"`
+	Result     string     `json:"result,omitempty"`
+}
+
+type pfbListView struct {
+	ID     string        `json:"id"`
+	Name   string        `json:"name"`
+	Family string        `json:"family"`
+	Feeds  []pfbFeedView `json:"feeds"`
+}
+
+type pfbFeedView struct {
+	Name string `json:"name"`
+	// CheckedAt is the last check of the feed that succeeded, as far as Core knows.
+	CheckedAt *time.Time `json:"checkedAt"`
+}
+
+// unixTime is a time of Core's, nil for none.
+func unixTime(seconds int64) *time.Time {
+	if seconds <= 0 {
+		return nil
+	}
+	t := time.Unix(seconds, 0).UTC()
+	return &t
+}
+
+// status is pfBlockerNG's state. down are the units that do not run.
+func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, pfbStepLimit)
+	defer cancel()
+	out := pfbStatus{Lists: []pfbListView{}}
+	seen, err := u.look(ctx)
+	if errors.Is(err, errPfbOff) {
+		return out, nil
+	}
+	if seen.live.settings == nil && !seen.live.pending {
+		return out, err
+	}
+	// From here on an error is Core's not answering.
+	out.Enabled, out.Core, out.Outpost = true, err == nil, !slices.Contains(down, generation.OutpostUnit)
+	out.ApplyPending = seen.live.pending
+	out.Waiting = u.state.Applied != seen.file.revision
+	if out.Waiting && !out.ApplyPending {
+		next := u.now().UTC().Truncate(pfbEvery).Add(pfbEvery)
+		out.NextUpdate = &next
+	}
+	last := seen.update
+	if err != nil {
+		last = u.state.Last
+	}
+	if started := unixTime(last.Started); started != nil {
+		out.Updating = last.Running
+		out.Update = &pfbUpdate{Trigger: last.Trigger, StartedAt: *started, FinishedAt: unixTime(last.Finished), Result: last.Result}
+	}
+	var checked map[string]int64
+	if err == nil {
+		var next int64
+		if next, checked, err = u.core.Schedule(ctx); err != nil {
+			slog.WarnContext(ctx, "pfBlockerNG's schedule", "error", err)
+		}
+		out.NextScheduled = unixTime(next)
+	}
+	if seen.live.settings == nil {
+		return out, nil
+	}
+	for i := range seen.live.settings.IPLists {
+		l := &seen.live.settings.IPLists[i]
+		if !l.Enabled {
+			continue
+		}
+		view := pfbListView{ID: l.ID, Name: l.Name, Family: l.Family, Feeds: []pfbFeedView{}}
+		for _, f := range l.Feeds {
+			view.Feeds = append(view.Feeds, pfbFeedView{Name: f.Name, CheckedAt: unixTime(checked[l.FeedID(f.Name)])})
+		}
+		out.Lists = append(out.Lists, view)
+	}
+	return out, nil
+}
+
+// pfbAPI shows pfBlockerNG's state and asks for an Update now.
+type pfbAPI struct {
+	updates *pfbUpdates
+	audits  *audit.Store
+	// down are the units that do not run.
+	down func(context.Context) ([]string, error)
+}
+
+func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !noQuery(w, r) {
+		return
+	}
+	switch r.URL.Path {
+	case pfbStatusPath:
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			methodNotAllowed(w, r, "GET, HEAD")
+			return
+		}
+		down, err := a.down(r.Context())
+		var status pfbStatus
+		if err == nil {
+			status, err = a.updates.status(r.Context(), down)
+		}
+		if err != nil {
+			slog.ErrorContext(r.Context(), "pfBlockerNG's status unavailable", "error", err)
+			writeMessage(w, r, http.StatusServiceUnavailable, "STATUS_UNAVAILABLE", msg.New(pfbStatusUnavailable))
+			return
+		}
+		writeJSON(w, r, http.StatusOK, status)
+	case pfbUpdatePath:
+		a.update(w, r)
+	default:
+		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
+	}
+}
+
+func (a *pfbAPI) update(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, r, "POST")
+		return
+	}
+	if !requireNoBody(w, r) {
+		return
+	}
+	actor, ok := actorFromRequest(r)
+	if !ok {
+		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
+		return
+	}
+	finish, err := beginAudit(r.Context(), a.audits, actor, audit.ActionPfBlockerNGUpdate, "pfblockerng")
+	if err != nil {
+		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
+		return
+	}
+	if err = a.updates.updateNow(r.Context()); err == nil {
+		finish(audit.ResultSuccess)
+		writeJSON(w, r, http.StatusAccepted, map[string]bool{"ok": true})
+		return
+	}
+	finish(audit.ResultFailure)
+	switch {
+	case errors.Is(err, errPfbOff):
+		writeMessage(w, r, http.StatusConflict, "PFBLOCKERNG_OFF", msg.New(pfbOff))
+	case errors.Is(err, errPfbPending):
+		writeMessage(w, r, http.StatusConflict, "APPLY_PENDING", msg.New(pfbPending))
+	case errors.Is(err, pfblockerng.Conflict):
+		writeMessage(w, r, http.StatusConflict, "UPDATE_RUNS", msg.New(pfbRuns))
+	default:
+		slog.ErrorContext(r.Context(), "ask for pfBlockerNG's Update", "error", err)
+		writeMessage(w, r, http.StatusServiceUnavailable, "PFBLOCKERNG_UNAVAILABLE", msg.New(pfbUnavailable))
+	}
+}

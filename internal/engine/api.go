@@ -143,6 +143,7 @@ type handlerDeps struct {
 	ruleCountersAPI  http.Handler
 	openvpnAPI       http.Handler
 	ddnsAPI          http.Handler
+	pfbAPI           http.Handler
 	syncAPI          http.Handler
 	retentionAPI     http.Handler
 	stateDir         string
@@ -234,6 +235,10 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 		}
 		if (r.URL.Path == openvpnStatusPath || strings.HasPrefix(r.URL.Path, openvpnAPIPrefix)) && d.openvpnAPI != nil {
 			d.openvpnAPI.ServeHTTP(w, r)
+			return
+		}
+		if (r.URL.Path == pfbStatusPath || r.URL.Path == pfbUpdatePath) && d.pfbAPI != nil {
+			d.pfbAPI.ServeHTTP(w, r)
 			return
 		}
 		if (r.URL.Path == ddnsStatusPath || strings.HasPrefix(r.URL.Path, ddnsAPIPrefix)) && d.ddnsAPI != nil {

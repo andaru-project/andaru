@@ -261,6 +261,22 @@ Commands:
           last update asked for the entry, the engine refuses with
           RATE_LIMITED and says how long to wait
 `},
+	{"pfblockerng", "Show pfBlockerNG's state; update its lists now",
+		`usage: andaru ctl pfblockerng
+       andaru ctl pfblockerng update
+`, `
+Without a command, prints as JSON on stdout whether pfBlockerNG runs, its
+last Update, whether a confirmed change still waits for one, and each
+feed's last successful check. The lists are the configuration collection
+pfblockerng/ipLists.
+
+Commands:
+  update  Make the lists from the running configuration now instead of at
+          the next quarter hour; when no change waits, download every feed
+          again. Refused while an Update runs (UPDATE_RUNS), while an apply
+          awaits its confirmation (APPLY_PENDING) and while no list is on
+          (PFBLOCKERNG_OFF)
+`},
 	{"openapi", "Print the engine API's OpenAPI description",
 		"usage: andaru ctl openapi\n", ""},
 	{"config", "Read and change the saved configuration",

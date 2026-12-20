@@ -44,6 +44,7 @@ const actionKeys = {
   'vpn.openvpn.profile_exported': 'audit.action.vpn.openvpn.profile_exported',
   'upnp.mappings_cleared': 'audit.action.upnp.mappings_cleared',
   'ddns.update': 'audit.action.ddns.update',
+  'pfblockerng.update': 'audit.action.pfblockerng.update',
   'sync.settings_changed': 'audit.action.sync.settings_changed',
   'sync.identity_generated': 'audit.action.sync.identity_generated',
   'sync.enabled': 'audit.action.sync.enabled',

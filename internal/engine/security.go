@@ -140,6 +140,8 @@ func buildEngineRoutes() []routeCapability {
 	add(authz.ConfigurationRead, "/api/v1/config/ddns/{id}", read...)
 	add(authz.ConfigurationWrite, "/api/v1/config/ddns/{id}", http.MethodPut, http.MethodDelete)
 	add(authz.StatusRead, "/api/v1/status/ddns", read...)
+	add(authz.StatusRead, pfbStatusPath, read...)
+	add(authz.ConfigurationWrite, pfbUpdatePath, http.MethodPost)
 	add(authz.ConfigurationWrite, "/api/v1/ddns/{id}/update", http.MethodPost)
 	add(authz.ConfigurationRead, "/api/v1/config/upnp", read...)
 	add(authz.ConfigurationWrite, "/api/v1/config/upnp", http.MethodPut, http.MethodDelete)

@@ -191,10 +191,13 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		return runner.Realize(ctx, verb, 0, args...)
 	})
 	acmeOrders.secrets = secrets
-	lists := &listsLoad{empty: func() bool { return generation.ListsEmpty(systemRoot) }, poke: make(chan struct{}, 1),
+	lists := &listsLoad{empty: func() bool { return generation.ListsEmpty(systemRoot) }, poke: make(chan struct{}, 1), again: make(chan struct{}, 1),
 		// The load replaced the table, as an apply does: a running HTTP-01 challenge needs its redirect again.
 		loaded:  func() { sources.nudge(); acmeOrders.onApply("", nil) },
 		realize: func(ctx context.Context) error { return runner.Realize(ctx, "lists", 0) }}
+	pfbLists := newPfbUpdates(stateDir, store)
+	pfbLists.updated = func() { lists.retry(); sources.nudge() } // it may have mended a file
+	sources.pfbFailed = pfbLists.failed
 	writeSecrets := func() {
 		if err := secrets.rewrite(ctx); err != nil {
 			slog.Error("notification deliveries and dynamic DNS updates wait for their secrets", "error", err)
@@ -323,6 +326,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	stopApplies, err := events.Subscribe("apply/+", applies.followApplies(lifetime, func() {
 		sources.nudge()
 		lists.nudge()
+		pfbLists.nudge()
 		feeds.apply()
 		dynamicDNS.nudge()
 		addonBus.nudge()
@@ -344,6 +348,9 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 	listed := make(chan struct{})
 	go func() { defer close(listed); lists.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-listed }()
+	pfbDone := make(chan struct{})
+	go func() { defer close(pfbDone); pfbLists.run(lifetime) }()
+	defer func() { cancel(context.Canceled); <-pfbDone }()
 	updated := make(chan struct{})
 	go func() { defer close(updated); dynamicDNS.run(lifetime) }()
 	defer func() { cancel(context.Canceled); <-updated }()
@@ -447,6 +454,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		notificationsAPI: notificationsHandler,
 		aliasesAPI:       aliasesAPI{feeds: feeds},
 		ddnsAPI:          &ddnsAPI{ddns: dynamicDNS, audits: audits},
+		pfbAPI:           &pfbAPI{updates: pfbLists, audits: audits, down: pfbUnitsDown},
 		retentionAPI:     pruner,
 		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, locked: coordinator.withAuthorizationLock, reconcile: reconcileAccounts, toStandby: applies.applyStandby, applyView: applies.view, unlessAwaiting: applies.unlessAwaiting},
 		addonsAPI:        addonsHandler,

@@ -17,6 +17,7 @@ Read and change Andaru\(aqs configuration through the running engine. Success is
   lldp           Show live LLDP neighbors discovered on host interfaces
   offloads       Show the live offloads of the Ethernet devices
   ddns           Show the dynamic DNS entries\(aq state; update one now
+  pfblockerng    Show pfBlockerNG\(aqs state; update its lists now
   openapi        Print the engine API\(aqs OpenAPI description
   config         Read and change the saved configuration
   versions       List the saved versions and show one
@@ -106,6 +107,27 @@ Commands:
           provider\(aqs refusal put on the entry. Within 10 seconds of the
           last update asked for the entry, the engine refuses with
           RATE_LIMITED and says how long to wait
+.fi
+.in
+.SS andaru ctl pfblockerng
+.nf
+.in 0
+Show pfBlockerNG\(aqs state; update its lists now.
+
+usage: andaru ctl pfblockerng
+       andaru ctl pfblockerng update
+
+Without a command, prints as JSON on stdout whether pfBlockerNG runs, its
+last Update, whether a confirmed change still waits for one, and each
+feed\(aqs last successful check. The lists are the configuration collection
+pfblockerng/ipLists.
+
+Commands:
+  update  Make the lists from the running configuration now instead of at
+          the next quarter hour; when no change waits, download every feed
+          again. Refused while an Update runs (UPDATE_RUNS), while an apply
+          awaits its confirmation (APPLY_PENDING) and while no list is on
+          (PFBLOCKERNG_OFF)
 .fi
 .in
 .SS andaru ctl openapi
