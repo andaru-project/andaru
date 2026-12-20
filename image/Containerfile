@@ -9,7 +9,22 @@ RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
-FROM docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS go
+FROM docker.io/library/golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS golang
+
+# pfBlockerNG's Core and its Outpost for nftables. Git checks the content it fetches against the commit's hash; the
+# build's version, which Core logs, names the commit.
+FROM golang AS pfblockerng
+ARG PFBLOCKERNG_COMMIT=e4cf1f136c98a0c16782f8c45e6734ca2b8ea4f4
+WORKDIR /src
+RUN git init -q . && \
+    git fetch -q --depth 1 https://github.com/pfBlockerNG/pfBlockerNG.git "${PFBLOCKERNG_COMMIT}" && \
+    git checkout -q FETCH_HEAD && \
+    test "$(git rev-parse HEAD)" = "${PFBLOCKERNG_COMMIT}"
+RUN cd go && \
+    CGO_ENABLED=0 go build -trimpath -buildvcs=true -ldflags "-s -w" -o /out/pfb-core ./pfb_core && \
+    CGO_ENABLED=0 go build -trimpath -buildvcs=true -ldflags "-s -w" -o /out/pfb_nft_outpost ./pfb_nft_outpost
+
+FROM golang AS go
 ARG VERSION=0.0.0-dev
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -60,8 +75,12 @@ RUN --mount=type=tmpfs,target=/run --mount=type=tmpfs,target=/tmp \
 
 COPY --from=go /out/andaru /out/andaru-web /out/andaru-addon-script /usr/bin/
 COPY --from=web /src/web/dist/ /usr/share/andaru/web/
+# Core finds its data in share beside its bin.
+COPY --from=pfblockerng /out/ /usr/lib/pfblockerng/bin/
+COPY --from=pfblockerng /src/src/usr/local/pkg/pfblockerng/core/share/ /usr/lib/pfblockerng/share/
+COPY --from=pfblockerng /src/LICENSE /usr/share/licenses/pfblockerng/LICENSE
 COPY packaging/man/ /usr/share/man/man8/
-COPY packaging/systemd/andaru-*.service packaging/systemd/andaru-*.path packaging/systemd/andaru-*.timer /usr/lib/systemd/system/
+COPY packaging/systemd/andaru-*.service packaging/systemd/andaru-*.path packaging/systemd/andaru-*.timer packaging/systemd/pfblockerng-*.service /usr/lib/systemd/system/
 COPY packaging/systemd/kea-dhcp4.service.d/ /usr/lib/systemd/system/kea-dhcp4.service.d/
 COPY packaging/systemd/kea-dhcp6.service.d/ /usr/lib/systemd/system/kea-dhcp6.service.d/
 COPY packaging/systemd/unbound.service.d/ /usr/lib/systemd/system/unbound.service.d/
@@ -108,7 +127,8 @@ RUN sed -i "s|@NAMESPACE@|${SIGNED_NAMESPACE}|" /etc/containers/policy.json /etc
     semodule -i /usr/share/andaru/selinux/andaru.cil && \
     systemctl enable systemd-networkd.service andaru-engine.service andaru-outbound.service andaru-firewall-log.service andaru-network-boot.service \
         andaru-install-cleanup.service andaru-rule-counters-shutdown.service andaru-rule-counters.timer andaru-web.service andaru-leases.path andaru-prefixes.path andaru-prefixes.timer \
-        andaru-update-check.timer kea-dhcp4.service kea-dhcp6.service unbound.service && \
+        andaru-update-check.timer kea-dhcp4.service kea-dhcp6.service unbound.service \
+        pfblockerng-core.service pfblockerng-outpost.service && \
     systemctl disable sshd.service zincati.service strongswan.service miniupnpd.service prometheus-node-exporter.service rsyslog.service && \
     # Masked, not disabled: enabling systemd-networkd, as presets do on first boot, enables wait-online with it. Every
     # link Andaru writes is RequiredForOnline=no, so it would only wait out its timeout on every boot.

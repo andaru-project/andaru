@@ -1,0 +1,70 @@
+[Unit]
+Description=pfBlockerNG Core: decides what is blocked, downloads the lists and runs the Updates
+# andaru-network-boot places the confirmed generation's settings file; without one, Core does not start. systemd does not
+# look again when Restart= starts it: whoever removes the file stops both units first.
+After=andaru-network-boot.service pfblockerng-outpost.service
+ConditionPathExists=/run/pfblockerng/settings.json
+
+[Service]
+Type=exec
+# A static user from sysusers.d, whose number the Outpost admits (--core-uid).
+User=pfb-core
+Group=pfb-core
+# The group of the API's socket, which Core gives it: only a member may.
+SupplementaryGroups=pfb-api
+# Served: the engine, which is root, and the Outpost by its number in sysusers.d. No --log-dir: the logs go to the
+# journal. No --hook-dir: hooks do not run.
+ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
+    --socket /run/pfblockerng-core/api.sock --socket-group pfb-api --allow-uid 0 --allow-uid 196 \
+    --jobs-socket /run/pfblockerng-outpost/jobs.sock \
+    --settings-file /run/pfblockerng/settings.json \
+    --state-dir /var/lib/pfblockerng/core --resource-dir /var/lib/pfblockerng/core/resources \
+    --db-dir /var/lib/pfblockerng/core/db --geoip-dir /var/lib/pfblockerng/core/geoip \
+    --asn-table /var/lib/pfblockerng/core/geoip/pfblockerng_asn.txt \
+    --rsync-bin /usr/bin/rsync --update-cmd outpost:apply --update-loop
+# Core makes the socket in it, and opens it to the socket's group itself.
+RuntimeDirectory=pfblockerng-core
+RuntimeDirectoryMode=0700
+StateDirectory=pfblockerng/core
+StateDirectoryMode=0700
+UMask=0077
+# An Update ends with this unit, but for sets the Outpost is already filling; Core records it as interrupted at its next
+# start.
+Restart=always
+RestartSec=5s
+# The network, and nothing else. No PrivateUsers=: the kernel would then give Core another number for the Outpost.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectSystem=strict
+# Core's API takes shell and Python list scripts too, and keeps them here. Andaru allows Starlark only, which Core runs itself.
+NoExecPaths=/var/lib/pfblockerng/core
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+# To give the socket and its directory to their group. Without a capability, Core can give its files to its own groups only.
+SystemCallFilter=@chown
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=pfblockerng-core
+
+[Install]
+WantedBy=multi-user.target
