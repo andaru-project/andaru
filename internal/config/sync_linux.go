@@ -627,6 +627,7 @@ func (imp *importSides) resolve(read *[4]map[string]any, paths [4]string, catalo
 				return fault("VALIDATION_FAILED", "", msg.New(syncManagementSegmentGone).With(map[string]any{"segment": id}))
 			}
 		}
+		report.Dropped = append(report.Dropped, pruneSSHSegments(management, segments)...)
 	}
 	// Add-on properties on both sides: moved to the shared folder by an add-on upgrade.
 	sharedNames := addonSettingNames(shared)
@@ -801,6 +802,27 @@ func pruneOrphans(parent map[string]any, key string, sharedList any) []string {
 		delete(parent, key)
 	} else {
 		parent[key] = items
+	}
+	return dropped
+}
+
+// pruneSSHSegments drops from management the segments chosen for SSH that are not in segments, and names them.
+func pruneSSHSegments(management map[string]any, segments map[string]bool) (dropped []string) {
+	ssh, _ := management["ssh"].(map[string]any)
+	if ssh == nil {
+		return nil
+	}
+	kept := slices.DeleteFunc(listItemsAny(ssh["segments"]), func(s any) bool {
+		id, _ := s.(string)
+		if !segments[id] {
+			dropped = append(dropped, "management.ssh.segments/"+id)
+		}
+		return !segments[id]
+	})
+	if len(kept) == 0 {
+		delete(ssh, "segments")
+	} else {
+		ssh["segments"] = kept
 	}
 	return dropped
 }

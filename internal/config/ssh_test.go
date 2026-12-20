@@ -2,6 +2,7 @@ package config
 
 import (
 	"crypto/ed25519"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -57,6 +58,34 @@ func TestSSHPortTakenByAddon(t *testing.T) {
 	}
 }
 
+// sshd takes 16 addresses, loopback among them: more static ones are refused while SSH is on.
+func TestSSHStaticAddressesFitSshd(t *testing.T) {
+	with := func(n int, enabled bool) *declaration {
+		d := portsDeclaration()
+		d.Management.SSH = &managementSSH{Enabled: enabled, Port: 2222}
+		var further segment
+		further.ID = "seg_further"
+		for i := range n - len(staticPrefixes(d.Segments[0])) {
+			further.Addressing.IPv4.Addresses = append(further.Addressing.IPv4.Addresses, fmt.Sprintf("10.9.%d.1/24", i))
+		}
+		d.Segments = append(d.Segments, further)
+		d.Management.SSH.Segments = []string{further.ID}
+		if d.Segments[0].ID != d.Management.Segment || len(staticPrefixes(d.Segments[0])) == 0 {
+			t.Fatal("the first segment is not management's, with a static address")
+		}
+		return d
+	}
+	if errs := validateSSH(with(15, true)); len(errs) != 0 {
+		t.Fatalf("15 addresses: %+v", errs)
+	}
+	if errs := validateSSH(with(16, true)); len(errs) != 1 || errs[0].Path != "/management/ssh/segments" || errs[0].Key != string(sshAddresses) {
+		t.Fatalf("16 addresses: %+v", errs)
+	}
+	if errs := validateSSH(with(16, false)); len(errs) != 0 {
+		t.Fatalf("SSH off: %+v", errs)
+	}
+}
+
 // testSSHKey is an ed25519 public key from seed, as authorized_keys writes it, without a comment.
 func testSSHKey(t *testing.T, seed byte) string {
 	t.Helper()
@@ -109,4 +138,22 @@ func TestSSHKeys(t *testing.T) {
 		many[i] = testSSHKey(t, byte(i+1))
 	}
 	refusedAt(t, withKeys(many...), "/management/ssh")
+}
+
+// Further segments for SSH to listen on: existing ones, each once, a WAN one and the management segment among them,
+// whether SSH is on or off.
+func TestSSHSegments(t *testing.T) {
+	wan := item(segmentsOf(fixtureMap(t)), 0)["id"]
+	for _, enabled := range []bool{true, false} {
+		with := func(ids ...any) map[string]any {
+			d := withSSH(fixtureMap(t), enabled, 22)
+			d["management"].(map[string]any)["ssh"].(map[string]any)["segments"] = ids
+			return d
+		}
+		if d := accepted(t, with(wan, lanSeg)); len(d.Management.SSH.Segments) != 2 {
+			t.Fatalf("segments = %v", d.Management.SSH.Segments)
+		}
+		refusedAt(t, with(wan, wan), "/management/ssh/segments/1")
+		refusedAt(t, with("seg_00000009-0000-4000-8000-000000000009"), "/management/ssh/segments/0")
+	}
 }

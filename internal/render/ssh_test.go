@@ -45,3 +45,55 @@ func TestSSHFollowsItsSettings(t *testing.T) {
 		t.Fatalf("filter:\n%s", f.Content)
 	}
 }
+
+// sshd listens on loopback, on the web interface's addresses and on what the address sync adds, never on every address:
+// also while the management segment has no address to name.
+func TestSSHListensOnTheManagementAddresses(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ipv4 map[string]any
+		want string
+	}{
+		"static": {map[string]any{"mode": "static", "addresses": []any{"192.0.2.1/24", "198.51.100.1/24"}}, "ListenAddress 192.0.2.1\nListenAddress 198.51.100.1\n"},
+		"none":   {map[string]any{"mode": "dhcp"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := render(t, change(t, change(t, fixture(t, "filter-two-zones"), lanAddressing(tc.ipv4, map[string]any{"mode": "none"})), withSSH(true, 2222, false)))
+			want := "\nPort 2222\n# listen-interfaces [\"ens19\"]\n# interface ens19 52:54:00:aa:bb:02\nListenAddress 127.0.0.1\n" + tc.want + "Include /run/andaru-ssh/listen.conf\nPermitRootLogin no\n"
+			if conf := metricsFile(t, r, SSHConfig); !strings.Contains(conf.Content, want) {
+				t.Fatalf("sshd_config:\n%s", conf.Content)
+			}
+		})
+	}
+}
+
+// The interfaces of the segments chosen for SSH are named after management's, each once, with the MACs of their cards,
+// and the filter stays as it was.
+func TestSSHListensOnTheChosenSegments(t *testing.T) {
+	const wan, lan = "seg_00000001-0000-4000-8000-000000000001", "seg_00000002-0000-4000-8000-000000000002"
+	with := func(segments ...any) (conf, filter string) {
+		r := render(t, change(t, change(t, fixture(t, "filter-two-zones"), withSSH(true, 22, false)), func(d map[string]any) {
+			d["management"].(map[string]any)["ssh"].(map[string]any)["segments"] = segments
+		}))
+		f, _ := nftFile(t, r)
+		return metricsFile(t, r, SSHConfig).Content, f.Content
+	}
+	_, filter := with()
+	conf, chosen := with(wan, lan)
+	if !strings.Contains(conf, "\n# listen-interfaces [\"ens19\"]\n# listen-further [\"ens18\"]\n# interface ens18 52:54:00:aa:bb:01\n# interface ens19 52:54:00:aa:bb:02\n") {
+		t.Errorf("sshd_config:\n%s", conf)
+	}
+	if chosen != filter {
+		t.Errorf("the choice changed the filter:\n%s", chosen)
+	}
+}
+
+// A chosen segment whose link is off has no interface to name.
+func TestSSHLeavesOutAnUnusableSegment(t *testing.T) {
+	r := render(t, change(t, change(t, fixture(t, "filter-two-zones"), withSSH(true, 22, false)), func(d map[string]any) {
+		d["links"].([]any)[0].(map[string]any)["enabled"] = false
+		d["management"].(map[string]any)["ssh"].(map[string]any)["segments"] = []any{"seg_00000001-0000-4000-8000-000000000001"}
+	}))
+	if conf := metricsFile(t, r, SSHConfig).Content; !strings.Contains(conf, "\n# listen-interfaces [\"ens19\"]\n") || strings.Contains(conf, "ens18") {
+		t.Errorf("sshd_config:\n%s", conf)
+	}
+}

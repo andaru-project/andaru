@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { render, screen, waitFor, within } from '../test/render';
-import type { Snapshot } from '../types';
+import type { ManagementConfig, Snapshot } from '../types';
 import { ManagementPanel } from './ManagementPanel';
 
 afterEach(() => {
@@ -137,6 +137,132 @@ describe('ManagementPanel', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('Admin SSH:').nextSibling).toHaveTextContent('Port 2222 · keys and admin password');
+  });
+
+  it('chooses further segments for SSH, names them in the summary, and lets a deleted one be removed', async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const management = { segment: 'seg_lan', ssh: { enabled: true, port: 22, passwords: false, segments: ['seg_gone'] } };
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: management }),
+      '/api/v1/config': () => jsonResponse(200, { ...baseSnapshot, value: { ...baseSnapshot.value, management } }),
+      'PUT /api/v1/config/management': (init) => {
+        bodies.push(JSON.parse(String(init?.body ?? '{}')));
+        if (bodies.length > 1) return jsonResponse(200, { state: 'saved', savedVersion: '11', version: '4', value: bodies[1] });
+        return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'configuration validation failed', details: [{ path: '/management/ssh/segments/0', key: 'config.object.segmentMissing', message: 'Expected an existing segment.' }] } });
+      },
+    });
+    const onSaved = vi.fn();
+    const panel = (value: ManagementConfig) => (
+      <MemoryRouter>
+        <ManagementPanel api={new ApiClient('csrf')} snapshot={{ ...baseSnapshot, value: { ...baseSnapshot.value, management: value } }} canWrite canManageCertificates onSaved={onSaved} onSessionLost={vi.fn()} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(panel(management));
+    expect(screen.getByText('seg_gone (missing)')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    const picker = within(dialog).getByRole('group', { name: 'Also listen on' });
+    expect(picker).toHaveAccessibleDescription(expect.stringContaining('a firewall rule must also allow SSH there'));
+    // The management segment is not offered: SSH listens there anyway. An uplink is.
+    expect(within(picker).queryByRole('checkbox', { name: /^LAN / })).not.toBeInTheDocument();
+    await user.click(within(picker).getByRole('checkbox', { name: /^Static WAN / }));
+    const save = within(dialog).getByRole('button', { name: 'Save management access' });
+    await user.click(save);
+    expect(await within(dialog).findByText('Expected an existing segment.')).toBeInTheDocument();
+    // The refusal takes the focus to the list's first box.
+    await waitFor(() => expect(within(picker).getAllByRole('checkbox')[0]).toHaveFocus());
+    await user.click(within(picker).getByRole('checkbox', { name: 'seg_gone (missing)' }));
+    await user.click(save);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const ssh = { enabled: true, port: 22, passwords: false };
+    expect(bodies).toEqual([
+      { segment: 'seg_lan', ssh: { ...ssh, segments: ['seg_gone', 'seg_wan'] } },
+      { segment: 'seg_lan', ssh: { ...ssh, segments: ['seg_wan'] } },
+    ]);
+    rerender(panel({ segment: 'seg_lan', ssh: { ...ssh, segments: ['seg_wan'] } }));
+    expect(screen.getByText('· also on').nextSibling).toHaveTextContent('Static WAN');
+  });
+
+  it('opens without its menus, with Advanced closed unless something in it is set or refused, and focuses a refusal there', async () => {
+    const user = userEvent.setup();
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: { segment: 'seg_lan' } }),
+      '/api/v1/config': () => jsonResponse(200, baseSnapshot),
+      'PUT /api/v1/config/management': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'configuration validation failed', details: [{ path: '/management/zones/0', key: 'config.field.zoneMissing', message: 'Expected an existing zone.' }] } }),
+    });
+    render(<MemoryRouter><ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    await waitFor(() => expect(within(dialog).getByLabelText(/^Management segment/, { selector: 'input' })).toHaveFocus());
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
+    const advanced = within(dialog).getByRole('button', { name: 'Advanced' });
+    expect(advanced).toHaveAttribute('aria-expanded', 'false');
+    const zones = within(dialog).getByLabelText(/^Management zones/, { selector: 'input' });
+    expect(zones).not.toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await waitFor(() => expect(zones).toHaveFocus());
+    expect(advanced).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps a segment chosen for SSH when it is the management segment for a moment', async () => {
+    const user = userEvent.setup();
+    const ssh = { enabled: true, port: 22, passwords: false, segments: ['seg_off', 'seg_wan'] };
+    const management = { segment: 'seg_lan', ssh };
+    const bodies: unknown[] = [];
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: management }),
+      '/api/v1/config': () => jsonResponse(200, { ...baseSnapshot, value: { ...baseSnapshot.value, management } }),
+      'PUT /api/v1/config/management': (init) => {
+        bodies.push(JSON.parse(String(init?.body ?? '{}')));
+        return jsonResponse(200, { state: 'saved', savedVersion: '11', version: '4', value: bodies.at(-1) });
+      },
+    });
+    render(<MemoryRouter><ManagementPanel api={new ApiClient('csrf')} snapshot={{ ...baseSnapshot, value: { ...baseSnapshot.value, management } }} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    const segment = within(dialog).getByLabelText(/^Management segment/, { selector: 'input' });
+    await user.click(segment);
+    await user.click(await screen.findByRole('option', { name: /Mgmt VLAN/ }));
+    expect(within(dialog).queryByRole('checkbox', { name: /^Mgmt VLAN/ })).not.toBeInTheDocument();
+    await user.click(segment);
+    await user.click(await screen.findByRole('option', { name: /^LAN/ }));
+    expect(within(dialog).getByRole('checkbox', { name: /^Mgmt VLAN/ })).toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await waitFor(() => expect(bodies).toEqual([{ segment: 'seg_lan', ssh }]));
+  });
+
+  it('leaves the management segment and repeats out of SSH\'s further segments, and says when there is no other', async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const ssh = { enabled: true, port: 22, passwords: false };
+    const management = { segment: 'seg_lan', ssh: { ...ssh, segments: ['seg_lan', 'seg_off', 'seg_wan', 'seg_wan'] } };
+    const only = { ...baseSnapshot, value: { ...baseSnapshot.value, segments: [baseSnapshot.value.segments[0]], management } };
+    let snapshot: Snapshot = { ...baseSnapshot, value: { ...baseSnapshot.value, management } };
+    fetchRoutes({
+      '/api/v1/config/management': () => jsonResponse(200, { state: 'saved', savedVersion: '10', version: '3', value: snapshot.value.management }),
+      '/api/v1/config': () => jsonResponse(200, snapshot),
+      'PUT /api/v1/config/management': (init) => {
+        bodies.push(JSON.parse(String(init?.body ?? '{}')));
+        return jsonResponse(200, { state: 'saved', savedVersion: '11', version: '4', value: bodies.at(-1) });
+      },
+    });
+    const panel = () => <MemoryRouter><ManagementPanel api={new ApiClient('csrf')} snapshot={snapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>;
+    const { rerender } = render(panel());
+    expect(screen.getByText('· also on').parentElement).toHaveTextContent(/also onMgmt VLANStatic WAN$/);
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
+    expect(within(dialog).getByRole('checkbox', { name: 'Static WAN (DMZ)' })).toHaveAccessibleDescription('203.0.113.2/24');
+    await user.click(within(dialog).getByLabelText(/^Management segment/, { selector: 'input' }));
+    await user.click(await screen.findByRole('option', { name: /Mgmt VLAN/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save management access' }));
+    await waitFor(() => expect(bodies).toEqual([{ segment: 'seg_off', ssh: { ...ssh, segments: ['seg_lan', 'seg_wan'] } }]));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    snapshot = { ...only, value: { ...only.value, management: { segment: 'seg_lan', ssh } } };
+    rerender(panel());
+    await user.click(screen.getByRole('button', { name: 'Edit management access' }));
+    expect(await screen.findByText('There are no other segments.')).toBeInTheDocument();
   });
 
   it('keeps admin\'s keys when saving other settings, and shows a refused key under the keys field', async () => {
@@ -497,7 +623,7 @@ describe('ManagementPanel', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Built-in bootstrap certificate')).toBeInTheDocument();
+    expect(screen.getByText('Built-in self-signed certificate')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Edit management access' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
     await user.click(within(dialog).getByLabelText(/^HTTPS certificate/, { selector: 'input' }));
@@ -512,7 +638,7 @@ describe('ManagementPanel', () => {
     const fingerprint = 'BA:78:16:BF:8F:01:CF:EA:41:41:40:DE:5D:AE:22:23:B0:03:61:A3:96:17:7A:9C:B4:10:FF:61:F2:00:15:AD';
     render(<ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} webCertificateSha256={fingerprint} canWrite={false} canManageCertificates={false} onSaved={vi.fn()} onSessionLost={vi.fn()} />);
     expect(screen.getByText(fingerprint)).toBeInTheDocument();
-    expect(screen.getByText("Served certificate's SHA-256 fingerprint:")).toBeInTheDocument();
+    expect(screen.getByText('Active certificate SHA-256 fingerprint:')).toBeInTheDocument();
   });
 
   it('offers only LAN segments other than management as recovery segments, and saves them in order', async () => {
@@ -544,6 +670,7 @@ describe('ManagementPanel', () => {
     expect(screen.getByText('Recovery segments:')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Edit management access' }));
     await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
     await user.click(screen.getByLabelText(/^Recovery segments/, { selector: 'input' }));
     const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
     // Not the management segment (LAN), not the DHCP uplink (DMZ).
@@ -642,8 +769,9 @@ describe('ManagementPanel', () => {
     render(<MemoryRouter><ManagementPanel api={new ApiClient('csrf')} snapshot={baseSnapshot} canWrite canManageCertificates onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
     await user.click(screen.getByRole('button', { name: 'Edit management access' }));
     await screen.findByRole('dialog', { name: 'Edit management access' });
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
     await user.click(screen.getByLabelText(/^Management zones/, { selector: 'input' }));
-    expect(await screen.findByText(/^No zone can be a management zone\./)).toBeInTheDocument();
+    expect(await screen.findByText(/^No eligible zones\./)).toBeInTheDocument();
   });
 
   it('lists a saved management zone that no longer exists, binds its refusal to the picker, and widens the any-source summary', async () => {
@@ -694,7 +822,8 @@ describe('ManagementPanel', () => {
     expect(screen.getByText('Settings sync standby:').nextElementSibling).toHaveTextContent('None');
     await user.click(screen.getByRole('button', { name: 'Edit management access' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit management access' });
-    expect(within(dialog).getByText(/the gateway it reaches the repository through: the active node's address/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Advanced' }));
+    expect(within(dialog).getByText(/the gateway for its own traffic: the active node's address/)).toBeInTheDocument();
 
     await user.click(within(dialog).getByLabelText('Standby address', { selector: 'input' }));
     expect(screen.getByRole('option', { name: '192.168.1.1/24' })).toBeInTheDocument();

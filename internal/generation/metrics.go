@@ -1,11 +1,14 @@
 package generation
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -73,6 +76,42 @@ func (r Realizer) runOn(ctx context.Context, unit string, from, to []placed, pat
 	return nil
 }
 
+var metricsInterfaces = regexp.MustCompile(`"interfaces":\[[^\]]*\]`)
+
+// renameMetrics gives the metrics listener's interfaces in set, g's files, the names their cards have now, as loadFilter
+// gives them to g's filter. A boot, a rollback and an apply that fails bring back a generation that may be from before a
+// card got another name; an apply's own was rendered just before, with the names of now. A failure leaves the names as
+// they are: the listener alone misses a card.
+func (r Realizer) renameMetrics(ctx context.Context, g Generation, set []placed) {
+	if err := r.renamedMetrics(ctx, g, set); err != nil {
+		slog.Error("find the metrics listener's interfaces", "error", err)
+	}
+}
+
+func (r Realizer) renamedMetrics(ctx context.Context, g Generation, set []placed) error {
+	i := slices.IndexFunc(set, func(f placed) bool { return f.path == metricsConf })
+	if i < 0 {
+		return nil
+	}
+	path, _, ok, err := r.filter(g)
+	if err != nil || !ok {
+		return err
+	}
+	data := set[i].data
+	at := metricsInterfaces.FindIndex(data)
+	filter, err := os.ReadFile(path)
+	if err != nil || at == nil {
+		return err
+	}
+	cards := append(bytes.Join(interfaceLine.FindAll(filter, -1), []byte("\n")), '\n')
+	renamed, err := r.currentNames(ctx, slices.Concat(cards, data[at[0]:at[1]]))
+	if err != nil {
+		return err
+	}
+	set[i].data, set[i].sha256 = slices.Concat(data[:at[0]], renamed[len(cards):], data[at[1]:]), ""
+	return nil
+}
+
 // confUnits are the listener, node_exporter, the rsyslogs and sshd, each with the file runOn runs it on.
 var confUnits = [][2]string{{metricsUnit, metricsConf}, {nodeExporterUnit, nodeExporterEnv}, {syslogUnit, syslogConf},
 	{syslogFirewallUnit, syslogFirewallConf}, {sshUnit, sshConf}}
@@ -80,6 +119,10 @@ var confUnits = [][2]string{{metricsUnit, metricsConf}, {nodeExporterUnit, nodeE
 // bootMetrics queues confUnits behind the boot that placed their files.
 func (r Realizer) bootMetrics(ctx context.Context, set []placed) error {
 	var errs []error
+	if conf, ok := find(set, sshConf); ok {
+		_, err := r.placeSSHListen(ctx, conf.data)
+		errs = append(errs, err)
+	}
 	for _, u := range confUnits {
 		if _, ok := find(set, u[1]); ok {
 			if _, err := r.Run(ctx, "/usr/bin/systemctl", "start", "--no-block", u[0]); err != nil {

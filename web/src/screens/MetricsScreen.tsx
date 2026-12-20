@@ -7,16 +7,15 @@ import { Link } from 'react-router';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import {
-  addonMetricPath, checkMetrics, metricsDraftOf, metricsErrors, metricsOrigins, metricsPayload, metricsUrls, newMetricsToken, runtimeSegments, segmentHosts,
+  addonMetricPath, checkMetrics, metricsDraftOf, metricsErrors, metricsOrigins, metricsPayload, metricsUrls, newMetricsToken, runtimeSegments,
   storedSecret, type MetricsDraft,
 } from '../metricsEdit';
 import type { AddonSummary, MetricsAuthMethod, MetricsService, SavedObject, Session, Snapshot } from '../types';
 import { useConnected, useResource } from '../useResource';
 import { isSingleVirtualAddress, virtualAddressKind, virtualAddressKindLabel } from '../virtualIps';
-import { zoneColorMap } from '../zones';
 import { CertificateSelect } from './CertificateSelect';
+import { SegmentCheckboxes } from './SegmentCheckboxes';
 import { BreakableUrl, UrlRow } from './UrlRow';
-import { ZoneBadge } from './ZoneBadge';
 
 interface MetricsScreenProps {
   api: ApiClient;
@@ -101,8 +100,6 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
   const zones = snapshot.value.zones ?? [];
   const allVips = snapshot.value.virtualAddresses ?? [];
   const certificates = snapshot.value.pki?.certificates ?? [];
-  const zoneName = new Map(zones.map((z) => [z.id, z.name]));
-  const zoneColors = zoneColorMap(zones);
   const managementSegment = snapshot.value.management?.segment ?? '';
   const active = draft ?? metricsDraftOf(saved);
   // Unsaved edits stay reachable when another session deletes the listener.
@@ -246,43 +243,9 @@ export function MetricsScreen({ api, session, onSaved, onSessionLost }: MetricsS
                 <Paper component="section" withBorder p="md" aria-labelledby="metrics-listen">
                   <Stack gap="xs">
                     <Title order={3} size="h5" id="metrics-listen">{t('metrics.listen.title')}</Title>
-                    <Checkbox.Group label={t('metrics.listen.title')} labelProps={{ className: 'visually-hidden' }} description={t('metrics.listen.help')} value={active.segments}
-                      error={errors.get('segments')} errorProps={{ role: 'alert' }} onChange={(ids) => patch({ segments: ids })}>
-                      <Stack gap="xs" mt="xs">
-                        {segments.length === 0 && danglingSegments.length === 0 && (
-                          <Text size="sm" c="dimmed">{t('metrics.listen.noSegment.before')}<Anchor component={Link} to="/network/interfaces">{t('nav.network.interfaces')}</Anchor>{t('metrics.listen.noSegment.after')}</Text>
-                        )}
-                        {segments.map((s) => {
-                          const { addresses, dynamic } = segmentHosts(s);
-                          return (
-                            <Group key={s.id} justify="space-between" align="center" wrap="wrap" className="dhcp-repeat-row">
-                              <Checkbox
-                                value={s.id}
-                                aria-label={`${s.name} (${zoneName.get(s.zone) ?? s.zone})`}
-                                label={
-                                  <Group gap="xs" wrap="wrap">
-                                    <Text fw={600} size="sm">{s.name}</Text>
-                                    <ZoneBadge name={zoneName.get(s.zone) ?? s.zone} color={zoneColors.get(s.zone)} />
-                                  </Group>
-                                }
-                              />
-                              {(addresses.length > 0 || dynamic) && (
-                                <Group gap="xs" wrap="wrap">
-                                  {addresses.length > 0 && <Text size="xs" c="dimmed" ff="monospace" className="metrics-url">{addresses.join(', ')}</Text>}
-                                  {dynamic && <Text size="xs" c="dimmed">{t('metrics.listen.dynamic')}</Text>}
-                                </Group>
-                              )}
-                            </Group>
-                          );
-                        })}
-                        {danglingSegments.map((id) => (
-                          <Group key={id} justify="space-between" align="center" wrap="wrap" className="dhcp-repeat-row">
-                            <Checkbox value={id} aria-label={t('metrics.missing', { id })} label={<Text fw={600} size="sm" ff="monospace">{id}</Text>} />
-                            <Text size="xs" className="warning-text">{t('metrics.listen.missing')}</Text>
-                          </Group>
-                        ))}
-                      </Stack>
-                    </Checkbox.Group>
+                    <SegmentCheckboxes label={t('metrics.listen.title')} labelHidden description={t('metrics.listen.help')} segments={segments} zones={zones}
+                      value={active.segments} missing={danglingSegments} error={errors.get('segments')} onChange={(ids) => patch({ segments: ids })}
+                      empty={<Text size="sm" c="dimmed">{t('metrics.listen.noSegment.before')}<Anchor component={Link} to="/network/interfaces">{t('nav.network.interfaces')}</Anchor>{t('metrics.listen.noSegment.after')}</Text>} />
                     {(vips.length > 0 || danglingVips.length > 0) && (
                       <Checkbox.Group
                         mt="xs"

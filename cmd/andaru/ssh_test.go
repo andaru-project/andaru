@@ -23,17 +23,19 @@ func TestSSHArgs(t *testing.T) {
 		args []string
 		want sshSettings
 	}{
-		{[]string{"enable"}, sshSettings{true, 22, false, nil}},
-		{[]string{"port", "2222"}, sshSettings{true, 2222, false, nil}},
-		{[]string{"passwords", "on"}, sshSettings{true, 2222, true, nil}},
-		{[]string{"disable"}, sshSettings{false, 2222, true, nil}},
+		{[]string{"enable"}, sshSettings{Enabled: true, Port: 22}},
+		{[]string{"port", "2222"}, sshSettings{Enabled: true, Port: 2222}},
+		{[]string{"passwords", "on"}, sshSettings{Enabled: true, Port: 2222, Passwords: true}},
+		{[]string{"segments", "seg_a", "seg_b"}, sshSettings{Enabled: true, Port: 2222, Passwords: true, Segments: []string{"seg_a", "seg_b"}}},
+		{[]string{"disable"}, sshSettings{Port: 2222, Passwords: true, Segments: []string{"seg_a", "seg_b"}}},
+		{[]string{"segments", "none"}, sshSettings{Port: 2222, Passwords: true}},
 	} {
 		var err error
 		if s, err = sshArgs(s, step.args); err != nil || !s.equal(step.want) {
 			t.Fatalf("%v: %+v, %v", step.args, s, err)
 		}
 	}
-	for _, bad := range [][]string{{}, {"on"}, {"port"}, {"passwords", "yes"}, {"enable", "now"}} {
+	for _, bad := range [][]string{{}, {"on"}, {"port"}, {"passwords", "yes"}, {"segments"}, {"enable", "now"}} {
 		if _, err := sshArgs(s, bad); !errors.Is(err, errUsage) {
 			t.Errorf("%v: %v", bad, err)
 		}
@@ -43,17 +45,18 @@ func TestSSHArgs(t *testing.T) {
 			t.Errorf("port %s: %v", port, err)
 		}
 	}
-	if got := (sshSettings{true, 2222, true, []string{"ssh-ed25519 AAAA a@b", "ssh-rsa BBBB"}}).String(); got != "SSH is on, port 2222, keys and admin's password; admin's keys:\n  ssh-ed25519 AAAA a@b\n  ssh-rsa BBBB" {
+	if got := (sshSettings{Enabled: true, Port: 2222, Passwords: true, Keys: []string{"ssh-ed25519 AAAA a@b", "ssh-rsa BBBB"}, Segments: []string{"seg_a", "seg_b"}}).String(); got != "SSH is on, port 2222, keys and admin's password, also on the segments seg_a, seg_b; admin's keys:\n  ssh-ed25519 AAAA a@b\n  ssh-rsa BBBB" {
 		t.Fatal(got)
 	}
 }
 
 // The batch replaces the management singleton at the version read, with its other fields as they were.
 func TestSSHChanges(t *testing.T) {
-	changes := sshChanges(view("7", `{"segment":"`+mgmtSeg+`","allowedSources":["192.0.2.0/24"]}`), sshSettings{true, 2222, false, []string{"ssh-ed25519 AAAA a@b"}})
+	changes := sshChanges(view("7", `{"segment":"`+mgmtSeg+`","allowedSources":["192.0.2.0/24"]}`),
+		sshSettings{Enabled: true, Port: 2222, Keys: []string{"ssh-ed25519 AAAA a@b"}, Segments: []string{"seg_a"}})
 	op := changes.Operations[0]
 	if len(changes.Operations) != 1 || op.Op != "replace" || op.Collection != "management" || *op.ExpectedVersion != "7" ||
-		string(op.Value) != `{"allowedSources":["192.0.2.0/24"],"segment":"`+mgmtSeg+`","ssh":{"enabled":true,"port":2222,"passwords":false,"keys":["ssh-ed25519 AAAA a@b"]}}` {
+		string(op.Value) != `{"allowedSources":["192.0.2.0/24"],"segment":"`+mgmtSeg+`","ssh":{"enabled":true,"port":2222,"passwords":false,"keys":["ssh-ed25519 AAAA a@b"],"segments":["seg_a"]}}` {
 		t.Fatalf("%+v %s", changes, op.Value)
 	}
 }

@@ -1322,6 +1322,9 @@ func resolveReferences(v map[string]any, col string, labels map[string]string) {
 		resolveAll(v, "allowedSources")
 		resolveAll(v, "recoverySegments")
 		resolveAll(v, "zones")
+		if m, ok := v["ssh"].(map[string]any); ok {
+			resolveAll(m, "segments")
+		}
 	case "virtualAddresses":
 		resolve(v, "segment")
 		resolve(v, "hostSegment")

@@ -286,8 +286,8 @@ func (r Realizer) fillKea6(prefixes map[string]delegation.Held) ([]byte, bool, e
 // delegated-prefix routes, so a route whose install failed is retried within a minute, not at the router's renewal.
 func (r Realizer) SyncPrefixes(ctx context.Context) error {
 	// The same link changes move the management zones' addresses. andaru-web is started first: a unit at its start
-	// limit refuses the zones' restart too.
-	return errors.Join(r.startFailedWeb(ctx), r.FollowManagementZones(ctx), r.syncDelegated(ctx))
+	// limit refuses the zones' restart too. SSH follows after the zones' listeners, which it shares.
+	return errors.Join(r.startFailedWeb(ctx), r.FollowManagementZones(ctx), r.followSSH(ctx), r.syncDelegated(ctx))
 }
 
 // keaUnbound names the interface in Kea's errors for a port it could not bind.

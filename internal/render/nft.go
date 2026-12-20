@@ -388,9 +388,9 @@ func (r *renderer) filterChains() {
 		managementZones = "# management-zones " + string(raw) + "\n"
 	}
 	// Allowed sources narrow management for every rule: no later rule, such as one from the LAN to this firewall, opens
-	// it to another host. Linux answers on any of its addresses from any interface, so this holds on every interface:
-	// SSH listens on every address, the web interface on the management addresses, or in recovery on a recovery
-	// segment's, which only the recovery accept above opens. Without allowed sources, every host on the management
+	// it to another host. Linux answers on any of its addresses from any interface, so this holds on every interface, for
+	// SSH at any address. Both listen on the management addresses, or in recovery on a recovery segment's, which only
+	// the recovery accept above opens. Without allowed sources, every host on the management
 	// segment may manage, and a rule may open management to others.
 	if len(d.Management.AllowedSources) > 0 {
 		listeners := slices.Clone(web)
@@ -433,7 +433,7 @@ func (r *renderer) filterChains() {
 	// takes management away.
 	listsAt := len(input)
 	inputLists := f.listRules(true, false, "")
-	inputLists.permit = nil // an accept rule for a whole list would open SSH and metrics on the WAN address: an own rule that names a list does
+	inputLists.permit = nil // an accept rule for a whole list would open every service of the firewall that the uplink reaches: an own rule that names a list opens one
 	listsBefore, listsAfter := inputLists.placed(place)
 	input = append(input, r.wireguardListeners()...)
 	input = append(input, r.ipsecListeners()...)
@@ -594,9 +594,7 @@ func (r *renderer) filterChains() {
 	// Each card's name now and its MAC, so the filter can follow a card the kernel names differently at boot.
 	var cards strings.Builder
 	for _, l := range d.Links {
-		if l.Kind == "ethernet" && r.rendered[l.ID] {
-			fmt.Fprintf(&cards, "# interface %s %s\n", r.name[l.ID], l.PermanentMac)
-		}
+		cards.WriteString(r.card(l))
 	}
 	script := cards.String() + recovery + managementZones + acmeHTTP01 + head + "\tcomment \"sha256:" + hex.EncodeToString(sum[:]) + "\"\n" + body.String() + "}\n"
 	nftSources := []string{"/rules", "/aliases", "/nat", "/management"}
@@ -713,6 +711,15 @@ func (f *filter) clampMSS() []string {
 		}
 	}
 	return lines
+}
+
+// card is the line that names l now and its MAC, by which the realizer finds a card the kernel names differently at
+// boot; empty for a link that is no card.
+func (r *renderer) card(l link) string {
+	if l.Kind != "ethernet" || !r.rendered[l.ID] {
+		return ""
+	}
+	return "# interface " + r.name[l.ID] + " " + l.PermanentMac + "\n"
 }
 
 func quoted(names []string) []string {

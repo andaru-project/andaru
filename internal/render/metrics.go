@@ -96,9 +96,13 @@ func (r *renderer) metricsFilter() []string {
 
 // metricsConfig is the listener's metrics.json: what it serves, and the digest of the one credential it accepts.
 type metricsConfig struct {
-	Port         int  `json:"port"`
-	TLS          bool `json:"tls"`
-	NodeExporter bool `json:"nodeExporter"`
+	// Interfaces and Addresses are where it listens: each address the interfaces hold, followed at runtime, and the
+	// virtual addresses while this box holds them.
+	Interfaces   []string     `json:"interfaces"`
+	Addresses    []netip.Addr `json:"addresses"`
+	Port         int          `json:"port"`
+	TLS          bool         `json:"tls"`
+	NodeExporter bool         `json:"nodeExporter"`
 	Auth         struct {
 		Method   string `json:"method"`
 		Username string `json:"username,omitempty"`
@@ -112,14 +116,18 @@ func (r *renderer) metrics() {
 	if m == nil || !m.Enabled {
 		return
 	}
-	if _, _, ok := r.metricsListen(); !ok {
+	ifaces, virtual, ok := r.metricsListen()
+	if !ok {
 		if r.d.filtered() {
 			r.find("warning", "DEPENDENCY_UNAVAILABLE", "/metrics", msg.New(metricsSegmentsUnavailable))
 		}
 		return
 	}
 	sources := []string{"/metrics"}
-	c := metricsConfig{Port: m.Port, TLS: m.Certificate != "", NodeExporter: m.NodeExporter}
+	c := metricsConfig{Interfaces: ifaces, Port: m.Port, TLS: m.Certificate != "", NodeExporter: m.NodeExporter}
+	for _, p := range virtual {
+		c.Addresses = append(c.Addresses, p.Addr())
+	}
 	c.Auth.Method, c.Auth.Username = m.Auth.Method, m.Auth.Username
 	ref, path := m.Auth.Password, "/metrics/auth/password"
 	if ref == nil {

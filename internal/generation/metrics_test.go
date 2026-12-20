@@ -2,6 +2,7 @@ package generation
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -362,4 +363,46 @@ func TestSyslogQueueOfRender(t *testing.T) {
 	if m := syslogQueue.FindSubmatch(conf); m == nil {
 		t.Fatalf("no queue name in %s", conf)
 	}
+}
+
+// The listener finds its interfaces by name: at a boot that names a card differently it is given the name of now, and no
+// other card for one that is gone, whatever brings the generation back. A username that reads like a card's name stays.
+func TestMetricsGetsTheCardsNames(t *testing.T) {
+	b := newBench(t)
+	const conf = `{"interfaces":["br0",%s],"addresses":null,"port":9100,"auth":{"method":"basic","username":"eth7"}}`
+	id := b.gen(map[string]string{"50-andaru-eth0.network": uplinkDHCP, metricsConf: fmt.Sprintf(conf, `"eth7","eth9"`),
+		filterEntry: "# interface eth7 02:00:00:00:00:01\n# interface eth9 02:00:00:00:00:99\n" + script("aa")})
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.Confirm(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.reboot()
+	if err := b.r.Boot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	named := func(when string) {
+		t.Helper()
+		if got, err := os.ReadFile(b.r.Root + metricsConf); err != nil || string(got) != fmt.Sprintf(conf, `"eth0","gone:1"`) {
+			t.Fatalf("%s: metrics.json = %s, %v", when, got, err)
+		}
+	}
+	named("booted")
+	// The generation from before the rename comes back with the names of now, after a rollback and after an apply that fails.
+	next := map[string]string{"50-andaru-eth0.network": uplinkStatic, metricsConf: fmt.Sprintf(conf, `"eth0"`), filterEntry: script("bb")}
+	id = b.gen(next)
+	if err := b.r.Activate(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+		t.Fatal(err)
+	}
+	named("rolled back")
+	b.net.crashes = map[string]bool{sshUnit: true}
+	next[sshConf] = "Port 22\n"
+	if err := b.r.Activate(t.Context(), b.gen(next)); err == nil {
+		t.Fatal("the apply did not fail")
+	}
+	named("apply failed")
 }

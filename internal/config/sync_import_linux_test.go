@@ -69,7 +69,9 @@ func deleteByID(list []any, id string) []any {
 }
 
 func TestSyncImportDropsOrphans(t *testing.T) {
-	mine := syncBackup(t, nil)
+	mine := syncBackup(t, func(d map[string]any) {
+		d["management"].(map[string]any)["ssh"] = map[string]any{"enabled": true, "port": 22, "passwords": false, "segments": []any{syncWAN}}
+	})
 	accepted := splitTree(t, mine, nil)
 	// Another node deleted the IPsec connection with a local address, the WAN segment and UPnP.
 	other := splitTree(t, syncBackup(t, func(d map[string]any) {
@@ -86,13 +88,14 @@ func TestSyncImportDropsOrphans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"segments/" + syncWAN, "vpn.ipsec/ips_1", "upnp"}; !slices.Equal(report.Dropped, want) {
+	if want := []string{"segments/" + syncWAN, "vpn.ipsec/ips_1", "upnp", "management.ssh.segments/" + syncWAN}; !slices.Equal(report.Dropped, want) {
 		t.Errorf("dropped %v, want %v", report.Dropped, want)
 	}
 	pruned := editDoc(t, accepted, "nodes/fw1/config.json", func(d map[string]any) {
 		d["segments"] = deleteByID(d["segments"].([]any), syncWAN)
 		delete(d, "vpn")
 		delete(d, "upnp")
+		delete(d["management"].(map[string]any)["ssh"].(map[string]any), "segments")
 	})
 	checkRejoined(t, joined, nil, tree, pruned)
 }

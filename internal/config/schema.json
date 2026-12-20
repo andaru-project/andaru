@@ -4797,6 +4797,14 @@
               },
               "minItems": 0,
               "maxItems": 16
+            },
+            "segments": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/segmentRef"
+              },
+              "minItems": 0,
+              "maxItems": 64
             }
           },
           "required": [

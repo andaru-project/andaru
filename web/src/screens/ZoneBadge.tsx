@@ -14,7 +14,7 @@ export function ZoneBadge({ name, color }: { name: string | undefined; color?: s
 // ZonePill is the zone's look alone, for a list of zones to choose from, where the name says all.
 export function ZonePill({ name, color, children }: { name: string; color?: string; children?: ReactNode }) {
   const shade = zoneColor(name, color);
-  return <Badge color={shade} variant="light" tt="none" style={{ '--badge-color': 'var(--mantine-color-text)', '--badge-bd': `1px solid var(--mantine-color-${shade}-outline)` }}>{children ?? name}</Badge>;
+  return <Badge component="span" color={shade} variant="light" tt="none" style={{ '--badge-color': 'var(--mantine-color-text)', '--badge-bd': `1px solid var(--mantine-color-${shade}-outline)` }}>{children ?? name}</Badge>;
 }
 
 // Selected zone pill for Mantine MultiSelects: coloured by saved zone colour or zone name; firewallZone and missing IDs stay plain.

@@ -81,6 +81,19 @@ func prepareKept(fields []secretField, old any) (string, error) {
 	return "", nil
 }
 
+// segmentRefs refuses the ids, at path, that are listed twice or name no segment.
+func segmentRefs(d *declaration, path string, ids []string) (out []FieldError) {
+	for j, id := range ids {
+		p := fmt.Sprintf("%s/%d", path, j)
+		if slices.Contains(ids[:j], id) {
+			out = append(out, fieldError(p, msg.New(objectSegmentListedTwice)))
+		} else if !slices.ContainsFunc(d.Segments, func(s segment) bool { return s.ID == id }) {
+			out = append(out, fieldError(p, msg.New(objectSegmentMissing)))
+		}
+	}
+	return out
+}
+
 // validateMetrics refuses a listener that cannot work. A disabled one renders nothing, so it keeps only its references
 // and its own syntax, and never blocks other saves.
 func validateMetrics(d *declaration) []FieldError {
@@ -90,14 +103,7 @@ func validateMetrics(d *declaration) []FieldError {
 	}
 	var out []FieldError
 	bad := func(path string, e *msg.Error) { out = append(out, fieldError(path, e)) }
-	for j, id := range m.Segments {
-		p := fmt.Sprintf("/metrics/segments/%d", j)
-		if slices.Contains(m.Segments[:j], id) {
-			bad(p, msg.New(objectSegmentListedTwice))
-		} else if !slices.ContainsFunc(d.Segments, func(s segment) bool { return s.ID == id }) {
-			bad(p, msg.New(objectSegmentMissing))
-		}
-	}
+	out = append(out, segmentRefs(d, "/metrics/segments", m.Segments)...)
 	for j, id := range m.VirtualAddresses {
 		p := fmt.Sprintf("/metrics/virtualAddresses/%d", j)
 		i := slices.IndexFunc(d.VirtualAddresses, func(v virtualAddress) bool { return v.ID == id })

@@ -116,6 +116,34 @@ func TestJoinNodeKeepsKnownBindings(t *testing.T) {
 	}
 }
 
+// The segments chosen for SSH move with the management binding; one the repository lacks goes, as it does nowhere else on
+// the node, and one it has stays.
+func TestJoinNodeMovesSSHSegments(t *testing.T) {
+	current := syncBackup(t, func(d map[string]any) {
+		d["management"].(map[string]any)["ssh"] = map[string]any{"enabled": true, "port": 22, "passwords": false, "segments": []any{syncWAN, syncLAN}}
+	})
+	for name, tc := range map[string]struct {
+		repo    SyncTree
+		mapping map[string]string
+		want    []string
+	}{
+		"mapped": {joinRepository(t, nil), map[string]string{syncLAN: repoLAN}, []string{repoLAN}},
+		"known":  {editDoc(t, joinRepository(t, nil), "shared/config.json", func(d map[string]any) { d["segments"].([]any)[0].(map[string]any)["id"] = syncWAN }), map[string]string{syncLAN: repoLAN}, []string{syncWAN, repoLAN}},
+	} {
+		joined, _, err := JoinNode(tc.repo, current, nil, "fw2", tc.mapping)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var d declaration
+		if err = json.Unmarshal(joined.Configuration, &d); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(d.Management.SSH.Segments, tc.want) {
+			t.Errorf("%s: SSH's segments = %v, want %v", name, d.Management.SSH.Segments, tc.want)
+		}
+	}
+}
+
 func TestJoinNodeRefusals(t *testing.T) {
 	mapped := map[string]string{syncLAN: repoLAN}
 	for name, tc := range map[string]struct {

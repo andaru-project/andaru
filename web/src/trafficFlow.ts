@@ -559,8 +559,8 @@ function evaluateFilter(params: {
     });
     const listeners = [...webAddresses, ...recoveryAddresses];
     if (management && managementSegment && probe.protocol === 'tcp' && (effectiveDstPort === sshPort || (effectiveDstPort === webInterfacePort && listeners.length > 0))) {
-      // Allowed sources narrow management for every rule, on every interface: SSH listens on every address, the web
-      // interface on the management segment's static IPv4 addresses and the recovery segments' addresses. Without
+      // Allowed sources narrow management for every rule, on every interface: SSH at every address, the web
+      // interface at the management segment's static IPv4 addresses and the recovery segments' addresses. Without
       // them, every host on the management segment may manage, and a rule may open management to others.
       const onManagement = management.segment === ingressSegment.id && (effectiveDstPort === sshPort || webAddresses.length > 0);
       const allowed = matchesAddressList(sources, false, srcIp, addressesById);

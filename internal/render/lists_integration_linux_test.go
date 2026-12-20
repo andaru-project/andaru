@@ -147,7 +147,7 @@ except Exception as e: print(repr(e))`, addr, port, src))
 			want("open", l.lan, host, admin, 8080)
 			dropped("list:pfB_Abuse_v4", l.wan, admin, fw, 8082)
 		}
-		// A Permit list opens the hosts behind the firewall, not what listens on every address of the firewall itself.
+		// A Permit list opens the hosts behind the firewall, not the firewall's own services.
 		dropped(dropIn, l.wan, office, fw, 8081)
 		want("open", l.wan, clean, fw, 8081)
 		if place == ListsOwnFirst {

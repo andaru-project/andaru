@@ -374,3 +374,12 @@ func TestRebaseValidationKeepsMessageKey(t *testing.T) {
 		t.Fatalf("replaced = %+v", replaced.Details)
 	}
 }
+
+// SSH's segments, like the other references of the management settings, may name a segment the same batch creates.
+func TestManagementReferencesResolve(t *testing.T) {
+	v := map[string]any{"segment": "@lan", "ssh": map[string]any{"segments": []any{"@lan", "seg_1"}}}
+	resolveReferences(v, "management", map[string]string{"lan": "seg_2"})
+	if got := v["ssh"].(map[string]any)["segments"].([]any); v["segment"] != "seg_2" || got[0] != "seg_2" || got[1] != "seg_1" {
+		t.Fatalf("%v", v)
+	}
+}

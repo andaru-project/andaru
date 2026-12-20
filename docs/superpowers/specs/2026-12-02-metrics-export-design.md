@@ -94,13 +94,19 @@ credential's digest and its certificate's key.
 
 ### Listening
 
-The listener binds the wildcard address on its port, both families. The firewall opens the port only on the chosen
-segments' interfaces, and on the chosen virtual addresses (`ip daddr`/`ip6 daddr`) from any interface but an
-uplink, as it opens UPnP's ports on its listen segments. A wildcard socket needs no address at start, so a segment on DHCP or
-SLAAC, and a virtual address added later, work with no restart. Rendering therefore needs the packet filter: an
+The listener binds its port on the addresses of the chosen segments' interfaces (IPv6 link-local ones left out) and on the
+chosen virtual addresses, and nowhere else ([#703](https://github.com/andaru-project/andaru/issues/703)). It reads the interfaces' addresses every 5 seconds: an address that
+comes (DHCP, SLAAC, a virtual address that moved to this box) is listened on, one that goes is closed, and one that is
+not there stops neither the listener nor its other addresses. None of it restarts the unit.
+At its start, addresses that cannot be read or a port another process holds end the listener, which fails the apply;
+later, it keeps what is open, logs the fault once and tries again at each look. A boot, a rollback or
+an apply that fails brings back a generation that may name a card otherwise than the kernel does now: the listener then
+gets the name of now, as the filter does. The web form starts a new listener with the management segment. The
+firewall, as a second barrier, opens the port only on the chosen segments' interfaces, and on the chosen virtual addresses
+(`ip daddr`/`ip6 daddr`) from any interface but an uplink, as it opens UPnP's ports on its listen segments. Rendering therefore needs the packet filter: an
 enabled listener without a management segment is a `MANAGEMENT_REQUIRED` error, as for UPnP and WireGuard.
 
-Root's and Andaru's own processes reach it on loopback (`iif lo accept`), as they reach every service on the box, and
+Root's and Andaru's own processes reach it at those addresses (`iif lo accept`), as they reach every service on the box, and
 still need the credential. Rootless add-ons do not: their output to the box's own addresses is refused but for the
 ports their manifests declare.
 
@@ -302,6 +308,6 @@ All tests use fixed inputs: no real clock, host time zone or network.
 - **Every declared add-on metric is exposed** while the listener runs; the manifest's `permission` applies inside
   Andaru only.
 - **One certificate and one authentication method** per listener.
-- **Wildcard socket, firewall-scoped**, rather than binding each address, so dynamic and later addresses need no
-  restart.
+- **One socket for each address**, followed by the listener itself, rather than a wildcard socket that only the firewall
+  scopes: a rule that is too wide does not open it on a WAN address.
 - **node_exporter on `127.0.0.1:9199`**, not its default 9100, so the listener's default port is free.

@@ -78,6 +78,9 @@ func recoveryFill(script []byte) (fill, env []byte) {
 		fill = []byte("add element inet andaru recovery { " + strings.Join(names, ", ") + " }\n")
 	}
 	env = []byte(recoveryHeader)
+	if len(names) > 0 {
+		env = append(env, "# listen-interfaces ["+strings.Join(names, ",")+"]\n"...) // where SSH listens too
+	}
 	if listen != "" {
 		hostPort := net.JoinHostPort(listen, strconv.Itoa(webPort))
 		env = append(env, "ANDARU_WEB_LISTEN="+hostPort+"\nANDARU_WEB_ARGS=--listen "+hostPort+" --origin https://"+hostPort+"\n"...)

@@ -7,12 +7,15 @@ import (
 	"crypto/tls"
 	"errors"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
-	"strconv"
+	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -21,48 +24,122 @@ const NodeExporter = "127.0.0.1:9199"
 
 const realm = `realm="Andaru metrics"`
 
-// Run listens on the configured port, on every address of both families, and serves until ctx ends.
+// followInterval is how often Run looks for addresses that came or went, as of a DHCP lease or of a virtual address
+// that moved to this box.
+const followInterval = 5 * time.Second
+
+// Run serves on the configured interfaces' addresses and the configured addresses, following them, until ctx ends.
 func Run(ctx context.Context, config Config, log *slog.Logger) error {
-	listener, err := net.Listen("tcp", ":"+strconv.Itoa(config.Port))
-	if err != nil {
-		return err
-	}
-	log.Info("andaru-metrics: listening", "port", config.Port, "tls", config.TLS, "access", config.Auth.Method, "nodeExporter", config.NodeExporter)
-	return serve(ctx, listener, config, Handler(config, NodeExporter, NewEngineClient(EngineSocket), log))
+	tick := time.NewTicker(followInterval)
+	defer tick.Stop()
+	log.Info("andaru-metrics: serving", "interfaces", config.Interfaces, "addresses", config.Addresses, "port", config.Port, "tls", config.TLS, "access", config.Auth.Method, "nodeExporter", config.NodeExporter)
+	return serve(ctx, config, func() ([]netip.Addr, error) { return listenAddresses(config) }, tick.C,
+		Handler(config, NodeExporter, NewEngineClient(EngineSocket), log), log)
 }
 
-func serve(ctx context.Context, listener net.Listener, config Config, handler http.Handler) error {
-	defer listener.Close()
+// listenAddresses are config's addresses and those its interfaces hold now, IPv6 link-local ones left out: they take a
+// zone, and no scrape URL names them.
+func listenAddresses(config Config) ([]netip.Addr, error) {
+	out := slices.Clone(config.Addresses)
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil, err
+	}
+	for _, ifc := range ifaces {
+		if !slices.Contains(config.Interfaces, ifc.Name) {
+			continue
+		}
+		held, err := ifc.Addrs()
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range held {
+			if p, err := netip.ParsePrefix(h.String()); err == nil && !(p.Addr().Is6() && p.Addr().IsLinkLocalUnicast()) {
+				out = append(out, p.Addr())
+			}
+		}
+	}
+	return out, nil
+}
+
+// serve listens on config's port at what addresses returns, asked again at each tick: a listener closes when its
+// address goes, and the connections it took stay open. At the first look an error ends it, which fails the apply that set
+// it (#605); later, addresses that cannot be read change nothing, and one that cannot be taken is tried at each look.
+func serve(ctx context.Context, config Config, addresses func() ([]netip.Addr, error), tick <-chan time.Time, handler http.Handler, log *slog.Logger) error {
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
+	defer server.Close()
 	if config.TLS {
 		if config.Certificate == nil {
 			return errors.New("TLS without a certificate")
 		}
 		// The certificate is loaded once: cert-sync restarts the unit when it is renewed.
 		server.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*config.Certificate}}
-		listener = tls.NewListener(listener, server.TLSConfig)
 	}
-	done := make(chan error, 1)
-	go func() { done <- server.Serve(listener) }()
-	var err error
-	select {
-	case err = <-done:
-	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err = server.Shutdown(shutdown)
-		cancel()
+	failed := make(chan error, 1)
+	open := map[netip.Addr]net.Listener{}
+	// Logged once, not at each look.
+	unread, refused := false, map[netip.Addr]bool{}
+	for first := true; ; first = false {
+		want, err := addresses()
 		if err != nil {
-			_ = server.Close()
+			if first {
+				return err
+			}
+			if !unread {
+				log.Error("andaru-metrics: the addresses cannot be read; nothing changes until they can", "error", err)
+			}
+			want = slices.Collect(maps.Keys(open))
 		}
-		serveErr := <-done
-		if err == nil {
-			err = serveErr
+		unread = err != nil
+		for a, l := range open {
+			if !slices.Contains(want, a) {
+				log.Info("andaru-metrics: no longer listening", "address", a)
+				_ = l.Close()
+				delete(open, a)
+			}
+		}
+		for _, a := range want {
+			if open[a] != nil {
+				continue
+			}
+			listener, err := net.Listen("tcp", netip.AddrPortFrom(a, uint16(config.Port)).String())
+			if errors.Is(err, syscall.EADDRNOTAVAIL) {
+				continue // not this box's now, or an IPv6 address not ready: the next look tries again
+			} else if err != nil {
+				if first {
+					return err
+				}
+				if !refused[a] {
+					log.Error("andaru-metrics: cannot listen, trying again", "address", a, "error", err)
+				}
+				refused[a] = true
+				continue
+			}
+			delete(refused, a)
+			log.Info("andaru-metrics: listening", "address", a)
+			if config.TLS {
+				listener = tls.NewListener(listener, server.TLSConfig)
+			}
+			open[a] = listener
+			go func() {
+				if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+					select {
+					case failed <- err:
+					default:
+					}
+				}
+			}()
+		}
+		select {
+		case <-tick:
+		case err := <-failed:
+			return err
+		case <-ctx.Done():
+			shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return server.Shutdown(shutdown)
 		}
 	}
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
-	}
-	return err
 }
 
 // Handler answers GET and HEAD on /; with node metrics on, /metrics, proxied to nodeExporter (host:port); and the

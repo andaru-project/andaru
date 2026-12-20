@@ -226,6 +226,7 @@ func (r Realizer) Boot(ctx context.Context) (result error) {
 			r.applyOffloads(ctx, nil)
 			continue
 		}
+		r.renameMetrics(ctx, g, set)
 		if err := r.place(nil, set); err != nil {
 			return err
 		}

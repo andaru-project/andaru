@@ -190,9 +190,11 @@ scrapers such as Prometheus: GET / lists the paths that answer, /metrics is
 node_exporter's, proxied, /addons/SLUG/metrics[/NAME] a running add-on's
 metric, proxied to its loopback endpoint where the engine says it answers, and
 /addons/metrics every add-on's CPU, memory, I/O, pressure, task and network
-figures, which the engine reads from its unit. It reads its configuration, and
-its certificate and key for HTTPS, from its systemd credentials. Its systemd
-unit runs it as the andaru-metrics user.
+figures, which the engine reads from its unit. It listens on the addresses of
+the interfaces and on the virtual addresses its configuration names, and follows
+them as they change. It reads its configuration, and its certificate and key for
+HTTPS, from its systemd credentials. Its systemd unit runs it as the
+andaru-metrics user.
 
 ` + metricsUsage + `
 Options:
@@ -472,16 +474,20 @@ change not yet applied. Run it on the console: a session over the management
 LAN drops, and only an apply that fails rolls back, not a port or address
 that cannot be reached. Interactive; requires root.
 `},
-	{"ssh", "Turn SSH on or off; set its port, password sign-in and keys",
+	{"ssh", "Turn SSH on or off; set its port, sign-in and segments",
 		`usage: andaru ctl ssh
        andaru ctl ssh enable|disable
        andaru ctl ssh port N
        andaru ctl ssh passwords on|off
        andaru ctl ssh keys FILE
+       andaru ctl ssh segments ID...|none
 `, `
 SSH signs in as the console account admin, with admin's keys and, when
-passwords are on, admin's password. Root cannot sign in. SSH answers where
-the web interface does: on the management LAN, under its allowed sources.
+passwords are on, admin's password. Root cannot sign in. SSH listens where
+the web interface does: on the management LAN, the management zones and, in
+recovery, the recovery segments (where the allowed sources do not apply);
+and on the segments chosen with "segments", where a firewall rule must
+also allow it.
 These settings are this node's own; settings sync does not share them, and a
 factory reset turns SSH off.
 
@@ -502,6 +508,10 @@ Commands:
                   per line (authorized_keys lines without options; blank
                   lines and # comments are skipped; at most 16); an empty
                   file removes them, /dev/stdin reads standard input
+  segments ID...|none
+                  Listen on these segments too, replacing the ones chosen
+                  before, or on none; andaru ctl config show lists the
+                  IDs
 `},
 	{"factory-reset", "Install the running image afresh, with the LAN kept",
 		"usage: andaru ctl factory-reset run\n", `

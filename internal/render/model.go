@@ -159,6 +159,7 @@ type declaration struct {
 			Port      int      `json:"port"`
 			Passwords bool     `json:"passwords"`
 			Keys      []string `json:"keys"`
+			Segments  []string `json:"segments"`
 		} `json:"ssh"`
 	} `json:"management"`
 	DHCP  []dhcpEntry  `json:"dhcp"`

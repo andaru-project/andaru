@@ -2413,6 +2413,7 @@ export interface CatalogArgs {
   "logs.source.label": Record<never, never>;
   "logs.tab.logs": Record<never, never>;
   "logs.tab.settings": Record<never, never>;
+  "management.advanced": Record<never, never>;
   "management.certificate.builtIn": Record<never, never>;
   "management.certificate.description": Record<never, never>;
   "management.certificate.label": Record<never, never>;
@@ -2453,6 +2454,9 @@ export interface CatalogArgs {
   "management.ssh.passwords": Record<never, never>;
   "management.ssh.passwordsHelp": Record<never, never>;
   "management.ssh.port": Record<never, never>;
+  "management.ssh.segments": Record<never, never>;
+  "management.ssh.segmentsEmpty": Record<never, never>;
+  "management.ssh.segmentsHelp": Record<never, never>;
   "management.standby.address": Record<never, never>;
   "management.standby.description": Record<never, never>;
   "management.standby.gateway": Record<never, never>;
@@ -2471,6 +2475,7 @@ export interface CatalogArgs {
   "management.summary.segment": Record<never, never>;
   "management.summary.sources": Record<never, never>;
   "management.summary.ssh": Record<never, never>;
+  "management.summary.sshAlso": Record<never, never>;
   "management.summary.sshKeys": { port: string | number };
   "management.summary.sshOff": Record<never, never>;
   "management.summary.sshPasswords": { port: string | number };

@@ -75,7 +75,7 @@ func standbyFixture(t *testing.T, cert bool) map[string]any {
 	v4(d, 1)["addresses"] = []any{"192.0.2.7/24", "192.0.2.8/24"}
 	m := d["management"].(map[string]any)
 	m["standby"] = map[string]any{"address": "192.0.2.8/24", "gateway": "192.0.2.7"}
-	m["ssh"] = map[string]any{"enabled": true, "port": 2222, "passwords": false}
+	m["ssh"] = map[string]any{"enabled": true, "port": 2222, "passwords": false, "segments": []any{item(segmentsOf(d), 0)["id"]}}
 	if cert {
 		m["certificate"] = ipsCrt
 	}
@@ -122,7 +122,7 @@ func TestStandbyDeclaration(t *testing.T) {
 			t.Fatalf("defaults = %s", raw)
 		}
 		if d.Management.Standby == nil || *d.Management.Standby != *saved.Management.Standby ||
-			d.Management.SSH == nil || !reflect.DeepEqual(d.Management.SSH, saved.Management.SSH) {
+			!reflect.DeepEqual(d.Management.SSH, &managementSSH{Enabled: true, Port: 2222}) {
 			t.Fatalf("management = %+v", d.Management)
 		}
 		if cert {
