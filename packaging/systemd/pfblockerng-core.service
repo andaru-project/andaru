@@ -28,7 +28,8 @@ RuntimeDirectoryMode=0700
 StateDirectory=pfblockerng/core
 StateDirectoryMode=0700
 UMask=0077
-# An Update runs in this unit and ends with it; Core records it as interrupted at its next start.
+# An Update ends with this unit, but for sets the Outpost is already filling; Core records it as interrupted at its next
+# start.
 Restart=always
 RestartSec=5s
 # The network, and nothing else. No PrivateUsers=: the kernel would then give Core another number for the Outpost.
@@ -59,7 +60,7 @@ RemoveIPC=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged
-# To give the socket to its group; without a capability that is all it can do.
+# To give the socket and its directory to their group. Without a capability, Core can give its files to its own groups only.
 SystemCallFilter=@chown
 StandardOutput=journal
 StandardError=journal

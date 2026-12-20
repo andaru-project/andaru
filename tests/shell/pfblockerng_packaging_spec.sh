@@ -28,4 +28,9 @@ Describe 'pfBlockerNG packaging'
     The line 4 of output should equal 'AmbientCapabilities=CAP_NET_ADMIN'
     The lines of output should equal 4
   End
+
+  It 'keeps Core from running a program it stores'
+    When call grep -cx 'NoExecPaths=/var/lib/pfblockerng/core' "$core"
+    The output should equal 1
+  End
 End

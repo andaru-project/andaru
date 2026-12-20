@@ -39,8 +39,10 @@ no switch to turn pfBlockerNG off, no hooks, two log spaces, and settings that t
   asks, and translates.
 - **The two users have fixed numbers** in `packaging/sysusers.d`, because `--allow-uid` and `--core-uid` take numbers.
 - **Both units start only when the settings file exists** (`ConditionPathExists`), since Core ends at once without one.
-  `andaru realize` starts them, as it does Unbound: at boot and in each apply, after it has placed the file, and it waits
-  until each answers. A start that fails fails the apply. It stops both when the target generation has no such file.
+  `andaru realize` starts them in each apply, after it has placed the file, and waits until each answers. A start that
+  fails fails the apply. It stops both when the target generation has no such file, before it removes the file: systemd
+  does not check the condition again when it restarts a program that ended. At boot it waits for neither, as with
+  strongSwan: both are ordered after `andaru-network-boot`, so systemd starts them once that has ended.
 - The engine is root without capabilities, so file permissions do apply to it: it joins the group of Core's socket.
 - **A factory reset** leaves all of it behind with the old installation, whose `/var` is deleted after the new one is
   confirmed. **A backup** holds the settings, and the lists are downloaded again after a restore. The file behind a local
@@ -145,6 +147,13 @@ process alone. With `-t`, which leaves the elements out, it took under 0.01 s an
 then ask what `liveCounters` asks already, so the three share that query. Only the caller that compares the two small sets
 reads them, by name.
 
+**Adding to a set reads the other sets.** `nft -f` with `add element` first reads every set of ranges in the ruleset that
+the same input does not flush, whichever set it adds to. Measured here with `nft` 1.1.3 and one set of 300,000 addresses: 3 s
+and 361 MB to add one address to another set. Written as `table inet andaru { set … { … elements = { … } } }`, the same
+change takes 0.05 s and 5 MB if the set it fills holds plain addresses, as the management zones' do, and no less if it
+holds ranges, as an alias's or a list's does. Slice 3 writes the plain sets that way, and measures what is left: an
+alias's refresh, and the Outpost's refill of one list beside large ones.
+
 **Memory.** `nft` needed about 706 MiB at its peak to replace a set of 1,000,000 addresses, none next to another (measured
 for pfBlockerNG#4739). The page shows the
 number of entries, and the documentation gives a limit by memory size once the boot load is measured.
@@ -245,7 +254,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | --- | --- | --- |
 | `--check-settings` gives English messages, in `fieldErrors` and `faults` | Each has to be a code with arguments, to be translated | Slice 4 |
 | With a settings file, an Update's issues go to the log only | No notification of a failed download. Core's API should answer them, as the codes it already has | Slice 4 |
-| With a settings file, a group without a `listClass` takes `none`: the check passes, names no set, and an Update succeeds without filling anything | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
+| With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
 | [pfBlockerNG#5092](https://github.com/pfBlockerNG/pfBlockerNG/issues/5092): this Outpost refuses local feeds | A `file://` feed fails | Slice 4 |
 | Core reads `dns_platform.json` in its state folder only | It needs a flag for the path | Slice 7 |
 | In forward mode an unknown name of the local domain goes to the public server | Unbound answers "no such name" today; pfB-DNS has to do the same | Slice 7 |
