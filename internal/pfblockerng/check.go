@@ -24,6 +24,8 @@ import (
 
 const (
 	checkFailed   msg.Key = "pfblockerng.checkFailed"
+	checkTimedOut msg.Key = "pfblockerng.checkTimedOut"
+	nameReserved  msg.Key = "pfblockerng.nameReserved"
 	refused       msg.Key = "pfblockerng.refused"
 	scriptMissing msg.Key = "pfblockerng.scriptMissing"
 )
@@ -32,7 +34,8 @@ const (
 	// SettingsFile is where the settings document is placed for Core.
 	SettingsFile = "/run/pfblockerng/settings.json"
 	coreProgram  = "/usr/lib/pfblockerng/bin/pfb-core"
-	// checkLimit bounds the check's run, which takes milliseconds, and maxReport what it prints.
+	// checkLimit bounds a run of the check, which takes milliseconds, where the caller does not bound it more: a save has 3 s
+	// for all it does. maxReport bounds what the check prints.
 	checkLimit = 10 * time.Second
 	maxReport  = 4 << 20
 )
@@ -41,6 +44,7 @@ const (
 type Checker struct {
 	Program string // Core
 	File    string // the settings in force, as they were placed
+	limit   time.Duration
 }
 
 // Report is what Core says of a declaration's document: its sets, or why it refuses it.
@@ -76,12 +80,18 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	if c.File == "" {
 		c.File = SettingsFile
 	}
+	if c.limit == 0 {
+		c.limit = checkLimit
+	}
 	var used []secret.SecretValue
-	for _, name := range s.Refs() {
-		used = append(used, secrets[name])
+	for _, ref := range s.Refs() {
+		used = append(used, secrets[ref.Secret])
 	}
 	forms := redact.Forms(used)
 	failed := func(err error) (*Report, error) {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, msg.New(checkTimedOut)
+		}
 		return nil, msg.Wrap(checkFailed, errors.New(redact.Text(err.Error(), forms)))
 	}
 	document := encode(s.document(values(secrets)))
@@ -153,6 +163,12 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		}
 		r.Sets = append(r.Sets, out)
 	}
+	// Core names no set for a list whose name is that of a combined one's set, and says nothing else of it.
+	for i, l := range s.IPLists {
+		if l.Enabled && !slices.ContainsFunc(r.Sets, func(set Set) bool { return set.List == l.ID }) {
+			r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/name", i), msg.New(nameReserved)})
+		}
+	}
 	return r, nil
 }
 
@@ -181,7 +197,7 @@ func (c Checker) inForce() (string, error) {
 
 // run runs Core's check on a document. No file holds either document: they go in by a pipe each.
 func (c Checker) run(ctx context.Context, document, inForce string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, checkLimit)
+	ctx, cancel := context.WithTimeout(ctx, c.limit)
 	defer cancel()
 	in, out, err := os.Pipe()
 	if err != nil {

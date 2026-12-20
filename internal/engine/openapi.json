@@ -12785,6 +12785,14 @@
               "list"
             ]
           },
+          "family": {
+            "type": "string",
+            "enum": [
+              "ipv4",
+              "ipv6"
+            ],
+            "description": "Of a pfBlockerNG list only: an IPv4 and an IPv6 list may share a name"
+          },
           "protocol": {
             "type": "string",
             "enum": [

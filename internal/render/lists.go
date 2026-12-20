@@ -15,7 +15,6 @@ import (
 
 const (
 	listsSecretUnresolved msg.Key = "render.lists.secretUnresolved"
-	listsSetMissing       msg.Key = "render.lists.setMissing"
 	listsUnchecked        msg.Key = "render.lists.unchecked"
 )
 
@@ -86,11 +85,6 @@ func ListsOf(declaration json.RawMessage, report *pfblockerng.Report, failed err
 		}
 		out.Sets = append(out.Sets, l)
 	}
-	for i, l := range s.IPLists {
-		if l.Enabled && !slices.ContainsFunc(report.Sets, func(set pfblockerng.Set) bool { return set.List == l.ID }) {
-			out.Problems = append(out.Problems, pfblockerng.Problem{Path: fmt.Sprintf("%s/ipLists/%d", section, i), Message: msg.New(listsSetMissing)})
-		}
-	}
 	return out
 }
 
@@ -109,7 +103,7 @@ func (r *renderer) pfblockerng() error {
 	}
 	refs := s.Refs()
 	for _, path := range slices.Sorted(maps.Keys(refs)) {
-		if r.In.Secrets[refs[path]] == "" {
+		if r.In.Secrets[refs[path].Secret] == "" {
 			r.find("error", "SECRET_UNRESOLVED", path, msg.New(listsSecretUnresolved))
 		}
 	}

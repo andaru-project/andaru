@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/msg"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // Message keys of pfBlockerNG's section.
@@ -24,6 +25,7 @@ const (
 	pfblockerngHeadersNotTaken    msg.Key = "config.pfblockerng.headersNotTaken"
 	pfblockerngHostsExpected      msg.Key = "config.pfblockerng.hostsExpected"
 	pfblockerngListEmpty          msg.Key = "config.pfblockerng.listEmpty"
+	pfblockerngPlaceholder        msg.Key = "config.pfblockerng.placeholderNotTaken"
 )
 
 // pfbSettings is what Andaru holds of pfBlockerNG's settings; internal/render makes Core's document of it.
@@ -306,8 +308,15 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 			case f.Format == "whois" || f.Format == "asn":
 				bad(fp+"/credential", msg.New(pfblockerngCredentialNotTaken))
 				continue
-			case f.Format == "rsync" && len(f.Headers) > 0:
-				bad(fp+"/headers", msg.New(pfblockerngHeadersNotTaken))
+			}
+			if f.Format == "rsync" || f.UserField+f.PasswordField != "" && pfblockerng.HoldsSignIn(f.Format, f.Source) {
+				if len(f.Headers) > 0 {
+					bad(fp+"/headers", msg.New(pfblockerngHeadersNotTaken))
+				}
+				if m := pfbPlaceholder.FindStringSubmatch(f.Source); m != nil {
+					bad(fp+"/source", msg.New(pfblockerngPlaceholder).With(map[string]any{"field": m[1]}))
+					continue
+				}
 			}
 			for _, path := range slices.Sorted(maps.Keys(named)) {
 				if field := named[path]; field != "" && sets[f.Credential].Secrets[field] == nil {

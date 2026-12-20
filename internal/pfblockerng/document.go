@@ -78,9 +78,11 @@ type Credentials struct {
 	Secrets map[string]Secret `json:"secrets"`
 }
 
-// Secret is a reference to a stored secret.
+// Secret is a reference to a stored secret. Version is another one for each value it is given, in a declaration as the API
+// shows it, which is the one that is rendered.
 type Secret struct {
-	Secret string `json:"secret"`
+	Secret  string `json:"secret"`
+	Version string `json:"version"`
 }
 
 type IPSettings struct {
@@ -122,21 +124,21 @@ func Read(declaration json.RawMessage) (*Settings, error) {
 	return s, nil
 }
 
-// Refs are the secrets that the document holds: their names by their paths in the declaration.
-func (s *Settings) Refs() map[string]string {
-	out := map[string]string{}
+// Refs are the secrets that the document holds, by their paths in the declaration.
+func (s *Settings) Refs() map[string]Secret {
+	out := map[string]Secret{}
 	for i, c := range s.Credentials {
 		if s.uses(c.ID) {
 			for field, ref := range c.Secrets {
-				out[fmt.Sprintf("/pfblockerng/credentials/%d/secrets/%s", i, field)] = ref.Secret
+				out[fmt.Sprintf("/pfblockerng/credentials/%d/secrets/%s", i, field)] = ref
 			}
 		}
 	}
 	if p := s.IPSettings.Proxy; p != nil && p.Password != nil {
-		out["/pfblockerng/ipSettings/proxy/password"] = p.Password.Secret
+		out["/pfblockerng/ipSettings/proxy/password"] = *p.Password
 	}
 	if t := s.IPSettings.IPinfoToken; t != nil {
-		out["/pfblockerng/ipSettings/ipinfoToken"] = t.Secret
+		out["/pfblockerng/ipSettings/ipinfoToken"] = *t
 	}
 	return out
 }
@@ -152,20 +154,20 @@ func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown s
 	type projection struct {
 		Values map[string]any `json:"values"`
 	}
-	file := func(revision any, doc map[string]map[string]any) string {
+	const redacted = "<redacted>"
+	hidden := s.document(func(string) string { return redacted })
+	// The same configuration has the same revision, above 0 and exact in a JSON number. Core logs it and a preview shows it,
+	// so it is not made from the secrets' values, which could be guessed from it, but from their versions.
+	sum := sha256.Sum256([]byte(encode([]any{hidden, s.Refs()})))
+	revision := binary.BigEndian.Uint64(sum[:])>>12 + 1
+	file := func(doc map[string]map[string]any) string {
 		wrapped := map[string]projection{}
 		for id, values := range doc {
 			wrapped[id] = projection{values}
 		}
 		return encode(map[string]any{"format": 1, "revision": revision, "projections": wrapped})
 	}
-	doc := s.document(values(secrets))
-	// The same content has the same revision, above 0 and exact in a JSON number.
-	sum := sha256.Sum256([]byte(encode(doc)))
-	revision := binary.BigEndian.Uint64(sum[:])>>12 + 1
-	// The revision is not shown: with the rest of the content, a weak password could be guessed from it.
-	const redacted = "<redacted>"
-	return file(revision, doc), file(redacted, s.document(func(string) string { return redacted }))
+	return file(s.document(values(secrets))), file(hidden)
 }
 
 // values gives a secret's value by its name, for the document to hold.
@@ -302,8 +304,14 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 	}
 }
 
-// feed is a feed of a group. Core takes a set of credentials for http and https only: for another source, such as rsync's,
-// the user and the password are part of the feed, as they would stand in its URL.
+// HoldsSignIn says whether a feed's user and password are part of the feed itself, as they would stand in its URL: Core signs
+// in with a set of credentials over http and https only. It then fills in no {field} either.
+func HoldsSignIn(format, source string) bool {
+	source = strings.ToLower(source)
+	return format == "rsync" || !strings.HasPrefix(source, "http://") && !strings.HasPrefix(source, "https://")
+}
+
+// feed is a feed of a group.
 func (s *Settings) feed(f Feed, value func(string) string) map[string]any {
 	headers := []any{}
 	for _, h := range f.Headers {
@@ -311,8 +319,7 @@ func (s *Settings) feed(f Feed, value func(string) string) map[string]any {
 	}
 	out := map[string]any{"header": f.Name, "state": f.State, "format": f.Format, "url": f.Source, "credentials": "",
 		"credential": f.Credential, "basicUser": f.UserField, "basicPassword": f.PasswordField, "headers": headers}
-	source := strings.ToLower(f.Source)
-	if f.UserField+f.PasswordField == "" || f.Format != "rsync" && (strings.HasPrefix(source, "http://") || strings.HasPrefix(source, "https://")) {
+	if f.UserField+f.PasswordField == "" || !HoldsSignIn(f.Format, f.Source) {
 		return out
 	}
 	for _, c := range s.Credentials {

@@ -548,6 +548,7 @@ func (s *Store) fallBack(ctx context.Context) error {
 }
 
 func (s *Store) prepareSave(ctx context.Context, actor authz.Actor, input Changes) (*pendingSave, error) {
+	// Core's check of pfBlockerNG's settings (checkPfBlockerNG) is within this limit too.
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	requested := make([]objectKey, 0, len(input.Operations))

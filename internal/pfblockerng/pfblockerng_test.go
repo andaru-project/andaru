@@ -1,12 +1,14 @@
 package pfblockerng
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/secret"
@@ -24,7 +26,7 @@ const declaration = `{"links":[],"pfblockerng":{"ipLists":[
 	{"id":"ipl_3","name":"Off","enabled":false,"family":"ipv4","action":"permit","inbound":{},"update":{"every":"12h","at":{"weekday":7,"hour":0,"minute":0}},
 	 "feeds":[{"name":"as","source":"AS64500","format":"asn","state":"enabled"}]}],
 	"credentials":[{"id":"fcr_1","name":"unused","secrets":{"user":{"secret":"other"}}},
-		{"id":"fcr_2","name":"used","secrets":{"user":{"secret":"fu"},"token":{"secret":"ft"}}}],
+		{"id":"fcr_2","name":"used","secrets":{"user":{"secret":"fu","version":"3"},"token":{"secret":"ft","version":"4"}}}],
 	"ipSettings":{"place":"ownFirst","deduplicate":true,"aggregate":true,"combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":1,"hour":2,"minute":15},
 		"applyWindow":"01:00-05:00","maxFailures":3,"checkText":true,"blockPrivateHosts":true,"allowedHosts":["10.0.0.0/8"],
 		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"ipinfoToken":{"secret":"it"}}}}`
@@ -60,24 +62,40 @@ func TestFileGolden(t *testing.T) {
 			t.Errorf("the shown content holds a secret:\n%s", shown)
 		}
 	}
-	if strings.Count(shown, "<redacted>") != 5 { // the revision, the two fields, the proxy's password and the token; rsync's two are escaped
+	if strings.Count(shown, "<redacted>") != 4 { // the two fields, the proxy's password and the token; rsync's two are escaped
 		t.Errorf("%d redacted:\n%s", strings.Count(shown, "<redacted>"), shown)
 	}
 }
 
-// The revision is above 0, the same for the same content, and another for a changed secret.
+// The revision is above 0, the same for the same configuration and another once a secret has another version. Its value is
+// not in it, as the revision is shown and logged.
 func TestRevision(t *testing.T) {
-	revision := func(secrets map[string]secret.SecretValue) uint64 {
-		content, _ := read(t).File(secrets)
-		var f struct{ Revision uint64 }
-		if err := json.Unmarshal([]byte(content), &f); err != nil || f.Revision == 0 || f.Revision > 1<<53 {
-			t.Fatal(f.Revision, err)
+	revision := func(declaration string, secrets map[string]secret.SecretValue) uint64 {
+		t.Helper()
+		s, err := Read(json.RawMessage(declaration))
+		if err != nil {
+			t.Fatal(err)
 		}
-		return f.Revision
+		var out [2]struct{ Revision uint64 }
+		content, shown := s.File(secrets)
+		for i, text := range []string{content, shown} {
+			if err := json.Unmarshal([]byte(text), &out[i]); err != nil || out[i].Revision == 0 || out[i].Revision > 1<<53 {
+				t.Fatal(out[i].Revision, err)
+			}
+		}
+		if out[0] != out[1] {
+			t.Error("another revision is shown")
+		}
+		return out[0].Revision
 	}
-	other := map[string]secret.SecretValue{"fu": "some/one", "ft": "changed", "pp": "proxy-pass", "it": "ipinfo-token"}
-	if revision(secrets) != revision(secrets) || revision(secrets) == revision(other) {
-		t.Fatal("the revision does not follow the content")
+	was := revision(declaration, secrets)
+	if revision(declaration, secrets) != was || revision(declaration, map[string]secret.SecretValue{"ft": "changed"}) != was {
+		t.Error("the revision depends on more than the configuration")
+	}
+	for what, change := range map[string][2]string{"a secret's version": {`"ft","version":"4"`, `"ft","version":"5"`}, "another secret": {`"secret":"ft"`, `"secret":"other"`}, "an entry": {"198.51.100.0", "198.51.101.0"}} {
+		if revision(strings.Replace(declaration, change[0], change[1], 1), secrets) == was {
+			t.Errorf("the revision does not follow %s", what)
+		}
 	}
 }
 
@@ -143,7 +161,9 @@ func fake(t *testing.T, script string) (c Checker, dir string) {
 }
 
 func TestCheckSets(t *testing.T) {
-	c, root := fake(t, `echo '{"fieldErrors":[],"faults":[],"sets":[{"name":"pfB_Abuse_v4","family":"ipv4","resource":"ip-set/Abuse/ipv4","action":"deny"},
+	t.Setenv("PFB_TEST_INHERITED", "1") // what the engine's environment holds is not Core's
+	c, root := fake(t, `[ -z "$PFB_TEST_INHERITED" ] || exit 3
+		echo '{"fieldErrors":[],"faults":[],"sets":[{"name":"pfB_Abuse_v4","family":"ipv4","resource":"ip-set/Abuse/ipv4","action":"deny"},
 		{"name":"pfB_Abuse_v6","family":"ipv6","resource":"ip-set/Abuse/ipv6"},{"name":"pfB_Deny_Aggregated_v6","family":"ipv6","resource":"ip-aggregate/deny/ipv6"}]}'`)
 	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
 	if err != nil || len(r.Problems) > 0 || !slices.Equal(r.Sets, []Set{{"pfB_Abuse_v4", 4, "ipl_1"}, {"pfB_Abuse_v6", 6, "ipl_2"}, {"pfB_Deny_Aggregated_v6", 6, "combined:deny"}}) {
@@ -197,6 +217,15 @@ func TestCheckRefuses(t *testing.T) {
 	}
 }
 
+// A list whose name is that of a combined list's set gets none, and Core does not say so.
+func TestCheckNameReserved(t *testing.T) {
+	c, _ := fake(t, `echo '{"sets":[{"name":"pfB_Abuse_v6","family":"ipv6","resource":"ip-set/Abuse/ipv6"},{"name":"pfB_Deny_Aggregated_v4","family":"ipv4","resource":"ip-aggregate/deny/ipv4"}]}'`)
+	r, err := c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"name":"Abuse"`, `"name":"Deny_Aggregated"`, 1)), secrets)
+	if err != nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng/ipLists/0/name" || r.Problems[0].Message.Key != nameReserved {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
 // Core may refuse the file in force, which an older one took: the document is then judged as a new one.
 func TestCheckAfterAnUpgrade(t *testing.T) {
 	c, root := fake(t, `[ "$(cat `+"$0.current"+`)" = "{}" ] && echo '{}' && exit 0; echo "the current settings are not valid" >&2; exit 2`)
@@ -230,6 +259,16 @@ func TestCheckFails(t *testing.T) {
 	if _, err := (Checker{Program: "/nowhere/pfb-core", File: "/nowhere/settings.json"}).Check(t.Context(), json.RawMessage(declaration), secrets); err == nil {
 		t.Fatal("a missing program judged the document")
 	}
+	// A check that would succeed, with no time left for it: by its own limit, and by the caller's.
+	c, _ := fake(t, `echo '{}'`)
+	c.limit = time.Nanosecond
+	late, cancel := context.WithDeadline(t.Context(), time.Unix(1, 0))
+	defer cancel()
+	for ctx, c := range map[context.Context]Checker{t.Context(): c, late: {Program: c.Program, File: c.File}} {
+		if _, err := c.Check(ctx, json.RawMessage(declaration), secrets); err == nil || err.(*msg.Error).Key != checkTimedOut {
+			t.Errorf("%v", err)
+		}
+	}
 	// No list, no program.
 	if r, err := (Checker{Program: "/nowhere/pfb-core"}).Check(t.Context(), json.RawMessage(`{}`), nil); r != nil || err != nil {
 		t.Fatal(r, err)
@@ -248,6 +287,10 @@ func TestRealCore(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 	c.File = "/nowhere/settings.json"
+	r, err = c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"name":"Abuse"`, `"name":"Deny_Aggregated"`, 1)), secrets)
+	if err != nil || len(r.Problems) != 1 || r.Problems[0].Message.Key != nameReserved {
+		t.Fatalf("%+v %v", r, err)
+	}
 	bad := strings.NewReplacer(`"minute":45`, `"minute":44`, `"name":"Off"`, `"name":"DNSBLIP"`, `http://p.example:3128`, `http://p.example`, `https://y.example/a`, `/etc/passwd`).Replace(declaration)
 	if r, err = c.Check(t.Context(), json.RawMessage(bad), secrets); err != nil || len(r.Problems) == 0 {
 		t.Fatalf("%+v %v", r, err)

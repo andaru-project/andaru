@@ -229,9 +229,8 @@ func TestListsSettingsFile(t *testing.T) {
 	unchecked := in
 	unchecked.Lists = nil
 	finding("not checked", unchecked, "LISTS_UNCHECKED", "/pfblockerng")
-	finding("a list without a set", listsFixture(t, "filter-two-zones", section), "LISTS_REFUSED", "/pfblockerng/ipLists/0")
 	refused := in
-	refused.Lists = ListsOf(in.Declaration, &pfblockerng.Report{Problems: []pfblockerng.Problem{{Path: "/pfblockerng/ipLists/0/name", Message: msg.New(listsSetMissing)}}}, nil)
+	refused.Lists = ListsOf(in.Declaration, &pfblockerng.Report{Problems: []pfblockerng.Problem{{Path: "/pfblockerng/ipLists/0/name", Message: msg.New(listsUnchecked)}}}, nil)
 	finding("refused", refused, "LISTS_REFUSED", "/pfblockerng/ipLists/0/name")
 	failed := in
 	failed.Lists = ListsOf(in.Declaration, nil, errors.New("no program"))

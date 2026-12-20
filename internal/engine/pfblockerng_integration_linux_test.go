@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -53,11 +54,38 @@ func TestPfBlockerNGLists(t *testing.T) {
 	if w = configCall(h, http.MethodGet, "/api/v1/config/pfblockerng/ipLists", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"Abuse"`) {
 		t.Fatalf("lists: %d %s", w.Code, w.Body)
 	}
+	// An alias list is found with its family, as one of the other may have its name.
+	if w = configCall(h, http.MethodPost, "/api/v1/config/pfblockerng/ipLists", `{"name":"Mine","enabled":true,"family":"ipv6","action":"alias","update":{"every":"never"},"entries":"2001:db8::/32"}`, ""); w.Code != http.StatusCreated {
+		t.Fatalf("alias list: %d %s", w.Code, w.Body)
+	}
+	if w = configCall(h, http.MethodGet, "/api/v1/config/aliases/search?type=addresses&q=mine&lists=true", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"family":"ipv6"`) {
+		t.Fatalf("search: %d %s", w.Code, w.Body)
+	}
 	if w = configCall(h, http.MethodPut, "/api/v1/config/pfblockerng/ipSettings", `{"place":"ownFirst","deduplicate":true,"aggregate":true,"scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0},"checkText":false,"blockPrivateHosts":true}`, `"pfblockerng.ipSettings.0"`); w.Code != http.StatusOK {
 		t.Fatalf("settings: %d %s", w.Code, w.Body)
 	}
+	// The preview shows the settings' revision, which follows the secret's version in the declaration it is rendered from.
+	revision := func() string {
+		t.Helper()
+		body := configCall(h, http.MethodGet, previewPath, "", "").Body.String()
+		m := regexp.MustCompile(`\\"revision\\": (\d+)`).FindStringSubmatch(body)
+		if m == nil {
+			t.Fatal(body)
+		}
+		return m[1]
+	}
+	was := revision()
+	if w = configCall(h, http.MethodGet, "/api/v1/config/pfblockerng/credentials/"+creds, "", ""); w.Code != http.StatusOK {
+		t.Fatalf("credentials: %d %s", w.Code, w.Body)
+	}
+	if w = configCall(h, http.MethodPut, "/api/v1/config/pfblockerng/credentials/"+creds, `{"name":"acct","secrets":{"key":{"secret":"feed_key","set":"hunter33","expectedVersion":"1"}}}`, w.Header().Get("ETag")); w.Code != http.StatusOK {
+		t.Fatalf("secret: %d %s", w.Code, w.Body)
+	}
+	if now := revision(); now == was || now != revision() {
+		t.Errorf("revision %s, then %s", was, now)
+	}
 	w = configCall(h, http.MethodGet, previewPath, "", "")
-	if body := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(body, pfblockerng.SettingsFile) || strings.Contains(body, "hunter22") || !strings.Contains(body, `"MANAGEMENT_REQUIRED"`) || strings.Contains(body, "LISTS_") {
+	if body := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(body, pfblockerng.SettingsFile) || strings.Contains(body, "hunter") || !strings.Contains(body, `"MANAGEMENT_REQUIRED"`) || strings.Contains(body, "LISTS_") {
 		t.Fatalf("preview: %d %s", w.Code, body)
 	}
 }
