@@ -24,12 +24,22 @@ type listsLoad struct {
 	// loaded hears that the lists are back.
 	loaded func()
 	poke   chan struct{}
+	// again ends the wait between two tries.
+	again chan struct{}
 }
 
 // nudge asks for a look: a rollback may have left the lists empty.
 func (l *listsLoad) nudge() {
 	select {
 	case l.poke <- struct{}{}:
+	default:
+	}
+}
+
+// retry tries at once: pfBlockerNG may have written a file anew.
+func (l *listsLoad) retry() {
+	select {
+	case l.again <- struct{}{}:
 	default:
 	}
 }
@@ -47,6 +57,8 @@ func (l *listsLoad) run(ctx context.Context) {
 			slog.Warn("pfBlockerNG's lists are not loaded yet", "next", wait, "error", err)
 			select {
 			case <-ctx.Done():
+			case <-l.again:
+				wait = listsFirstWait / 2
 			case <-time.After(wait):
 			}
 		}
