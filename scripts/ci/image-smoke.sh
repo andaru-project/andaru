@@ -47,6 +47,17 @@ else
 fi
 check_file /etc/pki/containers/andaru-nightly.pub image/cosign-nightly.pub
 
+# pfBlockerNG's Core takes the settings that Andaru makes (the golden file of internal/pfblockerng), asked as the engine
+# asks it: as root without capabilities, with the settings in force on descriptor 3. It exits with 1 when it refuses them.
+jq '.projections | map_values(.values)' internal/pfblockerng/testdata/settings.json >"$rendered"
+checked=$("$engine" run --rm -i --cap-drop=all "$image" sh -c '
+	echo "{}" >/tmp/none
+	exec /usr/lib/pfblockerng/bin/pfb-core --check-settings --current-settings /dev/fd/3 3</tmp/none
+' <"$rendered") || fail "pfBlockerNG's Core refuses Andaru's settings: $checked"
+for set in pfB_Abuse_v4 pfB_Abuse_v6 pfB_Deny_Aggregated_v4 pfB_Deny_Aggregated_v6; do
+	printf '%s' "$checked" | jq -e --arg set "$set" 'any(.sets[]; .name == $set)' >/dev/null || fail "pfBlockerNG's Core names no set $set"
+done
+
 label=$("$engine" image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")
 [ "$label" = "$version" ] || fail "version label is '$label', not '$version'"
 
