@@ -391,6 +391,40 @@ func TestCheckRefuses(t *testing.T) {
 	}
 }
 
+// Each code of Core's check that a saved configuration can end with has its text: a code that loses it fails here.
+func TestCheckEveryCode(t *testing.T) {
+	codes := []struct {
+		code, field, header string
+		key                 msg.Key
+	}{
+		{"api_key_placeholder", "url", "", keyPlaceholder}, {"authorization_and_basic", "url", "", basicAndAuthorization},
+		{"credential_field_in_host", "url", "", fieldInHost}, {"credentials_in_url", "url", "", credentialsInSource},
+		{"credentials_need_http", "url", "", headersNeedHTTP}, {"credentials_need_scheme", "url", "", schemeRequired},
+		{"duplicate_key", "url", "", twice}, {"invalid_header_name", "url", "", headerName}, {"invalid_proxy_url", "url", "", proxyURL},
+		{"local_path", "url", "", localSource}, {"pattern_mismatch", "url", "", characters}, {"reserved_group_name", "url", "", nameReserved},
+		{"url_required", "url", "", sourceRequired}, {"reserved_value", "header", "", nameReserved},
+		{"invalid_header_value", "url", "X-A", headerValue}, {"repeated_header", "url", "X-A", headerTwice}, {"reserved_header", "url", "X-A", headerReserved},
+	}
+	var errs []string
+	for _, c := range codes {
+		params := "{}"
+		if c.header != "" {
+			params = `{"header":"` + c.header + `"}`
+		}
+		errs = append(errs, `{"field":"feeds/ipv4.groups[0].feeds[0].`+c.field+`","message":"x","code":"`+c.code+`","params":`+params+`}`)
+	}
+	c, _ := fake(t, `echo '{"fieldErrors":[`+strings.Join(errs, ",")+`],"sets":[]}'; exit 1`)
+	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
+	if err != nil || len(r.Problems) < len(codes) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	for i, want := range codes {
+		if p := r.Problems[i]; p.Message.Key != want.key || want.header != "" && p.Message.Params["header"] != want.header {
+			t.Errorf("%s: %+v", want.code, p.Message)
+		}
+	}
+}
+
 // A list whose name is that of a combined list's set gets none, and Core does not say so.
 func TestCheckNameReserved(t *testing.T) {
 	c, _ := fake(t, `echo '{"sets":[{"name":"pfB_Abuse_v6","family":"ipv6","resource":"ip-set/Abuse/ipv6"},{"name":"pfB_Deny_Aggregated_v4","family":"ipv4","resource":"ip-aggregate/deny/ipv4"}]}'`)

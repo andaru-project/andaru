@@ -174,20 +174,19 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		return failed(err)
 	}
 	for _, e := range answer.FieldErrors {
-		path, header := s.path(e.Field), map[string]any{}
-		if name, ok := e.Params["header"].(string); ok {
-			header["header"] = redact.Text(name, forms)
-		}
+		path := s.path(e.Field)
+		name, named := e.Params["header"].(string)
+		name = redact.Text(name, forms)
 		m := checks[e.Code]
 		switch {
 		case e.Code == "reserved_value" && strings.HasSuffix(path, "/name"):
 			m = msg.New(nameReserved)
-		case e.Code == "invalid_header_value" && len(header) > 0:
-			m = msg.New(headerValue).With(header)
-		case e.Code == "repeated_header" && len(header) > 0:
-			m = msg.New(headerTwice).With(header)
-		case e.Code == "reserved_header" && len(header) > 0:
-			m = msg.New(headerReserved).With(header)
+		case e.Code == "invalid_header_value" && named:
+			m = msg.New(headerValue).With(map[string]any{"header": name})
+		case e.Code == "repeated_header" && named:
+			m = msg.New(headerTwice).With(map[string]any{"header": name})
+		case e.Code == "reserved_header" && named:
+			m = msg.New(headerReserved).With(map[string]any{"header": name})
 		case m == nil:
 			m = msg.Wrap(refused, errors.New(redact.Text(e.Message, forms)))
 		}
