@@ -268,7 +268,9 @@ Commands:
 Without a command, prints as JSON on stdout whether pfBlockerNG runs, its
 last Update, whether a confirmed change still waits for one, each feed's
 last successful check, and the lists and feeds that failed, with why and
-since when. The lists are the configuration collection pfblockerng/ipLists.
+since when. While scheduled Updates are off, a feed whose new source failed
+and that still has its old source's entries counts as a change that waits.
+The lists are the configuration collection pfblockerng/ipLists.
 
 Commands:
   update  Make the lists from the running configuration now instead of at

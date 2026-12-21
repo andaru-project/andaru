@@ -216,7 +216,8 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
   feed's failed downloads by the local calendar day: once they reach `maxFailures`, the next one that fails ends its
   retries, and only an Update that downloads every feed asks it again that day (tried). While scheduled Updates are off, the engine asks again itself: an Update
   after its own that succeeded with such a feed counts as one that did not, so the next one waits as after a failure,
-  and it downloads only what failed. Such an Update downloads the feed also when its list is never updated (tried). It
+  and it downloads only what failed. Until then the status says that a change waits (`waiting`), as the lists
+  are not yet what the settings say. Such an Update downloads the feed also when its list is never updated (tried). It
   stops after `maxFailures` such tries, as Core would download the feed no more that day; the status and the
   notification still say that the feed has the old source's entries. A list that is never updated is not downloaded
   by any Update but "Update now", which the gaps below say. A list or a feed that is off has no source, as Core drops its
