@@ -2,6 +2,7 @@ package pfblockerng
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strings"
 
@@ -13,6 +14,7 @@ const (
 	failedArchive      msg.Key = "pfblockerng.failed.archive"
 	failedCredentials  msg.Key = "pfblockerng.failed.credentials"
 	failedDisk         msg.Key = "pfblockerng.failed.diskFull"
+	failedDownload     msg.Key = "pfblockerng.failed.download"
 	failedEmpty        msg.Key = "pfblockerng.failed.empty"
 	failedFiles        msg.Key = "pfblockerng.failed.files"
 	failedFileType     msg.Key = "pfblockerng.failed.fileType"
@@ -47,9 +49,10 @@ var failures = func() map[string]*msg.Error {
 	out := map[string]*msg.Error{}
 	for codes, m := range map[string]*msg.Error{
 		"extraction_failed probe_failed unsafe_member_name": msg.New(failedArchive),
-		"credential_missing": msg.New(failedCredentials),
-		"staging_space_low":  msg.New(failedDisk),
-		"below_min_content":  msg.New(failedEmpty),
+		"credential_missing":                              msg.New(failedCredentials),
+		"feed_failed feed_fetch_failed feed_probe_failed": msg.New(failedDownload),
+		"staging_space_low":                               msg.New(failedDisk),
+		"below_min_content":                               msg.New(failedEmpty),
 		"mime_not_allowed inner_mime_not_allowed compressed_mime_not_allowed": msg.New(failedFileType),
 		"nul_bytes nul_in_every_line":                                         msg.New(failedFileType),
 		"set_not_applied":                                                     msg.New(failedFirewall),
@@ -114,29 +117,36 @@ func (c Client) Failures(ctx context.Context) ([]Failure, error) {
 	return out, nil
 }
 
-// reason is the text of a failure's code. Of params it takes only what the text names, by its type.
+// reason is the text of a failure's code. Of params it takes only what the text names, by its type: one that does not read
+// gives the code's text without it.
 func reason(code string, params map[string]any) *msg.Error {
-	number := func(name string) (int, bool) {
-		n, ok := params[name].(float64)
-		return int(n), ok && n >= 0 && n < 1e9
+	// number is a whole number of params from 0 below a billion; absent says that params has none by that name.
+	number := func(name string) (n int, ok, absent bool) {
+		f, ok := params[name].(float64)
+		_, there := params[name]
+		return int(f), ok && f >= 0 && f < 1e9 && f == math.Trunc(f), !there
 	}
 	switch code {
 	case "http_status":
-		if status, ok := number("status"); ok {
+		if status, ok, _ := number("status"); ok {
 			return msg.New(failedHTTPStatus).With(map[string]any{"status": status})
 		}
+		return msg.New(failedDownload)
 	case "converter_script_needed":
 		kind, _ := params["kind"].(string)
 		if slices.Contains([]string{"html", "xml", "json"}, kind) {
 			return msg.New(failedScriptWanted).With(map[string]any{"kind": strings.ToUpper(kind)})
 		}
 	case "no_usable_entry":
-		lines, ok := number("lines")
-		if skipped, _ := number("skipped"); ok && skipped > 0 {
+		lines, ok, _ := number("lines")
+		skipped, read, absent := number("skipped")
+		switch {
+		case !ok || lines == 0 || !read && !absent || skipped > lines:
+			return msg.New(failedUnreadable)
+		case skipped > 0:
 			return msg.New(failedNoEntryCheck).With(map[string]any{"count": lines, "skipped": skipped})
-		} else if ok {
-			return msg.New(failedNoEntry).With(map[string]any{"count": lines})
 		}
+		return msg.New(failedNoEntry).With(map[string]any{"count": lines})
 	}
 	if m := failures[code]; m != nil {
 		return m
@@ -194,7 +204,7 @@ func (s *Settings) Failed(failures []Failure, old map[string]bool) []ListFailure
 	var out []ListFailure
 	for _, f := range failures {
 		of, ok := lists[f.resource]
-		if kind, _, _ := strings.Cut(f.resource, "/"); !ok && slices.Contains([]string{"feed", "group", "ip-aggregate"}, kind) || !ok && kind == "ip-set" && f.resource != "ip-set/feeds" {
+		if kind, _, _ := strings.Cut(f.resource, "/"); !ok && f.resource != "ip-set/feeds" && slices.Contains([]string{"feed", "group", "ip-aggregate", "ip-set"}, kind) {
 			continue // of a list, a feed or a class that is off or gone, which the next Update sees
 		}
 		of.Since, of.Reason, of.OldSource = f.since, f.reason, old[f.Kept()]

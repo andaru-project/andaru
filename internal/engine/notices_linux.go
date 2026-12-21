@@ -338,8 +338,17 @@ func (n *notices) state(ctx context.Context) {
 	}
 }
 
-// pfbListLines are a line for each failure, as many as a notification takes: the last one then has the number of the others.
-func pfbListLines(failed []pfblockerng.ListFailure) []*msg.Error {
+// pfbListLines are a line for each list or feed that failed, with its first reason, as many as a notification takes: the last
+// one then has the number of the others. Data that the lists share has a line for each failure.
+func pfbListLines(failures []pfblockerng.ListFailure) []*msg.Error {
+	var failed []pfblockerng.ListFailure
+	seen := map[[4]string]bool{}
+	for _, f := range failures {
+		if k := [4]string{f.ID, f.Name, f.Family, f.Feed}; f.Name == "" || !seen[k] {
+			seen[k] = true
+			failed = append(failed, f)
+		}
+	}
 	var lines []*msg.Error
 	for i, f := range failed {
 		if left := len(failed) - i; left > 1 && i == notify.LinesMax-1 {
@@ -354,8 +363,14 @@ func pfbListLines(failed []pfblockerng.ListFailure) []*msg.Error {
 			line = msg.New(noticePfbListsFeed).With(map[string]any{"list": f.Name, "family": family, "feed": f.Feed, "reason": f.Reason})
 		case f.ID != "":
 			line = msg.New(noticePfbListsList).With(map[string]any{"list": f.Name, "family": family, "reason": f.Reason})
-		case f.Name != "":
-			line = msg.New(noticePfbListsCombined).With(map[string]any{"class": f.Name, "family": family, "reason": f.Reason})
+		case f.Name == "deny":
+			line = msg.New(noticePfbListsDeny).With(map[string]any{"family": family, "reason": f.Reason})
+		case f.Name == "match":
+			line = msg.New(noticePfbListsMatch).With(map[string]any{"family": family, "reason": f.Reason})
+		case f.Name == "native":
+			line = msg.New(noticePfbListsNative).With(map[string]any{"family": family, "reason": f.Reason})
+		case f.Name == "permit":
+			line = msg.New(noticePfbListsPermit).With(map[string]any{"family": family, "reason": f.Reason})
 		default:
 			line = msg.New(noticePfbListsShared).With(map[string]any{"reason": f.Reason})
 		}

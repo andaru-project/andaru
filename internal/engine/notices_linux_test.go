@@ -452,12 +452,14 @@ func TestNoticesPfBlockerNGLists(t *testing.T) {
 	b.pfbUnread = false
 	partial := msg.New("pfblockerng.failed.resolveSome")
 	b.pfbFailed = []pfblockerng.ListFailure{{ID: "ipl_1", Name: "Bad", Family: "ipv4", Feed: "a", Since: 1, Reason: partial, OldSource: true}, {ID: "ipl_1", Name: "Bad", Family: "ipv6", Reason: partial},
-		{Name: "deny", Family: "ipv4", Reason: partial}, {Reason: partial}}
+		{Name: "deny", Family: "ipv4", Reason: partial}, {Reason: partial},
+		// A feed with two failures has one line, with the first reason.
+		{ID: "ipl_1", Name: "Bad", Family: "ipv4", Feed: "a", Since: 1, Reason: msg.New("pfblockerng.failed.script")}}
 	r := b.run(false)[pfbListsKey]
 	if r.Severity != notify.Warning || len(r.Lines) != 4 {
 		t.Fatalf("%+v", r)
 	}
-	for i, start := range []string{"Bad (IPv4), feed a: Some of", "Bad (IPv6): Some of", "All deny lists together (IPv4): Some of", "Data that the lists share: Some of"} {
+	for i, start := range []string{"Bad (IPv4), feed a: Some of", "Bad (IPv6): Some of", "All deny lists together (IPv4): Some of", "Data that all lists use: Some of"} {
 		if !strings.HasPrefix(r.Lines[i].In("en"), start) {
 			t.Errorf("%s", r.Lines[i].In("en"))
 		}
@@ -466,13 +468,19 @@ func TestNoticesPfBlockerNGLists(t *testing.T) {
 	if said := b.run(false); len(said) != 0 {
 		t.Fatalf("said again: %v", said)
 	}
-	for len(b.pfbFailed) < notify.LinesMax {
-		b.pfbFailed = append(b.pfbFailed, b.pfbFailed[0])
+	// The cut counts lines, not failures.
+	feed := func(n int) pfblockerng.ListFailure {
+		f := b.pfbFailed[0]
+		f.Feed = fmt.Sprint("f", n)
+		return f
+	}
+	for i := 0; len(b.pfbFailed) < notify.LinesMax+1; i++ {
+		b.pfbFailed = append(b.pfbFailed, feed(i))
 	}
 	if r = b.run(false)[pfbListsKey]; len(r.Lines) != notify.LinesMax || r.Lines[notify.LinesMax-1].Key != noticePfbListsFeedOld {
 		t.Fatalf("%d lines", len(r.Lines))
 	}
-	b.pfbFailed = append(b.pfbFailed, b.pfbFailed[0], b.pfbFailed[0])
+	b.pfbFailed = append(b.pfbFailed, feed(100), feed(101))
 	if r = b.run(false)[pfbListsKey]; len(r.Lines) != notify.LinesMax || r.Lines[notify.LinesMax-1].In("en") != "3 more failed." {
 		t.Fatalf("%d lines, the last %s", len(r.Lines), r.Lines[len(r.Lines)-1].In("en"))
 	}
