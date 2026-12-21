@@ -169,7 +169,7 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script, change func()
 }
 
 // noID are the methods that take no ID of the request.
-var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "GetUpdate": true, "GetSchedule": true, "ListListScripts": true, "ReadListScript": true}
+var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "GetUpdate": true, "GetSchedule": true, "GetUpdateFailures": true, "ListListScripts": true, "ReadListScript": true}
 
 func (c Client) call(ctx context.Context, method string, params map[string]any, answer any) error {
 	ctx, cancel := context.WithTimeout(ctx, callLimit)

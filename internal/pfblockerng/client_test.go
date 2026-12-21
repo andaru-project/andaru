@@ -1,7 +1,9 @@
 package pfblockerng_test
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -78,5 +80,54 @@ func TestClientSyncScripts(t *testing.T) {
 	}
 	if err := c.SyncScripts(t.Context(), want, count); err != nil || changes != 1 || core.Took() != "" {
 		t.Fatalf("again: %d changes, %v", changes, err)
+	}
+}
+
+// Core's failures in Andaru's names. Its message is in none, nor a param of another type or name.
+func TestClientFailures(t *testing.T) {
+	core := pfbtest.New(t)
+	c := pfblockerng.Client{Socket: core.Socket}
+	settings, err := pfblockerng.Read(json.RawMessage(`{"pfblockerng":{"ipSettings":{"combined":["deny"]},"ipLists":[
+		{"id":"ipl_4","name":"Bad","enabled":true,"family":"ipv4","feeds":[{"name":"a","state":"enabled"},{"name":"off","state":"disabled"}]},
+		{"id":"ipl_6","name":"Bad","enabled":true,"family":"ipv6"},{"id":"ipl_7","name":"Off","family":"ipv4","feeds":[{"name":"z"}]}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []struct {
+		resource, code string
+		params         map[string]any
+		want           string // "" is none
+	}{
+		{"feed/ipv4:a_v4", "http_status", map[string]any{"status": 404, "text": "hunter2"}, "ipl_4 Bad ipv4 a true: The server sent no list. It answered with HTTP status 404."},
+		{"feed/ipv4:a_v4", "http_status", map[string]any{"status": "hunter2"}, "ipl_4 Bad ipv4 a true: pfBlockerNG could not finish the work on it. System › Logs may say why."},
+		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "json"}, "ipl_4 Bad ipv4 a true: The download is JSON, not a plain list. Choose a script for the list that reads it, or use an address that has the list as plain text."},
+		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "hunter2"}, "ipl_4 Bad ipv4 a true: pfBlockerNG could not finish the work on it. System › Logs may say why."},
+		{"feed/ipv4:a_v4", "no_usable_entry", map[string]any{"lines": 1, "skipped": 0}, "ipl_4 Bad ipv4 a true: The download has no entry that pfBlockerNG can use. It could not read 1 line."},
+		{"feed/ipv4:a_v4", "no_usable_entry", map[string]any{"lines": 1200, "skipped": 7}, "ipl_4 Bad ipv4 a true: The download has no entry that pfBlockerNG can use. It could not read 1200 lines, and the check of each line's text left out 7 of them."},
+		{"feed/ipv4:a_v4", "from_the_future", nil, "ipl_4 Bad ipv4 a true: pfBlockerNG could not finish the work on it. System › Logs may say why."},
+		{"feed/ipv4:a_v4", "whois_partial", nil, "ipl_4 Bad ipv4 a false: Some of the AS numbers or domains could not be turned into addresses. The list has only the addresses of the others."},
+		{"feed/custom:ipv6:Bad", "whois_failed", nil, "ipl_6 Bad ipv6  false: None of the AS numbers or domains could be turned into addresses."},
+		{"group/ipv4:Bad", "list_script_refused", map[string]any{"slot": "pre", "script": "x"}, "ipl_4 Bad ipv4  false: The script of the list could not be used, so the list was made without it."},
+		{"ip-set/Bad/ipv6", "set_not_applied", nil, "ipl_6 Bad ipv6  false: The firewall did not take the list whole, so it may use only a part of it."},
+		{"ip-aggregate/deny/ipv6", "set_not_applied", nil, " deny ipv6  false: The firewall did not take the list whole, so it may use only a part of it."},
+		{"ip-set/feeds", "feed_lists_not_kept", nil, "    false: A file or folder of this box that pfBlockerNG needs could not be used. The disk may be full."},
+		{"feed/ipv4:off_v4", "curl_incomplete", nil, ""}, {"feed/ipv4:z_v4", "curl_incomplete", nil, ""}, {"ip-set/Gone/ipv4", "set_not_applied", nil, ""},
+		{"ip-aggregate/permit/ipv4", "set_not_applied", nil, ""}, {"ip-set/Bad/ipv4", "member_refused", nil, ""}, {"feed/ipv4:a_v4", "rows_left_out", nil, ""},
+	} {
+		core.Failures = []map[string]any{{"resource": f.resource, "stage": "download", "code": f.code, "params": f.params, "message": "hunter2", "since": 100}}
+		failures, err := c.Failures(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, l := range settings.Failed(failures, map[string]bool{"ipv4:a_v4": true}) {
+			got += fmt.Sprintf("%s %s %s %s %v: %v", l.ID, l.Name, l.Family, l.Feed, l.OldSource, l.Reason)
+			if l.Since != 100 {
+				t.Errorf("since %d", l.Since)
+			}
+		}
+		if got != f.want {
+			t.Errorf("%s %s:\n%s, want\n%s", f.resource, f.code, got, f.want)
+		}
 	}
 }

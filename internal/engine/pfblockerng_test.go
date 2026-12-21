@@ -29,7 +29,7 @@ type pfbBench struct {
 
 func newPfbBench(t *testing.T) *pfbBench {
 	b := &pfbBench{t: t, core: pfbtest.New(t), clock: time.Date(2026, 12, 20, 10, 5, 0, 0, time.UTC)}
-	b.run.settings = &pfblockerng.Settings{IPLists: []pfblockerng.IPList{{ID: "pfl_1", Name: "Abuse", Family: "ipv4", Enabled: true,
+	b.run.settings = &pfblockerng.Settings{IPSettings: &pfblockerng.IPSettings{ScheduledUpdates: true}, IPLists: []pfblockerng.IPList{{ID: "pfl_1", Name: "Abuse", Family: "ipv4", Enabled: true,
 		Feeds: []pfblockerng.Feed{{Name: "a", Format: "auto", Source: "https://a.example/1"}}}}}
 	b.core.Started = func() { b.core.Update["startedAt"] = b.clock.Unix() }
 	b.restart()
@@ -535,6 +535,170 @@ func TestPfbUpdateOfAChangedSource(t *testing.T) {
 	b.after(15*time.Minute, "manual ip download")
 	b.ends(pfblockerng.Succeeded)
 	b.after(15*time.Minute, "")
+}
+
+// fails is Core's failure of the list's feed.
+func fails(code string) []map[string]any {
+	return []map[string]any{{"resource": "feed/ipv4:a_v4", "stage": "download", "code": code, "message": "hunter2", "since": 100}}
+}
+
+// shown is what the notifications are told of the failures.
+func (b *pfbBench) shown() string {
+	b.t.Helper()
+	failed, known, err := b.lists()
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if !known {
+		return "unknown"
+	}
+	var out []string
+	for _, line := range pfbListLines(failed) {
+		out = append(out, line.In("en"))
+	}
+	return strings.Join(out, "\n")
+}
+
+const (
+	pfbTimedOut = "Abuse (IPv4), feed a: The server gave no complete answer. It could not be reached, its certificate is not valid, or the connection ended early."
+	pfbOldToo   = pfbTimedOut + " Any entries it has are from before its source was changed."
+)
+
+// The failures are read once the engine has started and once for each Update that ended.
+func TestPfbFailures(t *testing.T) {
+	b := newPfbBench(t)
+	reads := 0
+	b.core.Called = func(method string) {
+		if method == "GetUpdateFailures" {
+			reads++
+		}
+	}
+	if s := b.shown(); s != "unknown" {
+		t.Fatalf("before a look: %s", s)
+	}
+	b.applied()
+	if b.shown() != "" || reads != 2 {
+		t.Fatalf("%d reads: %s", reads, b.shown())
+	}
+	b.core.Failures = fails("curl_incomplete")
+	b.after(time.Minute, "")
+	if b.shown() != "" {
+		t.Fatal("read with no Update in between")
+	}
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	told := b.updates
+	b.ends(pfblockerng.Succeeded)
+	if b.shown() != pfbTimedOut || reads != 3 || b.updates == told {
+		t.Fatalf("%d reads: %s", reads, b.shown())
+	}
+	b.restart()
+	if s := b.shown(); s != "unknown" {
+		t.Fatalf("after a restart: %s", s)
+	}
+	b.after(0, "")
+	if b.shown() != pfbTimedOut {
+		t.Fatalf("after a restart: %s", b.shown())
+	}
+	// Nothing is told of a list that is off, nor of any while none is on.
+	b.run.settings.IPLists[0].Enabled = false
+	b.after(0, "")
+	if b.shown() != "" {
+		t.Fatal(b.shown())
+	}
+	b.run.settings.IPLists[0].Enabled = true
+	b.after(0, "")
+	b.set = pfbFile{}
+	if b.shown() != "" {
+		t.Fatal(b.shown())
+	}
+}
+
+// An Update whose failures Core does not tell is not taken into account until it does.
+func TestPfbFailuresNotTold(t *testing.T) {
+	b := newPfbBench(t)
+	b.after(0, "")
+	b.after(10*time.Minute, "manual ip none")
+	b.core.Refuse["GetUpdateFailures"] = "internal"
+	b.ends(pfblockerng.Succeeded)
+	if b.state.Applied != 0 || !strings.Contains(b.failing, "internal") {
+		t.Fatalf("%+v, logged %q", b.state, b.failing)
+	}
+	delete(b.core.Refuse, "GetUpdateFailures")
+	b.after(time.Minute, "")
+	if b.state.Applied != 7 {
+		t.Fatalf("%+v", b.state)
+	}
+}
+
+// A feed that failed since its source changed has the old one's content, until a download succeeds. Core tries it again itself.
+func TestPfbFailuresOfAChangedSource(t *testing.T) {
+	b := newPfbBench(t)
+	b.applied()
+	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
+	b.save(8)
+	b.after(13*time.Minute, "manual ip download")
+	b.core.Failures = fails("curl_incomplete")
+	b.ends(pfblockerng.Succeeded)
+	if b.shown() != pfbOldToo || b.state.Applied != 8 {
+		t.Fatalf("applied %d: %s", b.state.Applied, b.shown())
+	}
+	b.restart()
+	b.after(pfbEvery, "")
+	if b.shown() != pfbOldToo {
+		t.Fatalf("after a restart: %s", b.shown())
+	}
+	retry := func() {
+		b.core.Update = map[string]any{"trigger": "retry", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+		b.ends(pfblockerng.Succeeded)
+	}
+	b.core.Failures = nil
+	retry()
+	if b.shown() != "" {
+		t.Fatal(b.shown())
+	}
+	// A later failure is of a feed that has the new source's content.
+	b.core.Failures = fails("curl_incomplete")
+	b.after(time.Minute, "")
+	retry()
+	if b.shown() != pfbTimedOut {
+		t.Fatal(b.shown())
+	}
+}
+
+// Core tries no feed again while scheduled Updates are off: the engine asks, with its waits, until the new source answered.
+func TestPfbFailuresWithoutASchedule(t *testing.T) {
+	b := newPfbBench(t)
+	b.run.settings.IPSettings.ScheduledUpdates = false
+	b.applied()
+	b.clock = b.clock.Truncate(pfbEvery)
+	b.core.Failures = fails("curl_incomplete")
+	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
+	b.save(8)
+	hours, asked := b.asks(2, pfblockerng.Succeeded)
+	if want := []float64{0.25, 0.5, 1, 2, 4, 8, 16, 40}; !slices.Equal(hours, want) {
+		t.Fatalf("asked after %v hours, want %v", hours, want)
+	}
+	for i, force := range asked {
+		if want := map[bool]string{true: "manual ip download", false: "manual ip none"}[i == 0]; force != want {
+			t.Errorf("%d: %s, want %s", i, force, want)
+		}
+	}
+	if told, _ := b.told(); told != pfbFine || b.shown() != pfbOldToo {
+		t.Fatalf("told %d: %s", told, b.shown())
+	}
+	b.core.Failures = nil
+	b.after(24*time.Hour, "manual ip none")
+	b.ends(pfblockerng.Succeeded)
+	if b.shown() != "" || b.state.Applied != 8 {
+		t.Fatalf("applied %d: %s", b.state.Applied, b.shown())
+	}
+	// A feed whose source did not change waits for a person, as before.
+	b.core.Failures = fails("curl_incomplete")
+	if err := b.updateNow(t.Context()); err != nil || b.core.Took() != "manual ip download" {
+		t.Fatal(err)
+	}
+	b.ends(pfblockerng.Succeeded)
+	b.after(48*time.Hour, "")
 }
 
 // A file that does not read has an Update at once, one for each time.

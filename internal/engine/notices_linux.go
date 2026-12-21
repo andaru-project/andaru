@@ -20,6 +20,7 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/render"
 )
 
@@ -45,6 +46,7 @@ const (
 	openvpnKey   = "openvpn/servers"
 	pfbUnitsKey  = "pfblockerng/units"
 	pfbUpdateKey = "pfblockerng/update"
+	pfbListsKey  = "pfblockerng/lists"
 )
 
 // busPatience is how long an event may wait for a durable consumer before the consumer is raised: one enabled but
@@ -66,7 +68,7 @@ const pfbPatience = 30 * time.Second
 // confirmed one, saved settings that wait for upgrade decisions, a filling disk, and a stopped miniupnpd kept from
 // starting by a listen interface without its addresses, OpenVPN servers that do not run, adapters the running
 // configuration names and the host lacks, management recovery, pfBlockerNG's lists left empty, its programs
-// not running and its last Update failed. Each run works all of them out
+// not running, its last Update failed, and the lists and feeds it could not update. Each run works all of them out
 // again and publishes what changed since the last. The first publishes them all, so one lost to a crash comes back,
 // and clears every one that may be raised and is not, since what the layer shows at start may still be behind.
 type notices struct {
@@ -81,7 +83,9 @@ type notices struct {
 	// tell.
 	pfbDown func(context.Context) ([]string, error)
 	pfbTold func() (int32, error)
-	behind  func() ([]string, error)
+	// pfbLists are its lists and feeds that failed, and whether that is known yet.
+	pfbLists func() ([]pfblockerng.ListFailure, bool, error)
+	behind   func() ([]string, error)
 	// adapters are the lines of the adapters the live generation names and the host lacks or cannot tell apart.
 	adapters func(context.Context) ([]*msg.Error, error)
 	recovery func() generation.RecoveryStatus
@@ -183,7 +187,7 @@ func (n *notices) run(ctx context.Context, active []notify.Notification) {
 func (n *notices) begin(active []notify.Notification) {
 	n.sent, n.restated, n.interrupted = map[string]notify.Raise{upgradeKey: {Key: upgradeKey}, diskKey: {Key: diskKey}, upnpKey: {Key: upnpKey},
 		openvpnKey: {Key: openvpnKey}, adaptersKey: {Key: adaptersKey}, recoveryKey: {Key: recoveryKey}, listsKey: {Key: listsKey},
-		pfbUnitsKey: {Key: pfbUnitsKey}, pfbUpdateKey: {Key: pfbUpdateKey}}, false, ""
+		pfbUnitsKey: {Key: pfbUnitsKey}, pfbUpdateKey: {Key: pfbUpdateKey}, pfbListsKey: {Key: pfbListsKey}}, false, ""
 	for _, a := range active {
 		if a.Source == noticeSource {
 			n.sent[a.Key] = notify.Raise{Key: a.Key, Severity: a.Severity} // the severity keeps the disk's steps
@@ -301,6 +305,15 @@ func (n *notices) state(ctx context.Context) {
 		want[pfbUpdateKey] = notify.Raise{Key: pfbUpdateKey, Severity: notify.Warning, Subject: subject, Detail: detail,
 			Link: "/firewall/rules", Requires: string(authz.ConfigurationRead)}
 	}
+	if failed, known, err := n.pfbLists(); read("pfBlockerNG's failed lists", err, func(k string) bool { return k == pfbListsKey }) {
+		if r, ok := n.sent[pfbListsKey]; ok && !known {
+			want[pfbListsKey] = r
+		} else if len(failed) > 0 {
+			want[pfbListsKey] = notify.Raise{Key: pfbListsKey, Severity: notify.Warning,
+				Subject: msg.New(noticePfbListsSubject), Detail: msg.New(noticePfbListsDetail), Lines: pfbListLines(failed),
+				Link: "/firewall/rules", Requires: string(authz.ConfigurationRead)}
+		}
+	}
 	if names, err := n.behind(); read("bus consumers", err, func(k string) bool { return strings.HasPrefix(k, "bus/") }) {
 		lagging := map[string]bool{}
 		for _, name := range names {
@@ -323,6 +336,32 @@ func (n *notices) state(ctx context.Context) {
 			delete(n.sent, k)
 		}
 	}
+}
+
+// pfbListLines are a line for each failure, as many as a notification takes: the last one then has the number of the others.
+func pfbListLines(failed []pfblockerng.ListFailure) []*msg.Error {
+	var lines []*msg.Error
+	for i, f := range failed {
+		if left := len(failed) - i; left > 1 && i == notify.LinesMax-1 {
+			return append(lines, msg.New(noticePfbListsMore).With(map[string]any{"count": left}))
+		}
+		family := map[string]string{"ipv4": "IPv4", "ipv6": "IPv6"}[f.Family]
+		var line *msg.Error
+		switch {
+		case f.Feed != "" && f.OldSource:
+			line = msg.New(noticePfbListsFeedOld).With(map[string]any{"list": f.Name, "family": family, "feed": f.Feed, "reason": f.Reason})
+		case f.Feed != "":
+			line = msg.New(noticePfbListsFeed).With(map[string]any{"list": f.Name, "family": family, "feed": f.Feed, "reason": f.Reason})
+		case f.ID != "":
+			line = msg.New(noticePfbListsList).With(map[string]any{"list": f.Name, "family": family, "reason": f.Reason})
+		case f.Name != "":
+			line = msg.New(noticePfbListsCombined).With(map[string]any{"class": f.Name, "family": family, "reason": f.Reason})
+		default:
+			line = msg.New(noticePfbListsShared).With(map[string]any{"reason": f.Reason})
+		}
+		lines = append(lines, notify.Clip(line))
+	}
+	return lines
 }
 
 // lasting says whether what the runs find, when found, has lasted patience; since is when they began to find it, zero

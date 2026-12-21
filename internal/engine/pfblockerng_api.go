@@ -45,6 +45,8 @@ type pfbStatus struct {
 	// NextScheduled is when Core looks next for feeds that are due.
 	NextScheduled *time.Time    `json:"nextScheduled"`
 	Lists         []pfbListView `json:"lists"`
+	// Failures are the lists and feeds that failed in the last Update that tried them.
+	Failures []pfbFailureView `json:"failures"`
 }
 
 type pfbUpdate struct {
@@ -59,6 +61,20 @@ type pfbListView struct {
 	Name   string        `json:"name"`
 	Family string        `json:"family"`
 	Feeds  []pfbFeedView `json:"feeds"`
+}
+
+// pfbFailureView is a failure of the list with an ID, or, without one, of the combined list of the class Name. Without a
+// Name it is of what the lists share.
+type pfbFailureView struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Family string `json:"family"`
+	// Feed is "" for the list as a whole or its own entries.
+	Feed   string     `json:"feed"`
+	Since  *time.Time `json:"since"`
+	Reason *msg.Error `json:"reason"`
+	// OldSource says that what the feed has is from before its source was changed.
+	OldSource bool `json:"oldSource"`
 }
 
 type pfbFeedView struct {
@@ -84,7 +100,7 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 		return pfbStatus{}, err
 	}
 	defer u.unlock()
-	out := pfbStatus{Lists: []pfbListView{}}
+	out := pfbStatus{Lists: []pfbListView{}, Failures: []pfbFailureView{}}
 	seen, err := u.look(ctx)
 	if errors.Is(err, errPfbOff) {
 		return out, nil
@@ -134,6 +150,11 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 			view.Feeds = append(view.Feeds, pfbFeedView{Name: f.Name, CheckedAt: unixTime(checked[l.FeedID(f.Name)])})
 		}
 		out.Lists = append(out.Lists, view)
+	}
+	if failed := u.failed.Load(); failed != nil {
+		for _, f := range *failed {
+			out.Failures = append(out.Failures, pfbFailureView{f.ID, f.Name, f.Family, f.Feed, unixTime(f.Since), f.Reason, f.OldSource})
+		}
 	}
 	return out, nil
 }

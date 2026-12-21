@@ -6,8 +6,11 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -48,6 +51,8 @@ type pfbState struct {
 	// that Core did not run the download it was asked for.
 	Sources map[string]string `json:"sources,omitempty"`
 	Reload  bool              `json:"reload,omitempty"`
+	// Old are the feeds whose source changed and that no download with success is known of since.
+	Old map[string]bool `json:"old,omitempty"`
 	// Asked is the settings file that was there when the engine asked for the Update that has not ended yet, else 0.
 	// Download says that it downloads every feed.
 	Asked    int64 `json:"asked,omitempty"`
@@ -105,6 +110,10 @@ type pfbUpdates struct {
 	state pfbState
 	// trouble is what there is to tell of the state: the notifications must not wait for a look.
 	trouble atomic.Int32
+	// failures are what Core's last Update left failed, and failed the same in the lists' names, for the notifications: nil
+	// until Core was asked since the engine started.
+	failures []pfblockerng.Failure
+	failed   atomic.Pointer[[]pfblockerng.ListFailure]
 	// seen are the sources of the last look.
 	seen map[string]string
 	// quarter is the quarter hour of the last look; due that one passed and its Update was not asked for yet.
@@ -361,6 +370,12 @@ func (u *pfbUpdates) look(ctx context.Context) (seen pfbSeen, err error) {
 	if seen.update, err = u.core.Update(ctx); err != nil {
 		return seen, err
 	}
+	// Only an Update changes what failed.
+	if !seen.update.Running && (u.failed.Load() == nil || seen.update != u.state.Last) {
+		if u.failures, err = u.core.Failures(ctx); err != nil {
+			return seen, err
+		}
+	}
 	// Again, as Core may have read what was placed before it answered.
 	if seen.file, err = u.file(); err != nil {
 		return seen, err
@@ -368,7 +383,12 @@ func (u *pfbUpdates) look(ctx context.Context) (seen pfbSeen, err error) {
 	if !seen.file.on {
 		return seen, errPfbOff
 	}
-	return seen, u.account(seen)
+	err = u.account(seen)
+	failed := seen.live.settings.Failed(u.failures, u.state.Old)
+	if was := u.failed.Swap(&failed); was != nil && !reflect.DeepEqual(*was, failed) {
+		u.updated()
+	}
+	return seen, err
 }
 
 // account takes Core's last Update into account, once when it ended.
@@ -382,7 +402,7 @@ func (u *pfbUpdates) account(seen pfbSeen) error {
 			return nil
 		}
 		// Core has nothing from before: its state was deleted.
-		s.Applied, s.Sources, s.Reload, s.Asked, s.Last = 0, nil, false, 0, up
+		s.Applied, s.Sources, s.Reload, s.Old, s.Asked, s.Last = 0, nil, false, nil, 0, up
 		return u.save()
 	case up == s.Last:
 		if s.Applied != seen.file.revision || s.Placed == seen.file.placed {
@@ -401,9 +421,20 @@ func (u *pfbUpdates) account(seen pfbSeen) error {
 	}
 	s.Last = up
 	own := s.Asked != 0 && up.Trigger == "manual"
+	if up.Result == pfblockerng.Succeeded {
+		maps.DeleteFunc(s.Old, func(feed string, _ bool) bool {
+			return !slices.ContainsFunc(u.failures, func(f pfblockerng.Failure) bool { return f.Kept() == feed })
+		})
+	}
 	switch {
 	case own && up.Result == pfblockerng.Succeeded && s.Asked == seen.file.placed:
-		s.Applied, s.Placed, s.Sources, s.Fails, s.Retry = seen.file.revision, seen.file.placed, sources, 0, 0
+		s.Applied, s.Placed, s.Sources = seen.file.revision, seen.file.placed, sources
+		if len(s.Old) > 0 && !seen.live.settings.IPSettings.ScheduledUpdates {
+			// Core tries a feed again by its schedule only. Any Update downloads one that failed.
+			u.missed(seen.file, false)
+		} else {
+			s.Fails, s.Retry = 0, 0
+		}
 	case own && up.Result == pfblockerng.Succeeded: // of settings that are gone: no failure of those that are there
 		s.Applied = 0
 	case own:
@@ -470,7 +501,8 @@ func (u *pfbUpdates) damage(live pfbLive) bool {
 }
 
 // ask makes Core's scripts the administrator's, and asks for an Update when Core's lists are not made from the settings as
-// they are, or a file is damaged. A download for a changed source is asked for once, whatever becomes of it, if Core runs it.
+// they are, or a file is damaged. A download for a changed source is asked for once, whatever becomes of it, if Core runs it:
+// Core itself downloads a feed that failed again, in an Update of its schedule or in any that is asked for.
 // A person who asks with nothing to apply, or after a failure, wants the feeds downloaded.
 func (u *pfbUpdates) ask(ctx context.Context, seen pfbSeen, person bool) error {
 	s := &u.state
@@ -502,7 +534,16 @@ func (u *pfbUpdates) ask(ctx context.Context, seen pfbSeen, person bool) error {
 	u.due, u.repaired = false, u.damaged()
 	s.Asked, s.Download, s.Refused = seen.file.placed, download, 0
 	if download {
-		s.Sources, s.Reload = seen.live.settings.Sources(), false
+		sources := seen.live.settings.Sources()
+		for feed, source := range sources {
+			if was, ok := s.Sources[feed]; ok && was != source {
+				if s.Old == nil {
+					s.Old = map[string]bool{}
+				}
+				s.Old[feed] = true
+			}
+		}
+		s.Sources, s.Reload = sources, false
 	}
 	if person {
 		s.Fails, s.Retry = 0, 0
@@ -535,6 +576,18 @@ func (u *pfbUpdates) updateNow(ctx context.Context) error {
 	}
 	defer u.nudge()
 	return u.ask(ctx, seen, true)
+}
+
+// lists are the lists and feeds that failed while a list is on, and whether that is known yet. It waits for no look.
+func (u *pfbUpdates) lists() (failed []pfblockerng.ListFailure, known bool, err error) {
+	file, err := u.file()
+	if err != nil || !file.on {
+		return nil, err == nil, err
+	}
+	if p := u.failed.Load(); p != nil {
+		return *p, true, nil
+	}
+	return nil, false, nil
 }
 
 // told is what there is to tell of the Updates while a list is on. It waits for no look.

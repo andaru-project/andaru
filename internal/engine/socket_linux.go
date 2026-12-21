@@ -197,7 +197,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		realize: func(ctx context.Context) error { return runner.Realize(ctx, "lists", 0) }}
 	pfbLists := newPfbUpdates(stateDir, store)
 	pfbLists.updated = func() { lists.retry(); sources.nudge() } // it may have mended a file
-	sources.pfbTold = pfbLists.told
+	sources.pfbTold, sources.pfbLists = pfbLists.told, pfbLists.lists
 	writeSecrets := func() {
 		if err := secrets.rewrite(ctx); err != nil {
 			slog.Error("notification deliveries and dynamic DNS updates wait for their secrets", "error", err)
