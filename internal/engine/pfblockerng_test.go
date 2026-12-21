@@ -290,9 +290,10 @@ func (b *pfbBench) asks(days int, result string) (hours []float64, asked []strin
 	return hours, asked
 }
 
-// What fails is asked for ever more rarely, and a changed source is downloaded once only.
+// What fails is asked for ever more rarely. A download that did not end with success is asked for again: an Update that fails
+// as a whole may not have reached a feed whose source changed, which Core then has no failure of.
 func TestPfbUpdateWaitsLonger(t *testing.T) {
-	for result, again := range map[string]string{pfblockerng.Failed: "manual ip none", "skipped": "manual ip download"} {
+	for result, again := range map[string]string{pfblockerng.Failed: "manual ip download", "skipped": "manual ip download"} {
 		t.Run(result, func(t *testing.T) {
 			b := newPfbBench(t)
 			b.applied()
@@ -662,6 +663,54 @@ func TestPfbFailuresOfAChangedSource(t *testing.T) {
 	retry()
 	if b.shown() != pfbTimedOut {
 		t.Fatal(b.shown())
+	}
+}
+
+// An engine that starts while an Update runs tells the failures of the last one that ended, which Core answers with.
+func TestPfbFailuresWhileAnUpdateRuns(t *testing.T) {
+	b := newPfbBench(t)
+	b.applied()
+	b.core.Failures = fails("curl_incomplete")
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.ends(pfblockerng.Succeeded)
+	b.core.Running, b.core.Update = true, map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.restart()
+	b.after(0, "")
+	if b.shown() != pfbTimedOut {
+		t.Fatalf("while an Update runs: %q", b.shown())
+	}
+}
+
+// A feed whose earlier source is not known is not said to have an old one's entries.
+func TestPfbFailuresOfAnUnknownSource(t *testing.T) {
+	b := newPfbBench(t)
+	b.applied()
+	id := b.run.settings.IPLists[0].FeedID("a")
+	b.state.Sources[id] = ""
+	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
+	b.save(8)
+	b.after(13*time.Minute, "manual ip download")
+	b.core.Failures = fails("curl_incomplete")
+	b.ends(pfblockerng.Succeeded)
+	if b.shown() != pfbTimedOut || b.state.Old[id] {
+		t.Fatalf("old %v: %s", b.state.Old, b.shown())
+	}
+}
+
+// Core downloads a failed feed again until it fails once more after maxFailures failures in a day: the engine asks no more.
+func TestPfbFailuresWithoutAScheduleCapped(t *testing.T) {
+	b := newPfbBench(t)
+	b.run.settings.IPSettings.ScheduledUpdates, b.run.settings.IPSettings.MaxFailures = false, 3
+	b.applied()
+	b.clock = b.clock.Truncate(pfbEvery)
+	b.core.Failures = fails("curl_incomplete")
+	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
+	b.save(8)
+	if hours, _ := b.asks(2, pfblockerng.Succeeded); !slices.Equal(hours, []float64{0.25, 0.5, 1, 2}) {
+		t.Fatalf("asked after %v hours", hours)
+	}
+	if b.shown() != pfbOldToo || b.state.Applied != 8 {
+		t.Fatalf("applied %d: %s", b.state.Applied, b.shown())
 	}
 }
 

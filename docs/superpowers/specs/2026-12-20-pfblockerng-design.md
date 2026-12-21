@@ -205,16 +205,20 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
 - **A changed source needs a download of all feeds** (`force: download`), as no other Update of the engine's follows it. The
   engine keeps a hash of each feed's source, and asks for the download when one differs from the configuration's, or when
   the content may come from another source since. Another value of a secret counts as another source where the secret is part
-  of the address or of a header (`{field}`), and not where it only signs in. It asks once for each change, whatever becomes of it: after a failure it
-  asks without a download, unless Core did not run the Update at all.
+  of the address or of a header (`{field}`), and not where it only signs in. It asks again for the download while its Update fails as a whole, or Core
+  does not run it: such an Update may not have reached a feed whose source changed, and Core keeps no failure of a feed it
+  did not reach. One whose download failed is marked by Core, which downloads it again in any later Update.
 - **A feed whose new source fails to download keeps the old one's entries.** The engine knows it from the failures
   (below), and says so. Core tries such a feed again by itself: it marks a feed whose download failed, and its scheduler
   starts a `retry` Update for it at a quarter hour with nothing else due, which asks the new source. Any other Update asks
   it too, one of Core's schedule and one asked for without a download alike (tried with Core at the image's pin). Core
-  does not try it again while scheduled Updates are off (tried), nor for a list that is never updated, and not after
-  `maxFailures` tries in a row. While scheduled Updates are off, the
-  engine asks again itself: an Update after its own that succeeded with such a feed counts as one that did not, so the
-  next one waits as after a failure, and it downloads only what failed. A list that is never updated is not downloaded
+  does not try it again while scheduled Updates are off (tried), nor for a list that is never updated. Core counts a
+  feed's failed downloads by the local calendar day: once they reach `maxFailures`, the next one that fails ends its
+  retries, and only an Update that downloads every feed asks it again that day (tried). While scheduled Updates are off, the engine asks again itself: an Update
+  after its own that succeeded with such a feed counts as one that did not, so the next one waits as after a failure,
+  and it downloads only what failed. Such an Update downloads the feed also when its list is never updated (tried). It
+  stops after `maxFailures` such tries, as Core would download the feed no more that day; the status and the
+  notification still say that the feed has the old source's entries. A list that is never updated is not downloaded
   by any Update but "Update now", which the gaps below say. A list or a feed that is off has no source, as Core drops its
   content.
 - **A feed on `hold` keeps the list it has,** also when its source changed and in an Update that downloads: Core downloads such a

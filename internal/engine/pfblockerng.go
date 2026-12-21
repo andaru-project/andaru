@@ -110,8 +110,8 @@ type pfbUpdates struct {
 	state pfbState
 	// trouble is what there is to tell of the state: the notifications must not wait for a look.
 	trouble atomic.Int32
-	// failures are what Core's last Update left failed, and failed the same in the lists' names, for the notifications: nil
-	// until Core was asked since the engine started.
+	// failures are what Core's Updates that ended left failed, and failed the same in the lists' names, for the notifications.
+	// failed is nil until the failures were read since the engine started: the first look reads them, also while an Update runs.
 	failures []pfblockerng.Failure
 	failed   atomic.Pointer[[]pfblockerng.ListFailure]
 	// seen are the sources of the last look.
@@ -370,8 +370,8 @@ func (u *pfbUpdates) look(ctx context.Context) (seen pfbSeen, err error) {
 	if seen.update, err = u.core.Update(ctx); err != nil {
 		return seen, err
 	}
-	// Only an Update changes what failed.
-	if !seen.update.Running && (u.failed.Load() == nil || seen.update != u.state.Last) {
+	// Only an Update changes what failed. While one runs, Core answers with what the last one that ended left.
+	if u.failed.Load() == nil || !seen.update.Running && seen.update != u.state.Last {
 		if u.failures, err = u.core.Failures(ctx); err != nil {
 			return seen, err
 		}
@@ -429,8 +429,9 @@ func (u *pfbUpdates) account(seen pfbSeen) error {
 	switch {
 	case own && up.Result == pfblockerng.Succeeded && s.Asked == seen.file.placed:
 		s.Applied, s.Placed, s.Sources = seen.file.revision, seen.file.placed, sources
-		if len(s.Old) > 0 && !seen.live.settings.IPSettings.ScheduledUpdates {
-			// Core tries a feed again by its schedule only. Any Update downloads one that failed.
+		if ip := seen.live.settings.IPSettings; len(s.Old) > 0 && !ip.ScheduledUpdates && (ip.MaxFailures == 0 || s.Fails < ip.MaxFailures) {
+			// Core tries a feed again by its schedule only. Any Update downloads one that failed, until it failed once more
+			// after maxFailures failures in a day: the engine asks no more often than that.
 			u.missed(seen.file, false)
 		} else {
 			s.Fails, s.Retry = 0, 0
@@ -438,7 +439,9 @@ func (u *pfbUpdates) account(seen pfbSeen) error {
 	case own && up.Result == pfblockerng.Succeeded: // of settings that are gone: no failure of those that are there
 		s.Applied = 0
 	case own:
-		u.missed(seen.file, up.Result == "skipped")
+		// A download that failed as a whole may not have reached a feed whose source changed: Core keeps no failure of it,
+		// and reads its old download again in an Update without one.
+		u.missed(seen.file, true)
 	case s.Placed != seen.file.placed: // Core's own, perhaps of other settings than those applied
 		s.Applied = 0
 	}
@@ -448,13 +451,14 @@ func (u *pfbUpdates) account(seen pfbSeen) error {
 	return err
 }
 
-// missed takes into account that the engine's own Update did not count, and whether Core did not run it at all.
-func (u *pfbUpdates) missed(file pfbFile, idle bool) {
+// missed takes into account that the engine's own Update did not count, and whether the next one downloads again what this
+// one was to download.
+func (u *pfbUpdates) missed(file pfbFile, again bool) {
 	s := &u.state
 	if s.Failed != file.revision {
 		s.Fails = 0
 	}
-	s.Reload = s.Reload || idle && s.Download
+	s.Reload = s.Reload || again && s.Download
 	s.Applied, s.Asked, s.Failed, s.Fails = 0, 0, file.revision, s.Fails+1
 	s.Retry = u.now().Truncate(pfbEvery).Add(pfbWaits[min(s.Fails, len(pfbWaits))-1]).Unix()
 	u.due = false
@@ -501,7 +505,7 @@ func (u *pfbUpdates) damage(live pfbLive) bool {
 }
 
 // ask makes Core's scripts the administrator's, and asks for an Update when Core's lists are not made from the settings as
-// they are, or a file is damaged. A download for a changed source is asked for once, whatever becomes of it, if Core runs it:
+// they are, or a file is damaged. A download for a changed source is asked for until an Update with it ends with success:
 // Core itself downloads a feed that failed again, in an Update of its schedule or in any that is asked for.
 // A person who asks with nothing to apply, or after a failure, wants the feeds downloaded.
 func (u *pfbUpdates) ask(ctx context.Context, seen pfbSeen, person bool) error {
@@ -536,7 +540,7 @@ func (u *pfbUpdates) ask(ctx context.Context, seen pfbSeen, person bool) error {
 	if download {
 		sources := seen.live.settings.Sources()
 		for feed, source := range sources {
-			if was, ok := s.Sources[feed]; ok && was != source {
+			if was := s.Sources[feed]; was != "" && was != source {
 				if s.Old == nil {
 					s.Old = map[string]bool{}
 				}
