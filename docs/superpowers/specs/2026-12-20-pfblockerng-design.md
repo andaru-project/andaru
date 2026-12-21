@@ -376,13 +376,15 @@ of single addresses, none next to another. The memory is the peak of the `nft` p
 | The same, without emptying the loaded sets first | 1.0 s, 153 MB | 4.5 s, 448 MB | 36 s, 1,475 MB |
 | Andaru's load with the lists empty, over the filled table | 0.3 s | 0.8 s | 1.6 s |
 | An alias's refresh beside the set | 0.5 s, 124 MB | 2.6 s, 362 MB | 32 s, 1,192 MB |
-| The Outpost's refill of a small list beside the set | 0.4 s, 124 MB | 5.0 s, 362 MB | 31 s, 1,192 MB |
 
 - Andaru's own process needed up to 96 MB for the largest, and 0.2 s of the time to read and check the file.
 - **The boot's 10 s** hold a million addresses on that machine, with little to spare. A slower box starts with
   empty lists, and the engine loads them a moment later.
-- **What is left:** an alias's refresh and the Outpost's refill still read every loaded set of ranges. An alias's refresh
-  has a minute for `nft` instead of 10 s.
+- **The Outpost fills a set over netlink** at the image's pin, and no longer reads the other sets. Measured in slice
+  4b-2, in a namespace, one run each: an Update that changes a small list took 0.6 to 0.75 s beside a set of 300,000
+  addresses and without it alike, and the Outpost needed 16 MB.
+- **What is left:** an alias's refresh still reads every loaded set of ranges. It has a minute for `nft` instead of
+  10 s.
 
 **Memory.** `nft` needed about 706 MiB at its peak to replace a set of 1,000,000 addresses, none next to another (measured
 for pfBlockerNG#4739). The page shows the
