@@ -27,7 +27,6 @@ const (
 	checkTimedOut msg.Key = "pfblockerng.checkTimedOut"
 	nameReserved  msg.Key = "pfblockerng.nameReserved"
 	refused       msg.Key = "pfblockerng.refused"
-	scriptBuiltIn msg.Key = "pfblockerng.scriptBuiltIn"
 	scriptFails   msg.Key = "pfblockerng.scriptFails"
 	scriptMissing msg.Key = "pfblockerng.scriptMissing"
 )
@@ -148,10 +147,8 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	}
 	// Core finds a script that is not there only when it runs it.
 	for i, l := range s.IPLists {
-		for _, f := range []struct{ field, script string }{{"script", l.Script}, {"postScript", l.PostScript}} {
-			if strings.HasSuffix(f.script, ".star") && !c.ships(f.script) {
-				r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/%s", i, f.field), msg.New(scriptMissing).With(map[string]any{"script": f.script})})
-			}
+		if strings.HasSuffix(l.Script, ".star") && !c.ships(l.Script) {
+			r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/script", i), msg.New(scriptMissing).With(map[string]any{"script": l.Script})})
 		}
 	}
 	if len(r.Problems) > 0 {
@@ -228,14 +225,6 @@ func (c Checker) scripts(ctx context.Context, scripts []Script, forms []string) 
 	var out []Problem
 	if len(scripts) == 0 {
 		return nil, nil
-	}
-	for i, s := range scripts {
-		if c.ships(s.Name) {
-			out = append(out, Problem{fmt.Sprintf("/pfblockerng/scripts/%d/name", i), msg.New(scriptBuiltIn)})
-		}
-	}
-	if len(out) > 0 {
-		return out, nil
 	}
 	dir, err := os.MkdirTemp("", "pfb-scripts-")
 	if err != nil {
@@ -356,7 +345,7 @@ func (c *capped) Write(p []byte) (int, error) {
 // groupFields and feedFields are Andaru's paths of a list's and a feed's fields in Core's document.
 var (
 	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "updateFrequency": "/update/every", "bindAddress": "/downloadFrom",
-		"preScript": "/script", "postScript": "/postScript", "customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds"}
+		"preScript": "/script", "customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds"}
 	feedFields = map[string]string{"header": "/name", "state": "/state", "format": "/format", "url": "/source", "credentials": "/credential", "credential": "/credential",
 		"basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers"}
 	settingsFields = map[string]string{

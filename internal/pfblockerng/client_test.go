@@ -62,9 +62,9 @@ func TestClientErrors(t *testing.T) {
 func TestClientSyncScripts(t *testing.T) {
 	core := pfbtest.New(t)
 	c := pfblockerng.Client{Socket: core.Socket}
-	core.BuiltIn = []string{"ip_pre_AWS_EU.star"}
+	core.BuiltIn = []string{"ip_pre_pfB_AWS_EU.star"}
 	core.Scripts = map[string]string{"ip_pre_same.star": "same", "ip_pre_old.star": "old", "ip_pre_gone.star": "gone"}
-	want := []pfblockerng.Script{{Name: "ip_pre_same.star", Content: "same"}, {Name: "ip_pre_old.star", Content: "new"}, {Name: "ip_post_new.star", Content: "first"}, {Name: "ip_pre_AWS_EU.star", Content: "mine"}}
+	want := []pfblockerng.Script{{Name: "ip_pre_same.star", Content: "same"}, {Name: "ip_pre_old.star", Content: "new"}, {Name: "ip_pre_new.star", Content: "first"}, {Name: "ip_pre_pfB_AWS_EU.star", Content: "mine"}}
 	changes := 0
 	count := func() error { changes++; return nil }
 	if err := c.SyncScripts(t.Context(), want, func() error { return errors.New("no") }); err == nil || core.Took() != "" {
@@ -73,7 +73,7 @@ func TestClientSyncScripts(t *testing.T) {
 	if err := c.SyncScripts(t.Context(), want, count); err != nil || changes != 1 {
 		t.Fatalf("%d changes, %v", changes, err)
 	}
-	if took := core.Took(); took != "delete ip_pre_gone.star, save ip_post_new.star, save ip_pre_old.star" || core.Scripts["ip_pre_old.star"] != "new" {
+	if took := core.Took(); took != "delete ip_pre_gone.star, save ip_pre_new.star, save ip_pre_old.star" || core.Scripts["ip_pre_old.star"] != "new" {
 		t.Fatalf("%s: %v", took, core.Scripts)
 	}
 	if err := c.SyncScripts(t.Context(), want, count); err != nil || changes != 1 || core.Took() != "" {

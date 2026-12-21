@@ -17,7 +17,7 @@ import (
 // declaration has each kind of list and feed, with a list in between that is of the other family.
 const declaration = `{"links":[],"pfblockerng":{"ipLists":[
 	{"id":"ipl_1","name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"outbound":{"ports":["tcp/443"]},
-	 "update":{"every":"daily","at":{"weekday":3,"hour":4,"minute":45}},"downloadFrom":"192.0.2.9","script":"ip_pre_AWS_EU.star",
+	 "update":{"every":"daily","at":{"weekday":3,"hour":4,"minute":45}},"downloadFrom":"192.0.2.9","script":"ip_pre_pfB_AWS_EU.star",
 	 "entries":"198.51.100.0/24\n","feeds":[
 		{"name":"basic","source":"https://x.example/{token}","format":"auto","state":"enabled","credential":"fcr_2","userField":"user","passwordField":"token"},
 		{"name":"header","source":"https://y.example/a","format":"regex","state":"flex","credential":"fcr_2","headers":[{"name":"X-Key","value":"k {token}"}]},
@@ -222,7 +222,7 @@ func fake(t *testing.T, script string) (c Checker, dir string) {
 		}
 	}
 	c = Checker{Program: filepath.Join(root, "bin", "pfb-core"), File: filepath.Join(root, "settings.json")}
-	for path, text := range map[string]string{filepath.Join(root, "share/list_scripts/ip_pre_AWS_EU.star"): "",
+	for path, text := range map[string]string{filepath.Join(root, "share/list_scripts/ip_pre_pfB_AWS_EU.star"): "",
 		c.Program: "#!/bin/sh\nPATH=/usr/bin:/bin\necho \"$*\" >" + root + "/args\ncat \"$3\" >" + root + "/current\ncat >" + root + "/document\n" + script + "\n"} {
 		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
 			t.Fatal(err)
@@ -232,10 +232,10 @@ func fake(t *testing.T, script string) (c Checker, dir string) {
 }
 
 const withScripts = `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"Mine","enabled":true,"family":"ipv4","action":"alias","update":{"every":"daily"},
-	"script":"lsc_1","postScript":"lsc_2","entries":"192.0.2.1","feeds":[{"name":"a","source":"https://x.example/","credential":"crd_1","userField":"key"}]}],
+	"script":"lsc_1","entries":"192.0.2.1","feeds":[{"name":"a","source":"https://x.example/","format":"auto","state":"enabled","credential":"crd_1","userField":"key"}]}],
 	"credentials":[{"id":"crd_1","secrets":{"key":{"secret":"k","version":"1"}}}],
 	"scripts":[{"id":"lsc_1","name":"ip_pre_mine.star","content":"def transform(text, family):\n    return text.splitlines()\n"},
-		{"id":"lsc_2","name":"ip_post_mine.star","content":"load('ip_pre_mine.star', t='transform')\ndef transform(text, family):\n    return t(text, family)\n"}]}}`
+		{"id":"lsc_2","name":"ip_pre_other.star","content":"load('ip_pre_mine.star', t='transform')\ndef transform(text, family):\n    return t(text, family)\n"}]}}`
 
 // A list's scripts go to Core by their file names, and the revision follows what is in any script, as one may load another.
 func TestScripts(t *testing.T) {
@@ -253,7 +253,7 @@ func TestScripts(t *testing.T) {
 		return out.Revision, content
 	}
 	was, content := revision(withScripts)
-	if !strings.Contains(content, `"preScript": "ip_pre_mine.star"`) || !strings.Contains(content, `"postScript": "ip_post_mine.star"`) || strings.Contains(content, "splitlines") {
+	if !strings.Contains(content, `"preScript": "ip_pre_mine.star"`) || !strings.Contains(content, `"postScript": ""`) || strings.Contains(content, "splitlines") {
 		t.Error(content)
 	}
 	if now, _ := revision(strings.Replace(withScripts, "splitlines", "split", 1)); now == was {
@@ -275,11 +275,10 @@ done`
 		runs        int
 		want        []Problem
 	}{
-		"good":                 {withScripts, 1, nil},
-		"good, no list":        {off, 1, nil},
-		"one bad":              {strings.Replace(withScripts, "def transform(text, family)", "x", 1), 3, []Problem{{Path: "/pfblockerng/scripts/0/content", Message: msg.New(scriptFails)}}},
-		"one bad, no list":     {strings.Replace(off, "def transform(text, family)", "x", 1), 3, []Problem{{Path: "/pfblockerng/scripts/0/content", Message: msg.New(scriptFails)}}},
-		"a shipped one's name": {strings.ReplaceAll(withScripts, "ip_pre_mine", "ip_pre_AWS_EU"), 0, []Problem{{Path: "/pfblockerng/scripts/0/name", Message: msg.New(scriptBuiltIn)}}},
+		"good":             {withScripts, 1, nil},
+		"good, no list":    {off, 1, nil},
+		"one bad":          {strings.Replace(withScripts, "def transform(text, family)", "x", 1), 3, []Problem{{Path: "/pfblockerng/scripts/0/content", Message: msg.New(scriptFails)}}},
+		"one bad, no list": {strings.Replace(off, "def transform(text, family)", "x", 1), 3, []Problem{{Path: "/pfblockerng/scripts/0/content", Message: msg.New(scriptFails)}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			checker, root := fake(t, answer)
@@ -364,17 +363,17 @@ func TestCheckSets(t *testing.T) {
 
 func TestCheckRefuses(t *testing.T) {
 	c, root := fake(t, `echo '{"fieldErrors":[{"field":"feeds/ipv4.groups[0].feeds[0].url","message":"no s3cret-token here"}],"faults":["broken"],"sets":[]}'; exit 1`)
-	if err := os.Remove(filepath.Join(root, "share/list_scripts/ip_pre_AWS_EU.star")); err != nil {
+	if err := os.Remove(filepath.Join(root, "share/list_scripts/ip_pre_pfB_AWS_EU.star")); err != nil {
 		t.Fatal(err)
 	}
-	r, err := c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"script":"ip_pre_AWS_EU.star"`, `"script":"ip_pre_AWS_EU.star","postScript":"ip_post_gone.star"`, 1)), secrets)
-	if err != nil || len(r.Problems) != 4 || len(r.Sets) != 0 {
+	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
+	if err != nil || len(r.Problems) != 3 || len(r.Sets) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	for i, want := range []struct {
 		path string
 		key  msg.Key
-	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/script", scriptMissing}, {"/pfblockerng/ipLists/0/postScript", scriptMissing}} {
+	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/script", scriptMissing}} {
 		if p := r.Problems[i]; p.Path != want.path || p.Message.Key != want.key {
 			t.Errorf("%+v", p)
 		}

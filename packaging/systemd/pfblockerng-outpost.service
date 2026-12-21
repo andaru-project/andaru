@@ -24,7 +24,7 @@ UMask=0077
 Restart=always
 RestartSec=5s
 NoNewPrivileges=yes
-# nft changes the sets with it, and the Outpost ends connections.
+# The Outpost fills the sets over netlink with it, reads them and their counters with nft, and ends connections.
 CapabilityBoundingSet=CAP_NET_ADMIN
 AmbientCapabilities=CAP_NET_ADMIN
 RestrictAddressFamilies=AF_UNIX AF_NETLINK

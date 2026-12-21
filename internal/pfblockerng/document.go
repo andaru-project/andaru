@@ -35,8 +35,7 @@ type IPList struct {
 	Outbound       *ListRule `json:"outbound"`
 	Update         Update    `json:"update"`
 	DownloadFrom   string    `json:"downloadFrom"`
-	Script         string    `json:"script"` // the ID of one of Scripts or the name of one of Core's own, as PostScript
-	PostScript     string    `json:"postScript"`
+	Script         string    `json:"script"` // the ID of one of Scripts or the name of one of Core's own
 	Entries        string    `json:"entries"`
 	ResolveEntries bool      `json:"resolveEntries"`
 	Feeds          []Feed    `json:"feeds"`
@@ -274,8 +273,7 @@ func (l *IPList) narrowed() bool {
 // action is Core's word for the list's action and directions. From pfBlockerNG#5119 on, Core takes an address out of a Deny
 // list only when an earlier one blocks it in at least the same directions, and it does not know what Andaru's rules narrow.
 // So a narrowed Deny list goes to Core as an alias list of the class deny, which stands in for no other list and no other
-// list for it. Its set has the same name. An older Core treats it as it treats a direct Deny list: the image's is one until
-// slice 4b-2 raises its pin.
+// list for it. Its set has the same name.
 func (l *IPList) action() string {
 	switch {
 	case !l.Enabled:
@@ -308,7 +306,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		}
 		g := map[string]any{
 			"name": l.Name, "action": l.action(), "listClass": l.class(), "updateFrequency": every[l.Update.Every],
-			"bindAddress": l.DownloadFrom, "preScript": s.script(l.Script), "postScript": s.script(l.PostScript), "customList": l.Entries,
+			"bindAddress": l.DownloadFrom, "preScript": s.script(l.Script), "postScript": "", "customList": l.Entries,
 			"whoisConvert": l.ResolveEntries, "statesRemoval": true, "feeds": feeds,
 		}
 		if l.Family == "ipv4" {
@@ -356,7 +354,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 			"feedHostFilter": ip.BlockPrivateHosts, "feedHostAllowlist": items("cidr", ip.AllowedHosts), "selfAddresses": []any{},
 			"proxyUrl": proxyURL, "proxyUser": proxyUser, "proxyPassword": proxyPassword, "proxyUnusable": false,
 			"scheduledWorkDisabled": false, "packageDisabled": false, "applyWindow": ip.ApplyWindow,
-			"skipFeedLimit": ip.MaxFailures, "feedSanity": ip.CheckText,
+			"skipFeedLimit": ip.MaxFailures, "feedSanity": ip.CheckText, "requireConverterScripts": true,
 		},
 		"policy/ip": {
 			"dedup": true, "aggregate": true, "aggregates": items("class", ip.Combined), "killStates": false,

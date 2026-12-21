@@ -15,7 +15,7 @@ const (
 	pfbList1 = "ipl_00000000-0000-4000-8000-000000000001"
 	pfbList2 = "ipl_00000000-0000-4000-8000-000000000002"
 	pfbPre   = "lsc_00000000-0000-4000-8000-000000000001"
-	pfbPost  = "lsc_00000000-0000-4000-8000-000000000002"
+	pfbOther = "lsc_00000000-0000-4000-8000-000000000002"
 	pfbCreds = "fcr_00000000-0000-4000-8000-000000000001"
 )
 
@@ -45,7 +45,7 @@ func pfbSettingsMap(fields map[string]any) map[string]any {
 		"updateAt": map[string]any{"weekday": 7, "hour": 0, "minute": 0}, "checkText": false, "blockPrivateHosts": true}, fields)
 }
 
-// pfbFixture is a configuration with lists, a script of each kind, and the credentials {user, token}.
+// pfbFixture is a configuration with lists, two scripts, and the credentials {user, token}.
 func pfbFixture(t *testing.T, lists ...map[string]any) map[string]any {
 	t.Helper()
 	d := fixtureMap(t)
@@ -56,7 +56,7 @@ func pfbFixture(t *testing.T, lists ...map[string]any) map[string]any {
 	script := func(id, name string) map[string]any {
 		return map[string]any{"id": id, "name": name, "content": "def transform(text, family):\n    return []\n"}
 	}
-	d["pfblockerng"] = map[string]any{"ipLists": all, "scripts": []any{script(pfbPost, "ip_post_mine.star"), script(pfbPre, "ip_pre_mine.star")}, "credentials": []any{map[string]any{"id": pfbCreds, "name": "feed account",
+	d["pfblockerng"] = map[string]any{"ipLists": all, "scripts": []any{script(pfbOther, "ip_pre_other.star"), script(pfbPre, "ip_pre_mine.star")}, "credentials": []any{map[string]any{"id": pfbCreds, "name": "feed account",
 		"secrets": map[string]any{"user": map[string]any{"secret": "fu"}, "token": map[string]any{"secret": "ft"}}}}}
 	return d
 }
@@ -66,7 +66,7 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		pfbListMap(map[string]any{
 			"inbound": map[string]any{"zones": []any{fixtureZone(t)}, "addresses": []any{"192.168.7.7", "10.0.0.0/8"}, "not": true, "ports": []any{"tcp/443", "icmp"}},
 			"update":  map[string]any{"every": "weekly", "at": map[string]any{"weekday": 3, "hour": 4, "minute": 45}}, "downloadFrom": "192.0.2.9",
-			"script": "ip_pre_AWS_EU.star", "entries": "198.51.100.0/24 # mine\n", "resolveEntries": true,
+			"script": "ip_pre_pfB_AWS_EU.star", "entries": "198.51.100.0/24 # mine\n", "resolveEntries": true,
 			"feeds": []any{
 				pfbFeedMap(map[string]any{"name": "a", "source": "https://x.example/{token}", "credential": pfbCreds, "userField": "user", "passwordField": "token"}),
 				pfbFeedMap(map[string]any{"name": "b", "credential": pfbCreds, "headers": []any{map[string]any{"name": "X-Key", "value": "k {token}"}}}),
@@ -76,7 +76,7 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 				pfbFeedMap(map[string]any{"name": "e", "source": "file:///var/lib/pfblockerng/feeds/a.txt"}),
 			}}),
 		// The other family may use the same name, for the list and for a feed.
-		pfbListMap(map[string]any{"id": pfbList2, "family": "ipv6", "action": "alias", "inbound": nil, "outbound": nil, "contents": "native", "script": pfbPre, "postScript": pfbPost}))
+		pfbListMap(map[string]any{"id": pfbList2, "family": "ipv6", "action": "alias", "inbound": nil, "outbound": nil, "contents": "native", "script": pfbPre}))
 	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"combined": []any{"permit", "deny"}, "applyWindow": "01:00-05:00", "maxFailures": 3,
 		"allowedHosts": []any{"192.168.0.0/16", "fd00::1"}, "proxy": map[string]any{"url": "http://proxy.example:3128", "username": "u", "password": map[string]any{"secret": "pp"}},
 		"ipinfoToken": map[string]any{"secret": "it"}})
@@ -111,9 +111,8 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		"GeoIP":                    {feed(map[string]any{"format": "geoip"}), p + "/feeds/0/format"},
 		"own script":               {map[string]any{"script": "mine.star"}, p + "/script"},
 		"shell script":             {map[string]any{"script": "ip_pre_mine.sh"}, p + "/script"},
-		"missing script":           {map[string]any{"postScript": "lsc_00000000-0000-4000-8000-0000000000ff"}, p + "/postScript"},
-		"script for the other one": {map[string]any{"script": pfbPost}, p + "/script"},
-		"shipped for the other":    {map[string]any{"postScript": "ip_pre_AWS_EU.star"}, p + "/postScript"},
+		"missing script":           {map[string]any{"script": "lsc_00000000-0000-4000-8000-0000000000ff"}, p + "/script"},
+		"script after the parse":   {map[string]any{"script": "ip_post_mine.star"}, p + "/script"},
 		"Core's field names":       {map[string]any{"customList": "192.0.2.1"}, p},
 		"no direction":             {map[string]any{"inbound": nil, "outbound": nil}, p + "/action"},
 		"alias with a rule":        {map[string]any{"action": "alias"}, p + "/action"},
@@ -143,13 +142,13 @@ func TestPfBlockerNGRefused(t *testing.T) {
 	}
 	refusedAt(t, pfbFixture(t, pfbListMap(nil), pfbListMap(map[string]any{"id": pfbList2, "feeds": []any{pfbFeedMap(map[string]any{"name": "z"})}})), "/pfblockerng/ipLists/1/name")
 	refusedAt(t, pfbFixture(t, pfbListMap(nil), pfbListMap(map[string]any{"id": pfbList2, "name": "Other"})), "/pfblockerng/ipLists/1/feeds/0/name")
-	for field, value := range map[string]string{"name": "ip_pre_mine.sh", "content": ""} {
+	for _, c := range [][2]string{{"name", "ip_pre_mine.sh"}, {"name", "ip_post_mine.star"}, {"name", "ip_pre_pfB_mine.star"}, {"name", "ip_pre_PFb_AWS_EU.star"}, {"content", ""}} {
 		d := pfbFixture(t)
-		d["pfblockerng"].(map[string]any)["scripts"].([]any)[0].(map[string]any)[field] = value
-		refusedAt(t, d, "/pfblockerng/scripts/0/"+field)
+		d["pfblockerng"].(map[string]any)["scripts"].([]any)[0].(map[string]any)[c[0]] = c[1]
+		refusedAt(t, d, "/pfblockerng/scripts/0/"+c[0])
 	}
 	d := pfbFixture(t)
-	d["pfblockerng"].(map[string]any)["scripts"].([]any)[1].(map[string]any)["name"] = "ip_post_mine.star"
+	d["pfblockerng"].(map[string]any)["scripts"].([]any)[1].(map[string]any)["name"] = "ip_pre_other.star"
 	refusedAt(t, d, "/pfblockerng/scripts/1/name")
 	d = pfbFixture(t)
 	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"allowedHosts": []any{"host.example"}})
@@ -239,35 +238,24 @@ func TestPfBlockerNGChanges(t *testing.T) {
 // list names it.
 func TestPfBlockerNGScripts(t *testing.T) {
 	s := seededState(t)
-	list := pfbListMap(map[string]any{"script": "@pre", "postScript": "@post"})
+	list := pfbListMap(map[string]any{"script": "@pre"})
 	delete(list, "id")
 	raw, err := json.Marshal(list)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := mustRun(t, &s, `{"operations":[{"op":"create","collection":"pfblockerng.scripts","localId":"pre","value":{"name":"ip_pre_a.star","content":"x"}},
-		{"op":"create","collection":"pfblockerng.scripts","localId":"post","value":{"name":"ip_post_a.star","content":"y"}},
+	p := mustRun(t, &s, `{"operations":[{"op":"create","collection":"pfblockerng.scripts","localId":"pre","value":{"name":"ip_pre_a.star","content":"y"}},
 		{"op":"create","collection":"pfblockerng.ipLists","localId":"l","value":`+string(raw)+`}]}`)
-	if l := s.Config.PfBlockerNG.IPLists[0]; !strings.HasPrefix(l.Script, "lsc_") || l.Script != p.Created["pre"] || l.PostScript != p.Created["post"] {
+	if l := s.Config.PfBlockerNG.IPLists[0]; !strings.HasPrefix(l.Script, "lsc_") || l.Script != p.Created["pre"] {
 		t.Fatalf("%+v %+v", l, p.Created)
 	}
 	if snap, err := publicSnapshot(s); err != nil || !bytes.Contains(snap.Value, []byte(`"content":"y"`)) {
 		t.Fatalf("snapshot %s %v", snap.Value, err)
 	}
-	for _, id := range p.Created {
-		if !strings.HasPrefix(id, "lsc_") {
-			continue
-		}
-		_, err := run(t, &s, `{"operations":[{"op":"delete","collection":"pfblockerng.scripts","id":"`+id+`","expectedVersion":"`+string(versionOf(&s, objectKey{"pfblockerng.scripts", id}).Version)+`"}]}`)
-		if !strings.Contains(faultText(err), string(changesObjectStillReferenced)) {
-			t.Fatalf("delete: %s", faultText(err))
-		}
-	}
-	// So is a name of the other kind.
 	id := p.Created["pre"]
-	_, err = run(t, &s, `{"operations":[{"op":"replace","collection":"pfblockerng.scripts","id":"`+id+`","expectedVersion":"`+string(versionOf(&s, objectKey{"pfblockerng.scripts", id}).Version)+`","value":{"name":"ip_post_b.star","content":"x"}}]}`)
+	_, err = run(t, &s, `{"operations":[{"op":"delete","collection":"pfblockerng.scripts","id":"`+id+`","expectedVersion":"`+string(versionOf(&s, objectKey{"pfblockerng.scripts", id}).Version)+`"}]}`)
 	if !strings.Contains(faultText(err), string(changesObjectStillReferenced)) {
-		t.Fatalf("rename: %s", faultText(err))
+		t.Fatalf("delete: %s", faultText(err))
 	}
 }
 

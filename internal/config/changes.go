@@ -1366,7 +1366,6 @@ func resolveReferences(v map[string]any, col string, labels map[string]string) {
 			}
 		}
 		resolve(v, "script")
-		resolve(v, "postScript")
 		if feeds, ok := v["feeds"].([]any); ok {
 			for _, f := range feeds {
 				if m, ok := f.(map[string]any); ok {
