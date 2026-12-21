@@ -362,24 +362,32 @@ func TestCheckSets(t *testing.T) {
 }
 
 func TestCheckRefuses(t *testing.T) {
-	c, root := fake(t, `echo '{"fieldErrors":[{"field":"feeds/ipv4.groups[0].feeds[0].url","message":"no s3cret-token here"}],"faults":["broken"],"sets":[]}'; exit 1`)
+	c, root := fake(t, `echo '{"fieldErrors":[{"field":"feeds/ipv4.groups[0].feeds[0].url","message":"no s3cret-token here","code":"from_the_future"},
+		{"field":"feeds/ipv4.groups[0].feeds[1].credential","message":"x","code":"reserved_header","params":{"header":"s3cret-token"}},
+		{"field":"feeds/ipv4.groups[0].feeds[1].credential","message":"without its param","code":"repeated_header"},
+		{"field":"feeds/ipv4.groups[0].feeds[2].url","message":"must match","code":"pattern_mismatch","params":{"pattern":"x"}},
+		{"field":"feeds/ipv4.groups[0].feeds[2].header","message":"x","code":"reserved_value","params":{"value":"x"}},
+		{"field":"extras.ipinfoToken","message":"\"ipinfo-token\" is reserved","code":"reserved_value","params":{"value":"ipinfo-token"}}],"faults":["broken"],"sets":[]}'; exit 1`)
 	if err := os.Remove(filepath.Join(root, "share/list_scripts/ip_pre_pfB_AWS_EU.star")); err != nil {
 		t.Fatal(err)
 	}
 	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
-	if err != nil || len(r.Problems) != 3 || len(r.Sets) != 0 {
+	if err != nil || len(r.Problems) != 8 || len(r.Sets) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	for i, want := range []struct {
 		path string
 		key  msg.Key
-	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/script", scriptMissing}} {
+	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng/ipLists/0/feeds/1/credential", headerReserved}, {"/pfblockerng/ipLists/0/feeds/1/credential", refused},
+		{"/pfblockerng/ipLists/0/feeds/2/source", characters}, {"/pfblockerng/ipLists/0/feeds/2/name", nameReserved}, {"/pfblockerng/ipSettings/ipinfoToken", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/script", scriptMissing}} {
 		if p := r.Problems[i]; p.Path != want.path || p.Message.Key != want.key {
 			t.Errorf("%+v", p)
 		}
 	}
-	if d := r.Problems[0].Message.Params["detail"]; d != "no *** here" {
-		t.Errorf("detail %q", d)
+	for i, want := range map[int]string{0: "no *** here", 1: "***", 5: `"***" is reserved`} {
+		if p := r.Problems[i].Message.Params; p["detail"] != want && p["header"] != want {
+			t.Errorf("%d: %v", i, p)
+		}
 	}
 }
 
@@ -472,14 +480,42 @@ func TestRealCore(t *testing.T) {
 			}
 		}
 	}
-	bad := strings.NewReplacer(`"minute":45`, `"minute":44`, `"name":"Off"`, `"name":"DNSBLIP"`, `http://p.example:3128`, `http://p.example`, `https://y.example/a`, `/etc/passwd`).Replace(declaration)
-	if r, err = c.Check(t.Context(), json.RawMessage(bad), secrets); err != nil || len(r.Problems) == 0 {
-		t.Fatalf("%+v %v", r, err)
+	// Each thing that a saved configuration can still have wrong, and its text's key.
+	declare := func(list, feed, settings string) string {
+		return `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"` + list + `","enabled":true,"family":"ipv4","action":"alias","update":{"every":"daily"},"feeds":[{"name":"a","format":"auto","state":"enabled",` + feed + `}]}],
+			"credentials":[{"id":"crd_1","secrets":{"key":{"secret":"ft"},"user":{"secret":"fu"}}}],
+			"ipSettings":{"scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0}` + settings + `}}}`
 	}
-	for _, p := range r.Problems {
-		t.Logf("%s: %v", p.Path, p.Message)
-		if p.Path == "/pfblockerng" {
-			t.Errorf("%v has no place in the declaration", p.Message)
+	const good = `"source":"https://x.example/"`
+	header := func(name, value string) string {
+		return good + `,"credential":"crd_1","headers":[{"name":"` + name + `","value":"` + value + `"}]`
+	}
+	for _, wrong := range []struct {
+		declaration, path string
+		key               msg.Key
+	}{
+		{declare("DNSBLIP", good, ""), "/ipLists/0/name", nameReserved},
+		{declare("Mine", good+`},{"name":"pfB_Top","format":"auto","state":"enabled",`+good, ""), "/ipLists/0/feeds/1/name", nameReserved},
+		{declare("Mine", `"source":""`, ""), "/ipLists/0/feeds/0/source", sourceRequired},
+		{declare("Mine", `"source":"/etc/passwd"`, ""), "/ipLists/0/feeds/0/source", localSource},
+		{declare("Mine", `"source":"https://u:p@x.example/"`, ""), "/ipLists/0/feeds/0/source", credentialsInSource},
+		{declare("Mine", `"source":"https://x.example/_API_KEY_"`, ""), "/ipLists/0/feeds/0/source", keyPlaceholder},
+		{declare("Mine", `"source":"https://x.example/<a>"`, ""), "/ipLists/0/feeds/0/source", characters},
+		{declare("Mine", `"source":"https://{key}.example/","credential":"crd_1"`, ""), "/ipLists/0/feeds/0/credential", fieldInHost},
+		{declare("Mine", `"source":"ftp://x.example/","credential":"crd_1","headers":[{"name":"X","value":"y"}]`, ""), "/ipLists/0/feeds/0/credential", headersNeedHTTP},
+		{declare("Mine", `"source":"x.example/","credential":"crd_1","userField":"user"`, ""), "/ipLists/0/feeds/0/credential", schemeRequired},
+		{declare("Mine", header("X Y", "z"), ""), "/ipLists/0/feeds/0/credential", headerName},
+		{declare("Mine", header("Host", "z"), ""), "/ipLists/0/feeds/0/credential", headerReserved},
+		{declare("Mine", header(`X","value":"y"},{"name":"x`, "z"), ""), "/ipLists/0/feeds/0/credential", headerTwice},
+		{declare("Mine", header(`X","value":"y"},{"name":"X`, "z"), ""), "/ipLists/0/feeds/0/headers/1", twice},
+		{declare("Mine", header("X", `z\u0001`), ""), "/ipLists/0/feeds/0/credential", headerValue},
+		{declare("Mine", header("Authorization", "z")+`,"userField":"user"`, ""), "/ipLists/0/feeds/0/credential", basicAndAuthorization},
+		{declare("Mine", good, `,"allowedHosts":["10.0.0.0/8","10.0.0.0/8"]`), "/ipSettings/allowedHosts/1", twice},
+		{declare("Mine", good, `,"proxy":{"url":"http://x"}`), "/ipSettings/proxy/url", proxyURL},
+	} {
+		r, err := c.Check(t.Context(), json.RawMessage(wrong.declaration), secrets)
+		if err != nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng"+wrong.path || r.Problems[0].Message.Key != wrong.key {
+			t.Errorf("%s: %+v %v", wrong.key, r, err)
 		}
 	}
 }

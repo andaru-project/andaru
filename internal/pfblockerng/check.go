@@ -29,7 +29,41 @@ const (
 	refused       msg.Key = "pfblockerng.refused"
 	scriptFails   msg.Key = "pfblockerng.scriptFails"
 	scriptMissing msg.Key = "pfblockerng.scriptMissing"
+
+	basicAndAuthorization msg.Key = "pfblockerng.check.basicAndAuthorization"
+	characters            msg.Key = "pfblockerng.check.characters"
+	credentialsInSource   msg.Key = "pfblockerng.check.credentialsInSource"
+	fieldInHost           msg.Key = "pfblockerng.check.fieldInHost"
+	headerName            msg.Key = "pfblockerng.check.headerName"
+	headerReserved        msg.Key = "pfblockerng.check.headerReserved"
+	headerTwice           msg.Key = "pfblockerng.check.headerTwice"
+	headerValue           msg.Key = "pfblockerng.check.headerValue"
+	headersNeedHTTP       msg.Key = "pfblockerng.check.headersNeedHTTP"
+	keyPlaceholder        msg.Key = "pfblockerng.check.keyPlaceholder"
+	localSource           msg.Key = "pfblockerng.check.localSource"
+	proxyURL              msg.Key = "pfblockerng.check.proxy"
+	schemeRequired        msg.Key = "pfblockerng.check.schemeRequired"
+	sourceRequired        msg.Key = "pfblockerng.check.sourceRequired"
+	twice                 msg.Key = "pfblockerng.check.twice"
 )
+
+// checks are the texts of the codes of Core's check that a saved configuration can still end with, but those that problem
+// fills in.
+var checks = map[string]*msg.Error{
+	"api_key_placeholder":      msg.New(keyPlaceholder),
+	"authorization_and_basic":  msg.New(basicAndAuthorization),
+	"credential_field_in_host": msg.New(fieldInHost),
+	"credentials_in_url":       msg.New(credentialsInSource),
+	"credentials_need_http":    msg.New(headersNeedHTTP),
+	"credentials_need_scheme":  msg.New(schemeRequired),
+	"duplicate_key":            msg.New(twice),
+	"invalid_header_name":      msg.New(headerName),
+	"invalid_proxy_url":        msg.New(proxyURL),
+	"local_path":               msg.New(localSource),
+	"pattern_mismatch":         msg.New(characters),
+	"reserved_group_name":      msg.New(nameReserved),
+	"url_required":             msg.New(sourceRequired),
+}
 
 const (
 	// SettingsFile is where the settings document is placed for Core.
@@ -114,9 +148,12 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	}
 	document := encode(s.document(values(secrets)))
 	var answer struct {
-		FieldErrors []struct{ Field, Message string }
-		Faults      []string
-		Sets        []struct{ Name, Family, Resource string }
+		FieldErrors []struct {
+			Field, Message, Code string
+			Params               map[string]any
+		}
+		Faults []string
+		Sets   []struct{ Name, Family, Resource string }
 	}
 	inForce, err := c.inForce()
 	if err != nil {
@@ -136,14 +173,28 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	if err != nil {
 		return failed(err)
 	}
-	problem := func(path, text string) {
-		r.Problems = append(r.Problems, Problem{path, msg.Wrap(refused, errors.New(redact.Text(text, forms)))})
-	}
 	for _, e := range answer.FieldErrors {
-		problem(s.path(e.Field), e.Message)
+		path, header := s.path(e.Field), map[string]any{}
+		if name, ok := e.Params["header"].(string); ok {
+			header["header"] = redact.Text(name, forms)
+		}
+		m := checks[e.Code]
+		switch {
+		case e.Code == "reserved_value" && strings.HasSuffix(path, "/name"):
+			m = msg.New(nameReserved)
+		case e.Code == "invalid_header_value" && len(header) > 0:
+			m = msg.New(headerValue).With(header)
+		case e.Code == "repeated_header" && len(header) > 0:
+			m = msg.New(headerTwice).With(header)
+		case e.Code == "reserved_header" && len(header) > 0:
+			m = msg.New(headerReserved).With(header)
+		case m == nil:
+			m = msg.Wrap(refused, errors.New(redact.Text(e.Message, forms)))
+		}
+		r.Problems = append(r.Problems, Problem{path, m})
 	}
 	for _, fault := range answer.Faults {
-		problem("/pfblockerng", fault)
+		r.Problems = append(r.Problems, Problem{"/pfblockerng", msg.Wrap(refused, errors.New(redact.Text(fault, forms)))})
 	}
 	// Core finds a script that is not there only when it runs it.
 	for i, l := range s.IPLists {
