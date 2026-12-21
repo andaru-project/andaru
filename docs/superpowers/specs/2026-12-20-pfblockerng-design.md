@@ -5,7 +5,7 @@ Issue: [#112](https://github.com/andaru-project/andaru/issues/112). pfBlockerNG'
 [pfBlockerNG/pfBlockerNG#4739](https://github.com/pfBlockerNG/pfBlockerNG/issues/4739), done but for the gaps below.
 
 Read at `1cda9ad0` (Andaru) and `e4cf1f136` (pfBlockerNG's `devel`). Nothing here was run, except where it says so.
-Slices 1 to 3, and 4a of [slice 4](#slices), are built.
+Slices 1 to 3, and 4a to 4b-2 of [slice 4](#slices), are built.
 
 ## Decision
 
@@ -85,7 +85,8 @@ configuration holds them, so a backup has them too. The engine refuses any name 
 
 **Hooks** (owner, 2026-12-20) are Starlark only. They run around an Update in Core, as its user, and may start programs as
 that user (pfBlockerNG `6a2e5f90e`). No other kind is accepted. Andaru's configuration holds them, and `andaru realize`
-writes them to `/run/pfblockerng/hooks`, which Core can read and not change. They are built with slice 4b-2.
+writes them to `/run/pfblockerng/hooks`, which Core can read and not change. They are a pull request of their own, after slice
+4b-2.
 
 **Local `file://` feeds** are supported, from a list of allowed folders (owner, 2026-12-20). Andaru has one:
 `/var/lib/pfblockerng/feeds`, which is root's. The URL of a list is `file:///var/lib/pfblockerng/feeds/<name>`, and the
@@ -111,7 +112,6 @@ the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLis
 | `update` | `updateFrequency`, `schedule.groups` | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
 | `downloadFrom` | `bindAddress` | An IP address of the box. Core uses it for every download but `rsync` |
 | `script` | `preScript` | What changes a download before it is read: the ID of a script of the administrator's own, or the file name of one that pfBlockerNG ships |
-| `postScript` | `postScript` | A script that runs after the download was read. It changes no address, see below. pfBlockerNG ships none |
 | `entries`, `resolveEntries` | `customList`, `whoisConvert` | The text typed by hand; whether it holds domains and AS numbers to look up |
 | `feeds` | `feeds` | See below |
 
@@ -126,17 +126,16 @@ a set of credentials: `credential`, `userField`, `passwordField` and `headers`. 
 value stands for one of the set's values.
 
 **A script** (`pfblockerng.scripts`) is a list script of the administrator's own, in Starlark: a `name`, which is its file
-name (`ip_pre_….star` for a `script`, `ip_post_….star` for a `postScript`), a `description` and its `content`. Up to 32 of at
+name (`ip_pre_….star`), a `description` and its `content`. Up to 32 of at
 most 65,536 characters each. They are in the configuration, so backups and the history have them. One that a list names cannot be
 deleted.
 
-- **A `postScript` does not change what is in the list.** Core reads the download into the list first and then runs the script
-  on a copy of the download, which it drops afterwards. It looks at what the script made of the copy only when the
-  download gave no address: without any content there the list becomes empty, else it keeps what it had. This is how pfSense's own
-  post-scripts work too, those in shell and Python, which may also have done something besides. A Starlark script cannot. Tried with
-  Core at the image's pin: a script that returned another address changed nothing. Slice 5 decides whether the page offers one.
-- **The names of the scripts that pfBlockerNG ships are refused.** If a later image ships one of the same name, its own
-  stands. The check refuses the next apply then, and the next save that changes pfBlockerNG's settings or a secret they use.
+- **Andaru has no `postScript`.** Core reads the download into the list first and then runs such a script on a copy of
+  the download, which it drops afterwards: a Starlark one cannot change the list (tried in slice 4b-1). The document states
+  Core's `postScript` empty.
+- **A name that starts with `ip_pre_pfB_`, in any letter case, is refused.** pfBlockerNG keeps those for the scripts it
+  ships, now and later (`ip_pre_pfB_AWS_EU.star`, `ip_pre_pfB_ProjectHoneyPot.star`), and Core refuses to save such a
+  script.
 - **A save and the preflight run each script's top level** in `pfb-core --star-script`, Core's own interpreter, and look for
   its `transform`. Core's API has no check, and would find a mistake only in an Update, where the list stays as it was and
   only the log says why. What a script does with a list's text is not tried.
@@ -178,13 +177,16 @@ Without this object each of these fields has Core's own default, and the lists c
 - **A Deny list with a narrowed rule goes to Core as `Alias_Deny`** with the class `deny`: one with zones, addresses, `not`
   or ports on either of its directions. From pfBlockerNG#5119 on, Core takes an address out of a list only when an earlier
   one blocks it in at least the same directions, and it cannot know what Andaru's rule leaves out. As an alias list, it
-  stands in for no other list and no other list for it. The set's name, its class and Andaru's rules stay the same. This has
-  its effect once slice 4b-2 raises the image's pin to a Core with #5119. The present one treats the list as it treats a
-  direct Deny list.
+  stands in for no other list and no other list for it. The set's name, its class and Andaru's rules stay the same.
 - **Refused before Core sees it:** what the tables above exclude, references to what is not there, and a credential field
   that its set does not have, which Core would find only at the download. Everything else is Core's to judge.
 - **Refused on Core's answer:** what it refuses, and a list that it names no set for, as its name is that of a combined one
-  (`Deny_Aggregated`).
+  (`Deny_Aggregated`). Each code of Core's check that a saved configuration can still end with has a text of Andaru's, in
+  Andaru's words for the fields (`checks` in `internal/pfblockerng/check.go`); another code keeps Core's English as the
+  detail of a text that says Core refused the setting.
+- **A web page, XML or JSON is no list** (`requireConverterScripts`, always on and no setting, owner 2026-12-21): the feed
+  fails with a reason that says to choose a script for it, or an address that has the list as plain text. Without it,
+  Core would read the text of a page for addresses.
 - **Inverting a list** (pfSense's "Invert Source/Destination") is left out: the negation of a list that no Update has filled
   yet is every address.
 
@@ -204,7 +206,15 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
   engine keeps a hash of each feed's source, and asks for the download when one differs from the configuration's, or when
   the content may come from another source since. Another value of a secret counts as another source where the secret is part
   of the address or of a header (`{field}`), and not where it only signs in. It asks once for each change, whatever becomes of it: after a failure it
-  asks without a download, unless Core did not run the Update at all. A list or a feed that is off has no source, as Core drops its
+  asks without a download, unless Core did not run the Update at all.
+- **A feed whose new source fails to download keeps the old one's entries.** The engine knows it from the failures
+  (below), and says so. Core tries such a feed again by itself (tried with Core at the image's pin): it marks a feed whose
+  download failed, and its scheduler starts a `retry` Update for it at a quarter hour with nothing else due, which asks the
+  new source. So does any Update that is asked for, also one without a download. It does neither while scheduled Updates are
+  off, nor for a list that is never updated, and not after `maxFailures` tries in a row. While scheduled Updates are off, the
+  engine asks again itself: an Update after its own that succeeded with such a feed counts as one that did not, so the
+  next one waits as after a failure, and it downloads only what failed. A list that is never updated is not downloaded
+  by any Update but "Update now", which the gaps below say. A list or a feed that is off has no source, as Core drops its
   content.
 - **A feed on `hold` keeps the list it has,** also when its source changed and in an Update that downloads: Core downloads such a
   feed once. With a script, its old download is read again. When the feed is turned on again, the new source comes with
@@ -489,24 +499,30 @@ and wait for no slice but need the shared package. DNS group policies are slice 
   node_exporter's systemd collector gets both services then: it is a text of its own in the rendered files.
 - A program that does not run for 30 s although a list is on, and an Update that fails as a whole or that Core does not take, are notifications, each
   raised once and cleared when it is right again. Neither says why: that is in the journal.
-- A list that fails to download becomes one with slice 4b-2. It names the list and
-  carries Core's code for the failure. They carry no URL, no header and no text from a server, neither in the message nor in
-  its arguments, because a feed's URL can hold a key.
+- **Lists and feeds that fail** are one notification, with a line for each that names the list, its family, the feed
+  and the reason; one line takes the rest when they are more than a notification holds. The engine reads Core's
+  `GetUpdateFailures` once it has started and after each Update, and `GET /api/v1/pfblockerng/status` shows them too, with
+  since when. A list keeps what it had where a failure says nothing else; the reasons that mean otherwise say so (some
+  AS numbers resolved, a script left out, a name taken, a set the firewall did not take whole). Each of Core's codes for an
+  IP list has a text, and codes that mean the same to a person share one (`failures` in
+  `internal/pfblockerng/failures.go`). The reason holds no URL, no header and no text of Core's or a server's, neither in
+  the message nor in its arguments, because a feed's URL can hold a key: of Core's params only `status`, `kind`, `lines`
+  and `skipped` are taken, by their type. `member_refused`, `rows_left_out` and `regex_feed_heavy` are no failure: the
+  list is made and in force, and a person can do nothing about them; neither shows them. The notification is said again only
+  when a line changes, not when only the time of a failure does.
 
 ## Gaps in pfBlockerNG, to close there
 
 | Gap | Effect | Needed by |
 | --- | --- | --- |
-| `--check-settings` gives English messages, in `fieldErrors` and `faults` | Each has to be a code with arguments, to be translated. Until then they are the detail of a translated message | Slice 4 |
 | `GetUpdate` does not say which revision of the settings an Update applied | The engine works it out from the settings file that was there before and after the Update | None |
 | An `apply` Update leaves a list as it is when its script or its source changed | The engine asks for a `manual` one | None |
-| Only a forced download of every feed follows a changed source, and not for a list that is never updated (`Never`) | One changed URL downloads all feeds again. On a list that is never updated it has no effect | None |
+| Only a forced download of every feed follows a changed source, and not for a list that is never updated (`Never`) | One changed URL downloads all feeds again. On a list that is never updated it has no effect, and no failure says so | None |
 | `GetSchedule` keeps a feed's `lastSuccessfulCheck` by its name | After its source changed, a feed shows the old source's last check until the next one | None |
 | `GetSchedule` gives no `lastSuccessfulCheck` for a feed that only an `apply` or `manual` Update has downloaded | A new feed shows no check until its first scheduled one | Slice 5 |
 | Core's API has no check for a list script | Andaru runs `pfb-core --star-script` itself | None |
 | `--check-settings` accepts a feed's set of credentials, and a list script, that do not exist | Andaru checks both itself, as Core finds out only at the download | None |
 | Core signs in to no `rsync` server, and uses no chosen source address for one | Andaru refuses credentials for such a feed | None |
-| With a settings file, an Update's issues go to the log only | No notification of a failed download. Core's API should answer them, as the codes it already has | Slice 4b-2 |
 | With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
 | Core reads `dns_platform.json` in its state folder only | It needs a flag for the path | Slice 7 |
 | In forward mode an unknown name of the local domain goes to the public server | Unbound answers "no such name" today; pfB-DNS has to do the same | Slice 7 |
@@ -525,7 +541,7 @@ Each is a pull request that leaves `main` working.
 | 1 | The table is listed without its elements | Nothing |
 | 2 | Both programs in the image, units, users, sandboxes. Neither starts before there is a settings file | Nothing |
 | 3 | The filter declares the sets, fills them under the lock, and has the rules and counters, without options for each list | Nothing |
-| 4 | In three pull requests: 4a up to `AndaruServices`; 4b-1 the rest and the administrator's own scripts; 4b-2 hooks, a newer Core, and notifications of single lists that fail. IP lists in the configuration and the API, the settings file, the check, the protocol, ports, other side and interfaces of each list, `andaru realize` starting and stopping both programs, both units in `AndaruServices`; the engine's client for Core's API, Updates, notifications | API and CLI |
+| 4 | In three pull requests: 4a up to `AndaruServices`; 4b-1 the rest and the administrator's own scripts; 4b-2 a newer Core, its checks in the user's language, and lists that fail; hooks follow in a pull request of their own. IP lists in the configuration and the API, the settings file, the check, the protocol, ports, other side and interfaces of each list, `andaru realize` starting and stopping both programs, both units in `AndaruServices`; the engine's client for Core's API, Updates, notifications | API and CLI |
 | 5 | The pfBlockerNG menu with General, IP, Update and Feeds: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
 | 6 | GeoIP, reputation, suppression, temporary unlocks, Kill States | Countries, exceptions |
 | 7 | pfB-DNS takes port 53, and Network > DNS says so; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |
