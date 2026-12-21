@@ -208,10 +208,11 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
   of the address or of a header (`{field}`), and not where it only signs in. It asks once for each change, whatever becomes of it: after a failure it
   asks without a download, unless Core did not run the Update at all.
 - **A feed whose new source fails to download keeps the old one's entries.** The engine knows it from the failures
-  (below), and says so. Core tries such a feed again by itself (tried with Core at the image's pin): it marks a feed whose
-  download failed, and its scheduler starts a `retry` Update for it at a quarter hour with nothing else due, which asks the
-  new source. So does any Update that is asked for, also one without a download. It does neither while scheduled Updates are
-  off, nor for a list that is never updated, and not after `maxFailures` tries in a row. While scheduled Updates are off, the
+  (below), and says so. Core tries such a feed again by itself: it marks a feed whose download failed, and its scheduler
+  starts a `retry` Update for it at a quarter hour with nothing else due, which asks the new source. Any other Update asks
+  it too, one of Core's schedule and one asked for without a download alike (tried with Core at the image's pin). Core
+  does not try it again while scheduled Updates are off (tried), nor for a list that is never updated, and not after
+  `maxFailures` tries in a row. While scheduled Updates are off, the
   engine asks again itself: an Update after its own that succeeded with such a feed counts as one that did not, so the
   next one waits as after a failure, and it downloads only what failed. A list that is never updated is not downloaded
   by any Update but "Update now", which the gaps below say. A list or a feed that is off has no source, as Core drops its
