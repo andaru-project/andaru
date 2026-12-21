@@ -507,15 +507,17 @@ and wait for no slice but need the shared package. DNS group policies are slice 
   node_exporter's systemd collector gets both services then: it is a text of its own in the rendered files.
 - A program that does not run for 30 s although a list is on, and an Update that fails as a whole or that Core does not take, are notifications, each
   raised once and cleared when it is right again. Neither says why: that is in the journal.
-- **Lists and feeds that fail** are one notification, with a line for each that names the list, its family, the feed
-  and the reason; one line takes the rest when they are more than a notification holds. The engine reads Core's
-  `GetUpdateFailures` once it has started and after each Update, and `GET /api/v1/pfblockerng/status` shows them too, with
+- **Lists and feeds that fail** are one notification, with a line for each list or feed that names the list, its
+  family, the feed and the first reason (Core may keep a script's failure beside a later download's), and one for each
+  failure of what the lists share; one line takes the rest when they are more than a notification holds. The engine reads
+  Core's `GetUpdateFailures` once it has started, also while an Update runs, and after each Update, and `GET /api/v1/pfblockerng/status` shows them too, with
   since when. A list keeps what it had where a failure says nothing else; the reasons that mean otherwise say so (some
-  AS numbers resolved, a script left out, a name taken, a set the firewall did not take whole). Each of Core's codes for an
+  AS numbers resolved, a script left out, a name taken, a set the firewall may not have taken). Each of Core's codes for an
   IP list has a text, and codes that mean the same to a person share one (`failures` in
   `internal/pfblockerng/failures.go`). The reason holds no URL, no header and no text of Core's or a server's, neither in
   the message nor in its arguments, because a feed's URL can hold a key: of Core's params only `status`, `kind`, `lines`
-  and `skipped` are taken, by their type. `member_refused`, `rows_left_out` and `regex_feed_heavy` are no failure: the
+  and `skipped` are taken, as whole numbers in range or a known kind; one that does not read gives the code's text
+  without it. `member_refused`, `rows_left_out` and `regex_feed_heavy` are no failure: the
   list is made and in force, and a person can do nothing about them; neither shows them. The notification is said again only
   when a line changes, not when only the time of a failure does.
 
