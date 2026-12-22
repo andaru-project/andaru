@@ -141,15 +141,15 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	if r.Problems, err = c.scripts(ctx, s.Scripts, listScripts, forms); err != nil {
 		return failed(err)
 	}
-	hooks := []Script{}
+	var hooks []Script
 	for _, h := range s.Hooks {
-		hooks = append(hooks, Script{ID: h.ID, Name: h.Name, Content: h.Content + hookShim})
+		hooks = append(hooks, Script{Name: h.Name, Content: h.Content + hookShim})
 	}
-	if problems, err := c.scripts(ctx, hooks, hookScripts, forms); err != nil {
+	problems, err := c.scripts(ctx, hooks, hookScripts, forms)
+	if err != nil {
 		return failed(err)
-	} else {
-		r.Problems = append(r.Problems, problems...)
 	}
+	r.Problems = append(r.Problems, problems...)
 	if !on {
 		if len(r.Problems) == 0 {
 			return nil, nil
@@ -296,12 +296,12 @@ var (
 // engine, which is root: here it is nothing, so a hook that uses it at its top level, which Core would run as its own user,
 // does not load. A hook that names its own http does not load either.
 // shortcut: such a hook is refused although Core would run it; Core's check of a hook, if it gets one, replaces this.
-// Core gives a hook run() too, which starts a program that can read the settings file with the feeds' keys. On Andaru a
-// hook may not start one: the check defines no run, so Starlark's resolver refuses a hook that names it, wherever.
 const hookShim = "\nhttp = None\n"
 
-// runUndefined is the resolver's refusal of the name run, at a line and column of a hook's own file.
-var runUndefined = regexp.MustCompile(`^\d+:\d+: undefined: run($| )`)
+// runUndefined is the resolver's refusal of the name run, at a line and column of a hook's own file. Core gives a hook
+// run() too, which starts a program that can read the settings file with the feeds' keys. On Andaru a hook may not start
+// one: the check defines no run, so Starlark's resolver refuses a hook that names it, wherever.
+var runUndefined = regexp.MustCompile(`^cannot load \S+: \S+:\d+:\d+: undefined: run( |$)`)
 
 // scripts has Core load the administrator's scripts as an Update does, without calling them: Core has no check of its own
 // for one, and would find a mistake at the download only, or for a hook in the log only.
@@ -335,11 +335,12 @@ func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, fo
 			if !found {
 				detail = err.Error()
 			}
-			if own, ok := strings.CutPrefix(detail, "cannot load "+scripts[i].Name+": "+filepath.Join(dir, scripts[i].Name)+":"); ok && kind == hookScripts && runUndefined.MatchString(own) {
-				out = append(out, Problem{fmt.Sprintf("/pfblockerng/%s/%d/content", kind.field, i), msg.New(hookRun)})
-				continue
+			detail = strings.ReplaceAll(detail, dir+"/", "")
+			m := msg.Wrap(scriptFails, errors.New(redact.Text(detail, forms)))
+			if kind == hookScripts && runUndefined.MatchString(detail) {
+				m = msg.New(hookRun)
 			}
-			out = append(out, Problem{fmt.Sprintf("/pfblockerng/%s/%d/content", kind.field, i), msg.Wrap(scriptFails, errors.New(redact.Text(strings.ReplaceAll(detail, dir+"/", ""), forms)))})
+			out = append(out, Problem{fmt.Sprintf("/pfblockerng/%s/%d/content", kind.field, i), m})
 		} else if err != nil {
 			return nil, err
 		}
@@ -450,8 +451,6 @@ var (
 	coreSchedule = regexp.MustCompile(`^schedule\.groups\[(\d+)\]`)
 	coreValue    = regexp.MustCompile(`^credentials\.sets\[(\d+)\](?:\.values\[(\d+)\])?`)
 	coreSetting  = regexp.MustCompile(`^([a-z/]+\.\w+)(?:\[(\d+)\])?`)
-	coreHook     = regexp.MustCompile(`^hooks\.rows\[(\d+)\](?:\.(\w+))?`)
-	hookFields   = map[string]string{"script": "/name", "timeout": "/timeout", "enabled": "/enabled"}
 )
 
 // path is where the declaration has a field of Core's document; the section when it is nowhere in it.
@@ -504,12 +503,6 @@ func (s *Settings) path(field string) string {
 				out += "/secrets/" + sortedKeys(c.Secrets)[j]
 			}
 			return out
-		}
-		return section
-	}
-	if m := coreHook.FindStringSubmatch(field); m != nil {
-		if i, err := strconv.Atoi(m[1]); err == nil && i < len(s.Hooks) {
-			return fmt.Sprintf("%s/hooks/%d%s", section, i, hookFields[m[2]])
 		}
 		return section
 	}

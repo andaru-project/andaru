@@ -214,18 +214,8 @@ func TestPaths(t *testing.T) {
 		"something":                                         p,
 		"":                                                  p,
 		"feeds/ipv4.groups[99999999999999999999].feeds[0].": p,
-		"hooks.rows[0].script":                              p,
 	} {
 		if got := s.path(field); got != want {
-			t.Errorf("%s: %s, not %s", field, got, want)
-		}
-	}
-	h, err := Read(json.RawMessage(withHooks))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for field, want := range map[string]string{"hooks.rows[1].script": p + "/hooks/1/name", "hooks.rows[0].timeout": p + "/hooks/0/timeout", "hooks.rows[0]": p + "/hooks/0", "hooks.rows[2].when": p} {
-		if got := h.path(field); got != want {
 			t.Errorf("%s: %s, not %s", field, got, want)
 		}
 	}
@@ -309,8 +299,8 @@ func TestHooks(t *testing.T) {
 		return out.Projections.Hooks.Values.Rows, out.Revision
 	}
 	rows, was := file(withHooks)
-	want := []map[string]any{{"id": "0", "when": "post", "script": "hook_post_b.star", "description": "", "timeout": 60.0, "enabled": false},
-		{"id": "1", "when": "pre", "script": "hook_pre_a.star", "description": "", "timeout": 5.0, "enabled": true}}
+	want := []map[string]any{{"id": "0", "when": "post", "script": "hook_post_b.star", "timeout": 60.0, "enabled": false},
+		{"id": "1", "when": "pre", "script": "hook_pre_a.star", "timeout": 5.0, "enabled": true}}
 	if !slices.EqualFunc(rows, want, maps.Equal) {
 		t.Errorf("%v", rows)
 	}
@@ -384,7 +374,6 @@ dir=$(dirname "$(sed -n 's/.*"script": "\(.*\)".*/\1/p' "$doc")")
 grep -q list_scripts "$doc" && { echo "the shipped scripts' folder" >&2; exit 1; }
 for s in $(sed -n 's/^load("\([^"]*\)", t[0-9]*="hook").*/\1/p' "$dir/andaru_check.star"); do
 	tail -n 1 "$dir/$s" | grep -qx 'http = None' || { echo "$s: http is there" >&2; exit 1; }
-	grep -q 'run = ' "$dir/$s" && { echo "$s: run is defined" >&2; exit 1; }
 	grep -q '^    run(' "$dir/$s" && { echo "Starlark script $dir/andaru_check.star failed: cannot load $s: $dir/$s:3:5: undefined: run" >&2; exit 1; }
 	grep -q 'def hook' "$dir/$s" || { echo "Starlark script $dir/andaru_check.star failed: cannot load $s: $dir/$s:1:1: no hook" >&2; exit 1; }
 done`
@@ -632,6 +621,7 @@ func TestRealCore(t *testing.T) {
 		{"pass", "pass(", scriptFails},
 		{"pass", "run(['touch', '" + marker + "'])", hookRun},
 		{"http.get", "run(['touch', '" + marker + "'])\\n    http.get", hookRun},
+		{"http.get", "runs(['touch', '" + marker + "'])\\n    http.get", scriptFails},
 		{"def hook(ctx):\\n    http", "run(['touch', '" + marker + "'])\\ndef hook(ctx):\\n    http", hookRun},
 		{"def hook(ctx):\\n    http", "http.get('http://192.0.2.1/')\\ndef hook(ctx):\\n    http", scriptFails},
 		{"def hook(ctx):\\n    http", "def hook(ctx):\\n    run = print\\n    run('x')\\n    http", ""},
