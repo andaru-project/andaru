@@ -143,7 +143,7 @@ export function CredentialsModal({ api, saved, index, onClose, onSaved, onSessio
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.credentials.notSaved')}>{failure}</Alert>}
-          <Text size="sm" c="dimmed">{t('pfb.credentials.intro')}</Text>
+          <Text size="sm" c="dimmed">{t(saved ? 'pfb.credentials.introEdit' : 'pfb.credentials.intro')}</Text>
           <TextInput data-autofocus label={t('common.name')} required maxLength={128} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
           <TextInput label={t('common.description')} maxLength={4096} value={description} error={errors.get('description')} onChange={(e) => setDescription(e.currentTarget.value)} />
           <Stack gap="xs">

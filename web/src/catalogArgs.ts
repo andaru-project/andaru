@@ -3817,6 +3817,7 @@ export interface CatalogArgs {
   "pfb.credentials.fieldsHelp": { example: string | number };
   "pfb.credentials.inUse": Record<never, never>;
   "pfb.credentials.intro": Record<never, never>;
+  "pfb.credentials.introEdit": Record<never, never>;
   "pfb.credentials.none": Record<never, never>;
   "pfb.credentials.notSaved": Record<never, never>;
   "pfb.credentials.removeField": { number: string | number };
