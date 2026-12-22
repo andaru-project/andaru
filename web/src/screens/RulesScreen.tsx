@@ -9,7 +9,8 @@ import { ApiError, reportError, type ApiClient } from '../api';
 import { ruleLists } from '../dynamicAlias';
 import { formatAddressAlias, formatPortAlias } from '../format';
 import { locale, t } from '../i18n';
-import { firewallZone, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
+import { actionColor, directions, familyName, listFigures, placedLists } from '../pfblockerng';
+import { firewallZone, type FirewallCounters, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { usePolledResource, useResource } from '../useResource';
 import { CounterFigures, PolicyFigures } from './FirewallCounters';
@@ -144,6 +145,58 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
   );
 }
 
+type PlacedList = NonNullable<NonNullable<Snapshot['value']['pfblockerng']>['ipLists']>[number];
+
+const number = new Intl.NumberFormat(locale);
+
+// ListRules are the rules of pfBlockerNG's lists that stand together at one place among the others: read only, each
+// with what the firewall holds of its list and what it matched when the counters can be read.
+function ListRules({ lists, counters, after }: { lists: PlacedList[]; counters?: FirewallCounters; after: boolean }) {
+  if (lists.length === 0) return null;
+  const id = after ? 'list-rules-after' : 'list-rules-before';
+  return (
+    <Paper component="section" withBorder p="md" aria-labelledby={id}>
+      <Title order={3} size="h5" id={id}>{t(after ? 'rules.lists.after' : 'rules.lists.before')}</Title>
+      <Text size="sm" c="dimmed" mb="xs">{t('rules.lists.intro')}</Text>
+      <ScrollArea>
+        <Table className="data-table" verticalSpacing="xs" aria-labelledby={id}>
+          <Table.Thead><Table.Tr><Table.Th>{t('rules.column.action')}</Table.Th><Table.Th>{t('rules.lists.column.list')}</Table.Th>{counters && <Table.Th>{t('rules.lists.column.held')}</Table.Th>}{counters && <Table.Th>{t('rules.column.traffic')}</Table.Th>}</Table.Tr></Table.Thead>
+          <Table.Tbody>
+            {lists.map((l) => {
+              const f = listFigures(counters, l);
+              return (
+                <Table.Tr key={l.id}>
+                  <Table.Td data-label={t('rules.column.action')}>
+                    <Badge variant="light" color={actionColor[l.action]}>{t(`pfb.action.${l.action as 'deny' | 'permit' | 'match'}`)}</Badge>
+                    <Text size="xs" c="dimmed">{directions(l)}</Text>
+                  </Table.Td>
+                  <Table.Td data-label={t('rules.lists.column.list')}>
+                    <Anchor component={Link} to={`/pfblockerng/ip?family=${l.family}&list=${encodeURIComponent(l.id)}`} size="sm" fw={600}>{l.name}</Anchor>
+                    <Text size="xs" c="dimmed">{familyName[l.family]}</Text>
+                  </Table.Td>
+                  {f && (
+                    <Table.Td data-label={t('rules.lists.column.held')}>
+                      <Text size="sm" className="tabular" c={f.held && f.entries !== 0 ? undefined : 'dimmed'}>
+                        {!f.held ? t('pfb.lists.firewall.notHeld') : f.entries === null ? t('pfb.lists.firewall.entriesUnknown') : f.entries === 0 ? t('rules.lists.empty') : t('pfb.lists.firewall.entries', { count: f.entries, number: number.format(f.entries) })}
+                      </Text>
+                    </Table.Td>
+                  )}
+                  {f && (
+                    <Table.Td data-label={t('rules.column.traffic')}>
+                      {f.held && <CounterFigures count={f.hits} blocked={false} />}
+                      {f.held && f.sinceLoad && <Text size="xs" c="dimmed">{t('pfb.lists.firewall.sinceLoad')}</Text>}
+                    </Table.Td>
+                  )}
+                </Table.Tr>
+              );
+            })}
+          </Table.Tbody>
+        </Table>
+      </ScrollArea>
+    </Paper>
+  );
+}
+
 export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScreenProps) {
   const canWrite = session.capabilities.includes('configuration.write');
   // The rules with their versions, and the configuration they name things from. They are two reads: when a save
@@ -233,6 +286,8 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           }
           // The forwards the filter lets in by itself: enabled ones that translate and keep their own rule.
           const forwards = (snapshot.value.nat?.portForwards ?? []).filter((forward) => forward.enabled && !forward.noRedirect && forward.filterRule === 'auto').length;
+          // pfBlockerNG's lists that have a rule, before and after the port forwards and own rules.
+          const lists = placedLists(snapshot.value.pfblockerng?.ipLists ?? [], snapshot.value.pfblockerng?.ipSettings?.place);
 
           const title = (id: UniqueIdentifier) => byID.get(String(id))?.value.name ?? t('rules.drag.theRule');
           const place = (id: UniqueIdentifier) => t('common.drag.place', { position: order.indexOf(String(id)) + 1, total: order.length });
@@ -270,6 +325,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
                   </ul>
                 </Paper>
               )}
+              <ListRules lists={lists.before} counters={firewallCounters} after={false} />
               {list.items.length === 0 ? (
                 <Alert role="status" title={t('rules.empty.title')}>{t(management ? 'rules.empty.dropped' : 'rules.empty.none')}</Alert>
               ) : (
@@ -294,9 +350,10 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
                     </SortableContext>
                   </DndContext>
                   {shown.length === 0 && <Text c="dimmed" size="sm">{t('rules.filter.noMatch')}</Text>}
-                  {management && <Text c="dimmed" size="sm">{t('rules.elseDropped')}</Text>}
                 </>
               )}
+              <ListRules lists={lists.after} counters={firewallCounters} after />
+              {management && list.items.length > 0 && <Text c="dimmed" size="sm">{t('rules.elseDropped')}</Text>}
               {management && firewallCounters && <PolicyFigures policies={firewallCounters.policies} />}
               {editing && (
                 <RuleEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} rule={editing === 'new' ? undefined : editing.value} snapshot={snapshot} onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onAbandoned={setError}

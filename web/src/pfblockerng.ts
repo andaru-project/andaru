@@ -142,6 +142,29 @@ export function listFigures(counters: FirewallCounters | undefined, list: { id: 
   return { held: true, entries: count(set.entries), hits, sinceLoad: list.action === 'match' };
 }
 
+// The color of a list's action, and the directions its rule takes, as the lists' tables show them.
+export const actionColor: Record<string, string> = { deny: 'red', permit: 'green', match: 'blue', alias: 'gray' };
+
+export function directions(list: Pick<PfbIPList, 'action' | 'inbound' | 'outbound'>): string {
+  if (list.action === 'alias') return t('pfb.lists.noRule');
+  const narrowed = (r?: { zones?: string[]; addresses?: string[]; ports?: string[] }) => Boolean(r && ((r.zones?.length ?? 0) + (r.addresses?.length ?? 0) + (r.ports?.length ?? 0) > 0));
+  const both = Boolean(list.inbound && list.outbound);
+  const base = both ? t('pfb.lists.dir.both') : list.inbound ? t('pfb.lists.dir.inbound') : list.outbound ? t('pfb.lists.dir.outbound') : t('pfb.lists.dir.none');
+  return narrowed(list.inbound) || narrowed(list.outbound) ? t('pfb.lists.dir.narrowed', { directions: base }) : base;
+}
+
+// placedLists are the lists with a rule as Firewall › Rules shows them: those before the port forwards and own rules,
+// and those after, as internal/render places them. Each part is in Core's order, by the resource of the set,
+// ip-set/<name>/<family>; Match lines come first, then Permit, then Deny. A list that is off has no rule.
+export function placedLists<L extends Pick<PfbIPList, 'name' | 'family' | 'enabled' | 'action' | 'inbound' | 'outbound'>>(lists: L[], place: string | undefined) {
+  const id = (l: L) => `ip-set/${l.name}/${l.family}`;
+  const ruled = lists.filter((l) => l.enabled && (l.inbound || l.outbound)).sort((a, b) => (id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0));
+  const [match, permit, deny] = (['match', 'permit', 'deny'] as const).map((a) => ruled.filter((l) => l.action === a));
+  if (place === 'ownBeforeDeny') return { before: [...match, ...permit], after: deny };
+  if (place === 'ownFirst') return { before: match, after: [...permit, ...deny] };
+  return { before: [...match, ...permit, ...deny], after: [] };
+}
+
 // combinedEntries are the entries of each family's set of a combined list, in the loaded rules.
 export function combinedEntries(counters: FirewallCounters | undefined, c: PfbClass): Array<{ family: PfbFamily; entries: number | null }> {
   return Object.entries(counters?.sets ?? {}).filter(([, s]) => s?.list === `combined:${c}`)

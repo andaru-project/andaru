@@ -289,6 +289,8 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
 
           return (
             <Stack>
+              {/* The lists' addresses are in the firewall, not in the configuration this traces. */}
+              {activeConfig.pfblockerng?.ipLists?.some((l) => l.enabled) && <Text size="sm" c="dimmed">{t('traffic.pfbLists')}</Text>}
               <Card withBorder radius="md" p="md">
                 <form ref={formRef} onSubmit={submit} noValidate>
                   <Stack gap="sm">

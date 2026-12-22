@@ -32,10 +32,10 @@ const status: PfbStatus = {
   failures: [{ id: 'ipl_1', name: 'Drop', family: 'ipv4', feed: 'drop', since: '2026-12-21T09:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.httpStatus', params: { status: 404 } }, oldSource: true }],
 };
 
-function renderIP(caps = allCaps, onSaved = vi.fn()) {
+function renderIP(caps = allCaps, onSaved = vi.fn(), at = '/pfblockerng/ip') {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
-  return render(<MemoryRouter><PfbIPScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[at]}><PfbIPScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
 }
 
 const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
@@ -102,6 +102,13 @@ describe('PfbIPScreen', () => {
     expect(cell(await screen.findByText('Six', { selector: 'p' }).then((p) => p.closest('tr')!), 'In the firewall').textContent).toBe('Not in the firewall yet');
     fireEvent.click(screen.getByRole('tab', { name: 'General' }));
     expect(await screen.findByText('IPv4: 42')).toBeInTheDocument();
+  });
+
+  it('opens the list that Firewall › Rules links to, on its tab', async () => {
+    routes();
+    renderIP(allCaps, vi.fn(), '/pfblockerng/ip?family=ipv6&list=ipl_3');
+    expect(await screen.findByRole('dialog', { name: 'Edit Six' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'IPv6 (1)' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('shows no firewall column to somebody who may not read the status', async () => {

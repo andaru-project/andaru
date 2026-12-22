@@ -5,10 +5,11 @@ import {
   ActionIcon, Alert, Badge, Button, Checkbox, Group, Paper, Radio, ScrollArea, Stack, Switch, Table, Tabs, Text, Title,
 } from '@mantine/core';
 import { useCallback, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
 import { engineText, locale, t } from '../i18n';
 import {
-  combinedEntries, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbEvery, pfbPlaces, secretPayload,
+  actionColor, combinedEntries, directions, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbEvery, pfbPlaces, secretPayload,
   type PfbClass, type PfbCredentials, type PfbFamily, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus,
 } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -27,7 +28,6 @@ interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; 
 type Tab = 'general' | PfbFamily;
 const tabs: Tab[] = ['general', 'ipv4', 'ipv6'];
 
-const actionColor: Record<string, string> = { deny: 'red', permit: 'green', match: 'blue', alias: 'gray' };
 
 // What the page knows of one list's content: whether it is in force and how far, and what failed. It infers no time:
 // Core's check time is the only one it shows.
@@ -82,13 +82,6 @@ function InFirewall({ list, counters }: { list: PfbIPList; counters: FirewallCou
   );
 }
 
-function directions(list: PfbIPList): string {
-  if (list.action === 'alias') return t('pfb.lists.noRule');
-  const narrowed = (r?: { zones?: string[]; addresses?: string[]; ports?: string[] }) => Boolean(r && ((r.zones?.length ?? 0) + (r.addresses?.length ?? 0) + (r.ports?.length ?? 0) > 0));
-  const both = Boolean(list.inbound && list.outbound);
-  const base = both ? t('pfb.lists.dir.both') : list.inbound ? t('pfb.lists.dir.inbound') : list.outbound ? t('pfb.lists.dir.outbound') : t('pfb.lists.dir.none');
-  return narrowed(list.inbound) || narrowed(list.outbound) ? t('pfb.lists.dir.narrowed', { directions: base }) : base;
-}
 
 function Row({ item, position, status, statusRead, canWrite, unlocked, busy, timeZone, counters, onToggle, onEdit, onDelete }: {
   item: SavedObject<PfbIPList>; position: number; status?: PfbStatus; statusRead: boolean; canWrite: boolean; unlocked: boolean; busy: boolean; timeZone: string; counters?: FirewallCounters;
@@ -140,7 +133,10 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   const timeZone = useTimeZone();
   const canWrite = session.capabilities.includes('configuration.write');
   const statusRead = session.capabilities.includes('status.read');
-  const [tab, setTab] = useState<Tab>('ipv4');
+  // Firewall › Rules links to a list as ?family=<family>&list=<id>: its tab, with its editor open.
+  const [search] = useSearchParams();
+  const linked = search.get('list') ?? undefined;
+  const [tab, setTab] = useState<Tab>(() => (search.get('family') === 'ipv6' ? 'ipv6' : 'ipv4'));
   const readSeq = useRef(0);
   const resource = useResource(useCallback(async () => {
     const seq = ++readSeq.current;
@@ -187,7 +183,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
             {statusRead && status.error && <Alert color="orange" role="alert" title={t('pfb.lists.statusUnavailable')} mb="sm">{status.error}</Alert>}
             <Loaded resource={resource} what={t('pfb.ip.what')}>
               {(data) => (
-                <Lists api={api} family={family} data={data} status={status.data} statusRead={statusRead} statusPending={status.loading && !status.data} canWrite={canWrite} timeZone={timeZone} counters={counters.data}
+                <Lists api={api} family={family} data={data} status={status.data} statusRead={statusRead} statusPending={status.loading && !status.data} canWrite={canWrite} timeZone={timeZone} counters={counters.data} open={tab === search.get('family') ? linked : undefined}
                   onSaved={saved} onReload={resource.reload} onGeneral={() => setTab('general')} onSessionLost={onSessionLost} />
               )}
             </Loaded>
@@ -206,12 +202,12 @@ interface ListsData {
   snapshot: Snapshot;
 }
 
-function Lists({ api, family, data, status, statusRead, statusPending, canWrite, timeZone, counters, onSaved, onReload, onGeneral, onSessionLost }: {
-  api: ApiClient; family: PfbFamily; data: ListsData; status?: PfbStatus; statusRead: boolean; statusPending: boolean; canWrite: boolean; timeZone: string; counters?: FirewallCounters;
+function Lists({ api, family, data, status, statusRead, statusPending, canWrite, timeZone, counters, open, onSaved, onReload, onGeneral, onSessionLost }: {
+  api: ApiClient; family: PfbFamily; data: ListsData; status?: PfbStatus; statusRead: boolean; statusPending: boolean; canWrite: boolean; timeZone: string; counters?: FirewallCounters; open?: string;
   onSaved(): Promise<void>; onReload(): Promise<void>; onGeneral(): void; onSessionLost(): void;
 }) {
   const [unlocked, setUnlocked] = useState(false);
-  const [editing, setEditing] = useState<SavedObject<PfbIPList> | 'new'>();
+  const [editing, setEditing] = useState<SavedObject<PfbIPList> | 'new' | undefined>(() => data.lists.items.find((i) => i.value.id === open && i.value.family === family));
   const [deleting, setDeleting] = useState<{ item: SavedObject<PfbIPList>; position: number }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

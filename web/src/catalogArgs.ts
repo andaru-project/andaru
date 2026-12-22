@@ -4389,6 +4389,12 @@ export interface CatalogArgs {
   "rules.fixed.managementWeb": { segment: string | number };
   "rules.fixed.title": Record<never, never>;
   "rules.intro": Record<never, never>;
+  "rules.lists.after": Record<never, never>;
+  "rules.lists.before": Record<never, never>;
+  "rules.lists.column.held": Record<never, never>;
+  "rules.lists.column.list": Record<never, never>;
+  "rules.lists.empty": Record<never, never>;
+  "rules.lists.intro": Record<never, never>;
   "rules.notChanged": Record<never, never>;
   "rules.noun": Record<never, never>;
   "rules.policy.forward": Record<never, never>;
@@ -4616,6 +4622,7 @@ export interface CatalogArgs {
   "traffic.outcome.reject": Record<never, never>;
   "traffic.outcome.transform": Record<never, never>;
   "traffic.outcome.warn": Record<never, never>;
+  "traffic.pfbLists": Record<never, never>;
   "traffic.postrouting.hairpin": { address: string | number; segment: string | number };
   "traffic.postrouting.none": Record<never, never>;
   "traffic.postrouting.note": { segment: string | number };
