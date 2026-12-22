@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient } from '../api';
 import type { PfbStatus } from '../pfblockerng';
@@ -244,8 +244,8 @@ describe('PfbGeneralScreen', () => {
   });
 
   it('brings a failed save that names no field into view: a conflict, and a refusal of something not on the form', async () => {
-    const scrolled = vi.fn<(this: Element) => void>(function (this: Element) { return undefined; });
-    Element.prototype.scrollIntoView = scrolled;
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    onTestFinished(() => scrolled.mockRestore());
     let answer = () => jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.' } });
     fetchRoutes({
       '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' },
@@ -259,7 +259,6 @@ describe('PfbGeneralScreen', () => {
     answer = () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/other', message: 'Something else.' }] } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(scrolled.mock.contexts.some((e) => e.getAttribute('role') === 'alert')).toBe(true));
-    delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
   it('says a refusal of a setting that IP › General shows in the alert, with its text', async () => {

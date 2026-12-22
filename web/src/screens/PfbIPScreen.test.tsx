@@ -222,6 +222,23 @@ describe('PfbIPScreen', () => {
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true);
   });
 
+  it('closes the editor of a list it added, and shows the list', async () => {
+    const local: PfbIPList = { ...fresh, id: 'ipl_5', name: 'Local' };
+    let added = false;
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': () => jsonResponse(200, added ? ordered(deny, v6, fresh, unsaved, local) : ordered(deny, v6, fresh, unsaved)),
+      'POST /api/v1/config/pfblockerng/ipLists': () => { added = true; return jsonResponse(201, { value: local, version: '1' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add IPv4 list' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.change(within(drawer).getByRole('textbox', { name: /^Name/ }), { target: { value: 'Local' } });
+    fireEvent.change(within(drawer).getByRole('textbox', { name: /^Own entries/ }), { target: { value: '192.0.2.9' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByRole('button', { name: 'Edit list 4, Local' })).toBeInTheDocument();
+  });
+
   it('refuses sign-in without credentials at its field, and keeps each refusal at its feed when one is removed', async () => {
     const fetch = routes();
     renderIP();
@@ -307,12 +324,17 @@ describe('PfbIPScreen', () => {
       return method === 'DELETE' ? new Response(null, { status: 204 }) : jsonResponse(200, { value: { ...deny, enabled: false }, version: '3' });
     };
     const onSaved = vi.fn();
-    routes({ 'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': record('PUT'), 'DELETE /api/v1/config/pfblockerng/ipLists/ipl_2': record('DELETE') });
+    routes({
+      // The page reads the list as saved: off once the PUT went out.
+      '/api/v1/config/pfblockerng/ipLists': () => jsonResponse(200, ordered({ ...deny, enabled: sent.length === 0 }, v6, fresh, unsaved)),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': record('PUT'), 'DELETE /api/v1/config/pfblockerng/ipLists/ipl_2': record('DELETE'),
+    });
     renderIP(allCaps, onSaved);
     fireEvent.click(await screen.findByRole('switch', { name: 'list 1, Drop enabled' }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({ method: 'PUT', body: { ...deny, id: undefined, enabled: false }, match: '"ipl_1.2"' });
     await waitFor(() => expect(screen.getByRole('switch', { name: 'list 1, Drop enabled' })).toBeEnabled());
+    expect(screen.getByRole('switch', { name: 'list 1, Drop enabled' })).not.toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Delete list 2, Fresh' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete list' });
     expect(sent).toHaveLength(1);
