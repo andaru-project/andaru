@@ -104,7 +104,7 @@ function GeneralForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSe
       // Kept while blocking is off, as the list it was.
       allowedHosts: hosts.length > 0 ? hosts : undefined,
       checkText: draft.checkText,
-      proxy: draft.proxyOn ? { url: draft.proxyUrl.trim(), ...(draft.proxyUser.trim() ? { username: draft.proxyUser.trim() } : {}), ...(password ? { password } : {}) } : undefined,
+      proxy: draft.proxyOn ? { url: draft.proxyUrl.trim(), ...(draft.proxyUser ? { username: draft.proxyUser } : {}), ...(password ? { password } : {}) } : undefined,
     };
   };
 

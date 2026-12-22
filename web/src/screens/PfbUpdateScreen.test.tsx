@@ -162,12 +162,13 @@ describe('PfbGeneralScreen', () => {
     fireEvent.click(screen.getByRole('switch', { name: /Check each download/ }));
     // A secret is sent as typed, spaces included.
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: ' pass ' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /^User name/ }), { target: { value: ' u ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(body).toEqual({
       place: 'ownFirst', combined: ['deny'], scheduledUpdates: true, updateAt: { weekday: 7, hour: 5, minute: 0 }, applyWindow: '00:00-06:00', maxFailures: 3,
       checkText: true, blockPrivateHosts: true, allowedHosts: ['192.0.2.9', '10.0.0.0/8'],
-      proxy: { url: 'http://proxy:3128', password: { secret: 'pfb_proxy_1', set: ' pass ', expectedVersion: '1' } },
+      proxy: { url: 'http://proxy:3128', username: ' u ', password: { secret: 'pfb_proxy_1', set: ' pass ', expectedVersion: '1' } },
     });
   });
 
