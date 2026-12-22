@@ -425,6 +425,24 @@ describe('PfbIPScreen', () => {
     expect(body.proxy).toEqual({ url: 'http://proxy:3128', password: {} });
   });
 
+  it('reads again after a settings save that answers once its tab is left', async () => {
+    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true };
+    let answer: (r: Response) => void = () => {};
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => new Promise<Response>((resolve) => { answer = resolve; }),
+    });
+    const onSaved = vi.fn();
+    renderIP(allCaps, onSaved);
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save place, combined lists and token' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save place, combined lists and token' })).toHaveAttribute('data-loading'));
+    fireEvent.click(screen.getByRole('tab', { name: /^IPv4/ }));
+    answer(jsonResponse(200, { value: { ...saved, place: 'ownFirst' }, version: '5' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
   it('saves the settings of all lists with their secrets kept', async () => {
     const saved = { place: 'listsFirst', scheduledUpdates: false, updateAt: { weekday: 3, hour: 4, minute: 30 }, checkText: true, blockPrivateHosts: true,
       ipinfoToken: { secret: 'pfb_ipinfo_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '2' } };

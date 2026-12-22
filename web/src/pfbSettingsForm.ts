@@ -79,22 +79,24 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
     setFailure('');
     try {
       const result = await api.savePfbSettings(settingsPayload(saved, change()), baseVersion);
+      const afterSeq = readSeq.current ?? 0;
+      // The parent reads again also when the form is gone, such as after a change of tab.
+      onSaved();
       if (!mounted.current) return;
-      setSavedOverride({ value: result, afterSeq: readSeq.current ?? 0 });
+      setSavedOverride({ value: result, afterSeq });
       setDraft(draftOf(result.value));
       setBaseVersion(result.version);
       setDirty(false);
       setDone(true);
-      onSaved();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
+      // Read again, so the change made elsewhere shows and Reset can take it.
+      if (error instanceof ApiError && error.status === 412) onConflict();
       if (!mounted.current) return;
       const fields = settingsErrors(error);
       setErrors(fields);
       setFailure(saveFailure(error, fields, t('pfb.settings.what')));
       setFocusTick((n) => n + 1); // a field, or the failure above the form
-      // Read again, so the change made elsewhere shows and Reset can take it.
-      if (error instanceof ApiError && error.status === 412) onConflict();
     } finally {
       if (mounted.current) setBusy(false);
     }
