@@ -205,6 +205,25 @@ describe('PfbGeneralScreen', () => {
     expect(save).toHaveFocus();
   });
 
+  it('brings a failed save that names no field into view: a conflict, and a refusal of something not on the form', async () => {
+    const scrolled = vi.fn<(this: Element) => void>(function (this: Element) { return undefined; });
+    Element.prototype.scrollIntoView = scrolled;
+    let answer = () => jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.' } });
+    fetchRoutes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => answer(),
+    });
+    renderGeneral(allCaps);
+    fireEvent.change(await screen.findByRole('textbox', { name: /^Proxy address/ }), { target: { value: 'http://other:3128' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(scrolled.mock.contexts.some((e) => e.getAttribute('role') === 'alert')).toBe(true));
+    scrolled.mockClear();
+    answer = () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/other', message: 'Something else.' }] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(scrolled.mock.contexts.some((e) => e.getAttribute('role') === 'alert')).toBe(true));
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
   it('focuses a refused password', async () => {
     fetchRoutes({
       '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' },

@@ -92,7 +92,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
       const fields = settingsErrors(error);
       setErrors(fields);
       setFailure(saveFailure(error, fields, t('pfb.settings.what')));
-      if (fields.size > 0) setFocusTick((n) => n + 1);
+      setFocusTick((n) => n + 1); // a field, or the failure above the form
       // Read again, so the change made elsewhere shows and Reset can take it.
       if (error instanceof ApiError && error.status === 412) onConflict();
     } finally {
