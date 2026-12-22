@@ -271,7 +271,7 @@ func TestCountersOfListSets(t *testing.T) {
 		sets:        map[string]string{"pfB_A_v4": "pfl_a", "pfB_Deny_Aggregated_v4": "combined:deny", "crowdsec_v4": "", "adr_x_v4": "an alias"},
 		setCounters: map[string]RuleCount{"pfB_A_v4": {Packets: 5, Bytes: 300}, "attempts_1": {Packets: 1}},
 	}
-	k.load(map[string]RuleCount{"list:pfB_A_v4": {Packets: 4, Bytes: 240}})
+	k.load(map[string]RuleCount{"list:pfl_a": {Packets: 4, Bytes: 240}})
 	read := func() string {
 		t.Helper()
 		got, err := ReadRuleCounters(ctx, root, state, k.run)

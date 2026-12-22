@@ -114,7 +114,8 @@ describe('pfblockerng', () => {
 
   it('reads a list\'s entries and hits from the firewall\'s counters, and says what is not known', () => {
     const counters = {
-      rules: { 'list:pfB_Spamhaus_v4': { packets: 4, bytes: 240 } }, policies: {}, totals: { blocked: { packets: 0, bytes: 0 }, allowed: { packets: 0, bytes: 0 } },
+      // A rule's totals are kept by its list's ID: a list renamed keeps them, and one that takes a deleted list's name has its own.
+      rules: { 'list:ipl_1': { packets: 4, bytes: 240 }, 'list:pfB_Spamhaus_v4': { packets: 99, bytes: 9900 } }, policies: {}, totals: { blocked: { packets: 0, bytes: 0 }, allowed: { packets: 0, bytes: 0 } },
       sets: {
         pfB_Spamhaus_v4: { list: 'ipl_1', entries: 1200, packets: 9, bytes: 900 },
         pfB_Seen_v4: { list: 'ipl_2', entries: null, packets: 3, bytes: 180 },

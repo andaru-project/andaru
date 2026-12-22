@@ -61,10 +61,10 @@ func TestListsInNamespace(t *testing.T) {
 		t.Helper()
 		both := &pfblockerng.ListRule{}
 		in.Lists = &Lists{Place: place, Sets: []List{
-			{Name: "pfB_Abuse_v4", Family: 4, Action: ListDeny, Inbound: both, Outbound: both},
-			{Name: "pfB_Abuse_v6", Family: 6, Action: ListDeny, Inbound: both, Outbound: both},
-			{Name: "pfB_Office_v4", Family: 4, Action: ListPermit, Inbound: both, Outbound: both},
-			{Name: "pfB_Seen_v4", Family: 4, Action: ListMatch, Inbound: both, Outbound: both},
+			{Name: "pfB_Abuse_v4", Family: 4, Action: ListDeny, Inbound: both, Outbound: both, ID: "ipl_abuse4"},
+			{Name: "pfB_Abuse_v6", Family: 6, Action: ListDeny, Inbound: both, Outbound: both, ID: "ipl_abuse6"},
+			{Name: "pfB_Office_v4", Family: 4, Action: ListPermit, Inbound: both, Outbound: both, ID: "ipl_office"},
+			{Name: "pfB_Seen_v4", Family: 4, Action: ListMatch, Inbound: both, Outbound: both, ID: "ipl_seen"},
 			{Name: "pfB_Mine_v4", Family: 4, Action: ListAlias, ID: "ipl_mine"},
 		}}
 		l.load(in)
@@ -137,15 +137,15 @@ except Exception as e: print(repr(e))`, addr, port, src))
 		}
 
 		if place == ListsFirst {
-			dropped("list:pfB_Abuse_v4", l.wan, admin, fw, 8080)
-			dropped("list:pfB_Abuse_v4", l.wan, admin, host, 8080)
+			dropped("list:ipl_abuse4", l.wan, admin, fw, 8080)
+			dropped("list:ipl_abuse4", l.wan, admin, host, 8080)
 			want("refused", l.lan, host, admin, 8080)
 		} else {
 			// The administrator's own accept comes first; what it leaves is the list's.
 			want("open", l.wan, admin, fw, 8080)
 			want("open", l.wan, admin, host, 8080)
 			want("open", l.lan, host, admin, 8080)
-			dropped("list:pfB_Abuse_v4", l.wan, admin, fw, 8082)
+			dropped("list:ipl_abuse4", l.wan, admin, fw, 8082)
 		}
 		// A Permit list opens the hosts behind the firewall, not the firewall's own services.
 		dropped(dropIn, l.wan, office, fw, 8081)
@@ -157,7 +157,7 @@ except Exception as e: print(repr(e))`, addr, port, src))
 			want("open", l.wan, office, host, 8081)
 			want("open", l.lan, host, office, 8081)
 		}
-		if counted := l.namedCounters()["rule list:pfB_Abuse_v4"]; uint64(packets("pfB_Abuse_v4")) != counted {
+		if counted := l.namedCounters()["rule list:ipl_abuse4"]; uint64(packets("pfB_Abuse_v4")) != counted {
 			t.Errorf("%s: the Deny list's counter has %d packets, its rules %d", place, packets("pfB_Abuse_v4"), counted)
 		}
 	}

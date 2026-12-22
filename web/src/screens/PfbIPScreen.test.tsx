@@ -78,7 +78,7 @@ describe('PfbIPScreen', () => {
     routes({
       '/api/v1/config/pfblockerng/ipLists': ordered(deny, v6, fresh, unsaved, { ...fresh, id: 'ipl_6', name: 'Odd' }, { ...unsaved, id: 'ipl_7', name: 'Quiet', enabled: false }),
       '/api/v1/status/rule-counters': {
-        rules: { 'list:pfB_Drop_v4': { packets: 12, bytes: 3400 } }, policies: {}, totals: { blocked: { packets: 0, bytes: 0 }, allowed: { packets: 0, bytes: 0 } },
+        rules: { 'list:ipl_1': { packets: 12, bytes: 3400 } }, policies: {}, totals: { blocked: { packets: 0, bytes: 0 }, allowed: { packets: 0, bytes: 0 } },
         sets: {
           pfB_Drop_v4: { list: 'ipl_1', entries: 1234567, packets: 12, bytes: 3400 },
           pfB_Fresh_v4: { list: 'ipl_2', entries: 0, packets: 0, bytes: 0 },

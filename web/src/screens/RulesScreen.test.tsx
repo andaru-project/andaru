@@ -583,7 +583,7 @@ it('shows the rules of the lists that are on, before the own rules in Core\'s or
   show({
     '/api/v1/config': placed(),
     '/api/v1/status/rule-counters': {
-      rules: { 'list:pfB_Alpha_v4': { packets: 7, bytes: 700 } }, policies: {}, totals: {},
+      rules: { 'list:ipl_a': { packets: 7, bytes: 700 } }, policies: {}, totals: {},
       sets: { pfB_Alpha_v4: { list: 'ipl_a', entries: 2500, packets: 7, bytes: 700 }, pfB_Zeta_v4: { list: 'ipl_z', entries: 0, packets: 0, bytes: 0 }, pfB_Watch_v4: { list: 'ipl_m', entries: null, packets: 3, bytes: 90 } },
     },
   }, ['configuration.read', 'status.read']);

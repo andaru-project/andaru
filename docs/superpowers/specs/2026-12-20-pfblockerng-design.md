@@ -396,7 +396,8 @@ the script.
 - **Traffic of a policy-based IPsec tunnel is not the uplink's,** as with zones: what arrives from a tunnel did not arrive
   from the uplink, and what leaves into one did not leave by it. Its other side is judged as any other traffic's.
 - **Each Deny and Permit rule counts twice:** in the counter with the set's name, which pfBlockerNG reads, and in one of its own. The
-  rule's ID is `list:` and the set's name, so its totals are kept over a load as those of other rules are. Its refusals
+  rule's ID is `list:` and the list's ID, so its totals are kept over a load as those of other rules are, a list renamed
+  keeps them, and a new list given a deleted one's name starts from nothing. Its refusals
   count packets only: they are not among the connection attempts that the dashboard shows. Match rules have no
   ID and count in the set's counter alone.
 - **Each list has the rule options it has on pfSense:** protocol, ports, the other side's addresses and the interfaces

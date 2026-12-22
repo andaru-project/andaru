@@ -16,10 +16,11 @@ import (
 	"github.com/andaru-project/andaru/internal/msg"
 )
 
-// listing is a filter that declares the sets of three lists.
+// listing is a filter that declares the sets of three lists, after the table's comment as the renderer writes them.
 func listing(sum string) string {
-	return strings.Replace(script(sum), "\tcomment", "\tset pfB_Abuse_v4 { type ipv4_addr; flags interval; auto-merge; }\n"+
-		"\tset pfB_Abuse_v6 { type ipv6_addr; flags interval; auto-merge; }\n\tset crowdsec_v4 { type ipv4_addr; flags interval; auto-merge; }\n\tcomment", 1)
+	return strings.Replace(script(sum), "\n}\n", "\n\tset pfB_Abuse_v4 { type ipv4_addr; flags interval; auto-merge; comment \"ipl_abuse\"; }\n"+
+		"\tset pfB_Abuse_v6 { type ipv6_addr; flags interval; auto-merge; comment \"ipl_abuse\"; }\n"+
+		"\tset crowdsec_v4 { type ipv4_addr; flags interval; auto-merge; comment \"combined:crowdsec\"; }\n}\n", 1)
 }
 
 const (

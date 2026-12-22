@@ -127,7 +127,7 @@ export function latestCheck(status: PfbStatus | undefined, id: string): string {
 
 // What the firewall holds of a list now: whether its set is in the loaded rules, its entries (null when not known), and
 // what its rules matched (null for an alias list, which has none). Deny and Permit rules keep their totals over each
-// load, as own rules do; Match rules count in the set's own counter, from the last load on (sinceLoad).
+// load by the list's ID, as own rules do; Match rules count in the set's own counter, from the last load on (sinceLoad).
 export interface PfbListFigures { held: boolean; entries: number | null; hits: RuleCount | null; sinceLoad: boolean }
 
 const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null);
@@ -136,9 +136,9 @@ export function listFigures(counters: FirewallCounters | undefined, list: { id: 
   if (!counters) return undefined;
   const found = Object.entries(counters.sets ?? {}).find(([, s]) => s?.list === list.id);
   if (!found) return { held: false, entries: null, hits: null, sinceLoad: false };
-  const [name, set] = found;
+  const [, set] = found;
   const own = { packets: count(set.packets) ?? 0, bytes: count(set.bytes) ?? 0 };
-  const hits = list.action === 'match' ? own : list.action === 'deny' || list.action === 'permit' ? counters.rules?.[`list:${name}`] ?? { packets: 0, bytes: 0 } : null;
+  const hits = list.action === 'match' ? own : list.action === 'deny' || list.action === 'permit' ? counters.rules?.[`list:${list.id}`] ?? { packets: 0, bytes: 0 } : null;
   return { held: true, entries: count(set.entries), hits, sinceLoad: list.action === 'match' };
 }
 
