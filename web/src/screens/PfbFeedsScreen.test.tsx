@@ -1,0 +1,190 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router';
+import { ApiClient } from '../api';
+import type { PfbCatalog } from '../pfbCatalog';
+import type { PfbIPList } from '../pfblockerng';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { session } from '../test/fixtures';
+import { render } from '../test/render';
+import type { Snapshot } from '../types';
+import { PfbFeedsScreen } from './PfbFeedsScreen';
+
+const allCaps = ['configuration.read', 'configuration.write', 'status.read'];
+const snapshot: Snapshot = { state: 'saved', savedVersion: '8', value: { links: [], segments: [], zones: [] } };
+const empty = { state: 'saved', savedVersion: '8', items: [] };
+const ordered = (...items: PfbIPList[]) => ({ state: 'saved', savedVersion: '8', version: '5', items: items.map((value) => ({ value, version: '2' })) });
+
+const catalog: PfbCatalog = {
+  ipv4: [
+    {
+      name: 'PRI1', action: 'deny', every: '1h', feeds: [
+        { provider: 'Internet Storm Center', website: 'https://isc.sans.edu/', variants: [{ name: 'ISC_Block', source: 'https://isc.sans.edu/block.txt', pastSources: ['https://isc.sans.edu/old.txt'] }] },
+        { provider: 'Gone', discontinued: true, variants: [{ name: 'Gone', source: 'https://gone.example/list.txt' }] },
+        { provider: 'Q-Feeds', variants: [{ name: 'QFeeds_Malware_IP', source: 'https://api.qfeeds.com/api?feed_type=malware_ip&api_token={api_token}', credential: 'qfeeds' }] },
+      ],
+    },
+    { name: 'HoneyPot', action: 'deny', feeds: [{ provider: 'Project Honey Pot', variants: [{ name: 'HoneyPot_IPs', source: 'https://www.projecthoneypot.org/list.php', script: 'ip_pre_pfB_ProjectHoneyPot.star' }] }] },
+    { name: 'NEW_GROUP', action: 'permit', feeds: [{ provider: 'Somebody', variants: [{ name: 'Some', source: 'https://some.example/a.txt' }] }] },
+  ],
+  ipv6: [],
+  credentials: { qfeeds: { label: { i18n: 'cred.qfeeds' }, register: 'https://qfeeds.com/register', fields: [{ id: 'api_token', label: { i18n: 'cred.token' } }] } },
+  i18n: { en: { 'cred.qfeeds': 'Q-Feeds', 'cred.token': 'API token' } },
+};
+
+const isc: PfbIPList = { id: 'ipl_1', name: 'Mine', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, update: { every: 'daily' }, feeds: [{ name: 'isc', source: 'http://isc.sans.edu/block.txt', format: 'auto', state: 'enabled' }] };
+
+function renderFeeds(caps = allCaps) {
+  const api = new ApiClient('');
+  api.setCSRFToken('csrf');
+  return render(<MemoryRouter><PfbFeedsScreen api={api} session={session(caps)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+}
+
+const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
+  '/api/v1/config': snapshot,
+  '/api/v1/config/pfblockerng/ipLists': ordered(isc),
+  '/api/v1/config/pfblockerng/scripts': empty,
+  '/api/v1/config/pfblockerng/credentials': empty,
+  '/api/v1/pfblockerng/catalog': catalog,
+  ...extra,
+} as Parameters<typeof fetchRoutes>[0]);
+
+const section = (name: string) => screen.getByRole('region', { name });
+const rowOf = (table: HTMLElement, name: string) => within(table).getByText(name).closest('tr')!;
+
+describe('PfbFeedsScreen', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows the groups, which feeds a list has by any of their sources, and which are discontinued', async () => {
+    routes();
+    renderFeeds();
+    const pri1 = await screen.findByRole('table', { name: 'Feeds of PRI1' });
+    expect(section('PRI1').textContent).toContain('Feeds from the most reputable blocklist providers.');
+    expect(section('PRI1').textContent).toContain('Every hour');
+    // A group a newer catalog adds has no text of Andaru's, and is there all the same.
+    expect(within(section('NEW_GROUP')).getByText('Permit')).toBeInTheDocument();
+    const found = rowOf(pri1, 'ISC_Block');
+    expect(within(found).getByRole('button', { name: 'Open list Mine' })).toBeInTheDocument();
+    expect(found.textContent).toContain('Uses the other scheme, http or https');
+    expect(within(found).getByRole('link', { name: 'Internet Storm Center' })).toHaveAttribute('href', 'https://isc.sans.edu/');
+    const gone = within(pri1).getByRole('button', { name: 'Add Gone' }).closest('tr')!;
+    expect(gone.textContent).toContain('Discontinued');
+    expect(within(gone).getByRole('button', { name: 'Add Gone' })).toBeDisabled();
+    expect(rowOf(screen.getByRole('table', { name: 'Feeds of HoneyPot' }), 'HoneyPot_IPs').textContent).toContain('Runs script ip_pre_pfB_ProjectHoneyPot.star');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter' }), { target: { value: 'honey' } });
+    expect(screen.queryByRole('table', { name: 'Feeds of PRI1' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'IPv6' }));
+    expect(await screen.findByText('No IPv6 feeds in the catalog')).toBeInTheDocument();
+  });
+
+  it('says a feed needs an account, where to register, and adds its credentials named as the catalog has them', async () => {
+    let body: unknown;
+    routes({ 'POST /api/v1/config/pfblockerng/credentials': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(201, { value: { id: 'fcr_1', name: 'qfeeds', secrets: {} }, version: '1' }); } });
+    renderFeeds();
+    const row = rowOf(await screen.findByRole('table', { name: 'Feeds of PRI1' }), 'QFeeds_Malware_IP');
+    expect(row.textContent).toContain('Needs an account with Q-Feeds');
+    expect(within(row).getByRole('link', { name: 'Register with Q-Feeds' })).toHaveAttribute('href', 'https://qfeeds.com/register');
+    fireEvent.click(within(row).getByRole('button', { name: 'Add credentials' }));
+    const modal = await screen.findByRole('dialog', { name: 'Add credentials' });
+    expect(within(modal).getAllByRole('textbox', { name: /^Name/ })[0]).toHaveValue('qfeeds');
+    fireEvent.change(within(modal).getByLabelText('Value of API token'), { target: { value: 's3cret' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(body).toMatchObject({ name: 'qfeeds', description: 'Q-Feeds', secrets: { api_token: { set: 's3cret' } } }));
+  });
+
+  it('adds a group as a new list, without its discontinued feed and with the one that waits for credentials off', async () => {
+    let body: unknown;
+    routes({ 'POST /api/v1/config/pfblockerng/ipLists': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(201, { value: { ...isc, id: 'ipl_2', name: 'PRI1' }, version: '1' }); } });
+    renderFeeds();
+    await screen.findByRole('table', { name: 'Feeds of PRI1' });
+    fireEvent.click(within(section('PRI1')).getByRole('button', { name: 'Add as list' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getAllByRole('textbox', { name: /^Name/ })[0]).toHaveValue('PRI1');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
+    await waitFor(() => expect(body).toMatchObject({
+      name: 'PRI1', enabled: true, family: 'ipv4', action: 'deny', update: { every: '1h' },
+      feeds: [
+        { name: 'ISC_Block', source: 'https://isc.sans.edu/block.txt', state: 'enabled' },
+        { name: 'QFeeds_Malware_IP', source: 'https://api.qfeeds.com/api?feed_type=malware_ip&api_token={api_token}', state: 'disabled' },
+      ],
+    }));
+  });
+
+  it('adds a feed to a list, with what the list held kept, unsaved until saved', async () => {
+    let body: { feeds?: unknown[] } = {};
+    routes({ 'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: isc, version: '3' }); } });
+    renderFeeds();
+    const row = rowOf(await screen.findByRole('table', { name: 'Feeds of HoneyPot' }), 'HoneyPot_IPs');
+    fireEvent.click(within(row).getByRole('button', { name: 'Add HoneyPot_IPs' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mine' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText('Not saved yet')).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(body.feeds).toEqual([
+      { name: 'isc', source: 'http://isc.sans.edu/block.txt', format: 'auto', state: 'enabled' },
+      expect.objectContaining({ name: 'HoneyPot_IPs', source: 'https://www.projecthoneypot.org/list.php' }),
+    ]));
+    expect(body).toMatchObject({ name: 'Mine', script: 'ip_pre_pfB_ProjectHoneyPot.star' });
+  });
+
+  it('shows a viewer the catalog and the lists, and offers no change', async () => {
+    routes();
+    renderFeeds(['configuration.read']);
+    const pri1 = await screen.findByRole('table', { name: 'Feeds of PRI1' });
+    expect(screen.queryByRole('button', { name: 'Add as list' })).toBeNull();
+    expect(within(pri1).queryByRole('button', { name: /^Add / })).toBeNull();
+    expect(within(rowOf(pri1, 'QFeeds_Malware_IP')).queryByRole('button', { name: 'Add credentials' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Credentials' }));
+    expect((await screen.findByRole('table', { name: 'Providers that need an account' })).textContent).toContain('None saved');
+  });
+
+  it('keeps the lists and credentials when the catalog cannot be read', async () => {
+    routes({ '/api/v1/pfblockerng/catalog': jsonResponse(503, { error: { code: 'CATALOG_UNAVAILABLE', message: 'The catalog of known feeds cannot be read. Lists can still be added by hand.' } }) });
+    renderFeeds();
+    expect(await screen.findByText(/The catalog of known feeds cannot be read/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Credentials' }));
+    expect(await screen.findByRole('button', { name: 'Add credentials' })).toBeInTheDocument();
+    expect(screen.getByRole('alert', { name: 'The catalog of known feeds is unavailable' })).toBeInTheDocument();
+  });
+
+  it('keeps a stored field named __proto__, and takes a new value of blanks as typed', async () => {
+    const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
+    let body: { secrets?: object } = {};
+    routes({
+      '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Vendor', secrets: JSON.parse('{"__proto__":' + JSON.stringify(key) + '}') }, version: '4' }] },
+      'PUT /api/v1/config/pfblockerng/credentials/fcr_1': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: { id: 'fcr_1', name: 'Vendor', secrets: {} }, version: '5' }); },
+    });
+    renderFeeds();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Credentials' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Vendor' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add field' }));
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name of field 2' }), { target: { value: 'pad' } });
+    fireEvent.change(within(dialog).getByLabelText('Value of field 2'), { target: { value: '  ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(body.secrets).toBeDefined());
+    expect(Object.hasOwn(body.secrets!, '__proto__')).toBe(true);
+    expect(body.secrets).toMatchObject({ pad: { set: '  ' } });
+  });
+
+  it('keeps credentials a list uses and their stored values on an edit, and holds the fields while a save runs', async () => {
+    const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
+    const lost = { ...key, secret: 'pfb_credential_2', isSet: false, unresolved: true };
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, name: 'Drop', feeds: [{ ...isc.feeds![0], credential: 'fcr_1' }] }),
+      '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Vendor', secrets: { key, token: lost } }, version: '4' }] },
+      'PUT /api/v1/config/pfblockerng/credentials/fcr_1': () => new Promise<Response>(() => {}),
+    });
+    const fetch = vi.mocked(globalThis.fetch);
+    renderFeeds();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Credentials' }));
+    expect(await screen.findByRole('button', { name: 'Delete Vendor' })).toBeDisabled();
+    expect(screen.getByText('Drop (IPv4)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Vendor' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(dialog).getByLabelText('Value of field 1')).toBeDisabled());
+    const put = fetch.mock.calls.find(([, init]) => init?.method === 'PUT');
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({ name: 'Vendor', secrets: { key: {}, token: {} } });
+  });
+});

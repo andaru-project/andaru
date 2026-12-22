@@ -6,19 +6,20 @@ import {
 } from '@mantine/core';
 import { useCallback, useRef, useState } from 'react';
 import { ApiClient, ApiError, reportError } from '../api';
-import { engineText, t } from '../i18n';
+import { engineText, locale, t } from '../i18n';
 import {
-  familyName, latestCheck, listDraftOf, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbEvery, pfbPlaces, secretPayload,
+  combinedEntries, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbEvery, pfbPlaces, secretPayload,
   type PfbClass, type PfbCredentials, type PfbFamily, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus,
 } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
-import type { OrderedList, SavedObject, Session, Snapshot } from '../types';
+import type { FirewallCounters, OrderedList, SavedObject, Session, Snapshot } from '../types';
 import { usePfbSettingsForm, type LoadedSettings } from '../pfbSettingsForm';
-import { useResource, useVisiblePoll } from '../useResource';
+import { usePolledResource, useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
 import { EditMark, Grip } from './Marks';
 import { PfbListEditor } from './PfbListEditor';
-import { CredentialsSection, DeleteModal, ScriptsSection } from './PfbScriptsCredentials';
+import { DeleteModal, ScriptsSection } from './PfbScriptsCredentials';
+import { CounterFigures } from './FirewallCounters';
 import { Linked, SecretField, SettingsFrame } from './PfbSettingsForm';
 
 interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
@@ -64,6 +65,23 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
   );
 }
 
+const number = new Intl.NumberFormat(locale);
+
+// InFirewall is what the firewall's set of the list holds now and what its rules matched. A list the loaded rules do
+// not hold has neither yet: it is off, or not applied.
+function InFirewall({ list, counters }: { list: PfbIPList; counters: FirewallCounters }) {
+  const f = listFigures(counters, list);
+  if (!f) return null;
+  if (!f.held) return <Text size="sm" c="dimmed">{t(list.enabled ? 'pfb.lists.firewall.notHeld' : 'pfb.lists.firewall.off')}</Text>;
+  return (
+    <Stack gap={2}>
+      <Text size="sm" className="tabular">{f.entries === null ? t('pfb.lists.firewall.entriesUnknown') : t('pfb.lists.firewall.entries', { count: f.entries, number: number.format(f.entries) })}</Text>
+      {f.hits ? <CounterFigures count={f.hits} blocked={false} /> : <Text size="xs" c="dimmed">{t('pfb.lists.noRule')}</Text>}
+      {f.hits && f.sinceLoad && <Text size="xs" c="dimmed">{t('pfb.lists.firewall.sinceLoad')}</Text>}
+    </Stack>
+  );
+}
+
 function directions(list: PfbIPList): string {
   if (list.action === 'alias') return t('pfb.lists.noRule');
   const narrowed = (r?: { zones?: string[]; addresses?: string[]; ports?: string[] }) => Boolean(r && ((r.zones?.length ?? 0) + (r.addresses?.length ?? 0) + (r.ports?.length ?? 0) > 0));
@@ -72,8 +90,8 @@ function directions(list: PfbIPList): string {
   return narrowed(list.inbound) || narrowed(list.outbound) ? t('pfb.lists.dir.narrowed', { directions: base }) : base;
 }
 
-function Row({ item, position, status, statusRead, canWrite, unlocked, busy, timeZone, onToggle, onEdit, onDelete }: {
-  item: SavedObject<PfbIPList>; position: number; status?: PfbStatus; statusRead: boolean; canWrite: boolean; unlocked: boolean; busy: boolean; timeZone: string;
+function Row({ item, position, status, statusRead, canWrite, unlocked, busy, timeZone, counters, onToggle, onEdit, onDelete }: {
+  item: SavedObject<PfbIPList>; position: number; status?: PfbStatus; statusRead: boolean; canWrite: boolean; unlocked: boolean; busy: boolean; timeZone: string; counters?: FirewallCounters;
   onToggle(): void; onEdit(): void; onDelete(): void;
 }) {
   const list = item.value;
@@ -105,6 +123,7 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
         <Text size="xs" c="dimmed">{t('pfb.lists.feeds', { count: (list.feeds ?? []).length })}{list.entries?.trim() ? ` · ${t('pfb.lists.ownEntries')}` : ''}</Text>
       </Table.Td>
       <Table.Td data-label={t('pfb.lists.column.state')}><ListState list={list} status={status} statusRead={statusRead} timeZone={timeZone} /></Table.Td>
+      {counters && <Table.Td data-label={t('pfb.lists.column.firewall')}><InFirewall list={list} counters={counters} /></Table.Td>}
       <Table.Td className="rule-actions">
         {canWrite ? (
           <Group gap="xs" wrap="nowrap">
@@ -130,6 +149,9 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   }, [api]), onSessionLost);
   const status = useResource(useCallback(() => (statusRead ? api.pfbStatus() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost);
   useVisiblePoll(status.refresh, status.data?.updating ? 3_000 : 15_000, statusRead);
+  // What the firewall holds of each list and what its rules matched. Each read runs the realizer, which counts a set's
+  // entries again only when the Outpost replaced its file.
+  const counters = usePolledResource(useCallback(() => (statusRead ? api.ruleCounters() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost, 15_000);
   const saved = async () => { onSaved(); await Promise.all([resource.reload(), status.reload()]); };
 
   return (
@@ -153,9 +175,9 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           <Loaded resource={resource} what={t('pfb.ip.what')}>
             {(data) => (
               <Stack gap="lg">
-                <IPSettingsForm api={api} loaded={data.settings} readSeq={readSeq} canWrite={canWrite} onSaved={() => void saved()} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
+                <IPSettingsForm api={api} loaded={data.settings} readSeq={readSeq} canWrite={canWrite} counters={counters.data} onSaved={() => void saved()} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
                 <Paper withBorder p="md"><ScriptsSection api={api} items={data.scripts} lists={data.lists.items.map((i) => i.value)} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} /></Paper>
-                <Paper withBorder p="md"><CredentialsSection api={api} items={data.credentials} lists={data.lists.items.map((i) => i.value)} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} /></Paper>
+                <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.ip.credentialsMoved', { place })} to="/pfblockerng/feeds" place={t('pfb.page.feedsCredentials')} /></Text>
               </Stack>
             )}
           </Loaded>
@@ -165,7 +187,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
             {statusRead && status.error && <Alert color="orange" role="alert" title={t('pfb.lists.statusUnavailable')} mb="sm">{status.error}</Alert>}
             <Loaded resource={resource} what={t('pfb.ip.what')}>
               {(data) => (
-                <Lists api={api} family={family} data={data} status={status.data} statusRead={statusRead} statusPending={status.loading && !status.data} canWrite={canWrite} timeZone={timeZone}
+                <Lists api={api} family={family} data={data} status={status.data} statusRead={statusRead} statusPending={status.loading && !status.data} canWrite={canWrite} timeZone={timeZone} counters={counters.data}
                   onSaved={saved} onReload={resource.reload} onGeneral={() => setTab('general')} onSessionLost={onSessionLost} />
               )}
             </Loaded>
@@ -184,8 +206,8 @@ interface ListsData {
   snapshot: Snapshot;
 }
 
-function Lists({ api, family, data, status, statusRead, statusPending, canWrite, timeZone, onSaved, onReload, onGeneral, onSessionLost }: {
-  api: ApiClient; family: PfbFamily; data: ListsData; status?: PfbStatus; statusRead: boolean; statusPending: boolean; canWrite: boolean; timeZone: string;
+function Lists({ api, family, data, status, statusRead, statusPending, canWrite, timeZone, counters, onSaved, onReload, onGeneral, onSessionLost }: {
+  api: ApiClient; family: PfbFamily; data: ListsData; status?: PfbStatus; statusRead: boolean; statusPending: boolean; canWrite: boolean; timeZone: string; counters?: FirewallCounters;
   onSaved(): Promise<void>; onReload(): Promise<void>; onGeneral(): void; onSessionLost(): void;
 }) {
   const [unlocked, setUnlocked] = useState(false);
@@ -262,10 +284,10 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
             <SortableContext items={order} strategy={verticalListSortingStrategy}>
               <ScrollArea>
                 <Table className="data-table rules" verticalSpacing="xs" aria-label={t('pfb.lists.table', { family: familyName[family] })}>
-                  <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>{t('pfb.lists.column.on')}</Table.Th><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.list.action')}</Table.Th><Table.Th>{t('pfb.lists.column.updates')}</Table.Th><Table.Th>{t('pfb.lists.column.state')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
+                  <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>{t('pfb.lists.column.on')}</Table.Th><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.list.action')}</Table.Th><Table.Th>{t('pfb.lists.column.updates')}</Table.Th><Table.Th>{t('pfb.lists.column.state')}</Table.Th>{counters && <Table.Th>{t('pfb.lists.column.firewall')}</Table.Th>}<Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {items.map((item, index) => (
-                      <Row key={item.value.id} item={item} position={index + 1} status={status} statusRead={statusRead && !statusPending} canWrite={canWrite} unlocked={unlocked} busy={busy} timeZone={timeZone}
+                      <Row key={item.value.id} item={item} position={index + 1} status={status} statusRead={statusRead && !statusPending} canWrite={canWrite} unlocked={unlocked} busy={busy} timeZone={timeZone} counters={counters}
                         onToggle={() => void change(() => api.savePfbList({ ...listPayload(listDraftOf(item.value, family)), enabled: !item.value.enabled }, item))}
                         onEdit={() => setEditing(item)} onDelete={() => setDeleting({ item, position: index + 1 })} />
                     ))}
@@ -276,6 +298,7 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
           </DndContext>
         </>
       )}
+      {counters && items.length > 0 && <Text size="sm" c="dimmed">{t('pfb.lists.firewallHint')}</Text>}
       <Text size="sm" c="dimmed">{statusRead ? <Linked text={(place) => t('pfb.lists.failuresHint', { place })} to="/pfblockerng/update" place={t('page.pfblockerng.update')} /> : t('pfb.update.noStatus')}</Text>
       {editing && (
         <PfbListEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} family={family}
@@ -297,8 +320,8 @@ function ipDraftOf(s: PfbIPSettings | null): IPDraft {
   return { place: s?.place ?? pfbDefaultSettings.place, combined: s?.combined ?? [], token: '', dropToken: false };
 }
 
-function IPSettingsForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSessionLost }: {
-  api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; onSaved(): void; onConflict(): void; onSessionLost(): void;
+function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, onSaved, onConflict, onSessionLost }: {
+  api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; counters?: FirewallCounters; onSaved(): void; onConflict(): void; onSessionLost(): void;
 }) {
   const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: ipDraftOf, onSaved, onConflict, onSessionLost });
   const { draft, patch, err, saved } = form;
@@ -329,7 +352,11 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, o
             <Title order={3} size="h5" id="pfb-combined">{t('pfb.ipSettings.combined.title')}</Title>
             <Text size="sm" c="dimmed">{t('pfb.ipSettings.combined.intro')}</Text>
             <Checkbox.Group value={draft.combined} onChange={(v) => patch({ combined: v as PfbClass[] })} error={err('combined')} aria-label={t('pfb.ipSettings.combined.title')}>
-              <Group gap="md">{pfbClasses.map((c) => <Checkbox key={c} value={c} label={t(`pfb.class.${c}`)} />)}</Group>
+              <Group gap="md" align="flex-start">{pfbClasses.map((c) => {
+                // What the firewall holds of a combined list that is made now: entries per family, as known.
+                const held = combinedEntries(counters, c).map((e) => t('pfb.ipSettings.combined.entries', { family: familyName[e.family], entries: e.entries === null ? t('pfb.ipSettings.combined.unknown') : number.format(e.entries) }));
+                return <Checkbox key={c} value={c} label={t(`pfb.class.${c}`)} description={held.length > 0 ? held.join(' · ') : undefined} />;
+              })}</Group>
             </Checkbox.Group>
           </Stack>
         </Paper>

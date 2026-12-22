@@ -2,7 +2,7 @@ import { fieldErrors } from './api';
 import type { EngineMessage } from './i18n';
 import { locale, t } from './i18n';
 import { newSecretName } from './secrets';
-import type { SecretView, SecretWrite } from './types';
+import type { FirewallCounters, RuleCount, SecretView, SecretWrite } from './types';
 
 // pfBlockerNG's part of the configuration, as the engine serves it.
 
@@ -123,6 +123,30 @@ export const signsIn = (f: { format: PfbFormat; source: string }) => (f.format =
 export function latestCheck(status: PfbStatus | undefined, id: string): string {
   const feeds = status?.lists?.find((l) => l?.id === id)?.feeds ?? [];
   return feeds.map((f) => f?.checkedAt ?? '').filter(Boolean).sort().at(-1) ?? '';
+}
+
+// What the firewall holds of a list now: whether its set is in the loaded rules, its entries (null when not known), and
+// what its rules matched (null for an alias list, which has none). Deny and Permit rules keep their totals over each
+// load, as own rules do; Match rules count in the set's own counter, from the last load on (sinceLoad).
+export interface PfbListFigures { held: boolean; entries: number | null; hits: RuleCount | null; sinceLoad: boolean }
+
+const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null);
+
+export function listFigures(counters: FirewallCounters | undefined, list: { id: string; action: string }): PfbListFigures | undefined {
+  if (!counters) return undefined;
+  const found = Object.entries(counters.sets ?? {}).find(([, s]) => s?.list === list.id);
+  if (!found) return { held: false, entries: null, hits: null, sinceLoad: false };
+  const [name, set] = found;
+  const own = { packets: count(set.packets) ?? 0, bytes: count(set.bytes) ?? 0 };
+  const hits = list.action === 'match' ? own : list.action === 'deny' || list.action === 'permit' ? counters.rules?.[`list:${name}`] ?? { packets: 0, bytes: 0 } : null;
+  return { held: true, entries: count(set.entries), hits, sinceLoad: list.action === 'match' };
+}
+
+// combinedEntries are the entries of each family's set of a combined list, in the loaded rules.
+export function combinedEntries(counters: FirewallCounters | undefined, c: PfbClass): Array<{ family: PfbFamily; entries: number | null }> {
+  return Object.entries(counters?.sets ?? {}).filter(([, s]) => s?.list === `combined:${c}`)
+    .map(([name, s]) => ({ family: name.endsWith('_v6') ? 'ipv6' as const : 'ipv4' as const, entries: count(s.entries) }))
+    .sort((a, b) => a.family.localeCompare(b.family));
 }
 
 // --- The list editor's draft.
@@ -255,7 +279,8 @@ export function checkList(d: PfbListDraft): Map<string, string> {
   d.feeds.forEach((f, i) => {
     if (!feedName.test(f.name.trim())) found.set(`feeds/${i}/name`, t('pfb.list.check.feedName'));
     if (f.state !== 'disabled' && !f.source.trim()) found.set(`feeds/${i}/source`, t('pfb.list.check.source'));
-    if (signsIn(f) && f.signIn && !f.credential) found.set(`feeds/${i}/credential`, t('pfb.list.check.credential'));
+    // A feed that is off may wait for its credentials, as one added from the catalog does.
+    if (signsIn(f) && f.signIn && !f.credential && f.state !== 'disabled') found.set(`feeds/${i}/credential`, t('pfb.list.check.credential'));
   });
   if (d.enabled && !d.entries.trim() && !d.feeds.some((f) => f.state !== 'disabled')) found.set('feeds', t('pfb.list.check.empty'));
   return found;

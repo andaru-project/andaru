@@ -78,17 +78,20 @@ export function ScriptModal({ api, saved, index, onClose, onSaved, onConflict, o
 
 // --- Credentials
 
-interface FieldDraft { key: number; field: string; value: string; stored: boolean }
+interface FieldDraft { key: number; field: string; value: string; stored: boolean; label?: string }
 let fieldKey = 0;
 const fieldName = /^[A-Za-z0-9_]{1,64}$/;
 
-export function CredentialsModal({ api, saved, index, onClose, onSaved, onConflict, onSessionLost }: {
+export function CredentialsModal({ api, saved, index, preset, onClose, onSaved, onConflict, onSessionLost }: {
   api: ApiClient; saved?: SavedObject<PfbCredentials>; index: number; onClose(): void; onSaved(credentials: SavedObject<PfbCredentials>): void; onConflict(): void; onSessionLost(): void;
+  // New credentials of a provider of the catalog: its name for them, and the fields it asks for, each with its label.
+  preset?: { name: string; description: string; fields: Array<{ field: string; label: string }> };
 }) {
   const stored = saved?.value.secrets ?? {};
-  const [name, setName] = useState(saved?.value.name ?? '');
-  const [description, setDescription] = useState(saved?.value.description ?? '');
+  const [name, setName] = useState(saved?.value.name ?? preset?.name ?? '');
+  const [description, setDescription] = useState(saved?.value.description ?? preset?.description ?? '');
   const [fields, setFields] = useState<FieldDraft[]>(() => {
+    if (preset && !saved) return preset.fields.map((f) => ({ key: ++fieldKey, field: f.field, value: '', stored: false, label: f.label }));
     // A field whose value was not restored is still stored: it is kept until it is replaced or removed.
     const kept = Object.keys(stored).sort().map((field) => ({ key: ++fieldKey, field, value: '', stored: Boolean(stored[field]) }));
     return kept.length > 0 ? kept : [{ key: ++fieldKey, field: 'key', value: '', stored: false }];
@@ -151,6 +154,7 @@ export function CredentialsModal({ api, saved, index, onClose, onSaved, onConfli
         <Fieldset variant="unstyled" disabled={busy}><Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.credentials.notSaved')}>{failure}</Alert>}
           <Text size="sm" c="dimmed">{t(saved ? 'pfb.credentials.introEdit' : 'pfb.credentials.intro')}</Text>
+          {preset && !saved && <Text size="sm" c="dimmed">{t('pfb.credentials.presetIntro', { name: preset.name })}</Text>}
           <TextInput data-autofocus label={t('common.name')} required maxLength={128} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
           <TextInput label={t('common.description')} maxLength={4096} value={description} error={errors.get('description')} onChange={(e) => setDescription(e.currentTarget.value)} />
           <Stack gap="xs">
@@ -163,8 +167,8 @@ export function CredentialsModal({ api, saved, index, onClose, onSaved, onConfli
               <Group key={f.key} align="flex-start" gap="xs" wrap="wrap">
                 <TextInput className="grow" classNames={mono} aria-label={t('pfb.credentials.fieldName', { number: i + 1 })} placeholder={t('pfb.credentials.fieldPlaceholder')}
                   readOnly={f.stored} value={f.field} error={errors.get(`secrets/${f.key}/field`)} onChange={(e) => change(f.key, { field: e.currentTarget.value })} />
-                <PasswordInput className="grow" autoComplete="new-password" aria-label={t('pfb.credentials.fieldValue', { number: i + 1 })}
-                  placeholder={f.stored ? t('pfb.secret.keep') : t('pfb.credentials.valuePlaceholder')} value={f.value} error={errors.get(`secrets/${f.key}/value`)} aria-invalid={errors.has(`secrets/${f.key}/value`) || undefined}
+                <PasswordInput className="grow" autoComplete="new-password" aria-label={f.label ? t('pfb.credentials.fieldValueNamed', { label: f.label }) : t('pfb.credentials.fieldValue', { number: i + 1 })}
+                  placeholder={f.stored ? t('pfb.secret.keep') : f.label || t('pfb.credentials.valuePlaceholder')} value={f.value} error={errors.get(`secrets/${f.key}/value`)} aria-invalid={errors.has(`secrets/${f.key}/value`) || undefined}
                   onChange={(e) => change(f.key, { value: e.currentTarget.value })} />
                 <Button size="compact-xs" variant="subtle" color="red" mt={6} aria-label={t('pfb.credentials.removeField', { number: i + 1 })}
                   onClick={() => setFields((all) => all.filter((x) => x.key !== f.key))}>{t('common.remove')}</Button>
@@ -182,7 +186,7 @@ export function CredentialsModal({ api, saved, index, onClose, onSaved, onConfli
   );
 }
 
-// --- The two sections of IP › General
+// --- The scripts of IP › General, and the credentials of Feeds › Credentials
 
 interface SectionProps<T> {
   api: ApiClient;

@@ -42,14 +42,16 @@ interface PfbListEditorProps {
   onSessionLost(): void;
   // For somebody who may not change it: the list as it is, nothing to save.
   readOnly?: boolean;
+  // What the form starts with, unsaved, in place of the saved list: a list made of the catalog's feeds.
+  initial?: PfbListDraft;
 }
 
-export function PfbListEditor({ api, saved, family, index, snapshot, scripts, credentials, place, onClose, onConflict, onSaved, onAdded, onSessionLost, readOnly = false }: PfbListEditorProps) {
-  const [draft, setDraft] = useState<PfbListDraft>(() => listDraftOf(saved?.value, family));
+export function PfbListEditor({ api, saved, family, index, snapshot, scripts, credentials, place, onClose, onConflict, onSaved, onAdded, onSessionLost, readOnly = false, initial }: PfbListEditorProps) {
+  const [draft, setDraft] = useState<PfbListDraft>(() => initial ?? listDraftOf(saved?.value, family));
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
-  const [more, setMore] = useState(Boolean(saved?.value.script || saved?.value.downloadFrom));
+  const [more, setMore] = useState(Boolean(draft.script || draft.downloadFrom));
   // Scripts and credentials added here, before the page has read them again.
   const [addedScripts, setAddedScripts] = useState<Array<SavedObject<PfbScript>>>([]);
   const [addedCredentials, setAddedCredentials] = useState<Array<SavedObject<PfbCredentials>>>([]);
@@ -125,6 +127,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
         <Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.list.notSaved')}>{failure}</Alert>}
           {!saved && !readOnly && <Alert role="status" color="blue" title={t('pfb.list.new.title')}>{t('pfb.list.new.text')}</Alert>}
+          {saved && initial && !readOnly && <Alert role="status" color="blue" title={t('pfb.list.added.title')}>{t('pfb.list.added.text')}</Alert>}
           <Fieldset variant="unstyled" disabled={busy || readOnly} className={readOnly ? 'pfb-read-only' : undefined}>
             <Stack>
               <TextInput data-autofocus label={t('common.name')} description={t('pfb.list.nameHelp')} required maxLength={24} classNames={mono} value={draft.name} error={err('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />
