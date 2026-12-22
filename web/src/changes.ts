@@ -164,6 +164,7 @@ const namedCollections = [
   'nat.portForwards',
   'nat.oneToOne',
   'pfblockerng.scripts',
+  'pfblockerng.hooks',
   'pfblockerng.credentials',
 ];
 
@@ -208,6 +209,7 @@ const referencePaths: Record<string, Set<string>> = {
   'nat.oneToOne': new Set(['', 'zone', 'destination']),
   oidc: new Set(['roles.role']),
   'pfblockerng.ipLists': new Set(['', 'inbound.zones', 'inbound.addresses', 'inbound.ports', 'outbound.zones', 'outbound.addresses', 'outbound.ports', 'script', 'feeds.credential']),
+  'pfblockerng.hooks': new Set(['']),
 };
 
 // resolveReferences replaces known object IDs only at schema-defined reference paths for the given collection.
