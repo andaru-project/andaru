@@ -336,6 +336,7 @@ describe('PfbIPScreen', () => {
     renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
     expect(await screen.findByRole('button', { name: 'Delete ip_pre_x.star' })).toBeDisabled();
+    expect(screen.getAllByText('Drop (IPv4)')).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Delete Vendor' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Edit Vendor' }));
     const dialog = await screen.findByRole('dialog');

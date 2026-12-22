@@ -2,7 +2,7 @@ import { Alert, Badge, Button, Fieldset, Group, Modal, PasswordInput, ScrollArea
 import { useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
-import { pfbErrors, secretPayload, type PfbCredentials, type PfbCredentialsWrite, type PfbIPList, type PfbScript } from '../pfblockerng';
+import { familyName, pfbErrors, secretPayload, type PfbCredentials, type PfbCredentialsWrite, type PfbIPList, type PfbScript } from '../pfblockerng';
 import { useFocusRefused } from '../pfbSettingsForm';
 import type { SavedObject } from '../types';
 
@@ -226,7 +226,8 @@ export function DeleteModal({ name, busy, title, onCancel, onConfirm }: { name?:
   );
 }
 
-const listNames = (lists: PfbIPList[], uses: (l: PfbIPList) => boolean) => lists.filter(uses).map((l) => l.name);
+// A list is named with its family, as names repeat across families.
+const listNames = (lists: PfbIPList[], uses: (l: PfbIPList) => boolean) => lists.filter(uses).map((l) => t('pfb.scripts.usedBy.list', { list: l.name, family: familyName[l.family] ?? '' }));
 
 // UsedBy names the lists that use a script or credentials.
 function UsedBy({ names }: { names: string[] }) {

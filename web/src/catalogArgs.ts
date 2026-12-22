@@ -4083,6 +4083,7 @@ export interface CatalogArgs {
   "pfb.scripts.title": Record<never, never>;
   "pfb.scripts.unused": Record<never, never>;
   "pfb.scripts.usedBy": Record<never, never>;
+  "pfb.scripts.usedBy.list": { family: string | number; list: string | number };
   "pfb.scripts.view": { name: string | number };
   "pfb.secret.keep": Record<never, never>;
   "pfb.secret.keepIt": Record<never, never>;

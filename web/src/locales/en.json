@@ -6015,6 +6015,7 @@
   "pfb.scripts.title": "List scripts",
   "pfb.scripts.unused": "No list",
   "pfb.scripts.usedBy": "Used by",
+  "pfb.scripts.usedBy.list": "{list} ({family})",
   "pfb.scripts.view": "View {name}",
   "pfb.secret.keep": "Stored. Leave blank to keep it.",
   "pfb.secret.keepIt": "Keep it",
