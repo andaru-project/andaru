@@ -302,8 +302,7 @@ export function checkList(d: PfbListDraft): Map<string, string> {
   d.feeds.forEach((f, i) => {
     if (!feedName.test(f.name.trim())) found.set(`feeds/${i}/name`, t('pfb.list.check.feedName'));
     if (f.state !== 'disabled' && !f.source.trim()) found.set(`feeds/${i}/source`, t('pfb.list.check.source'));
-    // A feed that is off may wait for its credentials, as one added from the catalog does.
-    if (signsIn(f) && f.signIn && !f.credential && f.state !== 'disabled') found.set(`feeds/${i}/credential`, t('pfb.list.check.credential'));
+    if (signsIn(f) && f.signIn && !f.credential) found.set(`feeds/${i}/credential`, t('pfb.list.check.credential'));
   });
   if (d.enabled && !d.entries.trim() && !d.feeds.some((f) => f.state !== 'disabled')) found.set('feeds', t('pfb.list.check.empty'));
   return found;

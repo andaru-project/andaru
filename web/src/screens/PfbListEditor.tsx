@@ -42,12 +42,13 @@ interface PfbListEditorProps {
   onSessionLost(): void;
   // For somebody who may not change it: the list as it is, nothing to save.
   readOnly?: boolean;
-  // What the form starts with, unsaved, in place of the saved list: a list made of the catalog's feeds.
-  initial?: PfbListDraft;
+  // What the form starts with, unsaved, in place of the saved list: a list made of the catalog's feeds, and what the
+  // person is told of it.
+  initial?: { draft: PfbListDraft; notice: string[] };
 }
 
 export function PfbListEditor({ api, saved, family, index, snapshot, scripts, credentials, place, onClose, onConflict, onSaved, onAdded, onSessionLost, readOnly = false, initial }: PfbListEditorProps) {
-  const [draft, setDraft] = useState<PfbListDraft>(() => initial ?? listDraftOf(saved?.value, family));
+  const [draft, setDraft] = useState<PfbListDraft>(() => initial?.draft ?? listDraftOf(saved?.value, family));
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
@@ -127,7 +128,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
         <Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.list.notSaved')}>{failure}</Alert>}
           {!saved && !readOnly && <Alert role="status" color="blue" title={t('pfb.list.new.title')}>{t('pfb.list.new.text')}</Alert>}
-          {saved && initial && !readOnly && <Alert role="status" color="blue" title={t('pfb.list.added.title')}>{t('pfb.list.added.text')}</Alert>}
+          {initial && !readOnly && <Alert role="status" color="blue" title={t('pfb.list.added.title')}><Stack gap={4}>{initial.notice.map((line) => <Text key={line} size="sm">{line}</Text>)}</Stack></Alert>}
           <Fieldset variant="unstyled" disabled={busy || readOnly} className={readOnly ? 'pfb-read-only' : undefined}>
             <Stack>
               <TextInput data-autofocus label={t('common.name')} description={t('pfb.list.nameHelp')} required maxLength={24} classNames={mono} value={draft.name} error={err('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />

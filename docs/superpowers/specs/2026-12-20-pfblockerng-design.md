@@ -500,22 +500,26 @@ everything where they know it, and its documentation fits both. The look is Anda
   links there for the rest.
 - **Firewall > Rules** shows the lists' rules in their place and links to pfBlockerNG. Schedules and aliases stay under
   Firewall, as the administrator's own rules use them too.
-- **Feeds** shows pfBlockerNG's catalog of known feeds (`pfblockerng_feeds.json` at the image's pin, copied into the image
-  with its `i18n` folder; no copy is kept by hand). The engine serves its IPv4 and IPv6 groups and the credentials they
-  need (`GET /api/v1/pfblockerng/catalog`), reduced to what the page shows. A file that is missing or of another form is a 503, and the
-  rest of the page works without it; the image's build reads the pinned file the same way, so a pin it cannot read
-  fails there. A feed is found in
-  a list by its source, as pfSense finds it: a past address of the feed is the feed, http and https apart are the feed
-  (said so), and a value of credentials typed into the address stands for its field. A person adds a feed to a new or an
-  existing list, or a group as a list: the list opens in the editor, filled in and not saved. A group's list leaves out
-  its discontinued feeds, turns off those whose credentials are not saved yet, takes the script its feeds share, and
-  updates as the group says. Credentials are found by the catalog's name of them, as pfSense keeps them, and the
-  Credentials tab holds them all, with the providers that need an account and where one registers.
+- **Feeds** shows pfBlockerNG's catalog of known feeds (`pfblockerng_feeds.json` at the image's pin, copied into the
+  image with its `i18n` folder; no copy is kept by hand). The engine serves its IPv4 and IPv6 groups and the credentials
+  they need (`GET /api/v1/pfblockerng/catalog`), reduced to what the page shows. A file that is missing or of another
+  form is a 503, and the rest of the page works without it; the image's build reads the pinned file the same way, so a
+  pin it cannot read fails there. A feed is found in a list by its source, as pfSense finds it: a past address of the
+  feed is the feed, http and https apart are the feed (said so), and a value of credentials typed into the address
+  stands for its field. A person adds a feed to a new or an existing list, or a group as a list: the list opens in the
+  editor, filled in and not saved. A feed that a list has (by its source, or by its name, which is unique in a family),
+  that its provider stopped, or whose credentials are not saved yet cannot be added; a group's list leaves such feeds
+  out and names them, but for the discontinued ones, and a group with none left cannot be added. A list has one script,
+  which reads all its feeds: a feed joins only a list whose script is its own, both none, or a list without feeds, which
+  takes the feed's. A group's list takes the script its feeds share, and updates as the group says. Credentials are
+  found by the catalog's name of them, as pfSense keeps them, and the Credentials tab holds them all, with the providers
+  that need an account and where one registers.
 - **The catalog's texts.** Its credentials and their fields are `{"i18n": key}` with pfBlockerNG's own catalogs beside
   it, which the page resolves as an add-on's. A group's `description` and a feed's `info` are English: the page shows
   Andaru's own text of each known group by its name, and none for a group a newer pin adds until one is written. The
-  names of providers, feeds and groups are names, never translated. A feed's `info` is not shown: what it says is the
-  credentials, the script, or that it is discontinued, which the page says itself.
+  names of providers, feeds and groups are names, never translated. A feed's `info` is not shown. Where it warns, the
+  page has a note of its own for the feed: a very large feed (`LB_BL`), one that blocks harmless addresses
+  (`Abuse_Feodo_C2_Agr`), and how often Q-Feeds' Community data changes.
 - **Entries and hits** show beside each list on IP › IPv4 and IPv6, and beside the combined lists. Both come with the
   rule counters (`GET /api/v1/status/rule-counters`, `sets`): the renderer writes each set's list, its ID or
   `combined:<class>`, as the set's comment, so the realizer names the list of a set without working out its name.

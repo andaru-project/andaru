@@ -154,8 +154,8 @@ export function CredentialsModal({ api, saved, index, preset, onClose, onSaved, 
         <Fieldset variant="unstyled" disabled={busy}><Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.credentials.notSaved')}>{failure}</Alert>}
           <Text size="sm" c="dimmed">{t(saved ? 'pfb.credentials.introEdit' : 'pfb.credentials.intro')}</Text>
-          {preset && !saved && <Text size="sm" c="dimmed">{t('pfb.credentials.presetIntro', { name: preset.name })}</Text>}
-          <TextInput data-autofocus label={t('common.name')} required maxLength={128} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
+          {preset && !saved && <Text size="sm" c="dimmed">{t('pfb.credentials.presetIntro', { provider: preset.description, name: preset.name })}</Text>}
+          <TextInput data-autofocus={!preset || Boolean(saved) || undefined} label={t('common.name')} required maxLength={128} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
           <TextInput label={t('common.description')} maxLength={4096} value={description} error={errors.get('description')} onChange={(e) => setDescription(e.currentTarget.value)} />
           <Stack gap="xs">
             <Group justify="space-between">
@@ -167,7 +167,7 @@ export function CredentialsModal({ api, saved, index, preset, onClose, onSaved, 
               <Group key={f.key} align="flex-start" gap="xs" wrap="wrap">
                 <TextInput className="grow" classNames={mono} aria-label={t('pfb.credentials.fieldName', { number: i + 1 })} placeholder={t('pfb.credentials.fieldPlaceholder')}
                   readOnly={f.stored} value={f.field} error={errors.get(`secrets/${f.key}/field`)} onChange={(e) => change(f.key, { field: e.currentTarget.value })} />
-                <PasswordInput className="grow" autoComplete="new-password" aria-label={f.label ? t('pfb.credentials.fieldValueNamed', { label: f.label }) : t('pfb.credentials.fieldValue', { number: i + 1 })}
+                <PasswordInput data-autofocus={(preset && !saved && i === 0) || undefined} className="grow" autoComplete="new-password" aria-label={f.label ? t('pfb.credentials.fieldValueNamed', { label: f.label }) : t('pfb.credentials.fieldValue', { number: i + 1 })}
                   placeholder={f.stored ? t('pfb.secret.keep') : f.label || t('pfb.credentials.valuePlaceholder')} value={f.value} error={errors.get(`secrets/${f.key}/value`)} aria-invalid={errors.has(`secrets/${f.key}/value`) || undefined}
                   onChange={(e) => change(f.key, { value: e.currentTarget.value })} />
                 <Button size="compact-xs" variant="subtle" color="red" mt={6} aria-label={t('pfb.credentials.removeField', { number: i + 1 })}

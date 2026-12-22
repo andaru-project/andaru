@@ -736,8 +736,9 @@ export class ApiClient {
     }, true);
   }
 
-  pfbCatalog() {
-    return this.request<PfbCatalog>('/api/v1/pfblockerng/catalog');
+  // pfbCatalog is the catalog of known feeds with its texts, {"i18n": key}, in the page's language from its own catalogs.
+  async pfbCatalog() {
+    return addonTexts(await this.request<PfbCatalog>('/api/v1/pfblockerng/catalog'));
   }
 
   pfbStatus() {
