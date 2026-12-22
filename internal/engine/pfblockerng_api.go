@@ -16,16 +16,19 @@ import (
 
 // Message keys of pfBlockerNG's API.
 const (
-	pfbOff               msg.Key = "api.pfblockerng.off"
-	pfbPending           msg.Key = "api.pfblockerng.pending"
-	pfbRuns              msg.Key = "api.pfblockerng.runs"
-	pfbStatusUnavailable msg.Key = "api.pfblockerng.statusUnavailable"
-	pfbUnavailable       msg.Key = "api.pfblockerng.unavailable"
+	pfbOff                msg.Key = "api.pfblockerng.off"
+	pfbPending            msg.Key = "api.pfblockerng.pending"
+	pfbRuns               msg.Key = "api.pfblockerng.runs"
+	pfbStatusUnavailable  msg.Key = "api.pfblockerng.statusUnavailable"
+	pfbCatalogUnavailable msg.Key = "api.pfblockerng.catalogUnavailable"
+	pfbUnavailable        msg.Key = "api.pfblockerng.unavailable"
 )
 
 const (
 	pfbStatusPath = "/api/v1/pfblockerng/status"
 	pfbUpdatePath = "/api/v1/pfblockerng/update"
+	// pfbCatalogPath serves the catalog of known feeds (pfblockerng.ReadCatalog).
+	pfbCatalogPath = "/api/v1/pfblockerng/catalog"
 )
 
 // pfbStatus is what the API shows of pfBlockerNG. None of it is Core's own text.
@@ -159,9 +162,11 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	return out, nil
 }
 
-// pfbAPI shows pfBlockerNG's state and asks for an Update now.
+// pfbAPI shows pfBlockerNG's state and its catalog of known feeds, and asks for an Update now.
 type pfbAPI struct {
 	updates *pfbUpdates
+	// catalog is the file of the catalog of known feeds.
+	catalog string
 	audits  *audit.Store
 	// down are the units that do not run.
 	down func(context.Context) ([]string, error)
@@ -190,6 +195,19 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, r, http.StatusOK, status)
 	case pfbUpdatePath:
 		a.update(w, r)
+	case pfbCatalogPath:
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			methodNotAllowed(w, r, "GET, HEAD")
+			return
+		}
+		// The file is the image's and small: it is read for each request, as the page asks for it once.
+		catalog, err := pfblockerng.ReadCatalog(a.catalog)
+		if err != nil {
+			slog.ErrorContext(r.Context(), "pfBlockerNG's catalog of feeds unavailable", "error", err)
+			writeMessage(w, r, http.StatusServiceUnavailable, "CATALOG_UNAVAILABLE", msg.New(pfbCatalogUnavailable))
+			return
+		}
+		writeJSON(w, r, http.StatusOK, catalog)
 	}
 }
 

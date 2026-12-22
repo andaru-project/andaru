@@ -78,6 +78,9 @@ COPY --from=web /src/web/dist/ /usr/share/andaru/web/
 # Core finds its data in share beside its bin.
 COPY --from=pfblockerng /out/ /usr/lib/pfblockerng/bin/
 COPY --from=pfblockerng /src/src/usr/local/pkg/pfblockerng/core/share/ /usr/lib/pfblockerng/share/
+# The catalog of known feeds and the catalogs of its texts, which the Feeds page offers.
+COPY --from=pfblockerng /src/src/usr/local/www/pfblockerng/pfblockerng_feeds.json /usr/lib/pfblockerng/catalog/feeds.json
+COPY --from=pfblockerng /src/src/usr/local/www/pfblockerng/i18n/ /usr/lib/pfblockerng/catalog/i18n/
 COPY --from=pfblockerng /src/LICENSE /usr/share/licenses/pfblockerng/LICENSE
 COPY packaging/man/ /usr/share/man/man8/
 COPY packaging/systemd/andaru-*.service packaging/systemd/andaru-*.path packaging/systemd/andaru-*.timer packaging/systemd/pfblockerng-*.service /usr/lib/systemd/system/

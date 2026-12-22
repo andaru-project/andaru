@@ -2404,6 +2404,7 @@
   "engine.api.logs.unavailable": "The logs are unavailable; inspect the engine journal.",
   "engine.api.notifications.secretsUnresolved": "The channel's secrets have no value, as after a restore without secrets; set them, then send a test.",
   "engine.api.notifications.unavailable": "Notifications are temporarily unavailable.",
+  "engine.api.pfblockerng.catalogUnavailable": "The catalog of known feeds cannot be read. Lists can still be added by hand.",
   "engine.api.pfblockerng.off": "pfBlockerNG is not running: the running configuration has no enabled IP list. Enable one and apply it first.",
   "engine.api.pfblockerng.pending": "An apply is in progress or waiting for confirmation. Wait for it to finish, or confirm it or roll it back first.",
   "engine.api.pfblockerng.runs": "An Update is running already.",

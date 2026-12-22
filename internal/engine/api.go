@@ -237,7 +237,7 @@ func newHandlerWithDeps(d handlerDeps) http.Handler {
 			d.openvpnAPI.ServeHTTP(w, r)
 			return
 		}
-		if (r.URL.Path == pfbStatusPath || r.URL.Path == pfbUpdatePath) && d.pfbAPI != nil {
+		if (r.URL.Path == pfbStatusPath || r.URL.Path == pfbUpdatePath || r.URL.Path == pfbCatalogPath) && d.pfbAPI != nil {
 			d.pfbAPI.ServeHTTP(w, r)
 			return
 		}
