@@ -246,7 +246,7 @@ function DirectionFields({ name, rule, set, errors, api, zones, zoneColors, addr
     <Stack gap={4}>
       <Switch label={t(`pfb.list.${name}`)} description={t(`pfb.list.${name}.help`)} checked={rule.on} onChange={(e) => set({ on: e.currentTarget.checked })} />
       {rule.on && (
-        <Stack gap={4} pl="xl">
+        <Stack gap={4} pl={50} /* under the switch's label */>
           <Text size="xs" c="dimmed">{narrowed ? t('pfb.list.narrowed') : t(`pfb.list.${name}.all`)}</Text>
           <div><Button variant="subtle" size="compact-xs" px={0} aria-expanded={open || refused} onClick={() => setOpen(!open)}>{t(open || refused ? 'pfb.list.narrow.hide' : 'pfb.list.narrow.show')}</Button></div>
           <Collapse expanded={open || refused}>
