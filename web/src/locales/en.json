@@ -5977,6 +5977,7 @@
   "pfb.lists.state.off": "Off",
   "pfb.lists.state.since": "since {time}",
   "pfb.lists.state.unknown": "State unknown",
+  "pfb.lists.state.updated": "Updated {time}",
   "pfb.lists.statusUnavailable": "The state of the lists is unavailable",
   "pfb.lists.table": "{family} lists",
   "pfb.lists.updateLink": "pfBlockerNG › Update.",

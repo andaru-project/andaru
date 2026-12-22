@@ -4045,6 +4045,7 @@ export interface CatalogArgs {
   "pfb.lists.state.off": Record<never, never>;
   "pfb.lists.state.since": { time: string | number };
   "pfb.lists.state.unknown": Record<never, never>;
+  "pfb.lists.state.updated": { time: string | number };
   "pfb.lists.statusUnavailable": Record<never, never>;
   "pfb.lists.table": { family: string | number };
   "pfb.lists.updateLink": Record<never, never>;

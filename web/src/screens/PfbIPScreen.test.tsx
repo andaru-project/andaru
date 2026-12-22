@@ -70,6 +70,14 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Six'), 'Action').textContent).toBe('AliasNo rule');
   });
 
+  it('says a list was updated when Core keeps no time of its check', async () => {
+    const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: '2026-12-22T10:01:00Z', result: 'success' };
+    routes({ '/api/v1/pfblockerng/status': { ...status, waiting: false, update } });
+    renderIP();
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Fresh'), 'State').textContent).toBe('Updated 2026-12-22 10:01:00 +00:00');
+  });
+
   it('shows a viewer the lists without changing them, and odd status without breaking', async () => {
     routes({ '/api/v1/pfblockerng/status': { ...status, lists: null, failures: null } });
     renderIP(['configuration.read']);

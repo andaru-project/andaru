@@ -44,7 +44,8 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
       ) : checked ? (
         <Text size="sm" className="tabular">{t('pfb.lists.state.checked', { time: formatTimestamp(checked, timeZone) })}</Text>
       ) : (
-        <Text size="sm">{status.waiting ? t('pfb.lists.state.first') : t('pfb.lists.state.never')}</Text>
+        // Core keeps no check time for a download it was asked for: an Update that ended since the settings are in effect made it.
+        <Text size="sm" className="tabular">{status.waiting ? t('pfb.lists.state.first') : status.update?.finishedAt ? t('pfb.lists.state.updated', { time: formatTimestamp(status.update.finishedAt, timeZone) }) : t('pfb.lists.state.never')}</Text>
       )}
       {failures.map((f, i) => (
         <Stack key={`${f.feed}/${i}`} gap={0}>
