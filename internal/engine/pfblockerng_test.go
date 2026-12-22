@@ -763,6 +763,54 @@ func TestPfbFailuresAfterTheDownload(t *testing.T) {
 	b.after(pfbEvery, "manual ip download")
 }
 
+// Core's download of every feed passes over a list that is never updated: one without an Update of its own downloads it.
+func TestPfbFailuresAfterTheDownloadNever(t *testing.T) {
+	b := newPfbBench(t)
+	b.run.settings.IPSettings.ScheduledUpdates = false
+	b.run.settings.IPLists[0].Update.Every = "never"
+	b.applied()
+	b.clock = b.clock.Truncate(pfbEvery)
+	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:a_v4", "stage": "parse", "code": "converter_script_needed", "params": map[string]any{"kind": "json"}, "since": 100}}
+	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
+	b.save(8)
+	b.after(pfbEvery, "manual ip download")
+	b.ends(pfblockerng.Succeeded)
+	b.after(pfbEvery, "manual ip none")
+}
+
+// An Update without a download that got the feed's new source, which then failed after it, is followed by one that downloads.
+func TestPfbFailuresAfterTheDownloadOfARetry(t *testing.T) {
+	b := newPfbBench(t)
+	b.run.settings.IPSettings.ScheduledUpdates = false
+	b.applied()
+	b.clock = b.clock.Truncate(pfbEvery)
+	b.core.Failures = fails("curl_incomplete")
+	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
+	b.save(8)
+	b.after(pfbEvery, "manual ip download")
+	b.ends(pfblockerng.Succeeded)
+	b.after(pfbEvery, "manual ip none")
+	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:a_v4", "stage": "parse", "code": "converter_script_needed", "params": map[string]any{"kind": "json"}, "since": 100}}
+	b.ends(pfblockerng.Succeeded)
+	b.after(2*pfbEvery, "manual ip download")
+}
+
+// A feed whose source did not change and that failed after its download does not make the retry download every feed.
+func TestPfbFailuresAfterTheDownloadOfAnother(t *testing.T) {
+	b := newPfbBench(t)
+	b.run.settings.IPSettings.ScheduledUpdates = false
+	list := &b.run.settings.IPLists[0]
+	list.Feeds = append(list.Feeds, pfblockerng.Feed{Name: "b", Format: "auto", Source: "https://b.example/1"})
+	b.applied()
+	b.clock = b.clock.Truncate(pfbEvery)
+	b.core.Failures = append(fails("curl_incomplete"), map[string]any{"resource": "feed/ipv4:b_v4", "stage": "parse", "code": "converter_script_needed", "params": map[string]any{"kind": "json"}, "since": 100})
+	list.Feeds[0].Source = "https://a.example/2"
+	b.save(8)
+	b.after(pfbEvery, "manual ip download")
+	b.ends(pfblockerng.Succeeded)
+	b.after(pfbEvery, "manual ip none")
+}
+
 // Core downloads a failed feed again until it fails once more after maxFailures failures in a day: the engine asks no more.
 func TestPfbFailuresWithoutAScheduleCapped(t *testing.T) {
 	b := newPfbBench(t)

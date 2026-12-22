@@ -307,7 +307,7 @@ func (u *pfbUpdates) turn(ctx context.Context) (time.Duration, error) {
 			u.updated()
 		}
 		if u.due && !look.update.Running && u.state.Asked != 0 {
-			u.missed(look.file, true) // Core knows nothing of the last one: it stopped before it ran
+			u.missed(look.file, u.state.Download) // Core knows nothing of the last one: it stopped before it ran
 			err = errors.Join(err, u.save())
 		}
 		switch {
@@ -438,9 +438,16 @@ func (u *pfbUpdates) account(seen pfbSeen) error {
 			(ip.MaxFailures == 0 || s.Failed != seen.file.revision || s.Fails < ip.MaxFailures) {
 			// Core tries a feed again by its schedule only. Any Update downloads one whose download failed, until it failed once
 			// more after maxFailures failures in a day: the engine asks no more often than that. One that failed after its
-			// download is read again from that download, unless the Update downloads.
+			// download is read again from that download, unless the Update downloads; Core's download of every feed passes
+			// over a list that is never updated, which one without a download fetches while it has no list.
+			never := map[string]bool{}
+			for _, l := range seen.live.settings.IPLists {
+				for _, f := range l.Feeds {
+					never[l.FeedID(f.Name)] = l.Update.Every == "never"
+				}
+			}
 			u.missed(seen.file, slices.ContainsFunc(u.failures, func(f pfblockerng.Failure) bool {
-				return s.Old[f.Kept()] && !f.Downloading()
+				return s.Old[f.Kept()] && !f.Downloading() && !never[f.Kept()]
 			}))
 		} else {
 			s.Fails, s.Retry = 0, 0
@@ -450,7 +457,7 @@ func (u *pfbUpdates) account(seen pfbSeen) error {
 	case own:
 		// A download that failed as a whole may not have reached a feed whose source changed: Core keeps no failure of it,
 		// and reads its old download again in an Update without one.
-		u.missed(seen.file, true)
+		u.missed(seen.file, s.Download)
 	case s.Placed != seen.file.placed: // Core's own, perhaps of other settings than those applied
 		s.Applied = 0
 	}
@@ -460,14 +467,13 @@ func (u *pfbUpdates) account(seen pfbSeen) error {
 	return err
 }
 
-// missed takes into account that the engine's own Update did not count, and whether the next one downloads again what this
-// one was to download.
-func (u *pfbUpdates) missed(file pfbFile, again bool) {
+// missed takes into account that the engine's own Update did not count, and whether the next one downloads every feed.
+func (u *pfbUpdates) missed(file pfbFile, download bool) {
 	s := &u.state
 	if s.Failed != file.revision {
 		s.Fails = 0
 	}
-	s.Reload = s.Reload || again && s.Download
+	s.Reload = s.Reload || download
 	s.Applied, s.Asked, s.Failed, s.Fails = 0, 0, file.revision, s.Fails+1
 	s.Retry = u.now().Truncate(pfbEvery).Add(pfbWaits[min(s.Fails, len(pfbWaits))-1]).Unix()
 	u.due = false

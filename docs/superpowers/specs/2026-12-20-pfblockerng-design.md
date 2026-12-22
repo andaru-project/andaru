@@ -225,7 +225,9 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
   and it downloads only what failed. Until then the status says that a change waits (`waiting`), as the lists
   are not yet what the settings say. Such an Update downloads the feed also when its list is never updated (tried). A
   feed whose download worked but that failed after it, such as at its script or as no list, has no mark, so the engine's
-  next ask downloads every feed (tried). Each ask waits longer, up to a day. With `maxFailures` above 0 the engine asks
+  next ask downloads every feed, also when the Update that got the new source did not download (tried). Not for a list
+  that is never updated: a download of every feed passes over it, and an Update without one gets its feed while it has
+  no list yet (tried). Each ask waits longer, up to a day. With `maxFailures` above 0 the engine asks
   at most that many times for the same settings, as Core would download the feed no more that day, and then stops until
   the next change or "Update now": the change no longer counts as waiting, and only the failure, in the status and the
   notification, says that the feed has the old source's entries. The engine counts its own tries, not Core's count of
