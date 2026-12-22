@@ -137,7 +137,7 @@ func (o *ordered[T]) UnmarshalJSON(data []byte) error {
 }
 
 // ReadCatalog reads the catalog at path and the catalogs of its texts. The image takes them from the pinned commit, and
-// image-smoke.sh reads them with this: a file of another form fails as a whole.
+// its build reads them with this (TestPinnedCatalog): a file of another form fails as a whole.
 func ReadCatalog(path string) (*Catalog, error) {
 	var raw struct {
 		IPv4, IPv6  ordered[rawGroup]

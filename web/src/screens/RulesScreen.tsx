@@ -9,7 +9,7 @@ import { ApiError, reportError, type ApiClient } from '../api';
 import { ruleLists } from '../dynamicAlias';
 import { formatAddressAlias, formatPortAlias } from '../format';
 import { locale, t } from '../i18n';
-import { actionColor, directions, entriesText, familyName, listFigures, placedLists } from '../pfblockerng';
+import { actionColor, entriesText, familyName, listFigures, placedLists } from '../pfblockerng';
 import { firewallZone, type FirewallCounters, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { usePolledResource, useResource } from '../useResource';
@@ -152,8 +152,8 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
 type PlacedList = NonNullable<NonNullable<Snapshot['value']['pfblockerng']>['ipLists']>[number];
 
 // ListRules are the rules of pfBlockerNG's lists that stand together at one place among the others: read only, each
-// with what the firewall holds of its list and what it matched when the counters can be read. A rule narrowed in a
-// direction shows its zones, addresses and ports there as an own rule's sides do.
+// with what the firewall holds of its list and what it matched when the counters can be read. Each direction says which
+// uplinks or zones it is for; its addresses are the other side's, not the list's.
 function ListRules({ lists, counters, after, names: known, canWrite }: { lists: PlacedList[]; counters?: FirewallCounters; after: boolean; names: Names; canWrite: boolean }) {
   if (lists.length === 0) return null;
   const id = after ? 'list-rules-after' : 'list-rules-before';
@@ -162,6 +162,7 @@ function ListRules({ lists, counters, after, names: known, canWrite }: { lists: 
       <Title order={3} size="h5" id={id}>{t(after ? 'rules.lists.after' : 'rules.lists.before')}</Title>
       <Text size="sm" c="dimmed" mb="xs">
         {t('rules.lists.intro')}
+        {lists.some((l) => l.action === 'match') && <> {t('rules.lists.match')}</>}
         {canWrite && <> {t('rules.lists.change.before')}<Anchor component={Link} to="/pfblockerng/ip" inherit>{t('rules.lists.change.link')}</Anchor>{t('rules.lists.change.after')}</>}
       </Text>
       <ScrollArea>
@@ -174,14 +175,23 @@ function ListRules({ lists, counters, after, names: known, canWrite }: { lists: 
                 <Table.Tr key={l.id}>
                   <Table.Td data-label={t('rules.column.action')}>
                     <Badge variant="light" color={actionColor[l.action]}>{t(`pfb.action.${l.action as 'deny' | 'permit' | 'match'}`)}</Badge>
-                    {l.action === 'alias' ? <Text size="xs" c="dimmed">{directions(l)}</Text> : (['inbound', 'outbound'] as const).map((dir) => {
+                    {(['inbound', 'outbound'] as const).map((dir) => {
                       const rule = l[dir];
                       if (!rule) return null;
-                      const side = { zones: rule.zones ?? [], addresses: rule.addresses ?? [], not: rule.not };
+                      const zones = rule.zones ?? [];
+                      const addresses = rule.addresses ?? [];
                       return (
                         <Stack key={dir} gap={2} mt={4}>
-                          <Text size="xs" c="dimmed">{t(`pfb.lists.dir.${dir}`)}</Text>
-                          {(side.zones.length > 0 || side.addresses.length > 0) && <Side side={side} names={known} />}
+                          <Group gap={6}>
+                            <Text size="xs" c="dimmed">{t(`rules.lists.${dir}.by`)}</Text>
+                            {zones.length > 0 ? <Side side={{ zones, addresses: [] }} names={known} /> : <Text size="xs" c="dimmed">{t('rules.lists.anyUplink')}</Text>}
+                          </Group>
+                          {addresses.length > 0 && (
+                            <Group gap={6}>
+                              <Text size="xs" c="dimmed">{t(`rules.lists.${dir}.other`)}</Text>
+                              <Side side={{ zones: [], addresses, not: rule.not }} names={known} />
+                            </Group>
+                          )}
                           {(rule.ports?.length ?? 0) > 0 && <Ports ports={rule.ports!} names={known} />}
                         </Stack>
                       );

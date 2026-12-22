@@ -3943,6 +3943,9 @@ export interface CatalogArgs {
   "pfb.feeds.note.large": Record<never, never>;
   "pfb.feeds.note.mistakes": Record<never, never>;
   "pfb.feeds.note.qfeeds": Record<never, never>;
+  "pfb.feeds.nothing.credentials": Record<never, never>;
+  "pfb.feeds.nothing.discontinued": Record<never, never>;
+  "pfb.feeds.nothing.taken": Record<never, never>;
   "pfb.feeds.openFound": { list: string | number };
   "pfb.feeds.openList": { name: string | number };
   "pfb.feeds.providers.intro": Record<never, never>;
@@ -4407,6 +4410,7 @@ export interface CatalogArgs {
   "rules.fixed.title": Record<never, never>;
   "rules.intro": Record<never, never>;
   "rules.lists.after": Record<never, never>;
+  "rules.lists.anyUplink": Record<never, never>;
   "rules.lists.before": Record<never, never>;
   "rules.lists.change.after": Record<never, never>;
   "rules.lists.change.before": Record<never, never>;
@@ -4414,8 +4418,13 @@ export interface CatalogArgs {
   "rules.lists.column.held": Record<never, never>;
   "rules.lists.column.list": Record<never, never>;
   "rules.lists.empty": Record<never, never>;
+  "rules.lists.inbound.by": Record<never, never>;
+  "rules.lists.inbound.other": Record<never, never>;
   "rules.lists.intro": Record<never, never>;
   "rules.lists.link": { family: string | number; name: string | number };
+  "rules.lists.match": Record<never, never>;
+  "rules.lists.outbound.by": Record<never, never>;
+  "rules.lists.outbound.other": Record<never, never>;
   "rules.notChanged": Record<never, never>;
   "rules.noun": Record<never, never>;
   "rules.policy.forward": Record<never, never>;

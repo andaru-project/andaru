@@ -78,6 +78,7 @@ describe('PfbFeedsScreen', () => {
     expect(rowOf(screen.getByRole('table', { name: 'Feeds of HoneyPot' }), 'HoneyPot_IPs').textContent).toContain('Needs script ip_pre_pfB_ProjectHoneyPot.star');
     // A group the provider stopped, and one with nothing that can be added, cannot be added.
     expect(within(section('VPN_4')).getByRole('button', { name: 'Add as list' })).toBeDisabled();
+    expect(section('VPN_4').textContent).toContain('Nothing to add: its feeds are discontinued');
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter' }), { target: { value: 'cins' } });
     expect(section('PRI1').textContent).toContain('Showing 1 of 4 feeds');
     expect(within(section('PRI1')).getByRole('button', { name: 'Add as list' })).toBeEnabled();
@@ -106,12 +107,29 @@ describe('PfbFeedsScreen', () => {
     await waitFor(() => expect(body).toMatchObject({ name: 'qfeeds', description: 'Q-Feeds', secrets: { api_token: { set: 's3cret' } } }));
   });
 
-  it('says that a list\'s feed of a provider signs in with no credentials', async () => {
+  it('says that a list\'s feed of a provider has no credentials', async () => {
     routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, feeds: [{ name: 'q', source: 'https://api.qfeeds.com/api?feed_type=malware_ip&api_token=x', format: 'auto', state: 'enabled' }] }) });
     renderFeeds();
     const row = rowOf(await screen.findByRole('table', { name: 'Feeds of PRI1' }), 'QFeeds_Malware_IP');
-    expect(row.textContent).toContain('The feed in list Mine signs in to Q-Feeds with no credentials');
+    expect(row.textContent).toContain('The feed in list Mine has no credentials for Q-Feeds');
     expect(row.textContent).not.toContain('Signs in');
+  });
+
+  it('says of a feed\'s chosen variant what it needs, not of another that a list has, and why a group cannot be added', async () => {
+    const variant = (name: string) => ({ name, source: `https://bambenek.example/${name}?key={key}`, credential: 'qfeeds' });
+    routes({
+      '/api/v1/pfblockerng/catalog': { ...catalog, ipv4: [{ name: 'PRI3', action: 'deny', feeds: [{ provider: 'Bambenek', variants: [variant('BBC_C2'), variant('BBC_C2_Agr')] }] }] },
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, feeds: [{ name: 'c2', source: 'https://bambenek.example/BBC_C2?key=x', format: 'auto', state: 'enabled' }] }),
+    });
+    renderFeeds();
+    const pri3 = await screen.findByRole('table', { name: 'Feeds of PRI3' });
+    const row = within(pri3).getAllByRole('row')[1];
+    expect(row.textContent).toContain('The feed in list Mine has no credentials for Q-Feeds');
+    expect(section('PRI3').textContent).toContain('Nothing to add: lists have its feeds, or feeds of the same names');
+    fireEvent.change(within(row).getByRole('combobox', { name: 'Feed of Bambenek' }), { target: { value: '1' } });
+    expect(row.textContent).toContain('Needs an account with Q-Feeds');
+    expect(within(section('PRI3')).getByRole('button', { name: 'Add as list' })).toBeDisabled();
+    expect(section('PRI3').textContent).toContain('Nothing to add until credentials are saved');
   });
 
   it('adds a group as a new list of the feeds that can join it, and names those left out', async () => {

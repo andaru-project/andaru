@@ -190,7 +190,10 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
                 {own ? (
                   <Button size="xs" variant="default" onClick={() => onEdit({ saved: own, family })}>{t(canWrite ? 'pfb.feeds.openList' : 'pfb.feeds.viewList', { name: own.value.name })}</Button>
                 ) : made && (
-                  <Button size="xs" disabled={made.draft.feeds.length === 0} onClick={() => onEdit({ family, draft: made.draft, notice })}>{t('pfb.feeds.addGroup')}</Button>
+                  <Stack gap={2} align="flex-end">
+                    <Button size="xs" disabled={made.draft.feeds.length === 0} onClick={() => onEdit({ family, draft: made.draft, notice })}>{t('pfb.feeds.addGroup')}</Button>
+                    {made.draft.feeds.length === 0 && <Text size="xs" c="dimmed">{t(made.left.credentials.length > 0 ? 'pfb.feeds.nothing.credentials' : made.left.taken.length > 0 ? 'pfb.feeds.nothing.taken' : 'pfb.feeds.nothing.discontinued')}</Text>}
+                  </Stack>
                 )}
               </Group>
               <ScrollArea>
@@ -222,7 +225,7 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
   const set = variant.credential ? catalog.credentials[variant.credential] : undefined;
   const provider = set?.label ?? '';
   // What a list's feed signs in with is its own; a feed not in a list will sign in with the provider's saved credentials.
-  const first = found[0];
+  const first = found.find((x) => x.variant === variant.name);
   const signs = first ? data.credentials.find((c) => c.value.id === first.list.feeds?.[first.feed]?.credential) : storedCredentials(variant.credential, data.credentials);
   const held = heldBack(f, variant, family, lists, data.credentials);
   const note = feedNotes.find(([name]) => name.test(variant.name))?.[1];
@@ -238,7 +241,7 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
         <Text size="sm" fw={600}>{f.website ? <Anchor {...external(f.website)} inherit>{f.provider}</Anchor> : f.provider}</Text>
         {f.discontinued && <Badge size="xs" variant="light" color="gray">{t('pfb.feeds.discontinued')}</Badge>}
         {variant.script && <Text size="xs" c="dimmed">{t('pfb.feeds.script', { script: variant.script })}</Text>}
-        {note && <Text size="xs" c="orange">{t(note)}</Text>}
+        {note && <Text size="xs" className="warning-text">{t(note)}</Text>}
         {set && (
           <Stack gap={0}>
             <Text size="xs">{signs ? t('pfb.feeds.signsIn', { provider, credentials: signs.value.name }) : first ? t('pfb.feeds.foundWithout', { list: first.list.name, provider }) : t('pfb.feeds.needsCredentials', { provider })}</Text>
@@ -267,7 +270,7 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
                     aria-label={t('pfb.feeds.openFound', { list: x.list.name })}>{x.list.name}</Button>
                   {f.variants.length > 1 && <Text size="xs" c="dimmed" ff="monospace">{x.variant}</Text>}
                   {!x.list.enabled ? <Text size="xs" c="dimmed">{t('pfb.feeds.listOff')}</Text> : off && <Text size="xs" c="dimmed">{t('pfb.feeds.feedOff')}</Text>}
-                  {x.scheme && <Text size="xs" c="orange">{t('pfb.feeds.scheme')}</Text>}
+                  {x.scheme && <Text size="xs" className="warning-text">{t('pfb.feeds.scheme')}</Text>}
                 </Group>
               );
             })}

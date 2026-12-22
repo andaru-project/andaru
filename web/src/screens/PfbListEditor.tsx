@@ -282,8 +282,8 @@ function DirectionFields({ readOnly, name, rule, set, errors, api, zones, zoneCo
 
 // keptFields are the field names of feed that credentials c have, as a catalog's feed names them; the others are cleared.
 const keptFields = (feed: PfbFeedDraft, c: PfbCredentials | undefined) => ({
-  userField: c && Object.hasOwn(c.secrets, feed.userField) ? feed.userField : '',
-  passwordField: c && Object.hasOwn(c.secrets, feed.passwordField) ? feed.passwordField : '',
+  userField: c && Object.hasOwn(c.secrets ?? {}, feed.userField) ? feed.userField : '',
+  passwordField: c && Object.hasOwn(c.secrets ?? {}, feed.passwordField) ? feed.passwordField : '',
 });
 
 function FeedFields({ readOnly, feed, index, family, errors, credentials, onChange, onRemove, onNewCredentials }: {

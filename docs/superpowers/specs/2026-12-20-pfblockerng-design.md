@@ -533,7 +533,7 @@ everything where they know it, and its documentation fits both. The look is Anda
     Alias list has no rule. There are no hits per feed: a set holds a list's feeds together.
 - **Firewall › Rules** shows the lists' rules, read only, as one block before the own rules and one after, as their
   place sets: Match first, then Permit, then Deny, each in Core's order (the resource of the set,
-  `ip-set/<name>/<family>`). Each row says the action, the directions and whether they are narrowed, what the firewall
+  `ip-set/<name>/<family>`). Each row says the action, for each direction the zones, addresses and ports, what the firewall
   holds of the list (empty, or not loaded yet) and what it matched, and links to the list. Lists that are off are not
   there, and the page is as before without lists. The traffic simulator says, while a list is on, that it does not know
   the lists' addresses.

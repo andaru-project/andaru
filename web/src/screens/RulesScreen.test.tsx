@@ -594,7 +594,7 @@ it('shows the rules of the lists that are on, before the own rules in Core\'s or
   expect(within(before).getByRole('link', { name: 'Alpha, IPv4' })).toHaveAttribute('href', '/pfblockerng/ip?family=ipv4&list=ipl_a');
   await waitFor(() => expect(within(before).getAllByRole('row')[3]).toHaveTextContent('2,500 entries'));
   const [, watch, dns, alpha, alpha6, zeta] = within(before).getAllByRole('row');
-  expect(alpha).toHaveTextContent(/Inbound\s*zone wan/);
+  expect(alpha).toHaveTextContent(/Inbound by\s*zone wan/);
   expect(alpha).toHaveTextContent(/Packets\s*7/);
   expect(watch).toHaveTextContent('Entries unknown');
   expect(watch).toHaveTextContent('Since the rules were last loaded');
@@ -649,7 +649,7 @@ it('shows where a list\'s rule is narrowed in each direction, a dash for a list 
   const before = await screen.findByRole('region', { name: 'pfBlockerNG lists, before your rules' });
   await waitFor(() => expect(within(before).getAllByRole('row')[1]).toHaveTextContent('Not in the firewall yet'));
   const row = within(before).getAllByRole('row')[1];
-  expect(within(row).getAllByRole('cell')[0]).toHaveTextContent(/^Deny\s*Inbound\s*zone wan\s*wan\s*not\s*printers\s*HTTPS\s*Outbound$/);
+  expect(within(row).getAllByRole('cell')[0]).toHaveTextContent(/^Deny\s*Inbound by\s*zone wan\s*wan\s*to\s*not\s*printers\s*HTTPS\s*Outbound by\s*any uplink$/);
   expect(within(row).getAllByRole('cell')[3]).toHaveTextContent('—');
   expect(within(row).getByRole('link', { name: 'Narrow, IPv4' })).toBeInTheDocument();
   // A viewer is not sent to change the lists.

@@ -353,14 +353,12 @@ func (r Realizer) countEntries(name string) *int64 {
 	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > maxLists {
 		return nil
 	}
-	var n, read int64
-	in := io.LimitReader(f, maxLists+1)
+	var n int64
 	buf := make([]byte, 64<<10)
 	for {
-		k, err := in.Read(buf)
-		read += int64(k)
+		k, err := f.Read(buf)
 		n += int64(bytes.Count(buf[:k], []byte("\n")))
-		if err == io.EOF && read <= maxLists {
+		if err == io.EOF {
 			return &n
 		}
 		if err != nil {
