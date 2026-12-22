@@ -130,7 +130,9 @@ The lists are the configuration collection pfblockerng/ipLists. The hooks,
 pfblockerng/hooks, are Starlark scripts that Core runs, in their order and
 as its own user, before an Update builds the lists (hook_pre_) and after it
 applied them (hook_post_). They run only while a list is on; one that fails
-or runs out of time does not fail the Update.
+or runs out of time does not fail the Update. A hook may make web requests
+with http, and may not start programs with run(): one that names run is
+refused.
 
 Commands:
   update  Make the lists from the running configuration now instead of at

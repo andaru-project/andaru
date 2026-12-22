@@ -83,8 +83,9 @@ apply and contents at the Update, so a new list with the name of a deleted one s
 administrator's own are Starlark only: shell and Python scripts would run as programs on the firewall. Andaru's
 configuration holds them, so a backup has them too. The engine refuses any name but `*.star` and hands them to Core.
 
-**Hooks** (owner, 2026-12-20) are Starlark only. They run around an Update in Core, as its user, and may start programs as
-that user (pfBlockerNG `6a2e5f90e`). No other kind is accepted. Andaru's configuration holds them, and `andaru realize`
+**Hooks** (owner, 2026-12-20) are Starlark only. They run around an Update in Core, as its user. They may make web
+requests with `http` and may not start programs with `run()` (owner, 2026-12-22), which pfSense allows (pfBlockerNG
+`6a2e5f90e`). No other kind is accepted. Andaru's configuration holds them, and `andaru realize`
 writes them to `/run/pfblockerng/hooks`, which Core can read and not change ([Hooks](#hooks)).
 
 ### Hooks
@@ -98,8 +99,9 @@ those of a point in time run one after another in it.
 - **They run only while a list is on.** Without one there is no settings file, so Core does not run, and nothing runs a hook.
 - **A save and the preflight load each hook** with Core's own interpreter, as they load list scripts, and look for its
   `hook(ctx)`, from a folder of the hooks alone: Core resolves a hook's `load()` in the hooks' folder. The check runs as the
-  engine, which is root, so it gives a hook no `run()` and no `http`: a hook that uses them at its top level, which Core
-  would run, does not load. One that names its own `run` or `http` does not load either.
+  engine, which is root, so it gives a hook no `http`: a hook that uses it at its top level, which Core would run, does
+  not load. One that names its own `http` does not load either. It gives a hook no `run()` either, so one that names
+  `run`, in its `hook(ctx)` or anywhere else, does not load: [Hooks start no program](#hooks-start-no-program).
 - **The document's `hooks.rows`** has a row for each, in the list's order, with `when` from its name. Its description stays
   out, as it does for the lists.
 - **The revision does not follow the hooks.** The engine asks for an Update while the lists are not made from the revision
@@ -116,8 +118,31 @@ those of a point in time run one after another in it.
   it (tried): the status and the notification cannot show it. Only the Update's log (`GetUpdate`'s `log`) and the journal
   say `exited non-zero` or `TIMED OUT`, and Andaru reads no log text. See [the gaps](#gaps-in-pfblockerng-to-close-there).
 
-**What a hook's `run()` and `http` can do** (tried with the unit's sandbox under `systemd-run`, and with Core at the
-image's pin). Core offers both to every hook: a program that `run()` starts is Core's user, in Core's sandbox.
+#### Hooks start no program
+
+**Decision** (owner, 2026-12-22): on Andaru a hook may make web requests with `http`, and may not start programs with
+`run()`. A program it started could read the settings file, with the feeds' keys and the proxy's password. pfSense keeps
+both.
+
+- **A save and the preflight refuse a hook that names `run`,** in its `hook(ctx)`, at its top level or in a hook it loads,
+  with its own text: hooks on Andaru cannot start programs with `run()`, and can make web requests with `http`. The check
+  leaves the name out (`hookShim` in `internal/pfblockerng/check.go`), so Starlark's resolver refuses the hook before it
+  runs, as it refuses any name it does not know. The text is chosen by that refusal (`undefined: run`, at a line and
+  column of the hook's own file), never by the word in the hook: `run` in a comment or a text loads, and so does a hook
+  that defines its own `run`. A hook that only loads one that names `run` keeps the text of a hook that does not load.
+- **Nothing else reaches `run()`** (read in Core's interpreter at the image's pin). Starlark has no `eval`, no globals
+  object and no attribute that holds a builtin of the module's: `getattr` reaches only the members of a value, and the
+  only module besides `http` is `json`. A hook's `load()` takes a bare `.star` name in the hooks' folder alone, which
+  only `andaru realize` writes, and which holds only hooks the check judged. A list script is loaded without `run()`.
+- **`http` reads no local file and no socket of the box's own** (tried with Core at the image's pin). It is Go's
+  `http.DefaultClient`: `file://` and `unix://` fail with `unsupported protocol scheme`, and so does a redirect to
+  `file://`. It reaches every TCP service the box and its networks serve, its own loopback and the management web UI
+  included, as any client there does; Core's API is a Unix socket, which it cannot reach.
+- Core itself would still offer `run()` to a hook that the configuration did not judge, which `andaru realize` never
+  places.
+
+**What `run()` could do** (tried with the unit's sandbox under `systemd-run`, and with Core at the image's pin), and why
+it is refused: a program that `run()` starts is Core's user, in Core's sandbox.
 
 - **It reads what Core's user reads,** the settings file among it, which holds the feeds' keys, the proxy's password and
   the ipinfo token. Starlark reads no file itself.
@@ -132,12 +157,6 @@ image's pin). Core offers both to every hook: a program that `run()` starts is C
   programs that would gain rights do not run (`NoNewPrivileges`).
 - **It ends with its hook:** TERM to its process group at the hook's timeout or end, and KILL 3 s later. One that left the
   group with `setsid()` lives on until Core's unit stops.
-
-Whether hooks on Andaru get `run()` and `http` is the owner's to decide. Today they have both, as Core gives them by
-default. Core has no flag to refuse them. Andaru can refuse a hook that names them at the save and in the preflight, with
-no change of pfBlockerNG's: the check's Starlark leaves the names out (`hookShim` in `internal/pfblockerng/check.go`),
-and Starlark has no other way to reach them. Core would still offer them to a hook that the configuration did not judge,
-which `andaru realize` never places.
 
 **Local `file://` feeds** are supported, from a list of allowed folders (owner, 2026-12-20). Andaru has one:
 `/var/lib/pfblockerng/feeds`, which is root's. The URL of a list is `file:///var/lib/pfblockerng/feeds/<name>`, and the
@@ -598,8 +617,8 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | `GetSchedule` keeps a feed's `lastSuccessfulCheck` by its name | After its source changed, a feed shows the old source's last check until the next one | None |
 | `GetSchedule` gives no `lastSuccessfulCheck` for a feed that only an `apply` or `manual` Update has downloaded | A new feed shows no check until its first scheduled one | Slice 5 |
 | Core's API has no check for a list script | Andaru runs `pfb-core --star-script` itself | None |
-| Core's API says nothing of a hook that failed, was skipped or ran out of time: the Update succeeds, and only its log says so | The status and the notification cannot show it. Core would need an outcome of each hook in `GetUpdate` (its point in time, its file name, and `completed`, `failed`, `timedOut` or `skipped`), or such failures in `GetUpdateFailures` with codes of their own and no text | Hooks |
-| Core gives every Starlark hook `run()` and `http`, with no flag to refuse them | Andaru can refuse them only by the hooks it accepts | Hooks |
+| Core's API says nothing of a hook that failed, was skipped or ran out of time: the Update succeeds, and only its log says so ([pfBlockerNG#5487](https://github.com/pfBlockerNG/pfBlockerNG/issues/5487)) | The status and the notification cannot show it. Core would need an outcome of each hook in `GetUpdate` (its point in time, its file name, and `completed`, `failed`, `timedOut` or `skipped`), or such failures in `GetUpdateFailures` with codes of their own and no text | Hooks |
+| Core gives every Starlark hook `run()`, with no flag to refuse it | Andaru refuses it by the hooks it accepts ([Hooks start no program](#hooks-start-no-program)) | Hooks |
 | `--check-settings` accepts a feed's set of credentials, and a list script, that do not exist | Andaru checks both itself, as Core finds out only at the download | None |
 | Core signs in to no `rsync` server, and uses no chosen source address for one | Andaru refuses credentials for such a feed | None |
 | With a settings file, a group without a `listClass` takes `none`: the check passes without naming its set, and an Update succeeds without filling it, or empties it if it was filled | Andaru has to write `deny`, `permit`, `match` or `native` for every IP group | Slice 4 |
