@@ -311,7 +311,7 @@ describe('PfbIPScreen', () => {
     fireEvent.click(within(drawer).getByRole('radio', { name: 'Alias' }));
     expect(within(drawer).queryByText('Only traffic through the firewall')).toBeNull();
     expect(within(drawer).queryByRole('switch', { name: /Inbound/ })).toBeNull();
-    expect(within(drawer).getByRole('combobox', { name: /Prepared as/ })).toBeInTheDocument();
+    expect(within(drawer).getByRole('combobox', { name: /Combined list/ })).toBeInTheDocument();
   });
 
   it('removes the stored token, and keeps one whose value was not restored', async () => {

@@ -462,7 +462,7 @@ func TestNoticesPfBlockerNGLists(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	for i, start := range []string{"Bad (IPv4), feed a: Some of", "Bad (IPv6): Some of", "All deny lists together (IPv4): Some of",
-		"All match lists together (IPv6): Some of", "All lists that keep every address, together (IPv4): Some of", "All permit lists together (IPv6): Some of",
+		"All match lists together (IPv6): Some of", "All lists combined as Other, together (IPv4): Some of", "All permit lists together (IPv6): Some of",
 		"Data that all lists use: Some of"} {
 		if !strings.HasPrefix(r.Lines[i].In("en"), start) {
 			t.Errorf("%s", r.Lines[i].In("en"))
