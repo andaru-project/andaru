@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, reportError } from '../api';
 import { engineText, t } from '../i18n';
-import { familyName, pfbDefaultSettings, slotLabel, type PfbFailure, type PfbStatus } from '../pfblockerng';
+import { familyName, pfbClasses, pfbDefaultSettings, slotLabel, type PfbClass, type PfbFailure, type PfbStatus } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
@@ -18,7 +18,8 @@ const triggerLabel = (trigger: string) => ((triggers as readonly string[]).inclu
 function failureSubject(f: PfbFailure): string {
   const family = f.family === 'ipv4' || f.family === 'ipv6' ? familyName[f.family] : '';
   if (f.id) return f.family ? t('pfb.failure.list', { list: f.name, family }) : f.name;
-  if (f.name) return t('pfb.failure.combined', { name: f.name, family });
+  // A combined list is named by its class.
+  if (f.name) return t('pfb.failure.combined', { name: pfbClasses.includes(f.name as PfbClass) ? t(`aliases.list.combined.${f.name as PfbClass}`) : f.name, family });
   return t('pfb.failure.shared');
 }
 
@@ -51,7 +52,20 @@ function waitReason(s: PfbStatus, timeZone: string): string {
   if (s.updating) return t('pfb.update.wait.running');
   if (s.nextUpdate) return t('pfb.update.wait.at', { time: formatTimestamp(s.nextUpdate, timeZone) });
   if (!s.core) return t('pfb.update.wait.core');
-  return t('pfb.update.wait.soon');
+  return t('pfb.update.wait.due');
+}
+
+// result is how the last Update ended: one that succeeded while lists or feeds failed since it started did not wholly.
+function result(s: PfbStatus): { key: 'success' | 'failed' | 'skipped' | 'partly' | 'unknown'; color: string } {
+  const r = s.update?.result;
+  if (r === 'success') {
+    const started = Date.parse(s.update?.startedAt ?? '');
+    const failed = (s.failures ?? []).some((f) => f?.since && Date.parse(f.since) >= started);
+    return failed ? { key: 'partly', color: 'orange' } : { key: 'success', color: 'green' };
+  }
+  if (r === 'failed') return { key: 'failed', color: 'red' };
+  if (r === 'skipped') return { key: 'skipped', color: 'gray' };
+  return { key: 'unknown', color: 'gray' };
 }
 
 export function PfbUpdateScreen({ api, session, onSessionLost }: PfbUpdateScreenProps) {
@@ -107,11 +121,14 @@ export function PfbUpdateScreen({ api, session, onSessionLost }: PfbUpdateScreen
                 <Paper withBorder p="md" component="section" aria-labelledby="pfb-state">
                   <Stack gap="xs">
                     <Title order={3} size="h5" id="pfb-state">{t('pfb.update.state.title')}</Title>
-                    <Group gap="xs" wrap="wrap">
-                      <Badge variant="light" color={s.core ? 'green' : 'red'}>{t(s.core ? 'pfb.update.state.coreOn' : 'pfb.update.state.coreOff')}</Badge>
-                      <Badge variant="light" color={s.outpost ? 'green' : 'red'}>{t(s.outpost ? 'pfb.update.state.outpostOn' : 'pfb.update.state.outpostOff')}</Badge>
-                    </Group>
-                    {(!s.core || !s.outpost) && <Text size="sm" c="dimmed">{t('pfb.update.state.down')}</Text>}
+                    {s.core && s.outpost ? <Group><Badge variant="light" color="green">{t('pfb.update.state.running')}</Badge></Group> : (
+                      (['core', 'outpost'] as const).filter((part) => !s[part]).map((part) => (
+                        <Stack key={part} gap={2}>
+                          <Group><Badge variant="light" color="red">{t(`pfb.update.state.${part}Off`)}</Badge></Group>
+                          <Text size="sm" c="dimmed">{t(`pfb.update.state.${part}OffText`)}</Text>
+                        </Stack>
+                      ))
+                    )}
                     <Text size="sm">
                       {s.update
                         ? t(s.updating ? 'pfb.update.last.running' : 'pfb.update.last.ended', { trigger: triggerLabel(s.update.trigger), time: formatTimestamp(s.update.startedAt, timeZone) })
@@ -119,9 +136,7 @@ export function PfbUpdateScreen({ api, session, onSessionLost }: PfbUpdateScreen
                     </Text>
                     {s.update && !s.updating && (
                       <Group gap="xs">
-                        <Badge variant="light" color={s.update.result === 'success' ? 'green' : s.update.result === 'failed' ? 'red' : 'gray'}>
-                          {s.update.result === 'success' || s.update.result === 'failed' || s.update.result === 'skipped' ? t(`pfb.update.result.${s.update.result}`) : t('pfb.update.result.unknown')}
-                        </Badge>
+                        <Badge variant="light" color={result(s).color}>{t(`pfb.update.result.${result(s).key}`)}</Badge>
                         {s.update.finishedAt && <Text size="xs" c="dimmed" className="tabular">{t('pfb.update.last.finished', { time: formatTimestamp(s.update.finishedAt, timeZone) })}</Text>}
                       </Group>
                     )}
@@ -155,6 +170,7 @@ export function PfbUpdateScreen({ api, session, onSessionLost }: PfbUpdateScreen
           )}
         </Loaded>
       )}
+      {!canReadStatus && <Text size="sm" c="dimmed">{t('pfb.update.noStatus')}</Text>}
       {canReadConfig && (
         <Paper withBorder p="md" component="section" aria-labelledby="pfb-schedule">
           <Stack gap="xs">
@@ -164,6 +180,7 @@ export function PfbUpdateScreen({ api, session, onSessionLost }: PfbUpdateScreen
                 <Stack gap={4}>
                   <Text size="sm">{ip.scheduledUpdates ? t('pfb.update.schedule.on', { slot: slotLabel(ip.updateAt) }) : t('pfb.update.schedule.off')}</Text>
                   <Text size="sm" c="dimmed">{t('pfb.update.schedule.lists')}</Text>
+                  <Text size="sm" c="dimmed">{t('pfb.update.schedule.saved')}</Text>
                   {ip.applyWindow && <Text size="sm">{t('pfb.update.schedule.window', { window: ip.applyWindow.replace('-', '–') })}</Text>}
                   <Text size="sm"><Anchor component={Link} to="/pfblockerng/general">{t('pfb.update.schedule.change')}</Anchor></Text>
                 </Stack>

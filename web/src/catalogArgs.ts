@@ -4104,6 +4104,7 @@ export interface CatalogArgs {
   "pfb.update.last.none": Record<never, never>;
   "pfb.update.last.running": { time: string | number; trigger: string | number };
   "pfb.update.nextScheduled": { time: string | number };
+  "pfb.update.noStatus": Record<never, never>;
   "pfb.update.now.all": Record<never, never>;
   "pfb.update.now.asked": Record<never, never>;
   "pfb.update.now.askedText": Record<never, never>;
@@ -4117,6 +4118,7 @@ export interface CatalogArgs {
   "pfb.update.off.title": Record<never, never>;
   "pfb.update.result.failed": Record<never, never>;
   "pfb.update.result.failedText": Record<never, never>;
+  "pfb.update.result.partly": Record<never, never>;
   "pfb.update.result.skipped": Record<never, never>;
   "pfb.update.result.skippedText": Record<never, never>;
   "pfb.update.result.success": Record<never, never>;
@@ -4125,14 +4127,15 @@ export interface CatalogArgs {
   "pfb.update.schedule.lists": Record<never, never>;
   "pfb.update.schedule.off": Record<never, never>;
   "pfb.update.schedule.on": { slot: string | number };
+  "pfb.update.schedule.saved": Record<never, never>;
   "pfb.update.schedule.title": Record<never, never>;
   "pfb.update.schedule.what": Record<never, never>;
   "pfb.update.schedule.window": { window: string | number };
   "pfb.update.state.coreOff": Record<never, never>;
-  "pfb.update.state.coreOn": Record<never, never>;
-  "pfb.update.state.down": Record<never, never>;
+  "pfb.update.state.coreOffText": Record<never, never>;
   "pfb.update.state.outpostOff": Record<never, never>;
-  "pfb.update.state.outpostOn": Record<never, never>;
+  "pfb.update.state.outpostOffText": Record<never, never>;
+  "pfb.update.state.running": Record<never, never>;
   "pfb.update.state.title": Record<never, never>;
   "pfb.update.title": Record<never, never>;
   "pfb.update.trigger.apply": Record<never, never>;
@@ -4143,8 +4146,8 @@ export interface CatalogArgs {
   "pfb.update.wait.apply": Record<never, never>;
   "pfb.update.wait.at": { time: string | number };
   "pfb.update.wait.core": Record<never, never>;
+  "pfb.update.wait.due": Record<never, never>;
   "pfb.update.wait.running": Record<never, never>;
-  "pfb.update.wait.soon": Record<never, never>;
   "pfb.update.wait.title": Record<never, never>;
   "pfb.update.what": Record<never, never>;
   "qr.tooLong": Record<never, never>;

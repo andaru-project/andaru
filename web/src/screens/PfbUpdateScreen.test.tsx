@@ -37,14 +37,69 @@ describe('PfbUpdateScreen', () => {
     renderUpdate();
     expect(await screen.findByText('Last Update: requested, started 2026-12-21 08:00:00 +00:00')).toBeInTheDocument();
     expect(screen.getByText('Succeeded')).toBeInTheDocument();
+    // Only the part that is down is named, with what it does.
     expect(screen.getByText('Outpost is not running')).toBeInTheDocument();
-    expect(screen.getByText(/The next Update to change that is at 2026-12-21 08:15/)).toBeInTheDocument();
+    expect(screen.getByText(/Outpost puts the lists into the firewall's sets/)).toBeInTheDocument();
+    expect(screen.queryByText(/Core is/)).toBeNull();
+    expect(screen.queryByText('Running')).toBeNull();
+    expect(screen.getByText(/The engine asks for the Update that changes that at 2026-12-21 08:15/)).toBeInTheDocument();
+    expect(screen.getByText('Scheduled Updates next look for lists that are due at 2026-12-22 00:00:00 +00:00.')).toBeInTheDocument();
     expect(screen.getByText('Scheduled Updates are on, counted from Sunday at 00:00.')).toBeInTheDocument();
+    expect(screen.getByText(/As saved: a change to it takes effect once applied/)).toBeInTheDocument();
     const rows = within(screen.getByRole('table', { name: 'Failures' })).getAllByRole('row').slice(1);
     expect(rows[0].textContent).toContain('Drop (IPv4)');
     expect(rows[0].textContent).toContain('The name of the server did not resolve.');
     expect(rows[1].textContent).toContain('Data that all lists use');
     expect(rows[1].textContent).toContain('No reason is known.');
+  });
+
+  it('says an Update ended with failures, one put off is tried again, and promises nothing while none is set', async () => {
+    const failed = { ...status.failures[0], since: '2026-12-21T08:00:30Z' };
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, outpost: true, failures: [failed] } });
+    const { unmount } = renderUpdate();
+    expect(await screen.findByText('Ended, with failures')).toBeInTheDocument();
+    expect(screen.queryByText('Succeeded')).toBeNull();
+    expect(screen.getByText('Running')).toBeInTheDocument();
+    unmount();
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, outpost: true, nextUpdate: null, update: { ...status.update!, result: 'skipped' } } });
+    renderUpdate();
+    expect(await screen.findByText('Put off')).toBeInTheDocument();
+    expect(screen.getByText(/It is tried again/)).toBeInTheDocument();
+    expect(screen.queryByText(/shortly|as soon as/)).toBeNull();
+    expect(screen.getByText(/An Update is due/)).toBeInTheDocument();
+  });
+
+  it('names the combined list of a failure by its class', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], id: '', name: 'deny', feed: '' }] } });
+    renderUpdate();
+    const rows = within(await screen.findByRole('table', { name: 'Failures' })).getAllByRole('row').slice(1);
+    expect(rows[0].textContent).toContain('All pfBlockerNG deny lists (IPv4)');
+  });
+
+  it('offers Update now only to whom may change, and not while an Update runs', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': status });
+    const { unmount } = renderUpdate(['configuration.read', 'status.read']);
+    expect(await screen.findByText('Last Update: requested, started 2026-12-21 08:00:00 +00:00')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update now' })).toBeNull();
+    unmount();
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, updating: true, update: { ...status.update!, finishedAt: null, result: undefined } } });
+    renderUpdate();
+    expect(await screen.findByRole('button', { name: 'Update now' })).toBeDisabled();
+    expect(screen.getByText('Not while an Update runs.')).toBeInTheDocument();
+  });
+
+  it('tells somebody who may not read the state why there is none', async () => {
+    fetchRoutes({});
+    renderUpdate(['configuration.read']);
+    expect(await screen.findByText(/You may not see the state of pfBlockerNG/)).toBeInTheDocument();
+  });
+
+  it('shows odd status to somebody who may read it without breaking', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, lists: null, failures: null, update: { trigger: 'odd', startedAt: '2026-12-21T08:00:00Z', finishedAt: null, result: 'odd' } } });
+    renderUpdate();
+    expect(await screen.findByText('Last Update: other, started 2026-12-21 08:00:00 +00:00')).toBeInTheDocument();
+    expect(screen.getByText('Result unknown')).toBeInTheDocument();
+    expect(screen.getByText('No list or feed failed in the last Update that tried it.')).toBeInTheDocument();
   });
 
   it('explains a refused Update now', async () => {
