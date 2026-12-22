@@ -1623,6 +1623,13 @@
               },
               "maxItems": 32
             },
+            "hooks": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbHookStored"
+              },
+              "maxItems": 32
+            },
             "credentials": {
               "type": "array",
               "items": {
@@ -1909,6 +1916,13 @@
               "type": "array",
               "items": {
                 "$ref": "#/$defs/pfbScriptStored"
+              },
+              "maxItems": 32
+            },
+            "hooks": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/pfbHookStored"
               },
               "maxItems": 32
             },
@@ -2824,6 +2838,118 @@
                       "$ref": "#/$defs/pfbListID"
                     },
                     "maxItems": 1000
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "create"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.hooks"
+                    ]
+                  },
+                  "localId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+                  },
+                  "before": {
+                    "$ref": "#/$defs/pfbHookID"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbHookWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "replace"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.hooks"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/pfbHookWrite"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id",
+                  "value"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "delete"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.hooks"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  }
+                },
+                "required": [
+                  "op",
+                  "collection",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "const": "order"
+                  },
+                  "collection": {
+                    "enum": [
+                      "pfblockerng.hooks"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "$ref": "#/$defs/version"
+                  },
+                  "value": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/pfbHookID"
+                    },
+                    "maxItems": 32
                   }
                 },
                 "required": [
@@ -9330,6 +9456,68 @@
       "allOf": [
         {
           "$ref": "#/$defs/pfbScriptFields"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbHookID": {
+      "type": "string",
+      "pattern": "^hok_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "pfbHookFields": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/pfbHookID"
+            },
+            "name": {
+              "pattern": "^hook_(pre|post)_[A-Za-z0-9_]{1,64}\\.star$"
+            },
+            "content": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 65536
+            },
+            "timeout": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "content",
+            "timeout",
+            "enabled"
+          ]
+        }
+      ]
+    },
+    "pfbHookStored": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbHookFields"
+        },
+        {
+          "type": "object",
+          "required": [
+            "id"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "pfbHookWrite": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/pfbHookFields"
         }
       ],
       "unevaluatedProperties": false

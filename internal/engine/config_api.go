@@ -95,14 +95,14 @@ func newConfigurationHandlerWithPKI(store *config.Store, pkiHandler *pkiAPI) htt
 			allowed = []string{"GET", "HEAD", "PUT", "DELETE"}
 		case len(parts) >= 2 && parts[0] == "config" && (parts[1] == "rules" ||
 			len(parts) >= 3 && parts[1] == "nat" && (parts[2] == "port-forwards" || parts[2] == "one-to-one") ||
-			len(parts) >= 3 && parts[1] == "pfblockerng" && parts[2] == "ipLists"):
+			len(parts) >= 3 && parts[1] == "pfblockerng" && (parts[2] == "ipLists" || parts[2] == "hooks")):
 			// An ordered list: its entries, and their order as a resource of its own.
 			collection = "rules"
 			rest := parts[2:]
 			if parts[1] == "nat" {
 				collection, rest = map[string]string{"port-forwards": "nat.portForwards", "one-to-one": "nat.oneToOne"}[parts[2]], parts[3:]
 			} else if parts[1] == "pfblockerng" {
-				collection, rest = "pfblockerng.ipLists", parts[3:]
+				collection, rest = "pfblockerng."+parts[2], parts[3:]
 			}
 			switch {
 			case len(rest) == 0:

@@ -33,8 +33,10 @@ const (
 // pfbSettings is what Andaru holds of pfBlockerNG's settings; internal/render makes Core's document of it.
 type pfbSettings struct {
 	// IPLists are in order: Core keeps an address that several lists of a class hold in the first of them.
-	IPLists     []pfbIPList      `json:"ipLists,omitempty"`
-	Scripts     []pfbScript      `json:"scripts,omitempty"`
+	IPLists []pfbIPList `json:"ipLists,omitempty"`
+	Scripts []pfbScript `json:"scripts,omitempty"`
+	// Hooks run in this order, each at the point in time its name says.
+	Hooks       []pfbHook        `json:"hooks,omitempty"`
 	Credentials []pfbCredentials `json:"credentials,omitempty"`
 	IPSettings  *pfbIPSettings   `json:"ipSettings,omitempty"`
 }
@@ -106,6 +108,15 @@ type pfbHeader struct {
 type pfbScript struct {
 	identity
 	Content string `json:"content"`
+}
+
+// pfbHook is a Starlark hook of the administrator's own, which Core runs before or after an Update: its name is its file
+// name, hook_pre_….star or hook_post_….star, and says which. Timeout is in seconds.
+type pfbHook struct {
+	identity
+	Content string `json:"content"`
+	Timeout int    `json:"timeout"`
+	Enabled bool   `json:"enabled"`
 }
 
 // pfbCredentials is a set of credentials that feeds name, its secrets by field.
@@ -264,6 +275,10 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		}
 	}
 	clear(seen)
+	for i, h := range s.Hooks {
+		unique(fmt.Sprintf("/pfblockerng/hooks/%d", i), h.identity, h.Name)
+	}
+	clear(seen)
 	feeds := map[string]bool{}
 	for _, l := range s.IPLists {
 		feeds[l.Family+" "+l.Name+"_custom"] = true // the feed that Core makes of the list's entries
@@ -417,6 +432,9 @@ func normalizePfBlockerNG(s *pfbSettings) {
 	}
 	if len(s.Scripts) == 0 {
 		s.Scripts = nil
+	}
+	if len(s.Hooks) == 0 {
+		s.Hooks = nil
 	}
 	slices.SortFunc(s.Scripts, func(a, b pfbScript) int { return strings.Compare(a.ID, b.ID) })
 	slices.SortFunc(s.Credentials, func(a, b pfbCredentials) int { return strings.Compare(a.ID, b.ID) })

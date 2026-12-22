@@ -274,7 +274,11 @@ the engine asks again for it, waiting longer each time, up to a day. With
 maxFailures above 0 it asks at most that many times for the same settings,
 then stops until the next change or "update"; from then on only the failure
 says that the feed has its old source's entries.
-The lists are the configuration collection pfblockerng/ipLists.
+The lists are the configuration collection pfblockerng/ipLists. The hooks,
+pfblockerng/hooks, are Starlark scripts that Core runs, in their order and
+as its own user, before an Update builds the lists (hook_pre_) and after it
+applied them (hook_post_). They run only while a list is on; one that fails
+or runs out of time does not fail the Update.
 
 Commands:
   update  Make the lists from the running configuration now instead of at
@@ -310,10 +314,12 @@ Commands:
 Collections: links, segments, zones, aliases/addresses, aliases/ports, dhcp,
   dhcp6, virtualAddresses, notifications/channels, rules, nat/port-forwards,
   nat/one-to-one, routes, vpn/wireguard, vpn/ipsec, vpn/openvpn, ddns,
-  pfblockerng/ipLists, pfblockerng/scripts, pfblockerng/credentials
+  pfblockerng/ipLists, pfblockerng/scripts, pfblockerng/hooks,
+  pfblockerng/credentials
 Singletons: management, nat/outbound, dns, upnp, metrics, logs, system,
   oidc, pfblockerng/ipSettings
-Lists: rules, nat/port-forwards, nat/one-to-one, pfblockerng/ipLists
+Lists: rules, nat/port-forwards, nat/one-to-one, pfblockerng/ipLists,
+  pfblockerng/hooks
 
 Options:
   --version V  the version your last read returned; 0 sets a singleton

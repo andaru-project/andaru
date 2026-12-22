@@ -379,6 +379,9 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 		if len(p.Scripts) > 0 {
 			section["scripts"] = p.Scripts
 		}
+		if len(p.Hooks) > 0 {
+			section["hooks"] = p.Hooks
+		}
 		if len(p.Credentials) > 0 {
 			if section["credentials"], e = viewSlice(p.Credentials, "pfblockerng.credentials", func(c *pfbCredentials) string { return c.ID }, s); e != nil {
 				return SnapshotView{}, e

@@ -296,7 +296,7 @@ func initialState() savedState {
 // Ordered collections keep their order; their list is versioned under {collection, collection}.
 // Singletons are versioned the same way and written with replace or delete.
 var (
-	orderedCollections = []string{"rules", "nat.portForwards", "nat.oneToOne", "pfblockerng.ipLists"}
+	orderedCollections = []string{"rules", "nat.portForwards", "nat.oneToOne", "pfblockerng.ipLists", "pfblockerng.hooks"}
 	singletons         = []string{"management", "nat.outbound", "dns", "upnp", "metrics", "logs", "system", "oidc", "pfblockerng.ipSettings"}
 	collections        = append([]string{"links", "segments", "zones", "roles", "aliases.addresses", "aliases.ports", "dhcp", "dhcp6", "virtualAddresses", "notifications.channels", "addons", "pki.cas", "pki.certificates", "pki.tlsCryptKeys", "acme.accounts", "acme.orders", "routes", "vpn.wireguard", "vpn.ipsec", "vpn.openvpn", "ddns", "pfblockerng.scripts", "pfblockerng.credentials"}, append(slices.Clone(orderedCollections), singletons...)...)
 )
@@ -315,7 +315,7 @@ func versionOf(s *savedState, key objectKey) objectVersion {
 }
 
 // idPrefixes are the prefixes of the IDs the engine assigns, by collection.
-var idPrefixes = map[string]string{"links": "lnk", "segments": "seg", "zones": "zon", "roles": "rol", "aliases.addresses": "adr", "aliases.ports": "svc", "rules": "rul", "dhcp": "dhp", "dhcp6": "dh6", "virtualAddresses": "vip", "notifications.channels": "ntf", "nat.portForwards": "pfw", "nat.oneToOne": "oto", "pki.cas": "ca", "pki.certificates": "crt", "pki.tlsCryptKeys": "tck", "acme.accounts": "aca", "acme.orders": "aco", "routes": "rte", "vpn.wireguard": "wg", "vpn.wireguard.peers": "wgp", "vpn.ipsec": "ips", "vpn.openvpn": "ovp", "ddns": "ddn", "pfblockerng.ipLists": "ipl", "pfblockerng.scripts": "lsc", "pfblockerng.credentials": "fcr"}
+var idPrefixes = map[string]string{"links": "lnk", "segments": "seg", "zones": "zon", "roles": "rol", "aliases.addresses": "adr", "aliases.ports": "svc", "rules": "rul", "dhcp": "dhp", "dhcp6": "dh6", "virtualAddresses": "vip", "notifications.channels": "ntf", "nat.portForwards": "pfw", "nat.oneToOne": "oto", "pki.cas": "ca", "pki.certificates": "crt", "pki.tlsCryptKeys": "tck", "acme.accounts": "aca", "acme.orders": "aco", "routes": "rte", "vpn.wireguard": "wg", "vpn.wireguard.peers": "wgp", "vpn.ipsec": "ips", "vpn.openvpn": "ovp", "ddns": "ddn", "pfblockerng.ipLists": "ipl", "pfblockerng.scripts": "lsc", "pfblockerng.hooks": "hok", "pfblockerng.credentials": "fcr"}
 
 // NewID allocates an ID for a new object of collection, as a create does.
 func NewID(collection string) (string, error) { return newID(collection) }
@@ -448,6 +448,9 @@ func objects(d *declaration) map[objectKey]any {
 	}
 	for i := range d.PfBlockerNG.Scripts {
 		m[objectKey{"pfblockerng.scripts", d.PfBlockerNG.Scripts[i].ID}] = &d.PfBlockerNG.Scripts[i]
+	}
+	for i := range d.PfBlockerNG.Hooks {
+		m[objectKey{"pfblockerng.hooks", d.PfBlockerNG.Hooks[i].ID}] = &d.PfBlockerNG.Hooks[i]
 	}
 	for i := range d.PfBlockerNG.Credentials {
 		m[objectKey{"pfblockerng.credentials", d.PfBlockerNG.Credentials[i].ID}] = &d.PfBlockerNG.Credentials[i]
@@ -979,6 +982,8 @@ func prepareChangesWithCatalog(current *savedState, input Changes, next Version,
 			f = rewriteOrdered(&d.NAT.OneToOne, col, func(x oneToOne) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
 		case "pfblockerng.ipLists":
 			f = rewriteOrdered(&d.PfBlockerNG.IPLists, col, func(x pfbIPList) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
+		case "pfblockerng.hooks":
+			f = rewriteOrdered(&d.PfBlockerNG.Hooks, col, func(x pfbHook) string { return x.ID }, input, keys, orders, writes, deleted, createKeys)
 		}
 		if f != nil {
 			return empty, f
@@ -1504,6 +1509,8 @@ func owner(d *declaration, path string) (objectKey, string) {
 		id = d.PfBlockerNG.IPLists[n].ID
 	case col == "pfblockerng.scripts" && n < len(d.PfBlockerNG.Scripts):
 		id = d.PfBlockerNG.Scripts[n].ID
+	case col == "pfblockerng.hooks" && n < len(d.PfBlockerNG.Hooks):
+		id = d.PfBlockerNG.Hooks[n].ID
 	case col == "pfblockerng.credentials" && n < len(d.PfBlockerNG.Credentials):
 		id = d.PfBlockerNG.Credentials[n].ID
 	}
@@ -1547,6 +1554,8 @@ func rebaseValidation(details validationError, d *declaration, origins map[objec
 		case *pfbIPList:
 			return x.Family + " " + x.Name
 		case *pfbScript:
+			return x.Name
+		case *pfbHook:
 			return x.Name
 		case *pfbCredentials:
 			return x.Name
