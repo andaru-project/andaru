@@ -2,14 +2,14 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
-  ActionIcon, Alert, Anchor, Badge, Button, Checkbox, Group, Modal, Paper, Radio, ScrollArea, Stack, Switch, Table, Tabs, Text, Title,
+  ActionIcon, Alert, Anchor, Badge, Button, Checkbox, Group, Paper, Radio, ScrollArea, Stack, Switch, Table, Tabs, Text, Title,
 } from '@mantine/core';
 import { useCallback, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
 import { engineText, t } from '../i18n';
 import {
-  familyName, latestCheck, pfbClasses, pfbDefaultSettings, pfbPlaces, secretPayload,
+  familyName, latestCheck, listDraftOf, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbEvery, pfbPlaces, secretPayload,
   type PfbClass, type PfbCredentials, type PfbFamily, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus,
 } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -19,7 +19,7 @@ import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
 import { EditMark, Grip } from './Marks';
 import { PfbListEditor } from './PfbListEditor';
-import { CredentialsSection, ScriptsSection } from './PfbScriptsCredentials';
+import { CredentialsSection, DeleteModal, ScriptsSection } from './PfbScriptsCredentials';
 import { SecretField, SettingsFrame } from './PfbSettingsForm';
 
 interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
@@ -77,7 +77,7 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
   const list = item.value;
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: list.id, disabled: !unlocked || busy });
   const title = t('pfb.lists.row.title', { position, name: list.name });
-  const action = ['deny', 'permit', 'match', 'alias'].includes(list.action) ? list.action : 'alias';
+  const action = pfbActions.includes(list.action) ? list.action : 'alias';
   const every = list.update?.every;
   return (
     <Table.Tr ref={setNodeRef} className="rule" data-disabled={!list.enabled || undefined} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
@@ -95,11 +95,11 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
         {list.description && <Text size="xs" c="dimmed">{list.description}</Text>}
       </Table.Td>
       <Table.Td data-label={t('pfb.list.action')}>
-        <Badge variant="light" color={actionColor[action]}>{t(`pfb.action.${action as 'deny'}`)}</Badge>
+        <Badge variant="light" color={actionColor[action]}>{t(`pfb.action.${action}`)}</Badge>
         <Text size="xs" c="dimmed">{directions(list)}</Text>
       </Table.Td>
       <Table.Td data-label={t('pfb.lists.column.updates')}>
-        <Text size="sm">{every && ['never', '1h', '2h', '3h', '4h', '6h', '8h', '12h', 'daily', 'weekly'].includes(every) ? t(`pfb.every.${every}`) : '—'}</Text>
+        <Text size="sm">{every && pfbEvery.includes(every) ? t(`pfb.every.${every}`) : '—'}</Text>
         <Text size="xs" c="dimmed">{t('pfb.lists.feeds', { count: (list.feeds ?? []).length })}{list.entries?.trim() ? ` · ${t('pfb.lists.ownEntries')}` : ''}</Text>
       </Table.Td>
       <Table.Td data-label={t('pfb.lists.column.state')}><ListState list={list} status={status} statusRead={statusRead} timeZone={timeZone} /></Table.Td>
@@ -128,7 +128,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   }, [api]), onSessionLost);
   const status = useResource(useCallback(() => (statusRead ? api.pfbStatus() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost);
   useVisiblePoll(status.refresh, status.data?.updating ? 3_000 : 15_000, statusRead);
-  const saved = () => { onSaved(); void resource.reload(); void status.reload(); };
+  const saved = async () => { onSaved(); await Promise.all([resource.reload(), status.reload()]); };
 
   return (
     <Stack>
@@ -149,9 +149,9 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           <Loaded resource={resource} what={t('pfb.ip.what')}>
             {(data) => (
               <Stack gap="lg">
-                <IPSettingsForm api={api} loaded={data.settings} readSeq={readSeq} canWrite={canWrite} onSaved={saved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
-                <Paper withBorder p="md"><ScriptsSection api={api} items={data.scripts} lists={data.lists.items.map((i) => i.value)} canWrite={canWrite} onChanged={saved} onSessionLost={onSessionLost} /></Paper>
-                <Paper withBorder p="md"><CredentialsSection api={api} items={data.credentials} lists={data.lists.items.map((i) => i.value)} canWrite={canWrite} onChanged={saved} onSessionLost={onSessionLost} /></Paper>
+                <IPSettingsForm api={api} loaded={data.settings} readSeq={readSeq} canWrite={canWrite} onSaved={() => void saved()} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
+                <Paper withBorder p="md"><ScriptsSection api={api} items={data.scripts} lists={data.lists.items.map((i) => i.value)} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} /></Paper>
+                <Paper withBorder p="md"><CredentialsSection api={api} items={data.credentials} lists={data.lists.items.map((i) => i.value)} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} /></Paper>
               </Stack>
             )}
           </Loaded>
@@ -162,7 +162,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
             <Loaded resource={resource} what={t('pfb.ip.what')}>
               {(data) => (
                 <Lists api={api} family={family} data={data} status={status.data} statusRead={statusRead} canWrite={canWrite} timeZone={timeZone}
-                  onSaved={saved} onReload={() => void resource.reload()} onSessionLost={onSessionLost} />
+                  onSaved={saved} onReload={resource.reload} onSessionLost={onSessionLost} />
               )}
             </Loaded>
           </Tabs.Panel>
@@ -182,7 +182,7 @@ interface ListsData {
 
 function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSaved, onReload, onSessionLost }: {
   api: ApiClient; family: PfbFamily; data: ListsData; status?: PfbStatus; statusRead: boolean; canWrite: boolean; timeZone: string;
-  onSaved(): void; onReload(): void; onSessionLost(): void;
+  onSaved(): Promise<void>; onReload(): Promise<void>; onSessionLost(): void;
 }) {
   const [unlocked, setUnlocked] = useState(false);
   const [editing, setEditing] = useState<SavedObject<PfbIPList> | 'new'>();
@@ -199,12 +199,13 @@ function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSa
     setError('');
     try {
       await send();
-      onSaved();
+      // The rows show what was saved once the page has read it, not the order or state before.
+      await onSaved();
     } catch (requestError) {
       if (requestError instanceof ApiError && requestError.status === 412) setError(t('pfb.lists.conflict'));
       else reportError(requestError, onSessionLost, setError);
       if (requestError instanceof ApiError && requestError.status === 401) return;
-      onReload();
+      await onReload();
     } finally {
       setMoved(undefined);
       setBusy(false);
@@ -258,7 +259,7 @@ function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSa
                   <Table.Tbody>
                     {items.map((item, index) => (
                       <Row key={item.value.id} item={item} position={index + 1} status={status} statusRead={statusRead} canWrite={canWrite} unlocked={unlocked} busy={busy} timeZone={timeZone}
-                        onToggle={() => void change(() => api.savePfbList({ ...withoutID(item.value), enabled: !item.value.enabled }, item))}
+                        onToggle={() => void change(() => api.savePfbList({ ...listPayload(listDraftOf(item.value, family)), enabled: !item.value.enabled }, item))}
                         onEdit={() => setEditing(item)} onDelete={() => setDeleting({ item, position: index + 1 })} />
                     ))}
                   </Table.Tbody>
@@ -272,26 +273,13 @@ function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSa
       {editing && (
         <PfbListEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} family={family}
           index={editing === 'new' ? all.length : all.findIndex((i) => i.value.id === editing.value.id)} snapshot={data.snapshot}
-          scripts={data.scripts} credentials={data.credentials} place={place} onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onAdded={onSaved}
-          onSaved={() => { const open = editing; setEditing((current) => (current === open ? undefined : current)); onSaved(); }} />
+          scripts={data.scripts} credentials={data.credentials} place={place} onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onAdded={() => void onSaved()}
+          onSaved={() => { const open = editing; setEditing((current) => (current === open ? undefined : current)); void onSaved(); }} />
       )}
-      <Modal opened={Boolean(deleting)} onClose={() => { if (!busy) setDeleting(undefined); }} title={t('pfb.list.delete')} centered lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
-        <Stack>
-          <Text>{t('pfb.delete.confirm', { name: deleting?.item.value.name ?? '' })}</Text>
-          <Group justify="flex-end">
-            <Button variant="default" disabled={busy} onClick={() => setDeleting(undefined)}>{t('common.cancel')}</Button>
-            <Button color="red" loading={busy} onClick={() => { const { item } = deleting!; void change(() => api.deletePfbList(item.value.id, item.version)).then(() => setDeleting(undefined)); }}>{t('pfb.list.delete')}</Button>
-          </Group>
-        </Stack>
-      </Modal>
+      <DeleteModal name={deleting?.item.value.name} busy={busy} title={t('pfb.list.delete')} onCancel={() => setDeleting(undefined)}
+        onConfirm={() => { const { item } = deleting!; void change(() => api.deletePfbList(item.value.id, item.version)).then(() => setDeleting(undefined)); }} />
     </Stack>
   );
-}
-
-function withoutID(list: PfbIPList): Omit<PfbIPList, 'id'> {
-  const copy: Partial<PfbIPList> = { ...list };
-  delete copy.id;
-  return copy as Omit<PfbIPList, 'id'>;
 }
 
 // --- The settings of all IP lists

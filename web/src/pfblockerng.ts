@@ -275,17 +275,19 @@ export function dropFeedErrors(errors: Map<string, string>, index: number): Map<
 
 const listField = /^(name|description|enabled|family|action|contents|(?:inbound|outbound)\/(?:zones|addresses|not|ports)|(?:inbound|outbound)|update\/(?:every|at)|update|downloadFrom|script|entries|resolveEntries|feeds\/\d+\/(?:name|source|format|state|credential|userField|passwordField|headers)|feeds)(?:\/|$)/;
 
-// listErrors maps the engine's and Core's refusals onto the editor's fields. A list's own write answers paths below it;
-// the validation of the whole configuration names the collection, and another list's refusal is the form's.
-export function listErrors(error: unknown, index: number): Map<string, string> {
+// pfbErrors maps the engine's and Core's refusals onto the fields of one object of a collection, or of the settings
+// (index -1). Its own write answers paths below it; the validation of the whole configuration names the collection, and
+// a refusal of another object is the form's.
+export function pfbErrors(error: unknown, collection: string, index: number, field: RegExp): Map<string, string> {
   return fieldErrors(error, (path) => {
-    const at = /^\/pfblockerng\/ipLists\/(\d+)(?=\/|$)/.exec(path);
-    if (at && Number(at[1]) !== index) return '';
+    const at = new RegExp(`^/pfblockerng/${collection}${index < 0 ? '' : '/(\\d+)'}(?=/|$)`).exec(path);
+    if (at && index >= 0 && Number(at[1]) !== index) return '';
     if (!at && path.startsWith('/pfblockerng/')) return '';
-    const clean = path.slice(at?.[0].length ?? 0).replace(/^\//, '');
-    return listField.exec(clean)?.[1] ?? '';
+    return field.exec(path.slice(at?.[0].length ?? 0).replace(/^\//, ''))?.[1] ?? '';
   });
 }
+
+export const listErrors = (error: unknown, index: number) => pfbErrors(error, 'ipLists', index, listField);
 
 // --- Secrets that are written only: a value typed sets one, a blank one keeps what is stored.
 
@@ -312,13 +314,7 @@ export function settingsPayload(saved: PfbIPSettings | null, change: Partial<Pfb
 const settingsField = /^(place|combined|scheduledUpdates|updateAt|applyWindow|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|ipinfoToken)(?:\/|$)/;
 
 // settingsErrors maps refusals of the settings onto their fields.
-export function settingsErrors(error: unknown): Map<string, string> {
-  return fieldErrors(error, (path) => {
-    const clean = path.replace(/^\/pfblockerng\/ipSettings/, '').replace(/^\//, '');
-    if (path.startsWith('/pfblockerng/') && !path.startsWith('/pfblockerng/ipSettings')) return '';
-    return settingsField.exec(clean)?.[1] ?? '';
-  });
-}
+export const settingsErrors = (error: unknown) => pfbErrors(error, 'ipSettings', -1, settingsField);
 
 // --- Times of the week
 
