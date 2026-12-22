@@ -163,8 +163,9 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
       {shown.map(({ g, feeds }) => {
         const about = groupTexts[g.name];
         const made = canWrite ? groupDraft(g, family, (i) => variantOf(g, i), lists, data.credentials) : undefined;
-        // A list of the group's name is opened in its place, unless feeds of the group can still be added as a new list.
-        const own = made && made.draft.feeds.length > 0 ? undefined : data.lists.items.find((i) => i.value.family === family && i.value.name === g.name);
+        // A list of the group's name is opened in its place, unless it has none of the group's feeds and some can be added.
+        const named = data.lists.items.find((i) => i.value.family === family && i.value.name === g.name);
+        const own = named && (!made?.draft.feeds.length || g.feeds.some((f) => f.variants.some((v) => foundIn(v, [named.value], family).length > 0))) ? named : undefined;
         const notice = made && [
           t('pfb.list.added.group', { group: g.name }),
           ...(made.left.credentials.length > 0 ? [t('pfb.list.added.noCredentials', { feeds: names(made.left.credentials) })] : []),

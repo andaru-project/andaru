@@ -211,6 +211,16 @@ describe('PfbFeedsScreen', () => {
     expect(within(drawer).getAllByRole('textbox', { name: /^Name/ })[0]).toHaveValue('');
   });
 
+  it('opens the list made of a group, also while other feeds of the group can be added', async () => {
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, name: 'PRI1' }) });
+    renderFeeds();
+    await screen.findByRole('table', { name: 'Feeds of PRI1' });
+    // In the group's head, and in the row of the feed that the list has.
+    expect(within(section('PRI1')).getAllByRole('button', { name: 'Open list PRI1' })).toHaveLength(2);
+    expect(within(section('PRI1')).queryByRole('button', { name: 'Add as list' })).toBeNull();
+    expect(within(section('PRI1')).getByRole('button', { name: 'Add CINS_army' })).toBeEnabled();
+  });
+
   it('holds back a feed whose name a list has', async () => {
     routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, feeds: [{ name: 'CINS_army', source: 'https://mine.example/cins.txt', format: 'auto', state: 'enabled' }] }) });
     renderFeeds();
