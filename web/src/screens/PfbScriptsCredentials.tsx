@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, Group, Modal, PasswordInput, ScrollArea, Stack, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { Alert, Badge, Button, Fieldset, Group, Modal, PasswordInput, ScrollArea, Stack, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
@@ -53,7 +53,7 @@ export function ScriptModal({ api, saved, index, onClose, onSaved, onSessionLost
     <Modal opened onClose={() => { if (!busy) onClose(); }} title={saved ? t(readOnly ? 'pfb.list.view' : 'common.editNamed', { name: saved.value.name }) : t('pfb.script.add')} size="xl" centered lockScroll={false}
       closeOnClickOutside={!busy} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
-        <Stack>
+        <Fieldset variant="unstyled" disabled={busy}><Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.script.notSaved')}>{failure}</Alert>}
           <Text size="sm" c="dimmed">{t('pfb.script.intro')}</Text>
           <TextInput data-autofocus label={t('pfb.script.name')} description={t('pfb.script.nameHelp')} required classNames={mono} maxLength={76} readOnly={readOnly} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
@@ -68,7 +68,7 @@ export function ScriptModal({ api, saved, index, onClose, onSaved, onSessionLost
               </>
             )}
           </Group>
-        </Stack>
+        </Stack></Fieldset>
       </form>
     </Modal>
   );
@@ -145,7 +145,7 @@ export function CredentialsModal({ api, saved, index, onClose, onSaved, onSessio
     <Modal opened onClose={() => { if (!busy) onClose(); }} title={saved ? t('common.editNamed', { name: saved.value.name }) : t('pfb.credentials.add')} size="lg" centered lockScroll={false}
       closeOnClickOutside={!busy} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
-        <Stack>
+        <Fieldset variant="unstyled" disabled={busy}><Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.credentials.notSaved')}>{failure}</Alert>}
           <Text size="sm" c="dimmed">{t(saved ? 'pfb.credentials.introEdit' : 'pfb.credentials.intro')}</Text>
           <TextInput data-autofocus label={t('common.name')} required maxLength={128} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
@@ -173,7 +173,7 @@ export function CredentialsModal({ api, saved, index, onClose, onSaved, onSessio
             <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
             <Button type="submit" loading={busy}>{t('common.save')}</Button>
           </Group>
-        </Stack>
+        </Stack></Fieldset>
       </form>
     </Modal>
   );

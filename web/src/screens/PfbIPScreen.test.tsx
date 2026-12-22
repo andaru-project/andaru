@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
@@ -311,6 +311,31 @@ describe('PfbIPScreen', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
     expect(await within(drawer).findByText('Not an address of this firewall.')).toBeInTheDocument();
     await waitFor(() => expect(within(drawer).getByLabelText('Download from address')).toHaveFocus());
+  });
+
+  it('holds the fields of a script or credentials while their save runs', async () => {
+    routes({
+      'POST /api/v1/config/pfblockerng/scripts': () => new Promise<Response>(() => {}),
+      'POST /api/v1/config/pfblockerng/credentials': () => new Promise<Response>(() => {}),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add script' }));
+    let modal = await screen.findByRole('dialog', { name: 'Add script' });
+    fireEvent.change(within(modal).getByRole('textbox', { name: /^File name/ }), { target: { value: 'ip_pre_x.star' } });
+    fireEvent.change(within(modal).getByRole('textbox', { name: /^Script/ }), { target: { value: 'def transform(text, family):\n    return text' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(modal).getByRole('textbox', { name: /^File name/ })).toBeDisabled());
+    expect(within(modal).getByRole('textbox', { name: /^Script/ })).toBeDisabled();
+    cleanup();
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add credentials' }));
+    modal = await screen.findByRole('dialog', { name: 'Add credentials' });
+    fireEvent.change(within(modal).getByRole('textbox', { name: /^Name\s*\*?$/ }), { target: { value: 'Vendor' } });
+    fireEvent.change(within(modal).getByLabelText('Value of field 1'), { target: { value: 'k' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(modal).getByLabelText('Value of field 1')).toBeDisabled());
   });
 
   it('chooses credentials added from a feed on that feed', async () => {
