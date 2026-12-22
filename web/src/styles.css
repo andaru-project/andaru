@@ -1222,3 +1222,13 @@ path.traffic-sent {
     padding-inline: var(--mantine-spacing-xs);
   }
 }
+
+/* A read-only pfBlockerNG view disables its fieldset so nothing changes, but its values read as text, not as
+   placeholders: as strong as normal text, in light and dark. */
+.pfb-read-only {
+  --mantine-color-disabled-color: var(--mantine-color-text);
+}
+.pfb-read-only .mantine-Input-input:is(:disabled, [data-disabled], :has(input:disabled)) {
+  opacity: 1;
+  cursor: default;
+}

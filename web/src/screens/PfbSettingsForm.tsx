@@ -20,7 +20,7 @@ export function SettingsFrame({ form, canWrite, saveLabel, onSubmit, children }:
         {failure && <Alert color="red" role="alert" title={t('pfb.settings.notSaved')}>{failure}</Alert>}
         {remoteChanged && <Alert color="yellow" role="status" title={t('pfb.settings.remote.title')}>{t('pfb.settings.remote.text')}</Alert>}
         {done && <Alert color="green" role="status" title={t('pfb.settings.saved')} withCloseButton closeButtonLabel={t('common.dismissNotice')} onClose={onDismiss}><Linked text={(place) => t('pfb.settings.savedText', { place })} to="/changes" place={t('nav.changes')} /></Alert>}
-        <Fieldset variant="unstyled" disabled={busy || !canWrite}>{children}</Fieldset>
+        <Fieldset variant="unstyled" disabled={busy || !canWrite} className={canWrite ? undefined : 'pfb-read-only'}>{children}</Fieldset>
         {canWrite ? (
           <Group justify="flex-end">
             {dirty && <Button variant="default" disabled={busy} onClick={reset}>{t('common.reset')}</Button>}
