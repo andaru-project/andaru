@@ -5805,7 +5805,7 @@
   "pfb.feed.removeHeader": "Remove header {number}",
   "pfb.feed.removeNamed": "Remove feed {number}",
   "pfb.feed.signIn": "Sign in",
-  "pfb.feed.signInHelp": "For a feed that needs a key, a user name and password, or headers. Choose credentials first: their fields and the headers follow.",
+  "pfb.feed.signInHelp": "For a feed that needs a key, a user name and password, or headers. Choose credentials first: their fields and the headers follow. Saving with Sign in off removes the credentials and the headers from the feed.",
   "pfb.feed.source": "Source",
   "pfb.feed.source.asn": "An AS number, such as AS64496. Its networks are looked up.",
   "pfb.feed.source.auto": "The address of a list of addresses and networks, or of a file on this firewall in {folder}.",
