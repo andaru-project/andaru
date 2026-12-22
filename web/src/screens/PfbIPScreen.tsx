@@ -146,8 +146,8 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   }, [api]), onSessionLost);
   const status = useResource(useCallback(() => (statusRead ? api.pfbStatus() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost);
   useVisiblePoll(status.refresh, status.data?.updating ? 3_000 : 15_000, statusRead);
-  // What the firewall holds of each list and what its rules matched. Each read runs the realizer, which counts a set's
-  // entries again only when the Outpost replaced its file.
+  // What the firewall holds of each list and what its rules matched. Each read runs the realizer, which counts the lines
+  // of each set's file.
   const counters = usePolledResource(useCallback(() => (statusRead ? api.ruleCounters() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost, 15_000);
   const saved = async () => { onSaved(); await Promise.all([resource.reload(), status.reload()]); };
 

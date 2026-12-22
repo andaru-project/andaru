@@ -286,6 +286,13 @@ func TestCountersOfListSets(t *testing.T) {
 	if got := read(); got != want {
 		t.Fatalf("sets:\n%s\nwant\n%s", got, want)
 	}
+	// A file larger than the load takes is not known (a sparse one, so the test writes nothing).
+	if err := os.Truncate(filepath.Join(sets, "pfB_A_v4"), maxLists+1); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); !strings.Contains(got, `"pfB_A_v4":{"list":"pfl_a","entries":null,`) {
+		t.Fatalf("a file over the limit: %s", got)
+	}
 	// The Outpost replaces a file by a rename: a new file is counted again.
 	write("pfB_A_v4.new", "192.0.2.0/24\n")
 	if err := os.Rename(filepath.Join(sets, "pfB_A_v4.new"), filepath.Join(sets, "pfB_A_v4")); err != nil {

@@ -323,82 +323,48 @@ func (r Realizer) FillLists(ctx context.Context) error {
 	return err
 }
 
-// entriesFile keeps the entries counted of each set's file by the file's identity, so that a file is read again only once
-// the Outpost replaced it.
-const entriesFile = "list-entries.json"
-
-type counted struct {
-	Dev, Ino, Size uint64
-	Mtime          int64
-	Entries        int64
-}
-
-// listEntries fills in what each of sets holds: as the Outpost counts it, the lines of its file, which it writes once
-// nftables has taken the set, or before the set is declared, which the load then fills from the file. A file is read again
-// only when its device, inode, size or time of change differ, as a refill replaces it by a rename; reading a set's
-// elements from nftables would cost more than the load itself. While the loaded filter's lists are empty, each holds
-// none. No file is a list that no Update has filled; one that is no plain file, does not read or is larger than the
-// load takes is not known.
-func listEntries(root, stateDir string, sets map[string]ListSet) {
+// listEntries fills in what each of sets holds: the lines of its file, which the Outpost writes once nftables has taken
+// the set, or before the set is declared, which the load then fills from the file. Reading a set's elements from
+// nftables would cost more than the load itself. While the loaded filter's lists are empty, each holds none.
+func listEntries(root string, sets map[string]ListSet) {
 	empty := ListsEmpty(root)
-	cachePath := filepath.Join(Dir(stateDir), entriesFile)
-	var cache map[string]counted
-	if data, err := os.ReadFile(cachePath); err == nil {
-		_ = json.Unmarshal(data, &cache)
-	}
-	kept := map[string]counted{}
 	r := Realizer{Root: root}
 	for name, set := range sets {
-		n, ok := r.countEntries(name, cache[name])
-		switch {
-		case empty:
-			n = new(int64)
-		case ok.Ino != 0:
-			kept[name] = ok
+		if empty {
+			set.Entries = new(int64)
+		} else {
+			set.Entries = r.countEntries(name)
 		}
-		set.Entries = n
 		sets[name] = set
-	}
-	if fmt.Sprint(kept) != fmt.Sprint(cache) {
-		if data, err := json.Marshal(kept); err == nil {
-			// A cache that is not written only costs a count at the next read.
-			_ = writeAtomic(cachePath, data, 0o600)
-		}
 	}
 }
 
-// countEntries counts the lines of name's file, or takes was when the file is the one counted then. With the count it
-// returns the identity to keep, Ino 0 when there is none.
-func (r Realizer) countEntries(name string, was counted) (*int64, counted) {
+// countEntries counts the lines of name's file. No file is a list that no Update has filled; one that is no plain file,
+// does not read or is larger than the load takes is not known (nil).
+func (r Realizer) countEntries(name string) *int64 {
 	f, err := r.openList(name, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return new(int64), counted{}
+		return new(int64)
 	}
 	if err != nil {
-		return nil, counted{}
+		return nil
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxLists {
-		return nil, counted{}
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > maxLists {
+		return nil
 	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return nil, counted{}
-	}
-	now := counted{Dev: uint64(st.Dev), Ino: st.Ino, Size: uint64(info.Size()), Mtime: info.ModTime().UnixNano()}
-	if was.Ino != 0 && now.Dev == was.Dev && now.Ino == was.Ino && now.Size == was.Size && now.Mtime == was.Mtime {
-		return &was.Entries, was
-	}
+	var n, read int64
+	in := io.LimitReader(f, maxLists+1)
 	buf := make([]byte, 64<<10)
 	for {
-		k, err := f.Read(buf)
-		now.Entries += int64(bytes.Count(buf[:k], []byte("\n")))
-		if err == io.EOF {
-			return &now.Entries, now
+		k, err := in.Read(buf)
+		read += int64(k)
+		n += int64(bytes.Count(buf[:k], []byte("\n")))
+		if err == io.EOF && read <= maxLists {
+			return &n
 		}
 		if err != nil {
-			return nil, counted{}
+			return nil
 		}
 	}
 }

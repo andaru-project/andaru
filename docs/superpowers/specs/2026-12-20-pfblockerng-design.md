@@ -519,10 +519,9 @@ everything where they know it, and its documentation fits both. The look is Anda
   rule counters (`GET /api/v1/status/rule-counters`, `sets`): the renderer writes each set's list, its ID or
   `combined:<class>`, as the set's comment, so the realizer names the list of a set without working out its name.
   - **Entries** are the lines of the Outpost's file of the set (`/var/lib/pfblockerng/sets`), as the Outpost counts them
-    itself; nothing lists the set's elements. The count is kept by the file's device, inode, size and time of change, so
-    a read costs one `stat` per set, and a file is read again, streamed, only once the Outpost replaced it. While the
-    lists are empty every set holds 0; a set without a file holds 0; a file that is a link, not a plain file, over
-    64 MiB or unreadable is unknown, shown as such and never as 0.
+    itself; nothing lists the set's elements. Each read of the counters streams each file once (a 52 MB file takes
+    some 7 ms). While the lists are empty every set holds 0 and no file is read; a set without a file holds 0; a file
+    that is a link, not a plain file, over 64 MiB or unreadable is unknown, shown as such and never as 0.
   - **Hits** of a Deny or Permit list are its rule's, kept across loads and boots as an own rule's are. A Match list
     counts in its set's counter only, which a load starts again: the page says "since the rules were last loaded". An
     Alias list has no rule. There are no hits per feed: a set holds a list's feeds together.

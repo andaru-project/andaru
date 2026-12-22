@@ -272,7 +272,7 @@ func ReadRuleCounters(ctx context.Context, root, stateDir string, run func(ctx c
 	if out.Sets == nil {
 		out.Sets = map[string]ListSet{}
 	}
-	listEntries(root, stateDir, out.Sets)
+	listEntries(root, out.Sets)
 	for id, n := range v.Total {
 		if chain, ok := strings.CutPrefix(id, PolicyCounter); ok {
 			out.Policies[chain] = n
