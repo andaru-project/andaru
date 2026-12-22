@@ -7,14 +7,15 @@ import type { SavedObject } from './types';
 // The saved settings of all lists as one read gave them, with the read's place in the order of reads.
 export interface LoadedSettings { saved: SavedObject<PfbIPSettings> | null; seq: number }
 
-// useFocusRefused brings the first refused field of a form into view and focuses it, each time tick grows.
+// useFocusRefused brings the first refused field of a form into view and focuses it, each time tick grows; with no field
+// refused, it brings the first alert into view (the failure above the form, or one beside a control).
 export function useFocusRefused(formRef: RefObject<HTMLElement | null>, tick: number) {
   useEffect(() => {
     if (tick === 0) return;
     const form = formRef.current;
-    const first = form?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]');
-    first?.scrollIntoView?.({ block: 'center' });
-    if (first?.matches('[aria-invalid="true"]')) first.focus();
+    const field = form?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    (field ?? form?.querySelector<HTMLElement>('[role="alert"]'))?.scrollIntoView?.({ block: 'center' });
+    field?.focus();
   }, [formRef, tick]);
 }
 

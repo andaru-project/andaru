@@ -186,6 +186,25 @@ describe('PfbGeneralScreen', () => {
     expect(body.proxy).not.toHaveProperty('password');
   });
 
+  it('focuses the field the engine refused, and the alert only when no field is refused', async () => {
+    let refusal = { path: '/pfblockerng/ipSettings/proxy/url', message: 'The proxy needs an address.' };
+    fetchRoutes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [refusal] } }),
+    });
+    renderGeneral(allCaps);
+    fireEvent.change(await screen.findByRole('textbox', { name: /^Proxy address/ }), { target: { value: 'http://other:3128' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The proxy needs an address.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /^Proxy address/ })).toHaveFocus());
+    refusal = { path: '/pfblockerng/other', message: 'Something else.' };
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+    expect(await screen.findByText(/Something else/)).toBeInTheDocument();
+    expect(save).toHaveFocus();
+  });
+
   it('refuses an apply window that starts where it ends, at its field', async () => {
     const put = vi.fn();
     fetchRoutes({ '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' }, 'PUT /api/v1/config/pfblockerng/ipSettings': put });

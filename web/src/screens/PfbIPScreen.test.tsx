@@ -155,6 +155,8 @@ describe('PfbIPScreen', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
     expect(await within(drawer).findByText('The address of a local file starts with file:///var/lib/pfblockerng/feeds/.')).toBeInTheDocument();
     expect(within(drawer).getByRole('textbox', { name: 'Source' })).toHaveAttribute('aria-invalid', 'true');
+    // The refused field takes the focus, not the alert above it.
+    await waitFor(() => expect(within(drawer).getByRole('textbox', { name: 'Source' })).toHaveFocus());
     expect(body).toEqual({ name: 'Local', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, update: { every: 'daily' }, feeds: [{ name: 'mine', source: 'file:///etc/passwd', format: 'auto', state: 'enabled' }] });
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true);
   });
