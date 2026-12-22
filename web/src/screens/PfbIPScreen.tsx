@@ -130,9 +130,10 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   const timeZone = useTimeZone();
   const canWrite = session.capabilities.includes('configuration.write');
   const statusRead = session.capabilities.includes('status.read');
-  // Firewall › Rules links to a list as ?family=<family>&list=<id>: its tab, with its editor open.
+  // Firewall › Rules links to a list as ?family=<family>&list=<id>: its tab, with its editor open once, not again when
+  // the tab is left and shown again.
   const [search] = useSearchParams();
-  const linked = search.get('list') ?? undefined;
+  const [linked, setLinked] = useState(() => search.get('list') ?? undefined);
   const [tab, setTab] = useState<Tab>(() => (search.get('family') === 'ipv6' ? 'ipv6' : 'ipv4'));
   const readSeq = useRef(0);
   const resource = useResource(useCallback(async () => {
@@ -154,9 +155,9 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           <Title order={2}>{t('pfb.ip.title')}</Title>
           <Text c="dimmed">{t('pfb.ip.intro')}</Text>
         </div>
-        <Button size="xs" variant="default" loading={resource.loading} onClick={() => { void resource.reload(); void status.reload(); }}>{t('common.refresh')}</Button>
+        <Button size="xs" variant="default" loading={resource.loading} onClick={() => { void resource.reload(); void status.reload(); void counters.reload(); }}>{t('common.refresh')}</Button>
       </Group>
-      <Tabs value={tab} onChange={(value) => setTab(tabs.includes(value as Tab) ? value as Tab : 'ipv4')} keepMounted={false}>
+      <Tabs value={tab} onChange={(value) => { setLinked(undefined); setTab(tabs.includes(value as Tab) ? value as Tab : 'ipv4'); }} keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="general">{t('pfb.ip.tab.general')}</Tabs.Tab>
           {(['ipv4', 'ipv6'] as const).map((family) => {
@@ -181,7 +182,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
             <Loaded resource={resource} what={t('pfb.ip.what')}>
               {(data) => (
                 <Lists api={api} family={family} data={data} status={status.data} statusRead={statusRead} statusPending={status.loading && !status.data} canWrite={canWrite} timeZone={timeZone} counters={counters.data} open={tab === search.get('family') ? linked : undefined}
-                  onSaved={saved} onReload={resource.reload} onGeneral={() => setTab('general')} onSessionLost={onSessionLost} />
+                  onSaved={saved} onReload={resource.reload} onGeneral={() => { setLinked(undefined); setTab('general'); }} onSessionLost={onSessionLost} />
               )}
             </Loaded>
           </Tabs.Panel>

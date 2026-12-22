@@ -109,6 +109,24 @@ describe('PfbIPScreen', () => {
     renderIP(allCaps, vi.fn(), '/pfblockerng/ip?family=ipv6&list=ipl_3');
     expect(await screen.findByRole('dialog', { name: 'Edit Six' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'IPv6 (1)' })).toHaveAttribute('aria-selected', 'true');
+    // Once: closed, the tab left and shown again, it stays closed.
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: 'IPv4 (3)' }));
+    await screen.findByText('Drop');
+    fireEvent.click(screen.getByRole('tab', { name: 'IPv6 (1)' }));
+    await screen.findByText('Six', { selector: 'p' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('reads the counters again on Refresh', async () => {
+    const fetch = routes({ '/api/v1/status/rule-counters': { rules: {}, policies: {}, totals: {}, sets: {} } });
+    renderIP();
+    await screen.findByText('Drop');
+    const reads = () => fetch.mock.calls.filter(([path]) => path === '/api/v1/status/rule-counters').length;
+    await waitFor(() => expect(reads()).toBe(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(reads()).toBe(2));
   });
 
   it('shows no firewall column to somebody who may not read the status', async () => {
