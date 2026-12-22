@@ -477,6 +477,19 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
+  it('says a refusal of a setting that General shows in the alert, with its text', async () => {
+    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, proxy: { url: 'http://proxy' } };
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipSettings/proxy/url', message: 'The proxy needs a port.' }] } }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save place, combined lists and token' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The proxy needs a port.');
+  });
+
   it('saves the settings of all lists with their secrets kept', async () => {
     const saved = { place: 'listsFirst', scheduledUpdates: false, updateAt: { weekday: 3, hour: 4, minute: 30 }, checkText: true, blockPrivateHosts: true,
       ipinfoToken: { secret: 'pfb_ipinfo_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '2' } };

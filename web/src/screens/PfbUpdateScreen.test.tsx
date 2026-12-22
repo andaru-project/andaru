@@ -224,6 +224,17 @@ describe('PfbGeneralScreen', () => {
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
+  it('says a refusal of a setting that IP › General shows in the alert, with its text', async () => {
+    fetchRoutes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipSettings/combined', message: 'Combined lists need a list.' }] } }),
+    });
+    renderGeneral(allCaps);
+    fireEvent.change(await screen.findByRole('textbox', { name: /^Proxy address/ }), { target: { value: 'http://other:3128' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Combined lists need a list.');
+  });
+
   it('focuses a refused password', async () => {
     fetchRoutes({
       '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' },

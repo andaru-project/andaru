@@ -74,11 +74,12 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
     if (busy) return;
     const found = check();
     if (found.size > 0) return refuse(found);
+    const changes = change();
     setBusy(true);
     setErrors(new Map());
     setFailure('');
     try {
-      const result = await api.savePfbSettings(settingsPayload(saved, change()), baseVersion);
+      const result = await api.savePfbSettings(settingsPayload(saved, changes), baseVersion);
       const afterSeq = readSeq.current ?? 0;
       // The parent reads again also when the form is gone, such as after a change of tab.
       onSaved();
@@ -94,6 +95,13 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
       if (error instanceof ApiError && error.status === 412) onConflict();
       if (!mounted.current) return;
       const fields = settingsErrors(error);
+      // A refusal of a setting the other form shows is said here, with its text: this form has no field for it.
+      const shown = new Set(Object.keys(changes));
+      const elsewhere = [...fields].filter(([k]) => k && !shown.has(k.split('/')[0]));
+      if (elsewhere.length > 0) {
+        for (const [k] of elsewhere) fields.delete(k);
+        fields.set('', [fields.get(''), ...elsewhere.map(([, v]) => v)].filter(Boolean).join(' '));
+      }
       setErrors(fields);
       setFailure(saveFailure(error, fields, t('pfb.settings.what')));
       setFocusTick((n) => n + 1); // a field, or the failure above the form
