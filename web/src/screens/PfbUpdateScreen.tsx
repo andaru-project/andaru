@@ -141,7 +141,7 @@ export function PfbUpdateScreen({ api, session, onSessionLost }: PfbUpdateScreen
                     {s.update?.result === 'failed' && !s.updating && <Text size="xs" c="dimmed">{t('pfb.update.result.failedText')}</Text>}
                     {s.waiting ? (
                       <Alert color="yellow" role="status" title={t('pfb.update.wait.title')}>{waitReason(s, timeZone)}</Alert>
-                    ) : <Text size="sm">{t('pfb.update.current')}</Text>}
+                    ) : !(s.failures ?? []).some((f) => f?.oldSource) && <Text size="sm">{t('pfb.update.current')}</Text>}
                     {s.nextScheduled && <Text size="sm" className="tabular">{t('pfb.update.nextScheduled', { time: formatTimestamp(s.nextScheduled, timeZone) })}</Text>}
                     {canWrite && (
                       <Stack gap={4} align="flex-start">

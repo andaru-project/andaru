@@ -75,6 +75,17 @@ describe('PfbUpdateScreen', () => {
     expect(screen.getByText(/An Update is due/)).toBeInTheDocument();
   });
 
+  it('does not say the lists are made from the settings in effect while one keeps its old source', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, waiting: false, failures: [{ ...status.failures[0], oldSource: true }] } });
+    const { unmount } = renderUpdate();
+    expect(await screen.findByRole('table', { name: 'Failures' })).toBeInTheDocument();
+    expect(screen.queryByText('The lists are made from the settings in effect.')).toBeNull();
+    unmount();
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, waiting: false } });
+    renderUpdate();
+    expect(await screen.findByText('The lists are made from the settings in effect.')).toBeInTheDocument();
+  });
+
   it('names the combined list of a failure by its class', async () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], id: '', name: 'deny', feed: '' }] } });
     renderUpdate();
