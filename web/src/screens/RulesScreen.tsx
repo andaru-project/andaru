@@ -84,6 +84,24 @@ function Side({ side, names: known }: { side: RuleSide; names: Names }) {
   );
 }
 
+// The ports a rule or a list's rule takes, as aliases and literals.
+function Ports({ ports, names: known }: { ports: string[]; names: Names }) {
+  if (ports.length === 0) return <Text size="sm" c="dimmed">{t('rules.row.anyPort')}</Text>;
+  return (
+    <Group gap={6}>
+      {ports.map((id, idx) => {
+        const aliasName = known.ports.get(id);
+        const literal = !aliasName && isPortLiteral(id);
+        return (
+          <Badge key={`${id}-${idx}`} className={literal ? undefined : 'alias'} ff={literal ? 'monospace' : undefined} variant="default" tt="none" title={known.portSummary.get(id)}>
+            {aliasName ?? (literal ? id : t('aliases.unknown'))}
+          </Badge>
+        );
+      })}
+    </Group>
+  );
+}
+
 // A rule is moved by its grip alone, by touch, pointer or keyboard; anywhere else on the row a finger scrolls.
 function Row({ item, position, names: known, counters, canWrite, unlocked, busy, onToggle, onEdit, onDelete }: {
   item: SavedObject<Rule>; position: number; names: Names; counters?: Record<string, RuleCount>; canWrite: boolean; unlocked: boolean; busy: boolean;
@@ -115,21 +133,7 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
       </Table.Td>
       <Table.Td data-label={t('rules.column.from')}><Side side={rule.from} names={known} /></Table.Td>
       <Table.Td data-label={t('rules.column.to')}><Side side={rule.to} names={known} /></Table.Td>
-      <Table.Td data-label={t('rules.column.ports')}>
-        {rule.ports.length === 0 ? <Text size="sm" c="dimmed">{t('rules.row.anyPort')}</Text> : (
-          <Group gap={6}>
-            {rule.ports.map((id, idx) => {
-              const aliasName = known.ports.get(id);
-              const literal = !aliasName && isPortLiteral(id);
-              return (
-                <Badge key={`${id}-${idx}`} className={literal ? undefined : 'alias'} ff={literal ? 'monospace' : undefined} variant="default" tt="none" title={known.portSummary.get(id)}>
-                  {aliasName ?? (literal ? id : t('aliases.unknown'))}
-                </Badge>
-              );
-            })}
-          </Group>
-        )}
-      </Table.Td>
+      <Table.Td data-label={t('rules.column.ports')}><Ports ports={rule.ports} names={known} /></Table.Td>
       <Table.Td data-label={t('rules.column.name')} data-column="name"><Text size="sm" fw={600}>{rule.name}</Text>{rule.description && <Text size="sm" c="dimmed">{rule.description}</Text>}</Table.Td>
       {/* A rule the counters do not name has matched nothing since it was added. */}
       {counters && <Table.Td data-label={t('rules.column.traffic')}><CounterFigures count={counters[rule.id]} blocked={rule.action !== 'accept'} /></Table.Td>}
@@ -148,14 +152,18 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
 type PlacedList = NonNullable<NonNullable<Snapshot['value']['pfblockerng']>['ipLists']>[number];
 
 // ListRules are the rules of pfBlockerNG's lists that stand together at one place among the others: read only, each
-// with what the firewall holds of its list and what it matched when the counters can be read.
-function ListRules({ lists, counters, after }: { lists: PlacedList[]; counters?: FirewallCounters; after: boolean }) {
+// with what the firewall holds of its list and what it matched when the counters can be read. A rule narrowed in a
+// direction shows its zones, addresses and ports there as an own rule's sides do.
+function ListRules({ lists, counters, after, names: known, canWrite }: { lists: PlacedList[]; counters?: FirewallCounters; after: boolean; names: Names; canWrite: boolean }) {
   if (lists.length === 0) return null;
   const id = after ? 'list-rules-after' : 'list-rules-before';
   return (
     <Paper component="section" withBorder p="md" aria-labelledby={id}>
       <Title order={3} size="h5" id={id}>{t(after ? 'rules.lists.after' : 'rules.lists.before')}</Title>
-      <Text size="sm" c="dimmed" mb="xs">{t('rules.lists.intro')}</Text>
+      <Text size="sm" c="dimmed" mb="xs">
+        {t('rules.lists.intro')}
+        {canWrite && <> {t('rules.lists.change.before')}<Anchor component={Link} to="/pfblockerng/ip" inherit>{t('rules.lists.change.link')}</Anchor>{t('rules.lists.change.after')}</>}
+      </Text>
       <ScrollArea>
         <Table className="data-table" verticalSpacing="xs" aria-labelledby={id}>
           <Table.Thead><Table.Tr><Table.Th>{t('rules.column.action')}</Table.Th><Table.Th>{t('rules.lists.column.list')}</Table.Th>{counters && <Table.Th>{t('rules.lists.column.held')}</Table.Th>}{counters && <Table.Th>{t('rules.column.traffic')}</Table.Th>}</Table.Tr></Table.Thead>
@@ -166,10 +174,21 @@ function ListRules({ lists, counters, after }: { lists: PlacedList[]; counters?:
                 <Table.Tr key={l.id}>
                   <Table.Td data-label={t('rules.column.action')}>
                     <Badge variant="light" color={actionColor[l.action]}>{t(`pfb.action.${l.action as 'deny' | 'permit' | 'match'}`)}</Badge>
-                    <Text size="xs" c="dimmed">{directions(l)}</Text>
+                    {l.action === 'alias' ? <Text size="xs" c="dimmed">{directions(l)}</Text> : (['inbound', 'outbound'] as const).map((dir) => {
+                      const rule = l[dir];
+                      if (!rule) return null;
+                      const side = { zones: rule.zones ?? [], addresses: rule.addresses ?? [], not: rule.not };
+                      return (
+                        <Stack key={dir} gap={2} mt={4}>
+                          <Text size="xs" c="dimmed">{t(`pfb.lists.dir.${dir}`)}</Text>
+                          {(side.zones.length > 0 || side.addresses.length > 0) && <Side side={side} names={known} />}
+                          {(rule.ports?.length ?? 0) > 0 && <Ports ports={rule.ports!} names={known} />}
+                        </Stack>
+                      );
+                    })}
                   </Table.Td>
                   <Table.Td data-label={t('rules.lists.column.list')}>
-                    <Anchor component={Link} to={`/pfblockerng/ip?family=${l.family}&list=${encodeURIComponent(l.id)}`} size="sm" fw={600}>{l.name}</Anchor>
+                    <Anchor component={Link} to={`/pfblockerng/ip?family=${l.family}&list=${encodeURIComponent(l.id)}`} size="sm" fw={600} aria-label={t('rules.lists.link', { name: l.name, family: familyName[l.family] })}>{l.name}</Anchor>
                     <Text size="xs" c="dimmed">{familyName[l.family]}</Text>
                   </Table.Td>
                   {f && (
@@ -181,7 +200,7 @@ function ListRules({ lists, counters, after }: { lists: PlacedList[]; counters?:
                   )}
                   {f && (
                     <Table.Td data-label={t('rules.column.traffic')}>
-                      {f.held && <CounterFigures count={f.hits} blocked={false} />}
+                      {f.held ? <CounterFigures count={f.hits} blocked={false} /> : <Text size="sm" c="dimmed">—</Text>}
                       {f.held && f.sinceLoad && <Text size="xs" c="dimmed">{t('pfb.lists.firewall.sinceLoad')}</Text>}
                     </Table.Td>
                   )}
@@ -319,13 +338,17 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
                     <li>{t('rules.fixed.established')}</li>
                     <li>{t('rules.fixed.local')}</li>
                     <li><strong>{t('rules.fixed.antiLockout')}</strong> {antiLockout(management.name)}</li>
-                    {forwards > 0 && <li>{t('rules.fixed.forwards', { forwards })}</li>}
+                    {forwards > 0 && lists.before.length === 0 && <li>{t('rules.fixed.forwards', { forwards })}</li>}
                   </ul>
                 </Paper>
               )}
-              <ListRules lists={lists.before} counters={firewallCounters} after={false} />
+              <ListRules lists={lists.before} counters={firewallCounters} after={false} names={known} canWrite={canWrite} />
+              {/* The port forwards' rules stand after the lists placed before them, as the filter has them. */}
+              {management && forwards > 0 && lists.before.length > 0 && (
+                <Paper withBorder p="md"><Text size="sm">{t('rules.fixed.forwards', { forwards })}</Text></Paper>
+              )}
               {list.items.length === 0 ? (
-                <Alert role="status" title={t('rules.empty.title')}>{t(management ? 'rules.empty.dropped' : 'rules.empty.none')}</Alert>
+                <Alert role="status" title={t('rules.empty.title')}>{t(management && lists.after.length === 0 ? 'rules.empty.dropped' : 'rules.empty.none')}</Alert>
               ) : (
                 <>
                   <TextInput label={t('rules.filter.label')} placeholder={t('rules.filter.placeholder')} value={filter} onChange={(event) => { setFilter(event.currentTarget.value); setUnlocked(false); }} />
@@ -350,8 +373,8 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
                   {shown.length === 0 && <Text c="dimmed" size="sm">{t('rules.filter.noMatch')}</Text>}
                 </>
               )}
-              <ListRules lists={lists.after} counters={firewallCounters} after />
-              {management && list.items.length > 0 && <Text c="dimmed" size="sm">{t('rules.elseDropped')}</Text>}
+              <ListRules lists={lists.after} counters={firewallCounters} after names={known} canWrite={canWrite} />
+              {management && (list.items.length > 0 || lists.after.length > 0) && <Text c="dimmed" size="sm">{t('rules.elseDropped')}</Text>}
               {management && firewallCounters && <PolicyFigures policies={firewallCounters.policies} />}
               {editing && (
                 <RuleEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} rule={editing === 'new' ? undefined : editing.value} snapshot={snapshot} onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onAbandoned={setError}

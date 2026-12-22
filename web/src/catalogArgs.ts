@@ -4408,10 +4408,14 @@ export interface CatalogArgs {
   "rules.intro": Record<never, never>;
   "rules.lists.after": Record<never, never>;
   "rules.lists.before": Record<never, never>;
+  "rules.lists.change.after": Record<never, never>;
+  "rules.lists.change.before": Record<never, never>;
+  "rules.lists.change.link": Record<never, never>;
   "rules.lists.column.held": Record<never, never>;
   "rules.lists.column.list": Record<never, never>;
   "rules.lists.empty": Record<never, never>;
   "rules.lists.intro": Record<never, never>;
+  "rules.lists.link": { family: string | number; name: string | number };
   "rules.notChanged": Record<never, never>;
   "rules.noun": Record<never, never>;
   "rules.policy.forward": Record<never, never>;
