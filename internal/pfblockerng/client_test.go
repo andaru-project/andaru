@@ -109,6 +109,8 @@ func TestClientFailures(t *testing.T) {
 		{"feed/ipv4:a_v4", "http_status", map[string]any{"status": -404}, "ipl_4 Bad ipv4 a true: The download failed. For a feed on this firewall itself, the file may be missing. System › Logs may say why."},
 		{"feed/ipv4:a_v4", "feed_fetch_failed", nil, "ipl_4 Bad ipv4 a true: The download failed. For a feed on this firewall itself, the file may be missing. System › Logs may say why."},
 		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "json"}, "ipl_4 Bad ipv4 a true: The download is JSON, not a plain list. Choose a script for the list that reads it, or use an address that has the list as plain text."},
+		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "html"}, "ipl_4 Bad ipv4 a true: The download is HTML, not a plain list. Choose a script for the list that reads it, or use an address that has the list as plain text."},
+		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "xml"}, "ipl_4 Bad ipv4 a true: The download is XML, not a plain list. Choose a script for the list that reads it, or use an address that has the list as plain text."},
 		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "hunter2"}, "ipl_4 Bad ipv4 a true: pfBlockerNG could not update it. System › Logs may say why."},
 		{"feed/ipv4:a_v4", "no_usable_entry", map[string]any{"lines": 1, "skipped": 0}, "ipl_4 Bad ipv4 a true: The download has no entry that pfBlockerNG can use. It could not read 1 line."},
 		{"feed/ipv4:a_v4", "no_usable_entry", map[string]any{"lines": 1200, "skipped": 7}, "ipl_4 Bad ipv4 a true: The download has no entry that pfBlockerNG can use. It could not read 1200 lines. The check of each line's text left out 7 of them."},
@@ -130,7 +132,9 @@ func TestClientFailures(t *testing.T) {
 		{"feed/ipv4:off_v4", "curl_incomplete", nil, ""}, {"feed/ipv4:z_v4", "curl_incomplete", nil, ""}, {"ip-set/Gone/ipv4", "set_not_applied", nil, ""},
 		{"ip-aggregate/permit/ipv4", "set_not_applied", nil, ""}, {"ip-set/Bad/ipv4", "member_refused", nil, ""}, {"feed/ipv4:a_v4", "rows_left_out", nil, ""},
 	} {
+		core.Mu.Lock()
 		core.Failures = []map[string]any{{"resource": f.resource, "stage": "download", "code": f.code, "params": f.params, "message": "hunter2", "since": 100}}
+		core.Mu.Unlock()
 		failures, err := c.Failures(t.Context())
 		if err != nil {
 			t.Fatal(err)

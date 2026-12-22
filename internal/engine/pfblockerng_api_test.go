@@ -64,7 +64,23 @@ func TestPfbAPI(t *testing.T) {
 	if w := call(http.MethodGet, pfbStatusPath, ""); !strings.Contains(w.Body.String(), `"failures":[{"id":"pfl_1","name":"Abuse","family":"ipv4","feed":"a","since":"2026-12-20T10:06:05Z","reason":{"message":"The server sent no list. It answered with HTTP status 404.","key":"pfblockerng.failed.httpStatus","params":{"status":404}},"oldSource":false}]`) {
 		t.Fatalf("status: %s", w.Body)
 	}
+	// A feed with its old source's entries, and a failure of the whole list, which names no feed.
+	b.pfbUpdates.state.Old = map[string]bool{"ipv4:a_v4": true}
+	if err := b.pfbUpdates.save(); err != nil {
+		t.Fatal(err)
+	}
+	b.core.Failures = append(b.core.Failures, map[string]any{"resource": "group/ipv4:Abuse", "stage": "pre-script", "code": "list_script_refused", "message": "hunter2", "since": b.clock.Unix()})
+	b.restart()
+	a.updates = b.pfbUpdates
+	if w := call(http.MethodGet, pfbStatusPath, ""); !strings.Contains(w.Body.String(), `"failures":[{"id":"pfl_1","name":"Abuse","family":"ipv4","feed":"a","since":"2026-12-20T10:06:05Z","reason":{"message":"The server sent no list. It answered with HTTP status 404.","key":"pfblockerng.failed.httpStatus","params":{"status":404}},"oldSource":true},`+
+		`{"id":"pfl_1","name":"Abuse","family":"ipv4","feed":"","since":"2026-12-20T10:06:05Z","reason":{"message":"The script of the list could not be used, so the list was made without it.","key":"pfblockerng.failed.scriptUnused"},"oldSource":false}]`) {
+		t.Fatalf("status: %s", w.Body)
+	}
 	b.core.Failures = nil
+	b.pfbUpdates.state.Old = nil
+	if err := b.pfbUpdates.save(); err != nil {
+		t.Fatal(err)
+	}
 	b.restart()
 	a.updates = b.pfbUpdates
 	b.save(8)
