@@ -116,8 +116,8 @@ export const pfbPlaces: PfbPlace[] = ['listsFirst', 'ownBeforeDeny', 'ownFirst']
 // The one folder local feeds may be read from.
 export const localFeeds = 'file:///var/lib/pfblockerng/feeds/';
 
-// A format whose download Core signs in to: whois, asn and rsync take no credentials.
-export const takesCredentials = (format: PfbFormat) => format === 'auto' || format === 'regex';
+// A feed Core signs in to: whois, asn and rsync take no credentials, nor does a local file.
+export const signsIn = (f: { format: PfbFormat; source: string }) => (f.format === 'auto' || f.format === 'regex') && !/^file:/i.test(f.source.trim());
 
 // latestCheck is the last time a feed of the list was checked with success, as the status says, or ''.
 export function latestCheck(status: PfbStatus | undefined, id: string): string {
@@ -135,6 +135,8 @@ export interface PfbFeedDraft {
   source: string;
   format: PfbFormat;
   state: PfbFeedState;
+  // Sign-in is on: credentials are chosen, or are still to be.
+  signIn: boolean;
   credential: string;
   userField: string;
   passwordField: string;
@@ -167,7 +169,7 @@ const ruleDraft = (r: PfbListRule | undefined, on: boolean): PfbRuleDraft => ({
 });
 
 export function newFeedDraft(): PfbFeedDraft {
-  return { key: nextKey(), name: '', source: '', format: 'auto', state: 'enabled', credential: '', userField: '', passwordField: '', headers: [] };
+  return { key: nextKey(), name: '', source: '', format: 'auto', state: 'enabled', signIn: false, credential: '', userField: '', passwordField: '', headers: [] };
 }
 
 export function newHeaderDraft(): PfbHeaderDraft {
@@ -194,7 +196,7 @@ export function listDraftOf(list: PfbIPList | undefined, family: PfbFamily): Pfb
     entries: list?.entries ?? '',
     resolveEntries: Boolean(list?.resolveEntries),
     feeds: (list?.feeds ?? []).map((f) => ({
-      key: nextKey(), name: f.name ?? '', source: f.source ?? '', format: f.format ?? 'auto', state: f.state ?? 'enabled', credential: f.credential ?? '',
+      key: nextKey(), name: f.name ?? '', source: f.source ?? '', format: f.format ?? 'auto', state: f.state ?? 'enabled', signIn: Boolean(f.credential), credential: f.credential ?? '',
       userField: f.userField ?? '', passwordField: f.passwordField ?? '', headers: (f.headers ?? []).map((h) => ({ key: nextKey(), name: h.name, value: h.value })),
     })),
   };
@@ -221,14 +223,14 @@ export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
     ...(alias && d.contents !== 'native' ? { contents: d.contents } : {}),
     ...(!alias && d.inbound.on ? { inbound: rulePayload(d.inbound) } : {}),
     ...(!alias && d.outbound.on ? { outbound: rulePayload(d.outbound) } : {}),
-    update: { every: d.every, ...(d.ownTime && d.every !== 'never' ? { at: d.at } : {}) },
+    update: { every: d.every, ...(d.ownTime ? { at: d.at } : {}) },
     ...(d.downloadFrom.trim() ? { downloadFrom: d.downloadFrom.trim() } : {}),
     ...(d.script ? { script: d.script } : {}),
     ...(d.entries.trim() ? { entries: d.entries } : {}),
     ...(d.resolveEntries && d.entries.trim() ? { resolveEntries: true } : {}),
     ...(d.feeds.length > 0 ? {
       feeds: d.feeds.map((f) => {
-        const signs = takesCredentials(f.format) && f.credential !== '';
+        const signs = signsIn(f) && f.signIn && f.credential !== '';
         const headers = f.headers.filter((h) => h.name.trim() || h.value);
         return {
           name: f.name.trim(), source: f.source.trim(), format: f.format, state: f.state,
@@ -253,9 +255,22 @@ export function checkList(d: PfbListDraft): Map<string, string> {
   d.feeds.forEach((f, i) => {
     if (!feedName.test(f.name.trim())) found.set(`feeds/${i}/name`, t('pfb.list.check.feedName'));
     if (f.state !== 'disabled' && !f.source.trim()) found.set(`feeds/${i}/source`, t('pfb.list.check.source'));
+    if (signsIn(f) && f.signIn && !f.credential) found.set(`feeds/${i}/credential`, t('pfb.list.check.credential'));
   });
   if (d.enabled && !d.entries.trim() && !d.feeds.some((f) => f.state !== 'disabled')) found.set('feeds', t('pfb.list.check.empty'));
   return found;
+}
+
+// dropFeedErrors is the refusals once feed index is removed: its own go, and those of the feeds after it move up with them.
+export function dropFeedErrors(errors: Map<string, string>, index: number): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [key, text] of errors) {
+    const m = /^feeds\/(\d+)(\/.*)$/.exec(key);
+    const n = m ? Number(m[1]) : -1;
+    if (n === index) continue;
+    out.set(m && n > index ? `feeds/${n - 1}${m[2]}` : key, text);
+  }
+  return out;
 }
 
 const listField = /^(name|description|enabled|family|action|contents|(?:inbound|outbound)\/(?:zones|addresses|not|ports)|(?:inbound|outbound)|update\/(?:every|at)|update|downloadFrom|script|entries|resolveEntries|feeds\/\d+\/(?:name|source|format|state|credential|userField|passwordField|headers)|feeds)(?:\/|$)/;

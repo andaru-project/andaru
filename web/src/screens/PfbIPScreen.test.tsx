@@ -113,6 +113,43 @@ describe('PfbIPScreen', () => {
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true);
   });
 
+  it('refuses sign-in without credentials at its field, and keeps each refusal at its feed when one is removed', async () => {
+    const fetch = routes();
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add IPv4 list' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.change(within(drawer).getByRole('textbox', { name: /^Name/ }), { target: { value: 'Two' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add feed' }));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add feed' }));
+    const names = () => within(drawer).getAllByRole('textbox', { name: /^Name/ }).slice(1);
+    fireEvent.change(names()[0], { target: { value: 'first' } });
+    fireEvent.change(within(drawer).getAllByRole('textbox', { name: 'Source' })[0], { target: { value: 'https://example.com/a.txt' } });
+    fireEvent.click(within(drawer).getAllByRole('switch', { name: /Sign in/ })[0]);
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
+    const credentials = await within(drawer).findByRole('combobox', { name: 'Credentials' });
+    expect(credentials).toHaveAttribute('aria-invalid', 'true');
+    expect(within(drawer).getByText('Choose the credentials to sign in with, or turn Sign in off.')).toBeInTheDocument();
+    await waitFor(() => expect(credentials).toHaveFocus());
+    expect(names()[1]).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Remove feed 1' }));
+    expect(names()).toHaveLength(1);
+    expect(names()[0]).toHaveAttribute('aria-invalid', 'true');
+    expect(within(drawer).queryByRole('combobox', { name: 'Credentials' })).toBeNull();
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('names the pfBlockerNG lists a rule of a list takes', async () => {
+    const lists = { ipLists: [{ id: 'ipl_3', name: 'Six', enabled: true, family: 'ipv6', action: 'alias' }] };
+    routes({
+      '/api/v1/config': { ...snapshot, value: { ...snapshot.value, pfblockerng: lists } },
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, inbound: { addresses: ['ipl_3'] } }, v6),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(await within(drawer).findByText('Six (pfBlockerNG IPv6 list)', { selector: 'span' })).toBeInTheDocument();
+  });
+
   it('says what a Permit list does not open, and what an alias list is for', async () => {
     routes();
     renderIP();

@@ -3951,10 +3951,12 @@ export interface CatalogArgs {
   "pfb.list.addressesHelp": Record<never, never>;
   "pfb.list.alias.rules": Record<never, never>;
   "pfb.list.alias.use": Record<never, never>;
+  "pfb.list.check.credential": Record<never, never>;
   "pfb.list.check.direction": Record<never, never>;
   "pfb.list.check.empty": Record<never, never>;
   "pfb.list.check.feedName": Record<never, never>;
   "pfb.list.check.name": Record<never, never>;
+  "pfb.list.check.script": Record<never, never>;
   "pfb.list.check.source": Record<never, never>;
   "pfb.list.contents": Record<never, never>;
   "pfb.list.contentsHelp": Record<never, never>;

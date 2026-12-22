@@ -1,14 +1,16 @@
 import { Alert, Anchor, Button, Collapse, Drawer, Fieldset, Group, Input, MultiSelect, NativeSelect, SegmentedControl, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import {
-  checkList, familyName, hourOptions, minuteOptions, weekdayOptions, listDraftOf, listErrors, listPayload, localFeeds, newFeedDraft, newHeaderDraft, pfbActions, pfbClasses, pfbEvery, pfbFeedStates, pfbFormats, takesCredentials,
+  checkList, familyName, hourOptions, minuteOptions, weekdayOptions, listDraftOf, listErrors, listPayload, localFeeds, newFeedDraft, newHeaderDraft, pfbActions, pfbClasses, pfbEvery, pfbFeedStates, pfbFormats, signsIn, dropFeedErrors,
   type PfbAction, type PfbClass, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeedDraft, type PfbFeedState, type PfbFormat, type PfbIPList, type PfbListDraft, type PfbPlace,
   type PfbRuleDraft, type PfbScript,
 } from '../pfblockerng';
-import type { SavedObject, Snapshot } from '../types';
+import { ruleLists } from '../dynamicAlias';
+import { useFocusRefused } from '../pfbSettingsForm';
+import { isDynamicAddressAlias, type SavedObject, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { AliasMultiSelect } from './AliasPicker';
 import { CredentialsModal, ScriptModal } from './PfbScriptsCredentials';
@@ -52,10 +54,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
   const [adding, setAdding] = useState<{ kind: 'script' } | { kind: 'credentials'; feed: number }>();
   const formRef = useRef<HTMLFormElement>(null);
   const [focusTick, setFocusTick] = useState(0);
-  useEffect(() => {
-    if (focusTick === 0) return;
-    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]')?.scrollIntoView?.({ block: 'center' });
-  }, [focusTick]);
+  useFocusRefused(formRef, focusTick);
 
   const patch = (change: Partial<PfbListDraft>) => setDraft((d) => ({ ...d, ...change }));
   const err = (key: string) => errors.get(key);
@@ -67,6 +66,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
     event.preventDefault();
     if (busy) return;
     const found = checkList(draft);
+    if (shipped && !draft.script) found.set('script', t('pfb.list.check.script'));
     if (found.size > 0) {
       setErrors(found);
       setFailure('');
@@ -93,13 +93,14 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
   // The rule of one direction, its parts folded away while none is set.
   const zones = snapshot.value.zones.map((z) => ({ value: z.id, label: z.name }));
   const zoneColors = zoneColorMap(snapshot.value.zones);
-  const addressOptions = (snapshot.value.aliases?.addresses ?? []).map((a) => ({ value: a.id, label: a.name }));
+  // As the rule editor: address aliases and pfBlockerNG's lists, of which those a rule may take are offered.
+  const addressAliases = [...(snapshot.value.aliases?.addresses ?? []).map((a) => ({ ...a, offered: true })), ...ruleLists(snapshot)];
   const portOptions = (snapshot.value.aliases?.ports ?? []).map((a) => ({ value: a.id, label: a.name }));
   const direction = (key: 'inbound' | 'outbound') => {
     const r = draft[key];
     const set = (change: Partial<PfbRuleDraft>) => setDraft((d) => ({ ...d, [key]: { ...d[key], ...change } }));
     return (
-      <DirectionFields key={key} name={key} rule={r} set={set} errors={errors} api={api} zones={zones} zoneColors={zoneColors} addressOptions={addressOptions} portOptions={portOptions} onSessionLost={onSessionLost} />
+      <DirectionFields key={key} name={key} rule={r} set={set} errors={errors} api={api} zones={zones} zoneColors={zoneColors} addressAliases={addressAliases} portOptions={portOptions} onSessionLost={onSessionLost} />
     );
   };
 
@@ -153,7 +154,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                   <Text size="sm" c="dimmed">{t('pfb.list.feedsHelp')}</Text>
                   {draft.feeds.map((f, i) => (
                     <FeedFields key={f.key} feed={f} index={i} family={draft.family} errors={errors} credentials={ownCredentials}
-                      onChange={(change) => setFeed(i, change)} onRemove={() => patch({ feeds: draft.feeds.filter((_, j) => j !== i) })}
+                      onChange={(change) => setFeed(i, change)} onRemove={() => { patch({ feeds: draft.feeds.filter((_, j) => j !== i) }); setErrors((e) => dropFeedErrors(e, i)); }}
                       onNewCredentials={() => setAdding({ kind: 'credentials', feed: i })} />
                   ))}
                   {draft.feeds.length === 0 && <Text size="sm" c="dimmed">{t('pfb.list.noFeeds')}</Text>}
@@ -227,20 +228,22 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
       )}
       {adding?.kind === 'credentials' && (
         <CredentialsModal api={api} index={ownCredentials.length} onClose={() => setAdding(undefined)} onSessionLost={onSessionLost}
-          onSaved={(c) => { const feed = adding.feed; setAddedCredentials((all) => [...all, c]); setFeed(feed, { credential: c.value.id }); setAdding(undefined); onAdded(); }} />
+          onSaved={(c) => { const feed = adding.feed; setAddedCredentials((all) => [...all, c]); setFeed(feed, { signIn: true, credential: c.value.id }); setAdding(undefined); onAdded(); }} />
       )}
     </Drawer>
   );
 }
 
-function DirectionFields({ name, rule, set, errors, api, zones, zoneColors, addressOptions, portOptions, onSessionLost }: {
+function DirectionFields({ name, rule, set, errors, api, zones, zoneColors, addressAliases, portOptions, onSessionLost }: {
   name: 'inbound' | 'outbound'; rule: PfbRuleDraft; set(change: Partial<PfbRuleDraft>): void; errors: Map<string, string>; api: ApiClient;
-  zones: Array<{ value: string; label: string }>; zoneColors: Map<string, string>; addressOptions: Array<{ value: string; label: string }>; portOptions: Array<{ value: string; label: string }>;
+  zones: Array<{ value: string; label: string }>; zoneColors: Map<string, string>; addressAliases: Array<{ id: string; name: string; kind?: string; offered: boolean }>; portOptions: Array<{ value: string; label: string }>;
   onSessionLost(): void;
 }) {
   const narrowed = rule.zones.length > 0 || rule.addresses.length > 0 || rule.ports.length > 0;
   const [open, setOpen] = useState(narrowed);
   const err = (k: string) => errors.get(`${name}/${k}`);
+  const addressOptions = addressAliases
+    .filter((a) => rule.addresses.includes(a.id) || (a.offered && !(rule.not && isDynamicAddressAlias(a)))).map((a) => ({ value: a.id, label: a.name }));
   const refused = Boolean(err('zones') || err('addresses') || err('not') || err('ports') || errors.get(name));
   return (
     <Stack gap={4}>
@@ -254,7 +257,7 @@ function DirectionFields({ name, rule, set, errors, api, zones, zoneColors, addr
               <MultiSelect label={t(`pfb.list.${name}.zones`)} description={t('pfb.list.zonesHelp')} data={zones} value={rule.zones} error={err('zones')} searchable clearable
                 renderPill={(input) => <ZoneSelectionPill {...input} colors={zoneColors} />} renderOption={({ option }) => <ZonePill name={option.label} color={zoneColors.get(option.value)} />}
                 onChange={(zones) => set({ zones })} />
-              <AliasMultiSelect api={api} aliasType="addresses" excludeDynamic={rule.not} label={t(`pfb.list.${name}.addresses`)} description={t('pfb.list.addressesHelp')}
+              <AliasMultiSelect api={api} aliasType="addresses" lists={!rule.not} excludeDynamic={rule.not} label={t(`pfb.list.${name}.addresses`)} description={t('pfb.list.addressesHelp')}
                 initialOptions={addressOptions} value={rule.addresses} error={err('addresses')} clearable onSessionLost={onSessionLost}
                 onChange={(addresses) => set({ addresses, ...(addresses.length === 0 ? { not: false } : {}) })} />
               <Switch label={t('pfb.list.not')} description={t('pfb.list.notHelp')} checked={rule.not} disabled={rule.addresses.length === 0} error={err('not')} onChange={(e) => set({ not: e.currentTarget.checked })} />
@@ -274,12 +277,10 @@ function FeedFields({ feed, index, family, errors, credentials, onChange, onRemo
   onChange(change: Partial<PfbFeedDraft>): void; onRemove(): void; onNewCredentials(): void;
 }) {
   const err = (k: string) => errors.get(`feeds/${index}/${k}`);
-  const signs = takesCredentials(feed.format);
   const chosen = credentials.find((c) => c.value.id === feed.credential)?.value;
   const fieldOptions = [{ value: '', label: t('pfb.feed.field.none') }, ...Object.keys(chosen?.secrets ?? {}).sort().map((f) => ({ value: f, label: f }))];
   const http = /^https?:\/\//i.test(feed.source.trim());
   const local = feed.source.trim().toLowerCase().startsWith('file://');
-  const [signIn, setSignIn] = useState(Boolean(feed.credential));
   return (
     <Fieldset legend={feed.name.trim() ? t('pfb.feed.legendNamed', { number: index + 1, name: feed.name.trim() }) : t('pfb.feed.legend', { number: index + 1 })}>
       <Stack gap="xs">
@@ -296,11 +297,10 @@ function FeedFields({ feed, index, family, errors, credentials, onChange, onRemo
         {local && <Text size="xs" c="dimmed">{t('pfb.feed.local')}</Text>}
         <NativeSelect label={t('pfb.feed.format')} description={t(`pfb.format.${feed.format}.help`)} data={pfbFormats.map((f) => ({ value: f, label: t(`pfb.format.${f}`) }))}
           value={feed.format} error={err('format')} w="fit-content" onChange={(e) => onChange({ format: e.currentTarget.value as PfbFormat })} />
-        {signs && !local && (
+        {signsIn(feed) && (
           <>
-            <Switch label={t('pfb.feed.signIn')} description={t('pfb.feed.signInHelp')} checked={signIn || feed.credential !== ''}
-              onChange={(e) => { const on = e.currentTarget.checked; setSignIn(on); if (!on) onChange({ credential: '', userField: '', passwordField: '', headers: [] }); }} />
-            {(signIn || feed.credential !== '') && (
+            <Switch label={t('pfb.feed.signIn')} description={t('pfb.feed.signInHelp')} checked={feed.signIn} onChange={(e) => onChange({ signIn: e.currentTarget.checked })} />
+            {feed.signIn && (
               <Stack gap="xs" pl="xl">
                 <Group gap="xs" align="flex-end" wrap="wrap">
                   <NativeSelect className="grow" label={t('pfb.feed.credential')} error={err('credential')}

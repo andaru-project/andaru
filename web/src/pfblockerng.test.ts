@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
 import {
-  checkList, latestCheck, listDraftOf, listErrors, listPayload, newFeedDraft, secretPayload, settingsErrors, settingsPayload, slotLabel,
+  checkList, dropFeedErrors, latestCheck, listDraftOf, listErrors, listPayload, newFeedDraft, secretPayload, settingsErrors, settingsPayload, slotLabel,
   type PfbIPList, type PfbIPSettings, type PfbStatus,
 } from './pfblockerng';
 
@@ -29,10 +29,24 @@ describe('pfblockerng', () => {
     expect(alias.outbound).toBeUndefined();
     expect(alias.contents).toBe('deny');
     expect(alias.feeds?.[0]).toEqual({ name: 'drop', source: 'https://example.com/drop.txt', format: 'whois', state: 'enabled' });
-    // Not and an own time say nothing without addresses or a schedule.
+    // Not says nothing without addresses. An own time stays while the list is never updated, for when it is again.
     const plain = listPayload({ ...d, inbound: { ...d.inbound, not: true, addresses: [] }, every: 'never' });
     expect(plain.inbound).toEqual({ zones: ['zon_wan'] });
-    expect(plain.update).toEqual({ every: 'never' });
+    expect(plain.update).toEqual({ every: 'never', at: { weekday: 2, hour: 3, minute: 15 } });
+  });
+
+  it('signs in only where the feed does: not from a local file, and not once sign-in is off', () => {
+    const d = listDraftOf(list, 'ipv4');
+    const local = listPayload({ ...d, feeds: [{ ...d.feeds[0], source: 'FILE:///var/lib/pfblockerng/feeds/a.txt' }] });
+    expect(local.feeds?.[0]).toEqual({ name: 'drop', source: 'FILE:///var/lib/pfblockerng/feeds/a.txt', format: 'auto', state: 'enabled' });
+    const off = listPayload({ ...d, feeds: [{ ...d.feeds[0], signIn: false }] });
+    expect(off.feeds?.[0]).not.toHaveProperty('credential');
+    expect(off.feeds?.[0]).not.toHaveProperty('headers');
+  });
+
+  it('keeps the refusals of the other feeds at their own feed when one is removed', () => {
+    const errors = new Map([['name', 'n'], ['feeds/0/source', 'a'], ['feeds/1/source', 'b'], ['feeds/2/headers', 'c'], ['feeds', 'all']]);
+    expect([...dropFeedErrors(errors, 1)]).toEqual([['name', 'n'], ['feeds/0/source', 'a'], ['feeds/1/headers', 'c'], ['feeds', 'all']]);
   });
 
   it('starts a new list as a daily Deny list that blocks what arrives', () => {
@@ -45,6 +59,10 @@ describe('pfblockerng', () => {
     expect([...checkList(d).keys()]).toEqual(['name', 'action', 'feeds/0/name', 'feeds/0/source']);
     expect([...checkList({ ...d, name: 'ok', action: 'alias', feeds: [] }).keys()]).toEqual(['feeds']);
     expect(checkList({ ...d, name: 'ok', action: 'alias', feeds: [], enabled: false }).size).toBe(0);
+    // Sign-in on without credentials is refused at them; from a local file it does not count.
+    const feed = { ...newFeedDraft(), name: 'f', source: 'https://example.com/a.txt', signIn: true };
+    expect([...checkList({ ...d, name: 'ok', action: 'alias', feeds: [feed] }).keys()]).toEqual(['feeds/0/credential']);
+    expect(checkList({ ...d, name: 'ok', action: 'alias', feeds: [{ ...feed, source: 'file:///var/lib/pfblockerng/feeds/a.txt' }] }).size).toBe(0);
   });
 
   it('puts refusals at the fields of this list only', () => {
