@@ -93,6 +93,7 @@ describe('PfbFeedsScreen', () => {
     renderFeeds();
     const row = rowOf(await screen.findByRole('table', { name: 'Feeds of PRI1' }), 'QFeeds_Malware_IP');
     expect(row.textContent).toContain('Needs an account with Q-Feeds');
+    expect(row.textContent).toContain('With a Community license, its data changes once a day: a daily update is enough.');
     expect(within(row).getByRole('link', { name: 'Register with Q-Feeds' })).toHaveAttribute('href', 'https://qfeeds.com/register');
     expect(within(row).getByRole('button', { name: 'Add QFeeds_Malware_IP' })).toBeDisabled();
     fireEvent.click(within(row).getByRole('button', { name: 'Add credentials for Q-Feeds' }));
