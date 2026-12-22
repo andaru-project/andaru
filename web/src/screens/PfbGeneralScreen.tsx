@@ -83,10 +83,12 @@ function GeneralForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSe
   const storedPassword = saved?.proxy?.password;
   const readOnly = !canWrite;
 
+  const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
   const check = () => {
     const found = new Map<string, string>();
     if (draft.windowOn && (!time.test(draft.windowStart) || !time.test(draft.windowEnd))) found.set('applyWindow', t('pfb.general.window.check'));
-    else if (draft.windowOn && draft.windowStart === draft.windowEnd) found.set('applyWindow', t('pfb.general.window.same'));
+    // Core looks each quarter hour, so a shorter window may never be seen open; it may run over midnight.
+    else if (draft.windowOn && (minutes(draft.windowEnd) - minutes(draft.windowStart) + 1440) % 1440 < 15) found.set('applyWindow', t('pfb.general.window.short'));
     if (draft.proxyOn && !draft.proxyUrl.trim()) found.set('proxy/url', t('pfb.ipSettings.proxy.check'));
     return found;
   };

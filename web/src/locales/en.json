@@ -5852,7 +5852,7 @@
   "pfb.general.window.end": "Until",
   "pfb.general.window.help": "What scheduled Updates download is put into effect only inside this window. Outside it, it waits for the window.",
   "pfb.general.window.label": "Apply window",
-  "pfb.general.window.same": "The window needs a start and an end that differ.",
+  "pfb.general.window.short": "The window needs at least 15 minutes: pfBlockerNG looks at it each quarter hour.",
   "pfb.general.window.start": "From",
   "pfb.ip.intro": "Lists of IP addresses that the firewall blocks, allows or counts, and where they come from.",
   "pfb.ip.tab.general": "General",

@@ -249,15 +249,18 @@ describe('PfbGeneralScreen', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: /^Allowed/ })).toHaveFocus());
   });
 
-  it('refuses an apply window that starts where it ends, at its field', async () => {
+  it('refuses an apply window shorter than a quarter hour, also over midnight, at its field', async () => {
     const put = vi.fn();
     fetchRoutes({ '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' }, 'PUT /api/v1/config/pfblockerng/ipSettings': put });
     renderGeneral(allCaps);
     fireEvent.click(await screen.findByRole('switch', { name: /Apply window/ }));
-    fireEvent.change(screen.getByLabelText('Until'), { target: { value: '00:00' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('The window needs a start and an end that differ.')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByLabelText('From')).toHaveFocus());
+    for (const [from, until] of [['00:00', '00:00'], ['23:55', '00:05']]) {
+      fireEvent.change(screen.getByLabelText('From'), { target: { value: from } });
+      fireEvent.change(screen.getByLabelText('Until'), { target: { value: until } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText(/The window needs at least 15 minutes/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByLabelText('From')).toHaveFocus());
+    }
     expect(put).not.toHaveBeenCalled();
   });
 

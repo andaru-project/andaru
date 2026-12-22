@@ -3921,7 +3921,7 @@ export interface CatalogArgs {
   "pfb.general.window.end": Record<never, never>;
   "pfb.general.window.help": Record<never, never>;
   "pfb.general.window.label": Record<never, never>;
-  "pfb.general.window.same": Record<never, never>;
+  "pfb.general.window.short": Record<never, never>;
   "pfb.general.window.start": Record<never, never>;
   "pfb.ip.intro": Record<never, never>;
   "pfb.ip.tab.general": Record<never, never>;
