@@ -176,6 +176,20 @@ describe('PfbIPScreen', () => {
     expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 
+  it('refuses a shipped script without a file name at its field', async () => {
+    const fetch = routes();
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: /More options/ }));
+    fireEvent.change(await within(drawer).findByRole('combobox', { name: /^Script/ }), { target: { value: 'shipped' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    const file = within(drawer).getByRole('textbox', { name: /File name of the script/ });
+    await waitFor(() => expect(file).toHaveFocus());
+    expect(file).toHaveAttribute('aria-invalid', 'true');
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+  });
+
   it('names the pfBlockerNG lists a rule of a list takes', async () => {
     const lists = { ipLists: [{ id: 'ipl_3', name: 'Six', enabled: true, family: 'ipv6', action: 'alias' }] };
     routes({
