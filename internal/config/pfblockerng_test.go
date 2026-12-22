@@ -153,6 +153,9 @@ func TestPfBlockerNGRefused(t *testing.T) {
 	d = pfbFixture(t)
 	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"allowedHosts": []any{"host.example"}})
 	refusedAt(t, d, "/pfblockerng/ipSettings/allowedHosts/0")
+	// Core takes 0 to 6 failed downloads a day.
+	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"maxFailures": 7})
+	refusedAt(t, d, "/pfblockerng/ipSettings/maxFailures")
 }
 
 // A rule may name an alias list that is on, and a combined set that is made; never left out, as both start empty.
