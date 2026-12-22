@@ -77,7 +77,7 @@ var failures = func() map[string]*msg.Error {
 		"feed_directory_invalid feed_directory_missing feed_directory_unavailable feed_folder_unrecoverable":                         msg.New(failedFiles),
 		"feed_force_prepare_failed feed_lists_not_kept normalized_feed_unavailable parsed_publish_failed":                            msg.New(failedFiles),
 		"probe_record_remove_failed probe_source_write_failed probe_unavailable run_folder_failed run_folder_unrecoverable":          msg.New(failedFiles),
-		"script_directory_invalid set_not_read validators_retire_failed":                                                             msg.New(failedFiles),
+		"script_directory_invalid set_not_read validators_retire_failed reputation_not_recorded et_reprocess_failed":                 msg.New(failedFiles),
 	} {
 		for _, code := range strings.Fields(codes) {
 			out[code] = m
@@ -128,7 +128,7 @@ func reason(code string, params map[string]any) *msg.Error {
 	}
 	switch code {
 	case "http_status":
-		if status, ok, _ := number("status"); ok && status >= 100 && status <= 599 {
+		if status, ok, _ := number("status"); ok && status >= 100 && status <= 999 {
 			return msg.New(failedHTTPStatus).With(map[string]any{"status": status})
 		}
 		return msg.New(failedDownload)
