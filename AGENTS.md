@@ -2,7 +2,7 @@
 
 ## Pull request reviews
 
-Once CI is green, request Leveret by posting a top-level comment containing only `@leveret-ai review`.
+Once CI is green, request Leveret by posting a top-level comment containing only `@leveret-dev review`.
 Check the reviewed commit against the current head and triage findings like Codex findings.
 
 ## Localization
