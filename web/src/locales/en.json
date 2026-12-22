@@ -3568,7 +3568,7 @@
   "engine.pfblockerng.failed.stopped": "The Update was stopped before it was done.",
   "engine.pfblockerng.failed.tooLarge": "The download is larger than pfBlockerNG allows.",
   "engine.pfblockerng.failed.unreadable": "pfBlockerNG could not read the download as a list of addresses.",
-  "engine.pfblockerng.failed.webPage": "The server answered with a web page, not a list. The address may be wrong, or it may need a sign-in.",
+  "engine.pfblockerng.failed.webPage": "The server answered with a web page, not a list. The address may be wrong, or it may need a sign-in. If the page is the list, choose a script for the list that reads it, and turn off the check of each line's text.",
   "engine.pfblockerng.nameReserved": "pfBlockerNG uses this name for a list of its own. Choose another name.",
   "engine.pfblockerng.refused": "pfBlockerNG rejected this setting: {detail}",
   "engine.pfblockerng.scriptFails": "The script does not load: {detail}",
