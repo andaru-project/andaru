@@ -91,18 +91,18 @@ var noFailure = []string{"member_refused", "rows_left_out", "regex_feed_heavy"}
 
 // Failure is what Core's Updates left failed. Its reason holds none of Core's words, nor of a server's.
 type Failure struct {
-	resource, code string
-	since          int64
-	reason         *msg.Error
+	resource, code, stage string
+	since                 int64
+	reason                *msg.Error
 }
 
 // Failures are what the Updates so far left failed: only an Update changes them.
 func (c Client) Failures(ctx context.Context) ([]Failure, error) {
 	var answer struct {
 		Failures []struct {
-			Resource, Code string
-			Params         map[string]any
-			Since          int64
+			Resource, Code, Stage string
+			Params                map[string]any
+			Since                 int64
 		}
 	}
 	if err := c.call(ctx, "GetUpdateFailures", nil, &answer); err != nil {
@@ -111,7 +111,7 @@ func (c Client) Failures(ctx context.Context) ([]Failure, error) {
 	var out []Failure
 	for _, f := range answer.Failures {
 		if !slices.Contains(noFailure, f.Code) {
-			out = append(out, Failure{f.Resource, f.Code, f.Since, reason(f.Code, f.Params)})
+			out = append(out, Failure{f.Resource, f.Code, f.Stage, f.Since, reason(f.Code, f.Params)})
 		}
 	}
 	return out, nil
@@ -163,6 +163,9 @@ func (f Failure) Kept() string {
 	}
 	return id
 }
+
+// Downloading says that it failed at the download: an Update without one downloads such a feed again.
+func (f Failure) Downloading() bool { return f.stage == "download" }
 
 // ListFailure is a failure in Andaru's names.
 type ListFailure struct {

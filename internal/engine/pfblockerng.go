@@ -111,9 +111,12 @@ type pfbUpdates struct {
 	// trouble is what there is to tell of the state: the notifications must not wait for a look.
 	trouble atomic.Int32
 	// failures are what Core's Updates that ended left failed, and failed the same in the lists' names, for the notifications.
-	// failed is nil until the failures were read since the engine started: the first look reads them, also while an Update runs.
-	failures []pfblockerng.Failure
-	failed   atomic.Pointer[[]pfblockerng.ListFailure]
+	// failuresOf is the Update that GetUpdate answered with when they were last read, and read says that they were read since
+	// the engine started: they are read again whenever GetUpdate answers with another Update, running or not.
+	failures   []pfblockerng.Failure
+	failuresOf pfblockerng.UpdateState
+	read       bool
+	failed     atomic.Pointer[[]pfblockerng.ListFailure]
 	// seen are the sources of the last look.
 	seen map[string]string
 	// quarter is the quarter hour of the last look; due that one passed and its Update was not asked for yet.
@@ -370,11 +373,13 @@ func (u *pfbUpdates) look(ctx context.Context) (seen pfbSeen, err error) {
 	if seen.update, err = u.core.Update(ctx); err != nil {
 		return seen, err
 	}
-	// Only an Update changes what failed. While one runs, Core answers with what the last one that ended left.
-	if u.failed.Load() == nil || !seen.update.Running && seen.update != u.state.Last {
-		if u.failures, err = u.core.Failures(ctx); err != nil {
+	// Only an Update changes what failed: they are read again for each that GetUpdate answers with, running or not.
+	if !u.read || seen.update != u.failuresOf {
+		failures, err := u.core.Failures(ctx)
+		if err != nil {
 			return seen, err
 		}
+		u.failures, u.failuresOf, u.read = failures, seen.update, true
 	}
 	// Again, as Core may have read what was placed before it answered.
 	if seen.file, err = u.file(); err != nil {
@@ -429,10 +434,14 @@ func (u *pfbUpdates) account(seen pfbSeen) error {
 	switch {
 	case own && up.Result == pfblockerng.Succeeded && s.Asked == seen.file.placed:
 		s.Applied, s.Placed, s.Sources = seen.file.revision, seen.file.placed, sources
-		if ip := seen.live.settings.IPSettings; len(s.Old) > 0 && !ip.ScheduledUpdates && (ip.MaxFailures == 0 || s.Fails < ip.MaxFailures) {
-			// Core tries a feed again by its schedule only. Any Update downloads one that failed, until it failed once more
-			// after maxFailures failures in a day: the engine asks no more often than that.
-			u.missed(seen.file, false)
+		if ip := seen.live.settings.IPSettings; len(s.Old) > 0 && !ip.ScheduledUpdates &&
+			(ip.MaxFailures == 0 || s.Failed != seen.file.revision || s.Fails < ip.MaxFailures) {
+			// Core tries a feed again by its schedule only. Any Update downloads one whose download failed, until it failed once
+			// more after maxFailures failures in a day: the engine asks no more often than that. One that failed after its
+			// download is read again from that download, unless the Update downloads.
+			u.missed(seen.file, slices.ContainsFunc(u.failures, func(f pfblockerng.Failure) bool {
+				return s.Old[f.Kept()] && !f.Downloading()
+			}))
 		} else {
 			s.Fails, s.Retry = 0, 0
 		}

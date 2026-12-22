@@ -684,6 +684,7 @@ func TestPfbFailuresWhileAnUpdateRuns(t *testing.T) {
 // A feed whose earlier source is not known may have an old one's entries: it is said so, and asked for again.
 func TestPfbFailuresOfAnUnknownSource(t *testing.T) {
 	b := newPfbBench(t)
+	b.run.settings.IPSettings.ScheduledUpdates = false
 	b.applied()
 	id := b.run.settings.IPLists[0].FeedID("a")
 	b.state.Sources[id] = ""
@@ -695,6 +696,71 @@ func TestPfbFailuresOfAnUnknownSource(t *testing.T) {
 	if b.shown() != pfbOldToo || !b.state.Old[id] {
 		t.Fatalf("old %v: %s", b.state.Old, b.shown())
 	}
+	b.after(pfbEvery, "manual ip none")
+}
+
+// The failures are read again for each Update that GetUpdate answers with, running or not, and what was read stays when a
+// read fails.
+func TestPfbFailuresOfEachUpdate(t *testing.T) {
+	b := newPfbBench(t)
+	b.applied()
+	b.core.Failures = fails("curl_incomplete")
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.ends(pfblockerng.Succeeded)
+	// Another one ended, and its failures do not read; then one more starts before the next look.
+	b.core.Update = map[string]any{"trigger": "scheduled", "scope": "both", "force": "none", "startedAt": b.clock.Unix()}
+	b.core.Refuse["GetUpdateFailures"] = "internal"
+	b.ends(pfblockerng.Succeeded)
+	if b.shown() != pfbTimedOut {
+		t.Fatalf("after a read that failed: %q", b.shown())
+	}
+	delete(b.core.Refuse, "GetUpdateFailures")
+	b.core.Running, b.core.Update = true, map[string]any{"trigger": "retry", "scope": "both", "force": "none", "startedAt": b.clock.Unix() + 1}
+	b.after(time.Minute, "")
+	if b.shown() != pfbTimedOut {
+		t.Fatalf("while the next one runs: %q", b.shown())
+	}
+	// A failure that an Update left while the next one runs is read too.
+	b.core.Failures = append(fails("curl_incomplete"), map[string]any{"resource": "ip-set/feeds", "stage": "apply", "code": "set_not_read", "since": 100})
+	b.core.Update["startedAt"] = b.clock.Unix() + 2
+	b.after(time.Minute, "")
+	if !strings.Contains(b.shown(), "all lists use") {
+		t.Fatalf("not read while an Update runs: %q", b.shown())
+	}
+}
+
+// A new revision starts with a whole allowance of tries, whatever the last one used.
+func TestPfbFailuresCapOfANewRevision(t *testing.T) {
+	b := newPfbBench(t)
+	b.run.settings.IPSettings.ScheduledUpdates, b.run.settings.IPSettings.MaxFailures = false, 1
+	b.applied()
+	b.clock = b.clock.Truncate(pfbEvery)
+	b.core.Failures = fails("curl_incomplete")
+	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
+	b.save(8)
+	b.after(pfbEvery, "manual ip download")
+	b.ends(pfblockerng.Succeeded)
+	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/3"
+	b.save(9)
+	b.after(pfbEvery, "manual ip download")
+	b.ends(pfblockerng.Succeeded)
+	if b.state.Applied != 0 {
+		t.Fatalf("no try left for revision 9: %+v", b.state)
+	}
+}
+
+// A feed whose new source was downloaded but failed after that is downloaded again: Core reads its old download otherwise.
+func TestPfbFailuresAfterTheDownload(t *testing.T) {
+	b := newPfbBench(t)
+	b.run.settings.IPSettings.ScheduledUpdates = false
+	b.applied()
+	b.clock = b.clock.Truncate(pfbEvery)
+	b.core.Failures = []map[string]any{{"resource": "feed/ipv4:a_v4", "stage": "parse", "code": "converter_script_needed", "params": map[string]any{"kind": "json"}, "since": 100}}
+	b.run.settings.IPLists[0].Feeds[0].Source = "https://a.example/2"
+	b.save(8)
+	b.after(pfbEvery, "manual ip download")
+	b.ends(pfblockerng.Succeeded)
+	b.after(pfbEvery, "manual ip download")
 }
 
 // Core downloads a failed feed again until it fails once more after maxFailures failures in a day: the engine asks no more.
