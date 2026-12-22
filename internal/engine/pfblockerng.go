@@ -48,7 +48,7 @@ type pfbState struct {
 	Applied uint64 `json:"applied,omitempty"`
 	Placed  int64  `json:"placed,omitempty"`
 	// Sources are where the feeds' contents came from (pfblockerng.Settings.Sources), "" where that is not known. Reload says
-	// that Core did not run the download it was asked for.
+	// that Core did not run the download it was asked for, or that it failed as a whole: the next Update downloads again.
 	Sources map[string]string `json:"sources,omitempty"`
 	Reload  bool              `json:"reload,omitempty"`
 	// Old are the feeds whose source changed and that no download with success is known of since.
@@ -540,7 +540,7 @@ func (u *pfbUpdates) ask(ctx context.Context, seen pfbSeen, person bool) error {
 	if download {
 		sources := seen.live.settings.Sources()
 		for feed, source := range sources {
-			if was := s.Sources[feed]; was != "" && was != source {
+			if was, ok := s.Sources[feed]; ok && was != source {
 				if s.Old == nil {
 					s.Old = map[string]bool{}
 				}

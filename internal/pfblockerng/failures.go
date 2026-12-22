@@ -128,7 +128,7 @@ func reason(code string, params map[string]any) *msg.Error {
 	}
 	switch code {
 	case "http_status":
-		if status, ok, _ := number("status"); ok {
+		if status, ok, _ := number("status"); ok && status >= 100 && status <= 599 {
 			return msg.New(failedHTTPStatus).With(map[string]any{"status": status})
 		}
 		return msg.New(failedDownload)

@@ -101,6 +101,8 @@ func TestClientFailures(t *testing.T) {
 		{"feed/ipv4:a_v4", "http_status", map[string]any{"status": 404, "text": "hunter2"}, "ipl_4 Bad ipv4 a true: The server sent no list. It answered with HTTP status 404."},
 		{"feed/ipv4:a_v4", "http_status", map[string]any{"status": "hunter2"}, "ipl_4 Bad ipv4 a true: The download failed. For a feed on this firewall itself, the file may be missing. System › Logs may say why."},
 		{"feed/ipv4:a_v4", "http_status", map[string]any{"status": 404.5}, "ipl_4 Bad ipv4 a true: The download failed. For a feed on this firewall itself, the file may be missing. System › Logs may say why."},
+		{"feed/ipv4:a_v4", "http_status", map[string]any{"status": 99}, "ipl_4 Bad ipv4 a true: The download failed. For a feed on this firewall itself, the file may be missing. System › Logs may say why."},
+		{"feed/ipv4:a_v4", "http_status", map[string]any{"status": 600}, "ipl_4 Bad ipv4 a true: The download failed. For a feed on this firewall itself, the file may be missing. System › Logs may say why."},
 		{"feed/ipv4:a_v4", "http_status", map[string]any{"status": -404}, "ipl_4 Bad ipv4 a true: The download failed. For a feed on this firewall itself, the file may be missing. System › Logs may say why."},
 		{"feed/ipv4:a_v4", "feed_fetch_failed", nil, "ipl_4 Bad ipv4 a true: The download failed. For a feed on this firewall itself, the file may be missing. System › Logs may say why."},
 		{"feed/ipv4:a_v4", "converter_script_needed", map[string]any{"kind": "json"}, "ipl_4 Bad ipv4 a true: The download is JSON, not a plain list. Choose a script for the list that reads it, or use an address that has the list as plain text."},

@@ -218,8 +218,10 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
   after its own that succeeded with such a feed counts as one that did not, so the next one waits as after a failure,
   and it downloads only what failed. Until then the status says that a change waits (`waiting`), as the lists
   are not yet what the settings say. Such an Update downloads the feed also when its list is never updated (tried). It
-  stops after `maxFailures` such tries, as Core would download the feed no more that day; the status and the
-  notification still say that the feed has the old source's entries. A list that is never updated is not downloaded
+  asks at most `maxFailures` times, as Core would download the feed no more that day, and then stops until the next
+  change or "Update now": the change no longer counts as waiting, and only the failure, in the status and the
+  notification, says that the feed has the old source's entries. The engine counts its own tries, not Core's count of
+  the day, so after a day's end it does not start again by itself. A list that is never updated is not downloaded
   by any Update but "Update now", which the gaps below say. A list or a feed that is off has no source, as Core drops its
   content.
 - **A feed on `hold` keeps the list it has,** also when its source changed and in an Update that downloads: Core downloads such a

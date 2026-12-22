@@ -681,7 +681,7 @@ func TestPfbFailuresWhileAnUpdateRuns(t *testing.T) {
 	}
 }
 
-// A feed whose earlier source is not known is not said to have an old one's entries.
+// A feed whose earlier source is not known may have an old one's entries: it is said so, and asked for again.
 func TestPfbFailuresOfAnUnknownSource(t *testing.T) {
 	b := newPfbBench(t)
 	b.applied()
@@ -692,7 +692,7 @@ func TestPfbFailuresOfAnUnknownSource(t *testing.T) {
 	b.after(13*time.Minute, "manual ip download")
 	b.core.Failures = fails("curl_incomplete")
 	b.ends(pfblockerng.Succeeded)
-	if b.shown() != pfbTimedOut || b.state.Old[id] {
+	if b.shown() != pfbOldToo || !b.state.Old[id] {
 		t.Fatalf("old %v: %s", b.state.Old, b.shown())
 	}
 }
