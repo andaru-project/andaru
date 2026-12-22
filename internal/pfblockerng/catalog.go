@@ -84,7 +84,8 @@ var catalogEvery = map[string]string{
 	"12hours": "12h", "EveryDay": "daily", "Weekly": "weekly",
 }
 
-// catalogAction is the catalog's action as a list's. A group with another is left out.
+// catalogAction is the catalog's action as a list's. A group with another fails the catalog, so the image's build
+// sees it rather than the page losing the group.
 var catalogAction = map[string]string{"block": "deny", "deny": "deny", "permit": "permit"}
 
 // rawFeed is a feed of the catalog, or an alternative of one.
@@ -150,7 +151,15 @@ func ReadCatalog(path string) (*Catalog, error) {
 	if err := readJSON(path, &raw); err != nil {
 		return nil, err
 	}
-	c := &Catalog{IPv4: catalogGroups(raw.IPv4), IPv6: catalogGroups(raw.IPv6), Credentials: map[string]CatalogCredentials{}, I18n: map[string]map[string]string{}}
+	ipv4, err := catalogGroups(raw.IPv4)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	ipv6, err := catalogGroups(raw.IPv6)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	c := &Catalog{IPv4: ipv4, IPv6: ipv6, Credentials: map[string]CatalogCredentials{}, I18n: map[string]map[string]string{}}
 	// Only the credentials a feed names: others are DNSBL's.
 	for _, g := range slices.Concat(c.IPv4, c.IPv6) {
 		for _, f := range g.Feeds {
@@ -195,13 +204,13 @@ func readJSON(path string, v any) error {
 	return nil
 }
 
-func catalogGroups(raw ordered[rawGroup]) []CatalogGroup {
+func catalogGroups(raw ordered[rawGroup]) ([]CatalogGroup, error) {
 	out := []CatalogGroup{}
 	for _, entry := range raw {
 		g := entry.Value
 		group := CatalogGroup{Name: entry.Key, Action: catalogAction[g.Action], Every: catalogEvery[g.Cron], Discontinued: g.Status == "discontinued"}
 		if group.Action == "" {
-			continue
+			return nil, fmt.Errorf("group %s has action %q, which Andaru does not know", entry.Key, g.Action)
 		}
 		for _, f := range g.Feeds {
 			// An alternative without a state of its own has its feed's, as on pfSense.
@@ -215,7 +224,7 @@ func catalogGroups(raw ordered[rawGroup]) []CatalogGroup {
 			out = append(out, group)
 		}
 	}
-	return out
+	return out, nil
 }
 
 func catalogVariant(f rawFeed) CatalogVariant {

@@ -51,7 +51,6 @@ const catalogSample = `{
     "HoneyPot": {"action": "block", "cron": "fortnightly", "feeds": [
       {"feed": "Project HoneyPot", "url": "https://www.projecthoneypot.org/list_of_ips.php?rss=1", "script": "ip_pre_pfB_ProjectHoneyPot.star", "header": "HoneyPot_IPs"}
     ]},
-    "Odd_action": {"action": "alias", "feeds": [{"feed": "X", "url": "https://example.com/a.txt", "header": "A"}]},
     "Empty": {"action": "block", "feeds": []}
   },
   "ipv6": {
@@ -275,6 +274,8 @@ func TestCatalogThatDoesNotRead(t *testing.T) {
 		"no object":           `[1, 2]`,
 		"a family no object":  `{"ipv4": [], "ipv6": {}}`,
 		"a feed of odd form":  `{"ipv4": {"PRI1": {"action": "block", "feeds": [{"feed": 7}]}}}`,
+		"an unknown action":   `{"ipv4": {"PRI1": {"action": "alias", "feeds": [{"feed": "X", "url": "https://example.com/a.txt", "header": "A"}]}}}`,
+		"a group of null":     `{"ipv4": {"PRI1": null}}`,
 		"unknown credentials": `{"ipv4": {"PRI1": {"action": "block", "feeds": [{"feed": "X", "url": "https://example.com/x?k={key}", "header": "X", "credential": "nobody"}]}}}`,
 	} {
 		if _, err := ReadCatalog(writeCatalog(t, body, nil)); err == nil {
@@ -301,6 +302,10 @@ func TestPinnedCatalog(t *testing.T) {
 		t.Fatalf("groups %d and %d, credentials %d", len(c.IPv4), len(c.IPv6), len(c.Credentials))
 	}
 	for _, g := range slices.Concat(c.IPv4, c.IPv6) {
+		// Every pinned group updates at an interval Andaru knows: a lost one would draft a daily list.
+		if g.Every == "" {
+			t.Errorf("%s: an interval Andaru does not know", g.Name)
+		}
 		for _, f := range g.Feeds {
 			for _, v := range f.Variants {
 				if f.Provider == "" || v.Name == "" || v.Source == "" {

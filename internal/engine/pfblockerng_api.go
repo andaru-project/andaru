@@ -200,7 +200,7 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			methodNotAllowed(w, r, "GET, HEAD")
 			return
 		}
-		// The file is the image's and small: it is read for each request, as the page asks for it once.
+		// The file is the image's and small: it is read for each request, which the page makes on opening and on Refresh.
 		catalog, err := pfblockerng.ReadCatalog(a.catalog)
 		if err != nil {
 			slog.ErrorContext(r.Context(), "pfBlockerNG's catalog of feeds unavailable", "error", err)

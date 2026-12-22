@@ -167,6 +167,13 @@ func TestPfbCatalog(t *testing.T) {
 	if w := call(http.MethodGet); w.Code != 503 || !strings.Contains(w.Body.String(), `"api.pfblockerng.catalogUnavailable"`) {
 		t.Fatalf("missing: %d %s", w.Code, w.Body)
 	}
+	// A catalog of another form is no catalog either, rather than one that lacks a group.
+	if err := os.WriteFile(a.catalog, []byte(`{"ipv4": {"TOR": {"action": "redirect", "feeds": []}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if w := call(http.MethodGet); w.Code != 503 || !strings.Contains(w.Body.String(), `"api.pfblockerng.catalogUnavailable"`) {
+		t.Fatalf("malformed: %d %s", w.Code, w.Body)
+	}
 	catalog := `{"ipv4": {"TOR": {"action": "block", "cron": "01hour", "feeds": [{"feed": "Tor", "url": "https://example.com/tor.txt", "header": "Tor_EN"}]}}}`
 	if err := os.WriteFile(a.catalog, []byte(catalog), 0o644); err != nil {
 		t.Fatal(err)
