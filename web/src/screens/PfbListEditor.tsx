@@ -229,7 +229,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
       )}
       {adding?.kind === 'credentials' && (
         <CredentialsModal api={api} index={ownCredentials.length} onClose={() => setAdding(undefined)} onSessionLost={onSessionLost}
-          onSaved={(c) => { const feed = adding.feed; setAddedCredentials((all) => [...all, c]); setFeed(feed, { signIn: true, credential: c.value.id }); setAdding(undefined); onAdded(); }} />
+          onSaved={(c) => { const feed = adding.feed; setAddedCredentials((all) => [...all, c]); setFeed(feed, { signIn: true, credential: c.value.id, userField: '', passwordField: '' }); setAdding(undefined); onAdded(); }} />
       )}
     </Drawer>
   );

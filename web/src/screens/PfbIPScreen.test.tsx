@@ -428,6 +428,30 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(list).toMatchObject({ feeds: [{ name: 'drop', credential: 'fcr_9' }] }));
   });
 
+  it('takes no field names of the old credentials to credentials added from a feed', async () => {
+    const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
+    let list: { feeds: Array<Record<string, unknown>> } | undefined;
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, feeds: [{ ...deny.feeds![0], credential: 'fcr_1', userField: 'user', passwordField: 'key' }] }),
+      '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Old', secrets: { user: key, key } }, version: '4' }] },
+      'POST /api/v1/config/pfblockerng/credentials': () => jsonResponse(201, { value: { id: 'fcr_9', name: 'Vendor', secrets: { user: key, key } }, version: '1' }),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { list = JSON.parse(String(init.body)); return jsonResponse(200, { value: deny, version: '3' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add credentials' }));
+    const modal = await screen.findByRole('dialog', { name: 'Add credentials' });
+    fireEvent.change(within(modal).getByRole('textbox', { name: /^Name\s*\*?$/ }), { target: { value: 'Vendor' } });
+    fireEvent.change(within(modal).getByLabelText('Value of field 1'), { target: { value: 'k' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(drawer).getByRole('combobox', { name: 'Credentials' })).toHaveValue('fcr_9'));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(list?.feeds[0]).toMatchObject({ credential: 'fcr_9' }));
+    expect(list?.feeds[0].userField).toBeUndefined();
+    expect(list?.feeds[0].passwordField).toBeUndefined();
+  });
+
   it('says what a Permit list does not open, and what an alias list is for', async () => {
     routes();
     renderIP();
