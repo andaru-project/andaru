@@ -390,7 +390,7 @@ func TestNoticesListsEmpty(t *testing.T) {
 	b := newNoticeBench(t)
 	b.run(true)
 	b.unlisted = true
-	if r := b.run(false)[listsKey]; r.Severity != notify.Warning || r.Subject.In("en") != "pfBlockerNG's lists are not loaded" {
+	if r := b.run(false)[listsKey]; r.Severity != notify.Warning || r.Subject.In("en") != "pfBlockerNG's lists are not loaded" || r.Link != "/pfblockerng/update" {
 		t.Fatalf("not raised: %+v", r)
 	}
 	if said := b.run(false); len(said) != 0 {
@@ -410,12 +410,12 @@ func TestNoticesPfBlockerNG(t *testing.T) {
 		b.run(true)
 		b.pfbDown, b.pfbSays = []string{"pfblockerng-core.service"}, pfbFailed
 		said := b.run(false)
-		if len(said) != 1 || said[pfbUpdateKey].Severity != notify.Warning || said[pfbUpdateKey].Subject.In("en") != "pfBlockerNG's last Update failed" {
+		if len(said) != 1 || said[pfbUpdateKey].Severity != notify.Warning || said[pfbUpdateKey].Subject.In("en") != "pfBlockerNG's last Update failed" || said[pfbUpdateKey].Link != "/pfblockerng/update" {
 			t.Fatalf("a failed Update: %v", said)
 		}
 		b.clock = b.clock.Add(pfbPatience)
 		said = b.run(false)
-		if r := said[pfbUnitsKey]; len(said) != 1 || r.Severity != notify.Warning || len(r.Lines) != 1 || r.Lines[0].In("en") != "pfblockerng-core.service is not running" {
+		if r := said[pfbUnitsKey]; len(said) != 1 || r.Severity != notify.Warning || len(r.Lines) != 1 || r.Lines[0].In("en") != "pfblockerng-core.service is not running" || r.Link != "/pfblockerng/update" {
 			t.Fatalf("not running: %v", said)
 		}
 		if said := b.run(false); len(said) != 0 {
@@ -457,7 +457,7 @@ func TestNoticesPfBlockerNGLists(t *testing.T) {
 		// A feed with two failures has one line, with the first reason.
 		{ID: "ipl_1", Name: "Bad", Family: "ipv4", Feed: "a", Since: 1, Reason: msg.New("pfblockerng.failed.script")}}
 	r := b.run(false)[pfbListsKey]
-	if r.Severity != notify.Warning || len(r.Lines) != 7 || r.Subject.In("en") != "Some of pfBlockerNG's lists could not be updated" ||
+	if r.Severity != notify.Warning || len(r.Lines) != 7 || r.Link != "/pfblockerng/update" || r.Subject.In("en") != "Some of pfBlockerNG's lists could not be updated" ||
 		r.Detail.In("en") != "A list or feed that failed stays in use with the entries it had, unless its line says otherwise. One that never worked has none yet." {
 		t.Fatalf("%+v", r)
 	}

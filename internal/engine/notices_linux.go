@@ -284,7 +284,7 @@ func (n *notices) state(ctx context.Context) {
 	if n.listsEmpty() {
 		want[listsKey] = notify.Raise{Key: listsKey, Severity: notify.Warning,
 			Subject: msg.New(noticeListsSubject), Detail: msg.New(noticeListsDetail),
-			Link: "/firewall/rules", Requires: string(authz.ConfigurationRead)}
+			Link: "/pfblockerng/update", Requires: string(authz.ConfigurationRead)}
 	}
 	if down, err := n.pfbDown(ctx); read("pfBlockerNG's units", err, func(k string) bool { return k == pfbUnitsKey }) || len(down) > 0 {
 		if n.lasting(&n.pfbSince, len(down) > 0, pfbPatience) {
@@ -294,7 +294,7 @@ func (n *notices) state(ctx context.Context) {
 			}
 			want[pfbUnitsKey] = notify.Raise{Key: pfbUnitsKey, Severity: notify.Warning,
 				Subject: msg.New(noticePfbUnitsSubject), Detail: msg.New(noticePfbUnitsDetail), Lines: lines,
-				Link: "/firewall/rules", Requires: string(authz.ConfigurationRead)}
+				Link: "/pfblockerng/update", Requires: string(authz.ConfigurationRead)}
 		}
 	}
 	if told, err := n.pfbTold(); read("pfBlockerNG's Updates", err, func(k string) bool { return k == pfbUpdateKey }) && told != pfbFine {
@@ -303,7 +303,7 @@ func (n *notices) state(ctx context.Context) {
 			subject, detail = msg.New(noticePfbRefusedSubject), msg.New(noticePfbRefusedDetail)
 		}
 		want[pfbUpdateKey] = notify.Raise{Key: pfbUpdateKey, Severity: notify.Warning, Subject: subject, Detail: detail,
-			Link: "/firewall/rules", Requires: string(authz.ConfigurationRead)}
+			Link: "/pfblockerng/update", Requires: string(authz.ConfigurationRead)}
 	}
 	if failed, known, err := n.pfbLists(); read("pfBlockerNG's failed lists", err, func(k string) bool { return k == pfbListsKey }) {
 		if r, ok := n.sent[pfbListsKey]; ok && !known {
@@ -311,7 +311,7 @@ func (n *notices) state(ctx context.Context) {
 		} else if len(failed) > 0 {
 			want[pfbListsKey] = notify.Raise{Key: pfbListsKey, Severity: notify.Warning,
 				Subject: msg.New(noticePfbListsSubject), Detail: msg.New(noticePfbListsDetail), Lines: pfbListLines(failed),
-				Link: "/firewall/rules", Requires: string(authz.ConfigurationRead)}
+				Link: "/pfblockerng/update", Requires: string(authz.ConfigurationRead)}
 		}
 	}
 	if names, err := n.behind(); read("bus consumers", err, func(k string) bool { return strings.HasPrefix(k, "bus/") }) {
