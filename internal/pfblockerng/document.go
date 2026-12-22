@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/andaru-project/andaru/internal/secret"
@@ -165,7 +166,8 @@ func (s *Settings) Refs() map[string]Secret {
 }
 
 // Sources says of each feed that is on, in a list that is on, where its content comes from, by its FeedID: another value
-// needs another download. A secret counts where it is part of the address or of a header, as a {field}, by its version.
+// needs another download. Its headers count, and a secret where it is part of the address or of a header, as a {field},
+// by its version.
 func (s *Settings) Sources() map[string]string {
 	secrets := map[string]map[string]Secret{}
 	for _, c := range s.Credentials {
@@ -183,6 +185,7 @@ func (s *Settings) Sources() map[string]string {
 			source, text := f.Format+" "+f.Source, f.Source
 			for _, h := range f.Headers {
 				text += " " + h.Value
+				source += " " + strconv.Quote(h.Name) + strconv.Quote(h.Value) // a header may choose what the server answers
 			}
 			for _, field := range sortedKeys(secrets[f.Credential]) {
 				if ref := secrets[f.Credential][field]; strings.Contains(text, "{"+field+"}") {

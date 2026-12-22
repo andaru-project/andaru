@@ -131,6 +131,14 @@ func TestSources(t *testing.T) {
 			t.Errorf("%s reads as the same source", feed)
 		}
 	}
+	// A header may choose what the server answers: its name and its value are part of the source.
+	headed := sources("true", `"format":"auto","source":"x","headers":[{"name":"Accept","value":"text/plain"}]`)["ipv6:a_v6"]
+	for _, headers := range []string{`[]`, `[{"name":"Accept","value":"text/csv"}]`, `[{"name":"Range","value":"text/plain"}]`,
+		`[{"name":"Accept","value":"text/plain"},{"name":"X","value":"y"}]`, `[{"name":"Accept text/plain","value":""}]`} {
+		if sources("true", `"format":"auto","source":"x","headers":`+headers)["ipv6:a_v6"] == headed {
+			t.Errorf("headers %s read as the same source", headers)
+		}
+	}
 	if len(sources("false", `"source":"x"`)) != 0 || len(sources("true", `"source":"x","state":"disabled"`)) != 0 {
 		t.Error("a list or a feed that is off has sources")
 	}
