@@ -98,7 +98,7 @@ those of a point in time run one after another in it.
 
 - **They run only while a list is on.** Without one there is no settings file, so Core does not run, and nothing runs a hook.
   `pre` hooks run only when an Update builds something, `post` hooks only after an apply that succeeded: a `post` hook is
-  no alarm for a failed Update.
+  no alarm for a failed Update, and an Update can still fail after it.
 - **A save and the preflight load each hook** with Core's own interpreter, as they load list scripts, and look for its
   `hook(ctx)`, from a folder of the hooks alone: Core resolves a hook's `load()` in the hooks' folder. The check runs as the
   engine, which is root, so it gives a hook no `http`: a hook that uses it at its top level, which Core would run, does
@@ -111,8 +111,11 @@ those of a point in time run one after another in it.
 - **The revision does not follow the hooks.** The engine asks for an Update while the lists are not made from the revision
   that is placed, and a hook changes nothing of them: Core reads the rows and the files at each Update, and a changed file
   of the same name needs not even a `SettingsChanged`. Core takes a document whose values changed at the same revision.
-  An apply that changes only a hook therefore asks for no Update, unless one runs at the time of the apply: one more
-  follows it then.
+  An apply that changes only a hook therefore asks for no Update, unless one runs or ends around the time of the apply: one
+  more may follow it then.
+- **An Update around an apply:** Core reads the rows at an Update's start and each file when it runs it, so an Update that
+  runs during an apply or a rollback can run a new text by the old rows. One that Core's schedule starts while an apply
+  waits for its confirmation runs the new hooks, and a rollback does not take back what they did.
 - **`andaru realize` writes each hook** to `/run/pfblockerng/hooks/<name>`, root's, mode 0640 and of Core's group, in an
   apply and in a rollback, and removes those that are gone. Core reads the folder from `--hook-dir`.
 - **Core judges each file** as pfBlockerNG's `hookfile` does, and runs `pfb-core --star-script --hook` as its own child,
@@ -634,7 +637,7 @@ Each is a pull request that leaves `main` working.
 | 1 | The table is listed without its elements | Nothing |
 | 2 | Both programs in the image, units, users, sandboxes. Neither starts before there is a settings file | Nothing |
 | 3 | The filter declares the sets, fills them under the lock, and has the rules and counters, without options for each list | Nothing |
-| 4 | In three pull requests: 4a up to `AndaruServices`; 4b-1 the rest and the administrator's own scripts; 4b-2 a newer Core, its checks in the user's language, and lists that fail; the hooks in a pull request of their own. IP lists in the configuration and the API, the settings file, the check, the protocol, ports, other side and interfaces of each list, `andaru realize` starting and stopping both programs, both units in `AndaruServices`; the engine's client for Core's API, Updates, notifications | API and CLI |
+| 4 | In four pull requests: 4a up to `AndaruServices`; 4b-1 the rest and the administrator's own scripts; 4b-2 a newer Core, its checks in the user's language, and lists that fail; the hooks in a pull request of their own. IP lists in the configuration and the API, the settings file, the check, the protocol, ports, other side and interfaces of each list, `andaru realize` starting and stopping both programs, both units in `AndaruServices`; the engine's client for Core's API, Updates, notifications | API and CLI |
 | 5 | The pfBlockerNG menu with General, IP, Update and Feeds: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
 | 6 | GeoIP, reputation, suppression, temporary unlocks, Kill States | Countries, exceptions |
 | 7 | pfB-DNS takes port 53, and Network > DNS says so; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |

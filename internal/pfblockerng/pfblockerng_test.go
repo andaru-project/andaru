@@ -405,6 +405,18 @@ done`
 	}
 }
 
+// A check that cannot be ended says what it found by then: here the program is gone after the first hook that does not load.
+func TestCheckHooksCutShort(t *testing.T) {
+	c, _ := fake(t, `[ "$1" = --star-script ] || { echo '{}'; exit 0; }
+[ -e "$0.batch" ] && rm "$0"
+touch "$0.batch"
+exit 1`)
+	r, err := c.Check(t.Context(), json.RawMessage(strings.Replace(withHooks, `"enabled":true,"family"`, `"enabled":false,"family"`, 1)), nil)
+	if err != nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng/hooks/0/content" {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
 // What Core or a script prints is kept up to a limit, and a secret that the limit cuts is not shown.
 func TestCheckPrintsTooMuch(t *testing.T) {
 	const fill = `i=0; while [ $i -lt 100 ]; do printf '%s' 0123456789012345678901234567890123456789; i=$((i+1)); done`

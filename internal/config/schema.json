@@ -4574,6 +4574,27 @@
         },
         {
           "$ref": "#/$defs/ipsecView"
+        },
+        {
+          "$ref": "#/$defs/openvpnView"
+        },
+        {
+          "$ref": "#/$defs/ddnsView"
+        },
+        {
+          "$ref": "#/$defs/pfbListStored"
+        },
+        {
+          "$ref": "#/$defs/pfbScriptStored"
+        },
+        {
+          "$ref": "#/$defs/pfbHookStored"
+        },
+        {
+          "$ref": "#/$defs/pfbCredentialsView"
+        },
+        {
+          "$ref": "#/$defs/pfbIPSettingsView"
         }
       ]
     },

@@ -436,7 +436,7 @@ func resultView(p preparedChange) (SaveResult, error) {
 	}
 	index := objects(&p.State.Config)
 	for _, key := range p.Results {
-		meta := p.State.Versions[key]
+		meta := versionOf(&p.State, key)
 		item := ChangedView{Collection: key.Collection, ID: key.ID, Deleted: meta.Deleted}
 		if key == listKey(key.Collection) && slices.Contains(orderedCollections, key.Collection) {
 			// A list's order has a version but no value of its own.

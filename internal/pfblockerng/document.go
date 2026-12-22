@@ -88,7 +88,6 @@ type Script struct {
 // Hook is a Starlark hook of the administrator's own, which Core runs before or after an Update: hook_pre_….star or
 // hook_post_….star.
 type Hook struct {
-	ID      string `json:"id"`
 	Name    string `json:"name"` // its file name
 	Content string `json:"content"`
 	Timeout int    `json:"timeout"`

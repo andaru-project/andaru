@@ -187,7 +187,7 @@ func TestPfBlockerNGHooks(t *testing.T) {
 	b := newBench(t)
 	f := newFakePfBlockerNG(b)
 	b.live(one)
-	const hook = pfblockerng.HookDir + "/hook_pre_a.star"
+	hook := pfblockerng.HookDir + "/hook_post_" + strings.Repeat("a", 64) + ".star" // the longest name
 	with := func(settings, content string) map[string]string {
 		files := withSettings(settings)
 		if content != "" {

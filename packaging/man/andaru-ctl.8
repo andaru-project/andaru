@@ -131,7 +131,7 @@ pfblockerng/hooks, are Starlark scripts that pfBlockerNG runs, in order and
 not as root, before an Update builds the lists (hook_pre_*.star) and after
 it applies them (hook_post_*.star). They run only while a list is on: pre
 hooks when an Update builds something, post hooks after an apply that
-succeeded, so a post hook does not run after a failed Update. One that
+put them in place, so none runs when the lists were not applied. One that
 fails or runs out of time does not fail the Update. A hook can make web
 requests with http, but cannot start programs: using run() is refused.
 Keep secrets out of a hook\(aqs text: whoever may read the configuration reads

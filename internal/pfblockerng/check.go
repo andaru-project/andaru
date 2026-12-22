@@ -341,7 +341,7 @@ func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, fo
 				m = msg.New(hookRun)
 			}
 			out = append(out, Problem{fmt.Sprintf("/pfblockerng/%s/%d/content", kind.field, i), m})
-		} else if err != nil {
+		} else if err != nil && len(out) == 0 { // out of time: what was found by then says more
 			return nil, err
 		}
 	}

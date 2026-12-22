@@ -646,7 +646,9 @@ func TestFilterRoutesMatchTheContract(t *testing.T) {
 	}
 	for path, body := range map[string]string{
 		"/api/v1/config/rules": rule, "/api/v1/config/aliases/addresses": `{"name":"nas","kind":"host","address":"192.0.2.10"}`,
-		"/api/v1/config/aliases/ports": `{"name":"dns","protocol":"udp","ports":["53"]}`,
+		"/api/v1/config/aliases/ports":       `{"name":"dns","protocol":"udp","ports":["53"]}`,
+		"/api/v1/config/pfblockerng/hooks":   `{"name":"hook_pre_a.star","content":"def hook(ctx):\n    pass\n","timeout":60,"enabled":true}`,
+		"/api/v1/config/pfblockerng/scripts": `{"name":"ip_pre_a.star","content":"def transform(text):\n    return text\n"}`,
 	} {
 		w := configCall(h, "POST", path, body, "")
 		if w.Code != 201 {

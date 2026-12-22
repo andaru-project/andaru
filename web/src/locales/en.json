@@ -2596,7 +2596,7 @@
   "engine.config.changes.addonStillUsing": "Still used by add-on {addon} ({setting}).",
   "engine.config.changes.addonTrustsCertificate": "Add-on {addon} trusts this ({setting}), so it must stay a root CA or a self-signed certificate.",
   "engine.config.changes.assignIdNeedsCreate": "AssignID requires a create operation.",
-  "engine.config.changes.beforeOnlyForRuleCreate": "before applies to creating one rule.",
+  "engine.config.changes.beforeOnlyForRuleCreate": "before applies to creating one entry of an ordered list, and names an entry of it.",
   "engine.config.changes.channelSecretUnresolved": "A notification channel's secret must be set or exist.",
   "engine.config.changes.createIdAssigned": "Creation IDs are assigned by the engine.",
   "engine.config.changes.ddnsSecretUnresolved": "A dynamic DNS secret must be set or exist.",

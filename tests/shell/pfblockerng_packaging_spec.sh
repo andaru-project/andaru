@@ -21,7 +21,8 @@ Describe 'pfBlockerNG packaging'
   End
 
   It 'has Core run the hooks that andaru realize places'
-    When call grep -cF -- '--hook-dir /run/pfblockerng/hooks' "$core"
+    dir=$(sed -n 's/^const HookDir = "\(.*\)"$/\1/p' "$root/internal/pfblockerng/document.go")
+    When call grep -cxF -- "    --rsync-bin /usr/bin/rsync --update-cmd outpost:apply --update-loop --hook-dir $dir" "$core"
     The output should equal 1
   End
 

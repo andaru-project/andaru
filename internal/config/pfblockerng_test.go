@@ -286,6 +286,10 @@ func TestPfBlockerNGScripts(t *testing.T) {
 // Hooks are a list of their own: they run in its order, which the administrator sets.
 func TestPfBlockerNGHooks(t *testing.T) {
 	s := seededState(t)
+	empty := mustRun(t, &s, `{"operations":[{"op":"order","collection":"pfblockerng.hooks","expectedVersion":"0","value":[]}]}`)
+	if r, err := resultView(empty); err != nil || len(r.Items) != 1 || r.Items[0].Version != "0" {
+		t.Fatalf("the order of a list that never had an entry: %+v %v", r, err)
+	}
 	hook := func(name string) string {
 		return `{"name":"` + name + `","content":"def hook(ctx):\n    pass\n","timeout":30,"enabled":true}`
 	}
