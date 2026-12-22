@@ -280,7 +280,7 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
       {editing && (
         <PfbListEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} family={family}
           index={editing === 'new' ? all.length : all.findIndex((i) => i.value.id === editing.value.id)} snapshot={data.snapshot}
-          scripts={data.scripts} credentials={data.credentials} place={place} readOnly={!canWrite} onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onAdded={() => void onSaved()}
+          scripts={data.scripts} credentials={data.credentials} place={place} readOnly={!canWrite} onClose={() => setEditing(undefined)} onConflict={() => void onReload()} onSessionLost={onSessionLost} onAdded={() => void onSaved()}
           onSaved={() => { const open = editing; setEditing((current) => (current === open ? undefined : current)); void onSaved(); }} />
       )}
       <DeleteModal name={deleting?.item.value.name} busy={busy} title={t('pfb.list.delete')} onCancel={() => setDeleting(undefined)}

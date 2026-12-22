@@ -34,6 +34,8 @@ interface PfbListEditorProps {
   credentials: Array<SavedObject<PfbCredentials>>;
   place: PfbPlace;
   onClose(): void;
+  // A save met a list changed elsewhere: the page reads the lists again, so the list reopens as it is now.
+  onConflict(): void;
   onSaved(): void;
   // Scripts or credentials were added from the editor: the page reads them again.
   onAdded(): void;
@@ -42,7 +44,7 @@ interface PfbListEditorProps {
   readOnly?: boolean;
 }
 
-export function PfbListEditor({ api, saved, family, index, snapshot, scripts, credentials, place, onClose, onSaved, onAdded, onSessionLost, readOnly = false }: PfbListEditorProps) {
+export function PfbListEditor({ api, saved, family, index, snapshot, scripts, credentials, place, onClose, onConflict, onSaved, onAdded, onSessionLost, readOnly = false }: PfbListEditorProps) {
   const [draft, setDraft] = useState<PfbListDraft>(() => listDraftOf(saved?.value, family));
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
@@ -84,6 +86,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
       onSaved();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
+      if (error instanceof ApiError && (error.status === 412 || error.status === 404)) onConflict();
       const fields = listErrors(error, index);
       setErrors(fields);
       setFailure(saveFailure(error, fields, t('pfb.list.what')));

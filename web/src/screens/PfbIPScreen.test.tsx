@@ -239,6 +239,21 @@ describe('PfbIPScreen', () => {
     expect(await screen.findByRole('button', { name: 'Edit list 4, Local' })).toBeInTheDocument();
   });
 
+  it('reads the lists again when a save meets a list changed elsewhere, so the list opens as it is now', async () => {
+    let changed = false;
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': () => jsonResponse(200, changed ? ordered({ ...deny, name: 'Drop now' }, v6, fresh, unsaved) : ordered(deny, v6, fresh, unsaved)),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': () => { changed = true; return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.' } }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('button', { name: 'Edit list 1, Drop now', hidden: true })).toBeInTheDocument();
+    // The draft stays open with the conflict until it is closed.
+    expect(screen.getByRole('dialog')).toBe(drawer);
+  });
+
   it('refuses sign-in without credentials at its field, and keeps each refusal at its feed when one is removed', async () => {
     const fetch = routes();
     renderIP();
