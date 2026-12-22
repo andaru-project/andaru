@@ -154,7 +154,8 @@ export function PfbUpdateScreen({ api, session, onSessionLost }: PfbUpdateScreen
                   </Stack>
                 </Paper>
               )}
-              <section aria-labelledby="pfb-failures">
+              {/* Without Core no failure is known: say none only when Core answers. */}
+              {(s.core || (s.failures ?? []).length > 0) && <section aria-labelledby="pfb-failures">
                 <Title order={3} size="h5" id="pfb-failures" mb="xs">{t('pfb.failures.title')}</Title>
                 {(s.failures ?? []).length === 0 ? <Text size="sm" c="dimmed">{t('pfb.failures.none')}</Text> : (
                   <Stack gap="xs">
@@ -162,7 +163,7 @@ export function PfbUpdateScreen({ api, session, onSessionLost }: PfbUpdateScreen
                     <FailuresTable failures={s.failures} timeZone={timeZone} />
                   </Stack>
                 )}
-              </section>
+              </section>}
             </Stack>
           )}
         </Loaded>
