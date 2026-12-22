@@ -110,6 +110,22 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Fresh'), 'State').textContent).toBe('In effect');
   });
 
+  it('says no In effect beside a failure without a check, and Off only when the status shows it', async () => {
+    const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: '2026-12-22T10:01:00Z', result: 'success' };
+    const failure = { ...status.failures[0], id: 'ipl_2', name: 'Fresh', feed: '', oldSource: false };
+    routes({ '/api/v1/pfblockerng/status': { ...status, waiting: false, update, failures: [failure] } });
+    const { unmount } = renderIP();
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Fresh'), 'State').textContent).not.toContain('In effect');
+    expect(cell(rowOf('Fresh'), 'State').textContent).toContain('The server sent no list.');
+    unmount();
+    // Without the right to read the state, a list saved as off says nothing of whether it still works.
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, enabled: false }) });
+    renderIP(['configuration.read', 'configuration.write']);
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Drop'), 'State').textContent).toBe('');
+  });
+
   it('says that a change waits for the next Update once an Update has ended', async () => {
     const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: '2026-12-22T10:01:00Z', result: 'success' };
     routes({ '/api/v1/pfblockerng/status': { ...status, update } });

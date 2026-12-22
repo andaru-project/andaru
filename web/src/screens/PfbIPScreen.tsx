@@ -31,10 +31,11 @@ const actionColor: Record<string, string> = { deny: 'red', permit: 'green', matc
 // What the page knows of one list's content: whether it is in force and how far, and what failed. It infers no time:
 // Core's check time is the only one it shows.
 function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; status?: PfbStatus; statusRead: boolean; timeZone: string }) {
-  const live = (status?.lists ?? []).some((l) => l?.id === list.id);
-  if (!list.enabled) return <Text size="sm" c="dimmed">{t(live ? 'pfb.lists.state.offPending' : 'pfb.lists.state.off')}</Text>;
+  // Whether a list saved as off still works is the status's to say, as for one that is on.
   if (!statusRead) return null;
   if (!status) return <Text size="sm" c="dimmed">{t('pfb.lists.state.unknown')}</Text>;
+  const live = (status.lists ?? []).some((l) => l?.id === list.id);
+  if (!list.enabled) return <Text size="sm" c="dimmed">{t(live ? 'pfb.lists.state.offPending' : 'pfb.lists.state.off')}</Text>;
   const failures = (status.failures ?? []).filter((f) => f?.id === list.id);
   const checked = latestCheck(status, list.id);
   const first = !status.update && !checked; // a running Update proves nothing either way
@@ -45,7 +46,7 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
           <>
             {status.waiting && <Text size="sm">{t('pfb.lists.state.waits')}</Text>}
             {checked ? <Text size="sm" className="tabular">{t('pfb.lists.state.checked', { time: formatTimestamp(checked, timeZone) })}</Text>
-              : !status.waiting && <Text size="sm">{t('pfb.lists.state.inEffect')}</Text>}
+              : !status.waiting && failures.length === 0 && <Text size="sm">{t('pfb.lists.state.inEffect')}</Text>}
           </>
         )}
       {failures.map((f, i) => (
