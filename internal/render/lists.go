@@ -110,6 +110,11 @@ func (r *renderer) pfblockerng() error {
 	content, shown := s.File(r.In.Secrets)
 	r.result.Files = append(r.result.Files, File{Path: pfblockerng.SettingsFile, Mode: "0640", Owner: "root:pfb-core", Secret: true,
 		Content: shown, real: content, Sources: []string{"/pfblockerng"}})
+	// Root's, so that Core reads them and changes none. Each runs as Core's user.
+	for i, h := range s.Hooks {
+		r.result.Files = append(r.result.Files, File{Path: pfblockerng.HookDir + "/" + h.Name, Mode: "0640", Owner: "root:pfb-core", Content: h.Content,
+			Sources: []string{fmt.Sprintf("/pfblockerng/hooks/%d", i)}})
+	}
 	return nil
 }
 

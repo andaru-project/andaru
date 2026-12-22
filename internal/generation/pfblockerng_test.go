@@ -181,6 +181,57 @@ func TestPfBlockerNGLifecycle(t *testing.T) {
 	step("still none", one, "")
 }
 
+// The hooks are root's files that Core's group reads, beside the settings. A hook changed alone tells Core nothing: it reads
+// the file at the Update. One that is gone is removed, and a rollback puts the one before back.
+func TestPfBlockerNGHooks(t *testing.T) {
+	b := newBench(t)
+	f := newFakePfBlockerNG(b)
+	b.live(one)
+	const hook = pfblockerng.HookDir + "/hook_pre_a.star"
+	with := func(settings, content string) map[string]string {
+		files := withSettings(settings)
+		if content != "" {
+			files[hook] = content
+		}
+		return files
+	}
+	id := b.applied(with("A", "one"))
+	if err := b.r.Confirm(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(b.net.root + hook); err != nil || info.Mode().Perm() != 0o640 || !slices.ContainsFunc(b.net.chowns, func(c string) bool {
+		return strings.HasPrefix(c, pfblockerng.HookDir+"/") && strings.HasSuffix(c, " 0:195") // its temporary name
+	}) {
+		t.Fatalf("%v %v %q", info, err, b.net.chowns)
+	}
+	f.took()
+	id = b.applied(with("A", "two"))
+	if got, content := f.took(), readText(t, b.net.root+hook); got != "" || content != "two" {
+		t.Fatalf("a changed hook: %q %q", got, content)
+	}
+	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
+		t.Fatal(err)
+	}
+	if content := readText(t, b.net.root+hook); content != "one" {
+		t.Fatalf("rolled back: %q", content)
+	}
+	if err := b.r.Confirm(t.Context(), b.applied(with("A", ""))); err != nil {
+		t.Fatal(err)
+	}
+	if b.exists(hook[1:]) {
+		t.Fatal("a hook that is gone stayed")
+	}
+}
+
+func readText(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
 // A rollback takes Core back to the settings before, or stops it when there were none.
 func TestPfBlockerNGRollback(t *testing.T) {
 	b := newBench(t)

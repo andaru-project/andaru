@@ -13,7 +13,8 @@ Group=pfb-core
 # The group of the API's socket, which Core gives it: only a member may.
 SupplementaryGroups=pfb-api
 # Served: the engine, which is root, and the Outpost by its number in sysusers.d. No --log-dir: the logs go to the
-# journal. No --hook-dir: hooks do not run.
+# journal. --hook-dir: the administrator's Starlark hooks, which andaru realize places, root's and readable by this group.
+# Core runs each as this user, in this sandbox, around an Update.
 ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
     --socket /run/pfblockerng-core/api.sock --socket-group pfb-api --allow-uid 0 --allow-uid 196 \
     --jobs-socket /run/pfblockerng-outpost/jobs.sock \
@@ -21,7 +22,7 @@ ExecStart=/usr/lib/pfblockerng/bin/pfb-core \
     --state-dir /var/lib/pfblockerng/core --resource-dir /var/lib/pfblockerng/core/resources \
     --db-dir /var/lib/pfblockerng/core/db --geoip-dir /var/lib/pfblockerng/core/geoip \
     --asn-table /var/lib/pfblockerng/core/geoip/pfblockerng_asn.txt \
-    --rsync-bin /usr/bin/rsync --update-cmd outpost:apply --update-loop
+    --rsync-bin /usr/bin/rsync --update-cmd outpost:apply --update-loop --hook-dir /run/pfblockerng/hooks
 # Core makes the socket in it, and opens it to the socket's group itself.
 RuntimeDirectory=pfblockerng-core
 RuntimeDirectoryMode=0700
