@@ -165,7 +165,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
             <Loaded resource={resource} what={t('pfb.ip.what')}>
               {(data) => (
                 <Lists api={api} family={family} data={data} status={status.data} statusRead={statusRead} canWrite={canWrite} timeZone={timeZone}
-                  onSaved={saved} onReload={resource.reload} onSessionLost={onSessionLost} />
+                  onSaved={saved} onReload={resource.reload} onGeneral={() => setTab('general')} onSessionLost={onSessionLost} />
               )}
             </Loaded>
           </Tabs.Panel>
@@ -183,9 +183,9 @@ interface ListsData {
   snapshot: Snapshot;
 }
 
-function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSaved, onReload, onSessionLost }: {
+function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSaved, onReload, onGeneral, onSessionLost }: {
   api: ApiClient; family: PfbFamily; data: ListsData; status?: PfbStatus; statusRead: boolean; canWrite: boolean; timeZone: string;
-  onSaved(): Promise<void>; onReload(): Promise<void>; onSessionLost(): void;
+  onSaved(): Promise<void>; onReload(): Promise<void>; onGeneral(): void; onSessionLost(): void;
 }) {
   const [unlocked, setUnlocked] = useState(false);
   const [editing, setEditing] = useState<SavedObject<PfbIPList> | 'new'>();
@@ -243,7 +243,7 @@ function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSa
   return (
     <Stack>
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
-        <Text size="sm" c="dimmed" maw={640}>{t('pfb.lists.order')}</Text>
+        <Text size="sm" c="dimmed" maw={640}><Linked text={(place) => t('pfb.lists.order', { place })} onClick={onGeneral} place={t('pfb.page.ipGeneral')} /></Text>
         {canWrite && (
           <Group gap="xs">
             <Button size="xs" variant="default" disabled={!unlocked && items.length < 2} leftSection={<EditMark editing={unlocked} />} onClick={() => setUnlocked(!unlocked)}>{t(unlocked ? 'common.done' : 'pfb.lists.editOrder')}</Button>

@@ -4033,7 +4033,7 @@ export interface CatalogArgs {
   "pfb.lists.feeds": { count: number };
   "pfb.lists.noRule": Record<never, never>;
   "pfb.lists.notChanged": Record<never, never>;
-  "pfb.lists.order": Record<never, never>;
+  "pfb.lists.order": { place: string | number };
   "pfb.lists.ownEntries": Record<never, never>;
   "pfb.lists.row.delete": { title: string | number };
   "pfb.lists.row.edit": { title: string | number };
@@ -4057,6 +4057,7 @@ export interface CatalogArgs {
   "pfb.lists.table": { family: string | number };
   "pfb.page.general": Record<never, never>;
   "pfb.page.ip": Record<never, never>;
+  "pfb.page.ipGeneral": Record<never, never>;
   "pfb.page.rules": Record<never, never>;
   "pfb.page.update": Record<never, never>;
   "pfb.place.listsFirst": Record<never, never>;

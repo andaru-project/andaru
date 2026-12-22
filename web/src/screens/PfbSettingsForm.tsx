@@ -78,8 +78,11 @@ export function SecretField({ label, stored, value, dropped, error, onChange, on
 }
 
 // Linked is a text with a page named in it as a link: the {place} placeholder marks where, wherever the language puts it.
-export function Linked({ text, to, place }: { text(place: string): string; to: string; place: string }) {
+export function Linked({ text, to, onClick, place }: { text(place: string): string; to?: string; onClick?(): void; place: string }) {
   const mark = '\u0000';
   const [before, after] = text(mark).split(mark);
-  return after === undefined ? before : <>{before}<Anchor component={Link} to={to}>{place}</Anchor>{after}</>;
+  if (after === undefined) return before;
+  // A place on the same page, such as a tab, is a button.
+  const anchor = to ? <Anchor component={Link} to={to}>{place}</Anchor> : <Anchor component="button" type="button" fz="inherit" onClick={onClick}>{place}</Anchor>;
+  return <>{before}{anchor}{after}</>;
 }

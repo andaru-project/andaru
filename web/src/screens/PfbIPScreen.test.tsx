@@ -74,6 +74,19 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Six'), 'Action').textContent).toBe('AliasNo rule');
   });
 
+  it('links the order text to IP › General, and the editor to no other page', async () => {
+    routes();
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 2, Fresh' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('radio', { name: 'Alias' }));
+    expect(within(drawer).queryByRole('link')).toBeNull();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'IP › General' }));
+    expect(await screen.findByRole('tab', { name: 'General', selected: true })).toBeInTheDocument();
+  });
+
   it('infers no time: a list is in effect once an Update ended, a change waits, and one turned off works until applied', async () => {
     const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: '2026-12-22T10:01:00Z', result: 'success' };
     const lists = [...status.lists, { id: 'ipl_4', name: 'Later', family: 'ipv4' as const, feeds: [] }];

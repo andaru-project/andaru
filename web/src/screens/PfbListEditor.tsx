@@ -13,7 +13,7 @@ import { isDynamicAddressAlias, type SavedObject, type Snapshot } from '../types
 import { zoneColorMap } from '../zones';
 import { AliasMultiSelect } from './AliasPicker';
 import { CredentialsModal, ScriptModal } from './PfbScriptsCredentials';
-import { Linked, SlotFields, Toggle } from './PfbSettingsForm';
+import { SlotFields, Toggle } from './PfbSettingsForm';
 import { ZonePill, ZoneSelectionPill } from './ZoneBadge';
 
 const mono = { input: 'mono-input' };
@@ -132,9 +132,9 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                 <Stack gap="sm">
                   <SegmentedControl fullWidth aria-label={t('pfb.list.action')} value={draft.action} data={pfbActions.map((a) => ({ value: a, label: t(`pfb.action.${a}`) }))}
                     onChange={(value) => patch({ action: value as PfbAction, ...(value === 'alias' ? {} : !draft.inbound.on && !draft.outbound.on ? { inbound: { ...draft.inbound, on: true } } : {}) })} />
-                  <Text size="sm" c="dimmed">{alias ? <Linked text={(place) => t('pfb.action.alias.help', { place })} to="/firewall/rules" place={t('pfb.page.rules')} /> : t(`pfb.action.${draft.action as Exclude<PfbAction, 'alias'>}.help`)}</Text>
+                  <Text size="sm" c="dimmed">{alias ? t('pfb.action.alias.help', { place: t('pfb.page.rules') }) : t(`pfb.action.${draft.action as Exclude<PfbAction, 'alias'>}.help`)}</Text>
                   {fieldAlert('action')}
-                  {draft.action === 'permit' && draft.inbound.on && <Alert color="yellow" role="status" title={t('pfb.list.permit.title')}><Linked text={(place) => t('pfb.list.permit.text', { place })} to="/firewall/rules" place={t('pfb.page.rules')} /></Alert>}
+                  {draft.action === 'permit' && draft.inbound.on && <Alert color="yellow" role="status" title={t('pfb.list.permit.title')}>{t('pfb.list.permit.text', { place: t('pfb.page.rules') })}</Alert>}
                   {draft.action === 'deny' && place !== 'listsFirst' && <Alert color="yellow" role="status" title={t('pfb.list.place.title')}>{t('pfb.list.place.text')}</Alert>}
                   {alias && (
                     <>
@@ -181,7 +181,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                   {draft.every === 'never' && <Text size="sm" c="dimmed">{t('pfb.list.never')}</Text>}
                   {draft.every !== 'never' && (
                     <>
-                      <Toggle readOnly={readOnly} label={t('pfb.list.ownTime')} description={<Linked text={(place) => t('pfb.list.ownTimeHelp', { place })} to="/pfblockerng/general" place={t('pfb.page.general')} />} checked={draft.ownTime} onChange={(ownTime) => patch({ ownTime })} />
+                      <Toggle readOnly={readOnly} label={t('pfb.list.ownTime')} description={t('pfb.list.ownTimeHelp', { place: t('pfb.page.general') })} checked={draft.ownTime} onChange={(ownTime) => patch({ ownTime })} />
                       {draft.ownTime && (
                         <SlotFields slot={draft.at} weekday={draft.every === 'weekly'} hour={draft.every !== '1h'} onChange={(at) => patch({ at })} />
                       )}
