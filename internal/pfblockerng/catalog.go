@@ -1,0 +1,249 @@
+package pfblockerng
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// CatalogFile is pfBlockerNG's catalog of known feeds, as the image takes it from the pinned commit, with the catalogs of
+// its texts in i18n beside it.
+const CatalogFile = "/usr/lib/pfblockerng/catalog/feeds.json"
+
+// Catalog is the IP part of pfBlockerNG's catalog of known feeds, reduced to what the Feeds page shows: groups that a list
+// can be made of, each feed with its alternatives, and the credentials that some need. Its English descriptions are left
+// out: the page has texts of its own.
+type Catalog struct {
+	IPv4        []CatalogGroup                `json:"ipv4"`
+	IPv6        []CatalogGroup                `json:"ipv6"`
+	Credentials map[string]CatalogCredentials `json:"credentials"`
+	// I18n are pfBlockerNG's own catalogs of texts, by locale, which the credentials' texts name ({"i18n": key}).
+	I18n map[string]map[string]string `json:"i18n"`
+}
+
+// CatalogGroup is a group of the catalog, which becomes one list.
+type CatalogGroup struct {
+	Name   string `json:"name"`
+	Action string `json:"action"` // deny or permit
+	// Every is how often its lists update, as a list's update.every; "" when the catalog says nothing Andaru knows.
+	Every        string        `json:"every,omitempty"`
+	Discontinued bool          `json:"discontinued,omitempty"`
+	Feeds        []CatalogFeed `json:"feeds"`
+}
+
+// CatalogFeed is one feed of a provider, with the variants a list can take of it: the first is the catalog's own, the others
+// its alternatives.
+type CatalogFeed struct {
+	Provider string `json:"provider"`
+	Website  string `json:"website,omitempty"`
+	// Discontinued is the feed's state, or its group's when the group is discontinued.
+	Discontinued bool             `json:"discontinued,omitempty"`
+	Variants     []CatalogVariant `json:"variants"`
+}
+
+// CatalogVariant is what a list's feed is made of: its name, its source, and how it signs in.
+type CatalogVariant struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+	// PastSources are addresses the feed had before: a list's feed with one of them is this feed.
+	PastSources []string `json:"pastSources,omitempty"`
+	// Script is the file name of a script pfBlockerNG ships, which the list needs to read the feed.
+	Script string `json:"script,omitempty"`
+	// Credential names one of the catalog's Credentials; the fields sign in, or are {field} in Source or a header.
+	Credential    string   `json:"credential,omitempty"`
+	UserField     string   `json:"userField,omitempty"`
+	PasswordField string   `json:"passwordField,omitempty"`
+	Headers       []Header `json:"headers,omitempty"`
+}
+
+// CatalogCredentials are what a provider's feeds sign in with: the fields to store, and where one registers.
+type CatalogCredentials struct {
+	Label    catalogText    `json:"label"`
+	Register string         `json:"register,omitempty"`
+	Fields   []CatalogField `json:"fields"`
+}
+
+type CatalogField struct {
+	ID    string      `json:"id"`
+	Label catalogText `json:"label"`
+}
+
+// catalogText is a text of pfBlockerNG's catalog, a key of its catalogs of texts.
+type catalogText struct {
+	I18n string `json:"i18n"`
+}
+
+// catalogEvery is Core's frequency of updates as Andaru's update.every.
+var catalogEvery = map[string]string{
+	"Never": "never", "01hour": "1h", "02hours": "2h", "03hours": "3h", "04hours": "4h", "06hours": "6h", "08hours": "8h",
+	"12hours": "12h", "EveryDay": "daily", "Weekly": "weekly",
+}
+
+// catalogAction is the catalog's action as a list's. A group with another fails the catalog, so the image's build
+// sees it rather than the page losing the group.
+var catalogAction = map[string]string{"block": "deny", "deny": "deny", "permit": "permit"}
+
+// rawFeed is a feed of the catalog, or an alternative of one.
+type rawFeed struct {
+	Status     string
+	Feed       string
+	Website    string
+	URL        string
+	PastURLs   []string `json:"past_urls"`
+	Header     string
+	Script     string
+	Credential string
+	Basic      []string
+	Headers    map[string]string
+	Alternate  []rawFeed
+}
+
+type rawGroup struct {
+	Status, Action, Cron string
+	Feeds                []rawFeed
+}
+
+// ordered is a JSON object in the order of its keys, which a map would lose.
+type ordered[T any] []struct {
+	Key   string
+	Value T
+}
+
+func (o *ordered[T]) UnmarshalJSON(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return fmt.Errorf("no JSON object: %v", err)
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		var v T
+		if err := dec.Decode(&v); err != nil {
+			return err
+		}
+		k, _ := key.(string)
+		*o = append(*o, struct {
+			Key   string
+			Value T
+		}{k, v})
+	}
+	return nil
+}
+
+// ReadCatalog reads the catalog at path and the catalogs of its texts. The image takes them from the pinned commit, and
+// its build reads them with this (TestPinnedCatalog): a file of another form fails as a whole.
+func ReadCatalog(path string) (*Catalog, error) {
+	var raw struct {
+		IPv4, IPv6  ordered[rawGroup]
+		Credentials map[string]struct {
+			Label    catalogText
+			Register string
+			Fields   ordered[struct{ Label catalogText }]
+		}
+	}
+	if err := readJSON(path, &raw); err != nil {
+		return nil, err
+	}
+	ipv4, err := catalogGroups(raw.IPv4)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	ipv6, err := catalogGroups(raw.IPv6)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	c := &Catalog{IPv4: ipv4, IPv6: ipv6, Credentials: map[string]CatalogCredentials{}, I18n: map[string]map[string]string{}}
+	// Only the credentials a feed names: others are DNSBL's.
+	for _, g := range slices.Concat(c.IPv4, c.IPv6) {
+		for _, f := range g.Feeds {
+			for _, v := range f.Variants {
+				if v.Credential == "" {
+					continue
+				}
+				s, ok := raw.Credentials[v.Credential]
+				if !ok {
+					return nil, fmt.Errorf("%s: feed %s names credentials %q that the catalog has not", path, v.Name, v.Credential)
+				}
+				set := CatalogCredentials{Label: s.Label, Register: link(s.Register), Fields: []CatalogField{}}
+				for _, field := range s.Fields {
+					set.Fields = append(set.Fields, CatalogField{ID: field.Key, Label: field.Value.Label})
+				}
+				c.Credentials[v.Credential] = set
+			}
+		}
+	}
+	files, err := filepath.Glob(filepath.Join(filepath.Dir(path), "i18n", "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range files {
+		var texts map[string]string
+		if err := readJSON(file, &texts); err != nil {
+			return nil, err
+		}
+		c.I18n[strings.TrimSuffix(filepath.Base(file), ".json")] = texts
+	}
+	return c, nil
+}
+
+func readJSON(path string, v any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, v); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+func catalogGroups(raw ordered[rawGroup]) ([]CatalogGroup, error) {
+	out := []CatalogGroup{}
+	for _, entry := range raw {
+		g := entry.Value
+		group := CatalogGroup{Name: entry.Key, Action: catalogAction[g.Action], Every: catalogEvery[g.Cron], Discontinued: g.Status == "discontinued"}
+		if group.Action == "" {
+			return nil, fmt.Errorf("group %s has action %q, which Andaru does not know", entry.Key, g.Action)
+		}
+		for _, f := range g.Feeds {
+			// An alternative without a state of its own has its feed's, as on pfSense.
+			feed := CatalogFeed{Provider: f.Feed, Website: link(f.Website), Discontinued: group.Discontinued || f.Status == "discontinued"}
+			for _, v := range append([]rawFeed{f}, f.Alternate...) {
+				feed.Variants = append(feed.Variants, catalogVariant(v))
+			}
+			group.Feeds = append(group.Feeds, feed)
+		}
+		if len(group.Feeds) > 0 {
+			out = append(out, group)
+		}
+	}
+	return out, nil
+}
+
+func catalogVariant(f rawFeed) CatalogVariant {
+	v := CatalogVariant{Name: f.Header, Source: f.URL, PastSources: f.PastURLs, Script: f.Script, Credential: f.Credential}
+	if len(f.Basic) == 2 {
+		v.UserField, v.PasswordField = f.Basic[0], f.Basic[1]
+	}
+	for _, name := range slices.Sorted(maps.Keys(f.Headers)) {
+		v.Headers = append(v.Headers, Header{Name: name, Value: f.Headers[name]})
+	}
+	return v
+}
+
+// link is raw when a page may link to it, else "".
+func link(raw string) string {
+	for _, scheme := range []string{"https://", "http://", "mailto:"} {
+		if strings.HasPrefix(raw, scheme) {
+			return raw
+		}
+	}
+	return ""
+}

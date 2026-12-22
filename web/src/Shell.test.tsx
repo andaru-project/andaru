@@ -1084,7 +1084,7 @@ it('shows the recovery banner while management recovery is active', async () => 
 
 it('offers the pfBlockerNG pages by what each shows: Update to whom may read the status, all to whom may read the configuration', async () => {
   fetchRoutes({});
-  const names = () => ['General', 'IP', 'Update'].filter((name) => screen.queryAllByRole('link', { name }).some((l) => l.getAttribute('href')?.startsWith('/pfblockerng/')));
+  const names = () => ['General', 'IP', 'Update', 'Feeds'].filter((name) => screen.queryAllByRole('link', { name }).some((l) => l.getAttribute('href')?.startsWith('/pfblockerng/')));
   const first = render(
     <MemoryRouter initialEntries={['/pfblockerng/update']}>
       <Shell api={new ApiClient('csrf')} session={session(['status.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
@@ -1097,5 +1097,5 @@ it('offers the pfBlockerNG pages by what each shows: Update to whom may read the
       <Shell api={new ApiClient('csrf')} session={session(['configuration.read'])} connected onLogout={vi.fn()} onSessionLost={vi.fn()} onFactoryReset={vi.fn()} />
     </MemoryRouter>,
   );
-  await waitFor(() => expect(names()).toEqual(['General', 'IP', 'Update']));
+  await waitFor(() => expect(names()).toEqual(['General', 'IP', 'Update', 'Feeds']));
 });

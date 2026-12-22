@@ -16,13 +16,13 @@ import (
 // testLists has each action, direction and family.
 func testLists(place ListPlace) *Lists {
 	return &Lists{Place: place, Sets: []List{
-		{Name: "pfB_Abuse_v4", Family: 4, Action: ListDeny, Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}},
-		{Name: "pfB_Abuse_v6", Family: 6, Action: ListDeny, Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}},
-		{Name: "pfB_Office_v4", Family: 4, Action: ListPermit, Inbound: &pfblockerng.ListRule{}},
-		{Name: "pfB_Office_v6", Family: 6, Action: ListPermit, Outbound: &pfblockerng.ListRule{}},
-		{Name: "pfB_Seen_v4", Family: 4, Action: ListMatch, Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}},
-		{Name: "pfB_Mine_v6", Family: 6, Action: ListAlias, Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}},
-		{Name: "crowdsec_v4", Family: 4, Action: ListDeny, Inbound: &pfblockerng.ListRule{}},
+		{Name: "pfB_Abuse_v4", Family: 4, Action: ListDeny, Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}, ID: "ipl_abuse4"},
+		{Name: "pfB_Abuse_v6", Family: 6, Action: ListDeny, Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}, ID: "ipl_abuse6"},
+		{Name: "pfB_Office_v4", Family: 4, Action: ListPermit, Inbound: &pfblockerng.ListRule{}, ID: "ipl_office4"},
+		{Name: "pfB_Office_v6", Family: 6, Action: ListPermit, Outbound: &pfblockerng.ListRule{}, ID: "ipl_office6"},
+		{Name: "pfB_Seen_v4", Family: 4, Action: ListMatch, Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}, ID: "ipl_seen"},
+		{Name: "pfB_Mine_v6", Family: 6, Action: ListAlias, Inbound: &pfblockerng.ListRule{}, Outbound: &pfblockerng.ListRule{}, ID: "ipl_mine"},
+		{Name: "crowdsec_v4", Family: 4, Action: ListDeny, Inbound: &pfblockerng.ListRule{}, ID: "ipl_crowdsec"},
 	}}
 }
 

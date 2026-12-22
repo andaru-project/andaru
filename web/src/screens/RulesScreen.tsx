@@ -9,7 +9,8 @@ import { ApiError, reportError, type ApiClient } from '../api';
 import { ruleLists } from '../dynamicAlias';
 import { formatAddressAlias, formatPortAlias } from '../format';
 import { locale, t } from '../i18n';
-import { firewallZone, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
+import { actionColor, entriesText, familyName, listFigures, placedLists } from '../pfblockerng';
+import { firewallZone, type FirewallCounters, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { usePolledResource, useResource } from '../useResource';
 import { CounterFigures, PolicyFigures } from './FirewallCounters';
@@ -83,6 +84,24 @@ function Side({ side, names: known }: { side: RuleSide; names: Names }) {
   );
 }
 
+// The ports a rule or a list's rule takes, as aliases and literals.
+function Ports({ ports, names: known }: { ports: string[]; names: Names }) {
+  if (ports.length === 0) return <Text size="sm" c="dimmed">{t('rules.row.anyPort')}</Text>;
+  return (
+    <Group gap={6}>
+      {ports.map((id, idx) => {
+        const aliasName = known.ports.get(id);
+        const literal = !aliasName && isPortLiteral(id);
+        return (
+          <Badge key={`${id}-${idx}`} className={literal ? undefined : 'alias'} ff={literal ? 'monospace' : undefined} variant="default" tt="none" title={known.portSummary.get(id)}>
+            {aliasName ?? (literal ? id : t('aliases.unknown'))}
+          </Badge>
+        );
+      })}
+    </Group>
+  );
+}
+
 // A rule is moved by its grip alone, by touch, pointer or keyboard; anywhere else on the row a finger scrolls.
 function Row({ item, position, names: known, counters, canWrite, unlocked, busy, onToggle, onEdit, onDelete }: {
   item: SavedObject<Rule>; position: number; names: Names; counters?: Record<string, RuleCount>; canWrite: boolean; unlocked: boolean; busy: boolean;
@@ -114,21 +133,7 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
       </Table.Td>
       <Table.Td data-label={t('rules.column.from')}><Side side={rule.from} names={known} /></Table.Td>
       <Table.Td data-label={t('rules.column.to')}><Side side={rule.to} names={known} /></Table.Td>
-      <Table.Td data-label={t('rules.column.ports')}>
-        {rule.ports.length === 0 ? <Text size="sm" c="dimmed">{t('rules.row.anyPort')}</Text> : (
-          <Group gap={6}>
-            {rule.ports.map((id, idx) => {
-              const aliasName = known.ports.get(id);
-              const literal = !aliasName && isPortLiteral(id);
-              return (
-                <Badge key={`${id}-${idx}`} className={literal ? undefined : 'alias'} ff={literal ? 'monospace' : undefined} variant="default" tt="none" title={known.portSummary.get(id)}>
-                  {aliasName ?? (literal ? id : t('aliases.unknown'))}
-                </Badge>
-              );
-            })}
-          </Group>
-        )}
-      </Table.Td>
+      <Table.Td data-label={t('rules.column.ports')}><Ports ports={rule.ports} names={known} /></Table.Td>
       <Table.Td data-label={t('rules.column.name')} data-column="name"><Text size="sm" fw={600}>{rule.name}</Text>{rule.description && <Text size="sm" c="dimmed">{rule.description}</Text>}</Table.Td>
       {/* A rule the counters do not name has matched nothing since it was added. */}
       {counters && <Table.Td data-label={t('rules.column.traffic')}><CounterFigures count={counters[rule.id]} blocked={rule.action !== 'accept'} /></Table.Td>}
@@ -141,6 +146,84 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
         </Table.Td>
       )}
     </Table.Tr>
+  );
+}
+
+type PlacedList = NonNullable<NonNullable<Snapshot['value']['pfblockerng']>['ipLists']>[number];
+
+// ListRules are the rules of pfBlockerNG's lists that stand together at one place among the others: read only, each
+// with what the firewall holds of its list and what it matched when the counters can be read. Each direction says which
+// uplinks or zones it is for; its addresses are the other side's, not the list's.
+function ListRules({ lists, counters, after, names: known, canWrite }: { lists: PlacedList[]; counters?: FirewallCounters; after: boolean; names: Names; canWrite: boolean }) {
+  if (lists.length === 0) return null;
+  const id = after ? 'list-rules-after' : 'list-rules-before';
+  return (
+    <Paper component="section" withBorder p="md" aria-labelledby={id}>
+      <Title order={3} size="h5" id={id}>{t(after ? 'rules.lists.after' : 'rules.lists.before')}</Title>
+      <Text size="sm" c="dimmed" mb="xs">
+        {t('rules.lists.intro')}
+        {lists.some((l) => l.action === 'match') && <> {t('rules.lists.match')}</>}
+        {after && lists.some((l) => l.outbound) && <> {t('rules.lists.ownConnections')}</>}
+        {canWrite && <> {t('rules.lists.change.before')}<Anchor component={Link} to="/pfblockerng/ip" inherit>{t('rules.lists.change.link')}</Anchor>{t('rules.lists.change.after')}</>}
+      </Text>
+      <ScrollArea>
+        <Table className="data-table" verticalSpacing="xs" aria-labelledby={id}>
+          <Table.Thead><Table.Tr><Table.Th>{t('rules.column.action')}</Table.Th><Table.Th>{t('rules.lists.column.list')}</Table.Th>{counters && <Table.Th>{t('rules.lists.column.held')}</Table.Th>}{counters && <Table.Th>{t('rules.column.traffic')}</Table.Th>}</Table.Tr></Table.Thead>
+          <Table.Tbody>
+            {lists.map((l) => {
+              const f = listFigures(counters, l);
+              return (
+                <Table.Tr key={l.id}>
+                  <Table.Td data-label={t('rules.column.action')}>
+                    <Badge variant="light" color={actionColor[l.action]}>{t(`pfb.action.${l.action as 'deny' | 'permit' | 'match'}`)}</Badge>
+                    {(['inbound', 'outbound'] as const).map((dir) => {
+                      const rule = l[dir];
+                      if (!rule) return null;
+                      const zones = rule.zones ?? [];
+                      const addresses = rule.addresses ?? [];
+                      return (
+                        <Stack key={dir} gap={2} mt={4}>
+                          {/* The filter keeps an inbound Permit out of what reaches the firewall: it would open every service there. */}
+                          {dir === 'inbound' && l.action === 'permit' && <Text size="xs" c="dimmed">{t('rules.lists.inbound.through')}</Text>}
+                          <Group gap={6}>
+                            <Text size="xs" c="dimmed">{t(`rules.lists.${dir}.by`)}</Text>
+                            {zones.length > 0 ? <Side side={{ zones, addresses: [] }} names={known} /> : <Text size="xs" c="dimmed">{t('rules.lists.anyUplink')}</Text>}
+                          </Group>
+                          {addresses.length > 0 && (
+                            <Group gap={6}>
+                              <Text size="xs" c="dimmed">{t(`rules.lists.${dir}.other`)}</Text>
+                              <Side side={{ zones: [], addresses, not: rule.not }} names={known} />
+                            </Group>
+                          )}
+                          {(rule.ports?.length ?? 0) > 0 && <Ports ports={rule.ports!} names={known} />}
+                        </Stack>
+                      );
+                    })}
+                  </Table.Td>
+                  <Table.Td data-label={t('rules.lists.column.list')}>
+                    <Anchor component={Link} to={`/pfblockerng/ip?family=${l.family}&list=${encodeURIComponent(l.id)}`} size="sm" fw={600} aria-label={t('rules.lists.link', { name: l.name, family: familyName[l.family] })}>{l.name}</Anchor>
+                    <Text size="xs" c="dimmed">{familyName[l.family]}</Text>
+                  </Table.Td>
+                  {f && (
+                    <Table.Td data-label={t('rules.lists.column.held')}>
+                      <Text size="sm" className="tabular" c={f.held && f.entries !== 0 ? undefined : 'dimmed'}>
+                        {!f.held ? t('pfb.lists.firewall.notHeld') : f.entries === 0 ? t('rules.lists.empty') : entriesText(f.entries)}
+                      </Text>
+                    </Table.Td>
+                  )}
+                  {f && (
+                    <Table.Td data-label={t('rules.column.traffic')}>
+                      {f.held ? <CounterFigures count={f.hits} blocked={false} /> : <Text size="sm" c="dimmed">—</Text>}
+                      {f.held && f.sinceLoad && <Text size="xs" c="dimmed">{t('pfb.lists.firewall.sinceLoad')}</Text>}
+                    </Table.Td>
+                  )}
+                </Table.Tr>
+              );
+            })}
+          </Table.Tbody>
+        </Table>
+      </ScrollArea>
+    </Paper>
   );
 }
 
@@ -157,7 +240,8 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
   // Read on their own, so the rules never wait for them, and again every 10 s while the page shows, as traffic
   // moves them; counters that cannot be read leave their column out.
   const canReadStatus = session.capabilities.includes('status.read');
-  const firewallCounters = usePolledResource(useCallback(async () => (canReadStatus ? api.ruleCounters() : undefined), [api, canReadStatus]), onSessionLost, 10_000).data;
+  const countersRead = usePolledResource(useCallback(async () => (canReadStatus ? api.ruleCounters() : undefined), [api, canReadStatus]), onSessionLost, 10_000);
+  const firewallCounters = countersRead.data;
   const counters = firewallCounters?.rules;
   const [filter, setFilter] = useState('');
   const [unlocked, setUnlocked] = useState(false);
@@ -201,6 +285,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
         )}
       </Group>
       {error && <Alert color="red" role="alert" title={t('rules.notChanged')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
+      {countersRead.error && firewallCounters && <Alert color="orange" role="alert" title={t('common.countersStale')}>{countersRead.error}</Alert>}
       <Loaded resource={resource} what={t('rules.what')}>
         {({ list, snapshot }) => {
           const known = names(snapshot);
@@ -233,6 +318,8 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
           }
           // The forwards the filter lets in by itself: enabled ones that translate and keep their own rule.
           const forwards = (snapshot.value.nat?.portForwards ?? []).filter((forward) => forward.enabled && !forward.noRedirect && forward.filterRule === 'auto').length;
+          // pfBlockerNG's lists that have a rule, before and after the port forwards and own rules.
+          const lists = placedLists(snapshot.value.pfblockerng?.ipLists ?? [], snapshot.value.pfblockerng?.ipSettings?.place);
 
           const title = (id: UniqueIdentifier) => byID.get(String(id))?.value.name ?? t('rules.drag.theRule');
           const place = (id: UniqueIdentifier) => t('common.drag.place', { position: order.indexOf(String(id)) + 1, total: order.length });
@@ -266,12 +353,17 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
                     <li>{t('rules.fixed.established')}</li>
                     <li>{t('rules.fixed.local')}</li>
                     <li><strong>{t('rules.fixed.antiLockout')}</strong> {antiLockout(management.name)}</li>
-                    {forwards > 0 && <li>{t('rules.fixed.forwards', { forwards })}</li>}
+                    {forwards > 0 && lists.before.length === 0 && <li>{t('rules.fixed.forwards', { forwards })}</li>}
                   </ul>
                 </Paper>
               )}
+              <ListRules lists={lists.before} counters={firewallCounters} after={false} names={known} canWrite={canWrite} />
+              {/* The port forwards' rules stand after the lists placed before them, as the filter has them. */}
+              {management && forwards > 0 && lists.before.length > 0 && (
+                <Paper withBorder p="md"><Text size="sm">{t('rules.fixed.forwards', { forwards })}</Text></Paper>
+              )}
               {list.items.length === 0 ? (
-                <Alert role="status" title={t('rules.empty.title')}>{t(management ? 'rules.empty.dropped' : 'rules.empty.none')}</Alert>
+                <Alert role="status" title={t('rules.empty.title')}>{t(management && lists.after.length === 0 ? 'rules.empty.dropped' : 'rules.empty.none')}</Alert>
               ) : (
                 <>
                   <TextInput label={t('rules.filter.label')} placeholder={t('rules.filter.placeholder')} value={filter} onChange={(event) => { setFilter(event.currentTarget.value); setUnlocked(false); }} />
@@ -294,9 +386,10 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
                     </SortableContext>
                   </DndContext>
                   {shown.length === 0 && <Text c="dimmed" size="sm">{t('rules.filter.noMatch')}</Text>}
-                  {management && <Text c="dimmed" size="sm">{t('rules.elseDropped')}</Text>}
                 </>
               )}
+              <ListRules lists={lists.after} counters={firewallCounters} after names={known} canWrite={canWrite} />
+              {management && (list.items.length > 0 || lists.after.length > 0) && <Text c="dimmed" size="sm">{t('rules.elseDropped')}</Text>}
               {management && firewallCounters && <PolicyFigures policies={firewallCounters.policies} />}
               {editing && (
                 <RuleEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} rule={editing === 'new' ? undefined : editing.value} snapshot={snapshot} onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onAbandoned={setError}

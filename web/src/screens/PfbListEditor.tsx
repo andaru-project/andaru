@@ -42,14 +42,17 @@ interface PfbListEditorProps {
   onSessionLost(): void;
   // For somebody who may not change it: the list as it is, nothing to save.
   readOnly?: boolean;
+  // What the form starts with, unsaved, in place of the saved list: a list made of the catalog's feeds, and what the
+  // person is told of it.
+  initial?: { draft: PfbListDraft; notice: string[] };
 }
 
-export function PfbListEditor({ api, saved, family, index, snapshot, scripts, credentials, place, onClose, onConflict, onSaved, onAdded, onSessionLost, readOnly = false }: PfbListEditorProps) {
-  const [draft, setDraft] = useState<PfbListDraft>(() => listDraftOf(saved?.value, family));
+export function PfbListEditor({ api, saved, family, index, snapshot, scripts, credentials, place, onClose, onConflict, onSaved, onAdded, onSessionLost, readOnly = false, initial }: PfbListEditorProps) {
+  const [draft, setDraft] = useState<PfbListDraft>(() => initial?.draft ?? listDraftOf(saved?.value, family));
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
-  const [more, setMore] = useState(Boolean(saved?.value.script || saved?.value.downloadFrom));
+  const [more, setMore] = useState(Boolean(draft.script || draft.downloadFrom));
   // Scripts and credentials added here, before the page has read them again.
   const [addedScripts, setAddedScripts] = useState<Array<SavedObject<PfbScript>>>([]);
   const [addedCredentials, setAddedCredentials] = useState<Array<SavedObject<PfbCredentials>>>([]);
@@ -125,6 +128,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
         <Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.list.notSaved')}>{failure}</Alert>}
           {!saved && !readOnly && <Alert role="status" color="blue" title={t('pfb.list.new.title')}>{t('pfb.list.new.text')}</Alert>}
+          {initial && !readOnly && <Alert role="status" color="blue" title={t('pfb.list.added.title')}><Stack gap={4}>{initial.notice.map((line) => <Text key={line} size="sm">{line}</Text>)}</Stack></Alert>}
           <Fieldset variant="unstyled" disabled={busy || readOnly} className={readOnly ? 'pfb-read-only' : undefined}>
             <Stack>
               <TextInput data-autofocus label={t('common.name')} description={t('pfb.list.nameHelp')} required maxLength={24} classNames={mono} value={draft.name} error={err('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />
@@ -232,7 +236,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
       )}
       {adding?.kind === 'credentials' && (
         <CredentialsModal api={api} index={ownCredentials.length} onClose={() => setAdding(undefined)} onConflict={onConflict} onSessionLost={onSessionLost}
-          onSaved={(c) => { const feed = adding.feed; setAddedCredentials((all) => [...all, c]); setFeed(feed, { signIn: true, credential: c.value.id, userField: '', passwordField: '' }); setAdding(undefined); onAdded(); }} />
+          onSaved={(c) => { const feed = adding.feed; setAddedCredentials((all) => [...all, c]); setFeed(feed, { signIn: true, credential: c.value.id, ...keptFields(draft.feeds[feed], c.value) }); setAdding(undefined); onAdded(); }} />
       )}
     </Drawer>
   );
@@ -276,11 +280,19 @@ function DirectionFields({ readOnly, name, rule, set, errors, api, zones, zoneCo
   );
 }
 
+// keptFields are the field names of feed that credentials c have, as a catalog's feed names them; the others are cleared.
+const keptFields = (feed: PfbFeedDraft, c: PfbCredentials | undefined) => ({
+  userField: c && Object.hasOwn(c.secrets ?? {}, feed.userField) ? feed.userField : '',
+  passwordField: c && Object.hasOwn(c.secrets ?? {}, feed.passwordField) ? feed.passwordField : '',
+});
+
 function FeedFields({ readOnly, feed, index, family, errors, credentials, onChange, onRemove, onNewCredentials }: {
   readOnly: boolean; feed: PfbFeedDraft; index: number; family: PfbFamily; errors: Map<string, string>; credentials: Array<SavedObject<PfbCredentials>>;
   onChange(change: Partial<PfbFeedDraft>): void; onRemove(): void; onNewCredentials(): void;
 }) {
   const err = (k: string) => errors.get(`feeds/${index}/${k}`);
+  // The field names the feed came with: credentials chosen after others that lacked them take them again.
+  const [named] = useState(() => ({ userField: feed.userField, passwordField: feed.passwordField }));
   const chosen = credentials.find((c) => c.value.id === feed.credential)?.value;
   const fieldOptions = [{ value: '', label: t('pfb.feed.field.none') }, ...Object.keys(chosen?.secrets ?? {}).sort().map((f) => ({ value: f, label: f }))];
   const http = /^https?:\/\//i.test(feed.source.trim());
@@ -309,7 +321,7 @@ function FeedFields({ readOnly, feed, index, family, errors, credentials, onChan
                 <Group gap="xs" align="flex-end" wrap="wrap">
                   <NativeSelect className="grow" label={t('pfb.feed.credential')} error={err('credential')}
                     data={[{ value: '', label: t('pfb.feed.credential.choose') }, ...credentials.map((c) => ({ value: c.value.id, label: c.value.name }))]}
-                    value={feed.credential} onChange={(e) => onChange({ credential: e.currentTarget.value, userField: '', passwordField: '' })} />
+                    value={feed.credential} onChange={(e) => onChange({ credential: e.currentTarget.value, ...keptFields({ ...feed, userField: feed.userField || named.userField, passwordField: feed.passwordField || named.passwordField }, credentials.find((c) => c.value.id === e.currentTarget.value)?.value) })} />
                   {!readOnly && <Button size="xs" variant="default" onClick={onNewCredentials}>{t('pfb.credentials.add')}</Button>}
                 </Group>
                 {feed.credential && (

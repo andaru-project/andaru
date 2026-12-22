@@ -1,3 +1,4 @@
+import type { PfbIPList, PfbPlace } from './pfblockerng';
 import type { AddonCatalogs, EngineMessage, EngineParam } from './i18n';
 // ExternalIdentity is who a provider account is at its OpenID Connect provider. An account without one is local.
 export interface ExternalIdentity {
@@ -526,6 +527,9 @@ export interface FirewallCounters {
   rules: Record<string, RuleCount>;
   policies: Record<string, RuleCount>;
   totals: { blocked: RuleCount; allowed: RuleCount };
+  // pfBlockerNG's sets that the loaded rules hold, by name: the list's ID or combined:<class>, the entries the set holds
+  // now (null when not known), and what its own counter matched since the rules were loaded.
+  sets?: Record<string, { list?: string; entries: number | null; packets: number; bytes: number }>;
 }
 
 export interface UpnpStatus {
@@ -1402,8 +1406,8 @@ export interface Snapshot {
       oneToOne?: OneToOneNat[];
     };
     pfblockerng?: {
-      ipLists?: Array<{ id: string; name: string; enabled: boolean; family: 'ipv4' | 'ipv6'; action: string }>;
-      ipSettings?: { combined?: string[] };
+      ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound'>>;
+      ipSettings?: { combined?: string[]; place?: PfbPlace };
     };
   };
 }

@@ -154,3 +154,35 @@ func TestPfbUpdateNowIsAudited(t *testing.T) {
 		t.Fatalf("results %v, want %v", results, want)
 	}
 }
+
+func TestPfbCatalog(t *testing.T) {
+	dir := t.TempDir()
+	a := &pfbAPI{catalog: filepath.Join(dir, "feeds.json")}
+	call := func(method string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, withActor(httptest.NewRequest(method, pfbCatalogPath, nil), authz.ConfigurationRead))
+		return w
+	}
+	// Without the file the page still has its lists and credentials: only the catalog is missing.
+	if w := call(http.MethodGet); w.Code != 503 || !strings.Contains(w.Body.String(), `"api.pfblockerng.catalogUnavailable"`) {
+		t.Fatalf("missing: %d %s", w.Code, w.Body)
+	}
+	// A catalog of another form is no catalog either, rather than one that lacks a group.
+	if err := os.WriteFile(a.catalog, []byte(`{"ipv4": {"TOR": {"action": "redirect", "feeds": []}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if w := call(http.MethodGet); w.Code != 503 || !strings.Contains(w.Body.String(), `"api.pfblockerng.catalogUnavailable"`) {
+		t.Fatalf("malformed: %d %s", w.Code, w.Body)
+	}
+	catalog := `{"ipv4": {"TOR": {"action": "block", "cron": "01hour", "feeds": [{"feed": "Tor", "url": "https://example.com/tor.txt", "header": "Tor_EN"}]}}}`
+	if err := os.WriteFile(a.catalog, []byte(catalog), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"ipv4":[{"name":"TOR","action":"deny","every":"1h","feeds":[{"provider":"Tor","variants":[{"name":"Tor_EN","source":"https://example.com/tor.txt"}]}]}],"ipv6":[],"credentials":{},"i18n":{}}`
+	if w := call(http.MethodGet); w.Code != 200 || strings.TrimSpace(w.Body.String()) != want {
+		t.Fatalf("catalog: %d %s", w.Code, w.Body)
+	}
+	if w := call(http.MethodPost); w.Code != 405 {
+		t.Fatalf("post: %d", w.Code)
+	}
+}

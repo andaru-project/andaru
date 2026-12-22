@@ -30,6 +30,7 @@ import (
 	"github.com/andaru-project/andaru/internal/kept"
 	"github.com/andaru-project/andaru/internal/metrics"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 	"github.com/andaru-project/andaru/internal/reset"
 	"github.com/andaru-project/andaru/internal/secret"
 	"github.com/andaru-project/andaru/internal/securefs"
@@ -454,7 +455,7 @@ func serveEngine(ctx context.Context, socketPath, stateDir string, web *WebSocke
 		notificationsAPI: notificationsHandler,
 		aliasesAPI:       aliasesAPI{feeds: feeds},
 		ddnsAPI:          &ddnsAPI{ddns: dynamicDNS, audits: audits},
-		pfbAPI:           &pfbAPI{updates: pfbLists, audits: audits, down: pfbUnitsDown},
+		pfbAPI:           &pfbAPI{updates: pfbLists, audits: audits, down: pfbUnitsDown, catalog: pfblockerng.CatalogFile},
 		retentionAPI:     pruner,
 		syncAPI:          &syncAPI{sync: settingsRepository, audits: audits, backups: backups, locked: coordinator.withAuthorizationLock, reconcile: reconcileAccounts, toStandby: applies.applyStandby, applyView: applies.view, unlessAwaiting: applies.unlessAwaiting},
 		addonsAPI:        addonsHandler,

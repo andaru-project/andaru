@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
 import {
-  checkList, dropFeedErrors, latestCheck, listDraftOf, listErrors, listPayload, newFeedDraft, secretPayload, settingsErrors, settingsPayload, slotLabel,
+  checkList, combinedEntries, dropFeedErrors, latestCheck, listFigures, listDraftOf, listErrors, listPayload, newFeedDraft, secretPayload, settingsErrors, settingsPayload, slotLabel,
   type PfbIPList, type PfbIPSettings, type PfbStatus,
 } from './pfblockerng';
 
@@ -110,5 +110,29 @@ describe('pfblockerng', () => {
   it('names a quarter hour of the week, and an odd one as the default', () => {
     expect(slotLabel({ weekday: 1, hour: 3, minute: 15 })).toBe('Monday at 03:15');
     expect(slotLabel({ weekday: 9, hour: 3, minute: 15 })).toBe('Sunday at 00:00');
+  });
+
+  it('reads a list\'s entries and hits from the firewall\'s counters, and says what is not known', () => {
+    const counters = {
+      // A rule's totals are kept by its list's ID: a list renamed keeps them, and one that takes a deleted list's name has its own.
+      rules: { 'list:ipl_1': { packets: 4, bytes: 240 }, 'list:pfB_Spamhaus_v4': { packets: 99, bytes: 9900 } }, policies: {}, totals: { blocked: { packets: 0, bytes: 0 }, allowed: { packets: 0, bytes: 0 } },
+      sets: {
+        pfB_Spamhaus_v4: { list: 'ipl_1', entries: 1200, packets: 9, bytes: 900 },
+        pfB_Seen_v4: { list: 'ipl_2', entries: null, packets: 3, bytes: 180 },
+        pfB_Deny_Aggregated_v6: { list: 'combined:deny', entries: 7, packets: 0, bytes: 0 },
+        pfB_Deny_Aggregated_v4: { list: 'combined:deny', entries: -1, packets: 0, bytes: 0 },
+      },
+    };
+    expect(listFigures(undefined, list)).toBeUndefined();
+    // Deny and Permit: the rule's totals, none while it matched nothing.
+    expect(listFigures(counters, list)).toEqual({ held: true, entries: 1200, hits: { packets: 4, bytes: 240 }, sinceLoad: false });
+    expect(listFigures(counters, { id: 'ipl_2', action: 'permit' })).toEqual({ held: true, entries: null, hits: { packets: 0, bytes: 0 }, sinceLoad: false });
+    // Match: the set's own counter since the last load. Alias: no rule.
+    expect(listFigures(counters, { id: 'ipl_2', action: 'match' })?.hits).toEqual({ packets: 3, bytes: 180 });
+    expect(listFigures(counters, { id: 'ipl_2', action: 'alias' })?.hits).toBeNull();
+    // Not in the loaded rules: not applied yet, or off.
+    expect(listFigures(counters, { id: 'ipl_9', action: 'deny' })).toEqual({ held: false, entries: null, hits: null, sinceLoad: false });
+    expect(combinedEntries(counters, 'deny')).toEqual([{ family: 'ipv4', entries: null }, { family: 'ipv6', entries: 7 }]);
+    expect(combinedEntries(counters, 'permit')).toEqual([]);
   });
 });

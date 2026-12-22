@@ -153,7 +153,8 @@ func (l *Lists) check() error {
 	return nil
 }
 
-// declareLists declares each list's set, and the counter with its name that pfBlockerNG's Outpost reads.
+// declareLists declares each list's set, its comment the ID of its list, and the counter with its name that pfBlockerNG's
+// Outpost reads.
 func (f *filter) declareLists() {
 	if f.R.In.Lists == nil {
 		return
@@ -164,7 +165,7 @@ func (f *filter) declareLists() {
 			f.lists[s.ID] = map[family]string{}
 		}
 		f.lists[s.ID][family(s.Family)] = s.Name
-		f.set(s.Name, fmt.Sprintf("ipv%d_addr", s.Family), "interval", nil, "")
+		f.set(s.Name, fmt.Sprintf("ipv%d_addr", s.Family), "interval", nil, s.ID)
 		f.counters = append(f.counters, "counter "+s.Name+" { }")
 	}
 }
@@ -174,7 +175,8 @@ type listRules struct{ match, permit, deny []string }
 
 // listRules renders the lists' lines of a chain that sees what arrives (inbound), what leaves (outbound) or both; only
 // is a match every line starts with. A line counts in the set's own counter, and one that decides also in its own, whose
-// totals are kept by the comment as a rule's are; a match rule has no comment, as it neither blocks nor allows.
+// totals are kept by the comment, list:<the list's ID>, as a rule's are, so a list renamed keeps them; a match rule has no
+// comment, as it neither blocks nor allows.
 func (f *filter) listRules(inbound, outbound bool, only string) (out listRules) {
 	if f.R.In.Lists == nil {
 		return out
@@ -192,7 +194,7 @@ func (f *filter) listRules(inbound, outbound bool, only string) (out listRules) 
 			if !side.on || side.rule == nil {
 				continue
 			}
-			count, id := fmt.Sprintf("counter name %q", s.Name), fmt.Sprintf("comment %q", "list:"+s.Name)
+			count, id := fmt.Sprintf("counter name %q", s.Name), fmt.Sprintf("comment %q", "list:"+s.ID)
 			for _, m := range f.listMatches(s, side.rule, side.iface, side.dir, side.other) {
 				line := only + m.expr
 				switch s.Action {

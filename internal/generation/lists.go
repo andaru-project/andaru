@@ -47,7 +47,10 @@ const (
 )
 
 // listSet is a set the renderer (internal/render, Lists) declares empty for one of pfBlockerNG's lists.
-var listSet = regexp.MustCompile(`(?m)^\tset ((?:pfB_[0-9A-Za-z_]{1,24}|crowdsec)_v([46])) \{ type ipv[46]_addr; flags interval; auto-merge; \}$`)
+var listSet = regexp.MustCompile(`(?m)^\tset ((?:pfB_[0-9A-Za-z_]{1,24}|crowdsec)_v([46])) \{ type ipv[46]_addr; flags interval; auto-merge;(?: comment "[^"\n]*";)? \}$`)
+
+// listName is the name of one of pfBlockerNG's sets.
+var listName = regexp.MustCompile(`^(?:pfB_[0-9A-Za-z_]{1,24}|crowdsec)_v[46]$`)
 
 // rangeSet is a set of ranges that can be large: one of pfBlockerNG's lists, or an address alias. No nft keyword matches.
 var rangeSet = regexp.MustCompile(`^(?:(?:pfB_[0-9A-Za-z_]{1,24}|crowdsec)_v[46]|adr_[0-9a-z_]+)$`)
@@ -318,4 +321,48 @@ func (r Realizer) FillLists(ctx context.Context) error {
 		r.markLists(true, damagedList(err)) // the files may read by now, or no longer
 	}
 	return err
+}
+
+// listEntries fills in what each of sets holds: the lines of its file, which the Outpost writes once nftables has taken
+// the set, or before the set is declared, which the load then fills from the file. Reading a set's elements from
+// nftables would cost more than the load itself. While the loaded filter's lists are empty, each holds none.
+func listEntries(root string, sets map[string]ListSet) {
+	empty := ListsEmpty(root)
+	r := Realizer{Root: root}
+	for name, set := range sets {
+		if empty {
+			set.Entries = new(int64)
+		} else {
+			set.Entries = r.countEntries(name)
+		}
+		sets[name] = set
+	}
+}
+
+// countEntries counts the lines of name's file. No file is a list that no Update has filled; one that is no plain file,
+// does not read or is larger than the load takes is not known (nil).
+func (r Realizer) countEntries(name string) *int64 {
+	f, err := r.openList(name, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return new(int64)
+	}
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > maxLists {
+		return nil
+	}
+	var n int64
+	buf := make([]byte, 64<<10)
+	for {
+		k, err := f.Read(buf)
+		n += int64(bytes.Count(buf[:k], []byte("\n")))
+		if err == io.EOF {
+			return &n
+		}
+		if err != nil {
+			return nil
+		}
+	}
 }

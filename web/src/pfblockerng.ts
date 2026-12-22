@@ -2,7 +2,7 @@ import { fieldErrors } from './api';
 import type { EngineMessage } from './i18n';
 import { locale, t } from './i18n';
 import { newSecretName } from './secrets';
-import type { SecretView, SecretWrite } from './types';
+import type { FirewallCounters, RuleCount, SecretView, SecretWrite } from './types';
 
 // pfBlockerNG's part of the configuration, as the engine serves it.
 
@@ -123,6 +123,58 @@ export const signsIn = (f: { format: PfbFormat; source: string }) => (f.format =
 export function latestCheck(status: PfbStatus | undefined, id: string): string {
   const feeds = status?.lists?.find((l) => l?.id === id)?.feeds ?? [];
   return feeds.map((f) => f?.checkedAt ?? '').filter(Boolean).sort().at(-1) ?? '';
+}
+
+// What the firewall holds of a list now: whether its set is in the loaded rules, its entries (null when not known), and
+// what its rules matched (null for an alias list, which has none). Deny and Permit rules keep their totals over each
+// load by the list's ID, as own rules do; Match rules count in the set's own counter, from the last load on (sinceLoad).
+export interface PfbListFigures { held: boolean; entries: number | null; hits: RuleCount | null; sinceLoad: boolean }
+
+const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null);
+
+export function listFigures(counters: FirewallCounters | undefined, list: { id: string; action: string }): PfbListFigures | undefined {
+  if (!counters) return undefined;
+  const found = Object.entries(counters.sets ?? {}).find(([, s]) => s?.list === list.id);
+  if (!found) return { held: false, entries: null, hits: null, sinceLoad: false };
+  const [, set] = found;
+  const own = { packets: count(set.packets) ?? 0, bytes: count(set.bytes) ?? 0 };
+  const hits = list.action === 'match' ? own : list.action === 'deny' || list.action === 'permit' ? counters.rules?.[`list:${list.id}`] ?? { packets: 0, bytes: 0 } : null;
+  return { held: true, entries: count(set.entries), hits, sinceLoad: list.action === 'match' };
+}
+
+// The color of a list's action, and the directions its rule takes, as the lists' tables show them.
+export const actionColor: Record<string, string> = { deny: 'red', permit: 'green', match: 'blue', alias: 'gray' };
+
+export function directions(list: Pick<PfbIPList, 'action' | 'inbound' | 'outbound'>): string {
+  if (list.action === 'alias') return t('pfb.lists.noRule');
+  const narrowed = (r?: { zones?: string[]; addresses?: string[]; ports?: string[] }) => Boolean(r && ((r.zones?.length ?? 0) + (r.addresses?.length ?? 0) + (r.ports?.length ?? 0) > 0));
+  const both = Boolean(list.inbound && list.outbound);
+  const base = both ? t('pfb.lists.dir.both') : list.inbound ? t('pfb.lists.dir.inbound') : list.outbound ? t('pfb.lists.dir.outbound') : t('pfb.lists.dir.none');
+  return narrowed(list.inbound) || narrowed(list.outbound) ? t('pfb.lists.dir.narrowed', { directions: base }) : base;
+}
+
+// placedLists are the lists with a rule as Firewall › Rules shows them: those before the port forwards and own rules,
+// and those after, as internal/render places them. Each part is in Core's order, by the resource of the set,
+// ip-set/<name>/<family>; Match lines come first, then Permit, then Deny. A list that is off has no rule.
+export function placedLists<L extends Pick<PfbIPList, 'name' | 'family' | 'enabled' | 'action' | 'inbound' | 'outbound'>>(lists: L[], place: string | undefined) {
+  const id = (l: L) => `ip-set/${l.name}/${l.family}`;
+  const ruled = lists.filter((l) => l.enabled && (l.inbound || l.outbound)).sort((a, b) => (id(a) < id(b) ? -1 : id(a) > id(b) ? 1 : 0));
+  const [match, permit, deny] = (['match', 'permit', 'deny'] as const).map((a) => ruled.filter((l) => l.action === a));
+  if (place === 'ownBeforeDeny') return { before: [...match, ...permit], after: deny };
+  if (place === 'ownFirst') return { before: match, after: [...permit, ...deny] };
+  return { before: [...match, ...permit, ...deny], after: [] };
+}
+
+const number = new Intl.NumberFormat(locale);
+
+// entriesText is what a set holds, or that it is not known.
+export const entriesText = (entries: number | null) => (entries === null ? t('pfb.lists.firewall.entriesUnknown') : t('pfb.lists.firewall.entries', { count: entries, number: number.format(entries) }));
+
+// combinedEntries are the entries of each family's set of a combined list, in the loaded rules.
+export function combinedEntries(counters: FirewallCounters | undefined, c: PfbClass): Array<{ family: PfbFamily; entries: number | null }> {
+  return Object.entries(counters?.sets ?? {}).filter(([, s]) => s?.list === `combined:${c}`)
+    .map(([name, s]) => ({ family: name.endsWith('_v6') ? 'ipv6' as const : 'ipv4' as const, entries: count(s.entries) }))
+    .sort((a, b) => a.family.localeCompare(b.family));
 }
 
 // --- The list editor's draft.

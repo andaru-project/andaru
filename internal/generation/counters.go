@@ -64,11 +64,25 @@ type Totals struct {
 	Allowed RuleCount `json:"allowed"`
 }
 
-// Counters are the running totals: each rule's by its ID, each default policy's by its chain, and their sums.
+// Counters are the running totals: each rule's by its ID, each default policy's by its chain, and their sums; and each of
+// pfBlockerNG's sets that the loaded table holds, by its name.
 type Counters struct {
 	Rules    map[string]RuleCount `json:"rules"`
 	Policies map[string]RuleCount `json:"policies"`
 	Totals   Totals               `json:"totals"`
+	Sets     map[string]ListSet   `json:"sets"`
+}
+
+// ListSet is one of pfBlockerNG's sets as the loaded table holds it.
+type ListSet struct {
+	// List is the ID the renderer gave the set: its list's, or combined:<class>.
+	List string `json:"list,omitempty"`
+	// Entries are what the set holds now, nil when that is not known (listEntries).
+	Entries *int64 `json:"entries"`
+	// Packets and Bytes are what the set's own counter counted since the table was loaded: the rules of a Deny, Permit
+	// and Match list count in it, an alias list's in none.
+	Packets uint64 `json:"packets"`
+	Bytes   uint64 `json:"bytes"`
 }
 
 // ruleCounters is the file: Total holds what each rule counted up to the last read of the kernel, and Totals their
@@ -86,6 +100,8 @@ type liveTable struct {
 	ID      string
 	Counts  map[string]RuleCount
 	Blocked map[string]bool
+	// Sets are pfBlockerNG's sets, each with its comment and the counter named as it is.
+	Sets map[string]ListSet
 }
 
 // view is the running totals: what the file holds and what the loaded table counted since. What a rule counted is
@@ -127,6 +143,7 @@ func liveCounters(ctx context.Context, root string, run func(ctx context.Context
 				Name, Comment  string
 				Packets, Bytes uint64
 			} `json:"counter"`
+			Set *struct{ Name, Comment string } `json:"set"`
 		} `json:"nftables"`
 	}
 	if err := json.Unmarshal(out, &listing); err != nil {
@@ -136,10 +153,17 @@ func liveCounters(ctx context.Context, root string, run func(ctx context.Context
 	if err != nil {
 		return liveTable{}, err
 	}
-	live := liveTable{Counts: map[string]RuleCount{}, Blocked: map[string]bool{}}
+	live := liveTable{Counts: map[string]RuleCount{}, Blocked: map[string]bool{}, Sets: map[string]ListSet{}}
+	named := map[string]RuleCount{}
 	for _, item := range listing.Nftables {
 		if item.Table != nil {
 			live.ID = strings.TrimSpace(string(boot)) + "/" + strconv.Itoa(item.Table.Handle)
+		}
+		if s := item.Set; s != nil && listName.MatchString(s.Name) {
+			live.Sets[s.Name] = ListSet{List: s.Comment}
+		}
+		if c := item.Counter; c != nil && c.Comment == "" {
+			named[c.Name] = RuleCount{Packets: c.Packets, Bytes: c.Bytes}
 		}
 		if c := item.Counter; c != nil && c.Comment != "" {
 			id, n := c.Comment, live.Counts[c.Comment]
@@ -169,6 +193,10 @@ func liveCounters(ctx context.Context, root string, run func(ctx context.Context
 				live.Blocked[item.Rule.Comment] = true
 			}
 		}
+	}
+	for name, set := range live.Sets {
+		set.Packets, set.Bytes = named[name].Packets, named[name].Bytes
+		live.Sets[name] = set
 	}
 	return live, nil
 }
@@ -240,7 +268,11 @@ func ReadRuleCounters(ctx context.Context, root, stateDir string, run func(ctx c
 		return Counters{}, err
 	}
 	v := c.view(live)
-	out := Counters{Rules: map[string]RuleCount{}, Policies: map[string]RuleCount{}, Totals: v.Totals}
+	out := Counters{Rules: map[string]RuleCount{}, Policies: map[string]RuleCount{}, Totals: v.Totals, Sets: live.Sets}
+	if out.Sets == nil {
+		out.Sets = map[string]ListSet{}
+	}
+	listEntries(root, out.Sets)
 	for id, n := range v.Total {
 		if chain, ok := strings.CutPrefix(id, PolicyCounter); ok {
 			out.Policies[chain] = n

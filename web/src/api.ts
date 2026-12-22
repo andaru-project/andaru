@@ -1,5 +1,6 @@
 import { filenameFromDisposition } from './download';
 import { addonTexts, engineText, type EngineParam, localized, t } from './i18n';
+import type { PfbCatalog } from './pfbCatalog';
 import type { PfbCredentials, PfbCredentialsWrite, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus } from './pfblockerng';
 import type {
   AcmeAccount,
@@ -733,6 +734,11 @@ export class ApiClient {
     return this.request<SavedObject<PfbIPSettings>>('/api/v1/config/pfblockerng/ipSettings', {
       method: 'PUT', headers: { 'If-Match': `"pfblockerng.ipSettings.${version}"` }, body: JSON.stringify(value),
     }, true);
+  }
+
+  // pfbCatalog is the catalog of known feeds with its texts, {"i18n": key}, in the page's language from its own catalogs.
+  async pfbCatalog() {
+    return addonTexts(await this.request<PfbCatalog>('/api/v1/pfblockerng/catalog'));
   }
 
   pfbStatus() {

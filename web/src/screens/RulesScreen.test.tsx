@@ -565,3 +565,100 @@ it('never asks for the counters without status.read', async () => {
   expect(fetch.mock.calls.some(([path]) => path === '/api/v1/status/rule-counters')).toBe(false);
   expect(screen.queryByRole('columnheader', { name: 'Matched' })).not.toBeInTheDocument();
 });
+
+const ruledList = (id: string, name: string, action: string, more: Record<string, unknown> = {}) => ({ id, name, enabled: true, family: 'ipv4', action, inbound: {}, ...more });
+const ruledLists = [
+  ruledList('ipl_z', 'Zeta', 'deny'),
+  ruledList('ipl_a', 'Alpha', 'deny', { inbound: { zones: [wan] } }),
+  ruledList('ipl_p', 'DNS', 'permit', { inbound: undefined, outbound: {} }),
+  ruledList('ipl_m', 'Watch', 'match', { outbound: {} }),
+  ruledList('ipl_6', 'Alpha', 'deny', { family: 'ipv6' }),
+  ruledList('ipl_off', 'Off', 'deny', { enabled: false }),
+  ruledList('ipl_alias', 'Mine', 'alias', { inbound: undefined }),
+];
+const placed = (place?: string) => config({ pfblockerng: { ipLists: ruledLists, ipSettings: place ? { place } : {} } });
+const listNames = (region: HTMLElement) => within(region).getAllByRole('row').slice(1).map((row) => within(row).getByRole('link').textContent);
+
+it('shows the rules of the lists that are on, before the own rules in Core\'s order, with what each holds and matched', async () => {
+  show({
+    '/api/v1/config': placed(),
+    '/api/v1/status/rule-counters': {
+      rules: { 'list:ipl_a': { packets: 7, bytes: 700 } }, policies: {}, totals: {},
+      sets: { pfB_Alpha_v4: { list: 'ipl_a', entries: 2500, packets: 7, bytes: 700 }, pfB_Zeta_v4: { list: 'ipl_z', entries: 0, packets: 0, bytes: 0 }, pfB_Watch_v4: { list: 'ipl_m', entries: null, packets: 3, bytes: 90 } },
+    },
+  }, ['configuration.read', 'status.read']);
+  const before = await screen.findByRole('region', { name: 'pfBlockerNG lists, before your rules' });
+  // Match first, then Permit, then Deny; each by the set's resource, ip-set/<name>/<family>.
+  expect(listNames(before)).toEqual(['Watch', 'DNS', 'Alpha', 'Alpha', 'Zeta']);
+  expect(screen.queryByRole('region', { name: 'pfBlockerNG lists, after your rules' })).toBeNull();
+  expect(within(before).getByRole('link', { name: 'Alpha, IPv4' })).toHaveAttribute('href', '/pfblockerng/ip?family=ipv4&list=ipl_a');
+  await waitFor(() => expect(within(before).getAllByRole('row')[3]).toHaveTextContent('2,500 entries'));
+  const [, watch, dns, alpha, alpha6, zeta] = within(before).getAllByRole('row');
+  expect(alpha).toHaveTextContent(/Inbound by\s*zone wan/);
+  expect(alpha).toHaveTextContent(/Packets\s*7/);
+  expect(watch).toHaveTextContent('Entries unknown');
+  expect(watch).toHaveTextContent('Since the rules were last loaded');
+  expect(zeta).toHaveTextContent('Empty: matches nothing yet');
+  expect(dns).toHaveTextContent('Not in the firewall yet');
+  expect(alpha6).toHaveTextContent('IPv6');
+});
+
+it('puts the lists apart from the own rules by their place, and shows a viewer no counts it may not read', async () => {
+  show({ '/api/v1/config': placed('ownBeforeDeny') });
+  const before = await screen.findByRole('region', { name: 'pfBlockerNG lists, before your rules' });
+  expect(listNames(before)).toEqual(['Watch', 'DNS']);
+  expect(listNames(screen.getByRole('region', { name: 'pfBlockerNG lists, after your rules' }))).toEqual(['Alpha', 'Alpha', 'Zeta']);
+  expect(within(before).queryByRole('columnheader', { name: 'In the firewall' })).toBeNull();
+});
+
+it('keeps only the Match lists before the own rules when the own rules come first', async () => {
+  show({ '/api/v1/config': placed('ownFirst') });
+  expect(listNames(await screen.findByRole('region', { name: 'pfBlockerNG lists, before your rules' }))).toEqual(['Watch']);
+  expect(listNames(screen.getByRole('region', { name: 'pfBlockerNG lists, after your rules' }))).toEqual(['DNS', 'Alpha', 'Alpha', 'Zeta']);
+});
+
+it('shows no lists\' rules without lists that have one', async () => {
+  show({ '/api/v1/config': config({ pfblockerng: { ipLists: [ruledLists[5], ruledLists[6]] } }) });
+  await screen.findByText('LAN out, except the printers');
+  expect(screen.queryByRole('region', { name: /pfBlockerNG lists/ })).toBeNull();
+});
+
+it('puts the port forwards after the lists placed before them, as the filter has them', async () => {
+  show({ '/api/v1/config': placed() });
+  const before = await screen.findByRole('region', { name: 'pfBlockerNG lists, before your rules' });
+  expect(screen.getByRole('region', { name: 'Before any rule' })).not.toHaveTextContent('Port forwards');
+  const forwards = screen.getByText('Port forwards that let their own traffic in: 1.');
+  expect(before.compareDocumentPosition(forwards) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(before).getByRole('link', { name: 'pfBlockerNG › IP' })).toHaveAttribute('href', '/pfblockerng/ip');
+});
+
+it('does not say all is dropped without own rules when lists after them still allow', async () => {
+  show({ '/api/v1/config/rules': list([]), '/api/v1/config': placed('ownFirst') });
+  expect(await screen.findByText('No rule is saved.')).toBeInTheDocument();
+  expect(screen.queryByText(/Traffic between networks is dropped/)).toBeNull();
+  expect(screen.getByText('Everything else is dropped.')).toBeInTheDocument();
+});
+
+it('shows where a list\'s rule is narrowed in each direction, a dash for a list not held, and the family in its link', async () => {
+  show({
+    '/api/v1/config': config({ pfblockerng: { ipLists: [
+      ruledList('ipl_n', 'Narrow', 'deny', { inbound: { zones: [wan], addresses: ['adr_printers'], not: true, ports: ['svc_https'] }, outbound: {} }),
+    ] } }),
+    '/api/v1/status/rule-counters': { rules: {}, policies: {}, totals: {}, sets: {} },
+  }, ['configuration.read', 'status.read']);
+  const before = await screen.findByRole('region', { name: 'pfBlockerNG lists, before your rules' });
+  await waitFor(() => expect(within(before).getAllByRole('row')[1]).toHaveTextContent('Not in the firewall yet'));
+  const row = within(before).getAllByRole('row')[1];
+  expect(within(row).getAllByRole('cell')[0]).toHaveTextContent(/^Deny\s*Inbound by\s*zone wan\s*wan\s*to\s*not\s*printers\s*HTTPS\s*Outbound by\s*any uplink$/);
+  expect(within(row).getAllByRole('cell')[3]).toHaveTextContent('—');
+  expect(within(row).getByRole('link', { name: 'Narrow, IPv4' })).toBeInTheDocument();
+  // A viewer is not sent to change the lists.
+  expect(before).not.toHaveTextContent('Change a list on');
+});
+
+it('says an inbound Permit list only lets traffic through, and that the firewall\'s own connections meet the outbound lists first', async () => {
+  show({ '/api/v1/config': config({ pfblockerng: { ipLists: [ruledList('ipl_in', 'Partners', 'permit', { outbound: {} })], ipSettings: { place: 'ownFirst' } } }) });
+  const after = await screen.findByRole('region', { name: 'pfBlockerNG lists, after your rules' });
+  expect(within(after).getByRole('row', { name: /Partners/ })).toHaveTextContent("it never opens the firewall's own services");
+  expect(after).toHaveTextContent(/Connections this firewall opens itself meet the outbound lists first/);
+});

@@ -31,6 +31,7 @@ import { LogsScreen } from './screens/LogsScreen';
 import { MetricsScreen } from './screens/MetricsScreen';
 import { NatScreen } from './screens/NatScreen';
 import { OpenVPNScreen } from './screens/OpenVPNScreen';
+import { PfbFeedsScreen } from './screens/PfbFeedsScreen';
 import { PfbGeneralScreen } from './screens/PfbGeneralScreen';
 import { PfbIPScreen } from './screens/PfbIPScreen';
 import { PfbUpdateScreen } from './screens/PfbUpdateScreen';
@@ -222,6 +223,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
         { to: '/pfblockerng/general', label: t('nav.pfblockerng.general'), visible: canReadChanges },
         { to: '/pfblockerng/ip', label: t('nav.pfblockerng.ip'), visible: canReadChanges },
         { to: '/pfblockerng/update', label: t('nav.pfblockerng.update'), visible: canReadChanges || canReadStatus },
+        { to: '/pfblockerng/feeds', label: t('nav.pfblockerng.feeds'), visible: canReadChanges },
       ],
     },
     {
@@ -303,6 +305,7 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     ['/pfblockerng/general', <PfbGeneralScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/pfblockerng/ip', <PfbIPScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/pfblockerng/update', <PfbUpdateScreen api={api} session={session} onSessionLost={onSessionLost} />],
+    ['/pfblockerng/feeds', <PfbFeedsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/vpn/wireguard', <WireGuardScreen api={api} session={session} clientPrivateKeys={wgClientPrivateKeys} onClientPrivateKeysChange={setWgClientPrivateKeys} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/vpn/ipsec', <IPsecScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/services/ddns', <DdnsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],

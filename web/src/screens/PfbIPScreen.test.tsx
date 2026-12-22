@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
@@ -32,10 +32,10 @@ const status: PfbStatus = {
   failures: [{ id: 'ipl_1', name: 'Drop', family: 'ipv4', feed: 'drop', since: '2026-12-21T09:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.httpStatus', params: { status: 404 } }, oldSource: true }],
 };
 
-function renderIP(caps = allCaps, onSaved = vi.fn()) {
+function renderIP(caps = allCaps, onSaved = vi.fn(), at = '/pfblockerng/ip') {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
-  return render(<MemoryRouter><PfbIPScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[at]}><PfbIPScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
 }
 
 const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
@@ -72,6 +72,81 @@ describe('PfbIPScreen', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'IPv6 (1)' }));
     expect(await screen.findByText('Six')).toBeInTheDocument();
     expect(cell(rowOf('Six'), 'Action').textContent).toBe('AliasNo rule');
+  });
+
+  it('shows what the firewall holds of each list and what its rule matched, and no zero for what is unknown', async () => {
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered(deny, v6, fresh, unsaved, { ...fresh, id: 'ipl_6', name: 'Odd' }, { ...unsaved, id: 'ipl_7', name: 'Quiet', enabled: false }),
+      '/api/v1/status/rule-counters': {
+        rules: { 'list:ipl_1': { packets: 12, bytes: 3400 } }, policies: {}, totals: { blocked: { packets: 0, bytes: 0 }, allowed: { packets: 0, bytes: 0 } },
+        sets: {
+          pfB_Drop_v4: { list: 'ipl_1', entries: 1234567, packets: 12, bytes: 3400 },
+          pfB_Fresh_v4: { list: 'ipl_2', entries: 0, packets: 0, bytes: 0 },
+          pfB_Later_v4: { list: 'ipl_4', entries: 1, packets: 3, bytes: 180 },
+          pfB_Odd_v4: { list: 'ipl_6', entries: null, packets: -1, bytes: 'x' },
+          pfB_Combined_v4: { list: 'combined:deny', entries: 42, packets: 0, bytes: 0 },
+        },
+      },
+    });
+    renderIP();
+    await screen.findByText('Drop');
+    await waitFor(() => expect(cell(rowOf('Drop'), 'In the firewall').textContent).toContain('1,234,567 entries'));
+    expect(cell(rowOf('Drop'), 'In the firewall').textContent).toContain('Packets 12');
+    expect(cell(rowOf('Fresh'), 'In the firewall').textContent).toContain('0 entries');
+    expect(cell(rowOf('Later'), 'In the firewall').textContent).toContain('1 entry');
+    expect(cell(rowOf('Later'), 'In the firewall').textContent).toContain('Since the rules were last loaded');
+    expect(cell(rowOf('Odd'), 'In the firewall').textContent).toContain('Entries unknown');
+    expect(cell(rowOf('Odd'), 'In the firewall').textContent).toContain('Packets 0');
+    expect(cell(rowOf('Quiet'), 'In the firewall').textContent).toBe('Off');
+    fireEvent.click(screen.getByRole('tab', { name: 'IPv6 (1)' }));
+    expect(cell(await screen.findByText('Six', { selector: 'p' }).then((p) => p.closest('tr')!), 'In the firewall').textContent).toBe('Not in the firewall yet');
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    expect(await screen.findByText('IPv4: 42 entries')).toBeInTheDocument();
+  });
+
+  it('opens the list that Firewall › Rules links to, on its tab', async () => {
+    routes();
+    renderIP(allCaps, vi.fn(), '/pfblockerng/ip?family=ipv6&list=ipl_3');
+    expect(await screen.findByRole('dialog', { name: 'Edit Six' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'IPv6 (1)' })).toHaveAttribute('aria-selected', 'true');
+    // Once: closed, the tab left and shown again, it stays closed.
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: 'IPv4 (3)' }));
+    await screen.findByText('Drop');
+    fireEvent.click(screen.getByRole('tab', { name: 'IPv6 (1)' }));
+    await screen.findByText('Six', { selector: 'p' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('reads the counters again on Refresh', async () => {
+    const fetch = routes({ '/api/v1/status/rule-counters': { rules: {}, policies: {}, totals: {}, sets: {} } });
+    renderIP();
+    await screen.findByText('Drop');
+    const reads = () => fetch.mock.calls.filter(([path]) => path === '/api/v1/status/rule-counters').length;
+    await waitFor(() => expect(reads()).toBe(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(reads()).toBe(2));
+  });
+
+  it('says the counters shown are from the last read when a new read fails', async () => {
+    let failing = false;
+    const fetch = routes({ '/api/v1/status/rule-counters': () => failing ? jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'No firewall.' } }) : jsonResponse(200, { rules: {}, policies: {}, totals: {}, sets: {} }) });
+    renderIP();
+    await screen.findByText('Drop');
+    // The answer is chosen when the request is made, so the first read succeeds whenever it lands.
+    await waitFor(() => expect(fetch.mock.calls.some(([path]) => path === '/api/v1/status/rule-counters')).toBe(true));
+    expect(screen.queryByText(/could not be read again/)).toBeNull();
+    failing = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('The counters could not be read again: the figures shown are from the last read.')).toBeInTheDocument();
+  });
+
+  it('shows no firewall column to somebody who may not read the status', async () => {
+    routes({ '/api/v1/status/rule-counters': { rules: {}, policies: {}, totals: {}, sets: {} } });
+    renderIP(['configuration.read']);
+    await screen.findByText('Drop');
+    expect(screen.queryByRole('columnheader', { name: 'In the firewall' })).toBeNull();
   });
 
   it('links the order text to IP › General, and the editor to no other page', async () => {
@@ -360,45 +435,17 @@ describe('PfbIPScreen', () => {
     expect(onSaved).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps scripts and credentials that a list uses, and their stored values on an edit', async () => {
-    const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
-    const lost = { ...key, secret: 'pfb_credential_2', isSet: false, unresolved: true };
-    let body: unknown;
+  it('keeps scripts that a list uses, and leads to the credentials on Feeds', async () => {
     routes({
-      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, script: 'lsc_1', feeds: [{ ...deny.feeds![0], credential: 'fcr_1' }] }),
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, script: 'lsc_1' }),
       '/api/v1/config/pfblockerng/scripts': { ...empty, items: [{ value: { id: 'lsc_1', name: 'ip_pre_x.star', content: 'x' }, version: '1' }] },
-      '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Vendor', secrets: { key, token: lost } }, version: '4' }] },
-      'PUT /api/v1/config/pfblockerng/credentials/fcr_1': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: { id: 'fcr_1', name: 'Vendor', secrets: { key } }, version: '5' }); },
     });
     renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
     expect(await screen.findByRole('button', { name: 'Delete ip_pre_x.star' })).toBeDisabled();
-    expect(screen.getAllByText('Drop (IPv4)')).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Delete Vendor' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Vendor' }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(body).toEqual({ name: 'Vendor', secrets: { key: {}, token: {} } }));
-  });
-
-  it('keeps a stored field named __proto__, and takes a new value of blanks as typed', async () => {
-    const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
-    let body: { secrets?: object } = {};
-    routes({
-      '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Vendor', secrets: JSON.parse('{"__proto__":' + JSON.stringify(key) + '}') }, version: '4' }] },
-      'PUT /api/v1/config/pfblockerng/credentials/fcr_1': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: { id: 'fcr_1', name: 'Vendor', secrets: {} }, version: '5' }); },
-    });
-    renderIP();
-    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Vendor' }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add field' }));
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name of field 2' }), { target: { value: 'pad' } });
-    fireEvent.change(within(dialog).getByLabelText('Value of field 2'), { target: { value: '  ' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(body.secrets).toBeDefined());
-    expect(Object.hasOwn(body.secrets!, '__proto__')).toBe(true);
-    expect(body.secrets).toMatchObject({ pad: { set: '  ' } });
+    expect(screen.getByText('Drop (IPv4)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add credentials' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'pfBlockerNG › Feeds › Credentials' })).toHaveAttribute('href', '/pfblockerng/feeds?tab=credentials');
   });
 
   it('reads the scripts again when the save of a script meets a change made elsewhere', async () => {
@@ -466,29 +513,19 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(within(drawer).getByLabelText('Download from address')).toHaveFocus());
   });
 
-  it('holds the fields of a script or credentials while their save runs', async () => {
+  it('holds the fields of a script while its save runs', async () => {
     routes({
       'POST /api/v1/config/pfblockerng/scripts': () => new Promise<Response>(() => {}),
-      'POST /api/v1/config/pfblockerng/credentials': () => new Promise<Response>(() => {}),
     });
     renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Add script' }));
-    let modal = await screen.findByRole('dialog', { name: 'Add script' });
+    const modal = await screen.findByRole('dialog', { name: 'Add script' });
     fireEvent.change(within(modal).getByRole('textbox', { name: /^File name/ }), { target: { value: 'ip_pre_x.star' } });
     fireEvent.change(within(modal).getByRole('textbox', { name: /^Script/ }), { target: { value: 'def transform(text, family):\n    return text' } });
     fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(within(modal).getByRole('textbox', { name: /^File name/ })).toBeDisabled());
     expect(within(modal).getByRole('textbox', { name: /^Script/ })).toBeDisabled();
-    cleanup();
-    renderIP();
-    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Add credentials' }));
-    modal = await screen.findByRole('dialog', { name: 'Add credentials' });
-    fireEvent.change(within(modal).getByRole('textbox', { name: /^Name\s*\*?$/ }), { target: { value: 'Vendor' } });
-    fireEvent.change(within(modal).getByLabelText('Value of field 1'), { target: { value: 'k' } });
-    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(within(modal).getByLabelText('Value of field 1')).toBeDisabled());
   });
 
   it('chooses credentials added from a feed on that feed', async () => {
@@ -514,18 +551,26 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(list).toMatchObject({ feeds: [{ name: 'drop', credential: 'fcr_9' }] }));
   });
 
-  it('takes no field names of the old credentials to credentials added from a feed', async () => {
+  it('keeps the field names that new credentials have, and clears the others', async () => {
     const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
     let list: { feeds: Array<Record<string, unknown>> } | undefined;
     routes({
       '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, feeds: [{ ...deny.feeds![0], credential: 'fcr_1', userField: 'user', passwordField: 'key' }] }),
-      '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Old', secrets: { user: key, key } }, version: '4' }] },
-      'POST /api/v1/config/pfblockerng/credentials': () => jsonResponse(201, { value: { id: 'fcr_9', name: 'Vendor', secrets: { user: key, key } }, version: '1' }),
+      '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Old', secrets: { user: key, key } }, version: '4' }, { value: { id: 'fcr_2', name: 'Other', secrets: { key } }, version: '1' }] },
+      'POST /api/v1/config/pfblockerng/credentials': () => jsonResponse(201, { value: { id: 'fcr_9', name: 'Vendor', secrets: { user: key, token: key } }, version: '1' }),
       'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { list = JSON.parse(String(init.body)); return jsonResponse(200, { value: deny, version: '3' }); },
     });
     renderIP();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
     const drawer = await screen.findByRole('dialog');
+    // Chosen credentials keep the field they have.
+    fireEvent.change(within(drawer).getByRole('combobox', { name: 'Credentials' }), { target: { value: 'fcr_2' } });
+    expect(within(drawer).getByRole('combobox', { name: 'User name field' })).toHaveValue('');
+    expect(within(drawer).getByRole('combobox', { name: 'Password field' })).toHaveValue('key');
+    // Back to the first, the field the feed came with is there again.
+    fireEvent.change(within(drawer).getByRole('combobox', { name: 'Credentials' }), { target: { value: 'fcr_1' } });
+    expect(within(drawer).getByRole('combobox', { name: 'User name field' })).toHaveValue('user');
+    expect(within(drawer).getByRole('combobox', { name: 'Password field' })).toHaveValue('key');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add credentials' }));
     const modal = await screen.findByRole('dialog', { name: 'Add credentials' });
     fireEvent.change(within(modal).getByRole('textbox', { name: /^Name\s*\*?$/ }), { target: { value: 'Vendor' } });
@@ -533,8 +578,7 @@ describe('PfbIPScreen', () => {
     fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(within(drawer).getByRole('combobox', { name: 'Credentials' })).toHaveValue('fcr_9'));
     fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(list?.feeds[0]).toMatchObject({ credential: 'fcr_9' }));
-    expect(list?.feeds[0].userField).toBeUndefined();
+    await waitFor(() => expect(list?.feeds[0]).toMatchObject({ credential: 'fcr_9', userField: 'user' }));
     expect(list?.feeds[0].passwordField).toBeUndefined();
   });
 
