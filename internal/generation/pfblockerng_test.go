@@ -204,15 +204,19 @@ func TestPfBlockerNGHooks(t *testing.T) {
 	}) {
 		t.Fatalf("%v %v %q", info, err, b.net.chowns)
 	}
+	if info, err := os.Stat(b.net.root + pfblockerng.HookDir); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("the hooks' folder: %v %v", info, err) // Core's user reads it
+	}
 	f.took()
+	text := func(path string) string { raw, _ := os.ReadFile(path); return string(raw) }
 	id = b.applied(with("A", "two"))
-	if got, content := f.took(), readText(t, b.net.root+hook); got != "" || content != "two" {
+	if got, content := f.took(), text(b.net.root+hook); got != "" || content != "two" {
 		t.Fatalf("a changed hook: %q %q", got, content)
 	}
 	if err := b.r.Rollback(t.Context(), id, "requested"); err != nil {
 		t.Fatal(err)
 	}
-	if content := readText(t, b.net.root+hook); content != "one" {
+	if content := text(b.net.root + hook); content != "one" {
 		t.Fatalf("rolled back: %q", content)
 	}
 	if err := b.r.Confirm(t.Context(), b.applied(with("A", ""))); err != nil {
@@ -221,15 +225,6 @@ func TestPfBlockerNGHooks(t *testing.T) {
 	if b.exists(hook[1:]) {
 		t.Fatal("a hook that is gone stayed")
 	}
-}
-
-func readText(t *testing.T, path string) string {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw)
 }
 
 // A rollback takes Core back to the settings before, or stops it when there were none.

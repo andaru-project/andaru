@@ -267,7 +267,7 @@ func (r Realizer) files(g Generation) ([]placed, error) {
 			mode = 0o400
 		case "0640":
 			// A WireGuard key: networkd reads it as the systemd-network group. Core reads its settings and hooks as its own.
-			if f.Path == pfblockerng.SettingsFile || pfbHook.MatchString(f.Path) {
+			if coreFile.MatchString(f.Path) {
 				gid, err = r.group(filepath.Dir(pfblockerng.SettingsFile), coreGroup)
 			} else {
 				gid, err = r.networkGroup()

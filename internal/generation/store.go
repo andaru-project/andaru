@@ -139,8 +139,8 @@ type Generation struct {
 
 var (
 	ownPath = regexp.MustCompile(`^/run/systemd/network/50-andaru-[^/]+\.(network|netdev|link)$`)
-	// pfbHook is a hook of pfBlockerNG's Core, which reads it as its group.
-	pfbHook = regexp.MustCompile(`^` + pfblockerng.HookDir + `/hook_(pre|post)_[A-Za-z0-9_]{1,64}\.star$`)
+	// coreFile is the settings or a hook of pfBlockerNG's Core, which reads them as its group.
+	coreFile = regexp.MustCompile(`^(` + regexp.QuoteMeta(pfblockerng.SettingsFile) + `|` + pfblockerng.HookDir + `/hook_(pre|post)_[A-Za-z0-9_]{1,64}\.star)$`)
 	// A WireGuard interface's private key, and each peer's pre-shared key, beside its .netdev; networkd reads them.
 	wireguardKey = regexp.MustCompile(`^/run/systemd/network/50-andaru-wg(0|[1-9][0-9]?)(\.key|-wgp_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.psk)$`)
 	// A PPPoE session is pppd's options and the unit that runs pppd on them, named after the session's interface.
@@ -202,7 +202,7 @@ func allowed(path string) bool {
 		addonContainer.MatchString(path) || addonService.MatchString(path) || addonSocket.MatchString(path) || addonDeviceDropIn.MatchString(path) || isAddonEnv(path) || isAddonSecret(path) || addonCert.MatchString(path) || addonSettings.MatchString(path) || addonBundle.MatchString(path) || isIPsecFile(path) || openvpnFile.MatchString(path) || openvpnUnit.MatchString(path) ||
 		path == catchAllPath || path == filterEntry || path == keaFile || path == kea6File || path == kea6Template || path == unboundFile || path == resolvedFile || path == upnpConf ||
 		path == journaldDropIn || path == journaldFirewallDropIn || path == metricsConf || path == metricsCert || path == metricsKey || path == nodeExporterEnv || path == syslogConf || path == syslogFirewallConf || path == syslogCA || path == webConf || path == engineWebConf || path == sshConf || path == sshKeys ||
-		path == pfblockerng.SettingsFile || pfbHook.MatchString(path)
+		coreFile.MatchString(path)
 }
 
 // modeFor is the one mode a generation file may have: secrets are 0400; pppd options, Quadlets and add-on env files are
@@ -212,7 +212,7 @@ func allowed(path string) bool {
 // passwords.
 func modeFor(path string) string {
 	switch {
-	case wireguardKey.MatchString(path), path == pfblockerng.SettingsFile, pfbHook.MatchString(path):
+	case wireguardKey.MatchString(path), coreFile.MatchString(path):
 		return "0640"
 	case isAddonSecret(path), addonCert.MatchString(path), addonSettings.MatchString(path), ipsecKey(path), openvpnSecret(path), path == metricsKey:
 		return "0400"
