@@ -37,7 +37,7 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
   if (!status) return <Text size="sm" c="dimmed">{t('pfb.lists.state.unknown')}</Text>;
   const failures = (status.failures ?? []).filter((f) => f?.id === list.id);
   const checked = latestCheck(status, list.id);
-  const first = !status.update?.finishedAt && !checked;
+  const first = !status.update && !checked; // a running Update proves nothing either way
   return (
     <Stack gap={2}>
       {!live ? <Text size="sm">{status.applyPending ? t('pfb.lists.state.confirm') : <Linked text={(place) => t('pfb.lists.state.notApplied', { place })} to="/changes" place={t('nav.changes')} />}</Text>

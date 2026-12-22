@@ -89,6 +89,14 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Gone'), 'State').textContent).toBe('Off');
   });
 
+  it('says a list is in effect while an Update runs, as a running one proves nothing', async () => {
+    const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: null };
+    routes({ '/api/v1/pfblockerng/status': { ...status, waiting: false, updating: true, update } });
+    renderIP();
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Fresh'), 'State').textContent).toBe('In effect');
+  });
+
   it('says that a change waits for the next Update once an Update has ended', async () => {
     const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: '2026-12-22T10:01:00Z', result: 'success' };
     routes({ '/api/v1/pfblockerng/status': { ...status, update } });

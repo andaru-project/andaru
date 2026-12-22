@@ -36,7 +36,8 @@ describe('PfbUpdateScreen', () => {
     fetchRoutes({ '/api/v1/pfblockerng/status': status });
     renderUpdate();
     expect(await screen.findByText('Last Update: requested, started 2026-12-21 08:00:00 +00:00')).toBeInTheDocument();
-    expect(screen.getByText('Succeeded')).toBeInTheDocument();
+    // A failure open since before this Update still stands after it.
+    expect(screen.getByText('Ended, with failures')).toBeInTheDocument();
     // Only the part that is down is named, with what it does.
     expect(screen.getByText('Outpost is not running')).toBeInTheDocument();
     expect(screen.getByText(/Outpost puts the lists into the firewall's sets/)).toBeInTheDocument();
@@ -56,9 +57,14 @@ describe('PfbUpdateScreen', () => {
   it('says an Update ended with failures, one put off is tried again, and promises nothing while none is set', async () => {
     const failed = { ...status.failures[0], since: '2026-12-21T08:00:30Z' };
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, outpost: true, failures: [failed] } });
-    const { unmount } = renderUpdate();
+    let view = renderUpdate();
     expect(await screen.findByText('Ended, with failures')).toBeInTheDocument();
     expect(screen.queryByText('Succeeded')).toBeNull();
+    view.unmount();
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, outpost: true, failures: [] } });
+    view = renderUpdate();
+    expect(await screen.findByText('Succeeded')).toBeInTheDocument();
+    const { unmount } = view;
     expect(screen.getByText('Running')).toBeInTheDocument();
     unmount();
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, outpost: true, nextUpdate: null, update: { ...status.update!, result: 'skipped' } } });

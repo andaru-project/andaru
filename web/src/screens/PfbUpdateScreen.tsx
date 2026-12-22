@@ -55,14 +55,11 @@ function waitReason(s: PfbStatus, timeZone: string): string {
   return t('pfb.update.wait.due');
 }
 
-// result is how the last Update ended: one that succeeded while lists or feeds failed since it started did not wholly.
+// result is how the last Update ended: one that succeeded while lists or feeds are still failing did not wholly. Core keeps
+// a failure's first time, so one older than the Update is still open after it.
 function result(s: PfbStatus): { key: 'success' | 'failed' | 'skipped' | 'partly' | 'unknown'; color: string } {
   const r = s.update?.result;
-  if (r === 'success') {
-    const started = Date.parse(s.update?.startedAt ?? '');
-    const failed = (s.failures ?? []).some((f) => f?.since && Date.parse(f.since) >= started);
-    return failed ? { key: 'partly', color: 'orange' } : { key: 'success', color: 'green' };
-  }
+  if (r === 'success') return (s.failures ?? []).some(Boolean) ? { key: 'partly', color: 'orange' } : { key: 'success', color: 'green' };
   if (r === 'failed') return { key: 'failed', color: 'red' };
   if (r === 'skipped') return { key: 'skipped', color: 'gray' };
   return { key: 'unknown', color: 'gray' };
