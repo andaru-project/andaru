@@ -163,6 +163,7 @@ function ListRules({ lists, counters, after, names: known, canWrite }: { lists: 
       <Text size="sm" c="dimmed" mb="xs">
         {t('rules.lists.intro')}
         {lists.some((l) => l.action === 'match') && <> {t('rules.lists.match')}</>}
+        {after && lists.some((l) => l.outbound) && <> {t('rules.lists.ownConnections')}</>}
         {canWrite && <> {t('rules.lists.change.before')}<Anchor component={Link} to="/pfblockerng/ip" inherit>{t('rules.lists.change.link')}</Anchor>{t('rules.lists.change.after')}</>}
       </Text>
       <ScrollArea>
@@ -182,6 +183,8 @@ function ListRules({ lists, counters, after, names: known, canWrite }: { lists: 
                       const addresses = rule.addresses ?? [];
                       return (
                         <Stack key={dir} gap={2} mt={4}>
+                          {/* The filter keeps an inbound Permit out of what reaches the firewall: it would open every service there. */}
+                          {dir === 'inbound' && l.action === 'permit' && <Text size="xs" c="dimmed">{t('rules.lists.inbound.through')}</Text>}
                           <Group gap={6}>
                             <Text size="xs" c="dimmed">{t(`rules.lists.${dir}.by`)}</Text>
                             {zones.length > 0 ? <Side side={{ zones, addresses: [] }} names={known} /> : <Text size="xs" c="dimmed">{t('rules.lists.anyUplink')}</Text>}
@@ -237,7 +240,8 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
   // Read on their own, so the rules never wait for them, and again every 10 s while the page shows, as traffic
   // moves them; counters that cannot be read leave their column out.
   const canReadStatus = session.capabilities.includes('status.read');
-  const firewallCounters = usePolledResource(useCallback(async () => (canReadStatus ? api.ruleCounters() : undefined), [api, canReadStatus]), onSessionLost, 10_000).data;
+  const countersRead = usePolledResource(useCallback(async () => (canReadStatus ? api.ruleCounters() : undefined), [api, canReadStatus]), onSessionLost, 10_000);
+  const firewallCounters = countersRead.data;
   const counters = firewallCounters?.rules;
   const [filter, setFilter] = useState('');
   const [unlocked, setUnlocked] = useState(false);
@@ -281,6 +285,7 @@ export function RulesScreen({ api, session, onSaved, onSessionLost }: RulesScree
         )}
       </Group>
       {error && <Alert color="red" role="alert" title={t('rules.notChanged')} withCloseButton onClose={() => setError('')}>{error}</Alert>}
+      {countersRead.error && firewallCounters && <Alert color="orange" role="alert" title={t('common.countersStale')}>{countersRead.error}</Alert>}
       <Loaded resource={resource} what={t('rules.what')}>
         {({ list, snapshot }) => {
           const known = names(snapshot);

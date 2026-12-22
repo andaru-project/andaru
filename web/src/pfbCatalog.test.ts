@@ -18,7 +18,8 @@ const group: PfbCatalogGroup = {
 };
 
 const list = (over: Partial<PfbIPList>): PfbIPList => ({ id: 'ipl_1', name: 'Mine', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, update: { every: 'daily' }, ...over });
-const creds = (name: string): SavedObject<PfbCredentials> => ({ version: '1', value: { id: `fcr_${name}`, name, secrets: {} } });
+const field = { secret: 'pfb_credential_1', isSet: true, version: '1' };
+const creds = (name: string, ...fields: string[]): SavedObject<PfbCredentials> => ({ version: '1', value: { id: `fcr_${name}`, name, secrets: Object.fromEntries(fields.map((f) => [f, field])) } });
 
 describe('pfBlockerNG catalog', () => {
   it('finds a feed by its source as pfSense does', () => {
@@ -52,7 +53,10 @@ describe('pfBlockerNG catalog', () => {
     expect(heldBack(group.feeds[1], group.feeds[1].variants[0], 'ipv4', [], [])).toEqual({ why: 'discontinued' });
     expect(heldBack(group.feeds[2], qfeeds, 'ipv4', lists, [creds('qfeeds')])).toEqual({ why: 'taken', list: 'Mine' });
     expect(heldBack(group.feeds[2], qfeeds, 'ipv4', [], [])).toEqual({ why: 'credentials' });
-    expect(heldBack(group.feeds[2], qfeeds, 'ipv4', [], [creds('qfeeds')])).toBeUndefined();
+    expect(heldBack(group.feeds[2], qfeeds, 'ipv4', [], [creds('qfeeds', 'api_token')])).toBeUndefined();
+    // Saved under the provider's name without a field the feed signs in with, they could not sign in either.
+    expect(heldBack(group.feeds[2], qfeeds, 'ipv4', [], [creds('qfeeds', 'key')])).toEqual({ why: 'fields', credentials: 'qfeeds', fields: ['api_token'] });
+    expect(heldBack({ provider: 'Bambenek', variants: [bambenek] }, bambenek, 'ipv4', [], [creds('bambenek', 'username')])).toEqual({ why: 'fields', credentials: 'bambenek', fields: ['password'] });
     expect(heldBack(group.feeds[0], isc, 'ipv6', lists, [])).toBeUndefined();
   });
 
@@ -63,6 +67,10 @@ describe('pfBlockerNG catalog', () => {
     expect(fits(list({ script: honeypot.script, feeds: [own] }), honeypot)).toBe(true);
     expect(fits(list({ script: 'lsc_1', feeds: [own] }), isc)).toBe(false);
     expect(fits(list({ script: 'lsc_1' }), honeypot)).toBe(true);
+    // A list's script reads its own entries too: a list that has some keeps its script.
+    expect(fits(list({ entries: '192.0.2.1\n' }), honeypot)).toBe(false);
+    expect(fits(list({ script: honeypot.script, entries: '192.0.2.1\n' }), honeypot)).toBe(true);
+    expect(fits(list({ entries: ' \n' }), honeypot)).toBe(true);
   });
 
   it('makes a whole group a list of the feeds that can join it, and names those left out', () => {
@@ -76,10 +84,10 @@ describe('pfBlockerNG catalog', () => {
     ]);
     expect(left).toEqual({ credentials: ['QFeeds_Malware_IP'], taken: [] });
     // With the provider's credentials saved under its name, the feed signs in with them.
-    const signed = groupDraft(group, 'ipv4', (i) => group.feeds[i].variants[0], [], [creds('other'), creds('qfeeds')]);
+    const signed = groupDraft(group, 'ipv4', (i) => group.feeds[i].variants[0], [], [creds('other'), creds('qfeeds', 'api_token')]);
     expect(listPayload(signed.draft).feeds?.[1]).toEqual({ name: 'QFeeds_Malware_IP', source: qfeeds.source, format: 'auto', state: 'enabled', credential: 'fcr_qfeeds' });
     // A feed a list has stays out; a list name that is taken in the family is left to the person.
-    const taken = groupDraft(group, 'ipv4', (i) => group.feeds[i].variants[0], [list({ name: 'PRI1', feeds: [{ name: 'Abuse', source: 'https://elsewhere.example/a.txt', format: 'auto', state: 'enabled' }] })], [creds('qfeeds')]);
+    const taken = groupDraft(group, 'ipv4', (i) => group.feeds[i].variants[0], [list({ name: 'PRI1', feeds: [{ name: 'Abuse', source: 'https://elsewhere.example/a.txt', format: 'auto', state: 'enabled' }] })], [creds('qfeeds', 'api_token')]);
     expect(taken.draft.name).toBe('');
     expect(taken.left.taken).toEqual(['Abuse']);
     expect(groupDraft(group, 'ipv6', (i) => group.feeds[i].variants[0], [list({ name: 'PRI1' })], []).draft.name).toBe('PRI1');

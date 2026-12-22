@@ -161,9 +161,10 @@ function Groups({ catalog, family, data, canWrite, onEdit, onProvide, onCredenti
       <TextInput label={t('pfb.feeds.filter')} placeholder={t('pfb.feeds.filterPlaceholder')} value={filter} onChange={(e) => setFilter(e.currentTarget.value)} maw={420} />
       {shown.length === 0 && <Text size="sm" c="dimmed">{t('pfb.feeds.noMatch')}</Text>}
       {shown.map(({ g, feeds }) => {
-        const own = data.lists.items.find((i) => i.value.family === family && i.value.name === g.name);
         const about = groupTexts[g.name];
-        const made = canWrite && !own ? groupDraft(g, family, (i) => variantOf(g, i), lists, data.credentials) : undefined;
+        const made = canWrite ? groupDraft(g, family, (i) => variantOf(g, i), lists, data.credentials) : undefined;
+        // A list of the group's name is opened in its place, unless feeds of the group can still be added as a new list.
+        const own = made && made.draft.feeds.length > 0 ? undefined : data.lists.items.find((i) => i.value.family === family && i.value.name === g.name);
         const notice = made && [
           t('pfb.list.added.group', { group: g.name }),
           ...(made.left.credentials.length > 0 ? [t('pfb.list.added.noCredentials', { feeds: names(made.left.credentials) })] : []),
@@ -244,7 +245,10 @@ function FeedRow({ catalog, group, feed, variant, family, data, canWrite, onChoo
         {note && <Text size="xs" className="warning-text">{t(note)}</Text>}
         {set && (
           <Stack gap={0}>
-            <Text size="xs">{signs ? t('pfb.feeds.signsIn', { provider, credentials: signs.value.name }) : first ? t('pfb.feeds.foundWithout', { list: first.list.name, provider }) : t('pfb.feeds.needsCredentials', { provider })}</Text>
+            <Text size="xs">
+              {held?.why === 'fields' ? t('pfb.feeds.held.fields', { credentials: held.credentials, fields: names(held.fields) })
+                : signs ? t('pfb.feeds.signsIn', { provider, credentials: signs.value.name }) : first ? t('pfb.feeds.foundWithout', { list: first.list.name, provider }) : t('pfb.feeds.needsCredentials', { provider })}
+            </Text>
             <Group gap="xs">
               {set.register && <Anchor size="xs" {...external(set.register)}>{t('pfb.feeds.register', { provider })}</Anchor>}
               {signs && <Anchor size="xs" component="button" type="button" onClick={onCredentials}>{t('pfb.feeds.seeCredentials')}</Anchor>}

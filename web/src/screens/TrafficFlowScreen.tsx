@@ -283,6 +283,7 @@ export function TrafficFlowScreen({ api, session, onSessionLost }: TrafficFlowSc
                 <Alert role="status" title={t('traffic.noSegments.title')}>
                   {t('traffic.noSegments.before')} <Anchor component={Link} to="/network/interfaces">{t('traffic.noSegments.link')}</Anchor> {t('traffic.noSegments.after')}
                 </Alert>
+                {activeConfig.pfblockerng?.ipLists?.some((l) => l.enabled) && <Text size="sm" c="dimmed">{t('traffic.pfbLists')}</Text>}
               </Stack>
             );
           }

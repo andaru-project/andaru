@@ -129,6 +129,19 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(reads()).toBe(2));
   });
 
+  it('says the counters shown are from the last read when a new read fails', async () => {
+    let failing = false;
+    const fetch = routes({ '/api/v1/status/rule-counters': () => failing ? jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'No firewall.' } }) : jsonResponse(200, { rules: {}, policies: {}, totals: {}, sets: {} }) });
+    renderIP();
+    await screen.findByText('Drop');
+    // The answer is chosen when the request is made, so the first read succeeds whenever it lands.
+    await waitFor(() => expect(fetch.mock.calls.some(([path]) => path === '/api/v1/status/rule-counters')).toBe(true));
+    expect(screen.queryByText(/could not be read again/)).toBeNull();
+    failing = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('The counters could not be read again: the figures shown are from the last read.')).toBeInTheDocument();
+  });
+
   it('shows no firewall column to somebody who may not read the status', async () => {
     routes({ '/api/v1/status/rule-counters': { rules: {}, policies: {}, totals: {}, sets: {} } });
     renderIP(['configuration.read']);
@@ -554,8 +567,10 @@ describe('PfbIPScreen', () => {
     fireEvent.change(within(drawer).getByRole('combobox', { name: 'Credentials' }), { target: { value: 'fcr_2' } });
     expect(within(drawer).getByRole('combobox', { name: 'User name field' })).toHaveValue('');
     expect(within(drawer).getByRole('combobox', { name: 'Password field' })).toHaveValue('key');
+    // Back to the first, the field the feed came with is there again.
     fireEvent.change(within(drawer).getByRole('combobox', { name: 'Credentials' }), { target: { value: 'fcr_1' } });
-    fireEvent.change(within(drawer).getByRole('combobox', { name: 'User name field' }), { target: { value: 'user' } });
+    expect(within(drawer).getByRole('combobox', { name: 'User name field' })).toHaveValue('user');
+    expect(within(drawer).getByRole('combobox', { name: 'Password field' })).toHaveValue('key');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add credentials' }));
     const modal = await screen.findByRole('dialog', { name: 'Add credentials' });
     fireEvent.change(within(modal).getByRole('textbox', { name: /^Name\s*\*?$/ }), { target: { value: 'Vendor' } });

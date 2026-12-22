@@ -48,9 +48,14 @@ export function foundIn(v: PfbCatalogVariant, lists: PfbIPList[], family: PfbFam
 // storedCredentials are the credentials saved under the catalog's name of the provider's set, as pfSense keeps them by it.
 export const storedCredentials = (id: string | undefined, credentials: Array<SavedObject<PfbCredentials>>) => (id ? credentials.find((c) => c.value.name === id) : undefined);
 
+// The fields of credentials a variant signs in with: those in its source and headers, and its user and password.
+const signInFields = (v: PfbCatalogVariant) => [v.source, ...(v.headers ?? []).map((h) => h.value)].flatMap((text) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))
+  .concat(v.userField ?? [], v.passwordField ?? []).filter(Boolean);
+
 // Why a variant of feed cannot join a list of family: the provider stopped it, a list has it (by its source, or by its
-// name, which is unique in a family), or its credentials are not saved yet, so that it could not download.
-export type PfbHeld = { why: 'discontinued' | 'credentials' } | { why: 'found' | 'taken'; list: string };
+// name, which is unique in a family), or its credentials are not saved yet, or saved without a field it signs in with,
+// so that it could not download.
+export type PfbHeld = { why: 'discontinued' | 'credentials' } | { why: 'found' | 'taken'; list: string } | { why: 'fields'; credentials: string; fields: string[] };
 
 export function heldBack(feed: PfbCatalogFeed, v: PfbCatalogVariant, family: PfbFamily, lists: PfbIPList[], credentials: Array<SavedObject<PfbCredentials>>): PfbHeld | undefined {
   if (feed.discontinued) return { why: 'discontinued' };
@@ -58,12 +63,15 @@ export function heldBack(feed: PfbCatalogFeed, v: PfbCatalogVariant, family: Pfb
   if (found) return { why: 'found', list: found.list.name };
   const taken = lists.find((l) => l.family === family && l.feeds?.some((f) => f.name === v.name));
   if (taken) return { why: 'taken', list: taken.name };
-  if (v.credential && !storedCredentials(v.credential, credentials)) return { why: 'credentials' };
-  return undefined;
+  if (!v.credential) return undefined;
+  const stored = storedCredentials(v.credential, credentials);
+  if (!stored) return { why: 'credentials' };
+  const fields = signInFields(v).filter((f) => !Object.hasOwn(stored.value.secrets ?? {}, f));
+  return fields.length > 0 ? { why: 'fields', credentials: stored.value.name, fields } : undefined;
 }
 
-// fits says whether list can take v: a list has one script, which reads all its feeds.
-export const fits = (list: PfbIPList, v: PfbCatalogVariant) => !list.feeds?.length || (list.script ?? '') === (v.script ?? '');
+// fits says whether list can take v: a list has one script, which reads all its feeds and its own entries.
+export const fits = (list: PfbIPList, v: PfbCatalogVariant) => (!list.feeds?.length && !list.entries?.trim()) || (list.script ?? '') === (v.script ?? '');
 
 // catalogFeedDraft is a list's feed made of a variant, signed in with the credentials saved for its provider.
 function catalogFeedDraft(v: PfbCatalogVariant, credentials: Array<SavedObject<PfbCredentials>>): PfbFeedDraft {
@@ -90,7 +98,7 @@ export function groupDraft(group: PfbCatalogGroup, family: PfbFamily, chosen: (f
   const variants = group.feeds.flatMap((f, i) => {
     const v = chosen(i);
     const held = heldBack(f, v, family, lists, credentials);
-    if (held?.why === 'credentials') left.credentials.push(v.name);
+    if (held?.why === 'credentials' || held?.why === 'fields') left.credentials.push(v.name);
     if (held?.why === 'found' || held?.why === 'taken') left.taken.push(v.name);
     return held ? [] : [v];
   });
@@ -100,8 +108,9 @@ export function groupDraft(group: PfbCatalogGroup, family: PfbFamily, chosen: (f
   return { draft, left };
 }
 
-// feedDraft is list with the variant added, or a new list of the group with it. A list without feeds takes its script.
+// feedDraft is list with the variant added, or a new list of the group with it. A list without feeds or entries takes
+// its script.
 export function feedDraft(group: PfbCatalogGroup, family: PfbFamily, v: PfbCatalogVariant, list: PfbIPList | undefined, lists: PfbIPList[], credentials: Array<SavedObject<PfbCredentials>>): PfbListDraft {
   const d = list ? listDraftOf(list, family) : catalogList(group, family, lists);
-  return { ...d, script: d.feeds.length > 0 ? d.script : v.script ?? '', feeds: [...d.feeds, catalogFeedDraft(v, credentials)] };
+  return { ...d, script: d.feeds.length > 0 || d.entries.trim() ? d.script : v.script ?? '', feeds: [...d.feeds, catalogFeedDraft(v, credentials)] };
 }

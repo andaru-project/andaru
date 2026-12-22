@@ -90,7 +90,11 @@ describe('PfbFeedsScreen', () => {
 
   it('adds a feed that needs an account only once its credentials are saved, named as the catalog has them', async () => {
     let body: unknown;
-    routes({ 'POST /api/v1/config/pfblockerng/credentials': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(201, { value: { id: 'fcr_1', name: 'qfeeds', secrets: {} }, version: '1' }); } });
+    const saved = { value: { id: 'fcr_1', name: 'qfeeds', secrets: { api_token: { secret: 'pfb_credential_1', isSet: true, version: '1' } } }, version: '1' };
+    routes({
+      '/api/v1/config/pfblockerng/credentials': () => jsonResponse(200, body ? { ...empty, items: [saved] } : empty),
+      'POST /api/v1/config/pfblockerng/credentials': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(201, saved); },
+    });
     renderFeeds();
     const row = rowOf(await screen.findByRole('table', { name: 'Feeds of PRI1' }), 'QFeeds_Malware_IP');
     expect(row.textContent).toContain('Needs an account with Q-Feeds');
@@ -105,13 +109,15 @@ describe('PfbFeedsScreen', () => {
     fireEvent.change(within(modal).getByLabelText('Value of API token'), { target: { value: 's3cret' } });
     fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(body).toMatchObject({ name: 'qfeeds', description: 'Q-Feeds', secrets: { api_token: { set: 's3cret' } } }));
+    // The page reads the credentials again, and the feed can be added.
+    await waitFor(() => expect(within(rowOf(screen.getByRole('table', { name: 'Feeds of PRI1' }), 'QFeeds_Malware_IP')).getByRole('button', { name: 'Add QFeeds_Malware_IP' })).toBeEnabled());
   });
 
-  it('says that a list\'s feed of a provider has no credentials', async () => {
+  it('says that a list\'s feed of a provider uses no saved credentials', async () => {
     routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...isc, feeds: [{ name: 'q', source: 'https://api.qfeeds.com/api?feed_type=malware_ip&api_token=x', format: 'auto', state: 'enabled' }] }) });
     renderFeeds();
     const row = rowOf(await screen.findByRole('table', { name: 'Feeds of PRI1' }), 'QFeeds_Malware_IP');
-    expect(row.textContent).toContain('The feed in list Mine has no credentials for Q-Feeds');
+    expect(row.textContent).toContain('The feed in list Mine uses no saved credentials for Q-Feeds');
     expect(row.textContent).not.toContain('Signs in');
   });
 
@@ -124,7 +130,7 @@ describe('PfbFeedsScreen', () => {
     renderFeeds();
     const pri3 = await screen.findByRole('table', { name: 'Feeds of PRI3' });
     const row = within(pri3).getAllByRole('row')[1];
-    expect(row.textContent).toContain('The feed in list Mine has no credentials for Q-Feeds');
+    expect(row.textContent).toContain('The feed in list Mine uses no saved credentials for Q-Feeds');
     expect(section('PRI3').textContent).toContain('Nothing to add: lists have its feeds, or feeds of the same names');
     fireEvent.change(within(row).getByRole('combobox', { name: 'Feed of Bambenek' }), { target: { value: '1' } });
     expect(row.textContent).toContain('Needs an account with Q-Feeds');
@@ -156,7 +162,7 @@ describe('PfbFeedsScreen', () => {
     fireEvent.click(within(rowOf(await screen.findByRole('table', { name: 'Feeds of HoneyPot' }), 'HoneyPot_IPs')).getByRole('button', { name: 'Add HoneyPot_IPs' }));
     const mine = await screen.findByRole('menuitem', { name: /^Mine/ });
     expect(mine).toBeDisabled();
-    expect(mine.textContent).toContain('Its feeds need no script');
+    expect(mine.textContent).toContain('Runs no script on its feeds and entries');
     fireEvent.keyDown(mine, { key: 'Escape' });
     fireEvent.click(within(rowOf(screen.getByRole('table', { name: 'Feeds of PRI1' }), 'CINS_army')).getByRole('button', { name: 'Add CINS_army' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Mine' }));
@@ -170,6 +176,39 @@ describe('PfbFeedsScreen', () => {
       expect.objectContaining({ name: 'CINS_army', source: 'https://cinsscore.com/list/ci-badguys.txt' }),
     ]));
     expect(body.script).toBeUndefined();
+  });
+
+  it('offers a list with entries of its own only to a feed that needs no other script', async () => {
+    const typed: PfbIPList = { ...isc, id: 'ipl_2', name: 'Typed', feeds: [], entries: '192.0.2.1\n' };
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(isc, typed) });
+    renderFeeds();
+    fireEvent.click(within(rowOf(await screen.findByRole('table', { name: 'Feeds of HoneyPot' }), 'HoneyPot_IPs')).getByRole('button', { name: 'Add HoneyPot_IPs' }));
+    const item = await screen.findByRole('menuitem', { name: /^Typed/ });
+    expect(item).toBeDisabled();
+    expect(item.textContent).toContain('Runs no script on its feeds and entries');
+  });
+
+  it('holds back a feed whose credentials lack a field it signs in with, and points to them', async () => {
+    const key = { secret: 'pfb_credential_1', isSet: true, version: '1' };
+    routes({ '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'qfeeds', secrets: { key } }, version: '1' }] } });
+    renderFeeds();
+    const row = rowOf(await screen.findByRole('table', { name: 'Feeds of PRI1' }), 'QFeeds_Malware_IP');
+    expect(within(row).getByRole('button', { name: 'Add QFeeds_Malware_IP' })).toBeDisabled();
+    expect(row.textContent).toContain('Credentials qfeeds have no field api_token: add it to them to use this feed');
+    expect(row.textContent).not.toContain('Signs in');
+    fireEvent.click(within(row).getByRole('button', { name: 'See credentials' }));
+    expect(await screen.findByRole('tab', { name: 'Credentials', selected: true })).toBeInTheDocument();
+  });
+
+  it('adds a group as a new list beside a list of its name that has none of its feeds', async () => {
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered(isc, { ...isc, id: 'ipl_2', name: 'PRI1', feeds: [], entries: '192.0.2.1\n' }) });
+    renderFeeds();
+    await screen.findByRole('table', { name: 'Feeds of PRI1' });
+    expect(within(section('PRI1')).queryByRole('button', { name: 'Open list PRI1' })).toBeNull();
+    fireEvent.click(within(section('PRI1')).getByRole('button', { name: 'Add as list' }));
+    const drawer = await screen.findByRole('dialog');
+    // The group's name is taken, so the new list has none yet.
+    expect(within(drawer).getAllByRole('textbox', { name: /^Name/ })[0]).toHaveValue('');
   });
 
   it('holds back a feed whose name a list has', async () => {

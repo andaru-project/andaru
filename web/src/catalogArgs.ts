@@ -1179,6 +1179,7 @@ export interface CatalogArgs {
   "common.copied": Record<never, never>;
   "common.copy": Record<never, never>;
   "common.copyItem": { item: string | number };
+  "common.countersStale": Record<never, never>;
   "common.delete": Record<never, never>;
   "common.deleteItem": { name: string | number };
   "common.deleteNamed": { name: string | number };
@@ -3927,6 +3928,7 @@ export interface CatalogArgs {
   "pfb.feeds.filter": Record<never, never>;
   "pfb.feeds.filterPlaceholder": Record<never, never>;
   "pfb.feeds.foundWithout": { list: string | number; provider: string | number };
+  "pfb.feeds.held.fields": { credentials: string | number; fields: string | number };
   "pfb.feeds.held.found": { list: string | number };
   "pfb.feeds.held.taken": { list: string | number; name: string | number };
   "pfb.feeds.help": Record<never, never>;
@@ -4420,11 +4422,13 @@ export interface CatalogArgs {
   "rules.lists.empty": Record<never, never>;
   "rules.lists.inbound.by": Record<never, never>;
   "rules.lists.inbound.other": Record<never, never>;
+  "rules.lists.inbound.through": Record<never, never>;
   "rules.lists.intro": Record<never, never>;
   "rules.lists.link": { family: string | number; name: string | number };
   "rules.lists.match": Record<never, never>;
   "rules.lists.outbound.by": Record<never, never>;
   "rules.lists.outbound.other": Record<never, never>;
+  "rules.lists.ownConnections": Record<never, never>;
   "rules.notChanged": Record<never, never>;
   "rules.noun": Record<never, never>;
   "rules.policy.forward": Record<never, never>;

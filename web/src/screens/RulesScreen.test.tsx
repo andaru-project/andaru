@@ -655,3 +655,10 @@ it('shows where a list\'s rule is narrowed in each direction, a dash for a list 
   // A viewer is not sent to change the lists.
   expect(before).not.toHaveTextContent('Change a list on');
 });
+
+it('says an inbound Permit list only lets traffic through, and that the firewall\'s own connections meet the outbound lists first', async () => {
+  show({ '/api/v1/config': config({ pfblockerng: { ipLists: [ruledList('ipl_in', 'Partners', 'permit', { outbound: {} })], ipSettings: { place: 'ownFirst' } } }) });
+  const after = await screen.findByRole('region', { name: 'pfBlockerNG lists, after your rules' });
+  expect(within(after).getByRole('row', { name: /Partners/ })).toHaveTextContent("it never opens the firewall's own services");
+  expect(after).toHaveTextContent(/Connections this firewall opens itself meet the outbound lists first/);
+});

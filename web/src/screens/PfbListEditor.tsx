@@ -291,6 +291,8 @@ function FeedFields({ readOnly, feed, index, family, errors, credentials, onChan
   onChange(change: Partial<PfbFeedDraft>): void; onRemove(): void; onNewCredentials(): void;
 }) {
   const err = (k: string) => errors.get(`feeds/${index}/${k}`);
+  // The field names the feed came with: credentials chosen after others that lacked them take them again.
+  const [named] = useState(() => ({ userField: feed.userField, passwordField: feed.passwordField }));
   const chosen = credentials.find((c) => c.value.id === feed.credential)?.value;
   const fieldOptions = [{ value: '', label: t('pfb.feed.field.none') }, ...Object.keys(chosen?.secrets ?? {}).sort().map((f) => ({ value: f, label: f }))];
   const http = /^https?:\/\//i.test(feed.source.trim());
@@ -319,7 +321,7 @@ function FeedFields({ readOnly, feed, index, family, errors, credentials, onChan
                 <Group gap="xs" align="flex-end" wrap="wrap">
                   <NativeSelect className="grow" label={t('pfb.feed.credential')} error={err('credential')}
                     data={[{ value: '', label: t('pfb.feed.credential.choose') }, ...credentials.map((c) => ({ value: c.value.id, label: c.value.name }))]}
-                    value={feed.credential} onChange={(e) => onChange({ credential: e.currentTarget.value, ...keptFields(feed, credentials.find((c) => c.value.id === e.currentTarget.value)?.value) })} />
+                    value={feed.credential} onChange={(e) => onChange({ credential: e.currentTarget.value, ...keptFields({ ...feed, userField: feed.userField || named.userField, passwordField: feed.passwordField || named.passwordField }, credentials.find((c) => c.value.id === e.currentTarget.value)?.value) })} />
                   {!readOnly && <Button size="xs" variant="default" onClick={onNewCredentials}>{t('pfb.credentials.add')}</Button>}
                 </Group>
                 {feed.credential && (

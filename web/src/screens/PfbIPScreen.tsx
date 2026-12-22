@@ -179,6 +179,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
         {(['ipv4', 'ipv6'] as const).map((family) => (
           <Tabs.Panel key={family} value={family} pt="md">
             {statusRead && status.error && <Alert color="orange" role="alert" title={t('pfb.lists.statusUnavailable')} mb="sm">{status.error}</Alert>}
+            {counters.error && counters.data && <Alert color="orange" role="alert" title={t('common.countersStale')} mb="sm">{counters.error}</Alert>}
             <Loaded resource={resource} what={t('pfb.ip.what')}>
               {(data) => (
                 <Lists api={api} family={family} data={data} status={status.data} statusRead={statusRead} statusPending={status.loading && !status.data} canWrite={canWrite} timeZone={timeZone} counters={counters.data} open={tab === search.get('family') ? linked : undefined}
