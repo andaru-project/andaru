@@ -33,6 +33,8 @@ describe('pfblockerng', () => {
     const plain = listPayload({ ...d, inbound: { ...d.inbound, not: true, addresses: [] }, every: 'never' });
     expect(plain.inbound).toEqual({ zones: ['zon_wan'] });
     expect(plain.update).toEqual({ every: 'never', at: { weekday: 2, hour: 3, minute: 15 } });
+    // Looking up names is kept whatever the own entries hold, as the engine keeps it.
+    expect(listPayload({ ...d, entries: '' }).resolveEntries).toBe(true);
   });
 
   it('signs in only where the feed does: not from a local file, and not once sign-in is off', () => {

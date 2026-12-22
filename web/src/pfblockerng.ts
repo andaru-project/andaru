@@ -227,7 +227,7 @@ export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
     ...(d.downloadFrom.trim() ? { downloadFrom: d.downloadFrom.trim() } : {}),
     ...(d.script ? { script: d.script } : {}),
     ...(d.entries.trim() ? { entries: d.entries } : {}),
-    ...(d.resolveEntries && d.entries.trim() ? { resolveEntries: true } : {}),
+    ...(d.resolveEntries ? { resolveEntries: true } : {}),
     ...(d.feeds.length > 0 ? {
       feeds: d.feeds.map((f) => {
         const signs = signsIn(f) && f.signIn && f.credential !== '';
