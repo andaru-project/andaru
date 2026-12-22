@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/andaru-project/andaru/internal/host"
 	"github.com/andaru-project/andaru/internal/msg"
 	"github.com/andaru-project/andaru/internal/notify"
+	"github.com/andaru-project/andaru/internal/pfblockerng"
 )
 
 // noticeBench is notices with its inputs in the test's hands and what it published in said.
@@ -30,6 +32,8 @@ type noticeBench struct {
 	openvpnFail error
 	pfbDown     []string
 	pfbSays     int32
+	pfbFailed   []pfblockerng.ListFailure
+	pfbUnread   bool
 	behind      []string
 	lacking     []*msg.Error
 	lost        bool
@@ -48,6 +52,7 @@ func newNoticeBench(t *testing.T) *noticeBench {
 	b.openvpnDown = func(context.Context) ([]string, error) { return b.openvpn, errors.Join(b.fail, b.openvpnFail) }
 	b.notices.pfbDown = func(context.Context) ([]string, error) { return b.pfbDown, b.fail }
 	b.pfbTold = func() (int32, error) { return b.pfbSays, b.fail }
+	b.pfbLists = func() ([]pfblockerng.ListFailure, bool, error) { return b.pfbFailed, !b.pfbUnread, b.fail }
 	b.notices.behind = func() ([]string, error) { return b.behind, b.fail }
 	b.adapters = func(context.Context) ([]*msg.Error, error) { return b.lacking, b.fail }
 	b.recovery = func() generation.RecoveryStatus { return generation.RecoveryStatus{Active: b.lost} }
@@ -112,7 +117,7 @@ func TestNoticesApplies(t *testing.T) {
 	b.generation(t, 2, generation.Failed, "networkctl: exit 1:\tbad\x1b[0m", "1")
 	b.generation(t, 3, "", "", "1") // created, not started yet
 	said := b.run(true)
-	if len(said) != 10 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail.Error() != "networkctl: exit 1: bad [0m" ||
+	if len(said) != 11 || said["apply/2"].Severity != notify.Warning || said["apply/2"].Detail.Error() != "networkctl: exit 1: bad [0m" ||
 		said["apply/2"].Requires != "configuration.read" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
@@ -204,7 +209,7 @@ func TestNoticesStartClearsRetry(t *testing.T) {
 	b.publish = func(r notify.Raise) error { b.said = append(b.said, r); return nil }
 	// The publish works again, the applies cannot be read yet: the upgrade, the disk, UPnP, OpenVPN, the adapters, recovery
 	// the lists and pfBlockerNG are cleared.
-	if said := b.run(false); len(said) != 9 || said[listsKey].Key == "" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Key == "" || said[upnpKey].Severity != "" {
+	if said := b.run(false); len(said) != 10 || said[listsKey].Key == "" || said[upgradeKey].Severity != "" || said[diskKey].Severity != "" || said[upnpKey].Key == "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
 	b.generation(t, 2, generation.Confirmed, "", "2")
@@ -225,7 +230,7 @@ func TestNoticesStartWaitsForUnreadable(t *testing.T) {
 		t.Fatalf("said %+v", said)
 	}
 	b.fail, b.used = nil, 0.88
-	if said := b.run(false); len(said) != 7 || said[diskKey].Severity != notify.Warning || said[upgradeKey].Severity != "" || said[upnpKey].Severity != "" {
+	if said := b.run(false); len(said) != 8 || said[diskKey].Severity != notify.Warning || said[upgradeKey].Severity != "" || said[upnpKey].Severity != "" {
 		t.Fatalf("said %+v", said)
 	}
 }
@@ -434,6 +439,59 @@ func TestNoticesPfBlockerNG(t *testing.T) {
 			t.Fatalf("not cleared: %v", said)
 		}
 	})
+}
+
+// Lists and feeds that failed are one notification, said again only when a line changes, and as long as one may be.
+func TestNoticesPfBlockerNGLists(t *testing.T) {
+	b := newNoticeBench(t)
+	// At a start it is not known yet: what was said before stays.
+	b.pfbUnread = true
+	if said := b.run(true, notify.Notification{Source: noticeSource, Raise: notify.Raise{Key: pfbListsKey, Severity: notify.Warning}}); said[pfbListsKey].Key != "" {
+		t.Fatalf("said before it is known: %v", said)
+	}
+	b.pfbUnread = false
+	partial := msg.New("pfblockerng.failed.resolveSome")
+	b.pfbFailed = []pfblockerng.ListFailure{{ID: "ipl_1", Name: "Bad", Family: "ipv4", Feed: "a", Since: 1, Reason: partial, OldSource: true}, {ID: "ipl_1", Name: "Bad", Family: "ipv6", Reason: partial},
+		{Name: "deny", Family: "ipv4", Reason: partial}, {Name: "match", Family: "ipv6", Reason: partial}, {Name: "native", Family: "ipv4", Reason: partial},
+		{Name: "permit", Family: "ipv6", Reason: partial}, {Reason: partial},
+		// A feed with two failures has one line, with the first reason.
+		{ID: "ipl_1", Name: "Bad", Family: "ipv4", Feed: "a", Since: 1, Reason: msg.New("pfblockerng.failed.script")}}
+	r := b.run(false)[pfbListsKey]
+	if r.Severity != notify.Warning || len(r.Lines) != 7 || r.Subject.In("en") != "Some of pfBlockerNG's lists could not be updated" ||
+		r.Detail.In("en") != "A list or feed that failed stays in use with the entries it had, unless its line says otherwise. One that never worked has none yet." {
+		t.Fatalf("%+v", r)
+	}
+	for i, start := range []string{"Bad (IPv4), feed a: Some of", "Bad (IPv6): Some of", "All deny lists together (IPv4): Some of",
+		"All match lists together (IPv6): Some of", "All native lists together (IPv4): Some of", "All permit lists together (IPv6): Some of",
+		"Data that all lists use: Some of"} {
+		if !strings.HasPrefix(r.Lines[i].In("en"), start) {
+			t.Errorf("%s", r.Lines[i].In("en"))
+		}
+	}
+	b.pfbFailed[0].Since = 2
+	if said := b.run(false); len(said) != 0 {
+		t.Fatalf("said again: %v", said)
+	}
+	// The cut counts lines, not failures.
+	feed := func(n int) pfblockerng.ListFailure {
+		f := b.pfbFailed[0]
+		f.Feed = fmt.Sprint("f", n)
+		return f
+	}
+	for i := 0; len(b.pfbFailed) < notify.LinesMax+1; i++ {
+		b.pfbFailed = append(b.pfbFailed, feed(i))
+	}
+	if r = b.run(false)[pfbListsKey]; len(r.Lines) != notify.LinesMax || r.Lines[notify.LinesMax-1].Key != noticePfbListsFeedOld {
+		t.Fatalf("%d lines", len(r.Lines))
+	}
+	b.pfbFailed = append(b.pfbFailed, feed(100), feed(101))
+	if r = b.run(false)[pfbListsKey]; len(r.Lines) != notify.LinesMax || r.Lines[notify.LinesMax-1].In("en") != "3 more failed." {
+		t.Fatalf("%d lines, the last %s", len(r.Lines), r.Lines[len(r.Lines)-1].In("en"))
+	}
+	b.pfbFailed = nil
+	if said := b.run(false); len(said) != 1 || said[pfbListsKey].Severity != "" {
+		t.Fatalf("not cleared: %v", said)
+	}
 }
 
 func TestAdapterLines(t *testing.T) {

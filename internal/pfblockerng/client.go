@@ -18,8 +18,10 @@ const (
 	CoreSocket = "/run/pfblockerng-core/api.sock"
 	// callLimit bounds a call where the caller does not bound it more: Core gives its methods 25 s.
 	callLimit = 30 * time.Second
-	// maxAnswer bounds an answer: the largest is a schedule with a time for each feed.
-	maxAnswer = 4 << 20
+	// maxAnswer bounds an answer. The largest is GetUpdateFailures' ledger with every feed failing: a declaration fits in 4 MiB,
+	// which holds some 76,000 feeds of 55 bytes, and each failure takes up to about 1,300 bytes, its message of at most
+	// 1,024 included.
+	maxAnswer = 128 << 20
 )
 
 // Client calls Core's API. Its errors never hold Core's words, which may quote settings that hold credentials: a refusal is
@@ -169,7 +171,7 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script, change func()
 }
 
 // noID are the methods that take no ID of the request.
-var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "GetUpdate": true, "GetSchedule": true, "ListListScripts": true, "ReadListScript": true}
+var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "GetUpdate": true, "GetSchedule": true, "GetUpdateFailures": true, "ListListScripts": true, "ReadListScript": true}
 
 func (c Client) call(ctx context.Context, method string, params map[string]any, answer any) error {
 	ctx, cancel := context.WithTimeout(ctx, callLimit)

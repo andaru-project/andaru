@@ -26,7 +26,7 @@ const (
 	pfblockerngHostsExpected      msg.Key = "config.pfblockerng.hostsExpected"
 	pfblockerngListEmpty          msg.Key = "config.pfblockerng.listEmpty"
 	pfblockerngPlaceholder        msg.Key = "config.pfblockerng.placeholderNotTaken"
-	pfblockerngScriptPrefix       msg.Key = "config.pfblockerng.scriptPrefix"
+	pfblockerngScriptReserved     msg.Key = "config.pfblockerng.scriptReserved"
 	pfblockerngScriptUnknown      msg.Key = "config.pfblockerng.scriptUnknown"
 )
 
@@ -53,10 +53,9 @@ type pfbIPList struct {
 	Update   pfbUpdate    `json:"update"`
 	// DownloadFrom is the box's address that downloads leave from.
 	DownloadFrom string `json:"downloadFrom,omitempty"`
-	// Script reads a feed's format as it is downloaded, and PostScript changes the list's addresses after that. Each is the
-	// ID of one of Scripts, or the file name of one that pfBlockerNG ships.
+	// Script reads a feed's format as it is downloaded. It is the ID of one of Scripts, or the file name of one that
+	// pfBlockerNG ships.
 	Script         string    `json:"script,omitempty"`
-	PostScript     string    `json:"postScript,omitempty"`
 	Entries        string    `json:"entries,omitempty"`
 	ResolveEntries bool      `json:"resolveEntries,omitempty"`
 	Feeds          []pfbFeed `json:"feeds,omitempty"`
@@ -246,10 +245,13 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		sets[c.ID] = c
 	}
 	clear(seen)
-	scripts := map[string]string{}
+	scripts := map[string]bool{}
 	for i, s := range s.Scripts {
 		unique(fmt.Sprintf("/pfblockerng/scripts/%d", i), s.identity, s.Name)
-		scripts[s.ID] = s.Name
+		scripts[s.ID] = true
+		if strings.HasPrefix(strings.ToLower(s.Name), "ip_pre_pfb_") { // Core refuses to save it
+			bad(fmt.Sprintf("/pfblockerng/scripts/%d/name", i), msg.New(pfblockerngScriptReserved))
+		}
 	}
 	clear(seen)
 	feeds := map[string]bool{}
@@ -274,15 +276,8 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		if a, err := netip.ParseAddr(l.DownloadFrom); l.DownloadFrom != "" && (err != nil || a.Zone() != "") {
 			bad(p+"/downloadFrom", msg.New(policyAddressExpected))
 		}
-		for _, s := range []struct{ field, value, prefix string }{{"/script", l.Script, "ip_pre_"}, {"/postScript", l.PostScript, "ip_post_"}} {
-			if s.value == "" || strings.HasSuffix(s.value, ".star") { // the latter is pfBlockerNG's own, for Core's check
-				continue
-			}
-			if name, ok := scripts[s.value]; !ok {
-				bad(p+s.field, msg.New(pfblockerngScriptUnknown))
-			} else if !strings.HasPrefix(name, s.prefix) {
-				bad(p+s.field, msg.New(pfblockerngScriptPrefix))
-			}
+		if l.Script != "" && !strings.HasSuffix(l.Script, ".star") && !scripts[l.Script] { // the latter is pfBlockerNG's own, for Core's check
+			bad(p+"/script", msg.New(pfblockerngScriptUnknown))
 		}
 		// The list's own side of its rule holds one family, as any address of that family does.
 		own := ruleSide{Addresses: []string{map[int]string{4: "192.0.2.1", 6: "2001:db8::1"}[l.family()]}}

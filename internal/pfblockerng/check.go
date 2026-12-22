@@ -27,10 +27,43 @@ const (
 	checkTimedOut msg.Key = "pfblockerng.checkTimedOut"
 	nameReserved  msg.Key = "pfblockerng.nameReserved"
 	refused       msg.Key = "pfblockerng.refused"
-	scriptBuiltIn msg.Key = "pfblockerng.scriptBuiltIn"
 	scriptFails   msg.Key = "pfblockerng.scriptFails"
 	scriptMissing msg.Key = "pfblockerng.scriptMissing"
+
+	basicAndAuthorization msg.Key = "pfblockerng.check.basicAndAuthorization"
+	characters            msg.Key = "pfblockerng.check.characters"
+	credentialsInSource   msg.Key = "pfblockerng.check.credentialsInSource"
+	fieldInHost           msg.Key = "pfblockerng.check.fieldInHost"
+	headerName            msg.Key = "pfblockerng.check.headerName"
+	headerReserved        msg.Key = "pfblockerng.check.headerReserved"
+	headerTwice           msg.Key = "pfblockerng.check.headerTwice"
+	headerValue           msg.Key = "pfblockerng.check.headerValue"
+	headersNeedHTTP       msg.Key = "pfblockerng.check.headersNeedHTTP"
+	keyPlaceholder        msg.Key = "pfblockerng.check.keyPlaceholder"
+	localSource           msg.Key = "pfblockerng.check.localSource"
+	proxyURL              msg.Key = "pfblockerng.check.proxy"
+	schemeRequired        msg.Key = "pfblockerng.check.schemeRequired"
+	sourceRequired        msg.Key = "pfblockerng.check.sourceRequired"
+	twice                 msg.Key = "pfblockerng.check.twice"
 )
+
+// checks are the texts of the codes of Core's check that a saved configuration can still end with, but those that problem
+// fills in.
+var checks = map[string]*msg.Error{
+	"api_key_placeholder":      msg.New(keyPlaceholder),
+	"authorization_and_basic":  msg.New(basicAndAuthorization),
+	"credential_field_in_host": msg.New(fieldInHost),
+	"credentials_in_url":       msg.New(credentialsInSource),
+	"credentials_need_http":    msg.New(headersNeedHTTP),
+	"credentials_need_scheme":  msg.New(schemeRequired),
+	"duplicate_key":            msg.New(twice),
+	"invalid_header_name":      msg.New(headerName),
+	"invalid_proxy_url":        msg.New(proxyURL),
+	"local_path":               msg.New(localSource),
+	"pattern_mismatch":         msg.New(characters),
+	"reserved_group_name":      msg.New(nameReserved),
+	"url_required":             msg.New(sourceRequired),
+}
 
 const (
 	// SettingsFile is where the settings document is placed for Core.
@@ -115,9 +148,12 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	}
 	document := encode(s.document(values(secrets)))
 	var answer struct {
-		FieldErrors []struct{ Field, Message string }
-		Faults      []string
-		Sets        []struct{ Name, Family, Resource string }
+		FieldErrors []struct {
+			Field, Message, Code string
+			Params               map[string]any
+		}
+		Faults []string
+		Sets   []struct{ Name, Family, Resource string }
 	}
 	inForce, err := c.inForce()
 	if err != nil {
@@ -137,21 +173,32 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	if err != nil {
 		return failed(err)
 	}
-	problem := func(path, text string) {
-		r.Problems = append(r.Problems, Problem{path, msg.Wrap(refused, errors.New(redact.Text(text, forms)))})
-	}
 	for _, e := range answer.FieldErrors {
-		problem(s.path(e.Field), e.Message)
+		path := s.path(e.Field)
+		name, named := e.Params["header"].(string)
+		name = redact.Text(name, forms)
+		m := checks[e.Code]
+		switch {
+		case e.Code == "reserved_value" && strings.HasSuffix(path, "/name"):
+			m = msg.New(nameReserved)
+		case e.Code == "invalid_header_value" && named:
+			m = msg.New(headerValue).With(map[string]any{"header": name})
+		case e.Code == "repeated_header" && named:
+			m = msg.New(headerTwice).With(map[string]any{"header": name})
+		case e.Code == "reserved_header" && named:
+			m = msg.New(headerReserved).With(map[string]any{"header": name})
+		case m == nil:
+			m = msg.Wrap(refused, errors.New(redact.Text(e.Message, forms)))
+		}
+		r.Problems = append(r.Problems, Problem{path, m})
 	}
 	for _, fault := range answer.Faults {
-		problem("/pfblockerng", fault)
+		r.Problems = append(r.Problems, Problem{"/pfblockerng", msg.Wrap(refused, errors.New(redact.Text(fault, forms)))})
 	}
 	// Core finds a script that is not there only when it runs it.
 	for i, l := range s.IPLists {
-		for _, f := range []struct{ field, script string }{{"script", l.Script}, {"postScript", l.PostScript}} {
-			if strings.HasSuffix(f.script, ".star") && !c.ships(f.script) {
-				r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/%s", i, f.field), msg.New(scriptMissing).With(map[string]any{"script": f.script})})
-			}
+		if strings.HasSuffix(l.Script, ".star") && !c.ships(l.Script) {
+			r.Problems = append(r.Problems, Problem{fmt.Sprintf("/pfblockerng/ipLists/%d/script", i), msg.New(scriptMissing).With(map[string]any{"script": l.Script})})
 		}
 	}
 	if len(r.Problems) > 0 {
@@ -228,14 +275,6 @@ func (c Checker) scripts(ctx context.Context, scripts []Script, forms []string) 
 	var out []Problem
 	if len(scripts) == 0 {
 		return nil, nil
-	}
-	for i, s := range scripts {
-		if c.ships(s.Name) {
-			out = append(out, Problem{fmt.Sprintf("/pfblockerng/scripts/%d/name", i), msg.New(scriptBuiltIn)})
-		}
-	}
-	if len(out) > 0 {
-		return out, nil
 	}
 	dir, err := os.MkdirTemp("", "pfb-scripts-")
 	if err != nil {
@@ -356,7 +395,7 @@ func (c *capped) Write(p []byte) (int, error) {
 // groupFields and feedFields are Andaru's paths of a list's and a feed's fields in Core's document.
 var (
 	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "updateFrequency": "/update/every", "bindAddress": "/downloadFrom",
-		"preScript": "/script", "postScript": "/postScript", "customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds"}
+		"preScript": "/script", "customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds"}
 	feedFields = map[string]string{"header": "/name", "state": "/state", "format": "/format", "url": "/source", "credentials": "/credential", "credential": "/credential",
 		"basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers"}
 	settingsFields = map[string]string{

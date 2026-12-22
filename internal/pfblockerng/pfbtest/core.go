@@ -28,6 +28,8 @@ type Core struct {
 	// Checked is each feed's last successful check, and NextDue the next download that Core starts itself.
 	Checked map[string]int64
 	NextDue int64
+	// Failures are what the Updates left failed, as Core shows it.
+	Failures []map[string]any
 	// Refuse is the code that a method is refused with, and Answer an answer instead of the method's own.
 	Refuse, Answer map[string]string
 	// Started is called for each Update that is admitted, and Called for each call before it is answered, with Mu held.
@@ -113,6 +115,8 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 		answer = map[string]any{"running": c.Running, "update": c.Update, "log": "hunter2", "next": "0"}
 	case "GetSchedule":
 		answer = map[string]any{"scheduled": true, "feeds": map[string]int64{"lastRun": 0, "nextDue": c.NextDue}, "extras": map[string]any{}, "lastSuccessfulCheck": c.Checked}
+	case "GetUpdateFailures":
+		answer = map[string]any{"failures": c.Failures}
 	case "StartUpdate":
 		if c.Running {
 			refuse("conflict")

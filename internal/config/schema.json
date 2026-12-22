@@ -9286,11 +9286,6 @@
       "maxLength": 128,
       "pattern": "^(ip_pre_[A-Za-z0-9_]+\\.star|lsc_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
     },
-    "pfbPostScriptRef": {
-      "type": "string",
-      "maxLength": 128,
-      "pattern": "^(ip_post_[A-Za-z0-9_]+\\.star|lsc_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|@[A-Za-z][A-Za-z0-9_]{0,31})$"
-    },
     "pfbScriptFields": {
       "allOf": [
         {
@@ -9303,7 +9298,7 @@
               "$ref": "#/$defs/pfbScriptID"
             },
             "name": {
-              "pattern": "^ip_(pre|post)_[A-Za-z0-9_]{1,64}\\.star$"
+              "pattern": "^ip_pre_[A-Za-z0-9_]{1,64}\\.star$"
             },
             "content": {
               "type": "string",
@@ -9557,9 +9552,6 @@
             },
             "script": {
               "$ref": "#/$defs/pfbPreScriptRef"
-            },
-            "postScript": {
-              "$ref": "#/$defs/pfbPostScriptRef"
             },
             "entries": {
               "type": "string",

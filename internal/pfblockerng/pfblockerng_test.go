@@ -17,7 +17,7 @@ import (
 // declaration has each kind of list and feed, with a list in between that is of the other family.
 const declaration = `{"links":[],"pfblockerng":{"ipLists":[
 	{"id":"ipl_1","name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"outbound":{"ports":["tcp/443"]},
-	 "update":{"every":"daily","at":{"weekday":3,"hour":4,"minute":45}},"downloadFrom":"192.0.2.9","script":"ip_pre_AWS_EU.star",
+	 "update":{"every":"daily","at":{"weekday":3,"hour":4,"minute":45}},"downloadFrom":"192.0.2.9","script":"ip_pre_pfB_AWS_EU.star",
 	 "entries":"198.51.100.0/24\n","feeds":[
 		{"name":"basic","source":"https://x.example/{token}","format":"auto","state":"enabled","credential":"fcr_2","userField":"user","passwordField":"token"},
 		{"name":"header","source":"https://y.example/a","format":"regex","state":"flex","credential":"fcr_2","headers":[{"name":"X-Key","value":"k {token}"}]},
@@ -131,6 +131,14 @@ func TestSources(t *testing.T) {
 			t.Errorf("%s reads as the same source", feed)
 		}
 	}
+	// A header may choose what the server answers: its name and its value are part of the source.
+	headed := sources("true", `"format":"auto","source":"x","headers":[{"name":"Accept","value":"text/plain"}]`)["ipv6:a_v6"]
+	for _, headers := range []string{`[]`, `[{"name":"Accept","value":"text/csv"}]`, `[{"name":"Range","value":"text/plain"}]`,
+		`[{"name":"Accept","value":"text/plain"},{"name":"X","value":"y"}]`, `[{"name":"Accept text/plain","value":""}]`} {
+		if sources("true", `"format":"auto","source":"x","headers":`+headers)["ipv6:a_v6"] == headed {
+			t.Errorf("headers %s read as the same source", headers)
+		}
+	}
 	if len(sources("false", `"source":"x"`)) != 0 || len(sources("true", `"source":"x","state":"disabled"`)) != 0 {
 		t.Error("a list or a feed that is off has sources")
 	}
@@ -222,7 +230,7 @@ func fake(t *testing.T, script string) (c Checker, dir string) {
 		}
 	}
 	c = Checker{Program: filepath.Join(root, "bin", "pfb-core"), File: filepath.Join(root, "settings.json")}
-	for path, text := range map[string]string{filepath.Join(root, "share/list_scripts/ip_pre_AWS_EU.star"): "",
+	for path, text := range map[string]string{filepath.Join(root, "share/list_scripts/ip_pre_pfB_AWS_EU.star"): "",
 		c.Program: "#!/bin/sh\nPATH=/usr/bin:/bin\necho \"$*\" >" + root + "/args\ncat \"$3\" >" + root + "/current\ncat >" + root + "/document\n" + script + "\n"} {
 		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
 			t.Fatal(err)
@@ -232,10 +240,10 @@ func fake(t *testing.T, script string) (c Checker, dir string) {
 }
 
 const withScripts = `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"Mine","enabled":true,"family":"ipv4","action":"alias","update":{"every":"daily"},
-	"script":"lsc_1","postScript":"lsc_2","entries":"192.0.2.1","feeds":[{"name":"a","source":"https://x.example/","credential":"crd_1","userField":"key"}]}],
+	"script":"lsc_1","entries":"192.0.2.1","feeds":[{"name":"a","source":"https://x.example/","format":"auto","state":"enabled","credential":"crd_1","userField":"key"}]}],
 	"credentials":[{"id":"crd_1","secrets":{"key":{"secret":"k","version":"1"}}}],
 	"scripts":[{"id":"lsc_1","name":"ip_pre_mine.star","content":"def transform(text, family):\n    return text.splitlines()\n"},
-		{"id":"lsc_2","name":"ip_post_mine.star","content":"load('ip_pre_mine.star', t='transform')\ndef transform(text, family):\n    return t(text, family)\n"}]}}`
+		{"id":"lsc_2","name":"ip_pre_other.star","content":"load('ip_pre_mine.star', t='transform')\ndef transform(text, family):\n    return t(text, family)\n"}]}}`
 
 // A list's scripts go to Core by their file names, and the revision follows what is in any script, as one may load another.
 func TestScripts(t *testing.T) {
@@ -253,7 +261,7 @@ func TestScripts(t *testing.T) {
 		return out.Revision, content
 	}
 	was, content := revision(withScripts)
-	if !strings.Contains(content, `"preScript": "ip_pre_mine.star"`) || !strings.Contains(content, `"postScript": "ip_post_mine.star"`) || strings.Contains(content, "splitlines") {
+	if !strings.Contains(content, `"preScript": "ip_pre_mine.star"`) || !strings.Contains(content, `"postScript": ""`) || strings.Contains(content, "splitlines") {
 		t.Error(content)
 	}
 	if now, _ := revision(strings.Replace(withScripts, "splitlines", "split", 1)); now == was {
@@ -275,11 +283,10 @@ done`
 		runs        int
 		want        []Problem
 	}{
-		"good":                 {withScripts, 1, nil},
-		"good, no list":        {off, 1, nil},
-		"one bad":              {strings.Replace(withScripts, "def transform(text, family)", "x", 1), 3, []Problem{{Path: "/pfblockerng/scripts/0/content", Message: msg.New(scriptFails)}}},
-		"one bad, no list":     {strings.Replace(off, "def transform(text, family)", "x", 1), 3, []Problem{{Path: "/pfblockerng/scripts/0/content", Message: msg.New(scriptFails)}}},
-		"a shipped one's name": {strings.ReplaceAll(withScripts, "ip_pre_mine", "ip_pre_AWS_EU"), 0, []Problem{{Path: "/pfblockerng/scripts/0/name", Message: msg.New(scriptBuiltIn)}}},
+		"good":             {withScripts, 1, nil},
+		"good, no list":    {off, 1, nil},
+		"one bad":          {strings.Replace(withScripts, "def transform(text, family)", "x", 1), 3, []Problem{{Path: "/pfblockerng/scripts/0/content", Message: msg.New(scriptFails)}}},
+		"one bad, no list": {strings.Replace(off, "def transform(text, family)", "x", 1), 3, []Problem{{Path: "/pfblockerng/scripts/0/content", Message: msg.New(scriptFails)}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			checker, root := fake(t, answer)
@@ -363,24 +370,66 @@ func TestCheckSets(t *testing.T) {
 }
 
 func TestCheckRefuses(t *testing.T) {
-	c, root := fake(t, `echo '{"fieldErrors":[{"field":"feeds/ipv4.groups[0].feeds[0].url","message":"no s3cret-token here"}],"faults":["broken"],"sets":[]}'; exit 1`)
-	if err := os.Remove(filepath.Join(root, "share/list_scripts/ip_pre_AWS_EU.star")); err != nil {
+	c, root := fake(t, `echo '{"fieldErrors":[{"field":"feeds/ipv4.groups[0].feeds[0].url","message":"no s3cret-token here","code":"from_the_future"},
+		{"field":"feeds/ipv4.groups[0].feeds[1].credential","message":"x","code":"reserved_header","params":{"header":"s3cret-token"}},
+		{"field":"feeds/ipv4.groups[0].feeds[1].credential","message":"without its param","code":"repeated_header"},
+		{"field":"feeds/ipv4.groups[0].feeds[2].url","message":"must match","code":"pattern_mismatch","params":{"pattern":"x"}},
+		{"field":"feeds/ipv4.groups[0].feeds[2].header","message":"x","code":"reserved_value","params":{"value":"x"}},
+		{"field":"extras.ipinfoToken","message":"\"ipinfo-token\" is reserved","code":"reserved_value","params":{"value":"ipinfo-token"}}],"faults":["broken"],"sets":[]}'; exit 1`)
+	if err := os.Remove(filepath.Join(root, "share/list_scripts/ip_pre_pfB_AWS_EU.star")); err != nil {
 		t.Fatal(err)
 	}
-	r, err := c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"script":"ip_pre_AWS_EU.star"`, `"script":"ip_pre_AWS_EU.star","postScript":"ip_post_gone.star"`, 1)), secrets)
-	if err != nil || len(r.Problems) != 4 || len(r.Sets) != 0 {
+	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
+	if err != nil || len(r.Problems) != 8 || len(r.Sets) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	for i, want := range []struct {
 		path string
 		key  msg.Key
-	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/script", scriptMissing}, {"/pfblockerng/ipLists/0/postScript", scriptMissing}} {
+	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng/ipLists/0/feeds/1/credential", headerReserved}, {"/pfblockerng/ipLists/0/feeds/1/credential", refused},
+		{"/pfblockerng/ipLists/0/feeds/2/source", characters}, {"/pfblockerng/ipLists/0/feeds/2/name", nameReserved}, {"/pfblockerng/ipSettings/ipinfoToken", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/script", scriptMissing}} {
 		if p := r.Problems[i]; p.Path != want.path || p.Message.Key != want.key {
 			t.Errorf("%+v", p)
 		}
 	}
-	if d := r.Problems[0].Message.Params["detail"]; d != "no *** here" {
-		t.Errorf("detail %q", d)
+	for i, want := range map[int]string{0: "no *** here", 1: "***", 5: `"***" is reserved`} {
+		if p := r.Problems[i].Message.Params; p["detail"] != want && p["header"] != want {
+			t.Errorf("%d: %v", i, p)
+		}
+	}
+}
+
+// Each code of Core's check that a saved configuration can end with has its text: a code that loses it fails here.
+func TestCheckEveryCode(t *testing.T) {
+	codes := []struct {
+		code, field, header string
+		key                 msg.Key
+	}{
+		{"api_key_placeholder", "url", "", keyPlaceholder}, {"authorization_and_basic", "url", "", basicAndAuthorization},
+		{"credential_field_in_host", "url", "", fieldInHost}, {"credentials_in_url", "url", "", credentialsInSource},
+		{"credentials_need_http", "url", "", headersNeedHTTP}, {"credentials_need_scheme", "url", "", schemeRequired},
+		{"duplicate_key", "url", "", twice}, {"invalid_header_name", "url", "", headerName}, {"invalid_proxy_url", "url", "", proxyURL},
+		{"local_path", "url", "", localSource}, {"pattern_mismatch", "url", "", characters}, {"reserved_group_name", "url", "", nameReserved},
+		{"url_required", "url", "", sourceRequired}, {"reserved_value", "header", "", nameReserved},
+		{"invalid_header_value", "url", "X-A", headerValue}, {"repeated_header", "url", "X-A", headerTwice}, {"reserved_header", "url", "X-A", headerReserved},
+	}
+	var errs []string
+	for _, c := range codes {
+		params := "{}"
+		if c.header != "" {
+			params = `{"header":"` + c.header + `"}`
+		}
+		errs = append(errs, `{"field":"feeds/ipv4.groups[0].feeds[0].`+c.field+`","message":"x","code":"`+c.code+`","params":`+params+`}`)
+	}
+	c, _ := fake(t, `echo '{"fieldErrors":[`+strings.Join(errs, ",")+`],"sets":[]}'; exit 1`)
+	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
+	if err != nil || len(r.Problems) < len(codes) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	for i, want := range codes {
+		if p := r.Problems[i]; p.Message.Key != want.key || want.header != "" && p.Message.Params["header"] != want.header {
+			t.Errorf("%s: %+v", want.code, p.Message)
+		}
 	}
 }
 
@@ -473,14 +522,42 @@ func TestRealCore(t *testing.T) {
 			}
 		}
 	}
-	bad := strings.NewReplacer(`"minute":45`, `"minute":44`, `"name":"Off"`, `"name":"DNSBLIP"`, `http://p.example:3128`, `http://p.example`, `https://y.example/a`, `/etc/passwd`).Replace(declaration)
-	if r, err = c.Check(t.Context(), json.RawMessage(bad), secrets); err != nil || len(r.Problems) == 0 {
-		t.Fatalf("%+v %v", r, err)
+	// Each thing that a saved configuration can still have wrong, and its text's key.
+	declare := func(list, feed, settings string) string {
+		return `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"` + list + `","enabled":true,"family":"ipv4","action":"alias","update":{"every":"daily"},"feeds":[{"name":"a","format":"auto","state":"enabled",` + feed + `}]}],
+			"credentials":[{"id":"crd_1","secrets":{"key":{"secret":"ft"},"user":{"secret":"fu"}}}],
+			"ipSettings":{"scheduledUpdates":true,"updateAt":{"weekday":7,"hour":0,"minute":0}` + settings + `}}}`
 	}
-	for _, p := range r.Problems {
-		t.Logf("%s: %v", p.Path, p.Message)
-		if p.Path == "/pfblockerng" {
-			t.Errorf("%v has no place in the declaration", p.Message)
+	const good = `"source":"https://x.example/"`
+	header := func(name, value string) string {
+		return good + `,"credential":"crd_1","headers":[{"name":"` + name + `","value":"` + value + `"}]`
+	}
+	for _, wrong := range []struct {
+		declaration, path string
+		key               msg.Key
+	}{
+		{declare("DNSBLIP", good, ""), "/ipLists/0/name", nameReserved},
+		{declare("Mine", good+`},{"name":"pfB_Top","format":"auto","state":"enabled",`+good, ""), "/ipLists/0/feeds/1/name", nameReserved},
+		{declare("Mine", `"source":""`, ""), "/ipLists/0/feeds/0/source", sourceRequired},
+		{declare("Mine", `"source":"/etc/passwd"`, ""), "/ipLists/0/feeds/0/source", localSource},
+		{declare("Mine", `"source":"https://u:p@x.example/"`, ""), "/ipLists/0/feeds/0/source", credentialsInSource},
+		{declare("Mine", `"source":"https://x.example/_API_KEY_"`, ""), "/ipLists/0/feeds/0/source", keyPlaceholder},
+		{declare("Mine", `"source":"https://x.example/<a>"`, ""), "/ipLists/0/feeds/0/source", characters},
+		{declare("Mine", `"source":"https://{key}.example/","credential":"crd_1"`, ""), "/ipLists/0/feeds/0/credential", fieldInHost},
+		{declare("Mine", `"source":"ftp://x.example/","credential":"crd_1","headers":[{"name":"X","value":"y"}]`, ""), "/ipLists/0/feeds/0/credential", headersNeedHTTP},
+		{declare("Mine", `"source":"x.example/","credential":"crd_1","userField":"user"`, ""), "/ipLists/0/feeds/0/credential", schemeRequired},
+		{declare("Mine", header("X Y", "z"), ""), "/ipLists/0/feeds/0/credential", headerName},
+		{declare("Mine", header("Host", "z"), ""), "/ipLists/0/feeds/0/credential", headerReserved},
+		{declare("Mine", header(`X","value":"y"},{"name":"x`, "z"), ""), "/ipLists/0/feeds/0/credential", headerTwice},
+		{declare("Mine", header(`X","value":"y"},{"name":"X`, "z"), ""), "/ipLists/0/feeds/0/headers/1", twice},
+		{declare("Mine", header("X", `z\u0001`), ""), "/ipLists/0/feeds/0/credential", headerValue},
+		{declare("Mine", header("Authorization", "z")+`,"userField":"user"`, ""), "/ipLists/0/feeds/0/credential", basicAndAuthorization},
+		{declare("Mine", good, `,"allowedHosts":["10.0.0.0/8","10.0.0.0/8"]`), "/ipSettings/allowedHosts/1", twice},
+		{declare("Mine", good, `,"proxy":{"url":"http://x"}`), "/ipSettings/proxy/url", proxyURL},
+	} {
+		r, err := c.Check(t.Context(), json.RawMessage(wrong.declaration), secrets)
+		if err != nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng"+wrong.path || r.Problems[0].Message.Key != wrong.key {
+			t.Errorf("%s: %+v %v", wrong.key, r, err)
 		}
 	}
 }

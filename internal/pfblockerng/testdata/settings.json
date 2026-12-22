@@ -101,7 +101,7 @@
             "listClass": "deny",
             "name": "Abuse",
             "postScript": "",
-            "preScript": "ip_pre_AWS_EU.star",
+            "preScript": "ip_pre_pfB_AWS_EU.star",
             "statesRemoval": true,
             "suppressionCidr": 0,
             "updateFrequency": "EveryDay",
@@ -171,6 +171,7 @@
         "proxyUnusable": false,
         "proxyUrl": "http://p.example:3128",
         "proxyUser": "u",
+        "requireConverterScripts": true,
         "scheduledWorkDisabled": false,
         "selfAddresses": [],
         "skipFeedLimit": 3,
@@ -251,5 +252,5 @@
       }
     }
   },
-  "revision": 3352886787891709
+  "revision": 3687611392437801
 }
