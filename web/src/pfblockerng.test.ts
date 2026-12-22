@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import { ApiError } from './api';
+import {
+  checkList, latestCheck, listDraftOf, listErrors, listPayload, newFeedDraft, secretPayload, settingsErrors, settingsPayload, slotLabel,
+  type PfbIPList, type PfbIPSettings, type PfbStatus,
+} from './pfblockerng';
+
+const stored = { secret: 'pfb_proxy_0a1b', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '3' };
+
+const list: PfbIPList = {
+  id: 'ipl_1', name: 'Spamhaus', description: 'DROP', enabled: true, family: 'ipv4', action: 'deny',
+  inbound: { zones: ['zon_wan'] }, outbound: {}, update: { every: 'weekly', at: { weekday: 2, hour: 3, minute: 15 } },
+  downloadFrom: '192.0.2.1', script: 'lsc_1', entries: '198.51.100.0/24\n', resolveEntries: true,
+  feeds: [{ name: 'drop', source: 'https://example.com/drop.txt', format: 'auto', state: 'enabled', credential: 'fcr_1', userField: 'user', passwordField: 'pass', headers: [{ name: 'X-Key', value: '{key}' }] }],
+};
+
+const refusal = (...paths: string[]) => new ApiError(422, 'VALIDATION_FAILED', 'refused', paths.map((path) => ({ path, message: `bad ${path}` })));
+
+describe('pfblockerng', () => {
+  it('round-trips a saved list', () => {
+    // toEqual takes an undefined id as none: the write carries no id.
+    expect(listPayload(listDraftOf(list, 'ipv6'))).toEqual({ ...list, id: undefined });
+  });
+
+  it('leaves out what does not apply: rules of an alias list, credentials of a whois feed', () => {
+    const d = listDraftOf(list, 'ipv4');
+    const alias = listPayload({ ...d, action: 'alias', contents: 'deny', feeds: [{ ...d.feeds[0], format: 'whois' }] });
+    expect(alias.inbound).toBeUndefined();
+    expect(alias.outbound).toBeUndefined();
+    expect(alias.contents).toBe('deny');
+    expect(alias.feeds?.[0]).toEqual({ name: 'drop', source: 'https://example.com/drop.txt', format: 'whois', state: 'enabled' });
+    // Not and an own time say nothing without addresses or a schedule.
+    const plain = listPayload({ ...d, inbound: { ...d.inbound, not: true, addresses: [] }, every: 'never' });
+    expect(plain.inbound).toEqual({ zones: ['zon_wan'] });
+    expect(plain.update).toEqual({ every: 'never' });
+  });
+
+  it('starts a new list as a daily Deny list that blocks what arrives', () => {
+    const payload = listPayload({ ...listDraftOf(undefined, 'ipv6'), name: 'x', entries: '2001:db8::/32' });
+    expect(payload).toEqual({ name: 'x', enabled: true, family: 'ipv6', action: 'deny', inbound: {}, update: { every: 'daily' }, entries: '2001:db8::/32' });
+  });
+
+  it('checks the name, a direction, feeds and an empty list before saving', () => {
+    const d = { ...listDraftOf(undefined, 'ipv4'), name: 'bad name', inbound: { ...listDraftOf(undefined, 'ipv4').inbound, on: false }, feeds: [newFeedDraft()] };
+    expect([...checkList(d).keys()]).toEqual(['name', 'action', 'feeds/0/name', 'feeds/0/source']);
+    expect([...checkList({ ...d, name: 'ok', action: 'alias', feeds: [] }).keys()]).toEqual(['feeds']);
+    expect(checkList({ ...d, name: 'ok', action: 'alias', feeds: [], enabled: false }).size).toBe(0);
+  });
+
+  it('puts refusals at the fields of this list only', () => {
+    const fields = listErrors(refusal('/pfblockerng/ipLists/2/feeds/0/source', '/feeds/1/headers/0/value', '/pfblockerng/ipLists/0/name', '/pfblockerng/credentials/0/secrets/key', '/inbound/addresses/0'), 2);
+    expect(fields.get('feeds/0/source')).toBe('bad /pfblockerng/ipLists/2/feeds/0/source');
+    expect(fields.get('feeds/1/headers')).toBe('bad /feeds/1/headers/0/value');
+    expect(fields.get('inbound/addresses')).toBe('bad /inbound/addresses/0');
+    expect(fields.get('')).toBe('bad /pfblockerng/ipLists/0/name bad /pfblockerng/credentials/0/secrets/key');
+    expect(settingsErrors(refusal('/pfblockerng/ipSettings/proxy/url', '/applyWindow')).get('proxy/url')).toBe('bad /pfblockerng/ipSettings/proxy/url');
+  });
+
+  it('writes the saved settings back with their secrets kept, and a change over them', () => {
+    const saved: PfbIPSettings = { place: 'ownFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true,
+      allowedHosts: ['192.0.2.1'], proxy: { url: 'http://proxy:3128', username: 'u', password: stored }, ipinfoToken: { ...stored, secret: 'pfb_ipinfo_1' } };
+    expect(settingsPayload(saved, { scheduledUpdates: false, allowedHosts: undefined })).toEqual({
+      place: 'ownFirst', scheduledUpdates: false, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true,
+      proxy: { url: 'http://proxy:3128', username: 'u', password: {} }, ipinfoToken: {},
+    });
+    // Without saved settings, Core's defaults are written.
+    expect(settingsPayload(null, {})).toEqual({ place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true });
+  });
+
+  it('sets a secret typed, keeps one stored, and leaves out one never stored', () => {
+    expect(secretPayload(' s3cret ', stored, 'pfb_proxy')).toEqual({ secret: 'pfb_proxy_0a1b', set: 's3cret', expectedVersion: '3' });
+    expect(secretPayload('', stored, 'pfb_proxy')).toEqual({});
+    expect(secretPayload('', undefined, 'pfb_proxy')).toBeUndefined();
+    expect(secretPayload('new', undefined, 'pfb_proxy')).toMatchObject({ secret: expect.stringMatching(/^pfb_proxy_[0-9a-f]{12}$/), set: 'new', expectedVersion: '0' });
+  });
+
+  it('reads the latest check of a list, and odd status as none', () => {
+    const status = { lists: [{ id: 'ipl_1', name: 'x', family: 'ipv4', feeds: [{ name: 'a', checkedAt: '2026-12-20T10:00:00Z' }, { name: 'b', checkedAt: '2026-12-21T10:00:00Z' }, { name: 'c', checkedAt: null }] }] } as PfbStatus;
+    expect(latestCheck(status, 'ipl_1')).toBe('2026-12-21T10:00:00Z');
+    expect(latestCheck(status, 'ipl_2')).toBe('');
+    expect(latestCheck({ lists: null } as unknown as PfbStatus, 'ipl_1')).toBe('');
+    expect(latestCheck(undefined, 'ipl_1')).toBe('');
+  });
+
+  it('names a quarter hour of the week, and an odd one as the default', () => {
+    expect(slotLabel({ weekday: 1, hour: 3, minute: 15 })).toBe('Monday at 03:15');
+    expect(slotLabel({ weekday: 9, hour: 3, minute: 15 })).toBe('Sunday at 00:00');
+  });
+});

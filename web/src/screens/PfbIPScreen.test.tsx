@@ -1,0 +1,144 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router';
+import { ApiClient } from '../api';
+import type { PfbIPList, PfbStatus } from '../pfblockerng';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { session } from '../test/fixtures';
+import { render } from '../test/render';
+import { setTimeZone } from '../timezone';
+import type { Snapshot } from '../types';
+import { PfbIPScreen } from './PfbIPScreen';
+
+const allCaps = ['configuration.read', 'configuration.write', 'status.read'];
+
+const snapshot: Snapshot = { state: 'saved', savedVersion: '8', value: { links: [], segments: [], zones: [{ id: 'zon_wan', name: 'wan' }] } };
+
+const deny: PfbIPList = { id: 'ipl_1', name: 'Drop', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, update: { every: 'daily' }, feeds: [{ name: 'drop', source: 'https://example.com/drop.txt', format: 'auto', state: 'enabled' }] };
+const fresh: PfbIPList = { id: 'ipl_2', name: 'Fresh', enabled: true, family: 'ipv4', action: 'permit', inbound: { zones: ['zon_wan'] }, update: { every: 'never' }, entries: '192.0.2.1' };
+const v6: PfbIPList = { id: 'ipl_3', name: 'Six', enabled: true, family: 'ipv6', action: 'alias', update: { every: 'weekly' }, feeds: [{ name: 'six', source: 'https://example.com/6.txt', format: 'auto', state: 'enabled' }] };
+const unsaved: PfbIPList = { id: 'ipl_4', name: 'Later', enabled: true, family: 'ipv4', action: 'match', outbound: {}, update: { every: '1h' }, entries: '198.51.100.7' };
+
+const ordered = (...items: PfbIPList[]) => ({ state: 'saved', savedVersion: '8', version: '5', items: items.map((value) => ({ value, version: '2' })) });
+const empty = { state: 'saved', savedVersion: '8', items: [] };
+
+const status: PfbStatus = {
+  enabled: true, core: true, outpost: true, updating: false, update: null, waiting: true, applyPending: false, nextUpdate: '2026-12-22T10:15:00Z', nextScheduled: null,
+  lists: [
+    { id: 'ipl_1', name: 'Drop', family: 'ipv4', feeds: [{ name: 'drop', checkedAt: '2026-12-21T08:00:00Z' }] },
+    { id: 'ipl_2', name: 'Fresh', family: 'ipv4', feeds: [] },
+  ],
+  failures: [{ id: 'ipl_1', name: 'Drop', family: 'ipv4', feed: 'drop', since: '2026-12-21T09:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.httpStatus', params: { status: 404 } }, oldSource: true }],
+};
+
+function renderIP(caps = allCaps, onSaved = vi.fn()) {
+  const api = new ApiClient('');
+  api.setCSRFToken('csrf');
+  return render(<MemoryRouter><PfbIPScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
+}
+
+const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
+  '/api/v1/config': snapshot,
+  '/api/v1/config/pfblockerng/ipLists': ordered(deny, v6, fresh, unsaved),
+  '/api/v1/config/pfblockerng/scripts': empty,
+  '/api/v1/config/pfblockerng/credentials': empty,
+  '/api/v1/pfblockerng/status': status,
+  ...extra,
+} as Parameters<typeof fetchRoutes>[0]);
+
+const rowOf = (name: string) => screen.getByText(name, { selector: 'p' }).closest('tr')!;
+const cell = (row: HTMLElement, label: string) => row.querySelector<HTMLElement>(`[data-label="${label}"]`)!;
+
+describe('PfbIPScreen', () => {
+  beforeEach(() => setTimeZone('UTC'));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists a family in Core\'s order with what the status knows of each list', async () => {
+    routes();
+    renderIP();
+    await screen.findByText('Drop');
+    const rows = within(screen.getByRole('table', { name: 'IPv4 lists' })).getAllByRole('row').slice(1);
+    expect(rows.map((r) => cell(r, 'Name').textContent)).toEqual(['Drop', 'Fresh', 'Later']);
+    expect(cell(rowOf('Drop'), 'State').textContent).toContain('Last checked 2026-12-21 08:00');
+    expect(cell(rowOf('Drop'), 'State').textContent).toContain('The server sent no list. It answered with HTTP status 404.');
+    expect(cell(rowOf('Drop'), 'State').textContent).toContain('Any entries it has are from before its source was changed.');
+    expect(cell(rowOf('Fresh'), 'State').textContent).toBe('Empty until its first Update');
+    expect(cell(rowOf('Later'), 'State').textContent).toBe('Not in effect yet: review and apply the changes');
+    expect(cell(rowOf('Fresh'), 'Action').textContent).toBe('PermitInbound, narrowed');
+    fireEvent.click(screen.getByRole('tab', { name: 'IPv6' }));
+    expect(await screen.findByText('Six')).toBeInTheDocument();
+    expect(cell(rowOf('Six'), 'Action').textContent).toBe('AliasNo rule');
+  });
+
+  it('shows a viewer the lists without changing them, and odd status without breaking', async () => {
+    routes({ '/api/v1/pfblockerng/status': { ...status, lists: null, failures: null } });
+    renderIP(['configuration.read']);
+    await screen.findByText('Drop');
+    expect(screen.queryByRole('button', { name: /Add IPv4 list|Edit|Delete|Change order/ })).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(cell(rowOf('Drop'), 'On').textContent).toBe('on');
+  });
+
+  it('adds a list with a feed, and shows a refusal of Core at its field', async () => {
+    let body: unknown;
+    const fetch = routes({
+      'POST /api/v1/config/pfblockerng/ipLists': (init: RequestInit) => {
+        body = JSON.parse(String(init.body));
+        return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipLists/4/feeds/0/source', message: 'The address of a local file starts with file:///var/lib/pfblockerng/feeds/.' }] } });
+      },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add IPv4 list' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText('Empty until its first Update')).toBeInTheDocument();
+    fireEvent.change(within(drawer).getByRole('textbox', { name: /^Name/ }), { target: { value: 'Local' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add feed' }));
+    fireEvent.change(within(drawer).getAllByRole('textbox', { name: /^Name/ })[1], { target: { value: 'mine' } });
+    fireEvent.change(within(drawer).getByRole('textbox', { name: 'Source' }), { target: { value: 'file:///etc/passwd' } });
+    expect(within(drawer).getByText(/No backup holds the file of a local feed/)).toBeInTheDocument();
+    // A local feed signs in nowhere.
+    expect(within(drawer).queryByRole('switch', { name: /Sign in/ })).toBeNull();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
+    expect(await within(drawer).findByText('The address of a local file starts with file:///var/lib/pfblockerng/feeds/.')).toBeInTheDocument();
+    expect(within(drawer).getByRole('textbox', { name: 'Source' })).toHaveAttribute('aria-invalid', 'true');
+    expect(body).toEqual({ name: 'Local', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, update: { every: 'daily' }, feeds: [{ name: 'mine', source: 'file:///etc/passwd', format: 'auto', state: 'enabled' }] });
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true);
+  });
+
+  it('says what a Permit list does not open, and what an alias list is for', async () => {
+    routes();
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 2, Fresh' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText('Only traffic through the firewall')).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('radio', { name: 'Alias' }));
+    expect(within(drawer).queryByText('Only traffic through the firewall')).toBeNull();
+    expect(within(drawer).queryByRole('switch', { name: /Inbound/ })).toBeNull();
+    expect(within(drawer).getByRole('combobox', { name: /Prepared as/ })).toBeInTheDocument();
+  });
+
+  it('saves the settings of all lists with their secrets kept', async () => {
+    const saved = { place: 'listsFirst', scheduledUpdates: false, updateAt: { weekday: 3, hour: 4, minute: 30 }, checkText: true, blockPrivateHosts: true,
+      ipinfoToken: { secret: 'pfb_ipinfo_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '2' } };
+    let put: { body: unknown; match: string | null } | undefined;
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        put = { body: JSON.parse(String(init.body)), match: new Headers(init.headers).get('If-Match') };
+        return jsonResponse(200, { value: saved, version: '5' });
+      },
+    });
+    const onSaved = vi.fn();
+    renderIP(allCaps, onSaved);
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    expect(screen.getByText(/Deny lists then do not filter forwarded ports/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Deny' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(put).toEqual({
+      match: '"pfblockerng.ipSettings.4"',
+      body: { place: 'ownFirst', combined: ['deny'], scheduledUpdates: false, updateAt: { weekday: 3, hour: 4, minute: 30 }, checkText: true, blockPrivateHosts: true, ipinfoToken: {} },
+    });
+  });
+});

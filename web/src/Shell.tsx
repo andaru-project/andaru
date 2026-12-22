@@ -31,6 +31,9 @@ import { LogsScreen } from './screens/LogsScreen';
 import { MetricsScreen } from './screens/MetricsScreen';
 import { NatScreen } from './screens/NatScreen';
 import { OpenVPNScreen } from './screens/OpenVPNScreen';
+import { PfbGeneralScreen } from './screens/PfbGeneralScreen';
+import { PfbIPScreen } from './screens/PfbIPScreen';
+import { PfbUpdateScreen } from './screens/PfbUpdateScreen';
 import { NotificationsScreen } from './screens/NotificationsScreen';
 import { PasswordDialog } from './screens/PasswordDialog';
 import { RolesScreen } from './screens/RolesScreen';
@@ -214,6 +217,14 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     },
     { label: t('nav.group.firewall'), items: [{ to: '/firewall/rules', label: t('nav.firewall.rules'), visible: canReadChanges }, { to: '/firewall/nat', label: t('nav.firewall.nat'), visible: canReadChanges }, { to: '/firewall/aliases', label: t('nav.firewall.aliases'), visible: canReadChanges }, { to: '/firewall/zones', label: t('nav.firewall.zones'), visible: canReadChanges }] },
     {
+      label: t('nav.group.pfblockerng'),
+      items: [
+        { to: '/pfblockerng/general', label: t('nav.pfblockerng.general'), visible: canReadChanges },
+        { to: '/pfblockerng/ip', label: t('nav.pfblockerng.ip'), visible: canReadChanges },
+        { to: '/pfblockerng/update', label: t('nav.pfblockerng.update'), visible: canReadChanges || canReadStatus },
+      ],
+    },
+    {
       label: t('nav.group.vpn'),
       items: [
         { to: '/vpn/wireguard', label: t('nav.vpn.wireguard'), visible: canReadChanges || capabilities.has('vpn.read') },
@@ -289,6 +300,9 @@ function ShellBody({ api, session, connected, onLogout, onSessionLost, onFactory
     ['/firewall/nat', <NatScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/firewall/aliases', <AliasesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/firewall/zones', <ZonesScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
+    ['/pfblockerng/general', <PfbGeneralScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
+    ['/pfblockerng/ip', <PfbIPScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
+    ['/pfblockerng/update', <PfbUpdateScreen api={api} session={session} onSessionLost={onSessionLost} />],
     ['/vpn/wireguard', <WireGuardScreen api={api} session={session} clientPrivateKeys={wgClientPrivateKeys} onClientPrivateKeysChange={setWgClientPrivateKeys} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/vpn/ipsec', <IPsecScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],
     ['/services/ddns', <DdnsScreen api={api} session={session} onSaved={() => void reloadChanges()} onSessionLost={onSessionLost} />],

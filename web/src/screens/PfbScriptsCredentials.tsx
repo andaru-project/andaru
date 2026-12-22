@@ -1,0 +1,329 @@
+import { Alert, Badge, Button, Group, Modal, PasswordInput, ScrollArea, Stack, Table, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { useState, type FormEvent } from 'react';
+import { ApiClient, ApiError, fieldErrors, saveFailure } from '../api';
+import { t } from '../i18n';
+import { secretPayload, type PfbCredentials, type PfbCredentialsWrite, type PfbIPList, type PfbScript } from '../pfblockerng';
+import type { SavedObject } from '../types';
+
+const mono = { input: 'mono-input' };
+
+// The path of a refusal below one object of a collection: its own write answers below it, the whole configuration's
+// validation names the collection, and a refusal of another object is the form's.
+function objectField(collection: string, index: number, field: RegExp) {
+  return (path: string) => {
+    const at = new RegExp(`^/pfblockerng/${collection}/(\\d+)(?=/|$)`).exec(path);
+    if (at && Number(at[1]) !== index) return '';
+    if (!at && path.startsWith('/pfblockerng/')) return '';
+    return field.exec(path.slice(at?.[0].length ?? 0).replace(/^\//, ''))?.[1] ?? '';
+  };
+}
+
+// --- Scripts
+
+const scriptName = /^ip_pre_[A-Za-z0-9_]{1,64}\.star$/;
+
+export function ScriptModal({ api, saved, index, onClose, onSaved, onSessionLost }: {
+  api: ApiClient; saved?: SavedObject<PfbScript>; index: number; onClose(): void; onSaved(script: SavedObject<PfbScript>): void; onSessionLost(): void;
+}) {
+  const [name, setName] = useState(saved?.value.name ?? 'ip_pre_');
+  const [description, setDescription] = useState(saved?.value.description ?? '');
+  const [content, setContent] = useState(saved?.value.content ?? '');
+  const [errors, setErrors] = useState(new Map<string, string>());
+  const [failure, setFailure] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const found = new Map<string, string>();
+    if (!scriptName.test(name.trim())) found.set('name', t('pfb.script.check.name'));
+    if (!content.trim()) found.set('content', t('pfb.script.check.content'));
+    if (found.size > 0) { setErrors(found); setFailure(''); return; }
+    setBusy(true);
+    setErrors(new Map());
+    setFailure('');
+    try {
+      const result = await api.savePfbScript({ name: name.trim(), ...(description.trim() ? { description } : {}), content }, saved);
+      onSaved(result);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return onSessionLost();
+      const fields = fieldErrors(error, objectField('scripts', index, /^(name|description|content)(?:\/|$)/));
+      setErrors(fields);
+      setFailure(saveFailure(error, fields, t('pfb.script.what')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal opened onClose={() => { if (!busy) onClose(); }} title={saved ? t('common.editNamed', { name: saved.value.name }) : t('pfb.script.add')} size="xl" centered lockScroll={false}
+      closeOnClickOutside={!busy} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
+      <form onSubmit={(e) => void submit(e)} noValidate>
+        <Stack>
+          {failure && <Alert color="red" role="alert" title={t('pfb.script.notSaved')}>{failure}</Alert>}
+          <Text size="sm" c="dimmed">{t('pfb.script.intro')}</Text>
+          <TextInput data-autofocus label={t('pfb.script.name')} description={t('pfb.script.nameHelp')} required classNames={mono} maxLength={76} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
+          <TextInput label={t('common.description')} maxLength={4096} value={description} error={errors.get('description')} onChange={(e) => setDescription(e.currentTarget.value)} />
+          <Textarea label={t('pfb.script.content')} description={t('pfb.script.contentHelp')} required classNames={mono} autosize minRows={8} maxRows={24} maxLength={65536}
+            spellCheck={false} value={content} error={errors.get('content')} onChange={(e) => setContent(e.currentTarget.value)} />
+          <Group justify="flex-end">
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={busy}>{t('common.save')}</Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
+  );
+}
+
+// --- Credentials
+
+interface FieldDraft { key: number; field: string; value: string; stored: boolean }
+let fieldKey = 0;
+const fieldName = /^[A-Za-z0-9_]{1,64}$/;
+
+export function CredentialsModal({ api, saved, index, onClose, onSaved, onSessionLost }: {
+  api: ApiClient; saved?: SavedObject<PfbCredentials>; index: number; onClose(): void; onSaved(credentials: SavedObject<PfbCredentials>): void; onSessionLost(): void;
+}) {
+  const stored = saved?.value.secrets ?? {};
+  const [name, setName] = useState(saved?.value.name ?? '');
+  const [description, setDescription] = useState(saved?.value.description ?? '');
+  const [fields, setFields] = useState<FieldDraft[]>(() => {
+    const kept = Object.keys(stored).sort().map((field) => ({ key: ++fieldKey, field, value: '', stored: Boolean(stored[field]?.isSet) }));
+    return kept.length > 0 ? kept : [{ key: ++fieldKey, field: 'key', value: '', stored: false }];
+  });
+  const [errors, setErrors] = useState(new Map<string, string>());
+  const [failure, setFailure] = useState('');
+  const [busy, setBusy] = useState(false);
+  const change = (key: number, value: Partial<FieldDraft>) => setFields((all) => all.map((f) => (f.key === key ? { ...f, ...value } : f)));
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const found = new Map<string, string>();
+    if (!name.trim()) found.set('name', t('pfb.credentials.check.name'));
+    if (fields.length === 0) found.set('secrets', t('pfb.credentials.check.none'));
+    const seen = new Set<string>();
+    for (const f of fields) {
+      if (!fieldName.test(f.field)) found.set(`secrets/${f.key}/field`, t('pfb.credentials.check.field'));
+      else if (seen.has(f.field)) found.set(`secrets/${f.key}/field`, t('pfb.credentials.check.twice'));
+      seen.add(f.field);
+      if (!f.stored && !f.value.trim()) found.set(`secrets/${f.key}/value`, t('pfb.credentials.check.value'));
+    }
+    if (found.size > 0) { setErrors(found); setFailure(''); return; }
+    const secrets: PfbCredentialsWrite['secrets'] = {};
+    for (const f of fields) {
+      const write = secretPayload(f.value, f.stored ? stored[f.field] : undefined, 'pfb_credential');
+      if (write) secrets[f.field] = write;
+    }
+    setBusy(true);
+    setErrors(new Map());
+    setFailure('');
+    try {
+      const result = await api.savePfbCredentials({ name: name.trim(), ...(description.trim() ? { description } : {}), secrets }, saved);
+      onSaved(result);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return onSessionLost();
+      const byField = new Map(fields.map((f) => [f.field, f.key]));
+      const refused = fieldErrors(error, objectField('credentials', index, /^(name|description|secrets(?:\/[A-Za-z0-9_]+)?)(?:\/|$)/));
+      const mapped = new Map<string, string>();
+      for (const [k, v] of refused) {
+        const field = k.startsWith('secrets/') ? byField.get(k.slice('secrets/'.length)) : undefined;
+        mapped.set(field !== undefined ? `secrets/${field}/value` : k, v);
+      }
+      setErrors(mapped);
+      setFailure(saveFailure(error, mapped, t('pfb.credentials.what')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal opened onClose={() => { if (!busy) onClose(); }} title={saved ? t('common.editNamed', { name: saved.value.name }) : t('pfb.credentials.add')} size="lg" centered lockScroll={false}
+      closeOnClickOutside={!busy} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
+      <form onSubmit={(e) => void submit(e)} noValidate>
+        <Stack>
+          {failure && <Alert color="red" role="alert" title={t('pfb.credentials.notSaved')}>{failure}</Alert>}
+          <Text size="sm" c="dimmed">{t('pfb.credentials.intro')}</Text>
+          <TextInput data-autofocus label={t('common.name')} required maxLength={128} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
+          <TextInput label={t('common.description')} maxLength={4096} value={description} error={errors.get('description')} onChange={(e) => setDescription(e.currentTarget.value)} />
+          <Stack gap="xs">
+            <Group justify="space-between">
+              <Text size="sm" fw={500}>{t('pfb.credentials.fields')}</Text>
+              <Button size="compact-xs" variant="light" disabled={fields.length >= 16} onClick={() => setFields((all) => [...all, { key: ++fieldKey, field: '', value: '', stored: false }])}>{t('pfb.credentials.addField')}</Button>
+            </Group>
+            <Text size="xs" c="dimmed">{t('pfb.credentials.fieldsHelp', { example: '{field}' })}</Text>
+            {fields.map((f, i) => (
+              <Group key={f.key} align="flex-start" gap="xs" wrap="wrap">
+                <TextInput className="grow" classNames={mono} aria-label={t('pfb.credentials.fieldName', { number: i + 1 })} placeholder={t('pfb.credentials.fieldPlaceholder')}
+                  readOnly={f.stored} value={f.field} error={errors.get(`secrets/${f.key}/field`)} onChange={(e) => change(f.key, { field: e.currentTarget.value })} />
+                <PasswordInput className="grow" autoComplete="new-password" aria-label={t('pfb.credentials.fieldValue', { number: i + 1 })}
+                  placeholder={f.stored ? t('pfb.secret.keep') : t('pfb.credentials.valuePlaceholder')} value={f.value} error={errors.get(`secrets/${f.key}/value`)}
+                  onChange={(e) => change(f.key, { value: e.currentTarget.value })} />
+                <Button size="compact-xs" variant="subtle" color="red" mt={6} aria-label={t('pfb.credentials.removeField', { number: i + 1 })}
+                  onClick={() => setFields((all) => all.filter((x) => x.key !== f.key))}>{t('common.remove')}</Button>
+              </Group>
+            ))}
+            {errors.get('secrets') && <Text size="xs" className="error-text" role="alert">{errors.get('secrets')}</Text>}
+          </Stack>
+          <Group justify="flex-end">
+            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="submit" loading={busy}>{t('common.save')}</Button>
+          </Group>
+        </Stack>
+      </form>
+    </Modal>
+  );
+}
+
+// --- The two sections of IP › General
+
+interface SectionProps<T> {
+  api: ApiClient;
+  items: Array<SavedObject<T>>;
+  lists: PfbIPList[];
+  canWrite: boolean;
+  onChanged(): void;
+  onSessionLost(): void;
+}
+
+function useDelete(onChanged: () => void, onSessionLost: () => void) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function remove(send: () => Promise<unknown>, what: string): Promise<boolean> {
+    setBusy(true);
+    setError('');
+    try {
+      await send();
+      onChanged();
+      return true;
+    } catch (requestError) {
+      if (requestError instanceof ApiError && requestError.status === 401) { onSessionLost(); return false; }
+      setError(saveFailure(requestError, new Map(), what));
+      onChanged();
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { error, setError, busy, remove };
+}
+
+function DeleteModal({ name, busy, title, onCancel, onConfirm }: { name?: string; busy: boolean; title: string; onCancel(): void; onConfirm(): void }) {
+  return (
+    <Modal opened={name !== undefined} onClose={() => { if (!busy) onCancel(); }} title={title} centered lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
+      <Stack>
+        <Text>{t('pfb.delete.confirm', { name: name ?? '' })}</Text>
+        <Group justify="flex-end">
+          <Button variant="default" disabled={busy} onClick={onCancel}>{t('common.cancel')}</Button>
+          <Button color="red" loading={busy} onClick={onConfirm}>{title}</Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+const listNames = (lists: PfbIPList[], uses: (l: PfbIPList) => boolean) => lists.filter(uses).map((l) => l.name);
+
+export function ScriptsSection({ api, items, lists, canWrite, onChanged, onSessionLost }: SectionProps<PfbScript>) {
+  const [editing, setEditing] = useState<SavedObject<PfbScript> | 'new'>();
+  const [deleting, setDeleting] = useState<SavedObject<PfbScript>>();
+  const { error, setError, busy, remove } = useDelete(onChanged, onSessionLost);
+  return (
+    <Stack gap="xs" component="section" aria-labelledby="pfb-scripts">
+      <Group justify="space-between" align="flex-end">
+        <Title order={3} size="h5" id="pfb-scripts">{t('pfb.scripts.title')}</Title>
+        {canWrite && <Button size="xs" variant="default" disabled={items.length >= 32} onClick={() => setEditing('new')}>{t('pfb.script.add')}</Button>}
+      </Group>
+      <Text size="sm" c="dimmed">{t('pfb.scripts.intro')}</Text>
+      {error && <Alert color="red" role="alert" title={t('pfb.delete.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
+      {items.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.scripts.none')}</Text> : (
+        <ScrollArea>
+          <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.scripts.title')}>
+            <Table.Thead><Table.Tr><Table.Th>{t('pfb.script.name')}</Table.Th><Table.Th>{t('pfb.scripts.usedBy')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
+            <Table.Tbody>
+              {items.map((item) => {
+                const used = listNames(lists, (l) => l.script === item.value.id);
+                return (
+                  <Table.Tr key={item.value.id}>
+                    <Table.Td data-label={t('pfb.script.name')}><Text size="sm" ff="monospace">{item.value.name}</Text>{item.value.description && <Text size="xs" c="dimmed">{item.value.description}</Text>}</Table.Td>
+                    <Table.Td data-label={t('pfb.scripts.usedBy')}>{used.length > 0 ? <Group gap={4}>{used.map((n, i) => <Badge key={`${n}-${i}`} variant="default" tt="none">{n}</Badge>)}</Group> : <Text size="sm" c="dimmed">{t('pfb.scripts.unused')}</Text>}</Table.Td>
+                    {canWrite && (
+                      <Table.Td>
+                        <Group gap="xs" wrap="nowrap">
+                          <Button size="compact-xs" variant="default" aria-label={t('common.editNamed', { name: item.value.name })} onClick={() => setEditing(item)}>{t('common.edit')}</Button>
+                          <Button size="compact-xs" variant="subtle" color="red" disabled={used.length > 0} title={used.length > 0 ? t('pfb.scripts.inUse') : undefined}
+                            aria-label={t('common.deleteNamed', { name: item.value.name })} onClick={() => setDeleting(item)}>{t('common.delete')}</Button>
+                        </Group>
+                      </Table.Td>
+                    )}
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+        </ScrollArea>
+      )}
+      {!canWrite && items.length > 0 && <Text size="xs" c="dimmed">{t('pfb.scripts.readOnly')}</Text>}
+      {editing && (
+        <ScriptModal api={api} saved={editing === 'new' ? undefined : editing} index={editing === 'new' ? items.length : items.findIndex((i) => i.value.id === editing.value.id)}
+          onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onSaved={() => { setEditing(undefined); onChanged(); }} />
+      )}
+      <DeleteModal name={deleting?.value.name} busy={busy} title={t('pfb.script.delete')} onCancel={() => setDeleting(undefined)}
+        onConfirm={() => { const d = deleting!; void remove(() => api.deletePfbScript(d.value.id, d.version), t('pfb.script.what')).then(() => setDeleting(undefined)); }} />
+    </Stack>
+  );
+}
+
+export function CredentialsSection({ api, items, lists, canWrite, onChanged, onSessionLost }: SectionProps<PfbCredentials>) {
+  const [editing, setEditing] = useState<SavedObject<PfbCredentials> | 'new'>();
+  const [deleting, setDeleting] = useState<SavedObject<PfbCredentials>>();
+  const { error, setError, busy, remove } = useDelete(onChanged, onSessionLost);
+  return (
+    <Stack gap="xs" component="section" aria-labelledby="pfb-credentials">
+      <Group justify="space-between" align="flex-end">
+        <Title order={3} size="h5" id="pfb-credentials">{t('pfb.credentials.title')}</Title>
+        {canWrite && <Button size="xs" variant="default" onClick={() => setEditing('new')}>{t('pfb.credentials.add')}</Button>}
+      </Group>
+      <Text size="sm" c="dimmed">{t('pfb.credentials.sectionIntro')}</Text>
+      {error && <Alert color="red" role="alert" title={t('pfb.delete.failed')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
+      {items.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.credentials.none')}</Text> : (
+        <ScrollArea>
+          <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.credentials.title')}>
+            <Table.Thead><Table.Tr><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.credentials.fields')}</Table.Th><Table.Th>{t('pfb.scripts.usedBy')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
+            <Table.Tbody>
+              {items.map((item) => {
+                const used = listNames(lists, (l) => (l.feeds ?? []).some((f) => f.credential === item.value.id));
+                const secrets = Object.entries(item.value.secrets ?? {});
+                return (
+                  <Table.Tr key={item.value.id}>
+                    <Table.Td data-label={t('common.name')}><Text size="sm" fw={600}>{item.value.name}</Text>{item.value.description && <Text size="xs" c="dimmed">{item.value.description}</Text>}</Table.Td>
+                    <Table.Td data-label={t('pfb.credentials.fields')}>
+                      <Group gap={4}>{secrets.map(([field, view]) => <Badge key={field} variant="light" color={view?.isSet ? 'gray' : 'orange'} tt="none" ff="monospace">{view?.isSet ? field : t('pfb.credentials.unresolved', { field })}</Badge>)}</Group>
+                    </Table.Td>
+                    <Table.Td data-label={t('pfb.scripts.usedBy')}>{used.length > 0 ? <Group gap={4}>{used.map((n, i) => <Badge key={`${n}-${i}`} variant="default" tt="none">{n}</Badge>)}</Group> : <Text size="sm" c="dimmed">{t('pfb.scripts.unused')}</Text>}</Table.Td>
+                    {canWrite && (
+                      <Table.Td>
+                        <Group gap="xs" wrap="nowrap">
+                          <Button size="compact-xs" variant="default" aria-label={t('common.editNamed', { name: item.value.name })} onClick={() => setEditing(item)}>{t('common.edit')}</Button>
+                          <Button size="compact-xs" variant="subtle" color="red" disabled={used.length > 0} title={used.length > 0 ? t('pfb.credentials.inUse') : undefined}
+                            aria-label={t('common.deleteNamed', { name: item.value.name })} onClick={() => setDeleting(item)}>{t('common.delete')}</Button>
+                        </Group>
+                      </Table.Td>
+                    )}
+                  </Table.Tr>
+                );
+              })}
+            </Table.Tbody>
+          </Table>
+        </ScrollArea>
+      )}
+      {editing && (
+        <CredentialsModal api={api} saved={editing === 'new' ? undefined : editing} index={editing === 'new' ? items.length : items.findIndex((i) => i.value.id === editing.value.id)}
+          onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onSaved={() => { setEditing(undefined); onChanged(); }} />
+      )}
+      <DeleteModal name={deleting?.value.name} busy={busy} title={t('pfb.credentials.delete')} onCancel={() => setDeleting(undefined)}
+        onConfirm={() => { const d = deleting!; void remove(() => api.deletePfbCredentials(d.value.id, d.version), t('pfb.credentials.what')).then(() => setDeleting(undefined)); }} />
+    </Stack>
+  );
+}
