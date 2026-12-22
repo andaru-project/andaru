@@ -141,7 +141,6 @@ export const ruleLists = (snapshot: Pick<Snapshot, 'value'>) => {
   ];
 };
 
-
 // aliasListLabel is what a found address alias or list is called: a combined list by its ID, as the engine gives it no name to show.
 export const aliasListLabel = ({ id, name, family }: { id: string; name: string; family?: 'ipv4' | 'ipv6' | '' }) => {
   const combined = pfbClasses.find((c) => id === `combined:${c}`);

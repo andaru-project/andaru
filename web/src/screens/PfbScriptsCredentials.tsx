@@ -12,8 +12,9 @@ const mono = { input: 'mono-input' };
 
 const scriptName = /^ip_pre_[A-Za-z0-9_]{1,64}\.star$/;
 
-export function ScriptModal({ api, saved, index, onClose, onSaved, onSessionLost, readOnly = false }: {
-  api: ApiClient; saved?: SavedObject<PfbScript>; index: number; onClose(): void; onSaved(script: SavedObject<PfbScript>): void; onSessionLost(): void; readOnly?: boolean;
+export function ScriptModal({ api, saved, index, onClose, onSaved, onConflict, onSessionLost, readOnly = false }: {
+  // onConflict: a save met a change made elsewhere; the page reads again, as for a list.
+  api: ApiClient; saved?: SavedObject<PfbScript>; index: number; onClose(): void; onSaved(script: SavedObject<PfbScript>): void; onConflict(): void; onSessionLost(): void; readOnly?: boolean;
 }) {
   const [name, setName] = useState(saved?.value.name ?? 'ip_pre_');
   const [description, setDescription] = useState(saved?.value.description ?? '');
@@ -40,6 +41,7 @@ export function ScriptModal({ api, saved, index, onClose, onSaved, onSessionLost
       onSaved(result);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
+      if (error instanceof ApiError && (error.status === 412 || error.status === 404)) onConflict();
       const fields = pfbErrors(error, 'scripts', index, /^(name|description|content)(?:\/|$)/);
       setErrors(fields);
       setFailure(saveFailure(error, fields, t('pfb.script.what')));
@@ -80,8 +82,8 @@ interface FieldDraft { key: number; field: string; value: string; stored: boolea
 let fieldKey = 0;
 const fieldName = /^[A-Za-z0-9_]{1,64}$/;
 
-export function CredentialsModal({ api, saved, index, onClose, onSaved, onSessionLost }: {
-  api: ApiClient; saved?: SavedObject<PfbCredentials>; index: number; onClose(): void; onSaved(credentials: SavedObject<PfbCredentials>): void; onSessionLost(): void;
+export function CredentialsModal({ api, saved, index, onClose, onSaved, onConflict, onSessionLost }: {
+  api: ApiClient; saved?: SavedObject<PfbCredentials>; index: number; onClose(): void; onSaved(credentials: SavedObject<PfbCredentials>): void; onConflict(): void; onSessionLost(): void;
 }) {
   const stored = saved?.value.secrets ?? {};
   const [name, setName] = useState(saved?.value.name ?? '');
@@ -126,6 +128,7 @@ export function CredentialsModal({ api, saved, index, onClose, onSaved, onSessio
       onSaved(result);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
+      if (error instanceof ApiError && (error.status === 412 || error.status === 404)) onConflict();
       const byField = new Map(fields.map((f) => [f.field, f.key]));
       const refused = pfbErrors(error, 'credentials', index, /^(name|description|secrets(?:\/[A-Za-z0-9_]+)?)(?:\/|$)/);
       const mapped = new Map<string, string>();
@@ -273,7 +276,7 @@ export function ScriptsSection({ api, items, lists, canWrite, onChanged, onSessi
       )}
       {editing && (
         <ScriptModal api={api} readOnly={!canWrite} saved={editing === 'new' ? undefined : editing} index={editing === 'new' ? items.length : items.findIndex((i) => i.value.id === editing.value.id)}
-          onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onSaved={() => { setEditing(undefined); onChanged(); }} />
+          onClose={() => setEditing(undefined)} onConflict={onChanged} onSessionLost={onSessionLost} onSaved={() => { setEditing(undefined); onChanged(); }} />
       )}
       <DeleteModal name={deleting?.value.name} busy={busy} title={t('pfb.script.delete')} onCancel={() => setDeleting(undefined)}
         onConfirm={() => { const d = deleting!; void remove(() => api.deletePfbScript(d.value.id, d.version), t('pfb.script.what')).then(() => setDeleting(undefined)); }} />
@@ -326,7 +329,7 @@ export function CredentialsSection({ api, items, lists, canWrite, onChanged, onS
       )}
       {editing && (
         <CredentialsModal api={api} saved={editing === 'new' ? undefined : editing} index={editing === 'new' ? items.length : items.findIndex((i) => i.value.id === editing.value.id)}
-          onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onSaved={() => { setEditing(undefined); onChanged(); }} />
+          onClose={() => setEditing(undefined)} onConflict={onChanged} onSessionLost={onSessionLost} onSaved={() => { setEditing(undefined); onChanged(); }} />
       )}
       <DeleteModal name={deleting?.value.name} busy={busy} title={t('pfb.credentials.delete')} onCancel={() => setDeleting(undefined)}
         onConfirm={() => { const d = deleting!; void remove(() => api.deletePfbCredentials(d.value.id, d.version), t('pfb.credentials.what')).then(() => setDeleting(undefined)); }} />

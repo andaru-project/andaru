@@ -401,6 +401,38 @@ describe('PfbIPScreen', () => {
     expect(body.secrets).toMatchObject({ pad: { set: '  ' } });
   });
 
+  it('reads the scripts again when the save of a script meets a change made elsewhere', async () => {
+    let changed = false;
+    routes({
+      '/api/v1/config/pfblockerng/scripts': () => jsonResponse(200, { ...empty, items: [{ value: { id: 'lsc_1', name: changed ? 'ip_pre_now.star' : 'ip_pre_x.star', content: 'x' }, version: changed ? '2' : '1' }] }),
+      'PUT /api/v1/config/pfblockerng/scripts/lsc_1': () => { changed = true; return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.' } }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit ip_pre_x.star' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('button', { name: 'Edit ip_pre_now.star', hidden: true })).toBeInTheDocument();
+  });
+
+  it('reads the credentials again when credentials added from a feed meet a change made elsewhere', async () => {
+    let changed = false;
+    routes({
+      '/api/v1/config/pfblockerng/credentials': () => jsonResponse(200, changed ? { ...empty, items: [{ value: { id: 'fcr_2', name: 'Elsewhere', secrets: {} }, version: '1' }] } : empty),
+      'POST /api/v1/config/pfblockerng/credentials': () => { changed = true; return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.' } }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('switch', { name: /Sign in/ }));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add credentials' }));
+    const modal = await screen.findByRole('dialog', { name: 'Add credentials' });
+    fireEvent.change(within(modal).getByRole('textbox', { name: /^Name\s*\*?$/ }), { target: { value: 'Vendor' } });
+    fireEvent.change(within(modal).getByLabelText('Value of field 1'), { target: { value: 'k' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    expect(await within(drawer).findByRole('option', { name: 'Elsewhere', hidden: true })).toBeInTheDocument();
+  });
+
   it('marks a refused header at its own input', async () => {
     const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
     const headers = [{ name: 'X-Key', value: 'k {key}' }];
