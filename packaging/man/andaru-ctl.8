@@ -135,8 +135,8 @@ succeeded, so a post hook does not run after a failed Update. One that
 fails or runs out of time does not fail the Update. A hook can make web
 requests with http, but cannot start programs: using run() is refused.
 Keep secrets out of a hook\(aqs text: whoever may read the configuration reads
-it, and history and backups keep it. A failed request logs its whole URL,
-so put a token in a request header, not in the URL.
+it, and history and backups keep it. A secret written into a hook is the
+administrator\(aqs own responsibility.
 
 Commands:
   update  Make the lists from the running configuration now instead of at

@@ -7625,7 +7625,7 @@
             }
           }
         },
-        "description": "The administrator's own hooks, in Starlark, in order. The name is a hook's file name: hook_pre_….star runs before an Update builds the lists, when it builds something, and hook_post_….star after an apply that succeeded. Each point in time runs its own in this order, not as root, and only while a list is on. A hook can make web requests with http, but cannot start programs: using run() is refused. Its text is no place for a secret, and a failed request logs its whole URL: a token goes in a request header. At most 32, of 64 Ki characters each; `version` and the `ETag` (\"order.N\") guard the order."
+        "description": "The administrator's own hooks, in Starlark, in order. The name is a hook's file name: hook_pre_….star runs before an Update builds the lists, when it builds something, and hook_post_….star after an apply that succeeded. Each point in time runs its own in this order, not as root, and only while a list is on. A hook can make web requests with http, but cannot start programs: using run() is refused. Its text is no place for a secret: one written into it is the administrator's own responsibility. At most 32, of 64 Ki characters each; `version` and the `ETag` (\"order.N\") guard the order."
       },
       "head": {
         "operationId": "headListSavedObjectsPfBlockerNGHooks",

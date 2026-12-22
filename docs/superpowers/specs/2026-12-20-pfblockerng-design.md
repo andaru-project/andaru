@@ -123,7 +123,8 @@ those of a point in time run one after another in it.
   it (tried): the status and the notification cannot show it. Only the Update's log (`GetUpdate`'s `log`) and the journal
   say `exited non-zero` or `TIMED OUT`, and Andaru reads no log text. See [the gaps](#gaps-in-pfblockerng-to-close-there).
 - **A hook's text is no place for secrets:** whoever may read the configuration reads it, and history and backups keep it.
-  A failed `http` request logs its whole URL, so a token goes in a request header, not in the URL.
+  A secret written into a hook is the administrator's own responsibility. A hook cannot use the stored credentials yet
+  ([the gaps](#gaps-in-pfblockerng-to-close-there)).
 
 #### Hooks start no program
 
@@ -611,7 +612,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | `GetSchedule` gives no `lastSuccessfulCheck` for a feed that only an `apply` or `manual` Update has downloaded | A new feed shows no check until its first scheduled one | Slice 5 |
 | Core's API has no check for a list script | Andaru runs `pfb-core --star-script` itself | None |
 | Core's API says nothing of a hook that failed, was skipped or ran out of time: the Update succeeds, and only its log says so ([pfBlockerNG#5487](https://github.com/pfBlockerNG/pfBlockerNG/issues/5487)) | The status and the notification cannot show it. Core would need an outcome of each hook in `GetUpdate` (its point in time, its file name, and `completed`, `failed`, `timedOut` or `skipped`), or such failures in `GetUpdateFailures` with codes of their own and no text | Hooks |
-| Core logs the whole URL of a hook's `http` request that failed, a token in it included ([pfBlockerNG#5490](https://github.com/pfBlockerNG/pfBlockerNG/issues/5490)) | The texts tell the administrator to put a token in a request header, not in the URL | Hooks |
+| A hook cannot use the stored credentials yet ([pfBlockerNG#5490](https://github.com/pfBlockerNG/pfBlockerNG/issues/5490)): Core is to give a hook the credential sets chosen for it as `ctx["secrets"]` and hide their values in its logs | A hook that needs a secret has it in its text, which the texts leave to the administrator; Andaru follows with that Core | Hooks |
 | Core gives every Starlark hook `run()`, with no flag to refuse it | Andaru refuses it by the hooks it accepts ([Hooks start no program](#hooks-start-no-program)) | Hooks |
 | `--check-settings` accepts a feed's set of credentials, and a list script, that do not exist | Andaru checks both itself, as Core finds out only at the download | None |
 | Core signs in to no `rsync` server, and uses no chosen source address for one | Andaru refuses credentials for such a feed | None |
