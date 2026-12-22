@@ -65,9 +65,11 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('The server sent no list. It answered with HTTP status 404.');
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('Any entries it has are from before its source was changed.');
     expect(cell(rowOf('Fresh'), 'State').textContent).toBe('Empty until its first Update');
-    expect(cell(rowOf('Later'), 'State').textContent).toBe('Not in effect yet: review and apply the changes');
+    expect(cell(rowOf('Later'), 'State').textContent).toBe('Not in effect yet: apply the change on Review and apply');
+    expect(within(cell(rowOf('Later'), 'State')).getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
     expect(cell(rowOf('Fresh'), 'Action').textContent).toBe('PermitInbound, narrowed');
-    fireEvent.click(screen.getByRole('tab', { name: 'IPv6' }));
+    expect(screen.getByRole('tab', { name: 'IPv4 (3)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'IPv6 (1)' }));
     expect(await screen.findByText('Six')).toBeInTheDocument();
     expect(cell(rowOf('Six'), 'Action').textContent).toBe('AliasNo rule');
   });

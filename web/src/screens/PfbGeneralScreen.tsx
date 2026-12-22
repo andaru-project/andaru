@@ -1,6 +1,5 @@
-import { Anchor, Group, NativeSelect, Paper, Stack, Text, Textarea, TextInput, Title } from '@mantine/core';
+import { Group, NativeSelect, Paper, Stack, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useCallback, useRef } from 'react';
-import { Link } from 'react-router';
 import { ApiClient } from '../api';
 import { t } from '../i18n';
 import { secretPayload, slotLabel, type PfbIPSettings, type PfbSlot } from '../pfblockerng';
@@ -8,7 +7,7 @@ import type { Session } from '../types';
 import { usePfbSettingsForm, type LoadedSettings } from '../pfbSettingsForm';
 import { useResource } from '../useResource';
 import { Loaded } from './Loaded';
-import { SecretField, SettingsFrame, SlotFields, Toggle } from './PfbSettingsForm';
+import { Linked, SecretField, SettingsFrame, SlotFields, Toggle } from './PfbSettingsForm';
 
 interface PfbGeneralScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
 
@@ -66,7 +65,7 @@ export function PfbGeneralScreen({ api, session, onSaved, onSessionLost }: PfbGe
     <Stack>
       <div>
         <Title order={2}>{t('pfb.general.title')}</Title>
-        <Text c="dimmed">{t('pfb.general.intro.before')}<Anchor component={Link} to="/pfblockerng/ip">{t('pfb.general.intro.link')}</Anchor>{t('pfb.general.intro.after')}</Text>
+        <Text c="dimmed"><Linked text={(place) => t('pfb.general.intro', { place })} to="/pfblockerng/ip" place={t('pfb.page.ip')} /></Text>
       </div>
       <Loaded resource={resource} what={t('pfb.general.what')}>
         {(loaded) => <GeneralForm api={api} loaded={loaded} readSeq={readSeq} canWrite={session.capabilities.includes('configuration.write')} onSessionLost={onSessionLost}
@@ -122,7 +121,7 @@ function GeneralForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSe
                 {err('updateAt') && <Text size="xs" className="error-text" role="alert">{err('updateAt')}</Text>}
               </Stack>
             ))}
-            {!draft.scheduledUpdates && <Text size="sm" c="dimmed">{t('pfb.general.scheduled.offHelp')}</Text>}
+            {!draft.scheduledUpdates && <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.general.scheduled.offHelp', { place })} to="/pfblockerng/update" place={t('pfb.page.update')} /></Text>}
             <Toggle readOnly={readOnly} label={t('pfb.general.window.label')} description={t('pfb.general.window.help')} checked={draft.windowOn} onChange={(windowOn) => patch({ windowOn })} />
             {draft.windowOn && (
                 <Group gap="xs" align="flex-start" wrap="wrap">

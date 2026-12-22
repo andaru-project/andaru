@@ -2,10 +2,9 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
-  ActionIcon, Alert, Anchor, Badge, Button, Checkbox, Group, Paper, Radio, ScrollArea, Stack, Switch, Table, Tabs, Text, Title,
+  ActionIcon, Alert, Badge, Button, Checkbox, Group, Paper, Radio, ScrollArea, Stack, Switch, Table, Tabs, Text, Title,
 } from '@mantine/core';
 import { useCallback, useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
 import { engineText, t } from '../i18n';
 import {
@@ -20,7 +19,7 @@ import { Loaded } from './Loaded';
 import { EditMark, Grip } from './Marks';
 import { PfbListEditor } from './PfbListEditor';
 import { CredentialsSection, DeleteModal, ScriptsSection } from './PfbScriptsCredentials';
-import { SecretField, SettingsFrame } from './PfbSettingsForm';
+import { Linked, SecretField, SettingsFrame } from './PfbSettingsForm';
 
 interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
 
@@ -41,7 +40,7 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
   const first = !status.update?.finishedAt && !checked;
   return (
     <Stack gap={2}>
-      {!live ? <Text size="sm">{status.applyPending ? t('pfb.lists.state.confirm') : t('pfb.lists.state.notApplied')}</Text>
+      {!live ? <Text size="sm">{status.applyPending ? t('pfb.lists.state.confirm') : <Linked text={(place) => t('pfb.lists.state.notApplied', { place })} to="/changes" place={t('nav.changes')} />}</Text>
         : first ? <Text size="sm">{t('pfb.lists.state.first')}</Text> : (
           <>
             {status.waiting && <Text size="sm">{t('pfb.lists.state.waits')}</Text>}
@@ -144,8 +143,10 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
       <Tabs value={tab} onChange={(value) => setTab(tabs.includes(value as Tab) ? value as Tab : 'ipv4')} keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="general">{t('pfb.ip.tab.general')}</Tabs.Tab>
-          <Tabs.Tab value="ipv4">{familyName.ipv4}</Tabs.Tab>
-          <Tabs.Tab value="ipv6">{familyName.ipv6}</Tabs.Tab>
+          {(['ipv4', 'ipv6'] as const).map((family) => {
+            const count = resource.data?.lists.items.filter((i) => i.value.family === family).length;
+            return <Tabs.Tab key={family} value={family}>{count === undefined ? familyName[family] : t('pfb.ip.tab.lists', { family: familyName[family], count })}</Tabs.Tab>;
+          })}
         </Tabs.List>
         <Tabs.Panel value="general" pt="md">
           <Loaded resource={resource} what={t('pfb.ip.what')}>
@@ -271,7 +272,7 @@ function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSa
           </DndContext>
         </>
       )}
-      {statusRead && <Text size="sm" c="dimmed">{t('pfb.lists.failuresHint')} <Anchor component={Link} to="/pfblockerng/update">{t('pfb.lists.updateLink')}</Anchor></Text>}
+      {statusRead && <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.lists.failuresHint', { place })} to="/pfblockerng/update" place={t('pfb.page.update')} /></Text>}
       {editing && (
         <PfbListEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} family={family}
           index={editing === 'new' ? all.length : all.findIndex((i) => i.value.id === editing.value.id)} snapshot={data.snapshot}
@@ -316,7 +317,7 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, o
               </Stack>
             </Radio.Group>
             {draft.place !== 'listsFirst' && <Alert color="yellow" role="status" title={t('pfb.list.place.title')}>{t('pfb.ipSettings.place.warning')}</Alert>}
-            <Text size="sm" c="dimmed">{t('pfb.ipSettings.place.permit')}</Text>
+            <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.ipSettings.place.permit', { place })} to="/firewall/rules" place={t('pfb.page.rules')} /></Text>
           </Stack>
         </Paper>
         <Paper withBorder p="md" component="section" aria-labelledby="pfb-combined">

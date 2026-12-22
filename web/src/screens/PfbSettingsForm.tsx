@@ -1,5 +1,6 @@
-import { Alert, Button, Fieldset, Group, NativeSelect, PasswordInput, Stack, Switch, Text } from '@mantine/core';
+import { Alert, Anchor, Button, Fieldset, Group, NativeSelect, PasswordInput, Stack, Switch, Text } from '@mantine/core';
 import { useRef, type FormEvent, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { t } from '../i18n';
 import { hourOptions, minuteOptions, weekdayOptions, type PfbSlot } from '../pfblockerng';
 import { useFocusRefused } from '../pfbSettingsForm';
@@ -18,7 +19,7 @@ export function SettingsFrame({ form, canWrite, saveLabel, onSubmit, children }:
       <Stack>
         {failure && <Alert color="red" role="alert" title={t('pfb.settings.notSaved')}>{failure}</Alert>}
         {remoteChanged && <Alert color="yellow" role="status" title={t('pfb.settings.remote.title')}>{t('pfb.settings.remote.text')}</Alert>}
-        {done && <Alert color="green" role="status" title={t('pfb.settings.saved')} withCloseButton closeButtonLabel={t('common.dismissNotice')} onClose={onDismiss}>{t('pfb.settings.savedText')}</Alert>}
+        {done && <Alert color="green" role="status" title={t('pfb.settings.saved')} withCloseButton closeButtonLabel={t('common.dismissNotice')} onClose={onDismiss}><Linked text={(place) => t('pfb.settings.savedText', { place })} to="/changes" place={t('nav.changes')} /></Alert>}
         <Fieldset variant="unstyled" disabled={busy || !canWrite}>{children}</Fieldset>
         {canWrite ? (
           <Group justify="flex-end">
@@ -74,4 +75,11 @@ export function SecretField({ label, stored, value, dropped, error, onChange, on
       {dropped && <Text size="xs" c="dimmed">{t('pfb.secret.removed')}</Text>}
     </Stack>
   );
+}
+
+// Linked is a text with a page named in it as a link: the {place} placeholder marks where, wherever the language puts it.
+export function Linked({ text, to, place }: { text(place: string): string; to: string; place: string }) {
+  const mark = '\u0000';
+  const [before, after] = text(mark).split(mark);
+  return after === undefined ? before : <>{before}<Anchor component={Link} to={to}>{place}</Anchor>{after}</>;
 }

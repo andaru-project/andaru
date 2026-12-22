@@ -3791,7 +3791,7 @@ export interface CatalogArgs {
   "pending.unapplied": Record<never, never>;
   "pending.unknownTime": Record<never, never>;
   "pfb.action.alias": Record<never, never>;
-  "pfb.action.alias.help": Record<never, never>;
+  "pfb.action.alias.help": { place: string | number };
   "pfb.action.deny": Record<never, never>;
   "pfb.action.deny.help": Record<never, never>;
   "pfb.action.match": Record<never, never>;
@@ -3902,9 +3902,7 @@ export interface CatalogArgs {
   "pfb.general.allowed.help": Record<never, never>;
   "pfb.general.allowed.label": Record<never, never>;
   "pfb.general.downloads": Record<never, never>;
-  "pfb.general.intro.after": Record<never, never>;
-  "pfb.general.intro.before": Record<never, never>;
-  "pfb.general.intro.link": Record<never, never>;
+  "pfb.general.intro": { place: string | number };
   "pfb.general.maxFailures.help": Record<never, never>;
   "pfb.general.maxFailures.label": Record<never, never>;
   "pfb.general.maxFailures.none": Record<never, never>;
@@ -3912,7 +3910,7 @@ export interface CatalogArgs {
   "pfb.general.private.label": Record<never, never>;
   "pfb.general.scheduled.help": Record<never, never>;
   "pfb.general.scheduled.label": Record<never, never>;
-  "pfb.general.scheduled.offHelp": Record<never, never>;
+  "pfb.general.scheduled.offHelp": { place: string | number };
   "pfb.general.scheduling": Record<never, never>;
   "pfb.general.scripts": Record<never, never>;
   "pfb.general.title": Record<never, never>;
@@ -3926,6 +3924,7 @@ export interface CatalogArgs {
   "pfb.general.window.start": Record<never, never>;
   "pfb.ip.intro": Record<never, never>;
   "pfb.ip.tab.general": Record<never, never>;
+  "pfb.ip.tab.lists": { count: string | number; family: string | number };
   "pfb.ip.title": Record<never, never>;
   "pfb.ip.what": Record<never, never>;
   "pfb.ipSettings.asn.intro": Record<never, never>;
@@ -3937,7 +3936,7 @@ export interface CatalogArgs {
   "pfb.ipSettings.combined.title": Record<never, never>;
   "pfb.ipSettings.downloads": Record<never, never>;
   "pfb.ipSettings.place.intro": Record<never, never>;
-  "pfb.ipSettings.place.permit": Record<never, never>;
+  "pfb.ipSettings.place.permit": { place: string | number };
   "pfb.ipSettings.place.title": Record<never, never>;
   "pfb.ipSettings.place.warning": Record<never, never>;
   "pfb.ipSettings.proxy.check": Record<never, never>;
@@ -3950,8 +3949,6 @@ export interface CatalogArgs {
   "pfb.list.action": Record<never, never>;
   "pfb.list.add": { family: string | number };
   "pfb.list.addressesHelp": Record<never, never>;
-  "pfb.list.alias.rules": Record<never, never>;
-  "pfb.list.alias.use": Record<never, never>;
   "pfb.list.check.credential": Record<never, never>;
   "pfb.list.check.direction": Record<never, never>;
   "pfb.list.check.empty": Record<never, never>;
@@ -3996,8 +3993,8 @@ export interface CatalogArgs {
   "pfb.list.outbound.help": Record<never, never>;
   "pfb.list.outbound.zones": Record<never, never>;
   "pfb.list.ownTime": Record<never, never>;
-  "pfb.list.ownTimeHelp": Record<never, never>;
-  "pfb.list.permit.text": Record<never, never>;
+  "pfb.list.ownTimeHelp": { place: string | number };
+  "pfb.list.permit.text": { place: string | number };
   "pfb.list.permit.title": Record<never, never>;
   "pfb.list.place.text": Record<never, never>;
   "pfb.list.place.title": Record<never, never>;
@@ -4031,7 +4028,7 @@ export interface CatalogArgs {
   "pfb.lists.empty.add": Record<never, never>;
   "pfb.lists.empty.none": Record<never, never>;
   "pfb.lists.empty.title": { family: string | number };
-  "pfb.lists.failuresHint": Record<never, never>;
+  "pfb.lists.failuresHint": { place: string | number };
   "pfb.lists.feeds": { count: number };
   "pfb.lists.noRule": Record<never, never>;
   "pfb.lists.notChanged": Record<never, never>;
@@ -4048,7 +4045,7 @@ export interface CatalogArgs {
   "pfb.lists.state.feed": { feed: string | number };
   "pfb.lists.state.first": Record<never, never>;
   "pfb.lists.state.inEffect": Record<never, never>;
-  "pfb.lists.state.notApplied": Record<never, never>;
+  "pfb.lists.state.notApplied": { place: string | number };
   "pfb.lists.state.off": Record<never, never>;
   "pfb.lists.state.offPending": Record<never, never>;
   "pfb.lists.state.since": { time: string | number };
@@ -4056,7 +4053,10 @@ export interface CatalogArgs {
   "pfb.lists.state.waits": Record<never, never>;
   "pfb.lists.statusUnavailable": Record<never, never>;
   "pfb.lists.table": { family: string | number };
-  "pfb.lists.updateLink": Record<never, never>;
+  "pfb.page.general": Record<never, never>;
+  "pfb.page.ip": Record<never, never>;
+  "pfb.page.rules": Record<never, never>;
+  "pfb.page.update": Record<never, never>;
   "pfb.place.listsFirst": Record<never, never>;
   "pfb.place.listsFirst.help": Record<never, never>;
   "pfb.place.ownBeforeDeny": Record<never, never>;
@@ -4091,7 +4091,7 @@ export interface CatalogArgs {
   "pfb.settings.remote.text": Record<never, never>;
   "pfb.settings.remote.title": Record<never, never>;
   "pfb.settings.saved": Record<never, never>;
-  "pfb.settings.savedText": Record<never, never>;
+  "pfb.settings.savedText": { place: string | number };
   "pfb.settings.what": Record<never, never>;
   "pfb.slot": { time: string | number; weekday: string | number };
   "pfb.slot.hour": Record<never, never>;
