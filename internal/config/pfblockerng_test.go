@@ -297,9 +297,20 @@ func TestPfBlockerNGSearchable(t *testing.T) {
 		t.Fatalf("%+v", six)
 	}
 	// A combined list that is made is found too, for either family.
-	s.IPSettings = &pfbIPSettings{Combined: []string{"deny"}}
-	if six := s.searchable("ipv6"); len(six) != 2 || six[1].ID != "combined:deny" || !six[1].dynamic() || six[1].Name == "" {
+	s.IPSettings = &pfbIPSettings{Combined: []string{"deny", "native"}}
+	if six := s.searchable("ipv6"); len(six) != 3 || six[1].ID != "combined:deny" || !six[1].dynamic() || six[1].Name == "" {
 		t.Fatalf("%+v", six)
+	}
+	// Native is Other in the web UI, so the word finds it.
+	if four := s.searchable("ipv4"); len(four) != 3 || four[2].ID != "combined:native" || !strings.Contains(four[2].Name, "Other") {
+		t.Fatalf("%+v", four)
+	}
+	// While every list is off, no combined list is made.
+	for i := range s.IPLists {
+		s.IPLists[i].Enabled = false
+	}
+	if none := s.searchable(""); len(none) != 0 {
+		t.Fatalf("%+v", none)
 	}
 }
 
