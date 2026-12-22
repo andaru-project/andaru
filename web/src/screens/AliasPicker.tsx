@@ -2,7 +2,7 @@ import { Loader, MultiSelect, Select, Text, type ComboboxItem, type ComboboxPars
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { isAliasLiteral, parseAliasLiterals, type LiteralOption } from '../aliasLiteral';
 import { ApiClient, ApiError } from '../api';
-import { listLabel } from '../dynamicAlias';
+import { aliasListLabel } from '../dynamicAlias';
 import { engineText, t } from '../i18n';
 import { isDynamicAddressAlias, type AliasKinds, type AliasSearchItem, type TextSegment } from '../types';
 
@@ -33,6 +33,7 @@ interface AliasSearchBaseProps {
 }
 
 export interface AliasMultiSelectProps extends AliasSearchBaseProps {
+  readOnly?: boolean;
   value: string[];
   onChange(value: string[]): void;
 }
@@ -75,7 +76,7 @@ function Summary({ item }: { item: AliasSearchItem }) {
 const summaryText = (item: AliasSearchItem) => (item.summaryMessage ? engineText(item.summaryMessage) : item.summary).trim();
 
 // itemLabel is what a found alias is called once chosen.
-const itemLabel = (item: AliasSearchItem) => listLabel(item.name, item.family);
+const itemLabel = (item: AliasSearchItem) => aliasListLabel(item);
 
 function labelForValue(
   aliasType: keyof AliasKinds,
@@ -328,7 +329,7 @@ function useAliasSearch({
     if (item) {
       return (
         <div>
-          <Text size="sm" component="div"><Highlighted segments={item.highlights} /></Text>
+          <Text size="sm" component="div">{item.id.startsWith('combined:') ? itemLabel(item) : <Highlighted segments={item.highlights} />}</Text>
           {item.family && <Text size="xs" c="dimmed" component="div">{t(`aliases.list.${item.family}`)}</Text>}
           {summaryText(item) && (
             <Text size="xs" c="dimmed" component="div"><Summary item={item} /></Text>
@@ -398,7 +399,7 @@ function useAliasSearch({
 export function AliasMultiSelect(props: AliasMultiSelectProps) {
   const {
     api, aliasType, kind, family, excludeGroups, excludeDynamic, lists, exclude, initialOptions, value, onChange,
-    label, description, placeholder, error, clearable, nothingFoundMessage, debounceMs,
+    label, description, placeholder, error, clearable, readOnly, nothingFoundMessage, debounceMs,
     onItemsResolved, onSessionLost,
   } = props;
 
@@ -439,6 +440,7 @@ export function AliasMultiSelect(props: AliasMultiSelectProps) {
       error={error || undefined}
       searchable
       clearable={clearable}
+      readOnly={readOnly}
       searchValue={searchValue}
       onSearchChange={handleSearchChange}
       onKeyDown={(event) => handleLiteralKeyDown(event, commitLiteral)}

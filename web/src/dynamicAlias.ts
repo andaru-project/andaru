@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { t } from './i18n';
+import { pfbClasses } from './pfblockerng';
 import { isDynamicAddressAlias, type AliasSearchItem, type Snapshot } from './types';
 
 export const minAliasRefreshSeconds = 60;
@@ -130,10 +131,21 @@ export const listLabel = (name: string, family: 'ipv4' | 'ipv6' | undefined) => 
 
 // ruleLists are pfBlockerNG's lists by what a rule names them by, and its combined lists. A rule may take those that are
 // offered; the others are there for their names.
-export const ruleLists = (snapshot: Pick<Snapshot, 'value'>) => [
-  ...(snapshot.value.pfblockerng?.ipLists ?? []).map(({ id, name, family, enabled, action }) => ({ id, name: listLabel(name, family), kind: 'list' as const, offered: enabled && action === 'alias' })),
-  ...(['deny', 'permit', 'match', 'native'] as const).map((list) => ({ id: `combined:${list}`, name: t(`aliases.list.combined.${list}`), kind: 'list' as const, offered: false })),
-];
+export const ruleLists = (snapshot: Pick<Snapshot, 'value'>) => {
+  const pfb = snapshot.value.pfblockerng;
+  // A combined list is made while it is chosen and pfBlockerNG runs, which it does with a list on.
+  const runs = Boolean(pfb?.ipLists?.some((l) => l.enabled));
+  return [
+    ...(pfb?.ipLists ?? []).map(({ id, name, family, enabled, action }) => ({ id, name: listLabel(name, family), kind: 'list' as const, offered: enabled && action === 'alias' })),
+    ...pfbClasses.map((list) => ({ id: `combined:${list}`, name: t(`aliases.list.combined.${list}`), kind: 'list' as const, offered: runs && Boolean(pfb?.ipSettings?.combined?.includes(list)) })),
+  ];
+};
+
+// aliasListLabel is what a found address alias or list is called: a combined list by its ID, as the engine gives it no name to show.
+export const aliasListLabel = ({ id, name, family }: { id: string; name: string; family?: 'ipv4' | 'ipv6' | '' }) => {
+  const combined = pfbClasses.find((c) => id === `combined:${c}`);
+  return combined ? t(`aliases.list.combined.${combined}`) : listLabel(name, family || undefined);
+};
 
 export function useDynamicAliasTracker(addressById: Map<string, { kind?: string }>) {
   const [resolvedDynamic, setResolvedDynamic] = useState<Map<string, boolean>>(() => new Map());

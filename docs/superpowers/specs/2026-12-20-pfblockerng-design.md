@@ -162,7 +162,7 @@ credentials.
 Without this object each of these fields has Core's own default, and the lists come first.
 
 - **An alias list, and a combined set, can be an address** of the administrator's own rules, by its ID or as `combined:…`.
-  The search for aliases offers the lists that are on when asked with `lists=true`, but not the combined sets.
+  The search for aliases offers the lists that are on, and the combined sets of those, when asked with `lists=true`.
   Such a list has to be on. Neither can be left out (`not`), as with a URL alias: before its first Update it is empty.
 - **The document states every field that Core reads for IP lists,** also where the value is Core's default. Slice 6 has the
   settings for suppression, reputation and Kill States. Until then reputation and Kill States are off, and the removal of

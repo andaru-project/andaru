@@ -1,0 +1,117 @@
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { ApiClient, ApiError, saveFailure } from './api';
+import { t } from './i18n';
+import { settingsErrors, settingsPayload, type PfbIPSettings, type PfbIPSettingsWrite } from './pfblockerng';
+import type { SavedObject } from './types';
+
+// The saved settings of all lists as one read gave them, with the read's place in the order of reads.
+export interface LoadedSettings { saved: SavedObject<PfbIPSettings> | null; seq: number }
+
+// useFocusRefused brings the first refused field of a form into view and focuses it, each time tick grows; with no field
+// refused, it brings the first alert into view (the failure above the form, or one beside a control).
+export function useFocusRefused(formRef: RefObject<HTMLElement | null>, tick: number) {
+  useEffect(() => {
+    if (tick === 0) return;
+    const form = formRef.current;
+    const field = form?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    (field ?? form?.querySelector<HTMLElement>('[role="alert"]'))?.scrollIntoView?.({ block: 'center' });
+    field?.focus();
+  }, [formRef, tick]);
+}
+
+// usePfbSettingsForm edits part of pfBlockerNG's settings: General and IP › General each show some of the same object. Edits
+// survive a read and a refused save; what a save answered stands until a read made after it supersedes it.
+export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, onConflict, onSessionLost }: {
+  api: ApiClient; loaded: LoadedSettings; readSeq: RefObject<number>; draftOf(s: PfbIPSettings | null): D; onSaved(): void; onConflict(): void; onSessionLost(): void;
+}) {
+  const [seen, setSeen] = useState(loaded);
+  const [savedOverride, setSavedOverride] = useState<{ value: SavedObject<PfbIPSettings>; afterSeq: number }>();
+  const [draft, setDraft] = useState(() => draftOf(loaded.saved?.value ?? null));
+  const [baseVersion, setBaseVersion] = useState(loaded.saved?.version ?? '0');
+  const [dirty, setDirty] = useState(false);
+  const [errors, setErrors] = useState(new Map<string, string>());
+  const [failure, setFailure] = useState('');
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const [focusTick, setFocusTick] = useState(0);
+
+  if (loaded !== seen && !busy) {
+    setSeen(loaded);
+    if (!savedOverride || loaded.seq > savedOverride.afterSeq) {
+      if (savedOverride) setSavedOverride(undefined);
+      if (!dirty) {
+        setDraft(draftOf(loaded.saved?.value ?? null));
+        setBaseVersion(loaded.saved?.version ?? '0');
+      }
+    }
+  }
+  const current = savedOverride ? savedOverride.value : loaded.saved;
+  const saved = current?.value ?? null;
+
+  const patch = (change: Partial<D>) => {
+    setDraft((d) => ({ ...d, ...change }));
+    setDirty(true);
+    setDone(false);
+  };
+  const reset = () => {
+    setDraft(draftOf(saved));
+    setBaseVersion(current?.version ?? '0');
+    setDirty(false);
+    setErrors(new Map());
+    setFailure('');
+  };
+  const refuse = (found: Map<string, string>) => {
+    setErrors(found);
+    setFailure('');
+    setFocusTick((n) => n + 1);
+  };
+
+  // submit saves the settings as saved but for change, unless check finds something to refuse first.
+  async function submit(event: FormEvent, check: () => Map<string, string>, change: () => Partial<PfbIPSettingsWrite>) {
+    event.preventDefault();
+    if (busy) return;
+    const found = check();
+    if (found.size > 0) return refuse(found);
+    const changes = change();
+    setBusy(true);
+    setErrors(new Map());
+    setFailure('');
+    try {
+      const result = await api.savePfbSettings(settingsPayload(saved, changes), baseVersion);
+      const afterSeq = readSeq.current ?? 0;
+      // The parent reads again also when the form is gone, such as after a change of tab.
+      onSaved();
+      if (!mounted.current) return;
+      setSavedOverride({ value: result, afterSeq });
+      setDraft(draftOf(result.value));
+      setBaseVersion(result.version);
+      setDirty(false);
+      setDone(true);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return onSessionLost();
+      // Read again, so the change made elsewhere shows and Reset can take it.
+      if (error instanceof ApiError && error.status === 412) onConflict();
+      if (!mounted.current) return;
+      const fields = settingsErrors(error);
+      // A refusal of a setting the other form shows is said here, with its text: this form has no field for it.
+      const shown = new Set(Object.keys(changes));
+      const elsewhere = [...fields].filter(([k]) => k && !shown.has(k.split('/')[0]));
+      if (elsewhere.length > 0) {
+        for (const [k] of elsewhere) fields.delete(k);
+        fields.set('', [fields.get(''), ...elsewhere.map(([, v]) => v)].filter(Boolean).join(' '));
+      }
+      setErrors(fields);
+      setFailure(saveFailure(error, fields, t('pfb.settings.what')));
+      setFocusTick((n) => n + 1); // a field, or the failure above the form
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  return {
+    draft, patch, saved, err: (k: string) => errors.get(k), submit,
+    frame: { focusTick, failure, done, busy, dirty, remoteChanged: dirty && (current?.version ?? '0') !== baseVersion, onDismiss: () => setDone(false), reset },
+  };
+}

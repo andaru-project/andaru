@@ -1,0 +1,337 @@
+import { fieldErrors } from './api';
+import type { EngineMessage } from './i18n';
+import { locale, t } from './i18n';
+import { newSecretName } from './secrets';
+import type { SecretView, SecretWrite } from './types';
+
+// pfBlockerNG's part of the configuration, as the engine serves it.
+
+export type PfbFamily = 'ipv4' | 'ipv6';
+export type PfbAction = 'deny' | 'permit' | 'match' | 'alias';
+export type PfbClass = 'deny' | 'permit' | 'match' | 'native';
+export type PfbEvery = 'never' | '1h' | '2h' | '3h' | '4h' | '6h' | '8h' | '12h' | 'daily' | 'weekly';
+export type PfbFormat = 'auto' | 'regex' | 'whois' | 'asn' | 'rsync';
+export type PfbFeedState = 'enabled' | 'disabled' | 'hold' | 'flex';
+export type PfbPlace = 'listsFirst' | 'ownBeforeDeny' | 'ownFirst';
+
+// A quarter hour of the week; weekday 1 is Monday.
+export interface PfbSlot { weekday: number; hour: number; minute: number }
+
+// The rule of one direction: none of its parts narrows nothing.
+export interface PfbListRule { zones?: string[]; addresses?: string[]; not?: boolean; ports?: string[] }
+
+export interface PfbFeed {
+  name: string;
+  source: string;
+  format: PfbFormat;
+  state: PfbFeedState;
+  credential?: string;
+  userField?: string;
+  passwordField?: string;
+  headers?: Array<{ name: string; value: string }>;
+}
+
+export interface PfbIPList {
+  id: string;
+  name: string;
+  description?: string;
+  enabled: boolean;
+  family: PfbFamily;
+  action: PfbAction;
+  contents?: PfbClass;
+  inbound?: PfbListRule;
+  outbound?: PfbListRule;
+  update: { every: PfbEvery; at?: PfbSlot };
+  downloadFrom?: string;
+  script?: string;
+  entries?: string;
+  resolveEntries?: boolean;
+  feeds?: PfbFeed[];
+}
+
+export interface PfbScript { id: string; name: string; description?: string; content: string }
+
+export interface PfbCredentials { id: string; name: string; description?: string; secrets: Record<string, SecretView> }
+export interface PfbCredentialsWrite { name: string; description?: string; secrets: Record<string, SecretWrite | Record<string, never>> }
+
+interface PfbIPSettingsBase {
+  place: PfbPlace;
+  combined?: PfbClass[];
+  scheduledUpdates: boolean;
+  updateAt: PfbSlot;
+  applyWindow?: string;
+  maxFailures?: number;
+  checkText: boolean;
+  blockPrivateHosts: boolean;
+  allowedHosts?: string[];
+}
+export interface PfbIPSettings extends PfbIPSettingsBase {
+  proxy?: { url: string; username?: string; password?: SecretView };
+  ipinfoToken?: SecretView;
+}
+type KeepOrSet = SecretWrite | Record<string, never>;
+export interface PfbIPSettingsWrite extends PfbIPSettingsBase {
+  proxy?: { url: string; username?: string; password?: KeepOrSet };
+  ipinfoToken?: KeepOrSet;
+}
+
+// Core's own defaults, which hold while no settings are saved (internal/pfblockerng, Read).
+export const pfbDefaultSettings: PfbIPSettings = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true };
+
+// pfBlockerNG's state, as GET /api/v1/pfblockerng/status shows it.
+export interface PfbStatus {
+  enabled: boolean;
+  core: boolean;
+  outpost: boolean;
+  updating: boolean;
+  update: { trigger: string; startedAt: string; finishedAt: string | null; result?: 'success' | 'skipped' | 'failed' } | null;
+  waiting: boolean;
+  applyPending: boolean;
+  nextUpdate: string | null;
+  nextScheduled: string | null;
+  lists: Array<{ id: string; feeds: Array<{ name: string; checkedAt: string | null }> }>;
+  failures: PfbFailure[];
+}
+
+export interface PfbFailure {
+  id: string;
+  name: string;
+  family: PfbFamily | '';
+  feed: string;
+  since: string | null;
+  reason: EngineMessage | null;
+  oldSource: boolean;
+}
+
+export const familyName: Record<PfbFamily, string> = { ipv4: 'IPv4', ipv6: 'IPv6' };
+
+// The values the engine takes, in the order a person reads them.
+export const pfbActions: PfbAction[] = ['deny', 'permit', 'match', 'alias'];
+export const pfbClasses: PfbClass[] = ['deny', 'permit', 'match', 'native'];
+export const pfbEvery: PfbEvery[] = ['never', '1h', '2h', '3h', '4h', '6h', '8h', '12h', 'daily', 'weekly'];
+export const pfbFormats: PfbFormat[] = ['auto', 'regex', 'whois', 'asn', 'rsync'];
+export const pfbFeedStates: PfbFeedState[] = ['enabled', 'hold', 'flex', 'disabled'];
+export const pfbPlaces: PfbPlace[] = ['listsFirst', 'ownBeforeDeny', 'ownFirst'];
+
+// The one folder local feeds may be read from.
+export const localFeeds = 'file:///var/lib/pfblockerng/feeds/';
+
+// A feed Core signs in to: whois, asn and rsync take no credentials, nor does a local file.
+export const signsIn = (f: { format: PfbFormat; source: string }) => (f.format === 'auto' || f.format === 'regex') && !/^file:/i.test(f.source.trim());
+
+// latestCheck is the last time a feed of the list was checked with success, as the status says, or ''.
+export function latestCheck(status: PfbStatus | undefined, id: string): string {
+  const feeds = status?.lists?.find((l) => l?.id === id)?.feeds ?? [];
+  return feeds.map((f) => f?.checkedAt ?? '').filter(Boolean).sort().at(-1) ?? '';
+}
+
+// --- The list editor's draft.
+
+export interface PfbRuleDraft { on: boolean; zones: string[]; addresses: string[]; not: boolean; ports: string[] }
+export interface PfbHeaderDraft { key: number; name: string; value: string }
+export interface PfbFeedDraft {
+  key: number;
+  name: string;
+  source: string;
+  format: PfbFormat;
+  state: PfbFeedState;
+  // Sign-in is on: credentials are chosen, or are still to be.
+  signIn: boolean;
+  credential: string;
+  userField: string;
+  passwordField: string;
+  headers: PfbHeaderDraft[];
+}
+export interface PfbListDraft {
+  name: string;
+  description: string;
+  enabled: boolean;
+  family: PfbFamily;
+  action: PfbAction;
+  contents: PfbClass;
+  inbound: PfbRuleDraft;
+  outbound: PfbRuleDraft;
+  every: PfbEvery;
+  ownTime: boolean;
+  at: PfbSlot;
+  downloadFrom: string;
+  script: string;
+  entries: string;
+  resolveEntries: boolean;
+  feeds: PfbFeedDraft[];
+}
+
+let lastKey = 0;
+const nextKey = () => ++lastKey;
+
+const ruleDraft = (r: PfbListRule | undefined, on: boolean): PfbRuleDraft => ({
+  on, zones: r?.zones ?? [], addresses: r?.addresses ?? [], not: Boolean(r?.not), ports: r?.ports ?? [],
+});
+
+export function newFeedDraft(): PfbFeedDraft {
+  return { key: nextKey(), name: '', source: '', format: 'auto', state: 'enabled', signIn: false, credential: '', userField: '', passwordField: '', headers: [] };
+}
+
+export function newHeaderDraft(): PfbHeaderDraft {
+  return { key: nextKey(), name: '', value: '' };
+}
+
+// listDraftOf is the form of a saved list, or of a new one of family: a new list blocks what arrives, as most do.
+export function listDraftOf(list: PfbIPList | undefined, family: PfbFamily): PfbListDraft {
+  const alias = list?.action === 'alias';
+  return {
+    name: list?.name ?? '',
+    description: list?.description ?? '',
+    enabled: list?.enabled ?? true,
+    family: list?.family ?? family,
+    action: list?.action ?? 'deny',
+    contents: list?.contents ?? 'native',
+    inbound: ruleDraft(list?.inbound, list ? Boolean(list.inbound) : true),
+    outbound: ruleDraft(list?.outbound, list ? Boolean(list.outbound) && !alias : false),
+    every: list?.update?.every ?? 'daily',
+    ownTime: Boolean(list?.update?.at),
+    at: list?.update?.at ?? { weekday: 1, hour: 0, minute: 0 },
+    downloadFrom: list?.downloadFrom ?? '',
+    script: list?.script ?? '',
+    entries: list?.entries ?? '',
+    resolveEntries: Boolean(list?.resolveEntries),
+    feeds: (list?.feeds ?? []).map((f) => ({
+      key: nextKey(), name: f.name ?? '', source: f.source ?? '', format: f.format ?? 'auto', state: f.state ?? 'enabled', signIn: Boolean(f.credential), credential: f.credential ?? '',
+      userField: f.userField ?? '', passwordField: f.passwordField ?? '', headers: (f.headers ?? []).map((h) => ({ key: nextKey(), name: h.name, value: h.value })),
+    })),
+  };
+}
+
+function rulePayload(r: PfbRuleDraft): PfbListRule {
+  return {
+    ...(r.zones.length > 0 ? { zones: r.zones } : {}),
+    ...(r.addresses.length > 0 ? { addresses: r.addresses } : {}),
+    ...(r.not && r.addresses.length > 0 ? { not: true } : {}),
+    ...(r.ports.length > 0 ? { ports: r.ports } : {}),
+  };
+}
+
+// listPayload is the list to write. What does not apply to its action or a feed's format is left out.
+export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
+  const alias = d.action === 'alias';
+  return {
+    name: d.name.trim(),
+    ...(d.description.trim() ? { description: d.description } : {}),
+    enabled: d.enabled,
+    family: d.family,
+    action: d.action,
+    ...(alias && d.contents !== 'native' ? { contents: d.contents } : {}),
+    ...(!alias && d.inbound.on ? { inbound: rulePayload(d.inbound) } : {}),
+    ...(!alias && d.outbound.on ? { outbound: rulePayload(d.outbound) } : {}),
+    update: { every: d.every, ...(d.ownTime ? { at: d.at } : {}) },
+    ...(d.downloadFrom.trim() ? { downloadFrom: d.downloadFrom.trim() } : {}),
+    ...(d.script ? { script: d.script } : {}),
+    ...(d.entries.trim() ? { entries: d.entries } : {}),
+    ...(d.resolveEntries ? { resolveEntries: true } : {}),
+    ...(d.feeds.length > 0 ? {
+      feeds: d.feeds.map((f) => {
+        const signs = signsIn(f) && f.signIn && f.credential !== '';
+        const headers = f.headers.filter((h) => h.name.trim() || h.value);
+        return {
+          name: f.name.trim(), source: f.source.trim(), format: f.format, state: f.state,
+          ...(signs ? { credential: f.credential } : {}),
+          ...(signs && f.userField ? { userField: f.userField } : {}),
+          ...(signs && f.passwordField ? { passwordField: f.passwordField } : {}),
+          ...(signs && headers.length > 0 ? { headers: headers.map((h) => ({ name: h.name.trim(), value: h.value })) } : {}),
+        };
+      }),
+    } : {}),
+  };
+}
+
+const listName = /^[A-Za-z0-9_]{1,24}$/;
+const feedName = /^[A-Za-z0-9_]{1,128}$/;
+
+// checkList catches what the browser can before the engine and Core judge the rest.
+export function checkList(d: PfbListDraft): Map<string, string> {
+  const found = new Map<string, string>();
+  if (!listName.test(d.name.trim())) found.set('name', t('pfb.list.check.name'));
+  if (d.action !== 'alias' && !d.inbound.on && !d.outbound.on) found.set('action', t('pfb.list.check.direction'));
+  d.feeds.forEach((f, i) => {
+    if (!feedName.test(f.name.trim())) found.set(`feeds/${i}/name`, t('pfb.list.check.feedName'));
+    if (f.state !== 'disabled' && !f.source.trim()) found.set(`feeds/${i}/source`, t('pfb.list.check.source'));
+    if (signsIn(f) && f.signIn && !f.credential) found.set(`feeds/${i}/credential`, t('pfb.list.check.credential'));
+  });
+  if (d.enabled && !d.entries.trim() && !d.feeds.some((f) => f.state !== 'disabled')) found.set('feeds', t('pfb.list.check.empty'));
+  return found;
+}
+
+// dropFeedErrors is the refusals once feed index is removed: its own go, and those of the feeds after it move up with them.
+export function dropFeedErrors(errors: Map<string, string>, index: number): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [key, text] of errors) {
+    const m = /^feeds\/(\d+)(\/.*)$/.exec(key);
+    const n = m ? Number(m[1]) : -1;
+    if (n === index) continue;
+    out.set(m && n > index ? `feeds/${n - 1}${m[2]}` : key, text);
+  }
+  return out;
+}
+
+const listField = /^(name|description|enabled|family|action|contents|(?:inbound|outbound)\/(?:zones|addresses|not|ports)|(?:inbound|outbound)|update\/(?:every|at)|update|downloadFrom|script|entries|resolveEntries|feeds\/\d+\/(?:name|source|format|state|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers)|feeds)(?:\/|$)/;
+
+// pfbErrors maps the engine's and Core's refusals onto the fields of one object of a collection, or of the settings
+// (index -1). Its own write answers paths below it; the validation of the whole configuration names the collection, and
+// a refusal of another object is the form's.
+export function pfbErrors(error: unknown, collection: string, index: number, field: RegExp): Map<string, string> {
+  return fieldErrors(error, (path) => {
+    const at = new RegExp(`^/pfblockerng/${collection}${index < 0 ? '' : '/(\\d+)'}(?=/|$)`).exec(path);
+    if (at && index >= 0 && Number(at[1]) !== index) return '';
+    if (!at && path.startsWith('/pfblockerng/')) return '';
+    return field.exec(path.slice(at?.[0].length ?? 0).replace(/^\//, ''))?.[1] ?? '';
+  });
+}
+
+export const listErrors = (error: unknown, index: number) => pfbErrors(error, 'ipLists', index, listField);
+
+// --- Secrets that are written only: a value typed sets one, a blank one keeps what is stored.
+
+// secretPayload is how a secret field is written: set to what was typed, kept as it is ({}), or left out (undefined).
+export function secretPayload(typed: string, stored: SecretView | undefined, prefix: string): KeepOrSet | undefined {
+  // Typed exactly: a secret may start or end with a space.
+  if (typed) return { secret: stored?.secret || newSecretName(prefix), set: typed, expectedVersion: stored?.version || '0' };
+  // Any stored reference is kept, also one whose value was not restored.
+  return stored ? {} : undefined;
+}
+
+// settingsPayload is the saved settings to write back unchanged but for change: each secret kept as it is.
+export function settingsPayload(saved: PfbIPSettings | null, change: Partial<PfbIPSettingsWrite>): PfbIPSettingsWrite {
+  const base = saved ?? pfbDefaultSettings;
+  const { proxy, ipinfoToken, ...rest } = base;
+  return {
+    ...rest,
+    ...(proxy ? { proxy: { url: proxy.url, ...(proxy.username ? { username: proxy.username } : {}), ...(proxy.password ? { password: {} } : {}) } } : {}),
+    ...(ipinfoToken ? { ipinfoToken: {} } : {}),
+    ...change,
+  };
+}
+
+const settingsField = /^(place|combined|scheduledUpdates|updateAt|applyWindow|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|ipinfoToken)(?:\/|$)/;
+
+// settingsErrors maps refusals of the settings onto their fields.
+export const settingsErrors = (error: unknown) => pfbErrors(error, 'ipSettings', -1, settingsField);
+
+// --- Times of the week
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+// weekdayName is the name of a weekday, 1 for Monday, in the reader's language: 2024-01-01 was a Monday.
+export function weekdayName(weekday: number): string {
+  return new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, weekday)));
+}
+
+// slotLabel is a quarter hour of the week as a person reads it.
+export function slotLabel(slot: PfbSlot | undefined): string {
+  const s = slot && slot.weekday >= 1 && slot.weekday <= 7 ? slot : { weekday: 7, hour: 0, minute: 0 };
+  return t('pfb.slot', { weekday: weekdayName(s.weekday), time: `${pad(s.hour)}:${pad(s.minute)}` });
+}
+
+export const weekdayOptions = () => [1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: String(d), label: weekdayName(d) }));
+export const hourOptions = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: pad(h) }));
+export const minuteOptions = [0, 15, 30, 45].map((m) => ({ value: String(m), label: pad(m) }));
+

@@ -1,0 +1,630 @@
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router';
+import { ApiClient } from '../api';
+import type { PfbIPList, PfbStatus } from '../pfblockerng';
+import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { session } from '../test/fixtures';
+import { render } from '../test/render';
+import { setTimeZone } from '../timezone';
+import type { Snapshot } from '../types';
+import { PfbIPScreen } from './PfbIPScreen';
+
+const allCaps = ['configuration.read', 'configuration.write', 'status.read'];
+
+const snapshot: Snapshot = { state: 'saved', savedVersion: '8', value: { links: [], segments: [], zones: [{ id: 'zon_wan', name: 'wan' }] } };
+
+const deny: PfbIPList = { id: 'ipl_1', name: 'Drop', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, update: { every: 'daily' }, feeds: [{ name: 'drop', source: 'https://example.com/drop.txt', format: 'auto', state: 'enabled' }] };
+const fresh: PfbIPList = { id: 'ipl_2', name: 'Fresh', enabled: true, family: 'ipv4', action: 'permit', inbound: { zones: ['zon_wan'] }, update: { every: 'never' }, entries: '192.0.2.1' };
+const v6: PfbIPList = { id: 'ipl_3', name: 'Six', enabled: true, family: 'ipv6', action: 'alias', update: { every: 'weekly' }, feeds: [{ name: 'six', source: 'https://example.com/6.txt', format: 'auto', state: 'enabled' }] };
+const unsaved: PfbIPList = { id: 'ipl_4', name: 'Later', enabled: true, family: 'ipv4', action: 'match', outbound: {}, update: { every: '1h' }, entries: '198.51.100.7' };
+
+const ordered = (...items: PfbIPList[]) => ({ state: 'saved', savedVersion: '8', version: '5', items: items.map((value) => ({ value, version: '2' })) });
+const empty = { state: 'saved', savedVersion: '8', items: [] };
+
+const status: PfbStatus = {
+  enabled: true, core: true, outpost: true, updating: false, update: null, waiting: true, applyPending: false, nextUpdate: '2026-12-22T10:15:00Z', nextScheduled: null,
+  lists: [
+    { id: 'ipl_1', feeds: [{ name: 'drop', checkedAt: '2026-12-21T08:00:00Z' }] },
+    { id: 'ipl_2', feeds: [] },
+  ],
+  failures: [{ id: 'ipl_1', name: 'Drop', family: 'ipv4', feed: 'drop', since: '2026-12-21T09:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.httpStatus', params: { status: 404 } }, oldSource: true }],
+};
+
+function renderIP(caps = allCaps, onSaved = vi.fn()) {
+  const api = new ApiClient('');
+  api.setCSRFToken('csrf');
+  return render(<MemoryRouter><PfbIPScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
+}
+
+const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
+  '/api/v1/config': snapshot,
+  '/api/v1/config/pfblockerng/ipLists': ordered(deny, v6, fresh, unsaved),
+  '/api/v1/config/pfblockerng/scripts': empty,
+  '/api/v1/config/pfblockerng/credentials': empty,
+  '/api/v1/pfblockerng/status': status,
+  ...extra,
+} as Parameters<typeof fetchRoutes>[0]);
+
+const rowOf = (name: string) => screen.getByText(name, { selector: 'p' }).closest('tr')!;
+const cell = (row: HTMLElement, label: string) => row.querySelector<HTMLElement>(`[data-label="${label}"]`)!;
+
+describe('PfbIPScreen', () => {
+  beforeEach(() => setTimeZone('UTC'));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists a family in Core\'s order with what the status knows of each list', async () => {
+    routes();
+    renderIP();
+    await screen.findByText('Drop');
+    const rows = within(screen.getByRole('table', { name: 'IPv4 lists' })).getAllByRole('row').slice(1);
+    expect(rows.map((r) => cell(r, 'Name').textContent)).toEqual(['Drop', 'Fresh', 'Later']);
+    expect(cell(rowOf('Drop'), 'State').textContent).toContain('Last checked 2026-12-21 08:00');
+    expect(cell(rowOf('Drop'), 'State').textContent).not.toContain('Empty');
+    expect(cell(rowOf('Drop'), 'State').textContent).toContain('The server sent no list. It answered with HTTP status 404.');
+    expect(cell(rowOf('Drop'), 'State').textContent).toContain('Any entries it has are from before its source was changed.');
+    expect(cell(rowOf('Fresh'), 'State').textContent).toBe('Empty until its first Update');
+    expect(cell(rowOf('Later'), 'State').textContent).toBe('Not in effect yet: apply the change on Review and apply');
+    expect(within(cell(rowOf('Later'), 'State')).getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
+    expect(cell(rowOf('Fresh'), 'Action').textContent).toBe('PermitInbound, narrowed');
+    expect(screen.getByRole('tab', { name: 'IPv4 (3)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'IPv6 (1)' }));
+    expect(await screen.findByText('Six')).toBeInTheDocument();
+    expect(cell(rowOf('Six'), 'Action').textContent).toBe('AliasNo rule');
+  });
+
+  it('links the order text to IP › General, and the editor to no other page', async () => {
+    routes();
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 2, Fresh' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('radio', { name: 'Alias' }));
+    expect(within(drawer).queryByRole('link')).toBeNull();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'IP › General' }));
+    expect(await screen.findByRole('tab', { name: 'General', selected: true })).toBeInTheDocument();
+  });
+
+  it('infers no time: a list is in effect once an Update ended, a change waits, and one turned off works until applied', async () => {
+    const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: '2026-12-22T10:01:00Z', result: 'success' };
+    const lists = [...status.lists, { id: 'ipl_4', name: 'Later', family: 'ipv4' as const, feeds: [] }];
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered(deny, fresh, { ...unsaved, enabled: false }, { ...v6, family: 'ipv4', id: 'ipl_5', name: 'Gone', enabled: false }),
+      '/api/v1/pfblockerng/status': { ...status, waiting: false, update, lists },
+    });
+    renderIP();
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Fresh'), 'State').textContent).toBe('In effect');
+    expect(cell(rowOf('Drop'), 'State').textContent).toMatch(/^Last checked 2026-12-21 08:00/);
+    expect(cell(rowOf('Later'), 'State').textContent).toBe('Off once the change is applied. Until then it still works.');
+    expect(cell(rowOf('Gone'), 'State').textContent).toBe('Off');
+  });
+
+  it('says a list is in effect while an Update runs, as a running one proves nothing', async () => {
+    const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: null };
+    routes({ '/api/v1/pfblockerng/status': { ...status, waiting: false, updating: true, update } });
+    renderIP();
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Fresh'), 'State').textContent).toBe('In effect');
+  });
+
+  it('says no In effect beside a failure without a check, and Off only when the status shows it', async () => {
+    const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: '2026-12-22T10:01:00Z', result: 'success' };
+    const failure = { ...status.failures[0], id: 'ipl_2', name: 'Fresh', feed: '', oldSource: false };
+    routes({ '/api/v1/pfblockerng/status': { ...status, waiting: false, update, failures: [failure] } });
+    const { unmount } = renderIP();
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Fresh'), 'State').textContent).not.toContain('In effect');
+    expect(cell(rowOf('Fresh'), 'State').textContent).toContain('The server sent no list.');
+    unmount();
+    // Without the right to read the state, a list saved as off says nothing of whether it still works.
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, enabled: false }) });
+    renderIP(['configuration.read', 'configuration.write']);
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Drop'), 'State').textContent).toBe('');
+  });
+
+  it('says that a change waits for the next Update once an Update has ended', async () => {
+    const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: '2026-12-22T10:01:00Z', result: 'success' };
+    routes({ '/api/v1/pfblockerng/status': { ...status, update } });
+    renderIP();
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Fresh'), 'State').textContent).toBe('A change waits for the next Update');
+    expect(cell(rowOf('Drop'), 'State').textContent).toMatch(/^A change waits for the next UpdateLast checked 2026-12-21 08:00/);
+  });
+
+  it('shows odd status to somebody who may read it without breaking', async () => {
+    routes({ '/api/v1/pfblockerng/status': { ...status, lists: null, failures: null } });
+    renderIP(['configuration.read', 'status.read']);
+    await waitFor(() => expect(cell(rowOf('Drop'), 'State').textContent).toBe('Not in effect yet: apply the change on Review and apply'));
+  });
+
+  it('shows no state while the status is first read', async () => {
+    routes({ '/api/v1/pfblockerng/status': () => new Promise<Response>(() => {}) });
+    renderIP();
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Drop'), 'State').textContent).toBe('');
+    expect(screen.queryByText('State unknown')).toBeNull();
+  });
+
+  it('shows a viewer the lists without changing them, and why there is no state', async () => {
+    const fetched = routes();
+    renderIP(['configuration.read']);
+    await screen.findByText('Drop');
+    expect(screen.getByText(/You may not see the state of pfBlockerNG/)).toBeInTheDocument();
+    expect(fetched.mock.calls.some(([url]) => String(url).includes('/pfblockerng/status'))).toBe(false);
+    expect(screen.queryByRole('button', { name: /Add IPv4 list|Edit|Delete|Change order/ })).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(cell(rowOf('Drop'), 'On').textContent).toBe('on');
+    // The list opens to be read, its switches as words, with nothing to save.
+    fireEvent.click(screen.getByRole('button', { name: 'View list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Drop (read only)' });
+    expect(within(drawer).getByText('Enabled: on')).toBeInTheDocument();
+    expect(within(drawer).getByText('Inbound: on')).toBeInTheDocument();
+    expect(within(drawer).queryByRole('switch')).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: /Save|Add feed|Remove feed/ })).toBeNull();
+    expect(within(drawer).getAllByRole('button', { name: 'Close' })).toHaveLength(2);
+  });
+
+  it('shows a viewer every part of a list, its pickers fixed', async () => {
+    routes();
+    renderIP(['configuration.read']);
+    fireEvent.click(await screen.findByRole('button', { name: 'View list 2, Fresh' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Fresh (read only)' });
+    // Nothing is folded away, also the parts that are empty.
+    expect(within(drawer).queryByRole('button', { name: /Match only some traffic|More options/ })).toBeNull();
+    expect(within(drawer).getByLabelText('Download from address')).toBeVisible();
+    const zones = within(drawer).getAllByRole('combobox', { name: /^Only traffic that arrives by/ })[0];
+    expect(zones).toHaveAttribute('readonly');
+    for (const ports of within(drawer).getAllByRole('combobox', { name: /^Only these ports/ })) expect(ports).toHaveAttribute('readonly');
+    fireEvent.click(zones);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: /remove|clear/i })).toBeNull();
+  });
+
+  it('opens a script to be read by somebody who may not change it', async () => {
+    routes({ '/api/v1/config/pfblockerng/scripts': { ...empty, items: [{ value: { id: 'lsc_1', name: 'ip_pre_x.star', content: 'pass' }, version: '1' }] } });
+    renderIP(['configuration.read']);
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'View ip_pre_x.star' }));
+    const modal = await screen.findByRole('dialog', { name: 'ip_pre_x.star (read only)' });
+    expect(within(modal).getByRole('textbox', { name: /Content|Script/ })).toHaveAttribute('readonly');
+    expect(within(modal).queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('adds a list with a feed, and shows a refusal of Core at its field', async () => {
+    let body: unknown;
+    const fetch = routes({
+      'POST /api/v1/config/pfblockerng/ipLists': (init: RequestInit) => {
+        body = JSON.parse(String(init.body));
+        return jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipLists/4/feeds/0/source', message: 'The address of a local file starts with file:///var/lib/pfblockerng/feeds/.' }] } });
+      },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add IPv4 list' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText('Empty until its first Update')).toBeInTheDocument();
+    fireEvent.change(within(drawer).getByRole('textbox', { name: /^Name/ }), { target: { value: 'Local' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add feed' }));
+    fireEvent.change(within(drawer).getAllByRole('textbox', { name: /^Name/ })[1], { target: { value: 'mine' } });
+    fireEvent.change(within(drawer).getByRole('textbox', { name: 'Source' }), { target: { value: 'file:///etc/passwd' } });
+    expect(within(drawer).getByText(/No backup holds the file of a local feed/)).toBeInTheDocument();
+    // A local feed signs in nowhere.
+    expect(within(drawer).queryByRole('switch', { name: /Sign in/ })).toBeNull();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
+    expect(await within(drawer).findByText('The address of a local file starts with file:///var/lib/pfblockerng/feeds/.')).toBeInTheDocument();
+    expect(within(drawer).getByRole('textbox', { name: 'Source' })).toHaveAttribute('aria-invalid', 'true');
+    // The refused field takes the focus, not the alert above it.
+    await waitFor(() => expect(within(drawer).getByRole('textbox', { name: 'Source' })).toHaveFocus());
+    expect(body).toEqual({ name: 'Local', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, update: { every: 'daily' }, feeds: [{ name: 'mine', source: 'file:///etc/passwd', format: 'auto', state: 'enabled' }] });
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true);
+  });
+
+  it('closes the editor of a list it added, and shows the list', async () => {
+    const local: PfbIPList = { ...fresh, id: 'ipl_5', name: 'Local' };
+    let added = false;
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': () => jsonResponse(200, added ? ordered(deny, v6, fresh, unsaved, local) : ordered(deny, v6, fresh, unsaved)),
+      'POST /api/v1/config/pfblockerng/ipLists': () => { added = true; return jsonResponse(201, { value: local, version: '1' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add IPv4 list' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.change(within(drawer).getByRole('textbox', { name: /^Name/ }), { target: { value: 'Local' } });
+    fireEvent.change(within(drawer).getByRole('textbox', { name: /^Own entries/ }), { target: { value: '192.0.2.9' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByRole('button', { name: 'Edit list 4, Local' })).toBeInTheDocument();
+  });
+
+  it('reads the lists again when a save meets a list changed elsewhere, so the list opens as it is now', async () => {
+    let changed = false;
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': () => jsonResponse(200, changed ? ordered({ ...deny, name: 'Drop now' }, v6, fresh, unsaved) : ordered(deny, v6, fresh, unsaved)),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': () => { changed = true; return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.' } }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('button', { name: 'Edit list 1, Drop now', hidden: true })).toBeInTheDocument();
+    // The draft stays open with the conflict until it is closed.
+    expect(screen.getByRole('dialog')).toBe(drawer);
+  });
+
+  it('refuses sign-in without credentials at its field, and keeps each refusal at its feed when one is removed', async () => {
+    const fetch = routes();
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add IPv4 list' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.change(within(drawer).getByRole('textbox', { name: /^Name/ }), { target: { value: 'Two' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add feed' }));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add feed' }));
+    const names = () => within(drawer).getAllByRole('textbox', { name: /^Name/ }).slice(1);
+    fireEvent.change(names()[0], { target: { value: 'first' } });
+    fireEvent.change(within(drawer).getAllByRole('textbox', { name: 'Source' })[0], { target: { value: 'https://example.com/a.txt' } });
+    fireEvent.click(within(drawer).getAllByRole('switch', { name: /Sign in/ })[0]);
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add list' }));
+    const credentials = await within(drawer).findByRole('combobox', { name: 'Credentials' });
+    expect(credentials).toHaveAttribute('aria-invalid', 'true');
+    expect(within(drawer).getByText('Choose the credentials to sign in with, or turn Sign in off.')).toBeInTheDocument();
+    await waitFor(() => expect(credentials).toHaveFocus());
+    expect(names()[1]).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Remove feed 1' }));
+    expect(names()).toHaveLength(1);
+    expect(names()[0]).toHaveAttribute('aria-invalid', 'true');
+    expect(within(drawer).queryByRole('combobox', { name: 'Credentials' })).toBeNull();
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+
+  it('refuses a shipped script without a file name at its field', async () => {
+    const fetch = routes();
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: /More options/ }));
+    fireEvent.change(await within(drawer).findByRole('combobox', { name: /^Script/ }), { target: { value: 'shipped' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    const file = within(drawer).getByRole('textbox', { name: /File name of the script/ });
+    await waitFor(() => expect(file).toHaveFocus());
+    expect(file).toHaveAttribute('aria-invalid', 'true');
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+  });
+
+  it('names the pfBlockerNG lists a rule of a list takes', async () => {
+    const lists = { ipLists: [{ id: 'ipl_3', name: 'Six', enabled: true, family: 'ipv6', action: 'alias' }] };
+    routes({
+      '/api/v1/config': { ...snapshot, value: { ...snapshot.value, pfblockerng: lists } },
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, inbound: { addresses: ['ipl_3'] } }, v6),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(await within(drawer).findByText('Six (pfBlockerNG IPv6 list)', { selector: 'span' })).toBeInTheDocument();
+  });
+
+  it('moves a list in its family, sends the whole order, and shows the move until the page has read it', async () => {
+    const user = userEvent.setup();
+    let read: (response: Response) => void = () => {};
+    let moved = false;
+    let order: unknown;
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': () => (moved ? new Promise<Response>((resolve) => { read = resolve; }) : jsonResponse(200, ordered(deny, v6, fresh, unsaved))),
+      'PUT /api/v1/config/pfblockerng/ipLists/order': (init: RequestInit) => { order = JSON.parse(String(init.body)); moved = true; return jsonResponse(200, { order: [], version: '6' }); },
+    });
+    renderIP();
+    await screen.findByText('Later');
+    await user.click(screen.getByRole('button', { name: 'Change order' }));
+    const rows = () => within(screen.getByRole('table', { name: 'IPv4 lists' })).getAllByRole('row').slice(1);
+    rows().forEach((row, index) => { row.getBoundingClientRect = () => new DOMRect(0, index * 40, 600, 40); });
+    screen.getByRole('button', { name: 'Move list 3, Later' }).focus();
+    await user.keyboard('[Space]');
+    await user.keyboard('[ArrowUp]');
+    await user.keyboard('[Space]');
+    // The IPv6 list keeps its place among them.
+    await waitFor(() => expect(order).toEqual(['ipl_1', 'ipl_3', 'ipl_4', 'ipl_2']));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Move list/ })[1]).toHaveAttribute('data-disabled'));
+    expect(rows().map((r) => within(r).getAllByRole('cell')[2].textContent)).toEqual(['Drop', 'Later', 'Fresh']);
+    read(jsonResponse(200, ordered(deny, v6, unsaved, fresh)));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Move list/ })[1]).not.toHaveAttribute('data-disabled'));
+    expect(rows().map((r) => within(r).getAllByRole('cell')[2].textContent)).toEqual(['Drop', 'Later', 'Fresh']);
+  });
+
+  it('turns a list off as it is saved, and deletes one once asked', async () => {
+    const sent: Array<{ method: string; body?: unknown; match: string | null }> = [];
+    const record = (method: string) => (init: RequestInit) => {
+      sent.push({ method, ...(init.body ? { body: JSON.parse(String(init.body)) } : {}), match: new Headers(init.headers).get('If-Match') });
+      return method === 'DELETE' ? new Response(null, { status: 204 }) : jsonResponse(200, { value: { ...deny, enabled: false }, version: '3' });
+    };
+    const onSaved = vi.fn();
+    routes({
+      // The page reads the list as saved: off once the PUT went out.
+      '/api/v1/config/pfblockerng/ipLists': () => jsonResponse(200, ordered({ ...deny, enabled: sent.length === 0 }, v6, fresh, unsaved)),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': record('PUT'), 'DELETE /api/v1/config/pfblockerng/ipLists/ipl_2': record('DELETE'),
+    });
+    renderIP(allCaps, onSaved);
+    fireEvent.click(await screen.findByRole('switch', { name: 'list 1, Drop enabled' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ method: 'PUT', body: { ...deny, id: undefined, enabled: false }, match: '"ipl_1.2"' });
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'list 1, Drop enabled' })).toBeEnabled());
+    expect(screen.getByRole('switch', { name: 'list 1, Drop enabled' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete list 2, Fresh' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete list' });
+    expect(sent).toHaveLength(1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete list' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual({ method: 'DELETE', match: '"ipl_2.2"' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onSaved).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps scripts and credentials that a list uses, and their stored values on an edit', async () => {
+    const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
+    const lost = { ...key, secret: 'pfb_credential_2', isSet: false, unresolved: true };
+    let body: unknown;
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, script: 'lsc_1', feeds: [{ ...deny.feeds![0], credential: 'fcr_1' }] }),
+      '/api/v1/config/pfblockerng/scripts': { ...empty, items: [{ value: { id: 'lsc_1', name: 'ip_pre_x.star', content: 'x' }, version: '1' }] },
+      '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Vendor', secrets: { key, token: lost } }, version: '4' }] },
+      'PUT /api/v1/config/pfblockerng/credentials/fcr_1': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: { id: 'fcr_1', name: 'Vendor', secrets: { key } }, version: '5' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    expect(await screen.findByRole('button', { name: 'Delete ip_pre_x.star' })).toBeDisabled();
+    expect(screen.getAllByText('Drop (IPv4)')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Delete Vendor' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Vendor' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(body).toEqual({ name: 'Vendor', secrets: { key: {}, token: {} } }));
+  });
+
+  it('keeps a stored field named __proto__, and takes a new value of blanks as typed', async () => {
+    const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
+    let body: { secrets?: object } = {};
+    routes({
+      '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Vendor', secrets: JSON.parse('{"__proto__":' + JSON.stringify(key) + '}') }, version: '4' }] },
+      'PUT /api/v1/config/pfblockerng/credentials/fcr_1': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: { id: 'fcr_1', name: 'Vendor', secrets: {} }, version: '5' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Vendor' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add field' }));
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name of field 2' }), { target: { value: 'pad' } });
+    fireEvent.change(within(dialog).getByLabelText('Value of field 2'), { target: { value: '  ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(body.secrets).toBeDefined());
+    expect(Object.hasOwn(body.secrets!, '__proto__')).toBe(true);
+    expect(body.secrets).toMatchObject({ pad: { set: '  ' } });
+  });
+
+  it('reads the scripts again when the save of a script meets a change made elsewhere', async () => {
+    let changed = false;
+    routes({
+      '/api/v1/config/pfblockerng/scripts': () => jsonResponse(200, { ...empty, items: [{ value: { id: 'lsc_1', name: changed ? 'ip_pre_now.star' : 'ip_pre_x.star', content: 'x' }, version: changed ? '2' : '1' }] }),
+      'PUT /api/v1/config/pfblockerng/scripts/lsc_1': () => { changed = true; return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.' } }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit ip_pre_x.star' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('button', { name: 'Edit ip_pre_now.star', hidden: true })).toBeInTheDocument();
+  });
+
+  it('reads the credentials again when credentials added from a feed meet a change made elsewhere', async () => {
+    let changed = false;
+    routes({
+      '/api/v1/config/pfblockerng/credentials': () => jsonResponse(200, changed ? { ...empty, items: [{ value: { id: 'fcr_2', name: 'Elsewhere', secrets: {} }, version: '1' }] } : empty),
+      'POST /api/v1/config/pfblockerng/credentials': () => { changed = true; return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'Changed.' } }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('switch', { name: /Sign in/ }));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add credentials' }));
+    const modal = await screen.findByRole('dialog', { name: 'Add credentials' });
+    fireEvent.change(within(modal).getByRole('textbox', { name: /^Name\s*\*?$/ }), { target: { value: 'Vendor' } });
+    fireEvent.change(within(modal).getByLabelText('Value of field 1'), { target: { value: 'k' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    expect(await within(drawer).findByRole('option', { name: 'Elsewhere', hidden: true })).toBeInTheDocument();
+  });
+
+  it('marks a refused header at its own input', async () => {
+    const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
+    const headers = [{ name: 'X-Key', value: 'k {key}' }];
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, feeds: [{ ...deny.feeds![0], credential: 'fcr_1', headers }] }),
+      '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Vendor', secrets: { key } }, version: '4' }] },
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipLists/0/feeds/0/headers/0/value', message: 'No field token.' }] } }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    expect(await within(drawer).findByText('No field token.')).toBeInTheDocument();
+    const value = within(drawer).getByRole('textbox', { name: 'Value of header 1' });
+    expect(value).toHaveAttribute('aria-invalid', 'true');
+    await waitFor(() => expect(value).toHaveFocus());
+  });
+
+  it('opens and focuses a refused field of a folded part', async () => {
+    routes({
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipLists/0/downloadFrom', message: 'Not an address of this firewall.' }] } }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: /More options/ }));
+    fireEvent.change(within(drawer).getByLabelText('Download from address'), { target: { value: '203.0.113.9' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: /Fewer options/ }));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    expect(await within(drawer).findByText('Not an address of this firewall.')).toBeInTheDocument();
+    await waitFor(() => expect(within(drawer).getByLabelText('Download from address')).toHaveFocus());
+  });
+
+  it('holds the fields of a script or credentials while their save runs', async () => {
+    routes({
+      'POST /api/v1/config/pfblockerng/scripts': () => new Promise<Response>(() => {}),
+      'POST /api/v1/config/pfblockerng/credentials': () => new Promise<Response>(() => {}),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add script' }));
+    let modal = await screen.findByRole('dialog', { name: 'Add script' });
+    fireEvent.change(within(modal).getByRole('textbox', { name: /^File name/ }), { target: { value: 'ip_pre_x.star' } });
+    fireEvent.change(within(modal).getByRole('textbox', { name: /^Script/ }), { target: { value: 'def transform(text, family):\n    return text' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(modal).getByRole('textbox', { name: /^File name/ })).toBeDisabled());
+    expect(within(modal).getByRole('textbox', { name: /^Script/ })).toBeDisabled();
+    cleanup();
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add credentials' }));
+    modal = await screen.findByRole('dialog', { name: 'Add credentials' });
+    fireEvent.change(within(modal).getByRole('textbox', { name: /^Name\s*\*?$/ }), { target: { value: 'Vendor' } });
+    fireEvent.change(within(modal).getByLabelText('Value of field 1'), { target: { value: 'k' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(modal).getByLabelText('Value of field 1')).toBeDisabled());
+  });
+
+  it('chooses credentials added from a feed on that feed', async () => {
+    let list: unknown;
+    routes({
+      'POST /api/v1/config/pfblockerng/credentials': () => jsonResponse(201, { value: { id: 'fcr_9', name: 'Vendor', secrets: { key: { secret: 'pfb_credential_9', isSet: true, updatedAt: '2026-12-22T10:00:00Z', version: '1' } } }, version: '1' }),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { list = JSON.parse(String(init.body)); return jsonResponse(200, { value: deny, version: '3' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('switch', { name: /Sign in/ }));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add credentials' }));
+    const modal = await screen.findByRole('dialog', { name: 'Add credentials' });
+    fireEvent.change(within(modal).getByRole('textbox', { name: /^Name\s*\*?$/ }), { target: { value: 'Vendor' } });
+    // A value left empty is refused at its field, which takes the focus.
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(modal).getByLabelText('Value of field 1')).toHaveFocus());
+    fireEvent.change(within(modal).getByLabelText('Value of field 1'), { target: { value: 'k' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(drawer).getByRole('combobox', { name: 'Credentials' })).toHaveValue('fcr_9'));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(list).toMatchObject({ feeds: [{ name: 'drop', credential: 'fcr_9' }] }));
+  });
+
+  it('takes no field names of the old credentials to credentials added from a feed', async () => {
+    const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
+    let list: { feeds: Array<Record<string, unknown>> } | undefined;
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, feeds: [{ ...deny.feeds![0], credential: 'fcr_1', userField: 'user', passwordField: 'key' }] }),
+      '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Old', secrets: { user: key, key } }, version: '4' }] },
+      'POST /api/v1/config/pfblockerng/credentials': () => jsonResponse(201, { value: { id: 'fcr_9', name: 'Vendor', secrets: { user: key, key } }, version: '1' }),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { list = JSON.parse(String(init.body)); return jsonResponse(200, { value: deny, version: '3' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Add credentials' }));
+    const modal = await screen.findByRole('dialog', { name: 'Add credentials' });
+    fireEvent.change(within(modal).getByRole('textbox', { name: /^Name\s*\*?$/ }), { target: { value: 'Vendor' } });
+    fireEvent.change(within(modal).getByLabelText('Value of field 1'), { target: { value: 'k' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(drawer).getByRole('combobox', { name: 'Credentials' })).toHaveValue('fcr_9'));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(list?.feeds[0]).toMatchObject({ credential: 'fcr_9' }));
+    expect(list?.feeds[0].userField).toBeUndefined();
+    expect(list?.feeds[0].passwordField).toBeUndefined();
+  });
+
+  it('says what a Permit list does not open, and what an alias list is for', async () => {
+    routes();
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 2, Fresh' }));
+    const drawer = await screen.findByRole('dialog');
+    expect(within(drawer).getByText('Only traffic through the firewall')).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('radio', { name: 'Alias' }));
+    expect(within(drawer).queryByText('Only traffic through the firewall')).toBeNull();
+    expect(within(drawer).queryByRole('switch', { name: /Inbound/ })).toBeNull();
+    expect(within(drawer).getByRole('combobox', { name: /Combined list/ })).toBeInTheDocument();
+  });
+
+  it('removes the stored token, and keeps one whose value was not restored', async () => {
+    const token = { secret: 'pfb_ipinfo_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '2' };
+    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true,
+      proxy: { url: 'http://proxy:3128', password: { ...token, secret: 'pfb_proxy_1', isSet: false, unresolved: true } }, ipinfoToken: token };
+    let body: Record<string, unknown> = {};
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: saved, version: '5' }); },
+    });
+    const onSaved = vi.fn();
+    renderIP(allCaps, onSaved);
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save place, combined lists and token' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(body).not.toHaveProperty('ipinfoToken');
+    expect(body.proxy).toEqual({ url: 'http://proxy:3128', password: {} });
+  });
+
+  it('reads again after a settings save that answers once its tab is left', async () => {
+    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true };
+    let answer: (r: Response) => void = () => {};
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => new Promise<Response>((resolve) => { answer = resolve; }),
+    });
+    const onSaved = vi.fn();
+    renderIP(allCaps, onSaved);
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save place, combined lists and token' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save place, combined lists and token' })).toHaveAttribute('data-loading'));
+    fireEvent.click(screen.getByRole('tab', { name: /^IPv4/ }));
+    answer(jsonResponse(200, { value: { ...saved, place: 'ownFirst' }, version: '5' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('says a refusal of a setting that General shows in the alert, with its text', async () => {
+    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, proxy: { url: 'http://proxy' } };
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipSettings/proxy/url', message: 'The proxy needs a port.' }] } }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save place, combined lists and token' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The proxy needs a port.');
+  });
+
+  it('saves the settings of all lists with their secrets kept', async () => {
+    const saved = { place: 'listsFirst', scheduledUpdates: false, updateAt: { weekday: 3, hour: 4, minute: 30 }, checkText: true, blockPrivateHosts: true,
+      ipinfoToken: { secret: 'pfb_ipinfo_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '2' } };
+    let put: { body: unknown; match: string | null } | undefined;
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        put = { body: JSON.parse(String(init.body)), match: new Headers(init.headers).get('If-Match') };
+        return jsonResponse(200, { value: saved, version: '5' });
+      },
+    });
+    const onSaved = vi.fn();
+    renderIP(allCaps, onSaved);
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
+    expect(screen.getByText(/Deny lists then do not filter forwarded ports/)).toBeInTheDocument();
+    // Other comes last, and the text says what it holds.
+    expect(screen.getAllByRole('checkbox').map((c) => c.getAttribute('value'))).toEqual(['deny', 'permit', 'match', 'native']);
+    expect(screen.getByText(/Other holds the Alias lists that choose Other as their combined list/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Deny' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save place, combined lists and token' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(put).toEqual({
+      match: '"pfblockerng.ipSettings.4"',
+      body: { place: 'ownFirst', combined: ['deny'], scheduledUpdates: false, updateAt: { weekday: 3, hour: 4, minute: 30 }, checkText: true, blockPrivateHosts: true, ipinfoToken: {} },
+    });
+  });
+});

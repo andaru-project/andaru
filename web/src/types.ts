@@ -1403,6 +1403,7 @@ export interface Snapshot {
     };
     pfblockerng?: {
       ipLists?: Array<{ id: string; name: string; enabled: boolean; family: 'ipv4' | 'ipv6'; action: string }>;
+      ipSettings?: { combined?: string[] };
     };
   };
 }

@@ -1,5 +1,6 @@
 import { filenameFromDisposition } from './download';
 import { addonTexts, engineText, type EngineParam, localized, t } from './i18n';
+import type { PfbCredentials, PfbCredentialsWrite, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus } from './pfblockerng';
 import type {
   AcmeAccount,
   AcmeAccountWrite,
@@ -680,6 +681,66 @@ export class ApiClient {
   // The whole order, every rule once, guarded by the list's version: a 412 means someone else reordered.
   orderRules(ids: string[], version: string) {
     return this.request('/api/v1/config/rules/order', { method: 'PUT', headers: { 'If-Match': `"order.${version}"` }, body: JSON.stringify(ids) }, true);
+  }
+
+  pfbLists() {
+    return this.request<OrderedList<PfbIPList>>('/api/v1/config/pfblockerng/ipLists');
+  }
+
+  // A new list goes to the end of the order.
+  savePfbList(list: Omit<PfbIPList, 'id'>, saved?: SavedObject<PfbIPList>) {
+    return this.save('/api/v1/config/pfblockerng/ipLists', list, saved);
+  }
+
+  deletePfbList(id: string, version: string) {
+    return this.request(`/api/v1/config/pfblockerng/ipLists/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': `"${id}.${version}"` } }, true);
+  }
+
+  // The whole order, every list of both families once, guarded by the order's version.
+  orderPfbLists(ids: string[], version: string) {
+    return this.request('/api/v1/config/pfblockerng/ipLists/order', { method: 'PUT', headers: { 'If-Match': `"order.${version}"` }, body: JSON.stringify(ids) }, true);
+  }
+
+  pfbScripts() {
+    return this.request<SavedList<PfbScript>>('/api/v1/config/pfblockerng/scripts');
+  }
+
+  savePfbScript(script: Omit<PfbScript, 'id'>, saved?: SavedObject<PfbScript>) {
+    return this.save('/api/v1/config/pfblockerng/scripts', script, saved);
+  }
+
+  deletePfbScript(id: string, version: string) {
+    return this.request(`/api/v1/config/pfblockerng/scripts/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': `"${id}.${version}"` } }, true);
+  }
+
+  pfbCredentials() {
+    return this.request<SavedList<PfbCredentials>>('/api/v1/config/pfblockerng/credentials');
+  }
+
+  savePfbCredentials(credentials: PfbCredentialsWrite, saved?: SavedObject<PfbCredentials>) {
+    return this.save('/api/v1/config/pfblockerng/credentials', credentials, saved);
+  }
+
+  deletePfbCredentials(id: string, version: string) {
+    return this.request(`/api/v1/config/pfblockerng/credentials/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': `"${id}.${version}"` } }, true);
+  }
+
+  pfbSettings() {
+    return this.singleton<PfbIPSettings>('/api/v1/config/pfblockerng/ipSettings');
+  }
+
+  savePfbSettings(value: PfbIPSettingsWrite, version: string) {
+    return this.request<SavedObject<PfbIPSettings>>('/api/v1/config/pfblockerng/ipSettings', {
+      method: 'PUT', headers: { 'If-Match': `"pfblockerng.ipSettings.${version}"` }, body: JSON.stringify(value),
+    }, true);
+  }
+
+  pfbStatus() {
+    return this.request<PfbStatus>('/api/v1/pfblockerng/status');
+  }
+
+  pfbUpdateNow() {
+    return this.request<void>('/api/v1/pfblockerng/update', { method: 'POST' }, true);
   }
 
   outboundNat() {

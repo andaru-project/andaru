@@ -153,6 +153,9 @@ func TestPfBlockerNGRefused(t *testing.T) {
 	d = pfbFixture(t)
 	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"allowedHosts": []any{"host.example"}})
 	refusedAt(t, d, "/pfblockerng/ipSettings/allowedHosts/0")
+	// Core takes 0 to 6 failed downloads a day.
+	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"maxFailures": 7})
+	refusedAt(t, d, "/pfblockerng/ipSettings/maxFailures")
 }
 
 // A rule may name an alias list that is on, and a combined set that is made; never left out, as both start empty.
@@ -296,6 +299,22 @@ func TestPfBlockerNGSearchable(t *testing.T) {
 	if six := s.searchable("ipv6"); len(six) != 1 || six[0].ID != "six" {
 		t.Fatalf("%+v", six)
 	}
+	// A combined list that is made is found too, for either family.
+	s.IPSettings = &pfbIPSettings{Combined: []string{"deny", "native"}}
+	if six := s.searchable("ipv6"); len(six) != 3 || six[1].ID != "combined:deny" || !six[1].dynamic() || six[1].Name == "" {
+		t.Fatalf("%+v", six)
+	}
+	// Native is Other in the web UI, so the word finds it.
+	if four := s.searchable("ipv4"); len(four) != 3 || four[2].ID != "combined:native" || !strings.Contains(four[2].Name, "Other") {
+		t.Fatalf("%+v", four)
+	}
+	// While every list is off, no combined list is made.
+	for i := range s.IPLists {
+		s.IPLists[i].Enabled = false
+	}
+	if none := s.searchable(""); len(none) != 0 {
+		t.Fatalf("%+v", none)
+	}
 }
 
 // Core judges a batch that changes what it gets, and only such a batch; its refusal lands on the operation's field.
@@ -348,5 +367,21 @@ func TestPfBlockerNGJudged(t *testing.T) {
 	if err = save(`{"operations":[{"op":"replace","collection":"pfblockerng.credentials","id":"` + creds + `","expectedVersion":"` + string(versionOf(&s, objectKey{"pfblockerng.credentials", creds}).Version) +
 		`","value":{"name":"acct","secrets":{"token":{"secret":"ft","set":"hunter4","expectedVersion":"` + string(s.Secrets.Scopes["core"]["ft"].Version) + `"}}}}]}`); err != nil || asked != 3 {
 		t.Fatalf("a secret: %d %s", asked, faultText(err))
+	}
+}
+
+// TestPfBlockerNGInSnapshot: the snapshot holds a list also while no settings and no credentials are saved, as on a new box.
+func TestPfBlockerNGInSnapshot(t *testing.T) {
+	s := seededState(t)
+	list := pfbListMap(map[string]any{"entries": "192.0.2.1\n"})
+	delete(list, "id")
+	delete(list, "feeds")
+	id, s, err := acmeCreate(t, &s, "pfblockerng.ipLists", list, "8")
+	if err != nil {
+		t.Fatalf("create: %s", faultText(err))
+	}
+	snap, err := publicSnapshot(s)
+	if err != nil || !bytes.Contains(snap.Value, []byte(`"pfblockerng":{"ipLists":[{"id":"`+id)) {
+		t.Fatalf("%s %v", snap.Value, err)
 	}
 }

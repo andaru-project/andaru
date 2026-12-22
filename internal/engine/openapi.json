@@ -3666,7 +3666,7 @@
           "name": "lists",
           "in": "query",
           "required": false,
-          "description": "Also offer pfBlockerNG's alias lists that are on, of kind list, which the addresses of a firewall rule may name (valid only when type=addresses).",
+          "description": "Also offer pfBlockerNG's alias lists that are on and its combined lists that are made (IDs combined:<class>, for either family), of kind list, which the addresses of a firewall rule may name (valid only when type=addresses).",
           "schema": {
             "type": "boolean"
           }
