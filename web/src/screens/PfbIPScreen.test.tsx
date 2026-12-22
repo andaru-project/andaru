@@ -414,7 +414,7 @@ describe('PfbIPScreen', () => {
     expect(await screen.findByRole('button', { name: 'Delete ip_pre_x.star' })).toBeDisabled();
     expect(screen.getByText('Drop (IPv4)')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add credentials' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'pfBlockerNG › Feeds › Credentials' })).toHaveAttribute('href', '/pfblockerng/feeds');
+    expect(screen.getByRole('link', { name: 'pfBlockerNG › Feeds › Credentials' })).toHaveAttribute('href', '/pfblockerng/feeds?tab=credentials');
   });
 
   it('reads the scripts again when the save of a script meets a change made elsewhere', async () => {

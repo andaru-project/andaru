@@ -1,5 +1,6 @@
 import { Alert, Anchor, Badge, Button, Group, Menu, NativeSelect, Paper, ScrollArea, Stack, Table, Tabs, Text, TextInput, Title } from '@mantine/core';
 import { useCallback, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import type { ApiClient } from '../api';
 import { t } from '../i18n';
 import {
@@ -44,7 +45,9 @@ interface Editing { saved?: SavedObject<PfbIPList>; family: PfbFamily; draft?: P
 
 export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeedsScreenProps) {
   const canWrite = session.capabilities.includes('configuration.write');
-  const [tab, setTab] = useState<Tab>('ipv4');
+  // pfBlockerNG › IP links to the credentials as ?tab=credentials.
+  const [search] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => (search.get('tab') === 'credentials' ? 'credentials' : 'ipv4'));
   const [editing, setEditing] = useState<Editing>();
   const [providing, setProviding] = useState<string>();
   const resource = useResource(useCallback(async () => {

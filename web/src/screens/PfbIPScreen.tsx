@@ -174,7 +174,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
               <Stack gap="lg">
                 <IPSettingsForm api={api} loaded={data.settings} readSeq={readSeq} canWrite={canWrite} counters={counters.data} onSaved={() => void saved()} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
                 <Paper withBorder p="md"><ScriptsSection api={api} items={data.scripts} lists={data.lists.items.map((i) => i.value)} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} /></Paper>
-                <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.ip.credentialsMoved', { place })} to="/pfblockerng/feeds" place={t('pfb.page.feedsCredentials')} /></Text>
+                <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.ip.credentialsMoved', { place })} to="/pfblockerng/feeds?tab=credentials" place={t('pfb.page.feedsCredentials')} /></Text>
               </Stack>
             )}
           </Loaded>

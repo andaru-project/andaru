@@ -34,10 +34,10 @@ const catalog: PfbCatalog = {
 
 const isc: PfbIPList = { id: 'ipl_1', name: 'Mine', enabled: true, family: 'ipv4', action: 'deny', inbound: {}, update: { every: 'daily' }, feeds: [{ name: 'isc', source: 'http://isc.sans.edu/block.txt', format: 'auto', state: 'enabled' }] };
 
-function renderFeeds(caps = allCaps) {
+function renderFeeds(caps = allCaps, path = '/pfblockerng/feeds') {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
-  return render(<MemoryRouter><PfbFeedsScreen api={api} session={session(caps)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[path]}><PfbFeedsScreen api={api} session={session(caps)} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
 }
 
 const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
@@ -136,6 +136,13 @@ describe('PfbFeedsScreen', () => {
     expect(within(rowOf(pri1, 'QFeeds_Malware_IP')).queryByRole('button', { name: 'Add credentials' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Credentials' }));
     expect((await screen.findByRole('table', { name: 'Providers that need an account' })).textContent).toContain('None saved');
+  });
+
+  it('opens on the Credentials tab when a link asks for it', async () => {
+    routes();
+    renderFeeds(allCaps, '/pfblockerng/feeds?tab=credentials');
+    expect(await screen.findByRole('table', { name: 'Providers that need an account' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Credentials' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('keeps the lists and credentials when the catalog cannot be read', async () => {
