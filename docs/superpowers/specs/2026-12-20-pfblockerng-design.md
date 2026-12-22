@@ -500,6 +500,38 @@ everything where they know it, and its documentation fits both. The look is Anda
   links there for the rest.
 - **Firewall > Rules** shows the lists' rules in their place and links to pfBlockerNG. Schedules and aliases stay under
   Firewall, as the administrator's own rules use them too.
+- **Feeds** shows pfBlockerNG's catalog of known feeds (`pfblockerng_feeds.json` at the image's pin, copied into the image
+  with its `i18n` folder; no copy is kept by hand). The engine serves its IPv4 and IPv6 groups and the credentials they
+  need (`GET /api/v1/pfblockerng/catalog`), reduced to what the page shows. It skips each group, feed or variant it
+  cannot read, and answers 503 when the file is missing or odd; the rest of the page works without it. A feed is found in
+  a list by its source, as pfSense finds it: a past address of the feed is the feed, http and https apart are the feed
+  (said so), and a value of credentials typed into the address stands for its field. A person adds a feed to a new or an
+  existing list, or a group as a list: the list opens in the editor, filled in and not saved. A group's list leaves out
+  its discontinued feeds, turns off those whose credentials are not saved yet, takes the script its feeds share, and
+  updates as the group says. Credentials are found by the catalog's name of them, as pfSense keeps them, and the
+  Credentials tab holds them all, with the providers that need an account and where one registers.
+- **The catalog's texts.** Its credentials and their fields are `{"i18n": key}` with pfBlockerNG's own catalogs beside
+  it, which the page resolves as an add-on's. A group's `description` and a feed's `info` are English: the page shows
+  Andaru's own text of each known group by its name, and none for a group a newer pin adds until one is written. The
+  names of providers, feeds and groups are names, never translated. A feed's `info` is not shown: what it says is the
+  credentials, the script, or that it is discontinued, which the page says itself.
+- **Entries and hits** show beside each list on IP › IPv4 and IPv6, and beside the combined lists. Both come with the
+  rule counters (`GET /api/v1/status/rule-counters`, `sets`): the renderer writes each set's list, its ID or
+  `combined:<class>`, as the set's comment, so the realizer names the list of a set without working out its name.
+  - **Entries** are the lines of the Outpost's file of the set (`/var/lib/pfblockerng/sets`), as the Outpost counts them
+    itself; nothing lists the set's elements. The count is kept by the file's device, inode, size and time of change, so
+    a read costs one `stat` per set, and a file is read again, streamed, only once the Outpost replaced it. While the
+    lists are empty every set holds 0; a set without a file holds 0; a file that is a link, not a plain file, over
+    64 MiB or unreadable is unknown, shown as such and never as 0.
+  - **Hits** of a Deny or Permit list are its rule's, kept across loads and boots as an own rule's are. A Match list
+    counts in its set's counter only, which a load starts again: the page says "since the rules were last loaded". An
+    Alias list has no rule. There are no hits per feed: a set holds a list's feeds together.
+- **Firewall › Rules** shows the lists' rules, read only, as one block before the own rules and one after, as their
+  place sets: Match first, then Permit, then Deny, each in Core's order (the resource of the set,
+  `ip-set/<name>/<family>`). Each row says the action, the directions and whether they are narrowed, what the firewall
+  holds of the list (empty, or not loaded yet) and what it matched, and links to the list. Lists that are off are not
+  there, and the page is as before without lists. The traffic simulator says, while a list is on, that it does not know
+  the lists' addresses.
 - **Users, User Groups and DNS policies** get the place that pfBlockerNG gives them on pfSense. It has no page for them yet.
 
 ## DNS
@@ -613,6 +645,8 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | Only a forced download of every feed follows a changed source, and not for a list that is never updated (`Never`) | One changed URL downloads all feeds again. On a list that is never updated it has no effect, and no failure says so | None |
 | `GetSchedule` keeps a feed's `lastSuccessfulCheck` by its name | After its source changed, a feed shows the old source's last check until the next one | None |
 | `GetSchedule` gives no `lastSuccessfulCheck` for a feed that only an `apply` or `manual` Update has downloaded | A new feed shows no check until its first scheduled one | Slice 5 |
+| The catalog's group `description` and feed `info` are English, not `{"i18n": key}` as its credentials are | Andaru keeps its own text of each known group; a new group shows none until one is written | None |
+| Core's API gives no list's number of entries | The realizer counts the lines of the Outpost's file of each set | None |
 | Core's API has no check for a list script | Andaru runs `pfb-core --star-script` itself | None |
 | Core's API says nothing of a hook that failed, was skipped or ran out of time: the Update succeeds, and only its log says so ([pfBlockerNG#5487](https://github.com/pfBlockerNG/pfBlockerNG/issues/5487)) | The status and the notification cannot show it. Core would need an outcome of each hook in `GetUpdate` (its point in time, its file name, and `completed`, `failed`, `timedOut` or `skipped`), or such failures in `GetUpdateFailures` with codes of their own and no text | Hooks |
 | A hook cannot use the stored credentials yet ([pfBlockerNG#5490](https://github.com/pfBlockerNG/pfBlockerNG/issues/5490)): Core is to give a hook the credential sets chosen for it as `ctx["secrets"]` and hide their values in its logs | A hook that needs a secret has it in its text, which the texts leave to the administrator; Andaru follows with that Core | Hooks |
