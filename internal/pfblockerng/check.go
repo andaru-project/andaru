@@ -25,6 +25,7 @@ import (
 const (
 	checkFailed   msg.Key = "pfblockerng.checkFailed"
 	checkTimedOut msg.Key = "pfblockerng.checkTimedOut"
+	hookRun       msg.Key = "pfblockerng.hookRun"
 	nameReserved  msg.Key = "pfblockerng.nameReserved"
 	refused       msg.Key = "pfblockerng.refused"
 	scriptFails   msg.Key = "pfblockerng.scriptFails"
@@ -291,11 +292,16 @@ var (
 	hookScripts = ownKind{"hooks", "hook", false}
 )
 
-// hookShim ends each hook that is checked. Core gives a hook run() and http, which start a program and reach the network,
-// and the check runs as the engine, which is root: here they are nothing, so a hook that uses them at its top level, which
-// Core would run as its own user, does not load. A hook that names its own run or http does not load either.
+// hookShim ends each hook that is checked. Core gives a hook http, which reaches the network, and the check runs as the
+// engine, which is root: here it is nothing, so a hook that uses it at its top level, which Core would run as its own user,
+// does not load. A hook that names its own http does not load either.
 // shortcut: such a hook is refused although Core would run it; Core's check of a hook, if it gets one, replaces this.
-const hookShim = "\nrun = None\nhttp = None\n"
+// Core gives a hook run() too, which starts a program that can read the settings file with the feeds' keys. On Andaru a
+// hook may not start one: the check defines no run, so Starlark's resolver refuses a hook that names it, wherever.
+const hookShim = "\nhttp = None\n"
+
+// runUndefined is the resolver's refusal of the name run, at a line and column of a hook's own file.
+var runUndefined = regexp.MustCompile(`^\d+:\d+: undefined: run($| )`)
 
 // scripts has Core load the administrator's scripts as an Update does, without calling them: Core has no check of its own
 // for one, and would find a mistake at the download only, or for a hook in the log only.
@@ -328,6 +334,10 @@ func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, fo
 			_, detail, found := strings.Cut(err.Error(), checkScript+" failed: ")
 			if !found {
 				detail = err.Error()
+			}
+			if own, ok := strings.CutPrefix(detail, "cannot load "+scripts[i].Name+": "+filepath.Join(dir, scripts[i].Name)+":"); ok && kind == hookScripts && runUndefined.MatchString(own) {
+				out = append(out, Problem{fmt.Sprintf("/pfblockerng/%s/%d/content", kind.field, i), msg.New(hookRun)})
+				continue
 			}
 			out = append(out, Problem{fmt.Sprintf("/pfblockerng/%s/%d/content", kind.field, i), msg.Wrap(scriptFails, errors.New(redact.Text(strings.ReplaceAll(detail, dir+"/", ""), forms)))})
 		} else if err != nil {

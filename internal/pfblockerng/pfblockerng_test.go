@@ -282,7 +282,7 @@ func TestScripts(t *testing.T) {
 
 const withHooks = `{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"Mine","enabled":true,"family":"ipv4","action":"alias","update":{"every":"daily"},"entries":"192.0.2.1"}],
 	"hooks":[{"id":"hok_2","name":"hook_post_b.star","description":"after","content":"def hook(ctx):\n    pass\n","timeout":60,"enabled":false},
-		{"id":"hok_1","name":"hook_pre_a.star","content":"load('hook_post_b.star', b='hook')\ndef hook(ctx):\n    run(['true'])\n","timeout":5,"enabled":true}]}}`
+		{"id":"hok_1","name":"hook_pre_a.star","content":"load('hook_post_b.star', b='hook')\n# run(['true']) is not for a hook\ndef hook(ctx):\n    http.get('https://x.example/', headers={'X-Run': 'run'})\n","timeout":5,"enabled":true}]}}`
 
 // The hooks are rows of Core's document in their order, each at the point in time its name says. A hook changes nothing
 // that an Update makes, so the revision, by which the engine tells whether the lists are made from the settings, does not
@@ -314,7 +314,7 @@ func TestHooks(t *testing.T) {
 	if !slices.EqualFunc(rows, want, maps.Equal) {
 		t.Errorf("%v", rows)
 	}
-	for _, change := range [][2]string{{"run(['true'])", "pass"}, {`"timeout":5`, `"timeout":6`}, {`"enabled":false`, `"enabled":true`}} {
+	for _, change := range [][2]string{{"is not for", "is never for"}, {`"timeout":5`, `"timeout":6`}, {`"enabled":false`, `"enabled":true`}} {
 		if _, now := file(strings.Replace(withHooks, change[0], change[1], 1)); now != was {
 			t.Errorf("%s: the revision follows the hooks", change[1])
 		}
@@ -375,15 +375,17 @@ done`
 	}
 }
 
-// Core loads the hooks as it loads the scripts, from a folder of their own, and without run() and http: a check must not
-// start a program or reach the network, as the engine is root. A hook needs its hook().
+// Core loads the hooks as it loads the scripts, from a folder of their own, and without http: a check must not reach the
+// network, as the engine is root. A hook needs its hook(), and may not name run(): on Andaru it starts no program.
 func TestCheckHooks(t *testing.T) {
 	answer := `[ "$1" = --star-script ] || { echo '{"sets":[{"name":"pfB_Mine_v4","family":"ipv4","resource":"ip-set/Mine/ipv4"}]}'; exit 0; }
 doc="$(dirname "$0")/../document"
 dir=$(dirname "$(sed -n 's/.*"script": "\(.*\)".*/\1/p' "$doc")")
 grep -q list_scripts "$doc" && { echo "the shipped scripts' folder" >&2; exit 1; }
 for s in $(sed -n 's/^load("\([^"]*\)", t[0-9]*="hook").*/\1/p' "$dir/andaru_check.star"); do
-	tail -n 2 "$dir/$s" | tr '\n' ' ' | grep -q '^run = None http = None $' || { echo "$s: run() is there" >&2; exit 1; }
+	tail -n 1 "$dir/$s" | grep -qx 'http = None' || { echo "$s: http is there" >&2; exit 1; }
+	grep -q 'run = ' "$dir/$s" && { echo "$s: run is defined" >&2; exit 1; }
+	grep -q '^    run(' "$dir/$s" && { echo "Starlark script $dir/andaru_check.star failed: cannot load $s: $dir/$s:3:5: undefined: run" >&2; exit 1; }
 	grep -q 'def hook' "$dir/$s" || { echo "Starlark script $dir/andaru_check.star failed: cannot load $s: $dir/$s:1:1: no hook" >&2; exit 1; }
 done`
 	off := strings.Replace(withHooks, `"enabled":true,"family"`, `"enabled":false,"family"`, 1)
@@ -393,7 +395,8 @@ done`
 	}{
 		"good":             {withHooks, nil},
 		"good, no list":    {off, nil},
-		"one bad":          {strings.Replace(withHooks, "def hook(ctx):\\n    run", "x = 1\\ndef other(ctx):\\n    run", 1), []Problem{{Path: "/pfblockerng/hooks/1/content", Message: msg.New(scriptFails)}}},
+		"one bad":          {strings.Replace(withHooks, "def hook(ctx):\\n    http", "x = 1\\ndef other(ctx):\\n    http", 1), []Problem{{Path: "/pfblockerng/hooks/1/content", Message: msg.New(scriptFails)}}},
+		"run":              {strings.Replace(withHooks, "pass", "run(['true'])", 1), []Problem{{Path: "/pfblockerng/hooks/0/content", Message: msg.New(hookRun)}}},
 		"one bad, no list": {strings.Replace(off, "def hook(ctx):\\n    pass", "x = 1", 1), []Problem{{Path: "/pfblockerng/hooks/0/content", Message: msg.New(scriptFails)}}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -615,21 +618,35 @@ func TestRealCore(t *testing.T) {
 			}
 		}
 	}
-	// A hook loads with Core's own interpreter, and may use run() and http in its hook(), never at its top level here.
+	// A hook loads with Core's own interpreter, and may use http in its hook(), never at its top level here. It may not name
+	// run(), wherever it calls it, but the word in a comment or a text is no call.
 	if r, err = c.Check(t.Context(), json.RawMessage(withHooks), nil); err != nil || len(r.Problems) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	marker := filepath.Join(t.TempDir(), "ran")
-	for text, wrong := range map[string]string{"def hook(ctx):\\n    run": "def other(ctx):\\n    run", "pass": "pass(", "run(['true'])": "run(['true'])\\nrun(['touch', '" + marker + "'])\\nhttp.get('http://192.0.2.1/')"} {
-		r, err = c.Check(t.Context(), json.RawMessage(strings.Replace(withHooks, text, wrong, 1)), nil)
-		if err != nil || len(r.Problems) == 0 || r.Problems[0].Message.Key != scriptFails || !strings.HasPrefix(r.Problems[0].Path, "/pfblockerng/hooks/") {
-			t.Fatalf("%s: %+v %v", wrong, r, err)
+	for _, wrong := range []struct {
+		text, wrong string
+		key         msg.Key
+	}{
+		{"def hook(ctx):\\n    http", "def other(ctx):\\n    http", scriptFails},
+		{"pass", "pass(", scriptFails},
+		{"pass", "run(['touch', '" + marker + "'])", hookRun},
+		{"http.get", "run(['touch', '" + marker + "'])\\n    http.get", hookRun},
+		{"def hook(ctx):\\n    http", "run(['touch', '" + marker + "'])\\ndef hook(ctx):\\n    http", hookRun},
+		{"def hook(ctx):\\n    http", "http.get('http://192.0.2.1/')\\ndef hook(ctx):\\n    http", scriptFails},
+		{"def hook(ctx):\\n    http", "def hook(ctx):\\n    run = print\\n    run('x')\\n    http", ""},
+	} {
+		r, err = c.Check(t.Context(), json.RawMessage(strings.Replace(withHooks, wrong.text, wrong.wrong, 1)), nil)
+		if wrong.key == "" {
+			if err != nil || len(r.Problems) != 0 {
+				t.Fatalf("%s: %+v %v", wrong.wrong, r, err)
+			}
+			continue
+		}
+		if err != nil || len(r.Problems) == 0 || r.Problems[0].Message.Key != wrong.key || !strings.HasPrefix(r.Problems[0].Path, "/pfblockerng/hooks/") {
+			t.Fatalf("%s: %+v %v", wrong.wrong, r, err)
 		}
 		t.Logf("%s: %v", r.Problems[0].Path, r.Problems[0].Message)
-	}
-	top := strings.Replace(withHooks, "def hook(ctx):\\n    run(['true'])", "run(['touch', '"+marker+"'])\\ndef hook(ctx):\\n    pass", 1)
-	if r, err = c.Check(t.Context(), json.RawMessage(top), nil); err != nil || len(r.Problems) == 0 {
-		t.Fatalf("run() at the top level: %+v %v", r, err)
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("the check ran a hook's program")
