@@ -33,6 +33,7 @@ interface AliasSearchBaseProps {
 }
 
 export interface AliasMultiSelectProps extends AliasSearchBaseProps {
+  readOnly?: boolean;
   value: string[];
   onChange(value: string[]): void;
 }
@@ -398,7 +399,7 @@ function useAliasSearch({
 export function AliasMultiSelect(props: AliasMultiSelectProps) {
   const {
     api, aliasType, kind, family, excludeGroups, excludeDynamic, lists, exclude, initialOptions, value, onChange,
-    label, description, placeholder, error, clearable, nothingFoundMessage, debounceMs,
+    label, description, placeholder, error, clearable, readOnly, nothingFoundMessage, debounceMs,
     onItemsResolved, onSessionLost,
   } = props;
 
@@ -439,6 +440,7 @@ export function AliasMultiSelect(props: AliasMultiSelectProps) {
       error={error || undefined}
       searchable
       clearable={clearable}
+      readOnly={readOnly}
       searchValue={searchValue}
       onSearchChange={handleSearchChange}
       onKeyDown={(event) => handleLiteralKeyDown(event, commitLiteral)}

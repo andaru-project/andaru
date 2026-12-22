@@ -123,6 +123,22 @@ describe('PfbIPScreen', () => {
     expect(within(drawer).getAllByRole('button', { name: 'Close' })).toHaveLength(2);
   });
 
+  it('shows a viewer every part of a list, its pickers fixed', async () => {
+    routes();
+    renderIP(['configuration.read']);
+    fireEvent.click(await screen.findByRole('button', { name: 'View list 2, Fresh' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Fresh (read only)' });
+    // Nothing is folded away, also the parts that are empty.
+    expect(within(drawer).queryByRole('button', { name: /Match only some traffic|More options/ })).toBeNull();
+    expect(within(drawer).getByLabelText('Download from address')).toBeVisible();
+    const zones = within(drawer).getAllByRole('combobox', { name: /^Only traffic that arrives by/ })[0];
+    expect(zones).toHaveAttribute('readonly');
+    for (const ports of within(drawer).getAllByRole('combobox', { name: /^Only these ports/ })) expect(ports).toHaveAttribute('readonly');
+    fireEvent.click(zones);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: /remove|clear/i })).toBeNull();
+  });
+
   it('opens a script to be read by somebody who may not change it', async () => {
     routes({ '/api/v1/config/pfblockerng/scripts': { ...empty, items: [{ value: { id: 'lsc_1', name: 'ip_pre_x.star', content: 'pass' }, version: '1' }] } });
     renderIP(['configuration.read']);

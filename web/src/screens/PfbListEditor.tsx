@@ -121,7 +121,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
         <Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.list.notSaved')}>{failure}</Alert>}
           {!saved && !readOnly && <Alert role="status" color="blue" title={t('pfb.list.new.title')}>{t('pfb.list.new.text')}</Alert>}
-          <Fieldset variant="unstyled" disabled={busy || readOnly}>
+          <Fieldset variant="unstyled" disabled={busy || readOnly} className={readOnly ? 'pfb-read-only' : undefined}>
             <Stack>
               <TextInput data-autofocus label={t('common.name')} description={t('pfb.list.nameHelp')} required maxLength={24} classNames={mono} value={draft.name} error={err('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />
               <TextInput label={t('common.description')} maxLength={4096} value={draft.description} error={err('description')} onChange={(e) => patch({ description: e.currentTarget.value })} />
@@ -191,8 +191,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
               </Fieldset>
 
               <div>
-                <Button variant="subtle" size="xs" px={0} aria-expanded={more} leftSection={<AccordionChevron className="nav-chevron" data-open={more || undefined} aria-hidden />} onClick={() => setMore(!more)}>{t(more ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>
-                <Collapse expanded={more || Boolean(err('script') || err('downloadFrom'))}>
+                {!readOnly && <Button variant="subtle" size="xs" px={0} aria-expanded={more} leftSection={<AccordionChevron className="nav-chevron" data-open={more || undefined} aria-hidden />} onClick={() => setMore(!more)}>{t(more ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>}
+                <Collapse expanded={readOnly || more || Boolean(err('script') || err('downloadFrom'))}>
                   <Stack gap="sm" mt="xs">
                     <Group gap="xs" align="flex-end" wrap="wrap">
                       <NativeSelect className="grow" label={t('pfb.list.script')} description={t('pfb.list.scriptHelp')} data={scriptOptions} error={shipped ? undefined : err('script')}
@@ -250,18 +250,18 @@ function DirectionFields({ readOnly, name, rule, set, errors, api, zones, zoneCo
         checked={rule.on} onChange={(on) => set({ on })} />
       {rule.on && (
         <Stack gap={4} pl={{ base: 0, xs: 50 }} /* under the switch's label */>
-          <div><Button variant="subtle" size="compact-xs" px={0} aria-expanded={open || refused} leftSection={<AccordionChevron className="nav-chevron" data-open={open || refused || undefined} aria-hidden />} onClick={() => setOpen(!open)}>{t(open || refused ? 'pfb.list.narrow.hide' : 'pfb.list.narrow.show')}</Button></div>
-          <Collapse expanded={open || refused}>
+          {!readOnly && <div><Button variant="subtle" size="compact-xs" px={0} aria-expanded={open || refused} leftSection={<AccordionChevron className="nav-chevron" data-open={open || refused || undefined} aria-hidden />} onClick={() => setOpen(!open)}>{t(open || refused ? 'pfb.list.narrow.hide' : 'pfb.list.narrow.show')}</Button></div>}
+          <Collapse expanded={readOnly || open || refused}>
             <Stack gap="xs">
-              <MultiSelect label={t(`pfb.list.${name}.zones`)} description={t('pfb.list.zonesHelp')} data={zones} value={rule.zones} error={err('zones')} searchable clearable
+              <MultiSelect label={t(`pfb.list.${name}.zones`)} description={t('pfb.list.zonesHelp')} data={zones} value={rule.zones} error={err('zones')} searchable clearable readOnly={readOnly}
                 renderPill={(input) => <ZoneSelectionPill {...input} colors={zoneColors} />} renderOption={({ option }) => <ZonePill name={option.label} color={zoneColors.get(option.value)} />}
                 onChange={(zones) => set({ zones })} />
               <AliasMultiSelect api={api} aliasType="addresses" lists={!rule.not} excludeDynamic={rule.not} label={t(`pfb.list.${name}.addresses`)} description={t('pfb.list.addressesHelp')}
-                initialOptions={addressOptions} value={rule.addresses} error={err('addresses')} clearable onSessionLost={onSessionLost}
+                initialOptions={addressOptions} value={rule.addresses} error={err('addresses')} clearable readOnly={readOnly} onSessionLost={onSessionLost}
                 onChange={(addresses) => set({ addresses, ...(addresses.length === 0 ? { not: false } : {}) })} />
               <Toggle readOnly={readOnly} label={t('pfb.list.not')} description={t('pfb.list.notHelp')} checked={rule.not} disabled={rule.addresses.length === 0} error={err('not')} onChange={(not) => set({ not })} />
               <AliasMultiSelect api={api} aliasType="ports" label={t('pfb.list.ports')} description={t('pfb.list.portsHelp')} initialOptions={portOptions} value={rule.ports} error={err('ports')}
-                clearable onSessionLost={onSessionLost} onChange={(ports) => set({ ports })} />
+                clearable readOnly={readOnly} onSessionLost={onSessionLost} onChange={(ports) => set({ ports })} />
               {errors.get(name) && <Text size="xs" className="error-text" role="alert">{errors.get(name)}</Text>}
             </Stack>
           </Collapse>
