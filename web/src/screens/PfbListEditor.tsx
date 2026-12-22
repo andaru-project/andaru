@@ -322,16 +322,23 @@ function FeedFields({ readOnly, feed, index, family, errors, credentials, onChan
                           <Input.Label>{t('pfb.feed.headers')}</Input.Label>
                           <Button size="compact-xs" variant="light" disabled={feed.headers.length >= 16} onClick={() => onChange({ headers: [...feed.headers, newHeaderDraft()] })}>{t('pfb.feed.addHeader')}</Button>
                         </Group>
-                        {feed.headers.map((h, i) => (
+                        {feed.headers.map((h, i) => {
+                          // The engine counts only the headers sent: those with a name or a value.
+                          const sent = feed.headers.slice(0, i).filter((x) => x.name.trim() || x.value).length;
+                          const at = (part: 'name' | 'value') => err(`headers/${sent}/${part}`);
+                          return (
                           <Group key={h.key} align="flex-start" gap="xs" wrap="wrap">
                             <TextInput className="grow" classNames={mono} aria-label={t('pfb.feed.headerName', { number: i + 1 })} placeholder={t('pfb.feed.headerNamePlaceholder')} value={h.name}
+                              error={at('name')} aria-invalid={at('name') ? true : undefined}
                               onChange={(e) => { const name = e.currentTarget.value; onChange({ headers: feed.headers.map((x, j) => (j === i ? { ...x, name } : x)) }); }} />
                             <TextInput className="grow" classNames={mono} aria-label={t('pfb.feed.headerValue', { number: i + 1 })} placeholder={t('pfb.feed.headerValuePlaceholder', { example: examples.header })} value={h.value}
+                              error={at('value')} aria-invalid={at('value') ? true : undefined}
                               onChange={(e) => { const value = e.currentTarget.value; onChange({ headers: feed.headers.map((x, j) => (j === i ? { ...x, value } : x)) }); }} />
                             <Button size="compact-xs" variant="subtle" color="red" mt={6} aria-label={t('pfb.feed.removeHeader', { number: i + 1 })}
                               onClick={() => onChange({ headers: feed.headers.filter((_, j) => j !== i) })}>{t('common.remove')}</Button>
                           </Group>
-                        ))}
+                          );
+                        })}
                         {err('headers') && <Text size="xs" className="error-text" role="alert">{err('headers')}</Text>}
                       </Stack>
                     )}

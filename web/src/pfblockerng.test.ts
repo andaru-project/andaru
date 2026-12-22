@@ -70,7 +70,7 @@ describe('pfblockerng', () => {
   it('puts refusals at the fields of this list only', () => {
     const fields = listErrors(refusal('/pfblockerng/ipLists/2/feeds/0/source', '/feeds/1/headers/0/value', '/pfblockerng/ipLists/0/name', '/pfblockerng/credentials/0/secrets/key', '/inbound/addresses/0'), 2);
     expect(fields.get('feeds/0/source')).toBe('bad /pfblockerng/ipLists/2/feeds/0/source');
-    expect(fields.get('feeds/1/headers')).toBe('bad /feeds/1/headers/0/value');
+    expect(fields.get('feeds/1/headers/0/value')).toBe('bad /feeds/1/headers/0/value');
     expect(fields.get('inbound/addresses')).toBe('bad /inbound/addresses/0');
     expect(fields.get('')).toBe('bad /pfblockerng/ipLists/0/name bad /pfblockerng/credentials/0/secrets/key');
     expect(settingsErrors(refusal('/pfblockerng/ipSettings/proxy/url', '/applyWindow')).get('proxy/url')).toBe('bad /pfblockerng/ipSettings/proxy/url');

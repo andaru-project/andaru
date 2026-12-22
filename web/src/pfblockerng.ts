@@ -273,7 +273,7 @@ export function dropFeedErrors(errors: Map<string, string>, index: number): Map<
   return out;
 }
 
-const listField = /^(name|description|enabled|family|action|contents|(?:inbound|outbound)\/(?:zones|addresses|not|ports)|(?:inbound|outbound)|update\/(?:every|at)|update|downloadFrom|script|entries|resolveEntries|feeds\/\d+\/(?:name|source|format|state|credential|userField|passwordField|headers)|feeds)(?:\/|$)/;
+const listField = /^(name|description|enabled|family|action|contents|(?:inbound|outbound)\/(?:zones|addresses|not|ports)|(?:inbound|outbound)|update\/(?:every|at)|update|downloadFrom|script|entries|resolveEntries|feeds\/\d+\/(?:name|source|format|state|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers)|feeds)(?:\/|$)/;
 
 // pfbErrors maps the engine's and Core's refusals onto the fields of one object of a collection, or of the settings
 // (index -1). Its own write answers paths below it; the validation of the whole configuration names the collection, and

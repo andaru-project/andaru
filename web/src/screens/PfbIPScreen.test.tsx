@@ -347,6 +347,24 @@ describe('PfbIPScreen', () => {
     expect(body.secrets).toMatchObject({ pad: { set: '  ' } });
   });
 
+  it('marks a refused header at its own input', async () => {
+    const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
+    const headers = [{ name: 'X-Key', value: 'k {key}' }];
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, feeds: [{ ...deny.feeds![0], credential: 'fcr_1', headers }] }),
+      '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Vendor', secrets: { key } }, version: '4' }] },
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipLists/0/feeds/0/headers/0/value', message: 'No field token.' }] } }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    expect(await within(drawer).findByText('No field token.')).toBeInTheDocument();
+    const value = within(drawer).getByRole('textbox', { name: 'Value of header 1' });
+    expect(value).toHaveAttribute('aria-invalid', 'true');
+    await waitFor(() => expect(value).toHaveFocus());
+  });
+
   it('opens and focuses a refused field of a folded part', async () => {
     routes({
       'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipLists/0/downloadFrom', message: 'Not an address of this firewall.' }] } }),
