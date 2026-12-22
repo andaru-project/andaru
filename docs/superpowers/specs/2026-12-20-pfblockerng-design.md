@@ -502,8 +502,9 @@ everything where they know it, and its documentation fits both. The look is Anda
   Firewall, as the administrator's own rules use them too.
 - **Feeds** shows pfBlockerNG's catalog of known feeds (`pfblockerng_feeds.json` at the image's pin, copied into the image
   with its `i18n` folder; no copy is kept by hand). The engine serves its IPv4 and IPv6 groups and the credentials they
-  need (`GET /api/v1/pfblockerng/catalog`), reduced to what the page shows. It skips each group, feed or variant it
-  cannot read, and answers 503 when the file is missing or odd; the rest of the page works without it. A feed is found in
+  need (`GET /api/v1/pfblockerng/catalog`), reduced to what the page shows. A file that is missing or of another form is a 503, and the
+  rest of the page works without it; the image's build reads the pinned file the same way, so a pin it cannot read
+  fails there. A feed is found in
   a list by its source, as pfSense finds it: a past address of the feed is the feed, http and https apart are the feed
   (said so), and a value of credentials typed into the address stands for its field. A person adds a feed to a new or an
   existing list, or a group as a list: the list opens in the editor, filled in and not saved. A group's list leaves out

@@ -3,13 +3,10 @@ package pfblockerng
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"net/url"
+	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -18,18 +15,14 @@ import (
 // its texts in i18n beside it.
 const CatalogFile = "/usr/lib/pfblockerng/catalog/feeds.json"
 
-// catalogLimit bounds what is read of the catalog and of each catalog of its texts.
-const catalogLimit = 4 << 20
-
 // Catalog is the IP part of pfBlockerNG's catalog of known feeds, reduced to what the Feeds page shows: groups that a list
-// can be made of, each feed with its alternatives, and the credentials that some need. What does not read as Andaru takes
-// it is left out, one group, feed or alternative at a time. Its English descriptions are left out too: the page has texts
-// of its own.
+// can be made of, each feed with its alternatives, and the credentials that some need. Its English descriptions are left
+// out: the page has texts of its own.
 type Catalog struct {
 	IPv4        []CatalogGroup                `json:"ipv4"`
 	IPv6        []CatalogGroup                `json:"ipv6"`
 	Credentials map[string]CatalogCredentials `json:"credentials"`
-	// I18n are pfBlockerNG's own catalogs of the texts the credentials name ({"i18n": key}), by locale.
+	// I18n are pfBlockerNG's own catalogs of texts, by locale, which the credentials' texts name ({"i18n": key}).
 	I18n map[string]map[string]string `json:"i18n"`
 }
 
@@ -46,8 +39,9 @@ type CatalogGroup struct {
 // CatalogFeed is one feed of a provider, with the variants a list can take of it: the first is the catalog's own, the others
 // its alternatives.
 type CatalogFeed struct {
-	Provider     string           `json:"provider"`
-	Website      string           `json:"website,omitempty"`
+	Provider string `json:"provider"`
+	Website  string `json:"website,omitempty"`
+	// Discontinued is the feed's state, or its group's when the group is discontinued.
 	Discontinued bool             `json:"discontinued,omitempty"`
 	Variants     []CatalogVariant `json:"variants"`
 }
@@ -84,294 +78,163 @@ type catalogText struct {
 	I18n string `json:"i18n"`
 }
 
-var (
-	catalogGroup  = regexp.MustCompile(`^[A-Za-z0-9_]{1,24}$`)
-	catalogFeed   = regexp.MustCompile(`^[A-Za-z0-9_]{1,128}$`)
-	catalogField  = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
-	catalogScript = regexp.MustCompile(`^ip_pre_[A-Za-z0-9_]{1,64}\.star$`)
-	catalogHeader = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$")
-	catalogKey    = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
-	catalogLocale = regexp.MustCompile(`^([a-z]{2,3}(?:_[A-Z]{2})?)\.json$`)
-)
-
 // catalogEvery is Core's frequency of updates as Andaru's update.every.
 var catalogEvery = map[string]string{
 	"Never": "never", "01hour": "1h", "02hours": "2h", "03hours": "3h", "04hours": "4h", "06hours": "6h", "08hours": "8h",
 	"12hours": "12h", "EveryDay": "daily", "Weekly": "weekly",
 }
 
-// ReadCatalog reads the catalog at path. Only a catalog that is missing, too large or no JSON object fails: anything in it
-// that does not read is left out.
-func ReadCatalog(path string) (*Catalog, error) {
-	data, err := readLimited(path)
-	if err != nil {
-		return nil, err
-	}
-	keys, top, err := object(data)
-	if err != nil || keys == nil {
-		return nil, fmt.Errorf("the catalog of feeds is no JSON object: %v", err)
-	}
-	c := &Catalog{IPv4: []CatalogGroup{}, IPv6: []CatalogGroup{}, Credentials: map[string]CatalogCredentials{}, I18n: map[string]map[string]string{}}
-	credentials := catalogCredentials(top["credentials"])
-	c.IPv4 = catalogGroups(top["ipv4"], credentials)
-	c.IPv6 = catalogGroups(top["ipv6"], credentials)
-	// Only the credentials a feed names, and only their texts.
-	used := map[string]bool{}
-	for _, g := range slices.Concat(c.IPv4, c.IPv6) {
-		for _, f := range g.Feeds {
-			for _, v := range f.Variants {
-				if v.Credential != "" {
-					c.Credentials[v.Credential] = credentials[v.Credential]
-				}
-			}
-		}
-	}
-	for _, s := range c.Credentials {
-		used[s.Label.I18n] = true
-		for _, f := range s.Fields {
-			used[f.Label.I18n] = true
-		}
-	}
-	c.I18n = catalogTexts(filepath.Join(filepath.Dir(path), "i18n"), used)
-	return c, nil
-}
-
-func readLimited(path string) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, catalogLimit+1))
-	if err == nil && len(data) > catalogLimit {
-		err = fmt.Errorf("%s is larger than %d bytes", path, catalogLimit)
-	}
-	return data, err
-}
-
-// object reads a JSON object, its keys in their order; keys is nil when data is no object.
-func object(data json.RawMessage) (keys []string, values map[string]json.RawMessage, err error) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return nil, nil, err
-	}
-	keys, values = []string{}, map[string]json.RawMessage{}
-	for dec.More() {
-		tok, err := dec.Token()
-		if err != nil {
-			return nil, nil, err
-		}
-		var v json.RawMessage
-		if err := dec.Decode(&v); err != nil {
-			return nil, nil, err
-		}
-		key, _ := tok.(string)
-		if _, seen := values[key]; !seen {
-			keys = append(keys, key)
-		}
-		values[key] = v
-	}
-	if _, err := dec.Token(); err != nil {
-		return nil, nil, err
-	}
-	if dec.More() {
-		return nil, nil, errors.New("more after the object")
-	}
-	return keys, values, nil
-}
-
-func catalogCredentials(raw json.RawMessage) map[string]CatalogCredentials {
-	out := map[string]CatalogCredentials{}
-	var all map[string]json.RawMessage
-	if json.Unmarshal(raw, &all) != nil {
-		return out
-	}
-	for id, one := range all {
-		var s struct {
-			Label    catalogText                `json:"label"`
-			Register string                     `json:"register"`
-			Fields   map[string]json.RawMessage `json:"fields"`
-		}
-		if json.Unmarshal(one, &s) != nil {
-			continue
-		}
-		set := CatalogCredentials{Label: s.Label, Register: link(s.Register, true), Fields: []CatalogField{}}
-		for field, rf := range s.Fields {
-			var f struct {
-				Label catalogText `json:"label"`
-			}
-			if json.Unmarshal(rf, &f) == nil && catalogField.MatchString(field) && catalogKey.MatchString(f.Label.I18n) {
-				set.Fields = append(set.Fields, CatalogField{ID: field, Label: f.Label})
-			}
-		}
-		if !catalogField.MatchString(id) || !catalogKey.MatchString(s.Label.I18n) || len(set.Fields) == 0 {
-			continue
-		}
-		slices.SortFunc(set.Fields, func(a, b CatalogField) int { return strings.Compare(a.ID, b.ID) })
-		out[id] = set
-	}
-	return out
-}
+// catalogAction is the catalog's action as a list's. A group with another is left out.
+var catalogAction = map[string]string{"block": "deny", "deny": "deny", "permit": "permit"}
 
 // rawFeed is a feed of the catalog, or an alternative of one.
 type rawFeed struct {
-	Status     string            `json:"status"`
-	Feed       string            `json:"feed"`
-	Website    string            `json:"website"`
-	URL        string            `json:"url"`
-	PastURLs   []json.RawMessage `json:"past_urls"`
-	Header     string            `json:"header"`
-	Script     string            `json:"script"`
-	Credential string            `json:"credential"`
-	Basic      []string          `json:"basic"`
-	Headers    json.RawMessage   `json:"headers"`
-	Alternate  []json.RawMessage `json:"alternate"`
+	Status     string
+	Feed       string
+	Website    string
+	URL        string
+	PastURLs   []string `json:"past_urls"`
+	Header     string
+	Script     string
+	Credential string
+	Basic      []string
+	Headers    map[string]string
+	Alternate  []rawFeed
 }
 
-func catalogGroups(raw json.RawMessage, credentials map[string]CatalogCredentials) []CatalogGroup {
-	out := []CatalogGroup{}
-	names, groups, err := object(raw)
-	if err != nil {
-		return out
+type rawGroup struct {
+	Status, Action, Cron string
+	Feeds                []rawFeed
+}
+
+// ordered is a JSON object in the order of its keys, which a map would lose.
+type ordered[T any] []struct {
+	Key   string
+	Value T
+}
+
+func (o *ordered[T]) UnmarshalJSON(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return fmt.Errorf("no JSON object: %v", err)
 	}
-	for _, name := range names {
-		var g struct {
-			Status string            `json:"status"`
-			Action string            `json:"action"`
-			Cron   string            `json:"cron"`
-			Feeds  []json.RawMessage `json:"feeds"`
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return err
 		}
-		if !catalogGroup.MatchString(name) || json.Unmarshal(groups[name], &g) != nil {
-			continue
+		var v T
+		if err := dec.Decode(&v); err != nil {
+			return err
 		}
-		group := CatalogGroup{Name: name, Every: catalogEvery[g.Cron], Discontinued: g.Status == "discontinued", Feeds: []CatalogFeed{}}
-		switch g.Action {
-		case "block", "deny":
-			group.Action = "deny"
-		case "permit":
-			group.Action = "permit"
-		default:
-			continue
+		k, _ := key.(string)
+		*o = append(*o, struct {
+			Key   string
+			Value T
+		}{k, v})
+	}
+	return nil
+}
+
+// ReadCatalog reads the catalog at path and the catalogs of its texts. The image takes them from the pinned commit, and
+// image-smoke.sh reads them with this: a file of another form fails as a whole.
+func ReadCatalog(path string) (*Catalog, error) {
+	var raw struct {
+		IPv4, IPv6  ordered[rawGroup]
+		Credentials map[string]struct {
+			Label    catalogText
+			Register string
+			Fields   ordered[struct{ Label catalogText }]
 		}
-		for _, rf := range g.Feeds {
-			var f rawFeed
-			if json.Unmarshal(rf, &f) != nil {
-				continue
-			}
-			feed := CatalogFeed{Provider: strings.TrimSpace(f.Feed), Website: link(f.Website, false), Discontinued: f.Status == "discontinued", Variants: []CatalogVariant{}}
-			if v, ok := catalogVariant(f, credentials); ok {
-				feed.Variants = append(feed.Variants, v)
-			}
-			// An alternative stands in for the feed: without the feed's own, none is offered.
-			for _, ra := range f.Alternate {
-				var a rawFeed
-				if len(feed.Variants) > 0 && json.Unmarshal(ra, &a) == nil {
-					if v, ok := catalogVariant(a, credentials); ok {
-						feed.Variants = append(feed.Variants, v)
-					}
+	}
+	if err := readJSON(path, &raw); err != nil {
+		return nil, err
+	}
+	c := &Catalog{IPv4: catalogGroups(raw.IPv4), IPv6: catalogGroups(raw.IPv6), Credentials: map[string]CatalogCredentials{}, I18n: map[string]map[string]string{}}
+	// Only the credentials a feed names: others are DNSBL's.
+	for _, g := range slices.Concat(c.IPv4, c.IPv6) {
+		for _, f := range g.Feeds {
+			for _, v := range f.Variants {
+				if v.Credential == "" {
+					continue
 				}
-			}
-			if feed.Provider != "" && len(feed.Variants) > 0 {
-				group.Feeds = append(group.Feeds, feed)
+				s, ok := raw.Credentials[v.Credential]
+				if !ok {
+					return nil, fmt.Errorf("%s: feed %s names credentials %q that the catalog has not", path, v.Name, v.Credential)
+				}
+				set := CatalogCredentials{Label: s.Label, Register: link(s.Register), Fields: []CatalogField{}}
+				for _, field := range s.Fields {
+					set.Fields = append(set.Fields, CatalogField{ID: field.Key, Label: field.Value.Label})
+				}
+				c.Credentials[v.Credential] = set
 			}
 		}
-		if len(group.Feeds) > 0 && !slices.ContainsFunc(out, func(o CatalogGroup) bool { return o.Name == name }) {
+	}
+	files, err := filepath.Glob(filepath.Join(filepath.Dir(path), "i18n", "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range files {
+		var texts map[string]string
+		if err := readJSON(file, &texts); err != nil {
+			return nil, err
+		}
+		c.I18n[strings.TrimSuffix(filepath.Base(file), ".json")] = texts
+	}
+	return c, nil
+}
+
+func readJSON(path string, v any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, v); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+func catalogGroups(raw ordered[rawGroup]) []CatalogGroup {
+	out := []CatalogGroup{}
+	for _, entry := range raw {
+		g := entry.Value
+		group := CatalogGroup{Name: entry.Key, Action: catalogAction[g.Action], Every: catalogEvery[g.Cron], Discontinued: g.Status == "discontinued"}
+		if group.Action == "" {
+			continue
+		}
+		for _, f := range g.Feeds {
+			// An alternative without a state of its own has its feed's, as on pfSense.
+			feed := CatalogFeed{Provider: f.Feed, Website: link(f.Website), Discontinued: group.Discontinued || f.Status == "discontinued"}
+			for _, v := range append([]rawFeed{f}, f.Alternate...) {
+				feed.Variants = append(feed.Variants, catalogVariant(v))
+			}
+			group.Feeds = append(group.Feeds, feed)
+		}
+		if len(group.Feeds) > 0 {
 			out = append(out, group)
 		}
 	}
 	return out
 }
 
-func catalogVariant(f rawFeed, credentials map[string]CatalogCredentials) (CatalogVariant, bool) {
-	v := CatalogVariant{Name: f.Header, Source: link(f.URL, false), Script: f.Script, Credential: f.Credential}
-	if !catalogFeed.MatchString(v.Name) || v.Source == "" || v.Source != f.URL || (v.Script != "" && !catalogScript.MatchString(v.Script)) {
-		return v, false
-	}
-	for _, raw := range f.PastURLs {
-		var past string
-		if json.Unmarshal(raw, &past) == nil && link(past, false) == past && past != "" {
-			v.PastSources = append(v.PastSources, past)
-		}
-	}
-	if v.Credential == "" {
-		return v, len(f.Basic) == 0 && len(f.Headers) == 0
-	}
-	set, ok := credentials[v.Credential]
-	has := func(field string) bool {
-		return slices.ContainsFunc(set.Fields, func(f CatalogField) bool { return f.ID == field })
-	}
-	if !ok {
-		return v, false
-	}
-	if len(f.Basic) > 0 {
-		if len(f.Basic) != 2 || !has(f.Basic[0]) || !has(f.Basic[1]) {
-			return v, false
-		}
+func catalogVariant(f rawFeed) CatalogVariant {
+	v := CatalogVariant{Name: f.Header, Source: f.URL, PastSources: f.PastURLs, Script: f.Script, Credential: f.Credential}
+	if len(f.Basic) == 2 {
 		v.UserField, v.PasswordField = f.Basic[0], f.Basic[1]
 	}
-	if len(f.Headers) > 0 {
-		names, values, err := object(f.Headers)
-		if err != nil || names == nil {
-			return v, false
-		}
-		for _, name := range names {
-			var value string
-			if !catalogHeader.MatchString(name) || json.Unmarshal(values[name], &value) != nil {
-				return v, false
-			}
-			v.Headers = append(v.Headers, Header{Name: name, Value: value})
-		}
+	for _, name := range slices.Sorted(maps.Keys(f.Headers)) {
+		v.Headers = append(v.Headers, Header{Name: name, Value: f.Headers[name]})
 	}
-	return v, true
+	return v
 }
 
-// link is raw when it is an http or https address with a host, or, with mail, a mailto: one; else "".
-func link(raw string, mail bool) string {
-	u, err := url.Parse(raw)
-	switch {
-	case err != nil || raw != strings.TrimSpace(raw):
-		return ""
-	case u.Scheme == "http" || u.Scheme == "https":
-		if u.Host == "" {
-			return ""
-		}
-	case u.Scheme == "mailto" && mail:
-		if u.Opaque == "" {
-			return ""
-		}
-	default:
-		return ""
-	}
-	return raw
-}
-
-// catalogTexts are the used keys of each catalog of texts in dir that reads.
-func catalogTexts(dir string, used map[string]bool) map[string]map[string]string {
-	out := map[string]map[string]string{}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return out
-	}
-	for _, e := range entries {
-		m := catalogLocale.FindStringSubmatch(e.Name())
-		if m == nil || !e.Type().IsRegular() {
-			continue
-		}
-		data, err := readLimited(filepath.Join(dir, e.Name()))
-		var all map[string]json.RawMessage
-		if err != nil || json.Unmarshal(data, &all) != nil {
-			continue
-		}
-		texts := map[string]string{}
-		for key, raw := range all {
-			var text string
-			if used[key] && json.Unmarshal(raw, &text) == nil {
-				texts[key] = text
-			}
-		}
-		if len(texts) > 0 {
-			out[m[1]] = texts
+// link is raw when a page may link to it, else "".
+func link(raw string) string {
+	for _, scheme := range []string{"https://", "http://", "mailto:"} {
+		if strings.HasPrefix(raw, scheme) {
+			return raw
 		}
 	}
-	return out
+	return ""
 }
