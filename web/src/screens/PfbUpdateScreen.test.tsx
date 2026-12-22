@@ -254,11 +254,11 @@ describe('PfbGeneralScreen', () => {
     renderGeneral(allCaps);
     fireEvent.change(await screen.findByRole('textbox', { name: /^Proxy address/ }), { target: { value: 'http://other:3128' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(scrolled.mock.contexts.some((e) => e.getAttribute('role') === 'alert')).toBe(true));
+    await waitFor(() => expect(scrolled.mock.contexts.some((e) => (e as Element).getAttribute('role') === 'alert')).toBe(true));
     scrolled.mockClear();
     answer = () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/other', message: 'Something else.' }] } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(scrolled.mock.contexts.some((e) => e.getAttribute('role') === 'alert')).toBe(true));
+    await waitFor(() => expect(scrolled.mock.contexts.some((e) => (e as Element).getAttribute('role') === 'alert')).toBe(true));
   });
 
   it('says a refusal of a setting that IP › General shows in the alert, with its text', async () => {
