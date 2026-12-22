@@ -1214,3 +1214,11 @@ path.traffic-sent {
   white-space: nowrap;
   border: 0;
 }
+
+/* The pfBlockerNG list editor nests fieldsets: at phone width they keep little padding, so fields keep their width. */
+@media (max-width: 36em) {
+  .pfb-editor .mantine-Drawer-body,
+  .pfb-editor .mantine-Fieldset-root {
+    padding-inline: var(--mantine-spacing-xs);
+  }
+}

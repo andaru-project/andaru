@@ -1,4 +1,4 @@
-import { Alert, Button, Collapse, Drawer, Fieldset, Group, Input, MultiSelect, NativeSelect, SegmentedControl, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
+import { AccordionChevron, Alert, Button, Collapse, Drawer, Fieldset, Group, Input, MultiSelect, NativeSelect, SegmentedControl, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
@@ -113,7 +113,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
   const [shipped, setShipped] = useState(!ownScript);
 
   return (
-    <Drawer opened onClose={() => { if (!busy) onClose(); }} closeOnClickOutside={!busy} closeOnEscape={!busy && !adding} position="right" size="lg"
+    <Drawer className="pfb-editor" opened onClose={() => { if (!busy) onClose(); }} closeOnClickOutside={!busy} closeOnEscape={!busy && !adding} position="right" size="lg"
       title={saved ? t('common.editNamed', { name: saved.value.name }) : t('pfb.list.add', { family: familyName[draft.family] })} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Stack>
@@ -131,6 +131,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                     onChange={(value) => patch({ action: value as PfbAction, ...(value === 'alias' ? {} : !draft.inbound.on && !draft.outbound.on ? { inbound: { ...draft.inbound, on: true } } : {}) })} />
                   <Text size="sm" c="dimmed">{alias ? <Linked text={(place) => t('pfb.action.alias.help', { place })} to="/firewall/rules" place={t('pfb.page.rules')} /> : t(`pfb.action.${draft.action as Exclude<PfbAction, 'alias'>}.help`)}</Text>
                   {fieldAlert('action')}
+                  {draft.action === 'permit' && draft.inbound.on && <Alert color="yellow" role="status" title={t('pfb.list.permit.title')}><Linked text={(place) => t('pfb.list.permit.text', { place })} to="/firewall/rules" place={t('pfb.page.rules')} /></Alert>}
+                  {draft.action === 'deny' && place !== 'listsFirst' && <Alert color="yellow" role="status" title={t('pfb.list.place.title')}>{t('pfb.list.place.text')}</Alert>}
                   {alias && (
                     <>
                       <NativeSelect label={t('pfb.list.contents')} description={t('pfb.list.contentsHelp')} data={pfbClasses.map((c) => ({ value: c, label: t(`pfb.class.${c}`) }))}
@@ -143,8 +145,6 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                       {direction('outbound')}
                     </>
                   )}
-                  {draft.action === 'permit' && draft.inbound.on && <Alert color="yellow" role="status" title={t('pfb.list.permit.title')}><Linked text={(place) => t('pfb.list.permit.text', { place })} to="/firewall/rules" place={t('pfb.page.rules')} /></Alert>}
-                  {draft.action === 'deny' && place !== 'listsFirst' && <Alert color="yellow" role="status" title={t('pfb.list.place.title')}>{t('pfb.list.place.text')}</Alert>}
                 </Stack>
               </Fieldset>
 
@@ -166,10 +166,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                 <Stack gap="sm">
                   <Textarea aria-label={t('pfb.list.entries')} description={t('pfb.list.entriesHelp')} classNames={mono} autosize minRows={3} maxRows={12} spellCheck={false}
                     value={draft.entries} error={err('entries')} onChange={(e) => patch({ entries: e.currentTarget.value })} />
-                  {draft.entries.trim() !== '' && (
-                    <Switch label={t('pfb.list.resolve')} description={t('pfb.list.resolveHelp')} checked={draft.resolveEntries} error={err('resolveEntries')}
-                      onChange={(e) => patch({ resolveEntries: e.currentTarget.checked })} />
-                  )}
+                  <Switch label={t('pfb.list.resolve')} description={t('pfb.list.resolveHelp')} checked={draft.resolveEntries} error={err('resolveEntries')}
+                    onChange={(e) => patch({ resolveEntries: e.currentTarget.checked })} />
                 </Stack>
               </Fieldset>
 
@@ -195,7 +193,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
               </Fieldset>
 
               <div>
-                <Button variant="subtle" size="xs" px={0} aria-expanded={more} onClick={() => setMore(!more)}>{t(more ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>
+                <Button variant="subtle" size="xs" px={0} aria-expanded={more} leftSection={<AccordionChevron className="nav-chevron" data-open={more || undefined} aria-hidden />} onClick={() => setMore(!more)}>{t(more ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>
                 <Collapse expanded={more || Boolean(err('script') || err('downloadFrom'))}>
                   <Stack gap="sm" mt="xs">
                     <Group gap="xs" align="flex-end" wrap="wrap">
@@ -246,11 +244,11 @@ function DirectionFields({ name, rule, set, errors, api, zones, zoneColors, addr
   const refused = Boolean(err('zones') || err('addresses') || err('not') || err('ports') || errors.get(name));
   return (
     <Stack gap={4}>
-      <Switch label={t(`pfb.list.${name}`)} description={t(`pfb.list.${name}.help`)} checked={rule.on} onChange={(e) => set({ on: e.currentTarget.checked })} />
+      <Switch label={t(`pfb.list.${name}`)} description={!rule.on ? t(`pfb.list.${name}.help`) : narrowed ? t('pfb.list.narrowed') : t(`pfb.list.${name}.all`)}
+        checked={rule.on} onChange={(e) => set({ on: e.currentTarget.checked })} />
       {rule.on && (
-        <Stack gap={4} pl={50} /* under the switch's label */>
-          <Text size="xs" c="dimmed">{narrowed ? t('pfb.list.narrowed') : t(`pfb.list.${name}.all`)}</Text>
-          <div><Button variant="subtle" size="compact-xs" px={0} aria-expanded={open || refused} onClick={() => setOpen(!open)}>{t(open || refused ? 'pfb.list.narrow.hide' : 'pfb.list.narrow.show')}</Button></div>
+        <Stack gap={4} pl={{ base: 0, xs: 50 }} /* under the switch's label */>
+          <div><Button variant="subtle" size="compact-xs" px={0} aria-expanded={open || refused} leftSection={<AccordionChevron className="nav-chevron" data-open={open || refused || undefined} aria-hidden />} onClick={() => setOpen(!open)}>{t(open || refused ? 'pfb.list.narrow.hide' : 'pfb.list.narrow.show')}</Button></div>
           <Collapse expanded={open || refused}>
             <Stack gap="xs">
               <MultiSelect label={t(`pfb.list.${name}.zones`)} description={t('pfb.list.zonesHelp')} data={zones} value={rule.zones} error={err('zones')} searchable clearable
@@ -290,17 +288,17 @@ function FeedFields({ feed, index, family, errors, credentials, onChange, onRemo
             onChange={(e) => onChange({ state: e.currentTarget.value as PfbFeedState })} />
         </Group>
         {feed.state !== 'enabled' && <Text size="xs" c="dimmed">{t(`pfb.feedState.${feed.state}.help`)}</Text>}
+        <NativeSelect label={t('pfb.feed.format')} description={t(`pfb.format.${feed.format}.help`)} data={pfbFormats.map((f) => ({ value: f, label: t(`pfb.format.${f}`) }))}
+          value={feed.format} error={err('format')} w="fit-content" onChange={(e) => onChange({ format: e.currentTarget.value as PfbFormat })} />
         <TextInput label={t('pfb.feed.source')} description={t(`pfb.feed.source.${feed.format}`, { folder: localFeeds })} classNames={mono} maxLength={2048}
           placeholder={feed.format === 'asn' ? examples.asn : feed.format === 'whois' ? examples.whois : feed.format === 'rsync' ? examples.rsync : examples[family]}
           value={feed.source} error={err('source')} onChange={(e) => onChange({ source: e.currentTarget.value })} />
         {local && <Text size="xs" c="dimmed">{t('pfb.feed.local')}</Text>}
-        <NativeSelect label={t('pfb.feed.format')} description={t(`pfb.format.${feed.format}.help`)} data={pfbFormats.map((f) => ({ value: f, label: t(`pfb.format.${f}`) }))}
-          value={feed.format} error={err('format')} w="fit-content" onChange={(e) => onChange({ format: e.currentTarget.value as PfbFormat })} />
         {signsIn(feed) && (
           <>
             <Switch label={t('pfb.feed.signIn')} description={t('pfb.feed.signInHelp')} checked={feed.signIn} onChange={(e) => onChange({ signIn: e.currentTarget.checked })} />
             {feed.signIn && (
-              <Stack gap="xs" pl="xl">
+              <Stack gap="xs" pl={{ base: 0, xs: 'xl' }}>
                 <Group gap="xs" align="flex-end" wrap="wrap">
                   <NativeSelect className="grow" label={t('pfb.feed.credential')} error={err('credential')}
                     data={[{ value: '', label: t('pfb.feed.credential.choose') }, ...credentials.map((c) => ({ value: c.value.id, label: c.value.name }))]}

@@ -147,7 +147,7 @@ function GeneralForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSe
               onChange={(checkText) => patch({ checkText })} />
             <Toggle readOnly={readOnly} label={t('pfb.ipSettings.proxy.label')} description={t('pfb.ipSettings.proxy.help')} checked={draft.proxyOn} onChange={(proxyOn) => patch({ proxyOn })} />
             {draft.proxyOn && (
-              <Stack gap="xs" pl="xl">
+              <Stack gap="xs" pl={{ base: 0, xs: 'xl' }}>
                 <TextInput label={t('pfb.ipSettings.proxy.url')} description={t('pfb.ipSettings.proxy.urlHelp')} required classNames={mono} maxLength={512} placeholder={examples.proxy}
                   value={draft.proxyUrl} error={err('proxy/url') ?? err('proxy')} onChange={(e) => patch({ proxyUrl: e.currentTarget.value })} />
                 <TextInput label={t('pfb.ipSettings.proxy.username')} maxLength={256} value={draft.proxyUser} error={err('proxy/username')} onChange={(e) => patch({ proxyUser: e.currentTarget.value })} />
