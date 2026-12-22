@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import {
-  checkList, familyName, hourOptions, minuteOptions, weekdayOptions, listDraftOf, listErrors, listPayload, localFeeds, newFeedDraft, newHeaderDraft, pfbActions, pfbClasses, pfbEvery, pfbFeedStates, pfbFormats, signsIn, dropFeedErrors,
+  checkList, familyName, listDraftOf, listErrors, listPayload, localFeeds, newFeedDraft, newHeaderDraft, pfbActions, pfbClasses, pfbEvery, pfbFeedStates, pfbFormats, signsIn, dropFeedErrors,
   type PfbAction, type PfbClass, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeedDraft, type PfbFeedState, type PfbFormat, type PfbIPList, type PfbListDraft, type PfbPlace,
   type PfbRuleDraft, type PfbScript,
 } from '../pfblockerng';
@@ -13,7 +13,7 @@ import { isDynamicAddressAlias, type SavedObject, type Snapshot } from '../types
 import { zoneColorMap } from '../zones';
 import { AliasMultiSelect } from './AliasPicker';
 import { CredentialsModal, ScriptModal } from './PfbScriptsCredentials';
-import { Linked, Toggle } from './PfbSettingsForm';
+import { Linked, SlotFields, Toggle } from './PfbSettingsForm';
 import { ZonePill, ZoneSelectionPill } from './ZoneBadge';
 
 const mono = { input: 'mono-input' };
@@ -182,11 +182,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                     <>
                       <Toggle readOnly={readOnly} label={t('pfb.list.ownTime')} description={<Linked text={(place) => t('pfb.list.ownTimeHelp', { place })} to="/pfblockerng/general" place={t('pfb.page.general')} />} checked={draft.ownTime} onChange={(ownTime) => patch({ ownTime })} />
                       {draft.ownTime && (
-                        <Group gap="xs" align="flex-end" wrap="wrap">
-                          {draft.every === 'weekly' && <NativeSelect label={t('pfb.slot.weekday')} data={weekdayOptions()} value={String(draft.at.weekday)} onChange={(e) => patch({ at: { ...draft.at, weekday: Number(e.currentTarget.value) } })} />}
-                          {draft.every !== '1h' && <NativeSelect label={t('pfb.slot.hour')} data={hourOptions} value={String(draft.at.hour)} onChange={(e) => patch({ at: { ...draft.at, hour: Number(e.currentTarget.value) } })} />}
-                          <NativeSelect label={t('pfb.slot.minute')} data={minuteOptions} value={String(draft.at.minute)} onChange={(e) => patch({ at: { ...draft.at, minute: Number(e.currentTarget.value) } })} />
-                        </Group>
+                        <SlotFields slot={draft.at} weekday={draft.every === 'weekly'} hour={draft.every !== '1h'} onChange={(at) => patch({ at })} />
                       )}
                       {fieldAlert('update/at')}
                     </>
