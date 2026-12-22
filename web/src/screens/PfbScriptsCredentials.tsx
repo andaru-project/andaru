@@ -110,14 +110,14 @@ export function CredentialsModal({ api, saved, index, onClose, onSaved, onSessio
       if (!fieldName.test(f.field)) found.set(`secrets/${f.key}/field`, t('pfb.credentials.check.field'));
       else if (seen.has(f.field)) found.set(`secrets/${f.key}/field`, t('pfb.credentials.check.twice'));
       seen.add(f.field);
-      if (!f.stored && !f.value.trim()) found.set(`secrets/${f.key}/value`, t('pfb.credentials.check.value'));
+      if (!f.stored && !f.value) found.set(`secrets/${f.key}/value`, t('pfb.credentials.check.value'));
     }
     if (found.size > 0) { setErrors(found); setFailure(''); setFocusTick((n) => n + 1); return; }
-    const secrets: PfbCredentialsWrite['secrets'] = {};
-    for (const f of fields) {
+    // fromEntries makes each name its own key, __proto__ too.
+    const secrets: PfbCredentialsWrite['secrets'] = Object.fromEntries(fields.flatMap((f) => {
       const write = secretPayload(f.value, f.stored ? stored[f.field] : undefined, 'pfb_credential');
-      if (write) secrets[f.field] = write;
-    }
+      return write ? [[f.field, write]] : [];
+    }));
     setBusy(true);
     setErrors(new Map());
     setFailure('');

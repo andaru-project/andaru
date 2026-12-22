@@ -298,6 +298,26 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(body).toEqual({ name: 'Vendor', secrets: { key: {}, token: {} } }));
   });
 
+  it('keeps a stored field named __proto__, and takes a new value of blanks as typed', async () => {
+    const key = { secret: 'pfb_credential_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
+    let body: { secrets?: object } = {};
+    routes({
+      '/api/v1/config/pfblockerng/credentials': { ...empty, items: [{ value: { id: 'fcr_1', name: 'Vendor', secrets: JSON.parse('{"__proto__":' + JSON.stringify(key) + '}') }, version: '4' }] },
+      'PUT /api/v1/config/pfblockerng/credentials/fcr_1': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: { id: 'fcr_1', name: 'Vendor', secrets: {} }, version: '5' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Vendor' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add field' }));
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name of field 2' }), { target: { value: 'pad' } });
+    fireEvent.change(within(dialog).getByLabelText('Value of field 2'), { target: { value: '  ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(body.secrets).toBeDefined());
+    expect(Object.hasOwn(body.secrets!, '__proto__')).toBe(true);
+    expect(body.secrets).toMatchObject({ pad: { set: '  ' } });
+  });
+
   it('opens and focuses a refused field of a folded part', async () => {
     routes({
       'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipLists/0/downloadFrom', message: 'Not an address of this firewall.' }] } }),
