@@ -135,10 +135,26 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Drop'), 'State').textContent).toMatch(/^A change waits for the next UpdateLast checked 2026-12-21 08:00/);
   });
 
-  it('shows a viewer the lists without changing them, and odd status without breaking', async () => {
+  it('shows odd status to somebody who may read it without breaking', async () => {
     routes({ '/api/v1/pfblockerng/status': { ...status, lists: null, failures: null } });
+    renderIP(['configuration.read', 'status.read']);
+    await waitFor(() => expect(cell(rowOf('Drop'), 'State').textContent).toBe('Not in effect yet: apply the change on Review and apply'));
+  });
+
+  it('shows no state while the status is first read', async () => {
+    routes({ '/api/v1/pfblockerng/status': () => new Promise<Response>(() => {}) });
+    renderIP();
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Drop'), 'State').textContent).toBe('');
+    expect(screen.queryByText('State unknown')).toBeNull();
+  });
+
+  it('shows a viewer the lists without changing them, and why there is no state', async () => {
+    const fetched = routes();
     renderIP(['configuration.read']);
     await screen.findByText('Drop');
+    expect(screen.getByText(/You may not see the state of pfBlockerNG/)).toBeInTheDocument();
+    expect(fetched.mock.calls.some(([url]) => String(url).includes('/pfblockerng/status'))).toBe(false);
     expect(screen.queryByRole('button', { name: /Add IPv4 list|Edit|Delete|Change order/ })).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
     expect(cell(rowOf('Drop'), 'On').textContent).toBe('on');

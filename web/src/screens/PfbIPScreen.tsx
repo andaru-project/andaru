@@ -165,7 +165,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
             {statusRead && status.error && <Alert color="orange" role="alert" title={t('pfb.lists.statusUnavailable')} mb="sm">{status.error}</Alert>}
             <Loaded resource={resource} what={t('pfb.ip.what')}>
               {(data) => (
-                <Lists api={api} family={family} data={data} status={status.data} statusRead={statusRead} canWrite={canWrite} timeZone={timeZone}
+                <Lists api={api} family={family} data={data} status={status.data} statusRead={statusRead} statusPending={status.loading && !status.data} canWrite={canWrite} timeZone={timeZone}
                   onSaved={saved} onReload={resource.reload} onGeneral={() => setTab('general')} onSessionLost={onSessionLost} />
               )}
             </Loaded>
@@ -184,8 +184,8 @@ interface ListsData {
   snapshot: Snapshot;
 }
 
-function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSaved, onReload, onGeneral, onSessionLost }: {
-  api: ApiClient; family: PfbFamily; data: ListsData; status?: PfbStatus; statusRead: boolean; canWrite: boolean; timeZone: string;
+function Lists({ api, family, data, status, statusRead, statusPending, canWrite, timeZone, onSaved, onReload, onGeneral, onSessionLost }: {
+  api: ApiClient; family: PfbFamily; data: ListsData; status?: PfbStatus; statusRead: boolean; statusPending: boolean; canWrite: boolean; timeZone: string;
   onSaved(): Promise<void>; onReload(): Promise<void>; onGeneral(): void; onSessionLost(): void;
 }) {
   const [unlocked, setUnlocked] = useState(false);
@@ -265,7 +265,7 @@ function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSa
                   <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>{t('pfb.lists.column.on')}</Table.Th><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.list.action')}</Table.Th><Table.Th>{t('pfb.lists.column.updates')}</Table.Th><Table.Th>{t('pfb.lists.column.state')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {items.map((item, index) => (
-                      <Row key={item.value.id} item={item} position={index + 1} status={status} statusRead={statusRead} canWrite={canWrite} unlocked={unlocked} busy={busy} timeZone={timeZone}
+                      <Row key={item.value.id} item={item} position={index + 1} status={status} statusRead={statusRead && !statusPending} canWrite={canWrite} unlocked={unlocked} busy={busy} timeZone={timeZone}
                         onToggle={() => void change(() => api.savePfbList({ ...listPayload(listDraftOf(item.value, family)), enabled: !item.value.enabled }, item))}
                         onEdit={() => setEditing(item)} onDelete={() => setDeleting({ item, position: index + 1 })} />
                     ))}
@@ -276,7 +276,7 @@ function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSa
           </DndContext>
         </>
       )}
-      {statusRead && <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.lists.failuresHint', { place })} to="/pfblockerng/update" place={t('pfb.page.update')} /></Text>}
+      <Text size="sm" c="dimmed">{statusRead ? <Linked text={(place) => t('pfb.lists.failuresHint', { place })} to="/pfblockerng/update" place={t('pfb.page.update')} /> : t('pfb.update.noStatus')}</Text>
       {editing && (
         <PfbListEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} family={family}
           index={editing === 'new' ? all.length : all.findIndex((i) => i.value.id === editing.value.id)} snapshot={data.snapshot}
