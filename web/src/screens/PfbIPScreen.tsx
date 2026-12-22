@@ -276,7 +276,7 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
           </DndContext>
         </>
       )}
-      <Text size="sm" c="dimmed">{statusRead ? <Linked text={(place) => t('pfb.lists.failuresHint', { place })} to="/pfblockerng/update" place={t('pfb.page.update')} /> : t('pfb.update.noStatus')}</Text>
+      <Text size="sm" c="dimmed">{statusRead ? <Linked text={(place) => t('pfb.lists.failuresHint', { place })} to="/pfblockerng/update" place={t('page.pfblockerng.update')} /> : t('pfb.update.noStatus')}</Text>
       {editing && (
         <PfbListEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} family={family}
           index={editing === 'new' ? all.length : all.findIndex((i) => i.value.id === editing.value.id)} snapshot={data.snapshot}
@@ -294,7 +294,7 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
 interface IPDraft { place: PfbPlace; combined: PfbClass[]; token: string; dropToken: boolean }
 
 function ipDraftOf(s: PfbIPSettings | null): IPDraft {
-  return { place: s?.place ?? 'listsFirst', combined: s?.combined ?? [], token: '', dropToken: false };
+  return { place: s?.place ?? pfbDefaultSettings.place, combined: s?.combined ?? [], token: '', dropToken: false };
 }
 
 function IPSettingsForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSessionLost }: {

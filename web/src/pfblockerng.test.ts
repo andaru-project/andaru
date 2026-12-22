@@ -100,7 +100,7 @@ describe('pfblockerng', () => {
   });
 
   it('reads the latest check of a list, and odd status as none', () => {
-    const status = { lists: [{ id: 'ipl_1', name: 'x', family: 'ipv4', feeds: [{ name: 'a', checkedAt: '2026-12-20T10:00:00Z' }, { name: 'b', checkedAt: '2026-12-21T10:00:00Z' }, { name: 'c', checkedAt: null }] }] } as PfbStatus;
+    const status = { lists: [{ id: 'ipl_1', feeds: [{ name: 'a', checkedAt: '2026-12-20T10:00:00Z' }, { name: 'b', checkedAt: '2026-12-21T10:00:00Z' }, { name: 'c', checkedAt: null }] }] } as PfbStatus;
     expect(latestCheck(status, 'ipl_1')).toBe('2026-12-21T10:00:00Z');
     expect(latestCheck(status, 'ipl_2')).toBe('');
     expect(latestCheck({ lists: null } as unknown as PfbStatus, 'ipl_1')).toBe('');

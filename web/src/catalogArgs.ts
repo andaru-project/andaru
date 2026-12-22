@@ -4055,11 +4055,8 @@ export interface CatalogArgs {
   "pfb.lists.state.waits": Record<never, never>;
   "pfb.lists.statusUnavailable": Record<never, never>;
   "pfb.lists.table": { family: string | number };
-  "pfb.page.general": Record<never, never>;
-  "pfb.page.ip": Record<never, never>;
   "pfb.page.ipGeneral": Record<never, never>;
   "pfb.page.rules": Record<never, never>;
-  "pfb.page.update": Record<never, never>;
   "pfb.place.listsFirst": Record<never, never>;
   "pfb.place.listsFirst.help": Record<never, never>;
   "pfb.place.ownBeforeDeny": Record<never, never>;

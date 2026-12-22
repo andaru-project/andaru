@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { t } from './i18n';
+import { pfbClasses } from './pfblockerng';
 import { isDynamicAddressAlias, type AliasSearchItem, type Snapshot } from './types';
 
 export const minAliasRefreshSeconds = 60;
@@ -136,15 +137,14 @@ export const ruleLists = (snapshot: Pick<Snapshot, 'value'>) => {
   const runs = Boolean(pfb?.ipLists?.some((l) => l.enabled));
   return [
     ...(pfb?.ipLists ?? []).map(({ id, name, family, enabled, action }) => ({ id, name: listLabel(name, family), kind: 'list' as const, offered: enabled && action === 'alias' })),
-    ...combinedClasses.map((list) => ({ id: `combined:${list}`, name: t(`aliases.list.combined.${list}`), kind: 'list' as const, offered: runs && Boolean(pfb?.ipSettings?.combined?.includes(list)) })),
+    ...pfbClasses.map((list) => ({ id: `combined:${list}`, name: t(`aliases.list.combined.${list}`), kind: 'list' as const, offered: runs && Boolean(pfb?.ipSettings?.combined?.includes(list)) })),
   ];
 };
 
-const combinedClasses = ['deny', 'permit', 'match', 'native'] as const;
 
 // aliasListLabel is what a found address alias or list is called: a combined list by its ID, as the engine gives it no name to show.
 export const aliasListLabel = ({ id, name, family }: { id: string; name: string; family?: 'ipv4' | 'ipv6' | '' }) => {
-  const combined = combinedClasses.find((c) => id === `combined:${c}`);
+  const combined = pfbClasses.find((c) => id === `combined:${c}`);
   return combined ? t(`aliases.list.combined.${combined}`) : listLabel(name, family || undefined);
 };
 

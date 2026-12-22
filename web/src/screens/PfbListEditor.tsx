@@ -181,7 +181,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                   {draft.every === 'never' && <Text size="sm" c="dimmed">{t('pfb.list.never')}</Text>}
                   {draft.every !== 'never' && (
                     <>
-                      <Toggle readOnly={readOnly} label={t('pfb.list.ownTime')} description={t('pfb.list.ownTimeHelp', { place: t('pfb.page.general') })} checked={draft.ownTime} onChange={(ownTime) => patch({ ownTime })} />
+                      <Toggle readOnly={readOnly} label={t('pfb.list.ownTime')} description={t('pfb.list.ownTimeHelp', { place: t('page.pfblockerng.general') })} checked={draft.ownTime} onChange={(ownTime) => patch({ ownTime })} />
                       {draft.ownTime && (
                         <SlotFields slot={draft.at} weekday={draft.every === 'weekly'} hour={draft.every !== '1h'} onChange={(at) => patch({ at })} />
                       )}

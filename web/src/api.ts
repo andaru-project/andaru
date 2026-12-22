@@ -740,7 +740,7 @@ export class ApiClient {
   }
 
   pfbUpdateNow() {
-    return this.request<{ ok: boolean }>('/api/v1/pfblockerng/update', { method: 'POST' }, true);
+    return this.request<void>('/api/v1/pfblockerng/update', { method: 'POST' }, true);
   }
 
   outboundNat() {

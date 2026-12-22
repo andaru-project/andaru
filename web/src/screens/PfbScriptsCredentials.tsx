@@ -193,18 +193,16 @@ interface SectionProps<T> {
 function useDelete(onChanged: () => void, onSessionLost: () => void) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  async function remove(send: () => Promise<unknown>, what: string): Promise<boolean> {
+  async function remove(send: () => Promise<unknown>, what: string) {
     setBusy(true);
     setError('');
     try {
       await send();
       onChanged();
-      return true;
     } catch (requestError) {
-      if (requestError instanceof ApiError && requestError.status === 401) { onSessionLost(); return false; }
+      if (requestError instanceof ApiError && requestError.status === 401) { onSessionLost(); return; }
       setError(saveFailure(requestError, new Map(), what));
       onChanged();
-      return false;
     } finally {
       setBusy(false);
     }

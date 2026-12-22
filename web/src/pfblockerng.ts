@@ -89,7 +89,7 @@ export interface PfbStatus {
   applyPending: boolean;
   nextUpdate: string | null;
   nextScheduled: string | null;
-  lists: Array<{ id: string; name: string; family: PfbFamily; feeds: Array<{ name: string; checkedAt: string | null }> }>;
+  lists: Array<{ id: string; feeds: Array<{ name: string; checkedAt: string | null }> }>;
   failures: PfbFailure[];
 }
 

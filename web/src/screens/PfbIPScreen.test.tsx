@@ -26,8 +26,8 @@ const empty = { state: 'saved', savedVersion: '8', items: [] };
 const status: PfbStatus = {
   enabled: true, core: true, outpost: true, updating: false, update: null, waiting: true, applyPending: false, nextUpdate: '2026-12-22T10:15:00Z', nextScheduled: null,
   lists: [
-    { id: 'ipl_1', name: 'Drop', family: 'ipv4', feeds: [{ name: 'drop', checkedAt: '2026-12-21T08:00:00Z' }] },
-    { id: 'ipl_2', name: 'Fresh', family: 'ipv4', feeds: [] },
+    { id: 'ipl_1', feeds: [{ name: 'drop', checkedAt: '2026-12-21T08:00:00Z' }] },
+    { id: 'ipl_2', feeds: [] },
   ],
   failures: [{ id: 'ipl_1', name: 'Drop', family: 'ipv4', feed: 'drop', since: '2026-12-21T09:00:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.httpStatus', params: { status: 404 } }, oldSource: true }],
 };

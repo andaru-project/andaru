@@ -2,7 +2,7 @@ import { Group, NativeSelect, Paper, Stack, Text, Textarea, TextInput, Title } f
 import { useCallback, useRef } from 'react';
 import { ApiClient } from '../api';
 import { t } from '../i18n';
-import { secretPayload, slotLabel, type PfbIPSettings, type PfbSlot } from '../pfblockerng';
+import { pfbDefaultSettings, secretPayload, slotLabel, type PfbIPSettings, type PfbSlot } from '../pfblockerng';
 import type { Session } from '../types';
 import { usePfbSettingsForm, type LoadedSettings } from '../pfbSettingsForm';
 import { useResource } from '../useResource';
@@ -35,13 +35,13 @@ interface Draft {
 function draftOf(s: PfbIPSettings | null): Draft {
   const [start, end] = (s?.applyWindow ?? '').split('-');
   return {
-    scheduledUpdates: s?.scheduledUpdates ?? true,
-    updateAt: s?.updateAt ?? { weekday: 7, hour: 0, minute: 0 },
+    scheduledUpdates: s?.scheduledUpdates ?? pfbDefaultSettings.scheduledUpdates,
+    updateAt: s?.updateAt ?? pfbDefaultSettings.updateAt,
     windowOn: Boolean(s?.applyWindow),
     windowStart: start || '00:00',
     windowEnd: end || '06:00',
     maxFailures: String(s?.maxFailures ?? 0),
-    blockPrivateHosts: s?.blockPrivateHosts ?? true,
+    blockPrivateHosts: s?.blockPrivateHosts ?? pfbDefaultSettings.blockPrivateHosts,
     allowedHosts: (s?.allowedHosts ?? []).join('\n'),
     checkText: Boolean(s?.checkText),
     proxyOn: Boolean(s?.proxy),
@@ -65,7 +65,7 @@ export function PfbGeneralScreen({ api, session, onSaved, onSessionLost }: PfbGe
     <Stack>
       <div>
         <Title order={2}>{t('pfb.general.title')}</Title>
-        <Text c="dimmed"><Linked text={(place) => t('pfb.general.intro', { place })} to="/pfblockerng/ip" place={t('pfb.page.ip')} /></Text>
+        <Text c="dimmed"><Linked text={(place) => t('pfb.general.intro', { place })} to="/pfblockerng/ip" place={t('page.pfblockerng.ip')} /></Text>
       </div>
       <Loaded resource={resource} what={t('pfb.general.what')}>
         {(loaded) => <GeneralForm api={api} loaded={loaded} readSeq={readSeq} canWrite={session.capabilities.includes('configuration.write')} onSessionLost={onSessionLost}
@@ -123,7 +123,7 @@ function GeneralForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSe
                 {err('updateAt') && <Text size="xs" className="error-text" role="alert">{err('updateAt')}</Text>}
               </Stack>
             ))}
-            {!draft.scheduledUpdates && <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.general.scheduled.offHelp', { place })} to="/pfblockerng/update" place={t('pfb.page.update')} /></Text>}
+            {!draft.scheduledUpdates && <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.general.scheduled.offHelp', { place })} to="/pfblockerng/update" place={t('page.pfblockerng.update')} /></Text>}
             <Toggle readOnly={readOnly} label={t('pfb.general.window.label')} description={t('pfb.general.window.help')} checked={draft.windowOn} onChange={(windowOn) => patch({ windowOn })} />
             {draft.windowOn && (
                 <Group gap="xs" align="flex-start" wrap="wrap">
