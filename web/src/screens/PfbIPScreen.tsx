@@ -76,7 +76,8 @@ function InFirewall({ list, counters }: { list: PfbIPList; counters: FirewallCou
   return (
     <Stack gap={2}>
       <Text size="sm" className="tabular">{f.entries === null ? t('pfb.lists.firewall.entriesUnknown') : t('pfb.lists.firewall.entries', { count: f.entries, number: number.format(f.entries) })}</Text>
-      {f.hits ? <CounterFigures count={f.hits} blocked={false} /> : <Text size="xs" c="dimmed">{t('pfb.lists.noRule')}</Text>}
+      {/* An Alias list has no rule, which its action already says. */}
+      {f.hits && <CounterFigures count={f.hits} blocked={false} />}
       {f.hits && f.sinceLoad && <Text size="xs" c="dimmed">{t('pfb.lists.firewall.sinceLoad')}</Text>}
     </Stack>
   );
