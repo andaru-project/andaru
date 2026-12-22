@@ -122,17 +122,19 @@ last Update, whether a confirmed change still waits for one, each feed\(aqs
 last successful check, and the lists and feeds that failed, with why and
 since when. While scheduled Updates are off, a feed whose new source failed
 and that still has its old source\(aqs entries counts as a change that waits:
-the engine asks again for it at most maxFailures times, then stops until the
-next change or \(dqupdate\(dq. From then on only the failure says that the feed
-has its old source\(aqs entries.
+the engine asks again for it, waiting longer each time, up to a day. With
+maxFailures above 0 it asks at most that many times for the same settings,
+then stops until the next change or \(dqupdate\(dq; from then on only the failure
+says that the feed has its old source\(aqs entries.
 The lists are the configuration collection pfblockerng/ipLists.
 
 Commands:
   update  Make the lists from the running configuration now instead of at
-          the next quarter hour; when no change waits, or the last
-          Update failed, download every feed again. Refused while an Update runs
-          (UPDATE_RUNS), while an apply awaits its confirmation
-          (APPLY_PENDING) and while no list is on (PFBLOCKERNG_OFF)
+          the next quarter hour; when no change waits, or the engine
+          waits to try again after a failure, download every feed again.
+          Refused while an Update runs (UPDATE_RUNS), while an apply awaits
+          its confirmation (APPLY_PENDING) and while no list is on
+          (PFBLOCKERNG_OFF)
 .fi
 .in
 .SS andaru ctl openapi

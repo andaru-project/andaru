@@ -131,14 +131,15 @@ most 65,536 characters each. They are in the configuration, so backups and the h
 deleted.
 
 - **Andaru has no `postScript`.** Core reads the download into the list first and then runs such a script on a copy of
-  the download, which it drops afterwards: a Starlark one cannot change the list (tried in slice 4b-1). The document states
-  Core's `postScript` empty.
+  the download, which it drops afterwards: a Starlark one cannot add to the list (tried in slice 4b-1). It can only empty
+  it: when its copy holds no line but comments, and the list has no entry, Core publishes the list empty where it would
+  have kept the last one (Core at the image's pin). The document states Core's `postScript` empty.
 - **A name that starts with `ip_pre_pfB_`, in any letter case, is refused.** pfBlockerNG keeps those for the scripts it
   ships, now and later (`ip_pre_pfB_AWS_EU.star`, `ip_pre_pfB_ProjectHoneyPot.star`), and Core refuses to save such a
   script.
 - **A save and the preflight run each script's top level** in `pfb-core --star-script`, Core's own interpreter, and look for
-  its `transform`. Core's API has no check, and would find a mistake only in an Update, where the list stays as it was and
-  only the log says why. What a script does with a list's text is not tried.
+  its `transform`. Core's API has no check, and would find a mistake only in an Update, where the list stays as it was: its
+  failure says that the script failed, and only the log says why. What a script does with a list's text is not tried.
 - **Every script is in the settings' revision,** also one that no list names: a script may load another one.
 
 **Credentials** (`pfblockerng.credentials`) are Core's credential sets: a name, and `secrets`, the references to the
@@ -186,7 +187,9 @@ Without this object each of these fields has Core's own default, and the lists c
   detail of a text that says Core refused the setting.
 - **A web page, XML or JSON is no list** (`requireConverterScripts`, always on and no setting, owner 2026-12-21): the feed
   fails with a reason that says to choose a script for it, or an address that has the list as plain text. Without it,
-  Core would read the text of a page for addresses.
+  Core would read the text of a page for addresses. A JSON value that is flat and on one line is not taken for JSON, on
+  purpose: some lists are made of such lines. The parser reads it as a line, and the `regex` format may find an address
+  in it.
 - **Inverting a list** (pfSense's "Invert Source/Destination") is left out: the negation of a list that no Update has filled
   yet is every address.
 
@@ -198,31 +201,39 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
 
 - **At the next quarter hour after the confirmation,** while Core's lists are not made from the settings that run. Never
   while an apply awaits its confirmation. "Update now" (`POST /api/v1/pfblockerng/update`) does the same at once, and when
-  nothing waits, or the last Update failed, it downloads every feed again.
+  nothing waits, or the engine waits to try again after a failure, it downloads every feed again.
 - **The engine asks for a `manual` Update and not for an `apply` one.** Tried with Core at the image's pin: an `apply` Update
   builds new lists and takes changed entries and actions, but leaves a list that was built before as it is when its script
   changed. A `manual` one for the IP lists runs the scripts again, without a download.
 - **A changed source needs a download of all feeds** (`force: download`), as no other Update of the engine's follows it. The
   engine keeps a hash of each feed's source, and asks for the download when one differs from the configuration's, or when
-  the content may come from another source since. Another value of a secret counts as another source where the secret is part
-  of the address or of a header (`{field}`), and not where it only signs in. It asks again for the download while its Update fails as a whole, or Core
+  the content may come from another source since. A header's name and value are part of the source. Another value of a
+  secret counts as another source where the secret is part of the address or of a header (`{field}`), and not where it
+  only signs in. It asks again for the download while its Update fails as a whole, or Core
   does not run it: such an Update may not have reached a feed whose source changed, and Core keeps no failure of a feed it
   did not reach. One whose download failed is marked by Core, which downloads it again in any later Update.
 - **A feed whose new source fails to download keeps the old one's entries.** The engine knows it from the failures
   (below), and says so. Core tries such a feed again by itself: it marks a feed whose download failed, and its scheduler
-  starts a `retry` Update for it at a quarter hour with nothing else due, which asks the new source. Any other Update asks
-  it too, one of Core's schedule and one asked for without a download alike (tried with Core at the image's pin). Core
-  does not try it again while scheduled Updates are off (tried), nor for a list that is never updated. Core counts a
-  feed's failed downloads by the local calendar day: once they reach `maxFailures`, the next one that fails ends its
-  retries, and only an Update that downloads every feed asks it again that day (tried). While scheduled Updates are off, the engine asks again itself: an Update
+  starts a `retry` Update for it at a quarter hour with nothing else due, which asks the new source. An Update of Core's schedule asks
+  it too, and so does one asked for without a download (tried with Core at the image's pin); an apply's Update does not,
+  as it makes only what the apply changed. Core does not try it again while scheduled Updates are off (tried), and its
+  schedule passes over a list that is never updated. Core counts a feed's failed downloads by the local calendar day:
+  once they reach `maxFailures`, an Update of its schedule drops the mark without asking, which ends the retries. One
+  asked for without a download does not look at the count and still asks the marked feed once more (tried), and one that
+  downloads every feed asks it again. `maxFailures` 0 sets no limit. While scheduled Updates are off, the engine asks again itself: an Update
   after its own that succeeded with such a feed counts as one that did not, so the next one waits as after a failure,
   and it downloads only what failed. Until then the status says that a change waits (`waiting`), as the lists
-  are not yet what the settings say. Such an Update downloads the feed also when its list is never updated (tried). It
-  asks at most `maxFailures` times, as Core would download the feed no more that day, and then stops until the next
-  change or "Update now": the change no longer counts as waiting, and only the failure, in the status and the
+  are not yet what the settings say. Such an Update downloads the feed also when its list is never updated (tried). A
+  feed whose download worked but that failed after it, such as at its script or as no list, has no mark, so the engine's
+  next ask downloads every feed (tried). Each ask waits longer, up to a day. With `maxFailures` above 0 the engine asks
+  at most that many times for the same settings, as Core would download the feed no more that day, and then stops until
+  the next change or "Update now": the change no longer counts as waiting, and only the failure, in the status and the
   notification, says that the feed has the old source's entries. The engine counts its own tries, not Core's count of
-  the day, so after a day's end it does not start again by itself. A list that is never updated is not downloaded
-  by any Update but "Update now", which the gaps below say. A list or a feed that is off has no source, as Core drops its
+  the day, so after a day's end it does not start again by itself. A list that is never updated is downloaded only by an
+  Update asked for without a download, while it has no list yet or its download failed, and by an apply's Update while
+  it has none yet. An Update that
+  downloads every feed, "Update now" too, passes over it, so its changed source is downloaded by none, which the gaps
+  below say. A list or a feed that is off has no source, as Core drops its
   content.
 - **A feed on `hold` keeps the list it has,** also when its source changed and in an Update that downloads: Core downloads such a
   feed once. With a script, its old download is read again. When the feed is turned on again, the new source comes with
@@ -254,7 +265,8 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
   administrator applies again. It cannot help when pfBlockerNG is off and a damaged file of earlier is there when
   it is turned on: no Core runs then.
 - **`GET /api/v1/pfblockerng/status`** (`andaru ctl pfblockerng`) shows whether both programs run, the last Update, whether a
-  change waits and until when, and each feed's last successful check.
+  change waits and until when, each feed's last successful check, and the lists and feeds that failed, with the reason,
+  since when, and whether a feed has its old source's entries (`oldSource`).
 
 ## The firewall
 
