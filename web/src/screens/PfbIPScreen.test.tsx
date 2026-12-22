@@ -298,6 +298,21 @@ describe('PfbIPScreen', () => {
     await waitFor(() => expect(body).toEqual({ name: 'Vendor', secrets: { key: {}, token: {} } }));
   });
 
+  it('opens and focuses a refused field of a folded part', async () => {
+    routes({
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipLists/0/downloadFrom', message: 'Not an address of this firewall.' }] } }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: /More options/ }));
+    fireEvent.change(within(drawer).getByLabelText('Download from address'), { target: { value: '203.0.113.9' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: /Fewer options/ }));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    expect(await within(drawer).findByText('Not an address of this firewall.')).toBeInTheDocument();
+    await waitFor(() => expect(within(drawer).getByLabelText('Download from address')).toHaveFocus());
+  });
+
   it('chooses credentials added from a feed on that feed', async () => {
     let list: unknown;
     routes({

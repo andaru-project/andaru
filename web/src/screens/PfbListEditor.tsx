@@ -60,6 +60,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
 
   const patch = (change: Partial<PfbListDraft>) => setDraft((d) => ({ ...d, ...change }));
   const err = (key: string) => errors.get(key);
+  const moreRefused = Boolean(err('script') || err('downloadFrom'));
   const fieldAlert = (key: string) => err(key) && <Text size="xs" className="error-text" role="alert">{err(key)}</Text>;
   const setFeed = (i: number, change: Partial<PfbFeedDraft>) => setDraft((d) => ({ ...d, feeds: d.feeds.map((f, j) => (j === i ? { ...f, ...change } : f)) }));
   const alias = draft.action === 'alias';
@@ -192,7 +193,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
 
               <div>
                 {!readOnly && <Button variant="subtle" size="xs" px={0} aria-expanded={more} leftSection={<AccordionChevron className="nav-chevron" data-open={more || undefined} aria-hidden />} onClick={() => setMore(!more)}>{t(more ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>}
-                <Collapse expanded={readOnly || more || Boolean(err('script') || err('downloadFrom'))}>
+                {/* A refusal opens the part at once, so its field can take the focus in the same render. */}
+                <Collapse expanded={readOnly || more || moreRefused} transitionDuration={moreRefused ? 0 : undefined}>
                   <Stack gap="sm" mt="xs">
                     <Group gap="xs" align="flex-end" wrap="wrap">
                       <NativeSelect className="grow" label={t('pfb.list.script')} description={t('pfb.list.scriptHelp')} data={scriptOptions} error={shipped ? undefined : err('script')}
@@ -251,7 +253,7 @@ function DirectionFields({ readOnly, name, rule, set, errors, api, zones, zoneCo
       {rule.on && (
         <Stack gap={4} pl={{ base: 0, xs: 50 }} /* under the switch's label */>
           {!readOnly && <div><Button variant="subtle" size="compact-xs" px={0} aria-expanded={open || refused} leftSection={<AccordionChevron className="nav-chevron" data-open={open || refused || undefined} aria-hidden />} onClick={() => setOpen(!open)}>{t(open || refused ? 'pfb.list.narrow.hide' : 'pfb.list.narrow.show')}</Button></div>}
-          <Collapse expanded={readOnly || open || refused}>
+          <Collapse expanded={readOnly || open || refused} transitionDuration={refused ? 0 : undefined}>
             <Stack gap="xs">
               <MultiSelect label={t(`pfb.list.${name}.zones`)} description={t('pfb.list.zonesHelp')} data={zones} value={rule.zones} error={err('zones')} searchable clearable readOnly={readOnly}
                 renderPill={(input) => <ZoneSelectionPill {...input} colors={zoneColors} />} renderOption={({ option }) => <ZonePill name={option.label} color={zoneColors.get(option.value)} />}
