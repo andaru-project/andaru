@@ -97,17 +97,22 @@ only place that says when, as it is in Core's own check. The hooks are a list wi
 those of a point in time run one after another in it.
 
 - **They run only while a list is on.** Without one there is no settings file, so Core does not run, and nothing runs a hook.
+  `pre` hooks run only when an Update builds something, `post` hooks only after an apply that succeeded: a `post` hook is
+  no alarm for a failed Update.
 - **A save and the preflight load each hook** with Core's own interpreter, as they load list scripts, and look for its
   `hook(ctx)`, from a folder of the hooks alone: Core resolves a hook's `load()` in the hooks' folder. The check runs as the
   engine, which is root, so it gives a hook no `http`: a hook that uses it at its top level, which Core would run, does
   not load. One that names its own `http` does not load either. It gives a hook no `run()` either, so one that names
-  `run`, in its `hook(ctx)` or anywhere else, does not load: [Hooks start no program](#hooks-start-no-program).
+  `run`, in its `hook(ctx)` or anywhere else, does not load: [Hooks start no program](#hooks-start-no-program). The
+  check sees that `hook` is defined, not its parameters, as that needs a call: `def hook():` is saved and fails at each
+  run.
 - **The document's `hooks.rows`** has a row for each, in the list's order, with `when` from its name. Its description stays
   out, as it does for the lists.
 - **The revision does not follow the hooks.** The engine asks for an Update while the lists are not made from the revision
   that is placed, and a hook changes nothing of them: Core reads the rows and the files at each Update, and a changed file
   of the same name needs not even a `SettingsChanged`. Core takes a document whose values changed at the same revision.
-  An apply that changes only a hook therefore asks for no Update.
+  An apply that changes only a hook therefore asks for no Update, unless one runs at the time of the apply: one more
+  follows it then.
 - **`andaru realize` writes each hook** to `/run/pfblockerng/hooks/<name>`, root's, mode 0640 and of Core's group, in an
   apply and in a rollback, and removes those that are gone. Core reads the folder from `--hook-dir`.
 - **Core judges each file** as pfBlockerNG's `hookfile` does, and runs `pfb-core --star-script --hook` as its own child,
@@ -117,6 +122,8 @@ those of a point in time run one after another in it.
 - **A hook that fails is in the log alone.** The Update's `result` stays `success`, and `GetUpdateFailures` has nothing of
   it (tried): the status and the notification cannot show it. Only the Update's log (`GetUpdate`'s `log`) and the journal
   say `exited non-zero` or `TIMED OUT`, and Andaru reads no log text. See [the gaps](#gaps-in-pfblockerng-to-close-there).
+- **A hook's text is no place for secrets:** whoever may read the configuration reads it, and history and backups keep it.
+  A failed `http` request logs its whole URL, so a token goes in a request header, not in the URL.
 
 #### Hooks start no program
 
@@ -124,8 +131,7 @@ those of a point in time run one after another in it.
 `run()`. A program it started could read the settings file, with the feeds' keys and the proxy's password. pfSense keeps
 both.
 
-- **A save and the preflight refuse a hook that names `run`,** in its `hook(ctx)`, at its top level or in a hook it loads,
-  with its own text: hooks on Andaru cannot start programs with `run()`, and can make web requests with `http`. The check
+- **A save and the preflight refuse a hook that names `run`,** in its `hook(ctx)` or at its top level, with its own text: hooks on Andaru cannot start programs with `run()`, and can make web requests with `http`. The check
   leaves the name out (`hookShim` in `internal/pfblockerng/check.go`), so Starlark's resolver refuses the hook before it
   runs, as it refuses any name it does not know. The text is chosen by that refusal (`undefined: run`, at a line and
   column of the hook's own file), never by the word in the hook: `run` in a comment or a text loads, and so does a hook
@@ -141,22 +147,9 @@ both.
 - Core itself would still offer `run()` to a hook that the configuration did not judge, which `andaru realize` never
   places.
 
-**What `run()` could do** (tried with the unit's sandbox under `systemd-run`, and with Core at the image's pin), and why
-it is refused: a program that `run()` starts is Core's user, in Core's sandbox.
-
-- **It reads what Core's user reads,** the settings file among it, which holds the feeds' keys, the proxy's password and
-  the ipinfo token. Starlark reads no file itself.
-- **It writes Core's folders:** its state (`/var/lib/pfblockerng/core`), where it runs no program, and the folder of
-  Core's API socket (`/run/pfblockerng-core`), where it can put a socket of its own in place of Core's, which the engine
-  and the Outpost would then talk to. It changes no hook, no settings and nothing else outside its own `/tmp`.
-- **It reaches the network**, IPv4 and IPv6, as `http` does, the box's own services and its LAN included. It opens no raw
-  or netlink socket, so it changes no firewall set and no interface itself.
-- **It reaches the Outpost as Core does:** the Outpost takes any connection of Core's user, so the program can ask for
-  any of its jobs. Core's API refuses it, as it serves the engine and the Outpost only.
-- **The image has** `sh`, `bash`, `python3`, `curl`, `socat`, `openssl`, `ssh`, `git` and `rsync`. `sudo` and the other
-  programs that would gain rights do not run (`NoNewPrivileges`).
-- **It ends with its hook:** TERM to its process group at the hook's timeout or end, and KILL 3 s later. One that left the
-  group with `setsid()` lives on until Core's unit stops.
+**What `run()` could do:** a program that `run()` starts is Core's user in Core's sandbox: it could read the settings file
+with the feeds' keys, write Core's state, put a socket of its own in place of Core's API socket, and send the Outpost
+jobs as Core (tried with the unit's sandbox). It could not gain root, change a hook or touch the firewall's sets itself.
 
 **Local `file://` feeds** are supported, from a list of allowed folders (owner, 2026-12-20). Andaru has one:
 `/var/lib/pfblockerng/feeds`, which is root's. The URL of a list is `file:///var/lib/pfblockerng/feeds/<name>`, and the
@@ -164,9 +157,9 @@ file has to be one that everybody may read.
 
 ### The configuration of the IP lists
 
-The section `pfblockerng` of the saved configuration holds three collections and one object. Each has the API, the rights,
-the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLists`, `…/scripts`, `…/credentials` and
-`…/ipSettings`.
+The section `pfblockerng` of the saved configuration holds four collections and one object. Each has the API, the rights,
+the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLists`, `…/scripts`, `…/hooks`,
+`…/credentials` and `…/ipSettings`.
 
 **A list** (`pfblockerng.ipLists`) is one group of Core's, in `feeds/ipv4` or `feeds/ipv6`:
 

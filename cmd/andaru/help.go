@@ -275,12 +275,16 @@ maxFailures above 0 it asks at most that many times for the same settings,
 then stops until the next change or "update"; from then on only the failure
 says that the feed has its old source's entries.
 The lists are the configuration collection pfblockerng/ipLists. The hooks,
-pfblockerng/hooks, are Starlark scripts that Core runs, in their order and
-as its own user, before an Update builds the lists (hook_pre_) and after it
-applied them (hook_post_). They run only while a list is on; one that fails
-or runs out of time does not fail the Update. A hook may make web requests
-with http, and may not start programs with run(): one that names run is
-refused.
+pfblockerng/hooks, are Starlark scripts that pfBlockerNG runs, in order and
+not as root, before an Update builds the lists (hook_pre_*.star) and after
+it applies them (hook_post_*.star). They run only while a list is on: pre
+hooks when an Update builds something, post hooks after an apply that
+succeeded, so a post hook does not run after a failed Update. One that
+fails or runs out of time does not fail the Update. A hook can make web
+requests with http, but cannot start programs: using run() is refused.
+Keep secrets out of a hook's text: whoever may read the configuration reads
+it, and history and backups keep it. A failed request logs its whole URL,
+so put a token in a request header, not in the URL.
 
 Commands:
   update  Make the lists from the running configuration now instead of at

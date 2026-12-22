@@ -7625,7 +7625,7 @@
             }
           }
         },
-        "description": "The hooks in order, in which each point in time runs its own; `version` and the `ETag` (\"order.N\") guard it."
+        "description": "The administrator's own hooks, in Starlark, in order. The name is a hook's file name: hook_pre_….star runs before an Update builds the lists, when it builds something, and hook_post_….star after an apply that succeeded. Each point in time runs its own in this order, not as root, and only while a list is on. A hook can make web requests with http, but cannot start programs: using run() is refused. Its text is no place for a secret, and a failed request logs its whole URL: a token goes in a request header. At most 32, of 64 Ki characters each; `version` and the `ETag` (\"order.N\") guard the order."
       },
       "head": {
         "operationId": "headListSavedObjectsPfBlockerNGHooks",
@@ -7695,6 +7695,7 @@
       },
       "post": {
         "operationId": "createSavedObjectPfBlockerNGHooks",
+        "description": "The hook has to load and to define hook. Its parameters are not checked, as that needs a call: a hook() that takes no ctx is saved and fails at each run. A hook that uses run() is refused.",
         "responses": {
           "201": {
             "description": "Saved state; never applied networking",
