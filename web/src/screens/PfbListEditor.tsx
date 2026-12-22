@@ -235,7 +235,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
       )}
       {adding?.kind === 'credentials' && (
         <CredentialsModal api={api} index={ownCredentials.length} onClose={() => setAdding(undefined)} onConflict={onConflict} onSessionLost={onSessionLost}
-          onSaved={(c) => { const feed = adding.feed; setAddedCredentials((all) => [...all, c]); setFeed(feed, { signIn: true, credential: c.value.id, userField: '', passwordField: '' }); setAdding(undefined); onAdded(); }} />
+          onSaved={(c) => { const feed = adding.feed; setAddedCredentials((all) => [...all, c]); setFeed(feed, { signIn: true, credential: c.value.id, ...keptFields(draft.feeds[feed], c.value) }); setAdding(undefined); onAdded(); }} />
       )}
     </Drawer>
   );
@@ -279,6 +279,12 @@ function DirectionFields({ readOnly, name, rule, set, errors, api, zones, zoneCo
   );
 }
 
+// keptFields are the field names of feed that credentials c have, as a catalog's feed names them; the others are cleared.
+const keptFields = (feed: PfbFeedDraft, c: PfbCredentials | undefined) => ({
+  userField: c && Object.hasOwn(c.secrets, feed.userField) ? feed.userField : '',
+  passwordField: c && Object.hasOwn(c.secrets, feed.passwordField) ? feed.passwordField : '',
+});
+
 function FeedFields({ readOnly, feed, index, family, errors, credentials, onChange, onRemove, onNewCredentials }: {
   readOnly: boolean; feed: PfbFeedDraft; index: number; family: PfbFamily; errors: Map<string, string>; credentials: Array<SavedObject<PfbCredentials>>;
   onChange(change: Partial<PfbFeedDraft>): void; onRemove(): void; onNewCredentials(): void;
@@ -312,7 +318,7 @@ function FeedFields({ readOnly, feed, index, family, errors, credentials, onChan
                 <Group gap="xs" align="flex-end" wrap="wrap">
                   <NativeSelect className="grow" label={t('pfb.feed.credential')} error={err('credential')}
                     data={[{ value: '', label: t('pfb.feed.credential.choose') }, ...credentials.map((c) => ({ value: c.value.id, label: c.value.name }))]}
-                    value={feed.credential} onChange={(e) => onChange({ credential: e.currentTarget.value, userField: '', passwordField: '' })} />
+                    value={feed.credential} onChange={(e) => onChange({ credential: e.currentTarget.value, ...keptFields(feed, credentials.find((c) => c.value.id === e.currentTarget.value)?.value) })} />
                   {!readOnly && <Button size="xs" variant="default" onClick={onNewCredentials}>{t('pfb.credentials.add')}</Button>}
                 </Group>
                 {feed.credential && (
