@@ -229,8 +229,11 @@ function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSa
     onDragCancel: ({ active }) => t('common.drag.cancel', { item: title(active.id), place: where(active.id) }),
   };
   function dropped({ active, over }: DragEndEvent) {
-    if (busy || !over || active.id === over.id) return;
-    const next = arrayMove(order, order.indexOf(String(active.id)), order.indexOf(String(over.id)));
+    const from = order.indexOf(String(active.id));
+    const to = over ? order.indexOf(String(over.id)) : -1;
+    // A row that a read took away during the drag moves nothing.
+    if (busy || from < 0 || to < 0 || from === to) return;
+    const next = arrayMove(order, from, to);
     setMoved(next);
     let k = 0;
     const whole = all.map((i) => (i.value.family === family ? next[k++] : i.value.id));
