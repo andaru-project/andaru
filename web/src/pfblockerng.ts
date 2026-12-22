@@ -107,7 +107,7 @@ export const familyName: Record<PfbFamily, string> = { ipv4: 'IPv4', ipv6: 'IPv6
 
 // The values the engine takes, in the order a person reads them.
 export const pfbActions: PfbAction[] = ['deny', 'permit', 'match', 'alias'];
-export const pfbClasses: PfbClass[] = ['native', 'deny', 'permit', 'match'];
+export const pfbClasses: PfbClass[] = ['deny', 'permit', 'match', 'native'];
 export const pfbEvery: PfbEvery[] = ['never', '1h', '2h', '3h', '4h', '6h', '8h', '12h', 'daily', 'weekly'];
 export const pfbFormats: PfbFormat[] = ['auto', 'regex', 'whois', 'asn', 'rsync'];
 export const pfbFeedStates: PfbFeedState[] = ['enabled', 'hold', 'flex', 'disabled'];

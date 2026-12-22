@@ -383,6 +383,9 @@ describe('PfbIPScreen', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
     expect(screen.getByText(/Deny lists then do not filter forwarded ports/)).toBeInTheDocument();
+    // Other comes last, and the text says what it holds.
+    expect(screen.getAllByRole('checkbox').map((c) => c.getAttribute('value'))).toEqual(['deny', 'permit', 'match', 'native']);
+    expect(screen.getByText(/Other holds the Alias lists that choose Other as their combined list/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Deny' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save place, combined lists and token' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
