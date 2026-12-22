@@ -355,3 +355,19 @@ func TestPfBlockerNGJudged(t *testing.T) {
 		t.Fatalf("a secret: %d %s", asked, faultText(err))
 	}
 }
+
+// TestPfBlockerNGInSnapshot: the snapshot holds a list also while no settings and no credentials are saved, as on a new box.
+func TestPfBlockerNGInSnapshot(t *testing.T) {
+	s := seededState(t)
+	list := pfbListMap(map[string]any{"entries": "192.0.2.1\n"})
+	delete(list, "id")
+	delete(list, "feeds")
+	id, s, err := acmeCreate(t, &s, "pfblockerng.ipLists", list, "8")
+	if err != nil {
+		t.Fatalf("create: %s", faultText(err))
+	}
+	snap, err := publicSnapshot(s)
+	if err != nil || !bytes.Contains(snap.Value, []byte(`"pfblockerng":{"ipLists":[{"id":"`+id)) {
+		t.Fatalf("%s %v", snap.Value, err)
+	}
+}
