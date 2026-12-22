@@ -147,7 +147,6 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
 
 type PlacedList = NonNullable<NonNullable<Snapshot['value']['pfblockerng']>['ipLists']>[number];
 
-
 // ListRules are the rules of pfBlockerNG's lists that stand together at one place among the others: read only, each
 // with what the firewall holds of its list and what it matched when the counters can be read.
 function ListRules({ lists, counters, after }: { lists: PlacedList[]; counters?: FirewallCounters; after: boolean }) {

@@ -28,7 +28,6 @@ interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; 
 type Tab = 'general' | PfbFamily;
 const tabs: Tab[] = ['general', 'ipv4', 'ipv6'];
 
-
 // What the page knows of one list's content: whether it is in force and how far, and what failed. It infers no time:
 // Core's check time is the only one it shows.
 function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; status?: PfbStatus; statusRead: boolean; timeZone: string }) {
@@ -65,7 +64,6 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
   );
 }
 
-
 // InFirewall is what the firewall's set of the list holds now and what its rules matched. A list the loaded rules do
 // not hold has neither yet: it is off, or not applied.
 function InFirewall({ list, counters }: { list: PfbIPList; counters: FirewallCounters }) {
@@ -81,7 +79,6 @@ function InFirewall({ list, counters }: { list: PfbIPList; counters: FirewallCou
     </Stack>
   );
 }
-
 
 function Row({ item, position, status, statusRead, canWrite, unlocked, busy, timeZone, counters, onToggle, onEdit, onDelete }: {
   item: SavedObject<PfbIPList>; position: number; status?: PfbStatus; statusRead: boolean; canWrite: boolean; unlocked: boolean; busy: boolean; timeZone: string; counters?: FirewallCounters;
