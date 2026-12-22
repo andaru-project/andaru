@@ -153,7 +153,8 @@ func (l *Lists) check() error {
 	return nil
 }
 
-// declareLists declares each list's set, and the counter with its name that pfBlockerNG's Outpost reads.
+// declareLists declares each list's set, its comment the ID of its list, and the counter with its name that pfBlockerNG's
+// Outpost reads.
 func (f *filter) declareLists() {
 	if f.R.In.Lists == nil {
 		return
@@ -164,7 +165,7 @@ func (f *filter) declareLists() {
 			f.lists[s.ID] = map[family]string{}
 		}
 		f.lists[s.ID][family(s.Family)] = s.Name
-		f.set(s.Name, fmt.Sprintf("ipv%d_addr", s.Family), "interval", nil, "")
+		f.set(s.Name, fmt.Sprintf("ipv%d_addr", s.Family), "interval", nil, s.ID)
 		f.counters = append(f.counters, "counter "+s.Name+" { }")
 	}
 }

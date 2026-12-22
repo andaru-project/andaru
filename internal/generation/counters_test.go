@@ -2,6 +2,7 @@ package generation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,6 +18,9 @@ type kernelTable struct {
 	rules        map[string]RuleCount
 	// blocked are the rules that refuse: their lines end in a goto, an allow rule's in accept.
 	blocked map[string]bool
+	// sets are the sets the table declares, with their comments, and setCounters the counters named as sets are.
+	sets        map[string]string
+	setCounters map[string]RuleCount
 }
 
 // load replaces the table, as nft -f does: a new handle, and counters from zero.
@@ -49,6 +53,16 @@ func (k *kernelTable) run(_ context.Context, name string, args ...string) ([]byt
 			} else if !k.blocked[id] {
 				items = append(items, fmt.Sprintf(`{"counter":{"family":"inet","name":"connections_%d","table":"andaru","handle":9,"comment":%q,"packets":%d,"bytes":%d}}`, slot, id, n.ConnectionPackets, n.ConnectionBytes))
 			}
+		}
+		for name, comment := range k.sets {
+			c := ""
+			if comment != "" {
+				c = fmt.Sprintf(`"comment":%q,`, comment)
+			}
+			items = append(items, fmt.Sprintf(`{"set":{"family":"inet","name":%q,"table":"andaru","type":"ipv4_addr","handle":3,%s"flags":["interval"],"auto-merge":true}}`, name, c))
+		}
+		for name, n := range k.setCounters {
+			items = append(items, fmt.Sprintf(`{"counter":{"family":"inet","name":%q,"table":"andaru","handle":2,"packets":%d,"bytes":%d}}`, name, n.Packets, n.Bytes))
 		}
 		// A rule of Andaru's own without a counter.
 		items = append(items, `{"rule":{"family":"inet","table":"andaru","chain":"postrouting","handle":4,"comment":"reflection","expr":[{"masquerade":null}]}}`)
@@ -226,5 +240,70 @@ func TestSinceResetsPacketsAndBytesTogether(t *testing.T) {
 	}
 	if got := fold.since(fold, false); got != fold {
 		t.Fatalf("another table's counters: %+v", got)
+	}
+}
+
+// Each of pfBlockerNG's sets that the loaded table holds has its list, the entries of the Outpost's file and its own counter.
+func TestCountersOfListSets(t *testing.T) {
+	ctx := context.Background()
+	root, state := t.TempDir(), t.TempDir()
+	sets := filepath.Join(root, listsDir)
+	for _, dir := range []string{Dir(state), sets, filepath.Join(root, filepath.Dir(bootID)), filepath.Join(root, filepath.Dir(listsEmpty))} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, bootID), []byte("boot-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(sets, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pfB_A_v4", "192.0.2.0/24\n198.51.100.7\n203.0.113.9\n")
+	write("pfB_Off_v4", "192.0.2.1\n") // a list the table does not hold
+	if err := os.Symlink("pfB_A_v4", filepath.Join(sets, "crowdsec_v4")); err != nil {
+		t.Fatal(err)
+	}
+	k := &kernelTable{
+		sets:        map[string]string{"pfB_A_v4": "pfl_a", "pfB_Deny_Aggregated_v4": "combined:deny", "crowdsec_v4": "", "adr_x_v4": "an alias"},
+		setCounters: map[string]RuleCount{"pfB_A_v4": {Packets: 5, Bytes: 300}, "attempts_1": {Packets: 1}},
+	}
+	k.load(map[string]RuleCount{"list:pfB_A_v4": {Packets: 4, Bytes: 240}})
+	read := func() string {
+		t.Helper()
+		got, err := ReadRuleCounters(ctx, root, state, k.run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := json.Marshal(got.Sets)
+		return string(data)
+	}
+	// No file is a list no Update has filled; a link is not the Outpost's file, and its entries are unknown.
+	want := `{"crowdsec_v4":{"entries":null,"packets":0,"bytes":0},"pfB_A_v4":{"list":"pfl_a","entries":3,"packets":5,"bytes":300},"pfB_Deny_Aggregated_v4":{"list":"combined:deny","entries":0,"packets":0,"bytes":0}}`
+	if got := read(); got != want {
+		t.Fatalf("sets:\n%s\nwant\n%s", got, want)
+	}
+	// The Outpost replaces a file by a rename: a new file is counted again.
+	write("pfB_A_v4.new", "192.0.2.0/24\n")
+	if err := os.Rename(filepath.Join(sets, "pfB_A_v4.new"), filepath.Join(sets, "pfB_A_v4")); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); !strings.Contains(got, `"pfB_A_v4":{"list":"pfl_a","entries":1,`) {
+		t.Fatalf("after a refill: %s", got)
+	}
+	// A boot or a rollback that loaded the lists empty: the sets hold nothing, whatever the files say.
+	if err := os.WriteFile(filepath.Join(root, listsEmpty), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); !strings.Contains(got, `"pfB_A_v4":{"list":"pfl_a","entries":0,`) {
+		t.Fatalf("lists loaded empty: %s", got)
+	}
+	// No table holds no set.
+	k.handle = 0
+	if got := read(); got != `{}` {
+		t.Fatalf("no table: %s", got)
 	}
 }
