@@ -61,6 +61,7 @@ describe('PfbIPScreen', () => {
     const rows = within(screen.getByRole('table', { name: 'IPv4 lists' })).getAllByRole('row').slice(1);
     expect(rows.map((r) => cell(r, 'Name').textContent)).toEqual(['Drop', 'Fresh', 'Later']);
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('Last checked 2026-12-21 08:00');
+    expect(cell(rowOf('Drop'), 'State').textContent).not.toContain('Empty');
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('The server sent no list. It answered with HTTP status 404.');
     expect(cell(rowOf('Drop'), 'State').textContent).toContain('Any entries it has are from before its source was changed.');
     expect(cell(rowOf('Fresh'), 'State').textContent).toBe('Empty until its first Update');
@@ -71,12 +72,28 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Six'), 'Action').textContent).toBe('AliasNo rule');
   });
 
-  it('says a list was updated when Core keeps no time of its check', async () => {
+  it('infers no time: a list is in effect once an Update ended, a change waits, and one turned off works until applied', async () => {
     const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: '2026-12-22T10:01:00Z', result: 'success' };
-    routes({ '/api/v1/pfblockerng/status': { ...status, waiting: false, update } });
+    const lists = [...status.lists, { id: 'ipl_4', name: 'Later', family: 'ipv4' as const, feeds: [] }];
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered(deny, fresh, { ...unsaved, enabled: false }, { ...v6, family: 'ipv4', id: 'ipl_5', name: 'Gone', enabled: false }),
+      '/api/v1/pfblockerng/status': { ...status, waiting: false, update, lists },
+    });
     renderIP();
     await screen.findByText('Drop');
-    expect(cell(rowOf('Fresh'), 'State').textContent).toBe('Updated 2026-12-22 10:01:00 +00:00');
+    expect(cell(rowOf('Fresh'), 'State').textContent).toBe('In effect');
+    expect(cell(rowOf('Drop'), 'State').textContent).toMatch(/^Last checked 2026-12-21 08:00/);
+    expect(cell(rowOf('Later'), 'State').textContent).toBe('Off once the change is applied. Until then it still works.');
+    expect(cell(rowOf('Gone'), 'State').textContent).toBe('Off');
+  });
+
+  it('says that a change waits for the next Update once an Update has ended', async () => {
+    const update = { trigger: 'manual', startedAt: '2026-12-22T10:00:00Z', finishedAt: '2026-12-22T10:01:00Z', result: 'success' };
+    routes({ '/api/v1/pfblockerng/status': { ...status, update } });
+    renderIP();
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Fresh'), 'State').textContent).toBe('A change waits for the next Update');
+    expect(cell(rowOf('Drop'), 'State').textContent).toMatch(/^A change waits for the next UpdateLast checked 2026-12-21 08:00/);
   });
 
   it('shows a viewer the lists without changing them, and odd status without breaking', async () => {

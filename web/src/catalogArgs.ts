@@ -4046,12 +4046,13 @@ export interface CatalogArgs {
   "pfb.lists.state.failed": Record<never, never>;
   "pfb.lists.state.feed": { feed: string | number };
   "pfb.lists.state.first": Record<never, never>;
-  "pfb.lists.state.never": Record<never, never>;
+  "pfb.lists.state.inEffect": Record<never, never>;
   "pfb.lists.state.notApplied": Record<never, never>;
   "pfb.lists.state.off": Record<never, never>;
+  "pfb.lists.state.offPending": Record<never, never>;
   "pfb.lists.state.since": { time: string | number };
   "pfb.lists.state.unknown": Record<never, never>;
-  "pfb.lists.state.updated": { time: string | number };
+  "pfb.lists.state.waits": Record<never, never>;
   "pfb.lists.statusUnavailable": Record<never, never>;
   "pfb.lists.table": { family: string | number };
   "pfb.lists.updateLink": Record<never, never>;

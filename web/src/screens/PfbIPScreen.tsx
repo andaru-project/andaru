@@ -29,24 +29,26 @@ const tabs: Tab[] = ['general', 'ipv4', 'ipv6'];
 
 const actionColor: Record<string, string> = { deny: 'red', permit: 'green', match: 'blue', alias: 'gray' };
 
-// What the page knows of one list's content: whether it is in force, filled, failed, and since when.
+// What the page knows of one list's content: whether it is in force and how far, and what failed. It infers no time:
+// Core's check time is the only one it shows.
 function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; status?: PfbStatus; statusRead: boolean; timeZone: string }) {
-  if (!list.enabled) return <Text size="sm" c="dimmed">{t('pfb.lists.state.off')}</Text>;
+  const live = (status?.lists ?? []).some((l) => l?.id === list.id);
+  if (!list.enabled) return <Text size="sm" c="dimmed">{t(live ? 'pfb.lists.state.offPending' : 'pfb.lists.state.off')}</Text>;
   if (!statusRead) return null;
   if (!status) return <Text size="sm" c="dimmed">{t('pfb.lists.state.unknown')}</Text>;
   const failures = (status.failures ?? []).filter((f) => f?.id === list.id);
-  const live = (status.lists ?? []).some((l) => l?.id === list.id);
   const checked = latestCheck(status, list.id);
+  const first = !status.update?.finishedAt && !checked;
   return (
     <Stack gap={2}>
-      {!live ? (
-        <Text size="sm">{status.applyPending ? t('pfb.lists.state.confirm') : t('pfb.lists.state.notApplied')}</Text>
-      ) : checked ? (
-        <Text size="sm" className="tabular">{t('pfb.lists.state.checked', { time: formatTimestamp(checked, timeZone) })}</Text>
-      ) : (
-        // Core keeps no check time for a download it was asked for: an Update that ended since the settings are in effect made it.
-        <Text size="sm" className="tabular">{status.waiting ? t('pfb.lists.state.first') : status.update?.finishedAt ? t('pfb.lists.state.updated', { time: formatTimestamp(status.update.finishedAt, timeZone) }) : t('pfb.lists.state.never')}</Text>
-      )}
+      {!live ? <Text size="sm">{status.applyPending ? t('pfb.lists.state.confirm') : t('pfb.lists.state.notApplied')}</Text>
+        : first ? <Text size="sm">{t('pfb.lists.state.first')}</Text> : (
+          <>
+            {status.waiting && <Text size="sm">{t('pfb.lists.state.waits')}</Text>}
+            {checked ? <Text size="sm" className="tabular">{t('pfb.lists.state.checked', { time: formatTimestamp(checked, timeZone) })}</Text>
+              : !status.waiting && <Text size="sm">{t('pfb.lists.state.inEffect')}</Text>}
+          </>
+        )}
       {failures.map((f, i) => (
         <Stack key={`${f.feed}/${i}`} gap={0}>
           <Group gap={4} wrap="wrap">
