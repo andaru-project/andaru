@@ -63,12 +63,17 @@ describe('pfblockerng', () => {
       place: 'ownFirst', scheduledUpdates: false, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true,
       proxy: { url: 'http://proxy:3128', username: 'u', password: {} }, ipinfoToken: {},
     });
+    const lost = { ...stored, isSet: false, unresolved: true };
+    expect(settingsPayload({ ...saved, proxy: { url: 'http://proxy:3128', password: lost }, ipinfoToken: lost }, {})).toMatchObject({ proxy: { url: 'http://proxy:3128', password: {} }, ipinfoToken: {} });
     // Without saved settings, Core's defaults are written.
     expect(settingsPayload(null, {})).toEqual({ place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true });
   });
 
-  it('sets a secret typed, keeps one stored, and leaves out one never stored', () => {
-    expect(secretPayload(' s3cret ', stored, 'pfb_proxy')).toEqual({ secret: 'pfb_proxy_0a1b', set: 's3cret', expectedVersion: '3' });
+  it('sets a secret as typed, keeps one stored, and leaves out one never stored', () => {
+    expect(secretPayload(' s3cret ', stored, 'pfb_proxy')).toEqual({ secret: 'pfb_proxy_0a1b', set: ' s3cret ', expectedVersion: '3' });
+    // A reference whose value was not restored is kept too: leaving it out would remove it.
+    const lost = { ...stored, isSet: false, unresolved: true };
+    expect(secretPayload('', lost, 'pfb_proxy')).toEqual({});
     expect(secretPayload('', stored, 'pfb_proxy')).toEqual({});
     expect(secretPayload('', undefined, 'pfb_proxy')).toBeUndefined();
     expect(secretPayload('new', undefined, 'pfb_proxy')).toMatchObject({ secret: expect.stringMatching(/^pfb_proxy_[0-9a-f]{12}$/), set: 'new', expectedVersion: '0' });

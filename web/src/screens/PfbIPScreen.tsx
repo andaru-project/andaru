@@ -2,30 +2,30 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
-  ActionIcon, Alert, Anchor, Badge, Button, Checkbox, Fieldset, Group, Modal, Paper, PasswordInput, Radio, ScrollArea, Stack, Switch, Table, Tabs, Text, TextInput, Title,
+  ActionIcon, Alert, Anchor, Badge, Button, Checkbox, Group, Modal, Paper, Radio, ScrollArea, Stack, Switch, Table, Tabs, Text, Title,
 } from '@mantine/core';
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { ApiClient, ApiError, reportError, saveFailure } from '../api';
+import { ApiClient, ApiError, reportError } from '../api';
 import { engineText, t } from '../i18n';
 import {
-  familyName, latestCheck, pfbClasses, pfbDefaultSettings, pfbPlaces, secretPayload, settingsErrors, settingsPayload,
+  familyName, latestCheck, pfbClasses, pfbDefaultSettings, pfbPlaces, secretPayload,
   type PfbClass, type PfbCredentials, type PfbFamily, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus,
 } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { OrderedList, SavedObject, Session, Snapshot } from '../types';
+import { usePfbSettingsForm, type LoadedSettings } from '../pfbSettingsForm';
 import { useResource, useVisiblePoll } from '../useResource';
 import { Loaded } from './Loaded';
 import { EditMark, Grip } from './Marks';
 import { PfbListEditor } from './PfbListEditor';
 import { CredentialsSection, ScriptsSection } from './PfbScriptsCredentials';
+import { SecretField, SettingsFrame } from './PfbSettingsForm';
 
 interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
 
 type Tab = 'general' | PfbFamily;
 const tabs: Tab[] = ['general', 'ipv4', 'ipv6'];
-// Example values, typed as is in any language.
-const examples = { proxy: 'http://proxy.example.com:3128' };
 
 const actionColor: Record<string, string> = { deny: 'red', permit: 'green', match: 'blue', alias: 'gray' };
 
@@ -120,9 +120,11 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   const canWrite = session.capabilities.includes('configuration.write');
   const statusRead = session.capabilities.includes('status.read');
   const [tab, setTab] = useState<Tab>('ipv4');
+  const readSeq = useRef(0);
   const resource = useResource(useCallback(async () => {
-    const [lists, scripts, credentials, settings, snapshot] = await Promise.all([api.pfbLists(), api.pfbScripts(), api.pfbCredentials(), api.pfbSettings(), api.config()]);
-    return { lists, scripts: scripts.items, credentials: credentials.items, settings, snapshot };
+    const seq = ++readSeq.current;
+    const [lists, scripts, credentials, saved, snapshot] = await Promise.all([api.pfbLists(), api.pfbScripts(), api.pfbCredentials(), api.pfbSettings(), api.config()]);
+    return { lists, scripts: scripts.items, credentials: credentials.items, settings: { saved, seq } satisfies LoadedSettings, snapshot };
   }, [api]), onSessionLost);
   const status = useResource(useCallback(() => (statusRead ? api.pfbStatus() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost);
   useVisiblePoll(status.refresh, status.data?.updating ? 3_000 : 15_000, statusRead);
@@ -147,7 +149,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           <Loaded resource={resource} what={t('pfb.ip.what')}>
             {(data) => (
               <Stack gap="lg">
-                <IPSettingsForm key={data.settings?.version ?? '0'} api={api} saved={data.settings} canWrite={canWrite} onSaved={saved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
+                <IPSettingsForm api={api} loaded={data.settings} readSeq={readSeq} canWrite={canWrite} onSaved={saved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
                 <Paper withBorder p="md"><ScriptsSection api={api} items={data.scripts} lists={data.lists.items.map((i) => i.value)} canWrite={canWrite} onChanged={saved} onSessionLost={onSessionLost} /></Paper>
                 <Paper withBorder p="md"><CredentialsSection api={api} items={data.credentials} lists={data.lists.items.map((i) => i.value)} canWrite={canWrite} onChanged={saved} onSessionLost={onSessionLost} /></Paper>
               </Stack>
@@ -174,7 +176,7 @@ interface ListsData {
   lists: OrderedList<PfbIPList>;
   scripts: Array<SavedObject<PfbScript>>;
   credentials: Array<SavedObject<PfbCredentials>>;
-  settings: SavedObject<PfbIPSettings> | null;
+  settings: LoadedSettings;
   snapshot: Snapshot;
 }
 
@@ -190,7 +192,7 @@ function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSa
   const [moved, setMoved] = useState<string[]>();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const all = data.lists.items;
-  const place = data.settings?.value.place ?? pfbDefaultSettings.place;
+  const place = data.settings.saved?.value.place ?? pfbDefaultSettings.place;
 
   async function change(send: () => Promise<unknown>) {
     setBusy(true);
@@ -294,131 +296,57 @@ function withoutID(list: PfbIPList): Omit<PfbIPList, 'id'> {
 
 // --- The settings of all IP lists
 
-function IPSettingsForm({ api, saved, canWrite, onSaved, onConflict, onSessionLost }: {
-  api: ApiClient; saved: SavedObject<PfbIPSettings> | null; canWrite: boolean; onSaved(): void; onConflict(): void; onSessionLost(): void;
-}) {
-  const s = saved?.value ?? pfbDefaultSettings;
-  const [place, setPlace] = useState<PfbPlace>(s.place ?? 'listsFirst');
-  const [combined, setCombined] = useState<PfbClass[]>(s.combined ?? []);
-  const [checkText, setCheckText] = useState(Boolean(s.checkText));
-  const [proxyOn, setProxyOn] = useState(Boolean(s.proxy));
-  const [proxyUrl, setProxyUrl] = useState(s.proxy?.url ?? '');
-  const [proxyUser, setProxyUser] = useState(s.proxy?.username ?? '');
-  const [proxyPassword, setProxyPassword] = useState('');
-  const [dropPassword, setDropPassword] = useState(false);
-  const [token, setToken] = useState('');
-  const [dropToken, setDropToken] = useState(false);
-  const [errors, setErrors] = useState(new Map<string, string>());
-  const [failure, setFailure] = useState('');
-  const [done, setDone] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const storedPassword = s.proxy?.password;
-  const storedToken = s.ipinfoToken;
-  const touched = () => setDone(false);
+interface IPDraft { place: PfbPlace; combined: PfbClass[]; token: string; dropToken: boolean }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    if (proxyOn && !proxyUrl.trim()) { setErrors(new Map([['proxy/url', t('pfb.ipSettings.proxy.check')]])); return; }
-    const password = dropPassword ? undefined : secretPayload(proxyPassword, storedPassword, 'pfb_proxy');
-    const ipinfo = dropToken ? undefined : secretPayload(token, storedToken, 'pfb_ipinfo');
-    setBusy(true);
-    setErrors(new Map());
-    setFailure('');
-    try {
-      await api.savePfbSettings(settingsPayload(saved?.value ?? null, {
-        place, combined: combined.length > 0 ? pfbClasses.filter((c) => combined.includes(c)) : undefined, checkText,
-        proxy: proxyOn ? { url: proxyUrl.trim(), ...(proxyUser.trim() ? { username: proxyUser.trim() } : {}), ...(password ? { password } : {}) } : undefined,
-        ipinfoToken: ipinfo,
-      }), saved?.version ?? '0');
-      setDone(true);
-      onSaved();
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) return onSessionLost();
-      const fields = settingsErrors(error);
-      setErrors(fields);
-      setFailure(saveFailure(error, fields, t('pfb.settings.what')));
-      if (error instanceof ApiError && error.status === 412) onConflict();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const err = (k: string) => errors.get(k);
-  return (
-    <form onSubmit={(e) => void submit(e)} noValidate>
-      <Stack>
-        {failure && <Alert color="red" role="alert" title={t('pfb.settings.notSaved')}>{failure}</Alert>}
-        {done && <Alert color="green" role="status" title={t('pfb.settings.saved')} withCloseButton closeButtonLabel={t('common.dismissNotice')} onClose={() => setDone(false)}>{t('pfb.settings.savedText')}</Alert>}
-        <Fieldset variant="unstyled" disabled={busy || !canWrite}>
-          <Stack>
-            <Paper withBorder p="md" component="section" aria-labelledby="pfb-place">
-              <Stack gap="sm">
-                <Title order={3} size="h5" id="pfb-place">{t('pfb.ipSettings.place.title')}</Title>
-                <Text size="sm" c="dimmed">{t('pfb.ipSettings.place.intro')}</Text>
-                <Radio.Group value={place} onChange={(v) => { setPlace(pfbPlaces.includes(v as PfbPlace) ? v as PfbPlace : 'listsFirst'); touched(); }} error={err('place')} aria-label={t('pfb.ipSettings.place.title')}>
-                  <Stack gap="xs">
-                    {pfbPlaces.map((p) => <Radio key={p} value={p} label={t(`pfb.place.${p}`)} description={t(`pfb.place.${p}.help`)} />)}
-                  </Stack>
-                </Radio.Group>
-                {place !== 'listsFirst' && <Alert color="yellow" role="status" title={t('pfb.list.place.title')}>{t('pfb.ipSettings.place.warning')}</Alert>}
-                <Text size="sm" c="dimmed">{t('pfb.ipSettings.place.permit')}</Text>
-              </Stack>
-            </Paper>
-            <Paper withBorder p="md" component="section" aria-labelledby="pfb-combined">
-              <Stack gap="sm">
-                <Title order={3} size="h5" id="pfb-combined">{t('pfb.ipSettings.combined.title')}</Title>
-                <Text size="sm" c="dimmed">{t('pfb.ipSettings.combined.intro')}</Text>
-                <Checkbox.Group value={combined} onChange={(v) => { setCombined(v as PfbClass[]); touched(); }} error={err('combined')} aria-label={t('pfb.ipSettings.combined.title')}>
-                  <Group gap="md">{pfbClasses.map((c) => <Checkbox key={c} value={c} label={t(`pfb.class.${c}`)} />)}</Group>
-                </Checkbox.Group>
-              </Stack>
-            </Paper>
-            <Paper withBorder p="md" component="section" aria-labelledby="pfb-ip-downloads">
-              <Stack gap="sm">
-                <Title order={3} size="h5" id="pfb-ip-downloads">{t('pfb.ipSettings.downloads')}</Title>
-                <Switch label={t('pfb.ipSettings.checkText.label')} description={t('pfb.ipSettings.checkText.help')} checked={checkText} error={err('checkText')} onChange={(e) => { setCheckText(e.currentTarget.checked); touched(); }} />
-                <Switch label={t('pfb.ipSettings.proxy.label')} description={t('pfb.ipSettings.proxy.help')} checked={proxyOn} onChange={(e) => { setProxyOn(e.currentTarget.checked); touched(); }} />
-                {proxyOn && (
-                  <Stack gap="xs" pl="xl">
-                    <TextInput label={t('pfb.ipSettings.proxy.url')} description={t('pfb.ipSettings.proxy.urlHelp')} required classNames={{ input: 'mono-input' }} maxLength={512} placeholder={examples.proxy}
-                      value={proxyUrl} error={err('proxy/url') ?? err('proxy')} onChange={(e) => { setProxyUrl(e.currentTarget.value); touched(); }} />
-                    <TextInput label={t('pfb.ipSettings.proxy.username')} maxLength={256} value={proxyUser} error={err('proxy/username')} onChange={(e) => { setProxyUser(e.currentTarget.value); touched(); }} />
-                    <SecretField label={t('common.password')} stored={Boolean(storedPassword?.isSet)} unresolved={Boolean(storedPassword?.unresolved)} value={proxyPassword} dropped={dropPassword} error={err('proxy/password')}
-                      onChange={(v) => { setProxyPassword(v); setDropPassword(false); touched(); }} onDrop={() => { setDropPassword(!dropPassword); setProxyPassword(''); touched(); }} />
-                  </Stack>
-                )}
-              </Stack>
-            </Paper>
-            <Paper withBorder p="md" component="section" aria-labelledby="pfb-asn">
-              <Stack gap="sm">
-                <Title order={3} size="h5" id="pfb-asn">{t('pfb.ipSettings.asn.title')}</Title>
-                <Text size="sm" c="dimmed">{t('pfb.ipSettings.asn.intro')}</Text>
-                <SecretField label={t('pfb.ipSettings.asn.token')} stored={Boolean(storedToken?.isSet)} unresolved={Boolean(storedToken?.unresolved)} value={token} dropped={dropToken} error={err('ipinfoToken')}
-                  onChange={(v) => { setToken(v); setDropToken(false); touched(); }} onDrop={() => { setDropToken(!dropToken); setToken(''); touched(); }} />
-              </Stack>
-            </Paper>
-          </Stack>
-        </Fieldset>
-        {canWrite ? <Group justify="flex-end"><Button type="submit" loading={busy}>{t('common.save')}</Button></Group> : <Text size="sm" c="dimmed">{t('pfb.settings.readOnly')}</Text>}
-      </Stack>
-    </form>
-  );
+function ipDraftOf(s: PfbIPSettings | null): IPDraft {
+  return { place: s?.place ?? 'listsFirst', combined: s?.combined ?? [], token: '', dropToken: false };
 }
 
-// A secret that is written only: blank keeps the stored value, and a stored one can be removed.
-function SecretField({ label, stored, unresolved, value, dropped, error, onChange, onDrop }: {
-  label: string; stored: boolean; unresolved: boolean; value: string; dropped: boolean; error?: string; onChange(value: string): void; onDrop(): void;
+function IPSettingsForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSessionLost }: {
+  api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; onSaved(): void; onConflict(): void; onSessionLost(): void;
 }) {
+  const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: ipDraftOf, onSaved, onConflict, onSessionLost });
+  const { draft, patch, err, saved } = form;
+  const storedToken = saved?.ipinfoToken;
+  const change = () => ({
+    place: draft.place,
+    combined: draft.combined.length > 0 ? pfbClasses.filter((c) => draft.combined.includes(c)) : undefined,
+    ipinfoToken: draft.dropToken ? undefined : secretPayload(draft.token, storedToken, 'pfb_ipinfo'),
+  });
   return (
-    <Stack gap={4}>
-      {unresolved && <Text size="xs" c="orange">{t('pfb.secret.unresolved')}</Text>}
-      <Group gap="xs" align="flex-end" wrap="wrap">
-        <PasswordInput className="grow" label={label} autoComplete="new-password" disabled={dropped} placeholder={stored ? t('pfb.secret.keep') : undefined} value={value} error={error}
-          onChange={(e) => onChange(e.currentTarget.value)} />
-        {stored && <Button size="xs" variant="subtle" color={dropped ? 'gray' : 'red'} onClick={onDrop}>{t(dropped ? 'pfb.secret.keepIt' : 'pfb.secret.remove')}</Button>}
-      </Group>
-      {dropped && <Text size="xs" c="dimmed">{t('pfb.secret.removed')}</Text>}
-    </Stack>
+    <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.ipSettings.save')} onSubmit={(e) => void form.submit(e, () => new Map(), change)}>
+      <Stack>
+        <Paper withBorder p="md" component="section" aria-labelledby="pfb-place">
+          <Stack gap="sm">
+            <Title order={3} size="h5" id="pfb-place">{t('pfb.ipSettings.place.title')}</Title>
+            <Text size="sm" c="dimmed">{t('pfb.ipSettings.place.intro')}</Text>
+            <Radio.Group value={draft.place} onChange={(v) => patch({ place: pfbPlaces.includes(v as PfbPlace) ? v as PfbPlace : 'listsFirst' })} error={err('place')} aria-label={t('pfb.ipSettings.place.title')}>
+              <Stack gap="xs">
+                {pfbPlaces.map((p) => <Radio key={p} value={p} label={t(`pfb.place.${p}`)} description={t(`pfb.place.${p}.help`)} />)}
+              </Stack>
+            </Radio.Group>
+            {draft.place !== 'listsFirst' && <Alert color="yellow" role="status" title={t('pfb.list.place.title')}>{t('pfb.ipSettings.place.warning')}</Alert>}
+            <Text size="sm" c="dimmed">{t('pfb.ipSettings.place.permit')}</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder p="md" component="section" aria-labelledby="pfb-combined">
+          <Stack gap="sm">
+            <Title order={3} size="h5" id="pfb-combined">{t('pfb.ipSettings.combined.title')}</Title>
+            <Text size="sm" c="dimmed">{t('pfb.ipSettings.combined.intro')}</Text>
+            <Checkbox.Group value={draft.combined} onChange={(v) => patch({ combined: v as PfbClass[] })} error={err('combined')} aria-label={t('pfb.ipSettings.combined.title')}>
+              <Group gap="md">{pfbClasses.map((c) => <Checkbox key={c} value={c} label={t(`pfb.class.${c}`)} />)}</Group>
+            </Checkbox.Group>
+          </Stack>
+        </Paper>
+        <Paper withBorder p="md" component="section" aria-labelledby="pfb-asn">
+          <Stack gap="sm">
+            <Title order={3} size="h5" id="pfb-asn">{t('pfb.ipSettings.asn.title')}</Title>
+            <Text size="sm" c="dimmed">{t('pfb.ipSettings.asn.intro')}</Text>
+            <SecretField label={t('pfb.ipSettings.asn.token')} stored={storedToken} value={draft.token} dropped={draft.dropToken} error={err('ipinfoToken')}
+              onChange={(token) => patch({ token, dropToken: false })} onDrop={() => patch({ dropToken: !draft.dropToken, token: '' })} />
+          </Stack>
+        </Paper>
+      </Stack>
+    </SettingsFrame>
   );
 }

@@ -125,6 +125,25 @@ describe('PfbIPScreen', () => {
     expect(within(drawer).getByRole('combobox', { name: /Prepared as/ })).toBeInTheDocument();
   });
 
+  it('removes the stored token, and keeps one whose value was not restored', async () => {
+    const token = { secret: 'pfb_ipinfo_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '2' };
+    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true,
+      proxy: { url: 'http://proxy:3128', password: { ...token, secret: 'pfb_proxy_1', isSet: false, unresolved: true } }, ipinfoToken: token };
+    let body: Record<string, unknown> = {};
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: saved, version: '5' }); },
+    });
+    const onSaved = vi.fn();
+    renderIP(allCaps, onSaved);
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save place, combined lists and token' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(body).not.toHaveProperty('ipinfoToken');
+    expect(body.proxy).toEqual({ url: 'http://proxy:3128', password: {} });
+  });
+
   it('saves the settings of all lists with their secrets kept', async () => {
     const saved = { place: 'listsFirst', scheduledUpdates: false, updateAt: { weekday: 3, hour: 4, minute: 30 }, checkText: true, blockPrivateHosts: true,
       ipinfoToken: { secret: 'pfb_ipinfo_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '2' } };
@@ -142,7 +161,7 @@ describe('PfbIPScreen', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
     expect(screen.getByText(/Deny lists then do not filter forwarded ports/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Deny' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save place, combined lists and token' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(put).toEqual({
       match: '"pfblockerng.ipSettings.4"',

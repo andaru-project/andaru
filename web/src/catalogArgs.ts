@@ -3901,7 +3901,9 @@ export interface CatalogArgs {
   "pfb.general.allowed.help": Record<never, never>;
   "pfb.general.allowed.label": Record<never, never>;
   "pfb.general.downloads": Record<never, never>;
-  "pfb.general.intro": Record<never, never>;
+  "pfb.general.intro.after": Record<never, never>;
+  "pfb.general.intro.before": Record<never, never>;
+  "pfb.general.intro.link": Record<never, never>;
   "pfb.general.maxFailures.help": Record<never, never>;
   "pfb.general.maxFailures.label": Record<never, never>;
   "pfb.general.maxFailures.none": Record<never, never>;
@@ -3919,6 +3921,7 @@ export interface CatalogArgs {
   "pfb.general.window.end": Record<never, never>;
   "pfb.general.window.help": Record<never, never>;
   "pfb.general.window.label": Record<never, never>;
+  "pfb.general.window.same": Record<never, never>;
   "pfb.general.window.start": Record<never, never>;
   "pfb.ip.intro": Record<never, never>;
   "pfb.ip.tab.general": Record<never, never>;
@@ -3942,6 +3945,7 @@ export interface CatalogArgs {
   "pfb.ipSettings.proxy.url": Record<never, never>;
   "pfb.ipSettings.proxy.urlHelp": Record<never, never>;
   "pfb.ipSettings.proxy.username": Record<never, never>;
+  "pfb.ipSettings.save": Record<never, never>;
   "pfb.list.action": Record<never, never>;
   "pfb.list.add": { family: string | number };
   "pfb.list.addressesHelp": Record<never, never>;
@@ -4080,6 +4084,8 @@ export interface CatalogArgs {
   "pfb.secret.unresolved": Record<never, never>;
   "pfb.settings.notSaved": Record<never, never>;
   "pfb.settings.readOnly": Record<never, never>;
+  "pfb.settings.remote.text": Record<never, never>;
+  "pfb.settings.remote.title": Record<never, never>;
   "pfb.settings.saved": Record<never, never>;
   "pfb.settings.savedText": Record<never, never>;
   "pfb.settings.what": Record<never, never>;
@@ -4087,6 +4093,7 @@ export interface CatalogArgs {
   "pfb.slot.hour": Record<never, never>;
   "pfb.slot.minute": Record<never, never>;
   "pfb.slot.weekday": Record<never, never>;
+  "pfb.toggle.readOnly": { label: string | number; state: string | number };
   "pfb.update.current": Record<never, never>;
   "pfb.update.intro": Record<never, never>;
   "pfb.update.last.ended": { time: string | number; trigger: string | number };

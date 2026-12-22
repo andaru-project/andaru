@@ -77,36 +77,109 @@ describe('PfbUpdateScreen', () => {
 describe('PfbGeneralScreen', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('saves the schedule over the saved settings, keeping the rest', async () => {
-    const saved = { place: 'ownFirst', combined: ['deny'], scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true,
-      proxy: { url: 'http://proxy:3128', password: { secret: 'pfb_proxy_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' } } };
-    let body: unknown;
-    fetchRoutes({
-      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '2' },
-      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: saved, version: '3' }); },
-    });
+  const password = { secret: 'pfb_proxy_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '1' };
+  const general = { place: 'ownFirst', combined: ['deny'], scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true,
+    allowedHosts: ['192.0.2.9'], proxy: { url: 'http://proxy:3128', password } };
+  const renderGeneral = (caps: string[], onSaved = vi.fn()) => {
     const api = new ApiClient('');
     api.setCSRFToken('csrf');
-    const onSaved = vi.fn();
-    render(<MemoryRouter><PfbGeneralScreen api={api} session={session(allCaps)} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
+    render(<MemoryRouter><PfbGeneralScreen api={api} session={session(caps)} onSaved={onSaved} onSessionLost={vi.fn()} /></MemoryRouter>);
+    return onSaved;
+  };
+
+  it('saves the schedule and downloads over the saved settings, keeping the rest', async () => {
+    let body: unknown;
+    fetchRoutes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: general, version: '3' }); },
+    });
+    const onSaved = renderGeneral(allCaps);
     fireEvent.change(await screen.findByRole('combobox', { name: 'Hour' }), { target: { value: '5' } });
     fireEvent.click(screen.getByRole('switch', { name: /Apply window/ }));
     fireEvent.change(screen.getByRole('combobox', { name: /Failed downloads per day/ }), { target: { value: '3' } });
     fireEvent.change(screen.getByRole('textbox', { name: /Allowed private servers/ }), { target: { value: '192.0.2.9\n10.0.0.0/8' } });
+    fireEvent.click(screen.getByRole('switch', { name: /Check each line/ }));
+    // A secret is sent as typed, spaces included.
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: ' pass ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(body).toEqual({
       place: 'ownFirst', combined: ['deny'], scheduledUpdates: true, updateAt: { weekday: 7, hour: 5, minute: 0 }, applyWindow: '00:00-06:00', maxFailures: 3,
-      checkText: false, blockPrivateHosts: true, allowedHosts: ['192.0.2.9', '10.0.0.0/8'], proxy: { url: 'http://proxy:3128', password: {} },
+      checkText: true, blockPrivateHosts: true, allowedHosts: ['192.0.2.9', '10.0.0.0/8'],
+      proxy: { url: 'http://proxy:3128', password: { secret: 'pfb_proxy_1', set: ' pass ', expectedVersion: '1' } },
     });
   });
 
-  it('shows a viewer the settings without a save', async () => {
+  it('keeps the allowed servers while blocking is off, and removes a stored proxy password', async () => {
+    let body: Record<string, unknown> = {};
+    fetchRoutes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: general, version: '3' }); },
+    });
+    const onSaved = renderGeneral(allCaps);
+    fireEvent.click(await screen.findByRole('switch', { name: /Block downloads from private addresses/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(body).toMatchObject({ blockPrivateHosts: false, allowedHosts: ['192.0.2.9'], proxy: { url: 'http://proxy:3128' } });
+    expect(body.proxy).not.toHaveProperty('password');
+  });
+
+  it('refuses an apply window that starts where it ends, at its field', async () => {
+    const put = vi.fn();
+    fetchRoutes({ '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' }, 'PUT /api/v1/config/pfblockerng/ipSettings': put });
+    renderGeneral(allCaps);
+    fireEvent.click(await screen.findByRole('switch', { name: /Apply window/ }));
+    fireEvent.change(screen.getByLabelText('Until'), { target: { value: '00:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The window needs a start and an end that differ.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('From')).toHaveFocus());
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('keeps the edits when somebody else saved first, and Reset loads theirs', async () => {
+    let version = '2';
+    fetchRoutes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, { value: version === '2' ? general : { ...general, maxFailures: 4 }, version }),
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => {
+        version = '3';
+        return jsonResponse(412, { error: { code: 'PRECONDITION_FAILED', message: 'The settings changed.' } });
+      },
+    });
+    renderGeneral(allCaps);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Hour' }), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Changed elsewhere')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Hour' })).toHaveValue('5');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('combobox', { name: 'Hour' })).toHaveValue('0');
+    expect(screen.getByRole('combobox', { name: /Failed downloads per day/ })).toHaveValue('4');
+    expect(screen.queryByText('Changed elsewhere')).toBeNull();
+  });
+
+  it('shows what a save answered, and says so, also after the page reads again', async () => {
+    let version = '2';
+    const after = { ...general, maxFailures: 5 };
+    fetchRoutes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, { value: version === '2' ? general : after, version }),
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => { version = '3'; return jsonResponse(200, { value: after, version: '3' }); },
+    });
+    const onSaved = renderGeneral(allCaps);
+    fireEvent.change(await screen.findByRole('combobox', { name: /Failed downloads per day/ }), { target: { value: '5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /Failed downloads per day/ })).toHaveValue('5');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.queryByText('Changed elsewhere')).toBeNull();
+  });
+
+  it('shows a viewer the settings as words, without a save', async () => {
     fetchRoutes({});
-    const api = new ApiClient('');
-    render(<MemoryRouter><PfbGeneralScreen api={api} session={session(['configuration.read'])} onSaved={vi.fn()} onSessionLost={vi.fn()} /></MemoryRouter>);
+    renderGeneral(['configuration.read']);
     expect(await screen.findByText('You can see these settings but not change them.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
-    expect(screen.getByRole('switch', { name: /Scheduled Updates/ })).toBeChecked();
+    expect(screen.getByText('Scheduled Updates: on')).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).toBeNull();
   });
 });
