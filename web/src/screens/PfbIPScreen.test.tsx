@@ -311,6 +311,9 @@ describe('PfbIPScreen', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add credentials' }));
     const modal = await screen.findByRole('dialog', { name: 'Add credentials' });
     fireEvent.change(within(modal).getByRole('textbox', { name: /^Name\s*\*?$/ }), { target: { value: 'Vendor' } });
+    // A value left empty is refused at its field, which takes the focus.
+    fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(modal).getByLabelText('Value of field 1')).toHaveFocus());
     fireEvent.change(within(modal).getByLabelText('Value of field 1'), { target: { value: 'k' } });
     fireEvent.click(within(modal).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(within(drawer).getByRole('combobox', { name: 'Credentials' })).toHaveValue('fcr_9'));

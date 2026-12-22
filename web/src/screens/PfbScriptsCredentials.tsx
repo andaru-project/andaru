@@ -161,7 +161,7 @@ export function CredentialsModal({ api, saved, index, onClose, onSaved, onSessio
                 <TextInput className="grow" classNames={mono} aria-label={t('pfb.credentials.fieldName', { number: i + 1 })} placeholder={t('pfb.credentials.fieldPlaceholder')}
                   readOnly={f.stored} value={f.field} error={errors.get(`secrets/${f.key}/field`)} onChange={(e) => change(f.key, { field: e.currentTarget.value })} />
                 <PasswordInput className="grow" autoComplete="new-password" aria-label={t('pfb.credentials.fieldValue', { number: i + 1 })}
-                  placeholder={f.stored ? t('pfb.secret.keep') : t('pfb.credentials.valuePlaceholder')} value={f.value} error={errors.get(`secrets/${f.key}/value`)}
+                  placeholder={f.stored ? t('pfb.secret.keep') : t('pfb.credentials.valuePlaceholder')} value={f.value} error={errors.get(`secrets/${f.key}/value`)} aria-invalid={errors.has(`secrets/${f.key}/value`) || undefined}
                   onChange={(e) => change(f.key, { value: e.currentTarget.value })} />
                 <Button size="compact-xs" variant="subtle" color="red" mt={6} aria-label={t('pfb.credentials.removeField', { number: i + 1 })}
                   onClick={() => setFields((all) => all.filter((x) => x.key !== f.key))}>{t('common.remove')}</Button>

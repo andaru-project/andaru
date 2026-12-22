@@ -68,7 +68,7 @@ export function SecretField({ label, stored, value, dropped, error, onChange, on
     <Stack gap={4}>
       {stored?.unresolved && <Text size="xs" c="orange">{t('pfb.secret.unresolved')}</Text>}
       <Group gap="xs" align="flex-end" wrap="wrap">
-        <PasswordInput className="grow" label={label} autoComplete="new-password" disabled={dropped} placeholder={stored?.isSet ? t('pfb.secret.keep') : undefined} value={value} error={error}
+        <PasswordInput className="grow" label={label} autoComplete="new-password" disabled={dropped} placeholder={stored?.isSet ? t('pfb.secret.keep') : undefined} value={value} error={error} aria-invalid={error ? true : undefined}
           onChange={(e) => onChange(e.currentTarget.value)} />
         {stored && <Button size="xs" variant="subtle" color={dropped ? 'gray' : 'red'} onClick={onDrop}>{t(dropped ? 'pfb.secret.keepIt' : 'pfb.secret.remove')}</Button>}
       </Group>

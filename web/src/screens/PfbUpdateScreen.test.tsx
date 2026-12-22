@@ -205,6 +205,18 @@ describe('PfbGeneralScreen', () => {
     expect(save).toHaveFocus();
   });
 
+  it('focuses a refused password', async () => {
+    fetchRoutes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipSettings/proxy/password', message: 'Too long.' }] } }),
+    });
+    renderGeneral(allCaps);
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Too long.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Password')).toHaveFocus());
+  });
+
   it('shows the allowed servers while blocking is off when the engine refuses them', async () => {
     fetchRoutes({
       '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' },
