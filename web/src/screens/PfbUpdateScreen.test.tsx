@@ -205,6 +205,19 @@ describe('PfbGeneralScreen', () => {
     expect(save).toHaveFocus();
   });
 
+  it('shows the allowed servers while blocking is off when the engine refuses them', async () => {
+    fetchRoutes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipSettings/allowedHosts/0', message: 'Not an address.' }] } }),
+    });
+    renderGeneral(allCaps);
+    fireEvent.click(await screen.findByRole('switch', { name: /Block downloads from private addresses/ }));
+    expect(screen.queryByRole('textbox', { name: /^Allowed/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Not an address.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /^Allowed/ })).toHaveFocus());
+  });
+
   it('refuses an apply window that starts where it ends, at its field', async () => {
     const put = vi.fn();
     fetchRoutes({ '/api/v1/config/pfblockerng/ipSettings': { value: general, version: '2' }, 'PUT /api/v1/config/pfblockerng/ipSettings': put });

@@ -139,7 +139,7 @@ function GeneralForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSe
               value={draft.maxFailures} onChange={(e) => patch({ maxFailures: e.currentTarget.value })} />
             <Toggle readOnly={readOnly} label={t('pfb.general.private.label')} description={t('pfb.general.private.help')} checked={draft.blockPrivateHosts} error={err('blockPrivateHosts')}
               onChange={(blockPrivateHosts) => patch({ blockPrivateHosts })} />
-            {draft.blockPrivateHosts && (
+            {(draft.blockPrivateHosts || err('allowedHosts')) && ( // kept while blocking is off: shown again when refused
               <Textarea label={t('pfb.general.allowed.label')} description={t('pfb.general.allowed.help')} classNames={mono} autosize minRows={2} maxRows={8}
                 placeholder={examples.hosts} value={draft.allowedHosts} error={err('allowedHosts')} onChange={(e) => patch({ allowedHosts: e.currentTarget.value })} />
             )}
