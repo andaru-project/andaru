@@ -5866,7 +5866,6 @@
   "pfb.ipSettings.checkText.label": "Check each download",
   "pfb.ipSettings.combined.intro": "One more set for each kind you choose, with every list of that kind together. Your own rules can use it as an address alias. It has no rule of its own.",
   "pfb.ipSettings.combined.title": "Combined lists",
-  "pfb.ipSettings.downloads": "Downloads",
   "pfb.ipSettings.place.intro": "Where the rules of the lists stand among the other rules of the firewall. Rules that keep management access working always come first.",
   "pfb.ipSettings.place.permit": "A Permit list never opens the services of the firewall itself, such as SSH or a VPN. To open one to the addresses of a list, make it an Alias list and use it in a rule of your own on {place}.",
   "pfb.ipSettings.place.title": "Place of the rules",

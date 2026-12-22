@@ -3935,7 +3935,6 @@ export interface CatalogArgs {
   "pfb.ipSettings.checkText.label": Record<never, never>;
   "pfb.ipSettings.combined.intro": Record<never, never>;
   "pfb.ipSettings.combined.title": Record<never, never>;
-  "pfb.ipSettings.downloads": Record<never, never>;
   "pfb.ipSettings.place.intro": Record<never, never>;
   "pfb.ipSettings.place.permit": { place: string | number };
   "pfb.ipSettings.place.title": Record<never, never>;
