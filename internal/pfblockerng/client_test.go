@@ -46,7 +46,7 @@ func TestClientErrors(t *testing.T) {
 		"does not read": func() { core.Answer["GetUpdate"] = `{"running":"hunter2"}` },
 		"empty":         func() { core.Answer["GetUpdate"] = `{}` },
 		"null":          func() { core.Answer["GetUpdate"] = `null` },
-		"too long":      func() { core.Answer["GetUpdate"] = strings.Repeat("hunter2", 1<<20) },
+		"too long":      func() { core.Answer["GetUpdate"] = strings.Repeat("hunter2", 20<<20) /* over 128 MiB */ },
 	} {
 		set()
 		if _, err := c.Update(t.Context()); err == nil || strings.Contains(err.Error(), "hunter2") {
