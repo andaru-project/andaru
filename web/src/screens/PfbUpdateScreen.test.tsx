@@ -130,6 +130,21 @@ describe('PfbUpdateScreen', () => {
     expect(screen.getByText('No list or feed failed in the last Update that tried it.')).toBeInTheDocument();
   });
 
+  it('keeps Update now busy until the state is read again', async () => {
+    let release = () => {};
+    let reads = 0;
+    fetchRoutes({
+      '/api/v1/pfblockerng/status': () => (++reads === 1 ? jsonResponse(200, status) : new Promise<Response>((resolve) => { release = () => resolve(jsonResponse(200, status)); })),
+      'POST /api/v1/pfblockerng/update': jsonResponse(200, { ok: true }),
+    });
+    renderUpdate();
+    fireEvent.click(await screen.findByRole('button', { name: 'Update now' }));
+    expect(await screen.findByText('Update requested')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update now' })).toHaveAttribute('data-loading', 'true');
+    release();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Update now' })).not.toHaveAttribute('data-loading'));
+  });
+
   it('explains a refused Update now', async () => {
     fetchRoutes({
       '/api/v1/pfblockerng/status': status,

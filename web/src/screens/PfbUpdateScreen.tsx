@@ -88,7 +88,8 @@ export function PfbUpdateScreen({ api, session, onSessionLost }: PfbUpdateScreen
       await api.pfbUpdateNow();
       if (!mounted.current) return;
       setAsked(true);
-      void status.reload();
+      // Busy until the state shows the Update, so a second click does not ask again.
+      await status.reload();
     } catch (requestError) {
       if (mounted.current) reportError(requestError, onSessionLost, setError);
     } finally {
