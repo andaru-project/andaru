@@ -4015,7 +4015,6 @@ export interface CatalogArgs {
   "pfb.ipSettings.combined.entries": { entries: string | number; family: string | number };
   "pfb.ipSettings.combined.intro": Record<never, never>;
   "pfb.ipSettings.combined.title": Record<never, never>;
-  "pfb.ipSettings.combined.unknown": Record<never, never>;
   "pfb.ipSettings.place.intro": Record<never, never>;
   "pfb.ipSettings.place.permit": { place: string | number };
   "pfb.ipSettings.place.title": Record<never, never>;

@@ -165,6 +165,11 @@ export function placedLists<L extends Pick<PfbIPList, 'name' | 'family' | 'enabl
   return { before: [...match, ...permit, ...deny], after: [] };
 }
 
+const number = new Intl.NumberFormat(locale);
+
+// entriesText is what a set holds, or that it is not known.
+export const entriesText = (entries: number | null) => (entries === null ? t('pfb.lists.firewall.entriesUnknown') : t('pfb.lists.firewall.entries', { count: entries, number: number.format(entries) }));
+
 // combinedEntries are the entries of each family's set of a combined list, in the loaded rules.
 export function combinedEntries(counters: FirewallCounters | undefined, c: PfbClass): Array<{ family: PfbFamily; entries: number | null }> {
   return Object.entries(counters?.sets ?? {}).filter(([, s]) => s?.list === `combined:${c}`)

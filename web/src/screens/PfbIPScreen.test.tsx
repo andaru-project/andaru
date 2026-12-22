@@ -101,7 +101,7 @@ describe('PfbIPScreen', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'IPv6 (1)' }));
     expect(cell(await screen.findByText('Six', { selector: 'p' }).then((p) => p.closest('tr')!), 'In the firewall').textContent).toBe('Not in the firewall yet');
     fireEvent.click(screen.getByRole('tab', { name: 'General' }));
-    expect(await screen.findByText('IPv4: 42')).toBeInTheDocument();
+    expect(await screen.findByText('IPv4: 42 entries')).toBeInTheDocument();
   });
 
   it('opens the list that Firewall › Rules links to, on its tab', async () => {

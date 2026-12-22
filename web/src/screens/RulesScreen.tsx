@@ -9,7 +9,7 @@ import { ApiError, reportError, type ApiClient } from '../api';
 import { ruleLists } from '../dynamicAlias';
 import { formatAddressAlias, formatPortAlias } from '../format';
 import { locale, t } from '../i18n';
-import { actionColor, directions, familyName, listFigures, placedLists } from '../pfblockerng';
+import { actionColor, directions, entriesText, familyName, listFigures, placedLists } from '../pfblockerng';
 import { firewallZone, type FirewallCounters, type Rule, type RuleCount, type RuleSide, type SavedObject, type Session, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { usePolledResource, useResource } from '../useResource';
@@ -147,7 +147,6 @@ function Row({ item, position, names: known, counters, canWrite, unlocked, busy,
 
 type PlacedList = NonNullable<NonNullable<Snapshot['value']['pfblockerng']>['ipLists']>[number];
 
-const number = new Intl.NumberFormat(locale);
 
 // ListRules are the rules of pfBlockerNG's lists that stand together at one place among the others: read only, each
 // with what the firewall holds of its list and what it matched when the counters can be read.
@@ -177,7 +176,7 @@ function ListRules({ lists, counters, after }: { lists: PlacedList[]; counters?:
                   {f && (
                     <Table.Td data-label={t('rules.lists.column.held')}>
                       <Text size="sm" className="tabular" c={f.held && f.entries !== 0 ? undefined : 'dimmed'}>
-                        {!f.held ? t('pfb.lists.firewall.notHeld') : f.entries === null ? t('pfb.lists.firewall.entriesUnknown') : f.entries === 0 ? t('rules.lists.empty') : t('pfb.lists.firewall.entries', { count: f.entries, number: number.format(f.entries) })}
+                        {!f.held ? t('pfb.lists.firewall.notHeld') : f.entries === 0 ? t('rules.lists.empty') : entriesText(f.entries)}
                       </Text>
                     </Table.Td>
                   )}

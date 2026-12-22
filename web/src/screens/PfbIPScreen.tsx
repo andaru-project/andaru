@@ -7,9 +7,9 @@ import {
 import { useCallback, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
-import { engineText, locale, t } from '../i18n';
+import { engineText, t } from '../i18n';
 import {
-  actionColor, combinedEntries, directions, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbEvery, pfbPlaces, secretPayload,
+  actionColor, combinedEntries, directions, entriesText, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbEvery, pfbPlaces, secretPayload,
   type PfbClass, type PfbCredentials, type PfbFamily, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus,
 } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
@@ -65,7 +65,6 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
   );
 }
 
-const number = new Intl.NumberFormat(locale);
 
 // InFirewall is what the firewall's set of the list holds now and what its rules matched. A list the loaded rules do
 // not hold has neither yet: it is off, or not applied.
@@ -75,7 +74,7 @@ function InFirewall({ list, counters }: { list: PfbIPList; counters: FirewallCou
   if (!f.held) return <Text size="sm" c="dimmed">{t(list.enabled ? 'pfb.lists.firewall.notHeld' : 'pfb.lists.firewall.off')}</Text>;
   return (
     <Stack gap={2}>
-      <Text size="sm" className="tabular">{f.entries === null ? t('pfb.lists.firewall.entriesUnknown') : t('pfb.lists.firewall.entries', { count: f.entries, number: number.format(f.entries) })}</Text>
+      <Text size="sm" className="tabular">{entriesText(f.entries)}</Text>
       {/* An Alias list has no rule, which its action already says. */}
       {f.hits && <CounterFigures count={f.hits} blocked={false} />}
       {f.hits && f.sinceLoad && <Text size="xs" c="dimmed">{t('pfb.lists.firewall.sinceLoad')}</Text>}
@@ -351,7 +350,7 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, onSaved, onC
             <Checkbox.Group value={draft.combined} onChange={(v) => patch({ combined: v as PfbClass[] })} error={err('combined')} aria-label={t('pfb.ipSettings.combined.title')}>
               <Group gap="md" align="flex-start">{pfbClasses.map((c) => {
                 // What the firewall holds of a combined list that is made now: entries per family, as known.
-                const held = combinedEntries(counters, c).map((e) => t('pfb.ipSettings.combined.entries', { family: familyName[e.family], entries: e.entries === null ? t('pfb.ipSettings.combined.unknown') : number.format(e.entries) }));
+                const held = combinedEntries(counters, c).map((e) => t('pfb.ipSettings.combined.entries', { family: familyName[e.family], entries: entriesText(e.entries) }));
                 return <Checkbox key={c} value={c} label={t(`pfb.class.${c}`)} description={held.length > 0 ? held.join(' · ') : undefined} />;
               })}</Group>
             </Checkbox.Group>
