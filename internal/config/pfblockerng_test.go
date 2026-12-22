@@ -296,6 +296,11 @@ func TestPfBlockerNGSearchable(t *testing.T) {
 	if six := s.searchable("ipv6"); len(six) != 1 || six[0].ID != "six" {
 		t.Fatalf("%+v", six)
 	}
+	// A combined list that is made is found too, for either family.
+	s.IPSettings = &pfbIPSettings{Combined: []string{"deny"}}
+	if six := s.searchable("ipv6"); len(six) != 2 || six[1].ID != "combined:deny" || !six[1].dynamic() || six[1].Name == "" {
+		t.Fatalf("%+v", six)
+	}
 }
 
 // Core judges a batch that changes what it gets, and only such a batch; its refusal lands on the operation's field.

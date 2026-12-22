@@ -200,12 +200,18 @@ func (p *pfbSettings) listAddresses() map[string][]int {
 	return out
 }
 
-// searchable are the alias lists a rule may name, as aliases to search among; family is "" for either.
+// searchable are the alias lists and combined lists a rule may name, as aliases to search among; family is "" for either.
 func (p *pfbSettings) searchable(family string) []address {
 	var out []address
 	for _, l := range p.IPLists {
 		if l.Enabled && l.Action == "alias" && (family == "" || family == l.Family) {
 			out = append(out, address{ID: l.ID, Name: l.Name, Description: l.Description, Kind: listKind})
+		}
+	}
+	// A combined list holds both families. Its name is only searched by: the web UI names it by its ID.
+	if p.IPSettings != nil && p.realized() {
+		for _, class := range p.IPSettings.Combined {
+			out = append(out, address{ID: "combined:" + class, Name: "pfBlockerNG " + class, Kind: listKind})
 		}
 	}
 	return out

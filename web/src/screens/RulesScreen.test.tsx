@@ -516,6 +516,24 @@ it('offers the alias lists that are on, but none while the rule leaves its addre
   expect(searches()[1]).not.toContain('lists');
 });
 
+it('offers the combined lists that are turned on, and names one a search finds', async () => {
+  const user = userEvent.setup({ delay: null });
+  const found = { id: 'combined:deny', name: 'pfBlockerNG deny', kind: 'list', summary: '', score: 900, highlights: [{ text: 'pfBlockerNG deny', match: true }] };
+  show({
+    '/api/v1/config': config({ pfblockerng: { ipLists, ipSettings: { combined: ['deny'] } } }),
+    '/api/v1/config/aliases/search': () => jsonResponse(200, { state: 'saved', savedVersion: '9', items: [found] }),
+  });
+  await user.click(await screen.findByRole('button', { name: 'Add rule' }));
+  const panel = await screen.findByRole('dialog', { name: 'Add rule' });
+  const from = within(panel).getByLabelText('From: addresses', { selector: 'input' });
+  await user.click(from);
+  expect(options(from)).toEqual(['printers', 'Partners (pfBlockerNG IPv4 list)', 'Partners (pfBlockerNG IPv6 list)', 'All pfBlockerNG deny lists']);
+  await user.type(from, 'deny');
+  await waitFor(() => expect(options(from)).toEqual(['All pfBlockerNG deny lists']));
+  await user.click(within(document.getElementById(from.getAttribute('aria-controls')!)!).getByRole('option', { hidden: true }));
+  expect(await within(panel).findByText('All pfBlockerNG deny lists', { selector: 'span' })).toBeInTheDocument();
+});
+
 it('shows what each rule matched, and what the default policy dropped', async () => {
   show({ '/api/v1/status/rule-counters': {
     rules: { rul_a: { packets: 1, bytes: 1024, connectionPackets: 1999, connectionBytes: 1024 }, rul_c: { packets: 1, bytes: 10, attempts: 0, connectionPackets: 99, connectionBytes: 990 } },
