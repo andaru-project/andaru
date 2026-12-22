@@ -34,7 +34,7 @@ export function SettingsFrame({ form, canWrite, saveLabel, onSubmit, children }:
 
 // Toggle is a switch, or for somebody who may not change it, its state as words: a disabled switch reads as off.
 export function Toggle({ readOnly, label, description, checked, error, disabled, onChange }: {
-  readOnly: boolean; label: string; description?: string; checked: boolean; error?: string; disabled?: boolean; onChange(checked: boolean): void;
+  readOnly: boolean; label: string; description?: ReactNode; checked: boolean; error?: string; disabled?: boolean; onChange(checked: boolean): void;
 }) {
   if (readOnly) {
     return (

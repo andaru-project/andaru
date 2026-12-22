@@ -104,14 +104,14 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
         <Text size="xs" c="dimmed">{t('pfb.lists.feeds', { count: (list.feeds ?? []).length })}{list.entries?.trim() ? ` · ${t('pfb.lists.ownEntries')}` : ''}</Text>
       </Table.Td>
       <Table.Td data-label={t('pfb.lists.column.state')}><ListState list={list} status={status} statusRead={statusRead} timeZone={timeZone} /></Table.Td>
-      {canWrite && (
-        <Table.Td className="rule-actions">
+      <Table.Td className="rule-actions">
+        {canWrite ? (
           <Group gap="xs" wrap="nowrap">
             <Button size="compact-xs" variant="default" disabled={busy || unlocked} aria-label={t('pfb.lists.row.edit', { title })} onClick={onEdit}>{t('common.edit')}</Button>
             <Button size="compact-xs" variant="subtle" color="red" disabled={busy || unlocked} aria-label={t('pfb.lists.row.delete', { title })} onClick={onDelete}>{t('common.delete')}</Button>
           </Group>
-        </Table.Td>
-      )}
+        ) : <Button size="compact-xs" variant="default" aria-label={t('pfb.lists.row.view', { title })} onClick={onEdit}>{t('common.view')}</Button>}
+      </Table.Td>
     </Table.Tr>
   );
 }
@@ -258,7 +258,7 @@ function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSa
             <SortableContext items={order} strategy={verticalListSortingStrategy}>
               <ScrollArea>
                 <Table className="data-table rules" verticalSpacing="xs" aria-label={t('pfb.lists.table', { family: familyName[family] })}>
-                  <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>{t('pfb.lists.column.on')}</Table.Th><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.list.action')}</Table.Th><Table.Th>{t('pfb.lists.column.updates')}</Table.Th><Table.Th>{t('pfb.lists.column.state')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
+                  <Table.Thead><Table.Tr><Table.Th>#</Table.Th><Table.Th>{t('pfb.lists.column.on')}</Table.Th><Table.Th>{t('common.name')}</Table.Th><Table.Th>{t('pfb.list.action')}</Table.Th><Table.Th>{t('pfb.lists.column.updates')}</Table.Th><Table.Th>{t('pfb.lists.column.state')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {items.map((item, index) => (
                       <Row key={item.value.id} item={item} position={index + 1} status={status} statusRead={statusRead} canWrite={canWrite} unlocked={unlocked} busy={busy} timeZone={timeZone}
@@ -276,7 +276,7 @@ function Lists({ api, family, data, status, statusRead, canWrite, timeZone, onSa
       {editing && (
         <PfbListEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} family={family}
           index={editing === 'new' ? all.length : all.findIndex((i) => i.value.id === editing.value.id)} snapshot={data.snapshot}
-          scripts={data.scripts} credentials={data.credentials} place={place} onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onAdded={() => void onSaved()}
+          scripts={data.scripts} credentials={data.credentials} place={place} readOnly={!canWrite} onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onAdded={() => void onSaved()}
           onSaved={() => { const open = editing; setEditing((current) => (current === open ? undefined : current)); void onSaved(); }} />
       )}
       <DeleteModal name={deleting?.item.value.name} busy={busy} title={t('pfb.list.delete')} onCancel={() => setDeleting(undefined)}

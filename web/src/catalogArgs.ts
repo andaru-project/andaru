@@ -1226,6 +1226,7 @@ export interface CatalogArgs {
   "common.state.on": Record<never, never>;
   "common.thisFirewall": Record<never, never>;
   "common.unknownZone": Record<never, never>;
+  "common.view": Record<never, never>;
   "connections.column.destination": Record<never, never>;
   "connections.column.protocol": Record<never, never>;
   "connections.column.received": Record<never, never>;
@@ -4008,6 +4009,7 @@ export interface CatalogArgs {
   "pfb.list.script.none": Record<never, never>;
   "pfb.list.script.shipped": Record<never, never>;
   "pfb.list.scriptHelp": Record<never, never>;
+  "pfb.list.view": { name: string | number };
   "pfb.list.what": Record<never, never>;
   "pfb.list.when": Record<never, never>;
   "pfb.list.zonesHelp": Record<never, never>;
@@ -4039,6 +4041,7 @@ export interface CatalogArgs {
   "pfb.lists.row.enable": { title: string | number };
   "pfb.lists.row.move": { title: string | number };
   "pfb.lists.row.title": { name: string | number; position: string | number };
+  "pfb.lists.row.view": { title: string | number };
   "pfb.lists.state.checked": { time: string | number };
   "pfb.lists.state.confirm": Record<never, never>;
   "pfb.lists.state.failed": Record<never, never>;
@@ -4077,10 +4080,10 @@ export interface CatalogArgs {
   "pfb.scripts.inUse": Record<never, never>;
   "pfb.scripts.intro": Record<never, never>;
   "pfb.scripts.none": Record<never, never>;
-  "pfb.scripts.readOnly": Record<never, never>;
   "pfb.scripts.title": Record<never, never>;
   "pfb.scripts.unused": Record<never, never>;
   "pfb.scripts.usedBy": Record<never, never>;
+  "pfb.scripts.view": { name: string | number };
   "pfb.secret.keep": Record<never, never>;
   "pfb.secret.keepIt": Record<never, never>;
   "pfb.secret.remove": Record<never, never>;

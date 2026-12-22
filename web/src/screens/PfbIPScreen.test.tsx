@@ -105,6 +105,24 @@ describe('PfbIPScreen', () => {
     expect(screen.queryByRole('button', { name: /Add IPv4 list|Edit|Delete|Change order/ })).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
     expect(cell(rowOf('Drop'), 'On').textContent).toBe('on');
+    // The list opens to be read, its switches as words, with nothing to save.
+    fireEvent.click(screen.getByRole('button', { name: 'View list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Drop (read only)' });
+    expect(within(drawer).getByText('Enabled: on')).toBeInTheDocument();
+    expect(within(drawer).getByText('Inbound: on')).toBeInTheDocument();
+    expect(within(drawer).queryByRole('switch')).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: /Save|Add feed|Remove feed/ })).toBeNull();
+    expect(within(drawer).getAllByRole('button', { name: 'Close' })).toHaveLength(2);
+  });
+
+  it('opens a script to be read by somebody who may not change it', async () => {
+    routes({ '/api/v1/config/pfblockerng/scripts': { ...empty, items: [{ value: { id: 'lsc_1', name: 'ip_pre_x.star', content: 'pass' }, version: '1' }] } });
+    renderIP(['configuration.read']);
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'View ip_pre_x.star' }));
+    const modal = await screen.findByRole('dialog', { name: 'ip_pre_x.star (read only)' });
+    expect(within(modal).getByRole('textbox', { name: /Content|Script/ })).toHaveAttribute('readonly');
+    expect(within(modal).queryByRole('button', { name: 'Save' })).toBeNull();
   });
 
   it('adds a list with a feed, and shows a refusal of Core at its field', async () => {

@@ -12,8 +12,8 @@ const mono = { input: 'mono-input' };
 
 const scriptName = /^ip_pre_[A-Za-z0-9_]{1,64}\.star$/;
 
-export function ScriptModal({ api, saved, index, onClose, onSaved, onSessionLost }: {
-  api: ApiClient; saved?: SavedObject<PfbScript>; index: number; onClose(): void; onSaved(script: SavedObject<PfbScript>): void; onSessionLost(): void;
+export function ScriptModal({ api, saved, index, onClose, onSaved, onSessionLost, readOnly = false }: {
+  api: ApiClient; saved?: SavedObject<PfbScript>; index: number; onClose(): void; onSaved(script: SavedObject<PfbScript>): void; onSessionLost(): void; readOnly?: boolean;
 }) {
   const [name, setName] = useState(saved?.value.name ?? 'ip_pre_');
   const [description, setDescription] = useState(saved?.value.description ?? '');
@@ -50,19 +50,23 @@ export function ScriptModal({ api, saved, index, onClose, onSaved, onSessionLost
   }
 
   return (
-    <Modal opened onClose={() => { if (!busy) onClose(); }} title={saved ? t('common.editNamed', { name: saved.value.name }) : t('pfb.script.add')} size="xl" centered lockScroll={false}
+    <Modal opened onClose={() => { if (!busy) onClose(); }} title={saved ? t(readOnly ? 'pfb.list.view' : 'common.editNamed', { name: saved.value.name }) : t('pfb.script.add')} size="xl" centered lockScroll={false}
       closeOnClickOutside={!busy} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.script.notSaved')}>{failure}</Alert>}
           <Text size="sm" c="dimmed">{t('pfb.script.intro')}</Text>
-          <TextInput data-autofocus label={t('pfb.script.name')} description={t('pfb.script.nameHelp')} required classNames={mono} maxLength={76} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
-          <TextInput label={t('common.description')} maxLength={4096} value={description} error={errors.get('description')} onChange={(e) => setDescription(e.currentTarget.value)} />
-          <Textarea label={t('pfb.script.content')} description={t('pfb.script.contentHelp')} required classNames={mono} autosize minRows={8} maxRows={24} maxLength={65536}
+          <TextInput data-autofocus label={t('pfb.script.name')} description={t('pfb.script.nameHelp')} required classNames={mono} maxLength={76} readOnly={readOnly} value={name} error={errors.get('name')} onChange={(e) => setName(e.currentTarget.value)} />
+          <TextInput label={t('common.description')} maxLength={4096} readOnly={readOnly} value={description} error={errors.get('description')} onChange={(e) => setDescription(e.currentTarget.value)} />
+          <Textarea label={t('pfb.script.content')} readOnly={readOnly} description={t('pfb.script.contentHelp')} required classNames={mono} autosize minRows={8} maxRows={24} maxLength={65536}
             spellCheck={false} value={content} error={errors.get('content')} onChange={(e) => setContent(e.currentTarget.value)} />
           <Group justify="flex-end">
-            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
-            <Button type="submit" loading={busy}>{t('common.save')}</Button>
+            {readOnly ? <Button variant="default" onClick={onClose}>{t('common.close')}</Button> : (
+              <>
+                <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+                <Button type="submit" loading={busy}>{t('common.save')}</Button>
+              </>
+            )}
           </Group>
         </Stack>
       </form>
@@ -244,7 +248,7 @@ export function ScriptsSection({ api, items, lists, canWrite, onChanged, onSessi
       {items.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.scripts.none')}</Text> : (
         <ScrollArea>
           <Table className="data-table" verticalSpacing="xs" aria-label={t('pfb.scripts.title')}>
-            <Table.Thead><Table.Tr><Table.Th>{t('pfb.script.name')}</Table.Th><Table.Th>{t('pfb.scripts.usedBy')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
+            <Table.Thead><Table.Tr><Table.Th>{t('pfb.script.name')}</Table.Th><Table.Th>{t('pfb.scripts.usedBy')}</Table.Th><Table.Th>{t('common.actions')}</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
               {items.map((item) => {
                 const used = listNames(lists, (l) => l.script === item.value.id);
@@ -252,15 +256,15 @@ export function ScriptsSection({ api, items, lists, canWrite, onChanged, onSessi
                   <Table.Tr key={item.value.id}>
                     <Table.Td data-label={t('pfb.script.name')}><Text size="sm" ff="monospace">{item.value.name}</Text>{item.value.description && <Text size="xs" c="dimmed">{item.value.description}</Text>}</Table.Td>
                     <Table.Td data-label={t('pfb.scripts.usedBy')}><UsedBy names={used} /></Table.Td>
-                    {canWrite && (
-                      <Table.Td>
+                    <Table.Td>
+                      {canWrite ? (
                         <Group gap="xs" wrap="nowrap">
                           <Button size="compact-xs" variant="default" aria-label={t('common.editNamed', { name: item.value.name })} onClick={() => setEditing(item)}>{t('common.edit')}</Button>
                           <Button size="compact-xs" variant="subtle" color="red" disabled={used.length > 0} title={used.length > 0 ? t('pfb.scripts.inUse') : undefined}
                             aria-label={t('common.deleteNamed', { name: item.value.name })} onClick={() => setDeleting(item)}>{t('common.delete')}</Button>
                         </Group>
-                      </Table.Td>
-                    )}
+                      ) : <Button size="compact-xs" variant="default" aria-label={t('pfb.scripts.view', { name: item.value.name })} onClick={() => setEditing(item)}>{t('common.view')}</Button>}
+                    </Table.Td>
                   </Table.Tr>
                 );
               })}
@@ -268,9 +272,8 @@ export function ScriptsSection({ api, items, lists, canWrite, onChanged, onSessi
           </Table>
         </ScrollArea>
       )}
-      {!canWrite && items.length > 0 && <Text size="xs" c="dimmed">{t('pfb.scripts.readOnly')}</Text>}
       {editing && (
-        <ScriptModal api={api} saved={editing === 'new' ? undefined : editing} index={editing === 'new' ? items.length : items.findIndex((i) => i.value.id === editing.value.id)}
+        <ScriptModal api={api} readOnly={!canWrite} saved={editing === 'new' ? undefined : editing} index={editing === 'new' ? items.length : items.findIndex((i) => i.value.id === editing.value.id)}
           onClose={() => setEditing(undefined)} onSessionLost={onSessionLost} onSaved={() => { setEditing(undefined); onChanged(); }} />
       )}
       <DeleteModal name={deleting?.value.name} busy={busy} title={t('pfb.script.delete')} onCancel={() => setDeleting(undefined)}

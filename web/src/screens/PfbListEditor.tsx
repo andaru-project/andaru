@@ -1,4 +1,4 @@
-import { AccordionChevron, Alert, Button, Collapse, Drawer, Fieldset, Group, Input, MultiSelect, NativeSelect, SegmentedControl, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
+import { AccordionChevron, Alert, Button, Collapse, Drawer, Fieldset, Group, Input, MultiSelect, NativeSelect, SegmentedControl, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
@@ -13,7 +13,7 @@ import { isDynamicAddressAlias, type SavedObject, type Snapshot } from '../types
 import { zoneColorMap } from '../zones';
 import { AliasMultiSelect } from './AliasPicker';
 import { CredentialsModal, ScriptModal } from './PfbScriptsCredentials';
-import { Linked } from './PfbSettingsForm';
+import { Linked, Toggle } from './PfbSettingsForm';
 import { ZonePill, ZoneSelectionPill } from './ZoneBadge';
 
 const mono = { input: 'mono-input' };
@@ -38,9 +38,11 @@ interface PfbListEditorProps {
   // Scripts or credentials were added from the editor: the page reads them again.
   onAdded(): void;
   onSessionLost(): void;
+  // For somebody who may not change it: the list as it is, nothing to save.
+  readOnly?: boolean;
 }
 
-export function PfbListEditor({ api, saved, family, index, snapshot, scripts, credentials, place, onClose, onSaved, onAdded, onSessionLost }: PfbListEditorProps) {
+export function PfbListEditor({ api, saved, family, index, snapshot, scripts, credentials, place, onClose, onSaved, onAdded, onSessionLost, readOnly = false }: PfbListEditorProps) {
   const [draft, setDraft] = useState<PfbListDraft>(() => listDraftOf(saved?.value, family));
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
@@ -100,7 +102,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
     const r = draft[key];
     const set = (change: Partial<PfbRuleDraft>) => setDraft((d) => ({ ...d, [key]: { ...d[key], ...change } }));
     return (
-      <DirectionFields key={key} name={key} rule={r} set={set} errors={errors} api={api} zones={zones} zoneColors={zoneColors} addressAliases={addressAliases} portOptions={portOptions} onSessionLost={onSessionLost} />
+      <DirectionFields key={key} readOnly={readOnly} name={key} rule={r} set={set} errors={errors} api={api} zones={zones} zoneColors={zoneColors} addressAliases={addressAliases} portOptions={portOptions} onSessionLost={onSessionLost} />
     );
   };
 
@@ -114,16 +116,16 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
 
   return (
     <Drawer className="pfb-editor" opened onClose={() => { if (!busy) onClose(); }} closeOnClickOutside={!busy} closeOnEscape={!busy && !adding} position="right" size="lg"
-      title={saved ? t('common.editNamed', { name: saved.value.name }) : t('pfb.list.add', { family: familyName[draft.family] })} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
+      title={saved ? t(readOnly ? 'pfb.list.view' : 'common.editNamed', { name: saved.value.name }) : t('pfb.list.add', { family: familyName[draft.family] })} lockScroll={false} closeButtonProps={{ 'aria-label': t('common.close'), disabled: busy }}>
       <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate>
         <Stack>
           {failure && <Alert color="red" role="alert" title={t('pfb.list.notSaved')}>{failure}</Alert>}
-          {!saved && <Alert role="status" color="blue" title={t('pfb.list.new.title')}>{t('pfb.list.new.text')}</Alert>}
-          <Fieldset variant="unstyled" disabled={busy}>
+          {!saved && !readOnly && <Alert role="status" color="blue" title={t('pfb.list.new.title')}>{t('pfb.list.new.text')}</Alert>}
+          <Fieldset variant="unstyled" disabled={busy || readOnly}>
             <Stack>
               <TextInput data-autofocus label={t('common.name')} description={t('pfb.list.nameHelp')} required maxLength={24} classNames={mono} value={draft.name} error={err('name')} onChange={(e) => patch({ name: e.currentTarget.value })} />
               <TextInput label={t('common.description')} maxLength={4096} value={draft.description} error={err('description')} onChange={(e) => patch({ description: e.currentTarget.value })} />
-              <Switch label={t('pfb.list.enabled')} description={t('pfb.list.enabledHelp')} checked={draft.enabled} error={err('enabled')} onChange={(e) => patch({ enabled: e.currentTarget.checked })} />
+              <Toggle readOnly={readOnly} label={t('pfb.list.enabled')} description={t('pfb.list.enabledHelp')} checked={draft.enabled} error={err('enabled')} onChange={(enabled) => patch({ enabled })} />
 
               <Fieldset legend={t('pfb.list.action')}>
                 <Stack gap="sm">
@@ -152,13 +154,13 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                 <Stack gap="sm">
                   <Text size="sm" c="dimmed">{t('pfb.list.feedsHelp')}</Text>
                   {draft.feeds.map((f, i) => (
-                    <FeedFields key={f.key} feed={f} index={i} family={draft.family} errors={errors} credentials={ownCredentials}
+                    <FeedFields key={f.key} readOnly={readOnly} feed={f} index={i} family={draft.family} errors={errors} credentials={ownCredentials}
                       onChange={(change) => setFeed(i, change)} onRemove={() => { patch({ feeds: draft.feeds.filter((_, j) => j !== i) }); setErrors((e) => dropFeedErrors(e, i)); }}
                       onNewCredentials={() => setAdding({ kind: 'credentials', feed: i })} />
                   ))}
                   {draft.feeds.length === 0 && <Text size="sm" c="dimmed">{t('pfb.list.noFeeds')}</Text>}
                   {fieldAlert('feeds')}
-                  <Group><Button size="xs" variant="light" disabled={draft.feeds.length >= 500} onClick={() => patch({ feeds: [...draft.feeds, newFeedDraft()] })}>{t('pfb.feed.add')}</Button></Group>
+                  {!readOnly && <Group><Button size="xs" variant="light" disabled={draft.feeds.length >= 500} onClick={() => patch({ feeds: [...draft.feeds, newFeedDraft()] })}>{t('pfb.feed.add')}</Button></Group>}
                 </Stack>
               </Fieldset>
 
@@ -166,8 +168,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                 <Stack gap="sm">
                   <Textarea aria-label={t('pfb.list.entries')} description={t('pfb.list.entriesHelp')} classNames={mono} autosize minRows={3} maxRows={12} spellCheck={false}
                     value={draft.entries} error={err('entries')} onChange={(e) => patch({ entries: e.currentTarget.value })} />
-                  <Switch label={t('pfb.list.resolve')} description={t('pfb.list.resolveHelp')} checked={draft.resolveEntries} error={err('resolveEntries')}
-                    onChange={(e) => patch({ resolveEntries: e.currentTarget.checked })} />
+                  <Toggle readOnly={readOnly} label={t('pfb.list.resolve')} description={t('pfb.list.resolveHelp')} checked={draft.resolveEntries} error={err('resolveEntries')}
+                    onChange={(resolveEntries) => patch({ resolveEntries })} />
                 </Stack>
               </Fieldset>
 
@@ -178,7 +180,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                   {draft.every === 'never' && <Text size="sm" c="dimmed">{t('pfb.list.never')}</Text>}
                   {draft.every !== 'never' && (
                     <>
-                      <Switch label={t('pfb.list.ownTime')} description={<Linked text={(place) => t('pfb.list.ownTimeHelp', { place })} to="/pfblockerng/general" place={t('pfb.page.general')} />} checked={draft.ownTime} onChange={(e) => patch({ ownTime: e.currentTarget.checked })} />
+                      <Toggle readOnly={readOnly} label={t('pfb.list.ownTime')} description={<Linked text={(place) => t('pfb.list.ownTimeHelp', { place })} to="/pfblockerng/general" place={t('pfb.page.general')} />} checked={draft.ownTime} onChange={(ownTime) => patch({ ownTime })} />
                       {draft.ownTime && (
                         <Group gap="xs" align="flex-end" wrap="wrap">
                           {draft.every === 'weekly' && <NativeSelect label={t('pfb.slot.weekday')} data={weekdayOptions()} value={String(draft.at.weekday)} onChange={(e) => patch({ at: { ...draft.at, weekday: Number(e.currentTarget.value) } })} />}
@@ -200,7 +202,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                       <NativeSelect className="grow" label={t('pfb.list.script')} description={t('pfb.list.scriptHelp')} data={scriptOptions} error={shipped ? undefined : err('script')}
                         value={shipped ? 'shipped' : draft.script}
                         onChange={(e) => { const v = e.currentTarget.value; setShipped(v === 'shipped'); patch({ script: v === 'shipped' ? '' : v }); }} />
-                      <Button size="xs" variant="default" onClick={() => setAdding({ kind: 'script' })}>{t('pfb.script.add')}</Button>
+                      {!readOnly && <Button size="xs" variant="default" onClick={() => setAdding({ kind: 'script' })}>{t('pfb.script.add')}</Button>}
                     </Group>
                     {shipped && (
                       <TextInput label={t('pfb.list.script.file')} description={t('pfb.list.script.fileHelp')} classNames={mono} placeholder={examples.script}
@@ -214,8 +216,12 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
             </Stack>
           </Fieldset>
           <Group justify="flex-end" className="drawer-actions">
-            <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
-            <Button type="submit" loading={busy}>{saved ? t('common.save') : t('pfb.list.create')}</Button>
+            {readOnly ? <Button variant="default" onClick={onClose}>{t('common.close')}</Button> : (
+              <>
+                <Button variant="default" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+                <Button type="submit" loading={busy}>{saved ? t('common.save') : t('pfb.list.create')}</Button>
+              </>
+            )}
           </Group>
         </Stack>
       </form>
@@ -231,8 +237,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
   );
 }
 
-function DirectionFields({ name, rule, set, errors, api, zones, zoneColors, addressAliases, portOptions, onSessionLost }: {
-  name: 'inbound' | 'outbound'; rule: PfbRuleDraft; set(change: Partial<PfbRuleDraft>): void; errors: Map<string, string>; api: ApiClient;
+function DirectionFields({ readOnly, name, rule, set, errors, api, zones, zoneColors, addressAliases, portOptions, onSessionLost }: {
+  readOnly: boolean; name: 'inbound' | 'outbound'; rule: PfbRuleDraft; set(change: Partial<PfbRuleDraft>): void; errors: Map<string, string>; api: ApiClient;
   zones: Array<{ value: string; label: string }>; zoneColors: Map<string, string>; addressAliases: Array<{ id: string; name: string; kind?: string; offered: boolean }>; portOptions: Array<{ value: string; label: string }>;
   onSessionLost(): void;
 }) {
@@ -244,8 +250,8 @@ function DirectionFields({ name, rule, set, errors, api, zones, zoneColors, addr
   const refused = Boolean(err('zones') || err('addresses') || err('not') || err('ports') || errors.get(name));
   return (
     <Stack gap={4}>
-      <Switch label={t(`pfb.list.${name}`)} description={!rule.on ? t(`pfb.list.${name}.help`) : narrowed ? t('pfb.list.narrowed') : t(`pfb.list.${name}.all`)}
-        checked={rule.on} onChange={(e) => set({ on: e.currentTarget.checked })} />
+      <Toggle readOnly={readOnly} label={t(`pfb.list.${name}`)} description={!rule.on ? t(`pfb.list.${name}.help`) : narrowed ? t('pfb.list.narrowed') : t(`pfb.list.${name}.all`)}
+        checked={rule.on} onChange={(on) => set({ on })} />
       {rule.on && (
         <Stack gap={4} pl={{ base: 0, xs: 50 }} /* under the switch's label */>
           <div><Button variant="subtle" size="compact-xs" px={0} aria-expanded={open || refused} leftSection={<AccordionChevron className="nav-chevron" data-open={open || refused || undefined} aria-hidden />} onClick={() => setOpen(!open)}>{t(open || refused ? 'pfb.list.narrow.hide' : 'pfb.list.narrow.show')}</Button></div>
@@ -257,7 +263,7 @@ function DirectionFields({ name, rule, set, errors, api, zones, zoneColors, addr
               <AliasMultiSelect api={api} aliasType="addresses" lists={!rule.not} excludeDynamic={rule.not} label={t(`pfb.list.${name}.addresses`)} description={t('pfb.list.addressesHelp')}
                 initialOptions={addressOptions} value={rule.addresses} error={err('addresses')} clearable onSessionLost={onSessionLost}
                 onChange={(addresses) => set({ addresses, ...(addresses.length === 0 ? { not: false } : {}) })} />
-              <Switch label={t('pfb.list.not')} description={t('pfb.list.notHelp')} checked={rule.not} disabled={rule.addresses.length === 0} error={err('not')} onChange={(e) => set({ not: e.currentTarget.checked })} />
+              <Toggle readOnly={readOnly} label={t('pfb.list.not')} description={t('pfb.list.notHelp')} checked={rule.not} disabled={rule.addresses.length === 0} error={err('not')} onChange={(not) => set({ not })} />
               <AliasMultiSelect api={api} aliasType="ports" label={t('pfb.list.ports')} description={t('pfb.list.portsHelp')} initialOptions={portOptions} value={rule.ports} error={err('ports')}
                 clearable onSessionLost={onSessionLost} onChange={(ports) => set({ ports })} />
               {errors.get(name) && <Text size="xs" className="error-text" role="alert">{errors.get(name)}</Text>}
@@ -269,8 +275,8 @@ function DirectionFields({ name, rule, set, errors, api, zones, zoneColors, addr
   );
 }
 
-function FeedFields({ feed, index, family, errors, credentials, onChange, onRemove, onNewCredentials }: {
-  feed: PfbFeedDraft; index: number; family: PfbFamily; errors: Map<string, string>; credentials: Array<SavedObject<PfbCredentials>>;
+function FeedFields({ readOnly, feed, index, family, errors, credentials, onChange, onRemove, onNewCredentials }: {
+  readOnly: boolean; feed: PfbFeedDraft; index: number; family: PfbFamily; errors: Map<string, string>; credentials: Array<SavedObject<PfbCredentials>>;
   onChange(change: Partial<PfbFeedDraft>): void; onRemove(): void; onNewCredentials(): void;
 }) {
   const err = (k: string) => errors.get(`feeds/${index}/${k}`);
@@ -296,14 +302,14 @@ function FeedFields({ feed, index, family, errors, credentials, onChange, onRemo
         {local && <Text size="xs" c="dimmed">{t('pfb.feed.local')}</Text>}
         {signsIn(feed) && (
           <>
-            <Switch label={t('pfb.feed.signIn')} description={t('pfb.feed.signInHelp')} checked={feed.signIn} onChange={(e) => onChange({ signIn: e.currentTarget.checked })} />
+            <Toggle readOnly={readOnly} label={t('pfb.feed.signIn')} description={t('pfb.feed.signInHelp')} checked={feed.signIn} onChange={(signIn) => onChange({ signIn })} />
             {feed.signIn && (
               <Stack gap="xs" pl={{ base: 0, xs: 'xl' }}>
                 <Group gap="xs" align="flex-end" wrap="wrap">
                   <NativeSelect className="grow" label={t('pfb.feed.credential')} error={err('credential')}
                     data={[{ value: '', label: t('pfb.feed.credential.choose') }, ...credentials.map((c) => ({ value: c.value.id, label: c.value.name }))]}
                     value={feed.credential} onChange={(e) => onChange({ credential: e.currentTarget.value, userField: '', passwordField: '' })} />
-                  <Button size="xs" variant="default" onClick={onNewCredentials}>{t('pfb.credentials.add')}</Button>
+                  {!readOnly && <Button size="xs" variant="default" onClick={onNewCredentials}>{t('pfb.credentials.add')}</Button>}
                 </Group>
                 {feed.credential && (
                   <>
@@ -337,9 +343,9 @@ function FeedFields({ feed, index, family, errors, credentials, onChange, onRemo
             )}
           </>
         )}
-        <Group justify="flex-end">
+        {!readOnly && <Group justify="flex-end">
           <Button size="compact-xs" variant="subtle" color="red" aria-label={t('pfb.feed.removeNamed', { number: index + 1 })} onClick={onRemove}>{t('pfb.feed.remove')}</Button>
-        </Group>
+        </Group>}
       </Stack>
     </Fieldset>
   );
