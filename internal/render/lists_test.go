@@ -251,6 +251,18 @@ func TestListsSettingsFile(t *testing.T) {
 	if f := result.Files[i]; !f.Secret || f.Mode != "0640" || f.Owner != "root:pfb-core" || strings.Contains(f.Content, "feed-secret") || !strings.Contains(f.Real(), "feed-secret") {
 		t.Errorf("%+v", f)
 	}
+	// Each hook is a file of its own beside the settings, which Core reads and cannot change. None while no list is on.
+	hooks := listsFixture(t, "filter-two-zones", strings.Replace(section, `"credentials"`, `"hooks":[{"id":"hok_1","name":"hook_pre_a.star","content":"def hook(ctx):\n    pass\n","timeout":5,"enabled":false}],"credentials"`, 1), set)
+	if f := render(t, hooks).Files; !slices.ContainsFunc(f, func(f File) bool {
+		return f.Path == pfblockerng.HookDir+"/hook_pre_a.star" && f.Mode == "0640" && f.Owner == "root:pfb-core" && !f.Secret && f.Content == "def hook(ctx):\n    pass\n"
+	}) {
+		t.Errorf("%+v", f)
+	}
+	hooks = listsFixture(t, "filter-two-zones", strings.Replace(section, `"credentials"`, `"hooks":[{"id":"hok_1","name":"hook_pre_a.star","content":"x","timeout":5,"enabled":true}],"credentials"`, 1))
+	hooks.Declaration = json.RawMessage(strings.Replace(string(hooks.Declaration), `"enabled":true,"family"`, `"enabled":false,"family"`, 1))
+	if f := render(t, hooks).Files; slices.ContainsFunc(f, func(f File) bool { return strings.HasPrefix(f.Path, "/run/pfblockerng/") }) {
+		t.Errorf("no list is on: %+v", f)
+	}
 	finding := func(name string, in Input, code, path string) {
 		t.Helper()
 		r := render(t, in)

@@ -186,6 +186,8 @@ func TestConfigurationHTTPContract(t *testing.T) {
 		"/api/v1/status/ddns": {"get", "head"}, "/api/v1/ddns/{id}/update": {"post"},
 		"/api/v1/config/pfblockerng/ipLists": {"get", "head", "post"}, "/api/v1/config/pfblockerng/ipLists/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pfblockerng/scripts": {"get", "head", "post"}, "/api/v1/config/pfblockerng/scripts/{id}": {"get", "head", "put", "delete"},
+		"/api/v1/config/pfblockerng/hooks": {"get", "head", "post"}, "/api/v1/config/pfblockerng/hooks/{id}": {"get", "head", "put", "delete"},
+		"/api/v1/config/pfblockerng/hooks/order": {"put"},
 		"/api/v1/config/pfblockerng/credentials": {"get", "head", "post"}, "/api/v1/config/pfblockerng/credentials/{id}": {"get", "head", "put", "delete"},
 		"/api/v1/config/pfblockerng/ipLists/order": {"put"}, "/api/v1/config/pfblockerng/ipSettings": {"get", "head", "put", "delete"},
 		"/api/v1/sync": {"get", "head"}, "/api/v1/sync/settings": {"put"}, "/api/v1/sync/probe": {"post"},
@@ -644,7 +646,9 @@ func TestFilterRoutesMatchTheContract(t *testing.T) {
 	}
 	for path, body := range map[string]string{
 		"/api/v1/config/rules": rule, "/api/v1/config/aliases/addresses": `{"name":"nas","kind":"host","address":"192.0.2.10"}`,
-		"/api/v1/config/aliases/ports": `{"name":"dns","protocol":"udp","ports":["53"]}`,
+		"/api/v1/config/aliases/ports":       `{"name":"dns","protocol":"udp","ports":["53"]}`,
+		"/api/v1/config/pfblockerng/hooks":   `{"name":"hook_pre_a.star","content":"def hook(ctx):\n    pass\n","timeout":60,"enabled":true}`,
+		"/api/v1/config/pfblockerng/scripts": `{"name":"ip_pre_a.star","content":"def transform(text):\n    return text\n"}`,
 	} {
 		w := configCall(h, "POST", path, body, "")
 		if w.Code != 201 {

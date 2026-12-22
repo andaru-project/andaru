@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 type Settings struct {
 	IPLists     []IPList      `json:"ipLists"`
 	Scripts     []Script      `json:"scripts"`
+	Hooks       []Hook        `json:"hooks"`
 	Credentials []Credentials `json:"credentials"`
 	IPSettings  *IPSettings   `json:"ipSettings"`
 }
@@ -81,6 +83,26 @@ type Script struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"` // its file name
 	Content string `json:"content"`
+}
+
+// Hook is a Starlark hook of the administrator's own, which Core runs before or after an Update: hook_pre_….star or
+// hook_post_….star.
+type Hook struct {
+	Name    string `json:"name"` // its file name
+	Content string `json:"content"`
+	Timeout int    `json:"timeout"`
+	Enabled bool   `json:"enabled"`
+}
+
+// HookDir is where the hooks' files are placed for Core.
+const HookDir = "/run/pfblockerng/hooks"
+
+// when is the point in time of a hook, which its name says.
+func (h Hook) when() string {
+	if strings.HasPrefix(h.Name, "hook_post_") {
+		return "post"
+	}
+	return "pre"
 }
 
 type Credentials struct {
@@ -214,12 +236,16 @@ func (s *Settings) File(secrets map[string]secret.SecretValue) (content, shown s
 	hidden := s.document(func(string) string { return redacted })
 	// The same configuration has the same revision, above 0 and exact in a JSON number. Core logs it and a preview shows it,
 	// so it is not made from the secrets' values, which could be guessed from it, but from their versions. It follows every
-	// script, as one that a list names may load any other.
+	// script, as one that a list names may load any other. It does not follow the hooks: the engine asks for an Update while
+	// the lists are not made from the revision that is placed, and a hook changes nothing of them. Core reads the rows and
+	// the hooks' files at each Update.
 	scripts := map[string]string{}
 	for _, own := range s.Scripts {
 		scripts[own.Name] = own.Content
 	}
-	sum := sha256.Sum256([]byte(encode([]any{hidden, s.Refs(), scripts})))
+	lists := maps.Clone(hidden)
+	delete(lists, "hooks")
+	sum := sha256.Sum256([]byte(encode([]any{lists, s.Refs(), scripts})))
 	revision := binary.BigEndian.Uint64(sum[:])>>12 + 1
 	file := func(doc map[string]map[string]any) string {
 		wrapped := map[string]projection{}
@@ -346,6 +372,10 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 	schedule := ip.UpdateAt.fields()
 	schedule["scheduledUpdates"], schedule["groups"] = ip.ScheduledUpdates, schedules
 	schedule["categoryUpdates"], schedule["categoryFrequency"], schedule["categoryProviders"] = false, "Never", []any{}
+	hooks := []any{}
+	for i, h := range s.Hooks {
+		hooks = append(hooks, map[string]any{"id": strconv.Itoa(i), "when": h.when(), "script": h.Name, "timeout": h.Timeout, "enabled": h.Enabled})
+	}
 	return map[string]map[string]any{
 		"feeds/ipv4":  {"groups": groups["ipv4"]},
 		"feeds/ipv6":  {"groups": groups["ipv6"]},
@@ -367,6 +397,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		},
 		"maintenance": {"enabled": true, "scheduledWorkDisabled": false, "metricsExport": false, "clearIpCounters": "never", "clearDnsblCounters": "never"},
 		"extras":      {"ipinfoToken": ipinfo},
+		"hooks":       {"rows": hooks},
 		// The parts of Core that Andaru does not use yet.
 		"policy/dnsbl": {"enabled": false},
 		"dns":          {"pfbDnsEnabled": false},

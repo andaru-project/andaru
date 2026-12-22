@@ -20,6 +20,12 @@ Describe 'pfBlockerNG packaging'
     The status should equal 0
   End
 
+  It 'has Core run the hooks that andaru realize places'
+    dir=$(sed -n 's/^const HookDir = "\(.*\)"$/\1/p' "$root/internal/pfblockerng/document.go")
+    When call grep -cxF -- "    --rsync-bin /usr/bin/rsync --update-cmd outpost:apply --update-loop --hook-dir $dir" "$core"
+    The output should equal 1
+  End
+
   It 'gives Core no capability and the Outpost only CAP_NET_ADMIN'
     When call grep -h 'Capabilit' "$core" "$outpost"
     The line 1 of output should equal 'CapabilityBoundingSet='

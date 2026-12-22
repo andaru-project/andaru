@@ -25,6 +25,7 @@ import (
 const (
 	checkFailed   msg.Key = "pfblockerng.checkFailed"
 	checkTimedOut msg.Key = "pfblockerng.checkTimedOut"
+	hookRun       msg.Key = "pfblockerng.hookRun"
 	nameReserved  msg.Key = "pfblockerng.nameReserved"
 	refused       msg.Key = "pfblockerng.refused"
 	scriptFails   msg.Key = "pfblockerng.scriptFails"
@@ -111,7 +112,7 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	}
 	on := s != nil
 	if !on {
-		if s, err = section(declaration); err != nil || len(s.Scripts) == 0 {
+		if s, err = section(declaration); err != nil || len(s.Scripts)+len(s.Hooks) == 0 {
 			return nil, err
 		}
 		s.IPSettings = &IPSettings{} // Core is not asked of them
@@ -137,9 +138,18 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		return nil, msg.Wrap(checkFailed, errors.New(redact.Text(err.Error(), forms)))
 	}
 	r := &Report{}
-	if r.Problems, err = c.scripts(ctx, s.Scripts, forms); err != nil {
+	if r.Problems, err = c.scripts(ctx, s.Scripts, listScripts, forms); err != nil {
 		return failed(err)
 	}
+	var hooks []Script
+	for _, h := range s.Hooks {
+		hooks = append(hooks, Script{Name: h.Name, Content: h.Content + hookShim})
+	}
+	problems, err := c.scripts(ctx, hooks, hookScripts, forms)
+	if err != nil {
+		return failed(err)
+	}
+	r.Problems = append(r.Problems, problems...)
 	if !on {
 		if len(r.Problems) == 0 {
 			return nil, nil
@@ -269,9 +279,33 @@ func (c Checker) ships(script string) bool {
 	return err == nil
 }
 
+// ownKind is a kind of the administrator's own scripts: list scripts or hooks.
+type ownKind struct {
+	field string // of the section
+	call  string // the function Core calls
+	// shipped says that the scripts may load those that come with Core.
+	shipped bool
+}
+
+var (
+	listScripts = ownKind{"scripts", "transform", true}
+	hookScripts = ownKind{"hooks", "hook", false}
+)
+
+// hookShim ends each hook that is checked. Core gives a hook http, which reaches the network, and the check runs as the
+// engine, which is root: here it is nothing, so a hook that uses it at its top level, which Core would run as its own user,
+// does not load. A hook that names its own http does not load either.
+// shortcut: such a hook is refused although Core would run it; Core's check of a hook, if it gets one, replaces this.
+const hookShim = "\nhttp = None\n"
+
+// runUndefined is the resolver's refusal of the name run, at a line and column of a hook's own file. Core gives a hook
+// run() too, which starts a program that can read the settings file with the feeds' keys. On Andaru a hook may not start
+// one: the check defines no run, so Starlark's resolver refuses a hook that names it, wherever.
+var runUndefined = regexp.MustCompile(`^cannot load \S+: \S+:\d+:\d+: undefined: run( |$)`)
+
 // scripts has Core load the administrator's scripts as an Update does, without calling them: Core has no check of its own
-// for one, and would find a mistake at the download only.
-func (c Checker) scripts(ctx context.Context, scripts []Script, forms []string) ([]Problem, error) {
+// for one, and would find a mistake at the download only, or for a hook in the log only.
+func (c Checker) scripts(ctx context.Context, scripts []Script, kind ownKind, forms []string) ([]Problem, error) {
 	var out []Problem
 	if len(scripts) == 0 {
 		return nil, nil
@@ -289,20 +323,25 @@ func (c Checker) scripts(ctx context.Context, scripts []Script, forms []string) 
 	ctx, cancel := context.WithTimeout(ctx, c.limit)
 	defer cancel()
 	// All at once, as a save has little time; each alone only to tell which is wrong.
-	if err := c.load(ctx, dir, scripts); err == nil {
+	if err := c.load(ctx, dir, scripts, kind); err == nil {
 		return nil, nil
 	} else if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 		return nil, err
 	}
 	for i := range scripts {
-		err := c.load(ctx, dir, scripts[i:i+1])
+		err := c.load(ctx, dir, scripts[i:i+1], kind)
 		if _, ok := errors.AsType[*exec.ExitError](err); ok {
 			_, detail, found := strings.Cut(err.Error(), checkScript+" failed: ")
 			if !found {
 				detail = err.Error()
 			}
-			out = append(out, Problem{fmt.Sprintf("/pfblockerng/scripts/%d/content", i), msg.Wrap(scriptFails, errors.New(redact.Text(strings.ReplaceAll(detail, dir+"/", ""), forms)))})
-		} else if err != nil {
+			detail = strings.ReplaceAll(detail, dir+"/", "")
+			m := msg.Wrap(scriptFails, errors.New(redact.Text(detail, forms)))
+			if kind == hookScripts && runUndefined.MatchString(detail) {
+				m = msg.New(hookRun)
+			}
+			out = append(out, Problem{fmt.Sprintf("/pfblockerng/%s/%d/content", kind.field, i), m})
+		} else if err != nil && len(out) == 0 { // out of time: what was found by then says more
 			return nil, err
 		}
 	}
@@ -315,20 +354,24 @@ func (c Checker) scripts(ctx context.Context, scripts []Script, forms []string) 
 // checkScript is the script that loads those to check.
 const checkScript = "andaru_check.star"
 
-// load runs a script that loads scripts from dir. An *exec.ExitError is one that does not load, or has no transform.
-func (c Checker) load(ctx context.Context, dir string, scripts []Script) error {
+// load runs a script that loads scripts from dir. An *exec.ExitError is one that does not load, or has not kind's function.
+func (c Checker) load(ctx context.Context, dir string, scripts []Script, kind ownKind) error {
 	var text strings.Builder
 	var names []string
 	for i, s := range scripts {
-		fmt.Fprintf(&text, "load(%q, t%d=\"transform\")\n", s.Name, i)
+		fmt.Fprintf(&text, "load(%q, t%d=%q)\n", s.Name, i, kind.call)
 		names = append(names, fmt.Sprintf("t%d", i))
 	}
-	fmt.Fprintf(&text, "def check():\n  for t in [%s]:\n    if type(t) not in [\"function\", \"builtin_function_or_method\"]:\n      fail(\"transform is not a function\")\n", strings.Join(names, ", "))
+	fmt.Fprintf(&text, "def check():\n  for t in [%s]:\n    if type(t) not in [\"function\", \"builtin_function_or_method\"]:\n      fail(\"%s is not a function\")\n", strings.Join(names, ", "), kind.call)
 	path := filepath.Join(dir, checkScript)
 	if err := os.WriteFile(path, []byte(text.String()), 0o600); err != nil {
 		return err
 	}
-	_, err := c.run(ctx, encode(map[string]any{"script": path, "dirs": []string{c.shipped(), dir}, "call": "check", "args": []any{}}), "", "--star-script")
+	dirs := []string{dir}
+	if kind.shipped {
+		dirs = []string{c.shipped(), dir}
+	}
+	_, err := c.run(ctx, encode(map[string]any{"script": path, "dirs": dirs, "call": "check", "args": []any{}}), "", "--star-script")
 	return err
 }
 

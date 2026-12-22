@@ -155,6 +155,11 @@
         ]
       }
     },
+    "hooks": {
+      "values": {
+        "rows": []
+      }
+    },
     "ingest": {
       "values": {
         "applyWindow": "01:00-05:00",

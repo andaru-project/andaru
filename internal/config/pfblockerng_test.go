@@ -17,6 +17,8 @@ const (
 	pfbPre   = "lsc_00000000-0000-4000-8000-000000000001"
 	pfbOther = "lsc_00000000-0000-4000-8000-000000000002"
 	pfbCreds = "fcr_00000000-0000-4000-8000-000000000001"
+	pfbHook1 = "hok_00000000-0000-4000-8000-000000000001"
+	pfbHook2 = "hok_00000000-0000-4000-8000-000000000002"
 )
 
 func with(base, fields map[string]any) map[string]any {
@@ -45,7 +47,7 @@ func pfbSettingsMap(fields map[string]any) map[string]any {
 		"updateAt": map[string]any{"weekday": 7, "hour": 0, "minute": 0}, "checkText": false, "blockPrivateHosts": true}, fields)
 }
 
-// pfbFixture is a configuration with lists, two scripts, and the credentials {user, token}.
+// pfbFixture is a configuration with lists, two scripts, two hooks, and the credentials {user, token}.
 func pfbFixture(t *testing.T, lists ...map[string]any) map[string]any {
 	t.Helper()
 	d := fixtureMap(t)
@@ -56,8 +58,12 @@ func pfbFixture(t *testing.T, lists ...map[string]any) map[string]any {
 	script := func(id, name string) map[string]any {
 		return map[string]any{"id": id, "name": name, "content": "def transform(text, family):\n    return []\n"}
 	}
-	d["pfblockerng"] = map[string]any{"ipLists": all, "scripts": []any{script(pfbOther, "ip_pre_other.star"), script(pfbPre, "ip_pre_mine.star")}, "credentials": []any{map[string]any{"id": pfbCreds, "name": "feed account",
-		"secrets": map[string]any{"user": map[string]any{"secret": "fu"}, "token": map[string]any{"secret": "ft"}}}}}
+	hook := func(id, name string) map[string]any {
+		return map[string]any{"id": id, "name": name, "content": "def hook(ctx):\n    pass\n", "timeout": 60, "enabled": true}
+	}
+	d["pfblockerng"] = map[string]any{"ipLists": all, "scripts": []any{script(pfbOther, "ip_pre_other.star"), script(pfbPre, "ip_pre_mine.star")},
+		"hooks": []any{hook(pfbHook2, "hook_post_b.star"), hook(pfbHook1, "hook_pre_a.star")}, "credentials": []any{map[string]any{"id": pfbCreds, "name": "feed account",
+			"secrets": map[string]any{"user": map[string]any{"secret": "fu"}, "token": map[string]any{"secret": "ft"}}}}}
 	return d
 }
 
@@ -81,7 +87,7 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		"allowedHosts": []any{"192.168.0.0/16", "fd00::1"}, "proxy": map[string]any{"url": "http://proxy.example:3128", "username": "u", "password": map[string]any{"secret": "pp"}},
 		"ipinfoToken": map[string]any{"secret": "it"}})
 	got := accepted(t, d).PfBlockerNG
-	if got.Scripts[0].ID != pfbPre || got.IPLists[0].ID != pfbList1 || got.IPLists[1].Contents != "" || strings.Join(got.IPSettings.Combined, ",") != "deny,permit" ||
+	if got.Scripts[0].ID != pfbPre || got.Hooks[0].ID != pfbHook2 || got.IPLists[0].ID != pfbList1 || got.IPLists[1].Contents != "" || strings.Join(got.IPSettings.Combined, ",") != "deny,permit" ||
 		strings.Join(got.IPLists[0].Inbound.Addresses, ",") != "10.0.0.0/8,192.168.7.7" {
 		t.Fatalf("%+v", got)
 	}
@@ -150,6 +156,21 @@ func TestPfBlockerNGRefused(t *testing.T) {
 	d := pfbFixture(t)
 	d["pfblockerng"].(map[string]any)["scripts"].([]any)[1].(map[string]any)["name"] = "ip_pre_other.star"
 	refusedAt(t, d, "/pfblockerng/scripts/1/name")
+	for _, c := range []struct {
+		field string
+		value any
+	}{{"name", "hook_pre_a.sh"}, {"name", "hook_a.star"}, {"name", "hook_pre_a-b.star"}, {"name", "ip_pre_a.star"}, {"content", ""}, {"timeout", 0}, {"timeout", 3601}, {"enabled", nil}} {
+		d := pfbFixture(t)
+		with(d["pfblockerng"].(map[string]any)["hooks"].([]any)[0].(map[string]any), map[string]any{c.field: c.value})
+		if c.value == nil {
+			refusedAt(t, d, "/pfblockerng/hooks/0")
+		} else {
+			refusedAt(t, d, "/pfblockerng/hooks/0/"+c.field)
+		}
+	}
+	d = pfbFixture(t)
+	d["pfblockerng"].(map[string]any)["hooks"].([]any)[1].(map[string]any)["name"] = "hook_post_b.star"
+	refusedAt(t, d, "/pfblockerng/hooks/1/name")
 	d = pfbFixture(t)
 	d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(map[string]any{"allowedHosts": []any{"host.example"}})
 	refusedAt(t, d, "/pfblockerng/ipSettings/allowedHosts/0")
@@ -262,13 +283,41 @@ func TestPfBlockerNGScripts(t *testing.T) {
 	}
 }
 
+// Hooks are a list of their own: they run in its order, which the administrator sets.
+func TestPfBlockerNGHooks(t *testing.T) {
+	s := seededState(t)
+	empty := mustRun(t, &s, `{"operations":[{"op":"order","collection":"pfblockerng.hooks","expectedVersion":"0","value":[]}]}`)
+	if r, err := resultView(empty); err != nil || len(r.Items) != 1 || r.Items[0].Version != "0" {
+		t.Fatalf("the order of a list that never had an entry: %+v %v", r, err)
+	}
+	hook := func(name string) string {
+		return `{"name":"` + name + `","content":"def hook(ctx):\n    pass\n","timeout":30,"enabled":true}`
+	}
+	p := mustRun(t, &s, `{"operations":[{"op":"create","collection":"pfblockerng.hooks","localId":"a","value":`+hook("hook_pre_a.star")+`}]}`)
+	a := p.Created["a"]
+	p = mustRun(t, &s, `{"operations":[{"op":"create","collection":"pfblockerng.hooks","localId":"b","before":"`+a+`","value":`+hook("hook_post_b.star")+`}]}`)
+	b := p.Created["b"]
+	if got := s.Config.PfBlockerNG.Hooks; !strings.HasPrefix(a, "hok_") || len(got) != 2 || got[0].ID != b || got[1].Timeout != 30 || !got[1].Enabled {
+		t.Fatalf("%q %+v", a, got)
+	}
+	list := versionOf(&s, listKey("pfblockerng.hooks")).Version
+	mustRun(t, &s, `{"operations":[{"op":"order","collection":"pfblockerng.hooks","expectedVersion":"`+string(list)+`","value":["`+a+`","`+b+`"]}]}`)
+	if got := s.Config.PfBlockerNG.Hooks; got[0].ID != a {
+		t.Fatalf("order: %+v", got)
+	}
+	if snap, err := publicSnapshot(s); err != nil || !bytes.Contains(snap.Value, []byte(`"hooks":[{"id":"`+a+`"`)) {
+		t.Fatalf("snapshot %s %v", snap.Value, err)
+	}
+}
+
 // With no list on nothing runs, so nothing waits for an apply; a description never does.
 func TestPfBlockerNGRealized(t *testing.T) {
-	content := "a"
+	content, hookContent := "a", "a"
 	view := func(enabled bool, description, updated string) json.RawMessage {
 		raw, _ := json.Marshal(map[string]any{"pfblockerng": map[string]any{
 			"ipLists":     []any{pfbListMap(map[string]any{"enabled": enabled, "description": description})},
 			"scripts":     []any{map[string]any{"id": pfbPre, "name": "ip_pre_a.star", "description": description, "content": content}},
+			"hooks":       []any{map[string]any{"id": pfbHook1, "name": "hook_pre_a.star", "description": description, "content": hookContent, "timeout": 60, "enabled": true}},
 			"credentials": []any{map[string]any{"id": pfbCreds, "name": updated, "secrets": map[string]any{"k": map[string]any{"secret": "x", "isSet": true, "version": "3", "updatedAt": updated}}}},
 			"ipSettings":  map[string]any{"place": "listsFirst", "ipinfoToken": map[string]any{"secret": "y", "version": "3", "updatedAt": updated}}}})
 		return raw
@@ -282,6 +331,10 @@ func TestPfBlockerNGRealized(t *testing.T) {
 	was := realized(view(true, "", ""))
 	if content = "b"; bytes.Equal(was, realized(view(true, "", ""))) {
 		t.Fatal("a script's change waits for no apply")
+	}
+	was = realized(view(true, "", ""))
+	if hookContent = "b"; bytes.Equal(was, realized(view(true, "", ""))) {
+		t.Fatal("a hook's change waits for no apply")
 	}
 }
 

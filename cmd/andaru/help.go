@@ -274,7 +274,17 @@ the engine asks again for it, waiting longer each time, up to a day. With
 maxFailures above 0 it asks at most that many times for the same settings,
 then stops until the next change or "update"; from then on only the failure
 says that the feed has its old source's entries.
-The lists are the configuration collection pfblockerng/ipLists.
+The lists are the configuration collection pfblockerng/ipLists. The hooks,
+pfblockerng/hooks, are Starlark scripts that pfBlockerNG runs, in order and
+not as root, before an Update builds the lists (hook_pre_*.star) and after
+it applies them (hook_post_*.star). They run only while a list is on: pre
+hooks when an Update builds something, post hooks after an apply that
+put them in place, so none runs when the lists were not applied. One that
+fails or runs out of time does not fail the Update. A hook can make web
+requests with http, but cannot start programs: using run() is refused.
+Keep secrets out of a hook's text: whoever may read the configuration reads
+it, and history and backups keep it. A secret written into a hook is the
+administrator's own responsibility.
 
 Commands:
   update  Make the lists from the running configuration now instead of at
@@ -310,10 +320,12 @@ Commands:
 Collections: links, segments, zones, aliases/addresses, aliases/ports, dhcp,
   dhcp6, virtualAddresses, notifications/channels, rules, nat/port-forwards,
   nat/one-to-one, routes, vpn/wireguard, vpn/ipsec, vpn/openvpn, ddns,
-  pfblockerng/ipLists, pfblockerng/scripts, pfblockerng/credentials
+  pfblockerng/ipLists, pfblockerng/scripts, pfblockerng/hooks,
+  pfblockerng/credentials
 Singletons: management, nat/outbound, dns, upnp, metrics, logs, system,
   oidc, pfblockerng/ipSettings
-Lists: rules, nat/port-forwards, nat/one-to-one, pfblockerng/ipLists
+Lists: rules, nat/port-forwards, nat/one-to-one, pfblockerng/ipLists,
+  pfblockerng/hooks
 
 Options:
   --version V  the version your last read returned; 0 sets a singleton

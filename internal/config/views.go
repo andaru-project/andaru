@@ -379,6 +379,9 @@ func publicSnapshot(s savedState) (SnapshotView, error) {
 		if len(p.Scripts) > 0 {
 			section["scripts"] = p.Scripts
 		}
+		if len(p.Hooks) > 0 {
+			section["hooks"] = p.Hooks
+		}
 		if len(p.Credentials) > 0 {
 			if section["credentials"], e = viewSlice(p.Credentials, "pfblockerng.credentials", func(c *pfbCredentials) string { return c.ID }, s); e != nil {
 				return SnapshotView{}, e
@@ -433,7 +436,7 @@ func resultView(p preparedChange) (SaveResult, error) {
 	}
 	index := objects(&p.State.Config)
 	for _, key := range p.Results {
-		meta := p.State.Versions[key]
+		meta := versionOf(&p.State, key)
 		item := ChangedView{Collection: key.Collection, ID: key.ID, Deleted: meta.Deleted}
 		if key == listKey(key.Collection) && slices.Contains(orderedCollections, key.Collection) {
 			// A list's order has a version but no value of its own.
