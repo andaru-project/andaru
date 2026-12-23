@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient } from '../api';
 import type { PfbIPList, PfbStatus } from '../pfblockerng';
@@ -121,6 +121,19 @@ describe('PfbIPScreen', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'IPv6 (1)' }));
     await screen.findByText('Six', { selector: 'p' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('reads the unlocks again on Refresh', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }); // no poll reads them instead
+    onTestFinished(() => { vi.useRealTimers(); });
+    const fetch = routes();
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    await screen.findByText('No address is unlocked.');
+    const reads = () => fetch.mock.calls.filter(([path]) => path === '/api/v1/pfblockerng/unlocks').length;
+    expect(reads()).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(reads()).toBe(2));
   });
 
   it('has the temporary unlocks on General, outside the form that is saved', async () => {

@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiClient } from '../api';
 import type { PfbUnlock, PfbUnlocks } from '../pfblockerng';
@@ -12,10 +13,10 @@ const one: PfbUnlock = { address: '192.0.2.1', expiresAt: '2026-12-20T10:10:00Z'
 const view = (unlocks: PfbUnlock[], more: Partial<PfbUnlocks> = {}): PfbUnlocks => ({ enabled: true, queued: false, unlocks, ...more });
 const failure = (status: number, code: string, message: string) => () => jsonResponse(status, { error: { code, message } });
 
-function show(canWrite = true) {
+function show(canWrite = true, onSessionLost = vi.fn()) {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
-  return render(<UnlocksSection api={api} canWrite={canWrite} onSessionLost={vi.fn()} />);
+  return render(<UnlocksSection api={api} canWrite={canWrite} onSessionLost={onSessionLost} />);
 }
 
 const sent = (fetch: ReturnType<typeof fetchRoutes>, method: string) => fetch.mock.calls.filter(([, init]) => init?.method === method).map(([url, init]) => `${String(url)} ${String(init?.body ?? '')}`);
@@ -74,7 +75,7 @@ describe('UnlocksSection', () => {
     answer = failure(503, 'PFBLOCKERNG_UNAVAILABLE', 'pfBlockerNG did not answer.');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Unlock now' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The change is not confirmedpfBlockerNG did not answer.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The change may not have happenedpfBlockerNG did not answer.');
     expect(field).toHaveValue('192.0.2.9');
     answer = () => jsonResponse(200, { queued: false });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled());
@@ -89,12 +90,12 @@ describe('UnlocksSection', () => {
     let answer = () => { held = view([one]); return jsonResponse(200, { queued: false }); };
     const fetch = fetchRoutes({ [path]: () => jsonResponse(200, held), [`DELETE ${path}`]: () => answer() });
     show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Block 2001:db8::1 again' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Block again: 2001:db8::1' }));
     await waitFor(() => expect(screen.queryByText('2001:db8::1')).toBeNull());
     expect(sent(fetch, 'DELETE')).toEqual([`${path}/2001%3Adb8%3A%3A1 `]);
-    answer = () => { held = view([]); return failure(404, 'NOT_UNLOCKED', '192.0.2.1 is not unlocked any more.')(); };
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Block 192.0.2.1 again' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Block 192.0.2.1 again' }));
+    answer = () => { held = view([]); return failure(404, 'NOT_UNLOCKED', '192.0.2.1 is no longer unlocked.')(); };
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Block again: 192.0.2.1' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Block again: 192.0.2.1' }));
     expect(await screen.findByText('No address is unlocked.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -119,6 +120,7 @@ describe('UnlocksSection', () => {
     show(false);
     expect(await screen.findByText('192.0.2.1')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByText(/for good/)).toBeNull();
     expect(screen.queryByLabelText('Blocked address')).toBeNull();
   });
 
@@ -134,5 +136,73 @@ describe('UnlocksSection', () => {
     show();
     expect(await screen.findByRole('alert')).toHaveTextContent('pfBlockerNG did not answer.');
     expect(screen.queryByText('No address is unlocked.')).toBeNull();
+  });
+
+  const reads = (fetch: ReturnType<typeof fetchRoutes>) => fetch.mock.calls.filter(([, init]) => !init?.method || init.method === 'GET').length;
+
+  it('says one failure once: it reads again after a refusal, not when pfBlockerNG or the engine does not answer', async () => {
+    let answer: () => Response | Error = failure(503, 'PFBLOCKERNG_UNAVAILABLE', 'pfBlockerNG did not answer.');
+    const fetch = fetchRoutes({ [path]: view([]), [`POST ${path}`]: () => answer() });
+    show();
+    const field = await screen.findByLabelText('Blocked address');
+    const send = async () => { fireEvent.click(screen.getByRole('button', { name: 'Unlock now' })); await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled()); };
+    fireEvent.change(field, { target: { value: '192.0.2.9' } });
+    await send();
+    expect(field).toHaveFocus();
+    answer = () => new TypeError('network');
+    await send();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(reads(fetch)).toBe(1);
+    answer = failure(409, 'LISTS_CHANGE', 'pfBlockerNG is changing its lists.');
+    await send();
+    expect(field).toHaveAccessibleDescription('pfBlockerNG is changing its lists.');
+    expect(reads(fetch)).toBe(2);
+  });
+
+  it('leaves everything to the sign-in when the session has ended', async () => {
+    const lost = vi.fn();
+    const fetch = fetchRoutes({ [path]: view([one]), [`DELETE ${path}`]: failure(401, 'UNAUTHENTICATED', 'Sign in.') });
+    show(true, lost);
+    fireEvent.click(await screen.findByRole('button', { name: 'Block again: 192.0.2.1' }));
+    await waitFor(() => expect(lost).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled());
+    expect(reads(fetch)).toBe(1);
+    expect(screen.getByLabelText('Blocked address')).not.toHaveFocus();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('sends once, and keeps what is typed meanwhile', async () => {
+    let done: (response: Response) => void = () => {};
+    const fetch = fetchRoutes({ [path]: view([]), [`POST ${path}`]: () => new Promise<Response>((resolve) => { done = resolve; }) });
+    show();
+    const field = await screen.findByLabelText('Blocked address');
+    fireEvent.change(field, { target: { value: '192.0.2.1' } });
+    fireEvent.change(screen.getByLabelText('For'), { target: { value: '1h' } });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.type(field, '{Enter}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeDisabled());
+    await user.type(field, '{Enter}');
+    fireEvent.change(field, { target: { value: '192.0.2.2' } });
+    done(jsonResponse(200, { queued: false }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled());
+    expect(sent(fetch, 'POST')).toHaveLength(1);
+    expect(field).toHaveValue('192.0.2.2');
+    expect(screen.getByLabelText('For')).toHaveDisplayValue('1 hour');
+  });
+
+  it('takes odd answers, and does not say that nothing is unlocked while the read fails', async () => {
+    let answer: () => Response = () => jsonResponse(200, { enabled: true, queued: false, unlocks: null });
+    fetchRoutes({ [path]: () => answer() });
+    const { unmount } = show();
+    expect(await screen.findByText('No address is unlocked.')).toBeInTheDocument();
+    answer = failure(503, 'PFBLOCKERNG_UNAVAILABLE', 'pfBlockerNG did not answer.');
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(await screen.findByRole('alert')).toHaveTextContent('pfBlockerNG did not answer.');
+    expect(screen.queryByText('No address is unlocked.')).toBeNull();
+    unmount();
+    answer = () => jsonResponse(200, { enabled: true, queued: false, unlocks: [null, { expiresAt: '' }, { ...one, lists: [{ id: 'ipl_1' }, null] }] });
+    show();
+    expect(await screen.findByText('A list that is off or gone')).toBeInTheDocument();
+    expect(screen.getAllByRole('row')).toHaveLength(2);
   });
 });

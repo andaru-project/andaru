@@ -1,5 +1,5 @@
 import { Alert, Button, Group, NativeSelect, Paper, ScrollArea, Stack, Table, Text, TextInput, Title } from '@mantine/core';
-import { useCallback, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react';
 import { ApiClient, ApiError, reportError } from '../api';
 import { useCountdown } from '../changes';
 import { t } from '../i18n';
@@ -11,19 +11,21 @@ import { Loaded } from './Loaded';
 const firstRows = 20;
 
 // The refusals that are about the address, which its field shows.
-const ofAddress = ['INVALID_ADDRESS', 'NOT_BLOCKED', 'OWN_ENTRIES'];
+const ofAddress = ['INVALID_ADDRESS', 'NOT_BLOCKED', 'OWN_ENTRIES', 'LISTS_CHANGE'];
 
 function TimeLeft({ end }: { end: number }) {
   return <Text size="sm" className="tabular">{useCountdown(end)}</Text>;
 }
 
 // UnlocksSection shows the blocked addresses that are let through for a while, adds one and ends one. It is no part of the
-// settings' form: each button acts at once.
-export function UnlocksSection({ api, canWrite, onSessionLost }: { api: ApiClient; canWrite: boolean; onSessionLost(): void }) {
+// settings' form: each button acts at once. ref reads the unlocks again, for the page's Refresh.
+export function UnlocksSection({ api, canWrite, onSessionLost, ref }: { api: ApiClient; canWrite: boolean; onSessionLost(): void; ref?: Ref<{ reload(): void }> }) {
   const resource = usePolledResource(useCallback(async () => {
     const sent = performance.now(); // counted from here, a slow answer shows too little time left, never too much
     return { ...await api.pfbUnlocks(), sent };
   }, [api]), onSessionLost, 10_000);
+  const { reload } = resource;
+  useImperativeHandle(ref, () => ({ reload: () => void reload() }), [reload]);
   const [address, setAddress] = useState('');
   const [duration, setDuration] = useState<PfbUnlockDuration>(pfbUnlockDefault);
   const [fieldError, setFieldError] = useState('');
@@ -36,31 +38,31 @@ export function UnlocksSection({ api, canWrite, onSessionLost }: { api: ApiClien
     setBusy(what);
     setFieldError('');
     setError('');
+    let failed: ApiError | undefined;
     try {
       await send();
-      return true;
     } catch (requestError) {
-      if (requestError instanceof ApiError && ofAddress.includes(requestError.code)) setFieldError(requestError.message);
+      failed = requestError instanceof ApiError ? requestError : new ApiError(0, '', '');
+      if (ofAddress.includes(failed.code)) setFieldError(failed.message);
       // An unlock that has ended meanwhile is what was asked for.
-      else if (requestError instanceof ApiError && requestError.code === 'NOT_UNLOCKED') return true;
+      else if (failed.code === 'NOT_UNLOCKED') failed = undefined;
       else reportError(requestError, onSessionLost, setError);
-      return false;
-    } finally {
-      await resource.reload();
-      setBusy('');
-      field.current?.focus(); // the button that was used may be gone
     }
+    // Where nothing answers, a read would only say the same again. The poll goes on.
+    if (![0, 401, 503].includes(failed?.status ?? 200)) await reload();
+    setBusy('');
+    if (failed?.status !== 401) field.current?.focus(); // the button that was used may be gone
+    return !failed;
   }
   async function unlock(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
     const typed = address.trim();
     if (!typed) {
       setFieldError(t('pfb.unlocks.addressNeeded'));
       field.current?.focus();
       return;
     }
-    if (await change('add', () => api.pfbUnlock(typed, duration))) {
+    if (await change('add', () => api.pfbUnlock(typed, duration)) && field.current?.value.trim() === typed) {
       setAddress('');
       setDuration(pfbUnlockDefault); // a day chosen once is not a day for the next address
     }
@@ -81,7 +83,7 @@ export function UnlocksSection({ api, canWrite, onSessionLost }: { api: ApiClien
     <Paper withBorder p="md" component="section" aria-labelledby="pfb-unlocks">
       <Stack gap="sm">
         <Title order={3} size="h5" id="pfb-unlocks">{t('pfb.unlocks.title')}</Title>
-        <Text size="sm" c="dimmed">{t('pfb.unlocks.intro')} {t('pfb.unlocks.lasting')}</Text>
+        <Text size="sm" c="dimmed">{t('pfb.unlocks.intro')}{canWrite && ` ${t('pfb.unlocks.lasting')}`}</Text>
         <Loaded resource={resource} what={t('pfb.unlocks.what')}>
           {(data) => {
             const unlocks = (data.unlocks ?? []).filter((u) => u?.address);
@@ -100,7 +102,7 @@ export function UnlocksSection({ api, canWrite, onSessionLost }: { api: ApiClien
                 )}
                 {error && <Alert color="red" role="alert" title={t('pfb.unlocks.notChanged')} withCloseButton closeButtonLabel={t('common.dismissError')} onClose={() => setError('')}>{error}</Alert>}
                 {data.queued && <Alert color="yellow" role="status" title={t('pfb.unlocks.queued.title')}>{t('pfb.unlocks.queued.text')}</Alert>}
-                {unlocks.length === 0 ? <Text size="sm" c="dimmed">{t('pfb.unlocks.none')}</Text> : (
+                {unlocks.length === 0 ? !resource.error && <Text size="sm" c="dimmed">{t('pfb.unlocks.none')}</Text> : (
                   <ScrollArea>
                     <Table className="data-table" verticalSpacing="xs" aria-labelledby="pfb-unlocks">
                       <Table.Thead><Table.Tr><Table.Th>{t('pfb.unlocks.column.address')}</Table.Th><Table.Th>{t('pfb.unlocks.column.lists')}</Table.Th><Table.Th>{t('pfb.unlocks.column.left')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
