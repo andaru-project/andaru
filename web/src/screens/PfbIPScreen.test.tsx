@@ -1013,10 +1013,10 @@ describe('PfbIPScreen', () => {
     expect(await screen.findByText('Country data may be missing or old')).toBeInTheDocument();
   });
 
-  it('says on GeoIP that the status could not be read', async () => {
+  it.each(['GeoIP', 'Reputation'])('says on %s that the status could not be read', async (tab) => {
     routes({ '/api/v1/pfblockerng/status': () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'No status' } }) });
     renderIP();
-    fireEvent.click(await screen.findByRole('tab', { name: 'GeoIP' }));
+    fireEvent.click(await screen.findByRole('tab', { name: tab }));
     expect(await screen.findByText('The state of the lists is unavailable')).toBeInTheDocument();
   });
 

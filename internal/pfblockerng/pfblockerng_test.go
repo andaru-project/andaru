@@ -586,7 +586,6 @@ func TestCheckEveryCode(t *testing.T) {
 	}
 }
 
-// A list whose name is that of a combined list's set gets none, and Core does not say so.
 // A code that the image's table of countries lacks is refused at its place, also while no list is on.
 func TestCheckCountries(t *testing.T) {
 	table := filepath.Join(t.TempDir(), "countries.json")
@@ -621,6 +620,7 @@ func TestCheckCountries(t *testing.T) {
 	}
 }
 
+// A list whose name is that of a combined list's set gets none, and Core does not say so.
 func TestCheckNameReserved(t *testing.T) {
 	c, _ := fake(t, `echo '{"sets":[{"name":"pfB_Abuse_v6","family":"ipv6","resource":"ip-set/Abuse/ipv6"},{"name":"pfB_Deny_Aggregated_v4","family":"ipv4","resource":"ip-aggregate/deny/ipv4"}]}'`)
 	r, err := c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"name":"Abuse"`, `"name":"Deny_Aggregated"`, 1)), secrets)

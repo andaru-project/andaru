@@ -3551,7 +3551,7 @@
   "engine.pfblockerng.failed.archive": "The download is an archive that could not be unpacked.",
   "engine.pfblockerng.failed.countryData": "The country data could not be downloaded or read. Any country data already here stays in use. System › Logs may say why.",
   "engine.pfblockerng.failed.countryKey": "MaxMind refused the account ID or the license key. Check them in pfBlockerNG › IP › GeoIP. Any country data already here stays in use.",
-  "engine.pfblockerng.failed.countryLookup": "The country database cannot be opened. On IP › Reputation, Max ignores the excluded countries and dMax blocks nothing until it can.",
+  "engine.pfblockerng.failed.countryLookup": "The country database cannot be opened. Until it can, lists that change are built without it: Max then ignores the excluded countries on IP › Reputation, and dMax blocks no whole /24.",
   "engine.pfblockerng.failed.countryNoData.one": "There is no data for this country. Country data comes from MaxMind, with the account ID and license key set in pfBlockerNG › IP › GeoIP.",
   "engine.pfblockerng.failed.countryNoData.other": "There is no data for these countries. Country data comes from MaxMind, with the account ID and license key set in pfBlockerNG › IP › GeoIP.",
   "engine.pfblockerng.failed.countryStatus": "The country data could not be downloaded: MaxMind answered with HTTP status {status}. Any country data already here stays in use.",

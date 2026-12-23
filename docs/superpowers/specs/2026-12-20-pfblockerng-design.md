@@ -716,6 +716,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | Without a country database, Max blocks whole /24s of the excluded countries too, and Core reports no failure of it | After a first download that failed, IP › Reputation can only say that country data may be missing | None |
 | Max, dMax and pMax count a country's networks as listed addresses | A /24 that two countries share is blocked whole when the listed one has more networks in it than the limit | None |
 | `GetSchedule` records no `lastSuccessfulCheck` for country data that a `manual` or `apply` Update downloaded | IP › GeoIP shows no time until the first daily check | None |
+| `GetSchedule` counts a daily check without a MaxMind access as successful, though it asked nothing | After the access is saved again, IP › GeoIP shows the time of that check until the next one | None |
 | `GetSchedule` gives no `lastSuccessfulCheck` for a feed that only an `apply` or `manual` Update has downloaded | A new feed shows no check until its first scheduled one | Slice 5 |
 | The catalog's group `description` and feed `info` are English, not `{"i18n": key}` as its credentials are | Andaru keeps its own text of each known group; a new group shows none until one is written | None |
 | Core's API gives a set's number of entries only with its body, in the resources the Outpost fetches during an Update | The realizer counts the lines of the Outpost's file of each set | None |

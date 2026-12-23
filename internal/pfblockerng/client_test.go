@@ -136,7 +136,7 @@ func TestClientFailures(t *testing.T) {
 		{"extra/geoip/GeoLite2-Country.tar.gz", "http_status", map[string]any{"status": 429}, "    false: The country data could not be downloaded: MaxMind answered with HTTP status 429. Any country data already here stays in use."},
 		{"extra/geoip/GeoLite2-Country.tar.gz", "extra_failed", nil, "    false: The country data could not be downloaded or read. Any country data already here stays in use. System › Logs may say why."},
 		{"extra/geoip/countries", "country_conversion_failed", nil, "    false: The country data could not be downloaded or read. Any country data already here stays in use. System › Logs may say why."},
-		{"geoip", "country_lookup_failed", nil, "    false: The country database cannot be opened. On IP › Reputation, Max ignores the excluded countries and dMax blocks nothing until it can."},
+		{"geoip", "country_lookup_failed", nil, "    false: The country database cannot be opened. Until it can, lists that change are built without it: Max then ignores the excluded countries on IP › Reputation, and dMax blocks no whole /24."},
 		{"feed/ipv4:off_v4", "curl_incomplete", nil, ""}, {"feed/ipv4:z_v4", "curl_incomplete", nil, ""}, {"ip-set/Gone/ipv4", "set_not_applied", nil, ""},
 		{"ip-aggregate/permit/ipv4", "set_not_applied", nil, ""}, {"ip-set/Bad/ipv4", "member_refused", nil, ""}, {"feed/ipv4:a_v4", "rows_left_out", nil, ""},
 	} {

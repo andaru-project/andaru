@@ -206,6 +206,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           </Loaded>
         </Tabs.Panel>
         <Tabs.Panel value="reputation" pt="md">
+          {statusFailed}
           <Loaded resource={resource} what={t('pfb.ip.what')}>
             {(data) => <ReputationForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} status={status.data} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
           </Loaded>
