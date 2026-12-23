@@ -89,7 +89,7 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		"reputation": map[string]any{"max": true, "maxLimit": 1, "pMax": false, "pMaxLimit": 50},
 		// The same network in each family, an address alone, and one written with its host bits.
 		"suppressed": []any{map[string]any{"address": "192.0.2.7", "description": "Our office"}, map[string]any{"address": "10.1.0.0/8"},
-			map[string]any{"address": "2001:db8::/32"}, map[string]any{"address": "::ffff:10.0.0.0/104"}, map[string]any{"address": "2001:db8::1"}}})
+			map[string]any{"address": "2001:db8::/32"}, map[string]any{"address": "2001:db8::1"}}})
 	got := accepted(t, d).PfBlockerNG
 	// Kill States is on for a list unless it says no.
 	if got.IPLists[0].KillStates != nil || got.IPLists[1].KillStates == nil || *got.IPLists[1].KillStates {
@@ -193,6 +193,7 @@ func TestPfBlockerNGRefused(t *testing.T) {
 	}{
 		"no suppression switch":    {map[string]any{"suppression": nil}, settings},
 		"IPv4 wider than /8":       {map[string]any{"suppressed": []any{entry("10.0.0.0/7")}}, settings + "/suppressed/0/address"},
+		"IPv4-mapped IPv6":         {map[string]any{"suppressed": []any{entry("::ffff:10.0.0.0/104")}}, settings + "/suppressed/0/address"},
 		"IPv6 wider than /32":      {map[string]any{"suppressed": []any{entry("192.0.2.1"), entry("2001:db8::/31")}}, settings + "/suppressed/1/address"},
 		"a name":                   {map[string]any{"suppressed": []any{entry("host.example")}}, settings + "/suppressed/0/address"},
 		"a zone":                   {map[string]any{"suppressed": []any{entry("fe80::1%eth0")}}, settings + "/suppressed/0/address"},

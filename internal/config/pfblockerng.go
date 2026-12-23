@@ -63,7 +63,7 @@ type pfbIPList struct {
 	Entries        string    `json:"entries,omitempty"`
 	ResolveEntries bool      `json:"resolveEntries,omitempty"`
 	Feeds          []pfbFeed `json:"feeds,omitempty"`
-	// SuppressionLimit is an IPv4 list's own widest network, over the settings' limit; 0 is none.
+	// SuppressionLimit is an IPv4 list's own widest network, over the settings' limit; 0 is the settings' limit.
 	SuppressionLimit int `json:"suppressionLimit,omitempty"`
 	// KillStates says whether Kill States ends the connections of the list's addresses; nil is yes.
 	KillStates *bool `json:"killStates,omitempty"`

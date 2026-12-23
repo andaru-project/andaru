@@ -153,7 +153,7 @@ type IPSettings struct {
 }
 
 // Suppressed is the network that a suppression entry stands for, as Core takes one: an IPv4 network of /8 to /32 or an
-// IPv6 one of /32 to /128, without a zone. An address alone is its /32 or /128. ok is false for anything else.
+// IPv6 one of /32 to /128, without a zone and not IPv4-mapped. An address alone is its /32 or /128. ok is false for anything else.
 func Suppressed(address string) (network netip.Prefix, ok bool) {
 	p, err := netip.ParsePrefix(address)
 	if err != nil {
@@ -162,6 +162,10 @@ func Suppressed(address string) (network netip.Prefix, ok bool) {
 			return netip.Prefix{}, false
 		}
 		p = netip.PrefixFrom(a, a.BitLen())
+	}
+	// An IPv4-mapped address is IPv4's to suppress, as IPv4.
+	if p.Addr().Is4In6() {
+		return netip.Prefix{}, false
 	}
 	lowest := 32
 	if p.Addr().Is4() {
@@ -408,10 +412,10 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 	schedule := ip.UpdateAt.fields()
 	schedule["scheduledUpdates"], schedule["groups"] = ip.ScheduledUpdates, schedules
 	schedule["categoryUpdates"], schedule["categoryFrequency"], schedule["categoryProviders"] = false, "Never", []any{}
-	suppressed := map[bool][]any{true: {}, false: {}} // by whether IPv4
+	suppressed := map[bool][]string{} // by whether IPv4
 	for _, e := range ip.Suppressed {
 		if p, ok := Suppressed(e.Address); ok {
-			suppressed[p.Addr().Is4()] = append(suppressed[p.Addr().Is4()], map[string]any{"cidr": p.String()})
+			suppressed[p.Addr().Is4()] = append(suppressed[p.Addr().Is4()], p.String())
 		}
 	}
 	rep := ip.Reputation
@@ -437,7 +441,7 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 			"max": rep.Max, "maxLimit": rep.MaxLimit, "pMax": rep.PMax, "pMaxLimit": rep.PMaxLimit, "dMax": false, "dMaxLimit": 0,
 			// No country is excluded, so Max blocks the /24s of every country; pMax does whatever the action.
 			"countryWhitelistAction": "ignore", "countryBlacklistAction": "block", "countryWhitelist": []any{},
-			"etBlock": []any{}, "etMatch": []any{}, "suppressionV4": suppressed[true], "suppressionV6": suppressed[false],
+			"etBlock": []any{}, "etMatch": []any{}, "suppressionV4": items("cidr", suppressed[true]), "suppressionV6": items("cidr", suppressed[false]),
 		},
 		"maintenance": {"enabled": true, "scheduledWorkDisabled": false, "metricsExport": false, "clearIpCounters": "never", "clearDnsblCounters": "never"},
 		"extras":      {"ipinfoToken": ipinfo},

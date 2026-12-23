@@ -448,8 +448,6 @@ var (
 		"policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken", "ingest.suppression": "/suppression",
 		"ingest.suppressionCidrV4": "/suppressionLimitV4", "ingest.suppressionCidrV6": "/suppressionLimitV6", "policy/ip.killStates": "/killStates",
 		"policy/ip.max": "/reputation/max", "policy/ip.maxLimit": "/reputation/maxLimit", "policy/ip.pMax": "/reputation/pMax", "policy/ip.pMaxLimit": "/reputation/pMaxLimit",
-		// One list holds both families' entries, which the render has masked: Core's index is none of Andaru's.
-		"policy/ip.suppressionV4": "/suppressed", "policy/ip.suppressionV6": "/suppressed",
 	}
 	coreGroup    = regexp.MustCompile(`^feeds/(ipv[46])\.groups\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\])?)?`)
 	coreSchedule = regexp.MustCompile(`^schedule\.groups\[(\d+)\]`)
@@ -512,7 +510,7 @@ func (s *Settings) path(field string) string {
 	}
 	if m := coreSetting.FindStringSubmatch(field); m != nil && settingsFields[m[1]] != "" {
 		out := section + "/ipSettings" + settingsFields[m[1]]
-		if m[2] != "" && !strings.HasSuffix(out, "/suppressed") {
+		if m[2] != "" {
 			out += "/" + m[2]
 		}
 		return out

@@ -111,9 +111,36 @@ func TestRead(t *testing.T) {
 		}
 	}
 	s, err := Read(json.RawMessage(`{"pfblockerng":{"ipLists":[{"enabled":true}]}}`))
-	if err != nil || s.IPSettings.Place != "listsFirst" || !s.IPSettings.ScheduledUpdates || !s.IPSettings.BlockPrivateHosts || s.IPSettings.UpdateAt.Weekday != 7 ||
-		!s.IPSettings.Suppression || s.IPSettings.SuppressionLimitV4 != 8 || s.IPSettings.SuppressionLimitV6 != 32 || s.IPSettings.KillStates || s.IPSettings.Reputation.Max || s.IPSettings.Reputation.PMax {
+	want := &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, Suppression: true,
+		SuppressionLimitV4: 8, SuppressionLimitV6: 32}
+	if err != nil || !reflect.DeepEqual(s.IPSettings, want) {
 		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+// Each switch of suppression and reputation reaches Core as it is set, off as well as on.
+func TestSuppressionAndReputation(t *testing.T) {
+	d := strings.Replace(declaration, `"suppression":true`, `"suppression":false`, 1)
+	d = strings.Replace(d, `"max":true,"maxLimit":5,"pMax":false,"pMaxLimit":50},"killStates":true`, `"max":false,"maxLimit":5,"pMax":true,"pMaxLimit":20},"killStates":false`, 1)
+	s, err := Read(json.RawMessage(d))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, _ := s.File(nil)
+	var out struct {
+		Projections struct {
+			Ingest struct{ Values map[string]any }
+			IP     struct{ Values map[string]any } `json:"policy/ip"`
+		}
+	}
+	if err := json.Unmarshal([]byte(content), &out); err != nil {
+		t.Fatal(err)
+	}
+	if v := out.Projections.Ingest.Values; v["suppression"] != false {
+		t.Errorf("ingest: %v", v)
+	}
+	if v := out.Projections.IP.Values; v["max"] != false || v["pMax"] != true || v["pMaxLimit"] != 20.0 || v["killStates"] != false {
+		t.Errorf("policy/ip: %v", v)
 	}
 }
 
@@ -217,7 +244,8 @@ func TestPaths(t *testing.T) {
 		"policy/ip.max":                                     p + "/ipSettings/reputation/max",
 		"policy/ip.maxLimit":                                p + "/ipSettings/reputation/maxLimit",
 		"policy/ip.killStates":                              p + "/ipSettings/killStates",
-		"policy/ip.suppressionV6[0].cidr":                   p + "/ipSettings/suppressed",
+		"policy/ip.pMaxLimit":                               p + "/ipSettings/reputation/pMaxLimit",
+		"ingest.suppressionCidrV6":                          p + "/ipSettings/suppressionLimitV6",
 		"ingest.suppression":                                p + "/ipSettings/suppression",
 		"ingest.suppressionCidrV4":                          p + "/ipSettings/suppressionLimitV4",
 		"feeds/ipv4.groups[0].suppressionCidr":              p + "/ipLists/0/suppressionLimit",
