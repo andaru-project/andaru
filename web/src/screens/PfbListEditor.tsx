@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import {
-  checkList, familyName, listDraftOf, listErrors, listPayload, localFeeds, newFeedDraft, newHeaderDraft, pfbActions, pfbClasses, pfbEvery, pfbFeedStates, pfbFormats, signsIn, dropFeedErrors,
+  checkList, limitOptions, narrows, familyName, listDraftOf, listErrors, listPayload, localFeeds, newFeedDraft, newHeaderDraft, pfbActions, pfbClasses, pfbEvery, pfbFeedStates, pfbFormats, signsIn, dropRowErrors,
   type PfbAction, type PfbClass, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeedDraft, type PfbFeedState, type PfbFormat, type PfbIPList, type PfbListDraft, type PfbPlace,
   type PfbRuleDraft, type PfbScript,
 } from '../pfblockerng';
@@ -52,7 +52,9 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
-  const [more, setMore] = useState(Boolean(draft.script || draft.downloadFrom));
+  // A Deny list with Kill States off opens More options to show it, unless a narrowed rule hides the switch there.
+  const [more, setMore] = useState(() => Boolean(draft.script || draft.downloadFrom || draft.suppressionLimit
+    || (draft.action === 'deny' && !draft.killStates && ![draft.inbound, draft.outbound].some((r) => r.on && narrows(r)))));
   // Scripts and credentials added here, before the page has read them again.
   const [addedScripts, setAddedScripts] = useState<Array<SavedObject<PfbScript>>>([]);
   const [addedCredentials, setAddedCredentials] = useState<Array<SavedObject<PfbCredentials>>>([]);
@@ -65,10 +67,17 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
 
   const patch = (change: Partial<PfbListDraft>) => setDraft((d) => ({ ...d, ...change }));
   const err = (key: string) => errors.get(key);
-  const moreRefused = Boolean(err('script') || err('downloadFrom'));
+  const inMore = (found: Map<string, string>) => ['script', 'downloadFrom', 'suppressionLimit', 'killStates'].some((key) => found.has(key));
+  // A refusal under More options opens that part in the same render, so its field can take the focus.
+  const refuse = (found: Map<string, string>) => {
+    setErrors(found);
+    if (inMore(found)) setMore(true);
+    setFocusTick((n) => n + 1);
+  };
   const fieldAlert = (key: string) => err(key) && <Text size="xs" className="error-text" role="alert">{err(key)}</Text>;
   const setFeed = (i: number, change: Partial<PfbFeedDraft>) => setDraft((d) => ({ ...d, feeds: d.feeds.map((f, j) => (j === i ? { ...f, ...change } : f)) }));
   const alias = draft.action === 'alias';
+  const narrowed = [draft.inbound, draft.outbound].some((r) => r.on && narrows(r));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -76,9 +85,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
     const found = checkList(draft);
     if (shipped && !draft.script) found.set('script', t('pfb.list.check.script'));
     if (found.size > 0) {
-      setErrors(found);
+      refuse(found);
       setFailure('');
-      setFocusTick((n) => n + 1);
       return;
     }
     setBusy(true);
@@ -91,9 +99,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       if (error instanceof ApiError && (error.status === 412 || error.status === 404)) onConflict();
       const fields = listErrors(error, index);
-      setErrors(fields);
+      refuse(fields);
       setFailure(saveFailure(error, fields, t('pfb.list.what')));
-      setFocusTick((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -163,7 +170,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                   <Text size="sm" c="dimmed">{t('pfb.list.feedsHelp')}</Text>
                   {draft.feeds.map((f, i) => (
                     <FeedFields key={f.key} readOnly={readOnly} feed={f} index={i} family={draft.family} errors={errors} credentials={ownCredentials}
-                      onChange={(change) => setFeed(i, change)} onRemove={() => { patch({ feeds: draft.feeds.filter((_, j) => j !== i) }); setErrors((e) => dropFeedErrors(e, i)); }}
+                      onChange={(change) => setFeed(i, change)} onRemove={() => { patch({ feeds: draft.feeds.filter((_, j) => j !== i) }); setErrors((e) => dropRowErrors(e, i)); }}
                       onNewCredentials={() => setAdding({ kind: 'credentials', feed: i })} />
                   ))}
                   {draft.feeds.length === 0 && <Text size="sm" c="dimmed">{t('pfb.list.noFeeds')}</Text>}
@@ -199,9 +206,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
               </Fieldset>
 
               <div>
-                {!readOnly && <Button variant="subtle" size="xs" px={0} aria-expanded={more} leftSection={<AccordionChevron className="nav-chevron" data-open={more || undefined} aria-hidden />} onClick={() => setMore(!more)}>{t(more ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>}
-                {/* A refusal opens the part at once, so its field can take the focus in the same render. */}
-                <Collapse expanded={readOnly || more || moreRefused} transitionDuration={moreRefused ? 0 : undefined}>
+                {!readOnly && <Button variant="subtle" size="xs" px={0} aria-expanded={more} aria-controls="pfb-list-more" leftSection={<AccordionChevron className="nav-chevron" data-open={more || undefined} aria-hidden />} onClick={() => setMore(!more)}>{t(more ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>}
+                <Collapse id="pfb-list-more" expanded={readOnly || more} transitionDuration={inMore(errors) ? 0 : undefined}>
                   <Stack gap="sm" mt="xs">
                     <Group gap="xs" align="flex-end" wrap="wrap">
                       <NativeSelect className="grow" label={t('pfb.list.script')} description={t('pfb.list.scriptHelp')} data={scriptOptions} error={shipped ? undefined : err('script')}
@@ -215,6 +221,15 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                     )}
                     <TextInput label={t('pfb.list.downloadFrom')} description={t('pfb.list.downloadFromHelp')} classNames={mono} maxLength={64}
                       value={draft.downloadFrom} error={err('downloadFrom')} onChange={(e) => patch({ downloadFrom: e.currentTarget.value })} />
+                    {draft.family === 'ipv4' && (
+                      <NativeSelect label={t('pfb.list.suppressionLimit')} description={t('pfb.list.suppressionLimitHelp', { place: t('pfb.page.ipGeneral') })} w="fit-content"
+                        data={limitOptions(t('pfb.list.suppressionLimit.global'), 32)} value={String(draft.suppressionLimit)} error={err('suppressionLimit')}
+                        onChange={(e) => patch({ suppressionLimit: Number(e.currentTarget.value) })} />
+                    )}
+                    {draft.action === 'deny' && (narrowed ? <Text size="sm" c="dimmed">{t('pfb.list.killStates.narrowed')}</Text> : (
+                      <Toggle readOnly={readOnly} label={t('pfb.list.killStates')} description={t('pfb.list.killStatesHelp', { place: t('pfb.page.ipGeneral') })} checked={draft.killStates} error={err('killStates')}
+                        onChange={(killStates) => patch({ killStates })} />
+                    ))}
                   </Stack>
                 </Collapse>
               </div>
@@ -247,7 +262,7 @@ function DirectionFields({ readOnly, name, rule, set, errors, api, zones, zoneCo
   zones: Array<{ value: string; label: string }>; zoneColors: Map<string, string>; addressAliases: Array<{ id: string; name: string; kind?: string; offered: boolean }>; portOptions: Array<{ value: string; label: string }>;
   onSessionLost(): void;
 }) {
-  const narrowed = rule.zones.length > 0 || rule.addresses.length > 0 || rule.ports.length > 0;
+  const narrowed = narrows(rule);
   const [open, setOpen] = useState(narrowed);
   const err = (k: string) => errors.get(`${name}/${k}`);
   const addressOptions = addressAliases

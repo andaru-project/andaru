@@ -3,9 +3,9 @@ package pfblockerng
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -19,19 +19,21 @@ import (
 const declaration = `{"links":[],"pfblockerng":{"ipLists":[
 	{"id":"ipl_1","name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"outbound":{"ports":["tcp/443"]},
 	 "update":{"every":"daily","at":{"weekday":3,"hour":4,"minute":45}},"downloadFrom":"192.0.2.9","script":"ip_pre_pfB_AWS_EU.star",
-	 "entries":"198.51.100.0/24\n","feeds":[
+	 "entries":"198.51.100.0/24\n","suppressionLimit":20,"feeds":[
 		{"name":"basic","source":"https://x.example/{token}","format":"auto","state":"enabled","credential":"fcr_2","userField":"user","passwordField":"token"},
 		{"name":"header","source":"https://y.example/a","format":"regex","state":"flex","credential":"fcr_2","headers":[{"name":"X-Key","value":"k {token}"}]},
 		{"name":"ftp","source":"ftp://z.example/a","format":"auto","state":"hold","credential":"fcr_2","userField":"user","passwordField":"token"},
 		{"name":"sync","source":"rsync://z.example/a","format":"rsync","state":"enabled"}]},
 	{"id":"ipl_2","name":"Abuse","enabled":true,"family":"ipv6","action":"alias","update":{"every":"never"},"entries":"2001:db8::/32\n"},
-	{"id":"ipl_3","name":"Off","enabled":false,"family":"ipv4","action":"permit","inbound":{},"update":{"every":"12h","at":{"weekday":7,"hour":0,"minute":0}},
+	{"id":"ipl_3","name":"Off","enabled":false,"family":"ipv4","action":"permit","inbound":{},"update":{"every":"12h","at":{"weekday":7,"hour":0,"minute":0}},"killStates":false,
 	 "feeds":[{"name":"as","source":"AS64500","format":"asn","state":"enabled"}]}],
 	"credentials":[{"id":"fcr_1","name":"unused","secrets":{"user":{"secret":"other"}}},
 		{"id":"fcr_2","name":"used","secrets":{"user":{"secret":"fu","version":"3"},"token":{"secret":"ft","version":"4"}}}],
 	"ipSettings":{"place":"ownFirst","combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":1,"hour":2,"minute":15},
 		"applyWindow":"01:00-05:00","maxFailures":3,"checkText":true,"blockPrivateHosts":true,"allowedHosts":["10.0.0.0/8"],
-		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"ipinfoToken":{"secret":"it"}}}}`
+		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"ipinfoToken":{"secret":"it"},
+		"suppression":true,"suppressed":[{"address":"192.0.2.7","description":"office"},{"address":"2001:DB8::/48"},{"address":"2001:db8:1::5"},{"address":"10.1.2.3/8"}],
+		"suppressionLimitV4":16,"suppressionLimitV6":48,"reputation":{"max":true,"maxLimit":5,"pMax":false,"pMaxLimit":50},"killStates":true}}}`
 
 var secrets = map[string]secret.SecretValue{"fu": "some/one", "ft": "s3cret-token", "pp": "proxy-pass", "it": "ipinfo-token", "other": "unused-value"}
 
@@ -109,8 +111,36 @@ func TestRead(t *testing.T) {
 		}
 	}
 	s, err := Read(json.RawMessage(`{"pfblockerng":{"ipLists":[{"enabled":true}]}}`))
-	if err != nil || s.IPSettings.Place != "listsFirst" || !s.IPSettings.ScheduledUpdates || !s.IPSettings.BlockPrivateHosts || s.IPSettings.UpdateAt.Weekday != 7 {
+	want := &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, Suppression: true,
+		SuppressionLimitV4: 8, SuppressionLimitV6: 32}
+	if err != nil || !reflect.DeepEqual(s.IPSettings, want) {
 		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+// Each switch of suppression and reputation reaches Core as it is set, off as well as on.
+func TestSuppressionAndReputation(t *testing.T) {
+	d := strings.Replace(declaration, `"suppression":true`, `"suppression":false`, 1)
+	d = strings.Replace(d, `"max":true,"maxLimit":5,"pMax":false,"pMaxLimit":50},"killStates":true`, `"max":false,"maxLimit":5,"pMax":true,"pMaxLimit":20},"killStates":false`, 1)
+	s, err := Read(json.RawMessage(d))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, _ := s.File(nil)
+	var out struct {
+		Projections struct {
+			Ingest struct{ Values map[string]any }
+			IP     struct{ Values map[string]any } `json:"policy/ip"`
+		}
+	}
+	if err := json.Unmarshal([]byte(content), &out); err != nil {
+		t.Fatal(err)
+	}
+	if v := out.Projections.Ingest.Values; v["suppression"] != false {
+		t.Errorf("ingest: %v", v)
+	}
+	if v := out.Projections.IP.Values; v["max"] != false || v["pMax"] != true || v["pMaxLimit"] != 20.0 || v["killStates"] != false {
+		t.Errorf("policy/ip: %v", v)
 	}
 }
 
@@ -210,7 +240,16 @@ func TestPaths(t *testing.T) {
 		"extras.ipinfoToken":                                p + "/ipSettings/ipinfoToken",
 		"credentials.sets[0].values[0].value":               p + "/credentials/1/secrets/token",
 		"credentials.sets[4].values[0].value":               p,
-		"policy/ip.max":                                     p,
+		"policy/ip.dMax":                                    p,
+		"policy/ip.max":                                     p + "/ipSettings/reputation/max",
+		"policy/ip.maxLimit":                                p + "/ipSettings/reputation/maxLimit",
+		"policy/ip.killStates":                              p + "/ipSettings/killStates",
+		"policy/ip.pMaxLimit":                               p + "/ipSettings/reputation/pMaxLimit",
+		"ingest.suppressionCidrV6":                          p + "/ipSettings/suppressionLimitV6",
+		"ingest.suppression":                                p + "/ipSettings/suppression",
+		"ingest.suppressionCidrV4":                          p + "/ipSettings/suppressionLimitV4",
+		"feeds/ipv4.groups[0].suppressionCidr":              p + "/ipLists/0/suppressionLimit",
+		"feeds/ipv4.groups[1].statesRemoval":                p + "/ipLists/2/killStates",
 		"something":                                         p,
 		"":                                                  p,
 		"feeds/ipv4.groups[99999999999999999999].feeds[0].": p,
@@ -299,9 +338,9 @@ func TestHooks(t *testing.T) {
 		return out.Projections.Hooks.Values.Rows, out.Revision
 	}
 	rows, was := file(withHooks)
-	want := []map[string]any{{"id": "0", "when": "post", "script": "hook_post_b.star", "timeout": 60.0, "enabled": false},
-		{"id": "1", "when": "pre", "script": "hook_pre_a.star", "timeout": 5.0, "enabled": true}}
-	if !slices.EqualFunc(rows, want, maps.Equal) {
+	want := []map[string]any{{"id": "0", "when": "post", "script": "hook_post_b.star", "timeout": 60.0, "enabled": false, "credentialSets": []any{}},
+		{"id": "1", "when": "pre", "script": "hook_pre_a.star", "timeout": 5.0, "enabled": true, "credentialSets": []any{}}}
+	if !reflect.DeepEqual(rows, want) {
 		t.Errorf("%v", rows)
 	}
 	for _, change := range [][2]string{{"is not for", "is never for"}, {`"timeout":5`, `"timeout":6`}, {`"enabled":false`, `"enabled":true`}} {

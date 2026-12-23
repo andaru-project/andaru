@@ -5,7 +5,7 @@ Issue: [#112](https://github.com/andaru-project/andaru/issues/112). pfBlockerNG'
 [pfBlockerNG/pfBlockerNG#4739](https://github.com/pfBlockerNG/pfBlockerNG/issues/4739), done but for the gaps below.
 
 Read at `1cda9ad0` (Andaru) and `e4cf1f136` (pfBlockerNG's `devel`). Nothing here was run, except where it says so.
-Slices 1 to 3, and 4a to 4b-2 of [slice 4](#slices), and the hooks are built.
+Slices 1 to 3, 4a to 4b-2 of [slice 4](#slices), the hooks, slice 5 and 6a of slice 6 are built.
 
 ## Decision
 
@@ -178,6 +178,8 @@ the history and the CLI of every other object: `/api/v1/config/pfblockerng/ipLis
 | `inbound`, `outbound` | The direction in `action` | Each is the rule of one direction; one of the two is needed, and none for an `alias` |
 | `update` | `updateFrequency`, `schedule.groups` | `every`: `never`, `1h`, `2h`, `3h`, `4h`, `6h`, `8h`, `12h`, `daily`, `weekly`; `at`: a weekday (1 is Monday), hour and quarter hour of its own |
 | `downloadFrom` | `bindAddress` | An IP address of the box. Core uses it for every download but `rsync` |
+| `suppressionLimit` | `suppressionCidr` | Of an IPv4 list only, whatever its action: the widest network its feeds may bring, 1 to 32, in place of `suppressionLimitV4` (below). Left out: that one |
+| `killStates` | `statesRemoval` | Whether Kill States ends the connections of the list's addresses. Left out: yes. Core never does it for a list that is `Alias_Deny` for it (below) |
 | `script` | `preScript` | What changes a download before it is read: the ID of a script of the administrator's own, or the file name of one that pfBlockerNG ships |
 | `entries`, `resolveEntries` | `customList`, `whoisConvert` | The text typed by hand; whether it holds domains and AS numbers to look up |
 | `feeds` | `feeds` | See below |
@@ -225,15 +227,39 @@ credentials.
 | `blockPrivateHosts`, `allowedHosts` | `ingest`: `feedHostFilter`, `feedHostAllowlist` |
 | `proxy`: `url`, `username`, `password` | `ingest`: `proxyUrl`, `proxyUser`, `proxyPassword` |
 | `ipinfoToken` | `extras.ipinfoToken`, for AS numbers |
+| `suppression`, `suppressionLimitV4`, `suppressionLimitV6` | `ingest`: `suppression`, `suppressionCidrV4` (1 to 17), `suppressionCidrV6` (1 to 64). Left out: no limit |
+| `suppressed`: `address`, `description` | `policy/ip`: `suppressionV4`, `suppressionV6`, each address as the network it is in (`cidr`). One list for both families, an address or a network of IPv4 /8 to /32 or IPv6 /32 to /128 |
+| `reputation`: `max`, `maxLimit`, `pMax`, `pMaxLimit` | `policy/ip`: the same names, limits 1 to 50. Left out: both off |
+| `killStates` | `policy/ip.killStates` |
 
-Without this object each of these fields has Core's own default, and the lists come first.
+Without this object each of these fields has Core's own default, and the lists come first. Only the limits differ: they are
+/8 and /32, as on a fresh install of pfSense.
 
 - **An alias list, and a combined set, can be an address** of the administrator's own rules, by its ID or as `combined:…`.
   The search for aliases offers the lists that are on, and the combined sets of those, when asked with `lists=true`.
   Such a list has to be on. Neither can be left out (`not`), as with a URL alias: before its first Update it is empty.
 - **The document states every field that Core reads for IP lists,** also where the value is Core's default. Slice 6 has the
-  settings for suppression, reputation and Kill States. Until then reputation and Kill States are off, and the removal of
-  private and reserved addresses from feeds is on, as it is by default on pfSense.
+  settings for suppression, reputation and Kill States (6a); `dMax` and `countryBlacklistAction` wait for the countries
+  (6b). Until then `dMax` is off and `countryBlacklistAction` is `block`: Core's default `none` makes Max block nothing,
+  and with no country excluded, `block` is what Max means. pMax does not read it.
+- **Not offered yet:** dMax, which blocks nothing without MaxMind's country database (6b), and ET IQRisk, which needs an
+  ET feed with its `iprepdata` and the categories to block or match (`etBlock`, `etMatch`).
+- **Suppression** works on what feeds bring, and never exempts an address typed in a list's own entries. While it is on,
+  Core takes entries that are private or reserved addresses out of the feeds of every list, also Permit, Match and Alias
+  ones (a wider public network that holds some stays whole), and a
+  feed's network wider than the limit becomes the address it was written with (`2a03:1234:5678::/20` becomes
+  `2a03:1234:5678::`). The `suppressed` addresses it takes out only of lists that block: Deny lists, also an
+  `Alias_Deny` one, and Alias lists whose combined list is Deny. A limit set while suppression is off does nothing. A
+  list's own limit (`suppressionLimit`) acts on any IPv4 list.
+- **Reputation** works on IPv4 lists that block. Max counts the entries of each feed in a /24 after Core merged
+  neighboring ones: 81.2.69.1 to 81.2.69.7 are three. A list's own entries are a feed of their own for it. pMax counts
+  across lists and blocks the /24; deduplication may leave it in one of them. With both on, Max acts first. Both were
+  tried with Core.
+- **Kill States:** after each Update that applied the lists, also when no list's content changed, the Outpost ends every
+  connection, in either direction, of the addresses of the Deny lists whose `killStates` is on. It never ends one of an
+  address of the box's own networks, a private or reserved address, a `suppressed` one, or one typed in a Permit list's
+  own entries, even when a Deny list holds it, and never includes an `Alias_Deny`, an Alias, a Permit, a Match or a
+  combined list (tried with Core).
 - **The document is there only while a list is on.** Lists that are off are in it too, as `Disabled`.
 - **The revision is made from the document without its secrets, and their names and versions,** so the same
   configuration gives the same file, and another value of a secret another revision. The values themselves are not in
@@ -655,7 +681,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | Core's API gives a set's number of entries only with its body, in the resources the Outpost fetches during an Update | The realizer counts the lines of the Outpost's file of each set | None |
 | Core's API has no check for a list script | Andaru runs `pfb-core --star-script` itself | None |
 | Core's API says nothing of a hook that failed, was skipped or ran out of time: the Update succeeds, and only its log says so ([pfBlockerNG#5487](https://github.com/pfBlockerNG/pfBlockerNG/issues/5487)) | The status and the notification cannot show it. Core would need an outcome of each hook in `GetUpdate` (its point in time, its file name, and `completed`, `failed`, `timedOut` or `skipped`), or such failures in `GetUpdateFailures` with codes of their own and no text | Hooks |
-| A hook cannot use the stored credentials yet ([pfBlockerNG#5490](https://github.com/pfBlockerNG/pfBlockerNG/issues/5490)): Core is to give a hook the credential sets chosen for it as `ctx["secrets"]` and hide their values in its logs | A hook that needs a secret has it in its text, which the texts leave to the administrator; Andaru follows with that Core | Hooks |
+| Andaru gives a hook no stored credentials yet. Core gives a Starlark hook the credential sets its row names (`credentialSets`, [pfBlockerNG#5490](https://github.com/pfBlockerNG/pfBlockerNG/issues/5490), at the image's pin) and hides their values in its logs; Andaru writes each row's `credentialSets` empty | A hook that needs a secret has it in its text, which the texts leave to the administrator | Hooks |
 | Core gives every Starlark hook `run()`, with no flag to refuse it | Andaru refuses it by the hooks it accepts ([Hooks start no program](#hooks-start-no-program)) | Hooks |
 | `--check-settings` accepts a feed's set of credentials, and a list script, that do not exist | Andaru checks both itself, as Core finds out only at the download | None |
 | Core signs in to no `rsync` server, and uses no chosen source address for one | Andaru refuses credentials for such a feed | None |
@@ -679,7 +705,7 @@ Each is a pull request that leaves `main` working.
 | 3 | The filter declares the sets, fills them under the lock, and has the rules and counters, without options for each list | Nothing |
 | 4 | In four pull requests: 4a up to `AndaruServices`; 4b-1 the rest and the administrator's own scripts; 4b-2 a newer Core, its checks in the user's language, and lists that fail; the hooks in a pull request of their own. IP lists in the configuration and the API, the settings file, the check, the protocol, ports, other side and interfaces of each list, `andaru realize` starting and stopping both programs, both units in `AndaruServices`; the engine's client for Core's API, Updates, notifications | API and CLI |
 | 5 | The pfBlockerNG menu with General, IP, Update and Feeds: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
-| 6 | GeoIP, reputation, suppression, temporary unlocks, Kill States | Countries, exceptions |
+| 6 | In three pull requests: 6a suppression, reputation without countries and Kill States; 6b GeoIP, with the countries of reputation; 6c temporary unlocks | Countries, exceptions |
 | 7 | pfB-DNS takes port 53, and Network > DNS says so; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |
 | 8 | Logging of the lists' rules, with the names of list, interface and client | List hits in the firewall log |
 | 9 | DNS blocking: lists, category blacklists (UT1 and others), whitelist, SafeSearch; the DNS log | DNS blocking works |

@@ -47,6 +47,10 @@ export interface PfbIPList {
   entries?: string;
   resolveEntries?: boolean;
   feeds?: PfbFeed[];
+  // An IPv4 list's own widest network from a feed, over the settings' limit.
+  suppressionLimit?: number;
+  // Left out: on.
+  killStates?: boolean;
 }
 
 export interface PfbScript { id: string; name: string; description?: string; content: string }
@@ -64,7 +68,16 @@ interface PfbIPSettingsBase {
   checkText: boolean;
   blockPrivateHosts: boolean;
   allowedHosts?: string[];
+  suppression: boolean;
+  suppressed?: PfbSuppressed[];
+  suppressionLimitV4?: number;
+  suppressionLimitV6?: number;
+  reputation?: PfbReputation;
+  killStates?: boolean;
 }
+// An address or network that the Deny lists' feeds never block.
+export interface PfbSuppressed { address: string; description?: string }
+export interface PfbReputation { max: boolean; maxLimit: number; pMax: boolean; pMaxLimit: number }
 export interface PfbIPSettings extends PfbIPSettingsBase {
   proxy?: { url: string; username?: string; password?: SecretView };
   ipinfoToken?: SecretView;
@@ -75,8 +88,15 @@ export interface PfbIPSettingsWrite extends PfbIPSettingsBase {
   ipinfoToken?: KeepOrSet;
 }
 
-// Core's own defaults, which hold while no settings are saved (internal/pfblockerng, Read).
-export const pfbDefaultSettings: PfbIPSettings = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true };
+// limitOptions is the widest network a feed may bring, for a select: none, or a prefix length of 1 to longest.
+export const limitOptions = (none: string, longest: number) => Array.from({ length: longest + 1 }, (_, bits) => ({ value: String(bits), label: bits === 0 ? none : `/${bits}` }));
+
+// The limits pfBlockerNG offers for Max and pMax, and their defaults on pfSense.
+export const reputationLimits = [5, 10, 15, 20, 25, 50];
+export const pfbDefaultReputation: PfbReputation = { max: false, maxLimit: 5, pMax: false, pMaxLimit: 50 };
+
+// What holds while no settings are saved (internal/pfblockerng, Read): Core's own defaults, and the limits of a fresh install on pfSense.
+export const pfbDefaultSettings: PfbIPSettings = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true, suppressionLimitV4: 8, suppressionLimitV6: 32 };
 
 // pfBlockerNG's state, as GET /api/v1/pfblockerng/status shows it.
 export interface PfbStatus {
@@ -145,12 +165,14 @@ export function listFigures(counters: FirewallCounters | undefined, list: { id: 
 // The color of a list's action, and the directions its rule takes, as the lists' tables show them.
 export const actionColor: Record<string, string> = { deny: 'red', permit: 'green', match: 'blue', alias: 'gray' };
 
+// narrows says whether a direction's rule takes only part of its traffic.
+export const narrows = (r?: PfbListRule) => Boolean(r && ((r.zones?.length ?? 0) + (r.addresses?.length ?? 0) + (r.ports?.length ?? 0) > 0));
+
 export function directions(list: Pick<PfbIPList, 'action' | 'inbound' | 'outbound'>): string {
   if (list.action === 'alias') return t('pfb.lists.noRule');
-  const narrowed = (r?: { zones?: string[]; addresses?: string[]; ports?: string[] }) => Boolean(r && ((r.zones?.length ?? 0) + (r.addresses?.length ?? 0) + (r.ports?.length ?? 0) > 0));
   const both = Boolean(list.inbound && list.outbound);
   const base = both ? t('pfb.lists.dir.both') : list.inbound ? t('pfb.lists.dir.inbound') : list.outbound ? t('pfb.lists.dir.outbound') : t('pfb.lists.dir.none');
-  return narrowed(list.inbound) || narrowed(list.outbound) ? t('pfb.lists.dir.narrowed', { directions: base }) : base;
+  return narrows(list.inbound) || narrows(list.outbound) ? t('pfb.lists.dir.narrowed', { directions: base }) : base;
 }
 
 // placedLists are the lists with a rule as Firewall › Rules shows them: those before the port forwards and own rules,
@@ -211,6 +233,8 @@ export interface PfbListDraft {
   entries: string;
   resolveEntries: boolean;
   feeds: PfbFeedDraft[];
+  suppressionLimit: number;
+  killStates: boolean;
 }
 
 let lastKey = 0;
@@ -247,6 +271,8 @@ export function listDraftOf(list: PfbIPList | undefined, family: PfbFamily): Pfb
     script: list?.script ?? '',
     entries: list?.entries ?? '',
     resolveEntries: Boolean(list?.resolveEntries),
+    suppressionLimit: list?.suppressionLimit ?? 0,
+    killStates: list?.killStates ?? true,
     feeds: (list?.feeds ?? []).map((f) => ({
       key: nextKey(), name: f.name ?? '', source: f.source ?? '', format: f.format ?? 'auto', state: f.state ?? 'enabled', signIn: Boolean(f.credential), credential: f.credential ?? '',
       userField: f.userField ?? '', passwordField: f.passwordField ?? '', headers: (f.headers ?? []).map((h) => ({ key: nextKey(), name: h.name, value: h.value })),
@@ -263,7 +289,8 @@ function rulePayload(r: PfbRuleDraft): PfbListRule {
   };
 }
 
-// listPayload is the list to write. What does not apply to its action or a feed's format is left out.
+// listPayload is the list to write. What does not apply to its action or a feed's format is left out, but for an IPv4
+// list's limit and Kill States, which are kept whatever the action.
 export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
   const alias = d.action === 'alias';
   return {
@@ -280,6 +307,9 @@ export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
     ...(d.script ? { script: d.script } : {}),
     ...(d.entries.trim() ? { entries: d.entries } : {}),
     ...(d.resolveEntries ? { resolveEntries: true } : {}),
+    // Kept whatever the action, as the other lists' settings are.
+    ...(d.family === 'ipv4' && d.suppressionLimit > 0 ? { suppressionLimit: d.suppressionLimit } : {}),
+    ...(!d.killStates ? { killStates: false } : {}),
     ...(d.feeds.length > 0 ? {
       feeds: d.feeds.map((f) => {
         const signs = signsIn(f) && f.signIn && f.credential !== '';
@@ -313,19 +343,20 @@ export function checkList(d: PfbListDraft): Map<string, string> {
   return found;
 }
 
-// dropFeedErrors is the refusals once feed index is removed: its own go, and those of the feeds after it move up with them.
-export function dropFeedErrors(errors: Map<string, string>, index: number): Map<string, string> {
+// dropRowErrors is the refusals once row index of a collection (feeds, suppressed) is removed: its own go, and those of
+// the rows after it move up with them.
+export function dropRowErrors(errors: Map<string, string>, index: number, collection = 'feeds'): Map<string, string> {
   const out = new Map<string, string>();
   for (const [key, text] of errors) {
-    const m = /^feeds\/(\d+)(\/.*)$/.exec(key);
-    const n = m ? Number(m[1]) : -1;
+    const [name, row, ...rest] = key.split('/');
+    const n = name === collection && row ? Number(row) : -1;
     if (n === index) continue;
-    out.set(m && n > index ? `feeds/${n - 1}${m[2]}` : key, text);
+    out.set(n > index ? [name, n - 1, ...rest].join('/') : key, text);
   }
   return out;
 }
 
-const listField = /^(name|description|enabled|family|action|contents|(?:inbound|outbound)\/(?:zones|addresses|not|ports)|(?:inbound|outbound)|update\/(?:every|at)|update|downloadFrom|script|entries|resolveEntries|feeds\/\d+\/(?:name|source|format|state|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers)|feeds)(?:\/|$)/;
+const listField = /^(name|description|enabled|family|action|contents|suppressionLimit|killStates|(?:inbound|outbound)\/(?:zones|addresses|not|ports)|(?:inbound|outbound)|update\/(?:every|at)|update|downloadFrom|script|entries|resolveEntries|feeds\/\d+\/(?:name|source|format|state|credential|userField|passwordField|headers\/\d+\/(?:name|value)|headers)|feeds)(?:\/|$)/;
 
 // pfbErrors maps the engine's and Core's refusals onto the fields of one object of a collection, or of the settings
 // (index -1). Its own write answers paths below it; the validation of the whole configuration names the collection, and
@@ -363,7 +394,7 @@ export function settingsPayload(saved: PfbIPSettings | null, change: Partial<Pfb
   };
 }
 
-const settingsField = /^(place|combined|scheduledUpdates|updateAt|applyWindow|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|ipinfoToken)(?:\/|$)/;
+const settingsField = /^(place|combined|scheduledUpdates|updateAt|applyWindow|maxFailures|checkText|blockPrivateHosts|allowedHosts|proxy\/(?:url|username|password)|proxy|ipinfoToken|suppression|suppressed\/\d+\/(?:address|description)|suppressed\/\d+|suppressed|suppressionLimitV4|suppressionLimitV6|reputation\/(?:maxLimit|max|pMaxLimit|pMax)|reputation|killStates)(?:\/|$)/;
 
 // settingsErrors maps refusals of the settings onto their fields.
 export const settingsErrors = (error: unknown) => pfbErrors(error, 'ipSettings', -1, settingsField);

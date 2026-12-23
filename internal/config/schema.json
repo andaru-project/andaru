@@ -9775,6 +9775,14 @@
                 "$ref": "#/$defs/pfbFeed"
               },
               "maxItems": 500
+            },
+            "suppressionLimit": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32
+            },
+            "killStates": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -9977,6 +9985,71 @@
             "maxLength": 64
           },
           "maxItems": 1000
+        },
+        "suppression": {
+          "type": "boolean"
+        },
+        "suppressed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 4096
+              }
+            },
+            "required": [
+              "address"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 4096
+        },
+        "suppressionLimitV4": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 17
+        },
+        "suppressionLimitV6": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "reputation": {
+          "type": "object",
+          "properties": {
+            "max": {
+              "type": "boolean"
+            },
+            "maxLimit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "pMax": {
+              "type": "boolean"
+            },
+            "pMaxLimit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          "required": [
+            "max",
+            "maxLimit",
+            "pMax",
+            "pMaxLimit"
+          ],
+          "additionalProperties": false
+        },
+        "killStates": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -9984,7 +10057,8 @@
         "scheduledUpdates",
         "updateAt",
         "checkText",
-        "blockPrivateHosts"
+        "blockPrivateHosts",
+        "suppression"
       ]
     },
     "pfbIPSettingsStored": {

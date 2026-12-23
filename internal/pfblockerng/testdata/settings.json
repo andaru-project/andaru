@@ -103,7 +103,7 @@
             "postScript": "",
             "preScript": "ip_pre_pfB_AWS_EU.star",
             "statesRemoval": true,
-            "suppressionCidr": 0,
+            "suppressionCidr": 20,
             "updateFrequency": "EveryDay",
             "whoisConvert": false
           },
@@ -128,7 +128,7 @@
             "name": "Off",
             "postScript": "",
             "preScript": "",
-            "statesRemoval": true,
+            "statesRemoval": false,
             "suppressionCidr": 0,
             "updateFrequency": "12hours",
             "whoisConvert": false
@@ -181,8 +181,8 @@
         "selfAddresses": [],
         "skipFeedLimit": 3,
         "suppression": true,
-        "suppressionCidrV4": 0,
-        "suppressionCidrV6": 0
+        "suppressionCidrV4": 16,
+        "suppressionCidrV6": 48
       }
     },
     "maintenance": {
@@ -207,7 +207,7 @@
             "class": "deny"
           }
         ],
-        "countryBlacklistAction": "none",
+        "countryBlacklistAction": "block",
         "countryWhitelist": [],
         "countryWhitelistAction": "ignore",
         "dMax": false,
@@ -215,13 +215,27 @@
         "dedup": true,
         "etBlock": [],
         "etMatch": [],
-        "killStates": false,
-        "max": false,
-        "maxLimit": 0,
+        "killStates": true,
+        "max": true,
+        "maxLimit": 5,
         "pMax": false,
-        "pMaxLimit": 0,
-        "suppressionV4": [],
-        "suppressionV6": []
+        "pMaxLimit": 50,
+        "suppressionV4": [
+          {
+            "cidr": "192.0.2.7/32"
+          },
+          {
+            "cidr": "10.0.0.0/8"
+          }
+        ],
+        "suppressionV6": [
+          {
+            "cidr": "2001:db8::/48"
+          },
+          {
+            "cidr": "2001:db8:1::5/128"
+          }
+        ]
       }
     },
     "schedule": {
@@ -257,5 +271,5 @@
       }
     }
   },
-  "revision": 3687611392437801
+  "revision": 62156475735025
 }
