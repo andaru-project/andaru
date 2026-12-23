@@ -445,3 +445,15 @@ export const weekdayOptions = () => [1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: S
 export const hourOptions = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: pad(h) }));
 export const minuteOptions = [0, 15, 30, 45].map((m) => ({ value: String(m), label: pad(m) }));
 
+
+// How long a temporary unlock can last, and what the page offers first, both as in pfBlockerNG on pfSense.
+export const pfbUnlockDurations = ['1m', '5m', '15m', '1h', '24h'] as const;
+export type PfbUnlockDuration = typeof pfbUnlockDurations[number];
+export const pfbUnlockDefault: PfbUnlockDuration = '5m';
+
+// A blocked address that is let through until remainingSeconds have passed, by the lists that would block it.
+export interface PfbUnlock { address: string; expiresAt: string; remainingSeconds: number; lists: Array<{ id: string; name: string }> }
+
+// The temporary unlocks, the one that ends first at the top. queued: Core has not carried out the last
+// change yet.
+export interface PfbUnlocks { enabled: boolean; queued: boolean; unlocks: PfbUnlock[] }

@@ -5,7 +5,7 @@ Issue: [#112](https://github.com/andaru-project/andaru/issues/112). pfBlockerNG'
 [pfBlockerNG/pfBlockerNG#4739](https://github.com/pfBlockerNG/pfBlockerNG/issues/4739), done but for the gaps below.
 
 Read at `1cda9ad0` (Andaru) and `e4cf1f136` (pfBlockerNG's `devel`). Nothing here was run, except where it says so.
-Slices 1 to 3, 4a to 4b-2 of [slice 4](#slices), the hooks, slice 5, and 6a and 6b of slice 6 are built.
+Slices 1 to 3, 4a to 4b-2 of [slice 4](#slices), the hooks, and slices 5 and 6 are built.
 
 ## Decision
 
@@ -402,6 +402,43 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
   change waits and until when, each feed's last successful check and that of the country data, and the lists, feeds and
   countries that failed, with the reason, since when, and whether a feed has its old source's entries (`oldSource`).
 
+### Temporary unlocks
+
+An unlock lets one address through that a list blocks, for 1, 5 or 15 minutes, 1 hour or 24 hours, 5 minutes unless another is
+chosen, as on pfSense. Core and its Outpost do the work (`SetTemporaryIPUnlocks`, `GetTemporaryIPUnlocks`) and end it. The
+engine keeps nothing of it, and no configuration, history or backup has it (`internal/engine/pfblockerng_unlocks.go`).
+
+- **Core takes the whole set of unlocks.** The engine reads it and sends it back with one address changed, under a lock of
+  its own. Nothing else on Andaru calls these methods.
+- **Every list that blocks is opened,** also a narrowed one, an Alias list whose combined list is Deny, and the combined list. The
+  engine asks Core for the members of each of these sets (`GetResources`, `GetResourceBody`), and sends one row for each
+  that holds the address. So Core's rows say which lists an unlock covers, and the engine has to keep no list of them. It
+  finds the list of a row by the name of its set (`IPList.Table`).
+- **In a wide network, a country or a /24 of Reputation's** only the address is opened: Core splits the network.
+- **A list's own entries are not opened,** as a suppression never exempts them. Core refuses a row for such a set. The
+  engine then refuses the whole unlock and names the lists to look in: opening the other lists alone would show an address
+  as unlocked that stays blocked. An own entry that a feed of the same list holds too, or a feed of an earlier list that
+  blocks the same directions, counts as the feed's once Core has removed duplicates
+  ([pfBlockerNG#5119](https://github.com/pfBlockerNG/pfBlockerNG/issues/5119)), so such an address can be unlocked.
+- **While the lists change,** Core may refuse an unlock with no own entry to name, for example when a list was switched
+  off and its Update is still to come. The same goes for any change while Core has not made an earlier one: the
+  row of another address may be what it refuses. The answer then says that nothing was changed, and to try again in a
+  few minutes.
+- **A limit:** an address that becomes an own entry during its unlock is blocked again at the next Update. Core keeps its
+  row, so the page shows the address as unlocked until the end. That is Core's to change.
+- **The administrator's own rules stay as they are,** and so does an Alias list that is not for Deny. An address that only
+  such a list holds is refused, and the message says where to look.
+- **Rights and records:** `configuration.apply` to add or end one, as both change the live firewall at once, and
+  `configuration.read` to see them. The audit log has the address and how long (`pfblockerng.unlocked`), and its early end
+  (`pfblockerng.locked`). If Core took a change and no answer came, the record's result is `unavailable`, not `failure`.
+- **Tried with Core and the Outpost at pfBlockerNG `6e8e6598c`:** an unlock outlasts an Update with and without a download, a load of the
+  filter by Andaru and a restart of Core, and its neighbors stay blocked throughout. It ends by Core's clock, also after a
+  load. If both programs do not run at its end, the address stays open until they start again, also over a load, as the
+  Outpost's files leave it out. While an Update runs or the Outpost is away, Core keeps the change and carries it out by
+  itself (`queued`). With a set of a million addresses it takes some 5 s for each set, and is `queued` meanwhile.
+- **Kill States** leaves the connections of an unlocked address alone. One that was opened meanwhile goes on after the end,
+  until the next Update where Kill States is on.
+
 ## The firewall
 
 **Sets.** Each declared set gets `flags interval; auto-merge`, and a counter with its name. The load fills them from the
@@ -605,6 +642,9 @@ everything where they know it, and its documentation fits both. The look is Anda
   the block after the own rules says that the firewall's own connections meet the outbound lists first, as the
   renderer puts them. Lists that are off are not there, and the page is as before without lists. The traffic simulator says, while a list is on, that it does not know
   the lists' addresses.
+- **Temporary unlocks** are the first section of IP › General, apart from the form of the settings, as they act at once. It
+  shows each address with the lists that blocked it and the time left. A lasting exemption is a suppressed address,
+  on the same page.
 - **Users, User Groups and DNS policies** get the place that pfBlockerNG gives them on pfSense. It has no page for them yet.
 
 ## DNS

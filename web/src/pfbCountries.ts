@@ -24,7 +24,11 @@ const sortCountries = (codes: string[]) => [...codes].sort((a, b) => byName(coun
 
 // countryNames names countries in one text: all of them, or the first most and how many more.
 export function countryNames(codes: string[], most = Infinity): string {
-  const names = sortCountries(codes).map(countryName);
+  return someNames(sortCountries(codes).map(countryName), most);
+}
+
+// someNames is names in one text: all of them, or the first most and how many more.
+export function someNames(names: string[], most: number): string {
   if (names.length <= most) return new Intl.ListFormat(locale).format(names);
   return t('pfb.countries.more', { names: new Intl.ListFormat(locale, { type: 'unit' }).format(names.slice(0, most)), count: names.length - most });
 }

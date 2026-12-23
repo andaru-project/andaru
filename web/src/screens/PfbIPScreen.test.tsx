@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient } from '../api';
 import type { PfbIPList, PfbStatus } from '../pfblockerng';
@@ -11,7 +11,7 @@ import { setTimeZone } from '../timezone';
 import type { Snapshot } from '../types';
 import { PfbIPScreen } from './PfbIPScreen';
 
-const allCaps = ['configuration.read', 'configuration.write', 'status.read'];
+const allCaps = ['configuration.read', 'configuration.write', 'configuration.apply', 'status.read'];
 
 const snapshot: Snapshot = { state: 'saved', savedVersion: '8', value: { links: [], segments: [], zones: [{ id: 'zon_wan', name: 'wan' }] } };
 
@@ -46,6 +46,7 @@ const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
   '/api/v1/config/pfblockerng/scripts': empty,
   '/api/v1/config/pfblockerng/credentials': empty,
   '/api/v1/pfblockerng/status': status,
+  '/api/v1/pfblockerng/unlocks': { enabled: true, queued: false, unlocks: [] },
   '/api/v1/pfblockerng/countries': { countries: [{ code: 'BR', continent: 'southAmerica' }, { code: 'DE', continent: 'europe' }, { code: 'FR', continent: 'europe' }, { code: 'JP', continent: 'asia' }] },
   ...extra,
 } as Parameters<typeof fetchRoutes>[0]);
@@ -120,6 +121,43 @@ describe('PfbIPScreen', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'IPv6 (1)' }));
     await screen.findByText('Six', { selector: 'p' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('reads the unlocks again on Refresh', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }); // no poll reads them instead
+    onTestFinished(() => { vi.useRealTimers(); });
+    const fetch = routes();
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    await screen.findByText('No address is unlocked.');
+    const reads = () => fetch.mock.calls.filter(([path]) => path === '/api/v1/pfblockerng/unlocks').length;
+    expect(reads()).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(reads()).toBe(2));
+  });
+
+  it('offers an unlock to whoever may apply, not to whoever may only write', async () => {
+    routes();
+    renderIP(['configuration.read', 'configuration.write']);
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    const section = await screen.findByRole('region', { name: 'Temporary unlocks' });
+    expect(await within(section).findByText('No address is unlocked.')).toBeInTheDocument();
+    expect(within(section).queryByRole('button')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save IP settings' })).toBeInTheDocument();
+  });
+
+  it('has the temporary unlocks on General, outside the form that is saved', async () => {
+    const fetch = routes({ 'POST /api/v1/pfblockerng/unlocks': { queued: false } });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    const section = await screen.findByRole('region', { name: 'Temporary unlocks' });
+    const save = screen.getByRole('button', { name: 'Save IP settings' });
+    expect(save.closest('form')!.contains(section)).toBe(false);
+    const field = await within(section).findByLabelText('Blocked address');
+    await userEvent.type(field, '192.0.2.1{Enter}');
+    await waitFor(() => expect(field).toHaveValue(''));
+    expect(save).toBeDisabled();
+    expect(fetch.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET').map(([url, init]) => `${init!.method} ${String(url)}`)).toEqual(['POST /api/v1/pfblockerng/unlocks']);
   });
 
   it('reads the counters again on Refresh', async () => {

@@ -37,9 +37,11 @@ type Refusal string
 func (r Refusal) Error() string { return string(r) }
 
 const (
-	// Conflict refuses an Update while one runs.
+	// Conflict refuses an Update while one runs, and an unlock that Core cannot carry out.
 	Conflict Refusal = "conflict"
 	notFound Refusal = "not_found"
+	// invalidArgument refuses what does not read. Nothing was changed.
+	invalidArgument Refusal = "invalid_argument"
 )
 
 // UpdateState is the last Update of Core's, or the one that runs; the zero value is none.
@@ -174,11 +176,32 @@ func (c Client) SyncScripts(ctx context.Context, scripts []Script, change func()
 }
 
 // noID are the methods that take no ID of the request.
-var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "GetUpdate": true, "GetSchedule": true, "GetUpdateFailures": true, "ListListScripts": true, "ReadListScript": true}
+var noID = map[string]bool{"GetVersion": true, "SettingsChanged": true, "GetUpdate": true, "GetSchedule": true, "GetUpdateFailures": true, "ListListScripts": true, "ReadListScript": true,
+	"GetTemporaryIPUnlocks": true, "GetResources": true, "GetResourceBody": true}
 
 func (c Client) call(ctx context.Context, method string, params map[string]any, answer any) error {
 	ctx, cancel := context.WithTimeout(ctx, callLimit)
 	defer cancel()
+	body, err := c.ask(ctx, method, params)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	if answer == nil {
+		return nil // what SettingsChanged answers may hold every list's entries
+	}
+	raw, err := readAnswer(body)
+	if err != nil {
+		return err
+	}
+	if json.Unmarshal(raw, answer) != nil { // its error could quote the answer
+		return fmt.Errorf("%s: the answer does not read", method)
+	}
+	return nil
+}
+
+// ask is the body of the method's answer, which the caller reads and closes. An answer that refuses is an error.
+func (c Client) ask(ctx context.Context, method string, params map[string]any) (io.ReadCloser, error) {
 	if params == nil {
 		params = map[string]any{}
 	}
@@ -187,39 +210,39 @@ func (c Client) call(ctx context.Context, method string, params map[string]any, 
 	}
 	body, err := json.Marshal(params)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	transport := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", c.Socket)
 	}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://core/v1/"+method, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := transport.RoundTrip(req)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusOK {
+		return resp.Body, nil
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusOK && answer == nil {
-		return nil // what SettingsChanged answers may hold every list's entries
+	raw, err := readAnswer(resp.Body)
+	if err != nil {
+		return nil, err
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
-	switch {
-	case err != nil:
-		return err
-	case len(raw) > maxAnswer:
-		return errors.New("the answer is too long")
-	case resp.StatusCode != http.StatusOK:
-		var refusal struct{ Error struct{ Code Refusal } }
-		if json.Unmarshal(raw, &refusal) != nil || refusal.Error.Code == "" {
-			return Refusal(resp.Status)
-		}
-		return refusal.Error.Code
+	var refusal struct{ Error struct{ Code Refusal } }
+	if json.Unmarshal(raw, &refusal) != nil || refusal.Error.Code == "" {
+		return nil, Refusal(resp.Status)
 	}
-	if json.Unmarshal(raw, answer) != nil { // its error could quote the answer
-		return fmt.Errorf("%s: the answer does not read", method)
+	return nil, refusal.Error.Code
+}
+
+func readAnswer(r io.Reader) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, maxAnswer+1))
+	if err == nil && len(raw) > maxAnswer {
+		err = errors.New("the answer is too long")
 	}
-	return nil
+	return raw, err
 }

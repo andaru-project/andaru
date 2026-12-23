@@ -45,6 +45,8 @@ const actionKeys = {
   'upnp.mappings_cleared': 'audit.action.upnp.mappings_cleared',
   'ddns.update': 'audit.action.ddns.update',
   'pfblockerng.update': 'audit.action.pfblockerng.update',
+  'pfblockerng.unlocked': 'audit.action.pfblockerng.unlocked',
+  'pfblockerng.locked': 'audit.action.pfblockerng.locked',
   'sync.settings_changed': 'audit.action.sync.settings_changed',
   'sync.identity_generated': 'audit.action.sync.identity_generated',
   'sync.enabled': 'audit.action.sync.enabled',

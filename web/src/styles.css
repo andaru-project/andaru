@@ -1214,20 +1214,24 @@ path.traffic-sent {
   }
 }
 
-/* A suppressed address, its description and its button: side by side, on a phone one under the other. */
-.suppressed-row {
+/* Fields and their button side by side, on a phone one under the other: a suppressed address with its description, and an
+   address to unlock with how long. An error below a field does not move the others. */
+.suppressed-row,
+.unlock-row {
   align-items: flex-start;
   display: flex;
   flex-direction: column;
   gap: var(--mantine-spacing-xs);
 }
 
-.suppressed-row > .mantine-TextInput-root {
+.suppressed-row > .mantine-TextInput-root,
+.unlock-row > .mantine-TextInput-root {
   width: 100%;
 }
 
 @media (min-width: 37.5em) {
-  .suppressed-row {
+  .suppressed-row,
+  .unlock-row {
     flex-direction: row;
   }
 
@@ -1236,7 +1240,16 @@ path.traffic-sent {
     width: 15rem;
   }
 
-  .suppressed-row > button {
+  .unlock-row > .mantine-TextInput-root {
+    width: 22rem;
+  }
+
+  .unlock-row > .mantine-NativeSelect-root {
+    flex: none;
+  }
+
+  .suppressed-row > button,
+  .unlock-row > button {
     flex: none;
     margin-top: 1.5rem;
   }

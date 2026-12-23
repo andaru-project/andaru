@@ -115,8 +115,8 @@ export function differences(live: Declaration, head: Declaration, changes: Array
   return result;
 }
 
-// useCountdown shows the time left until end, a windowEnd. It is display only: the server owns the window and the
-// rollback. The clock is an external store: its time is taken when an end appears and on each tick, so the first
+// useCountdown shows the time left until end, on the clock of performance.now(). It is display only: the server owns
+// the end and what happens then. The clock is an external store: its time is taken when an end appears and on each tick, so the first
 // render is already right and every snapshot read between ticks returns the same value. Seconds left round down, so a
 // countdown never shows time that is not left.
 export function useCountdown(end: number | undefined) {
@@ -137,7 +137,9 @@ export function useCountdown(end: number | undefined) {
   const now = useSyncExternalStore(subscribe, snapshot);
   if (end === undefined) return '';
   const seconds = Math.max(0, Math.floor((end - now) / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const two = (n: number) => String(n).padStart(2, '0');
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes}:${two(seconds % 60)}` : `${Math.floor(minutes / 60)}:${two(minutes % 60)}:${two(seconds % 60)}`;
 }
 
 // fieldChanges lists the top-level fields that differ between two versions of one object, for display only.

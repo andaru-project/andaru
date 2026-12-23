@@ -30,6 +30,12 @@ type Core struct {
 	NextDue int64
 	// Failures are what the Updates left failed, as Core shows it.
 	Failures []map[string]any
+	// Unlocks are the temporary unlocks, each with its address, table and expires; Queued says that they wait. DenyTables are
+	// the tables that an unlock covers, and Resources the resources by their IDs.
+	Unlocks    []map[string]any
+	Queued     bool
+	DenyTables []string
+	Resources  map[string]Resource
 	// Refuse is the code that a method is refused with, and Answer an answer instead of the method's own.
 	Refuse, Answer map[string]string
 	// Started is called for each Update that is admitted, and Called for each call before it is answered, with Mu held.
@@ -37,6 +43,14 @@ type Core struct {
 	Called  func(method string)
 
 	server *http.Server
+}
+
+// Resource is a set of a list: its members, a line each, and what its metadata says of it.
+type Resource struct {
+	Members        string
+	Kept, Unlocked []string
+	// Breaks has the answer end after Members, before its end.
+	Breaks bool
 }
 
 // New serves a Core until the test ends.
@@ -79,7 +93,11 @@ func (c *Core) Took() string {
 func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 	c.Mu.Lock()
 	defer c.Mu.Unlock()
-	var p struct{ RequestID, Trigger, Scope, Force, Name, Content string }
+	var p struct {
+		RequestID, Trigger, Scope, Force, Name, Content, ID, Generation string
+		Unlocks                                                         []map[string]any
+		Resources                                                       map[string]any
+	}
 	raw, _ := io.ReadAll(r.Body)
 	refuse := func(code string) {
 		w.WriteHeader(http.StatusConflict)
@@ -102,7 +120,7 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch method {
-	case "StartUpdate", "SaveListScript", "DeleteListScript":
+	case "StartUpdate", "SaveListScript", "DeleteListScript", "SetTemporaryIPUnlocks":
 		if p.RequestID == "" {
 			refuse("invalid_argument")
 			return
@@ -150,6 +168,44 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 	case "DeleteListScript":
 		c.Calls = append(c.Calls, "delete "+p.Name)
 		delete(c.Scripts, p.Name)
+	case "GetTemporaryIPUnlocks":
+		answer = map[string]any{"unlocks": append([]map[string]any{}, c.Unlocks...), "denyTables": c.DenyTables}
+		if c.Queued {
+			answer.(map[string]any)["queued"] = true
+		}
+	case "SetTemporaryIPUnlocks":
+		c.Unlocks = p.Unlocks
+		sent, _ := json.Marshal(p.Unlocks)
+		c.Calls = append(c.Calls, "unlocks "+string(sent))
+		if c.Queued {
+			answer = map[string]any{"queued": true}
+		}
+	case "GetResources":
+		if len(p.Resources) > 16 {
+			refuse("invalid_argument")
+			return
+		}
+		items := map[string]any{}
+		for id := range p.Resources {
+			if res, ok := c.Resources[id]; ok {
+				items[id] = map[string]any{"kind": "full", "generation": "4", "metadata": map[string]any{"kept": res.Kept, "unlocked": res.Unlocked}}
+			} else {
+				items[id] = map[string]any{"error": map[string]string{"code": "not_found", "message": "hunter2"}}
+			}
+		}
+		answer = map[string]any{"resources": items}
+	case "GetResourceBody":
+		res, ok := c.Resources[p.ID]
+		if !ok || p.Generation != "4" {
+			refuse("not_found")
+			return
+		}
+		_, _ = io.WriteString(w, res.Members)
+		if res.Breaks {
+			_ = http.NewResponseController(w).Flush()
+			panic(http.ErrAbortHandler)
+		}
+		return
 	default:
 		refuse("not_found")
 		return

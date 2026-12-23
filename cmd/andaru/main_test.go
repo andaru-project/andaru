@@ -771,8 +771,9 @@ func TestConfigIPsec(t *testing.T) {
 	}
 }
 
-// andaru ctl pfblockerng prints pfBlockerNG's state, and its update asks for one now.
+// andaru ctl pfblockerng prints pfBlockerNG's state; its update asks for one now, and it shows, adds and ends unlocks.
 func TestCtlPfBlockerNG(t *testing.T) {
+	var asked []string
 	path := replySocket(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v1/pfblockerng/status":
@@ -780,6 +781,12 @@ func TestCtlPfBlockerNG(t *testing.T) {
 		case "POST /api/v1/pfblockerng/update":
 			w.WriteHeader(202)
 			_, _ = io.WriteString(w, `{"ok":true}`)
+		case "GET /api/v1/pfblockerng/unlocks":
+			_, _ = io.WriteString(w, `{"enabled":true,"queued":false,"unlocks":[]}`)
+		case "POST /api/v1/pfblockerng/unlocks", "DELETE /api/v1/pfblockerng/unlocks/2001:db8::1":
+			body, _ := io.ReadAll(r.Body)
+			asked = append(asked, r.Method+string(body))
+			_, _ = io.WriteString(w, `{"queued":true}`)
 		default:
 			w.WriteHeader(404)
 		}
@@ -787,10 +794,22 @@ func TestCtlPfBlockerNG(t *testing.T) {
 	for args, want := range map[string]struct {
 		code int
 		out  string
-	}{"": {0, `{"enabled":false,"lists":[]}`}, " update": {0, `{"ok":true}`}, " update now": {2, ""}, " stop": {2, ""}} {
+	}{"": {0, `{"enabled":false,"lists":[]}`}, " update": {0, `{"ok":true}`}, " update now": {2, ""}, " stop": {2, ""},
+		" unlocks": {0, `{"enabled":true,"queued":false,"unlocks":[]}`}, " unlocks all": {2, ""}, " lock": {2, ""}, " lock 2001:db8::1 5m": {2, ""},
+		" unlock": {2, ""}, " unlock example.com": {2, ""}, " unlock 192.0.2.1 5m now": {2, ""}} {
 		var out, diag bytes.Buffer
 		if code := run(context.Background(), append([]string{"ctl", "--socket", path}, strings.Fields("pfblockerng"+args)...), strings.NewReader(""), &out, &diag); code != want.code || strings.TrimSpace(out.String()) != want.out {
 			t.Errorf("pfblockerng%s: exit %d, %q, %s", args, code, out.String(), diag.String())
+		}
+	}
+	for _, c := range [][2]string{
+		{"unlock 192.0.2.1", `POST{"address":"192.0.2.1","duration":"5m"}`}, {"unlock 2001:DB8::1 24h", `POST{"address":"2001:db8::1","duration":"24h"}`},
+		{"lock 2001:DB8::1", "DELETE"},
+	} {
+		asked = nil
+		var out, diag bytes.Buffer
+		if code := run(context.Background(), append([]string{"ctl", "--socket", path, "pfblockerng"}, strings.Fields(c[0])...), strings.NewReader(""), &out, &diag); code != 0 || strings.TrimSpace(out.String()) != `{"queued":true}` || len(asked) != 1 || asked[0] != c[1] {
+			t.Errorf("%s: exit %d, %q, %s, asked %q", c[0], code, out.String(), diag.String(), asked)
 		}
 	}
 }

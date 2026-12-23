@@ -17,7 +17,7 @@ Read and change Andaru\(aqs configuration through the running engine. Success is
   lldp           Show live LLDP neighbors discovered on host interfaces
   offloads       Show the live offloads of the Ethernet devices
   ddns           Show the dynamic DNS entries\(aq state; update one now
-  pfblockerng    Show pfBlockerNG\(aqs state; update its lists now
+  pfblockerng    Show pfBlockerNG\(aqs state, update lists, add unlocks
   openapi        Print the engine API\(aqs OpenAPI description
   config         Read and change the saved configuration
   versions       List the saved versions and show one
@@ -112,10 +112,13 @@ Commands:
 .SS andaru ctl pfblockerng
 .nf
 .in 0
-Show pfBlockerNG\(aqs state; update its lists now.
+Show pfBlockerNG\(aqs state, update lists, add unlocks.
 
 usage: andaru ctl pfblockerng
        andaru ctl pfblockerng update
+       andaru ctl pfblockerng unlocks
+       andaru ctl pfblockerng unlock ADDRESS [1m|5m|15m|1h|24h]
+       andaru ctl pfblockerng lock ADDRESS
 
 Without a command, prints as JSON on stdout whether pfBlockerNG runs, its
 last Update, whether a confirmed change still waits for one, each feed\(aqs
@@ -146,6 +149,21 @@ Commands:
           Refused while an Update runs (UPDATE_RUNS), while an apply awaits
           its confirmation (APPLY_PENDING) and while no list is on
           (PFBLOCKERNG_OFF)
+  unlocks Print as JSON the addresses that a list blocks and that are let
+          through for a while, each with the lists and its end. queued says
+          that the last change is not carried out yet: it takes seconds with
+          very large lists, and waits while an Update runs or Outpost does
+          not. It happens by itself, but an unlock that ends before that
+          never opens anything
+  unlock  Let one blocked address through for a while, 5m if no duration is
+          given, in every list that blocks it. It acts at once and changes
+          no list. Refused when no list that blocks holds the address
+          (NOT_BLOCKED), when a list\(aqs own entries hold it, also as part
+          of a network, and no feed has the same entry (OWN_ENTRIES), and
+          while pfBlockerNG has not finished an earlier change
+          (LISTS_CHANGE: try again in a few minutes)
+  lock    End an unlock before its time: the address is blocked again.
+          Also refused as LISTS_CHANGE
 .fi
 .in
 .SS andaru ctl openapi

@@ -169,7 +169,8 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	return out, nil
 }
 
-// pfbAPI shows pfBlockerNG's state, its catalog of known feeds and the countries it knows, and asks for an Update now.
+// pfbAPI shows pfBlockerNG's state, its catalog of known feeds and the countries it knows, asks for an Update now, and
+// shows, adds and ends temporary unlocks.
 type pfbAPI struct {
 	updates *pfbUpdates
 	// catalog is the file of the catalog of known feeds, and countries that of the countries.
@@ -202,6 +203,8 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, r, http.StatusOK, status)
 	case pfbUpdatePath:
 		a.update(w, r)
+	case pfbUnlocksPath:
+		a.unlocks(w, r)
 	case pfbCatalogPath:
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			methodNotAllowed(w, r, "GET, HEAD")
@@ -227,6 +230,8 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, r, http.StatusOK, map[string]any{"countries": countries})
+	default:
+		a.lockAgain(w, r)
 	}
 }
 

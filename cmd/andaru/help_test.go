@@ -158,7 +158,7 @@ func TestDocumentedCtlFormsParse(t *testing.T) {
 	const uuid = "00000000-0000-4000-8000-000000000000"
 	forms := []string{
 		"links", "prefixes", "leases", "lldp", "offloads", "openapi",
-		"pfblockerng", "pfblockerng update", "ddns", "ddns update ddn_" + uuid,
+		"pfblockerng", "pfblockerng update", "pfblockerng unlocks", "pfblockerng unlock 192.0.2.1", "pfblockerng unlock 2001:db8::1 24h", "pfblockerng lock 192.0.2.1", "ddns", "ddns update ddn_" + uuid,
 		"config show", "config list zones", "config create zones", "config get zones zon_" + uuid,
 		"config replace --version 3 zones zon_" + uuid, "config delete --version 3 zones zon_" + uuid,
 		"config get dns", "config replace --version 0 dns", "config replace --version 3 nat/outbound", "config delete --version 3 management",

@@ -261,9 +261,12 @@ Commands:
           last update asked for the entry, the engine refuses with
           RATE_LIMITED and says how long to wait
 `},
-	{"pfblockerng", "Show pfBlockerNG's state; update its lists now",
+	{"pfblockerng", "Show pfBlockerNG's state, update lists, add unlocks",
 		`usage: andaru ctl pfblockerng
        andaru ctl pfblockerng update
+       andaru ctl pfblockerng unlocks
+       andaru ctl pfblockerng unlock ADDRESS [1m|5m|15m|1h|24h]
+       andaru ctl pfblockerng lock ADDRESS
 `, `
 Without a command, prints as JSON on stdout whether pfBlockerNG runs, its
 last Update, whether a confirmed change still waits for one, each feed's
@@ -294,6 +297,21 @@ Commands:
           Refused while an Update runs (UPDATE_RUNS), while an apply awaits
           its confirmation (APPLY_PENDING) and while no list is on
           (PFBLOCKERNG_OFF)
+  unlocks Print as JSON the addresses that a list blocks and that are let
+          through for a while, each with the lists and its end. queued says
+          that the last change is not carried out yet: it takes seconds with
+          very large lists, and waits while an Update runs or Outpost does
+          not. It happens by itself, but an unlock that ends before that
+          never opens anything
+  unlock  Let one blocked address through for a while, 5m if no duration is
+          given, in every list that blocks it. It acts at once and changes
+          no list. Refused when no list that blocks holds the address
+          (NOT_BLOCKED), when a list's own entries hold it, also as part
+          of a network, and no feed has the same entry (OWN_ENTRIES), and
+          while pfBlockerNG has not finished an earlier change
+          (LISTS_CHANGE: try again in a few minutes)
+  lock    End an unlock before its time: the address is blocked again.
+          Also refused as LISTS_CHANGE
 `},
 	{"openapi", "Print the engine API's OpenAPI description",
 		"usage: andaru ctl openapi\n", ""},

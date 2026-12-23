@@ -24,6 +24,7 @@ import { DeleteModal, ScriptsSection } from './PfbScriptsCredentials';
 import { CounterFigures } from './FirewallCounters';
 import { Linked, SecretField, SettingsFrame, Toggle } from './PfbSettingsForm';
 import { CountryPicker } from './PfbCountries';
+import { UnlocksSection } from './PfbUnlocks';
 import { newRowKey } from '../dhcpEdit';
 
 interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
@@ -160,6 +161,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   // What the firewall holds of each list and what its rules matched. Each read runs the realizer, which counts the lines
   // of each set's file.
   const counters = usePolledResource(useCallback(() => (statusRead ? api.ruleCounters() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost, 15_000);
+  const unlocks = useRef<{ reload(): void }>(null); // there on General only
   const saved = async () => { onSaved(); await Promise.all([resource.reload(), status.reload()]); };
   // What a settings save answered stands on every tab until a read made after it lands: a form shown in between
   // starts from it, not from the read before the save.
@@ -176,7 +178,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           <Title order={2}>{t('pfb.ip.title')}</Title>
           <Text c="dimmed">{t('pfb.ip.intro')}</Text>
         </div>
-        <Button size="xs" variant="default" loading={resource.loading} onClick={() => { void resource.reload(); void status.reload(); void counters.reload(); }}>{t('common.refresh')}</Button>
+        <Button size="xs" variant="default" loading={resource.loading} onClick={() => { void resource.reload(); void status.reload(); void counters.reload(); unlocks.current?.reload(); }}>{t('common.refresh')}</Button>
       </Group>
       <Tabs className="addon-settings-tabs" value={tab} onChange={(value) => { setLinked(undefined); setTab(tabs.includes(value as Tab) ? value as Tab : 'ipv4'); }} keepMounted={false}>
         <Tabs.List>
@@ -192,6 +194,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           <Loaded resource={resource} what={t('pfb.ip.what')}>
             {(data) => (
               <Stack gap="lg">
+                <UnlocksSection ref={unlocks} api={api} canChange={session.capabilities.includes('configuration.apply')} onSessionLost={onSessionLost} />
                 <IPSettingsForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} counters={counters.data} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
                 <Paper withBorder p="md"><ScriptsSection api={api} items={data.scripts} lists={data.lists.items.map((i) => i.value)} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} /></Paper>
                 <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.ip.credentialsMoved', { place })} to="/pfblockerng/feeds?tab=credentials" place={t('pfb.page.feedsCredentials')} /></Text>
