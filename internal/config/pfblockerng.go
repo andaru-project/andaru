@@ -24,10 +24,12 @@ const (
 	pfblockerngDirectionRequired  msg.Key = "config.pfblockerng.directionRequired"
 	pfblockerngHeadersNotTaken    msg.Key = "config.pfblockerng.headersNotTaken"
 	pfblockerngHostsExpected      msg.Key = "config.pfblockerng.hostsExpected"
+	pfblockerngLimitIPv4Only      msg.Key = "config.pfblockerng.limitIPv4Only"
 	pfblockerngListEmpty          msg.Key = "config.pfblockerng.listEmpty"
 	pfblockerngPlaceholder        msg.Key = "config.pfblockerng.placeholderNotTaken"
 	pfblockerngScriptReserved     msg.Key = "config.pfblockerng.scriptReserved"
 	pfblockerngScriptUnknown      msg.Key = "config.pfblockerng.scriptUnknown"
+	pfblockerngSuppressedAddress  msg.Key = "config.pfblockerng.suppressedAddress"
 )
 
 // pfbSettings is what Andaru holds of pfBlockerNG's settings; internal/render makes Core's document of it.
@@ -61,6 +63,10 @@ type pfbIPList struct {
 	Entries        string    `json:"entries,omitempty"`
 	ResolveEntries bool      `json:"resolveEntries,omitempty"`
 	Feeds          []pfbFeed `json:"feeds,omitempty"`
+	// SuppressionLimit is an IPv4 list's own widest network, over the settings' limit; 0 is none.
+	SuppressionLimit int `json:"suppressionLimit,omitempty"`
+	// KillStates says whether Kill States ends the connections of the list's addresses; nil is yes.
+	KillStates *bool `json:"killStates,omitempty"`
 }
 
 // pfbListRule is the rule of one direction: the zones it arrives from or leaves to (none: the uplinks), and the other
@@ -148,6 +154,29 @@ type pfbIPSettings struct {
 	AllowedHosts      []string         `json:"allowedHosts,omitempty"`
 	Proxy             *pfbProxy        `json:"proxy,omitempty"`
 	IPinfoToken       *secretReference `json:"ipinfoToken,omitempty"`
+	// Suppression keeps private and reserved addresses, and Suppressed, out of the Deny lists' feeds, and holds feeds to
+	// the limits: a wider network becomes its first address. 0 is no limit.
+	Suppression        bool            `json:"suppression"`
+	Suppressed         []pfbSuppressed `json:"suppressed,omitempty"`
+	SuppressionLimitV4 int             `json:"suppressionLimitV4,omitempty"`
+	SuppressionLimitV6 int             `json:"suppressionLimitV6,omitempty"`
+	Reputation         *pfbReputation  `json:"reputation,omitempty"`
+	KillStates         bool            `json:"killStates,omitempty"`
+}
+
+// pfbSuppressed is an address or network that no Deny list's feed blocks.
+type pfbSuppressed struct {
+	Address     string `json:"address"`
+	Description string `json:"description,omitempty"`
+}
+
+// pfbReputation blocks a whole /24 of IPv4 addresses of which the Deny lists hold more than a limit: Max in each list,
+// PMax across them.
+type pfbReputation struct {
+	Max       bool `json:"max"`
+	MaxLimit  int  `json:"maxLimit"`
+	PMax      bool `json:"pMax"`
+	PMaxLimit int  `json:"pMaxLimit"`
 }
 
 type pfbProxy struct {
@@ -298,6 +327,9 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		if l.Enabled && strings.TrimSpace(l.Entries) == "" && !slices.ContainsFunc(l.Feeds, func(f pfbFeed) bool { return f.State != "disabled" }) {
 			bad(p+"/feeds", msg.New(pfblockerngListEmpty))
 		}
+		if l.SuppressionLimit != 0 && l.Family != "ipv4" {
+			bad(p+"/suppressionLimit", msg.New(pfblockerngLimitIPv4Only))
+		}
 		if a, err := netip.ParseAddr(l.DownloadFrom); l.DownloadFrom != "" && (err != nil || a.Zone() != "") {
 			bad(p+"/downloadFrom", msg.New(policyAddressExpected))
 		}
@@ -381,6 +413,21 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 				bad(fmt.Sprintf("/pfblockerng/ipSettings/allowedHosts/%d", j), msg.New(pfblockerngHostsExpected))
 			}
 		}
+		suppressed := map[netip.Prefix]bool{}
+		for j, e := range s.IPSettings.Suppressed {
+			p := fmt.Sprintf("/pfblockerng/ipSettings/suppressed/%d", j)
+			network, ok := pfblockerng.Suppressed(e.Address)
+			switch {
+			case !ok:
+				bad(p+"/address", msg.New(pfblockerngSuppressedAddress))
+			case suppressed[network]:
+				bad(p+"/address", msg.New(fieldPrefixDuplicate))
+			}
+			suppressed[network] = true
+			if invalidText(e.Description, false) {
+				bad(p+"/description", msg.New(fieldControlCharacters))
+			}
+		}
 	}
 }
 
@@ -442,6 +489,9 @@ func normalizePfBlockerNG(s *pfbSettings) {
 		l := &s.IPLists[i]
 		if l.Contents == "native" {
 			l.Contents = ""
+		}
+		if l.KillStates != nil && *l.KillStates { // the default
+			l.KillStates = nil
 		}
 		for _, r := range []*pfbListRule{l.Inbound, l.Outbound} {
 			if r != nil {

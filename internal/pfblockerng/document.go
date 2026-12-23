@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -42,6 +43,9 @@ type IPList struct {
 	Entries        string    `json:"entries"`
 	ResolveEntries bool      `json:"resolveEntries"`
 	Feeds          []Feed    `json:"feeds"`
+	// SuppressionLimit is an IPv4 list's own widest network; 0 is the settings'.
+	SuppressionLimit int   `json:"suppressionLimit"`
+	KillStates       *bool `json:"killStates"` // nil is true
 }
 
 // ListRule is the administrator's part of a direction's rule, which Core does not know.
@@ -133,6 +137,37 @@ type IPSettings struct {
 		Password *Secret `json:"password"`
 	} `json:"proxy"`
 	IPinfoToken *Secret `json:"ipinfoToken"`
+	Suppression bool    `json:"suppression"`
+	Suppressed  []struct {
+		Address string `json:"address"`
+	} `json:"suppressed"`
+	SuppressionLimitV4 int `json:"suppressionLimitV4"`
+	SuppressionLimitV6 int `json:"suppressionLimitV6"`
+	Reputation         struct {
+		Max       bool `json:"max"`
+		MaxLimit  int  `json:"maxLimit"`
+		PMax      bool `json:"pMax"`
+		PMaxLimit int  `json:"pMaxLimit"`
+	} `json:"reputation"`
+	KillStates bool `json:"killStates"`
+}
+
+// Suppressed is the network that a suppression entry stands for, as Core takes one: an IPv4 network of /8 to /32 or an
+// IPv6 one of /32 to /128, without a zone. An address alone is its /32 or /128. ok is false for anything else.
+func Suppressed(address string) (network netip.Prefix, ok bool) {
+	p, err := netip.ParsePrefix(address)
+	if err != nil {
+		a, err := netip.ParseAddr(address)
+		if err != nil || a.Zone() != "" {
+			return netip.Prefix{}, false
+		}
+		p = netip.PrefixFrom(a, a.BitLen())
+	}
+	lowest := 32
+	if p.Addr().Is4() {
+		lowest = 8
+	}
+	return p.Masked(), p.Bits() >= lowest
 }
 
 // Read is the section of a declaration, or nil when no list in it is on: pfBlockerNG does not run then.
@@ -143,7 +178,7 @@ func Read(declaration json.RawMessage) (*Settings, error) {
 	}
 	if s.IPSettings == nil {
 		// Core's own defaults.
-		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true}
+		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, Suppression: true}
 	}
 	return s, nil
 }
@@ -336,10 +371,10 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		g := map[string]any{
 			"name": l.Name, "action": l.action(), "listClass": l.class(), "updateFrequency": every[l.Update.Every],
 			"bindAddress": l.DownloadFrom, "preScript": s.script(l.Script), "postScript": "", "customList": l.Entries,
-			"whoisConvert": l.ResolveEntries, "statesRemoval": true, "feeds": feeds,
+			"whoisConvert": l.ResolveEntries, "statesRemoval": l.KillStates == nil || *l.KillStates, "feeds": feeds,
 		}
 		if l.Family == "ipv4" {
-			g["suppressionCidr"] = 0
+			g["suppressionCidr"] = l.SuppressionLimit
 		}
 		groups[l.Family] = append(groups[l.Family], g)
 		if l.Update.At != nil {
@@ -372,6 +407,13 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 	schedule := ip.UpdateAt.fields()
 	schedule["scheduledUpdates"], schedule["groups"] = ip.ScheduledUpdates, schedules
 	schedule["categoryUpdates"], schedule["categoryFrequency"], schedule["categoryProviders"] = false, "Never", []any{}
+	suppressed := map[bool][]any{true: {}, false: {}} // by whether IPv4
+	for _, e := range ip.Suppressed {
+		if p, ok := Suppressed(e.Address); ok {
+			suppressed[p.Addr().Is4()] = append(suppressed[p.Addr().Is4()], map[string]any{"cidr": p.String()})
+		}
+	}
+	rep := ip.Reputation
 	hooks := []any{}
 	for i, h := range s.Hooks {
 		hooks = append(hooks, map[string]any{"id": strconv.Itoa(i), "when": h.when(), "script": h.Name, "timeout": h.Timeout, "enabled": h.Enabled, "credentialSets": []any{}})
@@ -383,17 +425,18 @@ func (s *Settings) document(value func(name string) string) map[string]map[strin
 		"credentials": {"sets": sets},
 		"schedule":    schedule,
 		"ingest": {
-			"suppression": true, "suppressionCidrV4": 0, "suppressionCidrV6": 0, "dnsblIp": false,
+			"suppression": ip.Suppression, "suppressionCidrV4": ip.SuppressionLimitV4, "suppressionCidrV6": ip.SuppressionLimitV6, "dnsblIp": false,
 			"feedHostFilter": ip.BlockPrivateHosts, "feedHostAllowlist": items("cidr", ip.AllowedHosts), "selfAddresses": []any{},
 			"proxyUrl": proxyURL, "proxyUser": proxyUser, "proxyPassword": proxyPassword, "proxyUnusable": false,
 			"scheduledWorkDisabled": false, "packageDisabled": false, "applyWindow": ip.ApplyWindow,
 			"skipFeedLimit": ip.MaxFailures, "feedSanity": ip.CheckText, "requireConverterScripts": true,
 		},
 		"policy/ip": {
-			"dedup": true, "aggregate": true, "aggregates": items("class", ip.Combined), "killStates": false,
-			"max": false, "maxLimit": 0, "pMax": false, "pMaxLimit": 0, "dMax": false, "dMaxLimit": 0,
-			"countryWhitelistAction": "ignore", "countryBlacklistAction": "none", "countryWhitelist": []any{},
-			"etBlock": []any{}, "etMatch": []any{}, "suppressionV4": []any{}, "suppressionV6": []any{},
+			"dedup": true, "aggregate": true, "aggregates": items("class", ip.Combined), "killStates": ip.KillStates,
+			"max": rep.Max, "maxLimit": rep.MaxLimit, "pMax": rep.PMax, "pMaxLimit": rep.PMaxLimit, "dMax": false, "dMaxLimit": 0,
+			// No country is excluded, so Max blocks the /24s of every country; pMax does whatever the action.
+			"countryWhitelistAction": "ignore", "countryBlacklistAction": "block", "countryWhitelist": []any{},
+			"etBlock": []any{}, "etMatch": []any{}, "suppressionV4": suppressed[true], "suppressionV6": suppressed[false],
 		},
 		"maintenance": {"enabled": true, "scheduledWorkDisabled": false, "metricsExport": false, "clearIpCounters": "never", "clearDnsblCounters": "never"},
 		"extras":      {"ipinfoToken": ipinfo},

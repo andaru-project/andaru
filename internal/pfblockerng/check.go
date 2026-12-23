@@ -438,14 +438,18 @@ func (c *capped) Write(p []byte) (int, error) {
 // groupFields and feedFields are Andaru's paths of a list's and a feed's fields in Core's document.
 var (
 	groupFields = map[string]string{"name": "/name", "action": "/action", "listClass": "/contents", "updateFrequency": "/update/every", "bindAddress": "/downloadFrom",
-		"preScript": "/script", "customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds"}
+		"preScript": "/script", "customList": "/entries", "whoisConvert": "/resolveEntries", "feeds": "/feeds", "suppressionCidr": "/suppressionLimit", "statesRemoval": "/killStates"}
 	feedFields = map[string]string{"header": "/name", "state": "/state", "format": "/format", "url": "/source", "credentials": "/credential", "credential": "/credential",
 		"basicUser": "/userField", "basicPassword": "/passwordField", "headers": "/headers"}
 	settingsFields = map[string]string{
 		"schedule.scheduledUpdates": "/scheduledUpdates", "schedule.weekday": "/updateAt/weekday", "schedule.hour": "/updateAt/hour", "schedule.minute": "/updateAt/minute",
 		"ingest.applyWindow": "/applyWindow", "ingest.skipFeedLimit": "/maxFailures", "ingest.feedSanity": "/checkText", "ingest.feedHostFilter": "/blockPrivateHosts",
 		"ingest.feedHostAllowlist": "/allowedHosts", "ingest.proxyUrl": "/proxy/url", "ingest.proxyUser": "/proxy/username", "ingest.proxyPassword": "/proxy/password",
-		"policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken",
+		"policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken", "ingest.suppression": "/suppression",
+		"ingest.suppressionCidrV4": "/suppressionLimitV4", "ingest.suppressionCidrV6": "/suppressionLimitV6", "policy/ip.killStates": "/killStates",
+		"policy/ip.max": "/reputation/max", "policy/ip.maxLimit": "/reputation/maxLimit", "policy/ip.pMax": "/reputation/pMax", "policy/ip.pMaxLimit": "/reputation/pMaxLimit",
+		// One list holds both families' entries, which the render has masked: Core's index is none of Andaru's.
+		"policy/ip.suppressionV4": "/suppressed", "policy/ip.suppressionV6": "/suppressed",
 	}
 	coreGroup    = regexp.MustCompile(`^feeds/(ipv[46])\.groups\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\])?)?`)
 	coreSchedule = regexp.MustCompile(`^schedule\.groups\[(\d+)\]`)
@@ -508,7 +512,7 @@ func (s *Settings) path(field string) string {
 	}
 	if m := coreSetting.FindStringSubmatch(field); m != nil && settingsFields[m[1]] != "" {
 		out := section + "/ipSettings" + settingsFields[m[1]]
-		if m[2] != "" {
+		if m[2] != "" && !strings.HasSuffix(out, "/suppressed") {
 			out += "/" + m[2]
 		}
 		return out
