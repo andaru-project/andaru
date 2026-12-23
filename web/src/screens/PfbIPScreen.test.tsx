@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { ApiClient } from '../api';
 import type { PfbIPList, PfbStatus } from '../pfblockerng';
-import { fetchRoutes, jsonResponse } from '../test/fetch';
+import { fetchRoutes, jsonResponse, unsetSingleton } from '../test/fetch';
 import { session } from '../test/fixtures';
 import { render } from '../test/render';
 import { setTimeZone } from '../timezone';
@@ -702,7 +702,7 @@ describe('PfbIPScreen', () => {
   });
 
   it('starts from the limits of a fresh install, and keeps a saved box without limits as it is', async () => {
-    routes();
+    routes({ '/api/v1/config/pfblockerng/ipSettings': unsetSingleton });
     const { unmount } = renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
     expect(await screen.findByRole('combobox', { name: 'Widest IPv4 network from a feed' })).toHaveValue('8');
