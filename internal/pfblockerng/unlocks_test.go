@@ -3,6 +3,7 @@ package pfblockerng_test
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"net/netip"
 	"reflect"
 	"strings"
@@ -27,8 +28,13 @@ func TestClientUnlocks(t *testing.T) {
 	if u, err := c.Unlocks(t.Context()); err != nil || !reflect.DeepEqual(u, pfblockerng.Unlocks{Unlocks: []pfblockerng.Unlock{row}, Queued: true, DenyTables: []string{"pfB_Ads_v4"}}) {
 		t.Fatalf("%+v %v", u, err)
 	}
+	core.Called = func(string) { panic(http.ErrAbortHandler) }
+	if _, err := c.SetUnlocks(t.Context(), nil); !errors.Is(err, pfblockerng.ErrNoAnswer) {
+		t.Fatalf("Core may have it: %v", err)
+	}
+	core.Called = nil
 	core.Refuse["SetTemporaryIPUnlocks"] = "conflict"
-	if _, err := c.SetUnlocks(t.Context(), nil); !errors.Is(err, pfblockerng.Conflict) {
+	if _, err := c.SetUnlocks(t.Context(), nil); !errors.Is(err, pfblockerng.Conflict) || errors.Is(err, pfblockerng.ErrNoAnswer) {
 		t.Fatalf("%v", err)
 	}
 	core.Answer["GetTemporaryIPUnlocks"] = `{}` // taken for none, the next change would end them all
@@ -67,6 +73,7 @@ func TestClientHolders(t *testing.T) {
 	for name, set := range map[string]func(){
 		"a body that is gone":    func() { core.Refuse["GetResourceBody"] = "not_found" },
 		"a line of no address":   func() { core.Answer["GetResourceBody"] = "hunter2\n" },
+		"a body that breaks off": func() { core.Resources["ip-set/Ads/ipv4"] = pfbtest.Resource{Members: "192.0.2.1\n", Breaks: true} },
 		"a set that is left out": func() { core.Answer["GetResources"] = `{"resources":{}}` },
 		"a set that fails": func() {
 			core.Answer["GetResources"] = `{"resources":{"ip-set/Ads/ipv4":{"error":{"code":"internal"}}}}`

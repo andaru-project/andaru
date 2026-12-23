@@ -305,8 +305,9 @@ Commands:
   unlock  Let one blocked address through for a while, 5m if no duration is
           given, in every list that blocks it. It acts at once and changes
           no list. Refused when no list that blocks holds the address
-          (NOT_BLOCKED) and when it is typed in a list's own entries
-          (OWN_ENTRIES)
+          (NOT_BLOCKED), when a list's own entries hold it, also as part
+          of a network (OWN_ENTRIES), and while the lists are being
+          changed (LISTS_CHANGE: try again after the next Update)
   lock    End an unlock before its time: the address is blocked again
 `},
 	{"openapi", "Print the engine API's OpenAPI description",

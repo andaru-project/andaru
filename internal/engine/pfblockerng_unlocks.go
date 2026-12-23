@@ -18,12 +18,13 @@ import (
 
 // Message keys of the temporary unlocks.
 const (
-	pfbUnlockInvalid    msg.Key = "api.pfblockerng.unlock.invalid"
-	pfbUnlockAddress    msg.Key = "api.pfblockerng.unlock.address"
-	pfbUnlockDuration   msg.Key = "api.pfblockerng.unlock.duration"
-	pfbUnlockNotBlocked msg.Key = "api.pfblockerng.unlock.notBlocked"
-	pfbUnlockOwnEntries msg.Key = "api.pfblockerng.unlock.ownEntries"
-	pfbUnlockEnded      msg.Key = "api.pfblockerng.unlock.ended"
+	pfbUnlockInvalid     msg.Key = "api.pfblockerng.unlock.invalid"
+	pfbUnlockAddress     msg.Key = "api.pfblockerng.unlock.address"
+	pfbUnlockDuration    msg.Key = "api.pfblockerng.unlock.duration"
+	pfbUnlockNotBlocked  msg.Key = "api.pfblockerng.unlock.notBlocked"
+	pfbUnlockOwnEntries  msg.Key = "api.pfblockerng.unlock.ownEntries"
+	pfbUnlockListsChange msg.Key = "api.pfblockerng.unlock.listsChange"
+	pfbUnlockEnded       msg.Key = "api.pfblockerng.unlock.ended"
 )
 
 const (
@@ -39,9 +40,11 @@ var pfbUnlockDurations = map[string]time.Duration{"1m": time.Minute, "5m": 5 * t
 var (
 	errPfbNotBlocked  = errors.New("no Deny list holds the address")
 	errPfbNotUnlocked = errors.New("the address is not unlocked")
+	errPfbListsChange = errors.New("Core is changing its lists")
 )
 
 // errPfbOwnEntries are the names of the lists of which one holds the address for its own entries, which Core never opens.
+// Core says of a set only that it has own entries, not which.
 type errPfbOwnEntries []string
 
 func (errPfbOwnEntries) Error() string { return "a list's own entries hold the address" }
@@ -91,13 +94,11 @@ func (u *pfbUpdates) unlocks(ctx context.Context) (pfbUnlocksView, error) {
 		if !ok {
 			i = len(out.Unlocks)
 			at[row.Address] = i
-			out.Unlocks = append(out.Unlocks, pfbUnlockView{Address: row.Address, Lists: []pfbUnlockList{}})
-		}
-		view := &out.Unlocks[i]
-		if end := time.Unix(row.Expires, 0).UTC(); end.After(view.ExpiresAt) {
-			view.ExpiresAt, view.RemainingSeconds = end, max(0, int64(end.Sub(now)/time.Second))
+			end := time.Unix(row.Expires, 0).UTC() // that of all its rows
+			out.Unlocks = append(out.Unlocks, pfbUnlockView{Address: row.Address, ExpiresAt: end, RemainingSeconds: max(0, int64(end.Sub(now)/time.Second)), Lists: []pfbUnlockList{}})
 		}
 		if l := lists[row.Table]; l != nil {
+			view := &out.Unlocks[i]
 			view.Lists = append(view.Lists, pfbUnlockList{l.ID, l.Name})
 		}
 	}
@@ -130,63 +131,53 @@ func (u *pfbUpdates) listsByTable(ctx context.Context) (map[string]*pfblockerng.
 // Core then holds a row for each of those lists, which is how unlocks can name them later. An address that only some of
 // them would let through stays blocked, so it is refused.
 func (u *pfbUpdates) letThrough(ctx context.Context, address netip.Addr, d time.Duration) (queued bool, err error) {
-	return u.changeUnlocks(ctx, address, func(ctx context.Context, held pfblockerng.Unlocks, tables []string) ([]pfblockerng.Unlock, error) {
-		holders, err := u.core.Holders(ctx, held.DenyTables, address)
-		if err != nil {
+	var holders []pfblockerng.Holder
+	queued, err = u.changeUnlocks(ctx, address, func(held pfblockerng.Unlocks, _ bool) (rows []pfblockerng.Unlock, err error) {
+		if holders, err = u.core.Holders(ctx, held.DenyTables, address); err != nil {
 			return nil, err
 		}
-		for _, h := range holders {
-			if !slices.Contains(tables, h.Table) {
-				tables = append(tables, h.Table)
-			}
-		}
-		if len(tables) == 0 {
+		if len(holders) == 0 {
 			return nil, errPfbNotBlocked
 		}
-		rows, expires := make([]pfblockerng.Unlock, len(tables)), u.now().Add(d).Unix()
-		for i, t := range tables {
-			rows[i] = pfblockerng.Unlock{Address: address.String(), Table: t, Expires: expires}
+		expires := u.now().Add(d).Unix()
+		for _, h := range holders {
+			rows = append(rows, pfblockerng.Unlock{Address: address.String(), Table: h.Table, Expires: expires})
 		}
 		return rows, nil
-	}, func(ctx context.Context, held pfblockerng.Unlocks) error {
-		holders, err := u.core.Holders(ctx, held.DenyTables, address)
-		if err != nil {
-			return err
-		}
-		lists, err := u.listsByTable(ctx)
-		if err != nil {
-			return err
-		}
-		var own errPfbOwnEntries
-		for _, h := range holders {
-			if l := lists[h.Table]; l != nil && h.Own {
-				own = append(own, l.Name)
-			}
-		}
-		if own == nil {
-			return errPfbNotBlocked
-		}
-		return own
 	})
+	if !errors.Is(err, pfblockerng.Conflict) {
+		return queued, err
+	}
+	lists, err := u.listsByTable(ctx)
+	if err != nil {
+		return false, err
+	}
+	var own errPfbOwnEntries
+	for _, h := range holders {
+		if l := lists[h.Table]; l != nil && h.Own {
+			own = append(own, l.Name)
+		}
+	}
+	if own == nil {
+		return false, errPfbListsChange
+	}
+	slices.Sort(own)
+	return false, own
 }
 
 // blockAgain ends an unlock before its time.
 func (u *pfbUpdates) blockAgain(ctx context.Context, address netip.Addr) (queued bool, err error) {
-	return u.changeUnlocks(ctx, address, func(_ context.Context, _ pfblockerng.Unlocks, tables []string) ([]pfblockerng.Unlock, error) {
-		if len(tables) == 0 {
+	return u.changeUnlocks(ctx, address, func(_ pfblockerng.Unlocks, unlocked bool) ([]pfblockerng.Unlock, error) {
+		if !unlocked {
 			return nil, errPfbNotUnlocked
 		}
 		return nil, nil
-	}, nil)
+	})
 }
 
-// changeUnlocks replaces the unlocks of the address, which are in tables, with those that change gives, and leaves the
-// others. Core takes all of them at once and the engine is the only one here who sends them, so nothing else may change
-// them from the read to the end. refused gives the reason when Core refuses the change.
-func (u *pfbUpdates) changeUnlocks(ctx context.Context, address netip.Addr, change func(context.Context, pfblockerng.Unlocks, []string) ([]pfblockerng.Unlock, error),
-	refused func(context.Context, pfblockerng.Unlocks) error) (queued bool, err error) {
-	ctx, cancel := context.WithTimeout(ctx, pfbStepLimit)
-	defer cancel()
+// changeUnlocks replaces the unlocks of the address with those that change gives, and leaves the others. Core takes all of
+// them at once and the engine is the only one here who sends them, so nothing else may change them from the read to the end.
+func (u *pfbUpdates) changeUnlocks(ctx context.Context, address netip.Addr, change func(held pfblockerng.Unlocks, unlocked bool) ([]pfblockerng.Unlock, error)) (queued bool, err error) {
 	if file, err := u.file(); err != nil {
 		return false, err
 	} else if !file.on {
@@ -198,24 +189,18 @@ func (u *pfbUpdates) changeUnlocks(ctx context.Context, address netip.Addr, chan
 	if err != nil {
 		return false, err
 	}
-	var others []pfblockerng.Unlock
-	var tables []string
-	for _, row := range held.Unlocks {
-		if row.Address == address.String() {
-			tables = append(tables, row.Table)
-		} else {
-			others = append(others, row)
-		}
-	}
-	rows, err := change(ctx, held, tables)
+	ofAddress := func(row pfblockerng.Unlock) bool { return row.Address == address.String() }
+	rows, err := change(held, slices.ContainsFunc(held.Unlocks, ofAddress))
 	if err != nil {
 		return false, err
 	}
-	queued, err = u.core.SetUnlocks(ctx, append(others, rows...))
-	if errors.Is(err, pfblockerng.Conflict) && refused != nil {
-		err = refused(ctx, held)
+	now := u.now().Unix()
+	for _, row := range held.Unlocks {
+		if !ofAddress(row) && row.Expires > now { // Core refuses them all for one that has ended
+			rows = append(rows, row)
+		}
 	}
-	return queued, err
+	return u.core.SetUnlocks(ctx, rows)
 }
 
 // unlockAddress reads one address as Core writes it.
@@ -255,8 +240,8 @@ func (a *pfbAPI) unlocks(w http.ResponseWriter, r *http.Request) {
 			writeMessage(w, r, http.StatusBadRequest, "INVALID_DURATION", msg.New(pfbUnlockDuration))
 			return
 		}
-		a.changeUnlock(w, r, audit.ActionPfBlockerNGUnlocked, address.String()+" "+req.Duration, address, func() (bool, error) {
-			return a.updates.letThrough(r.Context(), address, d)
+		a.changeUnlock(w, r, audit.ActionPfBlockerNGUnlocked, address.String()+" "+req.Duration, address, func(ctx context.Context) (bool, error) {
+			return a.updates.letThrough(ctx, address, d)
 		})
 	default:
 		methodNotAllowed(w, r, "GET, HEAD, POST")
@@ -277,10 +262,10 @@ func (a *pfbAPI) lockAgain(w http.ResponseWriter, r *http.Request) {
 		writeMessage(w, r, http.StatusNotFound, "NOT_FOUND", msg.New(msg.NotFound))
 		return
 	}
-	a.changeUnlock(w, r, audit.ActionPfBlockerNGLocked, address.String(), address, func() (bool, error) { return a.updates.blockAgain(r.Context(), address) })
+	a.changeUnlock(w, r, audit.ActionPfBlockerNGLocked, address.String(), address, func(ctx context.Context) (bool, error) { return a.updates.blockAgain(ctx, address) })
 }
 
-func (a *pfbAPI) changeUnlock(w http.ResponseWriter, r *http.Request, action audit.Action, target string, address netip.Addr, change func() (queued bool, err error)) {
+func (a *pfbAPI) changeUnlock(w http.ResponseWriter, r *http.Request, action audit.Action, target string, address netip.Addr, change func(context.Context) (queued bool, err error)) {
 	actor, ok := actorFromRequest(r)
 	if !ok {
 		writeMessage(w, r, http.StatusForbidden, "FORBIDDEN", msg.New(msg.ActorRequired))
@@ -291,13 +276,20 @@ func (a *pfbAPI) changeUnlock(w http.ResponseWriter, r *http.Request, action aud
 		writeMessage(w, r, http.StatusServiceUnavailable, "AUDIT_UNAVAILABLE", msg.New(msg.AuditUnavailable))
 		return
 	}
-	queued, err := change()
+	// A client that leaves does not end the change, which Core may have by then.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), pfbStepLimit)
+	defer cancel()
+	queued, err := change(ctx)
 	if err == nil {
 		finish(audit.ResultSuccess)
 		writeJSON(w, r, http.StatusOK, map[string]bool{"queued": queued})
 		return
 	}
-	finish(audit.ResultFailure)
+	result := audit.ResultFailure
+	if errors.Is(err, pfblockerng.ErrNoAnswer) {
+		result = audit.ResultUnavailable // whether Core did it is not known
+	}
+	finish(result)
 	named := map[string]any{"address": address.String()}
 	own, isOwn := errors.AsType[errPfbOwnEntries](err)
 	switch {
@@ -307,6 +299,8 @@ func (a *pfbAPI) changeUnlock(w http.ResponseWriter, r *http.Request, action aud
 		writeMessage(w, r, http.StatusNotFound, "NOT_UNLOCKED", msg.New(pfbUnlockEnded).With(named))
 	case errors.Is(err, errPfbNotBlocked):
 		writeMessage(w, r, http.StatusConflict, "NOT_BLOCKED", msg.New(pfbUnlockNotBlocked).With(named))
+	case errors.Is(err, errPfbListsChange):
+		writeMessage(w, r, http.StatusConflict, "LISTS_CHANGE", msg.New(pfbUnlockListsChange).With(named))
 	case isOwn:
 		named["lists"] = strings.Join(own, ", ")
 		writeMessage(w, r, http.StatusConflict, "OWN_ENTRIES", msg.New(pfbUnlockOwnEntries).With(named))

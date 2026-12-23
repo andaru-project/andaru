@@ -415,14 +415,21 @@ engine keeps nothing of it, and no configuration, history or backup has it (`int
   that holds the address. So Core's rows say which lists an unlock covers, and the engine has to keep no list of them. It
   finds the list of a row by the name of its set (`IPList.Table`).
 - **In a wide network, a country or a /24 of Reputation's** only the address is opened: Core splits the network.
-- **A list's own entries are never opened,** as a suppression never exempts them. Core refuses a row for such a set. The
+- **A list's own entries are not opened,** as a suppression never exempts them. Core refuses a row for such a set. The
   engine then refuses the whole unlock and names the lists to look in: opening the other lists alone would show an address
-  as unlocked that stays blocked.
+  as unlocked that stays blocked. An own entry that a feed of the same list holds too, or a feed of an earlier list that
+  blocks the same directions, counts as the feed's once Core has removed duplicates
+  ([pfBlockerNG#5119](https://github.com/pfBlockerNG/pfBlockerNG/issues/5119)), so such an address can be unlocked.
+- **While the lists change,** Core may refuse an unlock with no own entry to name, for example when a list was switched
+  off and its Update is still to come. The answer then says that the address is still blocked, and to try again after
+  the next Update.
+- **A limit:** an address that becomes an own entry during its unlock is blocked again at the next Update. Core keeps its
+  row, so the page shows the address as unlocked until the end. That is Core's to change.
 - **The administrator's own rules stay as they are,** and so does an Alias list that is not for Deny. An address that only
   such a list holds is refused, and the message says where to look.
 - **Rights and records:** `configuration.write` to add or end one, as whoever has it can switch the list off, and
   `configuration.read` to see them. The audit log has the address and how long (`pfblockerng.unlocked`), and its early end
-  (`pfblockerng.locked`).
+  (`pfblockerng.locked`). If Core took a change and no answer came, the record's result is `unavailable`, not `failure`.
 - **Tried with Core and the Outpost at the image's pin:** an unlock outlasts an Update with and without a download, a load of the
   filter by Andaru and a restart of Core, and its neighbors stay blocked throughout. It ends by Core's clock, also after a
   load. If both programs do not run at its end, the address stays open until they start again, also over a load, as the

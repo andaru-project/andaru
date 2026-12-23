@@ -178,7 +178,19 @@ func TestPfbUnlocksAreAudited(t *testing.T) {
 	} {
 		a.ServeHTTP(httptest.NewRecorder(), withActor(r, authz.ConfigurationWrite))
 	}
-	events, err := audits.ListEvents(t.Context(), 0, 10)
+	// Core has it and does not answer: whether it is unlocked is not known. A Core that does not run has nothing.
+	b.core.Called = func(method string) {
+		if method == "SetTemporaryIPUnlocks" {
+			panic(http.ErrAbortHandler)
+		}
+	}
+	unlock := func() {
+		a.ServeHTTP(httptest.NewRecorder(), withActor(httptest.NewRequest(http.MethodPost, pfbUnlocksPath, strings.NewReader(`{"address":"192.0.2.1","duration":"5m"}`)), authz.ConfigurationWrite))
+	}
+	unlock()
+	b.core.Stop()
+	unlock()
+	events, err := audits.ListEvents(t.Context(), 0, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +200,8 @@ func TestPfbUnlocksAreAudited(t *testing.T) {
 			got = append(got, string(e.Action)+" "+e.Target+" "+string(e.Result))
 		}
 	}
-	if want := []string{"pfblockerng.unlocked 2001:db8::1 24h success", "pfblockerng.locked 2001:db8::1 success", "pfblockerng.locked 2001:db8::1 failure"}; !slices.Equal(got, want) {
+	if want := []string{"pfblockerng.unlocked 2001:db8::1 24h success", "pfblockerng.locked 2001:db8::1 success", "pfblockerng.locked 2001:db8::1 failure",
+		"pfblockerng.unlocked 192.0.2.1 5m unavailable", "pfblockerng.unlocked 192.0.2.1 5m failure"}; !slices.Equal(got, want) {
 		t.Fatalf("%q", got)
 	}
 }

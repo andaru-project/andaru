@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,7 +20,7 @@ func unlockBench(t *testing.T) (*pfbBench, func(method, path, body string) *http
 		{ID: "ipl_1", Name: "Ads", Family: "ipv4", Enabled: true, Action: "deny"}, {ID: "ipl_2", Name: "Own", Family: "ipv4", Enabled: true, Action: "deny"},
 		{ID: "ipl_3", Name: "Six", Family: "ipv6", Enabled: true, Action: "deny"}, {ID: "ipl_4", Name: "Off", Family: "ipv4", Action: "deny"},
 	}
-	b.core.DenyTables = []string{"pfB_Deny_Aggregated_v4", "pfB_Ads_v4", "pfB_Own_v4", "pfB_Six_v6"}
+	b.core.DenyTables = []string{"pfB_Deny_Aggregated_v4", "pfB_Own_v4", "pfB_Ads_v4", "pfB_Six_v6"}
 	b.core.Resources = map[string]pfbtest.Resource{
 		"ip-set/Ads/ipv4":        {Members: "192.0.2.1\n198.51.100.0/24\n"},
 		"ip-set/Own/ipv4":        {Members: "192.0.2.1\n192.0.2.9\n", Kept: []string{"Own_custom_v4"}},
@@ -52,23 +53,26 @@ func TestPfbUnlocks(t *testing.T) {
 
 	// In every list that holds it, the combined one included. 10:05 is 1797761100.
 	answers("POST", pfbUnlocksPath, `{"address":" 192.0.2.1 ","duration":"5m"}`, 200, `{"queued":false}`)
-	first := `{"address":"192.0.2.1","expires":1797761400,"table":"pfB_Deny_Aggregated_v4"},{"address":"192.0.2.1","expires":1797761400,"table":"pfB_Ads_v4"},{"address":"192.0.2.1","expires":1797761400,"table":"pfB_Own_v4"}`
+	first := `{"address":"192.0.2.1","expires":1797761400,"table":"pfB_Deny_Aggregated_v4"},{"address":"192.0.2.1","expires":1797761400,"table":"pfB_Own_v4"},{"address":"192.0.2.1","expires":1797761400,"table":"pfB_Ads_v4"}`
 	asked("unlocks [" + first + "]")
 
 	// Another one leaves the first, and its own text does not matter.
 	b.clock = b.clock.Add(90*time.Second + time.Millisecond)
 	answers("POST", pfbUnlocksPath, `{"address":"2001:DB8:0::1","duration":"1m"}`, 200, `{"queued":false}`)
-	asked("unlocks [" + first + `,{"address":"2001:db8::1","expires":1797761250,"table":"pfB_Six_v6"}]`)
+	asked(`unlocks [{"address":"2001:db8::1","expires":1797761250,"table":"pfB_Six_v6"},` + first + "]")
 	const ads, own = `{"id":"ipl_1","name":"Ads"}`, `{"id":"ipl_2","name":"Own"}`
 	answers("GET", pfbUnlocksPath, "", 200, `{"enabled":true,"queued":false,"unlocks":[`+
 		`{"address":"2001:db8::1","expiresAt":"2026-12-20T10:07:30Z","remainingSeconds":59,"lists":[{"id":"ipl_3","name":"Six"}]},`+
 		`{"address":"192.0.2.1","expiresAt":"2026-12-20T10:10:00Z","remainingSeconds":209,"lists":[`+ads+`,`+own+`]}]}`)
 
-	// Again: the end of all its rows moves, also in a set that no list has any more and that does not hold it.
-	b.core.Unlocks = append(b.core.Unlocks, map[string]any{"address": "192.0.2.1", "table": "pfB_Gone_v4", "expires": 1797761400})
+	// A list that is off or gone is not named. Again: the end moves, and only the sets that hold the address now have a row.
+	b.core.Unlocks = append(b.core.Unlocks, map[string]any{"address": "192.0.2.1", "table": "pfB_Gone_v4", "expires": 1797761400}, map[string]any{"address": "192.0.2.1", "table": "pfB_Off_v4", "expires": 1797761400})
+	if w := call("GET", pfbUnlocksPath, ""); !strings.Contains(w.Body.String(), `"lists":[`+ads+`,`+own+`]`) {
+		t.Fatalf("%s", w.Body)
+	}
 	b.core.Queued = true
 	answers("POST", pfbUnlocksPath, `{"address":"192.0.2.1","duration":"24h"}`, 200, `{"queued":true}`)
-	if took := b.core.Took(); strings.Count(took, `"expires":1797847590`) != 4 || !strings.Contains(took, "2001:db8::1") {
+	if took := b.core.Took(); strings.Count(took, `"expires":1797847590`) != 3 || strings.Contains(took, "Gone") || strings.Contains(took, "Off") || !strings.Contains(took, "2001:db8::1") {
 		t.Fatalf("Core was asked %s", took)
 	}
 	if w := call("GET", pfbUnlocksPath, ""); !strings.Contains(w.Body.String(), `"queued":true`) || !strings.Contains(w.Body.String(), `"lists":[`+ads+`,`+own+`]`) {
@@ -109,9 +113,16 @@ func TestPfbUnlockRefused(t *testing.T) {
 
 	// An own entry holds it: Core refuses, and the message names the list, not the combined one.
 	b.core.Refuse["SetTemporaryIPUnlocks"] = "conflict"
-	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "OWN_ENTRIES", "own entries of: Own.")
-	// Core made its lists anew since: no own entries hold it.
-	refused(`{"address":"198.51.100.4","duration":"5m"}`, 409, "NOT_BLOCKED", "198.51.100.4")
+	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "OWN_ENTRIES", "in a network: Own.")
+	// Ads holds it and has no own entries, and neither has a list that is on with the combined one's: Core is changing them.
+	refused(`{"address":"198.51.100.4","duration":"5m"}`, 409, "LISTS_CHANGE", "198.51.100.4")
+	b.run.settings.IPLists[1].Enabled = false
+	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")
+	b.run.settings.IPLists[1].Enabled = true
+	// Renewed when no set holds it any more.
+	b.core.Unlocks = []map[string]any{{"address": "192.0.2.77", "table": "pfB_Ads_v4", "expires": 1797761400}}
+	refused(`{"address":"192.0.2.77","duration":"5m"}`, 409, "NOT_BLOCKED", "192.0.2.77")
+	b.core.Unlocks = nil
 	b.core.Refuse["SetTemporaryIPUnlocks"] = "unavailable"
 	refused(`{"address":"192.0.2.1","duration":"5m"}`, 503, "PFBLOCKERNG_UNAVAILABLE", "")
 	delete(b.core.Refuse, "SetTemporaryIPUnlocks")
@@ -162,5 +173,43 @@ func TestPfbUnlocksOneAtATime(t *testing.T) {
 	}
 	if took := b.core.Took(); strings.Count(took, `"address":"192.0.2.1"`) != 6 || !strings.Contains(took, "2001:db8::1") {
 		t.Fatalf("Core was asked %s", took)
+	}
+}
+
+// Another address's unlock that ends between the read and the change is left out: Core would refuse them all for it.
+func TestPfbUnlockLeavesOutTheEnded(t *testing.T) {
+	b, call := unlockBench(t)
+	b.core.Unlocks = []map[string]any{{"address": "192.0.2.1", "table": "pfB_Ads_v4", "expires": b.clock.Unix() + 1}, {"address": "198.51.100.1", "table": "pfB_Ads_v4", "expires": b.clock.Unix() + 2}}
+	b.core.Called = func(method string) {
+		if method == "GetResources" {
+			b.clock = b.clock.Add(time.Second)
+		}
+	}
+	if w := call("POST", pfbUnlocksPath, `{"address":"2001:db8::1","duration":"5m"}`); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if took := b.core.Took(); strings.Contains(took, "192.0.2.1") || !strings.Contains(took, "198.51.100.1") {
+		t.Fatalf("Core was asked %s", took)
+	}
+	// One that has ended by the time it is shown has no time left.
+	b.clock = b.clock.Add(time.Hour)
+	if w := call("GET", pfbUnlocksPath, ""); strings.Count(w.Body.String(), `"remainingSeconds":0,`) != 2 {
+		t.Fatalf("%s", w.Body)
+	}
+}
+
+// A client that leaves does not end what it asked for.
+func TestPfbUnlockOutlastsItsClient(t *testing.T) {
+	b, _ := unlockBench(t)
+	ctx, leave := context.WithCancel(t.Context())
+	b.core.Called = func(method string) {
+		if method == "SetTemporaryIPUnlocks" {
+			leave()
+		}
+	}
+	w := httptest.NewRecorder()
+	(&pfbAPI{updates: b.pfbUpdates}).ServeHTTP(w, withActor(httptest.NewRequestWithContext(ctx, http.MethodPost, pfbUnlocksPath, strings.NewReader(`{"address":"192.0.2.1","duration":"5m"}`)), authz.ConfigurationWrite))
+	if w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }

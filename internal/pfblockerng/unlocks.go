@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -36,11 +37,19 @@ func (c Client) Unlocks(ctx context.Context) (Unlocks, error) {
 	return answer, err
 }
 
+// ErrNoAnswer says that Core was asked for a change and did not answer: whether it made it is not known.
+var ErrNoAnswer = errors.New("Core did not answer")
+
 // SetUnlocks makes unlocks the only ones, and says whether that waits. It is Conflict, and changes nothing, when a set does
 // not hold the address of a new one, or holds it for the list's own entries, which Core never opens.
 func (c Client) SetUnlocks(ctx context.Context, unlocks []Unlock) (queued bool, err error) {
 	var answer struct{ Queued bool }
 	err = c.call(ctx, "SetTemporaryIPUnlocks", map[string]any{"unlocks": append([]Unlock{}, unlocks...)}, &answer)
+	_, refused := errors.AsType[Refusal](err)
+	network, _ := errors.AsType[*net.OpError](err)
+	if err != nil && !refused && (network == nil || network.Op != "dial") {
+		err = fmt.Errorf("%w: %w", ErrNoAnswer, err)
+	}
 	return answer.Queued, err
 }
 
@@ -77,16 +86,13 @@ const maxResources = 16
 
 // Holders are those of tables that hold the address, as Core last made them.
 func (c Client) Holders(ctx context.Context, tables []string, address netip.Addr) ([]Holder, error) {
+	family := map[bool]string{true: "/ipv6", false: "/ipv4"}[address.Is6()]
+	tables = slices.DeleteFunc(slices.Clone(tables), func(t string) bool { return !strings.HasSuffix(resource(t), family) })
 	var out []Holder
 	for some := range slices.Chunk(tables, maxResources) {
 		ask := map[string]any{}
 		for _, t := range some {
-			if id := resource(t); id != "" && strings.HasSuffix(id, "/ipv6") == address.Is6() {
-				ask[id] = map[string]any{}
-			}
-		}
-		if len(ask) == 0 {
-			continue
+			ask[resource(t)] = map[string]any{}
 		}
 		var answer struct {
 			Resources map[string]struct {
@@ -100,9 +106,6 @@ func (c Client) Holders(ctx context.Context, tables []string, address netip.Addr
 		}
 		for _, t := range some {
 			id := resource(t)
-			if ask[id] == nil {
-				continue
-			}
 			r, ok := answer.Resources[id]
 			switch {
 			case !ok:

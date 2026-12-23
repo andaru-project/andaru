@@ -49,6 +49,8 @@ type Core struct {
 type Resource struct {
 	Members        string
 	Kept, Unlocked []string
+	// Breaks has the answer end after Members, before its end.
+	Breaks bool
 }
 
 // New serves a Core until the test ends.
@@ -199,6 +201,10 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = io.WriteString(w, res.Members)
+		if res.Breaks {
+			_ = http.NewResponseController(w).Flush()
+			panic(http.ErrAbortHandler)
+		}
 		return
 	default:
 		refuse("not_found")
