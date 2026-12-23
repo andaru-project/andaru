@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -120,6 +121,9 @@ func ctlOperation(args []string, stderr io.Writer) (ctlRequest, error) {
 	if len(args) == 2 && args[0] == "pfblockerng" && args[1] == "update" {
 		req.method, req.path, req.kind, req.status = "POST", "/api/v1/pfblockerng/update", "accepted", 202
 		return req, nil
+	}
+	if len(args) >= 2 && args[0] == "pfblockerng" {
+		return unlockOperation(req, args[1:])
 	}
 	if len(args) < 2 {
 		return req, errUsage
@@ -547,6 +551,38 @@ func runCtl(ctx context.Context, socket string, args []string, stdin io.Reader, 
 	}
 	return 0
 }
+
+// unlockOperation is andaru ctl pfblockerng unlocks, unlock ADDRESS [DURATION] and lock ADDRESS. The engine says which
+// durations there are.
+func unlockOperation(req ctlRequest, args []string) (ctlRequest, error) {
+	const path = "/api/v1/pfblockerng/unlocks"
+	if len(args) == 1 && args[0] == "unlocks" {
+		req.path, req.kind = path, "unlocks"
+		return req, nil
+	}
+	if len(args) < 2 {
+		return req, errUsage
+	}
+	address, err := netip.ParseAddr(args[1])
+	if err != nil {
+		return req, errUsage
+	}
+	req.kind = "queued"
+	switch {
+	case args[0] == "unlock" && len(args) <= 3:
+		duration := "5m"
+		if len(args) == 3 {
+			duration = args[2]
+		}
+		req.method, req.path = "POST", path
+		req.payload, err = json.Marshal(map[string]string{"address": address.String(), "duration": duration})
+		return req, err
+	case args[0] == "lock" && len(args) == 2:
+		req.method, req.path = "DELETE", path+"/"+url.PathEscape(address.String())
+		return req, nil
+	}
+	return req, errUsage
+}
 func validVersion(v config.Version) bool { _, e := config.ParseVersion(string(v)); return e == nil }
 func validObject(v config.ObjectView) bool {
 	if !validVersion(v.Version) || v.Version == "0" {
@@ -586,6 +622,12 @@ func validEnvelope(kind string, body []byte) bool {
 	case "pfblockerng":
 		var lists []json.RawMessage
 		return json.Unmarshal(document["lists"], &lists) == nil && lists != nil
+	case "unlocks":
+		var unlocks []json.RawMessage
+		return json.Unmarshal(document["unlocks"], &unlocks) == nil && unlocks != nil
+	case "queued":
+		var queued *bool
+		return json.Unmarshal(document["queued"], &queued) == nil && queued != nil
 	case "accepted":
 		var ok bool
 		return json.Unmarshal(document["ok"], &ok) == nil && ok

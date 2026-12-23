@@ -261,9 +261,12 @@ Commands:
           last update asked for the entry, the engine refuses with
           RATE_LIMITED and says how long to wait
 `},
-	{"pfblockerng", "Show pfBlockerNG's state; update its lists now",
+	{"pfblockerng", "Show pfBlockerNG's state; update its lists; unlock an address",
 		`usage: andaru ctl pfblockerng
        andaru ctl pfblockerng update
+       andaru ctl pfblockerng unlocks
+       andaru ctl pfblockerng unlock ADDRESS [1m|5m|15m|1h|24h]
+       andaru ctl pfblockerng lock ADDRESS
 `, `
 Without a command, prints as JSON on stdout whether pfBlockerNG runs, its
 last Update, whether a confirmed change still waits for one, each feed's
@@ -294,6 +297,16 @@ Commands:
           Refused while an Update runs (UPDATE_RUNS), while an apply awaits
           its confirmation (APPLY_PENDING) and while no list is on
           (PFBLOCKERNG_OFF)
+  unlocks Print as JSON the addresses that a list blocks and that are let
+          through for a while, each with the lists and its end. queued says
+          that the last change waits for a running Update or for Outpost,
+          and then happens by itself
+  unlock  Let one blocked address through for a while, 5m if no duration is
+          given, in every list that blocks it. It acts at once and changes
+          no list. Refused when no list that blocks holds the address
+          (NOT_BLOCKED) and when it is typed in a list's own entries
+          (OWN_ENTRIES)
+  lock    End an unlock before its time: the address is blocked again
 `},
 	{"openapi", "Print the engine API's OpenAPI description",
 		"usage: andaru ctl openapi\n", ""},

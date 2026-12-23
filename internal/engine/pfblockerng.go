@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -96,10 +97,12 @@ type pfbLive struct {
 type pfbUpdates struct {
 	// looking is held by a look and by what an API request does. The state is under it.
 	looking chan struct{}
-	path    string
-	core    pfblockerng.Client
-	file    func() (pfbFile, error)
-	live    func(context.Context) (pfbLive, error)
+	// unlocking is held from the read of the temporary unlocks to their change.
+	unlocking sync.Mutex
+	path      string
+	core      pfblockerng.Client
+	file      func() (pfbFile, error)
+	live      func(context.Context) (pfbLive, error)
 	// damaged says the loaded filter's lists are empty because a file does not read.
 	damaged func() bool
 	// updated hears of each Update that ended.

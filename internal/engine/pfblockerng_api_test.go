@@ -156,6 +156,43 @@ func TestPfbUpdateNowIsAudited(t *testing.T) {
 	}
 }
 
+// An unlock is audited with its address and how long, and its early end with the address.
+func TestPfbUnlocksAreAudited(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("audit store requires root")
+	}
+	stateDir := filepath.Join(t.TempDir(), "state")
+	if err := os.Mkdir(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	audits, err := audit.Open(t.Context(), stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer audits.Close()
+	b, _ := unlockBench(t)
+	a := &pfbAPI{updates: b.pfbUpdates, audits: audits}
+	for _, r := range []*http.Request{
+		httptest.NewRequest(http.MethodPost, pfbUnlocksPath, strings.NewReader(`{"address":"2001:DB8::1","duration":"24h"}`)),
+		httptest.NewRequest(http.MethodDelete, pfbUnlockPath+"2001:db8::1", nil), httptest.NewRequest(http.MethodDelete, pfbUnlockPath+"2001:db8::1", nil),
+	} {
+		a.ServeHTTP(httptest.NewRecorder(), withActor(r, authz.ConfigurationWrite))
+	}
+	events, err := audits.ListEvents(t.Context(), 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range events {
+		if e.Result != audit.ResultPending {
+			got = append(got, string(e.Action)+" "+e.Target+" "+string(e.Result))
+		}
+	}
+	if want := []string{"pfblockerng.unlocked 2001:db8::1 24h success", "pfblockerng.locked 2001:db8::1 success", "pfblockerng.locked 2001:db8::1 failure"}; !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
+	}
+}
+
 // A list's countries are no feeds to the administrator: they are shown where they fail only, by their codes.
 func TestPfbStatusOfCountries(t *testing.T) {
 	b := newPfbBench(t)

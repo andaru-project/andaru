@@ -11,13 +11,14 @@ andaru ctl [\-\-socket PATH] COMMAND [ARGUMENTS]
 Read and change Andaru\(aqs configuration through the running engine. Success is JSON on stdout, except for management, ssh and factory\-reset, which print text; diagnostics go to stderr.
 .SH COMMANDS
 .nf
+.in 0
   links          Show the host\(aqs network interfaces and their addresses
   prefixes       Show the delegated IPv6 prefixes and how they are used
   leases         Show the DHCPv4 and DHCPv6 leases
   lldp           Show live LLDP neighbors discovered on host interfaces
   offloads       Show the live offloads of the Ethernet devices
   ddns           Show the dynamic DNS entries\(aq state; update one now
-  pfblockerng    Show pfBlockerNG\(aqs state; update its lists now
+  pfblockerng    Show pfBlockerNG\(aqs state; update its lists; unlock an address
   openapi        Print the engine API\(aqs OpenAPI description
   config         Read and change the saved configuration
   versions       List the saved versions and show one
@@ -33,6 +34,7 @@ Read and change Andaru\(aqs configuration through the running engine. Success is
   ssh            Turn SSH on or off; set its port, sign\-in and segments
   factory\-reset  Install the running image afresh, with the LAN kept
 .fi
+.in
 .SH OPTIONS
 .nf
   \-\-socket PATH  absolute local engine socket path
@@ -112,10 +114,13 @@ Commands:
 .SS andaru ctl pfblockerng
 .nf
 .in 0
-Show pfBlockerNG\(aqs state; update its lists now.
+Show pfBlockerNG\(aqs state; update its lists; unlock an address.
 
 usage: andaru ctl pfblockerng
        andaru ctl pfblockerng update
+       andaru ctl pfblockerng unlocks
+       andaru ctl pfblockerng unlock ADDRESS [1m|5m|15m|1h|24h]
+       andaru ctl pfblockerng lock ADDRESS
 
 Without a command, prints as JSON on stdout whether pfBlockerNG runs, its
 last Update, whether a confirmed change still waits for one, each feed\(aqs
@@ -146,6 +151,16 @@ Commands:
           Refused while an Update runs (UPDATE_RUNS), while an apply awaits
           its confirmation (APPLY_PENDING) and while no list is on
           (PFBLOCKERNG_OFF)
+  unlocks Print as JSON the addresses that a list blocks and that are let
+          through for a while, each with the lists and its end. queued says
+          that the last change waits for a running Update or for Outpost,
+          and then happens by itself
+  unlock  Let one blocked address through for a while, 5m if no duration is
+          given, in every list that blocks it. It acts at once and changes
+          no list. Refused when no list that blocks holds the address
+          (NOT_BLOCKED) and when it is typed in a list\(aqs own entries
+          (OWN_ENTRIES)
+  lock    End an unlock before its time: the address is blocked again
 .fi
 .in
 .SS andaru ctl openapi

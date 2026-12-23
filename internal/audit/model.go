@@ -99,6 +99,8 @@ const (
 	ActionUPnPMappingsCleared    Action = "upnp.mappings_cleared"
 	ActionDDNSUpdate             Action = "ddns.update"
 	ActionPfBlockerNGUpdate      Action = "pfblockerng.update"
+	ActionPfBlockerNGUnlocked    Action = "pfblockerng.unlocked"
+	ActionPfBlockerNGLocked      Action = "pfblockerng.locked"
 	ActionSyncSettingsChanged    Action = "sync.settings_changed"
 	ActionSyncIdentityGenerated  Action = "sync.identity_generated"
 	ActionSyncEnabled            Action = "sync.enabled"
@@ -303,6 +305,8 @@ var actionRules = map[Action]actionRule{
 	ActionUPnPMappingsCleared:    {category: CategoryGeneral},
 	ActionDDNSUpdate:             {category: CategoryGeneral},
 	ActionPfBlockerNGUpdate:      {category: CategoryGeneral},
+	ActionPfBlockerNGUnlocked:    {category: CategoryGeneral},
+	ActionPfBlockerNGLocked:      {category: CategoryGeneral},
 	ActionSyncSettingsChanged:    {category: CategoryProtected},
 	ActionSyncIdentityGenerated:  {category: CategoryProtected},
 	ActionSyncEnabled:            {category: CategoryProtected},
@@ -404,6 +408,11 @@ func validTarget(action Action, target string) bool {
 		return objectTarget(target, "ddn_")
 	case ActionPfBlockerNGUpdate:
 		return target == "pfblockerng"
+	case ActionPfBlockerNGUnlocked: // the address and how long
+		address, duration, _ := strings.Cut(target, " ")
+		return plainAddress(address) && unlockDuration.MatchString(duration)
+	case ActionPfBlockerNGLocked:
+		return plainAddress(target)
 	case ActionSecretExported:
 		return target == "sync-identity"
 	case ActionSyncSettingsChanged: // a role change names the new role; an allowed signer added (+) or removed (-), its principal and key fingerprint; a confirmed head, "history" and the commit; a kept one, "keep" and the head; a new history, "reset"
@@ -421,6 +430,12 @@ func objectTarget(target string, prefixes ...string) bool {
 		}
 	}
 	return false
+}
+
+// plainAddress reports whether target is one IP address, in its canonical text and without a zone.
+func plainAddress(target string) bool {
+	a, err := netip.ParseAddr(target)
+	return err == nil && a.Zone() == "" && a.String() == target
 }
 
 func validActor(actor authz.Actor) bool {
@@ -458,6 +473,7 @@ func canonicalPositiveUint(value string) bool {
 
 var (
 	accountIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	unlockDuration   = regexp.MustCompile(`^[1-9][0-9]?[mh]$`)
 	// syncHistoryTarget is a diverged head an administrator confirmed: its full hash, SHA-1 or SHA-256.
 	syncHistoryTarget = regexp.MustCompile(`^(history|keep) [0-9a-f]{40}([0-9a-f]{24})?$`)
 	// syncSignerTarget is gitsync's principal pattern after the sign, then an SSH key's SHA256 fingerprint.
