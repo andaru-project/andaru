@@ -668,6 +668,14 @@ describe('PfbIPScreen', () => {
     await edit(first);
     await waitFor(() => expect(matches).toHaveLength(1));
     await waitFor(() => expect(reads).toBe(2));
+    if (first === 'General') {
+      // The list editor goes by it too.
+      fireEvent.click(screen.getByRole('tab', { name: /^IPv4/ }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+      expect(within(await screen.findByRole('dialog')).getByText('Deny lists come after your own rules')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
     await edit(second);
     await waitFor(() => expect(matches).toEqual(['"pfblockerng.ipSettings.4"', '"pfblockerng.ipSettings.5"']));
   });

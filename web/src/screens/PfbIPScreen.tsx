@@ -148,7 +148,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   // of each set's file.
   const counters = usePolledResource(useCallback(() => (statusRead ? api.ruleCounters() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost, 15_000);
   const saved = async () => { onSaved(); await Promise.all([resource.reload(), status.reload()]); };
-  // What a settings save answered stands for both forms until a read made after it lands: a form shown in between
+  // What a settings save answered stands on every tab until a read made after it lands: a form shown in between
   // starts from it, not from the read before the save.
   const [answer, setAnswer] = useState<LoadedSettings>();
   const settingsOf = (read: LoadedSettings) => (answer && read.seq <= answer.seq ? answer : read);
@@ -194,7 +194,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
             {counters.error && counters.data && <Alert color="orange" role="alert" title={t('common.countersStale')} mb="sm">{counters.error}</Alert>}
             <Loaded resource={resource} what={t('pfb.ip.what')}>
               {(data) => (
-                <Lists api={api} family={family} data={data} status={status.data} statusRead={statusRead} statusPending={status.loading && !status.data} canWrite={canWrite} timeZone={timeZone} counters={counters.data} open={tab === search.get('family') ? linked : undefined}
+                <Lists api={api} family={family} data={{ ...data, settings: settingsOf(data.settings) }} status={status.data} statusRead={statusRead} statusPending={status.loading && !status.data} canWrite={canWrite} timeZone={timeZone} counters={counters.data} open={tab === search.get('family') ? linked : undefined}
                   onSaved={saved} onReload={resource.reload} onGeneral={() => { setLinked(undefined); setTab('general'); }} onSessionLost={onSessionLost} />
               )}
             </Loaded>
