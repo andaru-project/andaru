@@ -515,7 +515,7 @@ func TestFailingChannelRaisesItsNotification(t *testing.T) {
 	b.run(&Service{RetryFor: 100 * time.Millisecond, Backoff: func(int) time.Duration { return 20 * time.Millisecond }})
 	for _, id := range []string{"e1", "e2"} {
 		b.publish(job(id+":ch", "ch", deadURL))
-		b.waitQueued(1)
+		b.caughtUp() // queued by now, or given up already
 		b.waitQueued(0)
 	}
 	b.bus.Settle() // a job is given up, and raises what it raises, before it leaves the queue
@@ -537,7 +537,7 @@ func TestSecretsFailureReachesTheChannelNoticeAsAMessage(t *testing.T) {
 	b.run(&Service{RetryFor: 100 * time.Millisecond, Backoff: func(int) time.Duration { return 20 * time.Millisecond }})
 	for _, id := range []string{"e1", "e2", "e3"} {
 		b.publishNaming(job(id+":ch", "ch", "https://hooks.example/"), false)
-		b.waitQueued(1)
+		b.caughtUp() // queued by now, or given up already
 		b.waitQueued(0)
 	}
 	r := b.wantRaised(notify.RaisedType, "channel/ch")
