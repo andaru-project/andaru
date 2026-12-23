@@ -188,6 +188,11 @@ func TestPfbUnlocksAreAudited(t *testing.T) {
 		a.ServeHTTP(httptest.NewRecorder(), withActor(httptest.NewRequest(http.MethodPost, pfbUnlocksPath, strings.NewReader(`{"address":"192.0.2.1","duration":"5m"}`)), authz.ConfigurationWrite))
 	}
 	unlock()
+	b.core.Called = nil
+	b.core.Refuse["SetTemporaryIPUnlocks"] = "unavailable" // some of the sets may let it through
+	unlock()
+	b.core.Refuse["SetTemporaryIPUnlocks"] = "conflict"
+	unlock()
 	b.core.Stop()
 	unlock()
 	events, err := audits.ListEvents(t.Context(), 0, 20)
@@ -201,7 +206,8 @@ func TestPfbUnlocksAreAudited(t *testing.T) {
 		}
 	}
 	if want := []string{"pfblockerng.unlocked 2001:db8::1 24h success", "pfblockerng.locked 2001:db8::1 success", "pfblockerng.locked 2001:db8::1 failure",
-		"pfblockerng.unlocked 192.0.2.1 5m unavailable", "pfblockerng.unlocked 192.0.2.1 5m failure"}; !slices.Equal(got, want) {
+		"pfblockerng.unlocked 192.0.2.1 5m unavailable", "pfblockerng.unlocked 192.0.2.1 5m unavailable",
+		"pfblockerng.unlocked 192.0.2.1 5m failure", "pfblockerng.unlocked 192.0.2.1 5m failure"}; !slices.Equal(got, want) {
 		t.Fatalf("%q", got)
 	}
 }

@@ -29,12 +29,16 @@ func TestClientUnlocks(t *testing.T) {
 		t.Fatalf("%+v %v", u, err)
 	}
 	core.Called = func(string) { panic(http.ErrAbortHandler) }
-	if _, err := c.SetUnlocks(t.Context(), nil); !errors.Is(err, pfblockerng.ErrNoAnswer) {
+	if _, err := c.SetUnlocks(t.Context(), nil); !errors.Is(err, pfblockerng.ErrUncertain) {
 		t.Fatalf("Core may have it: %v", err)
 	}
 	core.Called = nil
+	core.Refuse["SetTemporaryIPUnlocks"] = "unavailable" // also when only some of the sets let the address through
+	if _, err := c.SetUnlocks(t.Context(), nil); !errors.Is(err, pfblockerng.ErrUncertain) {
+		t.Fatalf("Core may have made some of it: %v", err)
+	}
 	core.Refuse["SetTemporaryIPUnlocks"] = "conflict"
-	if _, err := c.SetUnlocks(t.Context(), nil); !errors.Is(err, pfblockerng.Conflict) || errors.Is(err, pfblockerng.ErrNoAnswer) {
+	if _, err := c.SetUnlocks(t.Context(), nil); !errors.Is(err, pfblockerng.Conflict) || errors.Is(err, pfblockerng.ErrUncertain) {
 		t.Fatalf("%v", err)
 	}
 	core.Answer["GetTemporaryIPUnlocks"] = `{}` // taken for none, the next change would end them all
@@ -51,7 +55,7 @@ func TestClientHolders(t *testing.T) {
 		"ip-set/Own/ipv4":        {Members: "192.0.2.1\n", Kept: []string{"Own_custom_v4"}},
 		"ip-set/Open/ipv4":       {Members: "203.0.113.9\n", Unlocked: []string{"192.0.2.1"}},
 		"ip-set/Six_v4/ipv6":     {Members: "2001:db8::/48\n"},
-		"ip-aggregate/deny/ipv4": {Members: "192.0.2.0/31\n"},
+		"ip-aggregate/deny/ipv4": {Members: "192.0.2.0/31\n", Kept: []string{"Own_custom_v4"}},
 	}
 	tables := []string{"pfB_Ads_v4", "pfB_Own_v4", "pfB_Open_v4", "pfB_Six_v4_v6", "pfB_Deny_Aggregated_v4", "pfB_NeverMade_v4", "crowdsec_v4", "pfB_x"}
 	for i := range 20 { // more than Core describes at once

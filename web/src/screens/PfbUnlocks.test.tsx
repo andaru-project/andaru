@@ -190,6 +190,19 @@ describe('UnlocksSection', () => {
     expect(screen.getByLabelText('For')).toHaveDisplayValue('1 hour');
   });
 
+  it('sends no unlock while another change is sent', async () => {
+    let done: (response: Response) => void = () => {};
+    const fetch = fetchRoutes({ [path]: view([one]), [`DELETE ${path}/192.0.2.1`]: () => new Promise<Response>((resolve) => { done = resolve; }) });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Block again: 192.0.2.1' }));
+    await waitFor(() => expect(sent(fetch, 'DELETE')).toHaveLength(1));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.type(screen.getByLabelText('Blocked address'), '192.0.2.2{Enter}');
+    done(jsonResponse(200, { queued: false }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled());
+    expect(sent(fetch, 'POST')).toHaveLength(0);
+  });
+
   it('takes odd answers, and does not say that nothing is unlocked while the read fails', async () => {
     let answer: () => Response = () => jsonResponse(200, { enabled: true, queued: false, unlocks: null });
     fetchRoutes({ [path]: () => answer() });

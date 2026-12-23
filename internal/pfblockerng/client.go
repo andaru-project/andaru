@@ -40,6 +40,8 @@ const (
 	// Conflict refuses an Update while one runs, and an unlock that Core cannot carry out.
 	Conflict Refusal = "conflict"
 	notFound Refusal = "not_found"
+	// invalidArgument refuses what does not read. Nothing was changed.
+	invalidArgument Refusal = "invalid_argument"
 )
 
 // UpdateState is the last Update of Core's, or the one that runs; the zero value is none.

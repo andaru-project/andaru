@@ -118,7 +118,13 @@ func TestPfbUnlockRefused(t *testing.T) {
 	refused(`{"address":"198.51.100.4","duration":"5m"}`, 409, "LISTS_CHANGE", "198.51.100.4")
 	b.run.settings.IPLists[1].Enabled = false
 	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")
+	// Ads has own entries too, but the one that holds the address may be that of the list that is off.
+	ads := b.core.Resources["ip-set/Ads/ipv4"]
+	b.core.Resources["ip-set/Ads/ipv4"] = pfbtest.Resource{Members: "192.0.2.9\n", Kept: []string{"Ads_custom_v4"}}
+	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")
 	b.run.settings.IPLists[1].Enabled = true
+	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "OWN_ENTRIES", "in a network: Ads, Own.")
+	b.core.Resources["ip-set/Ads/ipv4"] = ads
 	// Renewed when no set holds it any more.
 	b.core.Unlocks = []map[string]any{{"address": "192.0.2.77", "table": "pfB_Ads_v4", "expires": 1797761400}}
 	refused(`{"address":"192.0.2.77","duration":"5m"}`, 409, "NOT_BLOCKED", "192.0.2.77")

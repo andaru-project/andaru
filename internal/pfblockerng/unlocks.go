@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -37,23 +36,21 @@ func (c Client) Unlocks(ctx context.Context) (Unlocks, error) {
 	return answer, err
 }
 
-// ErrNoAnswer says that Core was asked for a change and did not answer: whether it made it is not known.
-var ErrNoAnswer = errors.New("Core did not answer")
+// ErrUncertain says that Core may have made a change that it was asked for: it did not answer, or failed on the way.
+var ErrUncertain = errors.New("Core may have made the change")
 
 // SetUnlocks makes unlocks the only ones, and says whether that waits. It is Conflict, and changes nothing, when a set does
 // not hold the address of a new one, or holds it for the list's own entries, which Core never opens.
 func (c Client) SetUnlocks(ctx context.Context, unlocks []Unlock) (queued bool, err error) {
 	var answer struct{ Queued bool }
 	err = c.call(ctx, "SetTemporaryIPUnlocks", map[string]any{"unlocks": append([]Unlock{}, unlocks...)}, &answer)
-	_, refused := errors.AsType[Refusal](err)
-	network, _ := errors.AsType[*net.OpError](err)
-	if err != nil && !refused && (network == nil || network.Op != "dial") {
-		err = fmt.Errorf("%w: %w", ErrNoAnswer, err)
+	if err != nil && !errors.Is(err, Conflict) && !errors.Is(err, invalidArgument) {
+		err = fmt.Errorf("%w: %w", ErrUncertain, err)
 	}
 	return answer.Queued, err
 }
 
-// Holder is a set that holds an address, also one that lets it through for now. Own says that the set has entries of a
+// Holder is a set that holds an address, also one that lets it through for now. Own says that the set is a list's and has entries of a
 // list's own, whether or not the address is among them.
 type Holder struct {
 	Table string
@@ -123,7 +120,7 @@ func (c Client) Holders(ctx context.Context, tables []string, address netip.Addr
 				}
 			}
 			if held {
-				out = append(out, Holder{t, len(r.Metadata.Kept) > 0})
+				out = append(out, Holder{t, len(r.Metadata.Kept) > 0 && strings.HasPrefix(id, "ip-set/")})
 			}
 		}
 	}

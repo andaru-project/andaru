@@ -154,9 +154,14 @@ func (u *pfbUpdates) letThrough(ctx context.Context, address netip.Addr, d time.
 	}
 	var own errPfbOwnEntries
 	for _, h := range holders {
-		if l := lists[h.Table]; l != nil && h.Own {
-			own = append(own, l.Name)
+		if !h.Own {
+			continue
 		}
+		l := lists[h.Table]
+		if l == nil { // switched off, with its Update still to come: the entry may be this one's
+			return false, errPfbListsChange
+		}
+		own = append(own, l.Name)
 	}
 	if own == nil {
 		return false, errPfbListsChange
@@ -286,7 +291,7 @@ func (a *pfbAPI) changeUnlock(w http.ResponseWriter, r *http.Request, action aud
 		return
 	}
 	result := audit.ResultFailure
-	if errors.Is(err, pfblockerng.ErrNoAnswer) {
+	if errors.Is(err, pfblockerng.ErrUncertain) {
 		result = audit.ResultUnavailable // whether Core did it is not known
 	}
 	finish(result)
