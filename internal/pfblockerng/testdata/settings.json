@@ -103,7 +103,7 @@
             "postScript": "",
             "preScript": "ip_pre_pfB_AWS_EU.star",
             "statesRemoval": true,
-            "suppressionCidr": 16,
+            "suppressionCidr": 20,
             "updateFrequency": "EveryDay",
             "whoisConvert": false
           },
@@ -231,6 +231,9 @@
         "suppressionV6": [
           {
             "cidr": "2001:db8::/48"
+          },
+          {
+            "cidr": "2001:db8:1::5/128"
           }
         ]
       }
@@ -268,5 +271,5 @@
       }
     }
   },
-  "revision": 911339131169206
+  "revision": 62156475735025
 }

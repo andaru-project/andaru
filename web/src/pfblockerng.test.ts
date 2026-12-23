@@ -97,7 +97,7 @@ describe('pfblockerng', () => {
     });
     const lost = { ...stored, isSet: false, unresolved: true };
     expect(settingsPayload({ ...saved, proxy: { url: 'http://proxy:3128', password: lost }, ipinfoToken: lost }, {})).toMatchObject({ proxy: { url: 'http://proxy:3128', password: {} }, ipinfoToken: {} });
-    // Without saved settings, Core's defaults are written.
+    // Without saved settings, Core's defaults are written, with pfSense's limits of a fresh install.
     expect(settingsPayload(null, {})).toEqual({ place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true, suppressionLimitV4: 8, suppressionLimitV6: 32 });
   });
 

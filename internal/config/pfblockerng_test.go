@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -87,7 +89,8 @@ func TestPfBlockerNGAccepted(t *testing.T) {
 		"allowedHosts": []any{"192.168.0.0/16", "fd00::1"}, "proxy": map[string]any{"url": "http://proxy.example:3128", "username": "u", "password": map[string]any{"secret": "pp"}},
 		"ipinfoToken": map[string]any{"secret": "it"}, "suppressionLimitV4": 17, "suppressionLimitV6": 64, "killStates": true,
 		"reputation": map[string]any{"max": true, "maxLimit": 1, "pMax": false, "pMaxLimit": 50},
-		// The same network in each family, an address alone, and one written with its host bits.
+		// In each family an address alone and a network, the IPv4 one written with its host bits; the IPv6 address
+		// lies in the IPv6 network, and is no duplicate of it.
 		"suppressed": []any{map[string]any{"address": "192.0.2.7", "description": "Our office"}, map[string]any{"address": "10.1.0.0/8"},
 			map[string]any{"address": "2001:db8::/32"}, map[string]any{"address": "2001:db8::1"}}})
 	got := accepted(t, d).PfBlockerNG
@@ -187,33 +190,72 @@ func TestPfBlockerNGRefused(t *testing.T) {
 	refusedAt(t, d, "/pfblockerng/ipSettings/maxFailures")
 	const settings = "/pfblockerng/ipSettings"
 	entry := func(address string) map[string]any { return map[string]any{"address": address} }
+	reputation := func(change map[string]any) map[string]any {
+		r := map[string]any{"max": false, "maxLimit": 5, "pMax": false, "pMaxLimit": 50}
+		for k, v := range change {
+			if v == nil {
+				delete(r, k)
+			} else {
+				r[k] = v
+			}
+		}
+		return map[string]any{"reputation": r}
+	}
+	rows := make([]any, 4097)
+	for i := range rows {
+		rows[i] = entry(fmt.Sprintf("10.%d.%d.0/24", i/256, i%256))
+	}
 	for name, c := range map[string]struct {
 		fields map[string]any
 		path   string
+		key    msg.Key // the message's key, where it is checked
 	}{
-		"no suppression switch":    {map[string]any{"suppression": nil}, settings},
-		"IPv4 wider than /8":       {map[string]any{"suppressed": []any{entry("10.0.0.0/7")}}, settings + "/suppressed/0/address"},
-		"IPv4-mapped IPv6":         {map[string]any{"suppressed": []any{entry("::ffff:10.0.0.0/104")}}, settings + "/suppressed/0/address"},
-		"IPv6 wider than /32":      {map[string]any{"suppressed": []any{entry("192.0.2.1"), entry("2001:db8::/31")}}, settings + "/suppressed/1/address"},
-		"a name":                   {map[string]any{"suppressed": []any{entry("host.example")}}, settings + "/suppressed/0/address"},
-		"a zone":                   {map[string]any{"suppressed": []any{entry("fe80::1%eth0")}}, settings + "/suppressed/0/address"},
-		"the same network twice":   {map[string]any{"suppressed": []any{entry("192.0.2.0/24"), entry("192.0.2.9/24")}}, settings + "/suppressed/1/address"},
-		"a control character":      {map[string]any{"suppressed": []any{map[string]any{"address": "192.0.2.1", "description": "a\nb"}}}, settings + "/suppressed/0/description"},
-		"Core's field names":       {map[string]any{"suppressed": []any{map[string]any{"cidr": "192.0.2.1/32"}}}, settings + "/suppressed/0"},
-		"IPv4 limit above 17":      {map[string]any{"suppressionLimitV4": 18}, settings + "/suppressionLimitV4"},
-		"IPv6 limit above 64":      {map[string]any{"suppressionLimitV6": 65}, settings + "/suppressionLimitV6"},
-		"a reputation limit of 0":  {map[string]any{"reputation": map[string]any{"max": false, "maxLimit": 0, "pMax": false, "pMaxLimit": 50}}, settings + "/reputation/maxLimit"},
-		"a reputation limit of 51": {map[string]any{"reputation": map[string]any{"max": false, "maxLimit": 5, "pMax": true, "pMaxLimit": 51}}, settings + "/reputation/pMaxLimit"},
-		"a mode without its limit": {map[string]any{"reputation": map[string]any{"max": true, "pMax": false, "pMaxLimit": 50}}, settings + "/reputation"},
+		"no suppression switch":    {map[string]any{"suppression": nil}, settings, ""},
+		"IPv4 wider than /8":       {map[string]any{"suppressed": []any{entry("10.0.0.0/7")}}, settings + "/suppressed/0/address", pfblockerngSuppressedAddress},
+		"IPv4-mapped IPv6":         {map[string]any{"suppressed": []any{entry("::ffff:10.0.0.0/104")}}, settings + "/suppressed/0/address", ""},
+		"IPv6 wider than /32":      {map[string]any{"suppressed": []any{entry("192.0.2.1"), entry("2001:db8::/31")}}, settings + "/suppressed/1/address", ""},
+		"a name":                   {map[string]any{"suppressed": []any{entry("host.example")}}, settings + "/suppressed/0/address", ""},
+		"a zone":                   {map[string]any{"suppressed": []any{entry("fe80::1%eth0")}}, settings + "/suppressed/0/address", ""},
+		"the same network twice":   {map[string]any{"suppressed": []any{entry("192.0.2.0/24"), entry("192.0.2.9/24")}}, settings + "/suppressed/1/address", fieldPrefixDuplicate},
+		"a control character":      {map[string]any{"suppressed": []any{map[string]any{"address": "192.0.2.1", "description": "a\nb"}}}, settings + "/suppressed/0/description", ""},
+		"Core's field names":       {map[string]any{"suppressed": []any{map[string]any{"cidr": "192.0.2.1/32"}}}, settings + "/suppressed/0", ""},
+		"IPv4 limit above 17":      {map[string]any{"suppressionLimitV4": 18}, settings + "/suppressionLimitV4", ""},
+		"IPv6 limit above 64":      {map[string]any{"suppressionLimitV6": 65}, settings + "/suppressionLimitV6", ""},
+		"a reputation limit of 0":  {map[string]any{"reputation": map[string]any{"max": false, "maxLimit": 0, "pMax": false, "pMaxLimit": 50}}, settings + "/reputation/maxLimit", ""},
+		"a reputation limit of 51": {map[string]any{"reputation": map[string]any{"max": false, "maxLimit": 5, "pMax": true, "pMaxLimit": 51}}, settings + "/reputation/pMaxLimit", ""},
+		"a mode without its limit": {map[string]any{"reputation": map[string]any{"max": true, "pMax": false, "pMaxLimit": 50}}, settings + "/reputation", ""},
+		"a negative IPv4 limit":    {map[string]any{"suppressionLimitV4": -1}, settings + "/suppressionLimitV4", ""},
+		"a negative IPv6 limit":    {map[string]any{"suppressionLimitV6": -1}, settings + "/suppressionLimitV6", ""},
+		"a Max limit of 51":        {reputation(map[string]any{"maxLimit": 51}), settings + "/reputation/maxLimit", ""},
+		"a pMax limit of 0":        {reputation(map[string]any{"pMaxLimit": 0}), settings + "/reputation/pMaxLimit", ""},
+		"no max":                   {reputation(map[string]any{"max": nil}), settings + "/reputation", ""},
+		"no maxLimit":              {reputation(map[string]any{"maxLimit": nil}), settings + "/reputation", ""},
+		"no pMax":                  {reputation(map[string]any{"pMax": nil}), settings + "/reputation", ""},
+		"no pMaxLimit":             {reputation(map[string]any{"pMaxLimit": nil}), settings + "/reputation", ""},
+		"dMax":                     {reputation(map[string]any{"dMax": true}), settings + "/reputation", ""},
+		"a key beside an address":  {map[string]any{"suppressed": []any{map[string]any{"address": "192.0.2.1", "cidr": "192.0.2.1/32"}}}, settings + "/suppressed/0", ""},
+		"a description too long":   {map[string]any{"suppressed": []any{map[string]any{"address": "192.0.2.1", "description": strings.Repeat("a", 4097)}}}, settings + "/suppressed/0/description", ""},
+		"4097 addresses":           {map[string]any{"suppressed": rows}, settings + "/suppressed", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := pfbFixture(t)
 			d["pfblockerng"].(map[string]any)["ipSettings"] = pfbSettingsMap(c.fields)
-			refusedAt(t, d, c.path)
+			refusedKey(t, d, c.path, c.key)
 		})
 	}
 	refusedAt(t, pfbFixture(t, pfbListMap(map[string]any{"suppressionLimit": 33})), "/pfblockerng/ipLists/0/suppressionLimit")
-	refusedAt(t, pfbFixture(t, pfbListMap(map[string]any{"family": "ipv6", "suppressionLimit": 16})), "/pfblockerng/ipLists/0/suppressionLimit")
+	refusedAt(t, pfbFixture(t, pfbListMap(map[string]any{"suppressionLimit": -1})), "/pfblockerng/ipLists/0/suppressionLimit")
+	refusedKey(t, pfbFixture(t, pfbListMap(map[string]any{"family": "ipv6", "suppressionLimit": 16})), "/pfblockerng/ipLists/0/suppressionLimit", pfblockerngLimitIPv4Only)
+}
+
+// refusedKey is refusedAt that also checks the message's key, unless key is empty.
+func refusedKey(t *testing.T, d map[string]any, path string, key msg.Key) {
+	t.Helper()
+	_, e := decodeMap(t, d)
+	ve, _ := e.(validationError)
+	if !slices.ContainsFunc(ve, func(f FieldError) bool { return f.Path == path && (key == "" || f.Key == string(key)) }) {
+		t.Fatalf("error %v; fields %+v; want %s %s", e, ve, path, key)
+	}
 }
 
 // A rule may name an alias list that is on, and a combined set that is made; never left out, as both start empty.

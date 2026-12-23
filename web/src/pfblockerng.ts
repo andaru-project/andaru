@@ -289,7 +289,8 @@ function rulePayload(r: PfbRuleDraft): PfbListRule {
   };
 }
 
-// listPayload is the list to write. What does not apply to its action or a feed's format is left out.
+// listPayload is the list to write. What does not apply to its action or a feed's format is left out, but for an IPv4
+// list's limit and Kill States, which are kept whatever the action.
 export function listPayload(d: PfbListDraft): Omit<PfbIPList, 'id'> {
   const alias = d.action === 'alias';
   return {
