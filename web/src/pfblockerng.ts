@@ -88,8 +88,8 @@ export interface PfbIPSettingsWrite extends PfbIPSettingsBase {
   ipinfoToken?: KeepOrSet;
 }
 
-// cidrOptions is the prefix lengths from to to, for a select of the widest network a feed may bring.
-export const cidrOptions = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ value: String(from + i), label: t('pfb.prefixLength', { bits: from + i }) }));
+// limitOptions is the widest network a feed may bring, for a select: none, or a prefix length of 1 to longest.
+export const limitOptions = (none: string, longest: number) => Array.from({ length: longest + 1 }, (_, bits) => ({ value: String(bits), label: bits === 0 ? none : `/${bits}` }));
 
 // The limits pfBlockerNG offers for Max and pMax, and their defaults on pfSense.
 export const reputationLimits = [5, 10, 15, 20, 25, 50];
@@ -165,12 +165,14 @@ export function listFigures(counters: FirewallCounters | undefined, list: { id: 
 // The color of a list's action, and the directions its rule takes, as the lists' tables show them.
 export const actionColor: Record<string, string> = { deny: 'red', permit: 'green', match: 'blue', alias: 'gray' };
 
+// narrows says whether a direction's rule takes only part of its traffic.
+export const narrows = (r?: PfbListRule) => Boolean(r && ((r.zones?.length ?? 0) + (r.addresses?.length ?? 0) + (r.ports?.length ?? 0) > 0));
+
 export function directions(list: Pick<PfbIPList, 'action' | 'inbound' | 'outbound'>): string {
   if (list.action === 'alias') return t('pfb.lists.noRule');
-  const narrowed = (r?: { zones?: string[]; addresses?: string[]; ports?: string[] }) => Boolean(r && ((r.zones?.length ?? 0) + (r.addresses?.length ?? 0) + (r.ports?.length ?? 0) > 0));
   const both = Boolean(list.inbound && list.outbound);
   const base = both ? t('pfb.lists.dir.both') : list.inbound ? t('pfb.lists.dir.inbound') : list.outbound ? t('pfb.lists.dir.outbound') : t('pfb.lists.dir.none');
-  return narrowed(list.inbound) || narrowed(list.outbound) ? t('pfb.lists.dir.narrowed', { directions: base }) : base;
+  return narrows(list.inbound) || narrows(list.outbound) ? t('pfb.lists.dir.narrowed', { directions: base }) : base;
 }
 
 // placedLists are the lists with a rule as Firewall › Rules shows them: those before the port forwards and own rules,
@@ -345,10 +347,10 @@ export function checkList(d: PfbListDraft): Map<string, string> {
 export function dropRowErrors(errors: Map<string, string>, index: number, collection = 'feeds'): Map<string, string> {
   const out = new Map<string, string>();
   for (const [key, text] of errors) {
-    const m = new RegExp(`^${collection}/(\\d+)(/.*)?$`).exec(key);
-    const n = m ? Number(m[1]) : -1;
+    const [name, row, ...rest] = key.split('/');
+    const n = name === collection && row ? Number(row) : -1;
     if (n === index) continue;
-    out.set(m && n > index ? `${collection}/${n - 1}${m[2] ?? ''}` : key, text);
+    out.set(n > index ? [name, n - 1, ...rest].join('/') : key, text);
   }
   return out;
 }

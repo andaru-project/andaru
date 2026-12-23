@@ -213,7 +213,7 @@ func TestPfBlockerNGRefused(t *testing.T) {
 		})
 	}
 	refusedAt(t, pfbFixture(t, pfbListMap(map[string]any{"suppressionLimit": 33})), "/pfblockerng/ipLists/0/suppressionLimit")
-	refusedAt(t, pfbFixture(t, pfbListMap(map[string]any{"family": "ipv6", "suppressionLimit": 64})), "/pfblockerng/ipLists/0/suppressionLimit")
+	refusedAt(t, pfbFixture(t, pfbListMap(map[string]any{"family": "ipv6", "suppressionLimit": 16})), "/pfblockerng/ipLists/0/suppressionLimit")
 }
 
 // A rule may name an alias list that is on, and a combined set that is made; never left out, as both start empty.

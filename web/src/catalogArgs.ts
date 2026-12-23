@@ -4036,6 +4036,7 @@ export interface CatalogArgs {
   "pfb.ipSettings.proxy.urlHelp": Record<never, never>;
   "pfb.ipSettings.proxy.username": Record<never, never>;
   "pfb.ipSettings.save": Record<never, never>;
+  "pfb.ipSettings.suppression.accepted": Record<never, never>;
   "pfb.ipSettings.suppression.add": Record<never, never>;
   "pfb.ipSettings.suppression.address": Record<never, never>;
   "pfb.ipSettings.suppression.addresses": Record<never, never>;
@@ -4047,8 +4048,8 @@ export interface CatalogArgs {
   "pfb.ipSettings.suppression.none": Record<never, never>;
   "pfb.ipSettings.suppression.offHelp": Record<never, never>;
   "pfb.ipSettings.suppression.on": Record<never, never>;
-  "pfb.ipSettings.suppression.onHelp": Record<never, never>;
   "pfb.ipSettings.suppression.remove": { address: string | number };
+  "pfb.ipSettings.suppression.row": { number: string | number };
   "pfb.ipSettings.suppression.title": Record<never, never>;
   "pfb.list.action": Record<never, never>;
   "pfb.list.add": { family: string | number };
@@ -4188,17 +4189,17 @@ export interface CatalogArgs {
   "pfb.place.ownBeforeDeny.help": Record<never, never>;
   "pfb.place.ownFirst": Record<never, never>;
   "pfb.place.ownFirst.help": Record<never, never>;
-  "pfb.prefixLength": { bits: string | number };
   "pfb.reputation.both": Record<never, never>;
   "pfb.reputation.intro": Record<never, never>;
-  "pfb.reputation.limit": Record<never, never>;
   "pfb.reputation.max.example": Record<never, never>;
   "pfb.reputation.max.intro": Record<never, never>;
+  "pfb.reputation.max.limit": Record<never, never>;
   "pfb.reputation.max.limitHelp": Record<never, never>;
   "pfb.reputation.max.on": Record<never, never>;
   "pfb.reputation.max.title": Record<never, never>;
   "pfb.reputation.pMax.example": Record<never, never>;
   "pfb.reputation.pMax.intro": Record<never, never>;
+  "pfb.reputation.pMax.limit": Record<never, never>;
   "pfb.reputation.pMax.limitHelp": Record<never, never>;
   "pfb.reputation.pMax.on": Record<never, never>;
   "pfb.reputation.pMax.title": Record<never, never>;
