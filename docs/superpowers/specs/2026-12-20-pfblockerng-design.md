@@ -260,8 +260,8 @@ Without this object each of these fields has Core's own default, and the lists c
 - **Kill States:** after each Update that applied the lists, also when no list's content changed, the Outpost ends every
   connection, in either direction, of the addresses of the Deny lists whose `killStates` is on. It never ends one of an
   address of the box's own networks, a private or reserved address, a `suppressed` one, or one typed in a Permit list's
-  own entries, even when a Deny list holds it. The countries and feeds of a Permit list exempt nothing. It never includes an `Alias_Deny`, an Alias, a Permit, a Match or a
-  combined list (tried with Core).
+  own entries, even when a Deny list holds it. The countries and feeds of a Permit list exempt nothing. It never
+  includes an `Alias_Deny`, an Alias, a Permit, a Match or a combined list (tried with Core).
 - **The document is there only while a list is on.** Lists that are off are in it too, as `Disabled`.
 - **The revision is made from the document without its secrets, and their names and versions,** so the same
   configuration gives the same file, and another value of a secret another revision. The values themselves are not in
