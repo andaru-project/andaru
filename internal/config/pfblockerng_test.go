@@ -356,7 +356,8 @@ func TestPfBlockerNGRealized(t *testing.T) {
 			"scripts":     []any{map[string]any{"id": pfbPre, "name": "ip_pre_a.star", "description": description, "content": content}},
 			"hooks":       []any{map[string]any{"id": pfbHook1, "name": "hook_pre_a.star", "description": description, "content": hookContent, "timeout": 60, "enabled": true}},
 			"credentials": []any{map[string]any{"id": pfbCreds, "name": updated, "secrets": map[string]any{"k": map[string]any{"secret": "x", "isSet": true, "version": "3", "updatedAt": updated}}}},
-			"ipSettings":  map[string]any{"place": "listsFirst", "ipinfoToken": map[string]any{"secret": "y", "version": "3", "updatedAt": updated}}}})
+			"ipSettings": map[string]any{"place": "listsFirst", "ipinfoToken": map[string]any{"secret": "y", "version": "3", "updatedAt": updated},
+				"suppressed": []any{map[string]any{"address": "192.0.2.7", "description": description}}}}})
 		return raw
 	}
 	if !bytes.Equal(realized(view(true, "a", "2026-01-01")), realized(view(true, "b", "2026-02-02"))) {
