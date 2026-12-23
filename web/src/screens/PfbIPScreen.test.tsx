@@ -769,12 +769,12 @@ describe('PfbIPScreen', () => {
     renderIP(allCaps, onSaved);
     fireEvent.click(await screen.findByRole('tab', { name: 'Reputation' }));
     expect(await screen.findByRole('heading', { name: 'Within one feed (Max)' })).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Block /24s within one feed' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Block whole /24s within one feed' })).not.toBeChecked();
     // pfSense's defaults: 5 for Max, 50 for pMax.
     expect(screen.getByRole('combobox', { name: /^Max limit/ })).toHaveValue('5');
     expect(screen.getByRole('combobox', { name: /^pMax limit/ })).toHaveValue('50');
     expect(screen.queryByText(/dMax|countr/i)).toBeNull();
-    fireEvent.click(screen.getByRole('switch', { name: 'Block /24s across lists' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Block whole /24s across lists' }));
     fireEvent.change(screen.getByRole('combobox', { name: /^pMax limit/ }), { target: { value: '20' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save reputation' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -839,9 +839,20 @@ describe('PfbIPScreen', () => {
       fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
       const control = field === 'killStates' ? () => within(drawer).getByRole('switch', { name: /^Kill States/ }) : () => within(drawer).getByRole('combobox', { name: /Widest network from a feed/ });
       await waitFor(() => expect(control()).toHaveFocus());
-      expect(within(drawer).getByRole('button', { name: 'Fewer options' })).toHaveAttribute('aria-expanded', 'true');
+      fireEvent.click(within(drawer).getByRole('button', { name: 'Fewer options' }));
+      expect(within(drawer).getByRole('button', { name: 'More options' })).toHaveAttribute('aria-expanded', 'false');
       unmount();
     }
+  });
+
+  it('offers an IPv6 list no limit of its own, and keeps More options closed for a setting its action hides', async () => {
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...v6, killStates: false }) });
+    renderIP(allCaps, vi.fn(), '/pfblockerng/ip?family=ipv6');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Six' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'More options' }));
+    expect(await within(drawer).findByRole('textbox', { name: /Download from address/ })).toBeInTheDocument();
+    expect(within(drawer).queryByRole('combobox', { name: /Widest network from a feed/ })).toBeNull();
   });
 
   it('says that Kill States never ends the connections of a narrowed Deny list, whatever narrows it', async () => {

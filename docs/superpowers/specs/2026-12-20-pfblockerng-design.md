@@ -245,14 +245,16 @@ Without this object each of these fields has Core's own default, and the lists c
 - **Not offered yet:** dMax, which blocks nothing without MaxMind's country database (6b), and ET IQRisk, which needs an
   ET feed with its `iprepdata` and the categories to block or match (`etBlock`, `etMatch`).
 - **Suppression** works on what feeds bring, and never exempts an address typed in a list's own entries. While it is on,
-  Core takes private and reserved addresses out of the feeds of every list, also Permit, Match and Alias ones, and a
+  Core takes entries that are private or reserved addresses out of the feeds of every list, also Permit, Match and Alias
+  ones (a wider public network that holds some stays whole), and a
   feed's network wider than the limit becomes the address it was written with (`2a03:1234:5678::/20` becomes
   `2a03:1234:5678::`). The `suppressed` addresses it takes out only of lists that block: Deny lists, also an
   `Alias_Deny` one, and Alias lists whose combined list is Deny. A limit set while suppression is off does nothing. A
   list's own limit (`suppressionLimit`) acts on any IPv4 list.
 - **Reputation** works on IPv4 lists that block. Max counts the entries of each feed in a /24 after Core merged
   neighboring ones: 81.2.69.1 to 81.2.69.7 are three. A list's own entries are a feed of their own for it. pMax counts
-  across lists and blocks the /24; deduplication may leave it in one of them. With both on, Max acts first. Both were
+  across lists and blocks the /24; deduplication may leave it in one of them. With both on, Max acts first. Core never
+  suppresses a list's own entries, so a /24 that either makes of them also blocks the `suppressed` addresses in it. Both were
   tried with Core at the image's pin.
 - **Kill States:** after each Update that changed the firewall's lists, the Outpost ends every connection, in either
   direction, of the addresses of the Deny lists whose `killStates` is on. It never ends one of an address of the box's

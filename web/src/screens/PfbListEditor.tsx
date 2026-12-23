@@ -65,7 +65,13 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
 
   const patch = (change: Partial<PfbListDraft>) => setDraft((d) => ({ ...d, ...change }));
   const err = (key: string) => errors.get(key);
-  const moreRefused = ['script', 'downloadFrom', 'suppressionLimit', 'killStates'].some(err);
+  const inMore = (found: Map<string, string>) => ['script', 'downloadFrom', 'suppressionLimit', 'killStates'].some((key) => found.has(key));
+  // A refusal under More options opens that part in the same render, so its field can take the focus.
+  const refuse = (found: Map<string, string>) => {
+    setErrors(found);
+    if (inMore(found)) setMore(true);
+    setFocusTick((n) => n + 1);
+  };
   const fieldAlert = (key: string) => err(key) && <Text size="xs" className="error-text" role="alert">{err(key)}</Text>;
   const setFeed = (i: number, change: Partial<PfbFeedDraft>) => setDraft((d) => ({ ...d, feeds: d.feeds.map((f, j) => (j === i ? { ...f, ...change } : f)) }));
   const alias = draft.action === 'alias';
@@ -77,9 +83,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
     const found = checkList(draft);
     if (shipped && !draft.script) found.set('script', t('pfb.list.check.script'));
     if (found.size > 0) {
-      setErrors(found);
+      refuse(found);
       setFailure('');
-      setFocusTick((n) => n + 1);
       return;
     }
     setBusy(true);
@@ -92,9 +97,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
       if (error instanceof ApiError && error.status === 401) return onSessionLost();
       if (error instanceof ApiError && (error.status === 412 || error.status === 404)) onConflict();
       const fields = listErrors(error, index);
-      setErrors(fields);
+      refuse(fields);
       setFailure(saveFailure(error, fields, t('pfb.list.what')));
-      setFocusTick((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -200,9 +204,8 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
               </Fieldset>
 
               <div>
-                {!readOnly && <Button variant="subtle" size="xs" px={0} aria-expanded={more || moreRefused} leftSection={<AccordionChevron className="nav-chevron" data-open={more || moreRefused || undefined} aria-hidden />} onClick={() => setMore(!more)}>{t(more || moreRefused ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>}
-                {/* A refusal opens the part at once, so its field can take the focus in the same render. */}
-                <Collapse expanded={readOnly || more || moreRefused} transitionDuration={moreRefused ? 0 : undefined}>
+                {!readOnly && <Button variant="subtle" size="xs" px={0} aria-expanded={more} aria-controls="pfb-list-more" leftSection={<AccordionChevron className="nav-chevron" data-open={more || undefined} aria-hidden />} onClick={() => setMore(!more)}>{t(more ? 'pfb.list.lessOptions' : 'pfb.list.moreOptions')}</Button>}
+                <Collapse id="pfb-list-more" expanded={readOnly || more} transitionDuration={inMore(errors) ? 0 : undefined}>
                   <Stack gap="sm" mt="xs">
                     <Group gap="xs" align="flex-end" wrap="wrap">
                       <NativeSelect className="grow" label={t('pfb.list.script')} description={t('pfb.list.scriptHelp')} data={scriptOptions} error={shipped ? undefined : err('script')}

@@ -400,15 +400,15 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, onSaved, onC
               {draft.suppressed.length === 0 && <Text size="sm" c="dimmed">{t('pfb.ipSettings.suppression.none')}</Text>}
               {draft.suppressed.map((e, i) => (
                 <Paper key={e.key} withBorder p="xs" role="group" aria-label={t('pfb.ipSettings.suppression.row', { number: i + 1 })}>
-                  <Group gap="xs" align="flex-start" wrap="wrap">
-                    <TextInput w={240} classNames={{ input: 'mono-input' }} label={t('pfb.ipSettings.suppression.address')} placeholder="198.51.100.0/24" maxLength={64} value={e.address}
+                  <div className="suppressed-row">
+                    <TextInput classNames={{ input: 'mono-input' }} label={t('pfb.ipSettings.suppression.address')} placeholder="198.51.100.0/24" maxLength={64} value={e.address}
                       error={err(`suppressed/${i}/address`) ?? err(`suppressed/${i}`)}
                       onChange={(ev) => setRow(i, { address: ev.currentTarget.value })} />
-                    <TextInput className="grow" miw={200} label={t('common.description')} maxLength={4096} value={e.description} error={err(`suppressed/${i}/description`)}
+                    <TextInput label={t('common.description')} maxLength={4096} value={e.description} error={err(`suppressed/${i}/description`)}
                       onChange={(ev) => setRow(i, { description: ev.currentTarget.value })} />
-                    {canWrite && <Button mt={24} size="xs" variant="subtle" color="red" aria-label={t('pfb.ipSettings.suppression.remove', { address: e.address.trim() || String(i + 1) })}
+                    {canWrite && <Button size="xs" variant="subtle" color="red" aria-label={t('pfb.ipSettings.suppression.remove', { address: e.address.trim() || String(i + 1) })}
                       onClick={() => { patch({ suppressed: draft.suppressed.filter((_, j) => j !== i) }); setErrors((m) => dropRowErrors(m, i, 'suppressed')); }}>{t('common.remove')}</Button>}
-                  </Group>
+                  </div>
                 </Paper>
               ))}
             </Stack>

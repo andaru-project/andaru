@@ -154,8 +154,8 @@ type pfbIPSettings struct {
 	AllowedHosts      []string         `json:"allowedHosts,omitempty"`
 	Proxy             *pfbProxy        `json:"proxy,omitempty"`
 	IPinfoToken       *secretReference `json:"ipinfoToken,omitempty"`
-	// Suppression keeps private and reserved addresses, and Suppressed, out of the Deny lists' feeds, and holds feeds to
-	// the limits: a wider network becomes its first address. 0 is no limit.
+	// Suppression keeps private and reserved addresses out of every list's feeds, and Suppressed out of those of lists
+	// that block, and holds feeds to the limits: a wider network becomes the address it was written with. 0 is no limit.
 	Suppression        bool            `json:"suppression"`
 	Suppressed         []pfbSuppressed `json:"suppressed,omitempty"`
 	SuppressionLimitV4 int             `json:"suppressionLimitV4,omitempty"`
@@ -170,7 +170,7 @@ type pfbSuppressed struct {
 	Description string `json:"description,omitempty"`
 }
 
-// pfbReputation blocks a whole /24 of IPv4 addresses of which the Deny lists hold more than a limit: Max in each list,
+// pfbReputation blocks a whole /24 of IPv4 addresses of which the Deny lists hold more than a limit: Max in each feed,
 // PMax across them.
 type pfbReputation struct {
 	Max       bool `json:"max"`
