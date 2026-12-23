@@ -98,7 +98,7 @@ describe('pfblockerng', () => {
     const lost = { ...stored, isSet: false, unresolved: true };
     expect(settingsPayload({ ...saved, proxy: { url: 'http://proxy:3128', password: lost }, ipinfoToken: lost }, {})).toMatchObject({ proxy: { url: 'http://proxy:3128', password: {} }, ipinfoToken: {} });
     // Without saved settings, Core's defaults are written.
-    expect(settingsPayload(null, {})).toEqual({ place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true });
+    expect(settingsPayload(null, {})).toEqual({ place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true, suppressionLimitV4: 8, suppressionLimitV6: 32 });
   });
 
   it('sets a secret as typed, keeps one stored, and leaves out one never stored', () => {

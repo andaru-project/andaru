@@ -112,7 +112,7 @@ func TestRead(t *testing.T) {
 	}
 	s, err := Read(json.RawMessage(`{"pfblockerng":{"ipLists":[{"enabled":true}]}}`))
 	if err != nil || s.IPSettings.Place != "listsFirst" || !s.IPSettings.ScheduledUpdates || !s.IPSettings.BlockPrivateHosts || s.IPSettings.UpdateAt.Weekday != 7 ||
-		!s.IPSettings.Suppression || s.IPSettings.KillStates || s.IPSettings.Reputation.Max || s.IPSettings.Reputation.PMax {
+		!s.IPSettings.Suppression || s.IPSettings.SuppressionLimitV4 != 8 || s.IPSettings.SuppressionLimitV6 != 32 || s.IPSettings.KillStates || s.IPSettings.Reputation.Max || s.IPSettings.Reputation.PMax {
 		t.Fatalf("%+v %v", s, err)
 	}
 }

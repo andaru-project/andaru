@@ -96,7 +96,7 @@ export const reputationLimits = [5, 10, 15, 20, 25, 50];
 export const pfbDefaultReputation: PfbReputation = { max: false, maxLimit: 5, pMax: false, pMaxLimit: 50 };
 
 // Core's own defaults, which hold while no settings are saved (internal/pfblockerng, Read).
-export const pfbDefaultSettings: PfbIPSettings = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true };
+export const pfbDefaultSettings: PfbIPSettings = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true, suppressionLimitV4: 8, suppressionLimitV6: 32 };
 
 // pfBlockerNG's state, as GET /api/v1/pfblockerng/status shows it.
 export interface PfbStatus {

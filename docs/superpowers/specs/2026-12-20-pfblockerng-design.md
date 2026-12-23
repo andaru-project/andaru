@@ -232,7 +232,8 @@ credentials.
 | `reputation`: `max`, `maxLimit`, `pMax`, `pMaxLimit` | `policy/ip`: the same names, limits 1 to 50. Left out: both off |
 | `killStates` | `policy/ip.killStates` |
 
-Without this object each of these fields has Core's own default, and the lists come first.
+Without this object each of these fields has Core's own default, and the lists come first. Only the limits differ: they are
+/8 and /32, as on a fresh install of pfSense.
 
 - **An alias list, and a combined set, can be an address** of the administrator's own rules, by its ID or as `combined:…`.
   The search for aliases offers the lists that are on, and the combined sets of those, when asked with `lists=true`.

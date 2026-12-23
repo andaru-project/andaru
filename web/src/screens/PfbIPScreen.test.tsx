@@ -701,6 +701,19 @@ describe('PfbIPScreen', () => {
     });
   });
 
+  it('starts from the limits of a fresh install, and keeps a saved box without limits as it is', async () => {
+    routes();
+    const { unmount } = renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    expect(await screen.findByRole('combobox', { name: 'Widest IPv4 network from a feed' })).toHaveValue('8');
+    expect(screen.getByRole('combobox', { name: 'Widest IPv6 network from a feed' })).toHaveValue('32');
+    unmount();
+    routes({ '/api/v1/config/pfblockerng/ipSettings': { value: { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true }, version: '4' } });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    expect(await screen.findByRole('combobox', { name: 'Widest IPv4 network from a feed' })).toHaveValue('0');
+  });
+
   it('shows a refused suppressed address at its field, which takes the focus, and moves it up with its row', async () => {
     const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true,
       suppressed: [{ address: '192.0.2.7' }, { address: '10.0.0.0/7' }] };

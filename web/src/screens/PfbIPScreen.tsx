@@ -327,7 +327,7 @@ function ipDraftOf(s: PfbIPSettings | null): IPDraft {
     place: s?.place ?? pfbDefaultSettings.place, combined: s?.combined ?? [], token: '', dropToken: false,
     suppression: s?.suppression ?? pfbDefaultSettings.suppression,
     suppressed: (s?.suppressed ?? []).map((e) => ({ key: newRowKey(), address: e.address, description: e.description ?? '' })),
-    limitV4: s?.suppressionLimitV4 ?? 0, limitV6: s?.suppressionLimitV6 ?? 0, killStates: Boolean(s?.killStates),
+    limitV4: (s ?? pfbDefaultSettings).suppressionLimitV4 ?? 0, limitV6: (s ?? pfbDefaultSettings).suppressionLimitV6 ?? 0, killStates: Boolean(s?.killStates),
   };
 }
 

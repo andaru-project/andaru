@@ -177,8 +177,9 @@ func Read(declaration json.RawMessage) (*Settings, error) {
 		return nil, err
 	}
 	if s.IPSettings == nil {
-		// Core's own defaults.
-		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, Suppression: true}
+		// Core's own defaults, but for the limits: those of a fresh install on pfSense.
+		s.IPSettings = &IPSettings{Place: "listsFirst", ScheduledUpdates: true, UpdateAt: Slot{Weekday: 7}, BlockPrivateHosts: true, Suppression: true,
+			SuppressionLimitV4: 8, SuppressionLimitV6: 32}
 	}
 	return s, nil
 }
