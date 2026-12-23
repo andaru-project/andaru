@@ -5,8 +5,7 @@ export const continents = ['africa', 'antarctica', 'asia', 'europe', 'northAmeri
 export type Continent = typeof continents[number];
 export interface PfbCountry { code: string; continent: Continent }
 
-// The browser names countries by their codes, and continents by those of the United Nations, in the page's language.
-const regions: Record<Continent, string> = { africa: '002', antarctica: 'AQ', asia: '142', europe: '150', northAmerica: '003', oceania: '009', southAmerica: '005' };
+// The browser names the countries, in the page's language. Not the continents: Chromium has no names for their codes.
 const display = new Intl.DisplayNames([locale], { type: 'region' });
 
 // countryName is a country's name in the page's language, or its code when the browser has no name for it.
@@ -18,7 +17,7 @@ export function countryName(code: string): string {
   }
 }
 
-export const continentName = (c: Continent) => countryName(regions[c]);
+export const continentName = (c: Continent) => t(`pfb.continent.${c}`);
 
 const byName = new Intl.Collator(locale).compare;
 export const sortCountries = (codes: string[]) => [...codes].sort((a, b) => byName(countryName(a), countryName(b)));

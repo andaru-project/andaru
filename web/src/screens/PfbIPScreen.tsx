@@ -9,7 +9,7 @@ import { useSearchParams } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
 import { engineText, t } from '../i18n';
 import {
-  failedPart, hasCountryAccess,
+  countryDataFailure, failedPart, hasCountryAccess,
   actionColor, limitOptions, combinedEntries, dropRowErrors, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbEvery, pfbPlaces, secretPayload,
   type PfbClass, type PfbCredentials, type PfbReputation, type PfbFamily, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus,
 } from '../pfblockerng';
@@ -199,7 +199,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
         </Tabs.Panel>
         <Tabs.Panel value="geoip" pt="md">
           <Loaded resource={resource} what={t('pfb.ip.what')}>
-            {(data) => <GeoIPForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} checkedAt={status.data?.countriesCheckedAt ?? ''} timeZone={timeZone} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
+            {(data) => <GeoIPForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} status={status.data} timeZone={timeZone} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
           </Loaded>
         </Tabs.Panel>
         <Tabs.Panel value="reputation" pt="md">
@@ -472,11 +472,13 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, onSaved, onC
 
 const geoipDraftOf = (s: PfbIPSettings | null) => ({ account: s?.maxmind?.account ?? '', key: '', dropKey: false });
 
-function GeoIPForm({ api, loaded, readSeq, canWrite, checkedAt, timeZone, onSaved, onConflict, onSessionLost }: {
-  api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; checkedAt: string; timeZone: string; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
+function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, onSaved, onConflict, onSessionLost }: {
+  api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; status?: PfbStatus; timeZone: string; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
   const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: geoipDraftOf, onSaved, onConflict, onSessionLost });
   const { draft, patch, err, saved } = form;
+  const checkedAt = status?.countriesCheckedAt;
+  const failed = countryDataFailure(status);
   const stored = saved?.maxmind?.licenseKey;
   const account = draft.account.trim();
   const licenseKey = draft.dropKey ? undefined : secretPayload(draft.key, stored, 'pfb_maxmind');
@@ -499,6 +501,7 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, checkedAt, timeZone, onSave
           <SecretField label={t('pfb.geoip.key')} stored={stored} value={draft.key} dropped={draft.dropKey} error={err('maxmind/licenseKey')}
             onChange={(key) => patch({ key, dropKey: false })} onDrop={() => patch({ dropKey: !draft.dropKey, key: '' })} />
           <Text size="sm" c="dimmed">{t('pfb.geoip.when')}</Text>
+          {failed && <Alert color="orange" role="status" title={failed.since ? t('pfb.geoip.failed', { time: formatTimestamp(failed.since, timeZone) }) : undefined}>{engineText(failed.reason!)}</Alert>}
           {checkedAt && <Text size="sm" className="tabular">{t('pfb.geoip.checked', { time: formatTimestamp(checkedAt, timeZone) })}</Text>}
         </Stack>
       </Paper>

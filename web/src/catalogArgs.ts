@@ -3806,6 +3806,13 @@ export interface CatalogArgs {
   "pfb.class.match": Record<never, never>;
   "pfb.class.native": Record<never, never>;
   "pfb.class.permit": Record<never, never>;
+  "pfb.continent.africa": Record<never, never>;
+  "pfb.continent.antarctica": Record<never, never>;
+  "pfb.continent.asia": Record<never, never>;
+  "pfb.continent.europe": Record<never, never>;
+  "pfb.continent.northAmerica": Record<never, never>;
+  "pfb.continent.oceania": Record<never, never>;
+  "pfb.continent.southAmerica": Record<never, never>;
   "pfb.countries.chosen": { count: number; names: string | number };
   "pfb.countries.continent": { chosen: string | number; continent: string | number; count: string | number };
   "pfb.countries.hide": { continent: string | number };
@@ -4023,6 +4030,7 @@ export interface CatalogArgs {
   "pfb.geoip.check.account": Record<never, never>;
   "pfb.geoip.check.key": Record<never, never>;
   "pfb.geoip.checked": { time: string | number };
+  "pfb.geoip.failed": { time: string | number };
   "pfb.geoip.intro": Record<never, never>;
   "pfb.geoip.key": Record<never, never>;
   "pfb.geoip.save": Record<never, never>;

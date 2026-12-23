@@ -916,7 +916,7 @@ describe('PfbIPScreen', () => {
     let stored: Record<string, unknown> = { value: base, version: '4' };
     routes({
       '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, stored),
-      '/api/v1/pfblockerng/status': { ...status, countriesCheckedAt: '2026-12-21T07:45:00Z' },
+      '/api/v1/pfblockerng/status': { ...status, countriesCheckedAt: '2026-12-21T07:45:00Z', failures: [{ id: '', name: '', family: '', feed: '', since: '2026-12-21T09:30:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.countryKey' }, oldSource: false }] },
       'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
         const body = JSON.parse(String(init.body)); bodies.push(body);
         const saved = body.maxmind && { account: body.maxmind.account, licenseKey: { secret: 'pfb_maxmind_1', isSet: true, updatedAt: '2026-12-21T08:00:00Z', version: '1' } };
@@ -928,6 +928,8 @@ describe('PfbIPScreen', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'GeoIP' }));
     const account = await screen.findByRole('textbox', { name: 'Account ID' });
     expect(await screen.findByText(/2026-12-21 07:45/)).toBeInTheDocument();
+    expect(screen.getByText(/could not be renewed since 2026-12-21 09:30/)).toBeInTheDocument();
+    expect(screen.getByText(/^MaxMind refused the account ID or the license key/)).toBeInTheDocument();
     fireEvent.change(account, { target: { value: ' 42 ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
     expect(await screen.findByText('Enter the license key, or clear the account ID.')).toBeInTheDocument();

@@ -138,8 +138,13 @@ export interface PfbFailure {
 // failedPart is what failed of a list, as the pages name it: one of its feeds, some of its countries, or the list itself.
 export function failedPart(f: PfbFailure): string {
   if (f.countries?.length) return countryNames(f.countries, 3);
-  return f.feed || t('pfb.failures.wholeList');
+  // What all lists share has no list to name.
+  return f.feed || (f.id || f.name ? t('pfb.failures.wholeList') : '');
 }
+
+// countryDataFailure is why the country data could not be renewed, for the page that holds its access: the engine gives
+// it no list, and a text of its own.
+export const countryDataFailure = (status: PfbStatus | undefined) => status?.failures?.find((f) => !f.id && !f.name && f.reason?.key?.startsWith('pfblockerng.failed.country'));
 
 export const familyName: Record<PfbFamily, string> = { ipv4: 'IPv4', ipv6: 'IPv6' };
 
