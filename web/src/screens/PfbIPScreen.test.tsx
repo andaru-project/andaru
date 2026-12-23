@@ -683,7 +683,7 @@ describe('PfbIPScreen', () => {
     const onSaved = vi.fn();
     renderIP(allCaps, onSaved);
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
-    expect(await screen.findByText(/It never opens a list's own entries/)).toBeInTheDocument();
+    expect(await screen.findByText(/It never opens an address typed in a list's own entries/)).toBeInTheDocument();
     expect(screen.getByText(/of the entries of Permit lists. Nor those of a Deny list with a narrowed rule/)).toBeInTheDocument();
     expect(screen.getAllByRole('textbox', { name: 'Address or network' }).map((i) => (i as HTMLInputElement).value)).toEqual(['192.0.2.7', '2001:db8::/48']);
     fireEvent.click(screen.getByRole('button', { name: 'Remove suppressed address 2001:db8::/48' }));

@@ -243,8 +243,8 @@ Without this object each of these fields has Core's own default, and the lists c
   and with no country excluded, `block` is what Max means. pMax does not read it.
 - **Not offered yet:** dMax, which blocks nothing without MaxMind's country database (6b), and ET IQRisk, which needs an
   ET feed with its `iprepdata` and the categories to block or match (`etBlock`, `etMatch`).
-- **Suppression** works on the feeds of the lists that block, also an `Alias_Deny` one, and never on a list's own
-  entries. While it is on, Core takes private and reserved addresses and the `suppressed` ones out of those feeds, and a
+- **Suppression** works on the feeds of the lists that block, also an `Alias_Deny` one, and never on an address typed in a list's
+  own entries. While it is on, Core takes private and reserved addresses and the `suppressed` ones out of those feeds, and a
   feed's network wider than the limit becomes its first address. A limit set while suppression is off does nothing.
 - **Reputation** works on IPv4 lists that block. Max counts the entries of each feed in a /24 after Core merged
   neighboring ones: 192.0.2.1 to 192.0.2.7 are three. pMax counts across lists and puts the /24 into those that hold
