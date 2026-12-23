@@ -32,7 +32,9 @@ func TestClientUnlocks(t *testing.T) {
 	if _, err := c.SetUnlocks(t.Context(), nil); !errors.Is(err, pfblockerng.ErrUncertain) {
 		t.Fatalf("Core may have it: %v", err)
 	}
+	core.Mu.Lock() // the call that broke off did not wait for Core
 	core.Called = nil
+	core.Mu.Unlock()
 	core.Refuse["SetTemporaryIPUnlocks"] = "unavailable" // also when only some of the sets let the address through
 	if _, err := c.SetUnlocks(t.Context(), nil); !errors.Is(err, pfblockerng.ErrUncertain) {
 		t.Fatalf("Core may have made some of it: %v", err)
