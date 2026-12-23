@@ -111,7 +111,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
   }
 
   return {
-    draft, patch, saved, err: (k: string) => errors.get(k), submit,
+    draft, patch, saved, err: (k: string) => errors.get(k), setErrors, submit,
     frame: { focusTick, failure, done, busy, dirty, remoteChanged: dirty && (current?.version ?? '0') !== baseVersion, onDismiss: () => setDone(false), reset },
   };
 }

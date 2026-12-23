@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, saveFailure } from '../api';
 import { t } from '../i18n';
 import {
-  checkList, familyName, listDraftOf, listErrors, listPayload, localFeeds, newFeedDraft, newHeaderDraft, pfbActions, pfbClasses, pfbEvery, pfbFeedStates, pfbFormats, signsIn, dropFeedErrors,
+  checkList, cidrOptions, familyName, listDraftOf, listErrors, listPayload, localFeeds, newFeedDraft, newHeaderDraft, pfbActions, pfbClasses, pfbEvery, pfbFeedStates, pfbFormats, signsIn, dropRowErrors,
   type PfbAction, type PfbClass, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbFeedDraft, type PfbFeedState, type PfbFormat, type PfbIPList, type PfbListDraft, type PfbPlace,
   type PfbRuleDraft, type PfbScript,
 } from '../pfblockerng';
@@ -65,10 +65,13 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
 
   const patch = (change: Partial<PfbListDraft>) => setDraft((d) => ({ ...d, ...change }));
   const err = (key: string) => errors.get(key);
-  const moreRefused = Boolean(err('script') || err('downloadFrom'));
+  const moreRefused = Boolean(err('script') || err('downloadFrom') || err('suppressionLimit') || err('killStates'));
   const fieldAlert = (key: string) => err(key) && <Text size="xs" className="error-text" role="alert">{err(key)}</Text>;
   const setFeed = (i: number, change: Partial<PfbFeedDraft>) => setDraft((d) => ({ ...d, feeds: d.feeds.map((f, j) => (j === i ? { ...f, ...change } : f)) }));
   const alias = draft.action === 'alias';
+  // Suppression and its limit work on what a list blocks: a Deny list, or an Alias list of addresses to block.
+  const blocks = draft.action === 'deny' || (alias && draft.contents === 'deny');
+  const narrowed = [draft.inbound, draft.outbound].some((r) => r.on && (r.zones.length > 0 || r.addresses.length > 0 || r.ports.length > 0));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -163,7 +166,7 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                   <Text size="sm" c="dimmed">{t('pfb.list.feedsHelp')}</Text>
                   {draft.feeds.map((f, i) => (
                     <FeedFields key={f.key} readOnly={readOnly} feed={f} index={i} family={draft.family} errors={errors} credentials={ownCredentials}
-                      onChange={(change) => setFeed(i, change)} onRemove={() => { patch({ feeds: draft.feeds.filter((_, j) => j !== i) }); setErrors((e) => dropFeedErrors(e, i)); }}
+                      onChange={(change) => setFeed(i, change)} onRemove={() => { patch({ feeds: draft.feeds.filter((_, j) => j !== i) }); setErrors((e) => dropRowErrors(e, i)); }}
                       onNewCredentials={() => setAdding({ kind: 'credentials', feed: i })} />
                   ))}
                   {draft.feeds.length === 0 && <Text size="sm" c="dimmed">{t('pfb.list.noFeeds')}</Text>}
@@ -215,6 +218,15 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                     )}
                     <TextInput label={t('pfb.list.downloadFrom')} description={t('pfb.list.downloadFromHelp')} classNames={mono} maxLength={64}
                       value={draft.downloadFrom} error={err('downloadFrom')} onChange={(e) => patch({ downloadFrom: e.currentTarget.value })} />
+                    {draft.family === 'ipv4' && blocks && (
+                      <NativeSelect label={t('pfb.list.suppressionLimit')} description={t('pfb.list.suppressionLimitHelp', { place: t('pfb.page.ipGeneral') })} w="fit-content"
+                        data={[{ value: '0', label: t('pfb.list.suppressionLimit.global') }, ...cidrOptions(1, 32)]} value={String(draft.suppressionLimit)} error={err('suppressionLimit')}
+                        onChange={(e) => patch({ suppressionLimit: Number(e.currentTarget.value) })} />
+                    )}
+                    {draft.action === 'deny' && (narrowed ? <Text size="sm" c="dimmed">{t('pfb.list.killStates.narrowed')}</Text> : (
+                      <Toggle readOnly={readOnly} label={t('pfb.list.killStates')} description={t('pfb.list.killStatesHelp', { place: t('pfb.page.ipGeneral') })} checked={draft.killStates} error={err('killStates')}
+                        onChange={(killStates) => patch({ killStates })} />
+                    ))}
                   </Stack>
                 </Collapse>
               </div>

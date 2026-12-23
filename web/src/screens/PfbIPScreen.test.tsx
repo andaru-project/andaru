@@ -596,7 +596,7 @@ describe('PfbIPScreen', () => {
 
   it('removes the stored token, and keeps one whose value was not restored', async () => {
     const token = { secret: 'pfb_ipinfo_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '2' };
-    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true,
+    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true,
       proxy: { url: 'http://proxy:3128', password: { ...token, secret: 'pfb_proxy_1', isSet: false, unresolved: true } }, ipinfoToken: token };
     let body: Record<string, unknown> = {};
     routes({
@@ -607,14 +607,14 @@ describe('PfbIPScreen', () => {
     renderIP(allCaps, onSaved);
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save place, combined lists and token' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(body).not.toHaveProperty('ipinfoToken');
     expect(body.proxy).toEqual({ url: 'http://proxy:3128', password: {} });
   });
 
   it('reads again after a settings save that answers once its tab is left', async () => {
-    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true };
+    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true };
     let answer: (r: Response) => void = () => {};
     routes({
       '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
@@ -624,15 +624,15 @@ describe('PfbIPScreen', () => {
     renderIP(allCaps, onSaved);
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save place, combined lists and token' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save place, combined lists and token' })).toHaveAttribute('data-loading'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save IP settings' })).toHaveAttribute('data-loading'));
     fireEvent.click(screen.getByRole('tab', { name: /^IPv4/ }));
     answer(jsonResponse(200, { value: { ...saved, place: 'ownFirst' }, version: '5' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
   it('says a refusal of a setting that General shows in the alert, with its text', async () => {
-    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, proxy: { url: 'http://proxy' } };
+    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true, proxy: { url: 'http://proxy' } };
     routes({
       '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
       'PUT /api/v1/config/pfblockerng/ipSettings': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipSettings/proxy/url', message: 'The proxy needs a port.' }] } }),
@@ -640,12 +640,12 @@ describe('PfbIPScreen', () => {
     renderIP();
     fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'Your own rules first' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save place, combined lists and token' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The proxy needs a port.');
   });
 
   it('saves the settings of all lists with their secrets kept', async () => {
-    const saved = { place: 'listsFirst', scheduledUpdates: false, updateAt: { weekday: 3, hour: 4, minute: 30 }, checkText: true, blockPrivateHosts: true,
+    const saved = { place: 'listsFirst', scheduledUpdates: false, updateAt: { weekday: 3, hour: 4, minute: 30 }, checkText: true, blockPrivateHosts: true, suppression: true,
       ipinfoToken: { secret: 'pfb_ipinfo_1', isSet: true, updatedAt: '2026-12-20T10:00:00Z', version: '2' } };
     let put: { body: unknown; match: string | null } | undefined;
     routes({
@@ -664,11 +664,112 @@ describe('PfbIPScreen', () => {
     expect(screen.getAllByRole('checkbox').map((c) => c.getAttribute('value'))).toEqual(['deny', 'permit', 'match', 'native']);
     expect(screen.getByText(/Other holds the Alias lists that choose Other as their combined list/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Deny' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save place, combined lists and token' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(put).toEqual({
       match: '"pfblockerng.ipSettings.4"',
-      body: { place: 'ownFirst', combined: ['deny'], scheduledUpdates: false, updateAt: { weekday: 3, hour: 4, minute: 30 }, checkText: true, blockPrivateHosts: true, ipinfoToken: {} },
+      body: { place: 'ownFirst', combined: ['deny'], scheduledUpdates: false, updateAt: { weekday: 3, hour: 4, minute: 30 }, checkText: true, blockPrivateHosts: true, suppression: true, ipinfoToken: {} },
     });
+  });
+
+  it('saves suppression and Kill States, and keeps the reputation it does not show', async () => {
+    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true,
+      suppressed: [{ address: '192.0.2.7', description: 'office' }, { address: '2001:db8::/48' }], reputation: { max: true, maxLimit: 10, pMax: false, pMaxLimit: 50 } };
+    let body: Record<string, unknown> = {};
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: body, version: '5' }); },
+    });
+    const onSaved = vi.fn();
+    renderIP(allCaps, onSaved);
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    expect(await screen.findByText(/It never opens a list's own entries/)).toBeInTheDocument();
+    expect(screen.getByText(/of the entries of Permit lists. Nor those of a Deny list with a narrowed rule/)).toBeInTheDocument();
+    expect(screen.getAllByRole('textbox', { name: 'Address or network' }).map((i) => (i as HTMLInputElement).value)).toEqual(['192.0.2.7', '2001:db8::/48']);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove suppressed address 2001:db8::/48' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add address' }));
+    fireEvent.change(screen.getAllByRole('textbox', { name: 'Address or network' })[1], { target: { value: ' 198.51.100.0/24 ' } });
+    // A row left blank is not an entry.
+    fireEvent.click(screen.getByRole('button', { name: 'Add address' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Widest IPv4 network from a feed' }), { target: { value: '16' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Widest IPv6 network from a feed' }), { target: { value: '32' } });
+    fireEvent.click(screen.getByRole('switch', { name: /^Kill States/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(body).toEqual({
+      ...saved, suppressed: [{ address: '192.0.2.7', description: 'office' }, { address: '198.51.100.0/24' }], suppressionLimitV4: 16, suppressionLimitV6: 32, killStates: true,
+    });
+  });
+
+  it('shows a refused suppressed address at its field, which takes the focus, and moves it up with its row', async () => {
+    const saved = { place: 'listsFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: true,
+      suppressed: [{ address: '192.0.2.7' }, { address: '10.0.0.0/7' }] };
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipSettings/suppressed/1/address', message: 'Enter an IPv4 network of /8 to /32.' }] } }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    fireEvent.click(await screen.findByRole('switch', { name: /^Kill States/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save IP settings' }));
+    const field = () => screen.getAllByRole('textbox', { name: 'Address or network' });
+    await waitFor(() => expect(field()[1]).toHaveFocus());
+    expect(field()[1]).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('Enter an IPv4 network of /8 to /32.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove suppressed address 192.0.2.7' }));
+    expect(field()[0]).toHaveValue('10.0.0.0/7');
+    expect(field()[0]).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('saves the reputation on its tab, and keeps the settings it does not show', async () => {
+    const saved = { place: 'ownFirst', scheduledUpdates: true, updateAt: { weekday: 7, hour: 0, minute: 0 }, checkText: false, blockPrivateHosts: true, suppression: false, killStates: true };
+    let body: Record<string, unknown> = {};
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: saved, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: body, version: '5' }); },
+    });
+    const onSaved = vi.fn();
+    renderIP(allCaps, onSaved);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Reputation' }));
+    expect(await screen.findByRole('switch', { name: /^Max/ })).not.toBeChecked();
+    // pfSense's defaults: 5 for Max, 50 for pMax.
+    expect(screen.getAllByRole('combobox', { name: /Limit/ }).map((c) => (c as HTMLSelectElement).value)).toEqual(['5', '50']);
+    expect(screen.queryByText(/dMax|countr/i)).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: /^pMax/ }));
+    fireEvent.change(screen.getAllByRole('combobox', { name: /Limit/ })[1], { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save reputation' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(body).toEqual({ ...saved, reputation: { max: false, maxLimit: 5, pMax: true, pMaxLimit: 20 } });
+  });
+
+  it('offers a Deny list its own limit and Kill States, and says why a narrowed one has no Kill States', async () => {
+    let body: Record<string, unknown> = {};
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, killStates: false }, v6, fresh, unsaved),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: body, version: '3' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: /More options/ }));
+    expect(await within(drawer).findByRole('switch', { name: /^Kill States/ })).not.toBeChecked();
+    fireEvent.change(within(drawer).getByRole('combobox', { name: /Widest network from a feed/ }), { target: { value: '24' } });
+    fireEvent.click(within(drawer).getByRole('radio', { name: 'Match' }));
+    // Hidden by the action, kept for when it comes back.
+    expect(within(drawer).queryByRole('switch', { name: /^Kill States/ })).toBeNull();
+    expect(within(drawer).queryByRole('combobox', { name: /Widest network from a feed/ })).toBeNull();
+    fireEvent.click(within(drawer).getByRole('radio', { name: 'Deny' }));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(body).toMatchObject({ suppressionLimit: 24, killStates: false }));
+  });
+
+  it('says that Kill States never ends the connections of a narrowed Deny list', async () => {
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, inbound: { zones: ['zon_wan'] } }) });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: /More options/ }));
+    expect(await within(drawer).findByText('Kill States never ends the connections of a list with a narrowed rule.')).toBeInTheDocument();
+    expect(within(drawer).queryByRole('switch', { name: /^Kill States/ })).toBeNull();
   });
 });
