@@ -46,6 +46,7 @@ const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
   '/api/v1/config/pfblockerng/scripts': empty,
   '/api/v1/config/pfblockerng/credentials': empty,
   '/api/v1/pfblockerng/status': status,
+  '/api/v1/pfblockerng/unlocks': { enabled: true, queued: false, unlocks: [] },
   '/api/v1/pfblockerng/countries': { countries: [{ code: 'BR', continent: 'southAmerica' }, { code: 'DE', continent: 'europe' }, { code: 'FR', continent: 'europe' }, { code: 'JP', continent: 'asia' }] },
   ...extra,
 } as Parameters<typeof fetchRoutes>[0]);
@@ -120,6 +121,20 @@ describe('PfbIPScreen', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'IPv6 (1)' }));
     await screen.findByText('Six', { selector: 'p' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('has the temporary unlocks on General, outside the form that is saved', async () => {
+    const fetch = routes({ 'POST /api/v1/pfblockerng/unlocks': { queued: false } });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    const section = await screen.findByRole('region', { name: 'Temporary unlocks' });
+    const save = screen.getByRole('button', { name: 'Save IP settings' });
+    expect(save.closest('form')!.contains(section)).toBe(false);
+    const field = await within(section).findByLabelText('Blocked address');
+    await userEvent.type(field, '192.0.2.1{Enter}');
+    await waitFor(() => expect(field).toHaveValue(''));
+    expect(save).toBeDisabled();
+    expect(fetch.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET').map(([url, init]) => `${init!.method} ${String(url)}`)).toEqual(['POST /api/v1/pfblockerng/unlocks']);
   });
 
   it('reads the counters again on Refresh', async () => {

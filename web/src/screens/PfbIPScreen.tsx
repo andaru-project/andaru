@@ -24,6 +24,7 @@ import { DeleteModal, ScriptsSection } from './PfbScriptsCredentials';
 import { CounterFigures } from './FirewallCounters';
 import { Linked, SecretField, SettingsFrame, Toggle } from './PfbSettingsForm';
 import { CountryPicker } from './PfbCountries';
+import { UnlocksSection } from './PfbUnlocks';
 import { newRowKey } from '../dhcpEdit';
 
 interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
@@ -192,6 +193,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
           <Loaded resource={resource} what={t('pfb.ip.what')}>
             {(data) => (
               <Stack gap="lg">
+                <UnlocksSection api={api} canWrite={canWrite} onSessionLost={onSessionLost} />
                 <IPSettingsForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} counters={counters.data} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
                 <Paper withBorder p="md"><ScriptsSection api={api} items={data.scripts} lists={data.lists.items.map((i) => i.value)} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} /></Paper>
                 <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.ip.credentialsMoved', { place })} to="/pfblockerng/feeds?tab=credentials" place={t('pfb.page.feedsCredentials')} /></Text>

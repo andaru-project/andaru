@@ -137,7 +137,9 @@ export function useCountdown(end: number | undefined) {
   const now = useSyncExternalStore(subscribe, snapshot);
   if (end === undefined) return '';
   const seconds = Math.max(0, Math.floor((end - now) / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const two = (n: number) => String(n).padStart(2, '0');
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes}:${two(seconds % 60)}` : `${Math.floor(minutes / 60)}:${two(minutes % 60)}:${two(seconds % 60)}`;
 }
 
 // fieldChanges lists the top-level fields that differ between two versions of one object, for display only.

@@ -2,7 +2,7 @@ import { filenameFromDisposition } from './download';
 import { addonTexts, engineText, type EngineParam, localized, t } from './i18n';
 import type { PfbCatalog } from './pfbCatalog';
 import type { PfbCountry } from './pfbCountries';
-import type { PfbCredentials, PfbCredentialsWrite, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus } from './pfblockerng';
+import type { PfbCredentials, PfbCredentialsWrite, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus, PfbUnlockDuration, PfbUnlocks } from './pfblockerng';
 import type {
   AcmeAccount,
   AcmeAccountWrite,
@@ -753,6 +753,18 @@ export class ApiClient {
 
   pfbUpdateNow() {
     return this.request<void>('/api/v1/pfblockerng/update', { method: 'POST' }, true);
+  }
+
+  pfbUnlocks() {
+    return this.request<PfbUnlocks>('/api/v1/pfblockerng/unlocks');
+  }
+
+  pfbUnlock(address: string, duration: PfbUnlockDuration) {
+    return this.request<{ queued: boolean }>('/api/v1/pfblockerng/unlocks', { method: 'POST', body: JSON.stringify({ address, duration }) }, true);
+  }
+
+  pfbBlockAgain(address: string) {
+    return this.request<{ queued: boolean }>(`/api/v1/pfblockerng/unlocks/${encodeURIComponent(address)}`, { method: 'DELETE' }, true);
   }
 
   outboundNat() {

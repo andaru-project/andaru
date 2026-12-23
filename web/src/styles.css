@@ -1242,6 +1242,29 @@ path.traffic-sent {
   }
 }
 
+/* An address, how long, and the button: below each other on a phone, else in a row that an error below the address
+   does not move. */
+.unlock-row {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+}
+
+@media (min-width: 37.5em) {
+  .unlock-row {
+    flex-direction: row;
+  }
+
+  .unlock-row > .mantine-TextInput-root {
+    width: 22rem;
+  }
+
+  .unlock-row > button {
+    margin-top: 1.55rem;
+  }
+}
+
 /* A button beside a field or a long URL keeps its size. */
 .no-shrink {
   flex-shrink: 0;
