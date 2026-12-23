@@ -343,14 +343,14 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, onSaved, onC
   const change = () => {
     const suppressed = typed.map((e) => ({ address: e.address.trim(), ...(e.description.trim() ? { description: e.description } : {}) }));
     return {
-    place: draft.place,
-    combined: draft.combined.length > 0 ? pfbClasses.filter((c) => draft.combined.includes(c)) : undefined,
-    ipinfoToken: draft.dropToken ? undefined : secretPayload(draft.token, storedToken, 'pfb_ipinfo'),
-    suppression: draft.suppression,
-    suppressed: suppressed.length > 0 ? suppressed : undefined,
-    suppressionLimitV4: draft.limitV4 || undefined,
-    suppressionLimitV6: draft.limitV6 || undefined,
-    killStates: draft.killStates || undefined,
+      place: draft.place,
+      combined: draft.combined.length > 0 ? pfbClasses.filter((c) => draft.combined.includes(c)) : undefined,
+      ipinfoToken: draft.dropToken ? undefined : secretPayload(draft.token, storedToken, 'pfb_ipinfo'),
+      suppression: draft.suppression,
+      suppressed: suppressed.length > 0 ? suppressed : undefined,
+      suppressionLimitV4: draft.limitV4 || undefined,
+      suppressionLimitV6: draft.limitV6 || undefined,
+      killStates: draft.killStates || undefined,
     };
   };
   const submit = (e: FormEvent) => {
