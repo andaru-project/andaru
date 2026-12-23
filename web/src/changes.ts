@@ -115,8 +115,8 @@ export function differences(live: Declaration, head: Declaration, changes: Array
   return result;
 }
 
-// useCountdown shows the time left until end, a windowEnd. It is display only: the server owns the window and the
-// rollback. The clock is an external store: its time is taken when an end appears and on each tick, so the first
+// useCountdown shows the time left until end, on the clock of performance.now(). It is display only: the server owns
+// the end and what happens then. The clock is an external store: its time is taken when an end appears and on each tick, so the first
 // render is already right and every snapshot read between ticks returns the same value. Seconds left round down, so a
 // countdown never shows time that is not left.
 export function useCountdown(end: number | undefined) {

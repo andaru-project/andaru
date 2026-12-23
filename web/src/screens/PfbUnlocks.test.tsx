@@ -13,10 +13,10 @@ const one: PfbUnlock = { address: '192.0.2.1', expiresAt: '2026-12-20T10:10:00Z'
 const view = (unlocks: PfbUnlock[], more: Partial<PfbUnlocks> = {}): PfbUnlocks => ({ enabled: true, queued: false, unlocks, ...more });
 const failure = (status: number, code: string, message: string) => () => jsonResponse(status, { error: { code, message } });
 
-function show(canWrite = true, onSessionLost = vi.fn()) {
+function show(canChange = true, onSessionLost = vi.fn()) {
   const api = new ApiClient('');
   api.setCSRFToken('csrf');
-  return render(<UnlocksSection api={api} canWrite={canWrite} onSessionLost={onSessionLost} />);
+  return render(<UnlocksSection api={api} canChange={canChange} onSessionLost={onSessionLost} />);
 }
 
 const sent = (fetch: ReturnType<typeof fetchRoutes>, method: string) => fetch.mock.calls.filter(([, init]) => init?.method === method).map(([url, init]) => `${String(url)} ${String(init?.body ?? '')}`);
@@ -171,7 +171,16 @@ describe('UnlocksSection', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('sends once, and keeps what is typed meanwhile', async () => {
+  it.each(['INVALID_ADDRESS', 'NOT_BLOCKED'])('shows %s at the field', async (code) => {
+    fetchRoutes({ [path]: view([]), [`POST ${path}`]: failure(409, code, 'Not this one.') });
+    show();
+    const field = await screen.findByLabelText('Blocked address');
+    fireEvent.change(field, { target: { value: '192.0.2.9' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock now' }));
+    await waitFor(() => expect(field).toHaveAccessibleDescription('Not this one.'));
+  });
+
+  it('sends once, and holds the address and the time until the answer', async () => {
     let done: (response: Response) => void = () => {};
     const fetch = fetchRoutes({ [path]: view([]), [`POST ${path}`]: () => new Promise<Response>((resolve) => { done = resolve; }) });
     show();
@@ -182,12 +191,14 @@ describe('UnlocksSection', () => {
     await user.type(field, '{Enter}');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeDisabled());
     await user.type(field, '{Enter}');
-    fireEvent.change(field, { target: { value: '192.0.2.2' } });
+    expect(field).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('For')).toBeDisabled();
     done(jsonResponse(200, { queued: false }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled());
     expect(sent(fetch, 'POST')).toHaveLength(1);
-    expect(field).toHaveValue('192.0.2.2');
-    expect(screen.getByLabelText('For')).toHaveDisplayValue('1 hour');
+    await waitFor(() => expect(field).toHaveValue(''));
+    expect(field).not.toHaveAttribute('readonly');
+    expect(screen.getByLabelText('For')).toBeEnabled();
   });
 
   it('sends no unlock while another change is sent', async () => {
@@ -197,10 +208,13 @@ describe('UnlocksSection', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Block again: 192.0.2.1' }));
     await waitFor(() => expect(sent(fetch, 'DELETE')).toHaveLength(1));
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    expect(screen.getByRole('button', { name: 'Block again: 192.0.2.1' })).toBeDisabled();
     await user.type(screen.getByLabelText('Blocked address'), '192.0.2.2{Enter}');
+    act(() => screen.getByLabelText('For').focus());
     done(jsonResponse(200, { queued: false }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled());
     expect(sent(fetch, 'POST')).toHaveLength(0);
+    expect(screen.getByLabelText('For')).toHaveFocus();
   });
 
   it('takes odd answers, and does not say that nothing is unlocked while the read fails', async () => {

@@ -128,6 +128,14 @@ func TestPfbUnlockRefused(t *testing.T) {
 	// Renewed when no set holds it any more.
 	b.core.Unlocks = []map[string]any{{"address": "192.0.2.77", "table": "pfB_Ads_v4", "expires": 1797761400}}
 	refused(`{"address":"192.0.2.77","duration":"5m"}`, 409, "NOT_BLOCKED", "192.0.2.77")
+	// An unlock that Core has not made yet can be what it refuses, so no list is blamed.
+	b.core.Queued = true
+	b.core.Unlocks = []map[string]any{{"address": "192.0.2.50", "table": "pfB_Ads_v4", "expires": 1797761400}, {"address": "192.0.2.1", "table": "pfB_Ads_v4", "expires": 1797761400}}
+	refused(`{"address":"192.0.2.9","duration":"5m"}`, 409, "LISTS_CHANGE", "192.0.2.9")
+	if w := call("DELETE", pfbUnlockPath+"192.0.2.1", ""); w.Code != 409 || !strings.Contains(w.Body.String(), `"LISTS_CHANGE"`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	b.core.Queued = false
 	b.core.Unlocks = nil
 	b.core.Refuse["SetTemporaryIPUnlocks"] = "unavailable"
 	refused(`{"address":"192.0.2.1","duration":"5m"}`, 503, "PFBLOCKERNG_UNAVAILABLE", "")

@@ -427,10 +427,10 @@ engine keeps nothing of it, and no configuration, history or backup has it (`int
   row, so the page shows the address as unlocked until the end. That is Core's to change.
 - **The administrator's own rules stay as they are,** and so does an Alias list that is not for Deny. An address that only
   such a list holds is refused, and the message says where to look.
-- **Rights and records:** `configuration.write` to add or end one, as whoever has it can switch the list off, and
+- **Rights and records:** `configuration.apply` to add or end one, as both change the live firewall at once, and
   `configuration.read` to see them. The audit log has the address and how long (`pfblockerng.unlocked`), and its early end
   (`pfblockerng.locked`). If Core took a change and no answer came, the record's result is `unavailable`, not `failure`.
-- **Tried with Core and the Outpost at the image's pin:** an unlock outlasts an Update with and without a download, a load of the
+- **Tried with Core and the Outpost at pfBlockerNG `6e8e6598c`:** an unlock outlasts an Update with and without a download, a load of the
   filter by Andaru and a restart of Core, and its neighbors stay blocked throughout. It ends by Core's clock, also after a
   load. If both programs do not run at its end, the address stays open until they start again, also over a load, as the
   Outpost's files leave it out. While an Update runs or the Outpost is away, Core keeps the change and carries it out by

@@ -62,7 +62,7 @@ type pfbUnlockView struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 	// RemainingSeconds lets a reader count down on a clock that differs from this one.
 	RemainingSeconds int64 `json:"remainingSeconds"`
-	// Lists are those of the running configuration that let the address through.
+	// Lists are those of the running configuration that held the address when it was unlocked.
 	Lists []pfbUnlockList `json:"lists"`
 }
 
@@ -201,11 +201,15 @@ func (u *pfbUpdates) changeUnlocks(ctx context.Context, address netip.Addr, chan
 	}
 	now := u.now().Unix()
 	for _, row := range held.Unlocks {
-		if !ofAddress(row) && row.Expires > now { // Core refuses them all for one that has ended
+		if !ofAddress(row) && row.Expires > now { // Core refuses them all for an ended one that it no longer knows
 			rows = append(rows, row)
 		}
 	}
-	return u.core.SetUnlocks(ctx, rows)
+	queued, err = u.core.SetUnlocks(ctx, rows)
+	if held.Queued && errors.Is(err, pfblockerng.Conflict) {
+		return false, errPfbListsChange // maybe for another address, whose unlock Core has not made yet
+	}
+	return queued, err
 }
 
 // unlockAddress reads one address as Core writes it.

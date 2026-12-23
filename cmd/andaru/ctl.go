@@ -488,7 +488,7 @@ func runCtl(ctx context.Context, socket string, args []string, stdin io.Reader, 
 		case spec.kind == "accepted":
 			fmt.Fprintln(stderr, "could not reach the local engine; the update may not have been asked for")
 		default:
-			fmt.Fprintln(stderr, "save response unavailable; outcome may be unknown; read current state before retrying")
+			fmt.Fprintln(stderr, "response unavailable; outcome may be unknown; read current state before retrying")
 		}
 		return 1
 	}

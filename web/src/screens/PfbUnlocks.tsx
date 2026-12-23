@@ -19,7 +19,7 @@ function TimeLeft({ end }: { end: number }) {
 
 // UnlocksSection shows the blocked addresses that are let through for a while, adds one and ends one. It is no part of the
 // settings' form: each button acts at once. ref reads the unlocks again, for the page's Refresh.
-export function UnlocksSection({ api, canWrite, onSessionLost, ref }: { api: ApiClient; canWrite: boolean; onSessionLost(): void; ref?: Ref<{ reload(): void }> }) {
+export function UnlocksSection({ api, canChange, onSessionLost, ref }: { api: ApiClient; canChange: boolean; onSessionLost(): void; ref?: Ref<{ reload(): void }> }) {
   const resource = usePolledResource(useCallback(async () => {
     const sent = performance.now(); // counted from here, a slow answer shows too little time left, never too much
     return { ...await api.pfbUnlocks(), sent };
@@ -51,7 +51,9 @@ export function UnlocksSection({ api, canWrite, onSessionLost, ref }: { api: Api
     // Where nothing answers, a read would only say the same again. The poll goes on.
     if (![0, 401, 503].includes(failed?.status ?? 200)) await reload();
     setBusy('');
-    if (failed?.status !== 401) field.current?.focus(); // the button that was used may be gone
+    // The button that was used may be gone, or off until now. Somebody who went elsewhere meanwhile stays there.
+    const at = document.activeElement;
+    if (failed?.status !== 401 && (!at || at === document.body || at.matches(':disabled'))) field.current?.focus();
     return !failed;
   }
   async function unlock(event: FormEvent) {
@@ -62,7 +64,7 @@ export function UnlocksSection({ api, canWrite, onSessionLost, ref }: { api: Api
       field.current?.focus();
       return;
     }
-    if (await change('add', () => api.pfbUnlock(typed, duration)) && field.current?.value.trim() === typed) {
+    if (await change('add', () => api.pfbUnlock(typed, duration))) {
       setAddress('');
       setDuration(pfbUnlockDefault); // a day chosen once is not a day for the next address
     }
@@ -74,7 +76,7 @@ export function UnlocksSection({ api, canWrite, onSessionLost, ref }: { api: Api
         <Table.Td data-label={t('pfb.unlocks.column.address')}><Text size="sm" ff="monospace">{u.address}</Text></Table.Td>
         <Table.Td data-label={t('pfb.unlocks.column.lists')}><Text size="sm">{names.length > 0 ? someNames(names, 5) : t('pfb.unlocks.unknownList')}</Text></Table.Td>
         <Table.Td data-label={t('pfb.unlocks.column.left')}><TimeLeft end={sent + (Number(u.remainingSeconds) || 0) * 1000} /></Table.Td>
-        {canWrite && <Table.Td><Button size="compact-xs" variant="default" loading={busy === u.address} disabled={busy !== ''} aria-label={t('pfb.unlocks.endOne', { address: u.address })} onClick={() => void change(u.address, () => api.pfbBlockAgain(u.address))}>{t('pfb.unlocks.end')}</Button></Table.Td>}
+        {canChange && <Table.Td><Button size="compact-xs" variant="default" loading={busy === u.address} disabled={busy !== ''} aria-label={t('pfb.unlocks.endOne', { address: u.address })} onClick={() => void change(u.address, () => api.pfbBlockAgain(u.address))}>{t('pfb.unlocks.end')}</Button></Table.Td>}
       </Table.Tr>
     );
   };
@@ -83,19 +85,19 @@ export function UnlocksSection({ api, canWrite, onSessionLost, ref }: { api: Api
     <Paper withBorder p="md" component="section" aria-labelledby="pfb-unlocks">
       <Stack gap="sm">
         <Title order={3} size="h5" id="pfb-unlocks">{t('pfb.unlocks.title')}</Title>
-        <Text size="sm" c="dimmed">{t('pfb.unlocks.intro')}{canWrite && ` ${t('pfb.unlocks.lasting')}`}</Text>
+        <Text size="sm" c="dimmed">{t('pfb.unlocks.intro')}{canChange && ` ${t('pfb.unlocks.lasting')}`}</Text>
         <Loaded resource={resource} what={t('pfb.unlocks.what')}>
           {(data) => {
             const unlocks = (data.unlocks ?? []).filter((u) => u?.address);
             if (!data.enabled) return <Text size="sm">{t('pfb.unlocks.off')}</Text>;
             return (
               <Stack gap="sm">
-                {canWrite && (
+                {canChange && (
                   <form onSubmit={(e) => void unlock(e)} noValidate>
                     <div className="unlock-row">
-                      <TextInput ref={field} classNames={{ input: 'mono-input' }} label={t('pfb.unlocks.address')} placeholder="198.51.100.7" maxLength={64} autoComplete="off" value={address} error={fieldError} aria-invalid={fieldError ? true : undefined}
+                      <TextInput ref={field} classNames={{ input: 'mono-input' }} label={t('pfb.unlocks.address')} placeholder="198.51.100.7" maxLength={64} autoComplete="off" readOnly={busy === 'add'} value={address} error={fieldError} aria-invalid={fieldError ? true : undefined}
                         onChange={(e) => { setAddress(e.currentTarget.value); setFieldError(''); }} />
-                      <NativeSelect label={t('pfb.unlocks.for')} data={pfbUnlockDurations.map((d) => ({ value: d, label: t(`pfb.unlocks.for.${d}`) }))} value={duration} onChange={(e) => setDuration(e.currentTarget.value as PfbUnlockDuration)} />
+                      <NativeSelect label={t('pfb.unlocks.for')} data={pfbUnlockDurations.map((d) => ({ value: d, label: t(`pfb.unlocks.for.${d}`) }))} disabled={busy === 'add'} value={duration} onChange={(e) => setDuration(e.currentTarget.value as PfbUnlockDuration)} />
                       <Button type="submit" variant="light" loading={busy === 'add'} disabled={busy !== ''}>{t('pfb.unlocks.unlock')}</Button>
                     </div>
                   </form>
@@ -105,7 +107,7 @@ export function UnlocksSection({ api, canWrite, onSessionLost, ref }: { api: Api
                 {unlocks.length === 0 ? !resource.error && <Text size="sm" c="dimmed">{t('pfb.unlocks.none')}</Text> : (
                   <ScrollArea>
                     <Table className="data-table" verticalSpacing="xs" aria-labelledby="pfb-unlocks">
-                      <Table.Thead><Table.Tr><Table.Th>{t('pfb.unlocks.column.address')}</Table.Th><Table.Th>{t('pfb.unlocks.column.lists')}</Table.Th><Table.Th>{t('pfb.unlocks.column.left')}</Table.Th>{canWrite && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
+                      <Table.Thead><Table.Tr><Table.Th>{t('pfb.unlocks.column.address')}</Table.Th><Table.Th>{t('pfb.unlocks.column.lists')}</Table.Th><Table.Th>{t('pfb.unlocks.column.left')}</Table.Th>{canChange && <Table.Th>{t('common.actions')}</Table.Th>}</Table.Tr></Table.Thead>
                       <Table.Tbody>{(all ? unlocks : unlocks.slice(0, firstRows)).map((u) => row(u, data.sent))}</Table.Tbody>
                     </Table>
                   </ScrollArea>

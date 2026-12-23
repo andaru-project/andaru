@@ -11,14 +11,13 @@ andaru ctl [\-\-socket PATH] COMMAND [ARGUMENTS]
 Read and change Andaru\(aqs configuration through the running engine. Success is JSON on stdout, except for management, ssh and factory\-reset, which print text; diagnostics go to stderr.
 .SH COMMANDS
 .nf
-.in 0
   links          Show the host\(aqs network interfaces and their addresses
   prefixes       Show the delegated IPv6 prefixes and how they are used
   leases         Show the DHCPv4 and DHCPv6 leases
   lldp           Show live LLDP neighbors discovered on host interfaces
   offloads       Show the live offloads of the Ethernet devices
   ddns           Show the dynamic DNS entries\(aq state; update one now
-  pfblockerng    Show pfBlockerNG\(aqs state; update its lists; unlock an address
+  pfblockerng    Show pfBlockerNG\(aqs state, update lists, add unlocks
   openapi        Print the engine API\(aqs OpenAPI description
   config         Read and change the saved configuration
   versions       List the saved versions and show one
@@ -34,7 +33,6 @@ Read and change Andaru\(aqs configuration through the running engine. Success is
   ssh            Turn SSH on or off; set its port, sign\-in and segments
   factory\-reset  Install the running image afresh, with the LAN kept
 .fi
-.in
 .SH OPTIONS
 .nf
   \-\-socket PATH  absolute local engine socket path
@@ -114,7 +112,7 @@ Commands:
 .SS andaru ctl pfblockerng
 .nf
 .in 0
-Show pfBlockerNG\(aqs state; update its lists; unlock an address.
+Show pfBlockerNG\(aqs state, update lists, add unlocks.
 
 usage: andaru ctl pfblockerng
        andaru ctl pfblockerng update
@@ -155,14 +153,17 @@ Commands:
           through for a while, each with the lists and its end. queued says
           that the last change is not carried out yet: it takes seconds with
           very large lists, and waits while an Update runs or Outpost does
-          not. It happens by itself
+          not. It happens by itself, but an unlock that ends before that
+          never opens anything
   unlock  Let one blocked address through for a while, 5m if no duration is
           given, in every list that blocks it. It acts at once and changes
           no list. Refused when no list that blocks holds the address
           (NOT_BLOCKED), when a list\(aqs own entries hold it, also as part
-          of a network (OWN_ENTRIES), and while the lists are being
-          changed (LISTS_CHANGE: try again after the next Update)
-  lock    End an unlock before its time: the address is blocked again
+          of a network, and no feed has the same entry (OWN_ENTRIES), and
+          while the lists are being changed (LISTS_CHANGE: try again
+          after the next Update)
+  lock    End an unlock before its time: the address is blocked again.
+          Also refused while the lists are being changed (LISTS_CHANGE)
 .fi
 .in
 .SS andaru ctl openapi

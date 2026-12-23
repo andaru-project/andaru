@@ -11,7 +11,7 @@ import { setTimeZone } from '../timezone';
 import type { Snapshot } from '../types';
 import { PfbIPScreen } from './PfbIPScreen';
 
-const allCaps = ['configuration.read', 'configuration.write', 'status.read'];
+const allCaps = ['configuration.read', 'configuration.write', 'configuration.apply', 'status.read'];
 
 const snapshot: Snapshot = { state: 'saved', savedVersion: '8', value: { links: [], segments: [], zones: [{ id: 'zon_wan', name: 'wan' }] } };
 
@@ -134,6 +134,16 @@ describe('PfbIPScreen', () => {
     expect(reads()).toBe(1);
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(reads()).toBe(2));
+  });
+
+  it('offers an unlock to whoever may apply, not to whoever may only write', async () => {
+    routes();
+    renderIP(['configuration.read', 'configuration.write']);
+    fireEvent.click(await screen.findByRole('tab', { name: 'General' }));
+    const section = await screen.findByRole('region', { name: 'Temporary unlocks' });
+    expect(await within(section).findByText('No address is unlocked.')).toBeInTheDocument();
+    expect(within(section).queryByRole('button')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save IP settings' })).toBeInTheDocument();
   });
 
   it('has the temporary unlocks on General, outside the form that is saved', async () => {
