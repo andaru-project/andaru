@@ -238,6 +238,44 @@ func catalogVariant(f rawFeed) CatalogVariant {
 	return v
 }
 
+// CountriesFile is Core's own table of countries, as the image takes it from the pinned commit.
+const CountriesFile = "/usr/lib/pfblockerng/catalog/countries.json"
+
+// Country is a country that a list can hold, by its two-letter code. The page names it, in its own language.
+type Country struct {
+	Code      string `json:"code"`
+	Continent string `json:"continent"`
+}
+
+// continents are the continents of the table, as Core names them, in the page's words.
+var continents = map[string]string{"Africa": "africa", "Antarctica": "antarctica", "Asia": "asia", "Europe": "europe",
+	"North America": "northAmerica", "Oceania": "oceania", "South America": "southAmerica"}
+
+// ReadCountries reads the table at path, in which each country is [GeoNames ID, code, name, continent]. A file of another
+// form fails as a whole, in the image's build too (TestPinnedCountries).
+func ReadCountries(path string) ([]Country, error) {
+	var rows [][]any
+	if err := readJSON(path, &rows); err != nil {
+		return nil, err
+	}
+	var out []Country
+	for i, row := range rows {
+		if len(row) != 4 {
+			return nil, fmt.Errorf("%s: row %d has %d columns", path, i, len(row))
+		}
+		code, _ := row[1].(string)
+		name, _ := row[3].(string)
+		if len(code) != 2 || strings.ToUpper(code) != code || continents[name] == "" {
+			return nil, fmt.Errorf("%s: row %d is no country: %v", path, i, row)
+		}
+		out = append(out, Country{code, continents[name]})
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s has no country", path)
+	}
+	return out, nil
+}
+
 // link is raw when a page may link to it, else "".
 func link(raw string) string {
 	for _, scheme := range []string{"https://", "http://", "mailto:"} {

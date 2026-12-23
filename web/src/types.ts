@@ -1407,7 +1407,7 @@ export interface Snapshot {
     };
     pfblockerng?: {
       ipLists?: Array<Pick<PfbIPList, 'id' | 'name' | 'enabled' | 'family' | 'action' | 'inbound' | 'outbound'>>;
-      ipSettings?: { combined?: string[]; place?: PfbPlace };
+      ipSettings?: { combined?: string[]; place?: PfbPlace; maxmind?: { account: string; licenseKey: SecretView } };
     };
   };
 }

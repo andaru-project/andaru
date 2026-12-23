@@ -737,6 +737,9 @@ func realized(value json.RawMessage) []byte {
 				delete(o, "description")
 			}
 			references := []any{p.IPSettings["ipinfoToken"]}
+			if maxmind, ok := p.IPSettings["maxmind"].(map[string]any); ok {
+				references = append(references, maxmind["licenseKey"])
+			}
 			if proxy, ok := p.IPSettings["proxy"].(map[string]any); ok {
 				references = append(references, proxy["password"])
 			}

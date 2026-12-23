@@ -63,6 +63,8 @@ type pfbIPList struct {
 	Entries        string    `json:"entries,omitempty"`
 	ResolveEntries bool      `json:"resolveEntries,omitempty"`
 	Feeds          []pfbFeed `json:"feeds,omitempty"`
+	// Countries are the two-letter codes of the countries whose addresses the list holds, sorted.
+	Countries []string `json:"countries,omitempty"`
 	// SuppressionLimit is an IPv4 list's own widest network, over the settings' limit; 0 is the settings' limit.
 	SuppressionLimit int `json:"suppressionLimit,omitempty"`
 	// KillStates says whether Kill States ends the connections of the list's addresses; nil is yes.
@@ -154,6 +156,7 @@ type pfbIPSettings struct {
 	AllowedHosts      []string         `json:"allowedHosts,omitempty"`
 	Proxy             *pfbProxy        `json:"proxy,omitempty"`
 	IPinfoToken       *secretReference `json:"ipinfoToken,omitempty"`
+	MaxMind           *pfbMaxMind      `json:"maxmind,omitempty"`
 	// Suppression keeps private and reserved addresses out of every list's feeds, and Suppressed out of those of lists
 	// that block, and holds feeds to the limits: a wider network becomes the address it was written with. 0 is no limit.
 	Suppression        bool            `json:"suppression"`
@@ -171,12 +174,21 @@ type pfbSuppressed struct {
 }
 
 // pfbReputation blocks a whole /24 of IPv4 addresses of which the Deny lists hold more than a limit: Max in each feed,
-// PMax across them.
+// DMax and PMax across them. Max and DMax leave out the /24s of ExcludedCountries.
 type pfbReputation struct {
-	Max       bool `json:"max"`
-	MaxLimit  int  `json:"maxLimit"`
-	PMax      bool `json:"pMax"`
-	PMaxLimit int  `json:"pMaxLimit"`
+	Max               bool     `json:"max"`
+	MaxLimit          int      `json:"maxLimit"`
+	DMax              bool     `json:"dMax"`
+	DMaxLimit         int      `json:"dMaxLimit"`
+	PMax              bool     `json:"pMax"`
+	PMaxLimit         int      `json:"pMaxLimit"`
+	ExcludedCountries []string `json:"excludedCountries,omitempty"`
+}
+
+// pfbMaxMind is the access to MaxMind, from which Core downloads which addresses are in which country.
+type pfbMaxMind struct {
+	Account    string           `json:"account"`
+	LicenseKey *secretReference `json:"licenseKey"`
 }
 
 type pfbProxy struct {
@@ -189,6 +201,9 @@ func (s *pfbIPSettings) secrets() []channelSecret {
 	var out []channelSecret
 	if s != nil && s.IPinfoToken != nil {
 		out = append(out, channelSecret{"/ipinfoToken", s.IPinfoToken})
+	}
+	if s != nil && s.MaxMind != nil && s.MaxMind.LicenseKey != nil {
+		out = append(out, channelSecret{"/maxmind/licenseKey", s.MaxMind.LicenseKey})
 	}
 	if s != nil && s.Proxy != nil && s.Proxy.Password != nil {
 		out = append(out, channelSecret{"/proxy/password", s.Proxy.Password})
@@ -311,6 +326,9 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 	feeds := map[string]bool{}
 	for _, l := range s.IPLists {
 		feeds[l.Family+" "+l.Name+"_custom"] = true // the feed that Core makes of the list's entries
+		for _, code := range l.Countries {
+			feeds[l.Family+" "+pfblockerng.CountryFeed(l.Name, code)] = true
+		}
 	}
 	for i := range s.IPLists {
 		l := &s.IPLists[i]
@@ -324,7 +342,7 @@ func validatePfBlockerNG(d *declaration, checkRule func(path string, r rule, bad
 		case l.Action != "alias" && l.Contents != "":
 			bad(p+"/contents", msg.New(pfblockerngContentsAliasOnly))
 		}
-		if l.Enabled && strings.TrimSpace(l.Entries) == "" && !slices.ContainsFunc(l.Feeds, func(f pfbFeed) bool { return f.State != "disabled" }) {
+		if l.Enabled && strings.TrimSpace(l.Entries) == "" && len(l.Countries) == 0 && !slices.ContainsFunc(l.Feeds, func(f pfbFeed) bool { return f.State != "disabled" }) {
 			bad(p+"/feeds", msg.New(pfblockerngListEmpty))
 		}
 		if l.SuppressionLimit != 0 && l.Family != "ipv4" {
@@ -504,8 +522,12 @@ func normalizePfBlockerNG(s *pfbSettings) {
 		if a, err := netip.ParseAddr(l.DownloadFrom); err == nil {
 			l.DownloadFrom = a.String()
 		}
+		slices.Sort(l.Countries)
 	}
 	if s.IPSettings != nil {
 		slices.Sort(s.IPSettings.Combined)
+		if r := s.IPSettings.Reputation; r != nil {
+			slices.Sort(r.ExcludedCountries)
+		}
 	}
 }

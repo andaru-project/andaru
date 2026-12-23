@@ -3,6 +3,7 @@ package pfblockerng
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,23 +20,23 @@ import (
 const declaration = `{"links":[],"pfblockerng":{"ipLists":[
 	{"id":"ipl_1","name":"Abuse","enabled":true,"family":"ipv4","action":"deny","inbound":{},"outbound":{"ports":["tcp/443"]},
 	 "update":{"every":"daily","at":{"weekday":3,"hour":4,"minute":45}},"downloadFrom":"192.0.2.9","script":"ip_pre_pfB_AWS_EU.star",
-	 "entries":"198.51.100.0/24\n","suppressionLimit":20,"feeds":[
+	 "entries":"198.51.100.0/24\n","suppressionLimit":20,"countries":["BR","DE"],"feeds":[
 		{"name":"basic","source":"https://x.example/{token}","format":"auto","state":"enabled","credential":"fcr_2","userField":"user","passwordField":"token"},
 		{"name":"header","source":"https://y.example/a","format":"regex","state":"flex","credential":"fcr_2","headers":[{"name":"X-Key","value":"k {token}"}]},
 		{"name":"ftp","source":"ftp://z.example/a","format":"auto","state":"hold","credential":"fcr_2","userField":"user","passwordField":"token"},
 		{"name":"sync","source":"rsync://z.example/a","format":"rsync","state":"enabled"}]},
-	{"id":"ipl_2","name":"Abuse","enabled":true,"family":"ipv6","action":"alias","update":{"every":"never"},"entries":"2001:db8::/32\n"},
+	{"id":"ipl_2","name":"Abuse","enabled":true,"family":"ipv6","action":"alias","update":{"every":"never"},"entries":"2001:db8::/32\n","countries":["BR","XK"]},
 	{"id":"ipl_3","name":"Off","enabled":false,"family":"ipv4","action":"permit","inbound":{},"update":{"every":"12h","at":{"weekday":7,"hour":0,"minute":0}},"killStates":false,
 	 "feeds":[{"name":"as","source":"AS64500","format":"asn","state":"enabled"}]}],
 	"credentials":[{"id":"fcr_1","name":"unused","secrets":{"user":{"secret":"other"}}},
 		{"id":"fcr_2","name":"used","secrets":{"user":{"secret":"fu","version":"3"},"token":{"secret":"ft","version":"4"}}}],
 	"ipSettings":{"place":"ownFirst","combined":["deny"],"scheduledUpdates":true,"updateAt":{"weekday":1,"hour":2,"minute":15},
 		"applyWindow":"01:00-05:00","maxFailures":3,"checkText":true,"blockPrivateHosts":true,"allowedHosts":["10.0.0.0/8"],
-		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"ipinfoToken":{"secret":"it"},
+		"proxy":{"url":"http://p.example:3128","username":"u","password":{"secret":"pp"}},"ipinfoToken":{"secret":"it"},"maxmind":{"account":"123456","licenseKey":{"secret":"mk"}},
 		"suppression":true,"suppressed":[{"address":"192.0.2.7","description":"office"},{"address":"2001:DB8::/48"},{"address":"2001:db8:1::5"},{"address":"10.1.2.3/8"}],
-		"suppressionLimitV4":16,"suppressionLimitV6":48,"reputation":{"max":true,"maxLimit":5,"pMax":false,"pMaxLimit":50},"killStates":true}}}`
+		"suppressionLimitV4":16,"suppressionLimitV6":48,"reputation":{"max":true,"maxLimit":5,"dMax":true,"dMaxLimit":10,"pMax":false,"pMaxLimit":50,"excludedCountries":["DE","NL"]},"killStates":true}}}`
 
-var secrets = map[string]secret.SecretValue{"fu": "some/one", "ft": "s3cret-token", "pp": "proxy-pass", "it": "ipinfo-token", "other": "unused-value"}
+var secrets = map[string]secret.SecretValue{"fu": "some/one", "ft": "s3cret-token", "pp": "proxy-pass", "it": "ipinfo-token", "mk": "maxmind_key", "other": "unused-value"}
 
 func read(t *testing.T) *Settings {
 	t.Helper()
@@ -66,7 +67,7 @@ func TestFileGolden(t *testing.T) {
 			t.Errorf("the shown content holds a secret:\n%s", shown)
 		}
 	}
-	if strings.Count(shown, "<redacted>") != 4 { // the two fields, the proxy's password and the token; ftp's two are escaped
+	if strings.Count(shown, "<redacted>") != 5 { // the two fields, the proxy's password, the token and the license key; ftp's two are escaped
 		t.Errorf("%d redacted:\n%s", strings.Count(shown, "<redacted>"), shown)
 	}
 }
@@ -121,7 +122,8 @@ func TestRead(t *testing.T) {
 // Each switch of suppression and reputation reaches Core as it is set, off as well as on.
 func TestSuppressionAndReputation(t *testing.T) {
 	d := strings.Replace(declaration, `"suppression":true`, `"suppression":false`, 1)
-	d = strings.Replace(d, `"max":true,"maxLimit":5,"pMax":false,"pMaxLimit":50},"killStates":true`, `"max":false,"maxLimit":5,"pMax":true,"pMaxLimit":20},"killStates":false`, 1)
+	d = strings.Replace(d, `"max":true,"maxLimit":5,"dMax":true,"dMaxLimit":10,"pMax":false,"pMaxLimit":50,"excludedCountries":["DE","NL"]},"killStates":true`,
+		`"max":false,"maxLimit":5,"dMax":false,"dMaxLimit":10,"pMax":true,"pMaxLimit":20},"killStates":false`, 1)
 	s, err := Read(json.RawMessage(d))
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +141,7 @@ func TestSuppressionAndReputation(t *testing.T) {
 	if v := out.Projections.Ingest.Values; v["suppression"] != false {
 		t.Errorf("ingest: %v", v)
 	}
-	if v := out.Projections.IP.Values; v["max"] != false || v["pMax"] != true || v["pMaxLimit"] != 20.0 || v["killStates"] != false {
+	if v := out.Projections.IP.Values; v["max"] != false || v["dMax"] != false || !reflect.DeepEqual(v["countryWhitelist"], []any{}) || v["pMax"] != true || v["pMaxLimit"] != 20.0 || v["killStates"] != false {
 		t.Errorf("policy/ip: %v", v)
 	}
 }
@@ -169,6 +171,11 @@ func TestSources(t *testing.T) {
 		if sources("true", `"format":"auto","source":"x","headers":`+headers)["ipv6:a_v6"] == headed {
 			t.Errorf("headers %s read as the same source", headers)
 		}
+	}
+	// A country comes from the country data, whatever changes in the settings.
+	s, err := section(json.RawMessage(`{"pfblockerng":{"ipLists":[{"name":"L","enabled":true,"family":"ipv4","countries":["DE"]}]}}`))
+	if err != nil || len(s.Sources()) != 0 {
+		t.Errorf("a country has a source to download again: %v %v", s.Sources(), err)
 	}
 	if len(sources("false", `"source":"x"`)) != 0 || len(sources("true", `"source":"x","state":"disabled"`)) != 0 {
 		t.Error("a list or a feed that is off has sources")
@@ -240,7 +247,16 @@ func TestPaths(t *testing.T) {
 		"extras.ipinfoToken":                                p + "/ipSettings/ipinfoToken",
 		"credentials.sets[0].values[0].value":               p + "/credentials/1/secrets/token",
 		"credentials.sets[4].values[0].value":               p,
-		"policy/ip.dMax":                                    p,
+		"policy/ip.dMax":                                    p + "/ipSettings/reputation/dMax",
+		"policy/ip.dMaxLimit":                               p + "/ipSettings/reputation/dMaxLimit",
+		"policy/ip.countryWhitelist[1].code":                p + "/ipSettings/reputation/excludedCountries/1",
+		"extras.maxmindAccount":                             p + "/ipSettings/maxmind/account",
+		"extras.maxmindKey":                                 p + "/ipSettings/maxmind/licenseKey",
+		"feeds/ipv4.groups[0].feeds[4].url":                 p + "/ipLists/0/countries/0",
+		"feeds/ipv4.groups[0].feeds[5].header":              p + "/ipLists/0/countries/1",
+		"feeds/ipv4.groups[0].feeds[6].header":              p + "/ipLists/0/countries",
+		"feeds/ipv6.groups[0].feeds[0]":                     p + "/ipLists/1/countries/0",
+		"policy/ip.dedup":                                   p,
 		"policy/ip.max":                                     p + "/ipSettings/reputation/max",
 		"policy/ip.maxLimit":                                p + "/ipSettings/reputation/maxLimit",
 		"policy/ip.killStates":                              p + "/ipSettings/killStates",
@@ -511,24 +527,25 @@ func TestCheckRefuses(t *testing.T) {
 		{"field":"feeds/ipv4.groups[0].feeds[1].credential","message":"without its param","code":"repeated_header"},
 		{"field":"feeds/ipv4.groups[0].feeds[2].url","message":"must match","code":"pattern_mismatch","params":{"pattern":"x"}},
 		{"field":"feeds/ipv4.groups[0].feeds[2].header","message":"x","code":"reserved_value","params":{"value":"x"}},
+		{"field":"extras.maxmindKey","message":"must match","code":"pattern_mismatch","params":{"pattern":"x"}},
 		{"field":"extras.ipinfoToken","message":"\"ipinfo-token\" is reserved","code":"reserved_value","params":{"value":"ipinfo-token"}}],"faults":["broken"],"sets":[]}'; exit 1`)
 	if err := os.Remove(filepath.Join(root, "share/list_scripts/ip_pre_pfB_AWS_EU.star")); err != nil {
 		t.Fatal(err)
 	}
 	r, err := c.Check(t.Context(), json.RawMessage(declaration), secrets)
-	if err != nil || len(r.Problems) != 8 || len(r.Sets) != 0 {
+	if err != nil || len(r.Problems) != 9 || len(r.Sets) != 0 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	for i, want := range []struct {
 		path string
 		key  msg.Key
 	}{{"/pfblockerng/ipLists/0/feeds/0/source", refused}, {"/pfblockerng/ipLists/0/feeds/1/credential", headerReserved}, {"/pfblockerng/ipLists/0/feeds/1/credential", refused},
-		{"/pfblockerng/ipLists/0/feeds/2/source", characters}, {"/pfblockerng/ipLists/0/feeds/2/name", nameReserved}, {"/pfblockerng/ipSettings/ipinfoToken", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/script", scriptMissing}} {
+		{"/pfblockerng/ipLists/0/feeds/2/source", characters}, {"/pfblockerng/ipLists/0/feeds/2/name", nameReserved}, {"/pfblockerng/ipSettings/maxmind/licenseKey", licenseKey}, {"/pfblockerng/ipSettings/ipinfoToken", refused}, {"/pfblockerng", refused}, {"/pfblockerng/ipLists/0/script", scriptMissing}} {
 		if p := r.Problems[i]; p.Path != want.path || p.Message.Key != want.key {
 			t.Errorf("%+v", p)
 		}
 	}
-	for i, want := range map[int]string{0: "no *** here", 1: "***", 5: `"***" is reserved`} {
+	for i, want := range map[int]string{0: "no *** here", 1: "***", 6: `"***" is reserved`} {
 		if p := r.Problems[i].Message.Params; p["detail"] != want && p["header"] != want {
 			t.Errorf("%d: %v", i, p)
 		}
@@ -566,6 +583,40 @@ func TestCheckEveryCode(t *testing.T) {
 		if p := r.Problems[i]; p.Message.Key != want.key || want.header != "" && p.Message.Params["header"] != want.header {
 			t.Errorf("%s: %+v", want.code, p.Message)
 		}
+	}
+}
+
+// A code that the image's table of countries lacks is refused at its place, also while no list is on.
+func TestCheckCountries(t *testing.T) {
+	table := filepath.Join(t.TempDir(), "countries.json")
+	if err := os.WriteFile(table, []byte(`[[1,"DE","Germany","Europe"],[2,"GB","United Kingdom","Europe"]]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Off, so Core is not asked: a code is refused all the same.
+	d := json.RawMessage(`{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"A","family":"ipv4","countries":["DE","UK"]}],"ipSettings":{"reputation":{"excludedCountries":["GB","ZZ"]}}}}`)
+	c := Checker{Program: "/nowhere/pfb-core", Countries: table}
+	r, err := c.Check(t.Context(), d, nil)
+	if err != nil || r == nil {
+		t.Fatal(r, err)
+	}
+	got := ""
+	for _, p := range r.Problems {
+		got += fmt.Sprintln(p.Path, p.Message.Key, p.Message.Params["code"])
+	}
+	if want := "/pfblockerng/ipLists/0/countries/1 pfblockerng.countryUnknown UK\n/pfblockerng/ipSettings/reputation/excludedCountries/1 pfblockerng.countryUnknown ZZ\n"; got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+	// A list that is on, beside what Core says.
+	on, _ := fake(t, "echo '{}'")
+	on.Countries = table
+	r, err = on.Check(t.Context(), json.RawMessage(strings.Replace(string(d), `"family"`, `"enabled":true,"family"`, 1)), nil)
+	if err != nil || r == nil || len(r.Problems) != 2 {
+		t.Fatalf("a list that is on: %+v %v", r, err)
+	}
+	// Without a table that reads, no code is refused.
+	c.Countries = "/nowhere/countries.json"
+	if r, err := c.Check(t.Context(), d, nil); r != nil || err != nil {
+		t.Fatalf("without the table: %+v %v", r, err)
 	}
 }
 
@@ -724,10 +775,43 @@ func TestRealCore(t *testing.T) {
 		{declare("Mine", header("Authorization", "z")+`,"userField":"user"`, ""), "/ipLists/0/feeds/0/credential", basicAndAuthorization},
 		{declare("Mine", good, `,"allowedHosts":["10.0.0.0/8","10.0.0.0/8"]`), "/ipSettings/allowedHosts/1", twice},
 		{declare("Mine", good, `,"proxy":{"url":"http://x"}`), "/ipSettings/proxy/url", proxyURL},
+		{declare("Mine", good, `,"maxmind":{"account":"1","licenseKey":{"secret":"ft"}}`), "/ipSettings/maxmind/licenseKey", licenseKey},
 	} {
 		r, err := c.Check(t.Context(), json.RawMessage(wrong.declaration), secrets)
 		if err != nil || len(r.Problems) != 1 || r.Problems[0].Path != "/pfblockerng"+wrong.path || r.Problems[0].Message.Key != wrong.key {
 			t.Errorf("%s: %+v %v", wrong.key, r, err)
 		}
+	}
+}
+
+// Each country of a list is a feed of it that the administrator never sees, after the feeds and under a name that no other
+// list has.
+func TestCountries(t *testing.T) {
+	content, _ := read(t).File(secrets)
+	type groups struct {
+		Values struct {
+			Groups []struct {
+				Name  string
+				Feeds []map[string]any
+			}
+		}
+	}
+	var out struct {
+		Projections map[string]json.RawMessage
+	}
+	var v4 groups
+	if err := json.Unmarshal([]byte(content), &out); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(out.Projections["feeds/ipv4"], &v4); err != nil {
+		t.Fatal(err)
+	}
+	feeds := v4.Values.Groups[0].Feeds
+	want := map[string]any{"header": "Abuse_country_DE", "state": "enabled", "format": "geoip", "url": "DE", "credentials": "", "credential": "", "basicUser": "", "basicPassword": "", "headers": []any{}}
+	if len(feeds) != 6 || feeds[3]["header"] != "sync" || !reflect.DeepEqual(feeds[5], want) {
+		t.Fatalf("%v", feeds)
+	}
+	if len(v4.Values.Groups[1].Feeds) != 1 {
+		t.Errorf("a list without countries: %v", v4.Values.Groups[1].Feeds)
 	}
 }

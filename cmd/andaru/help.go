@@ -267,13 +267,14 @@ Commands:
 `, `
 Without a command, prints as JSON on stdout whether pfBlockerNG runs, its
 last Update, whether a confirmed change still waits for one, each feed's
-last successful check, and the lists and feeds that failed, with why and
-since when. While scheduled Updates are off, a feed whose new source failed
-and that still has its old source's entries counts as a change that waits:
-the engine asks again for it, waiting longer each time, up to a day. With
-maxFailures above 0 it asks at most that many times for the same settings,
-then stops until the next change or "update"; from then on only the failure
-says that the feed has its old source's entries.
+last successful check and that of the country data, and the lists, feeds and
+countries that failed, with why and since when. While scheduled Updates are
+off, a feed whose new source failed and that still has its old source's
+entries counts as a change that waits: the engine asks again for it, waiting
+longer each time, up to a day. With maxFailures above 0 it asks at most that
+many times for the same settings, then stops until the next change or
+"update"; from then on only the failure says that the feed has its old
+source's entries.
 The lists are the configuration collection pfblockerng/ipLists. The hooks,
 pfblockerng/hooks, are Starlark scripts that pfBlockerNG runs, in order and
 not as root, before an Update builds the lists (hook_pre_*.star) and after

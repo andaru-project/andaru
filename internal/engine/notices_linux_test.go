@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -537,5 +538,24 @@ func TestLiveAdaptersOfAStandbyConfiguration(t *testing.T) {
 	body, live, err := liveLAN(t.Context(), dir, nil)
 	if err != nil || !live || string(body) != closure {
 		t.Fatalf("live LAN %s %v: %v", body, live, err)
+	}
+}
+
+// The countries of a list are named by their codes, or counted when they are many, apart from the list's other failures.
+func TestPfbListLinesOfCountries(t *testing.T) {
+	lines := pfbListLines([]pfblockerng.ListFailure{
+		{ID: "ipl_1", Name: "World", Family: "ipv4", Countries: []string{"BR", "DE"}, Reason: msg.New("pfblockerng.failed.script")},
+		{ID: "ipl_1", Name: "World", Family: "ipv4", Countries: []string{"FR"}, Reason: msg.New("pfblockerng.failed.script")},
+		{ID: "ipl_1", Name: "World", Family: "ipv4", Reason: msg.New("pfblockerng.failed.script")},
+		{ID: "ipl_3", Name: "Five", Family: "ipv4", Countries: []string{"BR", "DE", "FR", "JP", "NL"}, Reason: msg.New("pfblockerng.failed.script")},
+		{ID: "ipl_2", Name: "Many", Family: "ipv6", Countries: []string{"BR", "DE", "FR", "JP", "NL", "XK"}, Reason: msg.New("pfblockerng.failed.script")},
+	})
+	var got []string
+	for _, line := range lines {
+		text, _, _ := strings.Cut(line.Error(), ":")
+		got = append(got, text)
+	}
+	if want := []string{"World (IPv4), countries BR, DE", "World (IPv4), countries FR", "World (IPv4)", "Five (IPv4), countries BR, DE, FR, JP, NL", "Many (IPv6), 6 countries"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }

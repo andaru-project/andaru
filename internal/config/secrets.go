@@ -360,6 +360,9 @@ func secretFields(collection string, value map[string]any) []secretField {
 		return ddnsSecretFields(value)
 	case "pfblockerng.ipSettings":
 		fields := []secretField{{"/ipinfoToken", value, "ipinfoToken"}}
+		if maxmind, ok := value["maxmind"].(map[string]any); ok {
+			fields = append(fields, secretField{"/maxmind/licenseKey", maxmind, "licenseKey"})
+		}
 		if proxy, ok := value["proxy"].(map[string]any); ok {
 			fields = append(fields, secretField{"/proxy/password", proxy, "password"})
 		}

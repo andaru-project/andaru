@@ -21,6 +21,7 @@ const (
 	pfbRuns               msg.Key = "api.pfblockerng.runs"
 	pfbStatusUnavailable  msg.Key = "api.pfblockerng.statusUnavailable"
 	pfbCatalogUnavailable msg.Key = "api.pfblockerng.catalogUnavailable"
+	pfbCountriesUnread    msg.Key = "api.pfblockerng.countriesUnavailable"
 	pfbUnavailable        msg.Key = "api.pfblockerng.unavailable"
 )
 
@@ -29,6 +30,8 @@ const (
 	pfbUpdatePath = "/api/v1/pfblockerng/update"
 	// pfbCatalogPath serves the catalog of known feeds (pfblockerng.ReadCatalog).
 	pfbCatalogPath = "/api/v1/pfblockerng/catalog"
+	// pfbCountriesPath serves the countries that a list can hold (pfblockerng.ReadCountries).
+	pfbCountriesPath = "/api/v1/pfblockerng/countries"
 )
 
 // pfbStatus is what the API shows of pfBlockerNG. None of it is Core's own text.
@@ -46,9 +49,11 @@ type pfbStatus struct {
 	ApplyPending bool       `json:"applyPending"`
 	NextUpdate   *time.Time `json:"nextUpdate"`
 	// NextScheduled is when Core looks next for feeds that are due.
-	NextScheduled *time.Time    `json:"nextScheduled"`
-	Lists         []pfbListView `json:"lists"`
-	// Failures are the lists and feeds that failed in the last Update that tried them.
+	NextScheduled *time.Time `json:"nextScheduled"`
+	// CountriesCheckedAt is the last daily check for new country data that succeeded, as far as Core knows.
+	CountriesCheckedAt *time.Time    `json:"countriesCheckedAt"`
+	Lists              []pfbListView `json:"lists"`
+	// Failures are the lists, feeds and countries that failed in the last Update that tried them, and what the lists share.
 	Failures []pfbFailureView `json:"failures"`
 }
 
@@ -73,9 +78,11 @@ type pfbFailureView struct {
 	Name   string `json:"name"`
 	Family string `json:"family"`
 	// Feed is "" for the list as a whole or its own entries.
-	Feed   string     `json:"feed"`
-	Since  *time.Time `json:"since"`
-	Reason *msg.Error `json:"reason"`
+	Feed string `json:"feed"`
+	// Countries are the codes of the list's countries that failed, when it is they.
+	Countries []string   `json:"countries,omitempty"`
+	Since     *time.Time `json:"since"`
+	Reason    *msg.Error `json:"reason"`
 	// OldSource says that what the feed has is from before its source was changed.
 	OldSource bool `json:"oldSource"`
 }
@@ -138,7 +145,7 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 			slog.WarnContext(ctx, "pfBlockerNG's schedule", "error", err)
 			out.Core, out.NextUpdate = false, nil
 		}
-		out.NextScheduled = unixTime(next)
+		out.NextScheduled, out.CountriesCheckedAt = unixTime(next), unixTime(checked[pfblockerng.CountryData])
 	}
 	if seen.live.settings == nil {
 		return out, nil
@@ -156,18 +163,18 @@ func (u *pfbUpdates) status(ctx context.Context, down []string) (pfbStatus, erro
 	}
 	if failed := u.failed.Load(); failed != nil {
 		for _, f := range *failed {
-			out.Failures = append(out.Failures, pfbFailureView{f.ID, f.Name, f.Family, f.Feed, unixTime(f.Since), f.Reason, f.OldSource})
+			out.Failures = append(out.Failures, pfbFailureView{f.ID, f.Name, f.Family, f.Feed, f.Countries, unixTime(f.Since), f.Reason, f.OldSource})
 		}
 	}
 	return out, nil
 }
 
-// pfbAPI shows pfBlockerNG's state and its catalog of known feeds, and asks for an Update now.
+// pfbAPI shows pfBlockerNG's state, its catalog of known feeds and the countries it knows, and asks for an Update now.
 type pfbAPI struct {
 	updates *pfbUpdates
-	// catalog is the file of the catalog of known feeds.
-	catalog string
-	audits  *audit.Store
+	// catalog is the file of the catalog of known feeds, and countries that of the countries.
+	catalog, countries string
+	audits             *audit.Store
 	// down are the units that do not run.
 	down func(context.Context) ([]string, error)
 }
@@ -208,6 +215,18 @@ func (a *pfbAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, r, http.StatusOK, catalog)
+	case pfbCountriesPath:
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			methodNotAllowed(w, r, "GET, HEAD")
+			return
+		}
+		countries, err := pfblockerng.ReadCountries(a.countries)
+		if err != nil {
+			slog.ErrorContext(r.Context(), "pfBlockerNG's table of countries unavailable", "error", err)
+			writeMessage(w, r, http.StatusServiceUnavailable, "COUNTRIES_UNAVAILABLE", msg.New(pfbCountriesUnread))
+			return
+		}
+		writeJSON(w, r, http.StatusOK, map[string]any{"countries": countries})
 	}
 }
 

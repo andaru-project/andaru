@@ -339,12 +339,13 @@ func (n *notices) state(ctx context.Context) {
 }
 
 // pfbListLines are a line for each list or feed that failed, with its first reason, as many as a notification takes: the last
-// one then has the number of the others. Data that the lists share has a line for each failure.
+// one then has the number of the others. Countries of a list that failed alike are one line, and data that the lists share has
+// one for each failure: Failed merged its equal ones before.
 func pfbListLines(failures []pfblockerng.ListFailure) []*msg.Error {
 	var failed []pfblockerng.ListFailure
-	seen := map[[4]string]bool{}
+	seen := map[[5]string]bool{}
 	for _, f := range failures {
-		if k := [4]string{f.ID, f.Name, f.Family, f.Feed}; f.Name == "" || !seen[k] {
+		if k := [5]string{f.ID, f.Name, f.Family, f.Feed, strings.Join(f.Countries, ", ")}; f.Name == "" || !seen[k] {
 			seen[k] = true
 			failed = append(failed, f)
 		}
@@ -357,6 +358,10 @@ func pfbListLines(failures []pfblockerng.ListFailure) []*msg.Error {
 		family := map[string]string{"ipv4": "IPv4", "ipv6": "IPv6"}[f.Family]
 		var line *msg.Error
 		switch {
+		case len(f.Countries) > 5:
+			line = msg.New(noticePfbListsCountry).With(map[string]any{"list": f.Name, "family": family, "count": len(f.Countries), "reason": f.Reason})
+		case len(f.Countries) > 0:
+			line = msg.New(noticePfbListsCodes).With(map[string]any{"list": f.Name, "family": family, "countries": strings.Join(f.Countries, ", "), "reason": f.Reason})
 		case f.Feed != "" && f.OldSource:
 			line = msg.New(noticePfbListsFeedOld).With(map[string]any{"list": f.Name, "family": family, "feed": f.Feed, "reason": f.Reason})
 		case f.Feed != "":

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
 import {
-  checkList, combinedEntries, dropRowErrors, latestCheck, listFigures, listDraftOf, listErrors, listPayload, newFeedDraft, secretPayload, settingsErrors, settingsPayload, slotLabel,
+  countryDataFailure, hasCountryAccess, pfbDefaultSettings, checkList, combinedEntries, dropRowErrors, latestCheck, listFigures, listDraftOf, listErrors, listPayload, newFeedDraft, secretPayload, settingsErrors, settingsPayload, slotLabel,
   type PfbIPList, type PfbIPSettings, type PfbStatus,
 } from './pfblockerng';
 
@@ -20,6 +20,39 @@ describe('pfblockerng', () => {
   it('round-trips a saved list', () => {
     // toEqual takes an undefined id as none: the write carries no id.
     expect(listPayload(listDraftOf(list, 'ipv6'))).toEqual({ ...list, id: undefined });
+  });
+
+  it('holds countries alone, writes none as none, and keeps a refusal at them', () => {
+    const d = { ...listDraftOf(undefined, 'ipv6'), name: 'Abroad', countries: ['BR', 'DE'] };
+    expect(checkList(d).size).toBe(0);
+    expect(listPayload(d)).toMatchObject({ family: 'ipv6', countries: ['BR', 'DE'] });
+    expect(listPayload({ ...d, countries: [] })).not.toHaveProperty('countries');
+    expect(checkList({ ...d, countries: [] }).size).toBe(1);
+    expect(listErrors(refusal('/pfblockerng/ipLists/0/countries/1'), 0).has('countries')).toBe(true);
+  });
+
+  it('keeps the access to country data on a write, and knows access without a key as none', () => {
+    const settings = { ...pfbDefaultSettings, maxmind: { account: '42', licenseKey: stored } } as PfbIPSettings;
+    expect(settingsPayload(settings, {})).toMatchObject({ maxmind: { account: '42', licenseKey: {} } });
+    expect(settingsPayload(settings, { maxmind: undefined }).maxmind).toBeUndefined();
+    expect(hasCountryAccess(settings)).toBe(true);
+    expect(hasCountryAccess({ maxmind: { account: '42', licenseKey: { ...stored, isSet: false } } })).toBe(false);
+    expect(hasCountryAccess(null)).toBe(false);
+    const refused = settingsErrors(refusal('/pfblockerng/ipSettings/maxmind/licenseKey', '/pfblockerng/ipSettings/reputation/dMaxLimit', '/pfblockerng/ipSettings/reputation/excludedCountries/0'));
+    expect([...refused.keys()]).toEqual(['maxmind/licenseKey', 'reputation/dMaxLimit', 'reputation/excludedCountries']);
+  });
+
+  it('knows a failure of the country data from those of lists and feeds', () => {
+    const f = (over: object, key: string) => ({ id: '', name: '', family: '' as const, feed: '', since: null, reason: { message: '', key }, oldSource: false, ...over });
+    const others = [
+      f({ id: 'ipl_1', name: 'A', family: 'ipv4', countries: ['DE'] }, 'pfblockerng.failed.countryNoData'), f({ id: 'ipl_1', name: 'A', family: 'ipv4', feed: 'a' }, 'pfblockerng.failed.httpStatus'),
+      f({ name: 'deny', family: 'ipv4' }, 'pfblockerng.failed.countryData'), f({}, 'pfblockerng.failed.diskFull'), { ...f({}, ''), reason: null },
+    ];
+    const data = f({}, 'pfblockerng.failed.countryStatus');
+    const status = (failures: PfbStatus['failures']) => ({ failures } as PfbStatus);
+    expect(countryDataFailure(status(others))).toBeUndefined();
+    expect(countryDataFailure(status([...others, data]))).toBe(data);
+    expect(countryDataFailure(undefined)).toBeUndefined();
   });
 
   it('leaves out what does not apply: rules of an alias list, credentials of a whois feed', () => {

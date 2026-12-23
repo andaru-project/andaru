@@ -46,6 +46,7 @@ const routes = (extra: Record<string, unknown> = {}) => fetchRoutes({
   '/api/v1/config/pfblockerng/scripts': empty,
   '/api/v1/config/pfblockerng/credentials': empty,
   '/api/v1/pfblockerng/status': status,
+  '/api/v1/pfblockerng/countries': { countries: [{ code: 'BR', continent: 'southAmerica' }, { code: 'DE', continent: 'europe' }, { code: 'FR', continent: 'europe' }, { code: 'JP', continent: 'asia' }] },
   ...extra,
 } as Parameters<typeof fetchRoutes>[0]);
 
@@ -70,7 +71,7 @@ describe('PfbIPScreen', () => {
     expect(cell(rowOf('Later'), 'State').textContent).toBe('Not in effect yet: apply the change on Review and apply');
     expect(within(cell(rowOf('Later'), 'State')).getByRole('link', { name: 'Review and apply' })).toHaveAttribute('href', '/changes');
     expect(cell(rowOf('Fresh'), 'Action').textContent).toBe('PermitInbound, narrowed');
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['General', 'IPv4 (3)', 'IPv6 (1)', 'Reputation']);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['General', 'IPv4 (3)', 'IPv6 (1)', 'GeoIP', 'Reputation']);
     fireEvent.click(screen.getByRole('tab', { name: 'IPv6 (1)' }));
     expect(await screen.findByText('Six')).toBeInTheDocument();
     expect(cell(rowOf('Six'), 'Action').textContent).toBe('AliasNo rule');
@@ -840,13 +841,238 @@ describe('PfbIPScreen', () => {
     // pfSense's defaults: 5 for Max, 50 for pMax.
     expect(screen.getByRole('combobox', { name: /^Max limit/ })).toHaveValue('5');
     expect(screen.getByRole('combobox', { name: /^pMax limit/ })).toHaveValue('50');
-    expect(screen.queryByText(/dMax|countr/i)).toBeNull();
+    expect(screen.getByRole('combobox', { name: /^dMax limit/ })).toHaveValue('5');
     fireEvent.click(screen.getByRole('switch', { name: 'Block whole /24s within one feed' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Block whole /24s across lists' }));
     fireEvent.change(screen.getByRole('combobox', { name: /^pMax limit/ }), { target: { value: '20' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save reputation' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(body).toEqual({ ...saved, reputation: { max: true, maxLimit: 5, pMax: true, pMaxLimit: 20 } });
+    expect(body).toEqual({ ...saved, reputation: { max: true, maxLimit: 5, dMax: false, dMaxLimit: 5, pMax: true, pMaxLimit: 20 } });
+  });
+
+  it('chooses countries of a list one by one, in a search and by whole continents, and stores the countries', async () => {
+    let body: Record<string, unknown> = {};
+    routes({ 'POST /api/v1/config/pfblockerng/ipLists': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(201, { value: { ...body, id: 'ipl_9' }, version: '1' }); } });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add IPv4 list' }));
+    const drawer = within(await screen.findByRole('dialog'));
+    fireEvent.change(drawer.getByRole('textbox', { name: /^Name/ }), { target: { value: 'Abroad' } });
+    fireEvent.click(await drawer.findByRole('checkbox', { name: 'All countries of Europe' }));
+    expect(drawer.getByRole('checkbox', { name: 'All countries of Europe' })).toBeChecked();
+    expect(drawer.getByText('2 countries chosen: France and Germany.')).toBeInTheDocument();
+    // No access is a hint, not a refusal.
+    expect(drawer.getByText('No MaxMind access is saved')).toBeInTheDocument();
+    const europe = drawer.getByRole('button', { name: 'Europe (2 of 2)' });
+    expect(europe).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(europe);
+    expect(europe).toHaveAttribute('aria-expanded', 'true');
+    // The name opens the continent and chooses nothing.
+    expect(drawer.getByText('2 countries chosen: France and Germany.')).toBeInTheDocument();
+    fireEvent.click(await drawer.findByRole('checkbox', { name: 'France' }));
+    expect(drawer.getByRole('checkbox', { name: 'All countries of Europe' })).toBePartiallyChecked();
+    fireEvent.change(drawer.getByRole('searchbox', { name: 'Search countries' }), { target: { value: 'braz' } });
+    expect(drawer.queryByRole('checkbox', { name: 'Germany' })).toBeNull();
+    // A search shows plain headings: no box takes a continent whose other countries are hidden.
+    expect(await drawer.findByRole('heading', { name: 'South America' })).toBeInTheDocument();
+    expect(drawer.queryByRole('checkbox', { name: /^All countries/ })).toBeNull();
+    expect(drawer.queryByRole('button', { name: /South America/ })).toBeNull();
+    fireEvent.click(await drawer.findByRole('checkbox', { name: 'Brazil' }));
+    fireEvent.click(drawer.getByRole('button', { name: 'Add list' }));
+    await waitFor(() => expect(body).toMatchObject({ name: 'Abroad', countries: ['DE', 'BR'] }));
+  });
+
+  it('keeps the countries of a list, and lets them be left out, while the table is unavailable', async () => {
+    let broken = true;
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, countries: ['DE'] }),
+      '/api/v1/config/pfblockerng/ipSettings': { value: { ...base, maxmind: { account: '42', licenseKey: { secret: 'pfb_maxmind_1', isSet: true, updatedAt: '', version: '1' } } }, version: '4' },
+      '/api/v1/pfblockerng/countries': () => (broken ? jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'No table' } }) : jsonResponse(200, { countries: [{ code: 'DE', continent: 'europe' }] })),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(await drawer.findByText('The list of countries is unavailable')).toBeInTheDocument();
+    expect(drawer.getByText('1 country chosen: Germany.')).toBeInTheDocument();
+    expect(drawer.queryByText('No MaxMind access is saved')).toBeNull();
+    const search = drawer.getByRole('searchbox', { name: 'Search countries' });
+    fireEvent.change(search, { target: { value: 'nowhere' } });
+    expect(drawer.getByText('No country matches.')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: '' } });
+    fireEvent.click(drawer.getByRole('checkbox', { name: 'All countries of Other' }));
+    expect(drawer.getByText('No country chosen.')).toBeInTheDocument();
+    // Nothing to search in.
+    expect(drawer.queryByRole('searchbox', { name: 'Search countries' })).toBeNull();
+    broken = false;
+    fireEvent.click(drawer.getByRole('button', { name: 'Try again' }));
+    expect(await drawer.findByRole('button', { name: 'Europe (0 of 1)' })).toBeInTheDocument();
+  });
+
+  it('completes a continent without a code twice, and neither saves on Enter nor closes on Escape in the search', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, countries: ['FR'] }),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { bodies.push(JSON.parse(String(init.body))); return jsonResponse(200, { value: deny, version: '3' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = within(await screen.findByRole('dialog'));
+    const europe = await drawer.findByRole('checkbox', { name: 'All countries of Europe' });
+    expect(europe).toBePartiallyChecked();
+    fireEvent.click(europe);
+    const search = drawer.getByRole('searchbox', { name: 'Search countries' });
+    await userEvent.type(search, 'braz{Enter}{Escape}');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    // Only the button saves: a save by Enter would have the old name.
+    fireEvent.change(drawer.getAllByRole('textbox', { name: /^Name/ })[0], { target: { value: 'Renamed' } });
+    fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ name: 'Renamed', countries: ['FR', 'DE'] });
+  });
+
+  it('shows a refused country at the chooser, whose search takes the focus', async () => {
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, countries: ['DE', 'UK'] }),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipLists/0/countries/1', message: 'pfBlockerNG has no country with the code UK.' }] } }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = within(await screen.findByRole('dialog'));
+    fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
+    const chooser = within(drawer.getAllByRole('group', { name: 'Countries' })[1]);
+    expect(await chooser.findByText('pfBlockerNG has no country with the code UK.')).toBeInTheDocument();
+    await waitFor(() => expect(chooser.getByRole('searchbox', { name: 'Search countries' })).toHaveFocus());
+    expect(chooser.getByRole('searchbox', { name: 'Search countries' })).toBeInvalid();
+  });
+
+  it('says what a list is made of, and which of its countries failed', async () => {
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, countries: ['DE', 'BR'] }, { ...fresh, countries: ['JP'], entries: undefined }),
+      '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], feed: '', countries: ['DE', 'BR'], oldSource: false }] },
+    });
+    renderIP();
+    await screen.findByText('Drop');
+    expect(cell(rowOf('Drop'), 'Name').parentElement!.textContent).toContain('1 feed · 2 countries');
+    expect(rowOf('Fresh').textContent).toContain('1 country');
+    expect(rowOf('Fresh').textContent).not.toContain('0 feeds');
+    await waitFor(() => expect(cell(rowOf('Drop'), 'State').textContent).toContain('Brazil and Germany'));
+  });
+
+  it('shows a viewer the countries of a list by name, without the table', async () => {
+    const fetch = routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, countries: ['DE', 'BR'] }) });
+    renderIP(['configuration.read']);
+    fireEvent.click(await screen.findByRole('button', { name: /list 1, Drop/ }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getByText('2 countries chosen: Brazil and Germany.')).toBeInTheDocument();
+    expect(drawer.queryByRole('searchbox', { name: 'Search countries' })).toBeNull();
+    expect(fetch.mock.calls.some(([path]) => path === '/api/v1/pfblockerng/countries')).toBe(false);
+  });
+
+  it('saves the MaxMind access on its tab, both parts or neither', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    let stored: Record<string, unknown> = { value: base, version: '4' };
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': () => jsonResponse(200, stored),
+      '/api/v1/pfblockerng/status': { ...status, countriesCheckedAt: '2026-12-21T07:45:00Z', failures: [{ id: '', name: '', family: '', feed: '', since: '2026-12-21T09:30:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.countryKey' }, oldSource: false }] },
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => {
+        const body = JSON.parse(String(init.body)); bodies.push(body);
+        const saved = body.maxmind && { account: body.maxmind.account, licenseKey: { secret: 'pfb_maxmind_1', isSet: true, updatedAt: '2026-12-21T08:00:00Z', version: '1' } };
+        stored = { value: { ...body, maxmind: saved }, version: '5' };
+        return jsonResponse(200, stored);
+      },
+    });
+    renderIP();
+    await screen.findByText(/Last checked 2026-12-21 08:00/); // the status is there
+    fireEvent.click(await screen.findByRole('tab', { name: 'GeoIP' }));
+    const account = await screen.findByRole('textbox', { name: 'Account ID' });
+    // Without an access the page asks for one, and Core counts a check that asked nothing.
+    expect(screen.queryByText(/2026-12-21 0[79]:/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('License key'), { target: { value: 'abc123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
+    await waitFor(() => expect(account).toHaveAccessibleDescription('Enter the account ID, or remove the license key.'));
+    fireEvent.change(screen.getByLabelText('License key'), { target: { value: '' } });
+    fireEvent.change(account, { target: { value: ' 42 ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
+    expect(await screen.findByText('Enter the license key, or clear the account ID.')).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+    fireEvent.change(screen.getByLabelText('License key'), { target: { value: 'abc123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ ...base, maxmind: { account: '42', licenseKey: { secret: expect.stringMatching(/^pfb_maxmind_/), set: 'abc123', expectedVersion: '0' } } });
+    await waitFor(() => expect(screen.getByLabelText('License key')).toHaveValue(''));
+    // The key stays as it is when only the account changes.
+    fireEvent.change(screen.getByRole('textbox', { name: 'Account ID' }), { target: { value: '43' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ maxmind: { account: '43', licenseKey: {} } });
+    expect(await screen.findByText(/^The last successful check for new country data was at 2026-12-21 07:45/)).toBeInTheDocument();
+    expect(screen.getByText(/^Problem with the country data since 2026-12-21 09:30/)).toBeInTheDocument();
+    expect(screen.getByText(/^MaxMind refused the account ID or the license key/)).toBeInTheDocument();
+    // A removed key leaves its field disabled, so the account ID says what to do.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Account ID' })).toHaveAccessibleDescription('Clear the account ID too, or keep the license key.'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Account ID' }), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]).not.toHaveProperty('maxmind');
+  });
+
+  it('saves dMax and the countries that Max and dMax leave alone, and says what they lack without access', async () => {
+    let body: Record<string, unknown> = {};
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: base, version: '4' },
+      'PUT /api/v1/config/pfblockerng/ipSettings': (init: RequestInit) => { body = JSON.parse(String(init.body)); return jsonResponse(200, { value: body, version: '5' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Reputation' }));
+    await screen.findByRole('heading', { name: 'Excluded countries' });
+    const lacks = (heading: string) => within(screen.getByRole('region', { name: heading })).queryByText('Country data may be missing or old');
+    expect(screen.queryByText('Country data may be missing or old')).toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: 'Block whole /24s across lists, except in excluded countries' }));
+    expect(lacks('Across lists, except in excluded countries (dMax)')).toBeInTheDocument();
+    expect(lacks('Excluded countries')).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search countries' }), { target: { value: 'DE' } });
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Germany' }));
+    expect(lacks('Excluded countries')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save reputation' }));
+    await waitFor(() => expect(body).toMatchObject({ reputation: { dMax: true, dMaxLimit: 5, excludedCountries: ['DE'] } }));
+  });
+
+  it('says on Reputation that country data may be missing when its download failed, with an access saved', async () => {
+    const maxmind = { account: '42', licenseKey: { secret: 'pfb_maxmind_1', isSet: true, updatedAt: '', version: '1' } };
+    const failure = { id: '', name: '', family: '', feed: '', since: '2026-12-21T09:30:00Z', reason: { message: 'fallback', key: 'pfblockerng.failed.countryStatus', params: { status: 503 } }, oldSource: false };
+    let failures: unknown[] = [];
+    routes({
+      '/api/v1/config/pfblockerng/ipSettings': { value: { ...base, maxmind, reputation: { max: true, maxLimit: 5, dMax: false, dMaxLimit: 5, pMax: false, pMaxLimit: 50, excludedCountries: ['DE'] } }, version: '4' },
+      '/api/v1/pfblockerng/status': () => jsonResponse(200, { ...status, failures }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Reputation' }));
+    await screen.findByText('1 country chosen: Germany.');
+    expect(screen.queryByText('Country data may be missing or old')).toBeNull();
+    failures = [failure];
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Country data may be missing or old')).toBeInTheDocument();
+  });
+
+  it.each(['GeoIP', 'Reputation'])('says on %s that the status could not be read', async (tab) => {
+    routes({ '/api/v1/pfblockerng/status': () => jsonResponse(503, { error: { code: 'UNAVAILABLE', message: 'No status' } }) });
+    renderIP();
+    fireEvent.click(await screen.findByRole('tab', { name: tab }));
+    expect(await screen.findByText('The state of the lists is unavailable')).toBeInTheDocument();
+  });
+
+  it('names eight of many chosen countries while editing, and all to a viewer', async () => {
+    const countries = ['AT', 'BE', 'BG', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR'];
+    routes({ '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, countries }) });
+    const { unmount } = renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    expect(within(await screen.findByRole('dialog')).getByText(/^10 countries chosen: Austria.* and 2 more\.$/)).toBeInTheDocument();
+    unmount();
+    renderIP(['configuration.read']);
+    fireEvent.click(await screen.findByRole('button', { name: /list 1, Drop/ }));
+    expect(within(await screen.findByRole('dialog')).getByText(/^10 countries chosen: Austria.* Germany, and Spain\.$/)).toBeInTheDocument();
   });
 
   it('offers a saved reputation limit that pfSense does not', async () => {

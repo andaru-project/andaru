@@ -2,11 +2,13 @@ package pfblockerng
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"os/exec"
@@ -23,13 +25,14 @@ import (
 )
 
 const (
-	checkFailed   msg.Key = "pfblockerng.checkFailed"
-	checkTimedOut msg.Key = "pfblockerng.checkTimedOut"
-	hookRun       msg.Key = "pfblockerng.hookRun"
-	nameReserved  msg.Key = "pfblockerng.nameReserved"
-	refused       msg.Key = "pfblockerng.refused"
-	scriptFails   msg.Key = "pfblockerng.scriptFails"
-	scriptMissing msg.Key = "pfblockerng.scriptMissing"
+	checkFailed    msg.Key = "pfblockerng.checkFailed"
+	checkTimedOut  msg.Key = "pfblockerng.checkTimedOut"
+	countryUnknown msg.Key = "pfblockerng.countryUnknown"
+	hookRun        msg.Key = "pfblockerng.hookRun"
+	nameReserved   msg.Key = "pfblockerng.nameReserved"
+	refused        msg.Key = "pfblockerng.refused"
+	scriptFails    msg.Key = "pfblockerng.scriptFails"
+	scriptMissing  msg.Key = "pfblockerng.scriptMissing"
 
 	basicAndAuthorization msg.Key = "pfblockerng.check.basicAndAuthorization"
 	characters            msg.Key = "pfblockerng.check.characters"
@@ -41,6 +44,7 @@ const (
 	headerValue           msg.Key = "pfblockerng.check.headerValue"
 	headersNeedHTTP       msg.Key = "pfblockerng.check.headersNeedHTTP"
 	keyPlaceholder        msg.Key = "pfblockerng.check.keyPlaceholder"
+	licenseKey            msg.Key = "pfblockerng.check.licenseKey"
 	localSource           msg.Key = "pfblockerng.check.localSource"
 	proxyURL              msg.Key = "pfblockerng.check.proxy"
 	schemeRequired        msg.Key = "pfblockerng.check.schemeRequired"
@@ -80,7 +84,9 @@ const (
 type Checker struct {
 	Program string // Core
 	File    string // the settings in force, as they were placed
-	limit   time.Duration
+	// Countries is the table of countries (ReadCountries).
+	Countries string
+	limit     time.Duration
 }
 
 // Report is what Core says of a declaration's document: its sets, or why it refuses it.
@@ -103,8 +109,8 @@ type Problem struct {
 	Message *msg.Error
 }
 
-// Check has Core judge a declaration's document and the administrator's scripts; nil when the declaration has no list that
-// is on and nothing is wrong with its scripts. An error is a check that could not be made, as a *msg.Error.
+// Check has Core judge a declaration's document and the administrator's scripts, and looks the codes of countries up; nil
+// when the declaration has no list that is on and nothing is wrong with the rest. An error is a check that could not be made, as a *msg.Error.
 func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) (*Report, error) {
 	s, err := Read(declaration)
 	if err != nil {
@@ -112,8 +118,14 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	}
 	on := s != nil
 	if !on {
-		if s, err = section(declaration); err != nil || len(s.Scripts)+len(s.Hooks) == 0 {
+		if s, err = section(declaration); err != nil {
 			return nil, err
+		}
+	}
+	countries := c.unknownCountries(ctx, s)
+	if !on {
+		if len(s.Scripts)+len(s.Hooks)+len(countries) == 0 {
+			return nil, nil
 		}
 		s.IPSettings = &IPSettings{} // Core is not asked of them
 	}
@@ -149,7 +161,7 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	if err != nil {
 		return failed(err)
 	}
-	r.Problems = append(r.Problems, problems...)
+	r.Problems = append(append(r.Problems, problems...), countries...)
 	if !on {
 		if len(r.Problems) == 0 {
 			return nil, nil
@@ -189,6 +201,8 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		name = redact.Text(name, forms)
 		m := checks[e.Code]
 		switch {
+		case strings.HasSuffix(path, "/maxmind/licenseKey"):
+			m = msg.New(licenseKey)
 		case e.Code == "reserved_value" && strings.HasSuffix(path, "/name"):
 			m = msg.New(nameReserved)
 		case e.Code == "invalid_header_value" && named:
@@ -244,6 +258,35 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		}
 	}
 	return r, nil
+}
+
+// unknownCountries are the codes that the table of countries lacks: Core takes any code, and finds no data for it in each
+// Update. A table that does not read refuses none.
+func (c Checker) unknownCountries(ctx context.Context, s *Settings) (out []Problem) {
+	codes := map[string][]string{}
+	for i, l := range s.IPLists {
+		codes[fmt.Sprintf("/pfblockerng/ipLists/%d/countries", i)] = l.Countries
+	}
+	if s.IPSettings != nil {
+		codes["/pfblockerng/ipSettings/reputation/excludedCountries"] = s.IPSettings.Reputation.ExcludedCountries
+	}
+	maps.DeleteFunc(codes, func(_ string, in []string) bool { return len(in) == 0 })
+	if len(codes) == 0 {
+		return nil
+	}
+	table, err := ReadCountries(cmp.Or(c.Countries, CountriesFile))
+	if err != nil {
+		slog.WarnContext(ctx, "the countries of pfBlockerNG's lists were not checked", "error", err)
+		return nil
+	}
+	for _, path := range slices.Sorted(maps.Keys(codes)) {
+		for i, code := range codes[path] {
+			if !slices.ContainsFunc(table, func(known Country) bool { return known.Code == code }) {
+				out = append(out, Problem{fmt.Sprintf("%s/%d", path, i), msg.New(countryUnknown).With(map[string]any{"code": code})})
+			}
+		}
+	}
+	return out
 }
 
 // inForce is the document in force, in the form the check takes it: {} when there is none.
@@ -448,6 +491,8 @@ var (
 		"policy/ip.aggregates": "/combined", "extras.ipinfoToken": "/ipinfoToken", "ingest.suppression": "/suppression",
 		"ingest.suppressionCidrV4": "/suppressionLimitV4", "ingest.suppressionCidrV6": "/suppressionLimitV6", "policy/ip.killStates": "/killStates",
 		"policy/ip.max": "/reputation/max", "policy/ip.maxLimit": "/reputation/maxLimit", "policy/ip.pMax": "/reputation/pMax", "policy/ip.pMaxLimit": "/reputation/pMaxLimit",
+		"policy/ip.dMax": "/reputation/dMax", "policy/ip.dMaxLimit": "/reputation/dMaxLimit", "policy/ip.countryWhitelist": "/reputation/excludedCountries",
+		"extras.maxmindAccount": "/maxmind/account", "extras.maxmindKey": "/maxmind/licenseKey",
 	}
 	coreGroup    = regexp.MustCompile(`^feeds/(ipv[46])\.groups\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\](?:\.(\w+))?(?:\[(\d+)\])?)?`)
 	coreSchedule = regexp.MustCompile(`^schedule\.groups\[(\d+)\]`)
@@ -477,6 +522,14 @@ func (s *Settings) path(field string) string {
 			return section
 		}
 		out := fmt.Sprintf("%s/ipLists/%d%s", section, i, groupFields[m[3]])
+		// The countries' feeds follow the administrator's.
+		if n, err := strconv.Atoi(m[4]); m[3] == "feeds" && err == nil && n >= len(s.IPLists[i].Feeds) {
+			out = fmt.Sprintf("%s/ipLists/%d/countries", section, i)
+			if n -= len(s.IPLists[i].Feeds); n < len(s.IPLists[i].Countries) {
+				out += "/" + strconv.Itoa(n)
+			}
+			return out
+		}
 		if m[3] == "feeds" && m[4] != "" {
 			out += "/" + m[4] + feedFields[m[5]]
 			if m[5] == "headers" && m[6] != "" {
