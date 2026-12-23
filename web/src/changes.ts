@@ -211,6 +211,7 @@ const referencePaths: Record<string, Set<string>> = {
   oidc: new Set(['roles.role']),
   'pfblockerng.ipLists': new Set(['', 'inbound.zones', 'inbound.addresses', 'inbound.ports', 'outbound.zones', 'outbound.addresses', 'outbound.ports', 'script', 'feeds.credential']),
   'pfblockerng.hooks': new Set(['']),
+  'pfblockerng.ipSettings': new Set(),
 };
 
 // Countries by their codes, which the browser names.
@@ -218,9 +219,9 @@ const countryPaths: Record<string, string> = { 'pfblockerng.ipLists': 'countries
 
 // resolveReferences replaces known object IDs only at schema-defined reference paths for the given collection.
 export function resolveReferences(value: unknown, names: Map<string, string>, collection: string, path = ''): unknown {
-  if (countryPaths[collection] === path && Array.isArray(value)) return value.map((code) => (typeof code === 'string' ? countryName(code) : code));
-  const allowed = referencePaths[collection] ?? (countryPaths[collection] ? new Set<string>() : undefined);
+  const allowed = referencePaths[collection];
   if (!allowed) return value;
+  if (typeof value === 'string' && countryPaths[collection] === path) return countryName(value);
   if (typeof value === 'string') return allowed.has(path) ? names.get(value) ?? value : value;
   if (Array.isArray(value)) {
     return value.map((item) => resolveReferences(item, names, collection, path));

@@ -129,14 +129,14 @@ func TestClientFailures(t *testing.T) {
 		{"ip-set/Bad/ipv6", "set_not_applied", nil, "ipl_6 Bad ipv6  false: The firewall did not confirm that it took the new list, so it is not known which entries are in force. System › Logs may say why."},
 		{"ip-aggregate/deny/ipv6", "set_not_applied", nil, " deny ipv6  false: The firewall did not confirm that it took the new list, so it is not known which entries are in force. System › Logs may say why."},
 		{"ip-set/feeds", "feed_lists_not_kept", nil, "    false: pfBlockerNG could not use one of its files or folders on this firewall. The disk may be full. System › Logs may say why."},
-		{"feed/ipv4:Bad_country_DE_v4", "feed_fetch_failed", nil, "ipl_4 Bad ipv4 [DE] false: There is no country data yet. It comes from MaxMind, with the account ID and license key set in pfBlockerNG › IP › GeoIP."},
+		{"feed/ipv4:Bad_country_DE_v4", "feed_fetch_failed", nil, "ipl_4 Bad ipv4 [DE] false: There is no data for this country. Country data comes from MaxMind, with the account ID and license key set in pfBlockerNG › IP › GeoIP."},
 		{"feed/ipv4:Bad_country_FR_v4", "script_failed", nil, "ipl_4 Bad ipv4 [FR] false: The script of the list failed on the download. System › Logs may say why."},
 		{"feed/ipv6:Bad_country_DE_v6", "feed_fetch_failed", nil, ""}, {"feed/ipv4:Bad_country_NL_v4", "feed_fetch_failed", nil, ""},
-		{"extra/geoip/GeoLite2-Country-CSV.zip", "http_status", map[string]any{"status": 401}, "    false: MaxMind refused the account ID or the license key. Check them in pfBlockerNG › IP › GeoIP. Country data that is here stays in use."},
-		{"extra/geoip/GeoLite2-Country.tar.gz", "http_status", map[string]any{"status": 429}, "    false: The country data could not be downloaded: MaxMind answered with HTTP status 429. Data that is here stays in use."},
-		{"extra/geoip/GeoLite2-Country.tar.gz", "extra_failed", nil, "    false: The country data could not be downloaded or read. Data that is here stays in use. System › Logs may say why."},
-		{"extra/geoip/countries", "country_conversion_failed", nil, "    false: The country data could not be downloaded or read. Data that is here stays in use. System › Logs may say why."},
-		{"geoip", "country_lookup_failed", nil, "    false: The country data could not be downloaded or read. Data that is here stays in use. System › Logs may say why."},
+		{"extra/geoip/GeoLite2-Country-CSV.zip", "http_status", map[string]any{"status": 401}, "    false: MaxMind refused the account ID or the license key. Check them in pfBlockerNG › IP › GeoIP. Any country data already here stays in use."},
+		{"extra/geoip/GeoLite2-Country.tar.gz", "http_status", map[string]any{"status": 429}, "    false: The country data could not be downloaded: MaxMind answered with HTTP status 429. Any country data already here stays in use."},
+		{"extra/geoip/GeoLite2-Country.tar.gz", "extra_failed", nil, "    false: The country data could not be downloaded or read. Any country data already here stays in use. System › Logs may say why."},
+		{"extra/geoip/countries", "country_conversion_failed", nil, "    false: The country data could not be downloaded or read. Any country data already here stays in use. System › Logs may say why."},
+		{"geoip", "country_lookup_failed", nil, "    false: The country database cannot be opened. On IP › Reputation, Max ignores the excluded countries and dMax blocks nothing until it can."},
 		{"feed/ipv4:off_v4", "curl_incomplete", nil, ""}, {"feed/ipv4:z_v4", "curl_incomplete", nil, ""}, {"ip-set/Gone/ipv4", "set_not_applied", nil, ""},
 		{"ip-aggregate/permit/ipv4", "set_not_applied", nil, ""}, {"ip-set/Bad/ipv4", "member_refused", nil, ""}, {"feed/ipv4:a_v4", "rows_left_out", nil, ""},
 	} {
@@ -186,12 +186,12 @@ func TestClientFailuresOfCountries(t *testing.T) {
 	}
 	got := ""
 	for _, l := range settings.Failed(failures, nil) {
-		got += fmt.Sprintf("%s%v%d %s\n", l.ID, l.Countries, l.Since, l.Reason.Key)
+		got += fmt.Sprintf("%s%v%d %s %v\n", l.ID, l.Countries, l.Since, l.Reason.Key, l.Reason.Params["count"])
 	}
-	if want := `[]8 pfblockerng.failed.countryStatus
-ipl_1[BR FR]6 pfblockerng.failed.countryNoData
-ipl_1[DE]5 pfblockerng.failed.script
-ipl_2[DE]4 pfblockerng.failed.countryNoData
+	if want := `[]8 pfblockerng.failed.countryStatus <nil>
+ipl_1[BR FR]6 pfblockerng.failed.countryNoData 2
+ipl_1[DE]5 pfblockerng.failed.script <nil>
+ipl_2[DE]4 pfblockerng.failed.countryNoData 1
 `; got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}

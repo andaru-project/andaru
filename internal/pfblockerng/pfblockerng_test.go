@@ -3,6 +3,7 @@ package pfblockerng
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -586,6 +587,40 @@ func TestCheckEveryCode(t *testing.T) {
 }
 
 // A list whose name is that of a combined list's set gets none, and Core does not say so.
+// A code that the image's table of countries lacks is refused at its place, also while no list is on.
+func TestCheckCountries(t *testing.T) {
+	table := filepath.Join(t.TempDir(), "countries.json")
+	if err := os.WriteFile(table, []byte(`[[1,"DE","Germany","Europe"],[2,"GB","United Kingdom","Europe"]]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Off, so Core is not asked: a code is refused all the same.
+	d := json.RawMessage(`{"pfblockerng":{"ipLists":[{"id":"ipl_1","name":"A","family":"ipv4","countries":["DE","UK"]}],"ipSettings":{"reputation":{"excludedCountries":["GB","ZZ"]}}}}`)
+	c := Checker{Program: "/nowhere/pfb-core", Countries: table}
+	r, err := c.Check(t.Context(), d, nil)
+	if err != nil || r == nil {
+		t.Fatal(r, err)
+	}
+	got := ""
+	for _, p := range r.Problems {
+		got += fmt.Sprintln(p.Path, p.Message.Key, p.Message.Params["code"])
+	}
+	if want := "/pfblockerng/ipLists/0/countries/1 pfblockerng.countryUnknown UK\n/pfblockerng/ipSettings/reputation/excludedCountries/1 pfblockerng.countryUnknown ZZ\n"; got != want {
+		t.Errorf("got\n%swant\n%s", got, want)
+	}
+	// A list that is on, beside what Core says.
+	on, _ := fake(t, "echo '{}'")
+	on.Countries = table
+	r, err = on.Check(t.Context(), json.RawMessage(strings.Replace(string(d), `"family"`, `"enabled":true,"family"`, 1)), nil)
+	if err != nil || r == nil || len(r.Problems) != 2 {
+		t.Fatalf("a list that is on: %+v %v", r, err)
+	}
+	// Without a table that reads, no code is refused.
+	c.Countries = "/nowhere/countries.json"
+	if r, err := c.Check(t.Context(), d, nil); r != nil || err != nil {
+		t.Fatalf("without the table: %+v %v", r, err)
+	}
+}
+
 func TestCheckNameReserved(t *testing.T) {
 	c, _ := fake(t, `echo '{"sets":[{"name":"pfB_Abuse_v6","family":"ipv6","resource":"ip-set/Abuse/ipv6"},{"name":"pfB_Deny_Aggregated_v4","family":"ipv4","resource":"ip-aggregate/deny/ipv4"}]}'`)
 	r, err := c.Check(t.Context(), json.RawMessage(strings.Replace(declaration, `"name":"Abuse"`, `"name":"Deny_Aggregated"`, 1)), secrets)

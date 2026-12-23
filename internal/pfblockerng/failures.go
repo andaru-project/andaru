@@ -15,6 +15,7 @@ const (
 	failedArchive      msg.Key = "pfblockerng.failed.archive"
 	failedCountryData  msg.Key = "pfblockerng.failed.countryData"
 	failedCountryKey   msg.Key = "pfblockerng.failed.countryKey"
+	failedCountryOpen  msg.Key = "pfblockerng.failed.countryLookup"
 	failedCountryNone  msg.Key = "pfblockerng.failed.countryNoData"
 	failedCountryState msg.Key = "pfblockerng.failed.countryStatus"
 	failedCredentials  msg.Key = "pfblockerng.failed.credentials"
@@ -130,6 +131,9 @@ func reason(resource, code string, params map[string]any) *msg.Error {
 		f, ok := params[name].(float64)
 		_, there := params[name]
 		return int(f), ok && f >= 0 && f < 1e9 && f == math.Trunc(f), !there
+	}
+	if code == "country_lookup_failed" { // the database is there and cannot be opened; Core says nothing of a missing one
+		return msg.New(failedCountryOpen)
 	}
 	if resource == "geoip" || strings.HasPrefix(resource, "extra/geoip/") {
 		switch status, ok, _ := number("status"); {
@@ -247,6 +251,11 @@ func (s *Settings) Failed(failures []Failure, old map[string]bool) []ListFailure
 		}
 		of.Since, of.Reason, of.OldSource = f.since, f.reason, old[f.Kept()]
 		out = append(out, of)
+	}
+	for i := range out {
+		if out[i].Reason.Key == failedCountryNone {
+			out[i].Reason = msg.New(failedCountryNone).With(map[string]any{"count": len(out[i].Countries)})
+		}
 	}
 	return out
 }

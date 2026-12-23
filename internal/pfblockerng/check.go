@@ -2,11 +2,13 @@ package pfblockerng
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"os/exec"
@@ -23,13 +25,14 @@ import (
 )
 
 const (
-	checkFailed   msg.Key = "pfblockerng.checkFailed"
-	checkTimedOut msg.Key = "pfblockerng.checkTimedOut"
-	hookRun       msg.Key = "pfblockerng.hookRun"
-	nameReserved  msg.Key = "pfblockerng.nameReserved"
-	refused       msg.Key = "pfblockerng.refused"
-	scriptFails   msg.Key = "pfblockerng.scriptFails"
-	scriptMissing msg.Key = "pfblockerng.scriptMissing"
+	checkFailed    msg.Key = "pfblockerng.checkFailed"
+	checkTimedOut  msg.Key = "pfblockerng.checkTimedOut"
+	countryUnknown msg.Key = "pfblockerng.countryUnknown"
+	hookRun        msg.Key = "pfblockerng.hookRun"
+	nameReserved   msg.Key = "pfblockerng.nameReserved"
+	refused        msg.Key = "pfblockerng.refused"
+	scriptFails    msg.Key = "pfblockerng.scriptFails"
+	scriptMissing  msg.Key = "pfblockerng.scriptMissing"
 
 	basicAndAuthorization msg.Key = "pfblockerng.check.basicAndAuthorization"
 	characters            msg.Key = "pfblockerng.check.characters"
@@ -81,7 +84,9 @@ const (
 type Checker struct {
 	Program string // Core
 	File    string // the settings in force, as they were placed
-	limit   time.Duration
+	// Countries is the table of countries (ReadCountries).
+	Countries string
+	limit     time.Duration
 }
 
 // Report is what Core says of a declaration's document: its sets, or why it refuses it.
@@ -104,8 +109,8 @@ type Problem struct {
 	Message *msg.Error
 }
 
-// Check has Core judge a declaration's document and the administrator's scripts; nil when the declaration has no list that
-// is on and nothing is wrong with its scripts. An error is a check that could not be made, as a *msg.Error.
+// Check has Core judge a declaration's document and the administrator's scripts, and looks the codes of countries up; nil
+// when the declaration has no list that is on and nothing is wrong with the rest. An error is a check that could not be made, as a *msg.Error.
 func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets map[string]secret.SecretValue) (*Report, error) {
 	s, err := Read(declaration)
 	if err != nil {
@@ -113,8 +118,14 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	}
 	on := s != nil
 	if !on {
-		if s, err = section(declaration); err != nil || len(s.Scripts)+len(s.Hooks) == 0 {
+		if s, err = section(declaration); err != nil {
 			return nil, err
+		}
+	}
+	countries := c.unknownCountries(ctx, s)
+	if !on {
+		if len(s.Scripts)+len(s.Hooks)+len(countries) == 0 {
+			return nil, nil
 		}
 		s.IPSettings = &IPSettings{} // Core is not asked of them
 	}
@@ -150,7 +161,7 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 	if err != nil {
 		return failed(err)
 	}
-	r.Problems = append(r.Problems, problems...)
+	r.Problems = append(append(r.Problems, problems...), countries...)
 	if !on {
 		if len(r.Problems) == 0 {
 			return nil, nil
@@ -247,6 +258,35 @@ func (c Checker) Check(ctx context.Context, declaration json.RawMessage, secrets
 		}
 	}
 	return r, nil
+}
+
+// unknownCountries are the codes that the table of countries lacks: Core takes any code, and finds no data for it in each
+// Update. A table that does not read refuses none.
+func (c Checker) unknownCountries(ctx context.Context, s *Settings) (out []Problem) {
+	codes := map[string][]string{}
+	for i, l := range s.IPLists {
+		codes[fmt.Sprintf("/pfblockerng/ipLists/%d/countries", i)] = l.Countries
+	}
+	if s.IPSettings != nil {
+		codes["/pfblockerng/ipSettings/reputation/excludedCountries"] = s.IPSettings.Reputation.ExcludedCountries
+	}
+	maps.DeleteFunc(codes, func(_ string, in []string) bool { return len(in) == 0 })
+	if len(codes) == 0 {
+		return nil
+	}
+	table, err := ReadCountries(cmp.Or(c.Countries, CountriesFile))
+	if err != nil {
+		slog.WarnContext(ctx, "the countries of pfBlockerNG's lists were not checked", "error", err)
+		return nil
+	}
+	for _, path := range slices.Sorted(maps.Keys(codes)) {
+		for i, code := range codes[path] {
+			if !slices.ContainsFunc(table, func(known Country) bool { return known.Code == code }) {
+				out = append(out, Problem{fmt.Sprintf("%s/%d", path, i), msg.New(countryUnknown).With(map[string]any{"code": code})})
+			}
+		}
+	}
+	return out
 }
 
 // inForce is the document in force, in the form the check takes it: {} when there is none.

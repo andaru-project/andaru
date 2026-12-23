@@ -32,6 +32,15 @@ describe('countries', () => {
     expect(countryGroups(table, [], 'nowhere')).toEqual([]);
   });
 
+  it('finds a name typed without its accents, and with a straight apostrophe', () => {
+    const codes = (search: string) => countryGroups([{ code: 'TR', continent: 'asia' }, { code: 'CW', continent: 'northAmerica' }, { code: 'CI', continent: 'africa' }], [], search).flatMap((g) => g.codes);
+    expect(codes('curacao')).toEqual(['CW']);
+    expect(codes('Curaçao')).toEqual(['CW']);
+    expect(codes("cote d'ivoire")).toEqual(['CI']);
+    expect(codes('CÔTE D’IVOIRE')).toEqual(['CI']);
+    expect(codes('turk')).toEqual(['TR']);
+  });
+
   it('keeps chosen codes that the table lacks, or has on a continent it does not know', () => {
     expect(countryGroups([...table, { code: 'US', continent: 'atlantis' as never }], ['DE', 'US', 'ZZ'], '').at(-1)).toEqual({ codes: expect.arrayContaining(['US', 'ZZ']) });
     expect(countryGroups([], ['DE'], '')).toEqual([{ codes: ['DE'] }]);

@@ -256,7 +256,8 @@ Without this object each of these fields has Core's own default, and the lists c
   neighboring ones: 81.2.69.1 to 81.2.69.7 are three. A list's own entries are a feed of their own for it. pMax counts
   across lists and blocks the /24; deduplication may leave it in one of them. dMax counts across lists too, but leaves a
   /24 of an excluded country alone, as Max does; pMax does not look at countries. Max acts first, then dMax, then pMax.
-  dMax blocks nothing without country data, and Max then blocks also in excluded countries. All were tried with Core.
+  dMax blocks nothing without country data, and Max then blocks also in excluded countries; IP › Reputation says so while
+  no access is saved and after the data failed. All were tried with Core.
 - **Kill States:** after each Update that applied the lists, also when no list's content changed, the Outpost ends every
   connection, in either direction, of the addresses of the Deny lists whose `killStates` is on. It never ends one of an
   address of the box's own networks, a private or reserved address, a `suppressed` one, or one typed in a Permit list's
@@ -300,17 +301,18 @@ country may be in several lists.
 - **The table of codes and continents** is Core's (`go/pfb_core/geoip/countries.json` at the image's pin), copied into the
   image as the catalog of feeds is and read by a test in the image's build. The engine serves it
   (`GET /api/v1/pfblockerng/countries`). The browser names the countries (`Intl.DisplayNames`); the continents have texts,
-  as Chromium has no names for them. Notifications name a country by its code: Go has no names.
+  as Chromium has no names for them. A save refuses a code that the table lacks (`UK`), as Core takes any and finds no
+  data for it in each Update; while the table does not read, none is refused. Notifications name a country by its code: Go has no names.
 - **Core gets a feed for each,** `<list>_country_<code>`, after the administrator's feeds. Those names are taken, and nobody
   sees them: a failure names the countries, and one line takes all countries of a list that fail alike.
 - **The data** comes from MaxMind's GeoLite2, with the account ID and license key on IP › GeoIP. Core downloads it in the
   first Update after the access is there, also when only Reputation needs it, and from then on looks for new data once a
   day, also while scheduled Updates are off. A list then follows it, also one that is never updated.
 - **Without data a country is empty** and says so on its list; the rest of the list works, and nothing is blocked that
-  should not be. A save is not refused for a missing access. A download that fails, or an access that is removed, leaves
+  should not be, but for the /24s of excluded countries under Max (gaps). A save is not refused for a missing access. A download that fails, or an access that is removed, leaves
   the data and the lists as they are. A failed daily check is tried again the next day; without any data, each Update tries.
 - **A changed license key is not tried while there is data,** until the next daily check. IP › GeoIP shows when a daily
-  check last worked, and why the last one did not. Core records no time for the first download.
+  check last worked, while an access is saved, as Core counts a check that asked nothing too, and why the last one did not. Core records no time for the first download.
 - **Like a feed** (tried with Core): suppressed addresses are taken out where the list blocks, an earlier Deny list keeps an
   address that a later one holds too, Kill States ends connections, the list's script runs on the country's networks,
   and Max, dMax and pMax count them. The limit of all lists does not touch a country, but the list's own does (gaps).
@@ -580,7 +582,7 @@ everything where they know it, and its documentation fits both. The look is Anda
   page has a note of its own for the feed: a very large feed (`LB_BL`), one that blocks harmless addresses
   (`Abuse_Feodo_C2_Agr`), and how often Q-Feeds' Community data changes.
 - **Countries** are chosen in a list's editor: a search, and the continents with their countries, each continent as a whole or
-  opened. IP › GeoIP holds only the access to the data. The table of lists says how many countries a list has.
+  opened. A search shows the matches alone, below plain headings. IP › GeoIP holds only the access to the data. The table of lists says how many countries a list has.
 - **Entries and hits** show beside each list on IP › IPv4 and IPv6, and beside the combined lists. Both come with the
   rule counters (`GET /api/v1/status/rule-counters`, `sets`): the renderer writes each set's list, its ID or
   `combined:<class>`, as the set's comment, so the realizer names the list of a set without working out its name.
@@ -711,6 +713,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | Only a forced download of every feed follows a changed source, and not for a list that is never updated (`Never`) | One changed URL downloads all feeds again. On a list that is never updated it has no effect, and no failure says so | None |
 | `GetSchedule` keeps a feed's `lastSuccessfulCheck` by its name | After its source changed, a feed shows the old source's last check until the next one | None |
 | A list's own limit cuts a country's wide networks down to one address: with 16, Germany's 5.0.0.0/12 blocks only 5.0.0.0. The limit of all lists leaves countries alone | A list with countries and a limit of its own blocks much less than its countries | None |
+| Without a country database, Max blocks whole /24s of the excluded countries too, and Core reports no failure of it | After a first download that failed, IP › Reputation can only say that country data may be missing | None |
 | Max, dMax and pMax count a country's networks as listed addresses | A /24 that two countries share is blocked whole when the listed one has more networks in it than the limit | None |
 | `GetSchedule` records no `lastSuccessfulCheck` for country data that a `manual` or `apply` Update downloaded | IP › GeoIP shows no time until the first daily check | None |
 | `GetSchedule` gives no `lastSuccessfulCheck` for a feed that only an `apply` or `manual` Update has downloaded | A new feed shows no check until its first scheduled one | Slice 5 |
