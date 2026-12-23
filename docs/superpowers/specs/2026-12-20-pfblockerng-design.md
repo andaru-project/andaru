@@ -5,7 +5,7 @@ Issue: [#112](https://github.com/andaru-project/andaru/issues/112). pfBlockerNG'
 [pfBlockerNG/pfBlockerNG#4739](https://github.com/pfBlockerNG/pfBlockerNG/issues/4739), done but for the gaps below.
 
 Read at `1cda9ad0` (Andaru) and `e4cf1f136` (pfBlockerNG's `devel`). Nothing here was run, except where it says so.
-Slices 1 to 3, and 4a to 4b-2 of [slice 4](#slices), and the hooks are built.
+Slices 1 to 3, 4a to 4b-2 of [slice 4](#slices), the hooks, slice 5 and 6a of slice 6 are built.
 
 ## Decision
 
@@ -254,12 +254,12 @@ Without this object each of these fields has Core's own default, and the lists c
 - **Reputation** works on IPv4 lists that block. Max counts the entries of each feed in a /24 after Core merged
   neighboring ones: 81.2.69.1 to 81.2.69.7 are three. A list's own entries are a feed of their own for it. pMax counts
   across lists and blocks the /24; deduplication may leave it in one of them. With both on, Max acts first. Both were
-  tried with Core at the image's pin.
-- **Kill States:** after each Update that changed the firewall's lists, the Outpost ends every connection, in either
-  direction, of the addresses of the Deny lists whose `killStates` is on. It never ends one of an address of the box's
-  own networks, a private or reserved address, a `suppressed` one, or one typed in a Permit list's own entries, even when
-  a Deny list holds it, and never includes an `Alias_Deny`, an Alias, a Permit, a Match or a combined list (tried with
-  Core at the image's pin).
+  tried with Core.
+- **Kill States:** after each Update that applied the lists, also when no list's content changed, the Outpost ends every
+  connection, in either direction, of the addresses of the Deny lists whose `killStates` is on. It never ends one of an
+  address of the box's own networks, a private or reserved address, a `suppressed` one, or one typed in a Permit list's
+  own entries, even when a Deny list holds it, and never includes an `Alias_Deny`, an Alias, a Permit, a Match or a
+  combined list (tried with Core).
 - **The document is there only while a list is on.** Lists that are off are in it too, as `Disabled`.
 - **The revision is made from the document without its secrets, and their names and versions,** so the same
   configuration gives the same file, and another value of a secret another revision. The values themselves are not in
@@ -705,7 +705,7 @@ Each is a pull request that leaves `main` working.
 | 3 | The filter declares the sets, fills them under the lock, and has the rules and counters, without options for each list | Nothing |
 | 4 | In four pull requests: 4a up to `AndaruServices`; 4b-1 the rest and the administrator's own scripts; 4b-2 a newer Core, its checks in the user's language, and lists that fail; the hooks in a pull request of their own. IP lists in the configuration and the API, the settings file, the check, the protocol, ports, other side and interfaces of each list, `andaru realize` starting and stopping both programs, both units in `AndaruServices`; the engine's client for Core's API, Updates, notifications | API and CLI |
 | 5 | The pfBlockerNG menu with General, IP, Update and Feeds: the catalog of known feeds, own lists, when they update, the entries and hits of each; the rules on the Rules page | IP lists work |
-| 6 | GeoIP, reputation, suppression, temporary unlocks, Kill States | Countries, exceptions |
+| 6 | In three pull requests: 6a suppression, reputation without countries and Kill States; 6b GeoIP, with the countries of reputation; 6c temporary unlocks | Countries, exceptions |
 | 7 | pfB-DNS takes port 53, and Network > DNS says so; the platform document; the `dns` log namespace, without which Core does not host DNS | The same DNS, answered by pfB-DNS |
 | 8 | Logging of the lists' rules, with the names of list, interface and client | List hits in the firewall log |
 | 9 | DNS blocking: lists, category blacklists (UT1 and others), whitelist, SafeSearch; the DNS log | DNS blocking works |
