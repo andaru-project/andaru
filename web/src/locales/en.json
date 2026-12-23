@@ -6128,7 +6128,7 @@
   "pfb.place.ownFirst": "Your own rules first",
   "pfb.place.ownFirst.help": "Port forwards and your own rules, then Permit lists, then Deny lists.",
   "pfb.reputation.both": "With both on, Max acts on each feed first, and pMax then counts what the lists hold.",
-  "pfb.reputation.intro": "Reputation blocks a whole IPv4 /24 where many of its addresses are already listed. It acts on IPv4 Deny lists, and Alias lists whose Combined list is Deny. A /24 blocked in a list's own entries also blocks the suppressed addresses in it.",
+  "pfb.reputation.intro": "Reputation blocks a whole IPv4 /24 where many of its addresses are already listed. It acts on IPv4 Deny lists, and Alias lists whose Combined list is Deny.",
   "pfb.reputation.max.example": "Example: with a limit of 5, a feed holding 81.2.69.1, .3, .5, .7, .9 and .11 blocks 81.2.69.0/24. Neighboring addresses count as the networks they merge into: 81.2.69.1 to 81.2.69.7 are 3 entries.",
   "pfb.reputation.max.intro": "When one feed holds more entries in a /24 than the limit, the whole /24 is blocked in that feed's list. A list's own entries count as one feed.",
   "pfb.reputation.max.limit": "Max limit",
