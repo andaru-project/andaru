@@ -201,6 +201,14 @@ describe('UnlocksSection', () => {
     expect(screen.getByLabelText('For')).toBeEnabled();
   });
 
+  it('shows a refused end of an unlock above the table, not at the field', async () => {
+    fetchRoutes({ [path]: view([one]), [`DELETE ${path}/192.0.2.1`]: failure(409, 'LISTS_CHANGE', 'Not finished.') });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Block again: 192.0.2.1' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not finished.');
+    expect(screen.getByLabelText('Blocked address')).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('sends no unlock while another change is sent', async () => {
     let done: (response: Response) => void = () => {};
     const fetch = fetchRoutes({ [path]: view([one]), [`DELETE ${path}/192.0.2.1`]: () => new Promise<Response>((resolve) => { done = resolve; }) });

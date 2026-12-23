@@ -185,7 +185,7 @@ func TestPfbUnlocksAreAudited(t *testing.T) {
 		}
 	}
 	unlock := func() {
-		a.ServeHTTP(httptest.NewRecorder(), withActor(httptest.NewRequest(http.MethodPost, pfbUnlocksPath, strings.NewReader(`{"address":"192.0.2.1","duration":"5m"}`)), authz.ConfigurationWrite))
+		a.ServeHTTP(httptest.NewRecorder(), withActor(httptest.NewRequest(http.MethodPost, pfbUnlocksPath, strings.NewReader(`{"address":"192.0.2.1","duration":"5m"}`)), authz.ConfigurationApply))
 	}
 	unlock()
 	b.core.Mu.Lock() // the call that broke off did not wait for Core

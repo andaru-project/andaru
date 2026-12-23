@@ -43,7 +43,7 @@ export function UnlocksSection({ api, canChange, onSessionLost, ref }: { api: Ap
       await send();
     } catch (requestError) {
       failed = requestError instanceof ApiError ? requestError : new ApiError(0, '', '');
-      if (ofAddress.includes(failed.code)) setFieldError(failed.message);
+      if (what === 'add' && ofAddress.includes(failed.code)) setFieldError(failed.message);
       // An unlock that has ended meanwhile is what was asked for.
       else if (failed.code === 'NOT_UNLOCKED') failed = undefined;
       else reportError(requestError, onSessionLost, setError);

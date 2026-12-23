@@ -160,10 +160,10 @@ Commands:
           no list. Refused when no list that blocks holds the address
           (NOT_BLOCKED), when a list\(aqs own entries hold it, also as part
           of a network, and no feed has the same entry (OWN_ENTRIES), and
-          while the lists are being changed (LISTS_CHANGE: try again
-          after the next Update)
+          while pfBlockerNG has not finished an earlier change
+          (LISTS_CHANGE: try again in a few minutes)
   lock    End an unlock before its time: the address is blocked again.
-          Also refused while the lists are being changed (LISTS_CHANGE)
+          Also refused as LISTS_CHANGE
 .fi
 .in
 .SS andaru ctl openapi

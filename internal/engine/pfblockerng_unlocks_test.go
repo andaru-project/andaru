@@ -30,7 +30,7 @@ func unlockBench(t *testing.T) (*pfbBench, func(method, path, body string) *http
 	a := &pfbAPI{updates: b.pfbUpdates}
 	return b, func(method, path, body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		a.ServeHTTP(w, withActor(httptest.NewRequest(method, path, strings.NewReader(body)), authz.ConfigurationWrite))
+		a.ServeHTTP(w, withActor(httptest.NewRequest(method, path, strings.NewReader(body)), authz.ConfigurationApply))
 		return w
 	}
 }
@@ -222,7 +222,7 @@ func TestPfbUnlockOutlastsItsClient(t *testing.T) {
 		}
 	}
 	w := httptest.NewRecorder()
-	(&pfbAPI{updates: b.pfbUpdates}).ServeHTTP(w, withActor(httptest.NewRequestWithContext(ctx, http.MethodPost, pfbUnlocksPath, strings.NewReader(`{"address":"192.0.2.1","duration":"5m"}`)), authz.ConfigurationWrite))
+	(&pfbAPI{updates: b.pfbUpdates}).ServeHTTP(w, withActor(httptest.NewRequestWithContext(ctx, http.MethodPost, pfbUnlocksPath, strings.NewReader(`{"address":"192.0.2.1","duration":"5m"}`)), authz.ConfigurationApply))
 	if w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}

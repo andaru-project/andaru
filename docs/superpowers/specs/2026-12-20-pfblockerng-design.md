@@ -421,8 +421,9 @@ engine keeps nothing of it, and no configuration, history or backup has it (`int
   blocks the same directions, counts as the feed's once Core has removed duplicates
   ([pfBlockerNG#5119](https://github.com/pfBlockerNG/pfBlockerNG/issues/5119)), so such an address can be unlocked.
 - **While the lists change,** Core may refuse an unlock with no own entry to name, for example when a list was switched
-  off and its Update is still to come. The answer then says that the address is still blocked, and to try again after
-  the next Update.
+  off and its Update is still to come. The same goes for any change while Core has not made an earlier one: the
+  row of another address may be what it refuses. The answer then says that nothing was changed, and to try again in a
+  few minutes.
 - **A limit:** an address that becomes an own entry during its unlock is blocked again at the next Update. Core keeps its
   row, so the page shows the address as unlocked until the end. That is Core's to change.
 - **The administrator's own rules stay as they are,** and so does an Alias list that is not for Deny. An address that only
@@ -642,7 +643,7 @@ everything where they know it, and its documentation fits both. The look is Anda
   renderer puts them. Lists that are off are not there, and the page is as before without lists. The traffic simulator says, while a list is on, that it does not know
   the lists' addresses.
 - **Temporary unlocks** are the first section of IP › General, apart from the form of the settings, as they act at once. It
-  shows each address with the lists that let it through and the time left. A lasting exemption is a suppressed address,
+  shows each address with the lists that blocked it and the time left. A lasting exemption is a suppressed address,
   on the same page.
 - **Users, User Groups and DNS policies** get the place that pfBlockerNG gives them on pfSense. It has no page for them yet.
 
