@@ -340,7 +340,7 @@ func (n *notices) state(ctx context.Context) {
 
 // pfbListLines are a line for each list or feed that failed, with its first reason, as many as a notification takes: the last
 // one then has the number of the others. Countries of a list that failed alike are one line, and data that the lists share has
-// one for each failure.
+// one for each failure: Failed merged its equal ones before.
 func pfbListLines(failures []pfblockerng.ListFailure) []*msg.Error {
 	var failed []pfblockerng.ListFailure
 	seen := map[[5]string]bool{}

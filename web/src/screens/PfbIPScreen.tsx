@@ -481,9 +481,10 @@ function GeoIPForm({ api, loaded, readSeq, canWrite, status, timeZone, onSaved, 
 }) {
   const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: geoipDraftOf, onSaved, onConflict, onSessionLost });
   const { draft, patch, err, saved } = form;
-  // Without an access Core counts a daily check that asked nothing.
-  const checkedAt = hasCountryAccess(saved) ? status?.countriesCheckedAt : undefined;
-  const failed = countryDataFailure(status);
+  // Without an access Core counts a daily check that asked nothing, and an old failure is not one of this access.
+  const access = hasCountryAccess(saved);
+  const checkedAt = access ? status?.countriesCheckedAt : undefined;
+  const failed = access ? countryDataFailure(status) : undefined;
   const stored = saved?.maxmind?.licenseKey;
   const account = draft.account.trim();
   const licenseKey = draft.dropKey ? undefined : secretPayload(draft.key, stored, 'pfb_maxmind');

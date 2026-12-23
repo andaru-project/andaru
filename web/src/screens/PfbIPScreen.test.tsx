@@ -907,6 +907,44 @@ describe('PfbIPScreen', () => {
     expect(await drawer.findByRole('button', { name: 'Europe (0 of 1)' })).toBeInTheDocument();
   });
 
+  it('completes a continent without a code twice, and neither saves on Enter nor closes on Escape in the search', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, countries: ['FR'] }),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': (init: RequestInit) => { bodies.push(JSON.parse(String(init.body))); return jsonResponse(200, { value: deny, version: '3' }); },
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = within(await screen.findByRole('dialog'));
+    const europe = await drawer.findByRole('checkbox', { name: 'All countries of Europe' });
+    expect(europe).toBePartiallyChecked();
+    fireEvent.click(europe);
+    const search = drawer.getByRole('searchbox', { name: 'Search countries' });
+    await userEvent.type(search, 'braz{Enter}{Escape}');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    // Only the button saves: a save by Enter would have the old name.
+    fireEvent.change(drawer.getAllByRole('textbox', { name: /^Name/ })[0], { target: { value: 'Renamed' } });
+    fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ name: 'Renamed', countries: ['FR', 'DE'] });
+  });
+
+  it('shows a refused country at the chooser, whose search takes the focus', async () => {
+    routes({
+      '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, countries: ['DE', 'UK'] }),
+      'PUT /api/v1/config/pfblockerng/ipLists/ipl_1': () => jsonResponse(422, { error: { code: 'VALIDATION_FAILED', message: 'Refused.', details: [{ path: '/pfblockerng/ipLists/0/countries/1', message: 'pfBlockerNG has no country with the code UK.' }] } }),
+    });
+    renderIP();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit list 1, Drop' }));
+    const drawer = within(await screen.findByRole('dialog'));
+    fireEvent.click(drawer.getByRole('button', { name: 'Save' }));
+    const chooser = within(drawer.getAllByRole('group', { name: 'Countries' })[1]);
+    expect(await chooser.findByText('pfBlockerNG has no country with the code UK.')).toBeInTheDocument();
+    await waitFor(() => expect(chooser.getByRole('searchbox', { name: 'Search countries' })).toHaveFocus());
+    expect(chooser.getByRole('searchbox', { name: 'Search countries' })).toBeInvalid();
+  });
+
   it('says what a list is made of, and which of its countries failed', async () => {
     routes({
       '/api/v1/config/pfblockerng/ipLists': ordered({ ...deny, countries: ['DE', 'BR'] }, { ...fresh, countries: ['JP'], entries: undefined }),
@@ -944,12 +982,15 @@ describe('PfbIPScreen', () => {
       },
     });
     renderIP();
+    await screen.findByText(/Last checked 2026-12-21 08:00/); // the status is there
     fireEvent.click(await screen.findByRole('tab', { name: 'GeoIP' }));
     const account = await screen.findByRole('textbox', { name: 'Account ID' });
-    expect(await screen.findByText(/^Problem with the country data since 2026-12-21 09:30/)).toBeInTheDocument();
-    // Without an access Core counts a check that asked nothing.
-    expect(screen.queryByText(/2026-12-21 07:45/)).toBeNull();
-    expect(screen.getByText(/^MaxMind refused the account ID or the license key/)).toBeInTheDocument();
+    // Without an access the page asks for one, and Core counts a check that asked nothing.
+    expect(screen.queryByText(/2026-12-21 0[79]:/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('License key'), { target: { value: 'abc123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
+    await waitFor(() => expect(account).toHaveAccessibleDescription('Enter the account ID, or remove the license key.'));
+    fireEvent.change(screen.getByLabelText('License key'), { target: { value: '' } });
     fireEvent.change(account, { target: { value: ' 42 ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
     expect(await screen.findByText('Enter the license key, or clear the account ID.')).toBeInTheDocument();
@@ -964,7 +1005,9 @@ describe('PfbIPScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).toMatchObject({ maxmind: { account: '43', licenseKey: {} } });
-    expect(await screen.findByText(/last looked for at 2026-12-21 07:45/)).toBeInTheDocument();
+    expect(await screen.findByText(/^The last successful check for new country data was at 2026-12-21 07:45/)).toBeInTheDocument();
+    expect(screen.getByText(/^Problem with the country data since 2026-12-21 09:30/)).toBeInTheDocument();
+    expect(screen.getByText(/^MaxMind refused the account ID or the license key/)).toBeInTheDocument();
     // A removed key leaves its field disabled, so the account ID says what to do.
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save GeoIP' }));

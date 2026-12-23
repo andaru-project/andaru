@@ -42,7 +42,7 @@ describe('countries', () => {
   });
 
   it('keeps chosen codes that the table lacks, or has on a continent it does not know', () => {
-    expect(countryGroups([...table, { code: 'US', continent: 'atlantis' as never }], ['DE', 'US', 'ZZ'], '').at(-1)).toEqual({ codes: expect.arrayContaining(['US', 'ZZ']) });
+    expect(countryGroups([...table, { code: 'US', continent: 'atlantis' as never }], ['DE', 'US', 'ZZ'], '').at(-1)).toEqual({ codes: ['US', 'ZZ'] });
     expect(countryGroups([], ['DE'], '')).toEqual([{ codes: ['DE'] }]);
   });
 });

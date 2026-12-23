@@ -71,6 +71,10 @@ describe('pfBlockerNG catalog', () => {
     expect(fits(list({ entries: '192.0.2.1\n' }), honeypot)).toBe(false);
     expect(fits(list({ script: honeypot.script, entries: '192.0.2.1\n' }), honeypot)).toBe(true);
     expect(fits(list({ entries: ' \n' }), honeypot)).toBe(true);
+    // And its countries.
+    expect(fits(list({ countries: ['DE'] }), honeypot)).toBe(false);
+    expect(fits(list({ countries: ['DE'] }), isc)).toBe(true);
+    expect(fits(list({ countries: [] }), honeypot)).toBe(true);
   });
 
   it('makes a whole group a list of the feeds that can join it, and names those left out', () => {
@@ -119,6 +123,9 @@ describe('pfBlockerNG catalog', () => {
     // A list without feeds takes the feed's script, or none.
     expect(listPayload(feedDraft(group, 'ipv4', honeypot, list({ script: 'lsc_1' }), [], [])).script).toBe(honeypot.script);
     expect(listPayload(feedDraft(group, 'ipv4', isc, list({ script: 'lsc_1' }), [], [])).script).toBeUndefined();
+    // A list with countries alone keeps its script, or none.
+    expect(listPayload(feedDraft(group, 'ipv4', honeypot, list({ countries: ['DE'] }), [], [])).script).toBeUndefined();
+    expect(listPayload(feedDraft(group, 'ipv4', isc, list({ countries: ['DE'], script: 'lsc_1' }), [], [])).script).toBe('lsc_1');
   });
 
   it('knows a provider\'s saved credentials by the catalog\'s name of them', () => {

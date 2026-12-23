@@ -5982,7 +5982,7 @@
   "pfb.geoip.check.account": "Enter the account ID, or remove the license key.",
   "pfb.geoip.check.dropped": "Clear the account ID too, or keep the license key.",
   "pfb.geoip.check.key": "Enter the license key, or clear the account ID.",
-  "pfb.geoip.checked": "New country data was last looked for at {time}.",
+  "pfb.geoip.checked": "The last successful check for new country data was at {time}.",
   "pfb.geoip.failed": "Problem with the country data since {time}",
   "pfb.geoip.intro": "Country addresses come from MaxMind's GeoLite2 database. A free account at maxmind.com gives you an account ID and license keys.",
   "pfb.geoip.key": "License key",

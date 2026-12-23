@@ -102,8 +102,8 @@ func (c Client) Update(ctx context.Context) (UpdateState, error) {
 // CountryData is what Schedule gives the last check for new country data as.
 const CountryData = "extra:dcc"
 
-// Schedule is when Core downloads by itself next, 0 when it will not, and when each feed was last checked with success, by
-// FeedID. Both are Unix seconds.
+// Schedule is when Core downloads by itself next, 0 when it will not, and when each feed, by FeedID, and the country data,
+// by CountryData, were last checked with success. Both are Unix seconds.
 func (c Client) Schedule(ctx context.Context) (next int64, checked map[string]int64, err error) {
 	var answer struct {
 		Feeds               *struct{ NextDue int64 }

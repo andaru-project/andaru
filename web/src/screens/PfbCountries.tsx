@@ -34,6 +34,7 @@ export function CountryPicker({ api, label, value, readOnly, error, onChange, on
       )}
       {table.loading && !table.data && !table.error && <Loader size="xs" aria-label={t('common.loading')} />}
       {(table.data || value.length > 0) && <TextInput type="search" size="sm" aria-label={t('pfb.countries.search')} placeholder={t('pfb.countries.search')} value={search} onChange={(e) => setSearch(e.currentTarget.value)}
+        error={Boolean(error)} data-mantine-stop-propagation="true" /* Escape clears the search, and must not close the editor around it. */
         onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); /* not the form's save */ }} />}
       {groups.map(({ continent, codes }) => {
         const key = continent ?? 'other';

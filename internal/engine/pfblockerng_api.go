@@ -53,7 +53,7 @@ type pfbStatus struct {
 	// CountriesCheckedAt is the last daily check for new country data that succeeded, as far as Core knows.
 	CountriesCheckedAt *time.Time    `json:"countriesCheckedAt"`
 	Lists              []pfbListView `json:"lists"`
-	// Failures are the lists and feeds that failed in the last Update that tried them.
+	// Failures are the lists, feeds and countries that failed in the last Update that tried them, and what the lists share.
 	Failures []pfbFailureView `json:"failures"`
 }
 

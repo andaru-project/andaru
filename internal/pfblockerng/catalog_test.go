@@ -340,8 +340,10 @@ func TestReadCountries(t *testing.T) {
 	if _, err := ReadCountries(path); err == nil {
 		t.Error("a table that is not there read")
 	}
-	write(`[[49518,"RW","Rwanda","Africa"],[831053,"XK","Kosovo","Europe"]]`)
-	if got, err := ReadCountries(path); err != nil || !slices.Equal(got, []Country{{"RW", "africa"}, {"XK", "europe"}}) {
+	write(`[[1,"RW","Rwanda","Africa"],[2,"AQ","Antarctica","Antarctica"],[3,"JP","Japan","Asia"],[4,"XK","Kosovo","Europe"],
+		[5,"US","United States","North America"],[6,"NZ","New Zealand","Oceania"],[7,"BR","Brazil","South America"]]`)
+	if got, err := ReadCountries(path); err != nil || !slices.Equal(got, []Country{{"RW", "africa"}, {"AQ", "antarctica"}, {"JP", "asia"}, {"XK", "europe"},
+		{"US", "northAmerica"}, {"NZ", "oceania"}, {"BR", "southAmerica"}}) {
 		t.Fatalf("%v %v", got, err)
 	}
 	for _, text := range []string{`{}`, `[]`, `[[1,"RW","Rwanda"]]`, `[[1,"rw","Rwanda","Africa"]]`, `[[1,"RW","Rwanda","Atlantis"]]`, `[[1,2,"Rwanda","Africa"]]`} {

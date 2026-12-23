@@ -302,7 +302,8 @@ country may be in several lists.
   image as the catalog of feeds is and read by a test in the image's build. The engine serves it
   (`GET /api/v1/pfblockerng/countries`). The browser names the countries (`Intl.DisplayNames`); the continents have texts,
   as Chromium has no names for them. A save refuses a code that the table lacks (`UK`), as Core takes any and finds no
-  data for it in each Update; while the table does not read, none is refused. Notifications name a country by its code: Go has no names.
+  data for it in each Update; while the table does not read, none is refused. Notifications name a country by its code, as
+  Go has no names: up to five countries of a list that fail alike, and the number of more.
 - **Core gets a feed for each,** `<list>_country_<code>`, after the administrator's feeds. Those names are taken, and nobody
   sees them: a failure names the countries, and one line takes all countries of a list that fail alike.
 - **The data** comes from MaxMind's GeoLite2, with the account ID and license key on IP › GeoIP. Core downloads it in the
@@ -314,11 +315,15 @@ country may be in several lists.
 - **A changed license key is not tried while there is data,** until the next daily check. IP › GeoIP shows when a daily
   check last worked, while an access is saved, as Core counts a check that asked nothing too, and why the last one did not. Core records no time for the first download.
 - **Like a feed** (tried with Core): suppressed addresses are taken out where the list blocks, an earlier Deny list keeps an
-  address that a later one holds too, Kill States ends connections, the list's script runs on the country's networks,
-  and Max, dMax and pMax count them. The limit of all lists does not touch a country, but the list's own does (gaps).
+  address that a later one holds too, the list's script runs on the country's networks, and Max, dMax and pMax count
+  them. Kill States ends its connections too, which was read in Core and not tried. The limit of all lists does not touch
+  a country, but the list's own does (gaps).
 - **Size,** measured with made-up data of the United States' size, 175,000 IPv4 and 132,000 IPv6 networks: the first Update
   took 7 s with the download, later ones 1 to 5 s. Core used 219 MB at most, the Outpost 61 MB, and `nft` loaded both
-  sets in 2 s with 198 MB. The two files hold 5 MB of the 64 MiB that a load of the filter reads.
+  sets in 2 s with 198 MB. The two files hold 5 MB of the 64 MiB that a load of the filter reads,
+  so about a dozen copies of such a country fit. Beyond them an apply is refused with a message that names the list, and
+  the loaded filter stays with the lists it has; a boot or a rollback then loads the filter with empty lists
+  ([below](#the-firewall)).
 
 ### Updates
 
@@ -394,8 +399,8 @@ them, so an Update that runs goes on. Only when Core or the Outpost does not run
   administrator applies again. It cannot help when pfBlockerNG is off and a damaged file of earlier is there when
   it is turned on: no Core runs then.
 - **`GET /api/v1/pfblockerng/status`** (`andaru ctl pfblockerng`) shows whether both programs run, the last Update, whether a
-  change waits and until when, each feed's last successful check, and the lists and feeds that failed, with the reason,
-  since when, and whether a feed has its old source's entries (`oldSource`).
+  change waits and until when, each feed's last successful check and that of the country data, and the lists, feeds and
+  countries that failed, with the reason, since when, and whether a feed has its old source's entries (`oldSource`).
 
 ## The firewall
 
@@ -715,7 +720,7 @@ and wait for no slice but need the shared package. DNS group policies are slice 
 | A list's own limit cuts a country's wide networks down to one address: with 16, Germany's 5.0.0.0/12 blocks only 5.0.0.0. The limit of all lists leaves countries alone | A list with countries and a limit of its own blocks much less than its countries | None |
 | Without a country database, Max blocks whole /24s of the excluded countries too, and Core reports no failure of it | After a first download that failed, IP › Reputation can only say that country data may be missing | None |
 | Max, dMax and pMax count a country's networks as listed addresses | A /24 that two countries share is blocked whole when the listed one has more networks in it than the limit | None |
-| `GetSchedule` records no `lastSuccessfulCheck` for country data that a `manual` or `apply` Update downloaded | IP › GeoIP shows no time until the first daily check | None |
+| `GetSchedule` records no `lastSuccessfulCheck` for country data that a `manual` Update downloaded | IP › GeoIP shows no time until the first daily check | None |
 | `GetSchedule` counts a daily check without a MaxMind access as successful, though it asked nothing | After the access is saved again, IP › GeoIP shows the time of that check until the next one | None |
 | `GetSchedule` gives no `lastSuccessfulCheck` for a feed that only an `apply` or `manual` Update has downloaded | A new feed shows no check until its first scheduled one | Slice 5 |
 | The catalog's group `description` and feed `info` are English, not `{"i18n": key}` as its credentials are | Andaru keeps its own text of each known group; a new group shows none until one is written | None |

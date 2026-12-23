@@ -547,6 +547,7 @@ func TestPfbListLinesOfCountries(t *testing.T) {
 		{ID: "ipl_1", Name: "World", Family: "ipv4", Countries: []string{"BR", "DE"}, Reason: msg.New("pfblockerng.failed.script")},
 		{ID: "ipl_1", Name: "World", Family: "ipv4", Countries: []string{"FR"}, Reason: msg.New("pfblockerng.failed.script")},
 		{ID: "ipl_1", Name: "World", Family: "ipv4", Reason: msg.New("pfblockerng.failed.script")},
+		{ID: "ipl_3", Name: "Five", Family: "ipv4", Countries: []string{"BR", "DE", "FR", "JP", "NL"}, Reason: msg.New("pfblockerng.failed.script")},
 		{ID: "ipl_2", Name: "Many", Family: "ipv6", Countries: []string{"BR", "DE", "FR", "JP", "NL", "XK"}, Reason: msg.New("pfblockerng.failed.script")},
 	})
 	var got []string
@@ -554,7 +555,7 @@ func TestPfbListLinesOfCountries(t *testing.T) {
 		text, _, _ := strings.Cut(line.Error(), ":")
 		got = append(got, text)
 	}
-	if want := []string{"World (IPv4), countries BR, DE", "World (IPv4), countries FR", "World (IPv4)", "Many (IPv6), 6 countries"}; !slices.Equal(got, want) {
+	if want := []string{"World (IPv4), countries BR, DE", "World (IPv4), countries FR", "World (IPv4)", "Five (IPv4), countries BR, DE, FR, JP, NL", "Many (IPv6), 6 countries"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

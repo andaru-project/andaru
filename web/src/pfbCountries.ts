@@ -20,7 +20,7 @@ export function countryName(code: string): string {
 export const continentName = (c: Continent) => t(`pfb.continent.${c}`);
 
 const byName = new Intl.Collator(locale).compare;
-export const sortCountries = (codes: string[]) => [...codes].sort((a, b) => byName(countryName(a), countryName(b)));
+const sortCountries = (codes: string[]) => [...codes].sort((a, b) => byName(countryName(a), countryName(b)));
 
 // countryNames names countries in one text: all of them, or the first most and how many more.
 export function countryNames(codes: string[], most = Infinity): string {

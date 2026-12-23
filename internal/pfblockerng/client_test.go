@@ -179,6 +179,8 @@ func TestClientFailuresOfCountries(t *testing.T) {
 		fail("extra/geoip/GeoLite2-Country-CSV.zip", "http_status", 9, 503), fail("extra/geoip/GeoLite2-Country.tar.gz", "http_status", 8, 503),
 		fail("feed/ipv4:One_country_BR_v4", "feed_fetch_failed", 7, nil), fail("feed/ipv4:One_country_DE_v4", "script_failed", 5, nil),
 		fail("feed/ipv4:One_country_FR_v4", "feed_fetch_failed", 6, nil), fail("feed/ipv4:Two_country_DE_v4", "feed_fetch_failed", 4, nil),
+		// The list as a whole for the reason of one of its countries before it, and a country for that of its list.
+		fail("group/ipv4:One", "script_failed", 3, nil), fail("group/ipv4:Two", "script_failed", 2, nil), fail("feed/ipv4:Two_country_DE_v4", "script_failed", 1, nil),
 	}
 	failures, err := pfblockerng.Client{Socket: core.Socket}.Failures(t.Context())
 	if err != nil {
@@ -192,6 +194,9 @@ func TestClientFailuresOfCountries(t *testing.T) {
 ipl_1[BR FR]6 pfblockerng.failed.countryNoData 2
 ipl_1[DE]5 pfblockerng.failed.script <nil>
 ipl_2[DE]4 pfblockerng.failed.countryNoData 1
+ipl_1[]3 pfblockerng.failed.script <nil>
+ipl_2[]2 pfblockerng.failed.script <nil>
+ipl_2[DE]1 pfblockerng.failed.script <nil>
 `; got != want {
 		t.Errorf("got\n%swant\n%s", got, want)
 	}
