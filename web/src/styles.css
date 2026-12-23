@@ -204,6 +204,10 @@ body {
   line-height: 1.5rem;
 }
 
+.country-grid .mantine-Checkbox-body {
+  align-items: center;
+}
+
 /* A grid item is as wide as its longest word unless told otherwise, and an IPv6 address is one long word. */
 .widget-grid > * {
   min-width: 0;

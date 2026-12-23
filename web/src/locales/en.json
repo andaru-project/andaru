@@ -6068,7 +6068,7 @@
   "pfb.list.entriesHelp": "Addresses and networks of your own, one on each line. Text after # is a comment.",
   "pfb.list.every": "Update",
   "pfb.list.feeds": "Feeds",
-  "pfb.list.feedsHelp": "Lists of addresses to download. Countries and entries of your own can be added below.",
+  "pfb.list.feedsHelp": "Lists of addresses to download. Countries and the list's own entries are below.",
   "pfb.list.inbound": "Inbound",
   "pfb.list.inbound.addresses": "Only to these addresses",
   "pfb.list.inbound.all": "Traffic from the addresses in the list that arrives by any uplink.",
