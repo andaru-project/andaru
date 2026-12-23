@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiClient, reportError } from '../api';
 import { engineText, t } from '../i18n';
-import { familyName, pfbClasses, pfbDefaultSettings, slotLabel, type PfbClass, type PfbFailure, type PfbStatus } from '../pfblockerng';
+import { failedPart, familyName, pfbClasses, pfbDefaultSettings, slotLabel, type PfbClass, type PfbFailure, type PfbStatus } from '../pfblockerng';
 import { formatTimestamp, useTimeZone } from '../timezone';
 import type { Session } from '../types';
 import { useResource, useVisiblePoll } from '../useResource';
@@ -32,7 +32,7 @@ function FailuresTable({ failures, timeZone }: { failures: PfbFailure[]; timeZon
           {failures.map((f, i) => (
             <Table.Tr key={`${f.id}/${f.name}/${f.family}/${f.feed}/${i}`}>
               <Table.Td data-label={t('pfb.failures.column.list')}><Text size="sm" fw={600}>{failureSubject(f)}</Text></Table.Td>
-              <Table.Td data-label={t('pfb.failures.column.feed')}>{f.feed ? <Text size="sm" ff="monospace">{f.feed}</Text> : <Text size="sm" c="dimmed">{t('pfb.failures.wholeList')}</Text>}</Table.Td>
+              <Table.Td data-label={t('pfb.failures.column.feed')}><Text size="sm" ff={f.feed ? 'monospace' : undefined} c={f.feed || f.countries?.length ? undefined : 'dimmed'}>{failedPart(f)}</Text></Table.Td>
               <Table.Td data-label={t('pfb.failures.column.since')}><Text size="sm" className="tabular">{f.since ? formatTimestamp(f.since, timeZone) : '—'}</Text></Table.Td>
               <Table.Td data-label={t('pfb.failures.column.reason')}>
                 <Text size="sm">{f.reason ? engineText(f.reason) : t('pfb.failures.noReason')}</Text>

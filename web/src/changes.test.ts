@@ -67,6 +67,8 @@ describe('referenceNames and resolveReferences', () => {
       ports: ['HTTPS'],
     });
     // A mapping's group is the provider's text, even when it reads as an ID.
+    expect(resolveReferences({ name: 'DE', countries: ['DE', 'BR'] }, names, 'pfblockerng.ipLists')).toEqual({ name: 'DE', countries: ['Germany', 'Brazil'] });
+    expect(resolveReferences({ reputation: { excludedCountries: ['FR'] } }, names, 'pfblockerng.ipSettings')).toEqual({ reputation: { excludedCountries: ['France'] } });
     expect(resolveReferences({ roles: [{ group: 'rol_ops', role: 'rol_ops' }] }, new Map([['rol_ops', 'Operator']]), 'oidc')).toEqual({ roles: [{ group: 'rol_ops', role: 'Operator' }] });
     // The review of a changed field passes the field's value and its path.
     expect(resolveReferences([{ group: 'rol_ops', role: 'rol_ops' }], new Map([['rol_ops', 'Operator']]), 'oidc', 'roles')).toEqual([{ group: 'rol_ops', role: 'Operator' }]);

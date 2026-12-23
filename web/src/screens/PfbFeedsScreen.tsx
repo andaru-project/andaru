@@ -6,7 +6,7 @@ import { locale, t } from '../i18n';
 import {
   feedDraft, fits, foundIn, groupDraft, heldBack, storedCredentials, type PfbCatalog, type PfbCatalogCredentials, type PfbCatalogGroup, type PfbCatalogVariant,
 } from '../pfbCatalog';
-import { familyName, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbIPList, type PfbListDraft, type PfbScript } from '../pfblockerng';
+import { familyName, hasCountryAccess, pfbDefaultSettings, pfbEvery, type PfbCredentials, type PfbEvery, type PfbFamily, type PfbIPList, type PfbListDraft, type PfbScript } from '../pfblockerng';
 import type { CatalogArgs } from '../catalogArgs';
 import type { OrderedList, SavedObject, Session, Snapshot } from '../types';
 import { useResource } from '../useResource';
@@ -112,7 +112,7 @@ export function PfbFeedsScreen({ api, session, onSaved, onSessionLost }: PfbFeed
         <PfbListEditor key={editing.saved?.value.id ?? 'new'} api={api} saved={editing.saved} family={editing.family} initial={editing.draft && { draft: editing.draft, notice: editing.notice ?? [] }}
           index={editing.saved ? resource.data.lists.items.findIndex((i) => i.value.id === editing.saved?.value.id) : resource.data.lists.items.length}
           snapshot={resource.data.snapshot} scripts={resource.data.scripts} credentials={resource.data.credentials}
-          place={resource.data.snapshot.value.pfblockerng?.ipSettings?.place ?? pfbDefaultSettings.place} readOnly={!canWrite}
+          place={resource.data.snapshot.value.pfblockerng?.ipSettings?.place ?? pfbDefaultSettings.place} countryAccess={hasCountryAccess(resource.data.snapshot.value.pfblockerng?.ipSettings)} readOnly={!canWrite}
           onClose={() => setEditing(undefined)} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} onAdded={() => void saved()}
           onSaved={() => { setEditing(undefined); void saved(); }} />
       )}

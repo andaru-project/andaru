@@ -12,6 +12,7 @@ import { useFocusRefused } from '../pfbSettingsForm';
 import { isDynamicAddressAlias, type SavedObject, type Snapshot } from '../types';
 import { zoneColorMap } from '../zones';
 import { AliasMultiSelect } from './AliasPicker';
+import { CountryPicker } from './PfbCountries';
 import { CredentialsModal, ScriptModal } from './PfbScriptsCredentials';
 import { SlotFields, Toggle } from './PfbSettingsForm';
 import { ZonePill, ZoneSelectionPill } from './ZoneBadge';
@@ -33,6 +34,8 @@ interface PfbListEditorProps {
   scripts: Array<SavedObject<PfbScript>>;
   credentials: Array<SavedObject<PfbCredentials>>;
   place: PfbPlace;
+  // Whether the settings hold the access to country data.
+  countryAccess: boolean;
   onClose(): void;
   // A save met a list changed elsewhere: the page reads the lists again, so the list reopens as it is now.
   onConflict(): void;
@@ -47,7 +50,7 @@ interface PfbListEditorProps {
   initial?: { draft: PfbListDraft; notice: string[] };
 }
 
-export function PfbListEditor({ api, saved, family, index, snapshot, scripts, credentials, place, onClose, onConflict, onSaved, onAdded, onSessionLost, readOnly = false, initial }: PfbListEditorProps) {
+export function PfbListEditor({ api, saved, family, index, snapshot, scripts, credentials, place, countryAccess, onClose, onConflict, onSaved, onAdded, onSessionLost, readOnly = false, initial }: PfbListEditorProps) {
   const [draft, setDraft] = useState<PfbListDraft>(() => initial?.draft ?? listDraftOf(saved?.value, family));
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
@@ -176,6 +179,15 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
                   {draft.feeds.length === 0 && <Text size="sm" c="dimmed">{t('pfb.list.noFeeds')}</Text>}
                   {fieldAlert('feeds')}
                   {!readOnly && <Group><Button size="xs" variant="light" disabled={draft.feeds.length >= 500} onClick={() => patch({ feeds: [...draft.feeds, newFeedDraft()] })}>{t('pfb.feed.add')}</Button></Group>}
+                </Stack>
+              </Fieldset>
+
+              <Fieldset legend={t('pfb.list.countries')}>
+                <Stack gap="sm">
+                  <Text size="sm" c="dimmed">{t('pfb.list.countriesHelp')}</Text>
+                  {draft.countries.length > 0 && !countryAccess && <Alert color="yellow" role="status" title={t('pfb.countries.noAccess.title')}>{t('pfb.countries.noAccess.list', { place: t('pfb.page.geoip') })}</Alert>}
+                  {draft.countries.length > 0 && draft.script && <Text size="sm" c="dimmed">{t('pfb.list.countriesScript')}</Text>}
+                  <CountryPicker api={api} label={t('pfb.list.countries')} value={draft.countries} readOnly={readOnly} error={err('countries')} onChange={(countries) => patch({ countries })} onSessionLost={onSessionLost} />
                 </Stack>
               </Fieldset>
 

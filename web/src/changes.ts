@@ -2,6 +2,7 @@ import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { ApiClient } from './api';
 import { ruleLists } from './dynamicAlias';
 import { engineText, t } from './i18n';
+import { countryName } from './pfbCountries';
 import { formatTime } from './timezone';
 import { firewallZone, type Applies, type Apply, type Snapshot } from './types';
 
@@ -212,9 +213,13 @@ const referencePaths: Record<string, Set<string>> = {
   'pfblockerng.hooks': new Set(['']),
 };
 
+// Countries by their codes, which the browser names.
+const countryPaths: Record<string, string> = { 'pfblockerng.ipLists': 'countries', 'pfblockerng.ipSettings': 'reputation.excludedCountries' };
+
 // resolveReferences replaces known object IDs only at schema-defined reference paths for the given collection.
 export function resolveReferences(value: unknown, names: Map<string, string>, collection: string, path = ''): unknown {
-  const allowed = referencePaths[collection];
+  if (countryPaths[collection] === path && Array.isArray(value)) return value.map((code) => (typeof code === 'string' ? countryName(code) : code));
+  const allowed = referencePaths[collection] ?? (countryPaths[collection] ? new Set<string>() : undefined);
   if (!allowed) return value;
   if (typeof value === 'string') return allowed.has(path) ? names.get(value) ?? value : value;
   if (Array.isArray(value)) {

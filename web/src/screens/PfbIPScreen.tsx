@@ -9,6 +9,7 @@ import { useSearchParams } from 'react-router';
 import { ApiClient, ApiError, reportError } from '../api';
 import { engineText, t } from '../i18n';
 import {
+  failedPart, hasCountryAccess,
   actionColor, limitOptions, combinedEntries, dropRowErrors, pfbDefaultReputation, reputationLimits, directions, entriesText, familyName, latestCheck, listDraftOf, listFigures, listPayload, pfbActions, pfbClasses, pfbDefaultSettings, pfbEvery, pfbPlaces, secretPayload,
   type PfbClass, type PfbCredentials, type PfbReputation, type PfbFamily, type PfbIPList, type PfbIPSettings, type PfbPlace, type PfbScript, type PfbStatus,
 } from '../pfblockerng';
@@ -22,12 +23,13 @@ import { PfbListEditor } from './PfbListEditor';
 import { DeleteModal, ScriptsSection } from './PfbScriptsCredentials';
 import { CounterFigures } from './FirewallCounters';
 import { Linked, SecretField, SettingsFrame, Toggle } from './PfbSettingsForm';
+import { CountryPicker } from './PfbCountries';
 import { newRowKey } from '../dhcpEdit';
 
 interface PfbIPScreenProps { api: ApiClient; session: Session; onSaved(): void; onSessionLost(): void }
 
-type Tab = 'general' | 'reputation' | PfbFamily;
-const tabs: Tab[] = ['general', 'reputation', 'ipv4', 'ipv6'];
+type Tab = 'general' | 'geoip' | 'reputation' | PfbFamily;
+const tabs: Tab[] = ['general', 'geoip', 'reputation', 'ipv4', 'ipv6'];
 
 // What the page knows of one list's content: whether it is in force and how far, and what failed. It infers no time:
 // Core's check time is the only one it shows.
@@ -54,7 +56,7 @@ function ListState({ list, status, statusRead, timeZone }: { list: PfbIPList; st
         <Stack key={`${f.feed}/${i}`} gap={0}>
           <Group gap={4} wrap="wrap">
             <Badge size="xs" variant="light" color="red">{t('pfb.lists.state.failed')}</Badge>
-            <Text size="xs" c="dimmed">{f.feed ? t('pfb.lists.state.feed', { feed: f.feed }) : t('pfb.failures.wholeList')}</Text>
+            <Text size="xs" c="dimmed">{f.feed ? t('pfb.lists.state.feed', { feed: f.feed }) : failedPart(f)}</Text>
             {f.since && <Text size="xs" c="dimmed" className="tabular">{t('pfb.lists.state.since', { time: formatTimestamp(f.since, timeZone) })}</Text>}
           </Group>
           <Text size="xs">{f.reason ? engineText(f.reason) : t('pfb.failures.noReason')}</Text>
@@ -79,6 +81,17 @@ function InFirewall({ list, counters }: { list: PfbIPList; counters: FirewallCou
       {f.hits && f.sinceLoad && <Text size="xs" c="dimmed">{t('pfb.lists.firewall.sinceLoad')}</Text>}
     </Stack>
   );
+}
+
+// contents says what a list is made of: feeds, countries, entries of its own.
+function contents(list: PfbIPList): string {
+  const feeds = (list.feeds ?? []).length;
+  const countries = (list.countries ?? []).length;
+  return [
+    feeds > 0 || countries === 0 ? t('pfb.lists.feeds', { count: feeds }) : '',
+    countries > 0 ? t('pfb.lists.countries', { count: countries }) : '',
+    list.entries?.trim() ? t('pfb.lists.ownEntries') : '',
+  ].filter(Boolean).join(' · ');
 }
 
 function Row({ item, position, status, statusRead, canWrite, unlocked, busy, timeZone, counters, onToggle, onEdit, onDelete }: {
@@ -111,7 +124,7 @@ function Row({ item, position, status, statusRead, canWrite, unlocked, busy, tim
       </Table.Td>
       <Table.Td data-label={t('pfb.lists.column.updates')}>
         <Text size="sm">{every && pfbEvery.includes(every) ? t(`pfb.every.${every}`) : '—'}</Text>
-        <Text size="xs" c="dimmed">{t('pfb.lists.feeds', { count: (list.feeds ?? []).length })}{list.entries?.trim() ? ` · ${t('pfb.lists.ownEntries')}` : ''}</Text>
+        <Text size="xs" c="dimmed">{contents(list)}</Text>
       </Table.Td>
       <Table.Td data-label={t('pfb.lists.column.state')}><ListState list={list} status={status} statusRead={statusRead} timeZone={timeZone} /></Table.Td>
       {counters && <Table.Td data-label={t('pfb.lists.column.firewall')}><InFirewall list={list} counters={counters} /></Table.Td>}
@@ -170,6 +183,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
             const count = resource.data?.lists.items.filter((i) => i.value.family === family).length;
             return <Tabs.Tab key={family} value={family}>{count === undefined ? familyName[family] : t('pfb.ip.tab.lists', { family: familyName[family], count })}</Tabs.Tab>;
           })}
+          <Tabs.Tab value="geoip">{t('pfb.ip.tab.geoip')}</Tabs.Tab>
           <Tabs.Tab value="reputation">{t('pfb.ip.tab.reputation')}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="general" pt="md">
@@ -181,6 +195,11 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
                 <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.ip.credentialsMoved', { place })} to="/pfblockerng/feeds?tab=credentials" place={t('pfb.page.feedsCredentials')} /></Text>
               </Stack>
             )}
+          </Loaded>
+        </Tabs.Panel>
+        <Tabs.Panel value="geoip" pt="md">
+          <Loaded resource={resource} what={t('pfb.ip.what')}>
+            {(data) => <GeoIPForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} checkedAt={status.data?.countriesCheckedAt ?? ''} timeZone={timeZone} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
           </Loaded>
         </Tabs.Panel>
         <Tabs.Panel value="reputation" pt="md">
@@ -310,7 +329,7 @@ function Lists({ api, family, data, status, statusRead, statusPending, canWrite,
       {editing && (
         <PfbListEditor key={editing === 'new' ? 'new' : editing.value.id} api={api} saved={editing === 'new' ? undefined : editing} family={family}
           index={editing === 'new' ? all.length : all.findIndex((i) => i.value.id === editing.value.id)} snapshot={data.snapshot}
-          scripts={data.scripts} credentials={data.credentials} place={place} readOnly={!canWrite} onClose={() => setEditing(undefined)} onConflict={() => void onReload()} onSessionLost={onSessionLost} onAdded={() => void onSaved()}
+          scripts={data.scripts} credentials={data.credentials} place={place} countryAccess={hasCountryAccess(data.settings.saved?.value)} readOnly={!canWrite} onClose={() => setEditing(undefined)} onConflict={() => void onReload()} onSessionLost={onSessionLost} onAdded={() => void onSaved()}
           onSaved={() => { const open = editing; setEditing((current) => (current === open ? undefined : current)); void onSaved(); }} />
       )}
       <DeleteModal name={deleting?.item.value.name} busy={busy} title={t('pfb.list.delete')} onCancel={() => setDeleting(undefined)}
@@ -449,18 +468,57 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, onSaved, onC
   );
 }
 
+// --- GeoIP: the access to MaxMind, where the country data comes from
+
+const geoipDraftOf = (s: PfbIPSettings | null) => ({ account: s?.maxmind?.account ?? '', key: '', dropKey: false });
+
+function GeoIPForm({ api, loaded, readSeq, canWrite, checkedAt, timeZone, onSaved, onConflict, onSessionLost }: {
+  api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; checkedAt: string; timeZone: string; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
+}) {
+  const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: geoipDraftOf, onSaved, onConflict, onSessionLost });
+  const { draft, patch, err, saved } = form;
+  const stored = saved?.maxmind?.licenseKey;
+  const account = draft.account.trim();
+  const licenseKey = draft.dropKey ? undefined : secretPayload(draft.key, stored, 'pfb_maxmind');
+  // Both or neither: MaxMind takes no account without a key, nor the other way round.
+  const check = () => {
+    const found = new Map<string, string>();
+    if (account && !licenseKey) found.set('maxmind/licenseKey', t('pfb.geoip.check.key'));
+    if (!account && licenseKey) found.set('maxmind/account', t('pfb.geoip.check.account'));
+    return found;
+  };
+  return (
+    <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.geoip.save')} onSubmit={(e) => void form.submit(e, check, () => ({ maxmind: account && licenseKey ? { account, licenseKey } : undefined }))}>
+      <Paper withBorder p="md" component="section" aria-labelledby="pfb-geoip">
+        <Stack gap="sm">
+          <Title order={3} size="h5" id="pfb-geoip">{t('pfb.geoip.title')}</Title>
+          <Text size="sm" c="dimmed">{t('pfb.geoip.intro')}</Text>
+          <Text size="sm" c="dimmed">{t('pfb.geoip.where')}</Text>
+          <TextInput label={t('pfb.geoip.account')} inputMode="numeric" autoComplete="off" maxLength={20} classNames={{ input: 'mono-input' }} value={draft.account} error={err('maxmind/account') ?? err('maxmind')}
+            onChange={(e) => patch({ account: e.currentTarget.value })} />
+          <SecretField label={t('pfb.geoip.key')} stored={stored} value={draft.key} dropped={draft.dropKey} error={err('maxmind/licenseKey')}
+            onChange={(key) => patch({ key, dropKey: false })} onDrop={() => patch({ dropKey: !draft.dropKey, key: '' })} />
+          <Text size="sm" c="dimmed">{t('pfb.geoip.when')}</Text>
+          {checkedAt && <Text size="sm" className="tabular">{t('pfb.geoip.checked', { time: formatTimestamp(checkedAt, timeZone) })}</Text>}
+        </Stack>
+      </Paper>
+    </SettingsFrame>
+  );
+}
+
 // --- Reputation: whole /24s blocked where the IPv4 Deny lists hold many of their addresses
 
-const reputationDraftOf = (s: PfbIPSettings | null): PfbReputation => s?.reputation ?? pfbDefaultReputation;
+const reputationDraftOf = (s: PfbIPSettings | null): PfbReputation => ({ ...pfbDefaultReputation, ...s?.reputation });
 
 function ReputationForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSessionLost }: {
   api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
   const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: reputationDraftOf, onSaved, onConflict, onSessionLost });
-  const { draft, patch, err } = form;
+  const { draft, patch, err, saved } = form;
+  const excluded = draft.excludedCountries ?? [];
   // A limit set elsewhere, such as by the command line, is offered with pfBlockerNG's own.
   const limits = (current: number) => [...new Set([...reputationLimits, current])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: String(n) }));
-  const mode = (name: 'max' | 'pMax') => {
+  const mode = (name: 'max' | 'dMax' | 'pMax') => {
     const limit = `${name}Limit` as const;
     return (
       <Paper withBorder p="md" component="section" aria-labelledby={`pfb-${name}`}>
@@ -476,12 +534,22 @@ function ReputationForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, o
     );
   };
   return (
-    <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.reputation.save')} onSubmit={(e) => void form.submit(e, () => new Map(), () => ({ reputation: draft }))}>
+    <SettingsFrame form={form} canWrite={canWrite} saveLabel={t('pfb.reputation.save')} onSubmit={(e) => void form.submit(e, () => new Map(), () => ({ reputation: { ...draft, excludedCountries: excluded.length > 0 ? excluded : undefined } }))}>
       <Stack>
         <Text size="sm" c="dimmed">{t('pfb.reputation.intro')}</Text>
         {err('reputation') && <Text size="xs" className="error-text" role="alert">{err('reputation')}</Text>}
+        {(draft.dMax || excluded.length > 0) && !hasCountryAccess(saved) && <Alert color="yellow" role="status" title={t('pfb.countries.noAccess.title')}>{t('pfb.countries.noAccess.reputation', { place: t('pfb.page.geoip') })}</Alert>}
         {mode('max')}
+        {mode('dMax')}
         {mode('pMax')}
+        <Paper withBorder p="md" component="section" aria-labelledby="pfb-excluded">
+          <Stack gap="sm">
+            <Title order={3} size="h5" id="pfb-excluded">{t('pfb.reputation.excluded.title')}</Title>
+            <Text size="sm" c="dimmed">{t('pfb.reputation.excluded.intro')}</Text>
+            <CountryPicker api={api} label={t('pfb.reputation.excluded.title')} value={excluded} readOnly={!canWrite} error={err('reputation/excludedCountries')} onChange={(excludedCountries) => patch({ excludedCountries })} onSessionLost={onSessionLost} />
+            <Text size="sm" c="dimmed">{t('pfb.reputation.excluded.example')}</Text>
+          </Stack>
+        </Paper>
         <Text size="sm" c="dimmed">{t('pfb.reputation.both')}</Text>
       </Stack>
     </SettingsFrame>

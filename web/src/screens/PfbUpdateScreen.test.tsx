@@ -54,6 +54,12 @@ describe('PfbUpdateScreen', () => {
     expect(rows[1].textContent).toContain('No reason is known.');
   });
 
+  it('names the countries of a list that failed', async () => {
+    fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, failures: [{ ...status.failures[0], feed: '', countries: ['DE', 'BR'] }] } });
+    renderUpdate();
+    expect(await screen.findByText('Brazil and Germany')).toBeInTheDocument();
+  });
+
   it('says an Update ended with failures, one put off is tried again, and promises nothing while none is set', async () => {
     const failed = { ...status.failures[0], since: '2026-12-21T08:00:30Z' };
     fetchRoutes({ '/api/v1/pfblockerng/status': { ...status, outpost: true, failures: [failed] } });

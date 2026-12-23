@@ -1,6 +1,7 @@
 import { filenameFromDisposition } from './download';
 import { addonTexts, engineText, type EngineParam, localized, t } from './i18n';
 import type { PfbCatalog } from './pfbCatalog';
+import type { PfbCountry } from './pfbCountries';
 import type { PfbCredentials, PfbCredentialsWrite, PfbIPList, PfbIPSettings, PfbIPSettingsWrite, PfbScript, PfbStatus } from './pfblockerng';
 import type {
   AcmeAccount,
@@ -739,6 +740,11 @@ export class ApiClient {
   // pfbCatalog is the catalog of known feeds with its texts, {"i18n": key}, in the page's language from its own catalogs.
   async pfbCatalog() {
     return addonTexts(await this.request<PfbCatalog>('/api/v1/pfblockerng/catalog'));
+  }
+
+  // pfbCountries are the countries a list can hold.
+  async pfbCountries() {
+    return (await this.request<{ countries: PfbCountry[] }>('/api/v1/pfblockerng/countries')).countries ?? [];
   }
 
   pfbStatus() {
