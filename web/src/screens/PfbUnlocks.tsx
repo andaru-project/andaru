@@ -11,7 +11,7 @@ import { Loaded } from './Loaded';
 const firstRows = 20;
 
 // The refusals that are about the address, which its field shows.
-const ofAddress = ['INVALID_ADDRESS', 'NOT_BLOCKED', 'OWN_ENTRIES', 'LISTS_CHANGE'];
+const ofAddress = ['INVALID_ADDRESS', 'NOT_BLOCKED', 'OWN_ENTRIES'];
 
 function TimeLeft({ end }: { end: number }) {
   return <Text size="sm" className="tabular">{useCountdown(end)}</Text>;
@@ -43,7 +43,7 @@ export function UnlocksSection({ api, canChange, onSessionLost, ref }: { api: Ap
       await send();
     } catch (requestError) {
       failed = requestError instanceof ApiError ? requestError : new ApiError(0, '', '');
-      if (what === 'add' && ofAddress.includes(failed.code)) setFieldError(failed.message);
+      if (ofAddress.includes(failed.code)) setFieldError(failed.message);
       // An unlock that has ended meanwhile is what was asked for.
       else if (failed.code === 'NOT_UNLOCKED') failed = undefined;
       else reportError(requestError, onSessionLost, setError);
@@ -95,7 +95,7 @@ export function UnlocksSection({ api, canChange, onSessionLost, ref }: { api: Ap
                 {canChange && (
                   <form onSubmit={(e) => void unlock(e)} noValidate>
                     <div className="unlock-row">
-                      <TextInput ref={field} classNames={{ input: 'mono-input' }} label={t('pfb.unlocks.address')} placeholder="198.51.100.7" maxLength={64} autoComplete="off" readOnly={busy === 'add'} value={address} error={fieldError} aria-invalid={fieldError ? true : undefined}
+                      <TextInput ref={field} classNames={{ input: 'mono-input' }} label={t('pfb.unlocks.address')} placeholder="198.51.100.7" maxLength={64} autoComplete="off" readOnly={busy === 'add'} value={address} error={fieldError} errorProps={{ role: 'alert' }} aria-invalid={fieldError ? true : undefined}
                         onChange={(e) => { setAddress(e.currentTarget.value); setFieldError(''); }} />
                       <NativeSelect label={t('pfb.unlocks.for')} data={pfbUnlockDurations.map((d) => ({ value: d, label: t(`pfb.unlocks.for.${d}`) }))} disabled={busy === 'add'} value={duration} onChange={(e) => setDuration(e.currentTarget.value as PfbUnlockDuration)} />
                       <Button type="submit" variant="light" loading={busy === 'add'} disabled={busy !== ''}>{t('pfb.unlocks.unlock')}</Button>

@@ -71,11 +71,12 @@ describe('UnlocksSection', () => {
     expect(field).toHaveAccessibleDescription('It is in the own entries of: List2.');
     expect(field).toHaveValue('192.0.2.9');
     expect(screen.getByLabelText('For')).toHaveDisplayValue('24 hours');
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent(/^It is in the own entries of: List2\.$/);
     answer = failure(503, 'PFBLOCKERNG_UNAVAILABLE', 'pfBlockerNG did not answer.');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Unlock now' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The change may not have happenedpfBlockerNG did not answer.');
+    expect(await screen.findByText('pfBlockerNG did not answer.')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('The change may not have happenedpfBlockerNG did not answer.');
     expect(field).toHaveValue('192.0.2.9');
     answer = () => jsonResponse(200, { queued: false });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled());
@@ -155,7 +156,8 @@ describe('UnlocksSection', () => {
     expect(reads(fetch)).toBe(1);
     answer = failure(409, 'LISTS_CHANGE', 'pfBlockerNG is changing its lists.');
     await send();
-    expect(field).toHaveAccessibleDescription('pfBlockerNG is changing its lists.');
+    expect(screen.getByRole('alert')).toHaveTextContent('pfBlockerNG is changing its lists.');
+    expect(field).not.toHaveAccessibleDescription();
     expect(reads(fetch)).toBe(2);
   });
 
