@@ -148,6 +148,11 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
   // of each set's file.
   const counters = usePolledResource(useCallback(() => (statusRead ? api.ruleCounters() : Promise.resolve(undefined)), [api, statusRead]), onSessionLost, 15_000);
   const saved = async () => { onSaved(); await Promise.all([resource.reload(), status.reload()]); };
+  // What a settings save answered stands for both forms until a read made after it lands: a form shown in between
+  // starts from it, not from the read before the save.
+  const [answer, setAnswer] = useState<LoadedSettings>();
+  const settingsOf = (read: LoadedSettings) => (answer && read.seq <= answer.seq ? answer : read);
+  const settingsSaved = (settings: LoadedSettings) => { setAnswer(settings); void saved(); };
 
   return (
     <Stack>
@@ -161,17 +166,17 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
       <Tabs value={tab} onChange={(value) => { setLinked(undefined); setTab(tabs.includes(value as Tab) ? value as Tab : 'ipv4'); }} keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="general">{t('pfb.ip.tab.general')}</Tabs.Tab>
-          <Tabs.Tab value="reputation">{t('pfb.ip.tab.reputation')}</Tabs.Tab>
           {(['ipv4', 'ipv6'] as const).map((family) => {
             const count = resource.data?.lists.items.filter((i) => i.value.family === family).length;
             return <Tabs.Tab key={family} value={family}>{count === undefined ? familyName[family] : t('pfb.ip.tab.lists', { family: familyName[family], count })}</Tabs.Tab>;
           })}
+          <Tabs.Tab value="reputation">{t('pfb.ip.tab.reputation')}</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="general" pt="md">
           <Loaded resource={resource} what={t('pfb.ip.what')}>
             {(data) => (
               <Stack gap="lg">
-                <IPSettingsForm api={api} loaded={data.settings} readSeq={readSeq} canWrite={canWrite} counters={counters.data} onSaved={() => void saved()} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
+                <IPSettingsForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} counters={counters.data} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />
                 <Paper withBorder p="md"><ScriptsSection api={api} items={data.scripts} lists={data.lists.items.map((i) => i.value)} canWrite={canWrite} onChanged={() => void saved()} onSessionLost={onSessionLost} /></Paper>
                 <Text size="sm" c="dimmed"><Linked text={(place) => t('pfb.ip.credentialsMoved', { place })} to="/pfblockerng/feeds?tab=credentials" place={t('pfb.page.feedsCredentials')} /></Text>
               </Stack>
@@ -180,7 +185,7 @@ export function PfbIPScreen({ api, session, onSaved, onSessionLost }: PfbIPScree
         </Tabs.Panel>
         <Tabs.Panel value="reputation" pt="md">
           <Loaded resource={resource} what={t('pfb.ip.what')}>
-            {(data) => <ReputationForm api={api} loaded={data.settings} readSeq={readSeq} canWrite={canWrite} onSaved={() => void saved()} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
+            {(data) => <ReputationForm api={api} loaded={settingsOf(data.settings)} readSeq={readSeq} canWrite={canWrite} onSaved={settingsSaved} onConflict={() => void resource.reload()} onSessionLost={onSessionLost} />}
           </Loaded>
         </Tabs.Panel>
         {(['ipv4', 'ipv6'] as const).map((family) => (
@@ -332,7 +337,7 @@ function ipDraftOf(s: PfbIPSettings | null): IPDraft {
 }
 
 function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, onSaved, onConflict, onSessionLost }: {
-  api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; counters?: FirewallCounters; onSaved(): void; onConflict(): void; onSessionLost(): void;
+  api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; counters?: FirewallCounters; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
   const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: ipDraftOf, onSaved, onConflict, onSessionLost });
   const { draft, patch, err, setErrors, saved } = form;
@@ -449,7 +454,7 @@ function IPSettingsForm({ api, loaded, readSeq, canWrite, counters, onSaved, onC
 const reputationDraftOf = (s: PfbIPSettings | null): PfbReputation => s?.reputation ?? pfbDefaultReputation;
 
 function ReputationForm({ api, loaded, readSeq, canWrite, onSaved, onConflict, onSessionLost }: {
-  api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; onSaved(): void; onConflict(): void; onSessionLost(): void;
+  api: ApiClient; loaded: LoadedSettings; readSeq: { current: number }; canWrite: boolean; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
   const form = usePfbSettingsForm({ api, loaded, readSeq, draftOf: reputationDraftOf, onSaved, onConflict, onSessionLost });
   const { draft, patch, err } = form;

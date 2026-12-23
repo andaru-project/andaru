@@ -20,9 +20,10 @@ export function useFocusRefused(formRef: RefObject<HTMLElement | null>, tick: nu
 }
 
 // usePfbSettingsForm edits part of pfBlockerNG's settings: General and IP › General each show some of the same object. Edits
-// survive a read and a refused save; what a save answered stands until a read made after it supersedes it.
+// survive a read and a refused save; what a save answered stands until a read made after it supersedes it, and onSaved
+// gets it with the place of the last read before it, so a form shown before that read lands starts from it too.
 export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, onConflict, onSessionLost }: {
-  api: ApiClient; loaded: LoadedSettings; readSeq: RefObject<number>; draftOf(s: PfbIPSettings | null): D; onSaved(): void; onConflict(): void; onSessionLost(): void;
+  api: ApiClient; loaded: LoadedSettings; readSeq: RefObject<number>; draftOf(s: PfbIPSettings | null): D; onSaved(answer: LoadedSettings): void; onConflict(): void; onSessionLost(): void;
 }) {
   const [seen, setSeen] = useState(loaded);
   const [savedOverride, setSavedOverride] = useState<{ value: SavedObject<PfbIPSettings>; afterSeq: number }>();
@@ -82,7 +83,7 @@ export function usePfbSettingsForm<D>({ api, loaded, readSeq, draftOf, onSaved, 
       const result = await api.savePfbSettings(settingsPayload(saved, changes), baseVersion);
       const afterSeq = readSeq.current ?? 0;
       // The parent reads again also when the form is gone, such as after a change of tab.
-      onSaved();
+      onSaved({ saved: result, seq: afterSeq });
       if (!mounted.current) return;
       setSavedOverride({ value: result, afterSeq });
       setDraft(draftOf(result.value));

@@ -52,7 +52,9 @@ export function PfbListEditor({ api, saved, family, index, snapshot, scripts, cr
   const [errors, setErrors] = useState(new Map<string, string>());
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
-  const [more, setMore] = useState(Boolean(draft.script || draft.downloadFrom || draft.suppressionLimit || (draft.action === 'deny' && !draft.killStates)));
+  // A Deny list with Kill States off opens More options to show it, unless a narrowed rule hides the switch there.
+  const [more, setMore] = useState(() => Boolean(draft.script || draft.downloadFrom || draft.suppressionLimit
+    || (draft.action === 'deny' && !draft.killStates && ![draft.inbound, draft.outbound].some((r) => r.on && narrows(r)))));
   // Scripts and credentials added here, before the page has read them again.
   const [addedScripts, setAddedScripts] = useState<Array<SavedObject<PfbScript>>>([]);
   const [addedCredentials, setAddedCredentials] = useState<Array<SavedObject<PfbCredentials>>>([]);
