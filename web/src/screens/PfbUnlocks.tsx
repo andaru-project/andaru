@@ -60,7 +60,10 @@ export function UnlocksSection({ api, canWrite, onSessionLost }: { api: ApiClien
       field.current?.focus();
       return;
     }
-    if (await change('add', () => api.pfbUnlock(typed, duration))) setAddress('');
+    if (await change('add', () => api.pfbUnlock(typed, duration))) {
+      setAddress('');
+      setDuration(pfbUnlockDefault); // a day chosen once is not a day for the next address
+    }
   }
   const row = (u: PfbUnlock, sent: number) => {
     const names = (u.lists ?? []).map((l) => l?.name).filter(Boolean);

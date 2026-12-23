@@ -18,8 +18,8 @@ type Unlock struct {
 	Expires int64  `json:"expires"`
 }
 
-// Unlocks are the unlocks that have not ended. Queued says that the last change of them waits for an Update that runs or for
-// the Outpost. DenyTables are the sets that Core lifts blocks in: those of the Deny lists and the combined one.
+// Unlocks are the unlocks that have not ended. Queued says that Core has not carried out the last change of them yet: it
+// waits for an Update that runs or for the Outpost, or takes more than 3 s, as with sets of a million entries. DenyTables are the sets that Core lifts blocks in: those of the Deny lists and the combined one.
 type Unlocks struct {
 	Unlocks    []Unlock
 	Queued     bool

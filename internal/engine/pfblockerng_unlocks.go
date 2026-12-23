@@ -49,7 +49,7 @@ func (errPfbOwnEntries) Error() string { return "a list's own entries hold the a
 type pfbUnlocksView struct {
 	// Enabled says that the running configuration has a list that is on. Nothing is unlocked without one.
 	Enabled bool `json:"enabled"`
-	// Queued says that the last change of the unlocks waits for an Update that runs or for the Outpost.
+	// Queued says that the last change of the unlocks is not carried out yet (pfblockerng.Unlocks).
 	Queued  bool            `json:"queued"`
 	Unlocks []pfbUnlockView `json:"unlocks"`
 }

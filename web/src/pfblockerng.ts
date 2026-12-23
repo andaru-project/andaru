@@ -454,5 +454,6 @@ export const pfbUnlockDefault: PfbUnlockDuration = '5m';
 // A blocked address that is let through until remainingSeconds have passed, by the lists that would block it.
 export interface PfbUnlock { address: string; expiresAt: string; remainingSeconds: number; lists: Array<{ id: string; name: string }> }
 
-// The temporary unlocks, the one that ends first at the top. queued: the last change waits for an Update or the Outpost.
+// The temporary unlocks, the one that ends first at the top. queued: Core has not carried out the last
+// change yet.
 export interface PfbUnlocks { enabled: boolean; queued: boolean; unlocks: PfbUnlock[] }

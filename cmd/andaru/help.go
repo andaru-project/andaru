@@ -299,8 +299,9 @@ Commands:
           (PFBLOCKERNG_OFF)
   unlocks Print as JSON the addresses that a list blocks and that are let
           through for a while, each with the lists and its end. queued says
-          that the last change waits for a running Update or for Outpost,
-          and then happens by itself
+          that the last change is not carried out yet: it takes seconds with
+          very large lists, and waits while an Update runs or Outpost does
+          not. It happens by itself
   unlock  Let one blocked address through for a while, 5m if no duration is
           given, in every list that blocks it. It acts at once and changes
           no list. Refused when no list that blocks holds the address

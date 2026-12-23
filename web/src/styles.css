@@ -1251,6 +1251,10 @@ path.traffic-sent {
   gap: var(--mantine-spacing-xs);
 }
 
+.unlock-row > .mantine-TextInput-root {
+  width: 100%;
+}
+
 @media (min-width: 37.5em) {
   .unlock-row {
     flex-direction: row;

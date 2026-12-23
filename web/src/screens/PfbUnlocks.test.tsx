@@ -63,17 +63,25 @@ describe('UnlocksSection', () => {
     expect(field).toHaveFocus();
     expect(sent(fetch, 'POST')).toEqual([]);
     fireEvent.change(field, { target: { value: '192.0.2.9' } });
+    fireEvent.change(screen.getByLabelText('For'), { target: { value: '24h' } });
     expect(screen.queryByText('Enter the address to unlock.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Unlock now' }));
     expect(await screen.findByText('It is in the own entries of: List2.')).toBeInTheDocument();
     expect(field).toHaveAccessibleDescription('It is in the own entries of: List2.');
     expect(field).toHaveValue('192.0.2.9');
+    expect(screen.getByLabelText('For')).toHaveDisplayValue('24 hours');
     expect(screen.queryByRole('alert')).toBeNull();
     answer = failure(503, 'PFBLOCKERNG_UNAVAILABLE', 'pfBlockerNG did not answer.');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Unlock now' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The unlocks were not changedpfBlockerNG did not answer.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The change is not confirmedpfBlockerNG did not answer.');
     expect(field).toHaveValue('192.0.2.9');
+    answer = () => jsonResponse(200, { queued: false });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unlock now' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock now' }));
+    await waitFor(() => expect(field).toHaveValue(''));
+    expect(screen.getByLabelText('For')).toHaveDisplayValue('5 minutes');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('blocks an address again, also one whose unlock has just ended', async () => {
@@ -91,14 +99,14 @@ describe('UnlocksSection', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('says that the last change waits, and reads again by itself until it does not', async () => {
+  it('says that the last change is not finished, and reads again by itself until it does not', async () => {
     let held = view([one], { queued: true });
     fetchRoutes({ [path]: () => jsonResponse(200, held) });
     show();
-    expect(await screen.findByText('The last change waits')).toBeInTheDocument();
+    expect(await screen.findByText('The last change is not finished')).toBeInTheDocument();
     held = view([one]);
     await act(() => vi.advanceTimersByTimeAsync(10_000));
-    await waitFor(() => expect(screen.queryByText('The last change waits')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('The last change is not finished')).toBeNull());
   });
 
   it('offers nothing while no list is on, and to a viewer only the table', async () => {
